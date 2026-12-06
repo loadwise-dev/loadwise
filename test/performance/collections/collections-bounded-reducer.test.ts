@@ -392,3 +392,72 @@ test('a reducer over a parameter is contextual when all callers in a sibling jsc
     'expected default finding when a sibling jsconfig caller renames through a quoted destructuring key',
   );
 });
+
+test('a sibling jsconfig caller hidden by an alias or an export list keeps a reducer default', async (context) => {
+  const tsconfig = JSON.stringify({
+    compilerOptions: { target: 'ES2022', module: 'commonjs', types: [] },
+    include: ['utils/**/*.ts'],
+  });
+  const jsconfig = (extra: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      compilerOptions: { checkJs: true, module: 'commonjs', target: 'ES2022', moduleResolution: 'node', ...extra },
+      include: ['endpoints/**/*.js'],
+    });
+  const reducer = '  return options.reduce((memo, option) => ({ ...memo, [option]: frame[option] }), {});';
+  const exportedKeys = [
+    'export function optionKeys(frame: Record<string, unknown>, options: string[]) {',
+    reducer,
+    '}',
+  ].join('\n');
+  const pagesJs = [
+    "const { optionKeys } = require('../utils/cache-keys');",
+    "export function read(frame) { return optionKeys(frame, ['include', 'fields', 'formats']); }",
+  ].join('\n');
+  const variants = [
+    {
+      label: 'a computed destructuring key',
+      cacheKeys: exportedKeys,
+      jsconfig: jsconfig(),
+      postsJs:
+        "const { ['optionKeys']: keysOf } = require('../utils/cache-keys');\nexport function browse(frame, names) { return keysOf(frame, names); }",
+    },
+    {
+      label: 'a required property stored in a local',
+      cacheKeys: exportedKeys,
+      jsconfig: jsconfig(),
+      postsJs:
+        "const keysOf = require('../utils/cache-keys').optionKeys;\nexport function browse(frame, names) { return keysOf(frame, names); }",
+    },
+    {
+      // `noResolve` leaves the require untyped, so only the file path ties the caller to the declaration.
+      label: 'an export list with an untyped require',
+      cacheKeys: [
+        'function optionKeys(frame: Record<string, unknown>, options: string[]) {',
+        reducer,
+        '}',
+        'export { optionKeys };',
+      ].join('\n'),
+      jsconfig: jsconfig({ noResolve: true }),
+      postsJs:
+        "const { optionKeys } = require('../utils/cache-keys');\nexport function browse(frame, names) { return optionKeys(frame, names); }",
+    },
+  ];
+  const isNative = process.env.PERF_CHECK_TEST_NATIVE === '1';
+  const scan = isNative
+    ? (await import('../../../lib/performance/engine/native.js')).analyzeNative
+    : (await import('../../../lib/performance/projects.js')).analyzeSources;
+  for (const variant of variants) {
+    const root = tempProject(context, {
+      'tsconfig.json': tsconfig,
+      'jsconfig.json': variant.jsconfig,
+      'utils/cache-keys.ts': variant.cacheKeys,
+      'endpoints/pages.js': pagesJs,
+      'endpoints/posts.js': variant.postsJs,
+    });
+    const result = scan({ project: [path.join(root, 'tsconfig.json')], files: [] });
+    assert.ok('findings' in result);
+    const finding = result.findings.find(({ ruleId }) => ruleId === 'reduce-copy-accumulator');
+    assert.ok(finding, variant.label);
+    assert.equal(Boolean(finding.contextualReason), false, `expected default finding for ${variant.label}`);
+  }
+});

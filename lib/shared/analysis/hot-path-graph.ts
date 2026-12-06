@@ -236,17 +236,6 @@ function sameDeclaration(candidate: Node, target: NamedFunctionDeclaration): boo
   );
 }
 
-function isExportedDeclaration(declaration: NamedFunctionDeclaration): boolean {
-  const flags = ts.getCombinedModifierFlags(declaration);
-  if (flags & ts.ModifierFlags.Export) return true;
-  const statement = ts.isVariableDeclaration(declaration) ? declaration.parent?.parent : declaration;
-  return Boolean(
-    statement &&
-    ts.isVariableStatement(statement) &&
-    statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword),
-  );
-}
-
 function resolveRequirePath(fromFile: string, specifier: string): string | undefined {
   if (!specifier.startsWith('.')) return undefined;
   const base = path.resolve(path.dirname(fromFile), specifier);
@@ -261,7 +250,6 @@ function resolveRequirePath(fromFile: string, specifier: string): string | undef
 function matchesCommonJsRequire(
   nameNode: MemberName,
   declaration: NamedFunctionDeclaration,
-  declarationExported: boolean,
   checker: CheckerAdapter,
 ): boolean {
   const symbol = checker.getSymbolAtLocation(nameNode);
@@ -289,7 +277,9 @@ function matchesCommonJsRequire(
   ) {
     return true;
   }
-  if (binding.propertyName || !declarationExported) return false;
+  // However the file exports the name (`export function`, `export { f }`, `module.exports`), a same-named binding
+  // required from the declaring file is that function.
+  if (binding.propertyName) return false;
   const resolved = resolveRequirePath(nameNode.getSourceFile().fileName, init.arguments[0].text);
   return Boolean(resolved && fileKey(resolved) === fileKey(declaration.getSourceFile().fileName));
 }
@@ -297,7 +287,6 @@ function matchesCommonJsRequire(
 function callsDeclaration(
   call: CallExpression,
   declaration: NamedFunctionDeclaration,
-  declarationExported: boolean,
   checker: CheckerAdapter,
 ): boolean {
   const nameNode = calleeNameNode(call);
@@ -305,7 +294,7 @@ function callsDeclaration(
   let symbol = checker.getSymbolAtLocation(nameNode);
   if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
   if (symbol?.declarations?.some((candidate) => sameDeclaration(candidate, declaration))) return true;
-  return matchesCommonJsRequire(nameNode, declaration, declarationExported, checker);
+  return matchesCommonJsRequire(nameNode, declaration, checker);
 }
 
 function hasWorkspaceMarker(dir: string): boolean {
@@ -504,15 +493,10 @@ function siblingMatchesForName(
   return byEntry;
 }
 
-interface CallerTarget {
-  declaration: NamedFunctionDeclaration;
-  declarationExported: boolean;
-  name: string;
-}
-
 function collectSiblingCallers(
   program: ProgramAdapter,
-  { declaration, declarationExported, name }: CallerTarget,
+  declaration: NamedFunctionDeclaration,
+  name: string,
   byEntry: Map<SiblingConfigEntry, string[]>,
   candidates: CallExpression[],
 ): { calls: CallExpression[]; capped: boolean; unresolved: boolean } {
@@ -530,9 +514,7 @@ function collectSiblingCallers(
     const sibResult = collectCallSitesFromFiles(sibSources, name, candidates, sibChecker);
     if (sibResult.capped) capped = true;
     if (sibResult.unresolved) unresolved = true;
-    calls.push(
-      ...sibResult.calls.filter((call) => callsDeclaration(call, declaration, declarationExported, sibChecker)),
-    );
+    calls.push(...sibResult.calls.filter((call) => callsDeclaration(call, declaration, sibChecker)));
     if (capped) break;
   }
   return { calls, capped, unresolved };
@@ -560,18 +542,13 @@ function searchCallers(
 
   const candidates: CallExpression[] = [];
   const mainChecker = program.getTypeChecker();
-  const declarationExported = isExportedDeclaration(declaration);
   const mainResult = collectCallSitesFromFiles(inProgramFiles, name, candidates, mainChecker);
-  const calls = mainResult.calls.filter((call) =>
-    callsDeclaration(call, declaration, declarationExported, mainChecker),
-  );
+  const calls = mainResult.calls.filter((call) => callsDeclaration(call, declaration, mainChecker));
   if (mainResult.capped || byEntry.size === 0) {
     return { calls, complete: !mainResult.capped && !mainResult.unresolved };
   }
   // Sibling programs come from the bundled compiler, whose syntax kinds differ from the native engine's.
-  const sibResult = withSyntax(bundledTs, () =>
-    collectSiblingCallers(program, { declaration, declarationExported, name }, byEntry, candidates),
-  );
+  const sibResult = withSyntax(bundledTs, () => collectSiblingCallers(program, declaration, name, byEntry, candidates));
   for (const call of sibResult.calls) siblingCalls.add(call);
   calls.push(...sibResult.calls);
   return { calls, complete: !sibResult.capped && !mainResult.unresolved && !sibResult.unresolved };
@@ -587,8 +564,8 @@ function callersOf(functionNode: SignatureDeclaration, program: ProgramAdapter):
 }
 
 // Calls are indexed by the declared name, so a default export, an `f as g` import/re-export, or a
-// CommonJS `{ f: g } = require(...)` / `exports.g = f` rename anywhere in the project hides calls
-// made through the new name.
+// CommonJS `{ f: g } = require(...)` (quoted or computed key) / `const g = require(...).f` / `exports.g = f`
+// rename anywhere in the project hides calls made through the new name.
 function mayBeRenamed(declaration: NamedFunctionDeclaration, program: ProgramAdapter): boolean {
   if (ts.isFunctionDeclaration(declaration) && ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Default)
     return true;
@@ -599,7 +576,8 @@ function mayBeRenamed(declaration: NamedFunctionDeclaration, program: ProgramAda
   const escaped = escapeRegExp(name);
   const renamed = new RegExp(
     `(?<![\\w$])${escaped}\\s+as(?![\\w$])|export\\s+default\\s+${escaped}(?![\\w$])|` +
-      `\\{[^}]*(?<![\\w$])['"]?${escaped}['"]?\\s*:\\s*[A-Za-z_$][\\w$]*[^}]*\\}\\s*=\\s*require\\s*\\(|` +
+      `\\{[^}]*(?<![\\w$])['"\`]?${escaped}['"\`]?\\s*\\]?\\s*:\\s*[A-Za-z_$][\\w$]*[^}]*\\}\\s*=\\s*require\\s*\\(|` +
+      `(?:const|let|var)\\s+(?!${escaped}\\s*=)[A-Za-z_$][\\w$]*\\s*=[^;\\n]*\\.\\s*${escaped}(?![\\w$]|\\s*\\()|` +
       `exports\\.[A-Za-z_$][\\w$]*\\s*=\\s*${escaped}(?![\\w$])|` +
       `module\\.exports\\s*=\\s*\\{[^}]*:\\s*${escaped}(?![\\w$])`,
   );
