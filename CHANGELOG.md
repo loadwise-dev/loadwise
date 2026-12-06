@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-06
+
+### Added
+
+- Docs home page has a step viewer with Previous and Next buttons that walks through the four-step CLI workflow, one screenshot at a time.
+
+### Changed
+
+- CI measures statement coverage of the test suite on pushes to main and weekly, merges the shard reports and fails below 80%. The total is in the job summary of the `coverage` workflow.
+- The README demo is now four still images instead of an auto-advancing GIF, so readers move through the steps at their own pace. The first step shows by default and the other three open from a collapsed section.
+- CI fails a commit that changes the package version while changelog fragments are still unfolded, on pull requests, in the merge queue and on main, so a fragment merged after the release fold is caught before the tag.
+- The test guard now also rejects a fixed sleep of 20 ms or more outside a polling loop or `until`, with a per-file upper-bound allowlist for the waits that remain, and a weekly `stress` workflow runs the test shards on Linux, Windows and macOS under full CPU load and reports failing tests in one issue.
+
+### Fixed
+
+- Accessibility source analysis (JSX and inline Angular templates) now skips test files consistently with other checkers, and `a11y-iframe-missing-title` skips hidden `<iframe>` elements inside `<noscript>`.
+- The agent edit hook gives the second check of each batch the same share of its time budget as the first, instead of half the remaining time. Two slow source checks no longer push the accessibility check and later checks so late that their feedback is lost on slow machines.
+- On Windows, a git command that times out no longer leaves a process behind when git was stopped while starting a child: the cleanup now also stops children that have not started running yet, which Windows lists without an executable path.
+- On Windows, a git command that times out now also stops the shell and tools it started when Git for Windows is installed in its `ucrt64` layout, as recent x64 releases are. Before, only processes under `ucrt64` were treated as part of the installation, so `sh.exe` and `sleep.exe` from `usr\bin` kept running.
+- Maintainability rules `tsconfig-strict-disabled` and `stray-console` now exclude `example-*`/`sample-*` folders and helper modules imported only by CLI/script entrypoints.
+- Performance rules `array-repeated-membership` and `reduce-copy-accumulator` now bound unchanged `.split('.')` arrays and resolve callers across sibling `tsconfig.json` / `jsconfig.json` programs (including CommonJS `require()` destructuring).
+- Performance rules `orm-query-in-loop` and `service-query-in-loop` now resolve source-only MikroORM entity managers and Payload `BaseDatabaseAdapter` operations inside loops, including managers named through a namespace import or a local type alias.
+- Performance rules `node-event-listener-leak` and `json-stringify-in-loop` now recognize ref-stored unmount aliases, effect-destroyed fresh nodes, `static readonly` literal lists, request-owned streams torn down via disconnect helpers, pre-throw logger diagnostics, and loop-local variables saved into per-item output records.
+- `hooks/pre-commit.mjs` keeps retrying a Windows index replacement blocked by antivirus or the search indexer for up to 4 seconds with exponential backoff, instead of failing the commit after about a third of a second.
+- Reliability rules `error-logged-without-stack` and `throw-non-error` now recognize literal non-zero `process.exitCode` failure exits and cloned error objects that spread an error and keep its `stack`, such as `{ ...error, stack: error.stack }`.
+- Reliability rule `floating-promise` now recognizes promise-returning `fs-extra` and `fs/promises` methods even when `@types/fs-extra` or `@types/node` is absent and the return type degrades to `any`, including `fs-extra/esm`, `fs.promises`, inline `require(...)` receivers, and `.then()` or `.finally()` chains without a rejection callback.
+- Security rule `express-cookie-auth-missing-csrf` now recognizes typed `Express`/`Router` parameters, block-body `asyncHandler` wrappers, and leading cookie-identity guards; `tls-verification-disabled` now preserves caller-option contextual status across read-only helper calls.
+- Security rules `path-traversal` and `ssrf-request-url` now recognize path-safe literal allowlist ternaries and `URL` instances whose protocol and host/hostname+port are unconditionally rewritten to non-tainted values before the request.
+
 ## [0.10.2] - 2026-12-06
 
 ### Fixed
@@ -977,7 +1006,8 @@ Initial public open-source release of `loadwise` under the Apache-2.0 license.
 
 <!-- loadwise:release-links:start -->
 
-[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.10.2...main
+[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.10.3...main
+[0.10.3]: https://github.com/loadwise-dev/loadwise/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/loadwise-dev/loadwise/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/loadwise-dev/loadwise/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/loadwise-dev/loadwise/compare/v0.9.0...v0.10.0
