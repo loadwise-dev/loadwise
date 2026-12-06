@@ -23,6 +23,9 @@ interface PendingReviews {
 }
 
 const bin = packagePath('dist/bin/loadwise.js');
+// Only stops a hung CLI. A run takes about 4 s on an idle Windows machine but over 45 s with every core busy, because
+// each one loads hundreds of modules in two Node processes; 30 s cut off healthy runs under load.
+const cliHangTimeoutMs = 120_000;
 const slowSource = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
 
 function terminalFixture(context: TestContext) {
@@ -60,7 +63,7 @@ function terminalFixture(context: TestContext) {
           env: { ...env, ...signals },
           encoding: 'utf8',
           windowsHide: true,
-          timeout: 30000,
+          timeout: cliHangTimeoutMs,
         },
         (error, stdout, stderr) =>
           resolve({ status: error ? (error.code ?? error.signal ?? error.message) : 0, stdout, stderr }),
