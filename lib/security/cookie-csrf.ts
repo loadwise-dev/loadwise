@@ -1,10 +1,10 @@
-import { consumesCookieCredential } from './cookie-credentials.js';
+import { consumesCookieCredential, guardsOnCookieIdentity } from './cookie-credentials.js';
 import { mountedFactories, returnedRouter } from './express-router-factories.js';
 import { importedFrom } from './bindings.js';
 import { isTestSource } from './file-context.js';
 import { ts } from '../performance/engine/compiler.js';
 import { walkNodes } from '../reliability/walk.js';
-import { effectiveProperty, staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import { effectiveProperty, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { constantDeclaration } from './request-forgery/shared.js';
 import { isProjectSource } from './taint/summaries.js';
 import type {
@@ -14,6 +14,7 @@ import type {
   Identifier,
   Node,
   ObjectLiteralExpression,
+  ParameterDeclaration,
   SourceFile,
   VariableDeclaration,
 } from 'typescript';
@@ -22,11 +23,31 @@ import type { ProgramAdapter, SecurityRuleContext } from '../shared/types.js';
 const routes = new Set(['post', 'put', 'patch', 'delete']);
 const cookies = new Set(['cookie-parser', 'express-session', 'cookie-session', '@fastify/session', '@fastify/cookie']);
 
-function routerBinding(call: CallExpression, context: SecurityRuleContext) {
+function expressAppParameter(identifier: Identifier, context: SecurityRuleContext): ParameterDeclaration | undefined {
+  const declaration = context.checker.getSymbolAtLocation(identifier)?.valueDeclaration;
+  if (!declaration || !ts.isParameter(declaration) || !declaration.type) return;
+  if (!ts.isTypeReferenceNode(declaration.type) || !ts.isIdentifier(declaration.type.typeName)) return;
+  const typeName = declaration.type.typeName;
+  if (typeName.text === 'ReturnType' && declaration.type.typeArguments?.length === 1) {
+    const inner = declaration.type.typeArguments[0];
+    if (ts.isTypeQueryNode(inner) && ts.isIdentifier(inner.exprName)) {
+      const binding = importedFrom(inner.exprName, context.checker);
+      if (binding?.module === 'express' && ['*', 'default'].includes(binding.exported ?? '')) return declaration;
+    }
+  }
+  const binding = importedFrom(typeName, context.checker);
+  if (binding?.module === 'express' && ['Express', 'Router'].includes(binding.exported ?? '')) return declaration;
+}
+
+function routerBinding(
+  call: CallExpression,
+  context: SecurityRuleContext,
+): VariableDeclaration | ParameterDeclaration | undefined {
   const callee = unwrapExpression(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.expression)) return;
   const declaration = constantDeclaration(callee.expression, context.checker);
-  const factory = declaration?.initializer && unwrapExpression(declaration.initializer);
+  if (!declaration) return expressAppParameter(callee.expression, context);
+  const factory = declaration.initializer && unwrapExpression(declaration.initializer);
   if (!factory || !ts.isCallExpression(factory)) return;
   const binding = context.libraryCall(factory);
   if (!binding?.module || !['express', 'fastify'].includes(binding.module)) return;
@@ -139,7 +160,8 @@ function expressApplicationOf(call: CallExpression, context: SecurityRuleContext
   if (!ts.isPropertyAccessExpression(call.expression)) return;
   const method = call.expression.name.text;
   if (method !== 'use' && !routes.has(method)) return;
-  const app = routerBinding(call, context);
+  const foundApp = routerBinding(call, context);
+  const app = foundApp && ts.isVariableDeclaration(foundApp) ? foundApp : undefined;
   const factory = app?.initializer && unwrapExpression(app.initializer);
   if (!app || !factory || !ts.isCallExpression(factory)) return;
   const binding = context.libraryCall(factory);
@@ -453,7 +475,7 @@ function isProjectMiddleware(argument: Expression, context: SecurityRuleContext,
   return ts.isFunctionDeclaration(declaration) && !returnedRouter(declaration, context.checker);
 }
 
-function isRouterCsrfProtection(value: Expression, router: VariableDeclaration, context: SecurityRuleContext) {
+function isRouterCsrfProtection(value: Expression, router: Node, context: SecurityRuleContext) {
   const hook = unwrapExpression(value);
   return (
     ts.isPropertyAccessExpression(hook) &&
@@ -463,12 +485,7 @@ function isRouterCsrfProtection(value: Expression, router: VariableDeclaration, 
   );
 }
 
-function mountedMiddleware(
-  call: CallExpression,
-  method: string,
-  router: VariableDeclaration,
-  context: SecurityRuleContext,
-): Mount[] {
+function mountedMiddleware(call: CallExpression, method: string, router: Node, context: SecurityRuleContext): Mount[] {
   const first = call.arguments[0];
   if (!first) return [];
   if (method === 'addHook') {
@@ -498,7 +515,7 @@ function mountedMiddleware(
   });
 }
 
-function fastifyHook(call: CallExpression, router: VariableDeclaration, context: SecurityRuleContext) {
+function fastifyHook(call: CallExpression, router: Node, context: SecurityRuleContext) {
   const options = call.arguments[1];
   if (!options || !ts.isObjectLiteralExpression(options)) return false;
   return ['onRequest', 'preHandler'].some((key) => {
@@ -506,31 +523,6 @@ function fastifyHook(call: CallExpression, router: VariableDeclaration, context:
     const hooks = hook && ts.isArrayLiteralExpression(hook) ? hook.elements : hook ? [hook] : [];
     return hooks.some((candidate) => isRouterCsrfProtection(candidate, router, context));
   });
-}
-
-// A leading rejection based on the handler's request parameter distinguishes a credential read
-// from merely issuing a response cookie. Other handler shapes keep contextual guidance.
-function guardsOnCookieIdentity(handler: Expression | undefined, context: SecurityRuleContext) {
-  if (!handler || !(ts.isArrowFunction(handler) || ts.isFunctionExpression(handler)) || !ts.isBlock(handler.body))
-    return false;
-  const request = handler.parameters[0];
-  const guard = handler.body.statements[0];
-  if (!request || !ts.isIdentifier(request.name) || !guard || !ts.isIfStatement(guard)) return false;
-  const rejection = ts.isBlock(guard.thenStatement) ? guard.thenStatement.statements[0] : guard.thenStatement;
-  if (!rejection || !(ts.isReturnStatement(rejection) || ts.isThrowStatement(rejection))) return false;
-  const condition = unwrapExpression(guard.expression);
-  if (!ts.isPrefixUnaryExpression(condition) || condition.operator !== ts.SyntaxKind.ExclamationToken) return false;
-  const field = unwrapExpression(condition.operand);
-  if (!(ts.isPropertyAccessExpression(field) || ts.isElementAccessExpression(field))) return false;
-  const store = unwrapExpression(field.expression);
-  if (!ts.isPropertyAccessExpression(store) || !ts.isIdentifier(store.expression)) return false;
-  if (context.checker.getSymbolAtLocation(store.expression)?.valueDeclaration !== request) return false;
-  const name = staticMemberName(field) ?? '';
-  if (store.name.text === 'session') return /^(?:user|userId|account|accountId|passport)$/i.test(name);
-  return (
-    ['cookies', 'signedCookies'].includes(store.name.text) &&
-    /^(?:session(?:id)?|sid|auth(?:token)?|(?:access|refresh)[_-]?token|jwt)$/i.test(name)
-  );
 }
 
 // An inline handler without a `next` parameter cannot pass control to later middleware.
@@ -550,11 +542,7 @@ function endsChain(argument: Expression): boolean {
   return ts.isArrayLiteralExpression(value) ? value.elements.some(endsChain) : cannotContinueChain(value);
 }
 
-function checkRegistration(
-  call: CallExpression,
-  apps: Map<VariableDeclaration, Mount[]>,
-  context: SecurityRuleContext,
-) {
+function checkRegistration(call: CallExpression, apps: Map<Node, Mount[]>, context: SecurityRuleContext) {
   if (!ts.isPropertyAccessExpression(call.expression)) return;
   const method = call.expression.name.text;
   const mount = method === 'use' || method === 'register' || method === 'addHook';
@@ -588,14 +576,15 @@ function checkRegistration(
     return;
   if (
     call.arguments.slice(1).some((argument) => consumesCookieCredential(argument, context.checker)) ||
-    (kinds.has('cookie') && guardsOnCookieIdentity(call.arguments.at(-1), context))
+    (kinds.has('cookie') && guardsOnCookieIdentity(call.arguments.at(-1), context.checker))
   ) {
     context.report(
       call,
       'express-cookie-auth-missing-csrf',
       'This state-changing route can use an incoming cookie credential or session identity. Check for CSRF protection before the handler changes state.',
       // A router with no recognized mount may be protected by the app that mounts it.
-      kinds.size === 0 && (customMiddleware || !parentCookieScope(app, path.text, context))
+      kinds.size === 0 &&
+        (customMiddleware || !ts.isVariableDeclaration(app) || !parentCookieScope(app, path.text, context))
         ? 'A parent app, gateway or custom middleware may verify requests before this route.'
         : undefined,
     );
@@ -614,7 +603,7 @@ export function checkExpressCookieAuthCsrf(sourceFile: SourceFile, context: Secu
   // Only a previous registration in the same block establishes a known middleware chain.
   function visit(scope: Node): void {
     if (ts.isSourceFile(scope) || ts.isBlock(scope)) {
-      const apps = new Map<VariableDeclaration, Mount[]>();
+      const apps = new Map<Node, Mount[]>();
       for (const statement of scope.statements) {
         if (!ts.isExpressionStatement(statement)) continue;
         const expression = unwrapExpression(statement.expression);

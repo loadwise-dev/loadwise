@@ -872,3 +872,50 @@ test('fixed redirect values and destination-neutral fetch options keep query-onl
     ],
   );
 });
+
+test('express-cookie-auth-missing-csrf: follows ReturnType<typeof express> app params and asyncHandler factory handlers', () => {
+  const source = [
+    "import express from 'express';",
+    "import cookieParser from 'cookie-parser';",
+    "import csurf from 'csurf';",
+    'declare const authenticatedUsers: { get(token?: string): { data: { id: number } } | undefined };',
+    'const asyncHandler = (fn: (req: any, res: any, next: any) => any) => (req: any, res: any, next: any) => {',
+    '  void Promise.resolve(fn(req, res, next)).catch(next);',
+    '};',
+    'function updateUserProfile() {',
+    '  return async (req: any, res: any, next: any) => {',
+    '    const loggedInUser = authenticatedUsers.get(req.cookies.token);',
+    '    if (!loggedInUser) {',
+    "      next(new Error('Blocked'));",
+    '      return;',
+    '    }',
+    "    res.send('ok');",
+    '  };',
+    '}',
+    'function bearerOnly() {',
+    '  return async (req: any, res: any) => {',
+    '    const auth = req.headers.authorization;',
+    '    if (!auth) return res.sendStatus(401);',
+    "    res.send('ok');",
+    '  };',
+    '}',
+    'function configureApp(app: ReturnType<typeof express>) {',
+    "  app.use(cookieParser('secret'));",
+    "  app.post('/profile', asyncHandler(updateUserProfile()));",
+    "  app.post('/profile-csrf', csurf(), asyncHandler(updateUserProfile()));",
+    "  app.post('/bearer', asyncHandler(bearerOnly()));",
+    "  app.post('/persist', asyncHandler(persistOnly()));",
+    '}',
+    'declare const db: { insert(row: object): Promise<boolean> };',
+    'function persistOnly() {',
+    '  return async (req: any, res: any) => {',
+    '    const saved = await db.insert({ token: req.cookies.token });',
+    '    if (!saved) return res.sendStatus(500);',
+    "    res.send('ok');",
+    '  };',
+    '}',
+  ].join('\n');
+  const csrfFindings = scan(source, 'express-cookie-auth-missing-csrf');
+  const defaultLines = csrfFindings.filter((f) => !f.contextualReason).map((f) => f.line);
+  assert.deepEqual(defaultLines, [27]);
+});
