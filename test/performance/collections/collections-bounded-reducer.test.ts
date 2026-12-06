@@ -371,4 +371,24 @@ test('a reducer over a parameter is contextual when all callers in a sibling jsc
     false,
     'expected default finding when sibling jsconfig caller renames via CommonJS destructuring',
   );
+
+  const quotedRenameRoot = tempProject(context, {
+    'tsconfig.json': tsconfig,
+    'jsconfig.json': jsconfig,
+    'utils/cache-keys.ts': cacheKeys,
+    'endpoints/pages.js': pagesJs,
+    'endpoints/posts.js': [
+      "const { 'optionKeys': keysOf } = require('../utils/cache-keys');",
+      'export function browse(frame, names) { return keysOf(frame, names); }',
+    ].join('\n'),
+  });
+  const quotedRenameResult = scan({ project: [path.join(quotedRenameRoot, 'tsconfig.json')], files: [] });
+  assert.ok('findings' in quotedRenameResult);
+  const quotedRenameFinding = quotedRenameResult.findings.find(({ ruleId }) => ruleId === 'reduce-copy-accumulator');
+  assert.ok(quotedRenameFinding);
+  assert.equal(
+    Boolean(quotedRenameFinding.contextualReason),
+    false,
+    'expected default finding when a sibling jsconfig caller renames through a quoted destructuring key',
+  );
 });

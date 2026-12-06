@@ -504,11 +504,15 @@ function siblingMatchesForName(
   return byEntry;
 }
 
+interface CallerTarget {
+  declaration: NamedFunctionDeclaration;
+  declarationExported: boolean;
+  name: string;
+}
+
 function collectSiblingCallers(
   program: ProgramAdapter,
-  declaration: NamedFunctionDeclaration,
-  declarationExported: boolean,
-  name: string,
+  { declaration, declarationExported, name }: CallerTarget,
   byEntry: Map<SiblingConfigEntry, string[]>,
   candidates: CallExpression[],
 ): { calls: CallExpression[]; capped: boolean; unresolved: boolean } {
@@ -566,7 +570,7 @@ function searchCallers(
   }
   // Sibling programs come from the bundled compiler, whose syntax kinds differ from the native engine's.
   const sibResult = withSyntax(bundledTs, () =>
-    collectSiblingCallers(program, declaration, declarationExported, name, byEntry, candidates),
+    collectSiblingCallers(program, { declaration, declarationExported, name }, byEntry, candidates),
   );
   for (const call of sibResult.calls) siblingCalls.add(call);
   calls.push(...sibResult.calls);
@@ -595,7 +599,7 @@ function mayBeRenamed(declaration: NamedFunctionDeclaration, program: ProgramAda
   const escaped = escapeRegExp(name);
   const renamed = new RegExp(
     `(?<![\\w$])${escaped}\\s+as(?![\\w$])|export\\s+default\\s+${escaped}(?![\\w$])|` +
-      `\\{[^}]*(?<![\\w$])${escaped}\\s*:\\s*[A-Za-z_$][\\w$]*[^}]*\\}\\s*=\\s*require\\s*\\(|` +
+      `\\{[^}]*(?<![\\w$])['"]?${escaped}['"]?\\s*:\\s*[A-Za-z_$][\\w$]*[^}]*\\}\\s*=\\s*require\\s*\\(|` +
       `exports\\.[A-Za-z_$][\\w$]*\\s*=\\s*${escaped}(?![\\w$])|` +
       `module\\.exports\\s*=\\s*\\{[^}]*:\\s*${escaped}(?![\\w$])`,
   );
