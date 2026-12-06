@@ -49,6 +49,7 @@ const payloadAdapterOperations = new Set([
   ...payloadOperations,
   'findOne',
   'findDistinct',
+  'findGlobalVersions',
   'createGlobal',
   'createVersion',
   'createGlobalVersion',
@@ -69,12 +70,13 @@ const payloadAdapterOperations = new Set([
 const directoryPackageNames = new Map<string, string | null>();
 const MAX_MANIFEST_BYTES = 1 << 20;
 
-// An unreadable directory, like a missing manifest, proves no package identity.
-function manifestStats(manifestPath: string): fs.Stats | undefined {
+// A stat error (`false`) still ends the package lookup with no proven name, so an ancestor package
+// never claims a directory whose own boundary cannot be checked; `undefined` means no manifest.
+function manifestStats(manifestPath: string): fs.Stats | false | undefined {
   try {
     return fs.statSync(manifestPath, { throwIfNoEntry: false });
   } catch {
-    return undefined;
+    return false;
   }
 }
 
@@ -101,8 +103,8 @@ function sourcePackageName(file: SourceFile): string | undefined {
     visited.push(current);
     const manifestPath = path.join(current, 'package.json');
     const manifest = manifestStats(manifestPath);
-    if (manifest) {
-      const name = manifestName(manifestPath, manifest);
+    if (manifest !== undefined) {
+      const name = manifest ? manifestName(manifestPath, manifest) : undefined;
       for (const dir of visited) directoryPackageNames.set(dir, name ?? null);
       return name;
     }
