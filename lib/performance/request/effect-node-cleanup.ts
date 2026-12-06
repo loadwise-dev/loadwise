@@ -17,6 +17,25 @@ function isEffectHook(hook: Node): boolean {
   return ts.isIdentifier(callee) && (callee.text === 'useEffect' || callee.text === 'useLayoutEffect');
 }
 
+// Text equality only proves identity for property chains; a call such as `getLayer()` may return another object.
+function isPropertyChain(expression: Expression): boolean {
+  if (expression.kind === ts.SyntaxKind.ThisKeyword || ts.isIdentifier(expression)) return true;
+  return ts.isPropertyAccessExpression(expression) && isPropertyChain(ts.skipOuterExpressions(expression.expression));
+}
+
+// The cleanup selector must see the creation-time name, so the name has to be a literal or a const binding.
+function isStableName(nameExpr: Expression, checker: CheckerAdapter): boolean {
+  const name = ts.skipOuterExpressions(nameExpr);
+  if (ts.isStringLiteralLike(name)) return true;
+  if (!ts.isIdentifier(name)) return false;
+  const declaration = valueSymbol(name, checker)?.valueDeclaration;
+  return (
+    !!declaration &&
+    ts.isVariableDeclaration(declaration) &&
+    (declaration.parent.flags & ts.NodeFlags.BlockScoped) === ts.NodeFlags.Const
+  );
+}
+
 function sameReceiver(a: Expression, b: Expression, checker: CheckerAdapter): boolean {
   const left = ts.skipOuterExpressions(a);
   const right = ts.skipOuterExpressions(b);
@@ -25,7 +44,7 @@ function sameReceiver(a: Expression, b: Expression, checker: CheckerAdapter): bo
     const rs = valueSymbol(right, checker);
     return ls !== undefined && ls === rs;
   }
-  return left.getText() === right.getText();
+  return isPropertyChain(left) && left.getText() === right.getText();
 }
 
 function selectorMatchesName(selector: Expression, nameExpr: Expression, checker: CheckerAdapter): boolean {
@@ -106,9 +125,20 @@ function hasDestroyLoop(scope: Node, ctx: DestroyLoopContext, allowHelperHop: bo
     if (!ts.isIdentifier(loopVar)) return false;
     const loopVarSymbol = valueSymbol(loopVar, checker);
     if (!loopVarSymbol) return false;
-    return containsMatchingNode(node.statement, (inner) => {
-      if (!ts.isCallExpression(inner) || inner.arguments.length !== 0) return false;
-      const destroyCallee = ts.skipOuterExpressions(inner.expression);
+    // Every iteration must reach the destroy: it has to be a direct statement of a body that cannot skip ahead.
+    if (
+      containsMatchingNode(
+        node.statement,
+        (inner) => ts.isContinueStatement(inner) || ts.isBreakStatement(inner) || ts.isReturnStatement(inner),
+      )
+    )
+      return false;
+    const bodyStatements = ts.isBlock(node.statement) ? node.statement.statements : [node.statement];
+    return bodyStatements.some((statement) => {
+      if (!ts.isExpressionStatement(statement)) return false;
+      const destroyCall = ts.skipOuterExpressions(statement.expression);
+      if (!ts.isCallExpression(destroyCall) || destroyCall.arguments.length !== 0) return false;
+      const destroyCallee = ts.skipOuterExpressions(destroyCall.expression);
       return (
         ts.isPropertyAccessExpression(destroyCallee) &&
         destroyCallee.name.text === 'destroy' &&
@@ -155,23 +185,19 @@ export function hasEffectDestroyedFreshNodeCleanup(
     : ts.isShorthandPropertyAssignment(nameProp)
       ? nameProp.name
       : undefined;
-  if (!nameExpr) return false;
+  if (!nameExpr || !isStableName(nameExpr, checker)) return false;
   const enclosingBlock = decl.parent.parent?.parent;
   if (!enclosingBlock || !ts.isBlock(enclosingBlock)) return false;
   let containerExpr: Expression | undefined;
-  containsMatchingNode(
-    enclosingBlock,
-    (node) => {
-      if (!ts.isCallExpression(node) || node.arguments.length !== 1) return false;
-      const addCallee = ts.skipOuterExpressions(node.expression);
-      if (!ts.isPropertyAccessExpression(addCallee) || addCallee.name.text !== 'add') return false;
-      const arg = ts.skipOuterExpressions(node.arguments[0]);
-      if (!ts.isIdentifier(arg) || valueSymbol(arg, checker) !== receiverSymbol) return false;
-      containerExpr = addCallee.expression;
-      return true;
-    },
-    false,
-  );
+  containsMatchingNode(enclosingBlock, (node) => {
+    if (!ts.isCallExpression(node) || node.arguments.length !== 1) return false;
+    const addCallee = ts.skipOuterExpressions(node.expression);
+    if (!ts.isPropertyAccessExpression(addCallee) || addCallee.name.text !== 'add') return false;
+    const arg = ts.skipOuterExpressions(node.arguments[0]);
+    if (!ts.isIdentifier(arg) || valueSymbol(arg, checker) !== receiverSymbol) return false;
+    containerExpr = addCallee.expression;
+    return true;
+  });
   if (!containerExpr) return false;
   const cleanupFn = findCleanupCallback(hook, decl);
   if (!cleanupFn) return false;
@@ -196,7 +222,7 @@ function storesAliasBefore(registration: CallExpression, targetText: string): bo
     .some((candidate) => ts.isExpressionStatement(candidate) && isAliasAssignment(candidate.expression, targetText));
 }
 
-/** Recognizes `ref.value = el` stored before registration inside a lifecycle hook when every assignment in the hook targets the same emitter. */
+/** Recognizes `ref.value = el` stored before registration inside a lifecycle hook when every assignment in the enclosing composable targets the same emitter. */
 export function isStoredReceiverAlias(
   cleanupReceiver: Expression,
   regReceiver: Expression,
@@ -230,6 +256,7 @@ export function isStoredReceiverAlias(
     }
     ts.forEachChild(node, visit);
   };
-  visit(hook);
+  // Assignments elsewhere in the composable could swap the ref before the unmount cleanup reads it.
+  visit(ts.findAncestor(hook.parent, ts.isFunctionLike) ?? hook);
   return allMatch;
 }

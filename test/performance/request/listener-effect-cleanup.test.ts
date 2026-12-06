@@ -273,6 +273,23 @@ test('listener leak recognizes ref-stored emitter alias cleaned up in onBeforeUn
         }
       });
     }
+    export function useReplacedAlias(scrollerRef: { value: HTMLElement | null }, replacement: HTMLElement) {
+      const onScroll = () => {};
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll); // report
+      });
+      const swap = () => {
+        scrollerRef.value = replacement;
+      };
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+      return { swap };
+    }
     export function useMissingUnmount(scrollerRef: { value: HTMLElement | null }) {
       const onScroll = () => {};
       onMounted(async () => {
@@ -302,7 +319,13 @@ test('listener leak recognizes effect-owned fresh nodes destroyed in useEffect c
       find(selector: string): Circle[];
     }
     const ANCHOR_NAME = 'line-anchor';
-    export function useCleanAnchors(layer: Layer, otherLayer: Layer, endpoints: number[], sharedAnchor: Circle) {
+    export function useCleanAnchors(
+      layer: Layer,
+      otherLayer: Layer,
+      endpoints: number[],
+      sharedAnchor: Circle,
+      getLayer: () => Layer,
+    ) {
       useEffect(() => {
         const destroyAnchors = () => {
           for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
@@ -407,6 +430,57 @@ test('listener leak recognizes effect-owned fresh nodes destroyed in useEffect c
         return () => {
           for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
             const destroyLater = () => node.destroy();
+          }
+        };
+      });
+      useEffect(() => {
+        let anchorName = ANCHOR_NAME;
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: anchorName });
+          anchor.on('dragstart', () => {}); // report
+          layer.add(anchor);
+        }
+        anchorName = 'renamed';
+        return () => {
+          for (const node of layer.find(\`.\${anchorName}\`)) {
+            node.destroy();
+          }
+        };
+      });
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {}); // report
+          getLayer().add(anchor);
+        }
+        return () => {
+          for (const node of getLayer().find(\`.\${ANCHOR_NAME}\`)) {
+            node.destroy();
+          }
+        };
+      });
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {}); // report
+          const addLater = () => otherLayer.add(anchor);
+          layer.add(anchor);
+        }
+        return () => {
+          for (const node of otherLayer.find(\`.\${ANCHOR_NAME}\`)) {
+            node.destroy();
+          }
+        };
+      });
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {}); // report
+          layer.add(anchor);
+        }
+        return () => {
+          for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
+            if (endpoints.length > 1) node.destroy();
           }
         };
       });
