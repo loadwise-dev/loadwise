@@ -163,6 +163,31 @@ test('fixed probe lists and capped native array pipelines stay linear', () => {
   );
 });
 
+test('dotted path segment splits are bounded in repeated membership checks while other delimiters and mutated splits stay reported', () => {
+  const findings = lint(
+    [
+      'function filterFields(fields: string[], restricted: string[], csv: string, extra: string) {',
+      '  fields.forEach((field) => {',
+      '    const segments = field.split(".");',
+      '    restricted.some((name) => segments.includes(name));',
+      '  });',
+      '  const csvValues = csv.split(",");',
+      '  restricted.some((name) => csvValues.includes(name));',
+      '  const mutatedSegments = extra.split(".");',
+      '  mutatedSegments.push("tail");',
+      '  restricted.some((name) => mutatedSegments.includes(name));',
+      '}',
+    ].join('\n'),
+  );
+  assert.deepEqual(
+    findings.map(({ ruleId, line }) => [ruleId, line]),
+    [
+      ['array-repeated-membership', 7],
+      ['array-repeated-membership', 10],
+    ],
+  );
+});
+
 test('growing or escaped sources and custom slice implementations remain candidates', () => {
   const findings = lint(
     [

@@ -2,7 +2,7 @@ import { ts, isDefaultLibrary } from '../engine/compiler.js';
 import { isStandardArrayCall, standardInterface } from './repeated.js';
 import { clientHookContext, clientSourcePattern, isTestSource } from '../analysis/review-context.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
-import { allProjectCallers } from '../../shared/analysis/hot-path-graph.js';
+import { allProjectCallers, inspectCaller } from '../../shared/analysis/hot-path-graph.js';
 import {
   constantListLimit,
   constantTableLimit,
@@ -221,9 +221,12 @@ function hasShortListCallers(input: Node, checker: CheckerAdapter, program: Prog
   const callers = allProjectCallers(owner, program);
   return (
     !!callers?.length &&
-    callers.every(
-      (caller) =>
-        !caller.arguments.slice(0, index).some(ts.isSpreadElement) && isShortListArgument(caller.arguments[index]),
+    callers.every((caller) =>
+      inspectCaller(
+        caller,
+        (call) =>
+          !call.arguments.slice(0, index).some(ts.isSpreadElement) && isShortListArgument(call.arguments[index]),
+      ),
     )
   );
 }

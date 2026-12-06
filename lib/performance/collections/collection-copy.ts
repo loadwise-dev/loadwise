@@ -1,5 +1,6 @@
 import { ts } from '../engine/compiler.js';
 import { findRepeatOwner, isStandardArrayCall } from './repeated.js';
+import { isDotSplitCall } from './collection-bounds.js';
 import {
   arrays,
   externalBinding,
@@ -165,17 +166,6 @@ function exitsLoopImmediately(assignment: BinaryExpression, owner: RepeatOwner):
     }
   }
   return false;
-}
-
-function isDotSplitCall(expr: Expression): boolean {
-  return (
-    ts.isCallExpression(expr) &&
-    ts.isPropertyAccessExpression(expr.expression) &&
-    expr.expression.name.text === 'split' &&
-    expr.arguments.length === 1 &&
-    ts.isStringLiteralLike(expr.arguments[0]) &&
-    expr.arguments[0].text === '.'
-  );
 }
 
 function isDotSplitLoop(owner: RepeatOwner, checker: CheckerAdapter): boolean {

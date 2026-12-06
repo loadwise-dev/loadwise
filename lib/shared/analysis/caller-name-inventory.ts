@@ -1,6 +1,7 @@
 import type { SourceFile } from 'typescript';
 
-const CALL_NAME = /([A-Za-z_$][\w$]*)(?=\s*[(<])/g;
+// `name(`, `name<T>(` and the optional call `name?.(`.
+const CALL_NAME = /([A-Za-z_$][\w$]*)(?=\s*(?:\?\.\s*)?[(<])/g;
 let callNamesByFile: Map<string, { text: string; names: ReadonlySet<string> }> | undefined;
 
 export function withCallNameInventory<Result>(scan: () => Result): Result {
