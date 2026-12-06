@@ -16,7 +16,9 @@ const repoRoot = packageRoot;
 const cli = path.join(repoRoot, 'dist/bin/loadwise.js');
 const configFile = 'scripts/self-scan/loadwise.config.json';
 const baselineFile = 'scripts/self-scan/loadwise-baseline.json';
-const SCAN_TIMEOUT_MS = 180_000;
+// An uncached scan of the whole repository is the largest scan in the suite: about 90 s on an idle
+// macOS runner and 170 s under the stress workflow's load, so a 180 s bound cut off passing scans.
+const SCAN_TIMEOUT_MS = 300_000;
 
 function newFindings(report: Record<string, PillarSection>): string[] {
   return Object.entries(report).flatMap(([pillar, section]) =>
@@ -84,6 +86,7 @@ test(
         env: { ...process.env, LOADWISE_NO_CACHE: '1' },
       },
     );
+    assert.ifError(run.error);
     assert.notEqual(run.status, 2, `scan failed to run:\n${run.stderr}`);
     let report: Record<string, PillarSection>;
     try {

@@ -801,9 +801,11 @@ test('dismissing persists to .loadwise/dismissed.json, hides the diagnostic, and
   await until(() => client.diagnostics.get(uri)?.length === 4, 'restore all');
 });
 
+// Six real-CLI folder scans run one after another here, and under the stress workflow's load a
+// passing run took 116 s, so the whole test gets the sum of its four 60 s steps.
 test(
   'explicit rescan reloads external dismissals and rule settings in clients without file watchers',
-  { timeout: 120_000 },
+  { timeout: 240_000 },
   async (context) => {
     const base = temporaryBase();
     const source = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
