@@ -166,7 +166,8 @@ test(
 
 test(
   'watch ignores its redirected stdout while still reporting source saves',
-  { timeout: 3 * scanBudgetMs },
+  // Two scans plus a quiet period that outlasts the first scan.
+  { timeout: 4 * scanBudgetMs },
   async (context) => {
     const cleanups: (() => void)[] = [];
     const root = tempProject({ after: (cleanup) => cleanups.push(cleanup) }, { 'page.html': '<img src="photo.png">' });
