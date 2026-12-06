@@ -157,25 +157,50 @@ function checkRethrowWithoutCause(
   return finding;
 }
 
-// `{ ...error, stack: error.stack }` keeps the trace only when `stack` reads the stack of a spread
-// value, directly or through a const such as `const stack = error.stack`.
+// `{ ...error, stack: error.stack }` keeps the trace only when the final `stack` reads the stack
+// of a spread value, directly or through a const such as `const stack = error.stack`. Spread
+// sources must be plain references, so equal text means the same value, and with a checker their
+// type must declare `stack`.
 function preservesStackOnClonedObject(node: ObjectLiteralExpression, checker: CheckerAdapter | undefined): boolean {
   const spreadSources = new Set<string>();
-  for (const property of node.properties)
-    if (ts.isSpreadAssignment(property)) spreadSources.add(unwrapExpression(property.expression).getText());
-  return node.properties.some((property) => {
-    if (ts.isShorthandPropertyAssignment(property) && property.name.text === 'stack')
-      return readsSpreadStack(checker?.getShorthandAssignmentValueSymbol(property), spreadSources);
-    if (!ts.isPropertyAssignment(property) || staticPropertyName(property.name) !== 'stack') return false;
-    const value = unwrapExpression(property.initializer);
-    if (isSpreadStackRead(value, spreadSources)) return true;
-    return ts.isIdentifier(value) && readsSpreadStack(checker?.getSymbolAtLocation(value), spreadSources);
-  });
+  for (const property of node.properties) {
+    if (!ts.isSpreadAssignment(property)) continue;
+    const source = unwrapExpression(property.expression);
+    if (isPlainReference(source) && declaresStack(source, checker)) spreadSources.add(source.getText());
+  }
+  let preserved = false;
+  for (const property of node.properties) {
+    // A later spread may replace the copied stack.
+    if (ts.isSpreadAssignment(property)) preserved = false;
+    else if (ts.isShorthandPropertyAssignment(property) && property.name.text === 'stack')
+      preserved = readsSpreadStack(checker?.getShorthandAssignmentValueSymbol(property), spreadSources);
+    else if (ts.isPropertyAssignment(property) && staticPropertyName(property.name) === 'stack') {
+      const value = unwrapExpression(property.initializer);
+      preserved =
+        isSpreadStackRead(value, spreadSources) ||
+        (ts.isIdentifier(value) && readsSpreadStack(checker?.getSymbolAtLocation(value), spreadSources));
+    }
+  }
+  return preserved;
+}
+
+function isPlainReference(expression: Expression): boolean {
+  if (ts.isIdentifier(expression) || expression.kind === ts.SyntaxKind.ThisKeyword) return true;
+  return (
+    ts.isPropertyAccessExpression(expression) &&
+    !expression.questionDotToken &&
+    isPlainReference(unwrapExpression(expression.expression))
+  );
+}
+
+function declaresStack(source: Expression, checker: CheckerAdapter | undefined): boolean {
+  return !checker || checker.getPropertyOfType(checker.getTypeAtLocation(source), 'stack') !== undefined;
 }
 
 function isSpreadStackRead(value: Expression, spreadSources: Set<string>): boolean {
   return (
     (ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value)) &&
+    !value.questionDotToken &&
     staticMemberName(value) === 'stack' &&
     spreadSources.has(unwrapExpression(value.expression).getText())
   );
@@ -326,33 +351,39 @@ function isProcessExit(node: Node, checker: CheckerAdapter | undefined): boolean
   );
 }
 
-function isProcessExitCodeFailure(node: Node, checker: CheckerAdapter | undefined): boolean {
-  if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return false;
+// The exit status a `process.exitCode` assignment leaves: `failure` only for a literal non-zero
+// code, so an unknown value never suppresses a finding. `||=` keeps a non-zero code that is set.
+function processExitCodeAssignment(node: Node, checker: CheckerAdapter | undefined): 'failure' | 'other' | undefined {
+  if (!ts.isBinaryExpression(node)) return;
+  const operator = node.operatorToken.kind;
+  if (operator !== ts.SyntaxKind.EqualsToken && operator !== ts.SyntaxKind.BarBarEqualsToken) return;
   const target = unwrapExpression(node.left);
   if (
     !(ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target)) ||
     staticMemberName(target) !== 'exitCode' ||
     !isProcess(unwrapExpression(target.expression), checker)
   ) {
-    return false;
+    return;
   }
-  // Zero in any spelling, and the values that clear the code, leave the exit status successful.
-  const value = unwrapExpression(node.right);
-  return !(
-    (ts.isNumericLiteral(value) && Number(value.text.replaceAll('_', '')) === 0) ||
-    value.kind === ts.SyntaxKind.NullKeyword ||
-    ts.isVoidExpression(value) ||
-    (ts.isIdentifier(value) && isGlobalNamed(value, 'undefined', checker))
-  );
+  let value = unwrapExpression(node.right);
+  if (
+    ts.isPrefixUnaryExpression(value) &&
+    (value.operator === ts.SyntaxKind.MinusToken || value.operator === ts.SyntaxKind.PlusToken)
+  )
+    value = unwrapExpression(value.operand);
+  return ts.isNumericLiteral(value) && Number(value.text.replaceAll('_', '')) !== 0 ? 'failure' : 'other';
 }
 
+// The last exit-code assignment in source order decides, so a later reset to zero counts.
 function exitsOrThrows(block: Block, checker: CheckerAdapter | undefined): boolean {
   let exits = false;
+  let exitCodeFailure = false;
   ownNodes(block, (node: Node) => {
-    if (ts.isThrowStatement(node) || isProcessExit(node, checker) || isProcessExitCodeFailure(node, checker))
-      exits = true;
+    if (ts.isThrowStatement(node) || isProcessExit(node, checker)) exits = true;
+    const assignment = processExitCodeAssignment(node, checker);
+    if (assignment) exitCodeFailure = assignment === 'failure';
   });
-  return exits;
+  return exits || exitCodeFailure;
 }
 
 // A nested catch that reuses the name declares its own binding, so its references are not the outer error.

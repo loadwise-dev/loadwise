@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A `catch (err)` block that reads `err` only as `err.message` inside a `console` or logger `error`/`fatal` call, and neither rethrows nor exits, loses the stack and any `cause`. Log the error object itself. A block that also reads `err.code`, `err.stack` or passes `err` on is skipped.
+A `catch (err)` block that reads `err` only as `err.message` inside a `console` or logger `error`/`fatal` call, and neither rethrows nor exits, loses the stack and any `cause`. Setting `process.exitCode` to a literal non-zero code as the last exit-code assignment counts as exiting. Log the error object itself. A block that also reads `err.code`, `err.stack` or passes `err` on is skipped.
 
 ## Configuration
 

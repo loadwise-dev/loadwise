@@ -671,13 +671,17 @@ test('error-logged-without-stack recognises non-zero process.exitCode assignment
   const imported = `import proc from 'node:process';
 try { work(); } catch (err) { console.error(err.message); proc.exitCode = 1; }`;
   assert.deepEqual(errorRules(imported), []);
-  for (const cleared of ['0', '0x0', '0_0', 'undefined', 'void 0', 'null']) {
+  for (const cleared of ['0', '0x0', '0_0', '-0', 'undefined', 'void 0', 'null', 'code', '1; process.exitCode = 0']) {
     assert.deepEqual(
       errorRules(`try { work(); } catch (err) { console.error(err.message); process.exitCode = ${cleared}; }`),
       logged,
       cleared,
     );
   }
+  assert.deepEqual(
+    errorRules('try { work(); } catch (err) { console.error(err.message); process.exitCode ||= 1; }'),
+    [],
+  );
   assert.deepEqual(
     errorRules('try { work(); } catch (err) { console.error(err.message); worker.exitCode = 1; }'),
     logged,
@@ -702,4 +706,12 @@ test('throw-non-error accepts cloned error objects that preserve stack', () => {
   assert.deepEqual(errorRules(`${prefix}\nthrow { ...error };`), ['throw-non-error']);
   assert.deepEqual(errorRules(`${prefix}\nthrow { message: error.message };`), ['throw-non-error']);
   assert.deepEqual(errorRules(`${prefix}\nthrow { ...error, stack: undefined };`), ['throw-non-error']);
+  const overwritten = [
+    `${prefix}\nthrow { ...error, stack: error.stack, stack: '' };`,
+    `${prefix}\ndeclare const extra: object;\nthrow { ...error, stack: error.stack, ...extra };`,
+    'declare function make(): Error;\nthrow { ...make(), stack: make().stack };',
+    'declare const record: { message: string };\nthrow { ...record, stack: (record as any).stack };',
+    `declare const maybe: Error | undefined;\nthrow { ...maybe, stack: maybe?.stack };`,
+  ];
+  for (const source of overwritten) assert.deepEqual(errorRules(source), ['throw-non-error'], source);
 });
