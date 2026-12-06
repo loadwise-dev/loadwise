@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as bundledTs from 'typescript';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts, withSyntax } from '../../performance/engine/compiler.js';
 import { isRequestHandler } from '../../performance/request/request-handlers.js';
 import { isTestSource, isSeedSource } from '../../performance/analysis/review-context.js';
 import { callerNames } from './caller-name-inventory.js';
@@ -62,6 +62,9 @@ const nodeRanks = new WeakMap<Node, HotPath>();
 const callSitesByFile = new WeakMap<SourceFile, Map<string, CallExpression[]>>();
 const callerIndexes = new WeakMap<ProgramAdapter, Map<string, SourceFile[]>>();
 const callersCache = new WeakMap<ProgramAdapter, WeakMap<SignatureDeclaration, CallerSearch>>();
+const crossConfigCallersCache = new WeakMap<ProgramAdapter, WeakMap<SignatureDeclaration, CallerSearch>>();
+// Calls found in sibling programs, which the bundled compiler parsed whatever engine the scan runs on.
+const siblingCalls = new WeakSet<CallExpression>();
 const siblingConfigsCache = new WeakMap<ProgramAdapter, SiblingConfigEntry[]>();
 const siblingProgramsCache = new WeakMap<ProgramAdapter, Map<string, bundledTs.Program>>();
 
@@ -258,6 +261,7 @@ function resolveRequirePath(fromFile: string, specifier: string): string | undef
 function matchesCommonJsRequire(
   nameNode: MemberName,
   declaration: NamedFunctionDeclaration,
+  declarationExported: boolean,
   checker: CheckerAdapter,
 ): boolean {
   const symbol = checker.getSymbolAtLocation(nameNode);
@@ -285,7 +289,7 @@ function matchesCommonJsRequire(
   ) {
     return true;
   }
-  if (binding.propertyName || !isExportedDeclaration(declaration)) return false;
+  if (binding.propertyName || !declarationExported) return false;
   const resolved = resolveRequirePath(nameNode.getSourceFile().fileName, init.arguments[0].text);
   return Boolean(resolved && fileKey(resolved) === fileKey(declaration.getSourceFile().fileName));
 }
@@ -293,6 +297,7 @@ function matchesCommonJsRequire(
 function callsDeclaration(
   call: CallExpression,
   declaration: NamedFunctionDeclaration,
+  declarationExported: boolean,
   checker: CheckerAdapter,
 ): boolean {
   const nameNode = calleeNameNode(call);
@@ -300,7 +305,7 @@ function callsDeclaration(
   let symbol = checker.getSymbolAtLocation(nameNode);
   if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
   if (symbol?.declarations?.some((candidate) => sameDeclaration(candidate, declaration))) return true;
-  return matchesCommonJsRequire(nameNode, declaration, checker);
+  return matchesCommonJsRequire(nameNode, declaration, declarationExported, checker);
 }
 
 function hasWorkspaceMarker(dir: string): boolean {
@@ -315,11 +320,21 @@ function hasWorkspaceMarker(dir: string): boolean {
   }
 }
 
+function findGitRoot(startDir: string): string | undefined {
+  for (let current = path.resolve(startDir); ; current = path.dirname(current)) {
+    if (fs.existsSync(path.join(current, '.git'))) return current;
+    if (path.dirname(current) === current) return undefined;
+  }
+}
+
+// Probes stop at the Git top level: the scan cache keys only the repository, and a source or config read above
+// it keeps the report from being stored.
 function findRepoRoot(startDir: string): string {
+  const gitRoot = findGitRoot(startDir);
+  if (gitRoot) return gitRoot;
   let current = path.resolve(startDir);
   let fallback = current;
   while (true) {
-    if (fs.existsSync(path.join(current, '.git'))) return current;
     if (hasWorkspaceMarker(current)) fallback = current;
     const parent = path.dirname(current);
     if (parent === current) return fallback;
@@ -333,12 +348,13 @@ function findConfigDir(program: ProgramAdapter, declaration?: NamedFunctionDecla
   const startFile = declaration?.getSourceFile().fileName ?? projectSources(program)[0]?.fileName;
   if (!startFile || !fs.existsSync(startFile)) return undefined;
   let current = path.dirname(path.resolve(startFile));
+  const gitRoot = findGitRoot(current);
   while (true) {
     if (fs.existsSync(path.join(current, 'tsconfig.json')) || fs.existsSync(path.join(current, 'jsconfig.json'))) {
       return current;
     }
     const parent = path.dirname(current);
-    if (parent === current) return undefined;
+    if (parent === current || current === gitRoot) return undefined;
     current = parent;
   }
 }
@@ -435,16 +451,19 @@ interface CallerSearch {
   complete: boolean;
 }
 
-function findCallers(functionNode: SignatureDeclaration, program: ProgramAdapter): CallerSearch {
-  let byFunction = callersCache.get(program);
+// Hot-path ranking runs for every finding, so only the caller-count check opts into the sibling-config search,
+// which walks the repository and can build further programs.
+function findCallers(functionNode: SignatureDeclaration, program: ProgramAdapter, crossConfig = false): CallerSearch {
+  const cache = crossConfig ? crossConfigCallersCache : callersCache;
+  let byFunction = cache.get(program);
   if (byFunction) {
     const cached = byFunction.get(functionNode);
     if (cached) return cached;
   } else {
     byFunction = new WeakMap();
-    callersCache.set(program, byFunction);
+    cache.set(program, byFunction);
   }
-  const search = searchCallers(functionNode, program);
+  const search = searchCallers(functionNode, program, crossConfig);
   byFunction.set(functionNode, search);
   return search;
 }
@@ -488,6 +507,7 @@ function siblingMatchesForName(
 function collectSiblingCallers(
   program: ProgramAdapter,
   declaration: NamedFunctionDeclaration,
+  declarationExported: boolean,
   name: string,
   byEntry: Map<SiblingConfigEntry, string[]>,
   candidates: CallExpression[],
@@ -506,20 +526,28 @@ function collectSiblingCallers(
     const sibResult = collectCallSitesFromFiles(sibSources, name, candidates, sibChecker);
     if (sibResult.capped) capped = true;
     if (sibResult.unresolved) unresolved = true;
-    calls.push(...sibResult.calls.filter((call) => callsDeclaration(call, declaration, sibChecker)));
+    calls.push(
+      ...sibResult.calls.filter((call) => callsDeclaration(call, declaration, declarationExported, sibChecker)),
+    );
     if (capped) break;
   }
   return { calls, capped, unresolved };
 }
 
-function searchCallers(functionNode: SignatureDeclaration, program: ProgramAdapter): CallerSearch {
+function searchCallers(
+  functionNode: SignatureDeclaration,
+  program: ProgramAdapter,
+  crossConfig: boolean,
+): CallerSearch {
   const declaration = declarationOf(functionNode);
   if (!declaration) return { calls: [], complete: false };
   const nameNode = declaration.name;
   const name = nameNode && 'text' in nameNode ? nameNode.text : undefined;
   if (name === undefined) return { calls: [], complete: false };
   const inProgramFiles = callerIndex(program).get(name) ?? [];
-  const byEntry = siblingMatchesForName(program, declaration, name);
+  const byEntry = crossConfig
+    ? siblingMatchesForName(program, declaration, name)
+    : new Map<SiblingConfigEntry, string[]>();
   let siblingCount = 0;
   for (const list of byEntry.values()) siblingCount += list.length;
   const totalFiles = inProgramFiles.length + siblingCount;
@@ -528,12 +556,19 @@ function searchCallers(functionNode: SignatureDeclaration, program: ProgramAdapt
 
   const candidates: CallExpression[] = [];
   const mainChecker = program.getTypeChecker();
+  const declarationExported = isExportedDeclaration(declaration);
   const mainResult = collectCallSitesFromFiles(inProgramFiles, name, candidates, mainChecker);
-  const calls = mainResult.calls.filter((call) => callsDeclaration(call, declaration, mainChecker));
+  const calls = mainResult.calls.filter((call) =>
+    callsDeclaration(call, declaration, declarationExported, mainChecker),
+  );
   if (mainResult.capped || byEntry.size === 0) {
     return { calls, complete: !mainResult.capped && !mainResult.unresolved };
   }
-  const sibResult = collectSiblingCallers(program, declaration, name, byEntry, candidates);
+  // Sibling programs come from the bundled compiler, whose syntax kinds differ from the native engine's.
+  const sibResult = withSyntax(bundledTs, () =>
+    collectSiblingCallers(program, declaration, declarationExported, name, byEntry, candidates),
+  );
+  for (const call of sibResult.calls) siblingCalls.add(call);
   calls.push(...sibResult.calls);
   return { calls, complete: !sibResult.capped && !mainResult.unresolved && !sibResult.unresolved };
 }
@@ -574,10 +609,15 @@ function mayBeRenamed(declaration: NamedFunctionDeclaration, program: ProgramAda
 // for all of them: a common name, too many call sites, a same-named call the checker cannot resolve,
 // or a rename that hides calls. References that are not calls (a function passed as a callback) are not seen.
 function allProjectCallers(functionNode: SignatureDeclaration, program: ProgramAdapter): CallExpression[] | undefined {
-  const search = findCallers(functionNode, program);
+  const search = findCallers(functionNode, program, true);
   const declaration = declarationOf(functionNode);
   if (!search.complete || !declaration || mayBeRenamed(declaration, program)) return;
   return search.calls;
+}
+
+// Runs `inspect` under the syntax that parsed `call`, so a caller from a sibling program is read with bundled kinds.
+function inspectCaller<Result>(call: CallExpression, inspect: (call: CallExpression) => Result): Result {
+  return siblingCalls.has(call) ? withSyntax(bundledTs, () => inspect(call)) : inspect(call);
 }
 
 // Request when a project function is called, within a few hops, from a request handler; otherwise
@@ -634,4 +674,4 @@ function hotPathOf(node: Node, program: ProgramAdapter): HotPath {
   }
 }
 
-export { allProjectCallers, hotPathOf };
+export { allProjectCallers, hotPathOf, inspectCaller };
