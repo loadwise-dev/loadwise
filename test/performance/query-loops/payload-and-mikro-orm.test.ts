@@ -142,7 +142,7 @@ test('orm-query-in-loop: MikroORM SqlEntityManager via getActiveManager<SqlEntit
   const source = `
     import { SqlEntityManager } from '@medusajs/framework/mikro-orm/postgresql';
     class BaseRepo {
-      getActiveManager<T>(_ctx: object): any { return {}; }
+      getActiveManager<T>(_ctx: object): T { return {} as T; }
     }
     export class CategoryRepo extends BaseRepo {
       async softDelete(ids: string[], chunks: string[][], ctx: object) {
@@ -251,4 +251,6 @@ test('orm-query-in-loop: a generic factory whose return type is not its MikroORM
     }
   `;
   assert.equal(rule(lint(source), 'orm-query-in-loop').length, 0);
+  const untyped = source.replace('createRegistry<T>(): Registry<T>', 'createRegistry<T>(): any');
+  assert.equal(rule(lint(untyped), 'orm-query-in-loop').length, 0);
 });

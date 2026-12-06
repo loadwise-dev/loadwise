@@ -92,13 +92,13 @@ function enclosingClass(node: Node): ClassLikeDeclaration | undefined {
   }
 }
 
-// `getActiveManager<SqlEntityManager>(ctx)` returns the manager its type argument names; a
-// `createList<EntityManager>()` declared to return `List<T>` does not.
+// `getActiveManager<SqlEntityManager>(ctx)` declared to return its type parameter returns the
+// manager its type argument names; an unresolved, unannotated, `any` or `List<T>` return proves
+// nothing.
 function returnsTypeArgument(call: CallExpression, checker: CheckerAdapter): boolean {
   const declaration = checker.getResolvedSignature(call)?.declaration;
-  if (!declaration || !ts.isFunctionLike(declaration) || !declaration.type) return true;
+  if (!declaration || !ts.isFunctionLike(declaration) || !declaration.type) return false;
   const returned = declaration.type;
-  if (returned.kind === ts.SyntaxKind.AnyKeyword || returned.kind === ts.SyntaxKind.UnknownKeyword) return true;
   const typeParameter = declaration.typeParameters?.[0];
   return (
     !!typeParameter &&

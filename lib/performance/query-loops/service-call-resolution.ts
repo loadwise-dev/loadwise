@@ -67,6 +67,18 @@ const payloadAdapterOperations = new Set([
 ]);
 
 const directoryPackageNames = new Map<string, string | null>();
+const MAX_MANIFEST_BYTES = 1 << 20;
+
+function manifestName(manifestPath: string, manifest: fs.Stats): string | undefined {
+  // A device or oversized file behind a scanned package.json must not stall the analysis.
+  if (!manifest.isFile() || manifest.size > MAX_MANIFEST_BYTES) return;
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    if (parsed && typeof parsed === 'object' && 'name' in parsed && typeof parsed.name === 'string') return parsed.name;
+  } catch {
+    // Malformed manifest cannot prove package identity.
+  }
+}
 
 function sourcePackageName(file: SourceFile): string | undefined {
   let current = path.dirname(path.resolve(file.fileName));
@@ -79,16 +91,9 @@ function sourcePackageName(file: SourceFile): string | undefined {
     }
     visited.push(current);
     const manifestPath = path.join(current, 'package.json');
-    if (fs.existsSync(manifestPath)) {
-      let name: string | undefined;
-      try {
-        const parsed: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-        if (parsed && typeof parsed === 'object' && 'name' in parsed && typeof parsed.name === 'string') {
-          name = parsed.name;
-        }
-      } catch {
-        // Malformed manifest cannot prove package identity.
-      }
+    const manifest = fs.statSync(manifestPath, { throwIfNoEntry: false });
+    if (manifest) {
+      const name = manifestName(manifestPath, manifest);
       for (const dir of visited) directoryPackageNames.set(dir, name ?? null);
       return name;
     }
