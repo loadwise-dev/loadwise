@@ -6,6 +6,29 @@ const maxCleanupRounds = 5;
 const inventorySettleMs = 100;
 const gitLauncherDirectories = new Set(['cmd', 'bin']);
 const gitPlatformDirectories = new Set(['mingw64', 'mingw32', 'clangarm64']);
+const processQueryLimitedInformation = '0x1000';
+// Long-path aware Windows allows paths of up to 32,767 characters.
+const imagePathCapacity = 32_767;
+
+// Win32_Process leaves ExecutablePath empty until a new process has run its loader. MSYS2 creates its children
+// suspended, so a child whose parent is stopped before resuming it never gets one; the kernel still knows its image.
+// The P/Invoke declarations are emitted at run time because Add-Type would start a compiler.
+const imagePathLookup = [
+  "$builder = [AppDomain]::CurrentDomain.DefineDynamicAssembly([Reflection.AssemblyName]'LoadwiseCleanup', 'Run').DefineDynamicModule('LoadwiseCleanup').DefineType('LoadwiseCleanup', 'Public, Class')",
+  "$builder.DefinePInvokeMethod('OpenProcess', 'kernel32.dll', 'Public, Static, PinvokeImpl', 'Standard', [IntPtr], [Type[]]@([UInt32], [bool], [UInt32]), 'Winapi', 'Unicode').SetImplementationFlags('PreserveSig')",
+  "$builder.DefinePInvokeMethod('CloseHandle', 'kernel32.dll', 'Public, Static, PinvokeImpl', 'Standard', [bool], [Type[]]@([IntPtr]), 'Winapi', 'Unicode').SetImplementationFlags('PreserveSig')",
+  "$builder.DefinePInvokeMethod('QueryFullProcessImageNameW', 'kernel32.dll', 'Public, Static, PinvokeImpl', 'Standard', [bool], [Type[]]@([IntPtr], [UInt32], [Text.StringBuilder], [UInt32].MakeByRefType()), 'Winapi', 'Unicode').SetImplementationFlags('PreserveSig')",
+  '$native = $builder.CreateType()',
+  'function ImagePath($process) {',
+  '  if ($process.ExecutablePath) { return $process.ExecutablePath }',
+  `  $handle = $native::OpenProcess(${processQueryLimitedInformation}, $false, [UInt32]$process.ProcessId)`,
+  '  if ($handle -eq [IntPtr]::Zero) { return $null }',
+  '  try {',
+  `    $name = New-Object Text.StringBuilder ${imagePathCapacity}; [UInt32]$size = $name.Capacity`,
+  '    if ($native::QueryFullProcessImageNameW($handle, 0, $name, [ref]$size)) { return $name.ToString() }',
+  '  } finally { $null = $native::CloseHandle($handle) }',
+  '}',
+];
 
 function normalizeForComparison(filePath: string): string {
   return path.win32.normalize(filePath).replace(/\\+$/, '').toLowerCase();
@@ -28,9 +51,10 @@ function buildCleanupScript(leaderPid: number, startedAt: Date, endedAt: Date, g
     `$root = '${rootPrefix.replaceAll("'", "''")}'`,
     `$leader = ${leaderPid}; $endedAt = [datetime]'${endedAt.toISOString()}'`,
     `$known = @{ $leader = [datetime]'${startedAt.toISOString()}' }; $ended = @{ $leader = $endedAt }`,
+    ...imagePathLookup,
     '$quietRound = $false',
     `for ($round = 0; $round -lt ${maxCleanupRounds}; $round++) {`,
-    "  $all = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,ExecutablePath | Where-Object { $_.CreationDate -ge $known[$leader] -and $_.ExecutablePath -and $_.ExecutablePath.Replace('/', '\\').ToLowerInvariant().StartsWith($root) })",
+    "  $all = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,ExecutablePath | Where-Object { $_.CreationDate -ge $known[$leader] -and ($executable = ImagePath $_) -and $executable.Replace('/', '\\').ToLowerInvariant().StartsWith($root) })",
     '  $found = @()',
     '  do {',
     '    $added = $false',
