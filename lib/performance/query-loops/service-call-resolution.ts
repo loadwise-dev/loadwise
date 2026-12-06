@@ -69,6 +69,15 @@ const payloadAdapterOperations = new Set([
 const directoryPackageNames = new Map<string, string | null>();
 const MAX_MANIFEST_BYTES = 1 << 20;
 
+// An unreadable directory, like a missing manifest, proves no package identity.
+function manifestStats(manifestPath: string): fs.Stats | undefined {
+  try {
+    return fs.statSync(manifestPath, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
+}
+
 function manifestName(manifestPath: string, manifest: fs.Stats): string | undefined {
   // A device or oversized file behind a scanned package.json must not stall the analysis.
   if (!manifest.isFile() || manifest.size > MAX_MANIFEST_BYTES) return;
@@ -91,7 +100,7 @@ function sourcePackageName(file: SourceFile): string | undefined {
     }
     visited.push(current);
     const manifestPath = path.join(current, 'package.json');
-    const manifest = fs.statSync(manifestPath, { throwIfNoEntry: false });
+    const manifest = manifestStats(manifestPath);
     if (manifest) {
       const name = manifestName(manifestPath, manifest);
       for (const dir of visited) directoryPackageNames.set(dir, name ?? null);
