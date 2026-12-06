@@ -678,13 +678,19 @@ try { work(); } catch (err) { console.error(err.message); proc.exitCode = 1; }`;
       cleared,
     );
   }
-  for (const exit of ['process.exitCode ||= 1;', 'process.exitCode = 1; process.exitCode ||= 0;']) {
+  for (const exit of [
+    'process.exitCode ||= 1;',
+    'process.exitCode = 1; process.exitCode ||= 0;',
+    '(process.exitCode = 1);',
+    'process.exitCode = 1; if (process.exitCode === 1) work();',
+  ]) {
     assert.deepEqual(errorRules(`try { work(); } catch (err) { console.error(err.message); ${exit} }`), [], exit);
   }
   for (const exit of [
     'if (retry) process.exitCode = 1;',
     'process.exitCode = 1; if (retry) process.exitCode = 0;',
     'process.exitCode = 1; process.exitCode &&= 0;',
+    'process.exitCode = 1; process.exitCode--;',
   ]) {
     assert.deepEqual(errorRules(`try { work(); } catch (err) { console.error(err.message); ${exit} }`), logged, exit);
   }

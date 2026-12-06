@@ -10,6 +10,7 @@ import { planThrownString, throwStringPlan } from './throw-string-plan.js';
 import type { ThrowStringFinding } from './throw-string-plan.js';
 import {
   isUnshadowedGlobal,
+  outermostExpression,
   resolveImportedBinding,
   staticMemberName,
   staticPropertyName,
@@ -363,18 +364,22 @@ function nextExitCodeFailure(
   failure: boolean,
   checker: CheckerAdapter | undefined,
 ): boolean | undefined {
-  if (!ts.isBinaryExpression(node)) return;
-  const target = unwrapExpression(node.left);
   if (
-    !(ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target)) ||
-    staticMemberName(target) !== 'exitCode' ||
-    !isProcess(unwrapExpression(target.expression), checker)
+    !(ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) ||
+    staticMemberName(node) !== 'exitCode' ||
+    !isProcess(unwrapExpression(node.expression), checker)
   ) {
     return;
   }
-  const unconditional = ts.isExpressionStatement(node.parent) && node.parent.parent === block;
-  const sets = unconditional && isNonZeroLiteral(node.right);
-  switch (node.operatorToken.kind) {
+  const target = outermostExpression(node);
+  if (!ts.isAssignmentTarget(target)) return;
+  // `++`, `--`, destructuring and other writes leave an unknown code.
+  const assignment = target.parent;
+  if (!ts.isBinaryExpression(assignment)) return false;
+  const statement = outermostExpression(assignment).parent;
+  const unconditional = ts.isExpressionStatement(statement) && statement.parent === block;
+  const sets = unconditional && isNonZeroLiteral(assignment.right);
+  switch (assignment.operatorToken.kind) {
     case ts.SyntaxKind.EqualsToken:
       return sets;
     // `||=` and `??=` never replace a non-zero code; `&&=` replaces only a non-zero one.
