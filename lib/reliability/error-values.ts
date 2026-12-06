@@ -187,7 +187,7 @@ function readsSpreadStack(symbol: SymbolAdapter | undefined, spreadSources: Set<
     !!declaration &&
     ts.isVariableDeclaration(declaration) &&
     !!declaration.initializer &&
-    (ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) !== 0 &&
+    (declaration.parent.flags & ts.NodeFlags.Const) !== 0 &&
     isSpreadStackRead(unwrapExpression(declaration.initializer), spreadSources)
   );
 }
