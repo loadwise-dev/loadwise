@@ -90,6 +90,29 @@ function resolveRelativeImport(
   return undefined;
 }
 
+function loadAliasCompilerOptions(root: string): ts.CompilerOptions | undefined {
+  const configPath = path.join(root, 'tsconfig.json');
+  if (!fs.existsSync(configPath)) return undefined;
+  const { config, error } = ts.readConfigFile(configPath, ts.sys.readFile);
+  if (error) return undefined;
+  const { options } = ts.parseJsonConfigFileContent(config, ts.sys, root);
+  return options.paths || options.baseUrl ? options : undefined;
+}
+
+// Path aliases such as `@server/...` hide real callers; missing one would misclassify a server helper as CLI-only.
+function resolveAliasImport(
+  fromFile: string,
+  specifier: string,
+  knownFiles: ReadonlySet<string>,
+  aliasOptions: ts.CompilerOptions | undefined,
+): string | undefined {
+  if (!aliasOptions || specifier.startsWith('.')) return undefined;
+  const resolved = ts.resolveModuleName(specifier, fromFile, aliasOptions, ts.sys).resolvedModule;
+  if (!resolved || resolved.isExternalLibraryImport) return undefined;
+  const candidate = fileKey(resolved.resolvedFileName);
+  return knownFiles.has(candidate) ? candidate : undefined;
+}
+
 function isCliEntrypointSource(filePath: string, relativePath: string, text: string): boolean {
   if (CLI_PATH_PATTERN.test(relativePath)) return true;
   if (text.startsWith('#!') || /\bprocess\.argv\b/.test(text)) return true;
@@ -110,6 +133,7 @@ function buildPackageImportGraph(root: string): PackageImportGraph {
   const knownFiles = new Set(files.map(fileKey));
   const importersByTarget = new Map<string, string[]>();
   const cliEntrypoints = new Set<string>();
+  const aliasOptions = loadAliasCompilerOptions(root);
 
   for (const filePath of files) {
     let text: string;
@@ -124,7 +148,9 @@ function buildPackageImportGraph(root: string): PackageImportGraph {
 
     const { importedFiles } = ts.preProcessFile(text, true, true);
     for (const { fileName: specifier } of importedFiles) {
-      const targetKey = resolveRelativeImport(filePath, specifier, knownFiles);
+      const targetKey =
+        resolveRelativeImport(filePath, specifier, knownFiles) ??
+        resolveAliasImport(filePath, specifier, knownFiles, aliasOptions);
       if (targetKey && targetKey !== key) addImporterEdge(importersByTarget, targetKey, key);
     }
   }
@@ -164,11 +190,10 @@ function isCliOnlyReachableHelper(sourceFile: SourceFile): boolean {
     visited.add(key);
     if (cliEntrypoints.has(key)) continue;
     if (hops >= MAX_REACHABILITY_HOPS) return false;
-    const parentImporters = importersByTarget.get(key);
-    if (!parentImporters || parentImporters.length === 0) return false;
-    for (const parentKey of parentImporters) {
-      if (!visited.has(parentKey)) queue.push({ key: parentKey, hops: hops + 1 });
-    }
+    // An importer whose callers are all already visited sits on a cycle that proves nothing about CLI reachability.
+    const unvisitedParents = (importersByTarget.get(key) ?? []).filter((parentKey) => !visited.has(parentKey));
+    if (unvisitedParents.length === 0) return false;
+    for (const parentKey of unvisitedParents) queue.push({ key: parentKey, hops: hops + 1 });
   }
   return true;
 }

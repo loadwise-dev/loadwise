@@ -459,4 +459,23 @@ test('skips helper modules only reachable from CLI or script entrypoints, while 
 
   const orphanRoot = project(context, { name: 'api', dependencies: { express: '^4.0.0' } });
   assert.equal(check(orphanRoot, 'admin/make-json-backup.ts', backupHelper).length, 1);
+
+  const aliasRoot = project(context, { name: 'api', dependencies: { express: '^4.0.0' } });
+  writeSource(
+    aliasRoot,
+    'tsconfig.json',
+    JSON.stringify({ compilerOptions: { paths: { '@admin/*': ['./admin/*'] } } }),
+  );
+  writeSource(aliasRoot, 'admin/remove-organization.ts', cliCallerA);
+  writeSource(
+    aliasRoot,
+    'src/routes/export.ts',
+    "import { makeJsonBackup } from '@admin/make-json-backup';\nexport function exportData() { return makeJsonBackup('out.json', {}); }\n",
+  );
+  assert.equal(check(aliasRoot, 'admin/make-json-backup.ts', backupHelper).length, 1);
+
+  const cycleRoot = project(context, { name: 'api', dependencies: { express: '^4.0.0' } });
+  writeSource(cycleRoot, 'admin/a.ts', "import './make-json-backup';\nimport './b';\n");
+  writeSource(cycleRoot, 'admin/b.ts', "import './a';\n");
+  assert.equal(check(cycleRoot, 'admin/make-json-backup.ts', backupHelper).length, 1);
 });
