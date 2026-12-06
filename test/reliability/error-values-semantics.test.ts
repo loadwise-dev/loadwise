@@ -671,10 +671,13 @@ test('error-logged-without-stack recognises non-zero process.exitCode assignment
   const imported = `import proc from 'node:process';
 try { work(); } catch (err) { console.error(err.message); proc.exitCode = 1; }`;
   assert.deepEqual(errorRules(imported), []);
-  assert.deepEqual(
-    errorRules('try { work(); } catch (err) { console.error(err.message); process.exitCode = 0; }'),
-    logged,
-  );
+  for (const cleared of ['0', '0x0', '0_0', 'undefined', 'void 0', 'null']) {
+    assert.deepEqual(
+      errorRules(`try { work(); } catch (err) { console.error(err.message); process.exitCode = ${cleared}; }`),
+      logged,
+      cleared,
+    );
+  }
   assert.deepEqual(
     errorRules('try { work(); } catch (err) { console.error(err.message); worker.exitCode = 1; }'),
     logged,
@@ -686,9 +689,16 @@ try { work(); } catch (err) { console.error(err.message); proc.exitCode = 1; }`;
 });
 
 test('throw-non-error accepts cloned error objects that preserve stack', () => {
-  const prefix = 'declare const error: Error; declare const stack: string;';
+  const prefix = 'declare const error: Error;';
   assert.deepEqual(errorRules(`${prefix}\nthrow { ...error, stack: error.stack };`), []);
-  assert.deepEqual(errorRules(`${prefix}\nthrow { ...error, stack };`), []);
+  assert.deepEqual(errorRules(`${prefix}\nconst stack = error.stack;\nthrow { ...error, stack };`), []);
+  assert.deepEqual(errorRules(`${prefix}\ndeclare const stack: string;\nthrow { ...error, stack };`), [
+    'throw-non-error',
+  ]);
+  assert.deepEqual(errorRules(`${prefix}\nthrow { ...error, stack: '' };`), ['throw-non-error']);
+  assert.deepEqual(errorRules(`${prefix}\ndeclare const other: Error;\nthrow { ...error, stack: other.stack };`), [
+    'throw-non-error',
+  ]);
   assert.deepEqual(errorRules(`${prefix}\nthrow { ...error };`), ['throw-non-error']);
   assert.deepEqual(errorRules(`${prefix}\nthrow { message: error.message };`), ['throw-non-error']);
   assert.deepEqual(errorRules(`${prefix}\nthrow { ...error, stack: undefined };`), ['throw-non-error']);

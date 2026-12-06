@@ -26,7 +26,7 @@ import type {
   SourceFile,
   ThrowStatement,
 } from 'typescript';
-import type { CheckerAdapter, Finding, ProgramAdapter } from '../shared/types.js';
+import type { CheckerAdapter, Finding, ProgramAdapter, SymbolAdapter } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
 import { isGlobalNamed } from '../shared/analysis/ast-helpers.js';
 
@@ -157,29 +157,39 @@ function checkRethrowWithoutCause(
   return finding;
 }
 
+// `{ ...error, stack: error.stack }` keeps the trace only when `stack` reads the stack of a spread
+// value, directly or through a const such as `const stack = error.stack`.
 function preservesStackOnClonedObject(node: ObjectLiteralExpression, checker: CheckerAdapter | undefined): boolean {
-  let hasSpread = false;
-  let hasStack = false;
-  for (const property of node.properties) {
-    if (ts.isSpreadAssignment(property)) {
-      hasSpread = true;
-      continue;
-    }
-    if (ts.isShorthandPropertyAssignment(property) && property.name.text === 'stack') {
-      hasStack = true;
-      continue;
-    }
-    if (ts.isPropertyAssignment(property) && staticPropertyName(property.name) === 'stack') {
-      const value = unwrapExpression(property.initializer);
-      if (
-        value.kind !== ts.SyntaxKind.NullKeyword &&
-        !(ts.isIdentifier(value) && isGlobalNamed(value, 'undefined', checker))
-      ) {
-        hasStack = true;
-      }
-    }
-  }
-  return hasSpread && hasStack;
+  const spreadSources = new Set<string>();
+  for (const property of node.properties)
+    if (ts.isSpreadAssignment(property)) spreadSources.add(unwrapExpression(property.expression).getText());
+  return node.properties.some((property) => {
+    if (ts.isShorthandPropertyAssignment(property) && property.name.text === 'stack')
+      return readsSpreadStack(checker?.getShorthandAssignmentValueSymbol(property), spreadSources);
+    if (!ts.isPropertyAssignment(property) || staticPropertyName(property.name) !== 'stack') return false;
+    const value = unwrapExpression(property.initializer);
+    if (isSpreadStackRead(value, spreadSources)) return true;
+    return ts.isIdentifier(value) && readsSpreadStack(checker?.getSymbolAtLocation(value), spreadSources);
+  });
+}
+
+function isSpreadStackRead(value: Expression, spreadSources: Set<string>): boolean {
+  return (
+    (ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value)) &&
+    staticMemberName(value) === 'stack' &&
+    spreadSources.has(unwrapExpression(value.expression).getText())
+  );
+}
+
+function readsSpreadStack(symbol: SymbolAdapter | undefined, spreadSources: Set<string>): boolean {
+  const declaration = symbol?.valueDeclaration;
+  return (
+    !!declaration &&
+    ts.isVariableDeclaration(declaration) &&
+    !!declaration.initializer &&
+    (ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) !== 0 &&
+    isSpreadStackRead(unwrapExpression(declaration.initializer), spreadSources)
+  );
 }
 
 function nonErrorValueKind(expression: Expression, checker: CheckerAdapter | undefined): string | undefined {
@@ -326,8 +336,14 @@ function isProcessExitCodeFailure(node: Node, checker: CheckerAdapter | undefine
   ) {
     return false;
   }
+  // Zero in any spelling, and the values that clear the code, leave the exit status successful.
   const value = unwrapExpression(node.right);
-  return !(ts.isNumericLiteral(value) && value.text === '0');
+  return !(
+    (ts.isNumericLiteral(value) && Number(value.text.replaceAll('_', '')) === 0) ||
+    value.kind === ts.SyntaxKind.NullKeyword ||
+    ts.isVoidExpression(value) ||
+    (ts.isIdentifier(value) && isGlobalNamed(value, 'undefined', checker))
+  );
 }
 
 function exitsOrThrows(block: Block, checker: CheckerAdapter | undefined): boolean {
