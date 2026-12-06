@@ -225,3 +225,13 @@ test('tsconfig-strict-disabled reports a missing strict on configs that still co
   });
   assert.deepEqual(found.sort(), ['mixed/tsconfig.json:1', 'nest/tsconfig.json:1', 'tested/tsconfig.base.json:1']);
 });
+
+test('tsconfig-strict-disabled skips example-apps sample configs while keeping production apps flagged', (context) => {
+  const found = findings(context, {
+    'package.json': TYPESCRIPT_5,
+    'example-apps/credential-sync/tsconfig.json': '{ "compilerOptions": { "strict": false } }',
+    'sample-apps/demo/tsconfig.json': '{ "compilerOptions": { "strict": false } }',
+    'apps/credential-sync/tsconfig.json': '{ "compilerOptions": { "strict": false } }',
+  });
+  assert.deepEqual(found, ['apps/credential-sync/tsconfig.json:1']);
+});

@@ -4,6 +4,7 @@ import { strayConsoleMethods } from '../../shared/reporting/stray-console-method
 import { walkNodes } from '../analysis/walk.js';
 import { hasModifier } from './modifiers.js';
 import { toolingConsoleContext } from './console-tooling.js';
+import { isCliOnlyReachableHelper } from './cli-caller-reachability.js';
 import { generatedSource } from './duplicates.js';
 import { classifyExecutionContext, isVendoredMinified } from '../../shared/analysis/execution-context.js';
 import {
@@ -488,6 +489,7 @@ function checkStrayConsole(
       message: messageFor(method),
     });
   });
+  if (findings.length > 0 && isCliOnlyReachableHelper(sourceFile)) return [];
   return findings;
 }
 

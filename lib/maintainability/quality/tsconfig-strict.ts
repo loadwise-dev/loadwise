@@ -12,7 +12,7 @@ const TSCONFIG_FILE = /(?:^|\/)tsconfig(?:\.[\w-]+)*\.json$/i;
 // Configs that exist to compile tests, tooling or sample projects are allowed to be looser.
 const NON_PRODUCTION_CONFIG =
   /(?:^|[./_-])(?:test|tests|spec|e2e|jest|vitest|cypress|playwright|storybook)(?:[./_-]|$)/i;
-const NON_PRODUCTION_FOLDER = /(?:^|\/)(?:templates?|boilerplates?|starters?)\//i;
+const NON_PRODUCTION_FOLDER = /(?:^|\/)(?:templates?|boilerplates?|starters?|samples?|(?:example|sample)[-_][^/]+)\//i;
 const LOOSENED_CHECKS = ['strictNullChecks', 'noImplicitAny'];
 const GENERATED_HEADER =
   /(?:\/\/|\/\*|^\s*\*)\s*(?:@generated\b|(?:(?:this file (?:is|was)|automatically|auto[- ]?)\s*)?generated\b|do not edit\b)/im;
