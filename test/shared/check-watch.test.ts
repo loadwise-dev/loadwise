@@ -14,6 +14,9 @@ import { watchCheck } from '../../lib/shared/check-watch.js';
 import { tempDirectory, tempProject } from './temp-project.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
+// Each watch report is a fresh check that spawns the CLI and its checker processes. Under the weekly stress load one
+// check took longer than 20 s on macOS, so a test's deadline grows with the number of reports it waits for.
+const scanBudgetMs = 30_000;
 
 test('watch rejects Git change filters before checking for a Git repository', (context) => {
   const directory = tempDirectory(context, 'loadwise-watch-scope-');
@@ -32,7 +35,7 @@ test('watch rejects Git change filters before checking for a Git repository', (c
 
 test(
   'watch reports fresh configured workspace snapshots after a burst and an unlink',
-  { timeout: 60000 },
+  { timeout: 7 * scanBudgetMs },
   async (context) => {
     const page = 'packages/main/page.html';
     const cleanups: (() => void)[] = [];
@@ -104,7 +107,7 @@ test(
 
 test(
   'watch refreshes explicit config and baseline files inside ignored directories',
-  { timeout: 60000 },
+  { timeout: 5 * scanBudgetMs },
   async (context) => {
     const config = 'node_modules/shared/loadwise.config.json';
     const baseline = '.git/loadwise-baseline.json';
@@ -161,43 +164,44 @@ test(
   },
 );
 
-test('watch ignores its redirected stdout while still reporting source saves', { timeout: 60000 }, async (context) => {
-  const cleanups: (() => void)[] = [];
-  const root = tempProject({ after: (cleanup) => cleanups.push(cleanup) }, { 'page.html': '<img src="photo.png">' });
-  const output = path.join(root, 'watch.ndjson');
-  const outputFd = fs.openSync(output, 'w');
-  const child = spawn(process.execPath, [cli, 'check', '--watch', '--json', '--only', 'a11y'], {
-    cwd: root,
-    env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_NO_CACHE: '1' },
-    stdio: ['ignore', outputFd, 'ignore', 'ipc'],
-    windowsHide: true,
-  });
-  fs.closeSync(outputFd);
-  const exited = once(child, 'exit');
-  context.after(async () => {
-    if (child.connected) child.disconnect();
-    await exited;
-    for (const cleanup of cleanups) cleanup();
-  });
-  const lines = () => fs.readFileSync(output, 'utf8').split('\n').slice(0, -1);
-  async function waitForReports(count: number) {
-    for (let attempt = 0; attempt < 200; attempt++) {
-      const reports = lines();
-      if (reports.length >= count) return reports.map((line) => JSON.parse(line));
-      await delay(100);
+test(
+  'watch ignores its redirected stdout while still reporting source saves',
+  // Two scans plus a quiet period that outlasts the first scan.
+  { timeout: 4 * scanBudgetMs },
+  async (context) => {
+    const cleanups: (() => void)[] = [];
+    const root = tempProject({ after: (cleanup) => cleanups.push(cleanup) }, { 'page.html': '<img src="photo.png">' });
+    const output = path.join(root, 'watch.ndjson');
+    const outputFd = fs.openSync(output, 'w');
+    const child = spawn(process.execPath, [cli, 'check', '--watch', '--json', '--only', 'a11y'], {
+      cwd: root,
+      env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_NO_CACHE: '1' },
+      stdio: ['ignore', outputFd, 'ignore', 'ipc'],
+      windowsHide: true,
+    });
+    fs.closeSync(outputFd);
+    const exited = once(child, 'exit');
+    context.after(async () => {
+      if (child.connected) child.disconnect();
+      await exited;
+      for (const cleanup of cleanups) cleanup();
+    });
+    const lines = () => fs.readFileSync(output, 'utf8').split('\n').slice(0, -1);
+    async function waitForReports(count: number) {
+      while (lines().length < count) await delay(100);
+      return lines().map((line) => JSON.parse(line));
     }
-    assert.fail(`No snapshot ${count} received`);
-  }
 
-  const started = Date.now();
-  assert.equal((await waitForReports(1))[0].accessibility.findings.length, 1);
-  await delay(Math.max(2000, Date.now() - started + 1000));
-  assert.equal(lines().length, 1, 'Writing stdout must not refresh the report');
-  fs.writeFileSync(path.join(root, 'page.html'), '<img src="photo.png" alt="A photo">');
-  assert.deepEqual((await waitForReports(2))[1].accessibility.findings, []);
-});
+    const started = Date.now();
+    assert.equal((await waitForReports(1))[0].accessibility.findings.length, 1);
+    await delay(Math.max(2000, Date.now() - started + 1000));
+    assert.equal(lines().length, 1, 'Writing stdout must not refresh the report');
+    fs.writeFileSync(path.join(root, 'page.html'), '<img src="photo.png" alt="A photo">');
+    assert.deepEqual((await waitForReports(2))[1].accessibility.findings, []);
+  },
+);
 
-test('watch notices in-place writes through a directory symlink', { timeout: 30000 }, async (context) => {
+test('watch notices in-place writes through a directory symlink', { timeout: 2 * scanBudgetMs }, async (context) => {
   const cleanups: (() => void)[] = [];
   const temp = { after: (cleanup: () => void) => cleanups.push(cleanup) };
   const root = tempProject(temp, { 'page.html': '<img src="photo.png">' });
@@ -539,7 +543,7 @@ test(
   },
 );
 
-test('watch follows the implicit config linked after startup', { timeout: 30000 }, async (context) => {
+test('watch follows the implicit config linked after startup', { timeout: 3 * scanBudgetMs }, async (context) => {
   const cleanups: (() => void)[] = [];
   const temp = { after: (cleanup: () => void) => cleanups.push(cleanup) };
   const root = tempProject(temp, { 'page.html': '<img src="photo.png" alt="Preview">' });
@@ -584,69 +588,75 @@ test('watch follows the implicit config linked after startup', { timeout: 30000 
   lines.close();
 });
 
-test('watch refreshes when an inherited config outside the project changes', { timeout: 60000 }, async (context) => {
-  const cleanups: (() => void)[] = [];
-  const root = tempProject(
-    { after: (cleanup) => cleanups.push(cleanup) },
-    {
-      'project/loadwise.config.json': '{"extends":"../shared.json"}',
-      'project/page.html': '<img src="photo.png">',
-      'shared.json': '{"rules":{"a11y-img-missing-alt":"off"}}',
-      'other.json': '{"rules":{"a11y-img-missing-alt":"off"}}',
-    },
-  );
-  const directory = path.join(root, 'project');
-  const child = spawn(process.execPath, [cli, 'check', '--watch', '--json', '--only', 'a11y'], {
-    cwd: directory,
-    env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_NO_CACHE: '1' },
-    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    windowsHide: true,
-  });
-  const exited = once(child, 'exit');
-  assert.ok(child.stdout && child.stderr);
-  let stderr = '';
-  child.stderr.setEncoding('utf8').on('data', (chunk) => {
-    stderr += chunk;
-  });
-  const lines = readline.createInterface({ input: child.stdout });
-  context.after(async () => {
-    lines.close();
-    if (child.connected) child.disconnect();
-    await exited;
-    for (const cleanup of cleanups) cleanup();
-  });
-  const snapshots = lines[Symbol.asyncIterator]();
-  async function report() {
-    const deadline = new AbortController();
-    try {
-      const result = await Promise.race([
-        snapshots.next(),
-        delay(12000, undefined, { signal: deadline.signal }).then(() => assert.fail('No watch update: ' + stderr)),
-      ]);
-      assert.equal(result.done, false, stderr);
-      return JSON.parse(result.value);
-    } finally {
-      deadline.abort();
+test(
+  'watch refreshes when an inherited config outside the project changes',
+  { timeout: 9 * scanBudgetMs },
+  async (context) => {
+    const cleanups: (() => void)[] = [];
+    const root = tempProject(
+      { after: (cleanup) => cleanups.push(cleanup) },
+      {
+        'project/loadwise.config.json': '{"extends":"../shared.json"}',
+        'project/page.html': '<img src="photo.png">',
+        'shared.json': '{"rules":{"a11y-img-missing-alt":"off"}}',
+        'other.json': '{"rules":{"a11y-img-missing-alt":"off"}}',
+      },
+    );
+    const directory = path.join(root, 'project');
+    const child = spawn(process.execPath, [cli, 'check', '--watch', '--json', '--only', 'a11y'], {
+      cwd: directory,
+      env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_NO_CACHE: '1' },
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      windowsHide: true,
+    });
+    const exited = once(child, 'exit');
+    assert.ok(child.stdout && child.stderr);
+    let stderr = '';
+    child.stderr.setEncoding('utf8').on('data', (chunk) => {
+      stderr += chunk;
+    });
+    const lines = readline.createInterface({ input: child.stdout });
+    context.after(async () => {
+      lines.close();
+      if (child.connected) child.disconnect();
+      await exited;
+      for (const cleanup of cleanups) cleanup();
+    });
+    const snapshots = lines[Symbol.asyncIterator]();
+    async function report() {
+      const deadline = new AbortController();
+      try {
+        const result = await Promise.race([
+          snapshots.next(),
+          delay(scanBudgetMs, undefined, { signal: deadline.signal }).then(() =>
+            assert.fail('No watch update: ' + stderr),
+          ),
+        ]);
+        assert.equal(result.done, false, stderr);
+        return JSON.parse(result.value);
+      } finally {
+        deadline.abort();
+      }
     }
-  }
 
-  assert.deepEqual((await report()).accessibility.findings, []);
-  fs.writeFileSync(path.join(root, 'shared.json'), '{}');
-  assert.equal((await report()).accessibility.findings[0]?.ruleId, 'a11y-img-missing-alt');
+    assert.deepEqual((await report()).accessibility.findings, []);
+    fs.writeFileSync(path.join(root, 'shared.json'), '{}');
+    assert.equal((await report()).accessibility.findings[0]?.ruleId, 'a11y-img-missing-alt');
 
-  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), '{"extends":"../other.json"}');
-  assert.deepEqual((await report()).accessibility.findings, []);
-  fs.writeFileSync(path.join(root, 'other.json'), '{}');
-  assert.equal((await report()).accessibility.findings[0]?.ruleId, 'a11y-img-missing-alt');
+    fs.writeFileSync(path.join(directory, 'loadwise.config.json'), '{"extends":"../other.json"}');
+    assert.deepEqual((await report()).accessibility.findings, []);
+    fs.writeFileSync(path.join(root, 'other.json'), '{}');
+    assert.equal((await report()).accessibility.findings[0]?.ruleId, 'a11y-img-missing-alt');
 
-  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), '{"extends":"../missing.json"}');
-  assert.match((await report()).watchError, /without a JSON report/);
-  fs.writeFileSync(path.join(root, 'missing.json'), '{"rules":{"a11y-img-missing-alt":"off"}}');
-  assert.deepEqual((await report()).accessibility.findings, []);
+    fs.writeFileSync(path.join(directory, 'loadwise.config.json'), '{"extends":"../missing.json"}');
+    assert.match((await report()).watchError, /without a JSON report/);
+    fs.writeFileSync(path.join(root, 'missing.json'), '{"rules":{"a11y-img-missing-alt":"off"}}');
+    assert.deepEqual((await report()).accessibility.findings, []);
 
-  fs.writeFileSync(path.join(root, 'invalid.json'), '{"rules":');
-  fs.writeFileSync(path.join(root, 'missing.json'), '{"extends":"./invalid.json"}');
-  assert.match((await report()).watchError, /without a JSON report/);
-  fs.writeFileSync(path.join(root, 'invalid.json'), '{}');
-  assert.equal((await report()).accessibility.findings[0]?.ruleId, 'a11y-img-missing-alt');
-});
+    fs.writeFileSync(path.join(root, 'invalid.json'), '{"rules":');
+    fs.writeFileSync(path.join(root, 'missing.json'), '{"extends":"./invalid.json"}');
+    assert.match((await report()).watchError, /without a JSON report/);
+    fs.writeFileSync(path.join(root, 'invalid.json'), '{}');
+    assert.equal((await report()).accessibility.findings[0]?.ruleId, 'a11y-img-missing-alt');
+  },
+);
