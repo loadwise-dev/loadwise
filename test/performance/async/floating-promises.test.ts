@@ -423,3 +423,22 @@ export async function cleanup(filepath: string, done?: (error: Error | null) => 
     [],
   );
 });
+
+test('fs-extra/esm imports are reported and a locally declared require is not treated as the module loader', () => {
+  const source = `import { remove } from 'fs-extra/esm';
+import fse from 'fs-extra/esm';
+function require(name: string): any {
+  return name;
+}
+export async function cleanup(filepath: string) {
+  remove(filepath);
+  fse.remove(filepath);
+  require('fs-extra').remove(filepath);
+}`;
+  assert.deepEqual(
+    lint(source)
+      .filter((finding: Finding) => finding.ruleId === rule)
+      .map((finding: Finding) => finding.line),
+    [7, 8],
+  );
+});

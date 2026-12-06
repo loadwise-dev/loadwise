@@ -56,6 +56,8 @@ const fsPromiseMethods = new Set([
   'utimes',
   'writeFile',
 ]);
+// `fs-extra/esm` is the documented ESM entry point for the fs-extra-only helpers.
+const fsExtraModules = new Set(['fs-extra', 'fs-extra/esm']);
 const fsExtraPromiseMethods = new Set([
   ...fsPromiseMethods,
   'copy',
@@ -337,6 +339,10 @@ function receiverModule(receiver: Node, checker: CheckerAdapter): string | undef
     ts.isCallExpression(receiver) &&
     ts.isIdentifier(receiver.expression) &&
     receiver.expression.text === 'require' &&
+    // A `require` declared in project source is a local function, not Node's module loader.
+    (checker.getSymbolAtLocation(receiver.expression)?.declarations ?? []).every(
+      (declaration) => declaration.getSourceFile().isDeclarationFile,
+    ) &&
     receiver.arguments.length === 1 &&
     ts.isStringLiteralLike(receiver.arguments[0])
   )
@@ -360,14 +366,15 @@ function isUntypedPromiseModuleCall(call: CallExpression, checker: CheckerAdapte
     const source = receiverModule(receiver, checker);
     const method = callee.name.text;
     if (source === 'fs/promises') return fsPromiseMethods.has(method);
-    if (source === 'fs-extra') return fsExtraPromiseMethods.has(method) && !hasCallbackArgument(call, checker);
+    if (source !== undefined && fsExtraModules.has(source))
+      return fsExtraPromiseMethods.has(method) && !hasCallbackArgument(call, checker);
     return false;
   }
   if (!ts.isIdentifier(callee)) return false;
   const binding = importedFrom(callee, checker);
   if (!binding?.exported) return false;
   if (binding.module === 'fs/promises') return fsPromiseMethods.has(binding.exported);
-  if (binding.module === 'fs-extra') {
+  if (fsExtraModules.has(binding.module)) {
     return fsExtraPromiseMethods.has(binding.exported) && !hasCallbackArgument(call, checker);
   }
   return false;

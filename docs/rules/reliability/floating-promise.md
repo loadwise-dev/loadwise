@@ -12,7 +12,7 @@ fixable: inline
 
 A promise-returning call is a bare statement in an async function or request handler, or `array.forEach(async ...)` runs awaits nobody waits for. Returning, awaiting, using `void`, or attaching a rejection callback suppresses the bare-call warning. Omitted or nullish callbacks do not handle rejections.
 
-When `@types/fs-extra` or `@types/node` is missing, promise-returning `fs-extra` and `fs/promises` methods still count even though their calls type as `any`. This covers imported and required modules, `fs.promises`, inline `require(...)` receivers and `.then()` or `.finally()` chains without a rejection callback. An `fs-extra` call whose last argument after the path is a function, an untyped value or a spread may be in callback mode and is not reported.
+When `@types/fs-extra` or `@types/node` is missing, promise-returning `fs-extra` and `fs/promises` methods still count even though their calls type as `any`. This covers imported and required modules including `fs-extra/esm`, `fs.promises`, inline `require(...)` receivers and `.then()` or `.finally()` chains without a rejection callback. An `fs-extra` call whose last argument after the path is a function, an untyped value or a spread may be in callback mode and is not reported.
 
 A non-async arrow or function callback passed to `forEach` counts as part of the function that calls `forEach`, so `emails.forEach((email) => { sendWelcomeEmail(email); })` inside an async function or request handler is reported. `forEach` is matched by name, and only the standard array method or an untyped call is followed. A `forEach` declared in project or package code may store the callback for later and is not followed, and neither is a generator callback, which `forEach` never runs.
 
