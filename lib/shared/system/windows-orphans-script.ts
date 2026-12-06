@@ -5,7 +5,8 @@ import path from 'node:path';
 const maxCleanupRounds = 5;
 const inventorySettleMs = 100;
 const gitLauncherDirectories = new Set(['cmd', 'bin']);
-const gitPlatformDirectories = new Set(['mingw64', 'mingw32', 'clangarm64']);
+// Recent Git for Windows x64 builds install into ucrt64 instead of mingw64.
+const gitPlatformDirectories = new Set(['mingw64', 'mingw32', 'ucrt64', 'clangarm64']);
 const processQueryLimitedInformation = '0x1000';
 // Long-path aware Windows allows paths of up to 32,767 characters.
 const imagePathCapacity = 32_767;
@@ -90,7 +91,7 @@ function buildCleanupScript(leaderPid: number, startedAt: Date, endedAt: Date, g
   ].join('\n');
 }
 
-/** `C:\Program Files\Git\cmd\git.exe` (or `bin\`, `mingw64\bin\`) gives `C:\Program Files\Git`; undefined for an unknown layout. */
+/** `C:\Program Files\Git\cmd\git.exe` (or `bin\`, `mingw64\bin\`, `ucrt64\bin\`) gives `C:\Program Files\Git`; undefined for an unknown layout. */
 function gitRootFromExecutable(gitExecutable: string): string | undefined {
   let directory = path.win32.dirname(path.win32.normalize(gitExecutable));
   if (!gitLauncherDirectories.has(path.win32.basename(directory).toLowerCase())) return undefined;

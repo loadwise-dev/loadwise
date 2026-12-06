@@ -245,6 +245,7 @@ test('gitRootFromExecutable maps the git launchers to the installation root and 
   assert.equal(gitRootFromExecutable(`${root}\\cmd\\git.exe`), root);
   assert.equal(gitRootFromExecutable(`${root}\\bin\\git.exe`), root);
   assert.equal(gitRootFromExecutable(`${root}\\mingw64\\bin\\git.exe`), root);
+  assert.equal(gitRootFromExecutable(`${root}\\ucrt64\\bin\\git.exe`), root);
   assert.equal(gitRootFromExecutable('C:\\tools\\git.exe'), undefined);
   assert.equal(gitRootFromExecutable('C:\\bin\\git.exe'), undefined);
 });

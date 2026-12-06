@@ -82,11 +82,12 @@ test('runGit ends the whole git process tree when it times out', { skip: process
     [
       '-NoProfile',
       '-Command',
-      `(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${marker}*' } | Measure-Object).Count`,
+      `(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${marker}*' } | ForEach-Object { '' + $_.ProcessId + ' ' + $_.ExecutablePath + ' ' + $_.CommandLine })`,
     ],
     { encoding: 'utf8', windowsHide: true },
   );
-  assert.equal(survivors.stdout.trim(), '0');
+  // Each survivor is listed with its executable, so a failure shows which part of the tree was missed.
+  assert.equal(survivors.stdout.trim(), '');
 });
 
 test('runGit marks a missing git binary as notFound with empty output', (t) => {
