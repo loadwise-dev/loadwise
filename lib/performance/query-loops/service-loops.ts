@@ -171,6 +171,26 @@ function operationAt(file: SourceFile, node: Node, family: string, label: string
   return { family, label, file: file.fileName, line: line + 1, column: character + 1 };
 }
 
+// The client family of a call that resolves to a declaration outside the project.
+function resolvedTargetFamily(
+  method: string,
+  target: Node,
+  access: PropertyAccessExpression,
+  checker: CheckerAdapter,
+): string | undefined {
+  const family = operationFamily(method, target);
+  if (family) return family;
+  // A property typed by a function alias, such as Payload's `findOne: FindOne`, resolves to the
+  // alias; the property itself names the owning type. Methods already resolve to themselves.
+  if (!ts.isMethodSignature(target) && !ts.isMethodDeclaration(target)) {
+    const member = checker.getSymbolAtLocation(access.name)?.declarations?.[0];
+    const memberFamily = member && member !== target ? operationFamily(method, member) : undefined;
+    if (memberFamily) return memberFamily;
+  }
+  // A source-only MikroORM stub can declare the method without naming a recognized package.
+  if (mikroOrmOperations.has(method) && declaredMikroOrmOwner(access.expression, checker)) return 'mikro-orm';
+}
+
 interface MemberCallSite {
   readonly summary: BodySummary;
   readonly file: SourceFile;
@@ -193,18 +213,7 @@ function summarizeMemberCall({ summary, file, node, access, chained, checker }: 
     return;
   }
   if (target) {
-    let targetFamily = chained.has(node) ? undefined : operationFamily(method, target);
-    if (!targetFamily && !chained.has(node)) {
-      // A property typed by a function alias, such as Payload's `findOne: FindOne`, resolves to the
-      // alias; the property itself names the owning type. Methods already resolve to themselves.
-      if (!ts.isMethodSignature(target) && !ts.isMethodDeclaration(target)) {
-        const member = checker.getSymbolAtLocation(access.name)?.declarations?.[0];
-        if (member && member !== target) targetFamily = operationFamily(method, member);
-      }
-      // A source-only MikroORM stub can declare the method without naming a recognized package.
-      if (!targetFamily && mikroOrmOperations.has(method) && declaredMikroOrmOwner(access.expression, checker))
-        targetFamily = 'mikro-orm';
-    }
+    const targetFamily = chained.has(node) ? undefined : resolvedTargetFamily(method, target, access, checker);
     if (!targetFamily) return;
     markInnerQueryCalls(access, chained);
     summary.operations.push(operationAt(file, access.name, targetFamily, operationLabel));
