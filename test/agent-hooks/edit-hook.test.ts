@@ -99,7 +99,7 @@ if (basename(process.argv[1] ?? '') === 'check-edited-file.mjs') {
       liveCheckers.delete(child);
       updateClock();
     };
-    child.once('close', settle);
+    child.once('exit', settle);
     child.once('error', settle);
     return child;
   };
@@ -380,7 +380,7 @@ test('a timed-out hook cleans up its own checker descendants', async (context) =
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 if (process.argv[2] === 'perf') {
-  const worker = spawn(process.execPath, ['-e', "require('node:fs').writeFileSync('descendant-started', ''); setInterval(() => require('node:fs').existsSync('hook-finished') && require('node:fs').writeFileSync('descendant-finished', ''), 10);"], { stdio: 'ignore', windowsHide: true, env: { ...process.env, NODE_OPTIONS: '' } });
+  const worker = spawn(process.execPath, ['-e', "require('node:fs').writeFileSync('descendant-started', ''); setInterval(() => { if (!require('node:fs').existsSync('hook-finished')) return; require('node:fs').writeFileSync('descendant-finished', ''); process.exit(); }, 10); setTimeout(() => process.exit(), 60000);"], { stdio: 'ignore', windowsHide: true, env: { ...process.env, NODE_OPTIONS: '' } });
   worker.on('error', () => {});
   const ready = setInterval(() => {
     if (!fs.existsSync('descendant-started')) return;
