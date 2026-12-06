@@ -478,4 +478,22 @@ test('skips helper modules only reachable from CLI or script entrypoints, while 
   writeSource(cycleRoot, 'admin/a.ts', "import './make-json-backup';\nimport './b';\n");
   writeSource(cycleRoot, 'admin/b.ts', "import './a';\n");
   assert.equal(check(cycleRoot, 'admin/make-json-backup.ts', backupHelper).length, 1);
+
+  const runtimeExtensionRoot = project(context, { name: 'api', dependencies: { express: '^4.0.0' } });
+  writeSource(runtimeExtensionRoot, 'admin/remove-organization.ts', cliCallerA);
+  writeSource(
+    runtimeExtensionRoot,
+    'src/routes/export.ts',
+    "import { makeJsonBackup } from '../../admin/make-json-backup.js';\nexport function exportData() { return makeJsonBackup('out.json', {}); }\n",
+  );
+  assert.equal(check(runtimeExtensionRoot, 'admin/make-json-backup.ts', backupHelper).length, 1);
+
+  const importedCommandRoot = project(context, { name: 'api', dependencies: { express: '^4.0.0' } });
+  writeSource(
+    importedCommandRoot,
+    'src/commands/backup.handler.ts',
+    "import { makeJsonBackup } from '../../admin/make-json-backup';\nexport const handle = () => makeJsonBackup('out.json', {});\n",
+  );
+  writeSource(importedCommandRoot, 'src/app.module.ts', "import './commands/backup.handler';\n");
+  assert.equal(check(importedCommandRoot, 'admin/make-json-backup.ts', backupHelper).length, 1);
 });

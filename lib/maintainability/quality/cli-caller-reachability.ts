@@ -8,6 +8,12 @@ import { normalizeSlashes } from '../../shared/system/posix-path.js';
 
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 const RESOLUTION_SUFFIXES = ['', ...SOURCE_EXTENSIONS, ...SOURCE_EXTENSIONS.map((ext) => `/index${ext}`)];
+const TYPESCRIPT_SOURCES_BY_RUNTIME_EXTENSION: Readonly<Record<string, readonly string[]>> = {
+  '.js': ['.ts', '.tsx'],
+  '.jsx': ['.tsx'],
+  '.mjs': ['.mts'],
+  '.cjs': ['.cts'],
+};
 const SKIPPED_DIRS = new Set([
   'node_modules',
   '.git',
@@ -85,6 +91,13 @@ function resolveRelativeImport(
   const base = path.resolve(path.dirname(fromFile), specifier);
   for (const suffix of RESOLUTION_SUFFIXES) {
     const candidate = fileKey(base + suffix);
+    if (knownFiles.has(candidate)) return candidate;
+  }
+  // ESM TypeScript imports name the emitted file, such as `./helper.js` for `helper.ts`.
+  const runtimeExtension = path.extname(base);
+  const withoutExtension = base.slice(0, base.length - runtimeExtension.length);
+  for (const sourceExtension of TYPESCRIPT_SOURCES_BY_RUNTIME_EXTENSION[runtimeExtension] ?? []) {
+    const candidate = fileKey(withoutExtension + sourceExtension);
     if (knownFiles.has(candidate)) return candidate;
   }
   return undefined;
@@ -188,7 +201,8 @@ function isCliOnlyReachableHelper(sourceFile: SourceFile): boolean {
     const { key, hops } = next;
     if (visited.has(key)) continue;
     visited.add(key);
-    if (cliEntrypoints.has(key)) continue;
+    // An entrypoint-looking file that other code imports, such as a CQRS `commands/` handler, may run in a server.
+    if (cliEntrypoints.has(key) && !importersByTarget.has(key)) continue;
     if (hops >= MAX_REACHABILITY_HOPS) return false;
     // An importer whose callers are all already visited sits on a cycle that proves nothing about CLI reachability.
     const unvisitedParents = (importersByTarget.get(key) ?? []).filter((parentKey) => !visited.has(parentKey));
