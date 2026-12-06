@@ -86,6 +86,9 @@ test('runGit ends the whole git process tree when it times out', { skip: process
     ],
     { encoding: 'utf8', windowsHide: true },
   );
+  // Empty output only proves a clean shutdown when the query itself ran.
+  assert.equal(survivors.status, 0, survivors.error?.message ?? survivors.stderr);
+  assert.equal(survivors.stderr.trim(), '');
   // Each survivor is listed with its executable, so a failure shows which part of the tree was missed.
   assert.equal(survivors.stdout.trim(), '');
 });
