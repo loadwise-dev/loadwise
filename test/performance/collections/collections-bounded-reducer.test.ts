@@ -393,6 +393,34 @@ test('a reducer over a parameter is contextual when all callers in a sibling jsc
   );
 });
 
+test('a jsconfig without allowJs still supplies its JavaScript callers', async (context) => {
+  const root = tempProject(context, {
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: { target: 'ES2022', module: 'commonjs', types: [] },
+      include: ['utils/**/*.ts'],
+    }),
+    'jsconfig.json': JSON.stringify({ compilerOptions: { module: 'commonjs' }, include: ['endpoints/**/*.js'] }),
+    'utils/cache-keys.ts': [
+      'export function optionKeys(frame: Record<string, unknown>, options: string[]) {',
+      '  return options.reduce((memo, option) => ({ ...memo, [option]: frame[option] }), {});',
+      '}',
+    ].join('\n'),
+    'endpoints/pages.js': [
+      "const { optionKeys } = require('../utils/cache-keys');",
+      "export function read(frame) { return optionKeys(frame, ['include', 'fields']); }",
+    ].join('\n'),
+  });
+  const isNative = process.env.PERF_CHECK_TEST_NATIVE === '1';
+  const scan = isNative
+    ? (await import('../../../lib/performance/engine/native.js')).analyzeNative
+    : (await import('../../../lib/performance/projects.js')).analyzeSources;
+  const result = scan({ project: [path.join(root, 'tsconfig.json')], files: [] });
+  assert.ok('findings' in result);
+  const finding = result.findings.find(({ ruleId }) => ruleId === 'reduce-copy-accumulator');
+  assert.ok(finding);
+  assert.ok(finding.contextualReason, 'expected the jsconfig short-list caller to make the finding contextual');
+});
+
 test('a sibling jsconfig caller hidden by an alias or an export list keeps a reducer default', async (context) => {
   const tsconfig = JSON.stringify({
     compilerOptions: { target: 'ES2022', module: 'commonjs', types: [] },
@@ -440,6 +468,73 @@ test('a sibling jsconfig caller hidden by an alias or an export list keeps a red
       jsconfig: jsconfig({ noResolve: true }),
       postsJs:
         "const { optionKeys } = require('../utils/cache-keys');\nexport function browse(frame, names) { return optionKeys(frame, names); }",
+    },
+    {
+      label: 'a multiline required property alias',
+      cacheKeys: exportedKeys,
+      jsconfig: jsconfig(),
+      postsJs: [
+        'const keysOf =',
+        "  require('../utils/cache-keys')",
+        '    .optionKeys;',
+        'export function browse(frame, names) { return keysOf(frame, names); }',
+      ].join('\n'),
+    },
+    {
+      label: 'a bracket required property alias',
+      cacheKeys: exportedKeys,
+      jsconfig: jsconfig(),
+      postsJs: [
+        "const keysOf = require('../utils/cache-keys')['optionKeys'];",
+        'export function browse(frame, names) { return keysOf(frame, names); }',
+      ].join('\n'),
+    },
+    {
+      label: 'a variable computed destructuring key',
+      cacheKeys: exportedKeys,
+      jsconfig: jsconfig(),
+      postsJs: [
+        "const key = 'optionKeys';",
+        "const { [key]: keysOf } = require('../utils/cache-keys');",
+        'export function browse(frame, names) { return keysOf(frame, names); }',
+      ].join('\n'),
+    },
+    {
+      label: 'a destructured local require',
+      cacheKeys: exportedKeys,
+      jsconfig: jsconfig({ noResolve: true }),
+      postsJs: [
+        "const utils = require('../utils/cache-keys');",
+        'const { optionKeys } = utils;',
+        'export function browse(frame, names) { return optionKeys(frame, names); }',
+      ].join('\n'),
+    },
+    {
+      label: 'a bare package require',
+      cacheKeys: exportedKeys,
+      jsconfig: jsconfig(),
+      postsJs: [
+        "const { optionKeys } = require('cache-keys');",
+        'export function browse(frame, names) { return optionKeys(frame, names); }',
+      ].join('\n'),
+    },
+    {
+      label: 'a same-named required property',
+      cacheKeys: exportedKeys,
+      jsconfig: jsconfig({ noResolve: true }),
+      postsJs: [
+        "const optionKeys = require('../utils/cache-keys').optionKeys;",
+        'export function browse(frame, names) { return optionKeys(frame, names); }',
+      ].join('\n'),
+    },
+    {
+      label: 'an optional call',
+      cacheKeys: exportedKeys,
+      jsconfig: jsconfig(),
+      postsJs: [
+        "const { optionKeys } = require('../utils/cache-keys');",
+        'export function browse(frame, names) { return optionKeys?.(frame, names); }',
+      ].join('\n'),
     },
   ];
   const isNative = process.env.PERF_CHECK_TEST_NATIVE === '1';
