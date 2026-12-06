@@ -5,7 +5,13 @@ import { shouldReportLoopQuery } from '../query-loops/query-loops.js';
 import { isSequentialByDesign } from '../query-loops/sequential-loops.js';
 import { modelFallback } from '../models/index.js';
 import { consumedKnexLoopOperation, knexDatabaseTypes } from './knex-loop-operations.js';
-import { declaredTypeormOwner, isTypeormPackage, methodOwner, symbolOwner } from './orm-owners.js';
+import {
+  declaredMikroOrmOwner,
+  declaredTypeormOwner,
+  isTypeormPackage,
+  methodOwner,
+  symbolOwner,
+} from './orm-owners.js';
 import { existenceUse, lengthRead } from './orm-result-uses.js';
 import { passesInBatch } from './typeorm-batch-filter.js';
 import { returnedRowMap, checkTypeormProjection, isWhereOnlyOptions } from './typeorm-projection.js';
@@ -276,6 +282,9 @@ function resolveOrmOwner(
   let owner: string | undefined = member && methodOwner(member, context.checker);
   if (propertyAccess && !owner && !context.checker.getSymbolAtLocation(propertyAccess.name))
     owner = declaredTypeormOwner(propertyAccess.expression, context.checker);
+  // A source-only MikroORM stub can declare the method outside node_modules, so the declared
+  // receiver type decides even when the member resolves.
+  if (propertyAccess && !owner) owner = declaredMikroOrmOwner(propertyAccess.expression, context.checker);
   const recognisedFromSource = !!member && !owner && !context.checker.getSymbolAtLocation(member);
   if (recognisedFromSource) {
     const fallbackOrm = modelFallback(access, context.checker)?.orm;
@@ -501,4 +510,4 @@ function checkOrmQuery(call: CallExpression, context: PerformanceRuleContext) {
   }
 }
 
-export { checkOrmQuery, declaredTypeormOwner, isTypeormPackage };
+export { checkOrmQuery, isTypeormPackage };
