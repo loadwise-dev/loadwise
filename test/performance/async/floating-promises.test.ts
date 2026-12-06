@@ -412,3 +412,14 @@ export async function cleanup(filepath: string, done: any) {
     [],
   );
 });
+
+test('an optional fs-extra callback argument stays quiet', () => {
+  const quiet = `import fse from 'fs-extra';
+export async function cleanup(filepath: string, done?: (error: Error | null) => void) {
+  fse.remove(filepath, done);
+}`;
+  assert.deepEqual(
+    lint(quiet).filter((finding: Finding) => finding.ruleId === rule),
+    [],
+  );
+});

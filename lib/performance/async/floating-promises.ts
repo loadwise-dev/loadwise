@@ -327,7 +327,7 @@ function hasCallbackArgument(call: CallExpression, checker: CheckerAdapter): boo
   const type = checker.getTypeAtLocation(value);
   // An untyped argument after the path may be the callback, so it cannot prove promise mode.
   if (call.arguments.length > 1 && type.flags & ts.TypeFlags.Any) return true;
-  return type.getCallSignatures().length > 0;
+  return checker.getNonNullableType(type).getCallSignatures().length > 0;
 }
 
 // The module a call receiver stands for: an imported or required binding, an inline
