@@ -380,3 +380,35 @@ export async function cleanup(filepath: string) {
     [],
   );
 });
+
+test('untyped fs.promises, inline require, and unhandled chains on fs-extra calls are reported', () => {
+  const source = `import fs from 'fs';
+import { promises } from 'node:fs';
+import fse from 'fs-extra';
+export async function cleanup(filepath: string) {
+  fs.promises.unlink(filepath);
+  promises.mkdtempDisposable(filepath);
+  require('fs-extra').remove(filepath);
+  require('fs').promises.rm(filepath);
+  fse.remove(filepath).then(() => {});
+  fse.remove(filepath).finally(() => {});
+  fse.remove(filepath).then(() => {}, () => {});
+}`;
+  assert.deepEqual(
+    lint(source)
+      .filter((finding: Finding) => finding.ruleId === rule)
+      .map((finding: Finding) => finding.line),
+    [5, 6, 7, 8, 9, 10],
+  );
+});
+
+test('an untyped final fs-extra argument after the path may be a callback and stays quiet', () => {
+  const quiet = `import fse from 'fs-extra';
+export async function cleanup(filepath: string, done: any) {
+  fse.remove(filepath, done);
+}`;
+  assert.deepEqual(
+    lint(quiet).filter((finding: Finding) => finding.ruleId === rule),
+    [],
+  );
+});

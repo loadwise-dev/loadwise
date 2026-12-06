@@ -1,6 +1,6 @@
 import { calleeName, skipParentheses } from '../analysis/call-syntax.js';
 import { isDefaultLibrary, ts } from '../engine/compiler.js';
-import { importedFrom } from '../../security/bindings.js';
+import { importedFrom, moduleName } from '../../security/bindings.js';
 import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import { isRequestHandler } from '../request/request-handlers.js';
 import { isStandardArrayCall } from '../collections/repeated.js';
@@ -38,6 +38,7 @@ const fsPromiseMethods = new Set([
   'lutimes',
   'mkdir',
   'mkdtemp',
+  'mkdtempDisposable',
   'open',
   'opendir',
   'readdir',
@@ -323,7 +324,27 @@ function hasCallbackArgument(call: CallExpression, checker: CheckerAdapter): boo
   if (!last) return false;
   const value = skipParentheses(last);
   if (ts.isSpreadElement(value) || ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return true;
-  return checker.getTypeAtLocation(value).getCallSignatures().length > 0;
+  const type = checker.getTypeAtLocation(value);
+  // An untyped argument after the path may be the callback, so it cannot prove promise mode.
+  if (call.arguments.length > 1 && type.flags & ts.TypeFlags.Any) return true;
+  return type.getCallSignatures().length > 0;
+}
+
+// The module a call receiver stands for: an imported or required binding, an inline
+// `require('fs-extra')`, or `fs.promises` and the `promises` export of `fs` as `fs/promises`.
+function receiverModule(receiver: Node, checker: CheckerAdapter): string | undefined {
+  if (
+    ts.isCallExpression(receiver) &&
+    ts.isIdentifier(receiver.expression) &&
+    receiver.expression.text === 'require' &&
+    receiver.arguments.length === 1 &&
+    ts.isStringLiteralLike(receiver.arguments[0])
+  )
+    return moduleName(receiver.arguments[0].text);
+  if (ts.isPropertyAccessExpression(receiver) && receiver.name.text === 'promises')
+    return receiverModule(skipParentheses(receiver.expression), checker) === 'fs' ? 'fs/promises' : undefined;
+  const binding = importedFrom(receiver, checker);
+  return binding?.module === 'fs' && binding.exported === 'promises' ? 'fs/promises' : binding?.module;
 }
 
 // When `@types/fs-extra` or `@types/node` is absent, calls to `fs-extra` and `fs/promises` degrade
@@ -332,11 +353,14 @@ function isUntypedPromiseModuleCall(call: CallExpression, checker: CheckerAdapte
   if (!(checker.getTypeAtLocation(call).flags & ts.TypeFlags.Any)) return false;
   const callee = skipParentheses(call.expression);
   if (ts.isPropertyAccessExpression(callee)) {
-    const binding = importedFrom(skipParentheses(callee.expression), checker);
-    if (!binding) return false;
+    const receiver = skipParentheses(callee.expression);
+    // `.then()` / `.finally()` on an untyped module call is still that promise; handled chains return earlier.
+    if (chainMethods.has(callee.name.text))
+      return ts.isCallExpression(receiver) && isUntypedPromiseModuleCall(receiver, checker);
+    const source = receiverModule(receiver, checker);
     const method = callee.name.text;
-    if (binding.module === 'fs/promises') return fsPromiseMethods.has(method);
-    if (binding.module === 'fs-extra') return fsExtraPromiseMethods.has(method) && !hasCallbackArgument(call, checker);
+    if (source === 'fs/promises') return fsPromiseMethods.has(method);
+    if (source === 'fs-extra') return fsExtraPromiseMethods.has(method) && !hasCallbackArgument(call, checker);
     return false;
   }
   if (!ts.isIdentifier(callee)) return false;
