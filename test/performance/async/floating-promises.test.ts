@@ -345,3 +345,100 @@ export async function run(id: string) {
   assert.ok(reason);
   assert.match(reason, /catches its own failures/);
 });
+
+test('untyped fs-extra and fs/promises calls without a callback or await are reported', () => {
+  const fseSource = `import fse from 'fs-extra';
+import { remove } from 'fs-extra';
+import fsPromises from 'node:fs/promises';
+export async function cleanup(filepath: string) {
+  fse.remove(filepath);
+  remove(filepath);
+  fsPromises.unlink(filepath);
+}`;
+  assert.deepEqual(
+    lint(fseSource)
+      .filter((finding: Finding) => finding.ruleId === rule)
+      .map((finding: Finding) => finding.line),
+    [5, 6, 7],
+  );
+});
+
+test('fs-extra sync, callback, stream, awaited, void, catch, and local helper controls stay quiet', () => {
+  const quiet = `import fse from 'fs-extra';
+import { remove as localRemove } from './local-fs';
+export async function cleanup(filepath: string) {
+  fse.removeSync(filepath);
+  fse.remove(filepath, () => {});
+  fse.createReadStream(filepath);
+  await fse.remove(filepath);
+  void fse.remove(filepath);
+  fse.remove(filepath).catch(() => {});
+  localRemove(filepath);
+}`;
+  assert.deepEqual(
+    lint(quiet).filter((finding: Finding) => finding.ruleId === rule),
+    [],
+  );
+});
+
+test('untyped fs.promises, inline require, and unhandled chains on fs-extra calls are reported', () => {
+  const source = `import fs from 'fs';
+import { promises } from 'node:fs';
+import fse from 'fs-extra';
+export async function cleanup(filepath: string) {
+  fs.promises.unlink(filepath);
+  promises.mkdtempDisposable(filepath);
+  require('fs-extra').remove(filepath);
+  require('fs').promises.rm(filepath);
+  fse.remove(filepath).then(() => {});
+  fse.remove(filepath).finally(() => {});
+  fse.remove(filepath).then(() => {}, () => {});
+}`;
+  assert.deepEqual(
+    lint(source)
+      .filter((finding: Finding) => finding.ruleId === rule)
+      .map((finding: Finding) => finding.line),
+    [5, 6, 7, 8, 9, 10],
+  );
+});
+
+test('an untyped final fs-extra argument after the path may be a callback and stays quiet', () => {
+  const quiet = `import fse from 'fs-extra';
+export async function cleanup(filepath: string, done: any) {
+  fse.remove(filepath, done);
+}`;
+  assert.deepEqual(
+    lint(quiet).filter((finding: Finding) => finding.ruleId === rule),
+    [],
+  );
+});
+
+test('an optional fs-extra callback argument stays quiet', () => {
+  const quiet = `import fse from 'fs-extra';
+export async function cleanup(filepath: string, done?: (error: Error | null) => void) {
+  fse.remove(filepath, done);
+}`;
+  assert.deepEqual(
+    lint(quiet).filter((finding: Finding) => finding.ruleId === rule),
+    [],
+  );
+});
+
+test('fs-extra/esm imports are reported and a locally declared require is not treated as the module loader', () => {
+  const source = `import { remove } from 'fs-extra/esm';
+import fse from 'fs-extra/esm';
+function require(name: string): any {
+  return name;
+}
+export async function cleanup(filepath: string) {
+  remove(filepath);
+  fse.remove(filepath);
+  require('fs-extra').remove(filepath);
+}`;
+  assert.deepEqual(
+    lint(source)
+      .filter((finding: Finding) => finding.ruleId === rule)
+      .map((finding: Finding) => finding.line),
+    [7, 8],
+  );
+});
