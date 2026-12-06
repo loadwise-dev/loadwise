@@ -177,24 +177,20 @@ function cookieCredentialReadName(expression: Expression, request: ParameterDecl
   return staticMemberName(access);
 }
 
-function readsCredentialCookie(
+// The value is the credential cookie itself or the direct result of a call that receives it, such
+// as `sessions.get(req.cookies.token)`; a cookie nested in an unrelated write does not count.
+function derivesFromCredentialCookie(
   expression: Expression,
   request: ParameterDeclaration,
   checker: CheckerAdapter,
 ): boolean {
-  let found = false;
-  (function visit(node: Node): void {
-    if (found || ts.isFunctionLike(node)) return;
-    if (ts.isExpression(node)) {
-      const name = cookieCredentialReadName(node, request, checker);
-      if (name && credentialCookiePattern.test(name)) {
-        found = true;
-        return;
-      }
-    }
-    ts.forEachChild(node, visit);
-  })(expression);
-  return found;
+  let value = unwrapExpression(expression);
+  if (ts.isAwaitExpression(value)) value = unwrapExpression(value.expression);
+  const candidates = ts.isCallExpression(value) ? value.arguments : [value];
+  return candidates.some((candidate) => {
+    const name = cookieCredentialReadName(candidate, request, checker);
+    return name !== undefined && credentialCookiePattern.test(name);
+  });
 }
 
 // A leading rejection based on the handler's request parameter distinguishes a credential read
@@ -218,7 +214,7 @@ function guardsOnCookieIdentity(handlerArg: Expression | undefined, checker: Che
     if (
       ts.isIdentifier(decl.name) &&
       decl.initializer &&
-      readsCredentialCookie(decl.initializer, request, checker) &&
+      derivesFromCredentialCookie(decl.initializer, request, checker) &&
       ts.isPrefixUnaryExpression(condition) &&
       condition.operator === ts.SyntaxKind.ExclamationToken &&
       ts.isIdentifier(unwrapExpression(condition.operand)) &&

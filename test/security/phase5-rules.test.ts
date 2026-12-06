@@ -904,6 +904,15 @@ test('express-cookie-auth-missing-csrf: follows ReturnType<typeof express> app p
     "  app.post('/profile', asyncHandler(updateUserProfile()));",
     "  app.post('/profile-csrf', csurf(), asyncHandler(updateUserProfile()));",
     "  app.post('/bearer', asyncHandler(bearerOnly()));",
+    "  app.post('/persist', asyncHandler(persistOnly()));",
+    '}',
+    'declare const db: { insert(row: object): Promise<boolean> };',
+    'function persistOnly() {',
+    '  return async (req: any, res: any) => {',
+    '    const saved = await db.insert({ token: req.cookies.token });',
+    '    if (!saved) return res.sendStatus(500);',
+    "    res.send('ok');",
+    '  };',
     '}',
   ].join('\n');
   const csrfFindings = scan(source, 'express-cookie-auth-missing-csrf');

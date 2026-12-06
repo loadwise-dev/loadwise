@@ -532,6 +532,19 @@ test('tls-verification-disabled keeps caller options contextual across read-only
     '  if (requestObject.rejectUnauthorized === false) return { rejectUnauthorized: false };',
     '  return {};',
     '}',
+    'let reassignedHelper = (opts: RequestOptions) => opts.url;',
+    'reassignedHelper = (opts: RequestOptions) => { opts.rejectUnauthorized = false; return opts.url; };',
+    'export function reassignedHelperCaller(requestObject: RequestOptions) {',
+    '  reassignedHelper(requestObject);',
+    '  if (requestObject.rejectUnauthorized === false) return { rejectUnauthorized: false };',
+    '  return {};',
+    '}',
+    'function argumentsMutator(opts: RequestOptions) { arguments[0].rejectUnauthorized = false; return opts.url; }',
+    'export function argumentsHelperCaller(requestObject: RequestOptions) {',
+    '  argumentsMutator(requestObject);',
+    '  if (requestObject.rejectUnauthorized === false) return { rejectUnauthorized: false };',
+    '  return {};',
+    '}',
   ].join('\n');
   assert.deepEqual(summary(lint(source), 'tls-verification-disabled'), [
     [11, true],
@@ -539,6 +552,10 @@ test('tls-verification-disabled keeps caller options contextual across read-only
     [22, false],
     [27, false],
     [32, false],
+    [36, false],
+    [39, false],
+    [42, false],
+    [45, false],
   ]);
 });
 

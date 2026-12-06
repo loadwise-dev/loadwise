@@ -112,10 +112,26 @@ function calleeFunction(callee: Expression, checker: CheckerAdapter): CallableWi
   if (ts.isFunctionDeclaration(declaration) || ts.isMethodDeclaration(declaration)) {
     return declaration.body ? declaration : undefined;
   }
-  if (ts.isVariableDeclaration(declaration) && declaration.initializer) {
+  // A `let`/`var` helper may be reassigned to a mutator before the call.
+  if (
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer &&
+    ts.isVariableDeclarationList(declaration.parent) &&
+    declaration.parent.flags & ts.NodeFlags.Const
+  ) {
     const init = ts.skipOuterExpressions(declaration.initializer);
     if ((ts.isArrowFunction(init) || ts.isFunctionExpression(init)) && init.body) return init;
   }
+}
+
+// `arguments[0]` reaches the caller's object without naming the parameter. Arrow functions
+// share the `arguments` of their enclosing function, so they are searched too.
+function usesArgumentsObject(body: Node): boolean {
+  return !!ts.forEachChild(body, function visit(node): boolean | undefined {
+    if (ts.isIdentifier(node) && node.text === 'arguments') return true;
+    if (ts.isFunctionLike(node) && !ts.isArrowFunction(node)) return;
+    return ts.forEachChild(node, visit);
+  });
 }
 
 function calleeMutatesOption(
@@ -129,6 +145,7 @@ function calleeMutatesOption(
   if (!fn) return true;
   const parameter = fn.parameters[argIndex];
   if (!parameter || parameter.dotDotDotToken || !ts.isIdentifier(parameter.name)) return true;
+  if (!ts.isArrowFunction(fn) && fn.body && usesArgumentsObject(fn.body)) return true;
   return hasUncertainPropertyUse(parameter.name, fn, optionName, checker, visited);
 }
 
