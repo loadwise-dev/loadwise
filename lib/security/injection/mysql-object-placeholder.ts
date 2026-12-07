@@ -26,8 +26,11 @@ function isMysqlModule(module: string | undefined) {
 
 function propertyValue(literal: ObjectLiteralExpression, name: string): Expression | undefined {
   for (const property of literal.properties) {
-    if (ts.isPropertyAssignment(property) && ts.isIdentifier(property.name) && property.name.text === name)
-      return property.initializer;
+    const named =
+      ts.isPropertyAssignment(property) &&
+      (ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name)) &&
+      property.name.text === name;
+    if (named) return property.initializer;
     if (ts.isShorthandPropertyAssignment(property) && property.name.text === name) return property.name;
   }
 }
@@ -66,13 +69,23 @@ function literalText(node: Expression | undefined, context: SecurityRuleContext)
   return local && ts.isStringLiteralLike(local) ? local.text : undefined;
 }
 
-// `query(sql, values)` or `query({ sql, values })`.
+function isCallback(node: Expression, context: SecurityRuleContext) {
+  const value = ts.skipOuterExpressions(node);
+  if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return true;
+  return context.checker.getTypeAtLocation(value).getCallSignatures().length > 0;
+}
+
+// `query(sql, values)`, `query({ sql, values })`, or `query({ sql }, values)`, where the positional
+// values replace `options.values` unless the second argument is the callback.
 function sqlAndValues(call: CallExpression, context: SecurityRuleContext) {
   const [first, second] = call.arguments;
   const options = first && ts.skipOuterExpressions(first);
-  if (options && ts.isObjectLiteralExpression(options))
-    return { sql: literalText(propertyValue(options, 'sql'), context), values: propertyValue(options, 'values') };
-  return { sql: literalText(first, context), values: second };
+  if (!options || !ts.isObjectLiteralExpression(options)) return { sql: literalText(first, context), values: second };
+  const positional = second && !isCallback(second, context) ? second : undefined;
+  return {
+    sql: literalText(propertyValue(options, 'sql'), context),
+    values: positional ?? propertyValue(options, 'values'),
+  };
 }
 
 // The values bound to each placeholder, in order. A single non-array value fills the only

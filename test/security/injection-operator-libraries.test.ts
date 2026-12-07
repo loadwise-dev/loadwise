@@ -187,3 +187,17 @@ test('review follow-ups: TypeORM find options, a commented SET ?, const pool opt
   );
   assert.deepEqual(findings(source), [[15, 'prisma-operator-injection']]);
 });
+
+test('a quoted stringifyObjects key and positional values that replace options.values are honoured', () => {
+  const source = route(
+    [
+      "import * as mysql from 'mysql2/promise';",
+      "const safePool = mysql.createPool({ 'stringifyObjects': true });",
+      "const pool = mysql.createPool({ host: 'db' });",
+    ],
+    "await safePool.query('SELECT id FROM users WHERE token = ?', [req.body.token]);",
+    "await pool.query({ sql: 'SELECT id FROM users WHERE token = ?', values: [req.body.token] }, [String(req.body.token)]);",
+    "await pool.query({ sql: 'SELECT id FROM users WHERE token = ?' }, [req.body.token]);",
+  );
+  assert.deepEqual(findings(source), [[9, 'mysql-object-placeholder-injection']]);
+});
