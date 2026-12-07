@@ -83,25 +83,31 @@ test('sequelize-missing-raw stays quiet for models with getters, virtuals or a c
 export async function list(res: any) {
   res.json(await User.findAll());
 }`;
-  const withGetter = `import { Model } from 'sequelize';
+  const withGetter = `import { Model, DataTypes } from 'sequelize';
 export class User extends Model {
   get displayName() { return 'x'; }
-}`;
-  const withToJSON = `import { Model } from 'sequelize';
+}
+User.init({ name: DataTypes.STRING }, { modelName: 'user' });`;
+  const withToJSON = `import { Model, DataTypes } from 'sequelize';
 export class User extends Model {
   toJSON() { return {}; }
-}`;
+}
+User.init({ name: DataTypes.STRING }, { modelName: 'user' });`;
+  const withDefaultScopeInclude = `import { Model, DataTypes } from 'sequelize';
+import { Team } from './team';
+export class User extends Model {}
+User.init({ name: DataTypes.STRING }, { modelName: 'user', defaultScope: { include: [Team] } });`;
   const withVirtual = `import { Model, DataTypes } from 'sequelize';
 export class User extends Model {}
-User.init({ fullName: { type: DataTypes.VIRTUAL } }, {} as any);`;
+User.init({ fullName: { type: DataTypes.VIRTUAL } }, { modelName: 'user' });`;
   const withAttributeGetter = `import { Model, DataTypes } from 'sequelize';
 export class User extends Model {}
-User.init({ name: { type: DataTypes.STRING, get() { return 'x'; } } }, {} as any);`;
+User.init({ name: { type: DataTypes.STRING, get() { return 'x'; } } }, { modelName: 'user' });`;
   const plainModel = `import { Model, DataTypes } from 'sequelize';
 export class User extends Model {}
 User.init({ name: DataTypes.STRING }, { modelName: 'user' });`;
-  for (const model of [withGetter, withToJSON, withVirtual, withAttributeGetter]) {
-    assert.deepEqual(rawWarnings(handler, { 'user.ts': model }), []);
+  for (const model of [withGetter, withToJSON, withVirtual, withAttributeGetter, withDefaultScopeInclude]) {
+    assert.deepEqual(rawWarnings(handler, { 'user.ts': model, 'team.ts': 'export class Team {}' }), []);
   }
   assert.deepEqual(rawWarnings(handler, { 'user.ts': plainModel }), [3]);
 });
@@ -272,4 +278,15 @@ export class User extends Model {}
 User.init({ fullName: { type: DataTypes['VIRTUAL'] } }, { modelName: 'user' });`;
   assert.deepEqual(rawWarnings(handler, { 'user.ts': quotedToJSON }), []);
   assert.deepEqual(rawWarnings(handler, { 'user.ts': quotedVirtual }), []);
+});
+
+test('sequelize-missing-raw keeps reads returned from route handler callbacks', () => {
+  assert.deepEqual(
+    rawWarnings(`${MODEL}export function routes(fastify: any) {
+  fastify.get('/users', async () => {
+    return User.findAll();
+  });
+}`),
+    [6],
+  );
 });

@@ -38,9 +38,9 @@ const COUNTED_READ = 'findAndCountAll';
 // keys, so a read that sets any of these is left alone.
 const SHAPE_OPTIONS = ['raw', 'plain', 'include'];
 const MAX_OPTIONS_DEPTH = 8;
-// Getters, virtual attributes and a custom toJSON exist only on model instances, so raw rows would
-// change the output.
-const INSTANCE_OUTPUT_NAMES = new Set(['VIRTUAL', 'toJSON', 'getterMethods']);
+// Getters, virtual attributes and a custom toJSON exist only on model instances, and a default scope
+// can add includes that raw rows would flatten, so raw rows would change the output.
+const INSTANCE_OUTPUT_NAMES = new Set(['VIRTUAL', 'toJSON', 'getterMethods', 'defaultScope']);
 const GETTER_OPTION = 'get';
 const MODEL_BASE = 'Model';
 const SEQUELIZE_TYPESCRIPT = 'sequelize-typescript';
@@ -48,6 +48,20 @@ const TABLE_DECORATOR = 'Table';
 const DEFAULT_IMPORT = 'default';
 const NAMESPACE_IMPORT = '*';
 const REQUIRE = 'require';
+// Promise and array methods whose callback result flows back into the calling expression.
+const RESULT_CALLBACK_METHODS = new Set([
+  'then',
+  'catch',
+  'finally',
+  'map',
+  'flatMap',
+  'filter',
+  'find',
+  'reduce',
+  'some',
+  'every',
+  'forEach',
+]);
 const INIT_METHOD = 'init';
 const DEFINE_METHOD = 'define';
 // `define(modelName, attributes, options)`: the definition starts at the attributes.
@@ -273,16 +287,16 @@ function readsCountedResultMembers(outer: Node, checker: CheckerAdapter): boolea
 }
 
 // `ids.map((id) => User.findByPk(id))` or `.then(() => { return User.findAll(); })`: a result
-// returned from a callback goes back to the calling code, which this rule does not follow. Passing it
-// to `res.json` inside the callback, as route handlers do, still counts.
-function isInsideCallback(node: Node): boolean {
+// returned from a promise or array callback goes back to the calling code, which this rule does not
+// follow. Route handler callbacks such as Fastify's `fastify.get(path, async () => ...)` keep their
+// returns, since the framework serializes them.
+function isInsideResultCallback(node: Node): boolean {
   const enclosing = ts.findAncestor(node.parent, ts.isFunctionLike);
-  return (
-    enclosing !== undefined &&
-    (ts.isArrowFunction(enclosing) || ts.isFunctionExpression(enclosing)) &&
-    ts.isCallExpression(enclosing.parent) &&
-    enclosing.parent.arguments.some((argument) => argument === enclosing)
-  );
+  if (!enclosing || !(ts.isArrowFunction(enclosing) || ts.isFunctionExpression(enclosing))) return false;
+  const call = enclosing.parent;
+  if (!ts.isCallExpression(call) || !call.arguments.some((argument) => argument === enclosing)) return false;
+  const callee = unwrapExpression(call.expression);
+  return ts.isPropertyAccessExpression(callee) && RESULT_CALLBACK_METHODS.has(callee.name.text);
 }
 
 function isReturnPosition(reference: Node): boolean {
@@ -294,7 +308,7 @@ function isReturnPosition(reference: Node): boolean {
 }
 
 function isReturnedOrSerialized(outer: Node, method: string, checker: CheckerAdapter): boolean {
-  const inCallback = isInsideCallback(outer);
+  const inCallback = isInsideResultCallback(outer);
   if (isDirectReadReturnOrSerialize(outer)) return !(inCallback && isReturnPosition(outer));
   const declaration = initializedVariable(outer);
   if (!declaration) return false;
