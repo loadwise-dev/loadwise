@@ -61,6 +61,8 @@ const PILLAR_KEYS: Record<Pillar, string> = {
 const SOURCE_EXTENSION = /\.[cm]?[jt]sx?$/;
 // The performance scan also reads Vue single-file components; the other checkers do not count them.
 const PERF_SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue)$/;
+// Svelte components hold markers in their script blocks too, but no checker counts them as scanned files.
+const MARKER_SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte)$/;
 const MARKER = /\b(expect|clean)(-next)?: ([a-z0-9-]+)/g;
 // Same tolerance as the recall runner: a finding may anchor on the statement or its first argument line.
 const LINE_TOLERANCE = 1;
@@ -301,7 +303,7 @@ function vueCommentRanges(file: string, text: string): TextRange[] {
 }
 
 function markersInSource(project: string, file: string, text: string): Marker[] {
-  const ranges = file.endsWith('.vue') ? vueCommentRanges(file, text) : scriptCommentRanges(file, text);
+  const ranges = /\.(?:vue|svelte)$/.test(file) ? vueCommentRanges(file, text) : scriptCommentRanges(file, text);
   const markers: Marker[] = [];
   for (const range of ranges) {
     for (const match of text.slice(range.pos, range.end).matchAll(MARKER)) {
@@ -315,7 +317,7 @@ function markersInSource(project: string, file: string, text: string): Marker[] 
 
 function readMarkers(project: string): Marker[] {
   const projectDir = path.join(CASES_DIR, project);
-  return sourceFiles(projectDir, PERF_SOURCE_EXTENSION).flatMap((file) =>
+  return sourceFiles(projectDir, MARKER_SOURCE_EXTENSION).flatMap((file) =>
     markersInSource(project, file, fs.readFileSync(path.join(projectDir, file), 'utf8')),
   );
 }

@@ -54,6 +54,7 @@
       "highImpact": true,
       "projects": ["detection-rel-files"]
     },
+    { "ruleId": "find-then-create-race", "pillar": "rel", "highImpact": true, "projects": ["detection-rel-races"] },
     { "ruleId": "retry-without-backoff", "pillar": "rel", "projects": ["detection-backend-queues"] }
   ]
 }
