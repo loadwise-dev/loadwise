@@ -12,7 +12,7 @@ fixable: manual
 
 A Sequelize `findAll`, `findOne`, `findByPk` or `findAndCountAll` read is returned or JSON-serialized without `raw: true` in its options.
 
-It skips reads whose options set `raw`, `plain` or `include`, results used through instance methods, models that define getters, `VIRTUAL` attributes or a custom `toJSON`, and receivers it cannot tie to a Sequelize model.
+It skips reads whose options set `raw`, `plain` or `include`, results used through instance methods, models that define getters, `VIRTUAL` attributes or a custom `toJSON`, receivers it cannot tie to a Sequelize model, and models whose full definition it cannot see, such as a model that extends an intermediate base class or whose `init` call is in another file or built from values it cannot read.
 
 ## How to review or fix
 

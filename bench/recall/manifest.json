@@ -658,7 +658,7 @@
       "ruleId": "sequelize-missing-raw",
       "project": "perf-phase5-sequelize-missing-raw",
       "file": "index.ts",
-      "line": 6,
+      "line": 7,
       "source": "Phase 5 performance recall case"
     },
     {

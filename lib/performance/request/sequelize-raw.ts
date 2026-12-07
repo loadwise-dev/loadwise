@@ -6,7 +6,16 @@ import { declaredInPackage, symbolDeclarations } from '../schema/ts-helpers.js';
 import { constInitializer, staticPropertyName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { bindingUses, mayWriteLimit } from './http-options-writes.js';
 import { initializedVariable, isDirectReadReturnOrSerialize, isVariableReturnedOrSerialized } from './mongoose-lean.js';
-import type { CallExpression, Expression, Node, PropertyAccessExpression, SourceFile } from 'typescript';
+import type {
+  CallExpression,
+  ClassDeclaration,
+  Expression,
+  Node,
+  ObjectLiteralExpression,
+  PropertyAccessExpression,
+  SourceFile,
+  VariableDeclaration,
+} from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 const RULE_ID = 'sequelize-missing-raw';
@@ -28,6 +37,11 @@ const MAX_OPTIONS_DEPTH = 8;
 // change the output.
 const INSTANCE_OUTPUT_NAMES = new Set(['VIRTUAL', 'toJSON', 'getterMethods']);
 const GETTER_OPTION = 'get';
+const MODEL_BASE = 'Model';
+const INIT_METHOD = 'init';
+const DEFINE_METHOD = 'define';
+// `define(modelName, attributes, options)`: the definition starts at the attributes.
+const DEFINE_ATTRIBUTES_INDEX = 1;
 
 // True only when the options are known and name none of raw, plain or include. Spreads of unknown
 // objects, non-literal options and mutated option objects are unknown.
@@ -69,12 +83,95 @@ function customizesInstanceOutput(sourceFile: SourceFile): boolean {
   return visit(sourceFile);
 }
 
-// The read's file and the project files that declare its model, following the model's initializer
-// such as `sequelize.define('User', attributes)` to the attribute definitions.
+// The object literal an attributes or options argument names, or undefined when it is built in a
+// way the rule cannot read (a parameter, a call, a spread).
+function inspectableObject(expression: Expression, checker: CheckerAdapter): ObjectLiteralExpression | undefined {
+  let value = unwrapExpression(expression);
+  if (ts.isIdentifier(value)) value = constInitializer(value, checker) ?? value;
+  if (!ts.isObjectLiteralExpression(value) || value.properties.some(ts.isSpreadAssignment)) return;
+  return value;
+}
+
+function hasInspectableArguments(call: CallExpression, firstIndex: number, checker: CheckerAdapter): boolean {
+  const definitionArguments = call.arguments.slice(firstIndex);
+  return (
+    definitionArguments.length > 0 &&
+    definitionArguments.every((argument) => inspectableObject(argument, checker) !== undefined)
+  );
+}
+
+// `extends Model` straight from a Sequelize package: an intermediate base could add getters or toJSON.
+function extendsSequelizeModel(declaration: ClassDeclaration, checker: CheckerAdapter): boolean {
+  const base = declaration.heritageClauses?.find((clause) => clause.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]
+    ?.expression;
+  if (!base || !ts.isIdentifier(base)) return false;
+  const imported = checker.getSymbolAtLocation(base)?.declarations?.[0];
+  if (!imported || !ts.isImportSpecifier(imported)) return false;
+  const specifier = imported.parent.parent.parent.moduleSpecifier;
+  return (
+    ts.isStringLiteral(specifier) &&
+    SEQUELIZE_PACKAGES.includes(specifier.text) &&
+    (imported.propertyName ?? imported.name).text === MODEL_BASE
+  );
+}
+
+// `User.init(attributes, options)` calls in the class's own file.
+function initCalls(declaration: ClassDeclaration, checker: CheckerAdapter): CallExpression[] {
+  const calls: CallExpression[] = [];
+  (function visit(node: Node): void {
+    if (ts.isCallExpression(node)) {
+      const callee = unwrapExpression(node.expression);
+      if (
+        ts.isPropertyAccessExpression(callee) &&
+        callee.name.text === INIT_METHOD &&
+        ts.isIdentifier(callee.expression) &&
+        symbolDeclarations(callee.expression, checker).includes(declaration)
+      ) {
+        calls.push(node);
+      }
+    }
+    ts.forEachChild(node, visit);
+  })(declaration.getSourceFile());
+  return calls;
+}
+
+function classDefinition(declaration: ClassDeclaration, checker: CheckerAdapter): Node[] | undefined {
+  if (!extendsSequelizeModel(declaration, checker)) return;
+  // sequelize-typescript declares attributes as decorated class members.
+  if (ts.getDecorators(declaration)?.length) return [declaration];
+  const calls = initCalls(declaration, checker);
+  if (calls.length === 0 || !calls.every((call) => hasInspectableArguments(call, 0, checker))) return;
+  return [declaration, ...calls];
+}
+
+// `sequelize.define('User', attributes, options)` with attributes and options the rule can read.
+function defineDefinition(declaration: VariableDeclaration, checker: CheckerAdapter): Node[] | undefined {
+  const value = declaration.initializer && unwrapExpression(declaration.initializer);
+  if (!value || !ts.isCallExpression(value)) return;
+  const callee = unwrapExpression(value.expression);
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== DEFINE_METHOD) return;
+  return hasInspectableArguments(value, DEFINE_ATTRIBUTES_INDEX, checker) ? [declaration] : undefined;
+}
+
+// The nodes that together define the receiver's model, or undefined when part of the definition is
+// out of view: a base class between it and Model, a missing or unreadable init, or an unknown receiver.
+function modelDefinition(receiver: Expression, checker: CheckerAdapter): Node[] | undefined {
+  const declarations = symbolDeclarations(receiver, checker);
+  if (declarations.length !== 1) return;
+  const [declaration] = declarations;
+  if (declaration.getSourceFile().isDeclarationFile) return;
+  if (ts.isClassDeclaration(declaration)) return classDefinition(declaration, checker);
+  if (ts.isVariableDeclaration(declaration)) return defineDefinition(declaration, checker);
+}
+
+// Scans the read's file and the project files that define its model, following identifiers in the
+// model's init or define arguments to the attribute definitions.
 function modelCustomizesOutput(callee: PropertyAccessExpression, sourceFile: SourceFile, checker: CheckerAdapter) {
   if (customizesInstanceOutput(sourceFile)) return true;
+  const definition = modelDefinition(callee.expression, checker);
+  if (!definition) return true;
   const checkedFiles = new Set<SourceFile>([sourceFile]);
-  const queue = [...symbolDeclarations(callee.expression, checker)];
+  const queue = [...definition];
   while (queue.length > 0) {
     const declaration = queue.pop();
     if (!declaration) continue;
@@ -84,7 +181,12 @@ function modelCustomizesOutput(callee: PropertyAccessExpression, sourceFile: Sou
       checkedFiles.add(file);
       if (customizesInstanceOutput(file)) return true;
     }
-    if (!ts.isVariableDeclaration(declaration) || !declaration.initializer) continue;
+    const followed = ts.isVariableDeclaration(declaration)
+      ? declaration.initializer
+      : ts.isCallExpression(declaration)
+        ? declaration
+        : undefined;
+    if (!followed) continue;
     (function collectIdentifiers(node: Node): void {
       if (ts.isIdentifier(node)) {
         for (const target of symbolDeclarations(node, checker)) {
@@ -94,7 +196,7 @@ function modelCustomizesOutput(callee: PropertyAccessExpression, sourceFile: Sou
         return;
       }
       ts.forEachChild(node, collectIdentifiers);
-    })(declaration.initializer);
+    })(followed);
   }
   return false;
 }

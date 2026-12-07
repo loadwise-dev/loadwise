@@ -6,6 +6,7 @@ import type { FileMap } from '../../types/project-files.js';
 const RULE_ID = 'sequelize-missing-raw';
 const MODEL = `import { Model, DataTypes } from 'sequelize';
 class User extends Model {}
+User.init({ name: DataTypes.STRING }, { modelName: 'user' });
 `;
 
 function rawWarnings(source: string, files: FileMap = {}) {
@@ -29,7 +30,7 @@ export async function page(req: any, res: any) {
 export async function byId(id: number) {
   return JSON.stringify(await User.findByPk(id));
 }`),
-    [4, 8, 11, 14],
+    [5, 9, 12, 15],
   );
 });
 
@@ -96,8 +97,9 @@ User.init({ fullName: { type: DataTypes.VIRTUAL } }, {} as any);`;
   const withAttributeGetter = `import { Model, DataTypes } from 'sequelize';
 export class User extends Model {}
 User.init({ name: { type: DataTypes.STRING, get() { return 'x'; } } }, {} as any);`;
-  const plainModel = `import { Model } from 'sequelize';
-export class User extends Model {}`;
+  const plainModel = `import { Model, DataTypes } from 'sequelize';
+export class User extends Model {}
+User.init({ name: DataTypes.STRING }, { modelName: 'user' });`;
   for (const model of [withGetter, withToJSON, withVirtual, withAttributeGetter]) {
     assert.deepEqual(rawWarnings(handler, { 'user.ts': model }), []);
   }
@@ -115,4 +117,43 @@ export async function list(res: any) {
 }`),
     [],
   );
+});
+
+test('sequelize-missing-raw stays quiet unless it sees the whole model definition', () => {
+  const handler = `import { User } from './user';
+export async function list(res: any) {
+  res.json(await User.findAll());
+}`;
+  const intermediateBase = `import { Model, DataTypes } from 'sequelize';
+import { AuditedModel } from './audited';
+export class User extends AuditedModel {}
+User.init({ name: DataTypes.STRING }, { modelName: 'user' });`;
+  const audited = `import { Model } from 'sequelize';
+export class AuditedModel extends Model {}`;
+  const initElsewhere = `import { Model } from 'sequelize';
+export class User extends Model {}`;
+  const unreadableInit = `import { Model, DataTypes } from 'sequelize';
+export class User extends Model {}
+export function register(attributes: object) {
+  User.init(attributes, { modelName: 'user' });
+}`;
+  const spreadInit = `import { Model, DataTypes } from 'sequelize';
+import { sharedAttributes } from './shared';
+export class User extends Model {}
+User.init({ ...sharedAttributes, name: DataTypes.STRING }, { modelName: 'user' });`;
+  for (const model of [intermediateBase, initElsewhere, unreadableInit, spreadInit]) {
+    assert.deepEqual(
+      rawWarnings(handler, {
+        'user.ts': model,
+        'audited.ts': audited,
+        'shared.ts': 'export const sharedAttributes = {};',
+      }),
+      [],
+    );
+  }
+  const defined = `import { DataTypes, Sequelize } from 'sequelize';
+const sequelize = new Sequelize('sqlite::memory:');
+const attributes = { name: DataTypes.STRING };
+export const User = sequelize.define('User', attributes, { tableName: 'users' });`;
+  assert.deepEqual(rawWarnings(handler, { 'user.ts': defined }), [3]);
 });
