@@ -324,6 +324,21 @@ test('a parsed URL whose protocol, host/hostname and port are overwritten with c
   assert.equal(findings(overwrittenAgain).length, 1);
 });
 
+test('bracket writes with a literal key count as origin writes; an unknown key keeps the finding', () => {
+  const route = (...lines: string[]) =>
+    expressRoute(['const url = new URL(String(req.query.url));', ...lines, 'await fetch(url);'].join('\n'));
+  const fixedProtocol = "url.protocol = 'https:';";
+  const fixedHost = "url.host = 'api.example.com';";
+  assert.equal(findings(route(fixedProtocol, "url['host'] = 'api.example.com';")).length, 0);
+  assert.equal(findings(route("url[`protocol`] = 'https:';", fixedHost)).length, 0);
+  assert.equal(findings(route(fixedProtocol, fixedHost, "url['href'] = req.query.url as string;")).length, 1);
+  assert.equal(findings(route(fixedProtocol, fixedHost, "url['hostname'] = String(req.query.host);")).length, 1);
+  assert.equal(
+    findings(route(fixedProtocol, fixedHost, "const key = String(req.query.key); url[key] = 'x';")).length,
+    1,
+  );
+});
+
 test('a ternary host allowlist counts only while no code can add an entry to it', () => {
   const body =
     "const host = String(req.query.host); const target = ALLOWED.includes(host) ? host : 'api.example.com'; await fetch(`https://${target}/data`);";
