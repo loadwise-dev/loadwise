@@ -372,7 +372,7 @@ const descriptionByRule = {
     'Two independent reads from a configured parallelReads group are awaited one after the other.',
   'list-count-per-request': 'A list endpoint runs a full count query on every request.',
   'list-query-overfetch': 'A list query loads large columns or nested relations without a narrow projection.',
-  'llm-call-without-max-tokens': 'An OpenAI chat or responses call sets no output token limit.',
+  'llm-call-without-max-tokens': 'An LLM SDK call or chat model sets no output token limit.',
   'loop-copy-accumulator': 'A loop copies its growing result on every iteration.',
   'mongo-collection-scan': 'A MongoDB plan scans many documents for each one it returns.',
   'mongo-collection-scan-observed': 'Profiled MongoDB operations scanned a whole collection.',
