@@ -198,6 +198,10 @@
         "detection-rel-async/routes.ts:46"
       ]
     },
+    "auth-route-without-rate-limit": {
+      "expect": ["detection-sec-rate-limit/app/api/auth/login/route.ts:9"],
+      "clean": ["detection-sec-rate-limit/app/api/auth/signup/route.ts:10"]
+    },
     "command-injection": {
       "expect": ["detection-sec-injection/routes.ts:55", "detection-sec-injection/routes.ts:64"],
       "clean": [
