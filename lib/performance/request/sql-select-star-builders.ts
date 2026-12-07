@@ -21,7 +21,8 @@ interface BuilderChain {
 }
 
 const RULE_ID = 'sql-select-star-in-query';
-const STAR = '*';
+// A bare or table-qualified wildcard, matching the raw SQL check's `u.*`.
+const STAR_PROJECTION = /^(?:[\w$]+\.)?\*$/;
 const KNEX_PACKAGES = ['knex'];
 const KYSELY_PACKAGES = ['kysely'];
 const KYSELY_CLIENT_TYPES = ['Kysely', 'Transaction'];
@@ -138,9 +139,11 @@ function isNestedQuery(top: CallExpression): boolean {
   return (ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression !== outer;
 }
 
-function isStarLiteral(argument: Expression): boolean {
+// `'*'` or `'users.*'`, alone or inside an array argument such as `['*']`; returns the wildcard text.
+function starProjectionText(argument: Expression): string | undefined {
   const value = ts.skipOuterExpressions(argument);
-  return ts.isStringLiteralLike(value) && value.text.trim() === STAR;
+  if (ts.isArrayLiteralExpression(value)) return value.elements.map(starProjectionText).find(Boolean);
+  if (ts.isStringLiteralLike(value) && STAR_PROJECTION.test(value.text.trim())) return value.text.trim();
 }
 
 function picksColumns(step: ChainStep): boolean {
@@ -157,7 +160,8 @@ function knexStarProjection(call: CallExpression, steps: readonly ChainStep[]): 
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || !KNEX_COLUMN_STEPS.has(callee.name.text)) return;
   const name = callee.name.text;
-  if (call.arguments.some(isStarLiteral)) return `.${name}('*')`;
+  const star = call.arguments.map(starProjectionText).find(Boolean);
+  if (star) return `.${name}('${star}')`;
   if (name !== 'select' || call.arguments.length) return;
   return steps.some((step) => step.call !== call && picksColumns(step)) ? undefined : '.select()';
 }

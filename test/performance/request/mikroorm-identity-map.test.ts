@@ -141,3 +141,13 @@ app.get('/orders', async (req, res) => {
     [7],
   );
 });
+
+test('a read in a callback is quiet when its request handler persists elsewhere', () => {
+  assert.deepEqual(
+    warnings(`app.get('/orders', async (req, res) => {
+  await em.flush();
+  setImmediate(async () => res.json(await em.find(Order, {})));
+});`),
+    [],
+  );
+});

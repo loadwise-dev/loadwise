@@ -236,6 +236,22 @@ export async function run() {
   );
 });
 
+test('Knex table-qualified and array wildcards are reported; array column lists are quiet', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function run() {
+  await db('orders').select('orders.*');
+  await db('orders').select(['*'] as any);
+  await db('orders').select(['id', 'total'] as any);
+}`;
+  const found = findings(source, knexFiles, selectStarRule);
+  assert.deepEqual(
+    found.map((f: Finding) => f.line),
+    [4, 5],
+  );
+  assert.match(found[0].message, /select\('orders\.\*'\)/);
+});
+
 test('uninstalled Knex and Kysely clients are recognised from their construction', () => {
   const source = `import knex from 'knex';
 import { Kysely } from 'kysely';

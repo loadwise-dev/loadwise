@@ -6,7 +6,7 @@ import { outsideWrappers } from '../query-loops/query-results.js';
 import { declaredMikroOrmManager } from '../orm/orm-owners.js';
 import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { bindingUses } from './http-options-writes.js';
-import { isRequestHandler } from './request-handlers.js';
+import { enclosingRequestHandler, isRequestHandler } from './request-handlers.js';
 import {
   initializedVariable,
   isJsonSerializationCall,
@@ -81,7 +81,9 @@ function calledName(call: CallExpression): string | undefined {
 
 // The function holding the read flushes, persists, assigns or wraps something; the read may feed it.
 function persistsNearby(call: CallExpression): boolean {
-  const scope = ts.findAncestor(call.parent, ts.isFunctionLike) ?? call.getSourceFile();
+  // A read in a callback still feeds a flush elsewhere in its request handler.
+  const scope =
+    enclosingRequestHandler(call) ?? ts.findAncestor(call.parent, ts.isFunctionLike) ?? call.getSourceFile();
   function visit(node: Node): boolean {
     if (ts.isCallExpression(node) && PERSISTENCE_CALLS.has(calledName(node) ?? '')) return true;
     return ts.forEachChild(node, visit) ?? false;
