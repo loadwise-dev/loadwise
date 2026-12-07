@@ -1,0 +1,30 @@
+// ssrf-redirect-bypass for ky and superagent. ky passes fetch's `redirect` option through, so its calls are
+// checked as fetch calls. superagent follows up to 5 redirects and has no options object; only a chained
+// `.redirects(0)` turns them off.
+import { ts } from '../performance/engine/compiler.js';
+import { resolveImportedBinding, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import { chainedCalls, chainedName, describeTimeoutCall } from '../performance/request/http-client-timeouts.js';
+import { isKyCall } from '../performance/request/ky-calls.js';
+import type { CallExpression } from 'typescript';
+import type { SecurityRuleContext } from '../shared/types.js';
+
+// superagent sends the request when one of these consumes the chain.
+const superagentConsumers = new Set(['then', 'catch', 'end', 'pipe']);
+const fetchLike = { client: 'fetch', method: 'fetch' } as const;
+
+// Reported only when the chain is sent here without `.redirects()`, or with a literal budget above 0.
+function superagentFollowsRedirects(call: CallExpression): boolean {
+  const { calls, outer } = chainedCalls(call);
+  const budget = calls.find((chained) => chainedName(chained) === 'redirects');
+  if (budget) {
+    const count = budget.arguments[0] && unwrapExpression(budget.arguments[0]);
+    return !!count && ts.isNumericLiteral(count) && Number(count.text) > 0;
+  }
+  return calls.some((chained) => superagentConsumers.has(chainedName(chained))) || ts.isAwaitExpression(outer.parent);
+}
+
+export function otherRedirectClient(call: CallExpression, context: SecurityRuleContext) {
+  if (isKyCall(call, context.checker)) return fetchLike;
+  const target = describeTimeoutCall(call, (identifier) => resolveImportedBinding(identifier, context.checker));
+  if (target?.library === 'superagent' && superagentFollowsRedirects(call)) return fetchLike;
+}

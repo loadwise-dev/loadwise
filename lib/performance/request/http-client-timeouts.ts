@@ -362,4 +362,4 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
   context.report(node, rule, message(target), contextualReason(node, evidence));
 }
 
-export { check, describeTimeoutCall, importedBindingInFile };
+export { chainedCalls, chainedName, check, describeTimeoutCall, importedBindingInFile };
