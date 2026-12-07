@@ -93,15 +93,17 @@ function checkExpressHandlebars(call: CallExpression | NewExpression, name: stri
   if (option && isTrue(option.value)) report(option.property, context);
 }
 
-// liquidjs escapes nothing unless `outputEscape` is set. Options that are not a fully literal object
-// may set it elsewhere, so they stay quiet.
+// liquidjs escapes nothing unless `outputEscape` is set to an escaper; an identity callback escapes
+// nothing either. Options that are not a fully literal object may set it elsewhere, so they stay quiet.
 function checkLiquid(call: CallExpression | NewExpression, name: string, context: SecurityRuleContext) {
   if (name !== 'Liquid' || !ts.isNewExpression(call)) return;
   const [argument] = call.arguments ?? [];
   let options: ObjectLiteralExpression | undefined;
   if (argument) {
     options = objectLiteralOf(argument, context.checker);
-    if (!options || !isFullyLiteral(options) || findProperty(options, 'outputEscape')) return;
+    if (!options || !isFullyLiteral(options)) return;
+    const outputEscape = findProperty(options, 'outputEscape');
+    if (outputEscape && !isIdentityFunction(outputEscape.value)) return;
   }
   report(options ?? call, context, liquidMessage, liquidReason);
 }

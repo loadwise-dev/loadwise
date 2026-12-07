@@ -77,18 +77,21 @@ test('an identity escape function in ejs or Mustache is contextual; a real escap
   );
 });
 
-test('a liquidjs engine without outputEscape is contextual; one that sets it is not reported', () => {
+test('a liquidjs engine without outputEscape or with an identity one is contextual; one that escapes is not reported', () => {
   const source = [
     "import { Liquid } from 'liquidjs';",
     'declare const options: object;',
     'new Liquid();',
     "new Liquid({ root: 'views' });",
     "new Liquid({ root: 'views', outputEscape: 'escape' });",
+    "new Liquid({ root: 'views', outputEscape: (value: string) => value });",
+    "new Liquid({ root: 'views', outputEscape: (value: string) => encodeURIComponent(value) });",
     'new Liquid(options);',
     "new Liquid({ ...options, root: 'views' });",
   ].join('\n');
   assert.deepEqual(ruleLines(source), [
     [3, 'C'],
     [4, 'C'],
+    [6, 'C'],
   ]);
 });
