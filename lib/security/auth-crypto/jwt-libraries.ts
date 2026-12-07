@@ -121,7 +121,6 @@ function passportJwtOptions(node: CallExpression | NewExpression, context: Secur
 export {
   fastJwt,
   jose,
-  passportJwt,
   fastJwtFactoryCall,
   isFastJwtFactory,
   isUnsecuredJwtDecode,
