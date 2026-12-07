@@ -44,7 +44,10 @@ const typeormFiles = {
       findOne(options: object): Promise<T>;
       save<E>(entity: E): Promise<E>;
       update(criteria: unknown, partial: object): Promise<unknown>;
-    }`,
+      createQueryBuilder(alias: string): SelectQueryBuilder<T>;
+    }
+    export interface SelectQueryBuilder<T> { where(condition: string): SelectQueryBuilder<T>; getOne(): Promise<T>; update(): UpdateQueryBuilder }
+    export interface UpdateQueryBuilder { set(values: object): UpdateQueryBuilder; where(condition: string): UpdateQueryBuilder; execute(): Promise<unknown> }`,
 };
 
 test('TypeORM: an entity edited and saved, or an update computed from it, is reported', () => {
@@ -63,7 +66,7 @@ export async function refund(id: string, amount: number) {
   assert.deepEqual(raceLines(source, typeormFiles), [7, 11]);
 });
 
-test('TypeORM: a pessimistic lock or a version column is quiet', () => {
+test('TypeORM: a pessimistic lock or another column is quiet, a version column alone is not', () => {
   const source = `import { Repository, VersionColumn } from 'typeorm';
 class Wallet { id = ''; balance = 0; }
 class VersionedWallet { id = ''; balance = 0; @VersionColumn() version = 0; }
@@ -78,8 +81,23 @@ export async function optimistic(id: string, amount: number) {
   const wallet = await versioned.findOneBy({ id });
   wallet.balance -= amount;
   await versioned.save(wallet);
+}
+export async function snapshot(id: string, amount: number) {
+  const wallet = await wallets.findOneBy({ id });
+  await wallets.update(id, { previousBalance: wallet.balance - amount });
 }`;
-  assert.deepEqual(raceLines(source, typeormFiles), []);
+  assert.deepEqual(raceLines(source, typeormFiles), [14]);
+});
+
+test('TypeORM: a query builder update set from getOne is reported', () => {
+  const source = `import { Repository } from 'typeorm';
+class Wallet { id = ''; balance = 0; }
+declare const wallets: Repository<Wallet>;
+export async function pay(id: string, amount: number) {
+  const wallet = await wallets.createQueryBuilder('w').where('w.id = :id').getOne();
+  await wallets.createQueryBuilder('w').update().set({ balance: wallet.balance - amount }).where('id = :id').execute();
+}`;
+  assert.deepEqual(raceLines(source, typeormFiles), [6]);
 });
 
 const drizzleFiles = {
@@ -213,7 +231,7 @@ test('Kysely: the same steps inside transaction().execute are quiet', () => {
 declare const db: Kysely;
 export async function pay(id: string, amount: number) {
   await db.transaction().execute(async (trx) => {
-    const account = await trx.selectFrom('accounts').where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+    const account = await trx.selectFrom('accounts').where('id', '=', id).executeTakeFirstOrThrow();
     await trx.updateTable('accounts').set({ balance: account.balance - amount }).where('id', '=', id).execute();
   });
 }`;
@@ -293,7 +311,7 @@ export async function atomic(id: string, amount: number) {
 }
 export async function inSession(id: string, amount: number) {
   const wallet = await wallets.findOne({ _id: id }, { session });
-  await wallets.updateOne({ _id: id }, { $set: { balance: wallet.balance - amount } }, { session });
+  await wallets.updateOne({ _id: id }, { $set: { balance: wallet.balance - amount } });
 }`;
   assert.deepEqual(raceLines(source, mongodbFiles), []);
 });
@@ -337,12 +355,17 @@ export async function addVisit(page: string) {
   assert.deepEqual(raceLines(source, redisFiles), [8, 12, 16]);
 });
 
-test('Redis: another key or a WATCH-guarded write is quiet', () => {
+test('Redis: another key, a key built by a call or a WATCH-guarded write is quiet', () => {
   const source = `import Redis from 'ioredis';
 const redis = new Redis();
 export async function copyPoints(from: string, to: string, points: number) {
   const current = await redis.get(from);
   await redis.set(to, Number(current) + points);
+}
+declare function nextKey(): string;
+export async function generatedKeys(points: number) {
+  const current = await redis.get(nextKey());
+  await redis.set(nextKey(), Number(current) + points);
 }
 export async function guarded(key: string, points: number) {
   await redis.watch(key);

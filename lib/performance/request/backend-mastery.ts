@@ -425,8 +425,9 @@ function isAnyType(node: Node, checker: CheckerAdapter): boolean {
   return (checker.getTypeAtLocation(node).flags & ts.TypeFlags.Any) !== 0;
 }
 
-// `{ balance: row.balance - amount }` writes back arithmetic on a numeric field it read. An untyped
-// row (plain Knex) counts when the same column is written and the other operand is a number.
+// `{ balance: row.balance - amount }` writes back arithmetic on the same numeric field it read; a
+// value derived into another column (`{ previousBalance: row.balance - amount }`) loses nothing. An
+// untyped row (plain Knex) counts when the other operand is a number.
 function writesArithmeticOnRead(property: PropertyAssignment, checker: CheckerAdapter): boolean {
   const value = ts.skipOuterExpressions(property.initializer);
   if (!ts.isBinaryExpression(value) || !arithmetic().has(value.operatorToken.kind)) return false;
@@ -435,11 +436,10 @@ function writesArithmeticOnRead(property: PropertyAssignment, checker: CheckerAd
     [value.right, value.left],
   ].some(([read, other]) => {
     const field = fieldOfReadModel(read, checker);
-    if (!field) return false;
-    if (isNumberType(field, checker)) return true;
     const name = property.name;
-    const sameColumn = (ts.isIdentifier(name) || ts.isStringLiteral(name)) && name.text === field.name.text;
-    return sameColumn && isAnyType(field, checker) && isNumberType(other, checker);
+    const sameColumn = !!field && (ts.isIdentifier(name) || ts.isStringLiteral(name)) && name.text === field.name.text;
+    if (!field || !sameColumn) return false;
+    return isNumberType(field, checker) || (isAnyType(field, checker) && isNumberType(other, checker));
   });
 }
 

@@ -48,8 +48,10 @@ const LOCKING_CHAIN_METHODS = new Set([
   'transacting',
 ]);
 const DRIZZLE_SELECT_METHODS = new Set(['select', 'selectDistinct']);
-// An entity with an optimistic version column fails the stale write instead of losing it.
-const VERSION_DECORATORS = new Set(['Version', 'VersionColumn']);
+// A MikroORM entity with an optimistic version column fails the stale flush instead of losing it.
+// TypeORM's `@VersionColumn` only increments on save and never rejects a stale one, so it is not
+// listed.
+const VERSION_DECORATORS = new Set(['Version']);
 const MAX_BASE_TYPE_DEPTH = 4;
 const MONGO_SET_OPERATOR = '$set';
 
@@ -100,7 +102,7 @@ const LIBRARIES: readonly ReadModifyWriteLibrary[] = [
   {
     declares: (callee, checker) => declaredInMatchingPackage(callee, checker, isTypeormPackage),
     readMethods: new Set(['findOne', 'findOneBy', 'findOneOrFail', 'findOneByOrFail', 'getOne', 'getOneOrFail']),
-    writeMethods: new Set(['update', 'save']),
+    writeMethods: new Set(['update', 'save', 'set']),
     entityWriteMethods: new Set(['save']),
     flushMethods: none,
   },
@@ -277,7 +279,7 @@ function classHasVersionColumn(type: TypeAdapter, checker: CheckerAdapter, depth
   return !!base && classHasVersionColumn(checker.getTypeAtLocation(base), checker, depth + 1);
 }
 
-// A TypeORM `@VersionColumn` or MikroORM `@Version` entity rejects a stale write.
+// A MikroORM `@Version` entity rejects a stale flush.
 function hasVersionColumn(record: Identifier, checker: CheckerAdapter): boolean {
   return classHasVersionColumn(checker.getNonNullableType(checker.getTypeAtLocation(record)), checker);
 }
@@ -318,11 +320,17 @@ function unwrapStringConversion(expression: Expression): Expression {
   return value;
 }
 
+// A key with a call in it (`nextKey()`) may differ between the read and the write.
+function containsCall(node: Node): boolean {
+  return ts.isCallExpression(node) || !!ts.forEachChild(node, (child) => containsCall(child) || undefined);
+}
+
 function sameKeys(left: readonly Expression[], right: readonly Expression[], count: number): boolean {
   if (left.length < count || right.length < count) return false;
   for (let index = 0; index < count; index++) {
-    if (ts.skipOuterExpressions(left[index]).getText() !== ts.skipOuterExpressions(right[index]).getText())
-      return false;
+    const leftKey = ts.skipOuterExpressions(left[index]);
+    const rightKey = ts.skipOuterExpressions(right[index]);
+    if (containsCall(leftKey) || leftKey.getText() !== rightKey.getText()) return false;
   }
   return true;
 }
