@@ -1,0 +1,10 @@
+{
+  "name": "detection-sec-frameworks",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@adonisjs/core": "^6.17.0",
+    "@sveltejs/kit": "^2.20.0",
+    "nuxt": "^3.16.0"
+  }
+}

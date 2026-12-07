@@ -15,6 +15,7 @@ import * as xml from './xml.js';
 import * as jsYaml from './js-yaml.js';
 import * as passwordResponse from './password-response.js';
 import * as storageAcl from './storage-acl.js';
+import * as storageAclLibraries from './storage-acl-libraries.js';
 import * as urlSecrets from './url-secrets.js';
 import * as frontend from './frontend-security.js';
 import * as jsxUrl from './jsx-url.js';
@@ -54,6 +55,7 @@ export const checks = {
     frontend.checkCall,
     backend.checkCall,
     trustBoundary.checkCall,
+    storageAclLibraries.check,
   ],
   NewExpression: [
     errorResponses.checkNew,
@@ -61,6 +63,7 @@ export const checks = {
     templateAutoescape.check,
     validationPipe.check,
     graphql.checkServer,
+    storageAclLibraries.check,
     reflectedXssFrameworks.checkNew,
   ],
   ReturnStatement: [reflectedXssFrameworks.checkReturn],

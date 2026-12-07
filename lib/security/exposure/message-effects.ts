@@ -253,8 +253,12 @@ function eventUses(handler: SignatureDeclaration, parameter: ParameterDeclaratio
   return uses.filter((use) => use !== parameter.name);
 }
 
-function eventMembers(handler: SignatureDeclaration, checker: CheckerAdapter): { members: string[]; escapes: boolean } {
-  const [parameter] = handler.parameters;
+function eventMembers(
+  handler: SignatureDeclaration,
+  checker: CheckerAdapter,
+  eventIndex: number,
+): { members: string[]; escapes: boolean } {
+  const parameter = handler.parameters[eventIndex];
   if (!parameter) return { members: [], escapes: false };
   if (ts.isObjectBindingPattern(parameter.name)) return { members: bindingMembers(parameter.name), escapes: false };
   const usedMembers = eventUses(handler, parameter, checker).map(membersUsed);
@@ -263,9 +267,9 @@ function eventMembers(handler: SignatureDeclaration, checker: CheckerAdapter): {
 
 // A handler passes when it checks who sent the message (`origin` or `source`) or hands the event to
 // another function.
-function readsMessageWithoutSenderCheck(handler: SignatureDeclaration, checker: CheckerAdapter) {
+function readsMessageWithoutSenderCheck(handler: SignatureDeclaration, checker: CheckerAdapter, eventIndex = 0) {
   if (!bodyOf(handler)) return false;
-  const { members, escapes } = eventMembers(handler, checker);
+  const { members, escapes } = eventMembers(handler, checker, eventIndex);
   return members.includes('data') && !escapes && !members.includes('origin') && !members.includes('source');
 }
 
@@ -277,4 +281,11 @@ function assessMessageListener(expression: Expression, checker: CheckerAdapter):
   };
 }
 
-export { assessMessageListener };
+// An Angular `@HostListener('window:message', [...])` method, given the parameter that receives the
+// event. A method is never rebound, so its effects can be read like a stable listener's.
+function assessMessageMethod(handler: SignatureDeclaration, checker: CheckerAdapter, eventIndex: number) {
+  if (!readsMessageWithoutSenderCheck(handler, checker, eventIndex)) return;
+  return { advisory: eventIndex === 0 ? messageEffectAdvisory(handler, checker) : undefined };
+}
+
+export { assessMessageListener, assessMessageMethod };
