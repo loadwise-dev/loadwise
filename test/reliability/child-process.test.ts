@@ -459,3 +459,12 @@ test('child-process-without-error-listener covers cross-spawn, whose spawn retur
     "import { spawnSync } from 'cross-spawn';\nspawnSync('npm', ['install']);",
   ]);
 });
+
+test('child-process-without-error-listener honours a replaced cross-spawn member, per module', () => {
+  assertQuiet(["import spawn from 'cross-spawn';\nspawn.spawn = guardedSpawn;\nspawn.spawn('ls');"]);
+  assertFlagged([
+    "import * as cp from 'child_process';\nimport spawn from 'cross-spawn';\nspawn.spawn = guardedSpawn;\ncp.spawn('ls');",
+    "import * as cp from 'child_process';\nimport spawn from 'cross-spawn';\ncp.spawn = guardedSpawn;\nspawn.spawn('ls');",
+    "import spawn from 'cross-spawn';\nspawn.spawn = guardedSpawn;\nspawn('ls');",
+  ]);
+});

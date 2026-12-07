@@ -69,3 +69,14 @@ test('array arguments without a shell, quoted template values and positional scr
   );
   assert.deepEqual(commandLines(source), []);
 });
+
+test('template arrays split into arguments and a zx script ends at its closing quote', () => {
+  const source = route(
+    "$`sh -c ${['echo done', req.body.argument]}`;",
+    'zx`sh -c "echo done"; printf ${req.body.argument}`;',
+    'zx`sh -c "echo \\\\"done\\\\""; printf ${req.body.argument}`;',
+    "$`sh -c ${[req.body.script, 'name']}`;",
+    'zx`sh -c "echo ${req.body.text}"; printf done`;',
+  );
+  assert.deepEqual(commandLines(source), [10, 11]);
+});
