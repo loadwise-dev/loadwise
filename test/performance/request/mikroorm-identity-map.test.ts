@@ -151,3 +151,23 @@ test('a read in a callback is quiet when its request handler persists elsewhere'
     [],
   );
 });
+
+test('an entity aliased or handed to a helper keeps the identity map', () => {
+  assert.deepEqual(
+    warnings(`declare function markPaid(order: Order): Promise<void>;
+declare function saveAll(): Promise<void>;
+app.get('/alias', async (req, res) => {
+  const orders = await em.find(Order, {});
+  const first = orders[0];
+  first.total = 2;
+  await saveAll();
+  res.json(orders);
+});
+app.get('/helper', async (req, res) => {
+  const orders = await em.find(Order, {});
+  await markPaid(orders[0]);
+  res.json(orders);
+});`),
+    [],
+  );
+});

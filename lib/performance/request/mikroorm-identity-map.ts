@@ -106,6 +106,28 @@ function directUse(outer: Expression): ReadOnlyUse | undefined {
   if (isJsonSerializationCall(parent, outer)) return 'serialize';
 }
 
+// `orders[0]` (or a member of it) stored in another variable, assigned elsewhere, passed to a call or
+// placed in a literal: the entity escapes where its later changes and flushes go unseen.
+function exposesEntity(access: Node): boolean {
+  if (!ts.isElementAccessExpression(access)) return false;
+  let end = outsideWrappers(access);
+  while (
+    (ts.isPropertyAccessExpression(end.parent) || ts.isElementAccessExpression(end.parent)) &&
+    end.parent.expression === end
+  )
+    end = outsideWrappers(end.parent);
+  const holder = end.parent;
+  return (
+    (ts.isVariableDeclaration(holder) && holder.initializer === end) ||
+    (ts.isBinaryExpression(holder) && holder.right === end) ||
+    ((ts.isCallExpression(holder) || ts.isNewExpression(holder)) && holder.expression !== end) ||
+    ts.isPropertyAssignment(holder) ||
+    ts.isArrayLiteralExpression(holder) ||
+    ts.isSpreadElement(holder) ||
+    ts.isSpreadAssignment(holder)
+  );
+}
+
 // How a variable holding the result is used: only read, checked, returned or serialized, never
 // assigned, passed on, or asked to run an entity method.
 function variableUse(
@@ -124,7 +146,7 @@ function variableUse(
       (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
       parent.expression === result
     ) {
-      if (!isSafeMemberUse(parent, isArrayRead, context.checker)) return;
+      if (exposesEntity(parent) || !isSafeMemberUse(parent, isArrayRead, context.checker)) return;
       continue;
     }
     if (ts.isReturnStatement(parent) && parent.expression === result) {
