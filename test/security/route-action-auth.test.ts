@@ -1,0 +1,153 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { withProgram } from '../performance/helpers.js';
+import { collectPhase5SecurityFindings } from '../../lib/security/phase5-rules.js';
+import type { ProgramAdapter } from '../../lib/shared/types.js';
+
+type FileMap = Record<string, string>;
+
+// Scans `target` in a program made of `files`, keeping only `ruleId` findings.
+function scanFile(target: string, files: FileMap, ruleId: string) {
+  return withProgram('', files, (program: ProgramAdapter) => {
+    const sourceFile = program.getSourceFiles?.().find((file) => file.fileName.endsWith(target));
+    assert.ok(sourceFile, `${target} is in the program`);
+    return collectPhase5SecurityFindings(program, sourceFile).filter((finding) => finding.ruleId === ruleId);
+  });
+}
+
+function scanRoute(target: string, source: string, extra: FileMap = {}) {
+  return scanFile(target, { [target]: source, ...extra }, 'server-action-missing-auth');
+}
+
+const remixDelete = [
+  "import { redirect } from '@remix-run/node';",
+  "import type { ActionFunctionArgs } from '@remix-run/node';",
+  'export async function action({ request, params }: ActionFunctionArgs) {',
+  '  AUTH',
+  '  await prisma.note.delete({ where: { id: params.noteId } });',
+  "  return redirect('/notes');",
+  '}',
+].join('\n');
+
+test('server-action-missing-auth: reports a Remix action that deletes without a session check', () => {
+  const findings = scanRoute('app/routes/notes.$noteId.ts', remixDelete.replace('AUTH', ''));
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].contextualReason, undefined);
+});
+
+test('server-action-missing-auth: a parent loader check does not protect a Remix action', () => {
+  const source = [
+    'export async function loader({ request }: LoaderFunctionArgs) {',
+    '  return requireUser(request);',
+    '}',
+    remixDelete.replace('AUTH', ''),
+  ].join('\n');
+  assert.equal(scanRoute('app/routes/notes.$noteId.ts', source).length, 1);
+});
+
+test('server-action-missing-auth: allows Remix actions with a session check, public routes and creates', () => {
+  const guarded = remixDelete.replace('AUTH', 'const userId = await requireUserId(request);');
+  assert.deepEqual(scanRoute('app/routes/notes.$noteId.ts', guarded), []);
+  const authenticator = remixDelete.replace(
+    'AUTH',
+    "await authenticator.isAuthenticated(request, { failureRedirect: '/login' });",
+  );
+  assert.deepEqual(scanRoute('app/routes/notes.$noteId.ts', authenticator), []);
+  assert.deepEqual(scanRoute('app/routes/webhooks.stripe.ts', remixDelete.replace('AUTH', '')), []);
+  const create = remixDelete.replace('AUTH', '').replace('prisma.note.delete', 'prisma.note.create');
+  assert.deepEqual(scanRoute('app/routes/notes.$noteId.ts', create), []);
+  // No route module evidence: an `action` export elsewhere is not a Remix action.
+  const plain = remixDelete.replace('AUTH', '').replaceAll(/^import.*$/gm, '');
+  assert.deepEqual(scanRoute('lib/jobs/cleanup.ts', plain), []);
+});
+
+const reactRouterUpdate = [
+  "import type { Route } from './+types/todo';",
+  'MIDDLEWARE',
+  'export const action = async ({ params }: Route.ActionArgs) => {',
+  '  await db.update(todos).set({ done: true }).where(eq(todos.id, params.id));',
+  '};',
+].join('\n');
+
+test('server-action-missing-auth: reports a React Router action that updates with Drizzle', () => {
+  assert.equal(scanRoute('src/routes/todo.ts', reactRouterUpdate.replace('MIDDLEWARE', '')).length, 1);
+});
+
+test('server-action-missing-auth: allows a React Router action behind route middleware', () => {
+  const withMiddleware = reactRouterUpdate.replace('MIDDLEWARE', 'export const middleware = [authMiddleware];');
+  assert.deepEqual(scanRoute('src/routes/todo.ts', withMiddleware), []);
+});
+
+const svelteKitActions = [
+  "import type { Actions } from './$types';",
+  'export const actions = {',
+  '  delete: async ({ params, ARGS }) => {',
+  '    CHECK',
+  '    await prisma.note.delete({ where: { id: params.id } });',
+  '  },',
+  '} satisfies Actions;',
+].join('\n');
+const svelteKitPage = 'src/routes/notes/[id]/+page.server.ts';
+
+test('server-action-missing-auth: reports a SvelteKit form action that deletes without locals.user', () => {
+  const findings = scanRoute(svelteKitPage, svelteKitActions.replace(', ARGS', '').replace('CHECK', ''));
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].contextualReason, undefined);
+});
+
+test('server-action-missing-auth: allows SvelteKit form actions that read the session from locals', () => {
+  const checked = svelteKitActions
+    .replace('ARGS', 'locals')
+    .replace('CHECK', "if (!locals.user) redirect(303, '/login');");
+  assert.deepEqual(scanRoute(svelteKitPage, checked), []);
+  const destructured = svelteKitActions
+    .replace('ARGS', 'locals: { user }')
+    .replace('CHECK', "if (!user) error(401, 'Unauthorized');");
+  assert.deepEqual(scanRoute(svelteKitPage, destructured), []);
+});
+
+test('server-action-missing-auth: a SvelteKit hooks.server gate makes the finding contextual', () => {
+  const hooks = {
+    'src/hooks.server.ts': [
+      'export const handle = async ({ event, resolve }) => {',
+      "  event.locals.user = await getUserFromSession(event.cookies.get('session'));",
+      '  return resolve(event);',
+      '};',
+    ].join('\n'),
+  };
+  const findings = scanRoute(svelteKitPage, svelteKitActions.replace(', ARGS', '').replace('CHECK', ''), hooks);
+  assert.equal(findings.length, 1);
+  assert.match(findings[0].contextualReason ?? '', /hooks\.server/);
+});
+
+function scanMercurius(source: string) {
+  return scanFile('server.ts', { 'server.ts': source }, 'graphql-batching-unbounded');
+}
+
+test('graphql-batching-unbounded: reports Mercurius batching without a depth or cost limit', () => {
+  const imported = [
+    "import mercurius from 'mercurius';",
+    'app.register(mercurius, { schema, resolvers, allowBatchedQueries: true });',
+  ].join('\n');
+  assert.equal(scanMercurius(imported).length, 1);
+  assert.equal(scanMercurius("app.register(require('mercurius'), { schema, allowBatchedQueries: true });").length, 1);
+});
+
+test('graphql-batching-unbounded: allows Mercurius batching with a limit, or without batching', () => {
+  const withOptions = (options: string) =>
+    ["import mercurius from 'mercurius';", `app.register(mercurius, { schema, ${options} });`].join('\n');
+  assert.deepEqual(scanMercurius(withOptions('allowBatchedQueries: true, queryDepth: 7')), []);
+  assert.deepEqual(scanMercurius(withOptions('allowBatchedQueries: true, onlyPersisted: true')), []);
+  assert.deepEqual(
+    scanMercurius(
+      [
+        "import depthLimit from 'graphql-depth-limit';",
+        withOptions('allowBatchedQueries: true, validationRules: [depthLimit(5)]'),
+      ].join('\n'),
+    ),
+    [],
+  );
+  assert.deepEqual(scanMercurius(withOptions('allowBatchedQueries: false')), []);
+  // Another plugin with the same option name is not Mercurius.
+  assert.deepEqual(scanMercurius('app.register(otherPlugin, { allowBatchedQueries: true });'), []);
+});

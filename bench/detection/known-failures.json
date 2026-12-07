@@ -379,6 +379,10 @@
         "detection-frontend-next-data/pages/_document.tsx:11"
       ]
     },
+    "graphql-batching-unbounded": {
+      "expect": ["detection-sec-route-actions/server.ts:7"],
+      "clean": ["detection-sec-route-actions/server.ts:10"]
+    },
     "hardcoded-secret": {
       "expect": [
         "detection-sec-auth/config.ts:10",
@@ -737,6 +741,20 @@
     "sequential-http-in-loop": {
       "expect": ["detection-backend-http/catalog.ts:14"],
       "clean": ["detection-backend-http/catalog.ts:24", "detection-backend-http/catalog.ts:34"]
+    },
+    "server-action-missing-auth": {
+      "expect": [
+        "detection-sec-route-actions/app/routes/notes.$noteId.ts:13",
+        "detection-sec-route-actions/src/routes/notes/[id]/+page.server.ts:7"
+      ],
+      "clean": [
+        "detection-sec-route-actions/app/routes/projects.$projectId.ts:8",
+        "detection-sec-route-actions/src/routes/notes/[id]/+page.server.ts:11"
+      ]
+    },
+    "session-memory-store": {
+      "expect": ["detection-backend-sessions/config/session.ts:6", "detection-backend-sessions/sessions.server.ts:5"],
+      "clean": ["detection-backend-sessions/config/session-env.ts:7", "detection-backend-sessions/sessions.server.ts:9"]
     },
     "sqlite-dynamic-query-text": {
       "expect": ["detection-sec-sql-libraries/routes.ts:24"],

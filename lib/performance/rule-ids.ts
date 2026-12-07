@@ -463,7 +463,8 @@ const descriptionByRule = {
   'sequential-http-in-loop': 'Independent HTTP requests are awaited one at a time inside a loop.',
   'serial-awaits-in-literal': 'An array or object literal awaits two or more independent values one after another.',
   'service-query-in-loop': 'A loop calls a project function that runs several database operations per item.',
-  'session-memory-store': 'An express-session middleware has no store, so sessions live in process memory.',
+  'session-memory-store':
+    'Session middleware or session storage keeps sessions in process memory instead of a shared store.',
   'sql-select-star-in-query': 'A raw SQL query selects every column with SELECT * instead of the columns it needs.',
   'typeorm-existence-materialization': 'A TypeORM entity is loaded only to check whether it exists.',
   'typeorm-load-then-save': 'A TypeORM entity is loaded only to change a few fields and save it back.',
