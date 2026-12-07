@@ -1,0 +1,98 @@
+// orm-deep-offset for libraries that take the offset in another place than a same-named chain step:
+// Objection `page(n, size)`, MikroORM `limit(n, offset)` and its `offset` option, the MongoDB
+// driver's `skip` option, and the `?` placeholders of mysql2 and better-sqlite3 SQL text.
+import { ts } from '../engine/compiler.js';
+import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
+import { declaredInPackage, symbolDeclarations } from '../schema/ts-helpers.js';
+import type { CallExpression, Expression, PropertyAccessExpression } from 'typescript';
+import type { PerformanceRuleContext } from '../../shared/types.js';
+
+/** The offset itself, or the options object and the option in it that holds the offset. */
+type LibraryOffset = { value: Expression | undefined } | { options: Expression | undefined; option: string };
+
+const MIKRO_ORM_BUILDERS = ['@mikro-orm/knex', '@mikro-orm/sql'];
+const MIKRO_ORM_CORE = ['@mikro-orm/core'];
+const MYSQL2_PACKAGES = ['mysql2'];
+const SQLITE_PACKAGES = ['better-sqlite3', '@types/better-sqlite3'];
+const SQLITE_READS = new Set(['all', 'iterate']);
+const OFFSET_PLACEHOLDER = /\boffset\s+\?/i;
+// MySQL and SQLite `LIMIT offset, count`.
+const LIMIT_PAIR = /\blimit\s+\?\s*,\s*\?/i;
+const MIKRO_ORM_READS = new Set(['find', 'findAndCount', 'findAll']);
+// `em.find(Entity, where, options)` takes the entity first; a repository starts at `where`.
+const MIKRO_ORM_FIRST_ARGUMENT: ReadonlyMap<string, number> = new Map([
+  ['EntityManager', 1],
+  ['EntityRepository', 0],
+]);
+
+// The position of the offset's `?` among the placeholders of the text.
+function offsetPlaceholderIndex(text: string): number | undefined {
+  const match = OFFSET_PLACEHOLDER.exec(text) ?? LIMIT_PAIR.exec(text);
+  if (!match) return;
+  const position = match.index + match[0].indexOf('?');
+  return text.slice(0, position).split('?').length - 1;
+}
+
+function stringText(expression: Expression | undefined): string | undefined {
+  const value = unwrap(expression);
+  return value && ts.isStringLiteralLike(value) ? value.text : undefined;
+}
+
+// `connection.query('... LIMIT ? OFFSET ?', [limit, offset])`.
+function mysql2Offset(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+  if (!declaredInPackage(access, context.checker, MYSQL2_PACKAGES)) return;
+  const [text, values] = call.arguments;
+  const sql = stringText(text);
+  const index = sql === undefined ? undefined : offsetPlaceholderIndex(sql);
+  const list = unwrap(values);
+  if (index !== undefined && list && ts.isArrayLiteralExpression(list)) return list.elements[index];
+}
+
+// `db.prepare('... LIMIT ? OFFSET ?').all(limit, offset)`.
+function sqliteOffset(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+  if (!declaredInPackage(access, context.checker, SQLITE_PACKAGES)) return;
+  const prepare = unwrap(access.expression);
+  if (!ts.isCallExpression(prepare) || !ts.isPropertyAccessExpression(prepare.expression)) return;
+  if (prepare.expression.name.text !== 'prepare') return;
+  const sql = stringText(prepare.arguments[0]);
+  const index = sql === undefined ? undefined : offsetPlaceholderIndex(sql);
+  if (index === undefined || call.arguments.some(ts.isSpreadElement)) return;
+  return call.arguments[index];
+}
+
+function mikroOrmOptions(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+  const method = access.name.text;
+  if (!MIKRO_ORM_READS.has(method) || !declaredInPackage(access, context.checker, MIKRO_ORM_CORE)) return;
+  const [declaration] = symbolDeclarations(access, context.checker);
+  const owner = declaration?.parent;
+  const first = owner && ts.isClassDeclaration(owner) && owner.name && MIKRO_ORM_FIRST_ARGUMENT.get(owner.name.text);
+  if (typeof first !== 'number') return;
+  // `findAll(options)` has no `where` argument before the options.
+  return call.arguments[method === 'findAll' ? first : first + 1];
+}
+
+function libraryOffset(
+  call: CallExpression,
+  access: PropertyAccessExpression,
+  context: PerformanceRuleContext,
+): LibraryOffset | undefined {
+  const method = access.name.text;
+  const { checker } = context;
+  if (method === 'page' && declaredInPackage(access, checker, ['objection'])) return { value: call.arguments[0] };
+  if (method === 'limit' && call.arguments.length > 1 && declaredInPackage(access, checker, MIKRO_ORM_BUILDERS))
+    return { value: call.arguments[1] };
+  if (method === 'query' || method === 'execute') {
+    const value = mysql2Offset(call, access, context);
+    return value && { value };
+  }
+  if (SQLITE_READS.has(method)) {
+    const value = sqliteOffset(call, access, context);
+    return value && { value };
+  }
+  if (method === 'find' && declaredInPackage(access, checker, ['mongodb']))
+    return { options: call.arguments[1], option: 'skip' };
+  const options = mikroOrmOptions(call, access, context);
+  return options && { options, option: 'offset' };
+}
+
+export { libraryOffset };

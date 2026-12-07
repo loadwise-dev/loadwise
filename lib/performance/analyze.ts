@@ -21,6 +21,7 @@ import { check as checkUnboundedListQueries } from './orm/unbounded-list-queries
 import { checkAssignment as checkCacheAssignment, check as checkMemoryGrowth } from './collections/memory-growth.js';
 import { check as checkListOverfetch } from './collections/list-overfetch.js';
 import { check as checkOffsetPagination } from './orm/offset-pagination.js';
+import { check as checkPostgresJsPaging } from './orm/postgres-js-paging.js';
 import { check as checkListCounts } from './collections/list-counts.js';
 import { check as checkNotificationLoops } from './query-loops/notification-loops.js';
 import { check as checkSessionStore } from './datastores/session-store.js';
@@ -241,6 +242,7 @@ function scanFile(
       checkStreamErrors(node, context);
     } else if (ts.isTaggedTemplateExpression(node)) {
       checkPrismaRawTemplate(node, context);
+      checkPostgresJsPaging(node, context);
     } else if (ts.isReturnStatement(node)) {
       checkPromiseReturnEscapesCatch(node, context);
       checkReturnInFinally(node, context);

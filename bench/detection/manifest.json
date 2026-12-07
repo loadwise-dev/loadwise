@@ -13,8 +13,10 @@
       "ruleId": "unbounded-list-query",
       "pillar": "perf",
       "highImpact": true,
-      "projects": ["detection-backend-sql", "detection-backend-prisma"]
+      "projects": ["detection-backend-sql", "detection-backend-prisma", "detection-backend-paging"]
     },
+    { "ruleId": "orm-deep-offset", "pillar": "perf", "projects": ["detection-backend-paging"] },
+    { "ruleId": "count-then-page-serial", "pillar": "perf", "projects": ["detection-backend-paging"] },
     {
       "ruleId": "sequential-http-in-loop",
       "pillar": "perf",

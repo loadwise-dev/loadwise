@@ -210,6 +210,10 @@
         "detection-sec-injection/routes.ts:74"
       ]
     },
+    "count-then-page-serial": {
+      "expect": ["detection-backend-paging/reports.ts:10", "detection-backend-paging/reports.ts:24"],
+      "clean": ["detection-backend-paging/reports.ts:17", "detection-backend-paging/reports.ts:30"]
+    },
     "db-pool-client-not-released": {
       "expect": ["detection-rel-resources/db.ts:14", "detection-rel-resources/db.ts:23"],
       "clean": [
@@ -560,6 +564,20 @@
         "detection-sec-requests/files.ts:77"
       ]
     },
+    "orm-deep-offset": {
+      "expect": [
+        "detection-backend-paging/feed.ts:20",
+        "detection-backend-paging/feed.ts:30",
+        "detection-backend-paging/feed.ts:40",
+        "detection-backend-paging/feed.ts:52"
+      ],
+      "clean": [
+        "detection-backend-paging/feed.ts:25",
+        "detection-backend-paging/feed.ts:35",
+        "detection-backend-paging/feed.ts:46",
+        "detection-backend-paging/feed.ts:57"
+      ]
+    },
     "parse-failure-resets-file": {
       "expect": [
         "detection-rel-files/store.ts:14",
@@ -777,11 +795,22 @@
     },
     "unbounded-list-query": {
       "expect": [
+        "detection-backend-paging/catalog.ts:18",
+        "detection-backend-paging/catalog.ts:30",
+        "detection-backend-paging/catalog.ts:38",
+        "detection-backend-paging/catalog.ts:46",
+        "detection-backend-paging/catalog.ts:56",
         "detection-backend-prisma/invoices.ts:33",
         "detection-backend-prisma/invoices.ts:38",
         "detection-backend-sql/listings.ts:9"
       ],
       "clean": [
+        "detection-backend-paging/catalog.ts:22",
+        "detection-backend-paging/catalog.ts:26",
+        "detection-backend-paging/catalog.ts:34",
+        "detection-backend-paging/catalog.ts:42",
+        "detection-backend-paging/catalog.ts:51",
+        "detection-backend-paging/catalog.ts:60",
         "detection-backend-prisma/invoices.ts:44",
         "detection-backend-prisma/invoices.ts:49",
         "detection-backend-sql/listings.ts:15",
