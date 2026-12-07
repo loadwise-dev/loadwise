@@ -129,7 +129,11 @@ function hasDestroyLoop(scope: Node, ctx: DestroyLoopContext, allowHelperHop: bo
     if (
       containsMatchingNode(
         node.statement,
-        (inner) => ts.isContinueStatement(inner) || ts.isBreakStatement(inner) || ts.isReturnStatement(inner),
+        (inner) =>
+          ts.isContinueStatement(inner) ||
+          ts.isBreakStatement(inner) ||
+          ts.isReturnStatement(inner) ||
+          ts.isThrowStatement(inner),
       )
     )
       return false;
@@ -212,6 +216,15 @@ function isAliasAssignment(node: Node, targetText: string): node is BinaryExpres
   );
 }
 
+function isRefWrite(node: Node, targetText: string): node is BinaryExpression {
+  return (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+    node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
+    ts.skipOuterExpressions(node.left).getText() === targetText
+  );
+}
+
 // The alias only covers the registration when an earlier statement in the same block always stores it.
 function storesAliasBefore(registration: CallExpression, targetText: string): boolean {
   const statement = registration.parent;
@@ -247,9 +260,10 @@ export function isStoredReceiverAlias(
   let allMatch = true;
   const visit = (node: Node): void => {
     if (!allMatch) return;
-    if (isAliasAssignment(node, targetText)) {
+    if (isRefWrite(node, targetText)) {
       const rhs = ts.skipOuterExpressions(node.right);
-      if (!ts.isIdentifier(rhs) || valueSymbol(rhs, checker) !== regSymbol) {
+      // Compound writes such as `&&=` can swap the element, so only a plain `=` of the same emitter matches.
+      if (!isAliasAssignment(node, targetText) || !ts.isIdentifier(rhs) || valueSymbol(rhs, checker) !== regSymbol) {
         allMatch = false;
         return;
       }
