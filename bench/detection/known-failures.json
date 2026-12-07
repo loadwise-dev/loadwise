@@ -442,6 +442,25 @@
         "detection-backend-sequelize-mongoose/uploads.ts:13"
       ]
     },
+    "llm-call-without-max-tokens": {
+      "expect": [
+        "detection-backend-llm/assistant.ts:17",
+        "detection-backend-llm/assistant.ts:25",
+        "detection-backend-llm/assistant.ts:38",
+        "detection-backend-llm/assistant.ts:46",
+        "detection-backend-llm/assistant.ts:54",
+        "detection-backend-llm/assistant.ts:61"
+      ],
+      "clean": [
+        "detection-backend-llm/assistant.ts:21",
+        "detection-backend-llm/assistant.ts:29",
+        "detection-backend-llm/assistant.ts:34",
+        "detection-backend-llm/assistant.ts:42",
+        "detection-backend-llm/assistant.ts:50",
+        "detection-backend-llm/assistant.ts:58",
+        "detection-backend-llm/assistant.ts:62"
+      ]
+    },
     "long-parameter-list": {
       "expect": ["detection-maint-quality/src/admin/users.ts:45", "detection-maint-quality/src/admin/users.ts:6"],
       "clean": ["detection-maint-quality/src/admin/users.ts:19", "detection-maint-quality/src/admin/users.ts:40"]
