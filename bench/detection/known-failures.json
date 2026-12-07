@@ -413,8 +413,16 @@
       "clean": ["detection-collections/reports.ts:50", "detection-collections/reports.ts:55"]
     },
     "jwt-verify-without-algorithms": {
-      "expect": ["detection-sec-auth/sessions.ts:11", "detection-sec-auth/sessions.ts:29"],
-      "clean": ["detection-sec-auth/sessions.ts:17", "detection-sec-auth/sessions.ts:24"]
+      "expect": [
+        "detection-sec-auth/sessions.ts:11",
+        "detection-sec-auth/sessions.ts:29",
+        "detection-sec-auth/strategies.ts:11"
+      ],
+      "clean": [
+        "detection-sec-auth/sessions.ts:17",
+        "detection-sec-auth/sessions.ts:24",
+        "detection-sec-auth/strategies.ts:13"
+      ]
     },
     "list-query-overfetch": {
       "expect": [
