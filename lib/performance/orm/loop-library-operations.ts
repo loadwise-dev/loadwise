@@ -6,7 +6,7 @@ import { findRepeatOwner } from '../collections/repeated.js';
 import { iteratedCollection } from '../query-loops/service-loop-collections.js';
 import { consumesLazyQuery } from '../query-loops/query-results.js';
 import { packageOf } from '../schema/ts-helpers.js';
-import type { CallExpression, Expression, Node, TaggedTemplateExpression } from 'typescript';
+import type { CallExpression, Expression, Node, PropertyName, TaggedTemplateExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 /** Whether a loop call runs a statement, whether that statement writes, and why it needs review. */
@@ -19,6 +19,7 @@ interface LibraryOperation {
 // `{ where: { relation: { id: { in: ids } } } }` nests the key list this deep.
 const MAX_FILTER_DEPTH = 3;
 const listOperators = new Set(['in', '$in']);
+const logicalOperators = new Set(['$or', '$and', '$nor', '$not']);
 
 const sequelizeWrites = new Set(['create', 'update', 'destroy', 'upsert', 'save', 'increment', 'decrement']);
 // Methods that return a lazy Query run only once awaited or executed; the others start at once.
@@ -149,10 +150,20 @@ function hasKeyList(expression: Expression, anyArray: boolean, checker: CheckerA
   return value.properties.some(
     (property) =>
       ts.isPropertyAssignment(property) &&
+      !isLogicalOperator(property.name) &&
       (((anyArray || (!ts.isComputedPropertyName(property.name) && listOperators.has(property.name.text))) &&
         isArrayType(property.initializer, checker)) ||
         hasKeyList(property.initializer, anyArray, checker, depth + 1)),
   );
+}
+
+// `$or: [...]` and `[Op.or]: [...]` list alternative predicates, not keys.
+function isLogicalOperator(name: PropertyName): boolean {
+  if (ts.isComputedPropertyName(name)) {
+    const operator = ts.skipOuterExpressions(name.expression);
+    return ts.isPropertyAccessExpression(operator) && logicalOperators.has(`$${operator.name.text}`);
+  }
+  return (ts.isIdentifier(name) || ts.isStringLiteral(name)) && logicalOperators.has(name.text);
 }
 
 function propertyValue(expression: Expression | undefined, name: string): Expression | undefined {
@@ -250,7 +261,8 @@ function mongooseWrite(
   if (mongooseSaves.has(name) && (owner === 'Mongoose Document' || (owner === 'Mongoose Model' && name === 'create')))
     return { executes: true, write: true, reason: SAVE_MIDDLEWARE_REASON };
   if (owner !== 'Mongoose Model' || !mongooseQueryWrites.has(name)) return;
-  const batched = !!call.arguments[0] && hasKeyList(call.arguments[0], false, checker);
+  // `updateOne` and `deleteOne` change one document even with a `$in` filter; only `*Many` batches.
+  const batched = name.endsWith('Many') && !!call.arguments[0] && hasKeyList(call.arguments[0], false, checker);
   return { executes: !batched && consumesLazyQuery(call, checker), write: true };
 }
 

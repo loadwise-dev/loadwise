@@ -118,7 +118,11 @@ const batchReadExamples: Record<string, string> = {
   mysql2: '`WHERE id IN (?)` bound to the id array',
   MongoDB: '`{ _id: { $in: ids } }`',
   'postgres.js': '`where id = any(${ids})`',
+  '@vercel/postgres': '`where id = any(${ids})`',
+  Neon: '`where id = any(${ids})`',
 };
+// Prepared `execute()` does not expand an array bound to one placeholder.
+const MYSQL_PREPARED_READ = '`WHERE id IN (?, ?, ...)` with one placeholder per id';
 // ORMs whose project models are recognised from source when the package types are missing (reduced
 // precision).
 const modelFallbackOwners: Partial<Record<ModelFamily, string>> = {
@@ -325,6 +329,10 @@ const oneStatement = (example: string) =>
 // Inserts batch into `insertMany()`; updates and deletes need their own bulk form.
 const documentInserts = new Set(['create', 'insertOne']);
 const documentInsertAdvice = oneStatement('`insertMany(docs)`, or `bulkWrite(operations)` with `insertOne` steps');
+// `@vercel/postgres` and Neon tags bind each value as a parameter, without postgres.js `sql(rows)`.
+const sqlTagWriteAdvice = oneStatement(
+  '`insert into t (a, b) select * from unnest(${as}, ${bs})`, or `update ... where id = any(${ids})` when every row gets the same change',
+);
 const writeAdvice: Record<string, string> = {
   Knex: 'Review a set-based write only if it preserves per-row values, filters, update order and transaction.',
   Sequelize: oneStatement(
@@ -352,10 +360,16 @@ const writeAdvice: Record<string, string> = {
   'postgres.js': oneStatement(
     '`insert into t ${sql(rows)}`, or `update ... where id = any(${ids})` when every row gets the same change',
   ),
+  '@vercel/postgres': sqlTagWriteAdvice,
+  Neon: sqlTagWriteAdvice,
 };
+const mysqlPreparedWriteAdvice = oneStatement(
+  '`INSERT INTO t (a, b) VALUES (?, ?), (?, ?)` with one placeholder group per row, or `UPDATE ... WHERE id IN (?, ?, ...)` with one placeholder per id, because prepared `execute()` does not expand arrays',
+);
 
 function writeAdviceFor(owner: string, name: string): string {
   if ((owner === 'Mongoose Model' || owner === 'MongoDB') && documentInserts.has(name)) return documentInsertAdvice;
+  if (owner === 'mysql2' && name === 'execute') return mysqlPreparedWriteAdvice;
   return writeAdvice[owner] ?? defaultWriteAdvice;
 }
 
@@ -394,7 +408,9 @@ function reportLoopQuery(
       ? name === 'get'
         ? '`mget`'
         : '`msearch`'
-      : (batchReadExamples[owner] ?? '`In(ids)` or `$in`');
+      : owner === 'mysql2' && name === 'execute'
+        ? MYSQL_PREPARED_READ
+        : (batchReadExamples[owner] ?? '`In(ids)` or `$in`');
   const combinator = promiseCombinatorOf(findRepeatOwner(call, context.checker));
   // Started together through a Promise combinator, the calls overlap instead of adding up.
   const cost = combinator

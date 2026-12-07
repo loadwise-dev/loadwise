@@ -10,7 +10,8 @@ const packages = {
     static destroy(options: object): Promise<number>;
     static findAll(options: object): Promise<Model[]>;
     save(): Promise<this>;
-  }`,
+  }
+  export declare const Op: { readonly or: unique symbol };`,
   'node_modules/mongoose/index.d.ts': `export class Query<T> implements PromiseLike<T> {
     exec(): Promise<T>;
     then: Promise<T>['then'];
@@ -69,7 +70,7 @@ const packages = {
     (rows: readonly object[]): unknown;
   }`,
 };
-const header = `import { Model } from 'sequelize';
+const header = `import { Model, Op } from 'sequelize';
 import type { Document, Model as MongooseModel } from 'mongoose';
 import type { EntityManager, EntityRepository } from '@mikro-orm/core';
 import type { Kysely } from 'kysely';
@@ -107,7 +108,8 @@ test('Sequelize writes in a loop are reported unless the where clause already na
   for (const chunk of chunks) await User.update({ seen: true }, { where: { id: chunk } });
   for (const chunk of chunks) await User.destroy({ where: { id: chunk } });
   for (const id of ids) await User.findAll({ where: { ownerId: id } }); // loop
-  for (const chunk of chunks) await User.findAll({ where: { id: chunk } });`);
+  for (const chunk of chunks) await User.findAll({ where: { id: chunk } });
+  for (const id of ids) await User.findAll({ where: { [Op.or]: [{ id }, { ownerId: id }] } }); // loop`);
   assert.match(
     created.message,
     /^Sequelize\.create\(\) runs one write per item.*`bulkCreate\(rows, \{ individualHooks: true \}\)`/,
@@ -123,7 +125,8 @@ test('Mongoose writes in a loop are reported, with save middleware left to revie
   for (const chunk of chunks) await users.updateMany({ _id: { $in: chunk } }, { seen: true });
   for (const id of ids) await users.find({ owner: id }); // loop
   for (const chunk of chunks) await users.find({ _id: { $in: chunk } });
-  for (const chunk of chunks) await users.countDocuments({ _id: { $in: chunk } }).exec();`);
+  for (const chunk of chunks) await users.countDocuments({ _id: { $in: chunk } }).exec();
+  for (const chunk of chunks) await users.updateOne({ _id: { $in: chunk } }, { seen: true }); // loop`);
   assert.match(updated.message, /^Mongoose Model\.updateOne\(\) runs one write per item.*`bulkWrite\(operations\)`/);
   assert.doesNotMatch(updated.message, /insertMany/);
   assert.equal(updated.contextualReason, undefined);
@@ -137,6 +140,7 @@ test('MikroORM native writes and per-item flushes are reported unless the filter
     await em.flush(); // loop
   }
   for (const chunk of chunks) await em.nativeUpdate('User', { id: chunk }, { seen: true });
+  for (const row of rows) await em.nativeUpdate('User', { $or: [{ id: row.id }, { ownerId: row.id }] }, { seen: true }); // loop
   for (const row of rows) await repository.nativeUpdate({ id: row.id }, { seen: true }); // loop
   for (const chunk of chunks) await repository.nativeUpdate({ id: chunk }, { seen: true });
   for (const row of rows) await repository.nativeDelete({ id: row.id }); // loop
@@ -176,7 +180,8 @@ test('mysql2 queries per item are reported unless the statement binds the list o
   let cursor = 0;
   while (cursor >= 0) cursor = Number(await pool.query('SELECT id FROM users WHERE id > ? LIMIT 100', [cursor]));`);
   assert.match(read.message, /^mysql2\.query\(\) can run one database operation per item.*`WHERE id IN \(\?\)`/);
-  assert.match(written.message, /^mysql2\.execute\(\) runs one write per item/);
+  assert.match(written.message, /^mysql2\.execute\(\) runs one write per item.*one placeholder per id/);
+  assert.doesNotMatch(written.message, /VALUES \?/);
 });
 
 test('MongoDB driver reads and writes per item are reported, $in filters are not', () => {
