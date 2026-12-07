@@ -493,3 +493,237 @@ test('listener leak recognizes effect-owned fresh nodes destroyed in useEffect c
     expected,
   );
 });
+
+test('listener leak keeps fresh-node findings when a throw can skip the destroy loop', () => {
+  const source = `declare function useEffect(effect: () => void | (() => void)): void;
+    declare class Circle {
+      constructor(opts: { name: string });
+      on(event: string, cb: () => void): void;
+      destroy(): void;
+      locked: boolean;
+    }
+    declare class Layer {
+      add(node: Circle): void;
+      find(selector: string): Circle[];
+    }
+    const ANCHOR_NAME = 'line-anchor';
+    export function useAnchors(layer: Layer, endpoints: number[]) {
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {});
+          layer.add(anchor);
+        }
+        return () => {
+          for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
+            node.destroy();
+          }
+        };
+      });
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {}); // report
+          layer.add(anchor);
+        }
+        return () => {
+          for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
+            if (node.locked) throw new Error('locked');
+            node.destroy();
+          }
+        };
+      });
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {}); // report
+          layer.add(anchor);
+        }
+        return () => {
+          for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
+            node.destroy();
+            if (node.locked) {
+              throw new Error('locked');
+            }
+          }
+        };
+      });
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {});
+          layer.add(anchor);
+        }
+        return () => {
+          for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
+            try {
+              if (node.locked) throw new Error('locked');
+            } catch {}
+            node.destroy();
+          }
+        };
+      });
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {}); // report
+          layer.add(anchor);
+        }
+        return () => {
+          for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
+            try {
+              if (node.locked) throw new Error('locked');
+            } finally {
+              node.locked = false;
+            }
+            node.destroy();
+          }
+        };
+      });
+    }`;
+  const expected = source.split('\n').flatMap((line, index) => (line.includes('// report') ? [index + 1] : []));
+  assert.deepEqual(
+    lint(source)
+      .filter((finding) => finding.ruleId === 'node-event-listener-leak')
+      .map(({ line }) => line),
+    expected,
+  );
+});
+
+test('listener leak keeps ref-alias findings when a compound assignment can swap the ref', () => {
+  const writes = [
+    'scrollerRef.value &&= other',
+    'scrollerRef.value ||= other',
+    'scrollerRef.value ??= other',
+    "scrollerRef['value'] &&= other",
+    '[scrollerRef.value] = [other]',
+    '({ element: scrollerRef.value } = { element: other })',
+    'const refAlias = scrollerRef; refAlias.value &&= other',
+    'const refAlias = scrollerRef; [refAlias.value] = [other]',
+  ];
+  const swapping = writes.map(
+    (write, index) => `
+    export function useCompound${index}(scrollerRef: { value: HTMLElement | null }, other: HTMLElement) {
+      const onScroll = () => {};
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll); // report
+      });
+      const swap = () => {
+        ${write};
+      };
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+      return { swap };
+    }`,
+  );
+  const source = `declare function onMounted(cb: () => void | Promise<void>): void;
+    declare function onBeforeUnmount(cb: () => void): void;
+    declare function findScroller(): Promise<HTMLElement>;
+    export function useRestoredScroller(scrollerRef: { value: HTMLElement | null }) {
+      const onScroll = () => {};
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll);
+      });
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+    }
+    export function useShadowedRef(scrollerRef: { value: HTMLElement | null }, other: HTMLElement) {
+      const onScroll = () => {};
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll);
+      });
+      const reset = (scrollerRef: { value: HTMLElement | null }) => {
+        scrollerRef.value ??= other;
+      };
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+      return { reset };
+    }
+    export function useReadOnlyCopy(scrollerRef: { value: HTMLElement | null }) {
+      const onScroll = () => {};
+      const readRef = scrollerRef;
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll);
+      });
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+      return { current: () => readRef.value };
+    }
+    export function useReassignedCopy(scrollerRef: { value: HTMLElement | null }, other: HTMLElement) {
+      const onScroll = () => {};
+      let localRef = scrollerRef;
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll);
+      });
+      const detach = () => {
+        localRef = { value: other };
+      };
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+      return { detach, current: () => localRef.value };
+    }
+    export function useComputedKeyRead(scrollerRef: { value: HTMLElement | null }, source: Record<string, number>) {
+      const onScroll = () => {};
+      let picked = 0;
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll);
+      });
+      const pick = () => {
+        ({ [String(scrollerRef.value)]: picked } = source);
+      };
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+      return { pick, current: () => picked };
+    }
+    export function useBracketStore(scrollerRef: { value: HTMLElement | null }) {
+      const onScroll = () => {};
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef['value'] = scroller;
+        scroller.addEventListener('scroll', onScroll);
+      });
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+    }${swapping.join('')}`;
+  const expected = source.split('\n').flatMap((line, index) => (line.includes('// report') ? [index + 1] : []));
+  assert.equal(expected.length, writes.length);
+  assert.deepEqual(
+    lint(source)
+      .filter((finding) => finding.ruleId === 'node-event-listener-leak')
+      .map(({ line }) => line),
+    expected,
+  );
+});

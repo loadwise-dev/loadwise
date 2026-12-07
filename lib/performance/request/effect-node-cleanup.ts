@@ -1,7 +1,16 @@
 import { ts } from '../engine/compiler.js';
 import { propertyName } from '../schema/ts-helpers.js';
 import { containsMatchingNode, valueSymbol } from './phase5-ast.js';
-import type { BinaryExpression, Block, CallExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
+import type {
+  BinaryExpression,
+  Block,
+  CallExpression,
+  ElementAccessExpression,
+  Expression,
+  Identifier,
+  Node,
+  PropertyAccessExpression,
+} from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 interface DestroyLoopContext {
@@ -106,6 +115,16 @@ function resolvesLocalHelper(callee: Expression, hook: Node, checker: CheckerAda
   return ts.isArrowFunction(init) || ts.isFunctionExpression(init) ? init : undefined;
 }
 
+// A throw inside the `try` block of a try/catch within the loop body is handled there, so it cannot
+// skip the destroy.
+function isCaughtWithin(throwStatement: Node, loopBody: Node): boolean {
+  for (let child = throwStatement; child !== loopBody && child.parent; child = child.parent) {
+    const parent = child.parent;
+    if (ts.isTryStatement(parent) && parent.tryBlock === child && parent.catchClause) return true;
+  }
+  return false;
+}
+
 function hasDestroyLoop(scope: Node, ctx: DestroyLoopContext, allowHelperHop: boolean): boolean {
   const { containerExpr, nameExpr, hook, checker } = ctx;
   return containsMatchingNode(scope, (node) => {
@@ -129,7 +148,11 @@ function hasDestroyLoop(scope: Node, ctx: DestroyLoopContext, allowHelperHop: bo
     if (
       containsMatchingNode(
         node.statement,
-        (inner) => ts.isContinueStatement(inner) || ts.isBreakStatement(inner) || ts.isReturnStatement(inner),
+        (inner) =>
+          ts.isContinueStatement(inner) ||
+          ts.isBreakStatement(inner) ||
+          ts.isReturnStatement(inner) ||
+          (ts.isThrowStatement(inner) && !isCaughtWithin(inner, node.statement)),
       )
     )
       return false;
@@ -204,22 +227,129 @@ export function hasEffectDestroyedFreshNodeCleanup(
   return hasDestroyLoop(cleanupFn, { containerExpr, nameExpr, hook, checker }, true);
 }
 
-function isAliasAssignment(node: Node, targetText: string): node is BinaryExpression {
+function isMemberAccess(expression: Expression): expression is PropertyAccessExpression | ElementAccessExpression {
+  return ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression);
+}
+
+function staticMemberName(expression: Expression): string | undefined {
+  if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
+  if (ts.isElementAccessExpression(expression) && ts.isStringLiteralLike(expression.argumentExpression)) {
+    return expression.argumentExpression.text;
+  }
+  return undefined;
+}
+
+// `ref['value']` and `ref.value` name the same target; a same-named binding in a nested scope does not.
+function sameRefTarget(write: Expression, target: Expression, checker: CheckerAdapter): boolean {
+  const left = ts.skipOuterExpressions(write);
+  const right = ts.skipOuterExpressions(target);
+  if (ts.isIdentifier(left) && ts.isIdentifier(right)) {
+    const leftSymbol = valueSymbol(left, checker);
+    const rightSymbol = valueSymbol(right, checker);
+    // An unresolved binding cannot be told apart, so it counts as the same target and keeps the
+    // finding.
+    return leftSymbol && rightSymbol ? leftSymbol === rightSymbol : left.text === right.text;
+  }
+  if (left.kind === ts.SyntaxKind.ThisKeyword || right.kind === ts.SyntaxKind.ThisKeyword)
+    return left.kind === right.kind;
+  if (!isMemberAccess(left) || !isMemberAccess(right)) return false;
+  const leftName = staticMemberName(left);
   return (
-    ts.isBinaryExpression(node) &&
-    node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-    ts.skipOuterExpressions(node.left).getText() === targetText
+    leftName !== undefined &&
+    leftName === staticMemberName(right) &&
+    sameRefTarget(left.expression, right.expression, checker)
   );
 }
 
+function isAliasAssignment(node: Node, target: Expression, checker: CheckerAdapter): node is BinaryExpression {
+  return (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    sameRefTarget(node.left, target, checker)
+  );
+}
+
+function isAssignment(node: Node): node is BinaryExpression {
+  return (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+    node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+  );
+}
+
+// The expressions an assignment writes: the left side, or each target of a destructuring pattern.
+// Defaults and computed keys only read, so `({ [ref.value]: x } = obj)` does not write the ref.
+function assignmentTargets(left: Expression): Expression[] {
+  const target = ts.skipOuterExpressions(left);
+  if (ts.isBinaryExpression(target) && target.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+    return assignmentTargets(target.left);
+  }
+  if (ts.isArrayLiteralExpression(target)) {
+    return target.elements.flatMap((element) =>
+      ts.isOmittedExpression(element)
+        ? []
+        : assignmentTargets(ts.isSpreadElement(element) ? element.expression : element),
+    );
+  }
+  if (ts.isObjectLiteralExpression(target)) {
+    return target.properties.flatMap((property) => {
+      if (ts.isPropertyAssignment(property)) return assignmentTargets(property.initializer);
+      if (ts.isShorthandPropertyAssignment(property)) return [property.name];
+      if (ts.isSpreadAssignment(property)) return assignmentTargets(property.expression);
+      return [];
+    });
+  }
+  return [target];
+}
+
+function isRefWrite(node: Node, target: Expression, checker: CheckerAdapter): node is BinaryExpression {
+  return isAssignment(node) && assignmentTargets(node.left).some((write) => sameRefTarget(write, target, checker));
+}
+
+function refRoot(target: Expression): Identifier | undefined {
+  let current = ts.skipOuterExpressions(target);
+  while (isMemberAccess(current)) current = ts.skipOuterExpressions(current.expression);
+  return ts.isIdentifier(current) ? current : undefined;
+}
+
+type BindingSymbol = NonNullable<ReturnType<typeof valueSymbol>>;
+
+// The binding that `const refAlias = ref` or `refAlias = ref` copies the ref root into.
+function refCopyBinding(node: Node, rootSymbol: BindingSymbol, checker: CheckerAdapter): BindingSymbol | undefined {
+  const copy =
+    ts.isVariableDeclaration(node) && node.initializer
+      ? { name: node.name, value: node.initializer }
+      : ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+        ? { name: ts.skipOuterExpressions(node.left), value: node.right }
+        : undefined;
+  if (!copy || !ts.isIdentifier(copy.name)) return undefined;
+  const copied = ts.skipOuterExpressions(copy.value);
+  if (!ts.isIdentifier(copied) || valueSymbol(copied, checker) !== rootSymbol) return undefined;
+  return valueSymbol(copy.name, checker);
+}
+
+// A copy of the ref only matters when it is written through, as in `refAlias.value &&= other` or a
+// destructuring target rooted at it. Reassigning the copy itself leaves the original ref unchanged.
+function writesThroughCopy(node: Node, copies: Set<BindingSymbol>, checker: CheckerAdapter): boolean {
+  if (!isAssignment(node)) return false;
+  return assignmentTargets(node.left).some((write) => {
+    if (!isMemberAccess(write)) return false;
+    const root = refRoot(write);
+    const symbol = root && valueSymbol(root, checker);
+    return symbol !== undefined && copies.has(symbol);
+  });
+}
+
 // The alias only covers the registration when an earlier statement in the same block always stores it.
-function storesAliasBefore(registration: CallExpression, targetText: string): boolean {
+function storesAliasBefore(registration: CallExpression, target: Expression, checker: CheckerAdapter): boolean {
   const statement = registration.parent;
   if (!ts.isExpressionStatement(statement) || !ts.isBlock(statement.parent)) return false;
   const statements = statement.parent.statements;
   return statements
     .slice(0, statements.indexOf(statement))
-    .some((candidate) => ts.isExpressionStatement(candidate) && isAliasAssignment(candidate.expression, targetText));
+    .some(
+      (candidate) => ts.isExpressionStatement(candidate) && isAliasAssignment(candidate.expression, target, checker),
+    );
 }
 
 /** Recognizes `ref.value = el` stored before registration inside a lifecycle hook when every assignment in the enclosing composable targets the same emitter. */
@@ -242,14 +372,38 @@ export function isStoredReceiverAlias(
   ) {
     return false;
   }
-  const targetText = cleanupReceiver.getText();
-  if (!storesAliasBefore(registration, targetText)) return false;
+  if (!storesAliasBefore(registration, cleanupReceiver, checker)) return false;
+  const scope = ts.findAncestor(hook.parent, ts.isFunctionLike) ?? hook;
+  const root = refRoot(cleanupReceiver);
+  const rootSymbol = root && valueSymbol(root, checker);
+  const copies = new Set<BindingSymbol>();
+  const collectCopies = (node: Node): void => {
+    const copy = rootSymbol && refCopyBinding(node, rootSymbol, checker);
+    if (copy) copies.add(copy);
+    ts.forEachChild(node, collectCopies);
+  };
+  collectCopies(scope);
   let allMatch = true;
   const visit = (node: Node): void => {
     if (!allMatch) return;
-    if (isAliasAssignment(node, targetText)) {
+    // The assignment that makes the copy is not a write through it.
+    if (
+      rootSymbol &&
+      copies.size &&
+      !refCopyBinding(node, rootSymbol, checker) &&
+      writesThroughCopy(node, copies, checker)
+    ) {
+      allMatch = false;
+      return;
+    }
+    if (isRefWrite(node, cleanupReceiver, checker)) {
       const rhs = ts.skipOuterExpressions(node.right);
-      if (!ts.isIdentifier(rhs) || valueSymbol(rhs, checker) !== regSymbol) {
+      // Compound writes such as `&&=` can swap the element, so only a plain `=` of the same emitter matches.
+      if (
+        node.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+        !ts.isIdentifier(rhs) ||
+        valueSymbol(rhs, checker) !== regSymbol
+      ) {
         allMatch = false;
         return;
       }
@@ -257,6 +411,6 @@ export function isStoredReceiverAlias(
     ts.forEachChild(node, visit);
   };
   // Assignments elsewhere in the composable could swap the ref before the unmount cleanup reads it.
-  visit(ts.findAncestor(hook.parent, ts.isFunctionLike) ?? hook);
+  visit(scope);
   return allMatch;
 }

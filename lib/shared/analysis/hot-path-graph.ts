@@ -421,7 +421,7 @@ function callersOf(functionNode: SignatureDeclaration, program: ProgramAdapter):
 
 // Calls are indexed by the declared name, so a default export, an `f as g` import/re-export, or a
 // CommonJS `{ f: g } = require(...)` (quoted or computed key) / `const g = require(...).f` / `exports.g = f`
-// rename anywhere in the project hides calls made through the new name.
+// or a direct `const g = f` alias rename anywhere in the project hides calls made through the new name.
 function mayBeRenamed(declaration: NamedFunctionDeclaration, program: ProgramAdapter): boolean {
   if (ts.isFunctionDeclaration(declaration) && ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Default)
     return true;
@@ -437,6 +437,12 @@ function mayBeRenamed(declaration: NamedFunctionDeclaration, program: ProgramAda
       `\\{[^}]*\\[[^\\]'"\`]*\\]\\s*:[^}]*\\}\\s*=\\s*require\\s*\\(|` +
       `(?:const|let|var)\\s+(?!${escaped}\\s*=)[A-Za-z_$][\\w$]*\\s*=[^;]*?` +
       `(?:\\.\\s*${escaped}|\\[\\s*['"\`]${escaped}['"\`]\\s*\\])(?![\\w$]|\\s*\\()|` +
+      // A direct alias, typed or after other declarators: the whole initializer is the bare name, not a
+      // call or a member access. A trailing comment may follow, and a next line that starts with `(`, `.`
+      // or an operator (`/` outside a comment, `in`, `instanceof`) continues the expression instead.
+      `(?:const|let|var)\\s+(?:[A-Za-z_$][\\w$]*\\s*=[^;,\\n]*,\\s*)*(?!${escaped}\\s*[:=])[A-Za-z_$][\\w$]*` +
+      `(?:\\s*:(?:[^=;]|=>)*)?\\s*=\\s*${escaped}[ \\t]*(?:\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/[ \\t]*)?` +
+      `(?:[;,]|\\r?\\n(?![ \\t\\r\\n]*(?:[(.[\`?+\\-*%&|^<>=]|\\/(?![/*])|(?:instanceof|in)(?![\\w$])))|$)|` +
       `exports\\.[A-Za-z_$][\\w$]*\\s*=\\s*${escaped}(?![\\w$])|` +
       `module\\.exports\\s*=\\s*\\{[^}]*:\\s*${escaped}(?![\\w$])`,
   );

@@ -26,8 +26,9 @@ A rename of the function name in any non-test source file of the project or thos
 - `exports.<any name> = fn`, which includes `exports.fn = fn` and `module.exports.fn = fn`
 - `module.exports = { <any key>: fn }`, which includes `{ fn: fn }`
 - a `const`, `let` or `var` with another name whose value reads `.fn` or `['fn']` from any expression without calling it, such as `const other = require(...).fn` or `const other = api.fn`
+- a direct alias `const other = fn` (or `let`/`var`, with an optional type annotation, after other declarators, or followed by a comment), whose whole value is the bare name; a call such as `const other = fn(...)` does not count, nor does a next line that starts with `(`, `.` or an operator
 
-Other forms, such as a direct alias `const other = fn`, are not checked.
+Other forms, such as `const other = fn.bind(this)`, are not checked.
 
 ## How to review or fix
 

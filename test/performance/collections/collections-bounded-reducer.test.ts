@@ -278,6 +278,51 @@ test('a reducer over a parameter is contextual only when every project caller pa
   ]);
 });
 
+test('a direct alias of a reducer function keeps it default, while a call result is not a rename', () => {
+  const source = [
+    'export function optionKeys(frame: Record<string, unknown>, options: string[]) {',
+    '  return options.reduce((memo, option) => ({ ...memo, [option]: frame[option] }), {});',
+    '}',
+  ].join('\n');
+  const callers = {
+    'callers.ts': [
+      "import { optionKeys } from './main';",
+      "export const posts = optionKeys({}, ['include', 'fields']);",
+      "const pages = optionKeys({}, ['include']);",
+      'const continued = optionKeys',
+      "  ({}, ['fields']);",
+      'const isFunction = optionKeys',
+      '  instanceof Function;',
+      'const hasKey = optionKeys',
+      '  in {};',
+      'const ratio = optionKeys',
+      '  / 2;',
+      'export { pages, continued, isFunction, hasKey, ratio };',
+    ].join('\n'),
+  };
+  assert.deepEqual(reducerContexts(source, callers), [[2, true]]);
+  const aliases = [
+    'const other = optionKeys;',
+    'let other = optionKeys',
+    'var other = optionKeys;',
+    'const other: typeof optionKeys = optionKeys;',
+    'const other = optionKeys // shorter name',
+    'const other = optionKeys /* shorter name */;',
+    'const unrelated = 1, other = optionKeys;',
+  ];
+  for (const alias of aliases) {
+    const aliased = {
+      ...callers,
+      'aliased.ts': [
+        "import { optionKeys } from './main';",
+        alias,
+        'export function fromRequest(names: string[]) { return other({}, names); }',
+      ].join('\n'),
+    };
+    assert.deepEqual(reducerContexts(source, aliased), [[2, false]], alias);
+  }
+});
+
 test('a reducer in a method whose string-literal name holds regex metacharacters is still analyzed', () => {
   const source = [
     'export class Keys {',
