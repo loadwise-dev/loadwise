@@ -187,6 +187,11 @@ const libraryLoggerSource = (statement: string) =>
     'declare const mask: (value: string) => string;',
     'const appLog = pino();',
     "const redacted = pino({ redact: ['token'] });",
+    'let reassigned = pino();',
+    "reassigned = pino({ redact: ['token'] });",
+    'const aliased = redacted;',
+    "const billing = redacted.child({ service: 'billing' });",
+    "const plainChild = appLog.child({ service: 'billing' });",
     'export class Service {',
     "  private readonly scrubbed = pino({ redact: ['token'] });",
     '  constructor(private readonly audit: winston.Logger, private readonly trail: Bunyan, private readonly events: Logger, private readonly notifier: Notifier) {}',
@@ -198,6 +203,8 @@ test('secret-in-log recognises pino, winston, bunyan and Nest loggers by their d
   const reported = [
     'appLog.info({ apiKey });',
     'appLog.child({ token });',
+    'plainChild.child({ token });',
+    "appLog.child({ service: 'billing' }).child({ token });",
     'this.audit.error({ token });',
     'winston.info(password);',
     'this.trail.warn({ password });',
@@ -213,6 +220,12 @@ test('secret-in-log recognises pino, winston, bunyan and Nest loggers by their d
     'this.trail.warn({ passwordLength });',
     'this.notifier.log(token);',
     'redacted.child({ token });',
+    'reassigned.child({ token });',
+    'aliased.child({ token });',
+    'billing.child({ token });',
+    "redacted.child({ service: 'billing' }).child({ token });",
+    "pino({ redact: ['token'] }).child({ token });",
+    "pino({ ['re' + 'dact']: ['token'] }).child({ token });",
     'this.scrubbed.child({ token });',
   ];
   for (const statement of clean)

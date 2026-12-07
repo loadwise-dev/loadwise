@@ -1,7 +1,7 @@
 ---
 id: error-logged-without-stack
 title: error-logged-without-stack
-description: "A catch block logs only error.message and carries on, so the stack trace is lost."
+description: "A catch block logs only error.message, or passes the error after a pino message, so the stack trace is lost."
 checker: reliability
 group: "Source rules"
 impact: low
@@ -14,7 +14,7 @@ A `catch (err)` block that reads `err` only as `err.message` inside a `console` 
 
 A logger is recognised by its name (`console`, or `logger` or `log` with an optional leading underscore) or by the library that declares the called method: pino, winston, bunyan, log4js, loglevel, consola, signale, nestjs-pino and the NestJS `Logger`.
 
-With pino, `logger.error('payment failed', err)` is also reported: pino keeps arguments after a string message only for its format placeholders, so the error and its stack never reach the log. Write `logger.error({ err }, 'payment failed')`. A message with a `%` placeholder, a logger created in a variable or class property initializer with `hooks` (which can rewrite the arguments) or with options that cannot be read, and a block that rethrows or exits are skipped. bunyan is left out of this check because it formats extra arguments into the message, stack included, and winston because whether it keeps the stack depends on its `format` configuration.
+With pino, `logger.error('payment failed', err)` is also reported: pino keeps arguments after a string message only for its format placeholders, so the error and its stack never reach the log. Write `logger.error({ err }, 'payment failed')`. A message with a `%` placeholder, a logger created in a variable or class property initializer with `hooks` (which can rewrite the arguments) or with options that cannot be read (followed through `const` aliases and parent loggers), a logger held in a `let` or `var`, which may be replaced, and a block that rethrows or exits are skipped. bunyan is left out of this check because it formats extra arguments into the message, stack included, and winston because whether it keeps the stack depends on its `format` configuration.
 
 ## Configuration
 

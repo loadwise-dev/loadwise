@@ -284,7 +284,8 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'discarded-file-write-count': 'A chunk-writing loop discards the byte count returned by a low-level Node write.',
   'drizzle-unfiltered-write': 'A Drizzle update or delete executes without an effective where clause.',
   'drizzle-write-preflight': 'A separate existence check before a Drizzle write can race with another request.',
-  'error-logged-without-stack': 'A catch block logs only error.message and carries on, so the stack trace is lost.',
+  'error-logged-without-stack':
+    'A catch block logs only error.message, or passes the error after a pino message, so the stack trace is lost.',
   'error-rethrown-without-cause':
     'A catch block throws a new error without the caught one, so the original message and stack are lost.',
   'file-handle-not-closed':

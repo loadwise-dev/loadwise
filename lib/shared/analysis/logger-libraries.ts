@@ -4,7 +4,7 @@ import { ts } from '../../performance/engine/compiler.js';
 import { normalizeSlashes } from '../system/posix-path.js';
 import { packageNameOf } from '../system/text-helpers.js';
 import { resolveImportedBinding, staticPropertyName, unwrapExpression } from './ast-semantics.js';
-import type { Expression, Node, PropertyAccessExpression } from 'typescript';
+import type { CallExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter } from '../types.js';
 
 const nodeModulesMarker = '/node_modules/';
@@ -66,11 +66,43 @@ function loggerLibraryOf(access: PropertyAccessExpression, checker: CheckerAdapt
   return binding.module;
 }
 
-// Whether the logger `receiver` names was created, in a variable or property initializer, by a
-// call whose options may set `option`: the option itself, a spread, or options that are not an
-// object literal and so cannot be read. A logger whose creation is not visible gives false.
-function createdWithOption(receiver: Expression, option: string, checker: CheckerAdapter): boolean {
+// Aliases and parent loggers followed before the creation is treated as unknown.
+const maxCreationDepth = 4;
+
+// Whether the call's options may set `option`: the option itself, a spread, a computed key that
+// cannot be resolved, or options that are not an object literal and so cannot be read.
+function optionsMaySet(created: CallExpression, option: string): boolean {
+  return created.arguments.some((argument) => {
+    const options = unwrapExpression(argument);
+    if (!ts.isObjectLiteralExpression(options)) return true;
+    return options.properties.some((property) => {
+      if (ts.isSpreadAssignment(property)) return true;
+      const name = staticPropertyName(property.name);
+      return name === option || (name === undefined && ts.isComputedPropertyName(property.name));
+    });
+  });
+}
+
+// Whether the logger a call returns may have `option`: from its own options or, for `child(...)`,
+// from the parent logger, whose options the child inherits.
+function callMaySet(created: CallExpression, option: string, checker: CheckerAdapter, depth: number): boolean {
+  if (optionsMaySet(created, option)) return true;
+  const callee = unwrapExpression(created.expression);
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    callee.name.text === 'child' &&
+    createdWithOption(callee.expression, option, checker, depth + 1)
+  );
+}
+
+// Whether the logger `receiver` stands for was created with options that may set `option`: a
+// creating call written in place, or a variable or property initializer, following `const`
+// aliases and the parents of child loggers. A `let` or `var` logger may be replaced later, so it is
+// treated as set. A logger whose creation is not visible gives false.
+function createdWithOption(receiver: Expression, option: string, checker: CheckerAdapter, depth = 0): boolean {
+  if (depth > maxCreationDepth) return true;
   const logger = unwrapExpression(receiver);
+  if (ts.isCallExpression(logger)) return callMaySet(logger, option, checker, depth);
   const name = ts.isIdentifier(logger) ? logger : ts.isPropertyAccessExpression(logger) ? logger.name : undefined;
   const declaration = name && checker.getSymbolAtLocation(name)?.valueDeclaration;
   if (
@@ -79,15 +111,11 @@ function createdWithOption(receiver: Expression, option: string, checker: Checke
     !declaration.initializer
   )
     return false;
+  if (ts.isVariableDeclaration(declaration) && !(declaration.parent.flags & ts.NodeFlags.Const)) return true;
   const created = unwrapExpression(declaration.initializer);
-  if (!ts.isCallExpression(created)) return false;
-  return created.arguments.some((argument) => {
-    const options = unwrapExpression(argument);
-    if (!ts.isObjectLiteralExpression(options)) return true;
-    return options.properties.some(
-      (property) => ts.isSpreadAssignment(property) || staticPropertyName(property.name) === option,
-    );
-  });
+  if (ts.isIdentifier(created) || ts.isPropertyAccessExpression(created))
+    return createdWithOption(created, option, checker, depth + 1);
+  return ts.isCallExpression(created) && callMaySet(created, option, checker, depth);
 }
 
 export { createdWithOption, loggerLibraryOf };
