@@ -1,6 +1,7 @@
 // storage-object-public-acl: an S3 or Google Cloud Storage upload makes the object readable by
-// everyone.
+// everyone. Bucket-level and other library calls live in storage-acl-libraries.ts.
 import { ts } from '../../performance/engine/compiler.js';
+import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { unwrap, nameText, methodName } from './literals.js';
 import type { CallExpression, Expression, NewExpression, Node, PropertyAssignment } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
@@ -77,6 +78,9 @@ function locationText(property: PropertyAssignment, call: CallExpression | NewEx
 
 function checkProperty(property: PropertyAssignment, context: SecurityRuleContext) {
   if (!isPublicAcl(property)) return;
+  // A later duplicate key, spread or computed key can override the ACL the SDK receives.
+  const name = nameText(property.name);
+  if (name === undefined || effectiveProperty(property.parent, name) !== property) return;
   const call = enclosingUploadCall(property);
   if (!call) return;
   const acl = aclName(unwrap(property.initializer));
@@ -85,4 +89,4 @@ function checkProperty(property: PropertyAssignment, context: SecurityRuleContex
   context.report(property, ruleId, message, looksPublic ? publicAssetsReason : undefined);
 }
 
-export { checkProperty };
+export { checkProperty, publicAssetsPattern, publicAssetsReason, publicS3Acls, readWriteAcls };

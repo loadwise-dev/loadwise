@@ -159,7 +159,8 @@ const descriptionByRule = {
   'ssrf-redirect-bypass':
     'An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.',
   'ssrf-request-url': 'Request data controls the destination of a server-side network request.',
-  'storage-object-public-acl': 'A storage upload makes the object publicly readable.',
+  'storage-object-public-acl':
+    'A storage call makes a bucket or its objects publicly readable, or turns off a public-access guardrail.',
   'template-autoescape-disabled': 'A template engine is configured to render values without HTML escaping.',
   'template-injection': 'Request data is interpreted as template source rather than a template value.',
   'template-raw-html-binding': 'A Vue or Svelte template inserts a dynamic value as raw HTML.',

@@ -72,6 +72,12 @@
     { "ruleId": "react-dangerously-set-inner-html", "pillar": "sec", "projects": ["detection-sec-web"] },
     { "ruleId": "cookie-missing-security-flags", "pillar": "sec", "projects": ["detection-sec-web"] },
     { "ruleId": "reflected-xss-response", "pillar": "sec", "projects": ["detection-sec-web"] },
+    {
+      "ruleId": "storage-object-public-acl",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-storage"]
+    },
     { "ruleId": "template-injection", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
     { "ruleId": "template-autoescape-disabled", "pillar": "sec", "projects": ["detection-sec-web"] }
   ]
