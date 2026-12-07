@@ -467,10 +467,14 @@
     },
     "list-query-overfetch": {
       "expect": [
+        "detection-backend-drizzle/events.ts:14",
+        "detection-backend-mikroorm/articles.ts:15",
         "detection-backend-sequelize-mongoose/articles.ts:19",
         "detection-backend-sequelize-mongoose/uploads.ts:9"
       ],
       "clean": [
+        "detection-backend-drizzle/events.ts:18",
+        "detection-backend-mikroorm/articles.ts:19",
         "detection-backend-sequelize-mongoose/articles.ts:23",
         "detection-backend-sequelize-mongoose/uploads.ts:13"
       ]
