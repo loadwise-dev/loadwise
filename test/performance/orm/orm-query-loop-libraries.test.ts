@@ -27,6 +27,10 @@ const packages = {
     nativeUpdate(entity: string, where: object, data: object): Promise<number>;
     persist(entity: object): this;
     flush(): Promise<void>;
+  }
+  export class EntityRepository {
+    nativeUpdate(where: object, data: object): Promise<number>;
+    nativeDelete(where: object): Promise<number>;
   }`,
   'node_modules/kysely/index.d.ts': `export class Kysely {
     insertInto(table: string): InsertQueryBuilder;
@@ -58,6 +62,7 @@ const packages = {
     updateMany(filter: object, update: object): Promise<object>;
     insertOne(doc: object): Promise<object>;
     countDocuments(filter: object): Promise<number>;
+    aggregate(pipeline: object[]): FindCursor<object>;
   }`,
   'node_modules/postgres/index.d.ts': `export interface Sql {
     (template: TemplateStringsArray, ...parameters: unknown[]): Promise<object[]>;
@@ -66,7 +71,7 @@ const packages = {
 };
 const header = `import { Model } from 'sequelize';
 import type { Document, Model as MongooseModel } from 'mongoose';
-import type { EntityManager } from '@mikro-orm/core';
+import type { EntityManager, EntityRepository } from '@mikro-orm/core';
 import type { Kysely } from 'kysely';
 import { Model as ObjectionModel } from 'objection';
 import type { Pool } from 'mysql2/promise';
@@ -75,6 +80,7 @@ import type { Sql } from 'postgres';
 class User extends Model {}
 class Person extends ObjectionModel {}
 declare const users: MongooseModel<object>, documents: Document[], em: EntityManager, db: Kysely;
+declare const repository: EntityRepository;
 declare const pool: Pool, collection: Collection<object>, sql: Sql, people: User[];
 declare const rows: { id: number }[], ids: number[], chunks: number[][], statements: string[];
 `;
@@ -131,6 +137,10 @@ test('MikroORM native writes and per-item flushes are reported unless the filter
     await em.flush(); // loop
   }
   for (const chunk of chunks) await em.nativeUpdate('User', { id: chunk }, { seen: true });
+  for (const row of rows) await repository.nativeUpdate({ id: row.id }, { seen: true }); // loop
+  for (const chunk of chunks) await repository.nativeUpdate({ id: chunk }, { seen: true });
+  for (const row of rows) await repository.nativeDelete({ id: row.id }); // loop
+  for (const chunk of chunks) await repository.nativeDelete({ id: chunk });
   for (const row of rows) em.persist(row);
   await em.flush();`);
 });
@@ -177,6 +187,8 @@ test('MongoDB driver reads and writes per item are reported, $in filters are not
   for (const chunk of chunks) await collection.find({ _id: { $in: chunk } }).sort({ _id: 1 }).toArray();
   for (const chunk of chunks) await collection.updateMany({ _id: { $in: chunk } }, { $set: { seen: true } });
   for (const chunk of chunks) await collection.countDocuments({ _id: { $in: chunk } });
+  for (const chunk of chunks) await collection.aggregate([{ $match: { _id: { $in: chunk } } }]).toArray();
+  for (const id of ids) await collection.aggregate([{ $match: { owner: id } }]).toArray(); // loop
   for (const id of ids) collection.find({ owner: id });`);
 });
 

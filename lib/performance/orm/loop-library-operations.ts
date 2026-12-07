@@ -256,8 +256,11 @@ function mongooseWrite(
 
 function mikroOrmWrite(call: CallExpression, name: string, checker: CheckerAdapter): LibraryOperation | undefined {
   if (!mikroOrmWrites.has(name)) return;
-  // `nativeUpdate(Entity, where, data)` and `nativeDelete(Entity, where)` read an array value as `$in`.
-  const where = name === 'nativeUpdate' || name === 'nativeDelete' ? call.arguments[1] : undefined;
+  // `em.nativeUpdate(Entity, where, data)` and `repository.nativeUpdate(where, data)` (and
+  // `nativeDelete`) read an array value as `$in`; a repository call starts with the filter object.
+  const [first, second] = call.arguments;
+  const filterFirst = !!first && ts.isObjectLiteralExpression(ts.skipOuterExpressions(first));
+  const where = name === 'nativeUpdate' || name === 'nativeDelete' ? (filterFirst ? first : second) : undefined;
   return { executes: !where || !hasKeyList(where, true, checker), write: true };
 }
 
@@ -305,6 +308,18 @@ function mysqlOperation(call: CallExpression, name: string, checker: CheckerAdap
   return { executes: true, write: text !== undefined && writeSql.test(text) };
 }
 
+// `find(filter).sort(order).toArray()` reads its filter from the cursor's `find()`, and
+// `aggregate([{ $match: filter }, ...]).toArray()` from the leading `$match` stage.
+function cursorFilter(call: CallExpression): Expression | undefined {
+  const steps = chainCalls(call).filter((step) => step !== call);
+  const find = steps.find((step) => stepName(step) === 'find');
+  if (find) return find.arguments[0];
+  const pipeline = steps.find((step) => stepName(step) === 'aggregate')?.arguments[0];
+  const stages = pipeline && ts.skipOuterExpressions(pipeline);
+  if (!stages || !ts.isArrayLiteralExpression(stages) || !stages.elements[0]) return;
+  return propertyValue(stages.elements[0], '$match');
+}
+
 function mongoDriverOperation(
   call: CallExpression,
   name: string,
@@ -313,10 +328,7 @@ function mongoDriverOperation(
   const write = mongoDriverWrites.has(name);
   if (!write && !mongoDriverReads.has(name)) return;
   if (!iteratesCollection(call, checker)) return { executes: false, write };
-  // `find(filter).sort(order).toArray()` reads its filter from the cursor's `find()`.
-  const cursorFind = chainCalls(call).find((step) => step !== call && stepName(step) === 'find');
-  const filter =
-    name === 'toArray' ? cursorFind?.arguments[0] : name === 'distinct' ? call.arguments[1] : call.arguments[0];
+  const filter = name === 'toArray' ? cursorFilter(call) : name === 'distinct' ? call.arguments[1] : call.arguments[0];
   const batched =
     (name === 'toArray' || name === 'distinct' || name === 'countDocuments' || name.endsWith('Many')) && !!filter;
   return { executes: !(batched && hasKeyList(filter, false, checker)), write };
