@@ -8,6 +8,8 @@ import { declaredInPackage, objectProperty } from '../schema/ts-helpers.js';
 import { awaitedResult } from '../query-loops/query-results.js';
 import { returnedRowMap, wideTypes } from '../orm/typeorm-projection.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
+import { drizzleWideList } from './list-overfetch-drizzle.js';
+import { mikroOrmWideList } from './list-overfetch-mikroorm.js';
 import type {
   BindingName,
   CallExpression,
@@ -18,6 +20,7 @@ import type {
 } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 import type { SchemaColumn, SchemaTable } from '../types/schema-model.js';
+import type { WideList } from './list-overfetch-shared.js';
 
 const RULE_ID = 'list-query-overfetch';
 const MIN_NESTED_RELATIONS = 2;
@@ -247,11 +250,26 @@ function checkTypeorm(call: CallExpression, access: PropertyAccessExpression, co
   );
 }
 
+// Drizzle and MikroORM reads found by their own files; only columns the code may read are reported.
+function reportWideList(list: WideList | undefined, context: PerformanceRuleContext): void {
+  if (!list) return;
+  const { columns, followed } = unreadWide(list.query, list.columns);
+  if (!columns.length) return;
+  context.report(
+    list.node,
+    RULE_ID,
+    `${list.label} has no projection and ${describe(columns, 0, 'loads')}. ${list.fix}, and load details when one row is opened. Ignore if every field is shown.`,
+    followed ? undefined : UNFOLLOWED_ROWS_REASON,
+  );
+}
+
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access)) return;
   checkPrisma(call, access, context);
   checkTypeorm(call, access, context);
+  reportWideList(drizzleWideList(call, access, context.checker), context);
+  reportWideList(mikroOrmWideList(call, access, context.checker), context);
 }
 
 export { check, SMALL_JSON_REASON };

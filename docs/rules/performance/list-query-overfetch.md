@@ -12,6 +12,12 @@ fixable: manual
 
 A Prisma `findMany` or TypeORM `find` without `select` loads `Json`, `Bytes` or text columns, or relations two levels deep. Column checks need a parseable schema; pages up to 100 rows skip them.
 
+Drizzle `db.select().from(table)` with no field map and `db.query.<table>.findMany()` without `columns` are flagged when the table's `pgTable`, `mysqlTable` or `sqliteTable` definition has a `json`, `jsonb`, `bytea` or `blob` column, a MySQL `text` column, a SQLite `text` column in JSON mode, or a `customType` that stores bytes or JSON. Postgres and SQLite `text` columns do not count, since they are the everyday string type. The fix is a field map, `db.select({ id: posts.id, title: posts.title })`, or `columns: { id: true, title: true }`. A join, a lookup by primary key or unique column, and a read of only the first row stay quiet.
+
+MikroORM `em.find(Entity, where)` and `em.findAll(Entity)` without `fields` or `exclude` are flagged when the `@Entity()` class, `EntitySchema` or `defineEntity` declares a property of type `json`, `text` or `blob` (as a string, `JsonType`, `TextType`, `BlobType`, `types.json` or `p.json()`), or with such a `columnType`. Lazy properties do not count. The fix is `fields: ['id', 'title']`, `exclude` for the large properties, or `lazy: true` on them.
+
+For both, a `limit` of 100 or less, a non-literal `limit` or options object, and a table or entity that cannot be resolved stay quiet.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
