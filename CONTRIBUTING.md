@@ -121,6 +121,8 @@ The [Mintlify](https://mintlify.com) docs site lives in `docs/`, configured by `
 
 When moving a published rule page, keep a one-link Markdown alias at its old GitHub path. Start the alias with the `loadwise:rule-alias` marker and add its path to `docs/.mintignore` so Mintlify serves the redirect.
 
+Mintlify posts a preview-deployment comment on pull requests that change the docs. The `collapse-mintlify-preview` workflow collapses it (marked outdated) as soon as it is posted; expand it for the preview link.
+
 ## Before Opening a Pull Request
 
 For a new rule or a large change, open an issue first so we can agree on the approach. Small fixes can go straight to a pull request. Report a vulnerability in Loadwise privately as [SECURITY.md](SECURITY.md) describes, not in an issue.
