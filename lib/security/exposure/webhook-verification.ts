@@ -276,7 +276,12 @@ function forwardsRequest(
     if (!ts.isExpression(node)) return false;
     if (requestReference(node, request, context) || signatureRead(node, request, context)) return true;
     if (!ts.isIdentifier(node)) return false;
-    const declaration = context.checker.getSymbolAtLocation(node)?.valueDeclaration;
+    const binding = context.checker.getSymbolAtLocation(node)?.valueDeclaration;
+    // `const { headers } = req` forwards whatever its declaration's initializer holds.
+    const declaration =
+      binding && ts.isBindingElement(binding)
+        ? ts.findAncestor(binding, (parent) => ts.isVariableDeclaration(parent))
+        : binding;
     if (!declaration || !ts.isVariableDeclaration(declaration) || visited.has(declaration)) return false;
     visited.add(declaration);
     const initializer = declaration.initializer;
