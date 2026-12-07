@@ -94,7 +94,9 @@ function lacksShapeOptions(expression: Expression | undefined, checker: CheckerA
 
 function isGetterDefinition(node: Node): boolean {
   if (ts.isGetAccessorDeclaration(node)) return ts.isClassLike(node.parent);
-  if (!ts.isMethodDeclaration(node) && !ts.isPropertyAssignment(node)) return false;
+  if (!ts.isMethodDeclaration(node) && !ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node)) {
+    return false;
+  }
   return ts.isObjectLiteralExpression(node.parent) && staticPropertyName(node.name) === GETTER_OPTION;
 }
 
@@ -124,10 +126,32 @@ function inspectableObject(expression: Expression, checker: CheckerAdapter): Obj
   return value;
 }
 
+// An attribute named through an identifier must resolve to a const in the project, so the scan can
+// read it; a parameter or other unknown binding could carry a getter from a caller.
+function hasReadableAttributes(attributes: ObjectLiteralExpression, checker: CheckerAdapter): boolean {
+  return attributes.properties.every((property) => {
+    const value = ts.isShorthandPropertyAssignment(property)
+      ? property.name
+      : ts.isPropertyAssignment(property)
+        ? unwrapExpression(property.initializer)
+        : undefined;
+    if (!value || !ts.isIdentifier(value)) return true;
+    const declarations = symbolDeclarations(value, checker);
+    return (
+      declarations.length === 1 &&
+      ts.isVariableDeclaration(declarations[0]) &&
+      declarations[0].initializer !== undefined &&
+      (declarations[0].parent.flags & ts.NodeFlags.Const) !== 0
+    );
+  });
+}
+
 function hasInspectableArguments(call: CallExpression, firstIndex: number, checker: CheckerAdapter): boolean {
   const definitionArguments = call.arguments.slice(firstIndex);
+  const attributes = definitionArguments[0] && inspectableObject(definitionArguments[0], checker);
   return (
-    definitionArguments.length > 0 &&
+    attributes !== undefined &&
+    hasReadableAttributes(attributes, checker) &&
     definitionArguments.every((argument) => inspectableObject(argument, checker) !== undefined)
   );
 }
@@ -257,24 +281,25 @@ function modelCustomizesOutput(callee: PropertyAccessExpression, sourceFile: Sou
   if (customizesInstanceOutput(sourceFile)) return true;
   const definition = modelDefinition(callee.expression, checker);
   if (!definition) return true;
-  const checkedFiles = new Set<SourceFile>([sourceFile]);
+  // Every referenced declaration is followed, even in a file already scanned, so a same-file
+  // `const attributes = { name: imported }` still reaches the imported definition's file.
+  const followAll = new Set<SourceFile>();
+  const visited = new Set<Node>();
   const queue = [...definition];
   while (queue.length > 0) {
     const declaration = queue.pop();
-    if (!declaration) continue;
+    if (!declaration || visited.has(declaration)) continue;
+    visited.add(declaration);
     const file = declaration.getSourceFile();
     if (file.isDeclarationFile) continue;
-    if (!checkedFiles.has(file)) {
-      checkedFiles.add(file);
-      if (customizesInstanceOutput(file)) return true;
-    }
+    if (customizesInstanceOutput(file)) return true;
     const followed = ts.isVariableDeclaration(declaration)
       ? declaration.initializer
       : ts.isCallExpression(declaration)
         ? declaration
         : undefined;
     if (!followed) continue;
-    queueReferencedDeclarations(followed, checker, checkedFiles, queue);
+    queueReferencedDeclarations(followed, checker, followAll, queue);
   }
   return false;
 }
@@ -314,12 +339,32 @@ function isReturnPosition(reference: Node): boolean {
   );
 }
 
+// `const first = users[0]` or `log(users[0])`: the element leaves the result, where it may be used
+// through instance methods this rule does not follow.
+function elementEscapes(declaration: VariableDeclaration, checker: CheckerAdapter): boolean {
+  return bindingUses(declaration, checker).some((use) => {
+    const reference = outsideWrappers(use);
+    const access = reference.parent;
+    if (!ts.isElementAccessExpression(access) || access.expression !== reference) return false;
+    const element = outsideWrappers(access);
+    const consumer = element.parent;
+    return (
+      (ts.isVariableDeclaration(consumer) && consumer.initializer === element) ||
+      (ts.isBinaryExpression(consumer) &&
+        consumer.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        consumer.right === element) ||
+      (ts.isCallExpression(consumer) && consumer.arguments.some((argument) => argument === element))
+    );
+  });
+}
+
 function isReturnedOrSerialized(outer: Node, method: string, checker: CheckerAdapter): boolean {
   const inCallback = isInsideResultCallback(outer);
   if (isDirectReadReturnOrSerialize(outer)) return !(inCallback && isReturnPosition(outer));
   const declaration = initializedVariable(outer);
   if (!declaration) return false;
   if (method === COUNTED_READ && readsCountedResultMembers(outer, checker)) return false;
+  if (method === ARRAY_READ && elementEscapes(declaration, checker)) return false;
   if (inCallback && bindingUses(declaration, checker).some((use) => isReturnPosition(outsideWrappers(use)))) {
     return false;
   }

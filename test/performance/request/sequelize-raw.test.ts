@@ -290,3 +290,46 @@ test('sequelize-missing-raw keeps reads returned from route handler callbacks', 
     [6],
   );
 });
+
+test('sequelize-missing-raw stays quiet for attribute getters it reaches only indirectly', () => {
+  const handler = `import { User } from './user';
+export async function list(res: any) {
+  res.json(await User.findAll());
+}`;
+  const shorthandGetter = `import { Model, DataTypes } from 'sequelize';
+const get = () => 'display';
+export class User extends Model {}
+User.init({ name: { type: DataTypes.STRING, get } }, { modelName: 'user' });`;
+  const parameterAttribute = `import { Model } from 'sequelize';
+export class User extends Model {}
+export function register(attribute: object) {
+  User.init({ name: attribute }, { modelName: 'user' });
+}`;
+  const importedAttribute = `import { Model } from 'sequelize';
+import { nameDefinition } from './attributes';
+const attributes = { name: nameDefinition };
+export class User extends Model {}
+User.init(attributes, { modelName: 'user' });`;
+  const attributesFile = `import { DataTypes } from 'sequelize';
+export const nameDefinition = { type: DataTypes.STRING, get() { return 'display'; } };`;
+  for (const model of [shorthandGetter, parameterAttribute, importedAttribute]) {
+    assert.deepEqual(rawWarnings(handler, { 'user.ts': model, 'attributes.ts': attributesFile }), []);
+  }
+});
+
+test('sequelize-missing-raw stays quiet when an array element escapes into another binding or call', () => {
+  assert.deepEqual(
+    rawWarnings(`${MODEL}export async function deactivate() {
+  const users = await User.findAll();
+  const first = users[0];
+  await first.update({ active: false });
+  return users;
+}
+export async function audit(log: (value: unknown) => void) {
+  const users = await User.findAll();
+  log(users[0]);
+  return users;
+}`),
+    [],
+  );
+});
