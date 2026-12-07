@@ -134,6 +134,7 @@
                   "rules/performance/guard-query-per-request",
                   "rules/performance/orm-count-materialization",
                   "rules/performance/orm-query-in-loop",
+                  "rules/performance/orm-transaction-in-loop",
                   "rules/performance/prisma-distinct-in-memory",
                   "rules/performance/prisma-relation-count-in-list",
                   "rules/performance/typeorm-existence-materialization",
@@ -276,6 +277,7 @@
                   "rules/reliability/nan-comparison",
                   "rules/reliability/next-server-env-in-client",
                   "rules/reliability/numeric-array-default-sort",
+                  "rules/reliability/orm-transaction-client-escape",
                   "rules/reliability/parse-failure-resets-file",
                   "rules/reliability/payment-missing-idempotency-key",
                   "rules/reliability/pg-advisory-lock-session",
@@ -1635,6 +1637,14 @@
     {
       "source": "/rules/orm-query-in-loop",
       "destination": "/rules/performance/orm-query-in-loop"
+    },
+    {
+      "source": "/rules/orm-transaction-client-escape",
+      "destination": "/rules/reliability/orm-transaction-client-escape"
+    },
+    {
+      "source": "/rules/orm-transaction-in-loop",
+      "destination": "/rules/performance/orm-transaction-in-loop"
     },
     {
       "source": "/rules/package-script-remote-code",

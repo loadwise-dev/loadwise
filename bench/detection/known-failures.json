@@ -293,6 +293,10 @@
       ],
       "clean": ["detection-maint-types/src/api/client.ts:18", "detection-maint-types/src/api/client.ts:45"]
     },
+    "external-call-in-transaction": {
+      "expect": ["detection-backend-transactions/imports.ts:19"],
+      "clean": ["detection-backend-transactions/imports.ts:21"]
+    },
     "file-handle-not-closed": {
       "expect": ["detection-rel-resources/files.ts:14", "detection-rel-resources/files.ts:6"],
       "clean": [
@@ -555,6 +559,24 @@
         "detection-sec-requests/files.ts:73",
         "detection-sec-requests/files.ts:77"
       ]
+    },
+    "orm-transaction-client-escape": {
+      "expect": [
+        "detection-backend-transactions/orders.ts:15",
+        "detection-backend-transactions/orders.ts:22",
+        "detection-backend-transactions/orders.ts:31",
+        "detection-backend-transactions/orders.ts:41"
+      ],
+      "clean": [
+        "detection-backend-transactions/orders.ts:14",
+        "detection-backend-transactions/orders.ts:21",
+        "detection-backend-transactions/orders.ts:30",
+        "detection-backend-transactions/orders.ts:40"
+      ]
+    },
+    "orm-transaction-in-loop": {
+      "expect": ["detection-backend-transactions/imports.ts:11"],
+      "clean": ["detection-backend-transactions/imports.ts:12"]
     },
     "parse-failure-resets-file": {
       "expect": [

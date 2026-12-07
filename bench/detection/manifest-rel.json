@@ -53,6 +53,12 @@
       "pillar": "rel",
       "highImpact": true,
       "projects": ["detection-rel-files"]
+    },
+    {
+      "ruleId": "orm-transaction-client-escape",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-backend-transactions"]
     }
   ]
 }

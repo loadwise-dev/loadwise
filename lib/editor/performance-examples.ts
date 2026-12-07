@@ -92,6 +92,14 @@ const examples: Record<string, ExampleEntry> = {
     'values.sort((left, right) => left - right);',
     'This sorts numbers in ascending order. Keep toSorted if the original leaves the array unchanged, and define how to order NaN when it can occur.',
   ],
+  'orm-transaction-client-escape': [
+    "await knex.transaction(async (trx) => {\n  await trx('orders').insert(order);\n  await trx('audit_log').insert(entry);\n});",
+    'Both writes now commit or roll back together. Move a write that must survive a rollback after the transaction instead.',
+  ],
+  'orm-transaction-in-loop': [
+    "await knex.transaction(async (trx) => {\n  await trx('rows').insert(rows);\n});",
+    'One transaction writes every row. Keep a transaction per item only where one failed row must not roll back the others.',
+  ],
   'pg-count-materialization': [
     "const { rows } = await client.query(\n  'SELECT count(*) AS total FROM orders WHERE status = $1', [status]\n);\nconst total = BigInt(rows[0].total);",
     'PostgreSQL COUNT returns bigint. If your API returns a JavaScript number, convert only within its safe integer range.',
