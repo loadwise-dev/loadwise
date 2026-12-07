@@ -65,6 +65,7 @@
       "pillar": "rel",
       "highImpact": true,
       "projects": ["detection-frontend-client-env"]
-    }
+    },
+    { "ruleId": "find-then-create-race", "pillar": "rel", "highImpact": true, "projects": ["detection-rel-races"] }
   ]
 }
