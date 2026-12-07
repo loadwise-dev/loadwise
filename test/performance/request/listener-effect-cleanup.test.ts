@@ -600,7 +600,6 @@ test('listener leak keeps ref-alias findings when a compound assignment can swap
     '({ element: scrollerRef.value } = { element: other })',
     'const refAlias = scrollerRef; refAlias.value &&= other',
     'const refAlias = scrollerRef; [refAlias.value] = [other]',
-    'let refAlias = scrollerRef; refAlias = { value: other }',
   ];
   const swapping = writes.map(
     (write, index) => `
@@ -669,6 +668,42 @@ test('listener leak keeps ref-alias findings when a compound assignment can swap
         }
       });
       return { current: () => readRef.value };
+    }
+    export function useReassignedCopy(scrollerRef: { value: HTMLElement | null }, other: HTMLElement) {
+      const onScroll = () => {};
+      let localRef = scrollerRef;
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll);
+      });
+      const detach = () => {
+        localRef = { value: other };
+      };
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+      return { detach, current: () => localRef.value };
+    }
+    export function useComputedKeyRead(scrollerRef: { value: HTMLElement | null }, source: Record<string, number>) {
+      const onScroll = () => {};
+      let picked = 0;
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll);
+      });
+      const pick = () => {
+        ({ [String(scrollerRef.value)]: picked } = source);
+      };
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+      return { pick, current: () => picked };
     }
     export function useBracketStore(scrollerRef: { value: HTMLElement | null }) {
       const onScroll = () => {};

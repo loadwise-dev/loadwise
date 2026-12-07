@@ -277,19 +277,33 @@ function isAssignment(node: Node): node is BinaryExpression {
   );
 }
 
-function isRefWrite(node: Node, target: Expression, checker: CheckerAdapter): node is BinaryExpression {
-  if (!isAssignment(node)) return false;
-  const left = ts.skipOuterExpressions(node.left);
-  // A destructuring target such as `[ref.value] = [other]` writes the ref too.
-  if (ts.isArrayLiteralExpression(left) || ts.isObjectLiteralExpression(left)) {
-    return containsMatchingNode(
-      left,
-      (inner) =>
-        (ts.isPropertyAccessExpression(inner) || ts.isElementAccessExpression(inner)) &&
-        sameRefTarget(inner, target, checker),
+// The expressions an assignment writes: the left side, or each target of a destructuring pattern.
+// Defaults and computed keys only read, so `({ [ref.value]: x } = obj)` does not write the ref.
+function assignmentTargets(left: Expression): Expression[] {
+  const target = ts.skipOuterExpressions(left);
+  if (ts.isBinaryExpression(target) && target.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+    return assignmentTargets(target.left);
+  }
+  if (ts.isArrayLiteralExpression(target)) {
+    return target.elements.flatMap((element) =>
+      ts.isOmittedExpression(element)
+        ? []
+        : assignmentTargets(ts.isSpreadElement(element) ? element.expression : element),
     );
   }
-  return sameRefTarget(left, target, checker);
+  if (ts.isObjectLiteralExpression(target)) {
+    return target.properties.flatMap((property) => {
+      if (ts.isPropertyAssignment(property)) return assignmentTargets(property.initializer);
+      if (ts.isShorthandPropertyAssignment(property)) return [property.name];
+      if (ts.isSpreadAssignment(property)) return assignmentTargets(property.expression);
+      return [];
+    });
+  }
+  return [target];
+}
+
+function isRefWrite(node: Node, target: Expression, checker: CheckerAdapter): node is BinaryExpression {
+  return isAssignment(node) && assignmentTargets(node.left).some((write) => sameRefTarget(write, target, checker));
 }
 
 function refRoot(target: Expression): Identifier | undefined {
@@ -314,21 +328,16 @@ function refCopyBinding(node: Node, rootSymbol: BindingSymbol, checker: CheckerA
   return valueSymbol(copy.name, checker);
 }
 
-// A copy of the ref only matters when it is written through: `refAlias.value &&= other`, a
-// destructuring target rooted at it, or a reassignment of the copy itself.
+// A copy of the ref only matters when it is written through, as in `refAlias.value &&= other` or a
+// destructuring target rooted at it. Reassigning the copy itself leaves the original ref unchanged.
 function writesThroughCopy(node: Node, copies: Set<BindingSymbol>, checker: CheckerAdapter): boolean {
   if (!isAssignment(node)) return false;
-  const left = ts.skipOuterExpressions(node.left);
-  const isCopy = (identifier: Node): boolean => {
-    if (!ts.isIdentifier(identifier)) return false;
-    const symbol = valueSymbol(identifier, checker);
+  return assignmentTargets(node.left).some((write) => {
+    if (!isMemberAccess(write)) return false;
+    const root = refRoot(write);
+    const symbol = root && valueSymbol(root, checker);
     return symbol !== undefined && copies.has(symbol);
-  };
-  if (ts.isArrayLiteralExpression(left) || ts.isObjectLiteralExpression(left)) {
-    return containsMatchingNode(left, isCopy);
-  }
-  const root = refRoot(left);
-  return root !== undefined && isCopy(root);
+  });
 }
 
 // The alias only covers the registration when an earlier statement in the same block always stores it.
