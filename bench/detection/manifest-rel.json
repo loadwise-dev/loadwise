@@ -81,6 +81,7 @@
       "projects": ["detection-rel-signals"]
     },
     { "ruleId": "svelte-async-effect-callback", "pillar": "rel", "projects": ["detection-rel-signals"] },
-    { "ruleId": "vue-async-effect-callback", "pillar": "rel", "projects": ["detection-rel-signals"] }
+    { "ruleId": "vue-async-effect-callback", "pillar": "rel", "projects": ["detection-rel-signals"] },
+    { "ruleId": "find-then-create-race", "pillar": "rel", "highImpact": true, "projects": ["detection-rel-races"] }
   ]
 }
