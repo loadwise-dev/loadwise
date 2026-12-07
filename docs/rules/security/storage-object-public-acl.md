@@ -17,7 +17,7 @@ A storage call makes a bucket or its objects readable by everyone, or turns off 
 - **Azure Blob Storage** (`@azure/storage-blob`): `create`, `createIfNotExists` or `createContainer` with `access: 'blob'` or `'container'`, and `setAccessPolicy('blob' | 'container')`. `blob` lets anyone read blobs by URL; `container` also lets anyone list them. Neither grants writes.
 - **MinIO** (`minio`): `setBucketPolicy` with a public policy, and `putObject` or `fPutObject` metadata with a public `x-amz-acl`.
 
-Bucket, policy and container calls are reported only when the receiver or command comes from the library's import or type, so a look-alike `makePublic()` or `create({ access })` on another object stays quiet. Policies built at run time, or with a `Condition`, are not judged.
+Bucket, policy and container calls are reported only when the receiver or command comes from the library's import or type, so a look-alike `makePublic()` or `create({ access })` on another object stays quiet. Policies built at run time are not judged. A policy statement with a `Condition` is skipped, but unconditional public grants in the same policy are still reported.
 
 Not covered: S3 `GrantRead` or `GrantFullControl` to the AllUsers group URI (rare next to canned ACLs) and bucket settings in infrastructure code (Terraform buckets are covered by `terraform-storage-bucket-public`). Cloudflare R2, DigitalOcean Spaces and other S3-compatible stores are covered when they are called through the S3 SDK or MinIO client.
 
