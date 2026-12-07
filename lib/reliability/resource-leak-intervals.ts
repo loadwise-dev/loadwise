@@ -16,8 +16,14 @@ import {
 } from './resource-leaks.js';
 import { findingAt } from './source-helpers.js';
 import { enclosingFunction } from '../shared/analysis/ast-helpers.js';
+import { frameworkMountHook, svelteEffectRune } from '../performance/frontend/lifecycle-frameworks.js';
 
-const frontendFramework = /^(?:react|preact|vue|@vue\/.+|svelte|solid-js|@angular\/core)$/;
+// The React and Vue cleanup rules read every timer in these files; Angular, Svelte and Solid files are
+// read here, outside the lifecycle hooks their own cleanup rules cover.
+const frontendFramework = /^(?:react|preact|vue|@vue\/.+)$/;
+const angularInstanceDecorators = new Set(['Component', 'Directive']);
+// A service provided at the root or platform lives as long as the app, so its timer is meant to.
+const appLifetimeProviders = new Set(['root', 'platform']);
 const frontendLifecycleCallbacks = new Set([
   'useEffect',
   'useLayoutEffect',
@@ -79,15 +85,50 @@ function callbackOwner(functionNode: Node): CallExpression | undefined {
   return ts.isCallExpression(call) && call.arguments.some((argument) => argument === functionNode) ? call : undefined;
 }
 
-// React, Vue and Angular lifecycles are covered by the frontend cleanup rules.
-function insideFrontendLifecycle(node: Node): boolean {
+function classDecorators(classNode: Node): { name: string; call: CallExpression }[] {
+  if (!ts.isClassLike(classNode) || !ts.canHaveDecorators(classNode)) return [];
+  return (ts.getDecorators(classNode) ?? []).flatMap((decorator) => {
+    const call = decorator.expression;
+    if (!ts.isCallExpression(call) || !ts.isIdentifier(call.expression)) return [];
+    return [{ name: call.expression.text, call }];
+  });
+}
+
+// The constructor of an Angular component or directive runs once per instance, like its init hooks.
+function isAngularInstanceConstructor(functionNode: Node): boolean {
+  return (
+    ts.isConstructorDeclaration(functionNode) &&
+    classDecorators(functionNode.parent).some((decorator) => angularInstanceDecorators.has(decorator.name))
+  );
+}
+
+function insideAppLifetimeService(node: Node): boolean {
+  const classNode = ts.findAncestor(node, ts.isClassLike);
+  return classDecorators(classNode ?? node).some(({ name, call }) => {
+    const options = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
+    if (name !== 'Injectable' || !options || !ts.isObjectLiteralExpression(options)) return false;
+    return options.properties.some(
+      (property) =>
+        ts.isPropertyAssignment(property) &&
+        ts.isIdentifier(property.name) &&
+        property.name.text === 'providedIn' &&
+        ts.isStringLiteralLike(property.initializer) &&
+        appLifetimeProviders.has(property.initializer.text),
+    );
+  });
+}
+
+// React, Vue, Angular, Svelte and Solid lifecycles are covered by the frontend cleanup rules.
+function insideFrontendLifecycle(node: Node, checker: CheckerAdapter): boolean {
   for (let current = node.parent; current; current = current.parent) {
     if (!ts.isFunctionLike(current)) continue;
     const name = functionNameOf(current);
     if (name !== undefined && (frontendLifecycleMethods.has(name) || reactHookName.test(name))) return true;
+    if (isAngularInstanceConstructor(current)) return true;
     const owner = callbackOwner(current);
     const ownerName = owner && calleeName(owner);
     if (ownerName !== undefined && frontendLifecycleCallbacks.has(ownerName)) return true;
+    if (owner && (frameworkMountHook(owner, checker) || svelteEffectRune(owner, checker))) return true;
   }
   return false;
 }
@@ -261,7 +302,8 @@ function checkIntervals(sourceFile: SourceFile, file: string, checker: CheckerAd
   walkNodes(sourceFile, (node: Node) => {
     if (!ts.isCallExpression(node) || !isIntervalCall(node, checker)) return;
     const owner = enclosingFunction(node);
-    if (!owner || isStartupFunction(owner) || insideFrontendLifecycle(node)) return;
+    if (!owner || isStartupFunction(owner) || insideFrontendLifecycle(node, checker)) return;
+    if (insideAppLifetimeService(node)) return;
     if (isDiscarded(outermostWrapper(node)) && isSingletonInitializer(owner)) return;
     if (!intervalLeaks(node, checker, handled)) return;
     findings.push(

@@ -10,7 +10,9 @@ fixable: manual
 
 ## What it flags
 
-A `setInterval` in a function outside any frontend lifecycle keeps no handle, or its handle never reaches `clearInterval`, so the timer outlives its owner. Startup code, `unref()` timers and React, Vue, Svelte and Angular files (covered by the frontend cleanup rules) are skipped.
+A `setInterval` in a function outside any frontend lifecycle keeps no handle, or its handle never reaches `clearInterval`, so the timer outlives its owner. Startup code and `unref()` timers are skipped. React, Preact and Vue files are skipped too, because their cleanup rules read every timer there.
+
+Angular, Svelte, Solid and Lit files are read. A timer inside a lifecycle hook that a frontend cleanup rule covers is left to that rule: Angular's constructor of a `@Component` or `@Directive` and its init hooks (`angular-missing-cleanup`), `onMount` from `svelte` and the `$effect` rune (`svelte-missing-cleanup`), and `onMount`, `createEffect` and `createRenderEffect` from `solid-js` (`solid-missing-cleanup`). Lit timers in `connectedCallback` stay with this rule. A timer in an Angular `@Injectable({ providedIn: 'root' })` or `'platform'` service lives as long as the app and is skipped.
 
 ## How to review or fix
 

@@ -727,3 +727,60 @@ test('listener leak keeps ref-alias findings when a compound assignment can swap
     expected,
   );
 });
+
+const frameworkStubs = {
+  'node_modules/svelte/index.d.ts':
+    'export declare function onMount(fn: () => unknown): void;\nexport declare function onDestroy(fn: () => void): void;',
+  'node_modules/solid-js/index.d.ts':
+    'export declare function createEffect(fn: () => void): void;\nexport declare function onCleanup(fn: () => void): void;',
+};
+
+function listenerLeakLines(source: string): (number | undefined)[] {
+  return lint(source, frameworkStubs)
+    .filter((finding) => finding.ruleId === 'node-event-listener-leak')
+    .map((finding) => finding.line);
+}
+
+test('listener leak reads Svelte and Solid mount hooks through their imports', () => {
+  const svelte = `import { onMount } from 'svelte';
+    declare const bus: { on(event: string, handler: () => void): void; off(event: string, handler: () => void): void };
+    export function track(onChange: () => void) {
+      onMount(() => { bus.on('change', onChange); });
+      onMount(() => {
+        bus.on('reset', onChange);
+        return () => bus.off('reset', onChange);
+      });
+    }`;
+  assert.deepEqual(listenerLeakLines(svelte), [4]);
+  const solid = `import { createEffect, onCleanup } from 'solid-js';
+    declare const bus: { on(event: string, handler: () => void): void; off(event: string, handler: () => void): void };
+    export function Panel(onChange: () => void) {
+      createEffect(() => { bus.on('change', onChange); });
+      onCleanup(() => bus.off('change', onChange));
+      return null;
+    }
+    export function Leaky(onChange: () => void) {
+      createEffect(() => { bus.on('change', onChange); });
+      return null;
+    }`;
+  assert.deepEqual(listenerLeakLines(solid), [9]);
+  const unrelated = `declare function onMount(fn: () => void): void;
+    declare const bus: { on(event: string, handler: () => void): void };
+    export function track(onChange: () => void) { onMount(() => { bus.on('change', onChange); }); }`;
+  assert.deepEqual(listenerLeakLines(unrelated), []);
+});
+
+test('listener leak accepts subscription.remove() for React Native emitters', () => {
+  const source = `declare function useEffect(effect: () => void | (() => void), deps?: unknown[]): void;
+    declare const AppState: { addEventListener(event: string, handler: () => void): { remove(): void } };
+    export function useAppState(onChange: () => void) {
+      useEffect(() => {
+        const subscription = AppState.addEventListener('change', onChange);
+        return () => subscription.remove();
+      }, []);
+      useEffect(() => {
+        const subscription = AppState.addEventListener('memoryWarning', onChange);
+      }, []);
+    }`;
+  assert.deepEqual(listenerLeakLines(source), [9]);
+});
