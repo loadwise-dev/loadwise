@@ -2,7 +2,7 @@
 // extraction turns that off with `preservePaths: true` (alias `P`), so the option is the hole.
 import { ts } from '../../performance/engine/compiler.js';
 import { strip } from './shared.js';
-import type { CallExpression, Expression, NewExpression, ObjectLiteralExpression } from 'typescript';
+import type { CallExpression, Expression, NewExpression, ObjectLiteralExpression, PropertyName } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
 
 const ruleId = 'zip-slip-extraction';
@@ -16,12 +16,23 @@ const unpackClasses = new Set(['Unpack', 'UnpackSync']);
 const preservePathsKeys = new Set(['preservePaths', 'P']);
 const fileKeys = new Set(['file', 'f']);
 
+function staticKey(name: PropertyName): string | undefined {
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
+  if (!ts.isComputedPropertyName(name)) return;
+  const key = strip(name.expression);
+  return ts.isStringLiteralLike(key) ? key.text : undefined;
+}
+
+// The value JavaScript keeps: the last assignment of the key. A later spread or a non-literal
+// property with the key may override it, so the value is then unknown.
 function propertyValue(options: ObjectLiteralExpression, keys: Set<string>): Expression | undefined {
+  let value: Expression | undefined;
   for (const property of options.properties) {
-    if (!ts.isPropertyAssignment(property)) continue;
-    const name = property.name;
-    if ((ts.isIdentifier(name) || ts.isStringLiteral(name)) && keys.has(name.text)) return strip(property.initializer);
+    if (ts.isSpreadAssignment(property)) value = undefined;
+    else if (property.name && keys.has(staticKey(property.name) ?? ''))
+      value = ts.isPropertyAssignment(property) ? strip(property.initializer) : undefined;
   }
+  return value;
 }
 
 function checkTarOptions(node: CallExpression | NewExpression, names: Set<string>, context: SecurityRuleContext) {

@@ -12,7 +12,7 @@ fixable: manual
 
 Request text becomes a regular expression through `RegExp`, `match`/`matchAll`/`search` on a string, or a `$regex` operand, without escaping.
 
-Escaping is recognized from `RegExp.escape`, a `.replace`/`.replaceAll` that escapes every regex metacharacter with `'\$&'`, and library escapes: the `escape-string-regexp` default export, `lodash.escaperegexp`, `escapeRegExp` from `lodash`, `lodash-es` and `es-toolkit`. A value returned by a package function is not traced, so these library calls stay silent; a local function with the same name is followed into its body.
+Escaping is recognized from `RegExp.escape`, a `.replace`/`.replaceAll` that escapes every regex metacharacter with the JavaScript string `'\\$&'` (a backslash before each match), and library escapes: the `escape-string-regexp` default export, `lodash.escaperegexp`, `escapeRegExp` from `lodash`, `lodash-es` and `es-toolkit`. A value returned by a package function is not traced, so these library calls stay silent; a local function with the same name is followed into its body.
 
 ## Configuration
 
