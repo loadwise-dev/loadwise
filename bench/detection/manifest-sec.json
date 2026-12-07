@@ -27,6 +27,7 @@
     },
     { "ruleId": "dom-xss-sink", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
     { "ruleId": "prototype-pollution", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
+    { "ruleId": "mass-assignment", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-mass-assignment"] },
     { "ruleId": "open-redirect", "pillar": "sec", "projects": ["detection-sec-requests"] },
     { "ruleId": "react-dangerously-set-inner-html", "pillar": "sec", "projects": ["detection-sec-web"] },
     { "ruleId": "reflected-xss-response", "pillar": "sec", "projects": ["detection-sec-web"] }

@@ -409,6 +409,20 @@
       "expect": ["detection-maint-quality/src/admin/users.ts:45", "detection-maint-quality/src/admin/users.ts:6"],
       "clean": ["detection-maint-quality/src/admin/users.ts:19", "detection-maint-quality/src/admin/users.ts:40"]
     },
+    "mass-assignment": {
+      "expect": [
+        "detection-sec-mass-assignment/writes.ts:18",
+        "detection-sec-mass-assignment/writes.ts:28",
+        "detection-sec-mass-assignment/writes.ts:38",
+        "detection-sec-mass-assignment/writes.ts:48"
+      ],
+      "clean": [
+        "detection-sec-mass-assignment/writes.ts:23",
+        "detection-sec-mass-assignment/writes.ts:33",
+        "detection-sec-mass-assignment/writes.ts:43",
+        "detection-sec-mass-assignment/writes.ts:53"
+      ]
+    },
     "mysql-dynamic-query-text": {
       "expect": ["detection-sec-injection/db.ts:12", "detection-sec-injection/db.ts:28"],
       "clean": [
