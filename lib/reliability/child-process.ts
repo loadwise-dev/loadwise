@@ -19,6 +19,8 @@ import type { CheckerAdapter, Finding, ModuleBinding, SymbolAdapter } from '../s
 // exec and execFile report a failed spawn through their callback, so only the callback-free form is a risk.
 const alwaysEmitting = new Set(['spawn', 'fork']);
 const callbackAccepting = new Set(['exec', 'execFile']);
+// cross-spawn's `spawn` returns the ChildProcess of child_process.spawn; its sync variants return results.
+const spawningModules = new Set(['child_process', 'cross-spawn']);
 const listenerMethods = new Set(['on', 'once', 'addListener', 'prependListener', 'prependOnceListener']);
 // Array methods that run their callback before returning.
 const synchronousIterators = new Set([
@@ -112,7 +114,7 @@ function requireBindingEvidence(
   const declaration = declarations?.length === 1 ? declarations[0] : undefined;
   const binding = declaration && requiredDeclaration(declaration, checker);
   const evidence =
-    declaration && binding?.module === 'child_process'
+    declaration && binding && spawningModules.has(binding.module)
       ? {
           binding,
           firstWrite: firstBindingWrite(expression.getSourceFile(), symbol, checker),
@@ -199,6 +201,9 @@ function memberWriteOwner(
 
 function spawnedMember(call: CallExpression, checker: CheckerAdapter, bindings: RequireBindings): string | undefined {
   const origin = moduleExport(call.expression, checker, bindings, isTopLevelCall(call) ? call.pos : undefined);
+  // cross-spawn 7 is itself `spawn` (a default import or the required module) and also has `.spawn`.
+  if (origin?.module === 'cross-spawn')
+    return origin.exported === '*' || origin.exported === 'spawn' ? 'spawn' : undefined;
   if (origin?.module !== 'child_process' || origin.exported === undefined) return;
   const member = origin.exported;
   if (alwaysEmitting.has(member)) return member;
@@ -501,7 +506,9 @@ function mayReadReplacement(read: Node, firstWrite: number): boolean {
 }
 
 function checkChildProcesses(sourceFile: SourceFile, file: string, checker: CheckerAdapter): Finding[] {
-  if (!sourceFile.text.includes('child_process') || isIgnoredSource(sourceFile, file)) return [];
+  const text = sourceFile.text;
+  if ((!text.includes('child_process') && !text.includes('cross-spawn')) || isIgnoredSource(sourceFile, file))
+    return [];
   const requireBindings: RequireBindings = new Map();
   // Only direct top-level statements establish order. Other writes can affect any call.
   const firstMemberWrite = new Map<string, number>();

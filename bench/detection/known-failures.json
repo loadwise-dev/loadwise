@@ -198,9 +198,23 @@
         "detection-rel-async/routes.ts:46"
       ]
     },
+    "child-process-without-error-listener": {
+      "expect": ["detection-rel-resources/processes.ts:10", "detection-rel-resources/processes.ts:5"],
+      "clean": ["detection-rel-resources/processes.ts:14", "detection-rel-resources/processes.ts:19"]
+    },
     "command-injection": {
-      "expect": ["detection-sec-injection/routes.ts:55", "detection-sec-injection/routes.ts:64"],
+      "expect": [
+        "detection-sec-injection/commands.ts:10",
+        "detection-sec-injection/commands.ts:15",
+        "detection-sec-injection/commands.ts:20",
+        "detection-sec-injection/commands.ts:25",
+        "detection-sec-injection/routes.ts:55",
+        "detection-sec-injection/routes.ts:64"
+      ],
       "clean": [
+        "detection-sec-injection/commands.ts:30",
+        "detection-sec-injection/commands.ts:35",
+        "detection-sec-injection/commands.ts:40",
         "detection-sec-injection/routes.ts:59",
         "detection-sec-injection/routes.ts:70",
         "detection-sec-injection/routes.ts:74"

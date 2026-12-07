@@ -12,6 +12,8 @@ fixable: manual
 
 A `spawn()` or `fork()` child process (or an `exec`/`execFile` call with no callback) from `child_process` never gets a `child.on('error', ...)` listener and is not passed to other code. An unhandled spawn or fork error can crash the parent. Node installs an internal error listener for `exec` and `execFile`. A failed launch can skip the exit event, leaving code that waits only for exit unsettled.
 
+cross-spawn's `spawn` returns the same `ChildProcess`, so it is checked like `child_process.spawn`; its `sync`/`spawnSync` calls are not. execa and zx are left out because their processes are promises that reject on a failed spawn, and shelljs because its `exec` is synchronous or takes a callback.
+
 ## How to review or fix
 
 Add the listener, or wait with `events.once(child, 'exit')`, which rejects on `'error'`.
