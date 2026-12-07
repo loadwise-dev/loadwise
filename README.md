@@ -233,7 +233,7 @@ jobs:
   loadwise:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: loadwise-dev/loadwise@v0
@@ -657,7 +657,7 @@ npx loadwise a11y --fix --only <id>   # apply one generated fix
 
 Error monitoring, uptime checks, and scheduled-job monitoring for Loadwise are sponsored by **[Sentry](https://sentry.io)** through the Sentry Open Source Program.
 
-Pull requests get free AI code review from **[CodeRabbit](https://coderabbit.ai)**, **[cubic](https://cubic.dev)**, **[Qodo](https://www.qodo.ai)**, and **[Sourcery](https://www.sourcery.ai/)** through their open-source programs.
+Pull requests get free AI code review from **[CodeRabbit](https://coderabbit.ai)**, **[cubic](https://cubic.dev)**, and **[Sourcery](https://www.sourcery.ai/)** through their open-source programs.
 
 # License
 
