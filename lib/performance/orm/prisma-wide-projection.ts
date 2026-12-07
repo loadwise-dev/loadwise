@@ -16,7 +16,7 @@ import {
   looksLikeSmallJson,
 } from '../collections/list-overfetch.js';
 import type { CallExpression, Identifier, Node, ObjectLiteralExpression } from 'typescript';
-import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../shared/types.js';
 
 const RULE_ID = 'prisma-wide-projection';
 const LIST_READ = 'findMany';
@@ -27,6 +27,9 @@ const EQUALITY_OPERATORS = new Set([
   ts.SyntaxKind.ExclamationEqualsToken,
   ts.SyntaxKind.ExclamationEqualsEqualsToken,
 ]);
+
+const CLIENT_CLASS = 'PrismaClient';
+const clientOmitByProgram = new WeakMap<ProgramAdapter, boolean>();
 
 // The query options this rule can read: the columns `omit` drops and the literal itself.
 interface ReadOptions {
@@ -140,6 +143,43 @@ function fieldsRead(call: CallExpression, isList: boolean, checker: CheckerAdapt
   return uses.every((use) => follow(use, fields)) ? fields : undefined;
 }
 
+// `new PrismaClient({ omit })`, or options spread in from elsewhere that might carry one.
+function constructsClientWithOmit(node: Node): boolean {
+  if (ts.isNewExpression(node)) {
+    const callee = unwrap(node.expression);
+    const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) && callee.text;
+    const options = unwrap(node.arguments?.[0]);
+    if (
+      name === CLIENT_CLASS &&
+      options &&
+      ts.isObjectLiteralExpression(options) &&
+      options.properties.some(
+        (property) =>
+          ts.isSpreadAssignment(property) || (property.name !== undefined && literalKey(property.name) === 'omit'),
+      )
+    )
+      return true;
+  }
+  return ts.forEachChild(node, constructsClientWithOmit) ?? false;
+}
+
+// A client-level omit already drops columns from every read, and which client a call uses is not
+// tracked across files, so any such client in the project keeps the rule quiet.
+function projectSetsClientOmit(program: ProgramAdapter): boolean {
+  const known = clientOmitByProgram.get(program);
+  if (known !== undefined) return known;
+  const sources = program.getToolingSourceFiles?.() ?? program.getSourceFiles?.() ?? [];
+  const found = sources.some(
+    (source) =>
+      !source.isDeclarationFile &&
+      !/[\\/]node_modules[\\/]/.test(source.fileName) &&
+      source.text.includes(CLIENT_CLASS) &&
+      constructsClientWithOmit(source),
+  );
+  clientOmitByProgram.set(program, found);
+  return found;
+}
+
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access) || !READ_METHODS.has(access.name.text)) return;
@@ -149,7 +189,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   // list-query-overfetch already reports a findMany with options, no projection and a large page.
   if (method === LIST_READ && read.options && !read.omitted.size && !isSmallPage(read.options)) return;
   const table = prismaTableFor(access, context.checker);
-  if (!table) return;
+  if (!table || projectSetsClientOmit(context.program)) return;
   const loaded = [...table.columns.values()].filter(
     (column) => isWidePrismaColumn(column) && !read.omitted.has(column.name),
   );

@@ -12,7 +12,7 @@ function project(directory: string) {
     .map((model) => `export interface ${model}Delegate { ${methods} }`)
     .join('\n');
   const stub = `${delegates}
-export declare class PrismaClient { user: UserDelegate; asset: AssetDelegate; post: PostDelegate }`;
+export declare class PrismaClient { constructor(options?: object); user: UserDelegate; asset: AssetDelegate; post: PostDelegate }`;
   const root = `../fixtures/prisma-wide/${directory}/`;
   return {
     files: { [`${root}node_modules/.prisma/client/index.d.ts`]: stub },
@@ -165,5 +165,29 @@ test('stays silent when the schema cannot be parsed', () => {
       broken,
     ),
     [],
+  );
+});
+
+test('stays silent for the whole project when another file builds the client with a global omit', () => {
+  const clientFile = '../fixtures/prisma-wide/prisma-app/client.ts';
+  const files = {
+    ...parsed.files,
+    [clientFile]: `import { PrismaClient } from './node_modules/.prisma/client';
+export const db = new PrismaClient({ omit: { user: { profile: true } } });`,
+  };
+  const source = `import { db } from '${clientFile.replace(/\.ts$/, '.js')}';
+export async function greeting(id: number) {
+  const user = await db.user.findUnique({ where: { id } });
+  return user?.name;
+}`;
+  assert.deepEqual(
+    lint(source, files).filter((finding: Finding) => finding.ruleId === RULE_ID),
+    [],
+  );
+  assert.equal(
+    lint(source, { ...files, [clientFile]: files[clientFile].replace('omit', 'log') }).filter(
+      (finding: Finding) => finding.ruleId === RULE_ID,
+    ).length,
+    1,
   );
 });
