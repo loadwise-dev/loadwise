@@ -117,7 +117,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`sqlite-dynamic-query-text`](/rules/security/sqlite-dynamic-query-text) (critical): Dynamic SQL text reaches a SQLite client without parameter binding.
 - [`ssrf-redirect-bypass`](/rules/security/ssrf-redirect-bypass) (high): An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.
 - [`ssrf-request-url`](/rules/security/ssrf-request-url) (high): Request data controls the destination of a server-side network request.
-- [`storage-object-public-acl`](/rules/security/storage-object-public-acl) (high): A storage upload makes the object publicly readable.
+- [`storage-object-public-acl`](/rules/security/storage-object-public-acl) (high): A storage call makes a bucket or its objects publicly readable, or turns off a public-access guardrail.
 - [`template-autoescape-disabled`](/rules/security/template-autoescape-disabled) (medium): A template engine is configured to render values without HTML escaping.
 - [`template-injection`](/rules/security/template-injection) (critical): Request data is interpreted as template source rather than a template value.
 - [`template-raw-html-binding`](/rules/security/template-raw-html-binding) (medium): A Vue or Svelte template inserts a dynamic value as raw HTML.
