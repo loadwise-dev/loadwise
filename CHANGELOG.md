@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-12-07
+
+### Changed
+
+- GOVERNANCE.md now records that the co-maintainer holds GitHub owner and npm maintainer access, so either maintainer can publish a release without the other.
+
+### Fixed
+
+- The pre-commit framework example pins the `v0.10.3` tag instead of telling you to wait for `v0.10.0`, and the GitHub Action examples use `actions/checkout@v7`.
+- Performance rule `node-event-listener-leak` now keeps the finding when a `throw` in an effect's node-destroy loop can skip the `destroy()` call, and when a compound assignment such as `ref.value &&= other`, `||=` or `??=` can swap the stored ref read by the unmount cleanup.
+- Security rules `path-traversal`, `ssrf-request-url` and `open-redirect` no longer trust a `const` allowlist array or `Set` (`ALLOWED.includes(value) ? value : 'default'`, `if (!ALLOWED.has(value)) return`) once its own file aliases it, passes it to a function, writes it through an index or `length`, or changes it with a method such as `push` or `add`. Reads such as `map`, `for…of`, spreading or `length` keep the list trusted, and so do exporting it and a top-level list in a CommonJS file. A list imported from another file now counts as an allowlist too, under the same rules for its declaring file.
+- Performance rule `reduce-copy-accumulator` treats a direct alias such as `const other = fn` (or `let`/`var`) as a rename, so calls made through the alias can no longer make the finding wrongly contextual.
+- Security rule `ssrf-request-url` now treats a bracket write with a literal key (`url['href'] = req.query.url`, `url['host'] = …`) like the matching property write when it decides whether a `const` `URL` has a fixed origin, so request data written that way after the fixed `protocol` and `host` is reported, and fixed values written that way still keep the request quiet. A write through a key that is not a literal (`url[key] = …`) now keeps the finding.
+
+### Security
+
+- The Zed extension (0.2.2) builds with `serde_json` 1.0.157, fixing RUSTSEC-2026-0650 and RUSTSEC-2026-0649. The extension parses the opened project's `package.json` and its registered `server.json`, so before this fix a crafted file in an untrusted project could overflow the extension's stack and crash it.
+
 ## [0.10.3] - 2026-12-06
 
 ### Added
@@ -1006,7 +1024,8 @@ Initial public open-source release of `loadwise` under the Apache-2.0 license.
 
 <!-- loadwise:release-links:start -->
 
-[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.10.3...main
+[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.10.4...main
+[0.10.4]: https://github.com/loadwise-dev/loadwise/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/loadwise-dev/loadwise/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/loadwise-dev/loadwise/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/loadwise-dev/loadwise/compare/v0.10.0...v0.10.1
