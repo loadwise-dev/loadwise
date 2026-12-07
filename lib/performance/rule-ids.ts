@@ -412,7 +412,7 @@ const descriptionByRule = {
     'A list query pages with a large or unbounded offset, so the database reads and discards every skipped row.',
   'orm-query-in-loop': 'A TypeORM, Sequelize, Mongoose, Knex or Kysely operation runs once per loop iteration.',
   'password-hash-pure-js': 'bcryptjs hashes passwords in pure JavaScript on the main thread.',
-  'password-hash-sync-in-async': 'A synchronous bcrypt call blocks the event loop inside an async function.',
+  'password-hash-sync-in-async': 'A synchronous bcrypt or argon2 call blocks the event loop inside an async function.',
   'pg-count-materialization': 'A pg query loads rows only to count them.',
   'pg-deep-offset': 'A PostgreSQL plan walks past many rows with OFFSET to return a page.',
   'pg-disk-sort': 'A PostgreSQL sort spilled to disk.',

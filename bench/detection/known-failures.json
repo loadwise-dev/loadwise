@@ -218,6 +218,20 @@
         "detection-sec-injection/routes.ts:74"
       ]
     },
+    "cookie-missing-security-flags": {
+      "expect": [
+        "detection-sec-web/session-cookies.ts:12",
+        "detection-sec-web/session-cookies.ts:18",
+        "detection-sec-web/session-cookies.ts:24",
+        "detection-sec-web/session-cookies.ts:28"
+      ],
+      "clean": [
+        "detection-sec-web/session-cookies.ts:13",
+        "detection-sec-web/session-cookies.ts:19",
+        "detection-sec-web/session-cookies.ts:25",
+        "detection-sec-web/session-cookies.ts:29"
+      ]
+    },
     "db-pool-client-not-released": {
       "expect": ["detection-rel-resources/db.ts:14", "detection-rel-resources/db.ts:23"],
       "clean": [
@@ -289,11 +303,19 @@
     },
     "dom-xss-sink": {
       "expect": [
+        "detection-sec-web/embeds.ts:18",
+        "detection-sec-web/embeds.ts:9",
         "detection-sec-web/widgets.ts:15",
         "detection-sec-web/widgets.ts:29",
         "detection-sec-web/widgets.ts:6"
       ],
-      "clean": ["detection-sec-web/widgets.ts:11", "detection-sec-web/widgets.ts:19", "detection-sec-web/widgets.ts:23"]
+      "clean": [
+        "detection-sec-web/embeds.ts:13",
+        "detection-sec-web/embeds.ts:22",
+        "detection-sec-web/widgets.ts:11",
+        "detection-sec-web/widgets.ts:19",
+        "detection-sec-web/widgets.ts:23"
+      ]
     },
     "double-type-assertion": {
       "expect": ["detection-maint-types/src/api/client.ts:24"],
@@ -319,6 +341,10 @@
         "detection-rel-resources/files.ts:29",
         "detection-rel-resources/files.ts:36"
       ]
+    },
+    "find-then-create-race": {
+      "expect": ["detection-rel-races/signups.ts:12", "detection-rel-races/signups.ts:23"],
+      "clean": ["detection-rel-races/signups.ts:17", "detection-rel-races/signups.ts:30"]
     },
     "floating-promise": {
       "expect": [
@@ -453,10 +479,14 @@
     },
     "list-query-overfetch": {
       "expect": [
+        "detection-backend-drizzle/events.ts:14",
+        "detection-backend-mikroorm/articles.ts:15",
         "detection-backend-sequelize-mongoose/articles.ts:19",
         "detection-backend-sequelize-mongoose/uploads.ts:9"
       ],
       "clean": [
+        "detection-backend-drizzle/events.ts:18",
+        "detection-backend-mikroorm/articles.ts:19",
         "detection-backend-sequelize-mongoose/articles.ts:23",
         "detection-backend-sequelize-mongoose/uploads.ts:13"
       ]
@@ -483,6 +513,20 @@
     "long-parameter-list": {
       "expect": ["detection-maint-quality/src/admin/users.ts:45", "detection-maint-quality/src/admin/users.ts:6"],
       "clean": ["detection-maint-quality/src/admin/users.ts:19", "detection-maint-quality/src/admin/users.ts:40"]
+    },
+    "mass-assignment": {
+      "expect": [
+        "detection-sec-mass-assignment/writes.ts:18",
+        "detection-sec-mass-assignment/writes.ts:28",
+        "detection-sec-mass-assignment/writes.ts:38",
+        "detection-sec-mass-assignment/writes.ts:48"
+      ],
+      "clean": [
+        "detection-sec-mass-assignment/writes.ts:23",
+        "detection-sec-mass-assignment/writes.ts:33",
+        "detection-sec-mass-assignment/writes.ts:43",
+        "detection-sec-mass-assignment/writes.ts:53"
+      ]
     },
     "mikro-orm-dynamic-query-text": {
       "expect": ["detection-sec-sql-libraries/routes.ts:40"],
@@ -556,12 +600,12 @@
       ]
     },
     "node-sync-crypto-in-async": {
-      "expect": ["detection-backend-sync/accounts.ts:23", "detection-backend-sync/accounts.ts:28"],
-      "clean": ["detection-backend-sync/accounts.ts:32", "detection-backend-sync/accounts.ts:33"]
+      "expect": ["detection-backend-sync/accounts.ts:24", "detection-backend-sync/accounts.ts:29"],
+      "clean": ["detection-backend-sync/accounts.ts:33", "detection-backend-sync/accounts.ts:34"]
     },
     "node-sync-fs-in-async": {
-      "expect": ["detection-backend-sync/accounts.ts:13"],
-      "clean": ["detection-backend-sync/accounts.ts:18", "detection-backend-sync/accounts.ts:9"]
+      "expect": ["detection-backend-sync/accounts.ts:14"],
+      "clean": ["detection-backend-sync/accounts.ts:10", "detection-backend-sync/accounts.ts:19"]
     },
     "nosql-operator-injection": {
       "expect": ["detection-sec-injection/routes.ts:78"],
@@ -589,12 +633,19 @@
       ]
     },
     "password-hash-sync-in-async": {
-      "expect": ["detection-backend-sync/accounts.ts:37"],
-      "clean": ["detection-backend-sync/accounts.ts:42"]
+      "expect": ["detection-backend-sync/accounts.ts:38", "detection-backend-sync/accounts.ts:48"],
+      "clean": ["detection-backend-sync/accounts.ts:43", "detection-backend-sync/accounts.ts:53"]
     },
     "path-traversal": {
-      "expect": ["detection-sec-requests/files.ts:27", "detection-sec-requests/storage.ts:13"],
+      "expect": [
+        "detection-sec-frameworks/app/controllers/reports_controller.ts:7",
+        "detection-sec-frameworks/src/routes/files/+server.ts:6",
+        "detection-sec-requests/files.ts:27",
+        "detection-sec-requests/storage.ts:13"
+      ],
       "clean": [
+        "detection-sec-frameworks/app/controllers/reports_controller.ts:11",
+        "detection-sec-frameworks/src/routes/files/+server.ts:11",
         "detection-sec-requests/storage.ts:19",
         "detection-sec-requests/storage.ts:23",
         "detection-sec-requests/storage.ts:29"
@@ -743,8 +794,31 @@
       "clean": ["detection-sec-sql-libraries/routes.ts:28"]
     },
     "ssrf-request-url": {
-      "expect": ["detection-sec-requests/files.ts:31", "detection-sec-requests/files.ts:37"],
-      "clean": ["detection-sec-requests/files.ts:44", "detection-sec-requests/files.ts:49"]
+      "expect": [
+        "detection-sec-frameworks/server/api/proxy.get.ts:6",
+        "detection-sec-requests/files.ts:31",
+        "detection-sec-requests/files.ts:37"
+      ],
+      "clean": [
+        "detection-sec-frameworks/server/api/proxy.get.ts:7",
+        "detection-sec-requests/files.ts:44",
+        "detection-sec-requests/files.ts:49"
+      ]
+    },
+    "storage-object-public-acl": {
+      "expect": [
+        "detection-sec-storage/buckets.ts:24",
+        "detection-sec-storage/buckets.ts:26",
+        "detection-sec-storage/buckets.ts:31",
+        "detection-sec-storage/buckets.ts:33",
+        "detection-sec-storage/buckets.ts:38"
+      ],
+      "clean": [
+        "detection-sec-storage/buckets.ts:25",
+        "detection-sec-storage/buckets.ts:27",
+        "detection-sec-storage/buckets.ts:34",
+        "detection-sec-storage/buckets.ts:39"
+      ]
     },
     "svelte-each-missing-key": {
       "expect": ["detection-frontend-list-identity/TodoList.svelte:10"],
@@ -907,12 +981,17 @@
       ]
     },
     "weak-password-hash": {
-      "expect": ["detection-sec-auth/passwords.ts:10", "detection-sec-auth/passwords.ts:6"],
+      "expect": [
+        "detection-sec-auth/passwords.ts:10",
+        "detection-sec-auth/passwords.ts:23",
+        "detection-sec-auth/passwords.ts:6"
+      ],
       "clean": [
         "detection-sec-auth/passwords.ts:15",
         "detection-sec-auth/passwords.ts:19",
-        "detection-sec-auth/passwords.ts:23",
-        "detection-sec-auth/passwords.ts:27"
+        "detection-sec-auth/passwords.ts:27",
+        "detection-sec-auth/passwords.ts:31",
+        "detection-sec-auth/passwords.ts:35"
       ]
     }
   }
