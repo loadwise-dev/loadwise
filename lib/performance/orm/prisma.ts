@@ -16,6 +16,7 @@ import { findRepeatOwner, UNTYPED_COLLECTION_REASON, untypedIterationCallback } 
 import { shouldReportLoopQuery } from '../query-loops/query-loops.js';
 import { awaitedWriteConstraint } from '../query-loops/query-write-context.js';
 import { isSequentialByDesign } from '../query-loops/sequential-loops.js';
+import { comparesCountWithNone } from './count-existence.js';
 import type {
   AwaitExpression,
   CallExpression,
@@ -47,20 +48,6 @@ const SINGLE_ROW_WRITES = new Set(['create', 'update', 'delete', 'upsert']);
 const RAW_TEMPLATE_TAGS = new Set(['$queryRaw', '$executeRaw']);
 const promiseMethods = new Set(['then', 'catch', 'finally']);
 const COUNT_OPTIONS = new Set(['where']);
-const zeroComparisons = () =>
-  new Set([
-    ts.SyntaxKind.EqualsEqualsEqualsToken,
-    ts.SyntaxKind.ExclamationEqualsEqualsToken,
-    ts.SyntaxKind.EqualsEqualsToken,
-    ts.SyntaxKind.ExclamationEqualsToken,
-  ]);
-const existenceThresholds = () =>
-  new Map([
-    [ts.SyntaxKind.GreaterThanToken, { left: 0, right: 1 }],
-    [ts.SyntaxKind.LessThanEqualsToken, { left: 0, right: 1 }],
-    [ts.SyntaxKind.GreaterThanEqualsToken, { left: 1, right: 0 }],
-    [ts.SyntaxKind.LessThanToken, { left: 1, right: 0 }],
-  ]);
 const FIRST_OPTIONS = new Set(['where', 'orderBy', 'select', 'include', 'omit']);
 const FILTER_SORT_OPTIONS = new Set(['where', 'orderBy', 'select']);
 const PRISMA_PACKAGE_PATH = /\/node_modules\/(?:@prisma\/client|\.prisma\/client)\//;
@@ -230,20 +217,7 @@ function hasOnlyOptions(call: CallExpression, allowed: ReadonlySet<string>): boo
 function countForExistence(call: CallExpression) {
   if (ts.isOptionalChain(call)) return false;
   const awaited = awaitedResult(call);
-  if (!awaited) return false;
-  const count = outsideWrappers(awaited);
-  const comparison = count.parent;
-  if (!ts.isBinaryExpression(comparison)) return false;
-
-  const countOnLeft = comparison.left === count;
-  let threshold = countOnLeft ? comparison.right : comparison.left;
-  while (ts.isParenthesizedExpression(threshold)) threshold = threshold.expression;
-  if (!ts.isNumericLiteral(threshold)) return false;
-
-  const operator = comparison.operatorToken.kind;
-  const thresholds = existenceThresholds().get(operator);
-  const expected = zeroComparisons().has(operator) ? 0 : thresholds?.[countOnLeft ? 'left' : 'right'];
-  return Number(threshold.text) === expected && hasOnlyOptions(call, COUNT_OPTIONS);
+  return !!awaited && comparesCountWithNone(awaited) && hasOnlyOptions(call, COUNT_OPTIONS);
 }
 
 function isKeyedAssignment(property: ObjectLiteralElementLike): property is KeyedAssignment {

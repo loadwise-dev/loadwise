@@ -1,0 +1,220 @@
+import { ts } from '../engine/compiler.js';
+import { awaitedResult, clientSideQuery, firstElementRead, outsideWrappers } from '../query-loops/query-results.js';
+import { checkCountForExistence } from './count-existence.js';
+import { lengthRead } from './orm-result-uses.js';
+import { rowSource } from './row-sources.js';
+import type { CallExpression, Expression, Node, ObjectLiteralExpression } from 'typescript';
+import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
+import type { RowLibrary, RowSource } from '../types/row-source.js';
+
+// Keys that hold one row per value whatever the schema says.
+const keyNames = new Set(['id', '_id']);
+const primaryKeyDecorators = new Set([
+  'PrimaryGeneratedColumn',
+  'PrimaryColumn',
+  'ObjectIdColumn',
+  'PrimaryKey',
+  'SerializedPrimaryKey',
+  'Unique',
+]);
+const columnDecorators = new Set(['Column', 'Property']);
+const uniqueColumnOptions = new Set(['unique', 'primary']);
+
+const firstAdvice: Record<RowLibrary, string> = {
+  TypeORM:
+    'Use `findOne({ where, order })` or `findOneBy(where)`, which add LIMIT 1; they return null, not undefined, when nothing matches.',
+  Sequelize:
+    'Use `findOne({ where, order })`, which adds LIMIT 1; it returns null, not undefined, when nothing matches.',
+  Mongoose:
+    'Use `findOne(filter)` with the same sort, which reads one document; it returns null, not undefined, when nothing matches.',
+  MikroORM:
+    'Use `findOne()` with the same filter and orderBy, which adds LIMIT 1 unless it joins a to-many relation; it returns null, not undefined, when nothing matches.',
+  MongoDB:
+    'Use `findOne(filter, { sort })`, which reads one document; it returns null, not undefined, when nothing matches.',
+  Knex: 'Use `.first()`, which adds LIMIT 1 and keeps undefined for an empty result.',
+  Kysely: 'Add `.limit(1)` and use `executeTakeFirst()`; `executeTakeFirst()` alone adds no LIMIT.',
+  Drizzle: 'Add `.limit(1)`, and keep a deterministic `orderBy` when the chosen row matters.',
+  Objection:
+    "Add `.limit(1)` and use `.first()`; Objection's `first()` adds no LIMIT unless the model sets `useLimitInFirst`.",
+  'better-sqlite3': 'Use `.get()`, which steps to the first row only and returns undefined when nothing matches.',
+};
+
+const countAdvice: Partial<Record<RowLibrary, string>> = {
+  Drizzle: 'Use `db.$count(table, where)` or `select({ total: count() })` with the same filter',
+  MikroORM: 'Use `count()` on the same EntityManager or repository with the same filter',
+  Objection: 'Use `.resultSize()` on the same query',
+  MongoDB: 'Use `collection.countDocuments(filter)` with the same filter',
+};
+
+function filterAdvice(library: RowLibrary, field: string): string {
+  switch (library) {
+    case 'TypeORM':
+    case 'Sequelize':
+      return `\`where: { ...where, ${field}: value }\``;
+    case 'Drizzle':
+      return `\`and(where, eq(table.${field}, value))\``;
+    case 'Kysely':
+      return `\`.where('${field}', '=', value)\``;
+    case 'Knex':
+    case 'Objection':
+      return `\`.where('${field}', value)\``;
+    default:
+      return `\`{ ...filter, ${field}: value }\``;
+  }
+}
+
+function topKAdvice(library: RowLibrary, field: string): string {
+  switch (library) {
+    case 'TypeORM':
+      return `\`order: { ${field}: 'DESC' }, take: limit\``;
+    case 'Sequelize':
+      return `\`order: [['${field}', 'DESC']], limit\``;
+    case 'MikroORM':
+      return `\`orderBy: { ${field}: 'desc' }, limit\``;
+    case 'Mongoose':
+    case 'MongoDB':
+      return `\`.sort({ ${field}: -1 }).limit(limit)\``;
+    case 'Drizzle':
+      return `\`.orderBy(desc(table.${field})).limit(limit)\``;
+    default:
+      return `\`.orderBy('${field}', 'desc').limit(limit)\``;
+  }
+}
+
+// `const [row] = await query`: one binding, no rest element.
+function destructuredFirst(result: Expression): Node | undefined {
+  const value = outsideWrappers(result);
+  const declaration = value.parent;
+  if (!ts.isVariableDeclaration(declaration) || declaration.initializer !== value) return;
+  const pattern = declaration.name;
+  if (!ts.isArrayBindingPattern(pattern) || pattern.elements.length !== 1) return;
+  const [element] = pattern.elements;
+  if (ts.isBindingElement(element) && !element.dotDotDotToken) return element;
+}
+
+function rowType(result: Expression, checker: CheckerAdapter): TypeAdapter | undefined {
+  const type = checker.getTypeAtLocation(result);
+  return checker.isArrayType(type) ? checker.getTypeArguments(type)[0] : undefined;
+}
+
+function declaresUniqueColumn(declaration: Node): boolean {
+  const modifiers = ts.canHaveModifiers(declaration) ? declaration.modifiers : undefined;
+  return (modifiers ?? []).some((modifier) => {
+    if (!ts.isDecorator(modifier)) return false;
+    const decorator = modifier.expression;
+    const callee = ts.isCallExpression(decorator) ? decorator.expression : decorator;
+    if (!ts.isIdentifier(callee)) return false;
+    if (primaryKeyDecorators.has(callee.text)) return true;
+    const options = ts.isCallExpression(decorator) ? decorator.arguments.find(ts.isObjectLiteralExpression) : undefined;
+    return (
+      columnDecorators.has(callee.text) &&
+      !!options?.properties.some(
+        (property) =>
+          ts.isPropertyAssignment(property) &&
+          ts.isIdentifier(property.name) &&
+          uniqueColumnOptions.has(property.name.text) &&
+          property.initializer.kind === ts.SyntaxKind.TrueKeyword,
+      )
+    );
+  });
+}
+
+function objectKeys(filter: ObjectLiteralExpression): string[] | undefined {
+  const keys: string[] = [];
+  for (const property of filter.properties) {
+    if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return;
+    if (ts.isComputedPropertyName(property.name)) return;
+    keys.push(property.name.text);
+  }
+  return keys;
+}
+
+// True when the filter fixes a key column, false when it visibly does not, and undefined when the
+// filter cannot be read.
+function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker: CheckerAdapter) {
+  const unique = (key: string) =>
+    keyNames.has(key) || !!(row && checker.getPropertyOfType(row, key)?.declarations?.some(declaresUniqueColumn));
+  for (const term of source.filters) {
+    if (term.kind === 'opaque') return undefined;
+    const keys = term.kind === 'object' ? objectKeys(term.node) : term.equality ? [term.name] : [];
+    if (!keys) return undefined;
+    if (keys.some(unique)) return true;
+  }
+  return false;
+}
+
+// A field JavaScript reads from the loaded row that the database also stores: not a getter or method.
+function storedField(row: TypeAdapter | undefined, field: string, checker: CheckerAdapter): boolean {
+  if (!row || row.flags & ts.TypeFlags.Any) return true;
+  const symbol = checker.getPropertyOfType(row, field);
+  return (
+    !!symbol &&
+    !symbol.declarations?.some(
+      (declaration) =>
+        ts.isGetAccessorDeclaration(declaration) ||
+        ts.isMethodDeclaration(declaration) ||
+        ts.isMethodSignature(declaration),
+    )
+  );
+}
+
+function reportClientSide(
+  source: RowSource,
+  result: Expression,
+  clientSide: NonNullable<ReturnType<typeof clientSideQuery>>,
+  context: PerformanceRuleContext,
+) {
+  const { library } = source;
+  if (source.projected || !storedField(rowType(result, context.checker), clientSide.field, context.checker)) return;
+  if (clientSide.method.text === 'filter') {
+    context.report(
+      clientSide.method,
+      'orm-filter-materialization',
+      `This ${library} query loads rows that JavaScript then filters by one field. Move the test into the query, for example ${filterAdvice(library, clientSide.field)}; check NULL handling, collation and comparison semantics.`,
+    );
+    return;
+  }
+  context.report(
+    clientSide.method,
+    'orm-top-k-materialization',
+    `This ${library} query loads all rows that JavaScript then sorts and truncates. Sort and limit in the query, for example ${topKAdvice(library, clientSide.field)}; keep NULL ordering and tie behavior.`,
+  );
+}
+
+function reportRowReads(call: CallExpression, result: Expression, context: PerformanceRuleContext) {
+  const awaited = ts.isAwaitExpression(result) ? result : undefined;
+  const length = awaited && lengthRead(awaited);
+  const first = firstElementRead(result) ?? destructuredFirst(result);
+  const clientSide = awaited && clientSideQuery(result);
+  if (!length && !first && !clientSide) return;
+  const source = rowSource(call, context);
+  if (!source) return;
+  const sqlite = source.library === 'better-sqlite3';
+  const counting = countAdvice[source.library];
+  if (length && counting && !source.joined) {
+    context.report(
+      length,
+      'orm-count-materialization',
+      `This ${source.library} query loads every matching record only to read its length. ${counting} so the database counts; check that scopes and the numeric result type still match.`,
+    );
+  }
+  if (first && (sqlite || pinsUniqueKey(source, rowType(result, context.checker), context.checker) === false)) {
+    context.report(
+      source.method,
+      'orm-first-materialization',
+      `This ${source.library} query loads every matching row but only the first is read. ${firstAdvice[source.library]}`,
+    );
+  }
+  if (clientSide && !sqlite) reportClientSide(source, result, clientSide, context);
+}
+
+function checkRowReads(call: CallExpression, context: PerformanceRuleContext): void {
+  checkCountForExistence(call, context);
+  const access = call.expression;
+  // better-sqlite3 reads synchronously, so its result is the call itself.
+  const result =
+    awaitedResult(call) ?? (ts.isPropertyAccessExpression(access) && access.name.text === 'all' ? call : undefined);
+  if (result) reportRowReads(call, result, context);
+}
+
+export { checkRowReads, destructuredFirst };

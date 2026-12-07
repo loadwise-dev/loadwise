@@ -1,0 +1,32 @@
+---
+id: orm-filter-materialization
+title: orm-filter-materialization
+description: "An ORM, query builder or MongoDB query loads rows that JavaScript then filters by one field."
+checker: performance
+group: "ORM and query integrity checks"
+impact: medium
+fixable: manual
+related: [prisma-filter-materialization, pg-filter-materialization, orm-top-k-materialization]
+---
+
+## What it flags
+
+`(await query).filter((row) => row.field === value)` where the query has no limit and the value is a literal: the database sends every row only for JavaScript to keep a few.
+
+It covers the same list reads as [`orm-first-materialization`](orm-first-materialization.md) for TypeORM, Sequelize, Mongoose, MikroORM, MongoDB, Knex, Kysely, Drizzle and Objection. The query must load whole rows (no `select`, `attributes`, `fields` or projection), and the field must be a stored property of the row type, not a getter or method, since a computed value cannot move into the query. Prisma and pg have [`prisma-filter-materialization`](prisma-filter-materialization.md) and [`pg-filter-materialization`](pg-filter-materialization.md); postgres.js tagged queries are reported by the pg rule.
+
+Not covered: better-sqlite3 and mysql2, whose filters live in SQL text, and Mongoose virtuals declared on the document interface, which the rule cannot tell from stored fields.
+
+## How to review or fix
+
+Add the equality to the query's filter (`where`, the Mongo filter, `.where(column, value)` or Drizzle `and(where, eq(...))`). Check NULL handling, collation and type coercion: the database compares with its own rules, JavaScript's `===` with its own.
+
+## Configuration
+
+Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
+
+```json
+{
+  "rules": { "orm-filter-materialization": "off" }
+}
+```

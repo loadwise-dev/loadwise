@@ -9,7 +9,7 @@ import {
   isDiscardedValue,
   outsideWrappers,
 } from '../query-loops/query-results.js';
-import type { CallExpression, ElementAccessExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
+import type { CallExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
 
@@ -157,8 +157,9 @@ function directRowCount(rows: Expression): PropertyAccessExpression | undefined 
   return undefined;
 }
 
-function readsProjectedField(queryArgument: Expression, projectionText: string, field: string): boolean {
+function readsProjectedField(queryArgument: Expression | undefined, projectionText: string, field: string): boolean {
   if (
+    queryArgument &&
     ts.isObjectLiteralExpression(queryArgument) &&
     !queryArgument.properties.every(
       (property) =>
@@ -177,7 +178,8 @@ function readsProjectedField(queryArgument: Expression, projectionText: string, 
 
 interface RowReads {
   count?: PropertyAccessExpression;
-  first?: ElementAccessExpression;
+  /** The node a first-row finding is reported at. */
+  first?: Node;
   clientSide?: ReturnType<typeof clientSideQuery>;
 }
 
@@ -191,7 +193,11 @@ function checkPostgresCall(call: CallExpression, context: PerformanceRuleContext
   const awaited = awaitedResult(call);
   const rows = awaited && accessedProperty(awaited, 'rows');
   const reads: RowReads = rows
-    ? { count: directRowCount(rows), first: firstElementRead(rows), clientSide: clientSideQuery(rows) }
+    ? {
+        count: directRowCount(rows),
+        first: firstElementRead(rows)?.argumentExpression,
+        clientSide: clientSideQuery(rows),
+      }
     : {};
   const readsRows = Boolean(reads.count || reads.first || reads.clientSide);
   if (!repeated && !untypedOwner && !readsRows) return;
@@ -221,7 +227,17 @@ function reportsLoopQuery(call: CallExpression, owner: RepeatOwner, context: Per
 
 function reportRowMaterialization(call: CallExpression, reads: RowReads, context: PerformanceRuleContext) {
   const queryText = literalQueryText(call.arguments[0]);
-  if (!queryText) return;
+  if (queryText) reportRowReads(queryText, call.arguments[0], reads, context);
+}
+
+// `queryArgument` is the pg query argument whose options decide whether rows are objects; postgres.js
+// passes none.
+function reportRowReads(
+  queryText: string,
+  queryArgument: Expression | undefined,
+  reads: RowReads,
+  context: PerformanceRuleContext,
+) {
   if (reads.count && countRead.test(queryText)) {
     context.report(
       reads.count.name,
@@ -231,22 +247,22 @@ function reportRowMaterialization(call: CallExpression, reads: RowReads, context
   }
   if (reads.first && firstRead.test(queryText)) {
     context.report(
-      reads.first.argumentExpression,
+      reads.first,
       'pg-first-materialization',
       'This SELECT transfers every matching row but only the first is read. Add `LIMIT 1` to the query and keep a deterministic `ORDER BY` when the chosen row matters.',
     );
   }
-  if (reads.clientSide) reportClientSideQuery(call, queryText, reads.clientSide, context);
+  if (reads.clientSide) reportClientSideQuery(queryText, queryArgument, reads.clientSide, context);
 }
 
 function reportClientSideQuery(
-  call: CallExpression,
   queryText: string,
+  queryArgument: Expression | undefined,
   clientSide: NonNullable<RowReads['clientSide']>,
   context: PerformanceRuleContext,
 ) {
   const projectionText = firstRead.exec(queryText)?.groups?.projection;
-  if (projectionText === undefined || !readsProjectedField(call.arguments[0], projectionText, clientSide.field)) return;
+  if (projectionText === undefined || !readsProjectedField(queryArgument, projectionText, clientSide.field)) return;
   if (clientSide.method.text === 'filter') {
     context.report(
       clientSide.method,
@@ -262,4 +278,5 @@ function reportClientSideQuery(
   }
 }
 
-export { checkPostgresCall };
+export { checkPostgresCall, directRowCount, reportRowReads };
+export type { RowReads };

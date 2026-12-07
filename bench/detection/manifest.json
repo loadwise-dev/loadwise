@@ -52,6 +52,11 @@
     { "ruleId": "react-missing-cleanup", "pillar": "perf", "projects": ["detection-frontend-react"] },
     { "ruleId": "react-context-value-recreated", "pillar": "perf", "projects": ["detection-frontend-react"] },
     { "ruleId": "llm-call-without-max-tokens", "pillar": "perf", "projects": ["detection-backend-llm"] },
-    { "ruleId": "list-query-overfetch", "pillar": "perf", "projects": ["detection-backend-sequelize-mongoose"] }
+    { "ruleId": "list-query-overfetch", "pillar": "perf", "projects": ["detection-backend-sequelize-mongoose"] },
+    { "ruleId": "orm-first-materialization", "pillar": "perf", "projects": ["detection-backend-row-reads"] },
+    { "ruleId": "orm-filter-materialization", "pillar": "perf", "projects": ["detection-backend-row-reads"] },
+    { "ruleId": "orm-top-k-materialization", "pillar": "perf", "projects": ["detection-backend-row-reads"] },
+    { "ruleId": "orm-count-for-existence", "pillar": "perf", "projects": ["detection-backend-row-reads"] },
+    { "ruleId": "pg-first-materialization", "pillar": "perf", "projects": ["detection-backend-row-reads"] }
   ]
 }

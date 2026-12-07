@@ -13,6 +13,8 @@ related: [prisma-first-materialization]
 
 Reading only index zero from an unbounded result.
 
+Covers node-postgres `query()` results and postgres.js tagged queries (``(await sql`...`)[0]``, or `` const [row] = await sql`...` `` when the query has an ORDER BY and no `id` equality) whose SQL text is literal apart from interpolated values; a query built with fragments or helpers such as `sql(table)` is left alone.
+
 ## How to review or fix
 
 Preserve ordering and empty-result behavior when limiting the query.

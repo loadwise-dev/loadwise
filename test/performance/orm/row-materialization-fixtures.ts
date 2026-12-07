@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { lint } from '../helpers.js';
+import type { Finding } from '../../../lib/shared/types.js';
+
+// Minimal type declarations for each library, enough for the owner and package checks.
+const rowLibraryFiles: Record<string, string> = {
+  'node_modules/typeorm/index.d.ts': `export class Repository<T> {
+    find(options?: object): Promise<T[]>;
+    findBy(where: object): Promise<T[]>;
+    count(options?: object): Promise<number>;
+    countBy(where: object): Promise<number>;
+    exists(options?: object): Promise<boolean>;
+    existsBy(where: object): Promise<boolean>;
+  }
+  export declare function PrimaryGeneratedColumn(): PropertyDecorator;
+  export declare function Column(options?: object): PropertyDecorator;`,
+  'node_modules/sequelize/index.d.ts': `export class Model {
+    static findAll<M extends Model>(this: new () => M, options?: object): Promise<M[]>;
+    static count(options?: object): Promise<number>;
+  }`,
+  'node_modules/mongoose/index.d.ts': `export class Query<T> implements PromiseLike<T> {
+    exec(): Promise<T>;
+    then: Promise<T>['then'];
+    lean(): Query<T>;
+    sort(spec: object): Query<T>;
+    limit(n: number): Query<T>;
+    select(fields: string): Query<T>;
+  }
+  export interface Model<T> {
+    find(filter?: object, projection?: object): Query<T[]>;
+    countDocuments(filter?: object): Query<number>;
+  }`,
+  'node_modules/@mikro-orm/core/index.d.ts': `export class EntityManager {
+    find<T>(entity: new () => T, where: object, options?: object): Promise<T[]>;
+    count<T>(entity: new () => T, where?: object): Promise<number>;
+  }
+  export class EntityRepository<T> {
+    find(where: object, options?: object): Promise<T[]>;
+    count(where?: object): Promise<number>;
+  }
+  export declare function PrimaryKey(): PropertyDecorator;
+  export declare function Property(options?: object): PropertyDecorator;`,
+  'node_modules/knex/index.d.ts': `export interface Knex extends QueryInterface { (table: string): QueryBuilder }
+  interface QueryInterface {
+    select(...columns: string[]): QueryBuilder;
+    from(table: string): QueryBuilder;
+    where(...args: unknown[]): QueryBuilder;
+    orderBy(column: string, direction?: string): QueryBuilder;
+    limit(n: number): QueryBuilder;
+  }
+  interface QueryBuilder extends QueryInterface, PromiseLike<any[]> {}`,
+  'node_modules/kysely/index.d.ts': `export class QueryCreator { selectFrom(table: string): SelectQueryBuilder }
+  export class Kysely extends QueryCreator {}
+  interface SelectQueryBuilder {
+    selectAll(): SelectQueryBuilder;
+    select(column: string): SelectQueryBuilder;
+    where(column: string, operator: string, value: unknown): SelectQueryBuilder;
+    orderBy(column: string, direction?: string): SelectQueryBuilder;
+    limit(n: number): SelectQueryBuilder;
+    execute(): Promise<any[]>;
+  }`,
+  'node_modules/drizzle-orm/pg-core/db.d.ts': `import {Query} from './query-builders/select';
+  export class Database { select(fields?: object): {from(table: unknown): Query}; }`,
+  'node_modules/drizzle-orm/pg-core/query-builders/select.d.ts': `export class Query extends Promise<any[]> {
+    where(predicate: unknown): Query;
+    orderBy(column: unknown): Query;
+    limit(size: number): Query;
+  }`,
+  'node_modules/objection/index.d.ts': `export class QueryBuilder<M, R = M[]> implements PromiseLike<R> {
+    then: Promise<R>['then'];
+    where(...args: unknown[]): QueryBuilder<M, R>;
+    orderBy(column: string, direction?: string): QueryBuilder<M, R>;
+    limit(n: number): QueryBuilder<M, R>;
+  }
+  export class Model { static query<M extends Model>(this: new () => M): QueryBuilder<M>; }`,
+  'node_modules/mongodb/index.d.ts': `export declare class FindCursor<T> {
+    sort(spec: object): FindCursor<T>;
+    limit(n: number): FindCursor<T>;
+    project(spec: object): FindCursor<T>;
+    toArray(): Promise<T[]>;
+  }
+  export declare class Collection<T> {
+    find(filter?: object, options?: object): FindCursor<T>;
+    countDocuments(filter?: object, options?: object): Promise<number>;
+  }`,
+  'node_modules/better-sqlite3/index.d.ts': `export interface Statement { all(...params: unknown[]): any[]; get(...params: unknown[]): any; }
+  export interface Database { prepare(sql: string): Statement; }`,
+};
+
+const markers: Record<string, string> = {
+  '// first': 'orm-first-materialization',
+  '// filter': 'orm-filter-materialization',
+  '// top-k': 'orm-top-k-materialization',
+  '// count': 'orm-count-materialization',
+  '// exists': 'orm-count-for-existence',
+};
+
+// Asserts that the row rules report exactly the lines that end with a marker comment.
+function assertRowFindings(source: string): Finding[] {
+  const expected: [number, string][] = [];
+  for (const [index, line] of source.split('\n').entries()) {
+    const marker = Object.keys(markers).find((comment) => line.trimEnd().endsWith(comment));
+    if (marker) expected.push([index + 1, markers[marker]]);
+  }
+  const ruleIds = new Set(Object.values(markers));
+  const findings = lint(source, rowLibraryFiles).filter((finding: Finding) => ruleIds.has(finding.ruleId));
+  assert.deepEqual(
+    findings.map(({ line, ruleId }) => [line, ruleId]),
+    expected,
+  );
+  return findings;
+}
+
+export { assertRowFindings };

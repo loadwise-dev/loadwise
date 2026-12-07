@@ -1,0 +1,10 @@
+{
+  "name": "detection-backend-row-reads",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "mongodb": "^6.0.0",
+    "postgres": "^3.4.0",
+    "typeorm": "^0.3.20"
+  }
+}

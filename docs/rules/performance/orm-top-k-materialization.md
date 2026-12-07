@@ -1,0 +1,32 @@
+---
+id: orm-top-k-materialization
+title: orm-top-k-materialization
+description: "An ORM, query builder or MongoDB query loads all rows that JavaScript then sorts and truncates."
+checker: performance
+group: "ORM and query integrity checks"
+impact: medium
+fixable: manual
+related: [prisma-top-k-materialization, pg-top-k-materialization, orm-filter-materialization]
+---
+
+## What it flags
+
+`(await query).sort((a, b) => b.field - a.field).slice(0, k)` (or `[0]` after the sort) where the query has no limit: every row is sent and sorted in JavaScript to keep the top few.
+
+It covers the same list reads as [`orm-first-materialization`](orm-first-materialization.md) for TypeORM, Sequelize, Mongoose, MikroORM, MongoDB, Knex, Kysely, Drizzle and Objection, with the same conditions as [`orm-filter-materialization`](orm-filter-materialization.md): whole rows, and a stored field rather than a getter or method. Prisma and pg have [`prisma-top-k-materialization`](prisma-top-k-materialization.md) and [`pg-top-k-materialization`](pg-top-k-materialization.md); postgres.js tagged queries are reported by the pg rule.
+
+Not covered: better-sqlite3 and mysql2, whose order lives in SQL text.
+
+## How to review or fix
+
+Sort and limit in the query (`order`/`take`, `order`/`limit`, `orderBy`/`limit`, or `.sort().limit()`). Keep NULL ordering and the tie-break: JavaScript's stable sort kept the query's order for ties, the database needs an explicit second key.
+
+## Configuration
+
+Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
+
+```json
+{
+  "rules": { "orm-top-k-materialization": "off" }
+}
+```

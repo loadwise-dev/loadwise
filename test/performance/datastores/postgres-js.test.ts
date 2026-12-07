@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { lint } from '../helpers.js';
+import type { Finding } from '../../../lib/shared/types.js';
+
+const postgresFiles = {
+  'node_modules/postgres/index.d.ts': `export interface Helper { readonly helper: true }
+  export interface Sql {
+    <T extends readonly any[] = any[]>(template: TemplateStringsArray, ...values: unknown[]): Promise<T>;
+    (value: string): Helper;
+  }
+  export default function postgres(url?: string): Sql;`,
+};
+
+test('postgres.js tagged query results get the pg materialization rules', () => {
+  const source = `import postgres from 'postgres';
+    const sql = postgres();
+    declare const other: (template: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
+    export async function reads(org: string, table: string) {
+      const count = (await sql\`select id from users where org = \${org}\`).length;
+      const first = (await sql\`select * from users where org = \${org} order by created_at\`)[0];
+      const [latest] = await sql\`select * from users order by created_at desc\`;
+      const [user] = await sql\`select * from users where email = \${org}\`;
+      const [byId] = await sql\`select * from users where id = \${org} order by id\`;
+      const helper = (await sql\`select * from \${sql(table)}\`)[0];
+      const limited = (await sql\`select * from users limit 1\`)[0];
+      const active = (await sql\`select id, status from users\`).filter((row) => row.status === 'active');
+      const top = (await sql\`select id, score from users\`).sort((a, b) => b.score - a.score).slice(0, 3);
+      const unknown = (await other\`select * from users order by id\`)[0];
+    }`;
+  assert.deepEqual(
+    lint(source, postgresFiles)
+      .filter((finding: Finding) => finding.ruleId.startsWith('pg-'))
+      .map(({ line, ruleId }) => [line, ruleId]),
+    [
+      [5, 'pg-count-materialization'],
+      [6, 'pg-first-materialization'],
+      [7, 'pg-first-materialization'],
+      [12, 'pg-filter-materialization'],
+      [13, 'pg-top-k-materialization'],
+    ],
+  );
+});

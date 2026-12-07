@@ -567,6 +567,22 @@
         "detection-sec-requests/files.ts:77"
       ]
     },
+    "orm-count-for-existence": {
+      "expect": ["detection-backend-row-reads/events.ts:19", "detection-backend-row-reads/tickets.ts:40"],
+      "clean": ["detection-backend-row-reads/events.ts:23", "detection-backend-row-reads/tickets.ts:44"]
+    },
+    "orm-filter-materialization": {
+      "expect": ["detection-backend-row-reads/tickets.ts:24"],
+      "clean": ["detection-backend-row-reads/tickets.ts:28"]
+    },
+    "orm-first-materialization": {
+      "expect": ["detection-backend-row-reads/events.ts:11", "detection-backend-row-reads/tickets.ts:16"],
+      "clean": ["detection-backend-row-reads/events.ts:15", "detection-backend-row-reads/tickets.ts:20"]
+    },
+    "orm-top-k-materialization": {
+      "expect": ["detection-backend-row-reads/tickets.ts:32"],
+      "clean": ["detection-backend-row-reads/tickets.ts:36"]
+    },
     "parse-failure-resets-file": {
       "expect": [
         "detection-rel-files/store.ts:14",
@@ -599,6 +615,10 @@
         "detection-sec-injection/db.ts:48",
         "detection-sec-sql-libraries/routes.ts:20"
       ]
+    },
+    "pg-first-materialization": {
+      "expect": ["detection-backend-row-reads/events.ts:27"],
+      "clean": ["detection-backend-row-reads/events.ts:32"]
     },
     "pg-query-in-loop": {
       "expect": [
