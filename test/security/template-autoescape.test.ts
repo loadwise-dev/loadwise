@@ -49,7 +49,10 @@ test('eta and express-handlebars with escaping turned off are reported; escaping
     'const safe = new Eta({ autoEscape: true });',
     "safe.configure({ views: 'views' });",
     'engine({ compilerOptions: { noEscape: false } });',
+    'engine({ compilerOptions: { noEscape: true, ...safeCompiler } });',
+    'engine({ compilerOptions: { noEscape: true }, ...safeConfig });',
     "create({ extname: '.hbs' });",
+    'declare const safeCompiler: object, safeConfig: object;',
   ].join('\n');
   assert.deepEqual(
     ruleLines(source),

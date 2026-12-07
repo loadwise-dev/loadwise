@@ -84,12 +84,15 @@ function checkEjs(call: CallExpression | NewExpression, name: string, context: S
   }
 }
 
+// A spread may override `compilerOptions` or `noEscape`, so either object must be fully literal.
 function checkExpressHandlebars(call: CallExpression | NewExpression, name: string, context: SecurityRuleContext) {
   if (!expressHandlebarsFactories.has(name)) return;
   const options = objectLiteralOf(call.arguments?.[0], context.checker);
-  const compilerOptions = options && findProperty(options, 'compilerOptions');
+  if (!options || !isFullyLiteral(options)) return;
+  const compilerOptions = findProperty(options, 'compilerOptions');
   const compiler = compilerOptions && objectLiteralOf(compilerOptions.value, context.checker);
-  const option = compiler && findProperty(compiler, 'noEscape');
+  if (!compiler || !isFullyLiteral(compiler)) return;
+  const option = findProperty(compiler, 'noEscape');
   if (option && isTrue(option.value)) report(option.property, context);
 }
 
