@@ -383,6 +383,8 @@ test('Stripe subscriptions and transfer reversals without a key are reported, a 
     'stripe.subscriptions.create({ customer: "c" }, { idempotencyKey: "k" });',
     'stripe.transfers.createReversal("tr_1", { amount: 5 }, { idempotencyKey: "k" });',
     'stripe.transfers.createReversal("tr_1", options);',
+    'declare const args: [object, { idempotencyKey: string }];',
+    'stripe.subscriptions.create(...args);',
   ].join('\n');
   assert.deepEqual(
     findings(source, stripeFiles, paymentRule).map(({ line }) => line),
@@ -424,6 +426,8 @@ test('Adyen calls with a key, reused options, a cancel or a look-alike client ar
     'checkout.ModificationsApi.refundCapturedPayment("psp", { amount: 5 }, requestOptions);',
     'checkout.ModificationsApi.cancelAuthorisedPaymentByPspReference("psp", {});',
     'local.PaymentsApi.payments({ amount: 5 });',
+    'declare const args: [object, { idempotencyKey: string }];',
+    'checkout.PaymentsApi.payments(...args);',
   ].join('\n');
   assert.deepEqual(findings(source, adyenFiles, paymentRule), []);
 });
@@ -481,6 +485,13 @@ test('a legacy PayPal request with the header set, passed to a helper, or a read
   const source = `import paypal from '@paypal/checkout-server-sdk';
 declare const client: { execute(request: object): Promise<unknown> };
 declare function withRequestId(request: object): void;
+declare function configure(options: { viaShorthand: object }): void;
+const keyedClient = {
+  async execute(request: { payPalRequestId(id: string): void }) {
+    request.payPalRequestId('stable-id');
+    return client.execute(request);
+  },
+};
 export async function run(captureId: string, key: string) {
   const viaMethod = new paypal.payments.CapturesRefundRequest(captureId);
   viaMethod.payPalRequestId(key);
@@ -493,6 +504,11 @@ export async function run(captureId: string, key: string) {
   await client.execute(viaHelper);
   const read = new paypal.payments.CapturesGetRequest(captureId);
   await client.execute(read);
+  const viaShorthand = new paypal.payments.CapturesRefundRequest(captureId);
+  configure({ viaShorthand });
+  await client.execute(viaShorthand);
+  const viaWrapper = new paypal.payments.CapturesRefundRequest(captureId);
+  await keyedClient.execute(viaWrapper);
 }`;
   assert.deepEqual(findings(source, payPalLegacyFiles, paymentRule), []);
 });
