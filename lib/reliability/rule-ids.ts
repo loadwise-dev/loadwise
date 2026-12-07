@@ -400,7 +400,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'unguarded-boundary-access':
     'A nested property is read from outside input or a lookup that can be missing, so absent data throws a TypeError.',
   'unreachable-code': 'Statements follow a return, throw, break or continue in the same block and never run.',
-  'upload-without-size-limit': 'A multer or Nest upload interceptor has no file size limit.',
+  'upload-without-size-limit': 'A multer, Nest, busboy or h3 upload parser has no file size limit.',
   'webhook-missing-idempotency-check': 'A webhook route inserts rows without visible atomic deduplication by event ID.',
 };
 

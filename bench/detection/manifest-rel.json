@@ -53,6 +53,12 @@
       "pillar": "rel",
       "highImpact": true,
       "projects": ["detection-rel-files"]
+    },
+    {
+      "ruleId": "upload-without-size-limit",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-uploads"]
     }
   ]
 }
