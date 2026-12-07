@@ -131,4 +131,4 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   );
 }
 
-export { check, importsModule };
+export { check };
