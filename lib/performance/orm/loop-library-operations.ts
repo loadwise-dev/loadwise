@@ -147,14 +147,24 @@ function isArrayType(node: Node, checker: CheckerAdapter) {
 function hasKeyList(expression: Expression, anyArray: boolean, checker: CheckerAdapter, depth = 0): boolean {
   const value = ts.skipOuterExpressions(expression);
   if (depth > MAX_FILTER_DEPTH || !ts.isObjectLiteralExpression(value)) return false;
-  return value.properties.some(
-    (property) =>
-      ts.isPropertyAssignment(property) &&
-      !isLogicalOperator(property.name) &&
-      (((anyArray || (!ts.isComputedPropertyName(property.name) && listOperators.has(property.name.text))) &&
+  return value.properties.some((property) => {
+    if (!ts.isPropertyAssignment(property)) return false;
+    if (isLogicalOperator(property.name)) {
+      return logicalClauses(property.initializer).some((clause) => hasKeyList(clause, anyArray, checker, depth + 1));
+    }
+    return (
+      ((anyArray || (!ts.isComputedPropertyName(property.name) && listOperators.has(property.name.text))) &&
         isArrayType(property.initializer, checker)) ||
-        hasKeyList(property.initializer, anyArray, checker, depth + 1)),
-  );
+      hasKeyList(property.initializer, anyArray, checker, depth + 1)
+    );
+  });
+}
+
+// `$and: [{ id: { $in: chunk } }]` still names a batch inside one of its clauses; `$not` takes one clause.
+function logicalClauses(initializer: Expression): readonly Expression[] {
+  const value = ts.skipOuterExpressions(initializer);
+  if (!ts.isArrayLiteralExpression(value)) return [value];
+  return value.elements.filter((element) => !ts.isSpreadElement(element));
 }
 
 // `$or: [...]` and `[Op.or]: [...]` list alternative predicates, not keys.

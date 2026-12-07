@@ -140,6 +140,7 @@ test('MikroORM native writes and per-item flushes are reported unless the filter
     await em.flush(); // loop
   }
   for (const chunk of chunks) await em.nativeUpdate('User', { id: chunk }, { seen: true });
+  for (const chunk of chunks) await em.nativeUpdate('User', { $and: [{ id: chunk }] }, { seen: true });
   for (const row of rows) await em.nativeUpdate('User', { $or: [{ id: row.id }, { ownerId: row.id }] }, { seen: true }); // loop
   for (const row of rows) await repository.nativeUpdate({ id: row.id }, { seen: true }); // loop
   for (const chunk of chunks) await repository.nativeUpdate({ id: chunk }, { seen: true });
@@ -192,6 +193,7 @@ test('MongoDB driver reads and writes per item are reported, $in filters are not
   for (const chunk of chunks) await collection.find({ _id: { $in: chunk } }).sort({ _id: 1 }).toArray();
   for (const chunk of chunks) await collection.updateMany({ _id: { $in: chunk } }, { $set: { seen: true } });
   for (const chunk of chunks) await collection.countDocuments({ _id: { $in: chunk } });
+  for (const chunk of chunks) await collection.find({ $and: [{ _id: { $in: chunk } }] }).toArray();
   for (const chunk of chunks) await collection.aggregate([{ $match: { _id: { $in: chunk } } }]).toArray();
   for (const id of ids) await collection.aggregate([{ $match: { owner: id } }]).toArray(); // loop
   for (const id of ids) collection.find({ owner: id });`);
