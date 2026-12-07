@@ -1,7 +1,7 @@
 ---
 id: orm-query-in-loop
 title: orm-query-in-loop
-description: "An ORM, query builder or database driver operation (such as TypeORM, Sequelize, Mongoose, MikroORM, Knex, Kysely, Objection, mysql2, MongoDB or postgres.js) runs once per loop iteration."
+description: "An ORM, query builder or driver call (TypeORM, Sequelize, Mongoose, Knex, mysql2, MongoDB and more) runs once per loop item."
 checker: performance
 group: "ORM and query integrity checks"
 impact: high
