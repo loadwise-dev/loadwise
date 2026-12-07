@@ -13,9 +13,19 @@ related: [loop-copy-accumulator, filter-for-existence]
 
 Copying a growing result or allocating a filtered array for a boolean test.
 
-When the reduced list is a function parameter and every call to that function in the project (outside tests) passes an array literal of at most 16 items, the finding appears only with `--include-contextual`. A caller the type checker cannot resolve, more than 20 call sites, or a name defined in more than 25 files keeps the finding. Calls through a function passed as a value are not seen.
+When the reduced list is a function parameter and every call to that function in the project (outside tests) passes an array literal of at most 16 items, the finding appears only with `--include-contextual`. A caller the type checker cannot resolve, more than 20 call sites, or more than 25 files that call a function by that name keeps the finding. Those files are counted across the project and the other configs described below. Calls through a function passed as a value are not seen.
 
-The caller search also covers every other `tsconfig.json` and `jsconfig.json` in the repository (up to the Git top level, skipping folders such as `node_modules`, `dist` and `build`), so callers that another config compiles count too. In JavaScript, a call through `const { fn } = require('./module')` counts when the type checker resolves `fn` to the function, or when the binding keeps the function's name and the relative path resolves to the file that declares it. A rename of the function name anywhere in the project or those configs keeps the finding, because calls through the new name are not seen. Renames are found by matching source text: a default export, `fn as other`, `const { fn: other } = require(...)` (also with a quoted or computed key), `const other = require(...).fn` or `require(...)['fn']`, `exports.other = fn` and `module.exports = { other: fn }`.
+The caller search also covers every other `tsconfig.json` and `jsconfig.json` in the repository, so callers that another config compiles count too. The search runs down from the Git top level. Without Git, it starts at the outermost workspace root (a folder with `pnpm-workspace.yaml`, `lerna.json` or a `package.json` with `workspaces`), or else at the config's own folder. Folders such as `node_modules`, `dist` and `build` are skipped.
+
+A call through `const { fn } = require('./module')` counts when the type checker resolves `fn` to the function, or when the binding keeps the function's name and the relative path resolves to the file that declares it.
+
+A rename of the function name anywhere in the project or those configs keeps the finding, because calls through the new name are not seen. Renames are found by matching source text, so some lines that keep the name count too. These are:
+
+- a default export, or `fn as other`
+- `const { fn: other } = require(...)`, also with a quoted or computed key
+- `exports.<any name> = fn`, which includes `exports.fn = fn` and `module.exports.fn = fn`
+- `module.exports = { <any key>: fn }`, which includes `{ fn: fn }`
+- a `const`, `let` or `var` with another name whose value reads `.fn` or `['fn']` from any expression without calling it, such as `const other = require(...).fn` or `const other = api.fn`
 
 ## How to review or fix
 
