@@ -248,9 +248,16 @@
       "expect": [
         "detection-frontend-dom/masonry.ts:15",
         "detection-frontend-dom/masonry.ts:22",
-        "detection-frontend-dom/masonry.ts:8"
+        "detection-frontend-dom/masonry.ts:8",
+        "detection-frontend-sfc-scripts/CardGrid.vue:21",
+        "detection-frontend-sfc-scripts/StickyHeader.svelte:30"
       ],
-      "clean": ["detection-frontend-dom/masonry.ts:27", "detection-frontend-dom/masonry.ts:36"]
+      "clean": [
+        "detection-frontend-dom/masonry.ts:27",
+        "detection-frontend-dom/masonry.ts:36",
+        "detection-frontend-sfc-scripts/CardGrid.vue:27",
+        "detection-frontend-sfc-scripts/StickyHeader.svelte:35"
+      ]
     },
     "dom-listener-without-cleanup": {
       "expect": [
@@ -265,8 +272,8 @@
       ]
     },
     "dom-unthrottled-scroll-resize": {
-      "expect": ["detection-frontend-dom/masonry.ts:44"],
-      "clean": ["detection-frontend-dom/masonry.ts:53"]
+      "expect": ["detection-frontend-dom/masonry.ts:44", "detection-frontend-sfc-scripts/StickyHeader.svelte:13"],
+      "clean": ["detection-frontend-dom/masonry.ts:53", "detection-frontend-sfc-scripts/StickyHeader.svelte:19"]
     },
     "dom-xss-sink": {
       "expect": [
@@ -787,8 +794,13 @@
       ]
     },
     "vue-watch-missing-cleanup": {
-      "expect": ["detection-frontend-vue/live-board.ts:15", "detection-frontend-vue/live-board.ts:50"],
+      "expect": [
+        "detection-frontend-sfc-scripts/CardGrid.vue:34",
+        "detection-frontend-vue/live-board.ts:15",
+        "detection-frontend-vue/live-board.ts:50"
+      ],
       "clean": [
+        "detection-frontend-sfc-scripts/ClockBadge.vue:16",
         "detection-frontend-vue/live-board.ts:27",
         "detection-frontend-vue/live-board.ts:39",
         "detection-frontend-vue/live-board.ts:68"

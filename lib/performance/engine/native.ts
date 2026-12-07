@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import * as bundled from 'typescript';
 import {
   compareFindings,
   isInScope,
@@ -20,6 +21,13 @@ import { noteFlowSkips, recordUnparsedFile } from '../../shared/reporting/flow-s
 import { existingRootFiles } from '../../shared/config-root-files.js';
 import { remainingSyntaxFailures } from '../../shared/analysis/valid-javascript.js';
 import { withCallNameInventory } from '../../shared/analysis/caller-name-inventory.js';
+import {
+  ComponentScripts,
+  componentExtensions,
+  componentOfScript,
+  isComponentFile,
+  toComponentFinding,
+} from '../../shared/analysis/component-scripts.js';
 import { withPrismaPackageInventory } from '../schema/prisma-owners.js';
 import { withManifestInventory } from '../../reliability/manifest-snapshot.js';
 import { withNextEnvInventory } from '../../shared/analysis/next-env-config.js';
@@ -67,6 +75,20 @@ interface NativeFallback {
 }
 
 type NativeOutcome = (ScanResult & { fallback?: undefined }) | NativeFallback;
+
+// The native config parser takes no extra extensions, so the bundled one lists the config's Vue and Svelte
+// components; an unreadable config already failed the native parse.
+function componentFilesOf(config: string): string[] {
+  const parsed = bundled.getParsedCommandLineOfConfigFile(
+    config,
+    {},
+    { ...bundled.sys, onUnRecoverableConfigFileDiagnostic() {} },
+    undefined,
+    undefined,
+    componentExtensions,
+  );
+  return parsed?.fileNames.filter(isComponentFile) ?? [];
+}
 
 // One config's roots, its options, and which of the roots to report on.
 type ScanProject = [roots: string[], options: CompilerOptions, analyzes: (filename: string) => boolean];
@@ -220,6 +242,64 @@ function scanNative({
   const findings = new Map<string, Finding>();
   const skippedFiles: SkippedFile[] = [];
   const canonical = (filename: string) => api.getCanonicalFileName(path.resolve(filename));
+  const componentScripts = new ComponentScripts((component, reason) => {
+    const file = relativeToWorkingDirectory(component);
+    recordSkippedFile(
+      skippedFiles,
+      { file, reason },
+      `${file}: ${reason} Skipped the script blocks of that component.`,
+    );
+  });
+  // Each component is analyzed once, by the first config that reports it.
+  const analyzedComponents = new Set<string>();
+
+  // A component is reported through its virtual script; one the scan does not report adds no types, since no
+  // import resolves to it.
+  function withComponentScripts(roots: readonly string[], analyzes: (filename: string) => boolean): string[] {
+    return roots.flatMap((filename) => {
+      if (!isComponentFile(filename)) return [filename];
+      const key = canonical(filename);
+      if (analyzedComponents.has(key) || !analyzes(filename)) return [];
+      analyzedComponents.add(key);
+      const script = componentScripts.add(filename);
+      return script === undefined ? [] : [script];
+    });
+  }
+
+  // Virtual component scripts reach the native process as a layer of files over the disk.
+  function createProgram(
+    roots: string[],
+    compilerOptions: CompilerOptions,
+  ): { program: NativeProgram; dispose(): void } {
+    const layer = roots.flatMap((filename) => {
+      const text = componentScripts.read(filename);
+      return text === undefined ? [] : [[filename, text]];
+    });
+    if (!layer.length) {
+      const program = api.createProgram(roots, compilerOptions);
+      return { program, dispose: () => program.dispose() };
+    }
+    const { createFileSystemLayer } = requireNative('typescript/fs');
+    const snapshot = api.createSnapshot({
+      fileSystem: createFileSystemLayer(layer),
+      createPrograms: [{ rootFiles: roots, compilerOptions }],
+    });
+    const [program] = snapshot.operation.createdPrograms;
+    if (!program) {
+      snapshot.dispose();
+      throw new Error('Unable to create a program for the component scripts.');
+    }
+    return {
+      program,
+      dispose() {
+        try {
+          program.dispose();
+        } finally {
+          snapshot.dispose();
+        }
+      },
+    };
+  }
 
   // A `types` entry that is not installed leaves only those globals unresolved, as in the
   // TypeScript engine.
@@ -275,13 +355,18 @@ function scanNative({
   }
 
   // `analyzes` picks the roots to report on; the others still load for types.
-  function scan(roots: string[], options: CompilerOptions, analyzes: (filename: string) => boolean): void {
-    const inputs = roots.filter((filename: string) => isSourceInput(filename) && analyzes(filename));
+  function scan(configRoots: string[], options: CompilerOptions, analyzes: (filename: string) => boolean): void {
+    const roots = withComponentScripts(configRoots, analyzes);
+    const inputs = roots.filter(
+      (filename: string) =>
+        isSourceInput(filename) && (componentOfScript(filename) !== undefined || analyzes(filename)),
+    );
     if (!inputs.length) return;
-    const program = api.createProgram(roots, { ...withoutRemovedOptions(options, binding), noEmit: true });
+    const created = createProgram(roots, { ...withoutRemovedOptions(options, binding), noEmit: true });
+    const { program } = created;
     try {
       // The native compiler reads the disk itself, out of reach of the scan cache's read watch.
-      noteSourcesRead(program.getSourceFileNames());
+      noteSourcesRead(program.getSourceFileNames().filter((filename) => componentOfScript(filename) === undefined));
       checkErrors(program.getProgramDiagnostics());
       // The native service accepts an array, saving a round-trip per input.
       const syntaxErrorsByFile = Map.groupBy(program.getSyntacticDiagnostics(inputs), (diagnostic) =>
@@ -308,6 +393,11 @@ function scanNative({
         if (localFiles.has(source)) continue;
         localFiles.add(source);
         const key = canonical(source.fileName);
+        const component = componentOfScript(source.fileName);
+        if (component !== undefined) {
+          analyzeComponentScript(adapter, source, component, syntaxErrorsByFile.get(key));
+          continue;
+        }
         const file = relativeToWorkingDirectory(source.fileName);
         const syntaxErrors = remainingSyntaxFailures(
           source.fileName,
@@ -337,7 +427,34 @@ function scanNative({
         }
       }
     } finally {
-      program.dispose();
+      created.dispose();
+    }
+  }
+
+  // A component's scripts do not count as scanned files: the markup pass counts the component, and a script that does
+  // not parse skips only the component's script blocks.
+  function analyzeComponentScript(
+    adapter: ProgramAdapter,
+    source: SourceFile,
+    component: string,
+    syntaxErrors: NativeDiagnostic[] | undefined,
+  ): void {
+    const file = relativeToWorkingDirectory(component);
+    if (syntaxErrors?.length) {
+      const { line, character } = syntaxErrors[0].startPosition;
+      const reason = `${file}(${line + 1},${character + 1}): ${syntaxErrors[0].text}`;
+      recordSkippedFile(skippedFiles, { file, reason }, `${reason} Skipped the script blocks of that component.`);
+      return;
+    }
+    for (const finding of analyzeWithEach(adapter, source, file) ?? []) {
+      toComponentFinding(finding, source.fileName);
+      const findingKey = canonical(finding.file ?? component);
+      finding.file = relativeToWorkingDirectory(finding.file ?? component);
+      mergeFinding(
+        findings,
+        `${findingKey}\0${finding.line}\0${finding.column}\0${finding.ruleId}\0${finding.message}`,
+        finding,
+      );
     }
   }
 
@@ -407,8 +524,10 @@ function scanNative({
         standaloneRoots.add(folder);
       }
     }
-    const rootFiles = scopedProjectRoots(existing, onlyFiles);
-    if (!rootFiles.some((filename: string) => isSourceInput(filename) && isInScope(scope, filename))) return;
+    const rootFiles = scopedProjectRoots([...existing, ...componentFilesOf(filename)], onlyFiles);
+    const isReported = (filename: string) =>
+      (isSourceInput(filename) || isComponentFile(filename)) && isInScope(scope, filename);
+    if (!rootFiles.some(isReported)) return;
     // Option diagnostics do not depend on root files, so an empty program reports them cheaply.
     const optionsProgram = api.createProgram([], { ...withoutRemovedOptions(options, binding), noEmit: true });
     try {
@@ -489,7 +608,14 @@ function scanNative({
     schemaTooling.clearMultiProgramSchemaToolingReason(findings.values(), programsForFile, (file) =>
       canonical(path.resolve(file)),
     );
-    if (!scanned.size && !standaloneChecked.size && !onlyFiles && !skippedFiles.length && !allowNoSourceFiles)
+    if (
+      !scanned.size &&
+      !componentScripts.size &&
+      !standaloneChecked.size &&
+      !onlyFiles &&
+      !skippedFiles.length &&
+      !allowNoSourceFiles
+    )
       throw new Error('No JavaScript or TypeScript source files to check.');
     return {
       scannedFiles: scanned.size,

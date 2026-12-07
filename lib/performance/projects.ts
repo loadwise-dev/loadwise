@@ -34,6 +34,13 @@ import { relativeToWorkingDirectory } from '../shared/system/posix-path.js';
 import { recordSkippedFile } from '../shared/reporting/coverage-notes.js';
 import { noteFlowSkips, recordUnparsedFile } from '../shared/reporting/flow-skips.js';
 import { withCallNameInventory } from '../shared/analysis/caller-name-inventory.js';
+import {
+  ComponentScripts,
+  componentExtensions,
+  componentOfScript,
+  isComponentFile,
+  toComponentFinding,
+} from '../shared/analysis/component-scripts.js';
 import { missingPackageBase, workspacePackagesAround, workspaceSourceEntry } from '../shared/workspaces.js';
 import { existingRootFiles } from '../shared/config-root-files.js';
 import { locateDiagnostic, remainingSyntaxFailures } from '../shared/analysis/valid-javascript.js';
@@ -300,12 +307,36 @@ function runAnalyzers({
       continue;
     }
     for (const finding of analyzerFindings) {
+      toComponentFinding(finding, source.fileName);
       finding.file = relativeToWorkingDirectory(finding.file ?? source.fileName);
       if (analyzers.length > 1) finding.pillar = sourcePillarOf(finding.ruleId, analyzer.pillar);
       findings.push(finding);
     }
   }
   return findings;
+}
+
+// A component's scripts count toward neither the scanned files nor the unresolved packages: the markup pass counts the
+// component, and a script that does not parse skips only the component's script blocks.
+function componentScriptFindings({
+  program,
+  source,
+  component,
+  policy,
+  skippedFiles,
+  analyzers,
+}: Omit<AnalyzerRun, 'file'> & { component: string }): Finding[] {
+  const file = relativeToWorkingDirectory(component);
+  const [syntaxError] = program.getSyntacticDiagnostics(source);
+  if (syntaxError) {
+    const { line, character } = source.getLineAndCharacterOfPosition(syntaxError.start ?? 0);
+    const message = ts.flattenDiagnosticMessageText(syntaxError.messageText, '\n');
+    const reason = `${file}(${line + 1},${character + 1}): ${message}`;
+    if (skippedFiles)
+      recordSkippedFile(skippedFiles, { file, reason }, `${reason} Skipped the script blocks of that component.`);
+    return [];
+  }
+  return runAnalyzers({ program, source, file, policy, skippedFiles, analyzers });
 }
 
 function analyzeProgram(options: ProgramScanOptions): ScanResult {
@@ -336,6 +367,12 @@ function scanProgram({
     const source = program.getSourceFile(filename);
     if (!source) throw new Error('Unable to load source: ' + filename);
     if (localFiles.has(source)) continue;
+    const component = componentOfScript(source.fileName);
+    if (component !== undefined) {
+      localFiles.add(source);
+      findings.push(...componentScriptFindings({ program, source, component, policy, skippedFiles, analyzers }));
+      continue;
+    }
     const syntaxErrors = remainingSyntaxFailures(
       source.fileName,
       program.getSyntacticDiagnostics(source),
@@ -433,10 +470,21 @@ function scanSources({
   const referenceFindings = new Map<string, Finding>();
   const unresolvedPackages = new Set<string>();
   const skippedFiles: SkippedFile[] = [];
+  const componentScripts = new ComponentScripts((component, reason) => {
+    const file = relativeToWorkingDirectory(component);
+    recordSkippedFile(
+      skippedFiles,
+      { file, reason },
+      `${file}: ${reason} Skipped the script blocks of that component.`,
+    );
+  });
+  // Each component is analyzed once, by the first config that reports it.
+  const analyzedComponents = new Set<string>();
+  const readSource = cacheFileText(ts.sys.readFile, preRead);
   const probes: HostProbes = {
     fileExists: cachePathTest(ts.sys.fileExists),
     directoryExists: cachePathTest(ts.sys.directoryExists),
-    readFile: cacheFileText(ts.sys.readFile, preRead),
+    readFile: (filename) => componentScripts.read(filename) ?? readSource(filename),
   };
   const findWorkspaceEntry = cacheWorkspaceEntries();
   let sharedLibs: SharedLibs | undefined;
@@ -457,14 +505,31 @@ function scanSources({
   // Every program re-parses the lib.*.d.ts files unless several configs share them.
   if (entries.length > 1 || sharesFilesAcrossConfigs) sharedLibs = createSharedLibs(docMode);
 
+  // A component is reported through its virtual script; one the scan does not report adds no types, since no
+  // import resolves to it.
+  function withComponentScripts(roots: readonly string[], analyzes: (filename: string) => boolean): string[] {
+    return roots.flatMap((filename) => {
+      if (!isComponentFile(filename)) return [filename];
+      const key = canonicalFileName(path.resolve(filename));
+      if (analyzedComponents.has(key) || !analyzes(filename)) return [];
+      analyzedComponents.add(key);
+      const script = componentScripts.add(filename);
+      return script === undefined ? [] : [script];
+    });
+  }
+
   // `analyzes` picks the roots to report on; the others still load for types.
   function scan(
-    roots: string[],
+    configRoots: string[],
     options: CompilerOptions,
     analyzes: (filename: string) => boolean = () => true,
     config?: string,
   ) {
-    const inputs = roots.filter((filename: string) => isSourceInput(filename) && analyzes(filename));
+    const roots = withComponentScripts(configRoots, analyzes);
+    const inputs = roots.filter(
+      (filename: string) =>
+        isSourceInput(filename) && (componentOfScript(filename) !== undefined || analyzes(filename)),
+    );
     if (!inputs.length) return;
     const settings = { ...withoutEmitOptions(options), ...analysisOptions };
     const allInputs = new Set(inputs);
@@ -537,6 +602,9 @@ function scanSources({
           throw new Error(diagnosticText(diagnostic));
         },
       },
+      undefined,
+      undefined,
+      componentExtensions,
     );
     if (!parsed) throw new Error('Unable to read project: ' + filename);
     const missingBases = uninstalledBaseConfigs(parsed);
@@ -578,7 +646,8 @@ function scanSources({
     const isNew = (filename: string) => !companion || !scanned.has(canonicalFileName(path.resolve(filename)));
     const rootFiles = existingRootFiles(filename, parsed.fileNames, probes.fileExists, notedRootFiles);
     if (!standaloneScope && !onlyFiles && analyzers?.includes(reliabilityAnalyzer)) {
-      for (const folder of sweptFolders({ config: filename, scope, explicit, fileNames: rootFiles })) {
+      const sources = rootFiles.filter((file) => !isComponentFile(file));
+      for (const folder of sweptFolders({ config: filename, scope, explicit, fileNames: sources })) {
         standaloneRoots.add(folder);
       }
     }
@@ -642,7 +711,14 @@ function scanSources({
       }),
     );
   noteFlowSkips(skippedFiles);
-  if (!scanned.size && !standaloneChecked.size && !onlyFiles && !skippedFiles.length && !allowNoSourceFiles)
+  if (
+    !scanned.size &&
+    !componentScripts.size &&
+    !standaloneChecked.size &&
+    !onlyFiles &&
+    !skippedFiles.length &&
+    !allowNoSourceFiles
+  )
     throw new Error('No JavaScript or TypeScript source files to check.');
   if (standaloneReliabilitySkips)
     standaloneReliabilitySkips.push(...skippedFiles.splice(firstStandaloneReliabilitySkip));

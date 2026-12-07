@@ -1,0 +1,190 @@
+// The `<script>` blocks of Vue and Svelte single-file components, as TypeScript sources the source rules can read.
+// Each component becomes one virtual script beside it whose text is the component's with everything outside its
+// script blocks blanked to spaces, line breaks kept. Every offset, line and column in the virtual script is therefore
+// the same in the component, so findings move back by changing only their file name.
+import path from 'node:path';
+import { templateDocument } from '../../accessibility/template-elements.js';
+import type { MarkupAttribute } from '../../accessibility/markup.js';
+import { readComponentSource } from '../system/component-source.js';
+import type { Finding } from '../types.js';
+
+const componentFile = /\.(?:vue|svelte)$/i;
+const scriptSuffix = '.loadwise-script';
+// The suffix names no file a project imports, so module resolution never reaches a virtual script.
+const virtualScript = /\.(?:vue|svelte)\.loadwise-script\.tsx?$/i;
+// TypeScript parses plain JavaScript too, and a `.ts` script needs no `allowJs` in the project's options.
+const jsxLanguages = new Set(['jsx', 'tsx']);
+const scriptLanguages = new Set(['', 'js', 'javascript', 'ts', 'typescript', 'jsx', 'tsx']);
+const scriptTypes = new Set(['', 'module', 'text/javascript', 'application/javascript', 'text/typescript']);
+const blankable = /[^\r\n\u2028\u2029]/g;
+// Appended after the component text, so no offset moves: each script is a module, as Vue and Svelte compile it,
+// and its top-level names stay out of the global scope the other components' scripts see.
+const moduleMarker = '\nexport {};\n';
+
+interface ExtractedScript {
+  /** The component text with everything outside its script blocks blanked, then an empty export. */
+  text: string;
+  extension: '.ts' | '.tsx';
+}
+
+function isComponentFile(filename: string): boolean {
+  return componentFile.test(filename);
+}
+
+/** The component a virtual script was extracted from, or undefined for any other file. */
+function componentOfScript(filename: string): string | undefined {
+  if (!virtualScript.test(filename)) return undefined;
+  return filename.slice(0, filename.lastIndexOf(scriptSuffix));
+}
+
+function staticAttribute(attributes: readonly MarkupAttribute[], name: string): string | undefined {
+  const attribute = attributes.find((candidate) => candidate.name === name);
+  if (!attribute) return undefined;
+  return attribute.value.kind === 'static' ? attribute.value.text.trim().toLowerCase() : '\0dynamic';
+}
+
+// An external `src` script or another language (`lang="coffee"`, a `text/x-template`) is not this component's code.
+function scriptLanguage(attributes: readonly MarkupAttribute[]): string | undefined {
+  if (attributes.some(({ name }) => name === 'src')) return undefined;
+  const language = staticAttribute(attributes, 'lang') ?? '';
+  const type = staticAttribute(attributes, 'type') ?? '';
+  return scriptLanguages.has(language) && scriptTypes.has(type) ? language : undefined;
+}
+
+// The parser reports each top-level script body as text; its offset is where that exact text sits between the
+// opening tag's `>` and the closing `</script`.
+function bodyOffset(text: string, body: string, from: number): number | undefined {
+  for (let offset = text.indexOf(body, from); offset !== -1; offset = text.indexOf(body, offset + 1)) {
+    const end = offset + body.length;
+    if (text[offset - 1] === '>' && text.slice(end, end + 8).toLowerCase() === '</script') return offset;
+  }
+  return undefined;
+}
+
+interface ScriptBlock {
+  start: number;
+  end: number;
+  language: string;
+}
+
+/** The script blocks of a component, in order. Throws when a block cannot be located. */
+function scriptBlocks(filename: string, text: string): ScriptBlock[] {
+  const bodies: { body: string; language: string }[] = [];
+  const dialect = filename.toLowerCase().endsWith('.svelte') ? 'svelte' : 'vue';
+  templateDocument(filename, text, dialect, {
+    observers: {
+      script(body, attributes) {
+        const language = scriptLanguage(attributes);
+        if (language !== undefined) bodies.push({ body, language });
+      },
+    },
+  });
+  const blocks: ScriptBlock[] = [];
+  let cursor = 0;
+  for (const { body, language } of bodies) {
+    const start = bodyOffset(text, body, cursor);
+    if (start === undefined) throw new Error('Could not locate a <script> block.');
+    cursor = start + body.length;
+    blocks.push({ start, end: cursor, language });
+  }
+  return blocks;
+}
+
+/**
+ * The scripts of one component, or undefined when it has none to analyze. Throws when the blocks cannot be located,
+ * so the caller can skip the component.
+ */
+function extractComponentScript(filename: string, text: string): ExtractedScript | undefined {
+  const blocks = scriptBlocks(filename, text);
+  if (!blocks.some(({ start, end }) => text.slice(start, end).trim())) return undefined;
+  let blanked = '';
+  let cursor = 0;
+  for (const { start, end } of blocks) {
+    blanked += text.slice(cursor, start).replaceAll(blankable, ' ') + text.slice(start, end);
+    cursor = end;
+  }
+  blanked += text.slice(cursor).replaceAll(blankable, ' ') + moduleMarker;
+  const extension = blocks.some(({ language }) => jsxLanguages.has(language)) ? '.tsx' : '.ts';
+  return { text: blanked, extension };
+}
+
+/** True when `offset` of a component's text lies in one of its script blocks, where the source rules report. */
+function isInComponentScript(filename: string, text: string, offset: number): boolean {
+  if (!isComponentFile(filename)) return false;
+  try {
+    return scriptBlocks(filename, text).some(({ start, end }) => offset >= start && offset <= end);
+  } catch {
+    // A component whose blocks cannot be located had no script analyzed.
+    return false;
+  }
+}
+
+type ComponentSkip = (component: string, reason: string) => void;
+
+/**
+ * The virtual scripts of one scan. `add` reads a component and returns its virtual script path, or undefined when it
+ * has no script or cannot be read; `read` answers the compiler host for a virtual path.
+ */
+class ComponentScripts {
+  private readonly scripts = new Map<string, string>();
+
+  constructor(private readonly onSkip: ComponentSkip) {}
+
+  add(component: string): string | undefined {
+    const absolute = path.resolve(component);
+    let extracted: ExtractedScript | undefined;
+    try {
+      const text = readComponentSource(absolute, absolute.toLowerCase().endsWith('.svelte') ? 'Svelte' : 'Vue');
+      extracted = extractComponentScript(absolute, text);
+    } catch (error) {
+      this.onSkip(absolute, error instanceof Error ? error.message : String(error));
+      return undefined;
+    }
+    if (!extracted) return undefined;
+    const script = absolute + scriptSuffix + extracted.extension;
+    this.scripts.set(script, extracted.text);
+    return script;
+  }
+
+  read(filename: string): string | undefined {
+    return virtualScript.test(filename) ? this.scripts.get(path.resolve(filename)) : undefined;
+  }
+
+  get size(): number {
+    return this.scripts.size;
+  }
+}
+
+/**
+ * Moves a finding from a virtual script to its component. The offsets match, but an automatic fix is built for a
+ * whole TypeScript file and could edit outside the script block, so component findings carry none.
+ */
+function toComponentFinding(finding: Finding, scriptFile: string): Finding {
+  const component = componentOfScript(finding.file ?? scriptFile);
+  if (component === undefined) return finding;
+  finding.file = component;
+  delete finding.fix;
+  if (Array.isArray(finding.trace)) {
+    for (const step of finding.trace) step.file = componentOfScript(step.file) ?? step.file;
+  }
+  return finding;
+}
+
+/**
+ * The extensions that make a config's `include` list Vue and Svelte components beside its sources. 7 is
+ * `ScriptKind.Deferred`, written as a number because the declaration-path reader loads this module without a compiler.
+ */
+const componentExtensions = [
+  { extension: '.vue', isMixedContent: true, scriptKind: 7 },
+  { extension: '.svelte', isMixedContent: true, scriptKind: 7 },
+] as const;
+
+export {
+  ComponentScripts,
+  componentExtensions,
+  componentOfScript,
+  extractComponentScript,
+  isComponentFile,
+  isInComponentScript,
+  toComponentFinding,
+};
