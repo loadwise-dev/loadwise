@@ -158,9 +158,10 @@ export interface NativeBinding extends Pick<TypeScriptModule, 'ModuleKind' | 'Mo
   formatDiagnostics(diagnostics: readonly NativeDiagnostic[], api: NativeApi): string;
 }
 
-/** `typescript/fs`: the in-memory file system with the default library. */
+/** `typescript/fs`: the in-memory file system with the default library, or a layer of files over the disk. */
 export interface NativeFileSystemModule {
   createFileSystemWithLib(entries: readonly (readonly string[])[]): NativeFileSystem;
+  createFileSystemLayer(entries: readonly (readonly string[])[]): NativeFileSystem;
 }
 
 /** `typescript/sync` as native-syntax.cjs reads it: the flag enums. */
