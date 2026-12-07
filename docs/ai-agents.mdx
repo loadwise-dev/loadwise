@@ -271,12 +271,12 @@ Restoring hook routing leaves the repository-wide `extensions.worktreeConfig` se
 
 ### pre-commit framework
 
-For repositories using the Python [pre-commit framework](https://pre-commit.com/), add this entry to `.pre-commit-config.yaml`. Use the `v0.10.0` tag after it has been pushed. Until then, pin commit `b4f57b8c1ac938a9f757bf0ccb12d6e3f16303b8`, which contains the hook manifest.
+For repositories using the Python [pre-commit framework](https://pre-commit.com/), add this entry to `.pre-commit-config.yaml`. The hook manifest ships in `v0.10.0` and later tags.
 
 ```yaml
 repos:
   - repo: https://github.com/loadwise-dev/loadwise
-    rev: v0.10.0
+    rev: v0.10.3
     hooks:
       - id: loadwise
 ```
