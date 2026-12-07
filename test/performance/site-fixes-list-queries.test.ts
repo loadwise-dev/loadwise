@@ -130,3 +130,44 @@ test('no omit fix for an older Prisma client or rows that leave the function who
   assert.ok(returned.contextualReason);
   assert.equal(returned.fix, undefined);
 });
+
+const drizzleRelational = {
+  'node_modules/drizzle-orm/package.json': '{"name":"drizzle-orm","types":"index.d.ts"}',
+  'node_modules/drizzle-orm/index.d.ts': 'export declare function eq(left: unknown, right: unknown): unknown;',
+  'node_modules/drizzle-orm/pg-core/package.json': '{"types":"index.d.ts"}',
+  'node_modules/drizzle-orm/pg-core/index.d.ts': `import type { RelationalQueryBuilder } from './query-builders/query';
+export declare class Column { primaryKey(): this }
+export declare function serial(name?: string): Column;
+export declare function varchar(name?: string): Column;
+export declare function jsonb(name?: string): Column;
+export declare function pgTable<T extends Record<string, Column>>(name: string, columns: T): T;
+export declare class PgDatabase<TSchema = {}> { query: { [K in keyof TSchema]: RelationalQueryBuilder } }`,
+  'node_modules/drizzle-orm/pg-core/query-builders/query.d.ts':
+    'export declare class RelationalQueryBuilder { findMany(config?: object): Promise<any[]> }',
+  'node_modules/drizzle-orm/node-postgres/package.json': '{"types":"index.d.ts"}',
+  'node_modules/drizzle-orm/node-postgres/index.d.ts': `import type { PgDatabase } from '../pg-core';
+export declare function drizzle<TSchema>(client: unknown, config?: { schema?: TSchema }): PgDatabase<TSchema>;`,
+};
+
+test('a Drizzle findMany gets no Prisma omit fix, even beside Prisma 6.2', (context) => {
+  const { findings } = scanWithFixes(context, {
+    ...prismaClient,
+    ...drizzleRelational,
+    'node_modules/@prisma/client/package.json': JSON.stringify({ name: '@prisma/client', version: '6.2.1' }),
+    'package.json': '{}',
+    'src/posts.ts': `import { pgTable, serial, varchar, jsonb } from 'drizzle-orm/pg-core';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { eq } from 'drizzle-orm';
+const posts = pgTable('posts', { id: serial('id').primaryKey(), title: varchar('title'), payload: jsonb('payload') });
+const db = drizzle(undefined, { schema: { posts } });
+export async function titles() {
+  const rows = await db.query.posts.findMany({ where: eq(posts.title, 'x') });
+  return rows.map((row) => row.title);
+}
+`,
+  });
+  const [finding] = findings.filter((candidate) => candidate.ruleId === 'list-query-overfetch');
+  assert.ok(finding);
+  assert.equal(finding.contextualReason, undefined);
+  assert.equal(finding.fix, undefined);
+});

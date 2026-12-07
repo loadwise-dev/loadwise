@@ -36,6 +36,8 @@ const capNote = `The list now returns at most the first ${pageSizeCap} rows. Add
 // Prisma made `omit` generally available in 6.2.0; earlier clients reject it without the omitApi
 // preview feature.
 const minimumOmitVersion: readonly [number, number] = [6, 2];
+// Only the Prisma finding gives the `select`/`omit` advice; a Drizzle `findMany` has no `omit`.
+const prismaAdvice = /\(`select`, or `omit` for the large ones\)/;
 const wideColumnList = /loads large columns for every row \(((?:[\w$]+ \([\w[\]]+\)(?:, )?)+)\)/;
 
 // The call whose method name is the reported identifier: `repo.find(...)` for the `find` of
@@ -150,7 +152,7 @@ function overfetchOmitFix({ finding, node, sourceFile, text, load }: SiteFixInpu
   // The small-JSON reason only doubts the size of the gain; the columns are still unread, so
   // omitting them stays safe.
   const omitUnsafe = finding.contextualReason && finding.contextualReason !== SMALL_JSON_REASON;
-  if (omitUnsafe || /relation levels deep/.test(finding.message)) return;
+  if (omitUnsafe || /relation levels deep/.test(finding.message) || !prismaAdvice.test(finding.message)) return;
   const columns = unreadWideColumns(finding.message);
   const reported = reportedCall(node);
   if (!columns?.length || reported?.access.name.text !== 'findMany' || reported.call.arguments.length !== 1) return;
