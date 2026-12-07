@@ -53,6 +53,7 @@
       "pillar": "rel",
       "highImpact": true,
       "projects": ["detection-rel-files"]
-    }
+    },
+    { "ruleId": "retry-without-backoff", "pillar": "rel", "projects": ["detection-backend-queues"] }
   ]
 }

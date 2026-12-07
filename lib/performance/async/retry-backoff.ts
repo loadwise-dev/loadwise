@@ -1,5 +1,6 @@
 import { ts } from '../engine/compiler.js';
 import { describeCall, isDefaultAxios, isGlobalFetch } from '../request/http-timeouts.js';
+import { checkQueueRetryConfig } from './queue-retry-config.js';
 import type {
   CallExpression,
   DoStatement,
@@ -143,6 +144,7 @@ function checkAxiosRetry(node: CallExpression, context: PerformanceRuleContext):
 
 function check(node: CallExpression, context: PerformanceRuleContext): void {
   checkAxiosRetry(node, context);
+  checkQueueRetryConfig(node, context);
   checkRetryLoop(node, context);
 }
 
