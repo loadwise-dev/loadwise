@@ -278,6 +278,34 @@ test('a reducer over a parameter is contextual only when every project caller pa
   ]);
 });
 
+test('a direct alias of a reducer function keeps it default, while a call result is not a rename', () => {
+  const source = [
+    'export function optionKeys(frame: Record<string, unknown>, options: string[]) {',
+    '  return options.reduce((memo, option) => ({ ...memo, [option]: frame[option] }), {});',
+    '}',
+  ].join('\n');
+  const callers = {
+    'callers.ts': [
+      "import { optionKeys } from './main';",
+      "export const posts = optionKeys({}, ['include', 'fields']);",
+      "const pages = optionKeys({}, ['include']);",
+      'export { pages };',
+    ].join('\n'),
+  };
+  assert.deepEqual(reducerContexts(source, callers), [[2, true]]);
+  for (const keyword of ['const', 'let', 'var']) {
+    const aliased = {
+      ...callers,
+      'aliased.ts': [
+        "import { optionKeys } from './main';",
+        `${keyword} other = optionKeys;`,
+        'export function fromRequest(names: string[]) { return other({}, names); }',
+      ].join('\n'),
+    };
+    assert.deepEqual(reducerContexts(source, aliased), [[2, false]], keyword);
+  }
+});
+
 test('a reducer in a method whose string-literal name holds regex metacharacters is still analyzed', () => {
   const source = [
     'export class Keys {',
