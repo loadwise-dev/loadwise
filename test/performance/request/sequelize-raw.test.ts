@@ -197,3 +197,39 @@ export async function list(res: any) {
     [5],
   );
 });
+
+test('sequelize-missing-raw skips reads that only feed a callback result', () => {
+  assert.deepEqual(
+    rawWarnings(`${MODEL}export async function chained(ready: Promise<void>) {
+  await ready.then(() => User.findAll());
+}
+export async function each(ids: number[]) {
+  await Promise.all(ids.map((id) => User.findByPk(id)));
+}`),
+    [],
+  );
+});
+
+test('sequelize-missing-raw sees returns through TypeScript assertions', () => {
+  assert.deepEqual(
+    rawWarnings(`${MODEL}export async function list() {
+  return (await User.findAll()) as User[];
+}
+export async function first(res: any) {
+  const user = (await User.findOne())!;
+  res.json(user);
+}`),
+    [5, 8],
+  );
+});
+
+test('sequelize-missing-raw recognizes models based on a destructured CommonJS require', () => {
+  const handler = `import { User } from './user';
+export async function list(res: any) {
+  res.json(await User.findAll());
+}`;
+  const destructured = `const { Model, DataTypes } = require('sequelize');
+export class User extends Model {}
+User.init({ name: DataTypes.STRING }, { modelName: 'user' });`;
+  assert.deepEqual(rawWarnings(handler, { 'user.ts': destructured }), [3]);
+});

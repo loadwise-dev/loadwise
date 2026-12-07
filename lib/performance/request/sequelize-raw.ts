@@ -42,6 +42,7 @@ const SEQUELIZE_TYPESCRIPT = 'sequelize-typescript';
 const TABLE_DECORATOR = 'Table';
 const DEFAULT_IMPORT = 'default';
 const NAMESPACE_IMPORT = '*';
+const REQUIRE = 'require';
 const INIT_METHOD = 'init';
 const DEFINE_METHOD = 'define';
 // `define(modelName, attributes, options)`: the definition starts at the attributes.
@@ -104,8 +105,17 @@ function hasInspectableArguments(call: CallExpression, firstIndex: number, check
   );
 }
 
-// The package an identifier is imported from and the name it takes there (`default` and `*` for
-// default and namespace imports).
+// The `x` in `require('x')`.
+function requiredModule(expression: Expression | undefined): string | undefined {
+  const value = expression && unwrapExpression(expression);
+  if (!value || !ts.isCallExpression(value) || value.arguments.length !== 1) return;
+  if (!ts.isIdentifier(value.expression) || value.expression.text !== REQUIRE) return;
+  const [specifier] = value.arguments;
+  return ts.isStringLiteral(specifier) ? specifier.text : undefined;
+}
+
+// The package an identifier is imported or required from and the name it takes there (`default` and
+// `*` for default and namespace imports), including `const { Model } = require('sequelize')`.
 function importedBinding(
   identifier: Expression,
   checker: CheckerAdapter,
@@ -113,6 +123,12 @@ function importedBinding(
   if (!ts.isIdentifier(identifier)) return;
   const declaration = checker.getSymbolAtLocation(identifier)?.declarations?.[0];
   if (!declaration) return;
+  if (ts.isBindingElement(declaration)) {
+    const pattern = declaration.parent;
+    const module = ts.isObjectBindingPattern(pattern) ? requiredModule(pattern.parent.initializer) : undefined;
+    const name = declaration.propertyName ?? declaration.name;
+    return module === undefined || !ts.isIdentifier(name) ? undefined : { module, name: name.text };
+  }
   let importDeclaration: Node;
   let name: string;
   if (ts.isImportSpecifier(declaration)) {
@@ -259,12 +275,36 @@ function readsCountedResultMembers(outer: Node, checker: CheckerAdapter): boolea
   });
 }
 
+// `ids.map((id) => User.findByPk(id))` or `.then(() => User.findAll())`: the callback hands the
+// result to the calling code, which this rule does not follow.
+function isCallbackBody(outer: Node): boolean {
+  const callback = outer.parent;
+  return (
+    ts.isArrowFunction(callback) &&
+    callback.body === outer &&
+    ts.isCallExpression(callback.parent) &&
+    callback.parent.arguments.some((argument) => argument === callback)
+  );
+}
+
 function isReturnedOrSerialized(outer: Node, method: string, checker: CheckerAdapter): boolean {
+  if (isCallbackBody(outer)) return false;
   if (isDirectReadReturnOrSerialize(outer)) return true;
   const declaration = initializedVariable(outer);
   if (!declaration) return false;
   if (method === COUNTED_READ && readsCountedResultMembers(outer, checker)) return false;
   return isVariableReturnedOrSerialized(declaration, checker, method === ARRAY_READ);
+}
+
+// Parentheses and TypeScript-only wrappers such as `as User[]`, `satisfies` and `!`.
+function isExpressionWrapper(node: Node): boolean {
+  return (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isTypeAssertionExpression(node)
+  );
 }
 
 function checkSequelizeMissingRaw(call: CallExpression, sourceFile: SourceFile, context: PerformanceRuleContext): void {
@@ -277,7 +317,7 @@ function checkSequelizeMissingRaw(call: CallExpression, sourceFile: SourceFile, 
   if (!declaredInPackage(callee, checker, SEQUELIZE_PACKAGES)) return;
   if (!lacksShapeOptions(call.arguments[optionsIndex], checker)) return;
   let outer: Node = call;
-  while (outer.parent && (ts.isAwaitExpression(outer.parent) || ts.isParenthesizedExpression(outer.parent))) {
+  while (outer.parent && (ts.isAwaitExpression(outer.parent) || isExpressionWrapper(outer.parent))) {
     outer = outer.parent;
   }
   if (!isReturnedOrSerialized(outer, method, checker)) return;
