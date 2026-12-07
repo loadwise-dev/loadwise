@@ -55,6 +55,7 @@ import { checkSeoFile } from './frontend/seo/seo-rules.js';
 import { checkNodeBlockingCall, flushBlockingCalls } from './request/node-fs.js';
 import { checkPoolCreation } from './datastores/pooling.js';
 import { check as checkLlmMaxTokens } from './request/llm-max-tokens.js';
+import { checkLangChainModel } from './request/llm-sdk-calls.js';
 import { checkCollectionCall, checkCollectionAssignment } from './collections/collections.js';
 import { isRepeated } from './collections/repeated.js';
 import { isTestSource, reviewedReason, reviewMarkers, repeatedReviewContext } from './analysis/review-context.js';
@@ -253,6 +254,7 @@ function scanFile(
     } else if (ts.isNewExpression(node)) {
       checkPoolCreation(node, context);
       checkAwsClient(node, context);
+      checkLangChainModel(node, context);
       if (checkRegExp) checkRebuiltRegExp(node, context);
     } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       checkCollectionAssignment(node, context);

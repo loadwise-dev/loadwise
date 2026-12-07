@@ -238,3 +238,17 @@ test('TypeORM: a unique expression index added by a migration silences the rule'
   assert.equal(findingsFor({}).length, 1);
   assert.deepEqual(findingsFor({ 'src/migrations/1700-add-handle.ts': migration }), []);
 });
+
+test('Prisma: a create that runs only when the lookup found a row is quiet, one that runs on a miss is reported', () => {
+  const guarded = (statements: string) => `export async function run(name: string, force: boolean) {\n${statements}\n}`;
+  const lookup = '  const found = await prisma.user.findFirst({ where: { name } });\n';
+  assert.deepEqual(
+    withSchema(guarded(`${lookup}  if (found && found.name) await prisma.user.create({ data: { name } });`)),
+    [],
+  );
+  assert.equal(withSchema(guarded(`${lookup}  if (!found) await prisma.user.create({ data: { name } });`)).length, 1);
+  assert.equal(
+    withSchema(guarded(`${lookup}  if (!found || force) await prisma.user.create({ data: { name } });`)).length,
+    1,
+  );
+});
