@@ -1,12 +1,15 @@
 import { ts } from '../engine/compiler.js';
+import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import type {
   CallExpression,
   Expression,
   NewExpression,
   ObjectLiteralExpression,
   PropertyAccessExpression,
+  VariableDeclaration,
+  PropertyDeclaration,
 } from 'typescript';
-import type { PerformanceRuleContext } from '../../shared/types.js';
+import type { PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 
 const RULE_ID = 'retry-without-backoff';
 const BULL_PACKAGES = ['bullmq', 'bull', '@types/bull'];
@@ -18,20 +21,26 @@ interface Verdict {
 }
 
 const QUEUE_DEFAULTS_REASON =
-  "The Queue's `defaultJobOptions` may set `backoff`, and its construction is not visible here.";
+  "The Queue's `defaultJobOptions` may set `backoff`, and its construction is not visible here or the binding may be reassigned.";
+// Marks these findings so the retry-loop fix, which adds a wait in a catch block, skips them.
+const QUEUE_CONFIG_DETAILS = { queueRetryConfig: true };
 const PG_BOSS_DEFAULTS_REASON =
   'A job without `retryDelay` takes it from the queue (`createQueue`) or constructor options, which may set a delay.';
 
-// The visible options object: a literal with no spread, whose keys are all known.
+// The visible options object: a literal with no spread and no dynamic computed key, so every key
+// is known.
 function optionsLiteral(options: Expression | undefined): ObjectLiteralExpression | undefined {
   const literal = options && ts.skipOuterExpressions(options);
   if (!literal || !ts.isObjectLiteralExpression(literal)) return;
-  return literal.properties.some(ts.isSpreadAssignment) ? undefined : literal;
+  const known = literal.properties.every(
+    (property) => !ts.isSpreadAssignment(property) && staticPropertyName(property.name) !== undefined,
+  );
+  return known ? literal : undefined;
 }
 
 function optionValue(options: ObjectLiteralExpression, name: string): Expression | undefined {
   for (const property of options.properties) {
-    if (property.name?.getText() !== name) continue;
+    if (staticPropertyName(property.name) !== name) continue;
     if (ts.isPropertyAssignment(property)) return property.initializer;
     // A shorthand `{ attempts }` or a method still names the option, so it counts as set.
     return ts.isShorthandPropertyAssignment(property) ? property.name : options;
@@ -43,12 +52,23 @@ function numberAtLeast(expression: Expression, minimum: number, context: Perform
   return type.isNumberLiteral() && typeof type.value === 'number' && type.value >= minimum;
 }
 
-// BullMQ `add(name, data, opts)`; bull also takes `add(data, opts)` with no name.
+function isStringType(type: TypeAdapter): boolean {
+  const members = type.isUnion() ? (type.types ?? []) : [type];
+  return members.length > 0 && members.every((member) => member.flags & ts.TypeFlags.StringLike);
+}
+
+// BullMQ `add(name, data, opts)`; bull also takes `add(data, opts)` with no name. A name typed as a
+// union of string literals is still a name.
 function bullAddOptions(call: CallExpression, context: PerformanceRuleContext) {
   const [first, second, third] = call.arguments;
   if (!first) return;
-  const named = context.checker.getTypeAtLocation(first).flags & ts.TypeFlags.StringLike;
-  return optionsLiteral(named ? third : second);
+  return optionsLiteral(isStringType(context.checker.getTypeAtLocation(first)) ? third : second);
+}
+
+// A `const` variable or a `readonly` property: its initializer is the queue it holds.
+function isFixedBinding(declaration: VariableDeclaration | PropertyDeclaration): boolean {
+  if (ts.isVariableDeclaration(declaration)) return Boolean(declaration.parent.flags & ts.NodeFlags.Const);
+  return Boolean(declaration.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ReadonlyKeyword));
 }
 
 // The `new Queue(...)` that initialises the variable or property `receiver` names.
@@ -57,6 +77,7 @@ function queueConstruction(receiver: Expression, context: PerformanceRuleContext
   const symbol = context.checker.getSymbolAtLocation(target);
   const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
   if (!declaration || !(ts.isVariableDeclaration(declaration) || ts.isPropertyDeclaration(declaration))) return;
+  if (!isFixedBinding(declaration)) return;
   const initializer = declaration.initializer && ts.skipOuterExpressions(declaration.initializer);
   return initializer && ts.isNewExpression(initializer) ? initializer : undefined;
 }
@@ -90,6 +111,7 @@ function checkBullAdd(call: CallExpression, callee: PropertyAccessExpression, co
     RULE_ID,
     "This job is retried as soon as it fails: BullMQ and bull wait 0 ms between attempts unless `backoff` is set. Add `backoff: { type: 'exponential', delay: 1000 }` next to `attempts`.",
     verdict.contextualReason,
+    QUEUE_CONFIG_DETAILS,
   );
 }
 
@@ -125,6 +147,8 @@ function checkBeeQueueRetries(call: CallExpression, callee: PropertyAccessExpres
     callee.name,
     RULE_ID,
     "This job is retried as soon as it fails: bee-queue's default backoff strategy is 'immediate'. Chain `.backoff('exponential', 1000)` before `.save()`.",
+    undefined,
+    QUEUE_CONFIG_DETAILS,
   );
 }
 
@@ -142,6 +166,7 @@ function checkPgBossSend(call: CallExpression, callee: PropertyAccessExpression,
     RULE_ID,
     'This job is retried as soon as it fails: pg-boss waits 0 seconds between retries unless `retryDelay` or `retryBackoff` is set. Add `retryBackoff: true` with a `retryDelay`.',
     PG_BOSS_DEFAULTS_REASON,
+    QUEUE_CONFIG_DETAILS,
   );
 }
 

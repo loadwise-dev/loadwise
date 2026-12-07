@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lint, requireContextualReason } from '../helpers.js';
+import { scanWithFixes } from '../site-fix-helpers.js';
 import type { Finding } from '../../../lib/shared/types.js';
 
 const files = {
@@ -88,4 +89,80 @@ test('reports pg-boss retryLimit without retryDelay or retryBackoff as contextua
     [3],
   );
   assert.match(requireContextualReason(findings[0]), /createQueue/);
+});
+
+test('reads quoted option keys and skips options with a dynamic key', () => {
+  const findings = check(
+    "import { Queue } from 'bullmq';",
+    "const plain = new Queue('plain');",
+    "const quoted = new Queue('quoted', { 'defaultJobOptions': { 'backoff': 1000 } });",
+    'declare const key: string;',
+    'export async function run() {',
+    "  await plain.add('send', {}, { attempts: 3, 'backoff': 1000 });",
+    "  await plain.add('send', {}, { attempts: 3, [key]: 1000 });",
+    "  await quoted.add('send', {}, { 'attempts': 3 });",
+    "  await plain.add('send', {}, { 'attempts': 3 });",
+    '}',
+  );
+  assert.deepEqual(
+    findings.map((finding: Finding) => [finding.line, finding.contextualReason]),
+    [[9, undefined]],
+  );
+});
+
+test('treats a job name typed as a union of string literals as the name', () => {
+  const findings = check(
+    "import { Queue } from 'bullmq';",
+    "const plain = new Queue('plain');",
+    "export async function run(name: 'welcome' | 'receipt') {",
+    '  await plain.add(name, { attempts: 3 }, { backoff: 1000 });',
+    '  await plain.add(name, {}, { attempts: 3 });',
+    '}',
+  );
+  assert.deepEqual(
+    findings.map((finding: Finding) => finding.line),
+    [5],
+  );
+});
+
+test('a queue held by a binding that may be reassigned is contextual', () => {
+  const findings = check(
+    "import { Queue } from 'bullmq';",
+    "let mail = new Queue('mail');",
+    'export function swap(next: Queue) { mail = next; }',
+    'export class Jobs {',
+    "  private queue = new Queue('jobs');",
+    "  private readonly fixed = new Queue('fixed');",
+    '  async run() {',
+    "    await mail.add('send', {}, { attempts: 3 });",
+    "    await this.queue.add('send', {}, { attempts: 3 });",
+    "    await this.fixed.add('send', {}, { attempts: 3 });",
+    '  }',
+    '}',
+  );
+  assert.deepEqual(
+    findings.map((finding: Finding) => [finding.line, Boolean(finding.contextualReason)]),
+    [
+      [8, true],
+      [9, true],
+      [10, false],
+    ],
+  );
+});
+
+test('offers no catch-block wait for a queue job inside a retry loop', (context) => {
+  const source = [
+    "import { Queue } from 'bullmq';",
+    "const mail = new Queue('mail');",
+    'export async function run() {',
+    '  for (let attempt = 0; attempt < 3; attempt++) {',
+    "    try { return await mail.add('send', {}, { attempts: 3 }); } catch (error) { console.warn(error); }",
+    '  }',
+    '}',
+  ].join('\n');
+  const findings = scanWithFixes(context, { ...files, 'src/app.ts': source }).findings.filter(
+    (finding) => finding.ruleId === 'retry-without-backoff',
+  );
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].fix, undefined);
 });

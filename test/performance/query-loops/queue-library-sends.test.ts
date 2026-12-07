@@ -86,3 +86,24 @@ test('skips batch calls, chunked sends, other libraries and sends outside loops'
   );
   assert.equal(findings.length, 0);
 });
+
+test('reads quoted ordering keys and treats a dynamic key as unknown', () => {
+  const findings = check(
+    '  const group = String(ids.length);',
+    "  for (const id of ids) await client.send(new SendMessageCommand({ QueueUrl: 'q', MessageBody: id, 'MessageGroupId': id }));",
+    "  for (const id of ids) await producer.send({ topic: 't', messages: [{ 'key': id, value: id }] });",
+    "  for (const id of ids) await producer.send({ topic: 't', messages: [{ [group]: id, value: id }] });",
+  );
+  assert.equal(findings.length, 3);
+  for (const finding of findings) requireContextualReason(finding);
+});
+
+test('skips Kafka records a spread can override and literals of several messages', () => {
+  const findings = check(
+    "  const batch = { topic: 't', messages: ids.map((value) => ({ value })) };",
+    "  for (const id of ids) await producer.send({ topic: 't', messages: [{ value: id }], ...batch });",
+    "  for (const id of ids) await producer.send({ topic: 't', messages: [{ value: id }, { value: `${id}-copy` }] });",
+    "  for (const id of ids) await producer.send({ topic: 't', messages: [] });",
+  );
+  assert.equal(findings.length, 0);
+});
