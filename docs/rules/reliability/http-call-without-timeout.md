@@ -1,7 +1,7 @@
 ---
 id: http-call-without-timeout
 title: http-call-without-timeout
-description: "A fetch or axios call has no timeout or abort signal."
+description: "An outgoing HTTP call has no timeout or abort signal."
 checker: reliability
 group: "Source rules"
 impact: high
@@ -10,11 +10,23 @@ fixable: inline
 
 ## What it flags
 
-A `fetch` or axios call has no `signal` or `timeout`, so a hung upstream holds the request.
+An outgoing HTTP call has no `signal` or `timeout`, so a hung upstream holds the request.
+
+## Libraries
+
+- Global `fetch`, and `fetch` imported from `undici` or `node-fetch`: no `signal` (node-fetch v2 also accepts `timeout`).
+- axios: the default instance with no `timeout` or `signal`, unless a default timeout is set first.
+- got: `got(url)`, `got(options)` and `got.get|post|put|patch|delete|head(url)` with no `timeout` or `signal`. Instances from `got.extend()` are not checked.
+- undici `request(url)` with no `signal`, `headersTimeout`, `bodyTimeout` or `dispatcher`. A project that calls `setGlobalDispatcher` anywhere is not checked for undici calls.
+- superagent: an awaited `request.get|post|…(url)` chain, or one ended with `.then`, `.catch` or `.end`, with no `.timeout()`. A chain stored for later is not checked.
+- Node `http`/`https` `request` and `get` with no `timeout`, `signal` or `agent` option and no `req.setTimeout()` or `'timeout'` listener. A request passed elsewhere is not checked.
+- AWS SDK v3 clients created with no `requestHandler` timeouts.
+
+Not covered: ky has a 10 s default `timeout`, so it is n/a. `cross-fetch`, `isomorphic-fetch` and `needle` are not recognized. Calls through `require()` are reported but get no automatic fix.
 
 ## How to review or fix
 
-Set a timeout or an abort signal.
+Set a timeout or an abort signal. The fix adds the library's own form: `signal: AbortSignal.timeout(10_000)` for fetch, undici and node-fetch, `timeout: 10_000` for axios, `timeout: { request: 10_000 }` for got and `.timeout(10_000)` for superagent. For `http.request` it adds `req.setTimeout(10_000, () => req.destroy(…))` after the declaration, because the `timeout` option only emits an event and does not abort the request.
 
 ## Configuration
 
