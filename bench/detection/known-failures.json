@@ -719,6 +719,10 @@
       "expect": ["detection-sec-web/settings.ts:46"],
       "clean": ["detection-sec-web/settings.ts:50", "detection-sec-web/settings.ts:54"]
     },
+    "regex-from-input": {
+      "expect": ["detection-sec-injection/search.ts:10"],
+      "clean": ["detection-sec-injection/search.ts:15", "detection-sec-injection/search.ts:20"]
+    },
     "sequential-http-in-loop": {
       "expect": ["detection-backend-http/catalog.ts:14"],
       "clean": ["detection-backend-http/catalog.ts:24", "detection-backend-http/catalog.ts:34"]
@@ -882,6 +886,10 @@
         "detection-sec-auth/passwords.ts:23",
         "detection-sec-auth/passwords.ts:27"
       ]
+    },
+    "zip-slip-extraction": {
+      "expect": ["detection-sec-requests/archives.ts:13", "detection-sec-requests/archives.ts:28"],
+      "clean": ["detection-sec-requests/archives.ts:22", "detection-sec-requests/archives.ts:33"]
     }
   }
 }

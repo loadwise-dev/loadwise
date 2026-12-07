@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "express": "^4.21.0"
+    "adm-zip": "^0.5.16",
+    "express": "^4.21.0",
+    "tar": "^7.4.3"
   }
 }

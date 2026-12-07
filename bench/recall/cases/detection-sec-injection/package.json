@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "escape-string-regexp": "^5.0.0",
     "express": "^4.21.0",
+    "lodash": "^4.17.21",
     "mongoose": "^8.0.0",
     "mysql2": "^3.11.0",
     "pg": "^8.13.0"
