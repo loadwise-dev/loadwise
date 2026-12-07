@@ -38,6 +38,10 @@ const MAX_OPTIONS_DEPTH = 8;
 const INSTANCE_OUTPUT_NAMES = new Set(['VIRTUAL', 'toJSON', 'getterMethods']);
 const GETTER_OPTION = 'get';
 const MODEL_BASE = 'Model';
+const SEQUELIZE_TYPESCRIPT = 'sequelize-typescript';
+const TABLE_DECORATOR = 'Table';
+const DEFAULT_IMPORT = 'default';
+const NAMESPACE_IMPORT = '*';
 const INIT_METHOD = 'init';
 const DEFINE_METHOD = 'define';
 // `define(modelName, attributes, options)`: the definition starts at the attributes.
@@ -100,19 +104,60 @@ function hasInspectableArguments(call: CallExpression, firstIndex: number, check
   );
 }
 
-// `extends Model` straight from a Sequelize package: an intermediate base could add getters or toJSON.
+// The package an identifier is imported from and the name it takes there (`default` and `*` for
+// default and namespace imports).
+function importedBinding(
+  identifier: Expression,
+  checker: CheckerAdapter,
+): { module: string; name: string } | undefined {
+  if (!ts.isIdentifier(identifier)) return;
+  const declaration = checker.getSymbolAtLocation(identifier)?.declarations?.[0];
+  if (!declaration) return;
+  let importDeclaration: Node;
+  let name: string;
+  if (ts.isImportSpecifier(declaration)) {
+    importDeclaration = declaration.parent.parent.parent;
+    name = (declaration.propertyName ?? declaration.name).text;
+  } else if (ts.isNamespaceImport(declaration)) {
+    importDeclaration = declaration.parent.parent;
+    name = NAMESPACE_IMPORT;
+  } else if (ts.isImportClause(declaration)) {
+    importDeclaration = declaration.parent;
+    name = DEFAULT_IMPORT;
+  } else {
+    return;
+  }
+  if (!ts.isImportDeclaration(importDeclaration) || !ts.isStringLiteral(importDeclaration.moduleSpecifier)) return;
+  return { module: importDeclaration.moduleSpecifier.text, name };
+}
+
+// `extends Model` or `extends Sequelize.Model` straight from a Sequelize package: an intermediate base
+// could add getters or toJSON.
 function extendsSequelizeModel(declaration: ClassDeclaration, checker: CheckerAdapter): boolean {
   const base = declaration.heritageClauses?.find((clause) => clause.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]
     ?.expression;
-  if (!base || !ts.isIdentifier(base)) return false;
-  const imported = checker.getSymbolAtLocation(base)?.declarations?.[0];
-  if (!imported || !ts.isImportSpecifier(imported)) return false;
-  const specifier = imported.parent.parent.parent.moduleSpecifier;
-  return (
-    ts.isStringLiteral(specifier) &&
-    SEQUELIZE_PACKAGES.includes(specifier.text) &&
-    (imported.propertyName ?? imported.name).text === MODEL_BASE
-  );
+  if (!base) return false;
+  if (ts.isPropertyAccessExpression(base)) {
+    const namespace = importedBinding(base.expression, checker);
+    return (
+      base.name.text === MODEL_BASE &&
+      namespace !== undefined &&
+      SEQUELIZE_PACKAGES.includes(namespace.module) &&
+      (namespace.name === NAMESPACE_IMPORT || namespace.name === DEFAULT_IMPORT)
+    );
+  }
+  const imported = importedBinding(base, checker);
+  return imported !== undefined && SEQUELIZE_PACKAGES.includes(imported.module) && imported.name === MODEL_BASE;
+}
+
+// sequelize-typescript's `@Table`, which declares the attributes as decorated class members.
+function hasTableDecorator(declaration: ClassDeclaration, checker: CheckerAdapter): boolean {
+  return (ts.getDecorators(declaration) ?? []).some((decorator) => {
+    const expression = unwrapExpression(decorator.expression);
+    const callee = ts.isCallExpression(expression) ? expression.expression : expression;
+    const imported = importedBinding(callee, checker);
+    return imported?.module === SEQUELIZE_TYPESCRIPT && imported.name === TABLE_DECORATOR;
+  });
 }
 
 // `User.init(attributes, options)` calls in the class's own file.
@@ -137,8 +182,7 @@ function initCalls(declaration: ClassDeclaration, checker: CheckerAdapter): Call
 
 function classDefinition(declaration: ClassDeclaration, checker: CheckerAdapter): Node[] | undefined {
   if (!extendsSequelizeModel(declaration, checker)) return;
-  // sequelize-typescript declares attributes as decorated class members.
-  if (ts.getDecorators(declaration)?.length) return [declaration];
+  if (hasTableDecorator(declaration, checker)) return [declaration];
   const calls = initCalls(declaration, checker);
   if (calls.length === 0 || !calls.every((call) => hasInspectableArguments(call, 0, checker))) return;
   return [declaration, ...calls];

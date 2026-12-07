@@ -157,3 +157,43 @@ const attributes = { name: DataTypes.STRING };
 export const User = sequelize.define('User', attributes, { tableName: 'users' });`;
   assert.deepEqual(rawWarnings(handler, { 'user.ts': defined }), [3]);
 });
+
+test('sequelize-missing-raw counts only sequelize-typescript @Table as a visible class definition', () => {
+  const handler = `import { User } from './user';
+export async function list(res: any) {
+  res.json(await User.findAll());
+}`;
+  const unrelatedDecorator = `import { Model } from 'sequelize';
+import { Injectable } from '@nestjs/common';
+@Injectable()
+export class User extends Model {}`;
+  const table = `import { Model, Table } from 'sequelize-typescript';
+@Table
+export class User extends Model {}`;
+  assert.deepEqual(rawWarnings(handler, { 'user.ts': unrelatedDecorator }), []);
+  assert.deepEqual(rawWarnings(handler, { 'user.ts': table }), [3]);
+});
+
+test('sequelize-missing-raw recognizes models that extend Sequelize.Model through a namespace import', () => {
+  const sequelizeTypes = {
+    'node_modules/sequelize/index.d.ts': `
+      export class Model {
+        static init(attributes: object, options?: object): void;
+        static findAll(options?: object): Promise<Model[]>;
+      }
+      export const DataTypes: { STRING: unknown };
+    `,
+  };
+  assert.deepEqual(
+    rawWarnings(
+      `import * as Sequelize from 'sequelize';
+class User extends Sequelize.Model {}
+User.init({ name: Sequelize.DataTypes.STRING }, { modelName: 'user' });
+export async function list(res: any) {
+  res.json(await User.findAll());
+}`,
+      sequelizeTypes,
+    ),
+    [5],
+  );
+});
