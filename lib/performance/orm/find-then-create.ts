@@ -5,48 +5,21 @@ import { awaitedResult, outsideWrappers } from '../query-loops/query-results.js'
 import { prismaTableFor, repositoryEntity } from '../schema/query-sites.js';
 import { typeormTableOf } from '../schema/typeorm-schema.js';
 import { projectRootOf, migrationIndexes, tableKey } from '../schema/project-indexes.js';
-import { declaredInPackage, resolvedSymbol, propertyName } from '../schema/ts-helpers.js';
-import type {
-  CallExpression,
-  Expression,
-  MemberName,
-  Node,
-  PropertyAssignment,
-  ShorthandPropertyAssignment,
-  SignatureDeclaration,
-  Statement,
-} from 'typescript';
+import { declaredInPackage, resolvedSymbol } from '../schema/ts-helpers.js';
+import { builderCreationOf, builderLookupOf } from './find-then-create-builders.js';
+import { normalized, objectFields, optionProperty, plainValue, whereFields } from './find-then-create-fields.js';
+import { modelCreationOf, modelLookupOf } from './find-then-create-models.js';
+import { redisCreationOf, redisLookupOf } from './find-then-create-redis.js';
+import type { CallExpression, Expression, Node, SignatureDeclaration, Statement } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 import type { MethodCall } from '../types/method-call.js';
 import type { SchemaIndex, SchemaTable } from '../types/schema-model.js';
-
-type ObjectFieldAssignment = PropertyAssignment | ShorthandPropertyAssignment;
-
-// Field name to the normalized text of the value it is looked up or created with.
-type FieldValues = Map<string, string>;
+import type { CreationSite, FindCreateLibrary, LookupSite } from './find-then-create-fields.js';
 
 /** An index-like value whose keys name columns: a declared index or one a migration creates. */
 interface KeyedIndex {
   keys: readonly { column?: string }[];
-}
-
-/** A `findFirst`/`findUnique`/`findOne` call that pins one row by equality on the listed fields. */
-interface LookupSite {
-  model: string;
-  table: SchemaTable | undefined;
-  call: CallExpression;
-  method: string;
-  fields: FieldValues;
-}
-
-/** A `create`/`save`/`insert` call and the fields it writes. */
-interface CreationSite {
-  model: string;
-  table: SchemaTable | undefined;
-  node: MemberName;
-  method: string;
-  fields: FieldValues;
 }
 
 interface UniquenessVerdict {
@@ -60,72 +33,41 @@ const rule = 'find-then-create-race';
 const prismaLookups = new Set(['findFirst', 'findUnique']);
 const typeormLookups = new Set(['findOne', 'findOneBy']);
 const typeormCreates = new Set(['save', 'insert']);
-const logicalFilters = new Set(['AND', 'OR', 'NOT']);
 // Text that shows the function already serializes the check or handles the duplicate: a
-// serializable transaction, a row or advisory lock, or code that catches the unique violation
-// (Prisma P2002, Postgres 23505, MySQL 1062).
+// serializable transaction, a row or advisory lock, a Redis WATCH, or code that catches the unique
+// violation (Prisma P2002, Postgres 23505, MySQL 1062, MongoDB 11000, Sequelize
+// UniqueConstraintError, MikroORM UniqueConstraintViolationException).
 const protectionPattern =
-  /serializable|for\s+(?:update|share)|pessimistic_|pg_advisory|forUpdate|\bP2002\b|\b23505\b|ER_DUP_ENTRY|unique constraint/i;
+  /serializable|for\s+(?:update|share)|pessimistic_|pg_advisory|forUpdate|\bP2002\b|\b23505\b|ER_DUP_ENTRY|\bE?11000\b|duplicate key|unique\s*constraint|\.watch\(/i;
 const lookupsByFunction = new WeakMap<Node, LookupSite[]>();
+const mongodbReason =
+  'The MongoDB driver creates indexes at runtime (`createIndex`), so whether this key already has a unique index is unknown here.';
+// The fix each library offers besides a unique constraint the insert can fail on.
+const fixAdvice: Record<Exclude<FindCreateLibrary, 'redis'>, (key: string) => string> = {
+  prisma: sqlAdvice,
+  typeorm: sqlAdvice,
+  sequelize: (key) =>
+    `Add a unique constraint on ${key} and let the insert fail (catch \`UniqueConstraintError\`), or use \`findOrCreate\` / \`upsert\` backed by that constraint. `,
+  mongoose: mongoAdvice,
+  mongodb: mongoAdvice,
+  'mikro-orm': (key) =>
+    `Add a unique constraint on ${key} and let the insert fail (catch \`UniqueConstraintViolationException\`) or use \`em.upsert\`. `,
+  knex: builderAdvice,
+  objection: builderAdvice,
+  kysely: (key) =>
+    `Add a unique constraint on ${key} and use \`.onConflict((oc) => oc.columns([...]).doNothing())\` (MySQL: \`.ignore()\`), or let the insert fail and catch Postgres 23505 or MySQL ER_DUP_ENTRY. `,
+};
 
-function normalized(node: Node): string {
-  return node.getText().replaceAll(/\s+/g, '');
+function sqlAdvice(key: string): string {
+  return `Add a unique constraint on ${key} and let the insert fail (catch Prisma P2002 or Postgres 23505) or use \`upsert\` / \`INSERT ... ON CONFLICT DO NOTHING\`. `;
 }
 
-// `{ email, name: dto.name }` as name -> value text; undefined when a spread or method could hide
-// the key.
-function objectFields(
-  literal: Expression | undefined,
-  valueOf: (property: ObjectFieldAssignment) => string | undefined,
-): FieldValues | undefined {
-  if (!literal || !ts.isObjectLiteralExpression(literal)) return;
-  const fields: FieldValues = new Map();
-  for (const property of literal.properties) {
-    if (!ts.isShorthandPropertyAssignment(property) && !ts.isPropertyAssignment(property)) return;
-    const name = propertyName(property);
-    if (!name) return;
-    const value = valueOf(property);
-    if (value === undefined) return;
-    fields.set(name, value);
-  }
-  return fields.size > 0 ? fields : undefined;
+function mongoAdvice(key: string): string {
+  return `Add a unique index on ${key} and let the insert fail (catch duplicate key error 11000), or write it as one \`findOneAndUpdate(filter, { $setOnInsert: doc }, { upsert: true })\` backed by that index. `;
 }
 
-const plainValue = (property: ObjectFieldAssignment): string =>
-  ts.isShorthandPropertyAssignment(property) ? property.name.text : normalized(property.initializer);
-
-// An equality filter: a plain value, or `{ equals: value }`. Operators and nested filters do not
-// pin one row.
-function equalityValue(property: ObjectFieldAssignment, checker: CheckerAdapter): string | undefined {
-  if (ts.isShorthandPropertyAssignment(property)) return property.name.text;
-  const value = ts.skipOuterExpressions(property.initializer);
-  if (ts.isObjectLiteralExpression(value)) {
-    const [only] = value.properties;
-    const isEquals = value.properties.length === 1 && ts.isPropertyAssignment(only) && propertyName(only) === 'equals';
-    return isEquals ? normalized(only.initializer) : undefined;
-  }
-  if (ts.isArrayLiteralExpression(value)) return;
-  if (
-    ts.isCallExpression(value) &&
-    ts.isIdentifier(value.expression) &&
-    declaredInPackage(value.expression, checker, ['typeorm'])
-  )
-    return;
-  return normalized(value);
-}
-
-function whereFields(literal: Expression | undefined, checker: CheckerAdapter): FieldValues | undefined {
-  const fields = objectFields(literal, (property) => equalityValue(property, checker));
-  return fields && ![...fields.keys()].some((name) => logicalFilters.has(name)) ? fields : undefined;
-}
-
-function optionProperty(options: Expression | undefined, name: string): Expression | undefined {
-  const literal = options && ts.skipOuterExpressions(options);
-  if (!literal || !ts.isObjectLiteralExpression(literal)) return;
-  const found = literal.properties.find(
-    (property): property is PropertyAssignment => ts.isPropertyAssignment(property) && propertyName(property) === name,
-  );
-  return found && ts.skipOuterExpressions(found.initializer);
+function builderAdvice(key: string): string {
+  return `Add a unique constraint on ${key} and use \`.onConflict([...]).ignore()\` or \`.merge()\`, or let the insert fail and catch Postgres 23505 or MySQL ER_DUP_ENTRY. `;
 }
 
 // The entity and the arguments after it, for a Repository call or an EntityManager call that names
@@ -140,17 +82,26 @@ function typeormTarget(call: MethodCall, checker: CheckerAdapter) {
   const entity = ownerName === 'EntityManager' ? args.shift() : repositoryEntity(access.expression, checker);
   if (!entity) return;
   const table = typeormTableOf(entity, checker);
-  return { entity, args, table, model: 'typeorm:' + (table?.name ?? normalized(entity)) };
+  return { library: 'typeorm' as const, entity, args, table, model: 'typeorm:' + (table?.name ?? normalized(entity)) };
 }
 
 function prismaTarget(call: MethodCall, checker: CheckerAdapter) {
   const access = call.expression;
   const modelName = prismaModelName(access.name, checker);
   if (!modelName) return;
-  return { table: prismaTableFor(access, checker), model: 'prisma:' + modelName };
+  return { library: 'prisma' as const, table: prismaTableFor(access, checker), model: 'prisma:' + modelName };
 }
 
 function lookupOf(call: CallExpression, checker: CheckerAdapter): LookupSite | undefined {
+  return (
+    ormLookupOf(call, checker) ??
+    modelLookupOf(call, checker) ??
+    builderLookupOf(call, checker) ??
+    redisLookupOf(call, checker)
+  );
+}
+
+function ormLookupOf(call: CallExpression, checker: CheckerAdapter): LookupSite | undefined {
   if (!isMethodCall(call)) return;
   const method = call.expression.name.text;
   if (prismaLookups.has(method)) {
@@ -183,13 +134,22 @@ function entityLiteral(argument: Expression | undefined): Expression | undefined
 }
 
 function creationOf(call: CallExpression, checker: CheckerAdapter): CreationSite | undefined {
+  return (
+    ormCreationOf(call, checker) ??
+    modelCreationOf(call, checker) ??
+    builderCreationOf(call, checker) ??
+    redisCreationOf(call, checker)
+  );
+}
+
+function ormCreationOf(call: CallExpression, checker: CheckerAdapter): CreationSite | undefined {
   if (!isMethodCall(call)) return;
   const access = call.expression;
   const method = access.name.text;
   if (method === 'create') {
     const target = prismaTarget(call, checker);
     const fields = target && objectFields(optionProperty(call.arguments[0], 'data'), plainValue);
-    return fields && { ...target, fields, node: access.name, method };
+    if (fields) return { ...target, fields, node: access.name, method };
   }
   if (!typeormCreates.has(method)) return;
   const target = typeormTarget(call, checker);
@@ -234,17 +194,57 @@ function exitsEarly(statement: Statement): boolean {
   return last !== undefined && (ts.isReturnStatement(last) || ts.isThrowStatement(last));
 }
 
-// The creation only happens because of what the lookup returned: it sits inside an `if` on the
-// result, or follows an `if` on the result that returns or throws.
+const isNothing = (expression: Expression): boolean =>
+  expression.kind === ts.SyntaxKind.NullKeyword ||
+  (ts.isIdentifier(expression) && expression.text === 'undefined') ||
+  (ts.isNumericLiteral(expression) && expression.text === '0');
+
+// The value a condition has when the lookup found nothing: `found` and `await lookup()` are false,
+// `!found` and `found === null` are true, `&&` / `||` combine their sides, and anything else is
+// unknown (undefined).
+function valueOnMiss(condition: Expression, names: ReadonlySet<string>, call: CallExpression): boolean | undefined {
+  const expression = ts.skipOuterExpressions(condition);
+  if (expression === call || (ts.isIdentifier(expression) && names.has(expression.text))) return false;
+  if (ts.isAwaitExpression(expression)) return valueOnMiss(expression.expression, names, call);
+  if (ts.isPrefixUnaryExpression(expression) && expression.operator === ts.SyntaxKind.ExclamationToken) {
+    const inner = valueOnMiss(expression.operand, names, call);
+    return inner === undefined ? undefined : !inner;
+  }
+  if (!ts.isBinaryExpression(expression)) return;
+  const operator = expression.operatorToken.kind;
+  if (operator === ts.SyntaxKind.AmpersandAmpersandToken || operator === ts.SyntaxKind.BarBarToken) {
+    const sides = [valueOnMiss(expression.left, names, call), valueOnMiss(expression.right, names, call)];
+    // A false side settles `&&` and a true side settles `||`.
+    const decisive = operator === ts.SyntaxKind.BarBarToken;
+    if (sides.includes(decisive)) return decisive;
+    return sides.every((side) => side === !decisive) ? !decisive : undefined;
+  }
+  const isEquality = operator === ts.SyntaxKind.EqualsEqualsEqualsToken || operator === ts.SyntaxKind.EqualsEqualsToken;
+  const isInequality =
+    operator === ts.SyntaxKind.ExclamationEqualsEqualsToken || operator === ts.SyntaxKind.ExclamationEqualsToken;
+  const [left, right] = [ts.skipOuterExpressions(expression.left), ts.skipOuterExpressions(expression.right)];
+  const tested = isNothing(right) ? left : isNothing(left) ? right : undefined;
+  if (!tested || valueOnMiss(tested, names, call) !== false || !(isEquality || isInequality)) return;
+  return isEquality;
+}
+
+// The creation runs when the lookup found nothing: it sits in the branch of an `if` on the result
+// that a miss takes, or follows an `if` that returns or throws but is false on a miss.
 function dependsOnLookup(lookup: LookupSite, creation: CreationSite, owner: FunctionWithBody): boolean {
   const names = boundNames(lookup.call);
+  const within = (node: Node | undefined) =>
+    node !== undefined && node.pos <= creation.node.pos && creation.node.end <= node.end;
   let gated = false;
   (function visit(node: Node): void {
     if (gated || (node !== owner && ts.isFunctionLike(node))) return;
     if (ts.isIfStatement(node) && mentions(node.expression, names, lookup.call)) {
-      const contains = node.pos <= creation.node.pos && creation.node.end <= node.end;
-      const guardsRest = !node.elseStatement && node.end <= creation.node.pos && exitsEarly(node.thenStatement);
-      gated = contains || guardsRest;
+      // An unknown value proves nothing, so the creation must be reached whenever the lookup misses.
+      const onMiss = valueOnMiss(node.expression, names, lookup.call);
+      const whenTrue = within(node.thenStatement) && onMiss === true;
+      const whenFalse = within(node.elseStatement) && onMiss === false;
+      const guardsRest =
+        !node.elseStatement && node.end <= creation.node.pos && exitsEarly(node.thenStatement) && onMiss === false;
+      gated = whenTrue || whenFalse || guardsRest;
     }
     ts.forEachChild(node, visit);
   })(owner.body);
@@ -317,8 +317,14 @@ function uniquenessVerdict(table: SchemaTable | undefined, fieldNames: readonly 
     return {
       reason: 'The schema is not available here, so whether this key already has a unique constraint is unknown.',
     };
-  if (enforcesUnique(table, fieldNames) || (table.orm === 'typeorm' && migrationEnforcesUnique(table, fieldNames)))
+  const readsMigrations = table.orm === 'typeorm' || table.orm === 'sql';
+  if (enforcesUnique(table, fieldNames) || (readsMigrations && migrationEnforcesUnique(table, fieldNames)))
     return { enforced: true };
+  // Query builders have no model to read indexes from; only a migration can prove the key unique.
+  if (table.orm === 'sql')
+    return {
+      reason: `No model declares the indexes of \`${table.name}\` and no migration here adds a unique index on this key, so one may still exist.`,
+    };
   if (table.complete === false)
     return { reason: 'Some entity indexes could not be read, so a unique constraint may exist on this key.' };
   return {};
@@ -341,6 +347,10 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
       dependsOnLookup(candidate, creation, owner),
   );
   if (!lookup) return;
+  if (creation.library === 'redis') {
+    reportRedis(lookup, creation, context);
+    return;
+  }
   const fieldNames = [...lookup.fields.keys()];
   const verdict = uniquenessVerdict(lookup.table ?? creation.table, fieldNames);
   if (verdict.enforced) return;
@@ -348,9 +358,22 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
     creation.node,
     rule,
     `\`${lookup.method}\` looks for ${keyLabel(fieldNames)} and \`${creation.method}\` inserts when nothing is found, but two requests can both find nothing and both insert, leaving a duplicate. ` +
-      `Add a unique constraint on ${keyLabel(fieldNames)} and let the insert fail (catch Prisma P2002 or Postgres 23505) or use \`upsert\` / \`INSERT ... ON CONFLICT DO NOTHING\`. ` +
+      fixAdvice[creation.library](keyLabel(fieldNames)) +
       'Skip it only when a serializable transaction or a lock already guards the pair.',
-    verdict.reason,
+    creation.library === 'mongodb' ? mongodbReason : verdict.reason,
+  );
+}
+
+// Redis has no schema: the race is certain once the same key is read and then written as a claim.
+function reportRedis(lookup: LookupSite, creation: CreationSite, context: PerformanceRuleContext): void {
+  const key = lookup.fields.get('key') ?? '';
+  // A template-literal key holds backticks, so it needs a longer code span.
+  const keyCode = key.includes('`') ? `\`\` ${key} \`\`` : `\`${key}\``;
+  context.report(
+    creation.node,
+    rule,
+    `\`${lookup.method}\` checks ${keyCode} and \`set\` claims it when it is missing, but two requests can both see it missing and both claim it. ` +
+      "Write it in one step with `set(key, value, 'NX')` (ioredis) or `set(key, value, { NX: true })` (node-redis) and act only when the reply is `OK`.",
   );
 }
 

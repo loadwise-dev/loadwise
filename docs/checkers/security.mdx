@@ -49,14 +49,14 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`dockerfile-runs-as-root`](/rules/security/dockerfile-runs-as-root) (medium): The final image selects root or inherits an unverified base-image user.
 - [`dockerfile-secret-in-build`](/rules/security/dockerfile-secret-in-build) (high): A Dockerfile exposes a secret through a build argument or environment variable.
 - [`dockerfile-unpinned-base-image`](/rules/security/dockerfile-unpinned-base-image) (low): A Dockerfile uses a base image reference that can change between builds.
-- [`dom-xss-sink`](/rules/security/dom-xss-sink) (high): Untrusted or dynamic HTML reaches innerHTML, outerHTML, insertAdjacentHTML, document.write or createContextualFragment (DOM XSS).
+- [`dom-xss-sink`](/rules/security/dom-xss-sink) (high): Untrusted or dynamic HTML reaches an innerHTML-style DOM sink or a framework raw-HTML API (DOM XSS).
 - [`drizzle-scope-unverified`](/rules/security/drizzle-scope-unverified) (high): A Drizzle operation lacks the row scope required by the declared policy.
 - [`drizzle-sql-raw-dynamic`](/rules/security/drizzle-sql-raw-dynamic) (critical): A dynamic SQL fragment reaches Drizzle without parameter binding.
 - [`error-stack-in-response`](/rules/security/error-stack-in-response) (medium): An HTTP response includes an internal error stack.
 - [`escape-replace-incomplete`](/rules/security/escape-replace-incomplete) (medium): A hand-written string escape replaces only the first match, or escapes a delimiter without escaping backslashes first.
 - [`express-cookie-auth-missing-csrf`](/rules/security/express-cookie-auth-missing-csrf) (high): Cookie-based session or auth is paired with state-changing routes without CSRF protection or `sameSite: "strict"`.
 - [`express-missing-helmet`](/rules/security/express-missing-helmet) (low): The Express or NestJS server starts without helmet security headers middleware (contextual: a proxy may set them).
-- [`frontend-storage-secret-token`](/rules/security/frontend-storage-secret-token) (medium): A token, JWT, password or API key is stored in localStorage or sessionStorage, readable by any script on the page.
+- [`frontend-storage-secret-token`](/rules/security/frontend-storage-secret-token) (medium): A token, JWT, password or API key is stored in web storage or React Native AsyncStorage, where scripts or device backups can read it.
 - [`github-actions-pull-request-target-checkout`](/rules/security/github-actions-pull-request-target-checkout) (high): A pull_request_target or workflow_run workflow checks out the pull request code with the base repository secrets.
 - [`github-actions-script-injection`](/rules/security/github-actions-script-injection) (high): A workflow script expands attacker-controlled event text such as an issue title or branch name.
 - [`github-actions-unpinned-action`](/rules/security/github-actions-unpinned-action) (medium): A workflow runs a third-party action from a tag or branch instead of a commit SHA.
@@ -74,7 +74,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`jenkinsfile-credential-interpolation`](/rules/security/jenkinsfile-credential-interpolation) (medium): A Jenkinsfile shell step interpolates a bound credential with a Groovy double-quoted string.
 - [`jenkinsfile-script-injection`](/rules/security/jenkinsfile-script-injection) (high): A Jenkinsfile shell step interpolates a branch name, pull request field or build parameter into its script.
 - [`js-yaml-unsafe-schema`](/rules/security/js-yaml-unsafe-schema) (high): A resolved js-yaml loader enables JavaScript-specific YAML constructors.
-- [`jsx-javascript-url`](/rules/security/jsx-javascript-url) (high): In React 18 and older or Preact, a URL search parameter or location hash starts a JSX href, action or iframe src (javascript: XSS).
+- [`jsx-javascript-url`](/rules/security/jsx-javascript-url) (high): In React 18 and older, Preact or Solid, a URL search parameter or location hash starts a JSX href, action or iframe src (javascript: XSS).
 - [`jwt-decode-for-auth`](/rules/security/jwt-decode-for-auth) (high): Authentication uses decoded JWT claims without verifying the token signature.
 - [`jwt-none-algorithm`](/rules/security/jwt-none-algorithm) (critical): JWT signing or verification allows an unsigned token.
 - [`jwt-sign-without-expiry`](/rules/security/jwt-sign-without-expiry) (medium): A signed JWT has no explicit expiration.
@@ -117,7 +117,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`sqlite-dynamic-query-text`](/rules/security/sqlite-dynamic-query-text) (critical): Dynamic SQL text reaches a SQLite client without parameter binding.
 - [`ssrf-redirect-bypass`](/rules/security/ssrf-redirect-bypass) (high): An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.
 - [`ssrf-request-url`](/rules/security/ssrf-request-url) (high): Request data controls the destination of a server-side network request.
-- [`storage-object-public-acl`](/rules/security/storage-object-public-acl) (high): A storage upload makes the object publicly readable.
+- [`storage-object-public-acl`](/rules/security/storage-object-public-acl) (high): A storage call makes a bucket or its objects publicly readable, or turns off a public-access guardrail.
 - [`template-autoescape-disabled`](/rules/security/template-autoescape-disabled) (medium): A template engine is configured to render values without HTML escaping.
 - [`template-injection`](/rules/security/template-injection) (critical): Request data is interpreted as template source rather than a template value.
 - [`template-raw-html-binding`](/rules/security/template-raw-html-binding) (medium): A Vue or Svelte template inserts a dynamic value as raw HTML.

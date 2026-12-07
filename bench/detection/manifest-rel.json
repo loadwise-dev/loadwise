@@ -53,6 +53,7 @@
       "pillar": "rel",
       "highImpact": true,
       "projects": ["detection-rel-files"]
-    }
+    },
+    { "ruleId": "find-then-create-race", "pillar": "rel", "highImpact": true, "projects": ["detection-rel-races"] }
   ]
 }
