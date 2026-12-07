@@ -12,6 +12,8 @@ import { declaredPropertyTypeImport } from '../bindings.js';
 import { isPrunedType } from '../taint/sanitizers.js';
 import { assignmentsTo } from '../taint/guards.js';
 import { sourceSuffix, reportTraced, methodName, calledExport, createdBy } from './shared.js';
+import { libraryMessages, librarySqlMethods, libraryTextTargets } from './sql-libraries.js';
+import type { SqlTextTarget } from './sql-libraries.js';
 import type {
   BinaryExpression,
   CallExpression,
@@ -78,6 +80,7 @@ const allSqlMethods = new Set([
   'query',
   'execute',
   'literal',
+  ...librarySqlMethods,
 ]);
 
 const messages: Record<string, (suffix: string) => string> = {
@@ -93,6 +96,7 @@ const messages: Record<string, (suffix: string) => string> = {
     `This Sequelize query builds SQL text from a runtime value${suffix}. Use \`replacements\` or \`bind\` instead of interpolation.`,
   'drizzle-sql-raw-dynamic': (suffix) =>
     `\`sql.raw\` inserts this runtime value${suffix} into the query unescaped. Use the \`sql\` template tag for values and \`sql.identifier()\` with an allowlist for names.`,
+  ...libraryMessages,
 };
 
 function hasModule(modules: ReadonlySet<string>, module: string | undefined) {
@@ -437,9 +441,17 @@ function checkText(
   ruleId: string,
   context: SecurityRuleContext,
 ) {
+  checkTarget({ ruleId, text: argument }, call, context);
+}
+
+function checkTarget(
+  { ruleId, text: argument, tracedOnly }: SqlTextTarget,
+  call: CallExpression,
+  context: SecurityRuleContext,
+) {
   if (!argument || ts.isSpreadElement(argument)) return;
   const dynamic = dynamicText(argument, call, context);
-  if (!dynamic) return;
+  if (!dynamic || (tracedOnly && !dynamic.trace)) return;
   const { trace } = dynamic;
   reportTraced(
     context,
@@ -650,6 +662,11 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   if (prisma) return checkText(prisma, call, 'prisma-raw-unsafe-dynamic', context);
   if (!method && calledExport(library) === 'literal' && hasModule(sequelizeModules, library?.module))
     return checkText(call.arguments[0], call, 'sequelize-dynamic-query-text', context);
+  const targets = libraryTextTargets(call, method, library, context);
+  if (targets.length) {
+    for (const target of targets) checkTarget(target, call, context);
+    return;
+  }
   if (!method) return;
   const drizzle = drizzleText(call, method, library);
   if (drizzle) return checkText(drizzle, call, 'drizzle-sql-raw-dynamic', context);
