@@ -5,7 +5,7 @@ import { ts } from '../../performance/engine/compiler.js';
 import { isHonoHandler, isServerAction } from '../../performance/request/request-handlers.js';
 import { importedFrom } from '../bindings.js';
 import { checkBody, checkDatabaseBody, checkStackReads } from './error-responses.js';
-import { unwrap, findProperty, isFullyLiteral, methodName, nameText } from './literals.js';
+import { unwrap, unwrapAwaited, findProperty, isFullyLiteral, methodName, nameText } from './literals.js';
 import type { ArrowFunction, CallExpression, Expression, Node, ReturnStatement } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
 
@@ -129,7 +129,7 @@ function isH3Handler(handler: Node, context: SecurityRuleContext) {
 // A value returned from a server action or an h3 handler is the response body. Returned calls are
 // left to the call checks, and h3 turns a returned Error into its own masked error response.
 function checkReturnedValue(value: Expression | undefined, handler: Node, context: SecurityRuleContext) {
-  const body = unwrap(value);
+  const body = unwrapAwaited(value);
   if (!body || ts.isCallExpression(body) || ts.isNewExpression(body)) return;
   if (isServerAction(handler)) return checkResponse(body, undefined, context);
   if (!ts.isIdentifier(body) && isH3Handler(handler, context)) checkResponse(body, undefined, context);

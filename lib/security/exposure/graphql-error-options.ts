@@ -5,13 +5,7 @@ import { ts } from '../../performance/engine/compiler.js';
 import { isServerOptions } from './graphql.js';
 import { projectUsesDatabase } from './error-responses.js';
 import { unwrap, isTrue, isFalse, methodName, underNonProductionGuard } from './literals.js';
-import type {
-  CallExpression,
-  Node,
-  PropertyAccessExpression,
-  PropertyAssignment,
-  SignatureDeclaration,
-} from 'typescript';
+import type { Node, PropertyAccessExpression, PropertyAssignment, SignatureDeclaration } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
 
 const stackRuleId = 'error-stack-in-response';
@@ -37,6 +31,12 @@ function isRemoval(read: PropertyAccessExpression) {
   );
 }
 
+// `child` is an argument of a call other than a result builder such as `map`.
+function isLoggedArgument(parent: Node, child: Node) {
+  if (!ts.isCallExpression(parent) || !parent.arguments.some((argument) => argument === child)) return false;
+  return !resultBuilders.has(methodName(parent) ?? '');
+}
+
 // The stack read reaches the formatter's result rather than a condition or an argument of some
 // other call (a logger).
 function reachesResult(read: PropertyAccessExpression, formatter: SignatureDeclaration) {
@@ -44,8 +44,7 @@ function reachesResult(read: PropertyAccessExpression, formatter: SignatureDecla
   let child: Node = read;
   for (let parent = read.parent; parent && parent !== formatter; child = parent, parent = parent.parent) {
     if (ts.isIfStatement(parent) && parent.expression === child) return false;
-    const isArgument = ts.isCallExpression(parent) && parent.arguments.some((argument) => argument === child);
-    if (isArgument && !resultBuilders.has(methodName(parent as CallExpression) ?? '')) return false;
+    if (isLoggedArgument(parent, child)) return false;
   }
   return true;
 }

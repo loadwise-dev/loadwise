@@ -110,6 +110,8 @@ ${declarations}export async function save() { ${body} }`;
   const database = action(inCatch('prisma.user.create({})', 'return { error: err.message };'));
   assert.equal(defaultFindingsOf(databaseRule, database).length, 1);
   assert.equal(findingsOf(stackRule, action(inCatch('load()', 'return { error: "Could not save" };'))).length, 0);
+  const awaited = action(inCatch('load()', 'return await Response.json({ stack: err.stack });'));
+  assert.equal(findingsOf(stackRule, awaited).length, 1);
   const notAction = `${declarations}export async function save() { ${inCatch('load()', 'return { error: err.stack };')} }`;
   assert.equal(findingsOf(stackRule, notAction).length, 0);
 });
