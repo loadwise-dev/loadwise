@@ -293,6 +293,13 @@ export function createClient({ token, repository, fetchImplementation = fetch })
         'mutation($subjectId: ID!) { minimizeComment(input: { subjectId: $subjectId, classifier: OUTDATED }) { clientMutationId } }',
         { subjectId: nodeId },
       ),
+    unminimizeComment: (nodeId) =>
+      graphql(
+        'mutation($subjectId: ID!) { unminimizeComment(input: { subjectId: $subjectId }) { clientMutationId } }',
+        {
+          subjectId: nodeId,
+        },
+      ),
     addLabel: (number, label) => request('POST', `/issues/${number}/labels`, { labels: [label] }),
     async removeLabel(number, label) {
       try {
@@ -422,11 +429,14 @@ export async function runRotation({
     async function finish(status, reviewedBy) {
       state = { ...state, status, ...(reviewedBy ? { reviewedBy } : {}) };
       await save();
-      // Collapsed so the finished status does not take up the timeline; the job summary repeats it.
+      // A reviewed commit needs nothing more, so its status is collapsed; the job summary repeats it. A deferred or
+      // exhausted status asks someone to retry, so it stays expanded, even if an earlier commit's status was collapsed.
+      const reviewed = status === 'reviewed';
       try {
-        await client.minimizeComment(comment.node_id);
+        if (reviewed) await client.minimizeComment(comment.node_id);
+        else await client.unminimizeComment(comment.node_id);
       } catch (error) {
-        log(`Collapsing the status comment failed: ${error.message}`);
+        log(`${reviewed ? 'Collapsing' : 'Expanding'} the status comment failed: ${error.message}`);
       }
       return state;
     }

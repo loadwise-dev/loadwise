@@ -369,6 +369,11 @@ function simulate({
       if (failingMinimize) throw new Error('GraphQL failed: Resource not accessible by integration');
       minimized.push(nodeId);
     },
+    unminimizeComment: async (nodeId) => {
+      record('unminimizeComment');
+      const index = minimized.indexOf(nodeId);
+      if (index !== -1) minimized.splice(index, 1);
+    },
     updateComment: async (id, body) => {
       record('updateComment');
       comments.find((comment) => comment.id === id).body = body;
@@ -518,6 +523,8 @@ test('(e) when every reviewer is quota-limited the commit is deferred, not faile
   assert.equal(state.reviewedBy, undefined);
   assert.equal(exitCodeFor(state), 0);
   assert.equal(world.requested.length, 4);
+  // A deferred status asks for a retry, so it is not collapsed.
+  assert.deepEqual(world.minimized, []);
   const stateComments = world.comments.filter((comment) => comment.body.includes('ai-review-rotation'));
   assert.equal(stateComments.length, 1);
   const visible = stateComments[0].body;
