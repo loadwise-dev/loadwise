@@ -56,6 +56,7 @@
     { "ruleId": "array-repeated-membership", "pillar": "perf", "projects": ["detection-collections"] },
     { "ruleId": "json-stringify-in-loop", "pillar": "perf", "projects": ["detection-collections"] },
     { "ruleId": "react-missing-cleanup", "pillar": "perf", "projects": ["detection-frontend-react"] },
-    { "ruleId": "react-context-value-recreated", "pillar": "perf", "projects": ["detection-frontend-react"] }
+    { "ruleId": "react-context-value-recreated", "pillar": "perf", "projects": ["detection-frontend-react"] },
+    { "ruleId": "list-query-overfetch", "pillar": "perf", "projects": ["detection-backend-sequelize-mongoose"] }
   ]
 }
