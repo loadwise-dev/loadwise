@@ -2,6 +2,7 @@
 // without `columns`, against a table whose definition has large columns.
 import { ts } from '../engine/compiler.js';
 import { isDrizzleRelationalList } from '../orm/drizzle.js';
+import { builderChain } from '../schema/drizzle-schema.js';
 import {
   calleeName,
   declarationInitializer,
@@ -56,18 +57,6 @@ const LIST_STEPS = new Set(['where', 'orderBy', 'limit', 'offset', '$dynamic', '
 const UNIQUE_MODIFIERS = new Set(['primaryKey', 'unique']);
 const SELECT_FIX = 'Pass `select()` a field map with only the fields the list needs';
 const RELATIONAL_FIX = 'Add `columns` with only the fields the list needs';
-
-// `json('meta').notNull().default({})` -> [json('meta'), .notNull(), .default({})].
-function builderChain(expression: Expression): CallExpression[] {
-  const calls: CallExpression[] = [];
-  let current: Expression = ts.skipOuterExpressions(expression);
-  while (ts.isCallExpression(current)) {
-    calls.unshift(current);
-    if (!ts.isPropertyAccessExpression(current.expression)) break;
-    current = ts.skipOuterExpressions(current.expression.expression);
-  }
-  return calls;
-}
 
 function returnedString(body: Node | undefined): string | undefined {
   if (!body) return;

@@ -54,7 +54,7 @@
     {
       "ruleId": "list-query-overfetch",
       "pillar": "perf",
-      "projects": ["detection-backend-drizzle", "detection-backend-mikroorm"]
+      "projects": ["detection-backend-sequelize-mongoose", "detection-backend-drizzle", "detection-backend-mikroorm"]
     }
   ]
 }

@@ -8,6 +8,8 @@ import { declaredInPackage, objectProperty } from '../schema/ts-helpers.js';
 import { awaitedResult } from '../query-loops/query-results.js';
 import { returnedRowMap, wideTypes } from '../orm/typeorm-projection.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
+import { checkSequelize } from './list-overfetch-sequelize.js';
+import { checkMongoose } from './list-overfetch-mongoose.js';
 import { drizzleWideList } from './list-overfetch-drizzle.js';
 import { mikroOrmWideList } from './list-overfetch-mikroorm.js';
 import type {
@@ -268,6 +270,8 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (!ts.isPropertyAccessExpression(access)) return;
   checkPrisma(call, access, context);
   checkTypeorm(call, access, context);
+  checkSequelize(call, access, context);
+  checkMongoose(call, access, context);
   reportWideList(drizzleWideList(call, access, context.checker), context);
   reportWideList(mikroOrmWideList(call, access, context.checker), context);
 }
