@@ -98,6 +98,11 @@ function isClearingCookie(valueArgument: Expression, options: ObjectLiteralExpre
   return Boolean(expires && isEpochDate(expires.value));
 }
 
+// `false`, or an explicit `undefined`, which overrides the library default and drops the attribute.
+function isUnset(node: Node | undefined) {
+  return isFalse(node) || Boolean(node && ts.isIdentifier(node) && node.text === 'undefined');
+}
+
 // What a cookie options literal leaves out. A `...Default` is true where the library already sets
 // that flag.
 function assess(
@@ -107,15 +112,15 @@ function assess(
   const missing: string[] = [];
   let definite = false;
   const httpOnly = options && findProperty(options, 'httpOnly');
-  if (!scriptReadable && (isFalse(httpOnly?.value) || (!httpOnly && !httpOnlyDefault))) {
+  if (!scriptReadable && (isUnset(httpOnly?.value) || (!httpOnly && !httpOnlyDefault))) {
     missing.push('httpOnly');
     definite = true;
   }
   const secure = options && findProperty(options, 'secure');
-  if (isFalse(secure?.value) || (!secure && !secureDefault)) missing.push('secure');
+  if (isUnset(secure?.value) || (!secure && !secureDefault)) missing.push('secure');
   if (isFalse(secure?.value)) definite = true;
   const sameSite = options && findProperty(options, 'sameSite');
-  if (isFalse(sameSite?.value) || (!sameSite && !sameSiteDefault)) missing.push('sameSite');
+  if (isUnset(sameSite?.value) || (!sameSite && !sameSiteDefault)) missing.push('sameSite');
   return { missing, definite };
 }
 

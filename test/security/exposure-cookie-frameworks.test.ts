@@ -48,6 +48,19 @@ test('Next cookies() and NextResponse cookies default httpOnly to off', () => {
 test('an unproven .cookies.set keeps the Koa httpOnly default', () => {
   const source = `${tokenDeclaration}declare const response: any;\nresponse.cookies.set('session', token, { secure: true, sameSite: 'lax' });`;
   assert.equal(findingsOf(ruleId, source).length, 0);
+  // The same call is still analyzed: an explicit false is reported.
+  const httpOnlyOff = `${tokenDeclaration}declare const response: any;\nresponse.cookies.set('session', token, { httpOnly: false, secure: true, sameSite: 'lax' });`;
+  assert.equal(defaultFindingsOf(ruleId, httpOnlyOff).length, 1);
+});
+
+test('an explicit undefined drops a flag the framework would otherwise set', () => {
+  const route = `${tokenDeclaration}export async function POST({ cookies }: any) { cookies.set('session', token, { secure: undefined }); }`;
+  const [finding, ...rest] = findingsInFile('src/routes/login/+server.ts', route);
+  assert.equal(rest.length, 0);
+  assert.match(finding.message, /without secure\./);
+  const remix =
+    "import { createCookie } from '@remix-run/node';\nexport const session = createCookie('session', { httpOnly: true, secure: true, sameSite: undefined });";
+  assert.match(findingsOf(ruleId, remix)[0].message, /without sameSite\./);
 });
 
 test('SvelteKit cookies.set defaults every flag on, so only an explicit false is reported', () => {
@@ -70,6 +83,12 @@ test('Hono setCookie and setSignedCookie have no flag defaults', () => {
     defaultFindingsOf(ruleId, `${hono}await setSignedCookie(c, 'session', token, 'secret', { path: '/' });`).length,
     1,
   );
+  // Only a set prefix forces secure.
+  const unsetPrefix = findingsOf(
+    ruleId,
+    `${hono}setCookie(c, 'session', token, { httpOnly: true, prefix: undefined, sameSite: 'Strict' });`,
+  );
+  assert.match(unsetPrefix[0].message, /without secure\./);
   const clean = [
     `${hono}setCookie(c, 'session', token, { httpOnly: true, secure: true, sameSite: 'Lax' });`,
     `${hono}setCookie(c, 'session', token, { httpOnly: true, prefix: 'host', sameSite: 'Strict' });`,
@@ -108,6 +127,9 @@ test('Remix createCookie and cookie session storage default only sameSite', () =
     `${remix}export const prefs = createCookie('prefs');`,
     `${remix}export const storage = createCookieSessionStorage({ cookie: { httpOnly: true, secure: true } });`,
     `${remix}const cookie = createCookie('theme');\nexport const storage = createCookieSessionStorage({ cookie });`,
+    // Storage options that cannot be read statically are not judged.
+    `${remix}declare const storageOptions: any;\nexport const storage = createCookieSessionStorage(storageOptions);`,
+    `${remix}declare const base: any;\nexport const storage = createCookieSessionStorage({ ...base });`,
   ];
   for (const source of clean) assert.equal(findingsOf(ruleId, source).length, 0, source);
 });

@@ -4,7 +4,7 @@
 // shared names.
 import { ts } from '../../performance/engine/compiler.js';
 import { declaredTypeImport, importedFrom } from '../bindings.js';
-import { unwrap, unwrapAwaited, objectLiteralOf, findProperty } from './literals.js';
+import { unwrap, unwrapAwaited, objectLiteralOf, findProperty, isFullyLiteral } from './literals.js';
 import type { CallExpression, Expression, Identifier, Node, SourceFile } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
 
@@ -53,6 +53,8 @@ const remixSessionStorages = new Set([
   'createFileSessionStorage',
   'createWorkersKVSessionStorage',
 ]);
+// Hono forces secure on `__Secure-` and `__Host-` cookies.
+const honoSecurePrefixes = new Set(['secure', 'host']);
 const maxAliasDepth = 3;
 
 function isSvelteKitServerFile(sourceFile: SourceFile) {
@@ -171,7 +173,8 @@ function setCookieWrite(
   const [, name, value] = call.arguments;
   const options = call.arguments[signed ? 4 : 3];
   const literal = objectLiteralOf(options, context.checker);
-  const prefixed = hono && literal && findProperty(literal, 'prefix');
+  const prefix = hono && literal ? unwrap(findProperty(literal, 'prefix')?.value) : undefined;
+  const prefixed = prefix && ts.isStringLiteralLike(prefix) && honoSecurePrefixes.has(prefix.text);
   const defaults = prefixed ? { ...noDefaults, secureDefault: true } : noDefaults;
   return { node: callee, name, value, options, defaults };
 }
@@ -188,6 +191,8 @@ function remixWrite(
     return name && { node: callee, name, value: undefined, options, defaults: remixDefaults };
   }
   const storageOptions = objectLiteralOf(call.arguments[0], context.checker);
+  // Storage options that cannot be read statically may carry any cookie flags.
+  if (call.arguments[0] && (!storageOptions || !isFullyLiteral(storageOptions))) return;
   const cookie = storageOptions && findProperty(storageOptions, 'cookie');
   const options = cookie && objectLiteralOf(cookie.value, context.checker);
   // A storage given a `createCookie` result is checked at that call.
