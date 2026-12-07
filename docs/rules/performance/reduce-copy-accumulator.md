@@ -19,13 +19,15 @@ The caller search also covers every other `tsconfig.json` and `jsconfig.json` in
 
 A call through `const { fn } = require('./module')` counts when the type checker resolves `fn` to the function, or when the binding keeps the function's name and the relative path resolves to the file that declares it.
 
-A rename of the function name in any non-test source file of the project or those configs keeps the finding, because calls through the new name are not seen. Renames are found by matching source text, so some lines that keep the name count too. These are:
+A rename of the function name in any non-test source file of the project or those configs keeps the finding, because calls through the new name are not seen. Renames are found by matching source text for these forms, so some lines that keep the name count too:
 
 - a default export, or `fn as other`
 - `const { fn: other } = require(...)`, also with a quoted or computed key
 - `exports.<any name> = fn`, which includes `exports.fn = fn` and `module.exports.fn = fn`
 - `module.exports = { <any key>: fn }`, which includes `{ fn: fn }`
 - a `const`, `let` or `var` with another name whose value reads `.fn` or `['fn']` from any expression without calling it, such as `const other = require(...).fn` or `const other = api.fn`
+
+Other forms, such as a direct alias `const other = fn`, are not checked.
 
 ## How to review or fix
 

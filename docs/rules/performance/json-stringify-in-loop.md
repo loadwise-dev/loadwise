@@ -18,7 +18,7 @@ The rule also recognizes a diagnostic call immediately followed by a throw that 
 
 A `const` set to `JSON.stringify(...)` in its declaration is accepted when its only read passes it to recognized output, such as `const line = JSON.stringify(item); lines.push(line)`.
 
-A variable declared inside the loop can also hold the serialized value through a later `=` assignment, directly or through a conditional branch. On this path, every read of it in the loop must pass it to recognized output or store it in an indexed record, such as `res[key] = { body: stringifiedBody }`. The serialized value must still depend on the current item. Any other read, such as passing the variable to a project function, keeps the finding.
+A variable declared inside the loop can also hold the serialized value through a later `=` assignment, directly or through a conditional branch. On this path, every read of it in the loop must pass it to recognized output or store it in an indexed record, such as `res[key] = { body: stringifiedBody }`. The serialized value must still depend on the current item or index. Any other read, such as passing the variable to a project function, keeps the finding.
 
 ## Configuration
 
