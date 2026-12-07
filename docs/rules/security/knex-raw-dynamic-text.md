@@ -12,6 +12,8 @@ fixable: manual
 
 A Knex `*Raw` fragment or `knex.raw` receives text built from a runtime value instead of `?`/`??` bindings.
 
+The raw methods checked are `whereRaw`, `andWhereRaw`, `orWhereRaw`, `havingRaw`, `orHavingRaw`, `orderByRaw`, `groupByRaw`, `joinRaw` and `fromRaw`. Objection runs on Knex, so the same methods on its query builders, the `raw(text)` export of `objection` and `Model.raw(text)` are covered too.
+
 A dependency member with a direct TypeScript annotation using an imported `Knex` type can identify the client even when its package types are unavailable.
 
 ## Configuration

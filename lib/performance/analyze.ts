@@ -3,6 +3,7 @@ import { ts } from './engine/compiler.js';
 import { withPrismaPackageInventory } from './schema/prisma-owners.js';
 import { check as checkServiceLoops } from './query-loops/service-loops.js';
 import { checkAwsClient, check as checkHttpTimeouts } from './request/http-timeouts.js';
+import { check as checkHttpClientTimeouts } from './request/http-client-timeouts.js';
 import { check as checkLiteralAwaits } from './async/literal-awaits.js';
 import { check as checkTypeormUpdates } from './orm/typeorm-updates.js';
 import { check as checkQueueLoops } from './query-loops/queue-loops.js';
@@ -90,6 +91,7 @@ import { normalizeSlashes, relativePosix } from '../shared/system/posix-path.js'
 const callRules: CallRule[] = [
   checkServiceLoops,
   checkHttpTimeouts,
+  checkHttpClientTimeouts,
   checkLiteralAwaits,
   checkTypeormUpdates,
   checkQueueLoops,
