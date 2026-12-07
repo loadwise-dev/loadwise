@@ -4,6 +4,7 @@ import { importedFrom } from '../bindings.js';
 import { typeFromPackage } from '../../performance/analysis/package-types.js';
 import { unwrap, objectLiteralOf, findProperty, methodName } from './literals.js';
 import { reportTraced } from './report.js';
+import { libraryWrites } from './mass-assignment-libraries.js';
 import type { CallExpression, ClassDeclaration, Decorator, Expression, NewExpression } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext, Trace } from '../../shared/types.js';
 import type { InspectableType } from '../types/inspectable-type.js';
@@ -167,7 +168,12 @@ function checkData(expression: Expression, context: SecurityRuleContext) {
 }
 
 function checkCall(call: CallExpression, context: SecurityRuleContext) {
-  const written = [...prismaData(call, context), ...libraryData(call, context), ...assignedData(call, context)];
+  const written = [
+    ...prismaData(call, context),
+    ...libraryData(call, context),
+    ...libraryWrites(call, context),
+    ...assignedData(call, context),
+  ];
   for (const expression of written) checkData(expression, context);
 }
 
