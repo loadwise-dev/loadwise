@@ -61,6 +61,12 @@
     { "ruleId": "react-dangerously-set-inner-html", "pillar": "sec", "projects": ["detection-sec-web"] },
     { "ruleId": "reflected-xss-response", "pillar": "sec", "projects": ["detection-sec-web"] },
     { "ruleId": "template-injection", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
-    { "ruleId": "template-autoescape-disabled", "pillar": "sec", "projects": ["detection-sec-web"] }
+    { "ruleId": "template-autoescape-disabled", "pillar": "sec", "projects": ["detection-sec-web"] },
+    {
+      "ruleId": "webhook-body-without-verification",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-webhooks"]
+    }
   ]
 }

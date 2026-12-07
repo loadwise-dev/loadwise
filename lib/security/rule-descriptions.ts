@@ -183,7 +183,7 @@ const descriptionByRule = {
   'web-server-legacy-tls': 'An Nginx or Apache config enables SSLv3, TLSv1 or TLSv1.1.',
   'web-server-version-exposed': 'An Nginx or Apache config explicitly adds the server version to response headers.',
   'webhook-body-without-verification':
-    'A Stripe webhook writes request-body data before visible signature verification.',
+    'A signed webhook (Stripe, PayPal, GitHub and others) writes request-body data before visible verification.',
   'xml-external-entities': 'An XML parser allows processing of external entities.',
   'xpath-injection': 'Request data is concatenated into an XPath expression.',
   'zip-slip-extraction': 'An archive entry controls an extraction path without a recognized containment check.',

@@ -3,6 +3,7 @@ import { staticMemberName, staticPropertyName } from '../../shared/analysis/ast-
 import { stripExpression } from '../bindings.js';
 import { expressRouterFactory } from '../express-registration.js';
 import { calledExport, createdBy, initializerOf, reportTraced } from '../injection/shared.js';
+import { signatureProvider } from './webhook-providers.js';
 import type {
   CallExpression,
   Expression,
@@ -13,7 +14,6 @@ import type {
 } from 'typescript';
 import type { SecurityRuleContext, Trace } from '../../shared/types.js';
 
-const header = 'stripe-signature';
 const parserMethods = new Set(['json', 'raw', 'text', 'urlencoded']);
 const storeWrites = new Set(['create', 'createMany', 'delete', 'deleteMany', 'update', 'updateMany', 'upsert']);
 const stripeConstructors = new Set(['*', 'default', 'Stripe']);
@@ -37,30 +37,49 @@ function requestReference(node: Expression, request: ParameterDeclaration, conte
   return ts.isIdentifier(value) && context.checker.getSymbolAtLocation(value)?.valueDeclaration === request;
 }
 
-function signatureRead(node: Node, request: ParameterDeclaration, context: SecurityRuleContext): boolean {
-  if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-    const [name] = node.arguments;
-    return (
-      ['get', 'header'].includes(node.expression.name.text) &&
-      requestReference(node.expression.expression, request, context) &&
-      !!name &&
-      ts.isStringLiteralLike(name) &&
-      name.text.toLowerCase() === header
-    );
-  }
-  if (!(ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))) return false;
-  const receiver = stripExpression(node.expression);
+function requestHeaders(node: Expression, request: ParameterDeclaration, context: SecurityRuleContext): boolean {
+  const value = stripExpression(node);
   return (
-    staticMemberName(node)?.toLowerCase() === header &&
-    ts.isPropertyAccessExpression(receiver) &&
-    receiver.name.text === 'headers' &&
-    requestReference(receiver.expression, request, context)
+    ts.isPropertyAccessExpression(value) &&
+    value.name.text === 'headers' &&
+    requestReference(value.expression, request, context)
   );
 }
 
+// The provider whose signature header this node reads from the request, if any.
+function signatureProviderRead(
+  node: Node,
+  request: ParameterDeclaration,
+  context: SecurityRuleContext,
+): string | undefined {
+  if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+    const [name] = node.arguments;
+    if (
+      !['get', 'header'].includes(node.expression.name.text) ||
+      !requestReference(node.expression.expression, request, context) ||
+      !name ||
+      !ts.isStringLiteralLike(name)
+    )
+      return;
+    return signatureProvider(name.text);
+  }
+  if (!(ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))) return;
+  const name = staticMemberName(node);
+  if (name === undefined || !requestHeaders(node.expression, request, context)) return;
+  return signatureProvider(name);
+}
+
+function signatureRead(node: Node, request: ParameterDeclaration, context: SecurityRuleContext): boolean {
+  return signatureProviderRead(node, request, context) !== undefined;
+}
+
+function firstMatch<T>(node: Node, pick: (current: Node) => T | undefined): T | undefined {
+  if (ts.isFunctionLike(node)) return;
+  return pick(node) ?? ts.forEachChild(node, (child) => firstMatch(child, pick));
+}
+
 function contains(node: Node, accepts: (current: Node) => boolean): boolean {
-  if (ts.isFunctionLike(node)) return false;
-  return accepts(node) || Boolean(ts.forEachChild(node, (child) => contains(child, accepts) || undefined));
+  return firstMatch(node, (current) => accepts(current) || undefined) !== undefined;
 }
 
 function parsingMiddleware(node: Expression, context: SecurityRuleContext): boolean {
@@ -240,11 +259,23 @@ function verifiesOrUsesRequest(
   // A genuine SDK call on a separate static sample cannot verify this request.
   const payload = stripExpression(call.arguments[0]);
   if (payload && ts.isStringLiteralLike(payload) && stripeVerificationCall(call, context)) return false;
-  return call.arguments.some((argument) => {
-    if (requestReference(argument, request, context) || bodyTrace(argument, request, context)) return true;
-    const value = stripExpression(argument);
-    const initializer = ts.isIdentifier(value) ? initializerOf(value, context.checker) : undefined;
-    return signatureRead(value, request, context) || (!!initializer && signatureRead(initializer, request, context));
+  return call.arguments.some((argument) => forwardsRequest(argument, request, context));
+}
+
+// Whether an argument passes on the request, its headers, body data or a signature read from it,
+// also when nested in an object such as a PayPal verify-webhook-signature payload.
+function forwardsRequest(argument: Expression, request: ParameterDeclaration, context: SecurityRuleContext): boolean {
+  if (bodyTrace(argument, request, context)) return true;
+  return contains(argument, (node) => {
+    if (!ts.isExpression(node)) return false;
+    if (requestReference(node, request, context) || signatureRead(node, request, context)) return true;
+    if (
+      !ts.isIdentifier(node) ||
+      !ts.isVariableDeclaration(context.checker.getSymbolAtLocation(node)?.valueDeclaration ?? node)
+    )
+      return false;
+    const initializer = initializerOf(node, context.checker);
+    return (!!initializer && signatureRead(initializer, request, context)) || !!bodyTrace(node, request, context);
   });
 }
 
@@ -257,7 +288,8 @@ function check(route: CallExpression, context: SecurityRuleContext) {
     return;
   const [request] = last.parameters;
   if (!request || !ts.isIdentifier(request.name) || !ts.isBlock(last.body)) return;
-  if (!contains(last.body, (node) => signatureRead(node, request, context))) return;
+  const provider = firstMatch(last.body, (node) => signatureProviderRead(node, request, context));
+  if (!provider) return;
   if (
     !handlers.slice(0, -1).every((candidate) => parsingMiddleware(candidate, context)) ||
     !mountedMiddlewareKnown(route, path.text, context)
@@ -273,14 +305,14 @@ function check(route: CallExpression, context: SecurityRuleContext) {
           context,
           expression,
           'webhook-body-without-verification',
-          'This Stripe webhook writes request-body data to a database before a visible signature check. Verify the event before applying writes.',
+          `This ${provider} webhook writes request-body data to a database before a visible signature check. Verify the event before applying writes.`,
           trace,
           'Confirm whether a parent router or upstream gateway verifies the signature before this handler.',
         );
         return;
       }
     }
-    // A verifier may be the Stripe SDK or project code. A prior call receiving the
+    // A verifier may be a provider SDK or project code. A prior call receiving the
     // request, body, or signature leaves verification unclassified.
     if (contains(statement, (node) => ts.isCallExpression(node) && verifiesOrUsesRequest(node, request, context)))
       return;
