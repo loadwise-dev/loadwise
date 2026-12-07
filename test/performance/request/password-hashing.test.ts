@@ -117,9 +117,9 @@ async function login(password: string, stored: string) {
     findings.map(({ line }) => line),
     [4, 5, 6, 7],
   );
-  assert.match(findings[1].message, /Use `await bcrypt\.verify\(password, hash\)`/);
-  assert.match(findings[2].message, /Use `await argon2\.hash\(password, options\)`/);
-  assert.match(findings[3].message, /Use `await argon2\.verify\(hash, password\)`/);
+  assert.match(findings[1].message, /Use `await bcrypt\.verify\(password, stored\)`/);
+  assert.match(findings[2].message, /Use `await argon2\.hash\(password\)`/);
+  assert.match(findings[3].message, /Use `await argon2\.verify\(stored, password\)`/);
 });
 
 test('@node-rs startup hashing and async calls stay quiet', () => {
@@ -133,4 +133,18 @@ async function login(password: string, stored: string) {
   return verify(stored, password);
 }`);
   assert.deepEqual(findings, []);
+});
+
+test('@node-rs advice for a named import names the async export with the same arguments', () => {
+  const findings = findHashingFindings(`import { hashSync } from '@node-rs/argon2';
+import * as rs from '@node-rs/bcrypt';
+async function signup(password: string) {
+  return [hashSync(password), rs.hashSync(password, { cost: 12 })];
+}`);
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [4, 4],
+  );
+  assert.match(findings[0].message, /Use `await hash\(password\)`/);
+  assert.match(findings[1].message, /Use `await rs\.hash\(password, \{ cost: 12 \}\)`/);
 });

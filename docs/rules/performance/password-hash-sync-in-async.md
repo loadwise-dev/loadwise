@@ -12,7 +12,7 @@ fixable: inline
 
 `hashSync`, `compareSync`, `genSaltSync` or `verifySync` from `bcrypt`, `bcryptjs` or `@node-rs/bcrypt`, or `hashSync`, `hashRawSync` or `verifySync` from `@node-rs/argon2`, in an async function or request handler blocks the event loop for the whole hash. A sync helper called on a request path is reported too. The `argon2` package has no sync API.
 
-A sync bcrypt call reached through more than one helper is also reported; for `@node-rs/argon2` only the direct call and one helper are followed.
+A sync bcrypt call reached through more than one helper is also reported, up to four project calls deep; for `@node-rs/argon2` only the direct call and one helper are followed.
 
 ## How to review or fix
 

@@ -16,7 +16,7 @@ It also flags a password hashing function whose work factors are spelled out bel
 
 - `argon2` and `@node-rs/argon2` (`hash`, `hashSync`, `hashRaw`, `hashRawSync`): the `argon2d` variant, or a `memoryCost` too small for its `timeCost`. OWASP lists equivalent settings, so the memory needed falls as passes rise: 47104 KiB at `timeCost` 1, 19456 at 2, 12288 at 3, 9216 at 4 and 7168 at 5 or more. An option left out takes the library default.
 - `crypto.pbkdf2` and `pbkdf2Sync`: fewer than 1,300,000 iterations with sha1, 600,000 with sha256 or 210,000 with sha512.
-- `crypto.scrypt` and `scryptSync`: an `N` (or `cost`) below 2^15 (32768), the largest value that fits Node's default 32 MiB `maxmem` at block size 8.
+- `crypto.scrypt` and `scryptSync`: an `N` (or `cost`) below 2^15 (32768). Node's default 32 MiB `maxmem` only fits N up to 16384 at block size 8, so a higher N also needs `maxmem` raised above 128 × N × block size.
 
 Only literal values, constants and simple arithmetic such as `2 ** 16` count; values from configuration stay quiet, as do calls under a `NODE_ENV === 'test'` branch. PBKDF2 and scrypt also derive encryption keys, so they are judged only when the first argument is named like a password.
 

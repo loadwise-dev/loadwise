@@ -132,3 +132,32 @@ test('bcrypt-low-cost reports low @node-rs/bcrypt costs', () => {
   ].join('\n');
   assert.deepEqual(findingLines(source, 'bcrypt-low-cost'), [3, 4, 5]);
 });
+
+test('options mutated after their declaration stay quiet', () => {
+  const source = [
+    "import argon2 from 'argon2';",
+    "import crypto from 'node:crypto';",
+    'const argonOptions = { memoryCost: 1024 };',
+    'argonOptions.memoryCost = 65536;',
+    'const scryptOptions = { N: 1024 };',
+    'Object.assign(scryptOptions, { N: 2 ** 17, maxmem: 256 * 1024 * 1024 });',
+    'export async function store(password: string, salt: Buffer) {',
+    '  await argon2.hash(password, argonOptions);',
+    '  return crypto.scryptSync(password, salt, 64, scryptOptions);',
+    '}',
+  ].join('\n');
+  assert.deepEqual(findingLines(source), []);
+});
+
+test('bcrypt-low-cost reads the cost option of @node-rs/bcrypt 2', () => {
+  const source = [
+    "import { hash, genSaltSync } from '@node-rs/bcrypt';",
+    'export async function store(password: string) {',
+    '  await hash(password, { cost: 8 });',
+    '  genSaltSync({ cost: 6 });',
+    '  await hash(password, { cost: 12 });',
+    '  await hash(password);',
+    '}',
+  ].join('\n');
+  assert.deepEqual(findingLines(source, 'bcrypt-low-cost'), [3, 4]);
+});

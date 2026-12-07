@@ -2,9 +2,17 @@
 // work factors are set below the OWASP Password Storage Cheat Sheet minimums.
 import { ts } from '../../performance/engine/compiler.js';
 import { relativeToBase } from '../../shared/project-root.js';
-import { fileMentions, findProperty, hasSpread, libraryFunction, libraryInfo, resolveConstant } from './shared.js';
+import {
+  fileMentions,
+  findProperty,
+  hasSpread,
+  libraryFunction,
+  libraryInfo,
+  referencesOf,
+  resolveConstant,
+} from './shared.js';
 import { containsPasswordName, literalCost, underTestEnvironmentBranch } from './hashing.js';
-import type { CallExpression, Expression, ObjectLiteralExpression } from 'typescript';
+import type { CallExpression, Expression, Identifier, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 
 const ruleId = 'weak-password-hash';
@@ -23,7 +31,7 @@ const defaultMinimumArgon2MemoryCost = 19456;
 const owaspPbkdf2Iterations: Record<string, number> = { sha1: 1_300_000, sha256: 600_000, sha512: 210_000 };
 const baselinePbkdf2Digest = 'sha256';
 const defaultMinimumPbkdf2Iterations = 600_000;
-// 2^15 is the largest N that fits Node's default 32 MiB `maxmem` at block size 8.
+// OWASP's floor is 2^17; from 2^15 on, block size 8 needs `maxmem` raised past Node's 32 MiB default.
 const defaultMinimumScryptCost = 2 ** 15;
 const pbkdf2IterationsIndex = 2;
 const pbkdf2DigestIndex = 4;
@@ -77,9 +85,34 @@ function numericValue(expression: Expression, checker: CheckerAdapter, depth = 0
 }
 
 // The options object literal a call receives, unless a spread could override what it spells out.
-function optionsObject(argument: Expression | undefined, checker: CheckerAdapter) {
-  const node = argument && resolveConstant(argument, checker);
-  return node && ts.isObjectLiteralExpression(node) && !hasSpread(node) ? node : undefined;
+function optionsObject(argument: Expression | undefined, context: SecurityRuleContext) {
+  const node = argument && resolveConstant(argument, context.checker);
+  if (!node || !ts.isObjectLiteralExpression(node) || hasSpread(node)) return;
+  const passed = ts.skipOuterExpressions(argument);
+  return ts.isIdentifier(passed) && isMutated(passed, context) ? undefined : node;
+}
+
+// `options.memoryCost = 65536`, `delete options.cost` or `Object.assign(options, ...)` after
+// `const options = { ... }` changes what the call receives, so the initializer no longer tells.
+function isMutated(identifier: Identifier, context: SecurityRuleContext) {
+  return referencesOf(identifier, context.sourceFile, context.checker).some((reference) => {
+    const parent = reference.parent;
+    if (ts.isCallExpression(parent))
+      return parent.arguments[0] === reference && parent.expression.getText().endsWith('Object.assign');
+    if (
+      !(ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) ||
+      parent.expression !== reference
+    )
+      return false;
+    const use = parent.parent;
+    if (ts.isDeleteExpression(use) || ts.isPrefixUnaryExpression(use) || ts.isPostfixUnaryExpression(use)) return true;
+    return (
+      ts.isBinaryExpression(use) &&
+      use.left === parent &&
+      use.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      use.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    );
+  });
 }
 
 function optionValue(options: ObjectLiteralExpression, name: string): Expression | undefined {
@@ -96,7 +129,7 @@ function isArgon2d(value: Expression, checker: CheckerAdapter) {
 }
 
 function checkArgon2(call: CallExpression, module: string, context: SecurityRuleContext) {
-  const options = optionsObject(call.arguments[1], context.checker);
+  const options = optionsObject(call.arguments[1], context);
   if (!options) return;
   const algorithm = optionValue(options, module === 'argon2' ? 'type' : 'algorithm');
   if (algorithm && isArgon2d(algorithm, context.checker))
@@ -144,7 +177,7 @@ function checkPbkdf2(call: CallExpression, context: SecurityRuleContext) {
 }
 
 function checkScrypt(call: CallExpression, context: SecurityRuleContext) {
-  const options = optionsObject(call.arguments[scryptOptionsIndex], context.checker);
+  const options = optionsObject(call.arguments[scryptOptionsIndex], context);
   const costNode = options && (optionValue(options, 'N') ?? optionValue(options, 'cost'));
   const cost = costNode && numericValue(costNode, context.checker);
   if (!costNode || cost === undefined) return;
@@ -153,7 +186,7 @@ function checkScrypt(call: CallExpression, context: SecurityRuleContext) {
   context.report(
     costNode,
     ruleId,
-    `scrypt cost N=${cost} is below the minimum of ${minimum} for a password, so each guess is cheap. Use N of at least ${minimum} and raise \`maxmem\` when N times the block size needs more than 32 MiB.`,
+    `scrypt cost N=${cost} is below the minimum of ${minimum} for a password, so each guess is cheap. Use N of at least ${minimum} and pass \`maxmem\` above 128 × N × block size, since Node's 32 MiB default only fits N up to 16384 at block size 8.`,
   );
 }
 

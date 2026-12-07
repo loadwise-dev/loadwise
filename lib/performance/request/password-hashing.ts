@@ -11,6 +11,10 @@ const BCRYPT_PACKAGES = ['bcrypt', 'bcryptjs', '@node-rs/bcrypt', '@types/bcrypt
 const BCRYPT_MODULES = new Set(['bcrypt', 'bcryptjs', '@node-rs/bcrypt']);
 const ARGON2_PACKAGES = ['@node-rs/argon2'];
 const ARGON2_MODULES = new Set(ARGON2_PACKAGES);
+// @node-rs/bcrypt 1 takes a numeric cost and 2 takes `{ cost }`, so its advice keeps the call's own
+// arguments.
+const NODE_RS_BCRYPT_PACKAGES = ['@node-rs/bcrypt'];
+const NODE_RS_BCRYPT_MODULES = new Set(NODE_RS_BCRYPT_PACKAGES);
 const CRYPTO_MODULES = new Set(['crypto', 'node:crypto']);
 const asyncReplacements = new Map([
   ['hashSync', 'await bcrypt.hash(password, rounds)'],
@@ -19,11 +23,7 @@ const asyncReplacements = new Map([
   ['verifySync', 'await bcrypt.verify(password, hash)'],
 ]);
 // The argon2 package is async only; @node-rs/argon2 adds sync twins that take the same arguments.
-const argon2Replacements = new Map([
-  ['hashSync', 'await argon2.hash(password, options)'],
-  ['hashRawSync', 'await argon2.hashRaw(password, options)'],
-  ['verifySync', 'await argon2.verify(hash, password)'],
-]);
+const argon2SyncFunctions = new Set(['hashSync', 'hashRawSync', 'verifySync']);
 // node-fs.cjs reports these when they sit directly in async code; this module adds the one-hop
 // helper case.
 const cryptoReplacements = new Map([
@@ -237,19 +237,30 @@ function reportSyncHash(
   );
 }
 
+// `await argon2.hash(password, options)` for `argon2.hashSync(password, options)`, and `await hash(...)`
+// for a named import: the async twin of the same binding with the same arguments.
+function sameArgumentsReplacement(node: CallExpression, name: MemberName) {
+  const asyncName = name.text.replace(/Sync$/, '');
+  const callee = ts.isPropertyAccessExpression(node.expression)
+    ? `${node.expression.expression.getText()}.${asyncName}`
+    : asyncName;
+  return `await ${callee}(${node.arguments.map((argument) => argument.getText()).join(', ')})`;
+}
+
 function checkBcryptCall(node: CallExpression, name: MemberName, context: PerformanceRuleContext) {
   if (!isBcryptCall(node, context.checker)) return;
   const label = receiverLabel(node.expression);
   const template = asyncReplacements.get(name.text);
   if (template === undefined) return;
-  const replacement = template.replace('bcrypt.', `${label}.`);
+  const replacement = isPackageCall(node, context.checker, NODE_RS_BCRYPT_PACKAGES, NODE_RS_BCRYPT_MODULES)
+    ? sameArgumentsReplacement(node, name)
+    : template.replace('bcrypt.', `${label}.`);
   reportSyncHash(node, name, label, { cost: 'about 50–100 ms at cost 10', replacement }, context);
 }
 
 function checkArgon2Call(node: CallExpression, name: MemberName, context: PerformanceRuleContext) {
   const label = receiverLabel(node.expression, 'argon2');
-  const replacement = argon2Replacements.get(name.text)?.replace('argon2.', `${label}.`);
-  if (replacement === undefined) return;
+  const replacement = sameArgumentsReplacement(node, name);
   reportSyncHash(node, name, label, { cost: 'tens of milliseconds at the default memory cost', replacement }, context);
 }
 
@@ -288,7 +299,7 @@ function checkHashReachedThroughCallee(node: CallExpression, name: MemberName, c
 function checkPasswordHashing(node: CallExpression, context: PerformanceRuleContext) {
   const name = calledName(node.expression);
   if (!name) return;
-  if (argon2Replacements.has(name.text) && isPackageCall(node, context.checker, ARGON2_PACKAGES, ARGON2_MODULES))
+  if (argon2SyncFunctions.has(name.text) && isPackageCall(node, context.checker, ARGON2_PACKAGES, ARGON2_MODULES))
     checkArgon2Call(node, name, context);
   else if (asyncReplacements.has(name.text)) checkBcryptCall(node, name, context);
   else if (cryptoReplacements.has(name.text)) checkCryptoHashCall(node, name, context);

@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-A literal bcrypt cost below the configured minimum (10 by default) passed to `hash`, `hashSync`, `genSalt` or `genSaltSync` from `bcrypt`, `bcryptjs` or `@node-rs/bcrypt`.
+A literal bcrypt cost below the configured minimum (10 by default) passed to `hash`, `hashSync`, `genSalt` or `genSaltSync` from `bcrypt`, `bcryptjs` or `@node-rs/bcrypt` (the `cost` option in `@node-rs/bcrypt` 2).
 
 argon2, PBKDF2 and scrypt work factors are checked by [`weak-password-hash`](weak-password-hash.md).
 

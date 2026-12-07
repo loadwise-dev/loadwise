@@ -11,6 +11,8 @@ import {
   lastSegment,
   nameWords,
   functionName,
+  findProperty,
+  hasSpread,
 } from './shared.js';
 import { isProjectSource, returnedExpressions } from '../taint/summaries.js';
 import { bodyOf } from '../declarations.js';
@@ -350,12 +352,21 @@ function configuredBcryptMinimum(context: SecurityRuleContext): number | undefin
   return bcryptMinimums.get(context);
 }
 
+// The cost a bcrypt call receives: the positional number, or `{ cost }` in @node-rs/bcrypt 2.
+function costArgument(argument: Expression | undefined, checker: CheckerAdapter): Expression | undefined {
+  const options = argument && resolveConstant(argument, checker);
+  if (!options || !ts.isObjectLiteralExpression(options)) return argument;
+  const property = hasSpread(options) ? undefined : findProperty(options, 'cost');
+  if (!property) return;
+  return ts.isPropertyAssignment(property) ? property.initializer : property.name;
+}
+
 function checkBcryptCost(call: CallExpression, context: SecurityRuleContext) {
   if (!fileMentions(context.sourceFile, bcryptModules)) return;
   const name = libraryFunction(call, context, bcryptModules);
   if (!name || !bcryptCostFunctions.has(name)) return;
   const costIndex = name === 'hash' || name === 'hashSync' ? 1 : 0;
-  const argument = call.arguments[costIndex];
+  const argument = costArgument(call.arguments[costIndex], context.checker);
   if (!argument) return;
   const cost = literalCost(argument, context.checker);
   if (cost === undefined || underTestEnvironmentBranch(call)) return;
