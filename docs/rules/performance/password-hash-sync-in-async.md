@@ -1,7 +1,7 @@
 ---
 id: password-hash-sync-in-async
 title: password-hash-sync-in-async
-description: "A synchronous bcrypt call blocks the event loop inside an async function."
+description: "A synchronous bcrypt or argon2 call blocks the event loop inside an async function."
 checker: performance
 group: "Source checks"
 impact: high
@@ -10,11 +10,13 @@ fixable: inline
 
 ## What it flags
 
-`hashSync`, `compareSync` or `genSaltSync` from bcrypt or bcryptjs in an async function blocks the event loop for the whole hash.
+`hashSync`, `compareSync`, `genSaltSync` or `verifySync` from `bcrypt`, `bcryptjs` or `@node-rs/bcrypt`, or `hashSync`, `hashRawSync` or `verifySync` from `@node-rs/argon2`, in an async function or request handler blocks the event loop for the whole hash. A sync helper called on a request path is reported too. The `argon2` package has no sync API.
+
+A sync bcrypt call reached through more than one helper is also reported; for `@node-rs/argon2` only the direct call and one helper are followed.
 
 ## How to review or fix
 
-Use the promise form.
+Use the promise form. The inline fix covers `bcrypt` and `bcryptjs`; rewrite `@node-rs` calls by hand.
 
 ## Configuration
 

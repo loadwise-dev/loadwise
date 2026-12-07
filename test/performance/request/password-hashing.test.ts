@@ -17,6 +17,13 @@ const files = {
   'node_modules/bcrypt/index.d.ts': bcryptTypes,
   'node_modules/bcryptjs/index.d.ts': bcryptTypes,
   'node_modules/lookalike/index.d.ts': bcryptTypes,
+  'node_modules/@node-rs/bcrypt/index.d.ts': `${bcryptTypes}
+  export function verifySync(password: string, hash: string): boolean;`,
+  'node_modules/@node-rs/argon2/index.d.ts': `
+  export function hashSync(password: string, options?: object): string;
+  export function verifySync(hashed: string, password: string, options?: object): boolean;
+  export function hash(password: string, options?: object): Promise<string>;
+  export function verify(hashed: string, password: string, options?: object): Promise<boolean>;`,
 };
 
 function findHashingFindings(source: string) {
@@ -93,6 +100,37 @@ async function fine(password: string, stored: string) {
   await bcrypt.compare(password, stored);
   await bcrypt.hash(password, 10);
   return other.compareSync(password, stored);
+}`);
+  assert.deepEqual(findings, []);
+});
+
+test('@node-rs/bcrypt and @node-rs/argon2 sync calls in async functions report with the async replacement', () => {
+  const findings = findHashingFindings(`import * as bcrypt from '@node-rs/bcrypt';
+import * as argon2 from '@node-rs/argon2';
+async function login(password: string, stored: string) {
+  const hashed = bcrypt.hashSync(password, 12);
+  const ok = bcrypt.verifySync(password, stored);
+  const digest = argon2.hashSync(password);
+  return [hashed, ok, digest, argon2.verifySync(stored, password)];
+}`);
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [4, 5, 6, 7],
+  );
+  assert.match(findings[1].message, /Use `await bcrypt\.verify\(password, hash\)`/);
+  assert.match(findings[2].message, /Use `await argon2\.hash\(password, options\)`/);
+  assert.match(findings[3].message, /Use `await argon2\.verify\(hash, password\)`/);
+});
+
+test('@node-rs startup hashing and async calls stay quiet', () => {
+  const findings = findHashingFindings(`import * as bcrypt from '@node-rs/bcrypt';
+import { hashSync, verify } from '@node-rs/argon2';
+export function seedAdmin(password: string) {
+  return [bcrypt.hashSync(password, 12), hashSync(password)];
+}
+async function login(password: string, stored: string) {
+  await bcrypt.hash(password, 12);
+  return verify(stored, password);
 }`);
   assert.deepEqual(findings, []);
 });

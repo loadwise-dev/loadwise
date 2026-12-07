@@ -25,7 +25,7 @@ const passwordWords = new Set(['pass', 'password', 'passwd', 'pwd']);
 const notPasswordWords = new Set(['token', 'reset', 'code', 'otp', 'salt', 'length', 'field', 'url', 'link', 'email']);
 const bcryptHashFunctions = new Set(['hash', 'hashSync']);
 const bcryptCostFunctions = new Set(['hash', 'hashSync', 'genSalt', 'genSaltSync']);
-const bcryptModules = ['bcrypt', 'bcryptjs'];
+const bcryptModules = ['bcrypt', 'bcryptjs', '@node-rs/bcrypt'];
 const defaultMinimumBcryptCost = 10;
 const bcryptCostRule = 'bcrypt-low-cost';
 const bcryptMinimums = new WeakMap<SecurityRuleContext, number | undefined>();
@@ -354,4 +354,4 @@ function checkBcryptCost(call: CallExpression, context: SecurityRuleContext) {
   );
 }
 
-export { checkWeakPasswordHash, checkBcryptCost };
+export { checkWeakPasswordHash, checkBcryptCost, containsPasswordName, literalCost, underTestEnvironmentBranch };

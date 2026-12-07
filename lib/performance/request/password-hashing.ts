@@ -7,13 +7,22 @@ import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../
 import { functionSummaries } from '../../shared/analysis/function-summaries.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 
-const BCRYPT_PACKAGES = ['bcrypt', 'bcryptjs', '@types/bcrypt', '@types/bcryptjs'];
-const BCRYPT_MODULES = new Set(['bcrypt', 'bcryptjs']);
+const BCRYPT_PACKAGES = ['bcrypt', 'bcryptjs', '@node-rs/bcrypt', '@types/bcrypt', '@types/bcryptjs'];
+const BCRYPT_MODULES = new Set(['bcrypt', 'bcryptjs', '@node-rs/bcrypt']);
+const ARGON2_PACKAGES = ['@node-rs/argon2'];
+const ARGON2_MODULES = new Set(ARGON2_PACKAGES);
 const CRYPTO_MODULES = new Set(['crypto', 'node:crypto']);
 const asyncReplacements = new Map([
   ['hashSync', 'await bcrypt.hash(password, rounds)'],
   ['compareSync', 'await bcrypt.compare(password, hash)'],
   ['genSaltSync', 'await bcrypt.genSalt(rounds)'],
+  ['verifySync', 'await bcrypt.verify(password, hash)'],
+]);
+// The argon2 package is async only; @node-rs/argon2 adds sync twins that take the same arguments.
+const argon2Replacements = new Map([
+  ['hashSync', 'await argon2.hash(password, options)'],
+  ['hashRawSync', 'await argon2.hashRaw(password, options)'],
+  ['verifySync', 'await argon2.verify(hash, password)'],
 ]);
 // node-fs.cjs reports these when they sit directly in async code; this module adds the one-hop
 // helper case.
@@ -26,7 +35,7 @@ const PASSWORD_HASH_KIND = 'password-hash';
 // A hash reached through this many project functions below the callee is reported by default;
 // deeper is contextual.
 const MAX_DEFAULT_HELPER_HOPS = 1;
-const SYNC_HASH_PATTERN = /\b(?:hashSync|compareSync|genSaltSync)\b/;
+const SYNC_HASH_PATTERN = /\b(?:hashSync|compareSync|genSaltSync|verifySync)\b/;
 const syncHashPresence = new WeakMap<ProgramAdapter, boolean>();
 
 function programHasSyncHash(program: ProgramAdapter): boolean {
@@ -77,17 +86,28 @@ function importedModule(callee: Expression, checker: CheckerAdapter): string | u
   return statement.moduleSpecifier.text;
 }
 
-function isBcryptCall(call: CallExpression, checker: CheckerAdapter) {
+// A call into one of `packages`: by the declaration's installed package, or by the import when the
+// package types are missing.
+function isPackageCall(
+  call: CallExpression,
+  checker: CheckerAdapter,
+  packages: readonly string[],
+  modules: ReadonlySet<string>,
+) {
   const declaration = checker.getResolvedSignature(call)?.declaration;
   if (!declaration) {
     const importedFrom = importedModule(call.expression, checker);
-    return importedFrom !== undefined && BCRYPT_MODULES.has(importedFrom);
+    return importedFrom !== undefined && modules.has(importedFrom);
   }
   const filename = normalizeSlashes(declaration.getSourceFile().fileName);
   const start = filename.lastIndexOf('/node_modules/');
   if (start < 0) return false;
   const withinModules = filename.slice(start + '/node_modules/'.length);
-  return BCRYPT_PACKAGES.some((name) => withinModules.startsWith(name + '/'));
+  return packages.some((name) => withinModules.startsWith(name + '/'));
+}
+
+function isBcryptCall(call: CallExpression, checker: CheckerAdapter) {
+  return isPackageCall(call, checker, BCRYPT_PACKAGES, BCRYPT_MODULES);
 }
 
 function calledName(callee: Expression): MemberName | undefined {
@@ -199,22 +219,38 @@ function reportThroughHelper(
   );
 }
 
-function checkBcryptCall(node: CallExpression, name: MemberName, context: PerformanceRuleContext) {
-  if (!isBcryptCall(node, context.checker)) return;
-  const label = receiverLabel(node.expression);
-  const template = asyncReplacements.get(name.text);
-  if (template === undefined) return;
-  const replacement = template.replace('bcrypt.', `${label}.`);
+function reportSyncHash(
+  node: CallExpression,
+  name: MemberName,
+  label: string,
+  hash: SyncHashAdvice,
+  context: PerformanceRuleContext,
+) {
   if (!runsOnRequestPath(node)) {
-    const hash: SyncHashAdvice = { cost: 'about 50–100 ms at cost 10', replacement };
     reportThroughHelper(node, name, 'password-hash-sync-in-async', hash, context);
     return;
   }
   context.report(
     name,
     'password-hash-sync-in-async',
-    `\`${label}.${name.text}\` blocks the event loop for the whole hash (about 50–100 ms at cost 10), stalling every other request. Use \`${replacement}\`.`,
+    `\`${label}.${name.text}\` blocks the event loop for the whole hash (${hash.cost}), stalling every other request. Use \`${hash.replacement}\`.`,
   );
+}
+
+function checkBcryptCall(node: CallExpression, name: MemberName, context: PerformanceRuleContext) {
+  if (!isBcryptCall(node, context.checker)) return;
+  const label = receiverLabel(node.expression);
+  const template = asyncReplacements.get(name.text);
+  if (template === undefined) return;
+  const replacement = template.replace('bcrypt.', `${label}.`);
+  reportSyncHash(node, name, label, { cost: 'about 50–100 ms at cost 10', replacement }, context);
+}
+
+function checkArgon2Call(node: CallExpression, name: MemberName, context: PerformanceRuleContext) {
+  const label = receiverLabel(node.expression, 'argon2');
+  const replacement = argon2Replacements.get(name.text)?.replace('argon2.', `${label}.`);
+  if (replacement === undefined) return;
+  reportSyncHash(node, name, label, { cost: 'tens of milliseconds at the default memory cost', replacement }, context);
 }
 
 function checkCryptoHashCall(node: CallExpression, name: MemberName, context: PerformanceRuleContext) {
@@ -252,7 +288,9 @@ function checkHashReachedThroughCallee(node: CallExpression, name: MemberName, c
 function checkPasswordHashing(node: CallExpression, context: PerformanceRuleContext) {
   const name = calledName(node.expression);
   if (!name) return;
-  if (asyncReplacements.has(name.text)) checkBcryptCall(node, name, context);
+  if (argon2Replacements.has(name.text) && isPackageCall(node, context.checker, ARGON2_PACKAGES, ARGON2_MODULES))
+    checkArgon2Call(node, name, context);
+  else if (asyncReplacements.has(name.text)) checkBcryptCall(node, name, context);
   else if (cryptoReplacements.has(name.text)) checkCryptoHashCall(node, name, context);
   else checkHashReachedThroughCallee(node, name, context);
 }
