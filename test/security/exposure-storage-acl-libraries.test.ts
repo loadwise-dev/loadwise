@@ -213,3 +213,28 @@ test('unchanged policies, earlier spreads and conditional Denys still report', (
   ].join('\n');
   assert.equal(defaultCount(source), 4);
 });
+
+test('a Deny whose NotAction excludes the allowed read does not hide it', () => {
+  const source = [
+    s3Header,
+    "const statements = [{ Effect: 'Allow', Principal: '*', Action: 's3:GetObject' }, { Effect: 'Deny', Principal: '*', NotAction: 's3:GetObject' }];",
+    "s3.send(new PutBucketPolicyCommand({ Bucket: 'b', Policy: JSON.stringify({ Statement: statements }) }));",
+    "const denyAllButList = [{ Effect: 'Allow', Principal: '*', Action: 's3:GetObject' }, { Effect: 'Deny', Principal: '*', NotAction: 's3:ListBucket' }];",
+    "s3.send(new PutBucketPolicyCommand({ Bucket: 'b', Policy: JSON.stringify({ Statement: denyAllButList }) }));",
+  ].join('\n');
+  assert.equal(defaultCount(source), 1);
+});
+
+test('read-only grants on asset buckets and containers are contextual through member chains', () => {
+  const source = [
+    "import { Storage } from '@google-cloud/storage';",
+    "import { BlobServiceClient } from '@azure/storage-blob';",
+    "const assets = new Storage().bucket('assets');",
+    "assets.iam.setPolicy({ bindings: [{ role: 'roles/storage.objectViewer', members: ['allUsers'] }] });",
+    "const images = BlobServiceClient.fromConnectionString('').getContainerClient('static');",
+    "images.create({ access: 'container' });",
+  ].join('\n');
+  const findings = findingsOf(ruleId, source, stubs);
+  assert.equal(findings.length, 2);
+  assert.ok(findings.every((finding) => finding.contextualReason));
+});

@@ -115,8 +115,11 @@ function locationText(call: Call, context: SecurityRuleContext) {
   const receiver = stripExpression(receiverOf(call));
   if (receiver) {
     parts.push(receiver.getText());
-    const root = ts.isIdentifier(receiver) ? initializerOf(receiver, context.checker) : undefined;
-    if (root) parts.push(root.getText());
+    // `bucket.iam.setPolicy()`: the bucket name sits in the initializer of the chain's root.
+    let root: Expression = receiver;
+    while (ts.isPropertyAccessExpression(root) || ts.isCallExpression(root)) root = stripExpression(root.expression);
+    const created = ts.isIdentifier(root) ? initializerOf(root, context.checker) : undefined;
+    if (created) parts.push(created.getText());
   }
   for (const argument of call.arguments ?? []) {
     const value = unwrap(argument);
@@ -312,8 +315,11 @@ function deniesEveryone(statement: { [key: string]: StaticValue }, action: strin
   if (statement.Effect !== 'Deny' || 'Condition' in statement) return false;
   const reachesEveryone =
     'NotPrincipal' in statement || statement.Principal === undefined || grantsEveryone(statement.Principal);
+  // NotAction denies every action except the literal patterns it lists.
   const coversAction =
-    'NotAction' in statement || listOf(statement.Action).some((pattern) => matchesAction(pattern, action));
+    'NotAction' in statement
+      ? !listOf(statement.NotAction).some((pattern) => typeof pattern === 'string' && matchesAction(pattern, action))
+      : listOf(statement.Action).some((pattern) => matchesAction(pattern, action));
   return reachesEveryone && coversAction;
 }
 
@@ -400,16 +406,14 @@ function checkGcs(call: CallExpression, name: string, context: SecurityRuleConte
 function checkAzure(call: CallExpression, name: string, context: SecurityRuleContext) {
   if (name === 'setAccessPolicy') {
     const access = literalText(call.arguments[0]);
-    if (access !== undefined && azurePublicAccess.has(access))
-      report(call.arguments[0], call, access === 'blob' ? 'read' : 'write', context);
+    if (access !== undefined && azurePublicAccess.has(access)) report(call.arguments[0], call, 'read', context);
     return;
   }
   const optionsIndex = name === 'createContainer' ? 1 : 0;
   const options = optionsLiteral(call.arguments[optionsIndex], context);
   const access = options && optionProperty(options, 'access');
   const value = literalText(access?.value);
-  if (access && value !== undefined && azurePublicAccess.has(value))
-    report(access.property, call, value === 'blob' ? 'read' : 'write', context);
+  if (access && value !== undefined && azurePublicAccess.has(value)) report(access.property, call, 'read', context);
 }
 
 function checkMinio(call: CallExpression, name: string, context: SecurityRuleContext) {

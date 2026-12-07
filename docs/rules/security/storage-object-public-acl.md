@@ -10,11 +10,11 @@ fixable: manual
 
 ## What it flags
 
-A storage call makes a bucket or its objects readable by everyone:
+A storage call makes a bucket or its objects readable by everyone, or turns off a guardrail that blocks public access:
 
-- **S3** (`@aws-sdk/client-s3`, `aws-sdk`): an upload, `PutObjectAcl`, `PutBucketAcl` or `CreateBucket` with a public `ACL`; a `PutBucketPolicy` whose literal policy allows Principal `*` to read or write objects without a `Condition`; `PutPublicAccessBlock` with all four flags `false`, or `DeletePublicAccessBlock`.
+- **S3** (`@aws-sdk/client-s3`, `aws-sdk`): an upload, `PutObjectAcl`, `PutBucketAcl` or `CreateBucket` with a public `ACL`; a `PutBucketPolicy` whose literal policy allows Principal `*` to read or write objects without a `Condition`; turning off S3 Block Public Access (`PutPublicAccessBlock` with all four flags `false`, or `DeletePublicAccessBlock`), which grants nothing itself but lets public ACLs and policies take effect.
 - **Google Cloud Storage** (`@google-cloud/storage`): an upload with `predefinedAcl: 'publicRead'` or `public: true`; `file.makePublic()` or `bucket.makePublic()`; `acl.add` for `allUsers` or `allAuthenticatedUsers`; `acl.readers.addAllUsers()`; an `iam.setPolicy` binding that lists `allUsers` or `allAuthenticatedUsers`.
-- **Azure Blob Storage** (`@azure/storage-blob`): `create`, `createIfNotExists` or `createContainer` with `access: 'blob'` or `'container'`, and `setAccessPolicy('blob' | 'container')`.
+- **Azure Blob Storage** (`@azure/storage-blob`): `create`, `createIfNotExists` or `createContainer` with `access: 'blob'` or `'container'`, and `setAccessPolicy('blob' | 'container')`. `blob` lets anyone read blobs by URL; `container` also lets anyone list them. Neither grants writes.
 - **MinIO** (`minio`): `setBucketPolicy` with a public policy, and `putObject` or `fPutObject` metadata with a public `x-amz-acl`.
 
 Bucket, policy and container calls are reported only when the receiver or command comes from the library's import or type, so a look-alike `makePublic()` or `create({ access })` on another object stays quiet. Policies built at run time, or with a `Condition`, are not judged.
@@ -23,7 +23,7 @@ Not covered: S3 `GrantRead` or `GrantFullControl` to the AllUsers group URI (rar
 
 ## How to review or fix
 
-Keep objects private and hand out short-lived presigned URLs. Read-only access to keys, buckets or containers named like public assets is contextual; public write access (a read-write ACL, a policy or IAM role that allows writes, Azure `container` access that also lists blobs) never is.
+Keep objects private and hand out short-lived presigned URLs. Read-only access to keys, buckets or containers named like public assets is contextual; public write access (a read-write ACL, or a policy or IAM role that allows writes) never is.
 
 ## Configuration
 
