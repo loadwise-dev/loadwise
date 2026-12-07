@@ -382,11 +382,22 @@
       ]
     },
     "http-call-without-timeout": {
-      "expect": ["detection-backend-http/catalog.ts:41", "detection-backend-http/catalog.ts:46"],
+      "expect": [
+        "detection-backend-http/catalog.ts:41",
+        "detection-backend-http/catalog.ts:46",
+        "detection-backend-http/clients.ts:17",
+        "detection-backend-http/clients.ts:27",
+        "detection-backend-http/clients.ts:37",
+        "detection-backend-http/clients.ts:9"
+      ],
       "clean": [
         "detection-backend-http/catalog.ts:51",
         "detection-backend-http/catalog.ts:56",
-        "detection-backend-http/catalog.ts:61"
+        "detection-backend-http/catalog.ts:61",
+        "detection-backend-http/clients.ts:13",
+        "detection-backend-http/clients.ts:22",
+        "detection-backend-http/clients.ts:32",
+        "detection-backend-http/clients.ts:42"
       ]
     },
     "interval-not-cleared": {
@@ -402,8 +413,26 @@
       "clean": ["detection-collections/reports.ts:50", "detection-collections/reports.ts:55"]
     },
     "jwt-verify-without-algorithms": {
-      "expect": ["detection-sec-auth/sessions.ts:11", "detection-sec-auth/sessions.ts:29"],
-      "clean": ["detection-sec-auth/sessions.ts:17", "detection-sec-auth/sessions.ts:24"]
+      "expect": [
+        "detection-sec-auth/sessions.ts:11",
+        "detection-sec-auth/sessions.ts:29",
+        "detection-sec-auth/strategies.ts:11"
+      ],
+      "clean": [
+        "detection-sec-auth/sessions.ts:17",
+        "detection-sec-auth/sessions.ts:24",
+        "detection-sec-auth/strategies.ts:13"
+      ]
+    },
+    "list-query-overfetch": {
+      "expect": [
+        "detection-backend-sequelize-mongoose/articles.ts:19",
+        "detection-backend-sequelize-mongoose/uploads.ts:9"
+      ],
+      "clean": [
+        "detection-backend-sequelize-mongoose/articles.ts:23",
+        "detection-backend-sequelize-mongoose/uploads.ts:13"
+      ]
     },
     "long-parameter-list": {
       "expect": ["detection-maint-quality/src/admin/users.ts:45", "detection-maint-quality/src/admin/users.ts:6"],
@@ -697,6 +726,14 @@
         "detection-rel-react/status.ts:71",
         "detection-rel-react/status.ts:86"
       ]
+    },
+    "template-autoescape-disabled": {
+      "expect": ["detection-sec-web/templates.ts:8", "detection-sec-web/templates.ts:9"],
+      "clean": ["detection-sec-web/templates.ts:10", "detection-sec-web/templates.ts:7"]
+    },
+    "template-injection": {
+      "expect": ["detection-sec-web/templates.ts:13", "detection-sec-web/templates.ts:19"],
+      "clean": ["detection-sec-web/templates.ts:14", "detection-sec-web/templates.ts:20"]
     },
     "then-chain-in-async": {
       "expect": [
