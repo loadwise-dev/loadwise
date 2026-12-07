@@ -11,6 +11,8 @@ import {
   lastSegment,
   nameWords,
   functionName,
+  findProperty,
+  hasSpread,
 } from './shared.js';
 import { isProjectSource, returnedExpressions } from '../taint/summaries.js';
 import { bodyOf } from '../declarations.js';
@@ -25,7 +27,7 @@ const passwordWords = new Set(['pass', 'password', 'passwd', 'pwd']);
 const notPasswordWords = new Set(['token', 'reset', 'code', 'otp', 'salt', 'length', 'field', 'url', 'link', 'email']);
 const bcryptHashFunctions = new Set(['hash', 'hashSync']);
 const bcryptCostFunctions = new Set(['hash', 'hashSync', 'genSalt', 'genSaltSync']);
-const bcryptModules = ['bcrypt', 'bcryptjs'];
+const bcryptModules = ['bcrypt', 'bcryptjs', '@node-rs/bcrypt'];
 const defaultMinimumBcryptCost = 10;
 const bcryptCostRule = 'bcrypt-low-cost';
 const bcryptMinimums = new WeakMap<SecurityRuleContext, number | undefined>();
@@ -304,9 +306,27 @@ function literalCost(expression: Expression, checker: CheckerAdapter, seen = new
   const node = resolveConstant(expression, checker);
   if (ts.isNumericLiteral(node)) return Number(node.text);
   if (!ts.isConditionalExpression(node)) return;
-  const condition = node.condition.getText();
-  if (/===?\s*['"]test['"]/.test(condition)) return literalCost(node.whenFalse, checker, seen);
-  if (/!==?\s*['"]test['"]/.test(condition)) return literalCost(node.whenTrue, checker, seen);
+  const comparison = testEnvironmentComparison(node.condition);
+  if (comparison === 'equal') return literalCost(node.whenFalse, checker, seen);
+  if (comparison === 'notEqual') return literalCost(node.whenTrue, checker, seen);
+}
+
+// Whether a condition is exactly `<value> === 'test'` or `<value> !== 'test'` (or their loose
+// forms). A compound condition such as `env === 'test' || flag` does not settle which branch
+// production takes.
+function testEnvironmentComparison(condition: Expression): 'equal' | 'notEqual' | undefined {
+  const node = ts.skipOuterExpressions(condition);
+  if (!ts.isBinaryExpression(node)) return;
+  const isTestLiteral = (side: Expression) => {
+    const value = ts.skipOuterExpressions(side);
+    return ts.isStringLiteralLike(value) && value.text === 'test';
+  };
+  if (!isTestLiteral(node.left) && !isTestLiteral(node.right)) return;
+  const operator = node.operatorToken.kind;
+  if (operator === ts.SyntaxKind.EqualsEqualsEqualsToken || operator === ts.SyntaxKind.EqualsEqualsToken)
+    return 'equal';
+  if (operator === ts.SyntaxKind.ExclamationEqualsEqualsToken || operator === ts.SyntaxKind.ExclamationEqualsToken)
+    return 'notEqual';
 }
 
 function underTestEnvironmentBranch(node: Node) {
@@ -332,12 +352,21 @@ function configuredBcryptMinimum(context: SecurityRuleContext): number | undefin
   return bcryptMinimums.get(context);
 }
 
+// The cost a bcrypt call receives: the positional number, or `{ cost }` in @node-rs/bcrypt 2.
+function costArgument(argument: Expression | undefined, checker: CheckerAdapter): Expression | undefined {
+  const options = argument && resolveConstant(argument, checker);
+  if (!options || !ts.isObjectLiteralExpression(options)) return argument;
+  const property = hasSpread(options) ? undefined : findProperty(options, 'cost');
+  if (!property) return;
+  return ts.isPropertyAssignment(property) ? property.initializer : property.name;
+}
+
 function checkBcryptCost(call: CallExpression, context: SecurityRuleContext) {
   if (!fileMentions(context.sourceFile, bcryptModules)) return;
   const name = libraryFunction(call, context, bcryptModules);
   if (!name || !bcryptCostFunctions.has(name)) return;
   const costIndex = name === 'hash' || name === 'hashSync' ? 1 : 0;
-  const argument = call.arguments[costIndex];
+  const argument = costArgument(call.arguments[costIndex], context.checker);
   if (!argument) return;
   const cost = literalCost(argument, context.checker);
   if (cost === undefined || underTestEnvironmentBranch(call)) return;
@@ -354,4 +383,4 @@ function checkBcryptCost(call: CallExpression, context: SecurityRuleContext) {
   );
 }
 
-export { checkWeakPasswordHash, checkBcryptCost };
+export { checkWeakPasswordHash, checkBcryptCost, containsPasswordName, literalCost, underTestEnvironmentBranch };
