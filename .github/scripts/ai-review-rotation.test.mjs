@@ -283,6 +283,8 @@ function simulate({
   extraReviews = [],
   failingReads = false,
   author = { login: 'author', type: 'User' },
+  failingDeletes = false,
+  failingMinimize = false,
 }) {
   let clock = START;
   let pullCalls = 0;
@@ -292,6 +294,9 @@ function simulate({
   const record = (kind) => writes.push({ kind, head: headAt(clock, pullCalls) });
   const labels = new Set();
   const comments = [...existing];
+  const deleted = [];
+  const minimized = [];
+  const logs = [];
   let nextId = 100;
   const evidenceNow = () => {
     const evidence = emptyEvidence();
@@ -354,9 +359,15 @@ function simulate({
     listCheckRuns: async () => evidenceNow().checkRuns,
     createComment: async (_number, body) => {
       record('createComment');
-      const comment = { id: (nextId += 1), body, user: { login: 'github-actions[bot]' } };
+      nextId += 1;
+      const comment = { id: nextId, node_id: `IC_${nextId}`, body, user: { login: 'github-actions[bot]' } };
       comments.push(comment);
       return comment;
+    },
+    minimizeComment: async (nodeId) => {
+      record('minimizeComment');
+      if (failingMinimize) throw new Error('GraphQL failed: Resource not accessible by integration');
+      minimized.push(nodeId);
     },
     updateComment: async (id, body) => {
       record('updateComment');
@@ -375,6 +386,23 @@ function simulate({
     createComment: async (_number, body) => {
       record('trigger');
       stampTrigger(REVIEWERS.find((candidate) => candidate.trigger.body === body).id);
+      nextId += 1;
+      const comment = { id: nextId, body, user: { login: 'trigger-user' } };
+      comments.push(comment);
+      return comment;
+    },
+    deleteComment: async (id) => {
+      record('deleteComment');
+      if (failingDeletes) {
+        const error = new Error(`DELETE /issues/comments/${id} failed with 403`);
+        error.status = 403;
+        throw error;
+      }
+      comments.splice(
+        comments.findIndex((comment) => comment.id === id),
+        1,
+      );
+      deleted.push(id);
     },
     addLabel: async (_number, label) => {
       record('trigger');
@@ -396,8 +424,19 @@ function simulate({
       sleep: async (milliseconds) => {
         clock += milliseconds;
       },
+      log: (message) => logs.push(message),
     });
-  return { run, requested, labels, comments, writes, minutes: () => (clock - START) / 60_000 };
+  return {
+    run,
+    requested,
+    labels,
+    comments,
+    writes,
+    deleted,
+    minimized,
+    logs,
+    minutes: () => (clock - START) / 60_000,
+  };
 }
 
 const succeeds = (id) => (minutes) => {
@@ -896,6 +935,82 @@ ${qodoCommitLink(SHA)}`,
   assert.equal(state.status, 'reviewed');
   assert.equal(state.reviewedBy, 'qodo');
   assert.deepEqual(world.requested, []);
+});
+
+// PR 1202 asks cubic, the reviewer triggered by a comment, first.
+const triggerComments = (world) => world.comments.filter((comment) => comment.user.login === 'trigger-user');
+
+test("cubic's request comment is deleted once its review is in", async () => {
+  const world = simulate({ prNumber: 1202, behaviours: { cubic: succeeds('cubic') } });
+  const state = await world.run();
+  assert.equal(state.reviewedBy, 'cubic');
+  assert.equal(world.deleted.length, 1);
+  assert.deepEqual(triggerComments(world), []);
+  assert.equal(state.attempts[0].triggerCommentId, undefined);
+  assert.equal(parseState(world.comments[0].body).attempts[0].triggerCommentId, undefined);
+});
+
+test("cubic's request comment is deleted when it fails or times out and the next reviewer is asked", async () => {
+  for (const cubic of [rateLimited('cubic'), silent()]) {
+    const world = simulate({ prNumber: 1202, behaviours: { cubic, sourcery: succeeds('sourcery') } });
+    const state = await world.run();
+    assert.deepEqual(
+      state.attempts.map((attempt) => attempt.id),
+      ['cubic', 'sourcery'],
+    );
+    assert.equal(state.reviewedBy, 'sourcery');
+    assert.equal(world.deleted.length, 1);
+    assert.deepEqual(triggerComments(world), []);
+  }
+});
+
+test('a request comment that cannot be deleted is logged and the rotation carries on', async () => {
+  const world = simulate({
+    prNumber: 1202,
+    behaviours: { cubic: rateLimited('cubic'), sourcery: succeeds('sourcery') },
+    failingDeletes: true,
+  });
+  const state = await world.run();
+  assert.equal(state.reviewedBy, 'sourcery');
+  assert.equal(exitCodeFor(state), 0);
+  assert.equal(triggerComments(world).length, 1);
+  assert.ok(world.logs.some((message) => /Deleting the request comment for cubic failed: .*403/.test(message)));
+});
+
+test('a request comment left by a superseded run is deleted by the next commit', async () => {
+  const running = {
+    sha: SHA,
+    startedAt: isoAfter(-5 * 60_000),
+    status: 'running',
+    attempts: [{ id: 'cubic', since: isoAfter(-5 * 60_000), triggered: true, triggerCommentId: 55 }],
+  };
+  const world = simulate({
+    prNumber: 1202,
+    behaviours: { cubic: succeeds('cubic') },
+    headAt: () => NEXT_SHA,
+    existing: [
+      { id: 7, node_id: 'IC_7', body: renderState(running), user: { login: 'github-actions[bot]' } },
+      { id: 55, body: '@cubic-dev-ai review this PR', user: { login: 'trigger-user' } },
+    ],
+  });
+  const state = await world.run({ headSha: NEXT_SHA });
+  assert.equal(state.reviewedBy, 'cubic');
+  assert.ok(world.deleted.includes(55));
+  assert.deepEqual(triggerComments(world), []);
+});
+
+test('the finished status comment is collapsed, best effort', async () => {
+  const world = simulate({ prNumber: 1201, behaviours: { qodo: succeeds('qodo') } });
+  await world.run();
+  assert.deepEqual(world.minimized, [world.comments[0].node_id]);
+
+  const failing = simulate({ prNumber: 1201, behaviours: { qodo: succeeds('qodo') }, failingMinimize: true });
+  const state = await failing.run();
+  assert.equal(state.status, 'reviewed');
+  assert.equal(exitCodeFor(state), 0);
+  assert.ok(failing.logs.some((message) => /Collapsing the status comment failed/.test(message)));
+  // The hidden state stays readable for the merge gate and the next rotation.
+  assert.equal(parseState(failing.comments[0].body).reviewedBy, 'qodo');
 });
 
 test('a running state with no attempt yet still renders', () => {

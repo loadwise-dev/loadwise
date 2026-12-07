@@ -244,9 +244,10 @@ export function renderState(state, reviewers = REVIEWERS) {
 }
 
 export function createClient({ token, repository, fetchImplementation = fetch }) {
-  const base = `https://api.github.com/repos/${repository}`;
-  async function request(method, path, body) {
-    const response = await fetchImplementation(`${base}${path}`, {
+  const api = 'https://api.github.com';
+  const base = `${api}/repos/${repository}`;
+  async function send(method, url, body) {
+    const response = await fetchImplementation(url, {
       method,
       headers: {
         authorization: `Bearer ${token}`,
@@ -257,11 +258,17 @@ export function createClient({ token, repository, fetchImplementation = fetch })
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!response.ok) {
-      const error = new Error(`${method} ${path} failed with ${response.status}`);
+      const error = new Error(`${method} ${url.replace(base, '')} failed with ${response.status}`);
       error.status = response.status;
       throw error;
     }
     return response.status === 204 ? undefined : response.json();
+  }
+  const request = (method, path, body) => send(method, `${base}${path}`, body);
+  async function graphql(query, variables) {
+    const payload = await send('POST', `${api}/graphql`, { query, variables });
+    if (payload.errors?.length) throw new Error(`GraphQL failed: ${payload.errors[0].message}`);
+    return payload.data;
   }
   async function paginate(path, pick = (page) => page) {
     const items = [];
@@ -279,6 +286,13 @@ export function createClient({ token, repository, fetchImplementation = fetch })
     listCheckRuns: (sha) => paginate(`/commits/${sha}/check-runs`, (page) => page.check_runs),
     createComment: (number, body) => request('POST', `/issues/${number}/comments`, { body }),
     updateComment: (commentId, body) => request('PATCH', `/issues/comments/${commentId}`, { body }),
+    deleteComment: (commentId) => request('DELETE', `/issues/comments/${commentId}`),
+    // Collapses the comment in the PR timeline; its body stays readable through the API.
+    minimizeComment: (nodeId) =>
+      graphql(
+        'mutation($subjectId: ID!) { minimizeComment(input: { subjectId: $subjectId, classifier: OUTDATED }) { clientMutationId } }',
+        { subjectId: nodeId },
+      ),
     addLabel: (number, label) => request('POST', `/issues/${number}/labels`, { labels: [label] }),
     async removeLabel(number, label) {
       try {
@@ -292,10 +306,10 @@ export function createClient({ token, repository, fetchImplementation = fetch })
 
 class SupersededError extends Error {}
 
+/** Asks a reviewer; for a comment trigger, returns the id of the posted comment. */
 async function trigger(triggerClient, number, reviewer) {
   if (reviewer.trigger.kind === 'comment') {
-    await triggerClient.createComment(number, reviewer.trigger.body);
-    return;
+    return (await triggerClient.createComment(number, reviewer.trigger.body))?.id;
   }
   // Remove first so a leftover label still produces a fresh "labeled" event.
   await triggerClient.removeLabel(number, reviewer.trigger.label);
@@ -308,8 +322,8 @@ async function trigger(triggerClient, number, reviewer) {
  * commit starts a new rotation, and a run for a commit that is no longer the PR head returns "superseded" without
  * writing anything. A run for a commit already handled returns "duplicate", unless `retry` re-asks a deferred or
  * exhausted one.
- * `client` reads and keeps the state comment; `triggerClient` adds labels and comments (the token that triggers
- * reviewers, see CONTRIBUTING.md). `now` and `sleep` are injectable for tests.
+ * `client` reads and keeps the state comment; `triggerClient` adds labels and posts and deletes request comments (the
+ * token that triggers reviewers, see CONTRIBUTING.md). `now` and `sleep` are injectable for tests.
  */
 export async function runRotation({
   client,
@@ -340,6 +354,20 @@ export async function runRotation({
     await headPull();
     await triggerClient.removeLabel(prNumber, reviewer.trigger.label);
   }
+  // Called once an attempt has settled: the reviewer has already read its request, and no verdict reads the request
+  // comment, so deleting it only removes timeline noise. A failed delete is logged, never fatal.
+  async function releaseAttempt(attempt) {
+    const reviewer = reviewerOf(attempt);
+    await releaseLabel(reviewer);
+    if (!attempt?.triggerCommentId) return;
+    await headPull();
+    try {
+      await triggerClient.deleteComment(attempt.triggerCommentId);
+    } catch (error) {
+      log(`Deleting the request comment for ${reviewer.name} failed: ${error.message}`);
+    }
+    delete attempt.triggerCommentId;
+  }
 
   async function rotate() {
     await headPull();
@@ -348,7 +376,6 @@ export async function runRotation({
       (comment) => comment.user?.login === GITHUB_ACTIONS_LOGIN && comment.body?.includes(MARKER_PREFIX),
     );
     const stored = stateComment ? parseState(stateComment.body) : undefined;
-    const commentId = stateComment?.id;
     // A rotation for this commit that began longer ago than the budget (a PR flipped back to draft and made ready
     // much later, say) would only be marked deferred on resume; it starts again instead, still counting a review
     // completed since the old start that a stopped run did not record.
@@ -357,7 +384,7 @@ export async function runRotation({
       stored.status === 'running' &&
       now() >= Date.parse(stored.startedAt) + totalBudgetMinutes * 60_000;
     if (stored?.sha === headSha && !staleRunning) {
-      if (stored.status === 'running') return drive(stored, commentId);
+      if (stored.status === 'running') return drive(stored, stateComment);
       if (!retry || stored.status === 'reviewed') return { status: 'duplicate', sha: headSha, handled: stored.status };
     }
     if (!retry) {
@@ -366,8 +393,8 @@ export async function runRotation({
       await headPull();
     }
     if (stored?.status === 'running') {
-      // A cancelled run can leave its label behind; it would fire on an unrelated label event.
-      await releaseLabel(reviewerOf(stored.attempts.find((attempt) => !attempt.outcome)));
+      // A cancelled run can leave its label behind (it would fire on an unrelated label event) or its request comment.
+      await releaseAttempt(stored.attempts.find((attempt) => !attempt.outcome));
     }
     return drive(
       {
@@ -378,22 +405,29 @@ export async function runRotation({
         askLast: carriedAskLast(stored),
         ...(staleRunning ? { evidenceSince: stored.evidenceSince ?? stored.startedAt } : {}),
       },
-      commentId,
+      stateComment,
     );
   }
 
-  async function drive(initialState, initialCommentId) {
+  // The PR keeps one state comment, edited in place for each new head commit.
+  async function drive(initialState, initialComment) {
     let state = initialState;
-    let commentId = initialCommentId;
+    let comment = initialComment;
     async function save() {
       const body = renderState(state, reviewers);
       await headPull();
-      if (commentId) await client.updateComment(commentId, body);
-      else commentId = (await client.createComment(prNumber, body)).id;
+      if (comment) await client.updateComment(comment.id, body);
+      else comment = await client.createComment(prNumber, body);
     }
     async function finish(status, reviewedBy) {
       state = { ...state, status, ...(reviewedBy ? { reviewedBy } : {}) };
       await save();
+      // Collapsed so the finished status does not take up the timeline; the job summary repeats it.
+      try {
+        await client.minimizeComment(comment.node_id);
+      } catch (error) {
+        log(`Collapsing the status comment failed: ${error.message}`);
+      }
       return state;
     }
     // Deferred when every reviewer was limited or silent; exhausted (a workflow fault) when one could not be asked.
@@ -430,7 +464,7 @@ export async function runRotation({
       if (finished) {
         if (current) {
           current.outcome = 'superseded';
-          await releaseLabel(currentReviewer);
+          await releaseAttempt(current);
         }
         return finish('reviewed', finished.id);
       }
@@ -443,7 +477,7 @@ export async function runRotation({
         const timedOut = now() >= Date.parse(current.since) + CLOCK_SLACK_MS + reviewer.timeoutMinutes * 60_000;
         if (verdict === 'success') {
           current.outcome = 'success';
-          await releaseLabel(reviewer);
+          await releaseAttempt(current);
           return finish('reviewed', reviewer.id);
         }
         if (verdict === 'pending' && !timedOut && now() < deadline) {
@@ -452,7 +486,7 @@ export async function runRotation({
         }
         current.outcome = verdict === 'failed' ? 'failed' : 'timeout';
         log(`${reviewer.name} ${current.outcome}.`);
-        await releaseLabel(reviewer);
+        await releaseAttempt(current);
         await save();
       }
 
@@ -467,8 +501,9 @@ export async function runRotation({
       await save();
       log(`Asking ${next.name}.`);
       await headPull();
+      let triggerCommentId;
       try {
-        await trigger(triggerClient, prNumber, next);
+        triggerCommentId = await trigger(triggerClient, prNumber, next);
       } catch (error) {
         // The request is known not to have gone out, so the next pass asks the next reviewer without waiting.
         log(`Asking ${next.name} failed: ${error.message}`);
@@ -478,6 +513,8 @@ export async function runRotation({
         continue;
       }
       attempt.triggered = true;
+      // Kept in the state so whichever run settles the attempt can delete the comment.
+      if (triggerCommentId) attempt.triggerCommentId = triggerCommentId;
       await save();
     }
   }
