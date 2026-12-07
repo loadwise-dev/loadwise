@@ -71,7 +71,7 @@ test('child-process-without-error-listener accepts handled, handed-off and callb
 
 test('child-process-without-error-listener ignores a local spawn and other modules', () => {
   assert.deepEqual(childProcessRules("function spawn(name: string) {}\nspawn('ls');"), []);
-  assert.deepEqual(childProcessRules("import { spawn } from 'cross-spawn';\nspawn('ls');"), []);
+  assert.deepEqual(childProcessRules("import { spawn } from 'spawn-wrapper';\nspawn('ls');"), []);
 });
 
 test('error-rethrown-without-cause reports a new error that drops the caught one', () => {
