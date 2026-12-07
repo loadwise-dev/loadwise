@@ -291,7 +291,13 @@ test('a direct alias of a reducer function keeps it default, while a call result
       "const pages = optionKeys({}, ['include']);",
       'const continued = optionKeys',
       "  ({}, ['fields']);",
-      'export { pages, continued };',
+      'const isFunction = optionKeys',
+      '  instanceof Function;',
+      'const hasKey = optionKeys',
+      '  in {};',
+      'const ratio = optionKeys',
+      '  / 2;',
+      'export { pages, continued, isFunction, hasKey, ratio };',
     ].join('\n'),
   };
   assert.deepEqual(reducerContexts(source, callers), [[2, true]]);

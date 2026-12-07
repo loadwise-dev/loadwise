@@ -439,10 +439,10 @@ function mayBeRenamed(declaration: NamedFunctionDeclaration, program: ProgramAda
       `(?:\\.\\s*${escaped}|\\[\\s*['"\`]${escaped}['"\`]\\s*\\])(?![\\w$]|\\s*\\()|` +
       // A direct alias, typed or after other declarators: the whole initializer is the bare name, not a
       // call or a member access. A trailing comment may follow, and a next line that starts with `(`, `.`
-      // or an operator continues the expression instead of ending it.
+      // or an operator (`/` outside a comment, `in`, `instanceof`) continues the expression instead.
       `(?:const|let|var)\\s+(?:[A-Za-z_$][\\w$]*\\s*=[^;,\\n]*,\\s*)*(?!${escaped}\\s*[:=])[A-Za-z_$][\\w$]*` +
       `(?:\\s*:(?:[^=;]|=>)*)?\\s*=\\s*${escaped}[ \\t]*(?:\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/[ \\t]*)?` +
-      `(?:[;,]|\\r?\\n(?![ \\t\\r\\n]*[(.[\`?+\\-*%&|^<>=])|$)|` +
+      `(?:[;,]|\\r?\\n(?![ \\t\\r\\n]*(?:[(.[\`?+\\-*%&|^<>=]|\\/(?![/*])|(?:instanceof|in)(?![\\w$])))|$)|` +
       `exports\\.[A-Za-z_$][\\w$]*\\s*=\\s*${escaped}(?![\\w$])|` +
       `module\\.exports\\s*=\\s*\\{[^}]*:\\s*${escaped}(?![\\w$])`,
   );

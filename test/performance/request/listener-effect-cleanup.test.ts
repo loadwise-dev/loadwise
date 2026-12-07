@@ -592,10 +592,13 @@ test('listener leak keeps fresh-node findings when a throw can skip the destroy 
 
 test('listener leak keeps ref-alias findings when a compound assignment can swap the ref', () => {
   const writes = [
-    'scrollerRef.value &&=',
-    'scrollerRef.value ||=',
-    'scrollerRef.value ??=',
-    "scrollerRef['value'] &&=",
+    'scrollerRef.value &&= other',
+    'scrollerRef.value ||= other',
+    'scrollerRef.value ??= other',
+    "scrollerRef['value'] &&= other",
+    '[scrollerRef.value] = [other]',
+    '({ element: scrollerRef.value } = { element: other })',
+    'const refAlias = scrollerRef; refAlias.value &&= other',
   ];
   const swapping = writes.map(
     (write, index) => `
@@ -607,7 +610,7 @@ test('listener leak keeps ref-alias findings when a compound assignment can swap
         scroller.addEventListener('scroll', onScroll); // report
       });
       const swap = () => {
-        ${write} other;
+        ${write};
       };
       onBeforeUnmount(() => {
         if (scrollerRef.value && onScroll) {

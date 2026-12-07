@@ -7,6 +7,7 @@ import type {
   CallExpression,
   ElementAccessExpression,
   Expression,
+  Identifier,
   Node,
   PropertyAccessExpression,
 } from 'typescript';
@@ -269,12 +270,44 @@ function sameRefTarget(write: Expression, target: Expression, checker: CheckerAd
 }
 
 function isRefWrite(node: Node, target: Expression, checker: CheckerAdapter): node is BinaryExpression {
-  return (
-    ts.isBinaryExpression(node) &&
-    node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-    node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
-    sameRefTarget(node.left, target, checker)
-  );
+  if (
+    !ts.isBinaryExpression(node) ||
+    node.operatorToken.kind < ts.SyntaxKind.FirstAssignment ||
+    node.operatorToken.kind > ts.SyntaxKind.LastAssignment
+  ) {
+    return false;
+  }
+  const left = ts.skipOuterExpressions(node.left);
+  // A destructuring target such as `[ref.value] = [other]` writes the ref too.
+  if (ts.isArrayLiteralExpression(left) || ts.isObjectLiteralExpression(left)) {
+    return containsMatchingNode(
+      left,
+      (inner) =>
+        (ts.isPropertyAccessExpression(inner) || ts.isElementAccessExpression(inner)) &&
+        sameRefTarget(inner, target, checker),
+    );
+  }
+  return sameRefTarget(left, target, checker);
+}
+
+function refRoot(target: Expression): Identifier | undefined {
+  let current = ts.skipOuterExpressions(target);
+  while (isMemberAccess(current)) current = ts.skipOuterExpressions(current.expression);
+  return ts.isIdentifier(current) ? current : undefined;
+}
+
+// `const refAlias = ref` lets a write through `refAlias.value` swap the element unseen, so any copy of
+// the ref binding counts as a possible swap.
+function copiesRefBinding(node: Node, rootSymbol: ReturnType<typeof valueSymbol>, checker: CheckerAdapter): boolean {
+  const value =
+    ts.isVariableDeclaration(node) && node.initializer
+      ? node.initializer
+      : ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+        ? node.right
+        : undefined;
+  if (!value) return false;
+  const copied = ts.skipOuterExpressions(value);
+  return ts.isIdentifier(copied) && valueSymbol(copied, checker) === rootSymbol;
 }
 
 // The alias only covers the registration when an earlier statement in the same block always stores it.
@@ -309,9 +342,15 @@ export function isStoredReceiverAlias(
   }
   const targetText = cleanupReceiver.getText();
   if (!storesAliasBefore(registration, targetText)) return false;
+  const root = refRoot(cleanupReceiver);
+  const rootSymbol = root && valueSymbol(root, checker);
   let allMatch = true;
   const visit = (node: Node): void => {
     if (!allMatch) return;
+    if (rootSymbol && copiesRefBinding(node, rootSymbol, checker)) {
+      allMatch = false;
+      return;
+    }
     if (isRefWrite(node, cleanupReceiver, checker)) {
       const rhs = ts.skipOuterExpressions(node.right);
       // Compound writes such as `&&=` can swap the element, so only a plain `=` of the same emitter matches.
