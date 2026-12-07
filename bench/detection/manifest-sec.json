@@ -39,6 +39,8 @@
     { "ruleId": "prototype-pollution", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
     { "ruleId": "open-redirect", "pillar": "sec", "projects": ["detection-sec-requests"] },
     { "ruleId": "react-dangerously-set-inner-html", "pillar": "sec", "projects": ["detection-sec-web"] },
-    { "ruleId": "reflected-xss-response", "pillar": "sec", "projects": ["detection-sec-web"] }
+    { "ruleId": "reflected-xss-response", "pillar": "sec", "projects": ["detection-sec-web"] },
+    { "ruleId": "template-injection", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
+    { "ruleId": "template-autoescape-disabled", "pillar": "sec", "projects": ["detection-sec-web"] }
   ]
 }

@@ -584,4 +584,17 @@ function message(target: HttpCallDescription): string {
   );
 }
 
-export { check, checkAwsClient, describeCall, isDefaultAxios, isGlobalFetch, unwrapExpression as skipParentheses };
+export {
+  check,
+  checkAwsClient,
+  contextualReason,
+  describeCall,
+  hasEnclosingAbortTimeout,
+  isClientFile,
+  isDefaultAxios,
+  isGlobalFetch,
+  isRacedAgainstTimer,
+  isUrlSyntax,
+  unchangedOptionsLiteral,
+  unwrapExpression as skipParentheses,
+};
