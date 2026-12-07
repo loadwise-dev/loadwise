@@ -611,8 +611,15 @@
       "clean": ["detection-backend-sync/accounts.ts:43", "detection-backend-sync/accounts.ts:53"]
     },
     "path-traversal": {
-      "expect": ["detection-sec-requests/files.ts:27", "detection-sec-requests/storage.ts:13"],
+      "expect": [
+        "detection-sec-frameworks/app/controllers/reports_controller.ts:7",
+        "detection-sec-frameworks/src/routes/files/+server.ts:6",
+        "detection-sec-requests/files.ts:27",
+        "detection-sec-requests/storage.ts:13"
+      ],
       "clean": [
+        "detection-sec-frameworks/app/controllers/reports_controller.ts:11",
+        "detection-sec-frameworks/src/routes/files/+server.ts:11",
         "detection-sec-requests/storage.ts:19",
         "detection-sec-requests/storage.ts:23",
         "detection-sec-requests/storage.ts:29"
@@ -761,8 +768,16 @@
       "clean": ["detection-sec-sql-libraries/routes.ts:28"]
     },
     "ssrf-request-url": {
-      "expect": ["detection-sec-requests/files.ts:31", "detection-sec-requests/files.ts:37"],
-      "clean": ["detection-sec-requests/files.ts:44", "detection-sec-requests/files.ts:49"]
+      "expect": [
+        "detection-sec-frameworks/server/api/proxy.get.ts:6",
+        "detection-sec-requests/files.ts:31",
+        "detection-sec-requests/files.ts:37"
+      ],
+      "clean": [
+        "detection-sec-frameworks/server/api/proxy.get.ts:7",
+        "detection-sec-requests/files.ts:44",
+        "detection-sec-requests/files.ts:49"
+      ]
     },
     "swallowed-error": {
       "expect": [
