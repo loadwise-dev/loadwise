@@ -171,3 +171,15 @@ app.get('/helper', async (req, res) => {
     [],
   );
 });
+
+test('a write through a nested member of a loaded entity keeps the identity map', () => {
+  assert.deepEqual(
+    warnings(`app.get('/orders', async (req, res) => {
+  const orders = await em.find(Order, {});
+  (orders[0] as any).shipping.city = 'X';
+  orders[1].label;
+  res.json(orders);
+});`),
+    [],
+  );
+});

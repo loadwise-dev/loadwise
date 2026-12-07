@@ -124,7 +124,7 @@ const knexFiles = {
       from(table: string): QueryBuilder; where(...args: unknown[]): QueryBuilder; whereIn(column: string, values: unknown): QueryBuilder;
       orderBy(column: string): QueryBuilder; first(...columns: string[]): QueryBuilder; insert(row: object): QueryBuilder;
       update(row: object): QueryBuilder; del(): QueryBuilder; count(column?: string): QueryBuilder; toSQL(): object;
-      transacting(trx: unknown): QueryBuilder;
+      transacting(trx: unknown): QueryBuilder; distinct(...columns: string[]): QueryBuilder; clear(statement: string): QueryBuilder;
     }`,
 };
 const kyselyFiles = {
@@ -133,7 +133,7 @@ const kyselyFiles = {
     export interface SelectQueryBuilder {
       selectAll(table?: string): SelectQueryBuilder; select(column: string): SelectQueryBuilder;
       where(...args: unknown[]): SelectQueryBuilder; as(alias: string): unknown;
-      execute(): Promise<object[]>; executeTakeFirst(): Promise<object>;
+      execute(): Promise<object[]>; executeTakeFirst(): Promise<object>; clearSelect(): SelectQueryBuilder;
     }
     export class ExpressionBuilder { selectFrom(table: string): SelectQueryBuilder }`,
 };
@@ -250,6 +250,24 @@ export async function run() {
     [4, 5],
   );
   assert.match(found[0].message, /select\('orders\.\*'\)/);
+});
+
+test('a wildcard narrowed by distinct columns, cleared, or followed past parentheses is quiet', () => {
+  const source = `import type { Knex } from 'knex';
+import { Kysely } from 'kysely';
+declare const db: Knex;
+declare const kdb: Kysely;
+export async function run() {
+  await db('orders').distinct('id').select();
+  await db('orders').select('*').clear('select').select('id');
+  await (db('orders').select()).select('id');
+  await kdb.selectFrom('orders').selectAll().clearSelect().select('id').execute();
+  await db('orders').distinct().select();
+}`;
+  assert.deepEqual(
+    findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map((f: Finding) => f.line),
+    [10],
+  );
 });
 
 test('uninstalled Knex and Kysely clients are recognised from their construction', () => {

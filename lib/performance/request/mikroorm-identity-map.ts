@@ -106,8 +106,9 @@ function directUse(outer: Expression): ReadOnlyUse | undefined {
   if (isJsonSerializationCall(parent, outer)) return 'serialize';
 }
 
-// `orders[0]` (or a member of it) stored in another variable, assigned elsewhere, passed to a call or
-// placed in a literal: the entity escapes where its later changes and flushes go unseen.
+// `orders[0]` (or a member of it, however deep) written or deleted, stored in another variable,
+// assigned elsewhere, passed to a call or placed in a literal: the entity is changed or escapes where
+// its later changes and flushes go unseen.
 function exposesEntity(access: Node): boolean {
   if (!ts.isElementAccessExpression(access)) return false;
   let end = outsideWrappers(access);
@@ -118,6 +119,8 @@ function exposesEntity(access: Node): boolean {
     end = outsideWrappers(end.parent);
   const holder = end.parent;
   return (
+    ts.isAssignmentTarget(end) ||
+    ts.isDeleteExpression(holder) ||
     (ts.isVariableDeclaration(holder) && holder.initializer === end) ||
     (ts.isBinaryExpression(holder) && holder.right === end) ||
     ((ts.isCallExpression(holder) || ts.isNewExpression(holder)) && holder.expression !== end) ||

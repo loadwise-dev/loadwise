@@ -78,11 +78,12 @@ const KNEX_NON_ROW_STEPS = new Set([
   'unionAll',
   'modify',
   'clearSelect',
+  'clear',
   'toSQL',
   'toString',
   'toQuery',
 ]);
-const KYSELY_NON_ROW_STEPS = new Set(['as', 'compile', 'union', 'unionAll']);
+const KYSELY_NON_ROW_STEPS = new Set(['as', 'compile', 'union', 'unionAll', 'clearSelect']);
 const SINGLE_ROW_STEPS = new Set(['first', 'executeTakeFirst', 'executeTakeFirstOrThrow']);
 const SINGLE_ROW_REASON =
   'A single-row lookup transfers little data; an explicit column list still keeps newly added sensitive columns out of the result.';
@@ -107,8 +108,10 @@ function isKyselyClient(expression: Expression, context: PerformanceRuleContext)
 function chainTop(call: CallExpression): CallExpression {
   let top = call;
   for (;;) {
-    const access = top.parent;
-    if (!ts.isPropertyAccessExpression(access) || access.expression !== top) return top;
+    // `(db('t').select()).select('id')` continues the same chain past the parentheses.
+    const outer = outermostExpression(top);
+    const access = outer.parent;
+    if (!ts.isPropertyAccessExpression(access) || access.expression !== outer) return top;
     const next = access.parent;
     if (!ts.isCallExpression(next) || next.expression !== access) return top;
     top = next;
@@ -147,7 +150,7 @@ function starProjectionText(argument: Expression): string | undefined {
 }
 
 function picksColumns(step: ChainStep): boolean {
-  if (KNEX_COLUMN_STEPS.has(step.name)) return step.call.arguments.length > 0;
+  if (KNEX_COLUMN_STEPS.has(step.name) || step.name === 'distinct') return step.call.arguments.length > 0;
   return step.name === 'first' && step.call.arguments.length > 0;
 }
 
