@@ -21,6 +21,9 @@ const NOTICE_HEAD_LENGTH = 800;
 // Absorbs clock differences between the runner and GitHub.
 const CLOCK_SLACK_MS = 60_000;
 const GITHUB_ACTIONS_LOGIN = 'github-actions[bot]';
+// Bot authors whose pull requests still get the rotation: Mintlify's docs edits are prose no other check reviews.
+// Other bots stay excluded on purpose; dependency bumps (Dependabot, Renovate) are covered by CI and Socket.
+export const REVIEWED_BOT_AUTHORS = ['mintlify[bot]'];
 const SHORT_SHA_LENGTH = 7;
 const RETRY_HINT =
   "To retry, re-run this workflow run from the Actions tab, or comment a reviewer's command (see CONTRIBUTING.md).";
@@ -37,6 +40,7 @@ const OUTCOME_REASONS = {
  * `successComment` / `failureComment`: matched against bot issue comments (failure only against the first 800
  * characters). A success comment counts only when it links the reviewed commit (`commit/<sha>`), because a comment
  * carries no commit of its own and a review of an earlier push can land during this one's rotation. `checkRun`: a check run whose name matches; a conclusion in `failure` means the review did not happen.
+ * `reviewsBotAuthors: false`: never asked on a bot-authored pull request.
  */
 export const REVIEWERS = [
   {
@@ -47,7 +51,11 @@ export const REVIEWERS = [
     timeoutMinutes: DEFAULT_TIMEOUT_MINUTES,
     botLogins: ['coderabbitai[bot]'],
     reviewCountsAsSuccess: true,
-    failureComment: /rate limit exceeded|review limit reached|next (included )?review available/i,
+    // Our plan has no review seat for bots, so CodeRabbit refuses bot-authored pull requests; the seat notice below
+    // still counts as a failure should it be asked anyway.
+    reviewsBotAuthors: false,
+    failureComment:
+      /rate limit exceeded|review limit reached|next (included )?review available|without an assigned CodeRabbit review seat/i,
     checkRun: {
       name: /^CodeRabbit$/,
       success: ['success'],
@@ -78,7 +86,7 @@ export const REVIEWERS = [
     botLogins: ['cubic-dev-ai[bot]'],
     reviewCountsAsSuccess: true,
     failureComment:
-      /(reached|exceeded).{0,60}(review|trial|monthly).{0,20}limit|trial.{0,40}limit|can'?t start the review|cannot (start|run) the review/i,
+      /(reached|exceeded).{0,60}(review|trial|monthly).{0,20}limit|trial.{0,40}limit|(can|couldn)'?t start the review|cannot (start|run) the review/i,
     checkRun: { name: /cubic/i, success: ['success'], failure: ['failure', 'cancelled', 'timed_out'] },
   },
   {
@@ -141,11 +149,15 @@ export function carriedAskLast(stored) {
   return [...new Set(ids)];
 }
 
-/** Drafts and bot-authored pull requests get no automatic review. */
+export function isBotAuthored(pull) {
+  const author = pull.user ?? {};
+  return author.type === 'Bot' || String(author.login).endsWith('[bot]');
+}
+
+/** Drafts and bot-authored pull requests get no automatic review, except from REVIEWED_BOT_AUTHORS. */
 export function isEligible(pull) {
   if (pull.draft || pull.state !== 'open') return false;
-  const author = pull.user ?? {};
-  return author.type !== 'Bot' && !String(author.login).endsWith('[bot]');
+  return !isBotAuthored(pull) || REVIEWED_BOT_AUTHORS.includes(pull.user.login);
 }
 
 function laterThan(timestamp, sinceMs) {
@@ -444,7 +456,10 @@ export async function runRotation({
         await save();
       }
 
-      const next = nextReviewer(prNumber, state.attempts, reviewers, state.askLast);
+      const askable = isBotAuthored(pull)
+        ? reviewers.filter((reviewer) => reviewer.reviewsBotAuthors !== false)
+        : reviewers;
+      const next = nextReviewer(prNumber, state.attempts, askable, state.askLast);
       if (!next || now() >= deadline) return finish(endStatus());
       // Record the attempt before triggering, so a rerun never triggers the same reviewer twice.
       const attempt = { id: next.id, since: new Date(now() - CLOCK_SLACK_MS).toISOString() };

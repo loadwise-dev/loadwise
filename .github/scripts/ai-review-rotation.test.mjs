@@ -68,6 +68,13 @@ test('drafts, closed pull requests and bot authors are not eligible', () => {
   assert.equal(isEligible({ ...pull, state: 'closed' }), false);
   assert.equal(isEligible({ ...pull, user: { login: 'dependabot[bot]', type: 'Bot' } }), false);
   assert.equal(isEligible({ ...pull, user: { login: 'some-app[bot]', type: 'User' } }), false);
+  assert.equal(isEligible({ ...pull, user: { login: 'renovate[bot]', type: 'Bot' } }), false);
+});
+
+test('pull requests from an allowlisted bot author are eligible', () => {
+  const pull = { state: 'open', draft: false, user: { login: 'mintlify[bot]', type: 'Bot' } };
+  assert.equal(isEligible(pull), true);
+  assert.equal(isEligible({ ...pull, draft: true }), false);
 });
 
 const reviewer = (id) => REVIEWERS.find((candidate) => candidate.id === id);
@@ -275,6 +282,7 @@ function simulate({
   headAt = () => SHA,
   extraReviews = [],
   failingReads = false,
+  author = { login: 'author', type: 'User' },
 }) {
   let clock = START;
   let pullCalls = 0;
@@ -329,7 +337,7 @@ function simulate({
       return {
         state: 'open',
         draft: false,
-        user: { login: 'author', type: 'User' },
+        user: author,
         head: { sha: headAt(clock, pullCalls) },
         created_at: isoAfter(pullCreatedAtMs),
       };
@@ -410,6 +418,16 @@ const rateLimited = (id) => () =>
     sourcery: ['check', { name: 'Sourcery review', conclusion: 'skipped' }],
   })[id];
 const silent = () => () => undefined;
+// The notices CodeRabbit and cubic post when they refuse a bot-authored pull request, as seen on #1321.
+const CODERABBIT_SEAT_REFUSAL = `<!-- This is an auto-generated comment: skip review by coderabbit.ai -->
+
+> [!IMPORTANT]
+> ## Review skipped
+>
+> This PR was authored by a bot without an assigned CodeRabbit review seat. Ask an organization administrator to assign a seat to the bot.`;
+const CUBIC_BOT_REFUSAL =
+  "@octocat Couldn't start the review: cubic doesn't review PRs from @mintlify[bot]. Turn on Review PRs for @mintlify[bot] in your Members settings.";
+const MINTLIFY = { login: 'mintlify[bot]', type: 'Bot' };
 
 test('a successful first reviewer ends the rotation after one request', async () => {
   const world = simulate({ prNumber: 1201, behaviours: { qodo: succeeds('qodo') } });
@@ -552,6 +570,58 @@ test('a review submitted before the rotation began does not end it', async () =>
     world.requested.map((request) => request.id),
     ['qodo'],
   );
+});
+
+test('an allowlisted bot pull request is reviewed without asking CodeRabbit', async () => {
+  // PR 1200 would start with CodeRabbit for a human author.
+  const world = simulate({
+    prNumber: 1200,
+    author: MINTLIFY,
+    behaviours: {
+      coderabbit: succeeds('coderabbit'),
+      qodo: rateLimited('qodo'),
+      cubic: () => ['comment', CUBIC_BOT_REFUSAL],
+      sourcery: succeeds('sourcery'),
+    },
+  });
+  const state = await world.run();
+  assert.equal(state.reviewedBy, 'sourcery');
+  assert.deepEqual(
+    state.attempts.map((attempt) => [attempt.id, attempt.outcome]),
+    [
+      ['qodo', 'failed'],
+      ['cubic', 'failed'],
+      ['sourcery', 'success'],
+    ],
+  );
+  assert.ok(world.minutes() < 15, "a bot refusal must not wait out the reviewer's timeout");
+});
+
+test('other bot pull requests get no rotation', async () => {
+  const world = simulate({
+    prNumber: 1200,
+    author: { login: 'dependabot[bot]', type: 'Bot' },
+    behaviours: { coderabbit: succeeds('coderabbit') },
+  });
+  const state = await world.run();
+  assert.equal(world.requested.length, 0);
+  assert.equal(state.reviewedBy, undefined);
+});
+
+test("CodeRabbit's bot seat refusal moves on to the next reviewer at once", async () => {
+  const world = simulate({
+    prNumber: 1200,
+    behaviours: { coderabbit: () => ['comment', CODERABBIT_SEAT_REFUSAL], qodo: succeeds('qodo') },
+  });
+  const state = await world.run();
+  assert.deepEqual(
+    state.attempts.map((attempt) => [attempt.id, attempt.outcome]),
+    [
+      ['coderabbit', 'failed'],
+      ['qodo', 'success'],
+    ],
+  );
+  assert.ok(world.minutes() < 15, 'a seat refusal must not wait out the timeout');
 });
 
 test('a trigger that fails is skipped and the next reviewer is asked', async () => {
