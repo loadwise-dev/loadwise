@@ -79,6 +79,12 @@
       "projects": ["detection-sec-storage"]
     },
     { "ruleId": "template-injection", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
-    { "ruleId": "template-autoescape-disabled", "pillar": "sec", "projects": ["detection-sec-web"] }
+    { "ruleId": "template-autoescape-disabled", "pillar": "sec", "projects": ["detection-sec-web"] },
+    {
+      "ruleId": "webhook-body-without-verification",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-webhooks"]
+    }
   ]
 }
