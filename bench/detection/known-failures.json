@@ -270,11 +270,19 @@
     },
     "dom-xss-sink": {
       "expect": [
+        "detection-sec-web/embeds.ts:18",
+        "detection-sec-web/embeds.ts:9",
         "detection-sec-web/widgets.ts:15",
         "detection-sec-web/widgets.ts:29",
         "detection-sec-web/widgets.ts:6"
       ],
-      "clean": ["detection-sec-web/widgets.ts:11", "detection-sec-web/widgets.ts:19", "detection-sec-web/widgets.ts:23"]
+      "clean": [
+        "detection-sec-web/embeds.ts:13",
+        "detection-sec-web/embeds.ts:22",
+        "detection-sec-web/widgets.ts:11",
+        "detection-sec-web/widgets.ts:19",
+        "detection-sec-web/widgets.ts:23"
+      ]
     },
     "double-type-assertion": {
       "expect": ["detection-maint-types/src/api/client.ts:24"],
