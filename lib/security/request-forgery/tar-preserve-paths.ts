@@ -13,7 +13,9 @@ const literalArchiveReason =
 
 const extractFunctions = new Set(['x', 'extract', 'extractSync']);
 const unpackClasses = new Set(['Unpack', 'UnpackSync']);
-const preservePathsKeys = new Set(['preservePaths', 'P']);
+// The command functions de-alias `P`; the Unpack classes read `preservePaths` only.
+const extractPreserveKeys = new Set(['preservePaths', 'P']);
+const unpackPreserveKeys = new Set(['preservePaths']);
 const fileKeys = new Set(['file', 'f']);
 
 function staticKey(name: PropertyName): string | undefined {
@@ -35,10 +37,15 @@ function propertyValue(options: ObjectLiteralExpression, keys: Set<string>): Exp
   return value;
 }
 
-function checkTarOptions(node: CallExpression | NewExpression, names: Set<string>, context: SecurityRuleContext) {
+function checkTarOptions(
+  node: CallExpression | NewExpression,
+  names: Set<string>,
+  preserveKeys: Set<string>,
+  context: SecurityRuleContext,
+) {
   const options = node.arguments?.[0] && strip(node.arguments[0]);
   if (!options || !ts.isObjectLiteralExpression(options)) return;
-  if (propertyValue(options, preservePathsKeys)?.kind !== ts.SyntaxKind.TrueKeyword) return;
+  if (propertyValue(options, preserveKeys)?.kind !== ts.SyntaxKind.TrueKeyword) return;
   const library = context.libraryCall(node);
   const name = library?.method ?? library?.exported;
   if (library?.module !== 'tar' || name === undefined || !names.has(name)) return;
@@ -48,11 +55,11 @@ function checkTarOptions(node: CallExpression | NewExpression, names: Set<string
 }
 
 function checkTarExtract(call: CallExpression, context: SecurityRuleContext) {
-  checkTarOptions(call, extractFunctions, context);
+  checkTarOptions(call, extractFunctions, extractPreserveKeys, context);
 }
 
 function checkTarUnpack(expression: NewExpression, context: SecurityRuleContext) {
-  checkTarOptions(expression, unpackClasses, context);
+  checkTarOptions(expression, unpackClasses, unpackPreserveKeys, context);
 }
 
 export { checkTarExtract, checkTarUnpack };

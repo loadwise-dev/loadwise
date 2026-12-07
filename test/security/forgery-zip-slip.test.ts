@@ -162,6 +162,7 @@ test('node-tar extraction with preservePaths is reported, a fixed archive path o
     'tar.x({ ...options, file: upload });',
     'tar.c({ file: upload, preservePaths: true }, ["dist"]);',
     'other.x({ file: upload, preservePaths: true });',
+    'new tar.Unpack({ cwd: destination, P: true });',
     'tar.x({ file: upload, preservePaths: true, preservePaths: false });',
     'tar.x({ file: upload, preservePaths: true, ...options });',
   ]);
