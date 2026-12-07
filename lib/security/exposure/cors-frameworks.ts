@@ -152,6 +152,20 @@ function headersLiteral(options: ObjectLiteralExpression, context: SecurityRuleC
   return initializer && ts.isObjectLiteralExpression(initializer) ? initializer : undefined;
 }
 
+// Names of the local consts in the enclosing function that hold the request origin, so an
+// allowlist check on `origin` also covers a header that reads the header again.
+function originAliases(use: Node, context: SecurityRuleContext) {
+  const scope = ts.findAncestor(use, ts.isFunctionLike);
+  const names: string[] = [];
+  if (!scope) return names;
+  (function visit(node: Node): void {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && isOriginEcho(node.initializer, context))
+      names.push(node.name.text);
+    ts.forEachChild(node, visit);
+  })(scope);
+  return names;
+}
+
 // `{ headers: { 'Access-Control-Allow-Origin': request.headers.get('origin'),
 // 'Access-Control-Allow-Credentials': 'true' } }`. Guards count both at the header and at the
 // response that sends it, since the headers may be built before an allowlist check.
@@ -165,9 +179,10 @@ function checkResponseInit(init: Expression | undefined, use: Node, context: Sec
   if (!isTrue(credentials) && !(ts.isStringLiteralLike(credentials) && credentials.text === 'true')) return;
   const originValue = allowOrigin.initializer;
   if (!isOriginEcho(originValue, context)) return;
-  const originText = unwrap(originValue).getText();
+  const originTexts = [unwrap(originValue).getText(), ...originAliases(use, context)];
   for (const site of [allowOrigin, use]) {
-    if (underDevelopmentGuard(site, context) || isAllowlistedOrigin(site, originText)) return;
+    if (underDevelopmentGuard(site, context)) return;
+    if (originTexts.some((originText) => isAllowlistedOrigin(site, originText))) return;
   }
   context.report(allowOrigin, ruleId, message);
 }

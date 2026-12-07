@@ -129,3 +129,28 @@ test('a Response origin that only compares the header, or is guarded where it is
   );
   assert.equal(reported(guardedLater('')), 1);
 });
+
+test('an allowlist check on a local copy of the origin covers a header that reads it again', () => {
+  const source = (guard: string) =>
+    [
+      'declare const allowed: string[];',
+      'export function GET(request: Request) {',
+      "  const origin = request.headers.get('origin') ?? '';",
+      guard,
+      "  return new Response('ok', { headers: { 'Access-Control-Allow-Origin': request.headers.get('origin') ?? '', 'Access-Control-Allow-Credentials': 'true' } });",
+      '}',
+    ].join('\n');
+  assert.equal(reported(source('  if (!allowed.includes(origin)) return new Response(null, { status: 403 });')), 0);
+  assert.equal(reported(source('')), 1);
+});
+
+test('the request origin held through a chain of local consts is still an echo', () => {
+  const source = [
+    'export function GET(request: Request) {',
+    "  const requestOrigin = request.headers.get('origin');",
+    '  const origin = requestOrigin;',
+    "  return new Response('ok', { headers: { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true' } });",
+    '}',
+  ].join('\n');
+  assert.equal(reported(source), 1);
+});
