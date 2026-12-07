@@ -92,6 +92,7 @@ test('Hono setCookie and setSignedCookie have no flag defaults', () => {
   const clean = [
     `${hono}setCookie(c, 'session', token, { httpOnly: true, secure: true, sameSite: 'Lax' });`,
     `${hono}setCookie(c, 'session', token, { httpOnly: true, prefix: 'host', sameSite: 'Strict' });`,
+    `${hono}const COOKIE_PREFIX = 'secure';\nsetCookie(c, 'session', token, { httpOnly: true, prefix: COOKIE_PREFIX, sameSite: 'Strict' });`,
     `${hono}setCookie(c, 'theme', 'dark');`,
     // Not Hono's helper: an unimported function of the same name.
     `${tokenDeclaration}declare function setCookie(...args: unknown[]): void;\ndeclare const c: any;\nsetCookie(c, 'session', token);`,

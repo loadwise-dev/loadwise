@@ -74,6 +74,13 @@ function variableInitializer(identifier: Identifier, context: SecurityRuleContex
   return declaration && ts.isVariableDeclaration(declaration) ? declaration.initializer : undefined;
 }
 
+function constantInitializer(identifier: Identifier, context: SecurityRuleContext) {
+  const declaration = context.checker.getSymbolAtLocation(identifier)?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
+    return;
+  return unwrap(declaration.initializer);
+}
+
 // 'NextResponse' or 'NextRequest' when the value comes from `next/server`: `NextResponse.next()`, a
 // variable it initialises, or a parameter annotated with the type.
 function nextServerExport(expression: Expression, context: SecurityRuleContext, depth = 0): string | undefined {
@@ -174,7 +181,9 @@ function setCookieWrite(
   const options = call.arguments[signed ? 4 : 3];
   const literal = objectLiteralOf(options, context.checker);
   const prefix = hono && literal ? unwrap(findProperty(literal, 'prefix')?.value) : undefined;
-  const prefixed = prefix && ts.isStringLiteralLike(prefix) && honoSecurePrefixes.has(prefix.text);
+  // `prefix: COOKIE_PREFIX` with `const COOKIE_PREFIX = 'host'` forces secure too.
+  const prefixValue = prefix && ts.isIdentifier(prefix) ? constantInitializer(prefix, context) : prefix;
+  const prefixed = prefixValue && ts.isStringLiteralLike(prefixValue) && honoSecurePrefixes.has(prefixValue.text);
   const defaults = prefixed ? { ...noDefaults, secureDefault: true } : noDefaults;
   return { node: callee, name, value, options, defaults };
 }
