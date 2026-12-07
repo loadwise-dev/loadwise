@@ -539,7 +539,7 @@ function hasTaintedOriginWrite(
         }
         if (
           field !== undefined &&
-          (originFields.has(field) || field === 'href' || field === 'origin') &&
+          (originFields.has(field) || field === 'href') &&
           (node.operatorToken.kind !== ts.SyntaxKind.EqualsToken || context.taint.trace(node.right, 'url'))
         ) {
           tainted = true;
