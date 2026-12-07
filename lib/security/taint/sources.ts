@@ -179,7 +179,8 @@ const adonisRequest: TaintContainer = {
     url: scalar,
     completeUrl: scalar,
     raw: scalar,
-    only: whole,
+    // An explicit key allowlist: its values are still client text, but it is not the whole body.
+    only: scalar,
     except: whole,
     all: whole,
     body: whole,
@@ -434,8 +435,8 @@ function isNextRouteFile(fn: Node) {
 }
 
 // SvelteKit server modules: `+server` exports verb handlers, `+page.server` and `+layout.server`
-// export `load`, and `+page.server` exports form `actions`. A universal `+page.ts` load also runs in
-// the browser, so it is not matched.
+// export `load`, and `+page.server` exports form `actions`. A universal `+page.ts` load is also
+// bundled for the browser, so it cannot use server-only sinks such as `fs`; it is not matched.
 const svelteKitServerFile = /(?:^|[/\\])\+(server|page\.server|layout\.server)\.[cm]?[jt]s$/;
 const svelteKitEndpointNames = new Set([...routeHandlerNames, 'fallback']);
 
@@ -518,18 +519,28 @@ function isNuxtAutoImport(identifier: Identifier, module: string | undefined, ch
   return insideEventHandler(identifier, checker);
 }
 
-// Generated Nuxt types declare auto-imports as globals in `.d.ts` files; any other declaration is
-// the project's own.
+const generatedTypesDirectory = /(?:^|[/\\])\.(?:nuxt|nitro)[/\\]/;
+
+// Nuxt and Nitro generate the auto-import globals into `.d.ts` files under `.nuxt/` or `.nitro/`;
+// any other declaration, including a project's own ambient one, is not h3's helper.
 function hasProjectDeclaration(identifier: Identifier, checker: CheckerAdapter): boolean {
   const declarations = checker.getSymbolAtLocation(identifier)?.declarations ?? [];
-  return declarations.some((declaration) => !declaration.getSourceFile().isDeclarationFile);
+  return declarations.some((declaration) => {
+    const file = declaration.getSourceFile();
+    return !file.isDeclarationFile || !generatedTypesDirectory.test(file.fileName);
+  });
 }
 
+// `defineEventHandler(...)` auto-imported, or imported from h3 under any local name.
 function isEventHandlerFactory(callee: Expression, checker: CheckerAdapter): boolean {
-  if (!ts.isIdentifier(callee) || !eventHandlerFactories.has(callee.text)) return false;
+  if (!ts.isIdentifier(callee)) return false;
   const binding = importedFrom(callee, checker);
-  if (binding) return ['h3', 'nitropack', '#imports'].includes(binding.module);
-  return !hasProjectDeclaration(callee, checker);
+  if (binding)
+    return (
+      ['h3', 'nitropack', '#imports'].includes(binding.module) &&
+      eventHandlerFactories.has(binding.exported ?? callee.text)
+    );
+  return eventHandlerFactories.has(callee.text) && !hasProjectDeclaration(callee, checker);
 }
 
 function insideEventHandler(node: Node, checker: CheckerAdapter): boolean {

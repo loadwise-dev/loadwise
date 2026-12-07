@@ -12,13 +12,24 @@ const RULE_ID = 'prisma-raw-unsafe-dynamic';
 const prelude = 'declare const prisma: any;\n';
 const preludeLines = prelude.split('\n').length - 1;
 
-// Lines (relative to `body`) of default findings of the rule in a file called `fileName`.
-function taintedLines(fileName: string, body: string, files: Record<string, string> = {}) {
-  const findings = withProgram('', { ...files, [fileName]: prelude + body }, (program: ProgramAdapter) =>
+function findingsIn(fileName: string, body: string, files: Record<string, string>) {
+  return withProgram('', { ...files, [fileName]: prelude + body }, (program: ProgramAdapter) =>
     analyzeFile(program, sourceFileNamed(program, fileName)),
   );
-  return findings
+}
+
+// Lines (relative to `body`) of default findings of the rule in a file called `fileName`.
+function taintedLines(fileName: string, body: string, files: Record<string, string> = {}) {
+  return findingsIn(fileName, body, files)
     .filter((finding: LocatedFinding) => finding.ruleId === RULE_ID && !finding.contextualReason)
+    .map((finding: LocatedFinding) => finding.line - preludeLines);
+}
+
+// Lines of every mass-assignment finding, contextual ones included: a direct write of request data
+// is reported as contextual.
+function massAssignmentLines(fileName: string, body: string) {
+  return findingsIn(fileName, body, {})
+    .filter((finding: LocatedFinding) => finding.ruleId === 'mass-assignment')
     .map((finding: LocatedFinding) => finding.line - preludeLines);
 }
 
@@ -105,6 +116,14 @@ test('Nuxt auto-import recognition stays quiet for project-declared or foreign-i
   const autoImported =
     'export default defineEventHandler((event) => prisma.$queryRawUnsafe(`SELECT ${getQuery(event).a}`));';
   assert.deepEqual(taintedLines('server/api/items.ts', autoImported, generated), [1]);
+  // A project's own ambient declaration of the name is not h3's helper.
+  const ambient = { 'types/globals.d.ts': 'declare global { const getQuery: (event: unknown) => any; }\nexport {};' };
+  assert.deepEqual(taintedLines('server/api/items.ts', autoImported, ambient), []);
+  const aliased = [
+    "import { defineEventHandler as handle } from 'h3';",
+    'export default handle((event) => prisma.$queryRawUnsafe(`SELECT ${getQuery(event).a}`));',
+  ].join('\n');
+  assert.deepEqual(taintedLines('server/api/items.ts', aliased), [2]);
 });
 
 test('an AdonisJS HttpContext parameter reads request methods and route params', () => {
@@ -139,4 +158,14 @@ test('an untyped AdonisJS controller action reads request data only under app/co
   ].join('\n');
   assert.deepEqual(taintedLines('app/controllers/items_controller.ts', body), [3, 6]);
   assert.deepEqual(taintedLines('app/services/items_service.ts', body), []);
+});
+
+test('an AdonisJS request.only allowlist is not a whole-body write, request.all is', () => {
+  const body = [
+    'export default class ItemsController {',
+    "  async store({ request }: any) { await prisma.user.create({ data: request.only(['name']) }); }",
+    '  async update({ request }: any) { await prisma.user.create({ data: request.all() }); }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(massAssignmentLines('app/controllers/items_controller.ts', body), [3]);
 });

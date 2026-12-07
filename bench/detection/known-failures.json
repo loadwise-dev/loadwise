@@ -516,13 +516,13 @@
     "path-traversal": {
       "expect": [
         "detection-sec-frameworks/app/controllers/reports_controller.ts:7",
-        "detection-sec-frameworks/src/routes/files/+server.ts:5",
+        "detection-sec-frameworks/src/routes/files/+server.ts:6",
         "detection-sec-requests/files.ts:27",
         "detection-sec-requests/storage.ts:13"
       ],
       "clean": [
         "detection-sec-frameworks/app/controllers/reports_controller.ts:11",
-        "detection-sec-frameworks/src/routes/gallery/+page.ts:5",
+        "detection-sec-frameworks/src/routes/files/+server.ts:11",
         "detection-sec-requests/storage.ts:19",
         "detection-sec-requests/storage.ts:23",
         "detection-sec-requests/storage.ts:29"
