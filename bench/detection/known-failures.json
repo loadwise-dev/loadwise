@@ -559,6 +559,20 @@
       "expect": ["detection-sec-injection/routes.ts:78"],
       "clean": ["detection-sec-injection/routes.ts:83", "detection-sec-injection/routes.ts:88"]
     },
+    "notification-send-in-loop": {
+      "expect": [
+        "detection-backend-notifications/digest.ts:13",
+        "detection-backend-notifications/digest.ts:28",
+        "detection-backend-notifications/digest.ts:37"
+      ],
+      "clean": [
+        "detection-backend-notifications/digest.ts:19",
+        "detection-backend-notifications/digest.ts:24",
+        "detection-backend-notifications/digest.ts:32",
+        "detection-backend-notifications/digest.ts:43",
+        "detection-backend-notifications/digest.ts:48"
+      ]
+    },
     "open-redirect": {
       "expect": ["detection-sec-requests/files.ts:54", "detection-sec-requests/files.ts:61"],
       "clean": [

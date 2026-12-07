@@ -3,6 +3,7 @@ import { modulePathOf } from '../analysis/call-syntax.js';
 import { findRepeatOwner } from '../collections/repeated.js';
 import { isSequentialByDesign, iteratesArrayLiteral } from './sequential-loops.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
+import { EMAIL_API_PROVIDERS } from './notification-email-apis.js';
 import type { CallExpression, Node } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 
@@ -18,11 +19,13 @@ const PERSONALISATION_NOTE =
   'If each recipient needs different content, build one message per recipient and send them in a single batch call: batch APIs take a per-message payload.';
 
 // A notification provider whose per-item sends have a batch alternative.
-interface Provider {
+export interface Provider {
   label: string;
   /** Module path prefixes the provider's declarations live under. */
   packages: readonly string[];
   methods: ReadonlySet<string>;
+  /** The class or interface that must declare the method, when the package reuses its name elsewhere. */
+  owners?: ReadonlySet<string>;
   /** AWS command classes passed to the generic `send` of SDK v3. */
   commands?: ReadonlySet<string>;
   /** The AWS SDK v2 file that declares the service client. */
@@ -113,11 +116,17 @@ const PROVIDERS: Provider[] = [
     batch: 'the Twilio Notify API (one request with a list of bindings), or bounded concurrency',
     level: 'contextual',
   },
+  ...EMAIL_API_PROVIDERS,
 ];
 
 function calledName(callee: Node): string | undefined {
   if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
   if (ts.isIdentifier(callee)) return callee.text;
+}
+
+function ownerName(declaration: Node): string | undefined {
+  const owner = declaration.parent;
+  if (ts.isClassDeclaration(owner) || ts.isInterfaceDeclaration(owner)) return owner.name?.text;
 }
 
 function argumentTypeName(call: CallExpression, context: PerformanceRuleContext): string | undefined {
@@ -149,8 +158,13 @@ function providerOf(call: CallExpression, context: PerformanceRuleContext): Prov
   if (!name) return;
   const declaration = context.checker.getResolvedSignature(call)?.declaration;
   const modulePath = declaration && modulePathOf(declaration);
-  if (!modulePath) return;
-  return PROVIDERS.find((provider) => matchesProvider(provider, call, name, modulePath, context));
+  if (!declaration || !modulePath) return;
+  const owner = ownerName(declaration);
+  return PROVIDERS.find(
+    (provider) =>
+      (!provider.owners || (owner !== undefined && provider.owners.has(owner))) &&
+      matchesProvider(provider, call, name, modulePath, context),
+  );
 }
 
 // Per declaration: the provider call a project wrapper makes once per call, if any.
