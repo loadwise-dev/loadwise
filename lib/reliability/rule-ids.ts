@@ -31,6 +31,7 @@ const sourceRules = [
   'loop-index-past-length',
   'lossy-same-file-text-rewrite',
   'mongoose-aggregate-uncast-id',
+  'mysql-session-on-pool',
   'nan-comparison',
   'next-server-env-in-client',
   'numeric-array-default-sort',
@@ -200,6 +201,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'migration-unparsed': 'low',
   'migration-volatile-default': 'high',
   'mongoose-aggregate-uncast-id': 'high',
+  'mysql-session-on-pool': 'critical',
   'nan-comparison': 'high',
   'next-server-env-in-client': 'high',
   'numeric-array-default-sort': 'medium',
@@ -279,7 +281,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
     'A C# stream, connection or other IDisposable is created without using, so an exception leaks it.',
   'csharp-sync-task-wait-in-async': 'A C# async method uses Result or Wait() on a recognized Task parameter.',
   'db-pool-client-not-released':
-    'A locally checked-out database connection can leave its scope without being released.',
+    'A locally held database connection, transaction or session can leave its scope without being released.',
   'discarded-error-result': 'A call discards a typed Either or Result that can carry a failure as a value.',
   'discarded-file-write-count': 'A chunk-writing loop discards the byte count returned by a low-level Node write.',
   'drizzle-unfiltered-write': 'A Drizzle update or delete executes without an effective where clause.',
@@ -334,6 +336,8 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'migration-volatile-default': 'A column is added with a volatile default, which rewrites the table.',
   'mongoose-aggregate-uncast-id':
     'A Mongoose aggregate $match compares _id to an uncast string instead of an ObjectId.',
+  'mysql-session-on-pool':
+    'A MySQL transaction statement or session lock is sent through a pool, so it lands on a connection other callers reuse.',
   'nan-comparison': 'A value is compared to NaN with an equality operator, which is never true.',
   'next-server-env-in-client':
     "A 'use client' file reads a process.env variable without the NEXT_PUBLIC_ prefix, so it is unavailable in the browser by default.",
@@ -347,7 +351,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'pg-transaction-on-pool':
     'A transaction statement is sent to a pool, so its statements can run on different connections.',
   'pool-without-connection-timeout':
-    'A pg Pool or Client sets no connectionTimeoutMillis, so its default of 0 waits for a connection forever.',
+    'A pg pool or client, built directly or by TypeORM or Drizzle, sets no connection timeout, so it waits forever.',
   'prisma-dependent-writes': 'Adjacent Prisma creates pass a value from the first record into the next write.',
   'prisma-read-modify-write': 'A Prisma read feeds a numeric update of the same row, losing concurrent updates.',
   'prisma-transaction-client-escape':

@@ -273,6 +273,7 @@
                   "rules/reliability/loop-index-past-length",
                   "rules/reliability/lossy-same-file-text-rewrite",
                   "rules/reliability/mongoose-aggregate-uncast-id",
+                  "rules/reliability/mysql-session-on-pool",
                   "rules/reliability/nan-comparison",
                   "rules/reliability/next-server-env-in-client",
                   "rules/reliability/numeric-array-default-sort",
@@ -1539,6 +1540,10 @@
     {
       "source": "/rules/mysql-dynamic-query-text",
       "destination": "/rules/security/mysql-dynamic-query-text"
+    },
+    {
+      "source": "/rules/mysql-session-on-pool",
+      "destination": "/rules/reliability/mysql-session-on-pool"
     },
     {
       "source": "/rules/nan-comparison",

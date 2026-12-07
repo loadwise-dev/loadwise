@@ -211,8 +211,21 @@
       ]
     },
     "db-pool-client-not-released": {
-      "expect": ["detection-rel-resources/db.ts:14", "detection-rel-resources/db.ts:23"],
+      "expect": [
+        "detection-rel-db-sessions/transactions.ts:15",
+        "detection-rel-db-sessions/transactions.ts:33",
+        "detection-rel-db-sessions/transactions.ts:50",
+        "detection-rel-db-sessions/transactions.ts:65",
+        "detection-rel-db-sessions/transactions.ts:84",
+        "detection-rel-resources/db.ts:14",
+        "detection-rel-resources/db.ts:23"
+      ],
       "clean": [
+        "detection-rel-db-sessions/transactions.ts:22",
+        "detection-rel-db-sessions/transactions.ts:39",
+        "detection-rel-db-sessions/transactions.ts:56",
+        "detection-rel-db-sessions/transactions.ts:72",
+        "detection-rel-db-sessions/transactions.ts:92",
         "detection-rel-resources/db.ts:29",
         "detection-rel-resources/db.ts:43",
         "detection-rel-resources/db.ts:52"
@@ -488,6 +501,14 @@
         "detection-sec-injection/db.ts:34"
       ]
     },
+    "mysql-session-on-pool": {
+      "expect": [
+        "detection-rel-db-sessions/pools.ts:20",
+        "detection-rel-db-sessions/pools.ts:23",
+        "detection-rel-db-sessions/pools.ts:42"
+      ],
+      "clean": ["detection-rel-db-sessions/pools.ts:29", "detection-rel-db-sessions/pools.ts:48"]
+    },
     "next-client-fetched-page-content": {
       "expect": ["detection-seo-app/app/products/page.tsx:17", "detection-seo-pages/pages/recipes/index.tsx:9"],
       "clean": [
@@ -613,8 +634,15 @@
       ]
     },
     "pool-without-connection-timeout": {
-      "expect": ["detection-rel-resources/db.ts:6", "detection-rel-resources/db.ts:7"],
+      "expect": [
+        "detection-rel-db-sessions/pools.ts:12",
+        "detection-rel-db-sessions/pools.ts:8",
+        "detection-rel-resources/db.ts:6",
+        "detection-rel-resources/db.ts:7"
+      ],
       "clean": [
+        "detection-rel-db-sessions/pools.ts:10",
+        "detection-rel-db-sessions/pools.ts:15",
         "detection-rel-resources/db.ts:10",
         "detection-rel-resources/db.ts:11",
         "detection-rel-resources/db.ts:8"

@@ -20,7 +20,7 @@
       "ruleId": "db-pool-client-not-released",
       "pillar": "rel",
       "highImpact": true,
-      "projects": ["detection-rel-resources"]
+      "projects": ["detection-rel-resources", "detection-rel-db-sessions"]
     },
     {
       "ruleId": "file-handle-not-closed",
@@ -32,7 +32,13 @@
       "ruleId": "pool-without-connection-timeout",
       "pillar": "rel",
       "highImpact": false,
-      "projects": ["detection-rel-resources"]
+      "projects": ["detection-rel-resources", "detection-rel-db-sessions"]
+    },
+    {
+      "ruleId": "mysql-session-on-pool",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-db-sessions"]
     },
     { "ruleId": "interval-not-cleared", "pillar": "rel", "highImpact": false, "projects": ["detection-rel-resources"] },
     {

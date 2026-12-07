@@ -1,0 +1,49 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { lint } from '../helpers.js';
+
+const files = {
+  'node_modules/mysql2/promise.d.ts': [
+    'export interface PoolConnection { query(sql: string | { sql: string }): Promise<unknown>; release(): void }',
+    'export interface Pool { query(sql: string | { sql: string }): Promise<unknown>; execute(sql: string): Promise<unknown>; getConnection(): Promise<PoolConnection> }',
+  ].join('\n'),
+  'node_modules/@types/mysql/index.d.ts': 'export interface Pool { query(sql: string, callback?: () => void): void }',
+};
+
+function sessionLines(...body: string[]): number[] {
+  const header = [
+    "import type { Pool, PoolConnection } from 'mysql2/promise';",
+    "import type { Pool as LegacyPool } from 'mysql';",
+    'declare const pool: Pool, connection: PoolConnection, legacy: LegacyPool;',
+  ];
+  return lint([...header, ...body].join('\n'), files)
+    .filter(({ ruleId }) => ruleId === 'mysql-session-on-pool')
+    .map(({ line }) => Number(line) - header.length);
+}
+
+test('reports transaction control, named locks and table locks sent through a mysql pool', () => {
+  assert.deepEqual(
+    sessionLines(
+      "pool.query('START TRANSACTION');",
+      "pool.query('COMMIT;');",
+      "pool.execute('SET autocommit = 0');",
+      "pool.query({ sql: 'SELECT GET_LOCK(\\'jobs\\', 10)' });",
+      "pool.query('LOCK TABLES orders WRITE');",
+      "legacy.query('BEGIN', () => {});",
+    ),
+    [1, 2, 3, 4, 5, 6],
+  );
+});
+
+test('a checked-out connection, a whole batch or ordinary statements stay quiet', () => {
+  assert.deepEqual(
+    sessionLines(
+      "connection.query('START TRANSACTION');",
+      "connection.query('SELECT GET_LOCK(\\'jobs\\', 10)');",
+      "pool.query('BEGIN; UPDATE orders SET paid = 1; COMMIT');",
+      "pool.query('SELECT * FROM transactions');",
+      "pool.query('SELECT IS_FREE_LOCK(\\'jobs\\')');",
+    ),
+    [],
+  );
+});

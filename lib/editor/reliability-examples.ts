@@ -81,6 +81,11 @@ const examples: Record<string, { before: string; code: string; note: string }> =
     code: "const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(file));\nwriteFileSync(file, text.replace(oldText, newText));",
     note: 'For UTF-8 inputs, reject invalid bytes before writing and keep an existing byte order mark.',
   },
+  'mysql-session-on-pool': {
+    before: "await pool.query('START TRANSACTION');\nawait updateOrders(pool);\nawait pool.query('COMMIT');",
+    code: "const connection = await pool.getConnection();\ntry {\n  await connection.query('START TRANSACTION'); await updateOrders(connection); await connection.query('COMMIT');\n} catch (error) { await connection.query('ROLLBACK'); throw error; }\nfinally { connection.release(); }",
+    note: 'Run the whole transaction on one checked-out connection; destroy it instead if the rollback fails.',
+  },
   'nan-comparison': {
     before: 'if (value === NaN) {\n  value = 0;\n}',
     code: 'if (Number.isNaN(value)) {\n  value = 0;\n}',
