@@ -13,6 +13,15 @@ import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { hasDomPurifyAt, isJsonScript } from './react-html.js';
 import { projectDeclares } from './package-manifest.js';
 import { assessMessageListener } from './message-effects.js';
+import { checkHostMessageListener, reportMessageListener } from './message-listeners.js';
+import { isSensitiveKey, storedCredentialKey } from './storage-keys.js';
+import {
+  isAngularNativeElement,
+  isAsyncStorage,
+  isSolidJsxFile,
+  litUnsafeDirective,
+  rendererHtmlProperty,
+} from './framework-sinks.js';
 import { moduleName } from '../bindings.js';
 import { calleeName } from '../../performance/schema/ts-helpers.js';
 import { declaredNameOf, typeAnnotationOf } from '../declarations.js';
@@ -57,6 +66,7 @@ const ANGULAR_SANITIZER_MODULE = '@angular/platform-browser';
 const MESSAGE_EVENT_INTERFACES = new Set(['MessageEvent']);
 const FORM_FIELD_INTERFACES = new Set(['HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement']);
 const WINDOW_INTERFACES = new Set(['Window']);
+const WINDOW_HANDLER_INTERFACES = new Set(['WindowEventHandlers']);
 const STORAGE_INTERFACES = new Set(['Storage']);
 // Calls into these modules return escaped, sanitized or translated text.
 const SAFE_OUTPUT_MODULES = new Set([
@@ -91,11 +101,10 @@ const URL_CONTROLLED_PATHS = [
 ];
 const REACT_PACKAGES = ['react', 'preact'];
 const REACT_TYPES_PATH = /\/node_modules\/(?:@types\/)?(?:react|preact)\//;
-const SENSITIVE_KEY_WORDS =
-  /(?:^|[^a-z0-9])(?:token|jwt|secret|password|passwd|api_?key|credentials?|bearer|private_?key)(?:$|[^a-z0-9])/;
-const NON_SECRET_KEY_WORDS = /csrf|xsrf|cursor|page|theme|design|consent|device|analytics/;
 const STORAGE_ADVICE =
   'Store session credentials in `HttpOnly`, `Secure`, `SameSite` cookies instead, so scripts on the page cannot read them.';
+const DEVICE_STORAGE_ADVICE =
+  'Keep credentials in the platform keystore instead, for example with `expo-secure-store` or `react-native-keychain`.';
 const REMOTE_REASON =
   'Fetched data is usually trusted when it comes from your own backend; confirm it cannot carry user-supplied markup.';
 const UNKNOWN_REASON = 'The value is built at runtime; confirm it cannot contain untrusted input.';
@@ -405,11 +414,18 @@ function assignedText(assignment: BinaryExpression) {
   return operator === ts.SyntaxKind.EqualsToken || operator === ts.SyntaxKind.PlusEqualsToken;
 }
 
+function isHtmlHolder(target: StaticMemberRead, context: SecurityRuleContext) {
+  return (
+    declaredInDomInterface(memberDeclarations(target, context), context, HTML_HOLDER_INTERFACES) ||
+    isAngularNativeElement(target.access.expression, context.checker)
+  );
+}
+
 function checkAssignment(node: BinaryExpression, context: SecurityRuleContext) {
   if (context.fileContext.isTestSource || !assignedText(node)) return;
   const target = staticMemberRead(unwrap(node.left));
-  if (!target || !DOM_HTML_PROPS.has(target.name)) return;
-  if (!declaredInDomInterface(memberDeclarations(target, context), context, HTML_HOLDER_INTERFACES)) return;
+  if (target?.name === 'onmessage') return checkMessageHandlerProperty(node, target, context);
+  if (!target || !DOM_HTML_PROPS.has(target.name) || !isHtmlHolder(target, context)) return;
   reportDynamicValue(node, context, {
     ruleId: 'dom-xss-sink',
     sink: `\`${target.name}\``,
@@ -420,7 +436,11 @@ function checkAssignment(node: BinaryExpression, context: SecurityRuleContext) {
 
 function checkDomHtmlMethod(call: CallExpression, member: StaticMemberRead, context: SecurityRuleContext) {
   const method = DOM_HTML_METHODS.get(member.name);
-  if (!method || !declaredInDomInterface(memberDeclarations(member, context), context, method.interfaces)) return;
+  if (!method) return;
+  const onAngularElement =
+    member.name === 'insertAdjacentHTML' && isAngularNativeElement(member.access.expression, context.checker);
+  if (!onAngularElement && !declaredInDomInterface(memberDeclarations(member, context), context, method.interfaces))
+    return;
   const html = call.arguments[method.htmlArgument];
   if (!html) return;
   reportDynamicValue(call, context, {
@@ -428,6 +448,32 @@ function checkDomHtmlMethod(call: CallExpression, member: StaticMemberRead, cont
     sink: `\`${member.name}()\``,
     value: html,
     advice: 'Build DOM nodes safely or sanitize with `DOMPurify.sanitize(...)` first.',
+  });
+}
+
+// Angular's `Renderer2.setProperty(el, 'innerHTML', html)` writes the property without sanitizing.
+function checkRendererProperty(call: CallExpression, member: StaticMemberRead, context: SecurityRuleContext) {
+  const write = rendererHtmlProperty(call, member.access.expression, context.checker);
+  if (!write || !DOM_HTML_PROPS.has(write.property)) return;
+  reportDynamicValue(call, context, {
+    ruleId: 'dom-xss-sink',
+    sink: `\`Renderer2.setProperty(..., '${write.property}')\``,
+    value: write.value,
+    advice: "Set `'textContent'` for plain text, or sanitize HTML with `DOMPurify.sanitize(...)` first.",
+  });
+}
+
+// Lit renders `unsafeHTML(x)` and `unsafeSVG(x)` as markup instead of escaped text.
+function checkLitDirective(call: CallExpression, context: SecurityRuleContext) {
+  const directive = litUnsafeDirective(call, context.checker);
+  const html = call.arguments[0];
+  if (!directive || !html) return;
+  reportDynamicValue(call, context, {
+    ruleId: 'dom-xss-sink',
+    sink: `Lit \`${directive}()\``,
+    value: html,
+    advice:
+      'Interpolate plain text into the template directly, which Lit escapes, or sanitize with `DOMPurify.sanitize(...)` first.',
   });
 }
 
@@ -443,44 +489,18 @@ function checkAngularBypass(call: CallExpression, { name }: StaticMemberRead, co
   reportAssessment(call, context, report, assessment);
 }
 
-function literalKeyText(node: Expression, checker: CheckerAdapter): string | undefined {
-  const value = unwrap(node);
-  if (ts.isTemplateExpression(value))
-    return [value.head.text, ...value.templateSpans.map((span) => span.literal.text)].join('_');
-  const type = checker.getTypeAtLocation(value);
-  return type.flags & ts.TypeFlags.StringLiteral && typeof type.value === 'string' ? type.value : undefined;
-}
-
-// `authToken` -> `auth_token`, so the words of a camelCase key can be matched.
-function isSensitiveKey(key: string) {
-  const normalized = key.replaceAll(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
-  return SENSITIVE_KEY_WORDS.test(normalized) && !NON_SECRET_KEY_WORDS.test(normalized);
-}
-
-// Only a `const` keeps its narrowed type across calls, so a mutable read or an awaited value is never trusted.
-function isConstEmptyString(node: Expression, checker: CheckerAdapter) {
-  if (!ts.isIdentifier(node)) return false;
-  const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
-    return false;
-  const type = checker.getTypeAtLocation(node);
-  return Boolean(type.flags & ts.TypeFlags.StringLiteral) && type.value === '';
-}
-
 function checkStorage(call: CallExpression, member: StaticMemberRead, context: SecurityRuleContext) {
-  if (!declaredInDomInterface(memberDeclarations(member, context), context, STORAGE_INTERFACES) || !call.arguments[0])
-    return;
-  const key = literalKeyText(call.arguments[0], context.checker);
-  if (!key || !isSensitiveKey(key)) return;
-  const stored = call.arguments[1] && unwrap(call.arguments[1]);
-  if (stored) {
-    if (ts.isStringLiteralLike(stored) && stored.text === '') return;
-    if (isConstEmptyString(stored, context.checker)) return;
-  }
+  const onDevice = isAsyncStorage(member.access.expression, context.checker);
+  const webStorage =
+    !onDevice && declaredInDomInterface(memberDeclarations(member, context), context, STORAGE_INTERFACES);
+  const key = onDevice || webStorage ? storedCredentialKey(call, context.checker) : undefined;
+  if (!key) return;
   context.report(
     call,
     'frontend-storage-secret-token',
-    `Storing a credential under \`${key}\` in web storage exposes it to any script running on the page (XSS exfiltration). ${STORAGE_ADVICE}`,
+    onDevice
+      ? `Storing a credential under \`${key}\` in AsyncStorage keeps it unencrypted on the device, where device backups and other code with file access can read it. ${DEVICE_STORAGE_ADVICE}`
+      : `Storing a credential under \`${key}\` in web storage exposes it to any script running on the page (XSS exfiltration). ${STORAGE_ADVICE}`,
   );
 }
 
@@ -527,24 +547,25 @@ function checkPostMessageSender(call: CallExpression, member: StaticMemberRead, 
 
 // `self` is the worker scope in worker files, which have no page to spoof; only a page's own window
 // is checked.
-function listensOnWindow(member: StaticMemberRead, context: SecurityRuleContext) {
+function listensOnWindow(member: StaticMemberRead, context: SecurityRuleContext, interfaces = WINDOW_INTERFACES) {
   const receiver = unwrap(member.access.expression);
   if (ts.isIdentifier(receiver) && receiver.text === 'self') return false;
-  return declaredInDomInterface(memberDeclarations(member, context), context, WINDOW_INTERFACES);
+  return declaredInDomInterface(memberDeclarations(member, context), context, interfaces);
 }
 
 function checkMessageListener(call: CallExpression, member: StaticMemberRead, context: SecurityRuleContext) {
   if (call.arguments.length < 2 || !listensOnWindow(member, context)) return;
   const eventName = unwrap(call.arguments[0]);
   if (!ts.isStringLiteralLike(eventName) || eventName.text !== 'message') return;
-  const finding = assessMessageListener(call.arguments[1], context.checker);
-  if (!finding) return;
-  context.report(
-    call,
-    'postmessage-missing-origin-check',
-    'This `message` listener reads `event.data` without checking `event.origin` or `event.source`, so any window or iframe can send it spoofed messages. Compare `event.origin` with the expected origin before using the data.',
-    finding.advisory,
-  );
+  reportMessageListener(call, context, assessMessageListener(call.arguments[1], context.checker));
+}
+
+// `window.onmessage = (event) => ...`: the property every window inherits from `WindowEventHandlers`.
+// Workers, ports and channels declare their own `onmessage` and are not windows.
+function checkMessageHandlerProperty(node: BinaryExpression, target: StaticMemberRead, context: SecurityRuleContext) {
+  if (node.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
+  if (!listensOnWindow(target, context, WINDOW_HANDLER_INTERFACES)) return;
+  reportMessageListener(node, context, assessMessageListener(node.right, context.checker));
 }
 
 type CallHandler = (call: CallExpression, member: StaticMemberRead, context: SecurityRuleContext) => void;
@@ -552,12 +573,18 @@ type CallHandler = (call: CallExpression, member: StaticMemberRead, context: Sec
 const callHandlers = new Map<string, CallHandler>([
   ...[...ANGULAR_BYPASS_METHODS].map((name): [string, CallHandler] => [name, checkAngularBypass]),
   ['setItem', checkStorage],
+  ['setProperty', checkRendererProperty],
   ['postMessage', checkPostMessageSender],
   ['addEventListener', checkMessageListener],
 ]);
 
 function checkCall(call: CallExpression, context: SecurityRuleContext) {
   if (context.fileContext.isTestSource) return;
+  if (ts.isIdentifier(unwrap(call.expression))) {
+    checkLitDirective(call, context);
+    checkHostMessageListener(call, context);
+    return;
+  }
   const member = staticMemberRead(unwrap(call.expression));
   if (member && DOM_HTML_METHODS.has(member.name)) return checkDomHtmlMethod(call, member, context);
   if (member) callHandlers.get(member.name)?.(call, member, context);
@@ -599,13 +626,24 @@ function htmlProperty(object: ObjectLiteralExpression) {
   );
 }
 
+// Solid sets an element's `innerHTML={html}` prop as written, with no sanitizing.
+function checkSolidInnerHtml(attribute: JsxAttribute, context: SecurityRuleContext) {
+  const tagName = attribute.parent.parent.tagName;
+  const value = attribute.initializer && ts.isJsxExpression(attribute.initializer) && attribute.initializer.expression;
+  if (!value || !ts.isIdentifier(tagName) || !/^[a-z]/.test(tagName.text)) return;
+  if (!isSolidJsxFile(attribute.getSourceFile())) return;
+  reportDynamicValue(attribute, context, {
+    ruleId: 'dom-xss-sink',
+    sink: 'the Solid `innerHTML` prop',
+    value,
+    advice: 'Render the text as a child, which Solid escapes, or sanitize HTML with `DOMPurify.sanitize(...)` first.',
+  });
+}
+
 function checkJsxAttribute(attribute: JsxAttribute, context: SecurityRuleContext) {
-  if (
-    context.fileContext.isTestSource ||
-    !ts.isIdentifier(attribute.name) ||
-    attribute.name.text !== 'dangerouslySetInnerHTML'
-  )
-    return;
+  if (context.fileContext.isTestSource || !ts.isIdentifier(attribute.name)) return;
+  if (attribute.name.text === 'innerHTML') return checkSolidInnerHtml(attribute, context);
+  if (attribute.name.text !== 'dangerouslySetInnerHTML') return;
   if (!attribute.initializer || !ts.isJsxExpression(attribute.initializer) || !attribute.initializer.expression) return;
   const object = unwrap(attribute.initializer.expression);
   if (!ts.isObjectLiteralExpression(object)) return;
