@@ -95,6 +95,7 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`prisma-first-materialization`](/rules/performance/prisma-first-materialization) (medium): A Prisma query loads an unbounded result to read only its first row.
 - [`prisma-query-in-loop`](/rules/performance/prisma-query-in-loop) (high): A Prisma query runs once per loop iteration.
 - [`prisma-top-k-materialization`](/rules/performance/prisma-top-k-materialization) (medium): A Prisma query loads an unbounded result that JavaScript sorts to keep the top rows.
+- [`prisma-wide-projection`](/rules/performance/prisma-wide-projection) (low): A Prisma read loads large columns that the code never reads.
 - [`queue-add-in-loop`](/rules/performance/queue-add-in-loop) (high): A job queue add runs once per item instead of one addBulk.
 - [`react-component-defined-in-component`](/rules/performance/react-component-defined-in-component) (medium): A component is declared inside another component and rendered as an element, so it remounts on every render and loses its state and DOM.
 - [`react-context-value-recreated`](/rules/performance/react-context-value-recreated) (low): An inline object or array literal in Context.Provider value creates a new reference on every render.

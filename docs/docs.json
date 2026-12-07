@@ -102,6 +102,7 @@
                   "rules/performance/prisma-first-materialization",
                   "rules/performance/prisma-query-in-loop",
                   "rules/performance/prisma-top-k-materialization",
+                  "rules/performance/prisma-wide-projection",
                   "rules/performance/queue-add-in-loop",
                   "rules/performance/react-component-defined-in-component",
                   "rules/performance/react-context-value-recreated",
@@ -1780,6 +1781,10 @@
     {
       "source": "/rules/prisma-transaction-client-escape",
       "destination": "/rules/reliability/prisma-transaction-client-escape"
+    },
+    {
+      "source": "/rules/prisma-wide-projection",
+      "destination": "/rules/performance/prisma-wide-projection"
     },
     {
       "source": "/rules/promise-combinator-serial-await",

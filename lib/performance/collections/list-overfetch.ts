@@ -254,4 +254,13 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   checkTypeorm(call, access, context);
 }
 
-export { check, SMALL_JSON_REASON };
+export {
+  check,
+  SMALL_JSON_REASON,
+  bodyUsesOnlyFields,
+  columnLabel,
+  identifierUses,
+  isSmallPage,
+  isWidePrismaColumn,
+  looksLikeSmallJson,
+};

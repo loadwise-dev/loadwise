@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { lint } from '../helpers.js';
+import type { Finding } from '../../../lib/shared/types.js';
+
+const RULE_ID = 'prisma-wide-projection';
+const methods =
+  'findUnique(args?: object): Promise<any>; findUniqueOrThrow(args?: object): Promise<any>; findFirst(args?: object): Promise<any>; findFirstOrThrow(args?: object): Promise<any>; findMany(args?: object): Promise<any[]>;';
+
+function project(directory: string) {
+  const delegates = ['User', 'Asset', 'Post']
+    .map((model) => `export interface ${model}Delegate { ${methods} }`)
+    .join('\n');
+  const stub = `${delegates}
+export declare class PrismaClient { user: UserDelegate; asset: AssetDelegate; post: PostDelegate }`;
+  const root = `../fixtures/prisma-wide/${directory}/`;
+  return {
+    files: { [`${root}node_modules/.prisma/client/index.d.ts`]: stub },
+    header: `import { PrismaClient } from '${root}node_modules/.prisma/client';\ndeclare const prisma: PrismaClient;\n`,
+  };
+}
+
+const parsed = project('prisma-app');
+const broken = project('broken-app');
+
+function findings(body: string, setup = parsed): Finding[] {
+  return lint(setup.header + body, setup.files).filter((finding: Finding) => finding.ruleId === RULE_ID);
+}
+
+test('reports a findUnique that reads only scalar fields of a model with a Json column', () => {
+  const [finding, ...rest] = findings(`export async function greeting(id: number) {
+  const user = await prisma.user.findUnique({ where: { id } });
+  if (!user) throw new Error('missing');
+  return 'Hello ' + user.name;
+}`);
+  assert.equal(rest.length, 0);
+  assert.ok(finding);
+  assert.match(finding.message, /findUnique\(\) loads large columns the code never reads \(profile \(Json\)\)/);
+  assert.match(finding.message, /select: \{ name: true \}/);
+  assert.match(finding.message, /omit: \{ profile: true \}/);
+});
+
+test('reports a findFirst on a model with a Bytes column', () => {
+  const found = findings(`export async function label(id: number) {
+  const asset = await prisma.asset.findFirstOrThrow({ where: { id } });
+  return asset.name.toUpperCase();
+}
+export async function firstName() {
+  const asset = await prisma.asset.findFirst({ where: { name: { not: '' } } });
+  return asset?.name;
+}`);
+  assert.equal(found.length, 2);
+  assert.match(found[0].message, /findFirstOrThrow\(\) .*data \(Bytes\)/);
+  assert.match(found[1].message, /findFirst\(\) .*data \(Bytes\)/);
+});
+
+test('reports a findMany whose rows are only read through scalar fields', () => {
+  const found = findings(`export async function titles() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  const lines: string[] = [];
+  for (const post of posts) lines.push(post.id + ': ' + post.title);
+  return lines;
+}
+export async function ids() {
+  const posts = await prisma.post.findMany({ omit: { authorId: true } });
+  return posts.map((post) => post.id);
+}`);
+  assert.equal(found.length, 2);
+  assert.match(found[0].message, /body \(Text\)/);
+  assert.match(found[0].message, /select: \{ id: true, title: true \}/);
+});
+
+test('stays silent with select, omit of the large column, or a read of it', () => {
+  assert.deepEqual(
+    findings(`export async function a(id: number) {
+  const user = await prisma.user.findUnique({ where: { id }, select: { name: true } });
+  return user?.name;
+}
+export async function b(id: number) {
+  const user = await prisma.user.findUnique({ where: { id }, omit: { profile: true } });
+  return user?.name;
+}
+export async function c(id: number) {
+  const user = await prisma.user.findUnique({ where: { id } });
+  return user?.name + JSON.stringify(user?.profile);
+}`),
+    [],
+  );
+});
+
+test('stays silent when the result escapes or is read by computed key', () => {
+  assert.deepEqual(
+    findings(`export async function returned(id: number) {
+  const user = await prisma.user.findUnique({ where: { id } });
+  console.log(user?.name);
+  return user;
+}
+export async function spread(id: number) {
+  const user = await prisma.user.findUnique({ where: { id } });
+  return { ...user, label: user?.name };
+}
+export async function computed(id: number, key: 'name' | 'email') {
+  const user = await prisma.user.findUnique({ where: { id } });
+  return user?.[key];
+}
+export async function serialized(id: number) {
+  const user = await prisma.user.findUnique({ where: { id } });
+  return user?.name + JSON.stringify(user);
+}
+export async function filtered() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  return posts.filter((post) => post.title.length > 3);
+}`),
+    [],
+  );
+});
+
+test('stays silent with include and when findMany is left to list-query-overfetch', () => {
+  assert.deepEqual(
+    findings(`export async function withPosts(id: number) {
+  const user = await prisma.user.findUnique({ where: { id }, include: { posts: true } });
+  return user?.name;
+}
+export async function titles() {
+  const posts = await prisma.post.findMany({ where: { authorId: 1 } });
+  return posts.map((post) => post.title);
+}`),
+    [],
+  );
+});
+
+test('stays silent when the schema cannot be parsed', () => {
+  assert.deepEqual(
+    findings(
+      `export async function greeting(id: number) {
+  const user = await prisma.user.findUnique({ where: { id } });
+  return user?.name;
+}`,
+      broken,
+    ),
+    [],
+  );
+});
