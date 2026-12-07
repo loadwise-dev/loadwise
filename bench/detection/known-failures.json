@@ -854,6 +854,20 @@
       "expect": ["detection-modern-syntax/store.ts:22", "detection-modern-syntax/store.ts:26"],
       "clean": ["detection-modern-syntax/store.ts:41", "detection-modern-syntax/store.ts:46"]
     },
+    "vm-sandbox-escape": {
+      "expect": [
+        "detection-sec-sandbox/formulas.ts:15",
+        "detection-sec-sandbox/formulas.ts:23",
+        "detection-sec-sandbox/formulas.ts:31",
+        "detection-sec-sandbox/formulas.ts:40"
+      ],
+      "clean": [
+        "detection-sec-sandbox/formulas.ts:19",
+        "detection-sec-sandbox/formulas.ts:27",
+        "detection-sec-sandbox/formulas.ts:35",
+        "detection-sec-sandbox/formulas.ts:45"
+      ]
+    },
     "vue-v-for-missing-key": {
       "expect": ["detection-frontend-vue/live-board.ts:82"],
       "clean": ["detection-frontend-vue/live-board.ts:89", "detection-frontend-vue/live-board.ts:97"]

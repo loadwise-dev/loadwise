@@ -174,7 +174,7 @@ const descriptionByRule = {
   'typeorm-dynamic-query-text': 'A dynamic SQL fragment reaches TypeORM without parameter binding.',
   'upload-client-filename': 'A file upload is stored under the original name supplied by the client.',
   'vm-sandbox-escape':
-    'Node `vm` or `vm2` executes dynamic code or an untrusted context, risking sandbox escape and host RCE.',
+    'Node `vm`, `vm2` or a safe-eval-style package runs dynamic code or an untrusted context, risking host RCE.',
   'vue-v-html-unsanitized': 'A Vue render function binds unsanitized dynamic HTML to innerHTML.',
   'weak-hash': 'A request credential is hashed with MD5 or SHA-1.',
   'weak-password-hash': 'A password is hashed with an algorithm unsuitable for password storage.',
