@@ -268,7 +268,7 @@ Manifest repositories: 17
 
 ## sec
 
-119 rules: 17 measured, 26 thin, 76 unmeasured
+120 rules: 17 measured, 26 thin, 77 unmeasured
 
 | Rule                                        | Impact   |  TP |  FP | Missed | Labels | Precision (n) | Precision 95% lower | Recall (n) | Recall 95% lower | Fix | Status     |
 | ------------------------------------------- | -------- | --: | --: | -----: | -----: | ------------: | ------------------: | ---------: | ---------------: | --- | ---------- |
@@ -331,6 +331,7 @@ Manifest repositories: 17
 | request-selected-executable                 | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | sqlite-dynamic-query-text                   | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | template-injection                          | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
+| template-javascript-url                     | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | template-raw-html-binding                   | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | terraform-admin-port-open-to-world          | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | terraform-database-publicly-accessible      | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |

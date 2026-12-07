@@ -120,6 +120,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`storage-object-public-acl`](/rules/security/storage-object-public-acl) (high): A storage upload makes the object publicly readable.
 - [`template-autoescape-disabled`](/rules/security/template-autoescape-disabled) (medium): A template engine is configured to render values without HTML escaping.
 - [`template-injection`](/rules/security/template-injection) (critical): Request data is interpreted as template source rather than a template value.
+- [`template-javascript-url`](/rules/security/template-javascript-url) (high): A Vue or Svelte template binds a value at the start of a link, form action or iframe src (javascript: XSS).
 - [`template-raw-html-binding`](/rules/security/template-raw-html-binding) (medium): A Vue or Svelte template inserts a dynamic value as raw HTML.
 - [`terraform-admin-port-open-to-world`](/rules/security/terraform-admin-port-open-to-world) (high): A Terraform firewall rule opens an SSH, RDP or database port to every internet address.
 - [`terraform-database-publicly-accessible`](/rules/security/terraform-database-publicly-accessible) (high): A Terraform database is reachable from the public internet.

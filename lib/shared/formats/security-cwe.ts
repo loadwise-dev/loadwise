@@ -120,6 +120,7 @@ const securityCwe: Readonly<Record<string, readonly string[]>> = {
   'storage-object-public-acl': ['732'],
   'template-autoescape-disabled': ['079'],
   'template-injection': ['1336'],
+  'template-javascript-url': ['079'],
   'template-raw-html-binding': ['079'],
   'terraform-admin-port-open-to-world': ['284'],
   'terraform-database-publicly-accessible': ['284'],

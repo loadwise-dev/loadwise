@@ -7,6 +7,7 @@ import { checkSecrets, tokenSearchPattern } from './secrets.js';
 import { checkDockerfile, hasLockfileBeside, isDockerfile } from './dockerfile.js';
 import { checkCompose, isComposeFile } from './compose.js';
 import { checkComponentMarkup } from './component-markup.js';
+import { checkTemplateUrlBindings } from './template-url-bindings.js';
 import { checkGithubActions, isGithubActionsFile } from './github-actions.js';
 import { checkCiPlatforms, isCiPlatformFile } from './ci-platforms.js';
 import { checkKubernetes, isKubernetesCandidate, kubernetesRule } from './kubernetes.js';
@@ -59,6 +60,7 @@ const exampleLanguages: Record<string, string> = {
   'nginx-proxy-pass-request-host': 'nginx',
   'package-script-remote-code': 'json',
   'package-script-tls-verification-disabled': 'json',
+  'template-javascript-url': 'html',
   'template-raw-html-binding': 'html',
   'terraform-admin-port-open-to-world': 'hcl',
   'terraform-database-publicly-accessible': 'hcl',
@@ -90,6 +92,7 @@ function findingsFor(file: string, absolute: string, text: string): FileFinding[
     ...(isWebServerConfig(file) ? checkWebServerConfig(text) : []),
     ...(isHostingConfigFile(file) ? checkHostingConfig(file, text) : []),
     ...(isPackageManifest(file) ? checkPackageScripts(file, text) : []),
+    ...(componentFile.test(file) ? checkTemplateUrlBindings(file, text) : []),
   ];
 }
 

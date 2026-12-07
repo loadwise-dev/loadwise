@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import test from 'node:test';
+import { scanProjectFiles } from '../../lib/security/files/index.js';
+import { checkTemplateUrlBindings } from '../../lib/security/files/template-url-bindings.js';
+import { tempProject } from '../shared/temp-project.js';
+
+function reported(file: string, lines: string[]) {
+  return checkTemplateUrlBindings(file, lines.join('\n')).map(({ line, contextualReason }) => ({
+    line,
+    contextual: contextualReason !== undefined,
+  }));
+}
+
+test('Vue URL bindings report route query values and contextual unknown values', () => {
+  const findings = reported('Links.vue', [
+    '<script setup>',
+    "import { useRoute } from 'vue-router';",
+    'const route = useRoute();',
+    '</script>',
+    '<template>',
+    '  <a :href="$route.query.next">Continue</a>',
+    '  <a v-bind:href="String(route.query.back)">Back</a>',
+    '  <a :href="link.url">Open</a>',
+    '  <iframe :src="embedUrl"></iframe>',
+    '  <form :action="target"><button :formaction="alt">Go</button></form>',
+    '  <a :href="cond ? link : \'/home\'">Maybe</a>',
+    '</template>',
+  ]);
+  assert.deepEqual(findings, [
+    { line: 6, contextual: false },
+    { line: 7, contextual: false },
+    { line: 8, contextual: true },
+    { line: 9, contextual: true },
+    { line: 10, contextual: true },
+    { line: 10, contextual: true },
+    { line: 11, contextual: true },
+  ]);
+});
+
+test('Vue URL bindings with a constant scheme or path start, or outside URL sinks, stay quiet', () => {
+  const findings = reported('Safe.vue', [
+    '<template>',
+    '  <a href="/static">Static</a>',
+    '  <a :href="\'/users/\' + user.id">User</a>',
+    '  <a :href="`/users/${user.id}`">User</a>',
+    '  <a :href="`https://example.com/${path}`">External</a>',
+    '  <a :href="\'mailto:\' + email">Mail</a>',
+    '  <a :href="sanitizeUrl(link)">Clean</a>',
+    '  <a :href="localePath(\'/about\')">About</a>',
+    '  <img :src="avatar" />',
+    '  <RouterLink :to="link">Route</RouterLink>',
+    '  <NuxtLink :href="link">Nuxt</NuxtLink>',
+    '  <div v-pre><a :href="raw">Raw</a></div>',
+    '  <a :title="link" :class="{ active: link }">Title</a>',
+    '  <a :href="DOCS_BASE_URL">Docs</a>',
+    `  <a :href="$t('links.docs')">Docs</a>`,
+    '  <a :href="router.resolve(item.route).href">Item</a>',
+    '</template>',
+  ]);
+  assert.deepEqual(findings, []);
+});
+
+test('route query reads without router evidence stay contextual in Vue', () => {
+  const findings = reported('Plain.vue', ['<template>', '  <a :href="route.query.next">Next</a>', '</template>']);
+  assert.deepEqual(findings, [{ line: 2, contextual: true }]);
+});
+
+test('Svelte URL attributes report page search parameters and contextual unknown values', () => {
+  const findings = reported('Links.svelte', [
+    '<script>',
+    "  import { page } from '$app/state';",
+    '  let { link, embed } = $props();',
+    '</script>',
+    "<a href={page.url.searchParams.get('next')}>Continue</a>",
+    '<a href="{link}">Open</a>',
+    '<a {href}>Short</a>',
+    '<iframe src={embed} title="Embed"></iframe>',
+    '<a href={link.url ?? "/"} on:click={() => count > 1}>Fallback</a>',
+  ]);
+  assert.deepEqual(findings, [
+    { line: 5, contextual: false },
+    { line: 6, contextual: true },
+    { line: 7, contextual: true },
+    { line: 8, contextual: true },
+    { line: 9, contextual: true },
+  ]);
+});
+
+test('Svelte URL attributes with a constant start or $app/paths values stay quiet', () => {
+  const findings = reported('Safe.svelte', [
+    '<script>',
+    "  import { base, resolve } from '$app/paths';",
+    '</script>',
+    '<a href="/static">Static</a>',
+    '<a href="/users/{user.id}">User</a>',
+    '<a href="mailto:{email}">Mail</a>',
+    '<a href="{base}/about">About</a>',
+    "<a href={resolve('/blog')}>Blog</a>",
+    '<a href={`/posts/${slug}`}>Post</a>',
+    '<img src={avatar} alt="" />',
+    '<Link href={link}>Component</Link>',
+  ]);
+  assert.deepEqual(findings, []);
+});
+
+test('the project file scan reports template-javascript-url on components only', (context) => {
+  const root = tempProject(context, {
+    'Profile.vue': '<template>\n  <a :href="profile.website">Site</a>\n</template>',
+    'Profile.svelte': '<a href={profile.website}>Site</a>',
+    'Preprocessed.vue': '<template lang="pug">a(:href="profile.website") Site</template>',
+  });
+  const findings = scanProjectFiles([root]).findings.filter(({ ruleId }) => ruleId === 'template-javascript-url');
+  assert.deepEqual(
+    findings.map(({ file, line }) => `${path.basename(file ?? '')}:${line}`),
+    ['Profile.svelte:1', 'Profile.vue:2'],
+  );
+  assert.ok(findings.every(({ contextualReason }) => contextualReason));
+});

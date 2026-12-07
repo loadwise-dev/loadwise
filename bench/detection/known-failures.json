@@ -762,6 +762,20 @@
       "expect": ["detection-sec-web/templates.ts:13", "detection-sec-web/templates.ts:19"],
       "clean": ["detection-sec-web/templates.ts:14", "detection-sec-web/templates.ts:20"]
     },
+    "template-javascript-url": {
+      "expect": [
+        "detection-sec-web/Links.vue:16",
+        "detection-sec-web/Links.vue:18",
+        "detection-sec-web/Links.vue:20",
+        "detection-sec-web/Links.vue:22"
+      ],
+      "clean": [
+        "detection-sec-web/Links.vue:24",
+        "detection-sec-web/Links.vue:26",
+        "detection-sec-web/Links.vue:28",
+        "detection-sec-web/Links.vue:30"
+      ]
+    },
     "then-chain-in-async": {
       "expect": [
         "detection-modern-syntax/promises.ts:11",
