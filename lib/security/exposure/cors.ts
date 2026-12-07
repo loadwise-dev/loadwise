@@ -153,7 +153,7 @@ function checkManualHeaders(call: CallExpression, context: SecurityRuleContext) 
   if (!setter || !headerSetters.has(setter) || call.arguments.length < 2) return;
   const [name, value] = call.arguments;
   if (!ts.isStringLiteralLike(name) || name.text.toLowerCase() !== 'access-control-allow-origin') return;
-  if (!originHeaderPattern.test(valueText(value, context))) return;
+  if (!echoesRequestOrigin(value, context)) return;
   if (underDevelopmentGuard(call, context) || isAllowlistedOrigin(call, unwrap(value).getText())) return;
   const scope = ts.findAncestor(call, ts.isFunctionLike);
   if (scope && allowsCredentials(scope)) context.report(call, ruleId, message);
@@ -185,11 +185,11 @@ function rejectsNonMember(condition: Expression, originText: string): boolean {
 
 // The echoed origin sits in the true branch of a membership test, or after an early-exit guard
 // that rejects non-members.
-function isAllowlistedOrigin(call: CallExpression, originText: string) {
-  for (const { condition, branch } of enclosingBranches(call)) {
+function isAllowlistedOrigin(node: Node, originText: string) {
+  for (const { condition, branch } of enclosingBranches(node)) {
     if (branch === 'true' && testsMembership(condition, originText)) return true;
   }
-  for (const condition of precedingExitGuards(call)) {
+  for (const condition of precedingExitGuards(node)) {
     if (rejectsNonMember(condition, originText)) return true;
   }
   return false;
@@ -237,6 +237,11 @@ function valueText(expression: Expression, context: SecurityRuleContext) {
     : node.getText();
 }
 
+// The value reads the request's Origin header, directly or through a local variable.
+function echoesRequestOrigin(value: Expression, context: SecurityRuleContext) {
+  return originHeaderPattern.test(valueText(value, context));
+}
+
 function allowsCredentials(scope: Node) {
   let found = false;
   (function visit(node: Node): void {
@@ -269,4 +274,12 @@ function checkCorsProperty(property: PropertyAssignment, context: SecurityRuleCo
   if (ts.isIdentifier(property.name) && property.name.text === 'cors') checkOptions(property.initializer, context);
 }
 
-export { checkCall, checkCorsProperty };
+export {
+  ruleId,
+  message,
+  checkCall,
+  checkCorsProperty,
+  underDevelopmentGuard,
+  isAllowlistedOrigin,
+  echoesRequestOrigin,
+};
