@@ -14,7 +14,7 @@ The whole request body reaches a database write, or an entity that the ORM persi
 
 - Prisma `create`, `update`, `upsert` and the `*Many` writes, through `data`;
 - TypeORM `save`, `insert`, `create`, `upsert`, `update` and `merge`;
-- Mongoose `create`, `new Model(...)`, `set`, `Object.assign(document, ...)` `findByIdAndUpdate`, `findOneAndUpdate`, `update`, `updateOne`, `updateMany` and `replaceOne`;
+- Mongoose `create`, `new Model(...)`, `set`, `Object.assign(document, ...)`, `findByIdAndUpdate`, `findOneAndUpdate`, `update`, `updateOne`, `updateMany` and `replaceOne`;
 - Sequelize `create`, `update` and `bulkCreate` without a `fields` option;
 - Drizzle `insert(t).values(...)` and `update(t).set(...)`;
 - Knex `insert`, `update` and `onConflict().merge(...)`;
