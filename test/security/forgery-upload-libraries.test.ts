@@ -80,12 +80,17 @@ test('@fastify/multipart, h3 and Web File names written to disk are reported', (
 export function save(data: MultipartFile) { return fs.createWriteStream(${target}); }`;
   assert.equal(findings(fastify('`./uploads/${data.filename}`')).length, 1);
   assert.equal(findings(fastify('`./uploads/${randomUUID()}`')).length, 0);
-  const h3 = (target: string) => `import { readMultipartFormData } from 'h3';
-export async function save(event: unknown) {
-  for (const part of (await readMultipartFormData(event)) ?? []) fs.writeFileSync(path.join(dir, ${target}), part.data as any);
-}`;
+  const h3 = (target: string) => `import type { MultiPartData } from 'h3';
+export function store(part: MultiPartData) { fs.writeFileSync(path.join(dir, ${target}), part.data as any); }`;
   assert.equal(findings(h3('part.filename!')).length, 1);
   assert.equal(findings(h3('part.name!')).length, 0);
+  const traced = `import { readMultipartFormData } from 'h3';
+export async function save(event: unknown) {
+  for (const part of (await readMultipartFormData(event)) ?? []) fs.writeFileSync(path.join(dir, part.filename!), part.data as any);
+}`;
+  const tracedRules = lint(header + traced, stubs).map((finding: Finding) => finding.ruleId);
+  assert.ok(tracedRules.includes('path-traversal'));
+  assert.ok(!tracedRules.includes(ruleId), 'a write path-traversal already reports gets no second finding');
   const web = (target: string) => `export async function save(form: { get(key: string): unknown }) {
   const file = form.get('file') as File;
   fs.writeFileSync(path.join(dir, ${target}), Buffer.from(await file.arrayBuffer()) as any);
