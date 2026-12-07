@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-The `none` algorithm appears in an `algorithms` list or a `sign` call, so unsigned tokens are accepted or produced.
+The `none` algorithm appears in an `algorithms` list, a `sign` call or a fast-jwt `createSigner` call, so unsigned tokens are accepted or produced. jose `new UnsecuredJWT(...).encode()` and `UnsecuredJWT.decode(token)` are reported too, except in client code.
 
 ## Configuration
 

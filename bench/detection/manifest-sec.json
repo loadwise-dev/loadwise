@@ -35,6 +35,8 @@
       "pillar": "sec",
       "highImpact": true,
       "projects": ["detection-sec-storage"]
-    }
+    },
+    { "ruleId": "template-injection", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
+    { "ruleId": "template-autoescape-disabled", "pillar": "sec", "projects": ["detection-sec-web"] }
   ]
 }

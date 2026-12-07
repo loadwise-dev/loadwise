@@ -10,7 +10,9 @@ fixable: manual
 
 ## What it flags
 
-`decode` (`jsonwebtoken`, `JwtService`, the jwt-decode package) has no `verify` on the same token and its result becomes `req.user`, is used in a guard or auth middleware, or filters a query. Other uses are contextual.
+`decode` (`jsonwebtoken`, `JwtService`, the jwt-decode package), jose `decodeJwt` or a fast-jwt `createDecoder()` decoder has no `verify` on the same token and its result becomes `req.user`, is used in a guard or auth middleware, or filters a query. Other uses are contextual. An expiry check with jwt-decode or `decodeJwt` in client code is not reported.
+
+jose `decodeProtectedHeader` is not checked: it returns only the header, which code reads to pick the verification key. passport-jwt only verifies, so it has nothing to report here.
 
 ## Configuration
 
