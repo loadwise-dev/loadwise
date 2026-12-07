@@ -5,6 +5,7 @@
 import { ts } from '../../performance/engine/compiler.js';
 import { reportTraced, methodName, createdBy, initializerOf } from './shared.js';
 import { objectValueTrace, valueLeaves } from './nosql.js';
+import { localLiteral } from './prisma-operators.js';
 import type { CallExpression, Expression, NewExpression, ObjectLiteralExpression } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
 
@@ -13,6 +14,7 @@ const placeholderPattern = /\?\??/g;
 const valuePlaceholder = '?';
 // `SET ?` takes an object of columns on purpose; whether its keys are allowed is `mass-assignment`.
 const objectPlaceholderContext = /\bSET\s*$/i;
+const blockComment = /\/\*[\s\S]*?\*\//g;
 
 function message(label: string) {
   return `\`${label}\` is bound to a \`?\` placeholder and can be an object such as \`{ "password": 1 }\`, which the MySQL client expands into a \`password = 1\` comparison that changes what the query matches. Pass \`String(value)\`, or validate the body with a schema.`;
@@ -37,8 +39,8 @@ function isMysqlFactory(created: CallExpression | NewExpression, context: Securi
 // `createConnection({ stringifyObjects: true })` turns an object into a string instead of pairs.
 function stringifiesObjects(created: CallExpression | NewExpression, context: SecurityRuleContext) {
   if (!isMysqlFactory(created, context)) return false;
-  const options = created.arguments?.[0] && ts.skipOuterExpressions(created.arguments[0]);
-  const flag = options && ts.isObjectLiteralExpression(options) && propertyValue(options, 'stringifyObjects');
+  const options = created.arguments?.[0] && localLiteral(created.arguments[0], context);
+  const flag = options && propertyValue(options, 'stringifyObjects');
   return !!flag && flag.kind === ts.SyntaxKind.TrueKeyword;
 }
 
@@ -98,7 +100,7 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   placeholders.forEach((placeholder, index) => {
     const value = bound[index];
     if (!value || placeholder[0] !== valuePlaceholder) return;
-    if (objectPlaceholderContext.test(sql.slice(0, placeholder.index))) return;
+    if (objectPlaceholderContext.test(sql.slice(0, placeholder.index).replaceAll(blockComment, ''))) return;
     for (const leaf of valueLeaves(value, context.checker)) {
       // An object or array built here is a value the code chose.
       if (ts.isObjectLiteralExpression(leaf) || ts.isArrayLiteralExpression(leaf)) continue;

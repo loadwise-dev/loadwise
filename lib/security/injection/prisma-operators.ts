@@ -60,8 +60,9 @@ function localLiteral(node: Expression, context: SecurityRuleContext) {
   return local && ts.isObjectLiteralExpression(local) ? local : undefined;
 }
 
+// `where: req.body` or `where: req.body.filter`: a request object or any request value that can be one.
 function reportWhole(node: Expression, context: SecurityRuleContext) {
-  const trace = wholeObjectTrace(node, context);
+  const trace = wholeObjectTrace(node, context) ?? objectValueTrace(node, context);
   if (trace) reportTraced(context, node, ruleId, message(trace.label), trace);
 }
 
@@ -117,4 +118,4 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   else if (where && ts.isShorthandPropertyAssignment(where)) checkWhere(where.name, context);
 }
 
-export { check };
+export { check, localLiteral };

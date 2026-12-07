@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-Request data that can arrive as an object is a filter, a filter value or a `$where` expression for:
+Request data that can arrive as an object is a filter or a filter value for the targets below, and request text is a `$where` expression, which runs as JavaScript on MongoDB-compatible stores only:
 
 - a Mongoose model or MongoDB driver collection;
 - a MikroORM `EntityManager` (`em.find(User, filter)`) or `EntityRepository` (`repo.find(filter)`) with any driver, SQL included, since MikroORM reads `$ne`, `$gt` and `$or` keys as operators everywhere: `find`, `findOne`, `findOneOrFail`, `findAndCount`, `findByCursor`, `count`, `nativeUpdate` and `nativeDelete`;

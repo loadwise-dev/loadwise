@@ -167,3 +167,23 @@ test('an early exit on typeof !== "string" clears the value for the query after 
   );
   assert.deepEqual(findings(source), [[8, 'mysql-object-placeholder-injection']]);
 });
+
+test('review follow-ups: TypeORM find options, a commented SET ?, const pool options and a nested Prisma where', () => {
+  const source = route(
+    [
+      "import { MongoRepository } from 'typeorm';",
+      "import { PrismaClient } from '@prisma/client';",
+      "import * as mysql from 'mysql2/promise';",
+      'declare const sessions: MongoRepository<unknown>;',
+      'const prisma = new PrismaClient();',
+      "const options = { host: 'db', stringifyObjects: true };",
+      'const safePool = mysql.createPool(options);',
+      "const pool = mysql.createPool({ host: 'db' });",
+    ],
+    'await sessions.find({ order: req.body.order, take: 10 });',
+    "await pool.query('UPDATE users SET /* columns */ ? WHERE id = 1', [req.body.profile]);",
+    "await safePool.query('SELECT id FROM users WHERE token = ?', [req.body.token]);",
+    'await prisma.user.findMany({ where: req.body.filter });',
+  );
+  assert.deepEqual(findings(source), [[15, 'prisma-operator-injection']]);
+});

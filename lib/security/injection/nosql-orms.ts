@@ -2,7 +2,7 @@
 // managers and repositories (every driver, SQL included, reads `$ne`, `$gt` and `$or` keys in a
 // filter as operators) and TypeORM's `MongoRepository` and `MongoEntityManager`.
 import { ts } from '../../performance/engine/compiler.js';
-import type { CallExpression, Expression } from 'typescript';
+import type { CallExpression, Expression, ObjectLiteralElementLike } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
 
 const mikroOrmFilterMethods = new Set([
@@ -38,6 +38,21 @@ const typeormMongoFilterMethods = new Set([
 ]);
 // These take find options (`{ where }`) as well as a bare filter.
 const typeormOptionsMethods = new Set(['find', 'findOne', 'findOneOrFail', 'findAndCount', 'count']);
+// Keys that mark the argument as find options rather than a filter.
+const typeormFindOptionKeys = new Set([
+  'where',
+  'select',
+  'order',
+  'skip',
+  'take',
+  'relations',
+  'cache',
+  'withDeleted',
+  'loadEagerRelations',
+  'transaction',
+  'lock',
+  'comment',
+]);
 const typeormMongoTypes = new Set(['MongoRepository', 'MongoEntityManager']);
 
 function receiverOf(call: CallExpression): Expression | undefined {
@@ -70,14 +85,19 @@ function mikroOrmFilters(call: CallExpression, method: string, context: Security
   return filter ? [filter] : [];
 }
 
-// `find({ where: { email } })` filters with `where`; `find({ email })` is the filter itself.
-function whereOrFilter(argument: Expression) {
+function optionKey(property: ObjectLiteralElementLike): string | undefined {
+  return property.name && ts.isIdentifier(property.name) ? property.name.text : undefined;
+}
+
+// `find({ where: { email } })` filters with `where` only, so `order` or `take` from the request is
+// not a filter; `find({ email })` is the filter itself.
+function whereOrFilter(argument: Expression): Expression[] {
   const value = ts.skipOuterExpressions(argument);
-  if (!ts.isObjectLiteralExpression(value)) return argument;
-  const where = value.properties.find(
-    (property) => ts.isPropertyAssignment(property) && ts.isIdentifier(property.name) && property.name.text === 'where',
-  );
-  return where && ts.isPropertyAssignment(where) ? where.initializer : argument;
+  if (!ts.isObjectLiteralExpression(value)) return [argument];
+  const isOptions = value.properties.some((property) => typeormFindOptionKeys.has(optionKey(property) ?? ''));
+  if (!isOptions) return [argument];
+  const where = value.properties.find((property) => optionKey(property) === 'where');
+  return where && ts.isPropertyAssignment(where) ? [where.initializer] : [];
 }
 
 function typeormMongoFilters(call: CallExpression, method: string, context: SecurityRuleContext) {
@@ -89,7 +109,7 @@ function typeormMongoFilters(call: CallExpression, method: string, context: Secu
   if (index === undefined) return;
   const filter = call.arguments[index];
   if (!filter) return [];
-  return [typeormOptionsMethods.has(method) ? whereOrFilter(filter) : filter];
+  return typeormOptionsMethods.has(method) ? whereOrFilter(filter) : [filter];
 }
 
 // The filter arguments of a MikroORM or TypeORM Mongo call, or undefined for any other receiver.
