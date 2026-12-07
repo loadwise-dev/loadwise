@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@adonisjs/core": "^6.17.0",
-    "@sveltejs/kit": "^2.20.0",
-    "nuxt": "^3.16.0"
+    "@adonisjs/core": "^7.3.1",
+    "@sveltejs/kit": "^3.0.0",
+    "nuxt": "^4.6.2"
   }
 }
