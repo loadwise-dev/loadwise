@@ -1,0 +1,8 @@
+{
+  "name": "detection-backend-mikroorm",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mikro-orm/core": "^6.4.0"
+  }
+}

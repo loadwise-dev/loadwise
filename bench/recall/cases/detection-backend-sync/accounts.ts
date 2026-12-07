@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import express from 'express';
 import bcrypt from 'bcrypt';
+import * as argon2 from '@node-rs/argon2';
 
 const app = express();
 const config = JSON.parse(fs.readFileSync('config.json', 'utf8')); // clean: node-sync-fs-in-async
@@ -40,5 +41,15 @@ app.post('/signup', async (req, res) => {
 
 app.post('/signup-async', async (req, res) => {
   const passwordHash = await bcrypt.hash(req.body.password, 12); // clean: password-hash-sync-in-async
+  res.json({ passwordHash });
+});
+
+app.post('/signup-argon2', async (req, res) => {
+  const passwordHash = argon2.hashSync(req.body.password); // expect: password-hash-sync-in-async
+  res.json({ passwordHash });
+});
+
+app.post('/signup-argon2-async', async (req, res) => {
+  const passwordHash = await argon2.hash(req.body.password); // clean: password-hash-sync-in-async
   res.json({ passwordHash });
 });
