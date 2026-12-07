@@ -377,4 +377,3 @@ function taggedLoopQuery(node: TaggedTemplateExpression, context: PerformanceRul
 }
 
 export { hasKeyList, isArrayType, libraryLoopOperation, libraryMethodNames, taggedLoopQuery };
-export type { LibraryOperation };
