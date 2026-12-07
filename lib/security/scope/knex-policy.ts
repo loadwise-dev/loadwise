@@ -1,0 +1,132 @@
+// `knex-scope-unverified`: an awaited Knex query on a table that `knexScopes` protects must pin the
+// configured column to the trusted authorization helper with `.where({ column: value })`,
+// `.where(column, value)` or `.where(column, '=', value)`. Needs resolved knex types.
+import { ts } from '../../performance/engine/compiler.js';
+import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
+import { typeFromPackage } from '../../performance/analysis/package-types.js';
+import { declaredInPackage, stringValue } from '../../performance/schema/ts-helpers.js';
+import { plainSyntax, scopeMessage, scopedDocument, scopedFilter } from './object-filter.js';
+import type { CallExpression, Expression, Node } from 'typescript';
+import type { CheckerAdapter, ScopePolicy, SecurityRuleContext } from '../../shared/types.js';
+import type { SecurityCheckModule } from '../types/security-check.js';
+
+const { plain, scalar, trustedValue } = scopeEvidence();
+const ruleId = 'knex-scope-unverified';
+const packages = ['knex'];
+// `'invoice'` or `'invoice as i'`: the table and its optional alias.
+const tableReference = /^([a-z_]\w*)(?:\s+as\s+([a-z_]\w*))?$/i;
+const tableSteps = new Set(['from', 'table', 'into']);
+const scopingSteps = new Set(['where', 'andWhere']);
+// Steps that replace or widen the WHERE, or hand the builder to other code.
+const widening = /^(?:or[A-Z]|union|clear|modify$|with)/;
+const joins = /Join$|^join$/;
+
+interface Step {
+  name: string;
+  call: CallExpression;
+}
+
+interface KnexQuery {
+  table: string;
+  alias: string | undefined;
+  steps: Step[];
+  site: Node;
+}
+
+function isKnexInstance(node: Expression, checker: CheckerAdapter): boolean {
+  return typeFromPackage(checker.getTypeAtLocation(node), packages, ['Knex', 'Transaction']);
+}
+
+// Walks from the outermost call down to `db('invoice')` or `db.from('invoice')`.
+function readQuery(top: CallExpression, checker: CheckerAdapter): KnexQuery | undefined {
+  const steps: Step[] = [];
+  let reference: string | undefined;
+  let current: Expression = top;
+  while (ts.isCallExpression(current)) {
+    const callee = plain(current.expression);
+    // `db('invoice')` or `this.knex('invoice')`.
+    if (isKnexInstance(callee, checker)) {
+      reference = stringValue(current.arguments[0]);
+      break;
+    }
+    if (!ts.isPropertyAccessExpression(callee) || !declaredInPackage(callee.name, checker, packages)) return;
+    const name = callee.name.text;
+    steps.unshift({ name, call: current });
+    if (tableSteps.has(name)) reference = stringValue(current.arguments[0]);
+    current = plain(callee.expression);
+  }
+  const match = reference !== undefined ? tableReference.exec(reference) : null;
+  const site = ts.isPropertyAccessExpression(top.expression) ? top.expression.name : top.expression;
+  if (match) return { table: match[1], alias: match[2], steps, site };
+}
+
+// The chain ends here and its result is awaited, returned or chained with `then`.
+function executedTop(call: CallExpression): boolean {
+  let node: Node = call;
+  while (ts.isParenthesizedExpression(node.parent)) node = node.parent;
+  const parent = node.parent;
+  if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return parent.name.text === 'then';
+  return (
+    ts.isAwaitExpression(parent) || ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body === node)
+  );
+}
+
+function scopedPredicate(step: Step, query: KnexQuery, scope: ScopePolicy, checker: CheckerAdapter): boolean {
+  const qualifiers = [query.table, ...(query.alias ? [query.alias] : [])];
+  const syntax = plainSyntax(scope.field, qualifiers);
+  const [first, second, third] = step.call.arguments;
+  if (step.call.arguments.length === 1) return scopedFilter(first, scope, checker, syntax);
+  const column = stringValue(first);
+  const value = step.call.arguments.length === 2 ? second : stringValue(second) === '=' ? third : undefined;
+  if (!column || !syntax.fieldKeys.has(column) || !value || step.call.arguments.length > 3) return false;
+  return scalar(checker.getTypeAtLocation(value), false) && trustedValue(value, scope, checker);
+}
+
+function missingEvidence(query: KnexQuery, scope: ScopePolicy, context: SecurityRuleContext) {
+  const checker = context.checker;
+  if (!context.strictNullChecks) return { detail: 'Enable strictNullChecks to verify the scope value.' };
+  const names = query.steps.map((step) => step.name);
+  const insert = query.steps.find((step) => step.name === 'insert');
+  if (insert) {
+    const data = plain(insert.call.arguments[0]);
+    const rows = data && ts.isArrayLiteralExpression(data) ? data.elements : [data];
+    if (!rows.length || !rows.every((row) => scopedDocument(row, scope, checker, true)))
+      return { detail: 'Each inserted row needs ' + scope.field + ' set by the configured authorization function.' };
+    return;
+  }
+  const update = query.steps.find((step) => step.name === 'update');
+  if (
+    update &&
+    !(update.call.arguments.length === 1 && scopedDocument(update.call.arguments[0], scope, checker, false))
+  )
+    return { detail: 'Verify the update preserves the authorized scope with an explicit object.' };
+  if (names.includes('truncate')) return { detail: "Truncating removes every tenant's rows." };
+  const verified = query.steps.some(
+    (step) => scopingSteps.has(step.name) && scopedPredicate(step, query, scope, checker),
+  );
+  const widened = names.some((name) => widening.test(name));
+  const joined = names.some((name) => joins.test(name));
+  if (verified && !widened && !joined) return;
+  return {
+    detail:
+      "Constrain the query with where('" +
+      scope.field +
+      "', <authorized scope>) from the configured authorization function.",
+    contextualReason:
+      verified || widened || joined
+        ? 'Review OR conditions, joins and composed builders for the configured scope.'
+        : undefined,
+  };
+}
+
+function check(call: CallExpression, context: SecurityRuleContext) {
+  const scopes = context.policy?.knexScopes;
+  if (!scopes || ts.isOptionalChain(call) || !executedTop(call)) return;
+  const query = readQuery(call, context.checker);
+  if (!query || !Object.hasOwn(scopes, query.table)) return;
+  const evidence = missingEvidence(query, scopes[query.table], context);
+  if (evidence)
+    context.report(query.site, ruleId, scopeMessage(query.table, evidence.detail), evidence.contextualReason);
+}
+
+export const checks: SecurityCheckModule['checks'] = { CallExpression: [check] };

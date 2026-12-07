@@ -1,0 +1,36 @@
+---
+id: mongoose-scope-unverified
+title: mongoose-scope-unverified
+description: "A Mongoose model call lacks the row scope required by the declared policy."
+checker: security
+group: "Rules"
+impact: high
+fixable: none
+---
+
+## What it flags
+
+A Mongoose model call on a model named in `mongooseScopes` must pin the configured path to the scalar returned by the trusted helper. The model name comes from `model('Invoice', schema)` (or `mongoose.model`, `connection.model`) assigned to a variable, or from NestJS `@InjectModel(Invoice.name)`.
+
+- `find`, `findOne`, `countDocuments`, `exists`, `distinct`, `deleteOne`, `deleteMany`, `findOneAndDelete`, `updateOne`, `updateMany`, `findOneAndUpdate`, `replaceOne` and `findOneAndReplace` need a filter whose top-level `organizationId` (or `{ $eq: value }`) is the helper's value, inside `$and`, or in every `$or` branch.
+- Updates may not set, unset or rename the path to another value, including bare fields, which Mongoose casts into `$set`. `create` and `insertMany` documents must set the path from the helper.
+- `findById`, `findByIdAndUpdate` and `findByIdAndDelete` report: an `_id` lookup does not prove the scope. `estimatedDocumentCount` counts every document.
+- `aggregate` needs a first `$match` stage with the scope; `$lookup`, `$graphLookup` and `$unionWith` stages and `populate()` make the finding contextual.
+
+A schema with `pre(...)` query middleware or a `plugin(...)` in its file is trusted to apply the scope. The helper must return a scalar such as a string, so an `ObjectId` scope value is not verified.
+
+Contextual findings are excluded from the default security exit status. Use `--include-contextual` to include them in the report and apply the configured failure threshold.
+
+## Configuration
+
+```json
+{
+  "performance": {
+    "mongooseScopes": {
+      "Invoice": { "field": "organizationId", "from": "@app/auth", "export": "requireOrg" }
+    }
+  }
+}
+```
+
+With this policy, `Invoice.find({ organizationId: requireOrg() })` verifies the row scope when types are available and strict null checks are enabled. The check assumes the helper authenticates the caller.

@@ -254,6 +254,7 @@
               "jwt-verify-without-algorithms",
               "jwt-weak-secret-literal",
               "knex-raw-dynamic-text",
+              "knex-scope-unverified",
               "known-reads-awaited-serially",
               "kotlin-run-blocking-in-suspend",
               "kubernetes-privileged-container",
@@ -288,10 +289,13 @@
               "migration-unparsed",
               "migration-volatile-default",
               "mikro-orm-dynamic-query-text",
+              "mikro-orm-scope-unverified",
               "mongo-collection-scan-observed",
+              "mongodb-scope-unverified",
               "mongoose-aggregate-uncast-id",
               "mongoose-hydrate-for-to-object",
               "mongoose-missing-lean",
+              "mongoose-scope-unverified",
               "mysql-dynamic-query-text",
               "nan-comparison",
               "nest-validation-without-whitelist",
@@ -419,6 +423,7 @@
               "secret-in-log",
               "secret-in-url-query",
               "sequelize-dynamic-query-text",
+              "sequelize-scope-unverified",
               "sequential-http-in-loop",
               "serial-awaits-in-literal",
               "server-action-missing-auth",
@@ -452,6 +457,7 @@
               "typeorm-dynamic-query-text",
               "typeorm-existence-materialization",
               "typeorm-load-then-save",
+              "typeorm-scope-unverified",
               "typeorm-transaction-client-escape",
               "typeorm-transaction-in-loop",
               "typeorm-unused-count",
@@ -1063,6 +1069,7 @@
                     "jwt-verify-without-algorithms",
                     "jwt-weak-secret-literal",
                     "knex-raw-dynamic-text",
+                    "knex-scope-unverified",
                     "known-reads-awaited-serially",
                     "kotlin-run-blocking-in-suspend",
                     "kubernetes-privileged-container",
@@ -1097,10 +1104,13 @@
                     "migration-unparsed",
                     "migration-volatile-default",
                     "mikro-orm-dynamic-query-text",
+                    "mikro-orm-scope-unverified",
                     "mongo-collection-scan-observed",
+                    "mongodb-scope-unverified",
                     "mongoose-aggregate-uncast-id",
                     "mongoose-hydrate-for-to-object",
                     "mongoose-missing-lean",
+                    "mongoose-scope-unverified",
                     "mysql-dynamic-query-text",
                     "nan-comparison",
                     "nest-validation-without-whitelist",
@@ -1228,6 +1238,7 @@
                     "secret-in-log",
                     "secret-in-url-query",
                     "sequelize-dynamic-query-text",
+                    "sequelize-scope-unverified",
                     "sequential-http-in-loop",
                     "serial-awaits-in-literal",
                     "server-action-missing-auth",
@@ -1261,6 +1272,7 @@
                     "typeorm-dynamic-query-text",
                     "typeorm-existence-materialization",
                     "typeorm-load-then-save",
+                    "typeorm-scope-unverified",
                     "typeorm-transaction-client-escape",
                     "typeorm-transaction-in-loop",
                     "typeorm-unused-count",
@@ -1667,7 +1679,7 @@
     },
     "performance": {
       "type": "object",
-      "description": "The query policy: prismaScopes, drizzleScopes, kyselyScopes, parallelReads and fireAndForget.",
+      "description": "The query policy: prismaScopes, drizzleScopes, kyselyScopes, typeormScopes, sequelizeScopes, mongooseScopes, mongodbScopes, mikroOrmScopes, knexScopes, parallelReads and fireAndForget.",
       "properties": {
         "prismaScopes": {
           "type": "object"
@@ -1676,6 +1688,24 @@
           "type": "object"
         },
         "kyselyScopes": {
+          "type": "object"
+        },
+        "typeormScopes": {
+          "type": "object"
+        },
+        "sequelizeScopes": {
+          "type": "object"
+        },
+        "mongooseScopes": {
+          "type": "object"
+        },
+        "mongodbScopes": {
+          "type": "object"
+        },
+        "mikroOrmScopes": {
+          "type": "object"
+        },
+        "knexScopes": {
           "type": "object"
         },
         "parallelReads": {

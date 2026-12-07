@@ -66,7 +66,7 @@ Source scan options
   --fix [--yes | --only <ids>] [--no-comments] [--no-format]
 
 With no arguments, check tsconfig.json or jsconfig.json in the current directory. File checks can run without either.
-Security checks read prismaScopes, drizzleScopes and kyselyScopes from the "performance" section of loadwise.config.json, or from the file named by --policy.
+Security checks read the row-scope sections (prismaScopes, drizzleScopes, kyselyScopes, typeormScopes, sequelizeScopes, mongooseScopes, mongodbScopes, mikroOrmScopes and knexScopes) from the "performance" section of loadwise.config.json, or from the file named by --policy.
 The "security.trustedBindings" config adds review guidance for matched imports on supported findings.
 Source checks use TypeScript 6 (--engine auto and js). --engine native (alias --native) uses the TypeScript 7 native compiler, which can differ in coverage. Rules that need a package's types stay silent until it is installed; rules that recognise libraries by their imports work without node_modules.
 The js-yaml-unsafe-schema rule requires the JS engine; until js-yaml is installed it reports only an explicit v4 js-yaml-js-types schema.

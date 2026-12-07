@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validateQueryPolicy } from '../../lib/performance/query-loops/query-policy.js';
+import { assertScopeFindings, scope } from './scope-policy-helpers.js';
+
+test('row-scope policies accept the new ORM sections and reject malformed entries', () => {
+  for (const section of [
+    'typeormScopes',
+    'sequelizeScopes',
+    'mongooseScopes',
+    'mongodbScopes',
+    'mikroOrmScopes',
+    'knexScopes',
+  ]) {
+    assert.deepEqual(validateQueryPolicy({ [section]: { Invoice: scope } }), { [section]: { Invoice: scope } });
+    assert.throws(() => validateQueryPolicy({ [section]: { Invoice: { field: 'organizationId' } } }), /Invalid/);
+  }
+});
+
+test('TypeORM repositories, managers and select builders must pin the configured property', () => {
+  const files = {
+    'node_modules/typeorm/index.d.ts': `
+      export declare class Repository<Entity> {
+        find(options?: object): Promise<Entity[]>;
+        findBy(where: object | object[]): Promise<Entity[]>;
+        update(criteria: unknown, partial: object): Promise<unknown>;
+        insert(entity: object | object[]): Promise<unknown>;
+        createQueryBuilder(alias?: string): SelectQueryBuilder<Entity>;
+      }
+      export declare class SelectQueryBuilder<Entity> {
+        where(where: string, parameters?: object): this;
+        andWhere(where: string, parameters?: object): this;
+        orWhere(where: string, parameters?: object): this;
+        getMany(): Promise<Entity[]>;
+      }
+      export declare class EntityManager {
+        find<Entity>(target: new () => Entity, options?: object): Promise<Entity[]>;
+        delete<Entity>(target: new () => Entity, criteria: unknown): Promise<unknown>;
+      }
+    `,
+  };
+  const source = `import { EntityManager, Repository } from 'typeorm';
+import { requireOrg } from '@app/auth';
+class Invoice { id = ''; organizationId = ''; total = 0; }
+class Note { id = ''; }
+class InvoiceRepository extends Repository<Invoice> {}
+declare const invoices: Repository<Invoice>;
+declare const notes: Repository<Note>;
+declare const custom: InvoiceRepository;
+declare const manager: EntityManager;
+const org = requireOrg();
+invoices.find({ where: { organizationId: requireOrg() } });
+invoices.find({ where: { id: '1' } }); // report
+invoices.findBy({ organizationId: org, total: 1 });
+invoices.findBy([{ organizationId: org }, { total: 2 }]); // report
+invoices.find({ where: { organizationId: org }, relations: { lines: true } }); // report
+notes.find();
+custom.findBy({ id: '1' }); // report
+manager.find(Invoice, { where: { organizationId: org } });
+manager.delete(Invoice, { id: '1' }); // report
+invoices.update({ id: '1', organizationId: org }, { total: 3 });
+invoices.update({ id: '1', organizationId: org }, { organizationId: 'other' }); // report
+invoices.insert({ organizationId: org, total: 1 });
+invoices.insert([{ total: 1 }]); // report
+invoices.createQueryBuilder('i').where('i.organizationId = :org', { org: requireOrg() }).getMany();
+invoices.createQueryBuilder('i').getMany(); // report
+invoices.createQueryBuilder('i').where('i.organizationId = :org', { org }).orWhere('i.total > 1').getMany(); // contextual
+invoices.createQueryBuilder('i').where('i.organizationId = :org', { org }).where('i.total > 1').getMany(); // contextual
+`;
+  assertScopeFindings('typeorm-scope-unverified', source, files, { typeormScopes: { Invoice: scope } });
+});
+
+test('Sequelize models must pin the configured attribute unless a project scope applies', () => {
+  const files = {
+    'node_modules/sequelize/index.d.ts': `
+      export declare const Op: { readonly and: symbol; readonly or: symbol; readonly eq: symbol };
+      export declare class Model {
+        static findAll(options?: object): Promise<unknown[]>;
+        static findByPk(key: unknown, options?: object): Promise<unknown>;
+        static update(values: object, options: object): Promise<unknown>;
+        static destroy(options?: object): Promise<number>;
+        static create(values: object): Promise<unknown>;
+        static scope(name: string): typeof Model;
+        static unscoped(): typeof Model;
+        static init(attributes: object, options: object): void;
+      }
+    `,
+  };
+  const source = `import { Model, Op } from 'sequelize';
+import { requireOrg } from '@app/auth';
+class Invoice extends Model {}
+class Account extends Model {}
+Account.init({}, { defaultScope: { where: { active: true } } });
+Invoice.findAll({ where: { organizationId: requireOrg() } });
+Invoice.findAll({ where: { id: 1 } }); // report
+Invoice.findAll({ where: { [Op.or]: [{ organizationId: requireOrg() }, { organizationId: requireOrg(), total: 1 }] } });
+Invoice.findAll({ where: { [Op.or]: [{ organizationId: requireOrg() }, { id: 1 }] } }); // report
+Invoice.findAll({ where: { organizationId: { [Op.eq]: requireOrg() } } });
+Invoice.findAll({ where: { organizationId: requireOrg() }, include: ['lines'] }); // report
+Invoice.findByPk(1); // report
+Invoice.update({ total: 1 }, { where: { organizationId: requireOrg() } });
+Invoice.destroy({ where: {} }); // report
+Invoice.create({ organizationId: requireOrg() });
+Invoice.create({ total: 1 }); // report
+Invoice.scope('tenant').findAll();
+Account.findAll();
+Account.unscoped().findAll(); // report
+`;
+  assertScopeFindings('sequelize-scope-unverified', source, files, {
+    sequelizeScopes: { Invoice: scope, Account: scope },
+  });
+});
+
+test('MikroORM managers and repositories must pin the configured property unless a default filter applies', () => {
+  const files = {
+    'node_modules/@mikro-orm/core/index.d.ts': `
+      export declare class EntityManager {
+        find<T>(entityName: new () => T, where: object, options?: object): Promise<T[]>;
+        findOne<T>(entityName: new () => T, where: unknown, options?: object): Promise<T | null>;
+        nativeUpdate<T>(entityName: new () => T, where: object, data: object): Promise<number>;
+        count<T>(entityName: new () => T, where?: object): Promise<number>;
+      }
+      export declare class EntityRepository<T> {
+        find(where: object, options?: object): Promise<T[]>;
+      }
+      export declare function Filter(options: object): <T>(target: T) => T;
+    `,
+  };
+  const source = `import { EntityManager, EntityRepository, Filter } from '@mikro-orm/core';
+import { requireOrg } from '@app/auth';
+class Invoice { organizationId = ''; }
+@Filter({ name: 'tenant', cond: {}, default: true })
+class Account { organizationId = ''; }
+declare const em: EntityManager;
+declare const repo: EntityRepository<Invoice>;
+em.find(Invoice, { organizationId: requireOrg() });
+em.find(Invoice, { $or: [{ organizationId: requireOrg() }, { id: 1 }] }); // report
+em.find(Invoice, { $and: [{ organizationId: requireOrg() }, { id: 1 }] });
+em.findOne(Invoice, 1); // report
+em.find(Invoice, { organizationId: requireOrg() }, { populate: ['lines'] }); // report
+em.nativeUpdate(Invoice, { organizationId: requireOrg() }, { total: 1 });
+em.count(Invoice); // report
+repo.find({ id: 1 }); // report
+repo.find({ organizationId: requireOrg() });
+em.find(Account, {});
+em.find(Account, {}, { filters: false }); // report
+`;
+  assertScopeFindings('mikro-orm-scope-unverified', source, files, {
+    mikroOrmScopes: { Invoice: scope, Account: scope },
+  });
+});
+
+test('Knex queries must pin the configured column before they run', () => {
+  const files = {
+    'node_modules/knex/index.d.ts': `
+      declare namespace knex {
+        interface QueryBuilder {
+          where(...args: unknown[]): QueryBuilder;
+          andWhere(...args: unknown[]): QueryBuilder;
+          orWhere(...args: unknown[]): QueryBuilder;
+          select(...columns: string[]): QueryBuilder;
+          from(table: string): QueryBuilder;
+          update(data: object): QueryBuilder;
+          del(): QueryBuilder;
+          insert(data: object | object[]): QueryBuilder;
+          then<R>(done: (rows: unknown[]) => R): Promise<R>;
+        }
+        interface Knex {
+          (table: string): QueryBuilder;
+          select(...columns: string[]): QueryBuilder;
+        }
+      }
+      declare function knex(config: object): knex.Knex;
+      export = knex;
+    `,
+  };
+  const source = `import { Knex } from 'knex';
+import { requireOrg } from '@app/auth';
+declare const db: Knex;
+async function run() {
+  await db('invoice').where({ organization_id: requireOrg() });
+  await db('invoice').where('organization_id', requireOrg());
+  await db('invoice as i').where('i.organization_id', '=', requireOrg()).select('id');
+  await db('invoice').where({ id: 1 }); // report
+  await db.select('id').from('invoice'); // report
+  await db('invoice').where({ organization_id: requireOrg() }).orWhere({ id: 1 }); // contextual
+  await db('invoice').where('organization_id', requireOrg()).update({ total: 1 });
+  await db('invoice').where({ id: 1 }).del(); // report
+  await db('invoice').insert({ organization_id: requireOrg() });
+  await db('invoice').insert({ total: 1 }); // report
+  await db('note').where({ id: 1 });
+  const pending = db('invoice').where({ id: 1 });
+  return pending;
+}
+`;
+  assertScopeFindings('knex-scope-unverified', source, files, {
+    knexScopes: { invoice: { ...scope, field: 'organization_id' } },
+  });
+});
