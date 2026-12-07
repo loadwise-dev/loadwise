@@ -18,7 +18,7 @@ The rule also reports secret-named keys (`stripeSecretKey`, `clientSecret`, `dbP
 - Nuxt: any key in `app.config` (`defineAppConfig` or a default export).
 - Angular: any key in the exported object of `src/environments/environment*.ts`.
 
-Keys that hold a section, a flag, a number or, in `app.config` and Angular environment files, an empty string are not reported. Only the name is printed, never the value. A custom `@ngx-env/builder` prefix set in `angular.json` is not read.
+Keys that hold a section, a flag, a number or, in `app.config` and Angular environment files, an empty string are not reported. Only the name is printed, never the value. When `angular.json` sets a custom `ngxEnv.prefix`, `NG_APP_` reads are reported only if that pattern still matches them, and variables under the custom prefix itself are not checked.
 
 ## Configuration
 

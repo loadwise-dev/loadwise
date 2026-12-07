@@ -127,3 +127,22 @@ test('expo-env-missing-prefix needs an Expo app file in an Expo project without 
     [],
   );
 });
+
+test('vite-env-missing-prefix reads quoted envPrefix keys and stays quiet when the prefix is uncertain', (context) => {
+  const read = 'export const url = import.meta.env.APP_URL;';
+  const quoted = 'export default { "envPrefix": "APP_" };';
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': quoted }), []);
+  const twice = "const unrelated = { envPrefix: 'OTHER_' };\nexport default { envPrefix: 'APP_' };";
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': twice }), []);
+  const shorthand = "const envPrefix = 'APP_';\nexport default { envPrefix };";
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': shorthand }), []);
+  assert.deepEqual(viteRead(context, 'export const url = import.meta.env.API_URL;', { 'vite.config.ts': quoted }), [
+    'vite-env-missing-prefix',
+  ]);
+});
+
+test('expo-env-missing-prefix reads every Babel config file Expo loads', (context) => {
+  const babel = JSON.stringify({ plugins: ['transform-inline-environment-variables'] });
+  for (const name of ['.babelrc.json', 'babel.config.json'])
+    assert.deepEqual(expoRead(context, 'export const url = process.env.API_URL;', { [name]: babel }), [], name);
+});

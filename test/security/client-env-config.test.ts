@@ -79,3 +79,24 @@ test('client-env-secret-exposed: @ngx-env/builder NG_APP_ variables', (context) 
   const publicName = `${processDeclaration}export const key = process.env.NG_APP_STRIPE_PUBLISHABLE_KEY;`;
   assert.deepEqual(exposedKeys(context, ngxEnv, 'src/main.ts', publicName), []);
 });
+
+test('client-env-secret-exposed: a custom ngxEnv prefix that excludes NG_APP_ keeps those reads quiet', (context) => {
+  const read = `${processDeclaration}export const secret = process.env.NG_APP_STRIPE_SECRET_KEY;`;
+  const workspace = (prefix: string) =>
+    JSON.stringify({ projects: { shop: { architect: { build: { options: { ngxEnv: { prefix } } } } } } });
+  const scan = (prefix: string) => {
+    const root = tempProject(context, {
+      'package.json': ngxEnv,
+      'angular.json': workspace(prefix),
+      'src/main.ts': read,
+    });
+    const sourcePath = path.join(root, 'src/main.ts');
+    const program = ts.createProgram([sourcePath], { module: ts.ModuleKind.ESNext, types: [], noEmit: true });
+    const sourceFile = program.getSourceFile(sourcePath);
+    assert.ok(sourceFile);
+    return analyzeFile(program, sourceFile).filter((finding) => finding.ruleId === ruleId).length;
+  };
+  assert.equal(scan('NGX_'), 0);
+  assert.equal(scan('(NG|ORG)_'), 1);
+  assert.equal(scan('(unclosed'), 0);
+});

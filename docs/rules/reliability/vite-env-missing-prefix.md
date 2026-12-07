@@ -17,7 +17,7 @@ The rule stays quiet when it cannot tell what Vite publishes:
 - the nearest `package.json` does not declare `vite`;
 - the project uses a framework that fills `import.meta.env` itself or adds its own prefix: Astro, Nuxt, Qwik, SolidStart and vinxi, Waku, electron-vite, Vike;
 - a dependency is an env plugin (`vite-plugin-*env*`, `unplugin-*env*`, `import-meta-env`);
-- `vite.config` computes `envPrefix`, defines the whole `import.meta.env`, or mentions the variable's name (for example in `define`);
+- `vite.config` computes `envPrefix` or sets it more than once, defines the whole `import.meta.env`, or mentions the variable's name (for example in `define`);
 - the file is a test, a config file, or vendored or generated code.
 
 `LEGACY` (`@vitejs/plugin-legacy`), `VITEST*` and `STORYBOOK_*` names are not reported.

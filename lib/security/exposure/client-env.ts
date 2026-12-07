@@ -5,6 +5,7 @@
 import { ts } from '../../performance/engine/compiler.js';
 import { isUnshadowedGlobal, staticMemberName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { projectDeclares } from './package-manifest.js';
+import { ngxEnvEmbeds } from './ngx-env-prefix.js';
 import type { ElementAccessExpression, Expression, ImportSpecifier, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 
@@ -108,7 +109,8 @@ function checkEnvRead(node: PropertyAccessExpression | ElementAccessExpression, 
   const receiver = unwrapExpression(node.expression);
   if (name.startsWith(ngxEnvPrefix)) {
     const isEnv = isProcessEnv(receiver, context.checker) || isImportMetaEnv(receiver);
-    if (isEnv && projectDeclares(context.sourceFile.fileName, '@ngx-env/builder'))
+    const fileName = context.sourceFile.fileName;
+    if (isEnv && projectDeclares(fileName, '@ngx-env/builder') && ngxEnvEmbeds(fileName, name))
       report(node, name, ngxEnvPrefix, context);
     return;
   }

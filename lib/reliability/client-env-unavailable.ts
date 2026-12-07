@@ -3,6 +3,7 @@
 // variables plus its built-ins, in client and SSR code alike; Expo's Babel preset inlines only
 // `process.env.EXPO_PUBLIC_*` and its own `EXPO_*` built-ins into the app.
 import path from 'node:path';
+import bundled from 'typescript';
 import { ts } from '../performance/engine/compiler.js';
 import { staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { readBoundedFixText } from '../shared/fix/read-fix-text.js';
@@ -10,7 +11,7 @@ import { declaredRange, nearestManifestAnswer } from '../security/exposure/packa
 import { isImportMetaEnv, isProcessEnv } from '../security/exposure/client-env.js';
 import { walkNodes } from './walk.js';
 import { findingAt, isAssignmentOperator, isIgnoredSource } from './source-helpers.js';
-import type { Expression, Node, SourceFile } from 'typescript';
+import type { Expression, Node, ObjectLiteralElementLike, SourceFile } from 'typescript';
 import type { Manifest } from '../security/exposure/package-manifest.js';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 
@@ -52,7 +53,18 @@ const expoBuiltInName = /^(?:EXPO_.*|NODE_ENV)$/;
 const expoAppModule = /^(?:react-native(?:\/|$)|expo(?:-[\w-]+)?(?:\/|$)|@expo\/)/;
 // Expo Router API routes, middleware and the static HTML shell run in Node with the full environment.
 const expoServerFile = /\+(?:api|middleware|html)\.[cm]?[jt]sx?$|\.server\.[cm]?[jt]sx?$/;
-const babelConfigNames = ['babel.config.js', 'babel.config.cjs', 'babel.config.mjs', '.babelrc', '.babelrc.js'];
+// The Babel config files Expo's loader reads.
+const babelConfigNames = [
+  'babel.config.js',
+  'babel.config.cjs',
+  'babel.config.mjs',
+  'babel.config.json',
+  '.babelrc',
+  '.babelrc.js',
+  '.babelrc.cjs',
+  '.babelrc.mjs',
+  '.babelrc.json',
+];
 const babelEnvPlugin = /environment-variables|dotenv/;
 
 function nearestProject(fileName: string): Project | undefined {
@@ -119,20 +131,30 @@ function collectReads(sourceFile: SourceFile, isEnv: (receiver: Expression) => b
   return reads;
 }
 
-// The `envPrefix` the Vite config sets: undefined when it is computed, so no prefix is known.
+function isEnvPrefixSetting(node: Node): node is ObjectLiteralElementLike {
+  if (!bundled.isPropertyAssignment(node) && !bundled.isShorthandPropertyAssignment(node)) return false;
+  const name = node.name;
+  return (bundled.isIdentifier(name) || bundled.isStringLiteralLike(name)) && name.text === 'envPrefix';
+}
+
+// The `envPrefix` the Vite config sets: undefined when it is computed or set more than once, so no
+// prefix is known. The config is parsed with bundled TypeScript, which native scans lack a parser for.
 function configuredVitePrefixes(config: string): string[] | undefined {
-  const source = ts.createSourceFile('vite.config.ts', config, ts.ScriptTarget.Latest, true);
-  let prefixes: string[] | undefined = [defaultVitePrefix];
-  walkNodes(source, (node) => {
-    if (!ts.isPropertyAssignment(node) || !ts.isIdentifier(node.name) || node.name.text !== 'envPrefix') return;
-    const value = unwrapExpression(node.initializer);
-    const items = ts.isArrayLiteralExpression(value) ? [...value.elements] : [value];
-    const literals = items.filter((item) => ts.isStringLiteralLike(item));
-    // Tauri documents `TAURI_ENV_*`; Vite matches the text as a plain prefix.
-    prefixes = literals.length === items.length ? literals.map(({ text }) => text.replace(/\*$/, '')) : undefined;
-    return true;
-  });
-  return prefixes;
+  const source = bundled.createSourceFile('vite.config.ts', config, bundled.ScriptTarget.Latest, true);
+  const settings: ObjectLiteralElementLike[] = [];
+  const visit = (node: Node): void => {
+    if (isEnvPrefixSetting(node)) settings.push(node);
+    bundled.forEachChild(node, visit);
+  };
+  visit(source);
+  if (settings.length === 0) return [defaultVitePrefix];
+  const [setting] = settings;
+  if (settings.length > 1 || !bundled.isPropertyAssignment(setting)) return;
+  const value = bundled.skipOuterExpressions(setting.initializer);
+  const items = bundled.isArrayLiteralExpression(value) ? [...value.elements] : [value];
+  const literals = items.filter((item) => bundled.isStringLiteralLike(item));
+  // Tauri documents `TAURI_ENV_*`; Vite matches the text as a plain prefix.
+  return literals.length === items.length ? literals.map(({ text }) => text.replace(/\*$/, '')) : undefined;
 }
 
 function checkViteReads(sourceFile: SourceFile, file: string): Finding[] {
