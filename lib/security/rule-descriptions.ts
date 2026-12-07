@@ -162,7 +162,7 @@ const descriptionByRule = {
   'storage-object-public-acl': 'A storage upload makes the object publicly readable.',
   'template-autoescape-disabled': 'A template engine is configured to render values without HTML escaping.',
   'template-injection': 'Request data is interpreted as template source rather than a template value.',
-  'template-raw-html-binding': 'A Vue or Svelte template inserts a dynamic value as raw HTML.',
+  'template-raw-html-binding': 'A Vue, Svelte or server-side template inserts a dynamic value as raw HTML.',
   'terraform-admin-port-open-to-world':
     'A Terraform firewall rule opens an SSH, RDP or database port to every internet address.',
   'terraform-database-publicly-accessible': 'A Terraform database is reachable from the public internet.',
