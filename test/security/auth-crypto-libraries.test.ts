@@ -112,6 +112,7 @@ test('insecure-cipher is silent for random WebCrypto IVs, buffers filled later a
       "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: crypto.getRandomValues(new Uint8Array(12)) }, key, data);",
       "  await crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(12) }, key, stored);",
       "  await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, key, data);",
+      "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: Buffer.alloc(12, crypto.getRandomValues(new Uint8Array(12))) }, key, data);",
       '}',
     ].join('\n'),
   );
@@ -190,4 +191,52 @@ test('insecure-random-for-secret is silent for nanoid/non-secure and shortid ids
     ].join('\n'),
   );
   assert.deepEqual(summary(findings, 'insecure-random-for-secret'), []);
+});
+
+test('insecure-cipher follows the effective IV, mode and algorithm object after overrides and aliases', () => {
+  const findings = lint(
+    [
+      "import CryptoJS from 'crypto-js';",
+      'export async function seal(key: CryptoKey, data: Uint8Array, message: string, secret: string) {',
+      "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: new Uint8Array(12), ...{ iv: crypto.getRandomValues(new Uint8Array(12)) } }, key, data);",
+      '  CryptoJS.AES.encrypt(message, secret, { mode: CryptoJS.mode.ECB, ...{ mode: CryptoJS.mode.CTR } });',
+      '  const iv = new Uint8Array(12);',
+      '  const alias = iv;',
+      '  crypto.getRandomValues(alias);',
+      "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data);",
+      "  const algorithm = { name: 'AES-GCM', iv: new Uint8Array(12) };",
+      '  algorithm.iv = crypto.getRandomValues(new Uint8Array(12));',
+      '  await crypto.subtle.encrypt(algorithm, key, data);',
+      "  const fixed = { name: 'AES-GCM', iv: new Uint8Array(12) };",
+      '  await crypto.subtle.encrypt(fixed, key, data);',
+      '}',
+    ].join('\n'),
+  );
+  assert.deepEqual(lines(findings, 'insecure-cipher'), [12]);
+});
+
+test('tls-verification-disabled follows enclosing spreads and parses MongoDB query parameters', () => {
+  const findings = lint(
+    [
+      "import { MongoClient } from 'mongodb';",
+      'declare const uri: string;',
+      'export const replaced = new MongoClient(uri, { ...{ tlsInsecure: true }, tlsInsecure: false });',
+      "export const named = new MongoClient('mongodb://db/app?tls=true&appName=worker?tlsInsecure=true');",
+      "export const insecure = new MongoClient('mongodb://db/app?appName=worker&tlsInsecure=true');",
+      "export const kept = new MongoClient(uri, { ...{ tlsInsecure: true }, appName: 'worker' });",
+    ].join('\n'),
+  );
+  assert.deepEqual(lines(findings, 'tls-verification-disabled'), [5, 6]);
+});
+
+test('insecure-random-for-secret ignores a predictable value used only as a conditional test', () => {
+  const findings = lint(
+    [
+      "import { nanoid } from 'nanoid/non-secure';",
+      'export const token = nanoid() ? crypto.randomUUID() : crypto.randomUUID();',
+      'export const session = Math.random() > 0.5 ? crypto.randomUUID() : crypto.randomUUID();',
+      'export const resetToken = Math.random() > 0.5 ? nanoid() : crypto.randomUUID();',
+    ].join('\n'),
+  );
+  assert.deepEqual(lines(findings, 'insecure-random-for-secret'), [4]);
 });

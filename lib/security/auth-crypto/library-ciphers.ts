@@ -1,10 +1,17 @@
 // Weak ciphers through crypto-js and node-forge, and fixed IVs passed to WebCrypto `subtle.encrypt`.
 import { ts } from '../../performance/engine/compiler.js';
-import { isUnshadowedGlobal, staticMemberName } from '../../shared/analysis/ast-semantics.js';
+import { effectiveProperty, isUnshadowedGlobal, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../bindings.js';
-import { fileMentions, libraryInfo, resolveConstant, findProperty, referencesOf } from './shared.js';
+import { fileMentions, libraryInfo, resolveConstant, referencesOf } from './shared.js';
 import { isStaticInitializationVector } from './transport-and-ciphers.js';
-import type { CallExpression, Expression, Node, PropertyAssignment, ShorthandPropertyAssignment } from 'typescript';
+import type {
+  CallExpression,
+  Expression,
+  Node,
+  ObjectLiteralExpression,
+  PropertyAssignment,
+  ShorthandPropertyAssignment,
+} from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 
 const ecbReason = 'ECB mode encrypts equal blocks to equal output';
@@ -47,11 +54,23 @@ function cryptoJsCipherName(call: CallExpression, context: SecurityRuleContext) 
   return isCipherMember ? staticMemberName(receiver) : undefined;
 }
 
+// The property that sets `key` once later properties and spreads apply; undefined when a spread or
+// accessor may change it.
+function effectiveSetting(object: ObjectLiteralExpression, key: string) {
+  const property = effectiveProperty(object, key);
+  if (
+    property &&
+    property !== 'unknown' &&
+    (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property))
+  )
+    return property;
+}
+
 // `mode: CryptoJS.mode.ECB` or `mode: mode.ECB` in the options of a crypto-js call.
 function cryptoJsEcbMode(options: Expression | undefined, checker: CheckerAdapter) {
   const object = options && resolveConstant(options, checker);
   if (!object || !ts.isObjectLiteralExpression(object)) return;
-  const mode = findProperty(object, 'mode');
+  const mode = effectiveSetting(object, 'mode');
   if (!mode || !ts.isPropertyAssignment(mode)) return;
   const value = ts.skipOuterExpressions(mode.initializer);
   if (!(ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value))) return;
@@ -150,22 +169,35 @@ function isFixedByteArray(value: Expression, checker: CheckerAdapter) {
   );
 }
 
-// `const iv = new Uint8Array(12); crypto.getRandomValues(iv)`: a buffer handed to a call or written
-// through an index may be filled with random bytes before use.
-function mayBeFilledLater(expression: Expression, context: SecurityRuleContext) {
+// `const iv = new Uint8Array(12); crypto.getRandomValues(iv)`: a value handed to a call, read or
+// written through a member, or copied to another name may change before use. `ownUse` is the
+// reference being checked, which does not count.
+function mayChangeBeforeUse(expression: Expression, context: SecurityRuleContext, ownUse?: Node) {
   const identifier = ts.skipOuterExpressions(expression);
   if (!ts.isIdentifier(identifier)) return false;
   const declaration = context.checker.getSymbolAtLocation(identifier)?.valueDeclaration;
   if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return false;
   return referencesOf(declaration.name, context.sourceFile, context.checker).some((reference) => {
+    if (reference === ownUse) return false;
     let use: Node = reference;
     while (ts.isOuterExpression(use.parent)) use = use.parent;
     const parent = use.parent;
     return (
       (ts.isCallExpression(parent) && parent.arguments.some((argument) => argument === use)) ||
-      ((ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) && parent.expression === use)
+      ((ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) && parent.expression === use) ||
+      (ts.isVariableDeclaration(parent) && parent.initializer === use) ||
+      (ts.isBinaryExpression(parent) && parent.right === use)
     );
   });
+}
+
+// `Buffer.alloc(12, randomBytes(12))` fills the buffer from its second argument, which is fixed
+// only when it is a literal.
+function hasComputedFill(value: Expression, checker: CheckerAdapter) {
+  if (!ts.isCallExpression(value) || !ts.isPropertyAccessExpression(value.expression)) return false;
+  if (value.expression.name.text !== 'alloc' || value.arguments.length < 2) return false;
+  const fill = resolveConstant(value.arguments[1], checker);
+  return !ts.isNumericLiteral(fill) && !ts.isStringLiteralLike(fill);
 }
 
 function checkWebCryptoEncrypt(call: CallExpression, context: SecurityRuleContext) {
@@ -175,17 +207,22 @@ function checkWebCryptoEncrypt(call: CallExpression, context: SecurityRuleContex
   if (!fileMentions(context.sourceFile, ['subtle'])) return;
   const algorithm = resolveConstant(call.arguments[0], context.checker);
   if (!ts.isObjectLiteralExpression(algorithm)) return;
-  const nameProperty = findProperty(algorithm, 'name');
+  const nameProperty = effectiveSetting(algorithm, 'name');
   const nameValue = nameProperty && propertyValue(nameProperty, context.checker);
   const name = nameValue && resolveConstant(nameValue, context.checker);
   const parameter =
     name && ts.isStringLiteralLike(name) ? webCryptoNonceParameter.get(name.text.toUpperCase()) : undefined;
-  const nonce = parameter && findProperty(algorithm, parameter);
+  const nonce = parameter && effectiveSetting(algorithm, parameter);
   const nonceValue = nonce && propertyValue(nonce, context.checker);
   if (!nonce || !nonceValue || !isSubtleCrypto(callee.expression, context.checker)) return;
   const fixed = resolveConstant(nonceValue, context.checker);
-  const isFixed = isFixedByteArray(fixed, context.checker) || isStaticInitializationVector(fixed, context);
-  if (!isFixed || mayBeFilledLater(nonceValue, context)) return;
+  const isFixed =
+    isFixedByteArray(fixed, context.checker) ||
+    (isStaticInitializationVector(fixed, context) && !hasComputedFill(fixed, context.checker));
+  if (!isFixed || mayChangeBeforeUse(nonceValue, context)) return;
+  // `algorithm.iv = randomIv` after the literal replaces the fixed value.
+  const argument = ts.skipOuterExpressions(call.arguments[0]);
+  if (mayChangeBeforeUse(argument, context, argument)) return;
   reportWeakCipher(
     nonce,
     fixedIvReason,

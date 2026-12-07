@@ -38,3 +38,39 @@ test('a crypto-js cipher finding gets no aes-256-gcm rewrite of its message argu
   assert.ok(finding, 'the finding is kept');
   assert.equal(finding.fix, undefined);
 });
+
+test('a crypto-js ECB finding inside an immediately invoked function rewrites no enclosing call', (context) => {
+  const files = {
+    'src/seal.ts': [
+      "import CryptoJS from 'crypto-js';",
+      'declare const key: string;',
+      'export const sealed = (function seal(message: string) {',
+      '  return CryptoJS.AES.encrypt(message, key, {',
+      '    mode: CryptoJS.mode.ECB,',
+      '  });',
+      "})('hello');",
+      '',
+    ].join('\n'),
+  };
+  const { findings } = scanWithFixes(context, files, { analyzers: withSecurity });
+  const [finding] = findings.filter(({ ruleId }) => ruleId === 'insecure-cipher');
+  assert.ok(finding, 'the finding is kept');
+  assert.equal(finding.fix, undefined);
+});
+
+test('a nanoid/non-secure finding gets no Math.random randomInt rewrite', (context) => {
+  const files = {
+    'src/codes.js': [
+      "import { customAlphabet } from 'nanoid/non-secure';",
+      "import { randomUUID } from 'node:crypto';",
+      "const makeCode = customAlphabet('0123456789', 6);",
+      'export const resetCode = Math.floor(makeCode() * 100);',
+      'export const requestId = randomUUID();',
+      '',
+    ].join('\n'),
+  };
+  const { findings } = scanWithFixes(context, files, { analyzers: withSecurity });
+  const [finding] = findings.filter(({ ruleId }) => ruleId === 'insecure-random-for-secret');
+  assert.ok(finding, 'the finding is kept');
+  assert.equal(finding.fix, undefined);
+});

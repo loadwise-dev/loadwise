@@ -19,7 +19,7 @@ fixable: manual
 | `node-forge`  | `forge.cipher.createCipher`, `forge.cipher.createDecipher`                                                 | `DES-*`, `3DES-*` or `AES-ECB`                                                                                                                     |
 | WebCrypto     | `crypto.subtle.encrypt` (global, `globalThis`/`window`/`self`, or `subtle`/`webcrypto` from `node:crypto`) | `AES-GCM`/`AES-CBC` `iv` or `AES-CTR` `counter` is `new Uint8Array(n)`, a numeric array, `new TextEncoder().encode('literal')` or a fixed `Buffer` |
 
-The crypto-js and node-forge calls must come from the package's import or `require`. A WebCrypto IV held in a variable that is also passed to a call (such as `crypto.getRandomValues(iv)`) or read through a member is treated as possibly random and not flagged. Only `encrypt` is checked for WebCrypto, since decrypting needs the IV the message was sealed with.
+The crypto-js and node-forge calls must come from the package's import or `require`. A WebCrypto IV held in a variable that is also passed to a call (such as `crypto.getRandomValues(iv)`), read through a member or copied to another variable is treated as possibly random and not flagged, as is an algorithm object variable whose properties may be changed before the call. Later properties and spreads that replace `iv` or `mode` are followed. Only `encrypt` is checked for WebCrypto, since decrypting needs the IV the message was sealed with.
 
 Not checked:
 

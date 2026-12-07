@@ -96,7 +96,7 @@ function valueCarryingParent(current: Node): Node | undefined {
   const parent = current.parent;
   if (
     (ts.isOuterExpression(parent) && parent.expression === current) ||
-    ts.isConditionalExpression(parent) ||
+    (ts.isConditionalExpression(parent) && parent.condition !== current) ||
     ts.isTemplateSpan(parent) ||
     ts.isTemplateExpression(parent)
   )
@@ -173,4 +173,4 @@ function checkMathRandom(call: CallExpression, context: SecurityRuleContext) {
     );
 }
 
-export { checkMathRandom, landingNames, classifyName };
+export { checkMathRandom, landingNames, classifyName, message as mathRandomMessage };

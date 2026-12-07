@@ -11,6 +11,7 @@ import {
 } from '../../performance/site-fixes/helpers.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { signingSourceHash } from '../auth-crypto/signing-algorithm.js';
+import { mathRandomMessage } from '../auth-crypto/random.js';
 import { nameText } from '../exposure/literals.js';
 import type { CallExpression, Node, PropertyAssignment, SourceFile } from 'typescript';
 import type { FixResult, SiteFixBuilder, SiteFixInput, TextEdit } from '../../shared/types.js';
@@ -120,7 +121,9 @@ function randomIntImportEdit(sourceFile: SourceFile, text: string): TextEdit | u
   return { start: last.end, end: last.end, text: `\n${secureRandomImport}` };
 }
 
-function insecureRandomFix({ node, sourceFile, text }: SiteFixInput): FixResult | undefined {
+function insecureRandomFix({ finding, node, sourceFile, text }: SiteFixInput): FixResult | undefined {
+  // nanoid/non-secure and shortid findings share the rule but not the `Math.random()` range.
+  if (finding.message !== mathRandomMessage) return;
   const randomCall = node && ancestor(node, ts.isCallExpression);
   const shape = randomCall && floorOfScaledRandom(randomCall);
   if (!shape || !sourceFile || text === undefined) return;
@@ -135,7 +138,9 @@ function insecureRandomFix({ node, sourceFile, text }: SiteFixInput): FixResult 
 function insecureCipherFix({ node }: SiteFixInput): FixResult | undefined {
   if (!node) return;
   const call = calleeCall(node);
-  if (!call || !call.arguments.length || messageFirstCipherCalls.has(calleeName(call) ?? '')) return;
+  // The finding must sit on the cipher call itself, not on an option inside a call it is nested in.
+  if (!call || call.getStart() !== node.getStart() || !call.arguments.length) return;
+  if (messageFirstCipherCalls.has(calleeName(call) ?? '')) return;
   const alg = ts.skipOuterExpressions(call.arguments[0]);
   if (!ts.isStringLiteralLike(alg)) return;
   return {
