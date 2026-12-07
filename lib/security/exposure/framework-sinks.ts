@@ -161,4 +161,3 @@ export {
   litUnsafeDirective,
   rendererHtmlProperty,
 };
-export type { HostMessageListener };

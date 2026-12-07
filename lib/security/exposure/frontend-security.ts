@@ -12,9 +12,10 @@ import { ts, isDefaultLibrary } from '../../performance/engine/compiler.js';
 import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { hasDomPurifyAt, isJsonScript } from './react-html.js';
 import { projectDeclares } from './package-manifest.js';
-import { assessMessageListener, assessMessageMethod } from './message-effects.js';
+import { assessMessageListener } from './message-effects.js';
+import { checkHostMessageListener, reportMessageListener } from './message-listeners.js';
+import { isSensitiveKey, storedCredentialKey } from './storage-keys.js';
 import {
-  hostMessageListener,
   isAngularNativeElement,
   isAsyncStorage,
   isSolidJsxFile,
@@ -100,9 +101,6 @@ const URL_CONTROLLED_PATHS = [
 ];
 const REACT_PACKAGES = ['react', 'preact'];
 const REACT_TYPES_PATH = /\/node_modules\/(?:@types\/)?(?:react|preact)\//;
-const SENSITIVE_KEY_WORDS =
-  /(?:^|[^a-z0-9])(?:token|jwt|secret|password|passwd|api_?key|credentials?|bearer|private_?key)(?:$|[^a-z0-9])/;
-const NON_SECRET_KEY_WORDS = /csrf|xsrf|cursor|page|theme|design|consent|device|analytics/;
 const STORAGE_ADVICE =
   'Store session credentials in `HttpOnly`, `Secure`, `SameSite` cookies instead, so scripts on the page cannot read them.';
 const DEVICE_STORAGE_ADVICE =
@@ -491,42 +489,12 @@ function checkAngularBypass(call: CallExpression, { name }: StaticMemberRead, co
   reportAssessment(call, context, report, assessment);
 }
 
-function literalKeyText(node: Expression, checker: CheckerAdapter): string | undefined {
-  const value = unwrap(node);
-  if (ts.isTemplateExpression(value))
-    return [value.head.text, ...value.templateSpans.map((span) => span.literal.text)].join('_');
-  const type = checker.getTypeAtLocation(value);
-  return type.flags & ts.TypeFlags.StringLiteral && typeof type.value === 'string' ? type.value : undefined;
-}
-
-// `authToken` -> `auth_token`, so the words of a camelCase key can be matched.
-function isSensitiveKey(key: string) {
-  const normalized = key.replaceAll(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
-  return SENSITIVE_KEY_WORDS.test(normalized) && !NON_SECRET_KEY_WORDS.test(normalized);
-}
-
-// Only a `const` keeps its narrowed type across calls, so a mutable read or an awaited value is never trusted.
-function isConstEmptyString(node: Expression, checker: CheckerAdapter) {
-  if (!ts.isIdentifier(node)) return false;
-  const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
-    return false;
-  const type = checker.getTypeAtLocation(node);
-  return Boolean(type.flags & ts.TypeFlags.StringLiteral) && type.value === '';
-}
-
 function checkStorage(call: CallExpression, member: StaticMemberRead, context: SecurityRuleContext) {
   const onDevice = isAsyncStorage(member.access.expression, context.checker);
   const webStorage =
     !onDevice && declaredInDomInterface(memberDeclarations(member, context), context, STORAGE_INTERFACES);
-  if ((!onDevice && !webStorage) || !call.arguments[0]) return;
-  const key = literalKeyText(call.arguments[0], context.checker);
-  if (!key || !isSensitiveKey(key)) return;
-  const stored = call.arguments[1] && unwrap(call.arguments[1]);
-  if (stored) {
-    if (ts.isStringLiteralLike(stored) && stored.text === '') return;
-    if (isConstEmptyString(stored, context.checker)) return;
-  }
+  const key = onDevice || webStorage ? storedCredentialKey(call, context.checker) : undefined;
+  if (!key) return;
   context.report(
     call,
     'frontend-storage-secret-token',
@@ -579,20 +547,10 @@ function checkPostMessageSender(call: CallExpression, member: StaticMemberRead, 
 
 // `self` is the worker scope in worker files, which have no page to spoof; only a page's own window
 // is checked.
-function listensOnWindow(member: StaticMemberRead, context: SecurityRuleContext) {
+function listensOnWindow(member: StaticMemberRead, context: SecurityRuleContext, interfaces = WINDOW_INTERFACES) {
   const receiver = unwrap(member.access.expression);
   if (ts.isIdentifier(receiver) && receiver.text === 'self') return false;
-  return declaredInDomInterface(memberDeclarations(member, context), context, WINDOW_INTERFACES);
-}
-
-function reportMessageListener(node: Node, context: SecurityRuleContext, finding: { advisory?: string } | undefined) {
-  if (!finding) return;
-  context.report(
-    node,
-    'postmessage-missing-origin-check',
-    'This `message` listener reads `event.data` without checking `event.origin` or `event.source`, so any window or iframe can send it spoofed messages. Compare `event.origin` with the expected origin before using the data.',
-    finding.advisory,
-  );
+  return declaredInDomInterface(memberDeclarations(member, context), context, interfaces);
 }
 
 function checkMessageListener(call: CallExpression, member: StaticMemberRead, context: SecurityRuleContext) {
@@ -605,23 +563,9 @@ function checkMessageListener(call: CallExpression, member: StaticMemberRead, co
 // `window.onmessage = (event) => ...`: the property every window inherits from `WindowEventHandlers`.
 // Workers, ports and channels declare their own `onmessage` and are not windows.
 function checkMessageHandlerProperty(node: BinaryExpression, target: StaticMemberRead, context: SecurityRuleContext) {
-  if (node.operatorToken.kind !== ts.SyntaxKind.EqualsToken || !listensOnWindowHandlers(target, context)) return;
+  if (node.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
+  if (!listensOnWindow(target, context, WINDOW_HANDLER_INTERFACES)) return;
   reportMessageListener(node, context, assessMessageListener(node.right, context.checker));
-}
-
-function listensOnWindowHandlers(member: StaticMemberRead, context: SecurityRuleContext) {
-  const receiver = unwrap(member.access.expression);
-  if (ts.isIdentifier(receiver) && receiver.text === 'self') return false;
-  return declaredInDomInterface(memberDeclarations(member, context), context, WINDOW_HANDLER_INTERFACES);
-}
-
-// Angular's `@HostListener('window:message', ['$event'])` on a component or directive method.
-function checkHostMessageListener(call: CallExpression, context: SecurityRuleContext) {
-  const listener = hostMessageListener(call, context.checker);
-  if (!listener) return;
-  const finding =
-    listener.kind === 'data-only' ? {} : assessMessageMethod(listener.handler, context.checker, listener.eventIndex);
-  reportMessageListener(call, context, finding);
 }
 
 type CallHandler = (call: CallExpression, member: StaticMemberRead, context: SecurityRuleContext) => void;
