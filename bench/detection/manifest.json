@@ -51,6 +51,11 @@
     { "ruleId": "json-stringify-in-loop", "pillar": "perf", "projects": ["detection-collections"] },
     { "ruleId": "react-missing-cleanup", "pillar": "perf", "projects": ["detection-frontend-react"] },
     { "ruleId": "react-context-value-recreated", "pillar": "perf", "projects": ["detection-frontend-react"] },
-    { "ruleId": "sql-select-star-in-query", "pillar": "perf", "projects": ["detection-backend-query-builders"] }
+    { "ruleId": "sql-select-star-in-query", "pillar": "perf", "projects": ["detection-backend-query-builders"] },
+    {
+      "ruleId": "mikroorm-missing-identity-map-bypass",
+      "pillar": "perf",
+      "projects": ["detection-backend-mikroorm"]
+    }
   ]
 }

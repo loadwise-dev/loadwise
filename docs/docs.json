@@ -75,6 +75,7 @@
                   "rules/performance/list-query-overfetch",
                   "rules/performance/llm-call-without-max-tokens",
                   "rules/performance/loop-copy-accumulator",
+                  "rules/performance/mikroorm-missing-identity-map-bypass",
                   "rules/performance/mongoose-hydrate-for-to-object",
                   "rules/performance/mongoose-missing-lean",
                   "rules/performance/next-client-fetched-page-content",
@@ -1496,6 +1497,10 @@
     {
       "source": "/rules/migration-volatile-default",
       "destination": "/rules/reliability/migration-volatile-default"
+    },
+    {
+      "source": "/rules/mikroorm-missing-identity-map-bypass",
+      "destination": "/rules/performance/mikroorm-missing-identity-map-bypass"
     },
     {
       "source": "/rules/mongo-collection-scan",

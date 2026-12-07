@@ -19,7 +19,7 @@ Manifest repositories: 17
 
 ## perf
 
-109 rules: 23 measured, 22 thin, 64 unmeasured
+110 rules: 23 measured, 22 thin, 65 unmeasured
 
 | Rule                                 | Impact   |  TP |  FP | Missed | Labels | Precision (n) | Precision 95% lower | Recall (n) | Recall 95% lower | Fix | Status     |
 | ------------------------------------ | -------- | --: | --: | -----: | -----: | ------------: | ------------------: | ---------: | ---------------: | --- | ---------- |
@@ -49,6 +49,7 @@ Manifest repositories: 17
 | known-reads-awaited-serially         | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | list-count-per-request               | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | llm-call-without-max-tokens          | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
+| mikroorm-missing-identity-map-bypass | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | mongo-collection-scan-observed       | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | mongoose-hydrate-for-to-object       | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | next-client-fetched-page-content     | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |

@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { lint } from '../helpers.js';
+
+const ruleId = 'mikroorm-missing-identity-map-bypass';
+const mikroOrmTypes = {
+  'node_modules/@mikro-orm/core/index.d.ts': `
+    export declare class EntityManager {
+      find<T>(entity: new () => T, where: object, options?: object): Promise<T[]>;
+      findAll<T>(entity: new () => T, options?: object): Promise<T[]>;
+      findAndCount<T>(entity: new () => T, where: object, options?: object): Promise<[T[], number]>;
+      flush(): Promise<void>;
+      persist(entity: object): EntityManager;
+    }
+    export declare class EntityRepository<T> {
+      find(where: object, options?: object): Promise<T[]>;
+    }
+    export declare function wrap<T>(entity: T): { assign(data: object): T };
+  `,
+};
+
+function warnings(source: string, files: Record<string, string> = mikroOrmTypes) {
+  return lint(
+    `import express from 'express';
+import { EntityManager, EntityRepository, wrap } from '@mikro-orm/core';
+class Order { id!: number; total!: number; label(): string { return String(this.id); } }
+declare const em: EntityManager;
+const app = express();
+${source}`,
+    files,
+  )
+    .filter((finding) => finding.ruleId === ruleId)
+    .map(({ line }) => line);
+}
+
+test('EntityManager reads that are only returned or serialized are reported', () => {
+  assert.deepEqual(
+    warnings(`app.get('/orders', async (req, res) => {
+  res.json(await em.find(Order, { total: 1 }));
+});
+app.get('/all', async (req, res) => {
+  const orders = await em.findAll(Order, { limit: 20 });
+  if (!orders.length) return res.json([]);
+  res.json(orders.filter((order) => order.total > 0));
+  res.json(orders);
+});
+app.get('/page', async (req, res) => em.findAndCount(Order, {}, { limit: 20, orderBy: { id: 'asc' } }));
+export async function cacheOrders() {
+  const orders = await em.find(Order, {});
+  return JSON.stringify(orders);
+}`),
+    [7, 10, 15, 17],
+  );
+});
+
+test('changed, persisted, populated, locked or bypassed reads stay quiet', () => {
+  assert.deepEqual(
+    warnings(`declare const options: object;
+declare const repo: EntityRepository<Order>;
+declare const other: any;
+app.get('/a', async (req, res) => res.json(await em.find(Order, {}, { disableIdentityMap: true })));
+app.get('/b', async (req, res) => res.json(await em.find(Order, {}, { populate: ['lines'] })));
+app.get('/c', async (req, res) => res.json(await em.find(Order, {}, options)));
+app.get('/d', async (req, res) => res.json(await em.find(Order, {}, { ...options })));
+app.get('/e', async (req, res) => res.json(await em.find(Order, {}, { lockMode: 4 })));
+app.get('/f', async (req, res) => {
+  const orders = await em.find(Order, {});
+  orders[0].total = 2;
+  res.json(orders);
+});
+app.get('/g', async (req, res) => {
+  const orders = await em.find(Order, {});
+  res.json(orders.map((order) => order.label()));
+  res.json(orders);
+});
+app.get('/h', async (req, res) => {
+  const orders = await em.find(Order, {});
+  wrap(orders[0]).assign({ total: 3 });
+  res.json(orders);
+});
+app.get('/i', async (req, res) => {
+  const orders = await em.findAll(Order);
+  await em.flush();
+  res.json(orders);
+});
+app.get('/j', async (req, res) => res.json(await repo.find({})));
+app.get('/k', async (req, res) => res.json(await other.find(Order, {})));
+app.get('/l', async (req, res) => {
+  const orders = await em.find(Order, {});
+  em.persist(orders[0]);
+  res.json(orders);
+});
+export async function loadOrders() {
+  return em.find(Order, {});
+}`),
+    [],
+  );
+});
+
+test('an EntityManager is recognised from a typed @mikro-orm import without installed types', () => {
+  assert.deepEqual(
+    warnings(
+      `app.get('/orders', async (req, res) => {
+  res.json(await em.find(Order, {}));
+});`,
+      {},
+    ),
+    [7],
+  );
+});

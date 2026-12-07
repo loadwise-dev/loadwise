@@ -68,6 +68,7 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`list-query-overfetch`](/rules/performance/list-query-overfetch) (medium): A list query loads large columns or nested relations without a narrow projection.
 - [`llm-call-without-max-tokens`](/rules/performance/llm-call-without-max-tokens) (medium): An OpenAI chat or responses call sets no output token limit.
 - [`loop-copy-accumulator`](/rules/performance/loop-copy-accumulator) (medium): A loop copies its growing result on every iteration.
+- [`mikroorm-missing-identity-map-bypass`](/rules/performance/mikroorm-missing-identity-map-bypass) (medium): A MikroORM EntityManager read is only returned or serialized but still tracks every entity in the identity map.
 - [`mongoose-hydrate-for-to-object`](/rules/performance/mongoose-hydrate-for-to-object) (medium): A Mongoose query hydrates full Documents only to convert them immediately via .toObject() or .toJSON().
 - [`mongoose-missing-lean`](/rules/performance/mongoose-missing-lean) (medium): A Mongoose read query is returned or serialized without .lean(), paying full Document hydration overhead.
 - [`next-client-fetched-page-content`](/rules/performance/next-client-fetched-page-content) (medium): A public Next.js page fetches the content it renders inside useEffect, so the server HTML lacks it.

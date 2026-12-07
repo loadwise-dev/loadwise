@@ -60,6 +60,10 @@ const examples: Record<string, ExampleEntry> = {
     'const result = [];\nfor (const batch of batches) {\n  for (const item of batch) result.push(item);\n}',
     'For dense arrays, build one fresh result if nothing observes intermediate copies.',
   ],
+  'mikroorm-missing-identity-map-bypass': [
+    "const orders = await em.find(Order, { status: 'open' }, { disableIdentityMap: true });",
+    'Use this only when the entities are not changed or flushed; untracked entities are not saved, and the same row read twice gives two objects.',
+  ],
   'mongoose-missing-lean': [
     'const users = await UserModel.find({ active: true }).lean();',
     'Add .lean() on read-only queries when Document methods (.save, .markModified) are not needed.',

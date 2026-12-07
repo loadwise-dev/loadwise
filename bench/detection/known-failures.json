@@ -409,6 +409,10 @@
       "expect": ["detection-maint-quality/src/admin/users.ts:45", "detection-maint-quality/src/admin/users.ts:6"],
       "clean": ["detection-maint-quality/src/admin/users.ts:19", "detection-maint-quality/src/admin/users.ts:40"]
     },
+    "mikroorm-missing-identity-map-bypass": {
+      "expect": ["detection-backend-mikroorm/orders.ts:11"],
+      "clean": ["detection-backend-mikroorm/orders.ts:16"]
+    },
     "mysql-dynamic-query-text": {
       "expect": ["detection-sec-injection/db.ts:12", "detection-sec-injection/db.ts:28"],
       "clean": [

@@ -1,0 +1,168 @@
+// mikroorm-missing-identity-map-bypass: a MikroORM EntityManager read whose entities are only
+// returned or serialized, so registering them in the identity map for change tracking is wasted.
+// Modeled on mongoose-missing-lean; any sign that the entities are changed or persisted keeps it quiet.
+import { ts } from '../engine/compiler.js';
+import { outsideWrappers } from '../query-loops/query-results.js';
+import { declaredMikroOrmManager } from '../orm/orm-owners.js';
+import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import { bindingUses } from './http-options-writes.js';
+import { isRequestHandler } from './request-handlers.js';
+import {
+  initializedVariable,
+  isJsonSerializationCall,
+  isSafeMemberUse,
+  isSafeTruthinessCheck,
+} from './mongoose-lean.js';
+import type { CallExpression, Expression, Node } from 'typescript';
+import type { PerformanceRuleContext } from '../../shared/types.js';
+
+const RULE_ID = 'mikroorm-missing-identity-map-bypass';
+// The argument index of the options object for each EntityManager read.
+const OPTIONS_INDEX_BY_METHOD = new Map([
+  ['find', 2],
+  ['findAll', 1],
+  ['findAndCount', 2],
+]);
+const MIKRO_ORM_PACKAGES = [
+  '@mikro-orm/core',
+  '@mikro-orm/knex',
+  '@mikro-orm/sql',
+  '@mikro-orm/postgresql',
+  '@mikro-orm/mysql',
+  '@mikro-orm/mariadb',
+  '@mikro-orm/sqlite',
+  '@mikro-orm/better-sqlite',
+  '@mikro-orm/libsql',
+  '@mikro-orm/mssql',
+  '@mikro-orm/mongodb',
+];
+const ENTITY_MANAGER_TYPES = ['EntityManager', 'SqlEntityManager', 'MongoEntityManager'];
+const BYPASS_OPTION = 'disableIdentityMap';
+// `populate` needs entity references, a lock signals a write, and an explicit bypass setting is a choice.
+const TRACKING_OPTIONS = new Set(['populate', 'lockMode', BYPASS_OPTION]);
+// Calls that change or persist entities through the unit of work.
+const PERSISTENCE_CALLS = new Set([
+  'flush',
+  'persist',
+  'persistAndFlush',
+  'assign',
+  'wrap',
+  'merge',
+  'remove',
+  'removeAndFlush',
+]);
+
+type ReadOnlyUse = 'return' | 'serialize';
+
+function isEntityManager(receiver: Expression, context: PerformanceRuleContext): boolean {
+  return (
+    context.isPackageType(receiver, MIKRO_ORM_PACKAGES, ENTITY_MANAGER_TYPES) ||
+    declaredMikroOrmManager(receiver, context.checker)
+  );
+}
+
+// No options, or an object literal without spreads, computed keys or an option that needs tracking.
+function canBypassIdentityMap(options: Expression | undefined): boolean {
+  if (!options) return true;
+  const literal = ts.skipOuterExpressions(options);
+  if (!ts.isObjectLiteralExpression(literal)) return false;
+  return literal.properties.every((property) => {
+    if (ts.isSpreadAssignment(property)) return false;
+    const name = staticPropertyName(property.name);
+    return name !== undefined && !TRACKING_OPTIONS.has(name);
+  });
+}
+
+function calledName(call: CallExpression): string | undefined {
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (ts.isIdentifier(callee)) return callee.text;
+  if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
+}
+
+// The function holding the read flushes, persists, assigns or wraps something; the read may feed it.
+function persistsNearby(call: CallExpression): boolean {
+  const scope = ts.findAncestor(call.parent, ts.isFunctionLike) ?? call.getSourceFile();
+  function visit(node: Node): boolean {
+    if (ts.isCallExpression(node) && PERSISTENCE_CALLS.has(calledName(node) ?? '')) return true;
+    return ts.forEachChild(node, visit) ?? false;
+  }
+  return visit(scope);
+}
+
+function returnsFromHandler(returned: Node): boolean {
+  const owner = ts.isArrowFunction(returned.parent) ? returned.parent : ts.findAncestor(returned, ts.isFunctionLike);
+  return !!owner && isRequestHandler(owner);
+}
+
+function directUse(outer: Expression): ReadOnlyUse | undefined {
+  const parent = outer.parent;
+  if (
+    (ts.isReturnStatement(parent) && parent.expression === outer) ||
+    (ts.isArrowFunction(parent) && parent.body === outer)
+  )
+    return 'return';
+  if (isJsonSerializationCall(parent, outer)) return 'serialize';
+}
+
+// How a variable holding the result is used: only read, checked, returned or serialized, never
+// assigned, passed on, or asked to run an entity method.
+function variableUse(
+  outer: Expression,
+  isArrayRead: boolean,
+  context: PerformanceRuleContext,
+): ReadOnlyUse | undefined {
+  const declaration = initializedVariable(outer);
+  if (!declaration) return;
+  let use: ReadOnlyUse | undefined;
+  for (const reference of bindingUses(declaration, context.checker)) {
+    const result = outsideWrappers(reference);
+    const parent = result.parent;
+    if (ts.isAssignmentTarget(result)) return;
+    if (
+      (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
+      parent.expression === result
+    ) {
+      if (!isSafeMemberUse(parent, isArrayRead, context.checker)) return;
+      continue;
+    }
+    if (ts.isReturnStatement(parent) && parent.expression === result) {
+      if (!returnsFromHandler(parent)) return;
+      use = 'return';
+      continue;
+    }
+    if (isJsonSerializationCall(parent, result)) {
+      use ??= 'serialize';
+      continue;
+    }
+    if (!isSafeTruthinessCheck(result, parent)) return;
+  }
+  return use;
+}
+
+function awaitedResult(call: CallExpression): Expression {
+  let outer: Expression = call;
+  while (ts.isAwaitExpression(outer.parent) || ts.isParenthesizedExpression(outer.parent)) outer = outer.parent;
+  return outer;
+}
+
+function checkMikroOrmIdentityMap(call: CallExpression, context: PerformanceRuleContext): void {
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (!ts.isPropertyAccessExpression(callee)) return;
+  const method = callee.name.text;
+  const optionsIndex = OPTIONS_INDEX_BY_METHOD.get(method);
+  if (optionsIndex === undefined || call.arguments.length > optionsIndex + 1) return;
+  if (!canBypassIdentityMap(call.arguments[optionsIndex])) return;
+  if (!isEntityManager(callee.expression, context)) return;
+  const outer = awaitedResult(call);
+  const direct = directUse(outer);
+  if (direct === 'return' && !returnsFromHandler(outer)) return;
+  const use = direct ?? variableUse(outer, method !== 'findAndCount', context);
+  if (!use || persistsNearby(call)) return;
+  context.report(
+    call,
+    RULE_ID,
+    `MikroORM \`em.${method}()\` result is only returned or serialized, yet every entity it loads is registered in the identity map and tracked for changes. Pass \`${BYPASS_OPTION}: true\` in the options for a read-only result.`,
+  );
+}
+
+export { checkMikroOrmIdentityMap };
