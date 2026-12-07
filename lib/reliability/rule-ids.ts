@@ -300,7 +300,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
     'A Go function reads the contents of a locally owned HTTP response without closing its body.',
   'go-sql-rows-leaked': 'A Go database/sql Rows iterator exits successfully before exhaustion without closing.',
   'go-sql-rows-unchecked-err': 'A Go database/sql Rows loop returns success without checking an iteration error.',
-  'http-call-without-timeout': 'A fetch or axios call has no timeout or abort signal.',
+  'http-call-without-timeout': 'An outgoing HTTP call has no timeout or abort signal.',
   'interval-not-cleared': 'A setInterval handle is discarded or never cleared, so the timer outlives its owner.',
   'invalid-typeof-comparison':
     'A typeof result is compared to a string typeof never returns, so the check never matches.',

@@ -29,6 +29,7 @@ export const checks = {
     errorResponses.checkAssignment,
     prototypePollution.checkAssignment,
     reflectedXss.checkAssignment,
+    templateAutoescape.checkAssignment,
     frontend.checkAssignment,
     trustBoundary.checkAssignment,
   ],

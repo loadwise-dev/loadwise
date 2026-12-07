@@ -39,7 +39,7 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`go-http-response-body-not-closed`](/rules/reliability/go-http-response-body-not-closed) (medium): A Go function reads the contents of a locally owned HTTP response without closing its body.
 - [`go-sql-rows-leaked`](/rules/reliability/go-sql-rows-leaked) (high): A Go database/sql Rows iterator exits successfully before exhaustion without closing.
 - [`go-sql-rows-unchecked-err`](/rules/reliability/go-sql-rows-unchecked-err) (high): A Go database/sql Rows loop returns success without checking an iteration error.
-- [`http-call-without-timeout`](/rules/reliability/http-call-without-timeout) (high): A fetch or axios call has no timeout or abort signal.
+- [`http-call-without-timeout`](/rules/reliability/http-call-without-timeout) (high): An outgoing HTTP call has no timeout or abort signal.
 - [`interval-not-cleared`](/rules/reliability/interval-not-cleared) (medium): A setInterval handle is discarded or never cleared, so the timer outlives its owner.
 - [`invalid-typeof-comparison`](/rules/reliability/invalid-typeof-comparison) (high): A typeof result is compared to a string typeof never returns, so the check never matches.
 - [`java-resource-without-try`](/rules/reliability/java-resource-without-try) (high): A Java stream, reader or connection is opened outside try-with-resources, so an exception leaks it.
