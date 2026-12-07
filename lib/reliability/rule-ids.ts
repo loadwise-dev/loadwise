@@ -269,7 +269,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'browser-not-closed':
     'A Playwright or Puppeteer browser is not closed in a finally block, so an error leaves the process running.',
   'check-then-update-race':
-    "A Mongoose or Sequelize document's numeric field is read, changed in JavaScript and saved without a transaction, losing concurrent updates.",
+    'A numeric database field or Redis value is read, changed in JavaScript and written back without a transaction or lock, losing concurrent updates.',
   'child-process-without-error-listener':
     'A child process can fail to start before emitting exit. Handle its failure through an error listener or an exec callback.',
   'crlf-unsafe-line-split':

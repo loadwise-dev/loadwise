@@ -49,6 +49,12 @@
     },
     { "ruleId": "switch-not-exhaustive", "pillar": "rel", "highImpact": true, "projects": ["detection-rel-react"] },
     {
+      "ruleId": "check-then-update-race",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-races"]
+    },
+    {
       "ruleId": "parse-failure-resets-file",
       "pillar": "rel",
       "highImpact": true,

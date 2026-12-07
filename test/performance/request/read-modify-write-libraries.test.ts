@@ -1,0 +1,353 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import ts from 'typescript';
+import { withProgram } from '../helpers.js';
+import { check } from '../../../lib/performance/request/backend-mastery.js';
+import { typeFromPackage } from '../../../lib/performance/analysis/package-types.js';
+import type { Node, SourceFile } from 'typescript';
+import type { PerformanceRuleContext, ProgramAdapter } from '../../../lib/shared/types.js';
+import type { FileMap } from '../../types/project-files.js';
+
+const raceRule = 'check-then-update-race';
+
+function raceLines(source: string, files: FileMap): number[] {
+  return withProgram(source, files, (program: ProgramAdapter, sourceFile: SourceFile) => {
+    const checker = program.getTypeChecker();
+    const lines: number[] = [];
+    const context: PerformanceRuleContext = {
+      checker,
+      program,
+      strictNullChecks: true,
+      verbatimModuleSyntax: false,
+      fireAndForgetNames: new Set(),
+      isRepeated: () => false,
+      isPackageType: (node: Node, packages: readonly string[], typeNames?: readonly string[]) =>
+        typeFromPackage(checker.getTypeAtLocation(node), packages, typeNames),
+      report(node: Node, ruleId: string) {
+        if (ruleId !== raceRule) return;
+        lines.push(sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1);
+      },
+    };
+    (function visit(node: Node): void {
+      if (ts.isCallExpression(node)) check(node, context);
+      ts.forEachChild(node, visit);
+    })(sourceFile);
+    return lines;
+  });
+}
+
+const typeormFiles = {
+  'node_modules/typeorm/index.d.ts': `
+    export declare function VersionColumn(): (target: object, key: string) => void;
+    export declare class Repository<T> {
+      findOneBy(where: object): Promise<T>;
+      findOne(options: object): Promise<T>;
+      save<E>(entity: E): Promise<E>;
+      update(criteria: unknown, partial: object): Promise<unknown>;
+    }`,
+};
+
+test('TypeORM: an entity edited and saved, or an update computed from it, is reported', () => {
+  const source = `import { Repository } from 'typeorm';
+class Wallet { id = ''; balance = 0; }
+declare const wallets: Repository<Wallet>;
+export async function pay(id: string, amount: number) {
+  const wallet = await wallets.findOneBy({ id });
+  wallet.balance -= amount;
+  await wallets.save(wallet);
+}
+export async function refund(id: string, amount: number) {
+  const wallet = await wallets.findOneBy({ id });
+  await wallets.update(id, { balance: wallet.balance + amount });
+}`;
+  assert.deepEqual(raceLines(source, typeormFiles), [7, 11]);
+});
+
+test('TypeORM: a pessimistic lock or a version column is quiet', () => {
+  const source = `import { Repository, VersionColumn } from 'typeorm';
+class Wallet { id = ''; balance = 0; }
+class VersionedWallet { id = ''; balance = 0; @VersionColumn() version = 0; }
+declare const wallets: Repository<Wallet>;
+declare const versioned: Repository<VersionedWallet>;
+export async function locked(id: string, amount: number) {
+  const wallet = await wallets.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+  wallet.balance -= amount;
+  await wallets.save(wallet);
+}
+export async function optimistic(id: string, amount: number) {
+  const wallet = await versioned.findOneBy({ id });
+  wallet.balance -= amount;
+  await versioned.save(wallet);
+}`;
+  assert.deepEqual(raceLines(source, typeormFiles), []);
+});
+
+const drizzleFiles = {
+  'node_modules/drizzle-orm/index.d.ts': `
+    export interface Select<T> extends PromiseLike<T[]> {
+      from(table: unknown): Select<T>; where(condition: unknown): Select<T>; for(strength: string): Select<T>;
+    }
+    export interface Update { set(values: object): Update; where(condition: unknown): Promise<unknown> }
+    export interface Database {
+      select(): Select<{ id: string; balance: number }>;
+      update(table: unknown): Update;
+      transaction<R>(run: (tx: Database) => Promise<R>): Promise<R>;
+    }`,
+};
+
+test('Drizzle: an update set from a destructured select row is reported', () => {
+  const source = `import type { Database } from 'drizzle-orm';
+declare const db: Database;
+declare const accounts: unknown;
+export async function pay(id: string, amount: number) {
+  const [account] = await db.select().from(accounts).where(id);
+  await db.update(accounts).set({ balance: account.balance - amount }).where(id);
+}`;
+  assert.deepEqual(raceLines(source, drizzleFiles), [6]);
+});
+
+test('Drizzle: a row locked with for update is quiet', () => {
+  const source = `import type { Database } from 'drizzle-orm';
+declare const db: Database;
+declare const accounts: unknown;
+export async function pay(id: string, amount: number) {
+  const [account] = await db.select().from(accounts).where(id).for('update');
+  await db.update(accounts).set({ balance: account.balance - amount }).where(id);
+}`;
+  assert.deepEqual(raceLines(source, drizzleFiles), []);
+});
+
+const knexFiles = {
+  'node_modules/knex/index.d.ts': `
+    interface QueryBuilder extends PromiseLike<any[]> {
+      where(filter: object): QueryBuilder; first(): Promise<any>; forUpdate(): QueryBuilder;
+      update(values: object): QueryBuilder; transacting(trx: unknown): QueryBuilder;
+    }
+    export interface Knex { (table: string): QueryBuilder; transaction<R>(run: (trx: Knex) => Promise<R>): Promise<R> }`,
+};
+
+test('Knex: an untyped row written back to the same column is reported', () => {
+  const source = `import type { Knex } from 'knex';
+declare const knex: Knex;
+export async function pay(id: string, amount: number) {
+  const row = await knex('accounts').where({ id }).first();
+  await knex('accounts').where({ id }).update({ balance: row.balance - amount });
+}`;
+  assert.deepEqual(raceLines(source, knexFiles), [5]);
+});
+
+test('Knex: a locked read, a transacting write or another column is quiet', () => {
+  const source = `import type { Knex } from 'knex';
+declare const knex: Knex;
+declare const trx: unknown;
+export async function locked(id: string, amount: number) {
+  const row = await knex('accounts').where({ id }).forUpdate().first();
+  await knex('accounts').where({ id }).update({ balance: row.balance - amount });
+}
+export async function inTransaction(id: string, amount: number) {
+  const row = await knex('accounts').where({ id }).first();
+  await knex('accounts').where({ id }).update({ balance: row.balance - amount }).transacting(trx);
+}
+export async function otherColumn(id: string, amount: number) {
+  const row = await knex('accounts').where({ id }).first();
+  await knex('accounts').where({ id }).update({ label: row.balance - amount });
+}`;
+  assert.deepEqual(raceLines(source, knexFiles), []);
+});
+
+const objectionFiles = {
+  'node_modules/objection/index.d.ts': `
+    export interface SingleQueryBuilder<M> extends PromiseLike<M> {
+      forUpdate(): SingleQueryBuilder<M>; patch(values: object): PromiseLike<number>;
+    }
+    export interface QueryBuilder<M> extends PromiseLike<M[]> { findById(id: unknown): SingleQueryBuilder<M> }
+    export declare class Model { static query<M extends Model>(this: { new (): M }): QueryBuilder<M> }`,
+};
+
+test('Objection: a patch computed from a fetched model is reported', () => {
+  const source = `import { Model } from 'objection';
+class Account extends Model { id = ''; balance = 0; }
+export async function pay(id: string, amount: number) {
+  const account = await Account.query().findById(id);
+  await Account.query().findById(id).patch({ balance: account.balance - amount });
+}`;
+  assert.deepEqual(raceLines(source, objectionFiles), [5]);
+});
+
+test('Objection: a model read for update is quiet', () => {
+  const source = `import { Model } from 'objection';
+class Account extends Model { id = ''; balance = 0; }
+export async function pay(id: string, amount: number) {
+  const account = await Account.query().findById(id).forUpdate();
+  await Account.query().findById(id).patch({ balance: account.balance - amount });
+}`;
+  assert.deepEqual(raceLines(source, objectionFiles), []);
+});
+
+const kyselyFiles = {
+  'node_modules/kysely/index.d.ts': `
+    export interface SelectQueryBuilder<O> {
+      where(...args: unknown[]): SelectQueryBuilder<O>; select(columns: string[]): SelectQueryBuilder<O>;
+      forUpdate(): SelectQueryBuilder<O>; executeTakeFirstOrThrow(): Promise<O>;
+    }
+    export interface UpdateQueryBuilder { set(values: object): UpdateQueryBuilder; where(...args: unknown[]): UpdateQueryBuilder; execute(): Promise<unknown> }
+    export interface Kysely {
+      selectFrom(table: string): SelectQueryBuilder<{ id: string; balance: number }>;
+      updateTable(table: string): UpdateQueryBuilder;
+      transaction(): { execute<R>(run: (trx: Kysely) => Promise<R>): Promise<R> };
+    }`,
+};
+
+test('Kysely: an updateTable set from executeTakeFirst is reported', () => {
+  const source = `import type { Kysely } from 'kysely';
+declare const db: Kysely;
+export async function pay(id: string, amount: number) {
+  const account = await db.selectFrom('accounts').select(['balance']).where('id', '=', id).executeTakeFirstOrThrow();
+  await db.updateTable('accounts').set({ balance: account.balance - amount }).where('id', '=', id).execute();
+}`;
+  assert.deepEqual(raceLines(source, kyselyFiles), [5]);
+});
+
+test('Kysely: the same steps inside transaction().execute are quiet', () => {
+  const source = `import type { Kysely } from 'kysely';
+declare const db: Kysely;
+export async function pay(id: string, amount: number) {
+  await db.transaction().execute(async (trx) => {
+    const account = await trx.selectFrom('accounts').where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+    await trx.updateTable('accounts').set({ balance: account.balance - amount }).where('id', '=', id).execute();
+  });
+}`;
+  assert.deepEqual(raceLines(source, kyselyFiles), []);
+});
+
+const mikroOrmFiles = {
+  'node_modules/@mikro-orm/core/index.d.ts': `
+    export declare enum LockMode { PESSIMISTIC_WRITE = 2 }
+    export declare function Property(options?: object): (target: object, key: string) => void;
+    export declare class EntityManager {
+      findOne<T>(entity: new () => T, where: object, options?: object): Promise<T>;
+      flush(): Promise<void>;
+      persistAndFlush(entity: object): Promise<void>;
+    }`,
+};
+
+test('MikroORM: an entity edited then flushed is reported', () => {
+  const source = `import { EntityManager } from '@mikro-orm/core';
+class Wallet { id = ''; balance = 0; }
+declare const em: EntityManager;
+export async function pay(id: string, amount: number) {
+  const wallet = await em.findOne(Wallet, { id });
+  wallet.balance -= amount;
+  await em.flush();
+}
+export async function refund(id: string, amount: number) {
+  const wallet = await em.findOne(Wallet, { id });
+  wallet.balance += amount;
+  await em.persistAndFlush(wallet);
+}`;
+  assert.deepEqual(raceLines(source, mikroOrmFiles), [7, 12]);
+});
+
+test('MikroORM: a lockMode read or a version property is quiet', () => {
+  const source = `import { EntityManager, LockMode, Property } from '@mikro-orm/core';
+class Wallet { id = ''; balance = 0; }
+class VersionedWallet { id = ''; balance = 0; @Property({ version: true }) version = 1; }
+declare const em: EntityManager;
+export async function locked(id: string, amount: number) {
+  const wallet = await em.findOne(Wallet, { id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+  wallet.balance -= amount;
+  await em.flush();
+}
+export async function optimistic(id: string, amount: number) {
+  const wallet = await em.findOne(VersionedWallet, { id });
+  wallet.balance -= amount;
+  await em.flush();
+}`;
+  assert.deepEqual(raceLines(source, mikroOrmFiles), []);
+});
+
+const mongodbFiles = {
+  'node_modules/mongodb/index.d.ts': `
+    export declare class Collection<T> {
+      findOne(filter: object, options?: object): Promise<T>;
+      updateOne(filter: object, update: object, options?: object): Promise<unknown>;
+    }`,
+};
+
+test('mongodb: a $set computed from findOne is reported', () => {
+  const source = `import type { Collection } from 'mongodb';
+declare const wallets: Collection<{ _id: string; balance: number }>;
+export async function pay(id: string, amount: number) {
+  const wallet = await wallets.findOne({ _id: id });
+  await wallets.updateOne({ _id: id }, { $set: { balance: wallet.balance - amount } });
+}`;
+  assert.deepEqual(raceLines(source, mongodbFiles), [5]);
+});
+
+test('mongodb: $inc or a session read is quiet', () => {
+  const source = `import type { Collection } from 'mongodb';
+declare const wallets: Collection<{ _id: string; balance: number }>;
+declare const session: object;
+export async function atomic(id: string, amount: number) {
+  await wallets.updateOne({ _id: id }, { $inc: { balance: -amount } });
+}
+export async function inSession(id: string, amount: number) {
+  const wallet = await wallets.findOne({ _id: id }, { session });
+  await wallets.updateOne({ _id: id }, { $set: { balance: wallet.balance - amount } }, { session });
+}`;
+  assert.deepEqual(raceLines(source, mongodbFiles), []);
+});
+
+const redisFiles = {
+  'node_modules/ioredis/index.d.ts': `
+    declare class Redis {
+      get(key: string): Promise<string | null>;
+      set(key: string, value: string | number): Promise<'OK'>;
+      hget(key: string, field: string): Promise<string | null>;
+      hset(key: string, field: string, value: string | number): Promise<number>;
+      watch(...keys: string[]): Promise<'OK'>;
+    }
+    export default Redis;`,
+  'node_modules/@redis/client/index.d.ts': `
+    export interface RedisClientType {
+      get(key: string): Promise<string | null>;
+      set(key: string, value: string | number): Promise<string | null>;
+    }
+    export declare function createClient(): RedisClientType;`,
+};
+
+test('Redis: GET then SET of a parsed value is reported for ioredis and node-redis', () => {
+  const source = `import Redis from 'ioredis';
+import { createClient } from '@redis/client';
+const redis = new Redis();
+const client = createClient();
+export async function addPoints(userId: string, points: number) {
+  const key = 'points:' + userId;
+  const current = await redis.get(key);
+  await redis.set(key, Number(current ?? 0) + points);
+}
+export async function takeStock(sku: string) {
+  const stock = await redis.hget('stock', sku);
+  await redis.hset('stock', sku, String(parseInt(stock || '0', 10) - 1));
+}
+export async function addVisit(page: string) {
+  const visits = await client.get(page);
+  await client.set(page, Number(visits) + 1);
+}`;
+  assert.deepEqual(raceLines(source, redisFiles), [8, 12, 16]);
+});
+
+test('Redis: another key or a WATCH-guarded write is quiet', () => {
+  const source = `import Redis from 'ioredis';
+const redis = new Redis();
+export async function copyPoints(from: string, to: string, points: number) {
+  const current = await redis.get(from);
+  await redis.set(to, Number(current) + points);
+}
+export async function guarded(key: string, points: number) {
+  await redis.watch(key);
+  const current = await redis.get(key);
+  await redis.set(key, Number(current) + points);
+}`;
+  assert.deepEqual(raceLines(source, redisFiles), []);
+});

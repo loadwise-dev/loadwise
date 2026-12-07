@@ -198,6 +198,22 @@
         "detection-rel-async/routes.ts:46"
       ]
     },
+    "check-then-update-race": {
+      "expect": [
+        "detection-rel-races/counters.ts:17",
+        "detection-rel-races/counters.ts:27",
+        "detection-rel-races/wallets.ts:17",
+        "detection-rel-races/wallets.ts:33"
+      ],
+      "clean": [
+        "detection-rel-races/counters.ts:21",
+        "detection-rel-races/counters.ts:31",
+        "detection-rel-races/counters.ts:38",
+        "detection-rel-races/wallets.ts:23",
+        "detection-rel-races/wallets.ts:27",
+        "detection-rel-races/wallets.ts:39"
+      ]
+    },
     "command-injection": {
       "expect": ["detection-sec-injection/routes.ts:55", "detection-sec-injection/routes.ts:64"],
       "clean": [
