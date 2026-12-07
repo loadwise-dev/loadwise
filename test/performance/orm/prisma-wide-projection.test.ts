@@ -115,6 +115,32 @@ export async function filtered() {
   );
 });
 
+test('stays silent when a row escapes through a shorthand, a var loop binding or the map array parameter', () => {
+  assert.deepEqual(
+    findings(`export async function shorthand(id: number) {
+  const user = await prisma.user.findUnique({ where: { id } });
+  console.log(user?.name);
+  return { user };
+}
+export async function lastPost() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  for (var post of posts) console.log(post.title);
+  return post?.body;
+}
+export async function withArray() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  return posts.map((post, index, all) => ({ id: post.id, full: all[index] }));
+}
+export async function withArguments() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  return posts.map(function (post) {
+    return { id: post.id, full: arguments[2] };
+  });
+}`),
+    [],
+  );
+});
+
 test('stays silent with include and when findMany is left to list-query-overfetch', () => {
   assert.deepEqual(
     findings(`export async function withPosts(id: number) {

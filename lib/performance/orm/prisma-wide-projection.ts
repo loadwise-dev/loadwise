@@ -92,7 +92,10 @@ function followSingleRowUse(use: Identifier, fields: Set<string>): boolean {
 function followListUse(use: Identifier, fields: Set<string>): boolean {
   const parent = use.parent;
   if (ts.isForOfStatement(parent) && parent.expression === use) {
-    const [declaration] = ts.isVariableDeclarationList(parent.initializer) ? parent.initializer.declarations : [];
+    const list = parent.initializer;
+    // A `var` row outlives the loop, so reads after it would not be followed.
+    if (!ts.isVariableDeclarationList(list) || !(list.flags & ts.NodeFlags.BlockScoped)) return false;
+    const [declaration] = list.declarations;
     return !!declaration && bodyUsesOnlyFields(declaration.name, parent.statement, fields);
   }
   if (!ts.isPropertyAccessExpression(parent) || parent.expression !== use) return false;
@@ -100,9 +103,19 @@ function followListUse(use: Identifier, fields: Set<string>): boolean {
   const call = parent.parent;
   if (parent.name.text !== 'map' || !ts.isCallExpression(call) || call.expression !== parent) return false;
   const callback = unwrap(call.arguments[0]);
-  if (!callback || !hasFunctionBody(callback)) return false;
+  // The array parameter or a function's `arguments` would hand whole rows on, so only a one-parameter
+  // arrow is followed.
+  if (!callback || !ts.isArrowFunction(callback) || callback.parameters.length !== 1) return false;
   const [row] = callback.parameters;
-  return !!row && bodyUsesOnlyFields(row.name, callback.body, fields);
+  return bodyUsesOnlyFields(row.name, callback.body, fields);
+}
+
+// A shorthand `{ user }` names the property symbol; its value is the binding it references.
+function referencedSymbol(use: Identifier, checker: CheckerAdapter) {
+  const parent = use.parent;
+  return ts.isShorthandPropertyAssignment(parent) && parent.name === use
+    ? checker.getShorthandAssignmentValueSymbol(parent)
+    : checker.getSymbolAtLocation(use);
 }
 
 // The fields read from a `const` result, or undefined when the result is used in a way that cannot
@@ -122,7 +135,7 @@ function fieldsRead(call: CallExpression, isList: boolean, checker: CheckerAdapt
   if (!result) return;
   // A delegate such as `prisma.user` shares the result's name, so only references to its symbol count.
   const uses = identifierUses(scope, declaration.name.text, declaration.name).filter(
-    (use) => checker.getSymbolAtLocation(use) === result,
+    (use) => referencedSymbol(use, checker) === result,
   );
   return uses.every((use) => follow(use, fields)) ? fields : undefined;
 }
