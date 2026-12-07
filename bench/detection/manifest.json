@@ -52,7 +52,11 @@
     { "ruleId": "react-missing-cleanup", "pillar": "perf", "projects": ["detection-frontend-react"] },
     { "ruleId": "react-context-value-recreated", "pillar": "perf", "projects": ["detection-frontend-react"] },
     { "ruleId": "llm-call-without-max-tokens", "pillar": "perf", "projects": ["detection-backend-llm"] },
-    { "ruleId": "list-query-overfetch", "pillar": "perf", "projects": ["detection-backend-sequelize-mongoose"] },
+    {
+      "ruleId": "list-query-overfetch",
+      "pillar": "perf",
+      "projects": ["detection-backend-sequelize-mongoose", "detection-backend-drizzle", "detection-backend-mikroorm"]
+    },
     { "ruleId": "orm-load-then-save", "pillar": "perf", "projects": ["detection-backend-db-misc"] }
   ]
 }
