@@ -50,6 +50,8 @@ const nestVerifyNames = new Set(['verify', 'verifyAsync']);
 // `expiresAt` is a custom claim the project's own verification reads, as in `{ id, expiresAt:
 // addHours(now, 24) }`.
 const expiryClaims = ['exp', 'expiresAt'];
+// jose and fast-jwt verification enforces only the standard claim.
+const standardExpiryClaims = ['exp'];
 // What the JwtModule registration of a provider's module proves; each field is undefined when unknown.
 interface ModuleJwtOptions {
   // `signOptions.expiresIn` is set.
@@ -645,11 +647,11 @@ function injectedModuleOptions(call: CallExpression, context: SecurityRuleContex
 }
 
 // The literal sets an expiry claim after its last spread, to a value that cannot be `undefined`.
-function setsExpiryClaim(payload: ObjectLiteralExpression, checker: CheckerAdapter) {
+function setsExpiryClaim(payload: ObjectLiteralExpression, checker: CheckerAdapter, claims = expiryClaims) {
   const lastSpread = payload.properties.findLastIndex((property) => ts.isSpreadAssignment(property));
   return payload.properties.slice(lastSpread + 1).some((property) => {
     if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return false;
-    if (!expiryClaims.includes(propertyKeyName(property.name) ?? '')) return false;
+    if (!claims.includes(propertyKeyName(property.name) ?? '')) return false;
     const value = ts.isPropertyAssignment(property) ? property.initializer : property.name;
     const branches = ts.isConditionalExpression(value) ? [value.whenTrue, value.whenFalse] : [value];
     if (branches.some((branch) => ts.skipOuterExpressions(branch).getText() === 'undefined')) return false;
@@ -660,7 +662,12 @@ function setsExpiryClaim(payload: ObjectLiteralExpression, checker: CheckerAdapt
 }
 
 // `payload.exp = ...` set on the payload identifier earlier in the same function before signing.
-function assignsExpiryBeforeCall(call: CallExpression, payloadArgument: Expression, checker: CheckerAdapter): boolean {
+function assignsExpiryBeforeCall(
+  call: CallExpression,
+  payloadArgument: Expression,
+  checker: CheckerAdapter,
+  claims = expiryClaims,
+): boolean {
   const target = ts.skipOuterExpressions(payloadArgument);
   if (!ts.isIdentifier(target)) return false;
   const scope = enclosingFunction(call) ?? call.getSourceFile();
@@ -669,7 +676,7 @@ function assignsExpiryBeforeCall(call: CallExpression, payloadArgument: Expressi
     if (reference.getStart() >= callStart) return false;
     const access = reference.parent;
     if (!ts.isPropertyAccessExpression(access) || access.expression !== reference) return false;
-    if (!expiryClaims.includes(access.name.text)) return false;
+    if (!claims.includes(access.name.text)) return false;
     const assignment = access.parent;
     if (
       !ts.isBinaryExpression(assignment) ||
@@ -695,9 +702,9 @@ function checkJoseSign(call: CallExpression, context: SecurityRuleContext) {
   if (!chain || chain.links.includes('setExpirationTime')) return;
   const [payloadArgument] = chain.construction.arguments ?? [];
   if (!payloadArgument) return context.report(call, 'jwt-sign-without-expiry', messages.joseExpiry);
-  if (assignsExpiryBeforeCall(call, payloadArgument, context.checker)) return;
+  if (assignsExpiryBeforeCall(call, payloadArgument, context.checker, standardExpiryClaims)) return;
   const payload = resolveConstant(payloadArgument, context.checker);
-  if (ts.isObjectLiteralExpression(payload) && setsExpiryClaim(payload, context.checker)) return;
+  if (ts.isObjectLiteralExpression(payload) && setsExpiryClaim(payload, context.checker, standardExpiryClaims)) return;
   const opaque = !ts.isObjectLiteralExpression(payload) || hasSpread(payload);
   context.report(call, 'jwt-sign-without-expiry', messages.joseExpiry, opaque ? opaquePayloadReason : undefined);
 }
@@ -705,9 +712,14 @@ function checkJoseSign(call: CallExpression, context: SecurityRuleContext) {
 // The payload is an object literal that sets no expiry claim before the call.
 function payloadLacksExpiry(call: CallExpression, context: SecurityRuleContext) {
   const [payloadArgument] = call.arguments;
-  if (!payloadArgument || assignsExpiryBeforeCall(call, payloadArgument, context.checker)) return false;
+  if (!payloadArgument || assignsExpiryBeforeCall(call, payloadArgument, context.checker, standardExpiryClaims))
+    return false;
   const payload = resolveConstant(payloadArgument, context.checker);
-  return ts.isObjectLiteralExpression(payload) && !hasSpread(payload) && !setsExpiryClaim(payload, context.checker);
+  return (
+    ts.isObjectLiteralExpression(payload) &&
+    !hasSpread(payload) &&
+    !setsExpiryClaim(payload, context.checker, standardExpiryClaims)
+  );
 }
 
 // The calls a fast-jwt signer makes: `createSigner(o)(payload)`, or every use of an unexported const it

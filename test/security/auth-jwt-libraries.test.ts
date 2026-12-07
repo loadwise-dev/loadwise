@@ -223,11 +223,13 @@ test('jwt-sign-without-expiry reports a jose SignJWT chain with no setExpiration
     "  const builder = new SignJWT({ sub: user.id }).setProtectedHeader({ alg: 'HS256' });",
     "  if (remember) builder.setExpirationTime('30d');",
     '  await builder.sign(key);',
+    '  await new SignJWT({ sub: user.id, expiresAt: Date.now() + 60_000 }).sign(key);',
     '}',
   ].join('\n');
   assertBothWays(source, joseTypes, 'jwt-sign-without-expiry', [
     [3, false],
     [4, true],
+    [10, false],
   ]);
 });
 
@@ -242,10 +244,13 @@ test('jwt-sign-without-expiry reports a fast-jwt signer only when every payload 
     'export const issueClaimed = (id: string) => claimed({ sub: id, exp: Date.now() / 1000 + 60 });',
     'export const shared = createSigner({ key: process.env.JWT_KEY });',
     "export const inline = createSigner({ key: process.env.JWT_KEY })({ sub: 'service' });",
+    'const custom = createSigner({ key: process.env.JWT_KEY });',
+    'export const issueCustom = (id: string) => custom({ sub: id, expiresAt: Date.now() + 60_000 });',
   ].join('\n');
   assertBothWays(source, fastJwtTypes, 'jwt-sign-without-expiry', [
     [2, false],
     [9, false],
+    [10, false],
   ]);
 });
 
