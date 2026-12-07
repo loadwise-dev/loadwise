@@ -6,7 +6,9 @@ import path from 'node:path';
 import { templateDocument } from '../../accessibility/template-elements.js';
 import type { MarkupAttribute } from '../../accessibility/markup.js';
 import { readComponentSource } from '../system/component-source.js';
-import type { Finding } from '../types.js';
+import { recordSkippedFile } from '../reporting/coverage-notes.js';
+import { relativeToWorkingDirectory } from '../system/posix-path.js';
+import type { Finding, SkippedFile } from '../types.js';
 
 const componentFile = /\.(?:vue|svelte)$/i;
 const scriptSuffix = '.loadwise-script';
@@ -119,25 +121,61 @@ function isInComponentScript(filename: string, text: string, offset: number): bo
   }
 }
 
-type ComponentSkip = (component: string, reason: string) => void;
+/** Records a component whose scripts the scan skipped; `reason` may start with the component's own location. */
+function recordSkippedComponent(skippedFiles: SkippedFile[] | undefined, component: string, reason: string): void {
+  const file = relativeToWorkingDirectory(component);
+  const located = reason.startsWith(file) ? reason : `${file}: ${reason}`;
+  if (skippedFiles)
+    recordSkippedFile(
+      skippedFiles,
+      { file, reason: located },
+      `${located} Skipped the script blocks of that component.`,
+    );
+}
 
 /**
- * The virtual scripts of one scan. `add` reads a component and returns its virtual script path, or undefined when it
- * has no script or cannot be read; `read` answers the compiler host for a virtual path.
+ * The virtual scripts of one scan. `select` swaps each component a config reports for its virtual script, once per
+ * scan; `read` answers the compiler for a virtual path.
  */
 class ComponentScripts {
   private readonly scripts = new Map<string, string>();
+  private readonly analyzed = new Set<string>();
 
-  constructor(private readonly onSkip: ComponentSkip) {}
+  constructor(
+    private readonly skippedFiles: SkippedFile[],
+    private readonly canonical: (filename: string) => string,
+  ) {}
 
-  add(component: string): string | undefined {
+  /**
+   * A config's roots with its reported components replaced by their virtual scripts, and the inputs to report: every
+   * virtual script, and each other source `analyzes` accepts. A component the scan does not report adds no types,
+   * since no import resolves to it.
+   */
+  select(
+    configRoots: readonly string[],
+    analyzes: (filename: string) => boolean,
+    isSourceInput: (filename: string) => boolean,
+  ): { roots: string[]; inputs: string[] } {
+    const roots = configRoots.flatMap((filename) => {
+      if (!isComponentFile(filename)) return [filename];
+      const key = this.canonical(path.resolve(filename));
+      if (this.analyzed.has(key) || !analyzes(filename)) return [];
+      this.analyzed.add(key);
+      const script = this.add(filename);
+      return script === undefined ? [] : [script];
+    });
+    const reports = (filename: string) => componentOfScript(filename) !== undefined || analyzes(filename);
+    return { roots, inputs: roots.filter((filename) => isSourceInput(filename) && reports(filename)) };
+  }
+
+  private add(component: string): string | undefined {
     const absolute = path.resolve(component);
     let extracted: ExtractedScript | undefined;
     try {
       const text = readComponentSource(absolute, absolute.toLowerCase().endsWith('.svelte') ? 'Svelte' : 'Vue');
       extracted = extractComponentScript(absolute, text);
     } catch (error) {
-      this.onSkip(absolute, error instanceof Error ? error.message : String(error));
+      recordSkippedComponent(this.skippedFiles, absolute, error instanceof Error ? error.message : String(error));
       return undefined;
     }
     if (!extracted) return undefined;
@@ -148,6 +186,11 @@ class ComponentScripts {
 
   read(filename: string): string | undefined {
     return virtualScript.test(filename) ? this.scripts.get(path.resolve(filename)) : undefined;
+  }
+
+  /** The compiler host's `readFile`, answering virtual paths before the disk. */
+  reader(readFile: (filename: string) => string | undefined): (filename: string) => string | undefined {
+    return (filename) => this.read(filename) ?? readFile(filename);
   }
 
   get size(): number {
@@ -186,5 +229,6 @@ export {
   extractComponentScript,
   isComponentFile,
   isInComponentScript,
+  recordSkippedComponent,
   toComponentFinding,
 };

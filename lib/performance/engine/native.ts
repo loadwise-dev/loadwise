@@ -26,6 +26,7 @@ import {
   componentExtensions,
   componentOfScript,
   isComponentFile,
+  recordSkippedComponent,
   toComponentFinding,
 } from '../../shared/analysis/component-scripts.js';
 import { withPrismaPackageInventory } from '../schema/prisma-owners.js';
@@ -242,29 +243,7 @@ function scanNative({
   const findings = new Map<string, Finding>();
   const skippedFiles: SkippedFile[] = [];
   const canonical = (filename: string) => api.getCanonicalFileName(path.resolve(filename));
-  const componentScripts = new ComponentScripts((component, reason) => {
-    const file = relativeToWorkingDirectory(component);
-    recordSkippedFile(
-      skippedFiles,
-      { file, reason },
-      `${file}: ${reason} Skipped the script blocks of that component.`,
-    );
-  });
-  // Each component is analyzed once, by the first config that reports it.
-  const analyzedComponents = new Set<string>();
-
-  // A component is reported through its virtual script; one the scan does not report adds no types, since no
-  // import resolves to it.
-  function withComponentScripts(roots: readonly string[], analyzes: (filename: string) => boolean): string[] {
-    return roots.flatMap((filename) => {
-      if (!isComponentFile(filename)) return [filename];
-      const key = canonical(filename);
-      if (analyzedComponents.has(key) || !analyzes(filename)) return [];
-      analyzedComponents.add(key);
-      const script = componentScripts.add(filename);
-      return script === undefined ? [] : [script];
-    });
-  }
+  const componentScripts = new ComponentScripts(skippedFiles, canonical);
 
   // Virtual component scripts reach the native process as a layer of files over the disk.
   function createProgram(
@@ -356,11 +335,7 @@ function scanNative({
 
   // `analyzes` picks the roots to report on; the others still load for types.
   function scan(configRoots: string[], options: CompilerOptions, analyzes: (filename: string) => boolean): void {
-    const roots = withComponentScripts(configRoots, analyzes);
-    const inputs = roots.filter(
-      (filename: string) =>
-        isSourceInput(filename) && (componentOfScript(filename) !== undefined || analyzes(filename)),
-    );
+    const { roots, inputs } = componentScripts.select(configRoots, analyzes, isSourceInput);
     if (!inputs.length) return;
     const created = createProgram(roots, { ...withoutRemovedOptions(options, binding), noEmit: true });
     const { program } = created;
@@ -442,8 +417,7 @@ function scanNative({
     const file = relativeToWorkingDirectory(component);
     if (syntaxErrors?.length) {
       const { line, character } = syntaxErrors[0].startPosition;
-      const reason = `${file}(${line + 1},${character + 1}): ${syntaxErrors[0].text}`;
-      recordSkippedFile(skippedFiles, { file, reason }, `${reason} Skipped the script blocks of that component.`);
+      recordSkippedComponent(skippedFiles, component, `${file}(${line + 1},${character + 1}): ${syntaxErrors[0].text}`);
       return;
     }
     for (const finding of analyzeWithEach(adapter, source, file) ?? []) {
