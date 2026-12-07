@@ -114,6 +114,7 @@
                   "rules/performance/redis-command-in-loop",
                   "rules/performance/redis-keys-command",
                   "rules/performance/reduce-copy-accumulator",
+                  "rules/performance/sequelize-missing-raw",
                   "rules/performance/sequential-http-in-loop",
                   "rules/performance/serial-awaits-in-literal",
                   "rules/performance/service-query-in-loop",
@@ -2056,6 +2057,10 @@
     {
       "source": "/rules/sequelize-dynamic-query-text",
       "destination": "/rules/security/sequelize-dynamic-query-text"
+    },
+    {
+      "source": "/rules/sequelize-missing-raw",
+      "destination": "/rules/performance/sequelize-missing-raw"
     },
     {
       "source": "/rules/sequential-http-in-loop",

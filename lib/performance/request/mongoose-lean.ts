@@ -442,4 +442,4 @@ function checkMongooseMissingLean(call: CallExpression, sourceFile: SourceFile, 
   }
 }
 
-export { checkMongooseMissingLean };
+export { checkMongooseMissingLean, initializedVariable, isDirectReadReturnOrSerialize, isVariableReturnedOrSerialized };

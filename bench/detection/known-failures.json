@@ -651,6 +651,10 @@
       "expect": ["detection-sec-web/settings.ts:46"],
       "clean": ["detection-sec-web/settings.ts:50", "detection-sec-web/settings.ts:54"]
     },
+    "sequelize-missing-raw": {
+      "expect": ["detection-backend-sequelize/products.ts:14"],
+      "clean": ["detection-backend-sequelize/products.ts:19", "detection-backend-sequelize/products.ts:24"]
+    },
     "sequential-http-in-loop": {
       "expect": ["detection-backend-http/catalog.ts:14"],
       "clean": ["detection-backend-http/catalog.ts:24", "detection-backend-http/catalog.ts:34"]

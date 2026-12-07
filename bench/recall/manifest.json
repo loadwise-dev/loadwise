@@ -653,6 +653,15 @@
       "source": "Phase 5 performance recall case"
     },
     {
+      "id": "perf-phase5-sequelize-missing-raw",
+      "pillar": "perf",
+      "ruleId": "sequelize-missing-raw",
+      "project": "perf-phase5-sequelize-missing-raw",
+      "file": "index.ts",
+      "line": 6,
+      "source": "Phase 5 performance recall case"
+    },
+    {
       "id": "sec-phase5-server-action-missing-auth",
       "pillar": "sec",
       "ruleId": "server-action-missing-auth",
