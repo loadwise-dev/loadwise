@@ -89,3 +89,43 @@ test('a Response with a listed origin, no credentials or an allowlist check is c
     assert.equal(reported(source), 0, source);
   assert.equal(reported(respond(`{ 'Access-Control-Allow-Origin': origin, ${credentials} }`)), 1);
 });
+
+test('options or headers with a spread that may override them are clean', () => {
+  const adonis = "import { defineConfig } from '@adonisjs/cors';\n";
+  for (const options of [
+    '{ origin: true, credentials: true, ...{ credentials: false } }',
+    '{ origin: true, credentials: true, ...{ enabled: false } }',
+  ])
+    assert.equal(reported(`${adonis}export default defineConfig(${options});`), 0, options);
+  const source = [
+    'export function GET(request: Request) {',
+    "  return new Response('ok', { headers: { 'Access-Control-Allow-Origin': request.headers.get('origin') ?? '', 'Access-Control-Allow-Credentials': 'true', ...{ 'Access-Control-Allow-Origin': 'https://app.example.com' } } });",
+    '}',
+  ].join('\n');
+  assert.equal(reported(source), 0);
+});
+
+test('a Response origin that only compares the header, or is guarded where it is sent, is clean', () => {
+  const compared = [
+    'export function GET(request: Request) {',
+    "  const origin = request.headers.get('origin') === 'https://app.example.com' ? 'https://app.example.com' : '';",
+    "  return new Response('ok', { headers: { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true' } });",
+    '}',
+  ].join('\n');
+  assert.equal(reported(compared), 0);
+  const guardedLater = (guard: string) =>
+    [
+      'declare const allowed: string[];',
+      'export function GET(request: Request) {',
+      "  const origin = request.headers.get('origin') ?? '';",
+      "  const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true' };",
+      guard,
+      '  return Response.json({ ok: true }, { headers });',
+      '}',
+    ].join('\n');
+  assert.equal(
+    reported(guardedLater('  if (!allowed.includes(origin)) return new Response(null, { status: 403 });')),
+    0,
+  );
+  assert.equal(reported(guardedLater('')), 1);
+});

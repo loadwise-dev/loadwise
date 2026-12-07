@@ -153,7 +153,7 @@ function checkManualHeaders(call: CallExpression, context: SecurityRuleContext) 
   if (!setter || !headerSetters.has(setter) || call.arguments.length < 2) return;
   const [name, value] = call.arguments;
   if (!ts.isStringLiteralLike(name) || name.text.toLowerCase() !== 'access-control-allow-origin') return;
-  if (!echoesRequestOrigin(value, context)) return;
+  if (!originHeaderPattern.test(valueText(value, context))) return;
   if (underDevelopmentGuard(call, context) || isAllowlistedOrigin(call, unwrap(value).getText())) return;
   const scope = ts.findAncestor(call, ts.isFunctionLike);
   if (scope && allowsCredentials(scope)) context.report(call, ruleId, message);
@@ -237,11 +237,6 @@ function valueText(expression: Expression, context: SecurityRuleContext) {
     : node.getText();
 }
 
-// The value reads the request's Origin header, directly or through a local variable.
-function echoesRequestOrigin(value: Expression, context: SecurityRuleContext) {
-  return originHeaderPattern.test(valueText(value, context));
-}
-
 function allowsCredentials(scope: Node) {
   let found = false;
   (function visit(node: Node): void {
@@ -274,12 +269,4 @@ function checkCorsProperty(property: PropertyAssignment, context: SecurityRuleCo
   if (ts.isIdentifier(property.name) && property.name.text === 'cors') checkOptions(property.initializer, context);
 }
 
-export {
-  ruleId,
-  message,
-  checkCall,
-  checkCorsProperty,
-  underDevelopmentGuard,
-  isAllowlistedOrigin,
-  echoesRequestOrigin,
-};
+export { ruleId, message, checkCall, checkCorsProperty, underDevelopmentGuard, isAllowlistedOrigin };
