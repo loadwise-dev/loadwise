@@ -1,7 +1,7 @@
 ---
 id: check-then-update-race
 title: check-then-update-race
-description: "A numeric database field or Redis value is read, changed in JavaScript and written back without a transaction or lock, losing concurrent updates."
+description: "A numeric field or Redis value is read, changed in JavaScript and written back without a lock, losing concurrent updates."
 checker: reliability
 group: "Source rules"
 impact: high
