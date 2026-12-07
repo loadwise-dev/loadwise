@@ -17,6 +17,12 @@
     },
     { "ruleId": "json-parse-unguarded", "pillar": "rel", "highImpact": false, "projects": ["detection-rel-async"] },
     {
+      "ruleId": "error-logged-without-stack",
+      "pillar": "rel",
+      "highImpact": false,
+      "projects": ["detection-rel-async"]
+    },
+    {
       "ruleId": "db-pool-client-not-released",
       "pillar": "rel",
       "highImpact": true,

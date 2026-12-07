@@ -12,6 +12,10 @@ fixable: manual
 
 A `catch (err)` block that reads `err` only as `err.message` inside a `console` or logger `error`/`fatal` call, and neither rethrows nor exits, loses the stack and any `cause`. A statement of the catch block that sets `process.exitCode` to a literal non-zero code counts as exiting unless a later assignment may clear it. Log the error object itself. A block that also reads `err.code`, `err.stack` or passes `err` on is skipped.
 
+A logger is recognised by its name (`console`, `logger`, `log`, with an optional leading underscore) or by the library that declares the called method: pino, winston, bunyan, log4js, loglevel, consola, signale, nestjs-pino and the NestJS `Logger`.
+
+With pino, `logger.error('payment failed', err)` is also reported: pino keeps arguments after a string message only for its format placeholders, so the error and its stack never reach the log. Write `logger.error({ err }, 'payment failed')`. A message with a `%` placeholder, a logger created in the same file with `hooks` (which can rewrite the arguments), and a block that rethrows or exits are skipped. bunyan is left out of this check because it formats extra arguments into the message, stack included, and winston because whether it keeps the stack depends on its `format` configuration.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

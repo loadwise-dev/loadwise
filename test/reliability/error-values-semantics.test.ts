@@ -730,3 +730,47 @@ test('throw-non-error accepts cloned error objects that preserve stack', () => {
   ];
   for (const source of overwritten) assert.deepEqual(errorRules(source), ['throw-non-error'], source);
 });
+
+const loggerPackages = {
+  'node_modules/pino/package.json': '{"name":"pino","types":"index.d.ts"}',
+  'node_modules/pino/index.d.ts': [
+    'interface LogFn { (object: object, message?: string, ...args: unknown[]): void; (message: string, ...args: unknown[]): void; }',
+    'export interface BaseLogger { info: LogFn; error: LogFn; fatal: LogFn; }',
+    'export type Logger = BaseLogger & { child(bindings: object): Logger };',
+    'declare function pino(options?: object): Logger;',
+    'export default pino;',
+  ].join('\n'),
+  'node_modules/@types/bunyan/package.json': '{"name":"@types/bunyan","types":"index.d.ts"}',
+  'node_modules/@types/bunyan/index.d.ts':
+    'declare class Logger { error(...params: unknown[]): void; }\nexport = Logger;',
+};
+
+function libraryLoggerRules(body: string): string[] {
+  const source = [
+    "import pino from 'pino';",
+    "import Bunyan = require('bunyan');",
+    'declare function work(): void;',
+    'const appLog = pino();',
+    'const hooked = pino({ hooks: { logMethod(args: unknown[], method: Function) { method(...args); } } });',
+    `export function run(trail: Bunyan) { try { work(); } catch (err) { ${body} } }`,
+  ].join('\n');
+  return withProgram(source, loggerPackages, (program, sourceFile) =>
+    checkErrorValues(sourceFile, 'main.ts', program.getTypeChecker()),
+  ).map(({ ruleId }) => ruleId);
+}
+
+test('error-logged-without-stack recognises pino and bunyan loggers by type', () => {
+  assert.deepEqual(libraryLoggerRules('appLog.error(err.message);'), logged);
+  assert.deepEqual(libraryLoggerRules('trail.error(err.message);'), logged);
+  assert.deepEqual(libraryLoggerRules('appLog.error({ err }, err.message);'), []);
+  assert.deepEqual(libraryLoggerRules('trail.error(err);'), []);
+});
+
+test('error-logged-without-stack reports a pino error passed after a plain string message', () => {
+  assert.deepEqual(libraryLoggerRules("appLog.error('payment failed', err);"), logged);
+  assert.deepEqual(libraryLoggerRules("appLog.error({ err }, 'payment failed');"), []);
+  assert.deepEqual(libraryLoggerRules("appLog.error('payment failed: %o', err);"), []);
+  assert.deepEqual(libraryLoggerRules("hooked.error('payment failed', err);"), []);
+  assert.deepEqual(libraryLoggerRules("appLog.error('payment failed', err); throw err;"), []);
+  assert.deepEqual(libraryLoggerRules("trail.error('payment failed', err);"), []);
+});
