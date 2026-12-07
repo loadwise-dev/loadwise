@@ -8,7 +8,9 @@ import { tempProject } from '../temp-project.js';
 import {
   extractComponentScript,
   isInComponentScript,
+  recordSkippedComponent,
   toComponentFinding,
+  usesComponentFramework,
 } from '../../../lib/shared/analysis/component-scripts.js';
 import { attachSiteFixes, loadBuilders } from '../../../lib/performance/site-fix.js';
 import { createDeclarationPathReader } from '../../../lib/shared/analysis/declaration-path.js';
@@ -228,4 +230,26 @@ test('a component importing a package that is not installed is noted', jsEngineO
     notes.some((note) => note.includes('pg is imported but not installed')),
     notes.join('\n'),
   );
+});
+
+test('a framework counts from optionalDependencies, and an oversized manifest counts as none', (context) => {
+  const optional = tempProject(context, {
+    'package.json': JSON.stringify({ optionalDependencies: { vue: '^3.5.0' } }),
+  });
+  assert.equal(usesComponentFramework(optional), true);
+  const padding = ' '.repeat(1 << 20);
+  const oversized = tempProject(context, { 'package.json': `{"dependencies":{"vue":"^3.5.0"}}${padding}` });
+  assert.equal(usesComponentFramework(oversized, new Map([[path.dirname(oversized), false]])), false);
+});
+
+test('a skipped component note shows control characters in its name as placeholders', (context) => {
+  const notes: string[] = [];
+  context.mock.method(console, 'error', (message: unknown) => notes.push(String(message)));
+  const skipped: { file: string; reason: string }[] = [];
+  const escape = '\u001b';
+  recordSkippedComponent(skipped, path.resolve(`Evil${escape}]0;owned.vue`), 'cannot parse');
+  assert.equal(notes.length, 1);
+  assert.ok(!notes[0].includes(escape), notes[0]);
+  // The skipped-file list keeps the exact name for JSON output.
+  assert.ok(skipped[0].file.includes(escape));
 });

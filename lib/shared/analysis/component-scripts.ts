@@ -10,6 +10,7 @@ import type { MarkupAttribute } from '../../accessibility/markup.js';
 import { readComponentSource } from '../system/component-source.js';
 import { recordSkippedFile } from '../reporting/coverage-notes.js';
 import { relativeToWorkingDirectory } from '../system/posix-path.js';
+import { terminalSafe } from '../system/terminal-safe.js';
 import type { Finding, SkippedFile } from '../types.js';
 
 const componentFile = /\.(?:vue|svelte)$/i;
@@ -18,7 +19,9 @@ const loadModule = createRequire(import.meta.url);
 let parseTemplate: typeof TemplateDocument | undefined;
 // The packages whose projects write Vue or Svelte components.
 const componentFrameworks = ['vue', 'nuxt', 'svelte', '@sveltejs/kit'];
-const dependencyFields = ['dependencies', 'devDependencies', 'peerDependencies'];
+const dependencyFields = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
+// A manifest is a small regular file; a larger one, or a link to a device, decides nothing.
+const maxManifestBytes = 1 << 20;
 const scriptSuffix = '.loadwise-script';
 // The suffix names no file a project imports, so module resolution never reaches a virtual script.
 const virtualScript = /\.(?:vue|svelte)\.loadwise-script\.tsx?$/i;
@@ -146,7 +149,9 @@ function usesComponentFramework(directory: string, seen = new Map<string, boolea
   if (known !== undefined) return known;
   let manifest: Record<string, unknown> | undefined;
   try {
-    manifest = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
+    const manifestFile = path.join(directory, 'package.json');
+    const stat = fs.statSync(manifestFile);
+    if (stat.isFile() && stat.size <= maxManifestBytes) manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
   } catch {
     // A folder without a readable manifest decides nothing; its parent may.
   }
@@ -172,7 +177,7 @@ function recordSkippedComponent(skippedFiles: SkippedFile[] | undefined, compone
     recordSkippedFile(
       skippedFiles,
       { file, reason: located },
-      `${located} Skipped the script blocks of that component.`,
+      terminalSafe(`${located} Skipped the script blocks of that component.`),
     );
 }
 
