@@ -1,6 +1,7 @@
 import { calleeName } from '../../performance/analysis/call-syntax.js';
 import { ts } from '../../performance/engine/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
+import { fastJwtFactoryCall } from './jwt-libraries.js';
 import { fileMentions, libraryInfo } from './shared.js';
 import type {
   CallExpression,
@@ -37,6 +38,7 @@ function isWithin(node: Node, container: Node): boolean {
 
 function isVerifyCall(node: CallExpression, context: SecurityRuleContext): boolean {
   if (verifyNames.has(calleeName(node) ?? '')) return true;
+  if (fastJwtFactoryCall(node.expression, 'createVerifier', context)) return true;
   const info = libraryInfo(node, context);
   if (!info?.module) return false;
   if (info.module !== 'jsonwebtoken' && info.module !== '@nestjs/jwt') return false;

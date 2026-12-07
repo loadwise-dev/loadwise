@@ -382,11 +382,22 @@
       ]
     },
     "http-call-without-timeout": {
-      "expect": ["detection-backend-http/catalog.ts:41", "detection-backend-http/catalog.ts:46"],
+      "expect": [
+        "detection-backend-http/catalog.ts:41",
+        "detection-backend-http/catalog.ts:46",
+        "detection-backend-http/clients.ts:17",
+        "detection-backend-http/clients.ts:27",
+        "detection-backend-http/clients.ts:37",
+        "detection-backend-http/clients.ts:9"
+      ],
       "clean": [
         "detection-backend-http/catalog.ts:51",
         "detection-backend-http/catalog.ts:56",
-        "detection-backend-http/catalog.ts:61"
+        "detection-backend-http/catalog.ts:61",
+        "detection-backend-http/clients.ts:13",
+        "detection-backend-http/clients.ts:22",
+        "detection-backend-http/clients.ts:32",
+        "detection-backend-http/clients.ts:42"
       ]
     },
     "interval-not-cleared": {
@@ -402,8 +413,24 @@
       "clean": ["detection-collections/reports.ts:50", "detection-collections/reports.ts:55"]
     },
     "jwt-verify-without-algorithms": {
-      "expect": ["detection-sec-auth/sessions.ts:11", "detection-sec-auth/sessions.ts:29"],
-      "clean": ["detection-sec-auth/sessions.ts:17", "detection-sec-auth/sessions.ts:24"]
+      "expect": [
+        "detection-sec-auth/sessions.ts:11",
+        "detection-sec-auth/sessions.ts:29",
+        "detection-sec-auth/strategies.ts:11"
+      ],
+      "clean": [
+        "detection-sec-auth/sessions.ts:17",
+        "detection-sec-auth/sessions.ts:24",
+        "detection-sec-auth/strategies.ts:13"
+      ]
+    },
+    "knex-raw-dynamic-text": {
+      "expect": ["detection-sec-sql-libraries/routes.ts:48"],
+      "clean": ["detection-sec-sql-libraries/routes.ts:52"]
+    },
+    "kysely-sql-raw-dynamic": {
+      "expect": ["detection-sec-sql-libraries/routes.ts:32"],
+      "clean": ["detection-sec-sql-libraries/routes.ts:36"]
     },
     "list-query-overfetch": {
       "expect": [
@@ -418,6 +445,10 @@
     "long-parameter-list": {
       "expect": ["detection-maint-quality/src/admin/users.ts:45", "detection-maint-quality/src/admin/users.ts:6"],
       "clean": ["detection-maint-quality/src/admin/users.ts:19", "detection-maint-quality/src/admin/users.ts:40"]
+    },
+    "mikro-orm-dynamic-query-text": {
+      "expect": ["detection-sec-sql-libraries/routes.ts:40"],
+      "clean": ["detection-sec-sql-libraries/routes.ts:44"]
     },
     "mikroorm-missing-identity-map-bypass": {
       "expect": ["detection-backend-mikroorm/orders.ts:11"],
@@ -536,8 +567,12 @@
       ]
     },
     "pg-dynamic-query-text": {
-      "expect": ["detection-sec-injection/db.ts:38"],
-      "clean": ["detection-sec-injection/db.ts:43", "detection-sec-injection/db.ts:48"]
+      "expect": ["detection-sec-injection/db.ts:38", "detection-sec-sql-libraries/routes.ts:16"],
+      "clean": [
+        "detection-sec-injection/db.ts:43",
+        "detection-sec-injection/db.ts:48",
+        "detection-sec-sql-libraries/routes.ts:20"
+      ]
     },
     "pg-query-in-loop": {
       "expect": [
@@ -673,6 +708,10 @@
       "expect": ["detection-backend-query-builders/orders.ts:9"],
       "clean": ["detection-backend-query-builders/orders.ts:14"]
     },
+    "sqlite-dynamic-query-text": {
+      "expect": ["detection-sec-sql-libraries/routes.ts:24"],
+      "clean": ["detection-sec-sql-libraries/routes.ts:28"]
+    },
     "ssrf-request-url": {
       "expect": ["detection-sec-requests/files.ts:31", "detection-sec-requests/files.ts:37"],
       "clean": ["detection-sec-requests/files.ts:44", "detection-sec-requests/files.ts:49"]
@@ -699,6 +738,14 @@
         "detection-rel-react/status.ts:71",
         "detection-rel-react/status.ts:86"
       ]
+    },
+    "template-autoescape-disabled": {
+      "expect": ["detection-sec-web/templates.ts:8", "detection-sec-web/templates.ts:9"],
+      "clean": ["detection-sec-web/templates.ts:10", "detection-sec-web/templates.ts:7"]
+    },
+    "template-injection": {
+      "expect": ["detection-sec-web/templates.ts:13", "detection-sec-web/templates.ts:19"],
+      "clean": ["detection-sec-web/templates.ts:14", "detection-sec-web/templates.ts:20"]
     },
     "then-chain-in-async": {
       "expect": [
