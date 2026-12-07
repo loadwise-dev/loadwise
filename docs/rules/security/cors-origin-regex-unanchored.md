@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-CORS `origin` regexes, and regex `.test` calls on the request origin, whose host can be prefixed (no `^`, `//` or `\.` before it), extended (no `$` after it) or has an unescaped dot. URL values passed to `new RegExp` count too. Without credentials it is contextual. The fix anchors and escapes a single-branch literal and needs review.
+CORS `origin` regexes, and regex `.test` calls on the request origin, whose host can be prefixed (no `^`, `//` or `\.` before it), extended (no `$` after it) or has an unescaped dot. URL values passed to `new RegExp` count too. The `origin` option is checked for `cors`, `@koa/cors`, `@fastify/cors`, Nest `enableCors`, `cors:` options and h3 `handleCors`/`appendCorsHeaders`; Hono and AdonisJS take no regex origins. Without credentials it is contextual. The fix anchors and escapes a single-branch literal and needs review.
 
 ## Configuration
 

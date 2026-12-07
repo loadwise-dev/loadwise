@@ -238,6 +238,10 @@
         "detection-sec-web/session-cookies.ts:29"
       ]
     },
+    "cors-credentials-any-origin": {
+      "expect": ["detection-sec-web/cors.ts:13", "detection-sec-web/cors.ts:28", "detection-sec-web/cors.ts:42"],
+      "clean": ["detection-sec-web/cors.ts:21", "detection-sec-web/cors.ts:33", "detection-sec-web/cors.ts:55"]
+    },
     "db-pool-client-not-released": {
       "expect": ["detection-rel-resources/db.ts:14", "detection-rel-resources/db.ts:23"],
       "clean": [
