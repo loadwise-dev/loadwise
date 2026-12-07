@@ -118,13 +118,14 @@ const libraryMethodNames: readonly string[] = [
   ...mysqlMethods,
 ];
 
-const writeSql = /^\s*(?:insert|update|delete|replace|merge|upsert)\b/i;
+// A data-modifying `WITH ... UPDATE` writes too.
+const writeSql = /^\s*(?:with\b[\s\S]*?\b)?(?:insert|update|delete|replace|merge|upsert)\b/i;
 // Session, transaction and schema commands carry no per-item data, so there is nothing to fold into
 // one statement.
 const nonBatchableSql =
-  /^\s*(?:set|reset|begin|start|commit|end|abort|rollback|savepoint|release|create|drop|alter|truncate|explain|listen|unlisten|notify|lock|unlock|use|call)\b/i;
-// mysql2 expands an array bound to `IN (?)` into a list and nested arrays bound to `VALUES ?` into
-// rows, so one statement already covers many items.
+  /^\s*(?:set|reset|begin|start|commit|end|abort|rollback|savepoint|release|create|drop|alter|truncate|explain|listen|unlisten|notify|lock|unlock|use)\b/i;
+// mysql2 `query()` expands an array bound to `IN (?)` into a list and nested arrays bound to
+// `VALUES ?` into rows, so one statement already covers many items; prepared `execute()` does not.
 const mysqlListPlaceholder = /\bin\s*\(\s*\?\s*\)|\bvalues\s*\?/i;
 const SAVE_MIDDLEWARE_REASON =
   'Mongoose `create()` and `save()` run save middleware, validation and defaults for each document; `insertMany()` and `bulkWrite()` skip save middleware, so check the hooks before batching.';
@@ -281,7 +282,7 @@ function mysqlOperation(call: CallExpression, name: string, checker: CheckerAdap
   const [statement] = call.arguments;
   const text = leadingSqlText(statement);
   if (
-    (text !== undefined && (nonBatchableSql.test(text) || mysqlListPlaceholder.test(text))) ||
+    (text !== undefined && (nonBatchableSql.test(text) || (name === 'query' && mysqlListPlaceholder.test(text)))) ||
     runsLoopItemAsSql(statement, checker) ||
     !iteratesCollection(call, checker)
   )
@@ -297,18 +298,10 @@ function mongoDriverOperation(
   const write = mongoDriverWrites.has(name);
   if (!write && !mongoDriverReads.has(name)) return;
   if (!iteratesCollection(call, checker)) return { executes: false, write };
-  // `find(filter).toArray()` reads its filter from the cursor's `find()`.
-  const receiver = ts.isPropertyAccessExpression(call.expression)
-    ? ts.skipOuterExpressions(call.expression.expression)
-    : undefined;
+  // `find(filter).sort(order).toArray()` reads its filter from the cursor's `find()`.
+  const cursorFind = chainCalls(call).find((step) => step !== call && stepName(step) === 'find');
   const filter =
-    name === 'toArray'
-      ? receiver && ts.isCallExpression(receiver) && stepName(receiver) === 'find'
-        ? receiver.arguments[0]
-        : undefined
-      : name === 'distinct'
-        ? call.arguments[1]
-        : call.arguments[0];
+    name === 'toArray' ? cursorFind?.arguments[0] : name === 'distinct' ? call.arguments[1] : call.arguments[0];
   const batched = (name === 'toArray' || name === 'distinct' || name.endsWith('Many')) && !!filter;
   return { executes: !(batched && hasKeyList(filter, false, checker)), write };
 }
@@ -363,7 +356,10 @@ function taggedLoopQuery(node: TaggedTemplateExpression, context: PerformanceRul
   const declarations = context.checker.getTypeAtLocation(tag).getSymbol()?.declarations ?? [];
   const owner = declarations.map((declaration) => executingTagOwners.get(packageOf(declaration) ?? '')).find(Boolean);
   if (!owner || !consumesLazyQuery(node, context.checker) || !iteratesCollection(node, context.checker)) return;
-  const text = ts.isNoSubstitutionTemplateLiteral(template) ? template.text : template.head.text;
+  // The literal parts together, so a `WITH` whose `UPDATE` follows an interpolation still reads as a write.
+  const text = ts.isNoSubstitutionTemplateLiteral(template)
+    ? template.text
+    : [template.head.text, ...template.templateSpans.map((span) => span.literal.text)].join(' ');
   if (nonBatchableSql.test(text)) return;
   // `= any(${ids})` and `${sql(rows)}` already send every item in one statement.
   const spans = ts.isTemplateExpression(template) ? template.templateSpans : [];

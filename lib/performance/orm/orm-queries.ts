@@ -320,13 +320,16 @@ const defaultWriteAdvice =
   'Write the rows in one statement where the per-row values allow it (for example `insert(rows)`, `save(entities)` in chunks, or `update({ id: In(ids) }, values)` when every row gets the same change); keep per-row hooks, ordering and transaction.';
 const oneStatement = (example: string) =>
   `Write the rows in one statement where the per-row values allow it (for example ${example}); keep per-row hooks, ordering and transaction.`;
+// Inserts batch into `insertMany()`; updates and deletes need their own bulk form.
+const documentInserts = new Set(['create', 'insertOne']);
+const documentInsertAdvice = oneStatement('`insertMany(docs)`, or `bulkWrite(operations)` with `insertOne` steps');
 const writeAdvice: Record<string, string> = {
   Knex: 'Review a set-based write only if it preserves per-row values, filters, update order and transaction.',
   Sequelize: oneStatement(
     '`bulkCreate(rows)`, or `update(values, { where: { id: ids } })` when every row gets the same change',
   ),
   'Mongoose Model': oneStatement(
-    '`insertMany(docs)`, `bulkWrite(operations)`, or `updateMany({ _id: { $in: ids } }, change)` when every document gets the same change',
+    '`bulkWrite(operations)` built from the per-item updates or deletes, or `updateMany({ _id: { $in: ids } }, change)` / `deleteMany({ _id: { $in: ids } })` when every document gets the same change',
   ),
   'Mongoose Document': oneStatement('`bulkWrite(operations)` built from the changed documents'),
   MikroORM: oneStatement(
@@ -342,12 +345,17 @@ const writeAdvice: Record<string, string> = {
     '`INSERT INTO t (a, b) VALUES ?` bound to an array of row arrays, or `UPDATE ... WHERE id IN (?)` when every row gets the same change',
   ),
   MongoDB: oneStatement(
-    '`insertMany(docs)`, `bulkWrite(operations)`, or `updateMany({ _id: { $in: ids } }, change)` when every document gets the same change',
+    '`bulkWrite(operations)` built from the per-item updates or deletes, or `updateMany({ _id: { $in: ids } }, change)` / `deleteMany({ _id: { $in: ids } })` when every document gets the same change',
   ),
   'postgres.js': oneStatement(
     '`insert into t ${sql(rows)}`, or `update ... where id = any(${ids})` when every row gets the same change',
   ),
 };
+
+function writeAdviceFor(owner: string, name: string): string {
+  if ((owner === 'Mongoose Model' || owner === 'MongoDB') && documentInserts.has(name)) return documentInsertAdvice;
+  return writeAdvice[owner] ?? defaultWriteAdvice;
+}
 
 interface LoopQueryFacts {
   readonly owner: string;
@@ -394,7 +402,7 @@ function reportLoopQuery(
     facts.reportAt ?? member ?? access,
     'orm-query-in-loop',
     write
-      ? `${operation} runs one write per item, ${cost ?? 'adding a round trip each time.'} ${writeAdvice[owner] ?? defaultWriteAdvice}`
+      ? `${operation} runs one write per item, ${cost ?? 'adding a round trip each time.'} ${writeAdviceFor(owner, name)}`
       : `${operation} can run one database operation per item, ${cost ?? 'adding a round trip each time.'} For independent reads, fetch all keys at once (for example ${batchRead}) and index the rows in a Map; keep per-item filters, ordering and transaction.`,
     facts.reason ??
       (recognisedFromSource && write && ts.isCallExpression(call) && !isObjectLiteralArgument(call)

@@ -48,7 +48,7 @@ const packages = {
     query(sql: string, values?: unknown): Promise<[unknown, unknown]>;
     execute(sql: string, values?: unknown): Promise<[unknown, unknown]>;
   }`,
-  'node_modules/mongodb/index.d.ts': `export class FindCursor<T> { toArray(): Promise<T[]>; }
+  'node_modules/mongodb/index.d.ts': `export class FindCursor<T> { sort(order: object): FindCursor<T>; toArray(): Promise<T[]>; }
   export class Collection<T> {
     findOne(filter: object): Promise<T | null>;
     find(filter: object): FindCursor<T>;
@@ -106,7 +106,8 @@ test('Mongoose writes in a loop are reported, with save middleware left to revie
   for (const document of documents) await document.save(); // loop
   for (const row of rows) users.updateOne({ _id: row.id }, { seen: true });
   for (const chunk of chunks) await users.updateMany({ _id: { $in: chunk } }, { seen: true });`);
-  assert.match(updated.message, /^Mongoose Model\.updateOne\(\) runs one write per item.*`insertMany\(docs\)`/);
+  assert.match(updated.message, /^Mongoose Model\.updateOne\(\) runs one write per item.*`bulkWrite\(operations\)`/);
+  assert.doesNotMatch(updated.message, /insertMany/);
   assert.equal(updated.contextualReason, undefined);
   assert.match(saved.contextualReason ?? '', /save middleware/);
 });
@@ -148,6 +149,8 @@ test('mysql2 queries per item are reported unless the statement binds the list o
   for (const chunk of chunks) await pool.query('INSERT INTO users (id) VALUES ?', [chunk.map((id) => [id])]);
   for (const statement of statements) await pool.query(statement);
   for (const id of ids) await pool.query('BEGIN');
+  for (const id of ids) await pool.execute('SELECT * FROM users WHERE id IN (?)', [id]); // loop
+  for (const id of ids) await pool.query('CALL refresh_user(?)', [id]); // loop
   let cursor = 0;
   while (cursor >= 0) cursor = Number(await pool.query('SELECT id FROM users WHERE id > ? LIMIT 100', [cursor]));`);
   assert.match(read.message, /^mysql2\.query\(\) can run one database operation per item.*`WHERE id IN \(\?\)`/);
@@ -159,18 +162,21 @@ test('MongoDB driver reads and writes per item are reported, $in filters are not
   for (const id of ids) await collection.find({ owner: id }).toArray(); // loop
   for (const row of rows) await collection.insertOne(row); // loop
   for (const chunk of chunks) await collection.find({ _id: { $in: chunk } }).toArray();
+  for (const chunk of chunks) await collection.find({ _id: { $in: chunk } }).sort({ _id: 1 }).toArray();
   for (const chunk of chunks) await collection.updateMany({ _id: { $in: chunk } }, { $set: { seen: true } });
   for (const id of ids) collection.find({ owner: id });`);
 });
 
 test('awaited postgres.js tagged templates per item are reported, list parameters and fragments are not', () => {
-  const [read, written] =
+  const [read, written, cte] =
     assertLoopLines(`  for (const id of ids) await sql\`select * from users where id = \${id}\`; // loop
   for (const row of rows) await sql\`update users set seen = true where id = \${row.id}\`; // loop
   for (const chunk of chunks) await sql\`select * from users where id = any(\${chunk})\`;
   for (const chunk of chunks) await sql\`insert into users \${sql(chunk.map((id) => ({ id })))}\`;
   for (const id of ids) void sql\`select * from users where id = \${id}\`;
-  for (const id of ids) await sql\`begin\`;`);
+  for (const id of ids) await sql\`begin\`;
+  for (const id of ids) await sql\`with target as (select \${id} as id) update users set seen = true from target\`; // loop`);
   assert.match(read.message, /^This postgres\.js query can run one database operation per item/);
   assert.match(written.message, /^This postgres\.js query runs one write per item/);
+  assert.match(cte.message, /^This postgres\.js query runs one write per item/);
 });

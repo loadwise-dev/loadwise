@@ -43,6 +43,7 @@ const services = `import type { Knex } from 'knex';
     async mysqlRow(id: string) { return this.pool.query('SELECT * FROM people WHERE id = ?', [id]); }
     async mongoRow(id: string) { return this.people.findOne({ _id: id }); }
     knexSql(id: string) { return this.knex('people').where('id', id).toSQL(); }
+    knexUnused(id: string) { this.knex('people').where('id', id); }
     watchPeople() { return this.people.watch(); }
   }`;
 
@@ -56,6 +57,7 @@ test('a project helper that reads through Knex, Kysely, Objection, mysql2 or Mon
       for (const id of ids) await store.mysqlRow(id); // report
       for (const id of ids) await store.mongoRow(id); // report
       for (const id of ids) store.knexSql(id);
+      for (const id of ids) store.knexUnused(id);
       for (const id of ids) store.watchPeople();
     }`;
   const findings = lint(source, { ...packages, 'services.ts': services }).filter(

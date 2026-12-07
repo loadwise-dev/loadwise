@@ -16,6 +16,7 @@ import {
   passesCollection,
 } from './service-loop-collections.js';
 import { isMemoised, shouldReportLoopQuery } from './query-loops.js';
+import { consumesLazyQuery, outsideWrappers } from './query-results.js';
 import { transactionLoopTarget } from '../orm/typeorm-transaction-loops.js';
 import { wrappedQueueAdd } from './queue-loops.js';
 import { isThrowOnMissValidation } from './throw-on-miss-loops.js';
@@ -217,7 +218,7 @@ function summarizeMemberCall({ summary, file, node, access, chained, checker }: 
   }
   if (target) {
     const targetFamily = chained.has(node) ? undefined : resolvedTargetFamily(method, target, access, checker);
-    if (!targetFamily || (lazyBuilderFamilies.has(targetFamily) && continuesChain(node))) return;
+    if (!targetFamily || (lazyBuilderFamilies.has(targetFamily) && !runsBuilder(node, checker))) return;
     markInnerQueryCalls(access, chained);
     summary.operations.push(operationAt(file, access.name, targetFamily, operationLabel));
     return;
@@ -245,6 +246,18 @@ function continuesChain(node: CallExpression): boolean {
   let expression: Node = node;
   while (ts.isParenthesizedExpression(expression.parent)) expression = expression.parent;
   return ts.isPropertyAccessExpression(expression.parent) && expression.parent.expression === expression;
+}
+
+// The step that ends a Knex or Objection chain sends the statement only when it is awaited or
+// otherwise consumed, or returned for the caller to await.
+function runsBuilder(node: CallExpression, checker: CheckerAdapter): boolean {
+  if (continuesChain(node)) return false;
+  const parent = outsideWrappers(node).parent;
+  return (
+    consumesLazyQuery(node, checker) ||
+    ts.isReturnStatement(parent) ||
+    (ts.isArrowFunction(parent) && parent.body === outsideWrappers(node))
+  );
 }
 
 function summarize(declaration: FunctionWithBody, checker: CheckerAdapter): BodySummary {
