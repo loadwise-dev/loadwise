@@ -304,9 +304,27 @@ function literalCost(expression: Expression, checker: CheckerAdapter, seen = new
   const node = resolveConstant(expression, checker);
   if (ts.isNumericLiteral(node)) return Number(node.text);
   if (!ts.isConditionalExpression(node)) return;
-  const condition = node.condition.getText();
-  if (/===?\s*['"]test['"]/.test(condition)) return literalCost(node.whenFalse, checker, seen);
-  if (/!==?\s*['"]test['"]/.test(condition)) return literalCost(node.whenTrue, checker, seen);
+  const comparison = testEnvironmentComparison(node.condition);
+  if (comparison === 'equal') return literalCost(node.whenFalse, checker, seen);
+  if (comparison === 'notEqual') return literalCost(node.whenTrue, checker, seen);
+}
+
+// Whether a condition is exactly `<value> === 'test'` or `<value> !== 'test'` (or their loose
+// forms). A compound condition such as `env === 'test' || flag` does not settle which branch
+// production takes.
+function testEnvironmentComparison(condition: Expression): 'equal' | 'notEqual' | undefined {
+  const node = ts.skipOuterExpressions(condition);
+  if (!ts.isBinaryExpression(node)) return;
+  const isTestLiteral = (side: Expression) => {
+    const value = ts.skipOuterExpressions(side);
+    return ts.isStringLiteralLike(value) && value.text === 'test';
+  };
+  if (!isTestLiteral(node.left) && !isTestLiteral(node.right)) return;
+  const operator = node.operatorToken.kind;
+  if (operator === ts.SyntaxKind.EqualsEqualsEqualsToken || operator === ts.SyntaxKind.EqualsEqualsToken)
+    return 'equal';
+  if (operator === ts.SyntaxKind.ExclamationEqualsEqualsToken || operator === ts.SyntaxKind.ExclamationEqualsToken)
+    return 'notEqual';
 }
 
 function underTestEnvironmentBranch(node: Node) {

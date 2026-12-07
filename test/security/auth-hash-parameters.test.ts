@@ -104,6 +104,22 @@ test('weak-password-hash reads its parameter minimums from rule options', () => 
   assert.deepEqual(lines(findings), [4, 5, 6]);
 });
 
+test('only a plain test-environment comparison picks the production branch of a cost', () => {
+  const source = [
+    "import { hash } from '@node-rs/argon2';",
+    'declare const config: { largeMemory: boolean };',
+    "const mixed = process.env.NODE_ENV === 'test' || config.largeMemory ? 65536 : 1024;",
+    "const testOnly = process.env.NODE_ENV === 'test' ? 65536 : 1024;",
+    "const productionOnly = process.env.NODE_ENV !== 'test' ? 1024 : 65536;",
+    'export async function store(password: string) {',
+    '  await hash(password, { memoryCost: mixed });',
+    '  await hash(password, { memoryCost: testOnly });',
+    '  await hash(password, { memoryCost: productionOnly });',
+    '}',
+  ].join('\n');
+  assert.deepEqual(findingLines(source), [8, 9]);
+});
+
 test('bcrypt-low-cost reports low @node-rs/bcrypt costs', () => {
   const source = [
     "import { hash, hashSync, genSalt } from '@node-rs/bcrypt';",
