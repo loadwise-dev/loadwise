@@ -337,3 +337,48 @@ ${statements}
     1,
   );
 });
+
+test('MikroORM: one part of a composite primary key or a computed unique flag does not prove the key unique', () => {
+  const header = `import { EntityManager, Entity, Property, PrimaryKey } from '@mikro-orm/core';
+declare const strict: boolean;
+@Entity()
+class Seat {
+  @PrimaryKey() room!: string;
+  @PrimaryKey() row!: string;
+  @Property({ unique: strict }) label!: string;
+}
+declare const em: EntityManager;
+`;
+  const claim = (key: string) => `${header}export async function claim(${key}: string) {
+  if (await em.findOne(Seat, { ${key} })) return;
+  await em.insert(Seat, { ${key} });
+}`;
+  const [partial] = findings(claim('room'), mikroStub);
+  // The computed flag leaves the entity incomplete, so even the composite-key finding is contextual.
+  assert.ok(partial);
+  const [computed] = findings(claim('label'), mikroStub);
+  assert.ok(computed);
+  assert.match(requireContextualReason(computed), /could not be read/);
+});
+
+test('Sequelize: lock: false does not silence the rule, a spread over the options does', () => {
+  const claim = (options: string) => `${sequelizeHeader}declare const extra: object;
+export async function claim(handle: string) {
+  if (await Member.findOne(${options})) return;
+  await Member.create({ handle });
+}`;
+  assert.equal(findings(claim('{ where: { handle }, lock: false }'), sequelizeStub).length, 1);
+  assert.deepEqual(findings(claim('{ where: { handle }, lock: true }'), sequelizeStub), []);
+  assert.deepEqual(findings(claim('{ where: { handle }, ...extra }'), sequelizeStub), []);
+});
+
+test("Redis (node-redis): { condition: 'NX' } is quiet, { NX: false } is reported", () => {
+  const claim = (write: string) => `import { createClient } from 'redis';
+const client = createClient();
+export async function claim(key: string) {
+  if (await client.exists(key)) return;
+  await ${write};
+}`;
+  assert.deepEqual(findings(claim("client.set(key, '1', { condition: 'NX' })"), redisStub), []);
+  assert.equal(findings(claim("client.set(key, '1', { NX: false })"), redisStub).length, 1);
+});

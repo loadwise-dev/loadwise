@@ -1,6 +1,6 @@
 import { ts } from '../engine/compiler.js';
 import { IOREDIS_PACKAGES, NODE_REDIS_PACKAGES } from '../datastores/redis-client.js';
-import { declaredInPackage, propertyName } from '../schema/ts-helpers.js';
+import { declaredInPackage, propertyName, stringValue } from '../schema/ts-helpers.js';
 import { normalized } from './find-then-create-fields.js';
 import type { CallExpression, Expression } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
@@ -32,15 +32,20 @@ function isMarker(value: Expression | undefined): boolean {
   );
 }
 
-// ioredis `'NX'` and node-redis `{ NX: true }` already make the write conditional.
+// ioredis `'NX'` and node-redis `{ NX: true }` or `{ condition: 'NX' }` already make the write
+// conditional; `{ NX: false }` does not.
 function writesOnlyIfMissing(options: readonly Expression[]): boolean {
   return options.some((option) => {
     const expression = ts.skipOuterExpressions(option);
     if (ts.isStringLiteral(expression)) return expression.text.toUpperCase() === onlyIfMissing;
-    return (
-      ts.isObjectLiteralExpression(expression) &&
-      expression.properties.some((property) => propertyName(property) === onlyIfMissing)
-    );
+    if (!ts.isObjectLiteralExpression(expression)) return false;
+    return expression.properties.some((property) => {
+      if (!ts.isPropertyAssignment(property)) return false;
+      const value = ts.skipOuterExpressions(property.initializer);
+      const name = propertyName(property);
+      if (name === onlyIfMissing) return value.kind !== ts.SyntaxKind.FalseKeyword;
+      return name === 'condition' && stringValue(value) === onlyIfMissing;
+    });
   });
 }
 

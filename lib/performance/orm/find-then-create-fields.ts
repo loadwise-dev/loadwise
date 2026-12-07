@@ -99,6 +99,8 @@ function whereFields(literal: Expression | undefined, checker: CheckerAdapter): 
 function optionProperty(options: Expression | undefined, name: string): Expression | undefined {
   const literal = options && ts.skipOuterExpressions(options);
   if (!literal || !ts.isObjectLiteralExpression(literal)) return;
+  // A spread may override the option, so its value is unknown.
+  if (literal.properties.some(ts.isSpreadAssignment)) return;
   const found = literal.properties.find(
     (property): property is PropertyAssignment => ts.isPropertyAssignment(property) && propertyName(property) === name,
   );

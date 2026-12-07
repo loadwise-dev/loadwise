@@ -74,17 +74,23 @@ function classUniqueKeys(argument: Expression | undefined): string[] | undefined
   return names.every((name): name is string => name !== undefined) ? names : undefined;
 }
 
-function readMikroProperty(table: SchemaTable, member: Node, checker: CheckerAdapter): void {
+// Reads one property's unique flags and returns its name when it is part of the primary key.
+function readMikroProperty(table: SchemaTable, member: Node, checker: CheckerAdapter): string | undefined {
   if (!ts.isPropertyDeclaration(member)) return;
   const name = propertyName(member);
   if (!name) return;
-  const keys = [{ column: name }];
-  if (mikroDecorator(member, checker, 'PrimaryKey'))
-    table.indexes.push(createIndex({ keys, unique: true, primary: true }));
   const property = mikroDecorator(member, checker, 'Property');
   const optionUnique = objectProperty(property?.args[0] && ts.skipOuterExpressions(property.args[0]), 'unique');
-  if (mikroDecorator(member, checker, 'Unique') || (optionUnique && optionUnique.kind !== ts.SyntaxKind.FalseKeyword))
-    table.indexes.push(createIndex({ keys, unique: true }));
+  // Only a literal `true` proves the column unique; a computed flag may be false at runtime.
+  if (
+    optionUnique &&
+    optionUnique.kind !== ts.SyntaxKind.TrueKeyword &&
+    optionUnique.kind !== ts.SyntaxKind.FalseKeyword
+  )
+    table.complete = false;
+  if (mikroDecorator(member, checker, 'Unique') || optionUnique?.kind === ts.SyntaxKind.TrueKeyword)
+    table.indexes.push(createIndex({ keys: [{ column: name }], unique: true }));
+  return mikroDecorator(member, checker, 'PrimaryKey') ? name : undefined;
 }
 
 // The unique keys a MikroORM `@Entity()` class declares through `@PrimaryKey`, `@Unique` and
@@ -100,7 +106,12 @@ function buildMikroTable(declaration: ClassDeclaration, checker: CheckerAdapter)
     if (keys) table.indexes.push(createIndex({ keys: keys.map((column) => ({ column })), unique: true }));
     else table.complete = false;
   }
-  for (const member of declaration.members) readMikroProperty(table, member, checker);
+  // Several `@PrimaryKey` properties form one composite key, not one unique key each.
+  const primaryKeys = declaration.members
+    .map((member) => readMikroProperty(table, member, checker))
+    .filter((name): name is string => name !== undefined);
+  if (primaryKeys.length > 0)
+    table.indexes.push(createIndex({ keys: primaryKeys.map((column) => ({ column })), unique: true, primary: true }));
   return table;
 }
 
@@ -155,12 +166,13 @@ function mongooseChainEnd(call: CallExpression): CallExpression {
   return current;
 }
 
-// The equality filter of a lookup; Sequelize nests it under `where` and a `lock` option already
-// serializes the pair.
+// The equality filter of a lookup; Sequelize nests it under `where` and a `lock` option (other than
+// `lock: false`) already serializes the pair.
 function lookupFilter(target: ModelTarget, checker: CheckerAdapter) {
   const [first] = target.args;
   if (target.library !== 'sequelize') return whereFields(first && ts.skipOuterExpressions(first), checker);
-  if (optionProperty(first, 'lock')) return;
+  const lock = optionProperty(first, 'lock');
+  if (lock && lock.kind !== ts.SyntaxKind.FalseKeyword) return;
   return whereFields(optionProperty(first, 'where'), checker);
 }
 
