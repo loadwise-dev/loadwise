@@ -477,12 +477,12 @@
       ]
     },
     "node-sync-crypto-in-async": {
-      "expect": ["detection-backend-sync/accounts.ts:23", "detection-backend-sync/accounts.ts:28"],
-      "clean": ["detection-backend-sync/accounts.ts:32", "detection-backend-sync/accounts.ts:33"]
+      "expect": ["detection-backend-sync/accounts.ts:24", "detection-backend-sync/accounts.ts:29"],
+      "clean": ["detection-backend-sync/accounts.ts:33", "detection-backend-sync/accounts.ts:34"]
     },
     "node-sync-fs-in-async": {
-      "expect": ["detection-backend-sync/accounts.ts:13"],
-      "clean": ["detection-backend-sync/accounts.ts:18", "detection-backend-sync/accounts.ts:9"]
+      "expect": ["detection-backend-sync/accounts.ts:14"],
+      "clean": ["detection-backend-sync/accounts.ts:10", "detection-backend-sync/accounts.ts:19"]
     },
     "nosql-operator-injection": {
       "expect": ["detection-sec-injection/routes.ts:78"],
@@ -510,8 +510,8 @@
       ]
     },
     "password-hash-sync-in-async": {
-      "expect": ["detection-backend-sync/accounts.ts:37"],
-      "clean": ["detection-backend-sync/accounts.ts:42"]
+      "expect": ["detection-backend-sync/accounts.ts:38", "detection-backend-sync/accounts.ts:48"],
+      "clean": ["detection-backend-sync/accounts.ts:43", "detection-backend-sync/accounts.ts:53"]
     },
     "path-traversal": {
       "expect": ["detection-sec-requests/files.ts:27", "detection-sec-requests/storage.ts:13"],
@@ -795,12 +795,17 @@
       ]
     },
     "weak-password-hash": {
-      "expect": ["detection-sec-auth/passwords.ts:10", "detection-sec-auth/passwords.ts:6"],
+      "expect": [
+        "detection-sec-auth/passwords.ts:10",
+        "detection-sec-auth/passwords.ts:23",
+        "detection-sec-auth/passwords.ts:6"
+      ],
       "clean": [
         "detection-sec-auth/passwords.ts:15",
         "detection-sec-auth/passwords.ts:19",
-        "detection-sec-auth/passwords.ts:23",
-        "detection-sec-auth/passwords.ts:27"
+        "detection-sec-auth/passwords.ts:27",
+        "detection-sec-auth/passwords.ts:31",
+        "detection-sec-auth/passwords.ts:35"
       ]
     }
   }
