@@ -18,6 +18,7 @@ import {
 import { constantDeclaration } from './request-forgery/shared.js';
 import { findLexicalDeclaration } from './lexical-declaration.js';
 import { hasVmMemberReplacement } from './vm-module-members.js';
+import { passportJwtOptions } from './auth-crypto/jwt-libraries.js';
 import type {
   ArrowFunction,
   CallExpression,
@@ -289,8 +290,19 @@ function extractEncodedSecret(expr: Expression | undefined, sourceFile: SourceFi
   return resolveConstString(unwrapped, sourceFile);
 }
 
-const JWT_MODULES = new Set(['jsonwebtoken', 'jose', '@nestjs/jwt', 'hono/jwt']);
-const JWT_CALLEE_NAMES = new Set(['jwtVerify', 'sign', 'signAsync', 'verify', 'verifyAsync', 'register', 'forRoot']);
+const JWT_MODULES = new Set(['jsonwebtoken', 'jose', '@nestjs/jwt', 'hono/jwt', 'fast-jwt']);
+const JWT_CALLEE_NAMES = new Set([
+  'jwtVerify',
+  'sign',
+  'signAsync',
+  'verify',
+  'verifyAsync',
+  'register',
+  'forRoot',
+  'createSigner',
+  'createVerifier',
+]);
+const FAST_JWT_FACTORIES = new Set(['createSigner', 'createVerifier']);
 
 function canOverrideSecret(prop: ObjectLiteralElementLike): boolean {
   return ts.isSpreadAssignment(prop) || (prop.name !== undefined && ts.isComputedPropertyName(prop.name));
@@ -304,7 +316,11 @@ function checkJwtWeakSecret(call: CallExpression, context: SecurityRuleContext):
   const objName = getCalleeObjectName(call);
 
   let secretExpr: Expression | undefined;
-  if (lib.module === '@nestjs/jwt' && objName !== 'JwtModule') {
+  if (lib.module === 'fast-jwt') {
+    // fast-jwt takes the key only as `key` in the factory options.
+    if (!FAST_JWT_FACTORIES.has(calleeName)) return;
+    secretExpr = literalOptionValue(call.arguments[0], 'key');
+  } else if (lib.module === '@nestjs/jwt' && objName !== 'JwtModule') {
     // JwtService takes the payload/token first and the key only via options.secret.
     const options = unwrapExpr(call.arguments[1]);
     // A spread or computed key can overwrite `secret`, so the literal is not the effective key.
@@ -337,13 +353,33 @@ function checkJwtWeakSecret(call: CallExpression, context: SecurityRuleContext):
     return;
   }
 
+  reportWeakJwtSecret(secretExpr ?? call, secretExpr, context);
+}
+
+// `name` in an options object literal that no spread or computed key can override.
+function literalOptionValue(argument: Expression | undefined, name: string): Expression | undefined {
+  const options = unwrapExpr(argument);
+  if (!options || !ts.isObjectLiteralExpression(options) || options.properties.some(canOverrideSecret)) return;
+  return getProperty(options, name);
+}
+
+function reportWeakJwtSecret(node: Node, secretExpr: Expression | undefined, context: SecurityRuleContext): void {
   const literal = extractEncodedSecret(secretExpr, context.sourceFile);
   if (literal === undefined || !isWeakJwtSecret(literal)) return;
   context.report(
-    secretExpr ?? call,
+    node,
     'jwt-weak-secret-literal',
     'JWT signing/verification uses a short (< 32 chars) or weak literal secret, making tokens vulnerable to offline brute-force forgery. Load a >= 256-bit random secret from environment/KMS.',
   );
+}
+
+// passport-jwt `secretOrKey`, in `new Strategy(options)` or a Nest strategy's `super(options)`. With
+// `secretOrKeyProvider` the key is looked up at run time instead.
+function checkPassportJwtSecret(node: CallExpression | NewExpression, context: SecurityRuleContext): void {
+  const argument = passportJwtOptions(node, context);
+  if (!argument || literalOptionValue(argument, 'secretOrKeyProvider')) return;
+  const secretExpr = literalOptionValue(argument, 'secretOrKey');
+  if (secretExpr) reportWeakJwtSecret(secretExpr, secretExpr, context);
 }
 
 function hasBatchOrCostLimit(options: ObjectLiteralExpression): boolean {
@@ -399,6 +435,7 @@ export const checks: Readonly<Record<string, readonly SecurityCheck[]>> = {
       checkSsrfRedirectCall(node, context);
       checkVmCall(node, context);
       checkJwtWeakSecret(node, context);
+      checkPassportJwtSecret(node, context);
       checkGraphqlBatching(node, context);
     },
   ],
@@ -406,6 +443,7 @@ export const checks: Readonly<Record<string, readonly SecurityCheck[]>> = {
     (node, context) => {
       if (!ts.isNewExpression(node)) return;
       checkVmCall(node, context);
+      checkPassportJwtSecret(node, context);
       checkGraphqlBatching(node, context);
     },
   ],

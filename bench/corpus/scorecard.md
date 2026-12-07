@@ -272,7 +272,7 @@ Manifest repositories: 17
 
 ## sec
 
-116 rules: 17 measured, 26 thin, 73 unmeasured
+119 rules: 17 measured, 26 thin, 76 unmeasured
 
 | Rule                                        | Impact   |  TP |  FP | Missed | Labels | Precision (n) | Precision 95% lower | Recall (n) | Recall 95% lower | Fix | Status     |
 | ------------------------------------------- | -------- | --: | --: | -----: | -----: | ------------: | ------------------: | ---------: | ---------------: | --- | ---------- |
@@ -316,8 +316,10 @@ Manifest repositories: 17
 | jwt-weak-secret-literal                     | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | kubernetes-privileged-container             | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | kysely-scope-unverified                     | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
+| kysely-sql-raw-dynamic                      | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | ldap-filter-injection                       | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | mass-assignment                             | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
+| mikro-orm-dynamic-query-text                | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | mysql-dynamic-query-text                    | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | next-image-any-remote-host                  | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | nginx-proxy-pass-request-host               | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
@@ -331,6 +333,7 @@ Manifest repositories: 17
 | reflected-xss-response                      | low      |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | regex-from-input                            | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | request-selected-executable                 | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
+| sqlite-dynamic-query-text                   | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | template-injection                          | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | template-raw-html-binding                   | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | terraform-admin-port-open-to-world          | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |

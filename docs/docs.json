@@ -461,8 +461,10 @@
                   "rules/security/knex-raw-dynamic-text",
                   "rules/security/kubernetes-privileged-container",
                   "rules/security/kysely-scope-unverified",
+                  "rules/security/kysely-sql-raw-dynamic",
                   "rules/security/ldap-filter-injection",
                   "rules/security/mass-assignment",
+                  "rules/security/mikro-orm-dynamic-query-text",
                   "rules/security/mysql-dynamic-query-text",
                   "rules/security/nest-validation-without-whitelist",
                   "rules/security/next-image-any-remote-host",
@@ -490,6 +492,7 @@
                   "rules/security/secret-in-url-query",
                   "rules/security/sequelize-dynamic-query-text",
                   "rules/security/server-action-missing-auth",
+                  "rules/security/sqlite-dynamic-query-text",
                   "rules/security/ssrf-redirect-bypass",
                   "rules/security/ssrf-request-url",
                   "rules/security/storage-object-public-acl",
@@ -1394,6 +1397,10 @@
       "destination": "/rules/security/kysely-scope-unverified"
     },
     {
+      "source": "/rules/kysely-sql-raw-dynamic",
+      "destination": "/rules/security/kysely-sql-raw-dynamic"
+    },
+    {
       "source": "/rules/large-class",
       "destination": "/rules/maintainability/large-class"
     },
@@ -1508,6 +1515,10 @@
     {
       "source": "/rules/migration-volatile-default",
       "destination": "/rules/reliability/migration-volatile-default"
+    },
+    {
+      "source": "/rules/mikro-orm-dynamic-query-text",
+      "destination": "/rules/security/mikro-orm-dynamic-query-text"
     },
     {
       "source": "/rules/mongo-collection-scan",
@@ -2100,6 +2111,10 @@
     {
       "source": "/rules/sql-select-star-in-query",
       "destination": "/rules/performance/sql-select-star-in-query"
+    },
+    {
+      "source": "/rules/sqlite-dynamic-query-text",
+      "destination": "/rules/security/sqlite-dynamic-query-text"
     },
     {
       "source": "/rules/ssrf-redirect-bypass",
