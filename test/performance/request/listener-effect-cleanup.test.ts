@@ -599,6 +599,8 @@ test('listener leak keeps ref-alias findings when a compound assignment can swap
     '[scrollerRef.value] = [other]',
     '({ element: scrollerRef.value } = { element: other })',
     'const refAlias = scrollerRef; refAlias.value &&= other',
+    'const refAlias = scrollerRef; [refAlias.value] = [other]',
+    'let refAlias = scrollerRef; refAlias = { value: other }',
   ];
   const swapping = writes.map(
     (write, index) => `
@@ -652,6 +654,34 @@ test('listener leak keeps ref-alias findings when a compound assignment can swap
         }
       });
       return { reset };
+    }
+    export function useReadOnlyCopy(scrollerRef: { value: HTMLElement | null }) {
+      const onScroll = () => {};
+      const readRef = scrollerRef;
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll);
+      });
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+      return { current: () => readRef.value };
+    }
+    export function useBracketStore(scrollerRef: { value: HTMLElement | null }) {
+      const onScroll = () => {};
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef['value'] = scroller;
+        scroller.addEventListener('scroll', onScroll);
+      });
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
     }${swapping.join('')}`;
   const expected = source.split('\n').flatMap((line, index) => (line.includes('// report') ? [index + 1] : []));
   assert.equal(expected.length, writes.length);
