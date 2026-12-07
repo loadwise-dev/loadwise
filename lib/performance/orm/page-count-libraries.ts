@@ -13,6 +13,7 @@ const MONGO_PAGING = new Set(['skip', 'limit']);
 // `find` options that only shape the page; any other option may change which rows match.
 const MIKRO_ORM_PAGE_OPTIONS = new Set(['limit', 'offset', 'orderBy', 'populate', 'fields', 'exclude']);
 const MIKRO_ORM_PAGING = new Set(['limit', 'offset']);
+const ASSIGNMENT_OPERATOR = /^(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)?=$/;
 
 function createLibraryPairs(ts: Syntax, isPlainReference: (node: Node) => boolean) {
   function textOf(node: Node | undefined): string {
@@ -26,6 +27,25 @@ function createLibraryPairs(ts: Syntax, isPlainReference: (node: Node) => boolea
 
   function sameReceiver(count: CountedCall, receiver: Expression): boolean {
     return isPlainReference(count.receiver) && textOf(count.receiver) === textOf(receiver);
+  }
+
+  // A call or an update in the filter (`nextFilter()`, `{ batch: ++sequence }`) can give the count
+  // and the page different values from the same text.
+  function hasEffects(node: Node | undefined): boolean {
+    if (!node) return false;
+    const effect =
+      ts.isCallExpression(node) ||
+      ts.isNewExpression(node) ||
+      ts.isTaggedTemplateExpression(node) ||
+      ts.isAwaitExpression(node) ||
+      ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+        (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)) ||
+      (ts.isBinaryExpression(node) && ASSIGNMENT_OPERATOR.test(node.operatorToken.getText()));
+    return effect || !!ts.forEachChild(node, (child) => hasEffects(child) || undefined);
+  }
+
+  function sameFilter(countFilter: Node | undefined, rowsFilter: Node | undefined): boolean {
+    return !hasEffects(countFilter) && textOf(countFilter) === textOf(rowsFilter);
   }
 
   // `Model.find(filter).skip(s).limit(n)` -> the `find(filter)` call, when the chain pages.
@@ -48,7 +68,11 @@ function createLibraryPairs(ts: Syntax, isPlainReference: (node: Node) => boolea
     const find = pagedFind(rows.call);
     if (!find || !sameReceiver(count, find.receiver)) return;
     if (count.call.arguments.length > 1 || find.call.arguments.length > 2) return;
-    if (textOf(count.call.arguments[0]) !== textOf(find.call.arguments[0])) return;
+    // The driver's second argument is options (a collation changes the matches); only a Mongoose
+    // projection string is safe.
+    const findOptions = find.call.arguments[1];
+    if (findOptions && !ts.isStringLiteralLike(findOptions)) return;
+    if (!sameFilter(count.call.arguments[0], find.call.arguments[0])) return;
     return { kind: 'mongo', count, rows, receiver: count.receiver };
   }
 
@@ -74,7 +98,7 @@ function createLibraryPairs(ts: Syntax, isPlainReference: (node: Node) => boolea
     const filters = count.call.arguments;
     const rowArguments = rows.call.arguments;
     if (filters.length === 0 || rowArguments.length !== filters.length + 1) return;
-    if (filters.some((filter, index) => textOf(filter) !== textOf(rowArguments[index]))) return;
+    if (filters.some((filter, index) => !sameFilter(filter, rowArguments[index]))) return;
     if (!isPageOptions(rowArguments[filters.length])) return;
     return { kind: 'mikro-orm', count, rows, receiver: count.receiver };
   }

@@ -23,6 +23,7 @@ export async function objectionPageHit(req: Request, res: typeof response) { res
 export async function objectionPageCapped(req: Request, res: typeof response) { res.json(await Person.query().page(Math.min(Number(req.query.page), 50), 20)); }
 export async function mongoSkipHit(req: Request, res: typeof response) { res.json(await users.find({}).skip(Number(req.query.offset)).limit(20).toArray()); }
 export async function mongoOptionHit(req: Request, res: typeof response) { res.json(await users.find({}, { skip: Number(req.query.offset), limit: 20 }).toArray()); }
+export async function mongoOptionSpread(req: Request, res: typeof response) { res.json(await users.find({}, { skip: Number(req.query.offset), ...{ skip: 0, limit: 20 } }).toArray()); }
 export async function mongoOptionCapped(req: Request, res: typeof response) { res.json(await users.find({}, { skip: Math.min(Number(req.query.offset), 1000), limit: 20 }).toArray()); }
 export async function mikroManagerHit(req: Request, res: typeof response) { res.json(await em.find('User', {}, { limit: 20, offset: Number(req.query.offset) })); }
 export async function mikroRepositoryHit(req: Request, res: typeof response) { res.json(await repo.findAll({ limit: 20, offset: Number(req.query.offset) })); }
@@ -45,6 +46,8 @@ test('reports request offsets bound to mysql2, better-sqlite3 and postgres.js pl
   const body = `
 export async function mysqlHit(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM users LIMIT ? OFFSET ?', [20, Number(req.query.offset)])); }
 export async function mysqlPairHit(req: Request, res: typeof response) { res.json(await mysql.execute('SELECT * FROM users LIMIT ?, ?', [Number(req.query.offset), 20])); }
+export async function mysqlQuotedOffset(req: Request, res: typeof response) { res.json(await mysql.execute("SELECT 'offset ?' AS label FROM users LIMIT ?", [Number(req.query.limit)])); }
+export async function mysqlSpread(req: Request, res: typeof response) { res.json(await mysql.execute('SELECT * FROM users LIMIT ? OFFSET ?', [...[], Number(req.query.limit), 0])); }
 export async function mysqlLimitOnly(req: Request, res: typeof response) { res.json(await mysql.execute('SELECT * FROM users LIMIT ?, ?', [0, Number(req.query.limit)])); }
 export function sqliteHit(req: Request, res: typeof response) { res.json(sqlite.prepare('SELECT * FROM users LIMIT ? OFFSET ?').all(20, Number(req.query.offset))); }
 export function sqliteCapped(req: Request, res: typeof response) { res.json(sqlite.prepare('SELECT * FROM users LIMIT ? OFFSET ?').all(20, Math.min(Number(req.query.offset), 1000))); }

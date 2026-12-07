@@ -4,6 +4,7 @@
 export const paginationStubs = {
   'node_modules/knex/index.d.ts': `export interface QueryBuilder<T = any> extends PromiseLike<T[]> {
       select(...columns: string[]): QueryBuilder<T>;
+      column(...columns: unknown[]): QueryBuilder<T>;
       from(table: string): QueryBuilder<T>;
       where(...conditions: unknown[]): QueryBuilder<T>;
       whereIn(column: string, values: unknown[]): QueryBuilder<T>;
@@ -16,6 +17,7 @@ export const paginationStubs = {
     export interface Knex {
       <T = any>(table: string): QueryBuilder<T>;
       select(...columns: string[]): QueryBuilder;
+      raw(sql: string): unknown;
     }
     export declare function knex(config: object): Knex;`,
   'node_modules/objection/index.d.ts': `export declare class QueryBuilder<M> implements PromiseLike<M[]> {
@@ -50,7 +52,7 @@ export const paginationStubs = {
       limit(count: number): this;
       toArray(): Promise<T[]>;
     }
-    export interface FindOptions { skip?: number; limit?: number }
+    export interface FindOptions { skip?: number; limit?: number; collation?: object }
     export declare class Collection<T> {
       find(filter?: object, options?: FindOptions): FindCursor<T>;
       countDocuments(filter?: object): Promise<number>;

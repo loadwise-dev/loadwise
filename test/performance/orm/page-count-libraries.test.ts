@@ -91,6 +91,7 @@ test('leaves different filters, unpaged reads, grouped counts and row-changing o
   const { names } = reportedFunctions(
     context,
     `declare const other: object;
+declare function nextFilter(): object;
 export async function sequelizeOtherFilter() {
   const total = await User.count({ where: other });
   const rows = await User.findAll({ where, offset, limit });
@@ -114,6 +115,16 @@ export async function mongooseOtherFilter() {
 export async function mongooseUnpaged() {
   const total = await People.countDocuments(where);
   const rows = await People.find(where).sort({ name: 1 });
+  return { rows, total };
+}
+export async function mongodbCollation() {
+  const total = await users.countDocuments(where);
+  const rows = await users.find(where, { collation: { locale: 'en', strength: 2 } }).skip(offset).limit(limit).toArray();
+  return { rows, total };
+}
+export async function mongooseEffectfulFilter() {
+  const total = await People.countDocuments(nextFilter());
+  const rows = await People.find(nextFilter()).skip(offset).limit(limit);
   return { rows, total };
 }
 export async function mikroFiltered() {

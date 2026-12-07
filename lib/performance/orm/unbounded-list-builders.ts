@@ -3,7 +3,7 @@
 // column cannot be told apart from a list filter, so these findings are contextual.
 import { ts } from '../engine/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
-import { declaredInPackage, initializerOf, objectProperty, propertyName } from '../schema/ts-helpers.js';
+import { declaredInPackage, initializerOf, propertyName } from '../schema/ts-helpers.js';
 import { identifiersNamed, reachesResponse } from '../request/request-handlers.js';
 import type { CallExpression, Expression, Identifier, Node, PropertyAccessExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
@@ -81,13 +81,15 @@ const AGGREGATE_CALL = /\b(?:count|countAll|countDistinct|sum|avg|min|max)\s*\(|
 // `where('id', x)`, `where('users.id', '=', x)` and `where({ id })`: one row.
 const ID_COLUMN = /^(?:\w+\.)?id$/i;
 const SQL_SELECT = /^\s*select\b/i;
-const SQL_LIMIT = /\blimit\b|\bfetch\s+first\b/i;
+const SQL_LIMIT = /\blimit\b|\bfetch\s+(?:first|next)\b/i;
+// `SELECT 1` or `SELECT now()` reads no table and returns one row.
+const SQL_FROM = /\bfrom\b/i;
 const SQL_AGGREGATE = /\b(?:count|sum|avg|min|max)\s*\(|\bgroup\s+by\b|\bdistinct\s+on\b/i;
 const SQL_PINNED_ROW = /\bwhere\s+(?:\w+\.)?id\s*=\s*(?:\$\d+|\?|[:@$]\w+)/i;
 
 // A SELECT whose text has no limit, no aggregate and no `where id = ?`.
 function isUnboundedSelect(text: string): boolean {
-  if (!SQL_SELECT.test(text)) return false;
+  if (!SQL_SELECT.test(text) || !SQL_FROM.test(text)) return false;
   return !SQL_LIMIT.test(text) && !SQL_AGGREGATE.test(text) && !SQL_PINNED_ROW.test(text);
 }
 
@@ -95,6 +97,14 @@ function isUnboundedSelect(text: string): boolean {
 function isChainTop(call: CallExpression): boolean {
   const parent = call.parent;
   return !(ts.isPropertyAccessExpression(parent) && parent.expression === call);
+}
+
+// `const q = knex('users').where(...)`: a thenable builder kept in a binding can still get
+// `q.limit(20)` before it runs, so it is not judged.
+function isHeldBuilder(call: CallExpression): boolean {
+  const parent = ts.skipOuterExpressions(call).parent;
+  if (ts.isVariableDeclaration(parent)) return parent.initializer !== undefined;
+  return ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
 }
 
 function builderChain(top: CallExpression): { steps: ChainStep[]; root: Expression } {
@@ -124,7 +134,8 @@ function pinsIdRow(step: ChainStep): boolean {
 
 function aggregates(step: ChainStep): boolean {
   return (
-    step.name.startsWith('select') && step.call.arguments.some((argument) => AGGREGATE_CALL.test(argument.getText()))
+    (step.name.startsWith('select') || step.name.startsWith('column')) &&
+    step.call.arguments.some((argument) => AGGREGATE_CALL.test(argument.getText()))
   );
 }
 
@@ -139,7 +150,7 @@ function listQuery(label: string, top: CallExpression, reportNode: Node): Builde
 
 // `knex('users').where(...)` or `knex.select('*').from('users')`.
 const knexList: BuilderListRecogniser = (call, access, context) => {
-  if (!KNEX_LIST_STEPS.has(access.name.text) || !isChainTop(call)) return;
+  if (!KNEX_LIST_STEPS.has(access.name.text) || !isChainTop(call) || isHeldBuilder(call)) return;
   if (!declaredInPackage(access, context.checker, ['knex'])) return;
   const { steps, root } = builderChain(call);
   if (!listsRows(steps, KNEX_LIST_STEPS)) return;
@@ -151,7 +162,7 @@ const knexList: BuilderListRecogniser = (call, access, context) => {
 // `Person.query().where(...)`: Objection's static `query()` on a model class.
 const objectionList: BuilderListRecogniser = (call, access, context) => {
   const method = access.name.text;
-  if ((method !== 'query' && !OBJECTION_LIST_STEPS.has(method)) || !isChainTop(call)) return;
+  if ((method !== 'query' && !OBJECTION_LIST_STEPS.has(method)) || !isChainTop(call) || isHeldBuilder(call)) return;
   const { steps } = builderChain(call);
   const rootStep = steps.at(-1);
   if (!rootStep || rootStep.name !== 'query') return;
@@ -182,7 +193,7 @@ function lacksMongoLimit(options: Expression | undefined): boolean {
   const literal = unwrap(options);
   if (!literal) return true;
   if (!ts.isObjectLiteralExpression(literal) || literal.properties.some(ts.isSpreadAssignment)) return false;
-  return !objectProperty(literal, 'limit');
+  return !literal.properties.some((property) => propertyName(property) === 'limit');
 }
 
 // `collection.find(filter).sort(...).toArray()`.
@@ -206,6 +217,18 @@ function destructuredRows(call: CallExpression): Identifier | undefined {
   if (first && ts.isBindingElement(first) && !first.dotDotDotToken && ts.isIdentifier(first.name)) return first.name;
 }
 
+// A use of the binding itself, not a property key or a shadowing local of the same name.
+function isSameBinding(use: Identifier, binding: Identifier, context: PerformanceRuleContext): boolean {
+  const { checker } = context;
+  const parent = use.parent;
+  const symbol =
+    ts.isShorthandPropertyAssignment(parent) && parent.name === use
+      ? checker.getShorthandAssignmentValueSymbol(parent)
+      : checker.getSymbolAtLocation(use);
+  const declaration = checker.getSymbolAtLocation(binding)?.declarations?.[0];
+  return !!declaration && symbol?.declarations?.[0] === declaration;
+}
+
 // `connection.query('SELECT ...')` or `pool.execute('SELECT ...')`.
 const mysql2List: BuilderListRecogniser = (call, access, context) => {
   const method = access.name.text;
@@ -217,7 +240,9 @@ const mysql2List: BuilderListRecogniser = (call, access, context) => {
   const rows = destructuredRows(call);
   if (!rows) return list;
   const reaches = (handler: RequestHandlerFunction) =>
-    identifiersNamed(handler.body, rows.text, rows).some((use) => reachesResponse(use, handler));
+    identifiersNamed(handler.body, rows.text, rows).some(
+      (use) => isSameBinding(use, rows, context) && reachesResponse(use, handler),
+    );
   return { ...list, reaches };
 };
 

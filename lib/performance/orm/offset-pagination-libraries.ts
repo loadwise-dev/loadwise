@@ -18,6 +18,8 @@ const SQLITE_READS = new Set(['all', 'iterate']);
 const OFFSET_PLACEHOLDER = /\boffset\s+\?/i;
 // MySQL and SQLite `LIMIT offset, count`.
 const LIMIT_PAIR = /\blimit\s+\?\s*,\s*\?/i;
+// Quoted text, quoted identifiers and comments, whose `?` and keywords are not SQL.
+const SQL_NOT_CODE = /'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.)*"|`[^`]*`|--[^\n]*|\/\*[\s\S]*?\*\//g;
 const MIKRO_ORM_READS = new Set(['find', 'findAndCount', 'findAll']);
 // `em.find(Entity, where, options)` takes the entity first; a repository starts at `where`.
 const MIKRO_ORM_FIRST_ARGUMENT: ReadonlyMap<string, number> = new Map([
@@ -26,7 +28,8 @@ const MIKRO_ORM_FIRST_ARGUMENT: ReadonlyMap<string, number> = new Map([
 ]);
 
 // The position of the offset's `?` among the placeholders of the text.
-function offsetPlaceholderIndex(text: string): number | undefined {
+function offsetPlaceholderIndex(sql: string): number | undefined {
+  const text = sql.replaceAll(SQL_NOT_CODE, (skipped) => ' '.repeat(skipped.length));
   const match = OFFSET_PLACEHOLDER.exec(text) ?? LIMIT_PAIR.exec(text);
   if (!match) return;
   const position = match.index + match[0].indexOf('?');
@@ -45,7 +48,9 @@ function mysql2Offset(call: CallExpression, access: PropertyAccessExpression, co
   const sql = stringText(text);
   const index = sql === undefined ? undefined : offsetPlaceholderIndex(sql);
   const list = unwrap(values);
-  if (index !== undefined && list && ts.isArrayLiteralExpression(list)) return list.elements[index];
+  if (index === undefined || !list || !ts.isArrayLiteralExpression(list)) return;
+  // A spread moves the later bindings to positions that the text cannot tell.
+  if (!list.elements.some(ts.isSpreadElement)) return list.elements[index];
 }
 
 // `db.prepare('... LIMIT ? OFFSET ?').all(limit, offset)`.
@@ -71,6 +76,13 @@ function mikroOrmOptions(call: CallExpression, access: PropertyAccessExpression,
   return call.arguments[method === 'findAll' ? first : first + 1];
 }
 
+// A spread in the options can replace the offset, so the value is not judged.
+function optionsOffset(options: Expression | undefined, option: string): LibraryOffset {
+  const literal = unwrap(options);
+  const spread = !!literal && ts.isObjectLiteralExpression(literal) && literal.properties.some(ts.isSpreadAssignment);
+  return spread ? { value: undefined } : { options, option };
+}
+
 function libraryOffset(
   call: CallExpression,
   access: PropertyAccessExpression,
@@ -90,9 +102,9 @@ function libraryOffset(
     return value && { value };
   }
   if (method === 'find' && declaredInPackage(access, checker, ['mongodb']))
-    return { options: call.arguments[1], option: 'skip' };
+    return optionsOffset(call.arguments[1], 'skip');
   const options = mikroOrmOptions(call, access, context);
-  return options && { options, option: 'offset' };
+  return options && optionsOffset(options, 'offset');
 }
 
 export { libraryOffset };
