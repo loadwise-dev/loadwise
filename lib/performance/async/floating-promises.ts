@@ -1,5 +1,6 @@
 import { calleeName, skipParentheses } from '../analysis/call-syntax.js';
 import { isDefaultLibrary, ts } from '../engine/compiler.js';
+import { importedFrom, moduleName } from '../../security/bindings.js';
 import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import { isRequestHandler } from '../request/request-handlers.js';
 import { isStandardArrayCall } from '../collections/repeated.js';
@@ -23,6 +24,65 @@ type CalleeImplementation = FunctionDeclaration | MethodDeclaration | ArrowFunct
 const rule = 'floating-promise';
 const chainMethods = new Set(['then', 'catch', 'finally']);
 const nullishFlags = ts.TypeFlags.Null | ts.TypeFlags.Undefined;
+const fsPromiseMethods = new Set([
+  'access',
+  'appendFile',
+  'chmod',
+  'chown',
+  'copyFile',
+  'cp',
+  'lchmod',
+  'lchown',
+  'link',
+  'lstat',
+  'lutimes',
+  'mkdir',
+  'mkdtemp',
+  'mkdtempDisposable',
+  'open',
+  'opendir',
+  'readdir',
+  'readFile',
+  'readlink',
+  'realpath',
+  'rename',
+  'rm',
+  'rmdir',
+  'stat',
+  'statfs',
+  'symlink',
+  'truncate',
+  'unlink',
+  'utimes',
+  'writeFile',
+]);
+// `fs-extra/esm` is the documented ESM entry point for the fs-extra-only helpers.
+const fsExtraModules = new Set(['fs-extra', 'fs-extra/esm']);
+const fsExtraPromiseMethods = new Set([
+  ...fsPromiseMethods,
+  'copy',
+  'createFile',
+  'createLink',
+  'createSymlink',
+  'emptyDir',
+  'emptydir',
+  'ensureDir',
+  'ensureFile',
+  'ensureLink',
+  'ensureSymlink',
+  'mkdirp',
+  'mkdirs',
+  'move',
+  'outputFile',
+  'outputJson',
+  'outputJSON',
+  'pathExists',
+  'readJson',
+  'readJSON',
+  'remove',
+  'writeJson',
+  'writeJSON',
+]);
 
 function hasThenMethod(type: TypeAdapter): boolean {
   const declarations = type.getProperty('then')?.declarations;
@@ -261,6 +321,65 @@ function contextualReason(call: CallExpression, checker: CheckerAdapter): string
     : undefined;
 }
 
+function hasCallbackArgument(call: CallExpression, checker: CheckerAdapter): boolean {
+  const last = call.arguments.at(-1);
+  if (!last) return false;
+  const value = skipParentheses(last);
+  if (ts.isSpreadElement(value) || ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return true;
+  const type = checker.getTypeAtLocation(value);
+  // An untyped argument after the path may be the callback, so it cannot prove promise mode.
+  if (call.arguments.length > 1 && type.flags & ts.TypeFlags.Any) return true;
+  return checker.getNonNullableType(type).getCallSignatures().length > 0;
+}
+
+// The module a call receiver stands for: an imported or required binding, an inline
+// `require('fs-extra')`, or `fs.promises` and the `promises` export of `fs` as `fs/promises`.
+function receiverModule(receiver: Node, checker: CheckerAdapter): string | undefined {
+  if (
+    ts.isCallExpression(receiver) &&
+    ts.isIdentifier(receiver.expression) &&
+    receiver.expression.text === 'require' &&
+    // A `require` declared in project source is a local function, not Node's module loader.
+    (checker.getSymbolAtLocation(receiver.expression)?.declarations ?? []).every(
+      (declaration) => declaration.getSourceFile().isDeclarationFile,
+    ) &&
+    receiver.arguments.length === 1 &&
+    ts.isStringLiteralLike(receiver.arguments[0])
+  )
+    return moduleName(receiver.arguments[0].text);
+  if (ts.isPropertyAccessExpression(receiver) && receiver.name.text === 'promises')
+    return receiverModule(skipParentheses(receiver.expression), checker) === 'fs' ? 'fs/promises' : undefined;
+  const binding = importedFrom(receiver, checker);
+  return binding?.module === 'fs' && binding.exported === 'promises' ? 'fs/promises' : binding?.module;
+}
+
+// When `@types/fs-extra` or `@types/node` is absent, calls to `fs-extra` and `fs/promises` degrade
+// to `any` even though they return promises (for `fs-extra`, when no callback is passed).
+function isUntypedPromiseModuleCall(call: CallExpression, checker: CheckerAdapter): boolean {
+  if (!(checker.getTypeAtLocation(call).flags & ts.TypeFlags.Any)) return false;
+  const callee = skipParentheses(call.expression);
+  if (ts.isPropertyAccessExpression(callee)) {
+    const receiver = skipParentheses(callee.expression);
+    // `.then()` / `.finally()` on an untyped module call is still that promise; handled chains return earlier.
+    if (chainMethods.has(callee.name.text))
+      return ts.isCallExpression(receiver) && isUntypedPromiseModuleCall(receiver, checker);
+    const source = receiverModule(receiver, checker);
+    const method = callee.name.text;
+    if (source === 'fs/promises') return fsPromiseMethods.has(method);
+    if (source !== undefined && fsExtraModules.has(source))
+      return fsExtraPromiseMethods.has(method) && !hasCallbackArgument(call, checker);
+    return false;
+  }
+  if (!ts.isIdentifier(callee)) return false;
+  const binding = importedFrom(callee, checker);
+  if (!binding?.exported) return false;
+  if (binding.module === 'fs/promises') return fsPromiseMethods.has(binding.exported);
+  if (fsExtraModules.has(binding.module)) {
+    return fsExtraPromiseMethods.has(binding.exported) && !hasCallbackArgument(call, checker);
+  }
+  return false;
+}
+
 // `Promise.resolve()` or `Promise.resolve(value)` with a value that is not thenable cannot reject.
 function resolvesWithoutRejection(call: CallExpression, checker: CheckerAdapter): boolean {
   const callee = skipParentheses(call.expression);
@@ -305,7 +424,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
     resolvesWithoutRejection(call, context.checker) ||
     rejectionHandled(call, context.checker) ||
     returnsReceiverType(call, context.checker) ||
-    !isThenable(context.checker.getTypeAtLocation(call))
+    (!isThenable(context.checker.getTypeAtLocation(call)) && !isUntypedPromiseModuleCall(call, context.checker))
   )
     return;
   if (isPrismaModelCall(call, context.checker)) {

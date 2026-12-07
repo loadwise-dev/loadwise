@@ -143,6 +143,53 @@ test('the cleanup script also stops a child started after its first inventory', 
   assert.deepEqual(markedProcessIds(marker), []);
 });
 
+// A leader that starts one marked child suspended, as MSYS2 does before it resumes a forked or spawned process, and
+// then waits. Until the child runs, Windows reports no ExecutablePath for it; if its creator dies first, it never runs.
+function suspendedChildLeader(marker: string, ready: string): string {
+  const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
+  const childCommand = `"${process.execPath}" -e "/* ${marker} */ setInterval(() => {}, 1000)"`;
+  return [
+    "$type = [AppDomain]::CurrentDomain.DefineDynamicAssembly([Reflection.AssemblyName]'Fixture', 'Run').DefineDynamicModule('Fixture').DefineType('Fixture', 'Public, Class')",
+    "$type.DefinePInvokeMethod('CreateProcessW', 'kernel32.dll', 'Public, Static, PinvokeImpl', 'Standard', [bool], [Type[]]@([string], [Text.StringBuilder], [IntPtr], [IntPtr], [bool], [UInt32], [IntPtr], [string], [byte[]], [byte[]]), 'Winapi', 'Unicode').SetImplementationFlags('PreserveSig')",
+    '$native = $type.CreateType()',
+    // STARTUPINFOW is 104 bytes on 64-bit Windows and 68 on 32-bit; its first field is its own size.
+    '$startup = New-Object byte[] $(if ([IntPtr]::Size -eq 8) { 104 } else { 68 })',
+    '[BitConverter]::GetBytes([int]$startup.Length).CopyTo($startup, 0)',
+    '$information = New-Object byte[] (4 * [IntPtr]::Size)',
+    `$command = New-Object Text.StringBuilder ${quote(childCommand)}`,
+    '$createSuspendedNoWindow = 0x08000004',
+    `if (!$native::CreateProcessW(${quote(process.execPath)}, $command, [IntPtr]::Zero, [IntPtr]::Zero, $false, $createSuspendedNoWindow, [IntPtr]::Zero, [NullString]::Value, $startup, $information)) { exit 1 }`,
+    `[IO.File]::WriteAllText(${quote(ready)}, [string][BitConverter]::ToInt32($information, 2 * [IntPtr]::Size))`,
+    'while ($true) { Start-Sleep -Seconds 1 }',
+  ].join('\n');
+}
+
+test('killOrphanedDescendants stops a child that its stopped parent never resumed', { skip }, async (context) => {
+  const marker = `loadwise-orphans-${randomUUID()}`;
+  context.after(() => stopMarked(marker));
+  const root = tempDirectory(context, 'loadwise-orphan-suspended-');
+  const ready = path.join(root, 'child');
+  const script = path.join(root, `${marker}.ps1`);
+  fs.writeFileSync(script, suspendedChildLeader(marker, ready));
+  const startedAt = new Date();
+  const leader = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', script], {
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  const exited = once(leader, 'exit');
+  const deadline = Date.now() + fixtureReadyTimeoutMs;
+  while (!fs.existsSync(ready) && Date.now() < deadline) await pause(fixturePollMs);
+  assert.ok(fs.existsSync(ready), 'The fixture leader must start its suspended child.');
+  const child = Number(fs.readFileSync(ready, 'utf8'));
+  assert.ok(leader.kill(), 'The fixture leader must still be running.');
+  await exited;
+  const endedAt = new Date();
+  assert.deepEqual(markedProcessIds(marker), [child]);
+  const cleanup = killOrphanedDescendants(Number(leader.pid), startedAt, endedAt, nodeRoot);
+  assert.equal(cleanup.status, 0, cleanup.error?.message ?? `Cleanup exited with signal ${cleanup.signal}.`);
+  assert.deepEqual(markedProcessIds(marker), []);
+});
+
 test('killOrphanedDescendants leaves a process that only shares the leader id alone', { skip }, async (context) => {
   const marker = `loadwise-orphans-${randomUUID()}`;
   context.after(() => stopMarked(marker));
@@ -187,7 +234,10 @@ test(
 test('the cleanup script only selects executables under the normalised Git root, case-insensitively', () => {
   const script = buildCleanupScript(42, new Date(0), new Date(1000), 'C:\\Program Files\\Git\\');
   assert.match(script, /\$root = 'c:\\program files\\git\\'/);
-  assert.match(script, /\$_\.ExecutablePath\.Replace\('\/', '\\'\)\.ToLowerInvariant\(\)\.StartsWith\(\$root\)/);
+  assert.match(
+    script,
+    /\(\$executable = ImagePath \$_\) -and \$executable\.Replace\('\/', '\\'\)\.ToLowerInvariant\(\)\.StartsWith\(\$root\)/,
+  );
 });
 
 test('gitRootFromExecutable maps the git launchers to the installation root and rejects unknown layouts', () => {
@@ -195,6 +245,7 @@ test('gitRootFromExecutable maps the git launchers to the installation root and 
   assert.equal(gitRootFromExecutable(`${root}\\cmd\\git.exe`), root);
   assert.equal(gitRootFromExecutable(`${root}\\bin\\git.exe`), root);
   assert.equal(gitRootFromExecutable(`${root}\\mingw64\\bin\\git.exe`), root);
+  assert.equal(gitRootFromExecutable(`${root}\\ucrt64\\bin\\git.exe`), root);
   assert.equal(gitRootFromExecutable('C:\\tools\\git.exe'), undefined);
   assert.equal(gitRootFromExecutable('C:\\bin\\git.exe'), undefined);
 });

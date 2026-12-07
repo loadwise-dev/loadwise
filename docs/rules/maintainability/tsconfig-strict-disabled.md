@@ -19,7 +19,7 @@ It also flags:
 
 Relative `extends` entries are followed up to the repository root, also when a workspace package is scanned alone. The message names only the checks that the config leaves off.
 
-Configs for tests (`tsconfig.test.json`, `tsconfig.spec.json`, files under test folders), templates, fixtures and examples are skipped. A `jsconfig.json` is not checked, because its strict flags only apply to JavaScript files when `checkJs` is on.
+Configs for tests (`tsconfig.test.json`, `tsconfig.spec.json`, files under test folders), templates, fixtures and examples are skipped. This includes configs under `sample/` or `samples/` folders and folders whose name starts with `example-`, `example_`, `sample-` or `sample_`, such as `example-apps/`. A `jsconfig.json` is not checked, because its strict flags only apply to JavaScript files when `checkJs` is on.
 
 ## How to review or fix
 

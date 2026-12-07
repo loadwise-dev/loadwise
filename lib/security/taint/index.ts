@@ -30,7 +30,7 @@ import {
 import { schemaCall, schemaShape } from './validators.js';
 import { createSummaries } from './summaries.js';
 import { createShapeFlows } from './shape-flows.js';
-import { assignmentsTo, fieldWritesTo, alwaysOverwrites } from './guards.js';
+import { assignmentsTo, conditionalAllowlistBranches, fieldWritesTo, alwaysOverwrites } from './guards.js';
 import { boundField, fieldOf, isSanitizingCall, maxLabelLength, objectField, resolveBinary } from './field-access.js';
 import type { ResolveNext } from './field-access.js';
 import { createUrlControl, isUrlConstructor } from './url-parts.js';
@@ -163,7 +163,9 @@ function createTaint(program: ProgramAdapter): TaintApi {
       return next(expression.template);
     }
     if (ts.isBinaryExpression(expression)) return resolveBinary(expression, next, first);
-    if (ts.isConditionalExpression(expression)) return first([expression.whenTrue, expression.whenFalse], next, true);
+    if (ts.isConditionalExpression(expression)) {
+      return first(conditionalAllowlistBranches(expression, checker, state.sinkKind), next, true);
+    }
     if (ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression))
       return resolveAccess(expression, next, state);
     if (ts.isIdentifier(expression)) return resolveIdentifier(expression, state);

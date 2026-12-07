@@ -420,3 +420,80 @@ test('stray-console method allowances are validated and vary with file overrides
   assert.equal(invalid.status, 2, invalid.stderr);
   assert.match(invalid.stderr, /allowedMethods.*error/);
 });
+
+test('skips helper modules only reachable from CLI or script entrypoints, while flagging server-reachable or unreferenced helpers', (context) => {
+  const backupHelper = [
+    "import fs from 'node:fs';",
+    'export async function makeJsonBackup(file: string, data: unknown) {',
+    '  await fs.promises.writeFile(file, JSON.stringify(data));',
+    "  console.log('The backup JSON was written to file', file);",
+    '}',
+    '',
+  ].join('\n');
+  const cliCallerA = [
+    "import { makeJsonBackup } from './make-json-backup';",
+    'const args = process.argv.slice(2);',
+    'void makeJsonBackup(args[0], {});',
+    '',
+  ].join('\n');
+  const cliCallerB = [
+    "import { makeJsonBackup } from './make-json-backup';",
+    'const args = process.argv.slice(2);',
+    'void makeJsonBackup(args[0], { user: true });',
+    '',
+  ].join('\n');
+
+  const cleanRoot = project(context, { name: 'api', dependencies: { express: '^4.0.0' } });
+  writeSource(cleanRoot, 'admin/remove-organization.ts', cliCallerA);
+  writeSource(cleanRoot, 'admin/remove-user-account.ts', cliCallerB);
+  assert.deepEqual(check(cleanRoot, 'admin/make-json-backup.ts', backupHelper), []);
+
+  const serverRoot = project(context, { name: 'api', dependencies: { express: '^4.0.0' } });
+  writeSource(serverRoot, 'admin/remove-organization.ts', cliCallerA);
+  writeSource(
+    serverRoot,
+    'src/routes/export.ts',
+    "import { makeJsonBackup } from '../../admin/make-json-backup';\nexport function exportData() { return makeJsonBackup('out.json', {}); }\n",
+  );
+  assert.equal(check(serverRoot, 'admin/make-json-backup.ts', backupHelper).length, 1);
+
+  const orphanRoot = project(context, { name: 'api', dependencies: { express: '^4.0.0' } });
+  assert.equal(check(orphanRoot, 'admin/make-json-backup.ts', backupHelper).length, 1);
+
+  const aliasRoot = project(context, { name: 'api', dependencies: { express: '^4.0.0' } });
+  writeSource(
+    aliasRoot,
+    'tsconfig.json',
+    JSON.stringify({ compilerOptions: { paths: { '@admin/*': ['./admin/*'] } } }),
+  );
+  writeSource(aliasRoot, 'admin/remove-organization.ts', cliCallerA);
+  writeSource(
+    aliasRoot,
+    'src/routes/export.ts',
+    "import { makeJsonBackup } from '@admin/make-json-backup';\nexport function exportData() { return makeJsonBackup('out.json', {}); }\n",
+  );
+  assert.equal(check(aliasRoot, 'admin/make-json-backup.ts', backupHelper).length, 1);
+
+  const cycleRoot = project(context, { name: 'api', dependencies: { express: '^4.0.0' } });
+  writeSource(cycleRoot, 'admin/a.ts', "import './make-json-backup';\nimport './b';\n");
+  writeSource(cycleRoot, 'admin/b.ts', "import './a';\n");
+  assert.equal(check(cycleRoot, 'admin/make-json-backup.ts', backupHelper).length, 1);
+
+  const runtimeExtensionRoot = project(context, { name: 'api', dependencies: { express: '^4.0.0' } });
+  writeSource(runtimeExtensionRoot, 'admin/remove-organization.ts', cliCallerA);
+  writeSource(
+    runtimeExtensionRoot,
+    'src/routes/export.ts',
+    "import { makeJsonBackup } from '../../admin/make-json-backup.js';\nexport function exportData() { return makeJsonBackup('out.json', {}); }\n",
+  );
+  assert.equal(check(runtimeExtensionRoot, 'admin/make-json-backup.ts', backupHelper).length, 1);
+
+  const importedCommandRoot = project(context, { name: 'api', dependencies: { express: '^4.0.0' } });
+  writeSource(
+    importedCommandRoot,
+    'src/commands/backup.handler.ts',
+    "import { makeJsonBackup } from '../../admin/make-json-backup';\nexport const handle = () => makeJsonBackup('out.json', {});\n",
+  );
+  writeSource(importedCommandRoot, 'src/app.module.ts', "import './commands/backup.handler';\n");
+  assert.equal(check(importedCommandRoot, 'admin/make-json-backup.ts', backupHelper).length, 1);
+});

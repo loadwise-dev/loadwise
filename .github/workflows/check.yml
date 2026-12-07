@@ -117,7 +117,7 @@ jobs:
           if git diff --quiet --no-renames "$base" HEAD -- package.json package-lock.json npm-shrinkwrap.json .npmrc \
             ':(top,glob)tsconfig*.json' scripts/pack-smoke.ts .github/workflows/check.yml \
             agent/ bin/ lib/ polyglot/ integrations/sublime/ integrations/zed/ schema/ examples/ \
-            docs/assets/cli-workflow.gif README.md LICENSE PERFORMANCE.md \
+            docs/assets/cli-workflow.gif ':(glob)docs/assets/cli-workflow-*.png' README.md LICENSE PERFORMANCE.md \
             ':(glob)**/.npmignore' ':(glob)**/.gitignore'; then
             echo "package-smoke=false" >> "$GITHUB_OUTPUT"
             echo "::notice::No packaging inputs changed; skipping the package smoke test."

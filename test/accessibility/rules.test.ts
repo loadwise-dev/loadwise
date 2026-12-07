@@ -490,3 +490,40 @@ test('custom button diagnostics identify missing focus and keyboard activation i
   assert.deepEqual([neither.ruleId, neither.line, neither.column], ['a11y-clickable-non-interactive', 1, 15]);
   assert.match(neither.message, /Tab stop and a keyboard activation handler/);
 });
+
+test('iframe-missing-title skips hidden noscript tracking iframes while flagging visible noscript fallback iframes', () => {
+  const source = [
+    '<!doctype html><html lang="en"><head><script>window.x = 1;</script></head><body>',
+    '<noscript><iframe src="https://example.com/ns.html" height="0" width="0" style="display: none; visibility: hidden"></iframe></noscript>',
+    '<noscript><iframe src="https://example.com/fallback"></iframe></noscript>',
+    '</body></html>',
+  ].join('\n');
+  const frames = checkTemplateFile('index.html', source).filter(({ ruleId }) => ruleId === 'a11y-iframe-missing-title');
+  assert.deepEqual(
+    frames.map(({ line }) => line),
+    [3],
+  );
+});
+
+test('the JSX analyzer skips test files while still flagging production components', () => {
+  withProgram(
+    '',
+    {
+      'apps/web/components/dialog/__tests__/EditLocationDialog.test.tsx':
+        'export const MockSelect = () => <select><option value="a">A</option></select>;',
+      'apps/web/components/dialog/EditLocationDialog.tsx':
+        'export const LocationSelect = () => <select><option value="a">A</option></select>;',
+    },
+    (program) => {
+      const testFile = program.getSourceFiles?.().find((file) => file.fileName.endsWith('EditLocationDialog.test.tsx'));
+      const prodFile = program.getSourceFiles?.().find((file) => file.fileName.endsWith('EditLocationDialog.tsx'));
+      assert.ok(testFile && prodFile);
+      assert.deepEqual(analyzeFile(program, testFile), []);
+      assert.deepEqual(
+        analyzeFile(program, prodFile).map(({ ruleId }) => ruleId),
+        ['a11y-missing-form-label'],
+      );
+    },
+    { jsx: ts.JsxEmit.Preserve },
+  );
+});

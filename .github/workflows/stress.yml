@@ -1,0 +1,143 @@
+name: stress
+
+# Tests that wait on real time pass on an idle runner and fail on a busy one, so they reached main and the merge queue
+# before anyone saw them fail. This run repeats every test shard on each OS while a busy loop holds every core, and
+# reports the tests that failed in one issue. It never runs for a pull request, push or merge group, so it cannot block
+# a merge.
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stress
+  cancel-in-progress: false
+
+jobs:
+  stress:
+    name: stress (${{ matrix.os }}, node 24, shard ${{ matrix.shard }}/4)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci ${{ runner.os == 'Linux' && '--include=optional' || '' }}
+      - run: npm run build
+      - name: Run the shard under CPU load
+        env:
+          SHARD: ${{ matrix.shard }}
+          # Each shard runs this many times; a test that fails in any of them is reported.
+          REPEATS: 2
+          # Twice the runner's usual 8 parallel suites, so suites also compete with each other.
+          TEST_CONCURRENCY: 16
+        run: |
+          # One worker thread per core spins for the whole step, as a busy shared runner would. It gets its own stdio:
+          # Node makes an inherited stdout pipe non-blocking, and the step's later writes then fail with EAGAIN.
+          node -e "const { Worker } = require('node:worker_threads');
+            for (let core = 0; core < require('node:os').availableParallelism(); core++) new Worker('for (;;);', { eval: true });" \
+            < /dev/null > /dev/null 2>&1 &
+          load=$!
+          trap 'kill "$load" 2> /dev/null || true' EXIT
+          status=0
+          exit_codes=''
+          for run in $(seq "$REPEATS"); do
+            # A file, not the step's pipe: a tested tool can also leave a shared pipe non-blocking.
+            node dist/scripts/run-tests.js --ci-shard="$SHARD/4" --test-concurrency="$TEST_CONCURRENCY" \
+              > "$RUNNER_TEMP/stress-$run.log" 2>&1 || exit_codes+=" $?"
+            cat "$RUNNER_TEMP/stress-$run.log"
+          done
+          node .github/scripts/stress-failures.mjs "$RUNNER_TEMP"/stress-*.log > "$RUNNER_TEMP/failures.md"
+          if [[ -n "$exit_codes" ]]; then
+            status=1
+            if [[ ! -s "$RUNNER_TEMP/failures.md" ]]; then
+              echo "- Shard $SHARD exited with code(s)$exit_codes without a failing test name; see the job log." \
+                > "$RUNNER_TEMP/failures.md"
+            fi
+          fi
+          exit "$status"
+      - name: Summarize failing tests
+        if: ${{ !cancelled() }}
+        env:
+          OS: ${{ matrix.os }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          touch "$RUNNER_TEMP/failures.md"
+          mkdir -p stress-failures
+          if [[ -s "$RUNNER_TEMP/failures.md" ]]; then
+            { echo "### $OS, shard $SHARD/4"; cat "$RUNNER_TEMP/failures.md"; } | tee "stress-failures/$OS-$SHARD.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No failing tests on $OS, shard $SHARD/4." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: stress-failures-${{ matrix.os }}-${{ matrix.shard }}
+          path: stress-failures/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  report:
+    name: report flaky tests
+    needs: stress
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: stress-failures-*
+          path: stress-failures
+          merge-multiple: true
+      - name: Open or update the flaky-test issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STRESS_RESULT: ${{ needs.stress.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: Flaky tests found by the stress run
+        run: |
+          shopt -s nullglob
+          reports=(stress-failures/*.md)
+          if [[ ${#reports[@]} == 0 && "$STRESS_RESULT" == success ]]; then
+            echo "No failing tests." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # A run cancelled before any shard reported says nothing about flakiness, so it opens no issue.
+          if [[ ${#reports[@]} == 0 && "$STRESS_RESULT" == cancelled ]]; then
+            echo "The run was cancelled before any shard reported failing tests." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "The [stress run]($RUN_URL) found these failing tests under CPU load."
+            echo
+            for report in "${reports[@]}"; do cat "$report"; echo; done
+            if [[ ${#reports[@]} == 0 ]]; then echo "No test names were reported; a job ended as $STRESS_RESULT."; fi
+          } > body.md
+          cat body.md >> "$GITHUB_STEP_SUMMARY"
+          issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+            --jq "map(select(.title == \"$TITLE\")) | first | .number // empty")
+          if [[ -n "$issue" ]]; then
+            gh issue comment "$issue" --body-file body.md
+          else
+            gh issue create --title "$TITLE" --body-file body.md
+          fi

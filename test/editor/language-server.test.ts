@@ -173,7 +173,9 @@ function codes(diagnostics: readonly unknown[] | undefined): unknown[] {
   return (diagnostics ?? []).map((diagnostic) => record(diagnostic).code);
 }
 
-// Bounds one full real-CLI scan, so a server that never finishes still fails the test.
+// Bounds one full scan, so a server that never finishes still fails the test. A scan starts one
+// checker process after another, which can outlast the usual polling window on a loaded runner even
+// with the fake CLI.
 const rescanTimeoutMs = 120_000;
 
 test('the editor publishes project rule diagnostics and refreshes after a pack edit', async (context) => {
@@ -265,18 +267,26 @@ test('a parent policy edit rescans a nested workspace with its default checkers'
       ),
     'the exact parent policy watcher',
   );
-  const editParent = async (level: string, what: string) => {
-    // Finish the current scan first, so a maint run that read the old policy cannot report after the edit.
+  // A scan can still start between the idle check and the edit, for example the catch-up scan after
+  // the parent watcher is acknowledged, and its maint run may have read the old policy. So each step
+  // waits for a rescan that shows the new policy rather than asserting on the first one after the edit.
+  const editParent = async (level: string, showsPolicy: () => boolean, what: string) => {
     await until(scanIdle, 'the running scan to finish', rescanTimeoutMs);
     const editedAt = client.notifications.length;
     fs.writeFileSync(parent, policy(level));
     client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: pathToFileURL(parent).href, type: 2 }] });
-    await until(() => rescannedAfter(editedAt), what, rescanTimeoutMs);
+    await until(() => rescannedAfter(editedAt) && showsPolicy(), what, rescanTimeoutMs);
   };
-  await editParent('off', 'the rescan after turning the rule off');
-  assert.equal(client.diagnostics.get(file)?.length, 0, 'the diagnostic clears after editing the parent');
-  await editParent('warn', 'the rescan after turning the rule back on');
-  assert.ok(codes(client.diagnostics.get(file)).includes(ruleId), 'the default maint diagnostic returns');
+  await editParent(
+    'off',
+    () => client.diagnostics.get(file)?.length === 0,
+    'the diagnostic to clear after editing the parent',
+  );
+  await editParent(
+    'warn',
+    () => codes(client.diagnostics.get(file)).includes(ruleId),
+    'the default maint diagnostic to return',
+  );
 });
 
 function startLine(value: unknown): unknown {
@@ -791,9 +801,11 @@ test('dismissing persists to .loadwise/dismissed.json, hides the diagnostic, and
   await until(() => client.diagnostics.get(uri)?.length === 4, 'restore all');
 });
 
+// Six real-CLI folder scans run one after another here, and under the stress workflow's load a
+// passing run took 116 s, so the whole test gets the sum of its four 60 s steps.
 test(
   'explicit rescan reloads external dismissals and rule settings in clients without file watchers',
-  { timeout: 120_000 },
+  { timeout: 240_000 },
   async (context) => {
     const base = temporaryBase();
     const source = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -844,8 +856,8 @@ test('showDismissed pages beyond ten entries so any individual dismissal can be 
     lineText: `line-${i + 1}`,
   }));
   fs.writeFileSync(stored, JSON.stringify(eleven));
+  // The server reloads dismissals while handling this notification, before it reads the command below.
   client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: pathToFileURL(stored).href, type: 2 }] });
-  await new Promise((r) => setTimeout(r, 100));
 
   let page = 0;
   const seenActions: unknown[][] = [];
@@ -1175,6 +1187,21 @@ function runLog(workspace: Workspace): string {
 
 const finding = (file: string, ruleId: string, line = 1) => ({ file, line, column: 1, ruleId, message: 'Found.' });
 
+// Reusing polyglot reports needs the selection probe to finish, so tests that prove reuse lengthen
+// its deadline instead of depending on runner I/O latency. The stalled-probe test keeps the
+// production deadline and covers the fallback behavior.
+function polyglotProbeDeadline(workspace: Workspace): string[] {
+  const probeDeadline = path.join(workspace.base, 'polyglot-probe-deadline.cjs');
+  fs.writeFileSync(
+    probeDeadline,
+    `const timeout = AbortSignal.timeout;
+const productionProbeMs = 600;
+const fixtureProbeMs = 5_000;
+AbortSignal.timeout = (delay) => timeout(delay === productionProbeMs ? fixtureProbeMs : delay);`,
+  );
+  return ['--require', probeDeadline];
+}
+
 test('edits known to affect only existing JS or TS files keep completed polyglot findings', async (context) => {
   const workspace = createWorkspace(temporaryBase(), 'mixed', {
     'tsconfig.json': '{}',
@@ -1186,28 +1213,18 @@ test('edits known to affect only existing JS or TS files keep completed polyglot
   const pythonRule = 'python-copy-growing-list';
   writeReport(workspace, 'perf-polyglot.json', [finding('queue.py', pythonRule)]);
   writeReport(workspace, 'watch.json', [finding('orders.ts', 'array-repeated-find')]);
-  // Exercise successful cache verification independently of runner I/O latency. The stalled-probe
-  // test below keeps the production deadline and covers the fallback behavior.
-  const probeDeadline = path.join(workspace.base, 'polyglot-probe-deadline.cjs');
-  fs.writeFileSync(
-    probeDeadline,
-    `const timeout = AbortSignal.timeout;
-const productionProbeMs = 600;
-const fixtureProbeMs = 5_000;
-AbortSignal.timeout = (delay) => timeout(delay === productionProbeMs ? fixtureProbeMs : delay);`,
-  );
-  const client = await startServer(context, workspace, { nodeArgs: ['--require', probeDeadline] });
+  const client = await startServer(context, workspace, { nodeArgs: polyglotProbeDeadline(workspace) });
   const finishes = () =>
     client.notifications.filter(({ method, params }) => method === '$/progress' && /"end"/.test(JSON.stringify(params)))
       .length;
   const polyglotStarts = () => [...runLog(workspace).matchAll(/^(perf|rel|sec) polyglot /gm)].length;
-  await until(() => finishes() > 0 && polyglotStarts() === 3, 'the initial mixed scan to complete');
+  await until(() => finishes() > 0 && polyglotStarts() === 3, 'the initial mixed scan to complete', rescanTimeoutMs);
   assert.deepEqual(codes(client.diagnostics.get(pythonUri)), [pythonRule]);
 
   const beforeSourceEdit = finishes();
   fs.appendFileSync(path.join(workspace.root, 'orders.ts'), '\n// TypeScript edit\n');
   client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: ordersUri, type: 2 }] });
-  await until(() => finishes() > beforeSourceEdit, 'the TypeScript-only rescan to complete');
+  await until(() => finishes() > beforeSourceEdit, 'the TypeScript-only rescan to complete', rescanTimeoutMs);
   assert.equal(polyglotStarts(), 3);
   assert.deepEqual(codes(client.diagnostics.get(pythonUri)), [pythonRule]);
 
@@ -1224,7 +1241,7 @@ AbortSignal.timeout = (delay) => timeout(delay === productionProbeMs ? fixturePr
     contentChanges: [{ text: savedText }],
   });
   client.notify('textDocument/didSave', { textDocument: { uri: ordersUri } });
-  await until(() => finishes() > beforeSave, 'the TypeScript-only save to complete');
+  await until(() => finishes() > beforeSave, 'the TypeScript-only save to complete', rescanTimeoutMs);
   assert.equal(polyglotStarts(), 3);
   assert.deepEqual(codes(client.diagnostics.get(pythonUri)), [pythonRule]);
 
@@ -1240,12 +1257,13 @@ AbortSignal.timeout = (delay) => timeout(delay === productionProbeMs ? fixturePr
   await until(
     () => finishes() > beforePython && polyglotStarts() === 6 && client.diagnostics.get(pythonUri)?.length === 0,
     'the Python refresh and its selection baseline',
+    rescanTimeoutMs,
   );
 
   const afterPython = finishes();
   fs.appendFileSync(path.join(workspace.root, 'orders.ts'), '\n// TypeScript edit after Python\n');
   client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: ordersUri, type: 2 }] });
-  await until(() => finishes() > afterPython, 'the TypeScript-only rescan after Python');
+  await until(() => finishes() > afterPython, 'the TypeScript-only rescan after Python', rescanTimeoutMs);
   assert.equal(polyglotStarts(), 6);
 });
 
@@ -1264,12 +1282,16 @@ test('incomplete standalone polyglot scans retry after TypeScript-only edits', a
   const pythonUri = fileUri(workspace, 'queue.py');
   const pythonRule = 'python-copy-growing-list';
   writeReport(workspace, 'perf-polyglot.json', [finding('queue.py', pythonRule)]);
-  const client = await startServer(context, workspace);
+  const client = await startServer(context, workspace, { nodeArgs: polyglotProbeDeadline(workspace) });
   const finishes = () =>
     client.notifications.filter(({ method, params }) => method === '$/progress' && /"end"/.test(JSON.stringify(params)))
       .length;
   const polyglotRuns = () => [...runLog(workspace).matchAll(/^(perf|rel|sec) polyglot /gm)].map((match) => match[1]);
-  await until(() => finishes() > 0 && polyglotRuns().length === 3, 'the initial partial polyglot scan');
+  await until(
+    () => finishes() > 0 && polyglotRuns().length === 3,
+    'the initial partial polyglot scan',
+    rescanTimeoutMs,
+  );
   assert.deepEqual(codes(client.diagnostics.get(pythonUri)), [pythonRule]);
 
   fs.unlinkSync(partial);
@@ -1277,7 +1299,7 @@ test('incomplete standalone polyglot scans retry after TypeScript-only edits', a
   const beforeEdit = finishes();
   fs.appendFileSync(path.join(workspace.root, 'orders.ts'), '\n// TypeScript edit\n');
   client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, 'orders.ts'), type: 2 }] });
-  await until(() => finishes() > beforeEdit, 'the scan retry');
+  await until(() => finishes() > beforeEdit, 'the scan retry', rescanTimeoutMs);
   assert.deepEqual(polyglotRuns().slice(3), ['perf']);
   assert.equal(client.diagnostics.get(pythonUri)?.length, 0);
 });
@@ -1297,7 +1319,7 @@ test('a TS-only edit refreshes polyglot findings after an unobserved ignore chan
     client.notifications.filter(({ method, params }) => method === '$/progress' && /"end"/.test(JSON.stringify(params)))
       .length;
   const polyglotStarts = () => [...runLog(workspace).matchAll(/^(perf|rel|sec) polyglot /gm)].length;
-  await until(() => finishes() > 0 && polyglotStarts() === 3, 'the initial polyglot scan');
+  await until(() => finishes() > 0 && polyglotStarts() === 3, 'the initial polyglot scan', rescanTimeoutMs);
   assert.deepEqual(codes(client.diagnostics.get(pythonUri)), [pythonRule]);
 
   const beforeEdit = finishes();
@@ -1308,7 +1330,7 @@ test('a TS-only edit refreshes polyglot findings after an unobserved ignore chan
   writeReport(workspace, 'perf-polyglot.json', []);
   fs.appendFileSync(path.join(workspace.root, 'orders.ts'), '\n// TypeScript edit\n');
   client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, 'orders.ts'), type: 2 }] });
-  await until(() => finishes() > beforeEdit, 'the TS-only rescan');
+  await until(() => finishes() > beforeEdit, 'the TS-only rescan', rescanTimeoutMs);
   assert.equal(polyglotStarts(), 6);
   assert.equal(client.diagnostics.get(pythonUri)?.length, 0);
 
@@ -1318,7 +1340,7 @@ test('a TS-only edit refreshes polyglot findings after an unobserved ignore chan
   client.notify('workspace/didChangeWatchedFiles', {
     changes: [{ uri: fileUri(workspace, 'jobs/.gitignore'), type: 2 }],
   });
-  await until(() => finishes() > beforeWatcher, 'the watched ignore refresh');
+  await until(() => finishes() > beforeWatcher, 'the watched ignore refresh', rescanTimeoutMs);
   assert.equal(polyglotStarts(), 9);
   assert.deepEqual(codes(client.diagnostics.get(pythonUri)), [pythonRule]);
 
@@ -1326,7 +1348,11 @@ test('a TS-only edit refreshes polyglot findings after an unobserved ignore chan
   fs.writeFileSync(ignore, 'queue.py\n');
   writeReport(workspace, 'perf-polyglot.json', []);
   client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, 'orders.ts'), type: 2 }] });
-  await until(() => finishes() > beforeRevertedPolicy, 'the scan after the ignore configuration reverted');
+  await until(
+    () => finishes() > beforeRevertedPolicy,
+    'the scan after the ignore configuration reverted',
+    rescanTimeoutMs,
+  );
   assert.equal(polyglotStarts(), 12);
   assert.equal(client.diagnostics.get(pythonUri)?.length, 0);
 });
@@ -1353,11 +1379,11 @@ test('polyglot reports are not reused after a policy changes and reverts inside 
     client.notifications.filter(({ method, params }) => method === '$/progress' && /"end"/.test(JSON.stringify(params)))
       .length;
   const polyglotStarts = () => [...runLog(workspace).matchAll(/^(perf|rel|sec) polyglot /gm)].length;
-  await until(() => finishes() > 0 && polyglotStarts() === 3, 'the first polyglot scan');
+  await until(() => finishes() > 0 && polyglotStarts() === 3, 'the first polyglot scan', rescanTimeoutMs);
   const beforeEdit = finishes();
   fs.appendFileSync(path.join(workspace.root, 'orders.ts'), '\n// TypeScript edit\n');
   client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, 'orders.ts'), type: 2 }] });
-  await until(() => finishes() > beforeEdit, 'the TypeScript rescan after the policy reverted');
+  await until(() => finishes() > beforeEdit, 'the TypeScript rescan after the policy reverted', rescanTimeoutMs);
   assert.equal(polyglotStarts(), 6);
 });
 
@@ -1947,7 +1973,8 @@ test('palette commands reach initial folders before watcher registration returns
       ),
     );
     await client.request('workspace/executeCommand', { command: 'loadwise.scan', arguments: [] });
-    assert.match(runLog(workspace), /--watch/);
+    // The scan returns once the watcher is spawned; the child logs its run only after Node boots.
+    await until(() => /--watch/.test(runLog(workspace)), 'the watcher to start', 5_000);
   } finally {
     registration.resolve(null);
   }

@@ -168,6 +168,8 @@ const prose = (text: string): string =>
   scanFences(text.replace(FRONTMATTER_PATTERN, ''))
     .outside.replaceAll(/`[^`\n]*`/g, '')
     .replaceAll(/\{\/\*[\s\S]*?\*\/\}/g, '')
+    .replaceAll(/^import \{ StepViewer \} from '\/snippets\/step-viewer\.jsx';$/gm, '')
+    .replaceAll(/<StepViewer\s[\s\S]*?\/>/g, '')
     .replaceAll(/\\[<{}]/g, '');
 
 test('every site page has frontmatter with a title and a description and closes its code fences', () => {

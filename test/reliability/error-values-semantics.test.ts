@@ -658,3 +658,75 @@ test('throw-non-error distinguishes the global undefined from a local binding', 
   assert.deepEqual(errorRules(global), ['throw-non-error']);
   assert.deepEqual(errorRules(global, false), ['throw-non-error']);
 });
+
+test('error-logged-without-stack recognises non-zero process.exitCode assignments', () => {
+  const clean = [
+    'try { work(); } catch (err) { console.error(err.message); process.exitCode = 1; }',
+    "try { work(); } catch (err) { console.error(err.message); process['exitCode'] = 1; }",
+  ];
+  for (const source of clean) {
+    assert.deepEqual(errorRules(source), [], source);
+    assert.deepEqual(errorRules(source, false), [], source);
+  }
+  const imported = `import proc from 'node:process';
+try { work(); } catch (err) { console.error(err.message); proc.exitCode = 1; }`;
+  assert.deepEqual(errorRules(imported), []);
+  for (const cleared of ['0', '0x0', '0_0', '-0', 'undefined', 'void 0', 'null', 'code', '1; process.exitCode = 0']) {
+    assert.deepEqual(
+      errorRules(`try { work(); } catch (err) { console.error(err.message); process.exitCode = ${cleared}; }`),
+      logged,
+      cleared,
+    );
+  }
+  for (const exit of [
+    'process.exitCode ||= 1;',
+    'process.exitCode = 1; process.exitCode ||= 0;',
+    '(process.exitCode = 1);',
+    'process.exitCode = 1; if (process.exitCode === 1) work();',
+  ]) {
+    assert.deepEqual(errorRules(`try { work(); } catch (err) { console.error(err.message); ${exit} }`), [], exit);
+  }
+  for (const exit of [
+    'if (retry) process.exitCode = 1;',
+    'process.exitCode = 1; if (retry) process.exitCode = 0;',
+    'process.exitCode = 1; process.exitCode &&= 0;',
+    'process.exitCode = 1; process.exitCode--;',
+  ]) {
+    assert.deepEqual(errorRules(`try { work(); } catch (err) { console.error(err.message); ${exit} }`), logged, exit);
+  }
+  assert.deepEqual(
+    errorRules('try { work(); } catch (err) { console.error(err.message); worker.exitCode = 1; }'),
+    logged,
+  );
+  const local = `export function handle(process: { exitCode: number }) {
+  try { work(); } catch (err) { console.error(err.message); process.exitCode = 1; }
+}`;
+  assert.deepEqual(errorRules(local), logged);
+});
+
+test('throw-non-error accepts cloned error objects that preserve stack', () => {
+  const prefix = 'declare const error: Error;';
+  assert.deepEqual(errorRules(`${prefix}\nthrow { ...error, stack: error.stack };`), []);
+  assert.deepEqual(errorRules(`${prefix}\nthrow { ...error, stack: error.stack, ...{ marker: true } };`), []);
+  // An alias may come from another binding or an earlier value, so only an in-place read counts.
+  assert.deepEqual(errorRules(`${prefix}\nconst stack = error.stack;\nthrow { ...error, stack };`), [
+    'throw-non-error',
+  ]);
+  assert.deepEqual(errorRules(`${prefix}\nthrow { ...error, stack: '' };`), ['throw-non-error']);
+  assert.deepEqual(errorRules(`${prefix}\ndeclare const other: Error;\nthrow { ...error, stack: other.stack };`), [
+    'throw-non-error',
+  ]);
+  assert.deepEqual(errorRules(`${prefix}\nthrow { ...error };`), ['throw-non-error']);
+  assert.deepEqual(errorRules(`${prefix}\nthrow { message: error.message };`), ['throw-non-error']);
+  assert.deepEqual(errorRules(`${prefix}\nthrow { ...error, stack: undefined };`), ['throw-non-error']);
+  const overwritten = [
+    `${prefix}\nthrow { ...error, stack: error.stack, stack: '' };`,
+    `${prefix}\ndeclare const extra: object;\nthrow { ...error, stack: error.stack, ...extra };`,
+    'declare function make(): Error;\nthrow { ...make(), stack: make().stack };',
+    'declare const record: { message: string };\nthrow { ...record, stack: (record as any).stack };',
+    `declare const maybe: Error | undefined;\nthrow { ...maybe, stack: maybe?.stack };`,
+    `${prefix}\nthrow { ...error, stack: error.stack, get stack() { return ''; } };`,
+    `${prefix}\ndeclare const key: string;\nthrow { ...error, stack: error.stack, [key]: '' };`,
+  ];
+  for (const source of overwritten) assert.deepEqual(errorRules(source), ['throw-non-error'], source);
+});

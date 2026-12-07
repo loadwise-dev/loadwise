@@ -10,13 +10,24 @@ import { planThrownString, throwStringPlan } from './throw-string-plan.js';
 import type { ThrowStringFinding } from './throw-string-plan.js';
 import {
   isUnshadowedGlobal,
+  outermostExpression,
   resolveImportedBinding,
   staticMemberName,
   staticPropertyName,
   symbolOf,
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
-import type { Block, CatchClause, Expression, Identifier, Node, SourceFile, ThrowStatement } from 'typescript';
+import type {
+  Block,
+  CatchClause,
+  Expression,
+  Identifier,
+  Node,
+  ObjectLiteralElementLike,
+  ObjectLiteralExpression,
+  SourceFile,
+  ThrowStatement,
+} from 'typescript';
 import type { CheckerAdapter, Finding, ProgramAdapter } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
 import { isGlobalNamed } from '../shared/analysis/ast-helpers.js';
@@ -148,13 +159,66 @@ function checkRethrowWithoutCause(
   return finding;
 }
 
+// `{ ...error, stack: error.stack }` keeps the trace only when the final `stack` reads, in place,
+// the stack of a spread value. Spread sources must be plain references, so equal text in the same
+// literal names the same binding, and with a checker their type must declare `stack`.
+function preservesStackOnClonedObject(node: ObjectLiteralExpression, checker: CheckerAdapter | undefined): boolean {
+  const spreadSources = new Set<string>();
+  for (const property of node.properties) {
+    if (!ts.isSpreadAssignment(property)) continue;
+    const source = unwrapExpression(property.expression);
+    if (isPlainReference(source) && declaresStack(source, checker)) spreadSources.add(source.getText());
+  }
+  let preserved = false;
+  for (const property of node.properties) {
+    if (ts.isPropertyAssignment(property) && staticPropertyName(property.name) === 'stack')
+      preserved = isSpreadStackRead(unwrapExpression(property.initializer), spreadSources);
+    else if (mayDefineStack(property)) preserved = false;
+  }
+  return preserved;
+}
+
+// Spreads, accessors, methods and unresolved computed keys can all replace a copied `stack`; a
+// spread object literal cannot when none of its own properties can.
+function mayDefineStack(property: ObjectLiteralElementLike): boolean {
+  if (ts.isSpreadAssignment(property)) {
+    const source = unwrapExpression(property.expression);
+    return !ts.isObjectLiteralExpression(source) || source.properties.some(mayDefineStack);
+  }
+  const name = staticPropertyName(property.name);
+  return name === undefined || name === 'stack';
+}
+
+function isPlainReference(expression: Expression): boolean {
+  if (ts.isIdentifier(expression) || expression.kind === ts.SyntaxKind.ThisKeyword) return true;
+  return (
+    ts.isPropertyAccessExpression(expression) &&
+    !expression.questionDotToken &&
+    isPlainReference(unwrapExpression(expression.expression))
+  );
+}
+
+function declaresStack(source: Expression, checker: CheckerAdapter | undefined): boolean {
+  return !checker || checker.getPropertyOfType(checker.getTypeAtLocation(source), 'stack') !== undefined;
+}
+
+function isSpreadStackRead(value: Expression, spreadSources: Set<string>): boolean {
+  return (
+    (ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value)) &&
+    !value.questionDotToken &&
+    staticMemberName(value) === 'stack' &&
+    spreadSources.has(unwrapExpression(value.expression).getText())
+  );
+}
+
 function nonErrorValueKind(expression: Expression, checker: CheckerAdapter | undefined): string | undefined {
   const value = unwrapExpression(expression);
   if (ts.isStringLiteralLike(value) || ts.isTemplateExpression(value)) return 'a string';
   if (ts.isNumericLiteral(value) || ts.isBigIntLiteral(value)) return 'a number';
   if (ts.isPrefixUnaryExpression(value) && nonErrorValueKind(value.operand, checker) === 'a number') return 'a number';
   if (ts.isIdentifier(value) && isGlobalNamed(value, 'undefined', checker)) return 'undefined';
-  if (ts.isObjectLiteralExpression(value)) return 'an object literal';
+  if (ts.isObjectLiteralExpression(value))
+    return preservesStackOnClonedObject(value, checker) ? undefined : 'an object literal';
   if (ts.isArrayLiteralExpression(value)) return 'an array';
   if (value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword) return 'a boolean';
   if (value.kind === ts.SyntaxKind.NullKeyword) return 'null';
@@ -281,12 +345,63 @@ function isProcessExit(node: Node, checker: CheckerAdapter | undefined): boolean
   );
 }
 
+function isNonZeroLiteral(expression: Expression): boolean {
+  let value = unwrapExpression(expression);
+  if (
+    ts.isPrefixUnaryExpression(value) &&
+    (value.operator === ts.SyntaxKind.MinusToken || value.operator === ts.SyntaxKind.PlusToken)
+  )
+    value = unwrapExpression(value.operand);
+  return ts.isNumericLiteral(value) && Number(value.text.replaceAll('_', '')) !== 0;
+}
+
+// Whether the catch leaves a non-zero `process.exitCode`, following assignments in source order.
+// Only a literal non-zero code assigned by a statement of the block itself sets a failure; an
+// assignment on a conditional path may not run, so it can only clear one.
+function nextExitCodeFailure(
+  node: Node,
+  block: Block,
+  failure: boolean,
+  checker: CheckerAdapter | undefined,
+): boolean | undefined {
+  if (
+    !(ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) ||
+    staticMemberName(node) !== 'exitCode' ||
+    !isProcess(unwrapExpression(node.expression), checker)
+  ) {
+    return;
+  }
+  const target = outermostExpression(node);
+  if (!ts.isAssignmentTarget(target)) return;
+  // `++`, `--`, destructuring and other writes leave an unknown code.
+  const assignment = target.parent;
+  if (!ts.isBinaryExpression(assignment)) return false;
+  const statement = outermostExpression(assignment).parent;
+  const unconditional = ts.isExpressionStatement(statement) && statement.parent === block;
+  const sets = unconditional && isNonZeroLiteral(assignment.right);
+  switch (assignment.operatorToken.kind) {
+    case ts.SyntaxKind.EqualsToken:
+      return sets;
+    // `||=` and `??=` never replace a non-zero code; `&&=` replaces only a non-zero one.
+    case ts.SyntaxKind.BarBarEqualsToken:
+      return failure || sets;
+    case ts.SyntaxKind.QuestionQuestionEqualsToken:
+      return failure;
+    case ts.SyntaxKind.AmpersandAmpersandEqualsToken:
+      return failure && sets;
+    default:
+      return false;
+  }
+}
+
 function exitsOrThrows(block: Block, checker: CheckerAdapter | undefined): boolean {
   let exits = false;
+  let exitCodeFailure = false;
   ownNodes(block, (node: Node) => {
     if (ts.isThrowStatement(node) || isProcessExit(node, checker)) exits = true;
+    exitCodeFailure = nextExitCodeFailure(node, block, exitCodeFailure, checker) ?? exitCodeFailure;
   });
-  return exits;
+  return exits || exitCodeFailure;
 }
 
 // A nested catch that reuses the name declares its own binding, so its references are not the outer error.

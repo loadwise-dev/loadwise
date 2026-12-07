@@ -3,9 +3,38 @@ title: "Loadwise"
 description: "One CLI that checks a TypeScript or JavaScript project for performance, reliability, maintainability, security and accessibility problems before it ships."
 ---
 
+import { StepViewer } from '/snippets/step-viewer.jsx';
+
 **[npm package](https://www.npmjs.com/package/loadwise)** · **[Sponsor](https://github.com/sponsors/IbrahimHafez1)**
 
-Loadwise checks a TypeScript or JavaScript project before it ships. Its deepest coverage is backend and database code, and it also checks React, Next.js, Vue and Angular frontends. One CLI runs five checkers:
+Loadwise checks a TypeScript or JavaScript project before it ships. Its deepest coverage is backend and database code, and it also checks React, Next.js, Vue and Angular frontends.
+
+<StepViewer
+  steps={[
+    {
+      image: "/assets/cli-workflow-1-check.png",
+      title: "check a project",
+      alt: "loadwise check --only perf,rel reports one performance finding, array-repeated-membership in products.ts, and zero reliability findings",
+    },
+    {
+      image: "/assets/cli-workflow-2-preview.png",
+      title: "preview the fix",
+      alt: "loadwise fix --only perf previews replacing allowed.includes with a Set lookup",
+    },
+    {
+      image: "/assets/cli-workflow-3-apply.png",
+      title: "apply it and check again",
+      alt: "loadwise fix --apply --only perf applies the fix, and the next check reports zero findings",
+    },
+    {
+      image: "/assets/cli-workflow-4-html-report.png",
+      title: "save a long scan as HTML",
+      alt: "loadwise check --format html saves 24 findings from a larger scan to an HTML report",
+    },
+  ]}
+/>
+
+One CLI runs five checkers:
 
 - **Performance** (`loadwise perf`): repeated database work, ORM and query integrity, blocking calls, collection complexity, React, Vue and Angular rendering and cleanup work, schema-aware indexes, OpenTelemetry traces, executed query plans and an optional read-only database inspection.
 - **Reliability** (`loadwise rel`): unhandled rejections and swallowed errors, races and transaction-client escapes, missing timeouts and idempotency keys, React effect and state bugs, migration safety and breaking API changes.

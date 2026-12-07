@@ -30,10 +30,11 @@ import {
 import { isGeneratedPrismaFile } from '../orm/prisma.js';
 import { packageOf, resolvedSymbol } from '../schema/ts-helpers.js';
 import { relativeToWorkingDirectory } from '../../shared/system/posix-path.js';
-import { declaredTypeormOwner } from '../orm/orm-queries.js';
+import { declaredMikroOrmOwner, declaredTypeormOwner } from '../orm/orm-owners.js';
 import { stableModelBinding } from '../models/index.js';
 import {
   executingTagPackages,
+  mikroOrmOperations,
   prismaRawTags,
   transactionMethods,
   typeormOperations,
@@ -170,6 +171,26 @@ function operationAt(file: SourceFile, node: Node, family: string, label: string
   return { family, label, file: file.fileName, line: line + 1, column: character + 1 };
 }
 
+// The client family of a call that resolves to a declaration outside the project.
+function resolvedTargetFamily(
+  method: string,
+  target: Node,
+  access: PropertyAccessExpression,
+  checker: CheckerAdapter,
+): string | undefined {
+  const family = operationFamily(method, target);
+  if (family) return family;
+  // A property typed by a function alias, such as Payload's `findOne: FindOne`, resolves to the
+  // alias; the property itself names the owning type. Methods already resolve to themselves.
+  if (!ts.isMethodSignature(target) && !ts.isMethodDeclaration(target)) {
+    const member = checker.getSymbolAtLocation(access.name)?.declarations?.[0];
+    const memberFamily = member && member !== target ? operationFamily(method, member) : undefined;
+    if (memberFamily) return memberFamily;
+  }
+  // A source-only MikroORM stub can declare the method without naming a recognized package.
+  if (mikroOrmOperations.has(method) && declaredMikroOrmOwner(access.expression, checker)) return 'mikro-orm';
+}
+
 interface MemberCallSite {
   readonly summary: BodySummary;
   readonly file: SourceFile;
@@ -192,7 +213,7 @@ function summarizeMemberCall({ summary, file, node, access, chained, checker }: 
     return;
   }
   if (target) {
-    const targetFamily = chained.has(node) ? undefined : operationFamily(method, target);
+    const targetFamily = chained.has(node) ? undefined : resolvedTargetFamily(method, target, access, checker);
     if (!targetFamily) return;
     markInnerQueryCalls(access, chained);
     summary.operations.push(operationAt(file, access.name, targetFamily, operationLabel));
@@ -203,7 +224,9 @@ function summarizeMemberCall({ summary, file, node, access, chained, checker }: 
     ? 'prisma'
     : typeormOperations.has(method) && declaredTypeormOwner(access.expression, checker)
       ? 'typeorm'
-      : undefined;
+      : mikroOrmOperations.has(method) && declaredMikroOrmOwner(access.expression, checker)
+        ? 'mikro-orm'
+        : undefined;
   if (!sourceFamily) {
     if (provenSourceSequelizeScopeRead(node, access, checker))
       summary.scopedReads.push(operationAt(file, access.name, 'sequelize', operationLabel));

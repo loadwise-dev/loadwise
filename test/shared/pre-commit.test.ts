@@ -409,7 +409,8 @@ async function holdIndexWithoutDeleteShare(
     'try {',
     '  if ($env:WAIT_PATH) {',
     '    $deadline = [DateTime]::UtcNow.AddSeconds(20)',
-    '    while (-not (Test-Path $env:WAIT_PATH) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 10 }',
+    // The hook creates its lock empty and fills it just before the rename, so wait for content to hold across the rename.
+    '    while (-not ((Test-Path $env:WAIT_PATH) -and (Get-Item $env:WAIT_PATH).Length -gt 0) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 10 }',
     '  }',
     '  Start-Sleep -Milliseconds ([int]$env:HOLD_MS)',
     '} finally { $stream.Dispose() }',
@@ -452,7 +453,7 @@ test(
 
     fs.writeFileSync(path.join(root, file), unformatted);
     git(root, 'add', '--', file);
-    const waitShort = await holdIndexWithoutDeleteShare(indexPath, 80, indexPath + '.lock');
+    const waitShort = await holdIndexWithoutDeleteShare(indexPath, 1000, indexPath + '.lock');
     const recovered = spawnSync(process.execPath, [path.join(hookDirectory, 'pre-commit.mjs')], {
       cwd: root,
       encoding: 'utf8',

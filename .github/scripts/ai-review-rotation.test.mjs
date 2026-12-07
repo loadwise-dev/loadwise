@@ -26,16 +26,17 @@ const emptyEvidence = () => ({ issueComments: [], reviews: [], checkRuns: [] });
 const botComment = (login, body, at) => ({ user: { login }, body, created_at: at, updated_at: at });
 const isoAfter = (milliseconds) => new Date(START + milliseconds).toISOString();
 
-test('the reviewer list is ordered and Greptile is disabled', () => {
+test('the reviewer list is ordered and Qodo and Greptile are disabled', () => {
   assert.deepEqual(ids(REVIEWERS), ['coderabbit', 'qodo', 'cubic', 'sourcery', 'greptile']);
+  assert.equal(REVIEWERS.find((reviewer) => reviewer.id === 'qodo').enabled, false);
   assert.equal(REVIEWERS.find((reviewer) => reviewer.id === 'greptile').enabled, false);
-  assert.deepEqual(ids(enabledReviewers()), ['coderabbit', 'qodo', 'cubic', 'sourcery']);
+  assert.deepEqual(ids(enabledReviewers()), ['coderabbit', 'cubic', 'sourcery']);
 });
 
 test('the first reviewer rotates with the PR number over the enabled reviewers', () => {
-  assert.deepEqual(ids(rotationOrder(1200)), ['coderabbit', 'qodo', 'cubic', 'sourcery']);
-  assert.deepEqual(ids(rotationOrder(1201)), ['qodo', 'cubic', 'sourcery', 'coderabbit']);
-  assert.deepEqual(ids(rotationOrder(1203)), ['sourcery', 'coderabbit', 'qodo', 'cubic']);
+  assert.deepEqual(ids(rotationOrder(1200)), ['coderabbit', 'cubic', 'sourcery']);
+  assert.deepEqual(ids(rotationOrder(1201)), ['cubic', 'sourcery', 'coderabbit']);
+  assert.deepEqual(ids(rotationOrder(1202)), ['sourcery', 'coderabbit', 'cubic']);
   const withGreptile = REVIEWERS.map((reviewer) => ({ ...reviewer, enabled: true }));
   assert.deepEqual(ids(rotationOrder(1202, withGreptile)), ['cubic', 'sourcery', 'greptile', 'coderabbit', 'qodo']);
   assert.deepEqual(rotationOrder(5, []), []);
@@ -43,14 +44,14 @@ test('the first reviewer rotates with the PR number over the enabled reviewers',
 
 test('fallback walks the rotation, wraps around and ends after every reviewer was asked', () => {
   const asked = [];
-  for (let step = 0; step < 4; step += 1) {
+  for (let step = 0; step < 3; step += 1) {
     const next = nextReviewer(
       1202,
       asked.map((id) => ({ id })),
     );
     asked.push(next.id);
   }
-  assert.deepEqual(asked, ['cubic', 'sourcery', 'coderabbit', 'qodo']);
+  assert.deepEqual(asked, ['sourcery', 'coderabbit', 'cubic']);
   assert.equal(
     nextReviewer(
       1202,
@@ -67,9 +68,20 @@ test('drafts, closed pull requests and bot authors are not eligible', () => {
   assert.equal(isEligible({ ...pull, state: 'closed' }), false);
   assert.equal(isEligible({ ...pull, user: { login: 'dependabot[bot]', type: 'Bot' } }), false);
   assert.equal(isEligible({ ...pull, user: { login: 'some-app[bot]', type: 'User' } }), false);
+  assert.equal(isEligible({ ...pull, user: { login: 'renovate[bot]', type: 'Bot' } }), false);
+});
+
+test('pull requests from an allowlisted bot author are eligible', () => {
+  const pull = { state: 'open', draft: false, user: { login: 'mintlify[bot]', type: 'Bot' } };
+  assert.equal(isEligible(pull), true);
+  assert.equal(isEligible({ ...pull, draft: true }), false);
 });
 
 const reviewer = (id) => REVIEWERS.find((candidate) => candidate.id === id);
+// The rotation scenarios were written for four reviewers; Qodo stays in them so they keep covering its comment-based review.
+const SCENARIO_REVIEWERS = REVIEWERS.map((candidate) =>
+  candidate.id === 'qodo' ? { ...candidate, enabled: true } : candidate,
+);
 // Qodo's review comment links the commit it reviewed in a hidden HTML comment.
 const qodoCommitLink = (sha) => `<!-- https://github.com/loadwise-dev/loadwise/commit/${sha} -->`;
 
@@ -152,6 +164,18 @@ ${qodoCommitLink(SHA)}`,
     ),
     'failed',
   );
+  assert.equal(
+    evaluateReviewer(
+      reviewer('qodo'),
+      {
+        ...emptyEvidence(),
+        issueComments: [botComment('qodo-code-review[bot]', '### Qodo reviews are paused for this user.', late)],
+      },
+      since,
+      SHA,
+    ),
+    'failed',
+  );
 
   assert.equal(
     evaluateReviewer(
@@ -175,6 +199,21 @@ ${qodoCommitLink(SHA)}`,
   assert.equal(evaluateReviewer(reviewer('sourcery'), sourceryCheck('skipped'), since, SHA), 'failed');
   assert.equal(evaluateReviewer(reviewer('sourcery'), sourceryCheck('failure'), since, SHA), 'success');
   assert.equal(evaluateReviewer(reviewer('sourcery'), sourceryCheck('success'), since, SHA), 'success');
+});
+
+test('a review from the free open-source Qodo app counts as a Qodo review', () => {
+  const evidence = {
+    ...emptyEvidence(),
+    issueComments: [
+      botComment(
+        'qodo-free-for-open-source-projects[bot]',
+        `<h3>Code Review by Qodo</h3>
+${qodoCommitLink(SHA)}`,
+        isoAfter(1000),
+      ),
+    ],
+  };
+  assert.equal(evaluateReviewer(reviewer('qodo'), evidence, START, SHA), 'success');
 });
 
 test('a Qodo review comment counts only for the commit it links', () => {
@@ -243,6 +282,9 @@ function simulate({
   headAt = () => SHA,
   extraReviews = [],
   failingReads = false,
+  author = { login: 'author', type: 'User' },
+  failingDeletes = false,
+  failingMinimize = false,
 }) {
   let clock = START;
   let pullCalls = 0;
@@ -252,6 +294,9 @@ function simulate({
   const record = (kind) => writes.push({ kind, head: headAt(clock, pullCalls) });
   const labels = new Set();
   const comments = [...existing];
+  const deleted = [];
+  const minimized = [];
+  const logs = [];
   let nextId = 100;
   const evidenceNow = () => {
     const evidence = emptyEvidence();
@@ -297,7 +342,7 @@ function simulate({
       return {
         state: 'open',
         draft: false,
-        user: { login: 'author', type: 'User' },
+        user: author,
         head: { sha: headAt(clock, pullCalls) },
         created_at: isoAfter(pullCreatedAtMs),
       };
@@ -314,9 +359,20 @@ function simulate({
     listCheckRuns: async () => evidenceNow().checkRuns,
     createComment: async (_number, body) => {
       record('createComment');
-      const comment = { id: (nextId += 1), body, user: { login: 'github-actions[bot]' } };
+      nextId += 1;
+      const comment = { id: nextId, node_id: `IC_${nextId}`, body, user: { login: 'github-actions[bot]' } };
       comments.push(comment);
       return comment;
+    },
+    minimizeComment: async (nodeId) => {
+      record('minimizeComment');
+      if (failingMinimize) throw new Error('GraphQL failed: Resource not accessible by integration');
+      minimized.push(nodeId);
+    },
+    unminimizeComment: async (nodeId) => {
+      record('unminimizeComment');
+      const index = minimized.indexOf(nodeId);
+      if (index !== -1) minimized.splice(index, 1);
     },
     updateComment: async (id, body) => {
       record('updateComment');
@@ -335,6 +391,23 @@ function simulate({
     createComment: async (_number, body) => {
       record('trigger');
       stampTrigger(REVIEWERS.find((candidate) => candidate.trigger.body === body).id);
+      nextId += 1;
+      const comment = { id: nextId, body, user: { login: 'trigger-user' } };
+      comments.push(comment);
+      return comment;
+    },
+    deleteComment: async (id) => {
+      record('deleteComment');
+      if (failingDeletes) {
+        const error = new Error(`DELETE /issues/comments/${id} failed with 403`);
+        error.status = 403;
+        throw error;
+      }
+      comments.splice(
+        comments.findIndex((comment) => comment.id === id),
+        1,
+      );
+      deleted.push(id);
     },
     addLabel: async (_number, label) => {
       record('trigger');
@@ -351,12 +424,24 @@ function simulate({
       prNumber,
       headSha,
       retry,
+      reviewers: SCENARIO_REVIEWERS,
       now: () => clock,
       sleep: async (milliseconds) => {
         clock += milliseconds;
       },
+      log: (message) => logs.push(message),
     });
-  return { run, requested, labels, comments, writes, minutes: () => (clock - START) / 60_000 };
+  return {
+    run,
+    requested,
+    labels,
+    comments,
+    writes,
+    deleted,
+    minimized,
+    logs,
+    minutes: () => (clock - START) / 60_000,
+  };
 }
 
 const succeeds = (id) => (minutes) => {
@@ -377,6 +462,16 @@ const rateLimited = (id) => () =>
     sourcery: ['check', { name: 'Sourcery review', conclusion: 'skipped' }],
   })[id];
 const silent = () => () => undefined;
+// The notices CodeRabbit and cubic post when they refuse a bot-authored pull request, as seen on #1321.
+const CODERABBIT_SEAT_REFUSAL = `<!-- This is an auto-generated comment: skip review by coderabbit.ai -->
+
+> [!IMPORTANT]
+> ## Review skipped
+>
+> This PR was authored by a bot without an assigned CodeRabbit review seat. Ask an organization administrator to assign a seat to the bot.`;
+const CUBIC_BOT_REFUSAL =
+  "@octocat Couldn't start the review: cubic doesn't review PRs from @mintlify[bot]. Turn on Review PRs for @mintlify[bot] in your Members settings.";
+const MINTLIFY = { login: 'mintlify[bot]', type: 'Bot' };
 
 test('a successful first reviewer ends the rotation after one request', async () => {
   const world = simulate({ prNumber: 1201, behaviours: { qodo: succeeds('qodo') } });
@@ -428,6 +523,8 @@ test('(e) when every reviewer is quota-limited the commit is deferred, not faile
   assert.equal(state.reviewedBy, undefined);
   assert.equal(exitCodeFor(state), 0);
   assert.equal(world.requested.length, 4);
+  // A deferred status asks for a retry, so it is not collapsed.
+  assert.deepEqual(world.minimized, []);
   const stateComments = world.comments.filter((comment) => comment.body.includes('ai-review-rotation'));
   assert.equal(stateComments.length, 1);
   const visible = stateComments[0].body;
@@ -519,6 +616,58 @@ test('a review submitted before the rotation began does not end it', async () =>
     world.requested.map((request) => request.id),
     ['qodo'],
   );
+});
+
+test('an allowlisted bot pull request is reviewed without asking CodeRabbit', async () => {
+  // PR 1200 would start with CodeRabbit for a human author.
+  const world = simulate({
+    prNumber: 1200,
+    author: MINTLIFY,
+    behaviours: {
+      coderabbit: succeeds('coderabbit'),
+      qodo: rateLimited('qodo'),
+      cubic: () => ['comment', CUBIC_BOT_REFUSAL],
+      sourcery: succeeds('sourcery'),
+    },
+  });
+  const state = await world.run();
+  assert.equal(state.reviewedBy, 'sourcery');
+  assert.deepEqual(
+    state.attempts.map((attempt) => [attempt.id, attempt.outcome]),
+    [
+      ['qodo', 'failed'],
+      ['cubic', 'failed'],
+      ['sourcery', 'success'],
+    ],
+  );
+  assert.ok(world.minutes() < 15, "a bot refusal must not wait out the reviewer's timeout");
+});
+
+test('other bot pull requests get no rotation', async () => {
+  const world = simulate({
+    prNumber: 1200,
+    author: { login: 'dependabot[bot]', type: 'Bot' },
+    behaviours: { coderabbit: succeeds('coderabbit') },
+  });
+  const state = await world.run();
+  assert.equal(world.requested.length, 0);
+  assert.equal(state.reviewedBy, undefined);
+});
+
+test("CodeRabbit's bot seat refusal moves on to the next reviewer at once", async () => {
+  const world = simulate({
+    prNumber: 1200,
+    behaviours: { coderabbit: () => ['comment', CODERABBIT_SEAT_REFUSAL], qodo: succeeds('qodo') },
+  });
+  const state = await world.run();
+  assert.deepEqual(
+    state.attempts.map((attempt) => [attempt.id, attempt.outcome]),
+    [
+      ['coderabbit', 'failed'],
+      ['qodo', 'success'],
+    ],
+  );
+  assert.ok(world.minutes() < 15, 'a seat refusal must not wait out the timeout');
 });
 
 test('a trigger that fails is skipped and the next reviewer is asked', async () => {
@@ -748,7 +897,7 @@ test('reviewers that failed or timed out on the previous commit are asked last',
     ['sourcery', 'coderabbit', 'qodo'],
   );
   assert.equal(state.reviewedBy, 'qodo');
-  assert.deepEqual(nextReviewer(1201, [], REVIEWERS, ['qodo', 'cubic', 'sourcery', 'coderabbit']).id, 'qodo');
+  assert.deepEqual(nextReviewer(1201, [], SCENARIO_REVIEWERS, ['qodo', 'cubic', 'sourcery', 'coderabbit']).id, 'qodo');
 });
 
 test('a running rotation older than the time budget starts again instead of being deferred', async () => {
@@ -793,6 +942,82 @@ ${qodoCommitLink(SHA)}`,
   assert.equal(state.status, 'reviewed');
   assert.equal(state.reviewedBy, 'qodo');
   assert.deepEqual(world.requested, []);
+});
+
+// PR 1202 asks cubic, the reviewer triggered by a comment, first.
+const triggerComments = (world) => world.comments.filter((comment) => comment.user.login === 'trigger-user');
+
+test("cubic's request comment is deleted once its review is in", async () => {
+  const world = simulate({ prNumber: 1202, behaviours: { cubic: succeeds('cubic') } });
+  const state = await world.run();
+  assert.equal(state.reviewedBy, 'cubic');
+  assert.equal(world.deleted.length, 1);
+  assert.deepEqual(triggerComments(world), []);
+  assert.equal(state.attempts[0].triggerCommentId, undefined);
+  assert.equal(parseState(world.comments[0].body).attempts[0].triggerCommentId, undefined);
+});
+
+test("cubic's request comment is deleted when it fails or times out and the next reviewer is asked", async () => {
+  for (const cubic of [rateLimited('cubic'), silent()]) {
+    const world = simulate({ prNumber: 1202, behaviours: { cubic, sourcery: succeeds('sourcery') } });
+    const state = await world.run();
+    assert.deepEqual(
+      state.attempts.map((attempt) => attempt.id),
+      ['cubic', 'sourcery'],
+    );
+    assert.equal(state.reviewedBy, 'sourcery');
+    assert.equal(world.deleted.length, 1);
+    assert.deepEqual(triggerComments(world), []);
+  }
+});
+
+test('a request comment that cannot be deleted is logged and the rotation carries on', async () => {
+  const world = simulate({
+    prNumber: 1202,
+    behaviours: { cubic: rateLimited('cubic'), sourcery: succeeds('sourcery') },
+    failingDeletes: true,
+  });
+  const state = await world.run();
+  assert.equal(state.reviewedBy, 'sourcery');
+  assert.equal(exitCodeFor(state), 0);
+  assert.equal(triggerComments(world).length, 1);
+  assert.ok(world.logs.some((message) => /Deleting the request comment for cubic failed: .*403/.test(message)));
+});
+
+test('a request comment left by a superseded run is deleted by the next commit', async () => {
+  const running = {
+    sha: SHA,
+    startedAt: isoAfter(-5 * 60_000),
+    status: 'running',
+    attempts: [{ id: 'cubic', since: isoAfter(-5 * 60_000), triggered: true, triggerCommentId: 55 }],
+  };
+  const world = simulate({
+    prNumber: 1202,
+    behaviours: { cubic: succeeds('cubic') },
+    headAt: () => NEXT_SHA,
+    existing: [
+      { id: 7, node_id: 'IC_7', body: renderState(running), user: { login: 'github-actions[bot]' } },
+      { id: 55, body: '@cubic-dev-ai review this PR', user: { login: 'trigger-user' } },
+    ],
+  });
+  const state = await world.run({ headSha: NEXT_SHA });
+  assert.equal(state.reviewedBy, 'cubic');
+  assert.ok(world.deleted.includes(55));
+  assert.deepEqual(triggerComments(world), []);
+});
+
+test('the finished status comment is collapsed, best effort', async () => {
+  const world = simulate({ prNumber: 1201, behaviours: { qodo: succeeds('qodo') } });
+  await world.run();
+  assert.deepEqual(world.minimized, [world.comments[0].node_id]);
+
+  const failing = simulate({ prNumber: 1201, behaviours: { qodo: succeeds('qodo') }, failingMinimize: true });
+  const state = await failing.run();
+  assert.equal(state.status, 'reviewed');
+  assert.equal(exitCodeFor(state), 0);
+  assert.ok(failing.logs.some((message) => /Collapsing the status comment failed/.test(message)));
+  // The hidden state stays readable for the merge gate and the next rotation.
+  assert.equal(parseState(failing.comments[0].body).reviewedBy, 'qodo');
 });
 
 test('a running state with no attempt yet still renders', () => {

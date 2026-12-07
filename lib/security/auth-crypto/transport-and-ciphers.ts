@@ -15,10 +15,14 @@ import {
 import { enclosingBranches } from '../exposure/literals.js';
 import { bodyOf } from '../declarations.js';
 import type {
+  ArrowFunction,
   BinaryExpression,
   CallExpression,
   Expression,
+  FunctionDeclaration,
+  FunctionExpression,
   Identifier,
+  MethodDeclaration,
   NewExpression,
   Node,
   ObjectLiteralElementLike,
@@ -95,6 +99,91 @@ function isExplicitOptIn(node: Node) {
   return false;
 }
 
+type CallableWithBody = FunctionDeclaration | FunctionExpression | ArrowFunction | MethodDeclaration;
+
+function calleeFunction(callee: Expression, checker: CheckerAdapter): CallableWithBody | undefined {
+  const target = ts.skipOuterExpressions(callee);
+  const symbolNode = ts.isIdentifier(target) ? target : ts.isPropertyAccessExpression(target) ? target.name : undefined;
+  if (!symbolNode) return;
+  let symbol = checker.getSymbolAtLocation(symbolNode);
+  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  const declaration = symbol?.declarations?.[0];
+  if (!declaration) return;
+  if (ts.isFunctionDeclaration(declaration) || ts.isMethodDeclaration(declaration)) {
+    return declaration.body ? declaration : undefined;
+  }
+  // A `let`/`var` helper may be reassigned to a mutator before the call.
+  if (
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer &&
+    ts.isVariableDeclarationList(declaration.parent) &&
+    declaration.parent.flags & ts.NodeFlags.Const
+  ) {
+    const init = ts.skipOuterExpressions(declaration.initializer);
+    if ((ts.isArrowFunction(init) || ts.isFunctionExpression(init)) && init.body) return init;
+  }
+}
+
+// `arguments[0]` reaches the caller's object without naming the parameter. Arrow functions
+// share the `arguments` of their enclosing function, so they are searched too.
+function usesArgumentsObject(body: Node): boolean {
+  return !!ts.forEachChild(body, function visit(node): boolean | undefined {
+    if (ts.isIdentifier(node) && node.text === 'arguments') return true;
+    if (ts.isFunctionLike(node) && !ts.isArrowFunction(node)) return;
+    return ts.forEachChild(node, visit);
+  });
+}
+
+function calleeMutatesOption(
+  call: CallExpression,
+  argIndex: number,
+  optionName: string,
+  checker: CheckerAdapter,
+  visited: Set<Node>,
+): boolean {
+  const fn = calleeFunction(call.expression, checker);
+  if (!fn) return true;
+  const parameter = fn.parameters[argIndex];
+  if (!parameter || parameter.dotDotDotToken || !ts.isIdentifier(parameter.name)) return true;
+  if (!ts.isArrowFunction(fn) && fn.body && usesArgumentsObject(fn.body)) return true;
+  return hasUncertainPropertyUse(parameter.name, fn, optionName, checker, visited);
+}
+
+function hasUncertainPropertyUse(
+  parameterName: Identifier,
+  scope: Node,
+  optionName: string,
+  checker: CheckerAdapter,
+  visited = new Set<Node>(),
+): boolean {
+  if (visited.has(scope) || visited.size >= 3) return true;
+  visited.add(scope);
+  try {
+    return referencesOf(parameterName, scope, checker).some((reference) => {
+      let use: Node = reference;
+      while (ts.isOuterExpression(use.parent)) use = use.parent;
+      if (ts.isAssignmentTarget(use)) return true;
+
+      const access = use.parent;
+      if (ts.isCallExpression(access) && access.expression !== use) {
+        const argIndex = access.arguments.findIndex((argument) => argument === use);
+        return argIndex < 0 || calleeMutatesOption(access, argIndex, optionName, checker, visited);
+      }
+      if (!(ts.isPropertyAccessExpression(access) || ts.isElementAccessExpression(access)) || access.expression !== use)
+        return true;
+      use = access;
+      while (ts.isOuterExpression(use.parent)) use = use.parent;
+      if (ts.isCallExpression(use.parent) && use.parent.expression === use) return true;
+      const key = staticMemberName(access);
+      return (
+        (key === optionName || key === undefined) && (ts.isAssignmentTarget(use) || ts.isDeleteExpression(use.parent))
+      );
+    });
+  } finally {
+    visited.delete(scope);
+  }
+}
+
 function callerOptionName(expression: Expression, checker: CheckerAdapter) {
   const value = ts.skipOuterExpressions(expression);
   const member = ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value);
@@ -105,22 +194,13 @@ function callerOptionName(expression: Expression, checker: CheckerAdapter) {
     return;
   const name = member ? staticMemberName(value) : receiver.text;
   if (name === undefined || (!callerOptInName.test(name) && !callerOptOutName.test(name))) return;
-  const uncertain = referencesOf(declaration.name, declaration.parent, checker).some((reference) => {
-    let use: Node = reference;
-    while (ts.isOuterExpression(use.parent)) use = use.parent;
-    if (ts.isAssignmentTarget(use)) return true;
-    if (!member) return false;
-
-    // A bare object reference may be aliased or passed to a helper that modifies the option.
-    const access = use.parent;
-    if (!(ts.isPropertyAccessExpression(access) || ts.isElementAccessExpression(access)) || access.expression !== use)
-      return true;
-    use = access;
-    while (ts.isOuterExpression(use.parent)) use = use.parent;
-    if (ts.isCallExpression(use.parent) && use.parent.expression === use) return true;
-    const key = staticMemberName(access);
-    return (key === name || key === undefined) && (ts.isAssignmentTarget(use) || ts.isDeleteExpression(use.parent));
-  });
+  const uncertain = member
+    ? hasUncertainPropertyUse(declaration.name, declaration.parent, name, checker)
+    : referencesOf(declaration.name, declaration.parent, checker).some((reference) => {
+        let use: Node = reference;
+        while (ts.isOuterExpression(use.parent)) use = use.parent;
+        return ts.isAssignmentTarget(use);
+      });
   return uncertain ? undefined : name;
 }
 

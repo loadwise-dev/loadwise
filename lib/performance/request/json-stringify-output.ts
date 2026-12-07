@@ -1,7 +1,15 @@
 import { ts } from '../engine/compiler.js';
 import { effectiveProperty, isUnshadowedGlobal, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { identifiersByName, isGlobalMethodCall, valueSymbol } from './phase5-ast.js';
-import type { CallExpression, FunctionLikeDeclaration, Identifier, Node, VariableDeclaration } from 'typescript';
+import type {
+  Block,
+  CallExpression,
+  FunctionLikeDeclaration,
+  Identifier,
+  Node,
+  SourceFile,
+  VariableDeclaration,
+} from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 const MAPPING_METHODS = new Set(['map', 'flatMap']);
@@ -30,6 +38,8 @@ function enclosingText(node: Node): Node {
 }
 
 const consoleOutputMethods = new Set(['debug', 'error', 'info', 'log', 'warn']);
+const loggerOutputMethods = new Set(['debug', 'error', 'info', 'log', 'warn', 'fatal', 'trace']);
+const loggerReceiverPattern = /^(?:logger|log)$/i;
 
 function isConsoleOutput(call: CallExpression, checker: CheckerAdapter): boolean {
   const callee = unwrapExpression(call.expression);
@@ -38,6 +48,17 @@ function isConsoleOutput(call: CallExpression, checker: CheckerAdapter): boolean
     consoleOutputMethods.has(callee.name.text) &&
     isGlobalMethodCall(call, 'console', callee.name.text, checker)
   );
+}
+
+function isLoggerOutput(callee: Node): boolean {
+  if (!ts.isPropertyAccessExpression(callee) || !loggerOutputMethods.has(callee.name.text)) return false;
+  const receiver = unwrapExpression(callee.expression);
+  const name = ts.isIdentifier(receiver)
+    ? receiver.text
+    : ts.isPropertyAccessExpression(receiver)
+      ? receiver.name.text
+      : undefined;
+  return name !== undefined && (loggerReceiverPattern.test(name) || name.endsWith('Logger'));
 }
 
 // The call that receives `value` as an argument, and its callee.
@@ -206,12 +227,70 @@ function isFetchBody(value: Node, checker: CheckerAdapter): boolean {
 function consoleDiagnosticCall(call: CallExpression, checker: CheckerAdapter): CallExpression | undefined {
   const argument = enclosingOutputValue(call);
   const diagnostic = argument.parent;
-  if (
-    ts.isCallExpression(diagnostic) &&
-    diagnostic.arguments.some((candidate) => candidate === argument) &&
-    isConsoleOutput(diagnostic, checker)
-  )
+  if (!ts.isCallExpression(diagnostic) || !diagnostic.arguments.some((candidate) => candidate === argument)) return;
+  if (isConsoleOutput(diagnostic, checker) || isLoggerOutput(unwrapExpression(diagnostic.expression)))
     return diagnostic;
+}
+
+function isRecordOutputRead(reference: Identifier, checker: CheckerAdapter): boolean {
+  const output = enclosingOutputValue(reference);
+  if (isOutputArgument(output, checker, true)) return true;
+  const parent = output.parent;
+  return (
+    ts.isBinaryExpression(parent) &&
+    parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    parent.right === output &&
+    ts.isElementAccessExpression(parent.left)
+  );
+}
+
+function isSavedForRecordOutput(call: CallExpression, loop: Node, checker: CheckerAdapter): boolean {
+  let assigned: Node = enclosingText(call);
+  while (
+    ts.isParenthesizedExpression(assigned.parent) ||
+    (ts.isConditionalExpression(assigned.parent) &&
+      (assigned.parent.whenTrue === assigned || assigned.parent.whenFalse === assigned))
+  ) {
+    assigned = assigned.parent;
+  }
+  const assignment = assigned.parent;
+  if (
+    !ts.isBinaryExpression(assignment) ||
+    assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+    assignment.right !== assigned ||
+    !ts.isIdentifier(assignment.left)
+  )
+    return false;
+  const symbol = valueSymbol(assignment.left, checker);
+  const declaration = symbol?.valueDeclaration;
+  if (
+    !symbol ||
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    declaration.pos < loop.pos ||
+    declaration.end > loop.end
+  )
+    return false;
+  const scope = ts.isBlock(loop)
+    ? loop
+    : (ts.findAncestor(declaration, (node): node is Block | SourceFile => ts.isBlock(node) || ts.isSourceFile(node)) ??
+      loop.getSourceFile());
+  const references = (identifiersByName(scope).get(assignment.left.text) ?? []).filter(
+    (candidate) => candidate !== declaration.name && valueSymbol(candidate, checker) === symbol,
+  );
+  let hasRead = false;
+  for (const reference of references) {
+    const parent = reference.parent;
+    if (
+      ts.isBinaryExpression(parent) &&
+      parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      parent.left === reference
+    )
+      continue;
+    if (!isRecordOutputRead(reference, checker)) return false;
+    hasRead = true;
+  }
+  return hasRead;
 }
 
 // Serialization that forms each item's output cannot move out of the loop.
@@ -222,7 +301,8 @@ function isPerItemOutput(
   isDirectItemValue: () => boolean,
 ): boolean {
   const value = enclosingText(call);
-  if (isQueryParameter(value) || isOutputArgument(value, checker)) return true;
+  if (isQueryParameter(value) || isOutputArgument(value, checker) || isSavedForRecordOutput(call, loop, checker))
+    return true;
   const direct = value.parent;
   if (ts.isVariableDeclaration(direct) && direct.initializer === value && isSavedForOutput(direct, checker))
     return true;

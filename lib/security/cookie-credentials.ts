@@ -1,5 +1,5 @@
 import { ts } from '../performance/engine/compiler.js';
-import { isUnshadowedGlobal, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import { isUnshadowedGlobal, staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter } from '../shared/types.js';
 import type { CallExpression, Expression, Node, ParameterDeclaration } from 'typescript';
 
@@ -8,19 +8,54 @@ function inlineHandler(expression: Expression) {
   return ts.isArrowFunction(value) || ts.isFunctionExpression(value) ? value : undefined;
 }
 
-// Inline handlers and transparent local wrappers whose returned middleware directly forwards its
-// request to the callback, including Promise.resolve(callback(req, res, next)).catch(next).
+function returnedInlineHandler(declaration: Node | undefined) {
+  if (
+    !declaration ||
+    !(ts.isFunctionDeclaration(declaration) || ts.isArrowFunction(declaration) || ts.isFunctionExpression(declaration))
+  )
+    return;
+  if (!declaration.body) return;
+  if (!ts.isBlock(declaration.body)) return inlineHandler(declaration.body);
+  const last = declaration.body.statements.at(-1);
+  if (last && ts.isReturnStatement(last) && last.expression) return inlineHandler(last.expression);
+}
+
+function resolveCallback(expression: Expression, checker: CheckerAdapter) {
+  const direct = inlineHandler(expression);
+  if (direct) return direct;
+  const call = unwrapExpression(expression);
+  if (!ts.isCallExpression(call) || call.arguments.length !== 0) return;
+  return returnedInlineHandler(checker.getResolvedSignature(call)?.declaration);
+}
+
+function forwardedWrapperBody(factory: Node) {
+  if (!(ts.isArrowFunction(factory) || ts.isFunctionExpression(factory))) return;
+  if (!ts.isBlock(factory.body)) return factory.body;
+  if (factory.body.statements.length !== 1) return;
+  const [statement] = factory.body.statements;
+  if (ts.isReturnStatement(statement)) return statement.expression;
+  if (ts.isExpressionStatement(statement)) return statement.expression;
+}
+
+// Inline handlers, zero-arg handler factories, and transparent local wrappers whose returned
+// middleware directly forwards its request to the callback, including
+// Promise.resolve(callback(req, res, next)).catch(next).
 function forwardedHandler(argument: Expression, checker: CheckerAdapter) {
-  const direct = inlineHandler(argument);
+  const direct = resolveCallback(argument, checker);
   if (direct) return direct;
   if (!ts.isCallExpression(argument) || argument.arguments.length !== 1) return;
-  const callback = inlineHandler(argument.arguments[0]);
+  const callback = resolveCallback(argument.arguments[0], checker);
   const factory = checker.getResolvedSignature(argument)?.declaration;
-  if (!callback || !factory || !ts.isArrowFunction(factory) || !ts.isArrowFunction(factory.body)) return;
-  const middleware = factory.body;
+  if (!callback || !factory || !(ts.isArrowFunction(factory) || ts.isFunctionExpression(factory))) return;
+  const body = forwardedWrapperBody(factory);
+  const middleware = body && inlineHandler(body);
+  if (!middleware) return;
   const request = middleware.parameters[0];
-  if (!request || ts.isBlock(middleware.body)) return;
-  let value = unwrapExpression(middleware.body);
+  if (!request) return;
+  const inner = forwardedWrapperBody(middleware);
+  if (!inner) return;
+  let value = unwrapExpression(inner);
+  if (ts.isVoidExpression(value)) value = unwrapExpression(value.expression);
   if (
     ts.isCallExpression(value) &&
     ts.isPropertyAccessExpression(value.expression) &&
@@ -92,7 +127,7 @@ function credentialSource(expression: Expression, request: ParameterDeclaration,
   return !!returnsCookie(helper.body);
 }
 
-export function consumesCookieCredential(argument: Expression, checker: CheckerAdapter) {
+function consumesCookieCredential(argument: Expression, checker: CheckerAdapter) {
   const handler = forwardedHandler(argument, checker);
   const request = handler?.parameters[0];
   if (!handler || !request) return false;
@@ -123,3 +158,83 @@ export function consumesCookieCredential(argument: Expression, checker: CheckerA
   }
   return !!visit(handler.body);
 }
+
+const credentialCookiePattern = /^(?:session(?:id)?|sid|auth(?:token)?|(?:access|refresh)[_-]?token|jwt|token)$/i;
+
+function isExitsStatement(node: Node | undefined): boolean {
+  if (!node) return false;
+  if (ts.isReturnStatement(node) || ts.isThrowStatement(node)) return true;
+  return (
+    ts.isBlock(node) &&
+    node.statements.some((statement) => ts.isReturnStatement(statement) || ts.isThrowStatement(statement))
+  );
+}
+
+function cookieCredentialReadName(expression: Expression, request: ParameterDeclaration, checker: CheckerAdapter) {
+  const access = unwrapExpression(expression);
+  if (!requestCookie(access, request, checker)) return;
+  if (!(ts.isPropertyAccessExpression(access) || ts.isElementAccessExpression(access))) return;
+  return staticMemberName(access);
+}
+
+// The value is the credential cookie itself or the direct result of a call that receives it, such
+// as `sessions.get(req.cookies.token)`; a cookie nested in an unrelated write does not count.
+function derivesFromCredentialCookie(
+  expression: Expression,
+  request: ParameterDeclaration,
+  checker: CheckerAdapter,
+): boolean {
+  let value = unwrapExpression(expression);
+  if (ts.isAwaitExpression(value)) value = unwrapExpression(value.expression);
+  const candidates = ts.isCallExpression(value) ? value.arguments : [value];
+  return candidates.some((candidate) => {
+    const name = cookieCredentialReadName(candidate, request, checker);
+    return name !== undefined && credentialCookiePattern.test(name);
+  });
+}
+
+// A leading rejection based on the handler's request parameter distinguishes a credential read
+// from merely issuing a response cookie. Other handler shapes keep contextual guidance.
+function guardsOnCookieIdentity(handlerArg: Expression | undefined, checker: CheckerAdapter) {
+  const handler = handlerArg && forwardedHandler(handlerArg, checker);
+  if (!handler || !ts.isBlock(handler.body)) return false;
+  const request = handler.parameters[0];
+  if (!request || !ts.isIdentifier(request.name)) return false;
+  const [first, second] = handler.body.statements;
+  if (
+    first &&
+    ts.isVariableStatement(first) &&
+    first.declarationList.declarations.length === 1 &&
+    second &&
+    ts.isIfStatement(second) &&
+    isExitsStatement(second.thenStatement)
+  ) {
+    const [decl] = first.declarationList.declarations;
+    const condition = unwrapExpression(second.expression);
+    if (
+      ts.isIdentifier(decl.name) &&
+      decl.initializer &&
+      derivesFromCredentialCookie(decl.initializer, request, checker) &&
+      ts.isPrefixUnaryExpression(condition) &&
+      condition.operator === ts.SyntaxKind.ExclamationToken &&
+      ts.isIdentifier(unwrapExpression(condition.operand)) &&
+      checker.getSymbolAtLocation(unwrapExpression(condition.operand))?.valueDeclaration === decl
+    ) {
+      return true;
+    }
+  }
+  const guard = first;
+  if (!guard || !ts.isIfStatement(guard) || !isExitsStatement(guard.thenStatement)) return false;
+  const condition = unwrapExpression(guard.expression);
+  if (!ts.isPrefixUnaryExpression(condition) || condition.operator !== ts.SyntaxKind.ExclamationToken) return false;
+  const field = unwrapExpression(condition.operand);
+  if (!(ts.isPropertyAccessExpression(field) || ts.isElementAccessExpression(field))) return false;
+  const store = unwrapExpression(field.expression);
+  if (!ts.isPropertyAccessExpression(store) || !ts.isIdentifier(store.expression)) return false;
+  if (checker.getSymbolAtLocation(store.expression)?.valueDeclaration !== request) return false;
+  const name = staticMemberName(field) ?? '';
+  if (store.name.text === 'session') return /^(?:user|userId|account|accountId|passport)$/i.test(name);
+  return ['cookies', 'signedCookies'].includes(store.name.text) && credentialCookiePattern.test(name);
+}
+
+export { consumesCookieCredential, guardsOnCookieIdentity };

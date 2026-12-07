@@ -4,12 +4,13 @@
 // project syntax, so it applies the same with or without types.
 import { ts } from '../../performance/engine/compiler.js';
 import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
-import { staticAccessPath, stringConversionOperand } from '../pg-identifier-guards.js';
+import { literalListValues, staticAccessPath, stringConversionOperand } from '../pg-identifier-guards.js';
 import { filenameValidation, excludedFilenameParts, excludesFilenamePart } from './filename-guard.js';
 import { sinkValidation } from './sink-alphabets.js';
 import type {
   BinaryExpression,
   CaseClause,
+  ConditionalExpression,
   Expression,
   Identifier,
   Node,
@@ -566,7 +567,68 @@ function isGuardedByCondition(use: Node, evidence: EvidenceTest): boolean {
   return false;
 }
 
+function samePureExpression(left: Expression, right: Expression, checker: CheckerAdapter): boolean {
+  const a = ts.skipOuterExpressions(left);
+  const b = ts.skipOuterExpressions(right);
+  if (a.kind !== b.kind) return false;
+  if (ts.isIdentifier(a) && ts.isIdentifier(b))
+    return a.text === b.text && checker.getSymbolAtLocation(a) === checker.getSymbolAtLocation(b);
+  if (ts.isStringLiteralLike(a) && ts.isStringLiteralLike(b)) return a.text === b.text;
+  if (ts.isNumericLiteral(a) && ts.isNumericLiteral(b)) return a.text === b.text;
+  if (ts.isPrefixUnaryExpression(a) && ts.isPrefixUnaryExpression(b))
+    return a.operator === b.operator && samePureExpression(a.operand, b.operand, checker);
+  if (ts.isPropertyAccessExpression(a) && ts.isPropertyAccessExpression(b))
+    return a.name.text === b.name.text && samePureExpression(a.expression, b.expression, checker);
+  if (ts.isElementAccessExpression(a) && ts.isElementAccessExpression(b))
+    return (
+      samePureExpression(a.expression, b.expression, checker) &&
+      samePureExpression(a.argumentExpression, b.argumentExpression, checker)
+    );
+  if (ts.isCallExpression(a) && ts.isCallExpression(b))
+    return (
+      !a.questionDotToken &&
+      !b.questionDotToken &&
+      a.arguments.length === b.arguments.length &&
+      samePureExpression(a.expression, b.expression, checker) &&
+      a.arguments.every((argument, index) => samePureExpression(argument, b.arguments[index], checker))
+    );
+  return (
+    a.kind === ts.SyntaxKind.ThisKeyword ||
+    a.kind === ts.SyntaxKind.TrueKeyword ||
+    a.kind === ts.SyntaxKind.FalseKeyword ||
+    a.kind === ts.SyntaxKind.NullKeyword
+  );
+}
+
+// `ALLOWED.includes(expr) ? expr : fallback` (or `!ALLOWED.includes(expr) ? fallback : expr`):
+// the allowlisted branch can only hold one of the literal strings.
+function conditionalAllowlistBranches(
+  expression: ConditionalExpression,
+  checker: CheckerAdapter,
+  sinkKind?: SinkKind,
+): readonly Expression[] {
+  const allBranches = [expression.whenTrue, expression.whenFalse];
+  let condition = unwrapExpression(expression.condition);
+  let negated = false;
+  if (ts.isPrefixUnaryExpression(condition) && condition.operator === ts.SyntaxKind.ExclamationToken) {
+    negated = true;
+    condition = unwrapExpression(condition.operand);
+  }
+  if (!ts.isCallExpression(condition) || condition.arguments.length !== 1) return allBranches;
+  const callee = unwrapExpression(condition.expression);
+  if (!ts.isPropertyAccessExpression(callee) || !['includes', 'has'].includes(callee.name.text)) return allBranches;
+  const values = literalListValues(callee.expression, checker);
+  if (!values) return allBranches;
+  if (sinkKind === 'path' && values.some((item) => !item || item === '.' || /[/\\\0]|\.\./.test(item))) {
+    return allBranches;
+  }
+  const guardedBranch = negated ? expression.whenFalse : expression.whenTrue;
+  if (!samePureExpression(condition.arguments[0], guardedBranch, checker)) return allBranches;
+  return [negated ? expression.whenTrue : expression.whenFalse];
+}
+
 export {
+  conditionalAllowlistBranches,
   isBuiltinReference,
   isGuardedUse,
   isGuardedByCondition,

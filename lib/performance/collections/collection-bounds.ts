@@ -280,6 +280,17 @@ function propertyReceiverOwner(
   return;
 }
 
+export function isDotSplitCall(expr: Expression): boolean {
+  return (
+    ts.isCallExpression(expr) &&
+    ts.isPropertyAccessExpression(expr.expression) &&
+    expr.expression.name.text === 'split' &&
+    expr.arguments.length === 1 &&
+    ts.isStringLiteralLike(expr.arguments[0]) &&
+    expr.arguments[0].text === '.'
+  );
+}
+
 export function reusableArrayOwner(call: MethodCall, checker: CheckerAdapter): RepeatOwner | undefined {
   const receiver = ts.skipOuterExpressions(call.expression.expression);
   if (!ts.isIdentifier(receiver)) return propertyReceiverOwner(call, receiver, checker);
@@ -290,11 +301,11 @@ export function reusableArrayOwner(call: MethodCall, checker: CheckerAdapter): R
   const binding = symbol.valueDeclaration;
   if (!binding) return;
   if (ts.isVariableDeclaration(binding) && !(binding.parent.flags & ts.NodeFlags.Const)) return;
-  // A lookup over a short literal already has a cheap default representation.
+  // A lookup over a short literal or dotted path split already has a cheap default representation.
   // Exporting it or using it in a fixture tuple alone is no evidence it grew.
   const initial =
     ts.isVariableDeclaration(binding) && binding.initializer && ts.skipOuterExpressions(binding.initializer);
-  if (initial && ts.isArrayLiteralExpression(initial) && isShortLiteralList(initial)) {
+  if (initial && ((ts.isArrayLiteralExpression(initial) && isShortLiteralList(initial)) || isDotSplitCall(initial))) {
     const scope = ts.findAncestor(binding, (node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
     if (scope && !mayChange(symbol, scope, checker)) return;
   }

@@ -1678,6 +1678,87 @@ test('json-stringify-in-loop follows aliases indexed by the iteration for equali
   assert.equal(findingsFor(source, 'json-stringify-in-loop').length, 0);
 });
 
+test('json-stringify-in-loop skips logger diagnostics before an escaping throw while keeping unthrown or non-logger calls', () => {
+  const clean = `
+    declare const Logger: { warn(msg: string, meta: object): void };
+    export function verify(items: Array<{ user?: { id: string } }>, authId: string) {
+      for (const item of items) {
+        if (!item.user || item.user.id === authId) continue;
+        Logger.warn('mismatch', { claimedUserId: JSON.stringify(item.user.id), authId });
+        throw new Error('AuthorizationFailed');
+      }
+    }
+  `;
+  assert.equal(findingsFor(clean, 'json-stringify-in-loop').length, 0);
+
+  const controls = `
+    declare const Logger: { warn(msg: string, meta: object): void };
+    declare function parse(raw: string): void;
+    export function verify(items: Array<{ user?: { id: string } }>, authId: string) {
+      for (const item of items) {
+        if (item.user && item.user.id !== authId) {
+          Logger.warn('mismatch', { claimedUserId: JSON.stringify(item.user.id) });
+        }
+        if (item.user?.id === 'bad') {
+          parse(JSON.stringify(item.user.id));
+          throw new Error('Bad');
+        }
+      }
+    }
+  `;
+  assert.deepEqual(
+    findingsFor(controls, 'json-stringify-in-loop').map(({ line }) => line),
+    [7, 10],
+  );
+});
+
+test('json-stringify-in-loop ignores loop-local serialized fields stored into per-item output records', () => {
+  const clean = `
+    type ResponseEntry = { content?: { example?: unknown } };
+    export function parseResponses(responses: Record<string, ResponseEntry>) {
+      const res: Record<string, { name: string; body: string }> = {};
+      for (const [key, value] of Object.entries(responses)) {
+        const mediaObject = value.content;
+        let stringifiedBody = '';
+        if (mediaObject && mediaObject.example !== undefined) {
+          stringifiedBody = typeof mediaObject.example === 'string'
+            ? mediaObject.example
+            : JSON.stringify(mediaObject.example, null, 2);
+        }
+        res[key] = { name: key, body: stringifiedBody };
+      }
+      return res;
+    }
+  `;
+  assert.equal(findingsFor(clean, 'json-stringify-in-loop').length, 0);
+
+  const controls = `
+    type ResponseEntry = { content?: { example?: unknown } };
+    declare function syncHelper(body: string): void;
+    export function parseBad(responses: Record<string, ResponseEntry>, sharedDefaults: object) {
+      const res: Record<string, { name: string; body: string }> = {};
+      for (const [key, value] of Object.entries(responses)) {
+        const mediaObject = value.content;
+        let invariantBody = '';
+        if (mediaObject) {
+          invariantBody = JSON.stringify(sharedDefaults, null, 2);
+        }
+        let reusedBody = '';
+        if (mediaObject?.example !== undefined) {
+          reusedBody = JSON.stringify(mediaObject.example, null, 2);
+          syncHelper(reusedBody);
+        }
+        res[key] = { name: key, body: invariantBody + reusedBody };
+      }
+      return res;
+    }
+  `;
+  assert.deepEqual(
+    findingsFor(controls, 'json-stringify-in-loop').map(({ line }) => line),
+    [10, 14],
+  );
+});
+
 test('node-event-listener-leak distinguishes a fresh DOM element from a reused loop receiver', () => {
   const source = `export function render(items: string[], onClick: () => void) {
     const shared = document.createElement('button');

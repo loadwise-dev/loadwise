@@ -12,6 +12,8 @@ fixable: manual
 
 An iframe has no title, so screen readers cannot say what it contains. Simple literal CSS on the iframe itself can exclude it when the style proves it is hidden. When the page may have its own styles or scripts, normal inline declarations are insufficient to prove hiding.
 
+An iframe inside `<noscript>`, such as a tag manager's tracking frame, is skipped when its literal inline style sets `display: none` or `visibility: hidden` (or `collapse`), even without `!important` on a page with its own styles or scripts. Zero `width` and `height` alone do not hide it. A visible `<noscript>` fallback iframe without a title is still reported.
+
 ## How to review or fix
 
 Review what the embedded content is and give the iframe a `title` that says so.

@@ -1,10 +1,12 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { ts } from '../engine/compiler.js';
 import { isFunctionLikeDeclaration } from '../request/request-handlers.js';
 import { isGeneratedPrismaFile } from '../orm/prisma.js';
 import { packageOf } from '../schema/ts-helpers.js';
 import { isTypeormPackage } from '../orm/orm-queries.js';
-import { packageOperations, prismaOperations } from './service-loop-operations.js';
-import type { CallExpression, Node } from 'typescript';
+import { packageOperations, payloadOperations, prismaOperations } from './service-loop-operations.js';
+import type { CallExpression, Node, SourceFile } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 import type { PackageOperations } from './service-loop-operations.js';
@@ -43,6 +45,78 @@ function methodName(call: CallExpression): string | undefined {
   if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
 }
 
+const payloadAdapterOperations = new Set([
+  ...payloadOperations,
+  'findOne',
+  'findDistinct',
+  'findGlobalVersions',
+  'createGlobal',
+  'createVersion',
+  'createGlobalVersion',
+  'updateOne',
+  'updateMany',
+  'updateVersion',
+  'updateGlobalVersion',
+  'upsert',
+  'deleteOne',
+  'deleteMany',
+  'deleteVersions',
+  'countVersions',
+  'countGlobalVersions',
+  'queryDrafts',
+  'copy',
+]);
+
+const directoryPackageNames = new Map<string, string | null>();
+const MAX_MANIFEST_BYTES = 1 << 20;
+
+// A stat error (`false`) still ends the package lookup with no proven name, so an ancestor package
+// never claims a directory whose own boundary cannot be checked; `undefined` means no manifest.
+function manifestStats(manifestPath: string): fs.Stats | false | undefined {
+  try {
+    return fs.statSync(manifestPath, { throwIfNoEntry: false });
+  } catch {
+    return false;
+  }
+}
+
+function manifestName(manifestPath: string, manifest: fs.Stats): string | undefined {
+  // A device or oversized file behind a scanned package.json must not stall the analysis.
+  if (!manifest.isFile() || manifest.size > MAX_MANIFEST_BYTES) return;
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    if (parsed && typeof parsed === 'object' && 'name' in parsed && typeof parsed.name === 'string') return parsed.name;
+  } catch {
+    // Malformed manifest cannot prove package identity.
+  }
+}
+
+function sourcePackageName(file: SourceFile): string | undefined {
+  let current = path.dirname(path.resolve(file.fileName));
+  const visited: string[] = [];
+  while (true) {
+    if (directoryPackageNames.has(current)) {
+      const cached = directoryPackageNames.get(current) ?? undefined;
+      for (const dir of visited) directoryPackageNames.set(dir, cached ?? null);
+      return cached;
+    }
+    visited.push(current);
+    const manifestPath = path.join(current, 'package.json');
+    const manifest = manifestStats(manifestPath);
+    if (manifest !== undefined) {
+      const name = manifest ? manifestName(manifestPath, manifest) : undefined;
+      for (const dir of visited) directoryPackageNames.set(dir, name ?? null);
+      return name;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      for (const dir of visited) directoryPackageNames.set(dir, null);
+      return;
+    }
+    current = parent;
+  }
+}
+
 // The client family of a database or cache call, or undefined for anything else.
 function operationFamily(method: string, declaration: Node): string | undefined {
   const owningPackage = packageOf(declaration);
@@ -52,9 +126,20 @@ function operationFamily(method: string, declaration: Node): string | undefined 
     isGeneratedPrismaFile(declaration.getSourceFile())
   )
     return prismaOperations.has(method) ? 'prisma' : undefined;
-  const entry = owningPackage && familyEntry(owningPackage);
-  if (!entry) return;
   const typeName = enclosingTypeName(declaration);
+  if (!owningPackage) {
+    if (
+      typeName === 'BaseDatabaseAdapter' &&
+      payloadAdapterOperations.has(method) &&
+      sourcePackageName(declaration.getSourceFile()) === 'payload'
+    )
+      return 'payload';
+    return;
+  }
+  if (owningPackage === 'payload' && typeName === 'BaseDatabaseAdapter' && payloadAdapterOperations.has(method))
+    return 'payload';
+  const entry = familyEntry(owningPackage);
+  if (!entry) return;
   if (entry.owners && (typeName === undefined || !entry.owners.has(typeName))) return;
   // Redis clients expose each command in both lower and camel case.
   const command = entry.family === 'redis' ? method.toLowerCase() : method;

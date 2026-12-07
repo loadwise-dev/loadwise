@@ -1,0 +1,92 @@
+name: coverage
+
+# Statement coverage of the whole suite, for the OpenSSF Best Practices criterion `test_statement_coverage80`.
+# It runs beside the `check` workflow instead of inside it: coverage makes Node run every suite in one process, which
+# would also fold the timing-sensitive suites into the parallel group and slow the shards that gate pull requests.
+# It must not run in the merge queue: any failing check there removes the pull request, and this one is not required.
+# The number is in the job summary of the `coverage total` job. This workflow is not part of `CI passed`.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+  # Only a change to the coverage setup itself runs it on a pull request.
+  pull_request:
+    paths:
+      - .github/workflows/coverage.yml
+      - scripts/merge-coverage.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  shard:
+    name: coverage (shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --include=optional
+      - id: build
+        run: npm run build
+      # Compiled library, CLI and script code only; the tests themselves do not count towards coverage.
+      - name: Run the shard with coverage
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          mkdir -p coverage
+          run_shard() {
+            node dist/scripts/run-tests.js --ci-shard=${{ matrix.shard }}/4               --experimental-test-coverage               --test-coverage-include='dist/lib/**' --test-coverage-include='dist/bin/**'               --test-coverage-include='dist/scripts/**' --test-coverage-exclude='dist/test/**'               --test-reporter=spec --test-reporter-destination=stdout               --test-reporter=lcov --test-reporter-destination=coverage/shard-${{ matrix.shard }}.info 2>&1 |
+              tee "$RUNNER_TEMP/shard.log"
+          }
+          # A test that kills a child can leave an empty V8 coverage file, and Node then cannot write the report even
+          # though every test passed. Only that failure is retried, once.
+          run_shard || {
+            grep -q 'coverage file is empty' "$RUNNER_TEMP/shard.log" || exit 1
+            echo "::warning::Node could not read an empty V8 coverage file; running the shard again."
+            run_shard
+          }
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lcov-shard-${{ matrix.shard }}
+          path: coverage/*.info
+          if-no-files-found: error
+          retention-days: 14
+
+  total:
+    name: coverage total
+    needs: shard
+    if: ${{ !cancelled() && needs.shard.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --include=optional
+      - run: npm run build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: lcov-shard-*
+          path: coverage
+      - run: node dist/scripts/merge-coverage.js coverage

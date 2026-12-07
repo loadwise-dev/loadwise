@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ts } from '../../lib/performance/engine/compiler.js';
+import { analyzeFile } from '../../lib/security/analyze.js';
+import { withProgram } from '../performance/helpers.js';
 import { lintBothWays, lintWithoutTypes, stubs } from './helpers.js';
 import type { LocatedFinding } from '../types/security.js';
 
@@ -17,7 +20,7 @@ function expressRoute(body: string, preamble = '') {
   ].join('\n');
 }
 
-function findings(source: string, files = stubs.express) {
+function findings(source: string, files: Record<string, string> = stubs.express) {
   return lintBothWays(source, files).typed.filter((finding: LocatedFinding) => finding.ruleId === ruleId);
 }
 
@@ -444,4 +447,146 @@ test('a direct prefix check is contained only when the prefix ends in the separa
   assert.equal(findings(direct('base.endsWith(path.sep) ? base : `${base}${path.sep}`')).length, 0);
   assertSingleFindingAt(direct('base.endsWith(path.sep) ? other : `${base}${path.sep}`'), 'full');
   assertSingleFindingAt(direct("base + '/x'"), 'full');
+});
+
+test('a ternary allowlist expression on a computed value clears only the matching safe branch', () => {
+  const safe = expressRoute(
+    [
+      'const url = String(req.query.imageUrl);',
+      "const ext = ['jpg', 'jpeg', 'png', 'svg', 'gif'].includes(url.split('.').slice(-1)[0].toLowerCase()) ? url.split('.').slice(-1)[0].toLowerCase() : 'jpg';",
+      'await readFile(`uploads/avatar.${ext}`);',
+    ].join('\n'),
+  );
+  assert.equal(findings(safe).length, 0);
+
+  const differentBranch = expressRoute(
+    [
+      'const url = String(req.query.imageUrl);',
+      "const ext = ['jpg', 'png'].includes(url.split('.').slice(-1)[0].toLowerCase()) ? url.split('.').slice(-1)[0] : 'jpg';",
+      'await readFile(`uploads/avatar.${ext}`);',
+    ].join('\n'),
+  );
+  assertSingleFindingAt(differentBranch, '`uploads/avatar.${ext}`');
+
+  const taintedFallback = expressRoute(
+    [
+      'const url = String(req.query.imageUrl);',
+      "const ext = ['jpg', 'png'].includes(url.split('.').slice(-1)[0].toLowerCase()) ? url.split('.').slice(-1)[0].toLowerCase() : req.params.name;",
+      'await readFile(`uploads/avatar.${ext}`);',
+    ].join('\n'),
+  );
+  assertSingleFindingAt(taintedFallback, '`uploads/avatar.${ext}`');
+
+  const dynamicAllowlist = expressRoute(
+    [
+      'const url = String(req.query.imageUrl);',
+      "const ext = (req.query.allowed as string[]).includes(url.split('.').slice(-1)[0].toLowerCase()) ? url.split('.').slice(-1)[0].toLowerCase() : 'jpg';",
+      'await readFile(`uploads/avatar.${ext}`);',
+    ].join('\n'),
+  );
+  assertSingleFindingAt(dynamicAllowlist, '`uploads/avatar.${ext}`');
+
+  const unsafeLiteralAllowlist = expressRoute(
+    [
+      'const url = String(req.query.imageUrl);',
+      "const ext = ['../evil', 'jpg'].includes(url.split('.').slice(-1)[0].toLowerCase()) ? url.split('.').slice(-1)[0].toLowerCase() : 'jpg';",
+      'await readFile(`uploads/avatar.${ext}`);',
+    ].join('\n'),
+  );
+  assertSingleFindingAt(unsafeLiteralAllowlist, '`uploads/avatar.${ext}`');
+});
+
+test('a const allowlist counts only while no code can add an entry to it', () => {
+  const ternary =
+    'const name = String(req.params.name); const file = ALLOWED.includes(name) ? name : "a"; await readFile(file);';
+  const guarded = 'const name = String(req.params.name); if (!ALLOWED.includes(name)) return; await readFile(name);';
+  const list = "const ALLOWED = ['a', 'b'];";
+  const reads = [
+    'for (const entry of ALLOWED) console.log(entry);',
+    'console.log(ALLOWED.length, ALLOWED[0], [...ALLOWED], `${ALLOWED}`, ALLOWED.join());',
+    'console.log(ALLOWED.map((entry) => entry.toUpperCase()), ALLOWED.some((entry) => !entry));',
+  ];
+  for (const body of [ternary, guarded]) {
+    for (const read of reads) assert.equal(findings(expressRoute(body, `${list} ${read}`)).length, 0, read);
+    for (const mutation of [
+      'ALLOWED.push(String(process.argv[2]));',
+      'ALLOWED[2] = String(process.argv[2]);',
+      'ALLOWED.length = 0;',
+      'ALLOWED.splice(0, 0, String(process.argv[2]));',
+      'register(ALLOWED);',
+      'const alias = ALLOWED; alias.push(String(process.argv[2]));',
+    ]) {
+      const source = expressRoute(body, `${list} declare function register(list: string[]): void; ${mutation}`);
+      assertSingleFindingAt(source, body.includes('file') ? 'file' : 'name', mutation);
+    }
+  }
+  const set = "const ALLOWED = new Set(['a', 'b']);";
+  const setTernary = ternary.replace('includes', 'has');
+  assert.equal(findings(expressRoute(setTernary, set)).length, 0);
+  assertSingleFindingAt(expressRoute(setTernary, `${set} ALLOWED.add(String(process.argv[2]));`), 'file');
+});
+
+test('a top-level allowlist in a CommonJS file counts while it is never modified', () => {
+  const commonJs = (setup: string) =>
+    [
+      "const express = require('express');",
+      "const { readFile } = require('fs/promises');",
+      "const ALLOWED = ['a', 'b'];",
+      setup,
+      'const app = express();',
+      "app.get('/files/:name', async (req, res) => { const name = String(req.params.name); const file = ALLOWED.includes(name) ? name : 'a'; await readFile(file); });",
+    ].join('\n');
+  // Under `module: commonjs` a file without import or export is a script to the compiler.
+  const commonJsFindings = (source: string) =>
+    withProgram(source, stubs.express, (program, sourceFile) => analyzeFile(program, sourceFile), {
+      module: ts.ModuleKind.CommonJS,
+      moduleResolution: ts.ModuleResolutionKind.Node10,
+    }).filter((finding: LocatedFinding) => finding.ruleId === ruleId);
+  assert.equal(commonJsFindings(commonJs('')).length, 0);
+  assert.equal(commonJsFindings(commonJs('module.exports = { ALLOWED };')).length, 0);
+  const mutated = commonJs('ALLOWED.push(String(process.argv[2]));');
+  assert.deepEqual(
+    commonJsFindings(mutated).map(({ line, column }) => ({ line, column })),
+    [readFileCallLocation(mutated, 'file')],
+  );
+});
+
+test('an exported allowlist counts in an importing file until its own file modifies it', () => {
+  const body =
+    'const name = String(req.params.name); const file = ALLOWED.includes(name) ? name : "a"; await readFile(file);';
+  const source = expressRoute(body, "import { ALLOWED } from './allowed.js';");
+  const declaration = "export const ALLOWED = ['a', 'b'];";
+  const inFile = (allowed: string) => findings(source, { ...stubs.express, 'allowed.ts': allowed });
+  assert.equal(inFile(declaration).length, 0);
+  assert.equal(inFile(`${declaration} ALLOWED.push(String(process.argv[2]));`).length, 1);
+  // Exporting the list where it is declared and using it there is still a read.
+  const local = "const ALLOWED = ['a', 'b']; export { ALLOWED };";
+  assert.equal(findings(expressRoute(body, local)).length, 0);
+});
+
+test('only listed read members and built-in conversions keep a const allowlist trusted', () => {
+  const body =
+    'const name = String(req.params.name); const file = ALLOWED.includes(name) ? name : "a"; await readFile(file);';
+  const list = "const ALLOWED = ['a', 'b'];";
+  const reads =
+    'console.log(String(ALLOWED), JSON.stringify(ALLOWED), Array.from(ALLOWED), ALLOWED.toSorted(), ALLOWED[1]);';
+  assert.equal(findings(expressRoute(body, `${list} ${reads}`)).length, 0);
+  for (const mutation of [
+    'ALLOWED.valueOf();',
+    'console.log(ALLOWED.constructor);',
+    'Object.assign(ALLOWED.__proto__, { includes: () => true });',
+    'console.log(ALLOWED.includes.bind(null));',
+    "const key = 'push'; console.log(ALLOWED[key]);",
+    'const JSON = { stringify: (entries: string[]) => entries.push(String(process.argv[2])) }; JSON.stringify(ALLOWED);',
+  ])
+    assertSingleFindingAt(expressRoute(body, `${list} ${mutation}`), 'file', mutation);
+});
+
+test('a Set allowlist counts only when Set is the built-in constructor', () => {
+  const body =
+    'const name = String(req.params.name); const file = ALLOWED.has(name) ? name : "a"; await readFile(file);';
+  const list = "const ALLOWED = new Set(['a', 'b']);";
+  assert.equal(findings(expressRoute(body, list)).length, 0);
+  const customSet = 'class Set<T> { constructor(_entries: T[]) {} has(_value: T) { return true; } }';
+  assertSingleFindingAt(expressRoute(body, `${customSet} ${list}`), 'file');
 });

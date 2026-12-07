@@ -1,7 +1,7 @@
 // The accessibility analyzer of the shared source pass: JSX and inline Angular templates in program files. Markup files
 // outside the program (.html, .vue, .svelte) are read by template-file.ts.
 import type { SourceFile } from 'typescript';
-import { isVendoredMinified } from '../shared/analysis/execution-context.js';
+import { isVendoredMinified, testPathKindInProject } from '../shared/analysis/execution-context.js';
 import { relativeToProject, reviewedReason, reviewMarkers } from '../performance/analysis/review-context.js';
 import type { Finding, ProgramAdapter } from '../shared/types.js';
 import { jsxDocument } from './jsx-elements.js';
@@ -10,7 +10,12 @@ import { contextualizeFrameViewports } from './frame-viewport.js';
 import { checkMarkup } from './rules.js';
 
 function analyzeFile(program: ProgramAdapter, sourceFile: SourceFile): Finding[] {
-  if (sourceFile.isDeclarationFile || isVendoredMinified(sourceFile.fileName)) return [];
+  if (
+    sourceFile.isDeclarationFile ||
+    isVendoredMinified(sourceFile.fileName) ||
+    testPathKindInProject(sourceFile.fileName)
+  )
+    return [];
   const hasJsx = /\.[jt]sx$/i.test(sourceFile.fileName);
   const hasAngularComponent = sourceFile.text.includes('@angular/core') && sourceFile.text.includes('template');
   if (!hasJsx && !hasAngularComponent) return [];

@@ -101,22 +101,24 @@ function runBatches(binary, args, files, cwd) {
 }
 
 const TRANSIENT_INDEX_RENAME_ERRORS = new Set(['EPERM', 'EACCES', 'EBUSY']);
-const INDEX_RENAME_RETRY_DELAYS_MS = [10, 15, 25, 40, 60, 80, 100];
+// Antivirus scanners and the search indexer can hold the index for seconds on Windows, so the retry is
+// bounded by elapsed time rather than by attempt count.
+const INDEX_RENAME_RETRY_BUDGET_MS = 4000;
+const INDEX_RENAME_FIRST_DELAY_MS = 10;
+const INDEX_RENAME_MAX_DELAY_MS = 500;
 
 async function renameIndexWithRetry(source, target) {
-  for (let attempt = 0; ; attempt++) {
+  const deadline = performance.now() + INDEX_RENAME_RETRY_BUDGET_MS;
+  for (let delay = INDEX_RENAME_FIRST_DELAY_MS; ; delay = Math.min(delay * 2, INDEX_RENAME_MAX_DELAY_MS)) {
     try {
       fs.renameSync(source, target);
       return;
     } catch (error) {
-      if (
-        process.platform !== 'win32' ||
-        !TRANSIENT_INDEX_RENAME_ERRORS.has(error?.code) ||
-        attempt >= INDEX_RENAME_RETRY_DELAYS_MS.length
-      ) {
+      const remaining = deadline - performance.now();
+      if (process.platform !== 'win32' || !TRANSIENT_INDEX_RENAME_ERRORS.has(error?.code) || remaining <= 0) {
         throw error;
       }
-      await new Promise((resolve) => setTimeout(resolve, INDEX_RENAME_RETRY_DELAYS_MS[attempt]));
+      await new Promise((resolve) => setTimeout(resolve, Math.min(delay, remaining)));
     }
   }
 }

@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-`throw` of a string, template, number, object literal, array, boolean, `null` or global `undefined` gives no stack trace and fails `instanceof Error` checks in callers. Throw an `Error` or a subclass. Thrown variables and call results are not judged.
+`throw` of a string, template, number, object literal, array, boolean, `null` or global `undefined` gives no stack trace and fails `instanceof Error` checks in callers. Throw an `Error` or a subclass. Thrown variables and call results are not judged. An object literal that spreads an error and copies its `stack`, such as `{ ...error, stack: error.stack }` with no later property that may replace `stack`, keeps the trace and is not reported, although it still fails `instanceof Error` checks.
 
 A parser can use a private sentinel when the nearest catch consumes the thrown value and returns a fallback. A catch that passes the value on or rethrows it keeps the diagnostic.
 

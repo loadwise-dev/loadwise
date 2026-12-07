@@ -36,6 +36,110 @@ function runHook(root: string, relativeFile: string, environment: NodeJS.Process
   });
 }
 
+// Fake checkers that hang on purpose append their pid to this file once they are running.
+const HANGING_CHECKERS_FILE = 'hanging-checkers.log';
+// A hanging fake checker appends its pid here once it starts working again, for example to print its report.
+const RESUMED_CHECKERS_FILE = 'resumed-checkers.log';
+// Records each hook timer delay in milliseconds, one per line, in creation order.
+const HOOK_TIMER_LOG = 'hook-timers.log';
+const MARK_HANGING = `require('node:fs').appendFileSync(${JSON.stringify(HANGING_CHECKERS_FILE)}, process.pid + '\\n');`;
+const MARK_RESUMED = `require('node:fs').appendFileSync(${JSON.stringify(RESUMED_CHECKERS_FILE)}, process.pid + '\\n');`;
+
+/**
+ * Loaded into the hook with --require. The hook's clock (Date.now and its timers) runs only while every live checker
+ * has exited or is hanging, so process startup and checker work on a busy runner use none of a budget that the test
+ * meant for the hanging checkers alone.
+ */
+function writeTimerGate(root: string) {
+  const gate = path.join(root, 'timer-gate.cjs');
+  fs.writeFileSync(
+    gate,
+    `
+const { basename, join } = require('node:path');
+if (basename(process.argv[1] ?? '') === 'check-edited-file.mjs') {
+  const fs = require('node:fs');
+  const commands = require('node:child_process');
+  const hangingFile = join(${JSON.stringify(root)}, ${JSON.stringify(HANGING_CHECKERS_FILE)});
+  const resumedFile = join(${JSON.stringify(root)}, ${JSON.stringify(RESUMED_CHECKERS_FILE)});
+  const timerLog = join(${JSON.stringify(root)}, ${JSON.stringify(HOOK_TIMER_LOG)});
+  const pollMs = 5;
+  const liveCheckers = new Set();
+  const pidsIn = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\\n') : []);
+  const allSettled = () => {
+    const hanging = pidsIn(hangingFile);
+    const resumed = pidsIn(resumedFile);
+    return [...liveCheckers].every((child) => hanging.includes(String(child.pid)) && !resumed.includes(String(child.pid)));
+  };
+  const realNow = Date.now.bind(Date);
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  let pausedMs = 0;
+  let pausedSince;
+  const updateClock = () => {
+    const now = realNow();
+    const settled = allSettled();
+    if (!settled && pausedSince === undefined) pausedSince = now;
+    if (settled && pausedSince !== undefined) {
+      pausedMs += now - pausedSince;
+      pausedSince = undefined;
+    }
+  };
+  const hookNow = () => {
+    updateClock();
+    return (pausedSince ?? realNow()) - pausedMs;
+  };
+  Date.now = hookNow;
+  setInterval(updateClock, pollMs).unref();
+  const spawn = commands.spawn;
+  commands.spawn = (...args) => {
+    const child = spawn(...args);
+    liveCheckers.add(child);
+    updateClock();
+    const settle = () => {
+      liveCheckers.delete(child);
+      updateClock();
+    };
+    child.once('exit', settle);
+    child.once('error', settle);
+    return child;
+  };
+  require('node:module').syncBuiltinESMExports();
+  const gated = new WeakSet();
+  globalThis.setTimeout = (callback, delay, ...args) => {
+    fs.appendFileSync(timerLog, delay + '\\n');
+    const due = hookNow() + delay;
+    const handle = {
+      inner: undefined,
+      unrefed: false,
+      unref() {
+        this.unrefed = true;
+        this.inner?.unref();
+        return this;
+      },
+    };
+    gated.add(handle);
+    const schedule = (wait) => {
+      handle.inner = realSetTimeout(fireWhenDue, wait);
+      if (handle.unrefed) handle.inner.unref();
+    };
+    const fireWhenDue = () => {
+      if (hookNow() >= due) callback(...args);
+      else schedule(pollMs);
+    };
+    schedule(delay);
+    return handle;
+  };
+  globalThis.clearTimeout = (handle) => realClearTimeout(gated.has(handle) ? handle.inner : handle);
+}
+`,
+  );
+  return '--require ' + JSON.stringify(gate.replaceAll('\\', '/'));
+}
+
+function hookTimerDelays(root: string) {
+  return fs.readFileSync(path.join(root, HOOK_TIMER_LOG), 'utf8').trim().split('\n').map(Number);
+}
+
 const FAKE_WITH_FINDINGS = `
 const findings = process.argv[2] === 'perf'
   ? [{ file: 'src/a.ts', line: 3, ruleId: 'array-repeated-find', id: 'abc123', message: 'slow find', fixable: true },
@@ -276,16 +380,23 @@ test('a timed-out hook cleans up its own checker descendants', async (context) =
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 if (process.argv[2] === 'perf') {
-  const worker = spawn(process.execPath, ['-e', "require('node:fs').writeFileSync('descendant-started', ''); setTimeout(() => require('node:fs').writeFileSync('descendant-finished', ''), 2200);"], { stdio: 'ignore', windowsHide: true, env: { ...process.env, NODE_OPTIONS: '' } });
+  const worker = spawn(process.execPath, ['-e', "require('node:fs').writeFileSync('descendant-started', ''); setInterval(() => { if (!require('node:fs').existsSync('hook-finished')) return; require('node:fs').writeFileSync('descendant-finished', ''); process.exit(); }, 10); setTimeout(() => process.exit(), 60000);"], { stdio: 'ignore', windowsHide: true, env: { ...process.env, NODE_OPTIONS: '' } });
   worker.on('error', () => {});
+  const ready = setInterval(() => {
+    if (!fs.existsSync('descendant-started')) return;
+    clearInterval(ready);
+    ${MARK_HANGING}
+  }, 10);
   setInterval(() => {}, 1000);
 } else console.log(JSON.stringify({ findings: [] }));
 `,
   );
-  const result = runHook(root, 'src/a.ts', { LOADWISE_HOOK_TIMEOUT_MS: '1800' });
+  const result = runHook(root, 'src/a.ts', { LOADWISE_HOOK_TIMEOUT_MS: '1800', NODE_OPTIONS: writeTimerGate(root) });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, '');
   assert.ok(fs.existsSync(path.join(root, 'descendant-started')));
+  // A surviving descendant marks itself finished within the wait below, whatever the gated hook clock showed.
+  fs.writeFileSync(path.join(root, 'hook-finished'), '');
   await setTimeout(2400);
   assert.equal(fs.existsSync(path.join(root, 'descendant-finished')), false);
 });
@@ -323,7 +434,8 @@ if (basename(process.argv[1] ?? '') === 'check-edited-file.mjs') {
   );
   const result = runHook(root, 'src/a.ts', {
     LOADWISE_HOOK_TIMEOUT_MS: '3000',
-    NODE_OPTIONS: '--require ' + JSON.stringify(probe.replaceAll('\\', '/')),
+    // The hanging checkers never mark themselves, so no budget timer can fire before the interruption.
+    NODE_OPTIONS: writeTimerGate(root) + ' --require ' + JSON.stringify(probe.replaceAll('\\', '/')),
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, '');
@@ -363,8 +475,10 @@ test('two slow source checks leave time for accessibility and later feedback', (
     context,
     `
 const [, , checker] = process.argv;
-if (checker === 'perf' || checker === 'sec') setInterval(() => {}, 1000);
-else console.log(JSON.stringify({
+if (checker === 'perf' || checker === 'sec') {
+  ${MARK_HANGING}
+  setInterval(() => {}, 1000);
+} else console.log(JSON.stringify({
   findings: checker === 'a11y' ? [
     { file: 'src/example.tsx', line: 1, ruleId: 'a11y-img-missing-alt', id: 'image', message: 'Missing label' },
     { file: 'src/unrelated.tsx', line: 1, ruleId: 'a11y-img-missing-alt', id: 'other', message: 'Unrelated image' }
@@ -375,8 +489,15 @@ else console.log(JSON.stringify({
 `,
   );
   fs.writeFileSync(path.join(root, 'src', 'example.tsx'), 'export const icon = <img src="icon" />;');
-  const result = runHook(root, 'src/example.tsx', { LOADWISE_HOOK_TIMEOUT_MS: '3200' });
+  const timeoutMs = 3200;
+  const result = runHook(root, 'src/example.tsx', {
+    LOADWISE_HOOK_TIMEOUT_MS: String(timeoutMs),
+    NODE_OPTIONS: writeTimerGate(root),
+  });
   assert.equal(result.status, 0, result.stderr);
+  // Both slow checks start in the first of three waves, so each gets about a third of the budget.
+  const [perfDelay, secDelay] = hookTimerDelays(root);
+  assert.ok(Math.abs(perfDelay - secDelay) < timeoutMs / 10, `perf ${perfDelay} ms, sec ${secDelay} ms`);
   assert.match(result.stdout, /#image a11y-img-missing-alt/);
   assert.match(result.stdout, /#maint large-module/);
   assert.doesNotMatch(result.stdout, /#other/);
@@ -386,15 +507,25 @@ test('a progressing security check can use time the other checker leaves idle', 
   const root = makeProject(
     context,
     `
+const fs = require('node:fs');
 const checker = process.argv[2];
 if (checker === 'sec') {
-  setTimeout(() => console.log(JSON.stringify({ findings: [
-    { file: 'src/a.ts', line: 1, ruleId: 'bcrypt-low-cost', id: 'security', message: 'Fixture finding' }
-  ] })), 2600);
+  ${MARK_HANGING}
+  // The perf, sec, rel and maint budget timers come first; a fifth timer means the hook extended this check past its
+  // own share instead of stopping it.
+  const extended = setInterval(() => {
+    if (!fs.existsSync(${JSON.stringify(HOOK_TIMER_LOG)})) return;
+    if (fs.readFileSync(${JSON.stringify(HOOK_TIMER_LOG)}, 'utf8').trim().split('\\n').length < 5) return;
+    clearInterval(extended);
+    ${MARK_RESUMED}
+    console.log(JSON.stringify({ findings: [
+      { file: 'src/a.ts', line: 1, ruleId: 'bcrypt-low-cost', id: 'security', message: 'Fixture finding' }
+    ] }));
+  }, 10);
 } else console.log(JSON.stringify({ findings: [] }));
 `,
   );
-  const result = runHook(root, 'src/a.ts', { LOADWISE_HOOK_TIMEOUT_MS: '4600' });
+  const result = runHook(root, 'src/a.ts', { LOADWISE_HOOK_TIMEOUT_MS: '4600', NODE_OPTIONS: writeTimerGate(root) });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /#security bcrypt-low-cost/);
 });
@@ -406,7 +537,10 @@ test('Windows stops reusing an unconfirmed native checker slot', { skip: process
 const fs = require('node:fs');
 const checker = process.argv[2];
 fs.appendFileSync('checker-runs.log', checker + '\\n');
-if (checker === 'perf' || checker === 'rel') setInterval(() => {}, 1000);
+if (checker === 'perf' || checker === 'rel') {
+  ${MARK_HANGING}
+  setInterval(() => {}, 1000);
+}
 else console.log(JSON.stringify({ findings: [] }));
 `,
   );
@@ -432,7 +566,7 @@ if (basename(process.argv[1] ?? '') === 'check-edited-file.mjs') {
   fs.writeFileSync(path.join(root, 'src/example.py'), '# Fixture input\n');
   const result = runHook(root, 'src/example.py', {
     LOADWISE_HOOK_TIMEOUT_MS: '3000',
-    NODE_OPTIONS: '--require ' + JSON.stringify(probe.replaceAll('\\', '/')),
+    NODE_OPTIONS: writeTimerGate(root) + ' --require ' + JSON.stringify(probe.replaceAll('\\', '/')),
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, '');

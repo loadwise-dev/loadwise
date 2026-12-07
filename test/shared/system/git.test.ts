@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +9,8 @@ import { errorCode } from '../../../lib/shared/system/error-code.js';
 import { gitOutputOrThrow, runGit } from '../../../lib/shared/system/git.js';
 
 const gitNotARepositoryStatus = 128;
+// Nine digits, padded, so one marker is never the prefix of another.
+const markerFractionDigits = 9;
 
 function temporaryDirectory(t: test.TestContext): string {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-git-'));
@@ -69,8 +72,9 @@ test('runGit fails with an error when output exceeds maxBuffer', () => {
 
 test('runGit ends the whole git process tree when it times out', { skip: process.platform !== 'win32' }, (t) => {
   const directory = temporaryDirectory(t);
-  // A sleep length no other process uses identifies the command line of the processes this test starts.
-  const marker = `sleep ${30 + (process.pid % 1000) / 1000}`;
+  // A sleep length no other process uses identifies the command line of the processes this test starts. A random
+  // fraction keeps concurrent runs of this test apart, which a process id cut to three digits did not.
+  const marker = `sleep 30.${String(randomInt(10 ** markerFractionDigits)).padStart(markerFractionDigits, '0')}`;
   const result = runGit(directory, ['-c', `alias.hang=!${marker}`, 'hang'], { useCwd: true, timeoutMs: 1000 });
   assert.equal(errorCode(result.error), 'ETIMEDOUT');
   const survivors = spawnSync(
@@ -78,11 +82,15 @@ test('runGit ends the whole git process tree when it times out', { skip: process
     [
       '-NoProfile',
       '-Command',
-      `(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${marker}*' } | Measure-Object).Count`,
+      `(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${marker}*' } | ForEach-Object { '' + $_.ProcessId + ' ' + $_.ExecutablePath + ' ' + $_.CommandLine })`,
     ],
     { encoding: 'utf8', windowsHide: true },
   );
-  assert.equal(survivors.stdout.trim(), '0');
+  // Empty output only proves a clean shutdown when the query itself ran.
+  assert.equal(survivors.status, 0, survivors.error?.message ?? survivors.stderr);
+  assert.equal(survivors.stderr.trim(), '');
+  // Each survivor is listed with its executable, so a failure shows which part of the tree was missed.
+  assert.equal(survivors.stdout.trim(), '');
 });
 
 test('runGit marks a missing git binary as notFound with empty output', (t) => {

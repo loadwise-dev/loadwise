@@ -277,11 +277,21 @@ test('rule pages have no bare < or { outside code', () => {
   assert.deepEqual(bareMarkup, []);
 });
 
-test('the README demo points to the current repository GIF using a public URL', () => {
-  assert.match(
-    readme,
-    /!\[[^\]\n]+\]\(https:\/\/raw\.githubusercontent\.com\/loadwise-dev\/loadwise\/refs\/heads\/main\/docs\/assets\/cli-workflow\.gif\)/,
-  );
+const README_DEMO_STEPS = [
+  'cli-workflow-1-check.png',
+  'cli-workflow-2-preview.png',
+  'cli-workflow-3-apply.png',
+  'cli-workflow-4-html-report.png',
+];
+
+test('the README demo shows each step image from the repository through a public URL', () => {
+  const assetsUrl = 'https://raw.githubusercontent.com/loadwise-dev/loadwise/refs/heads/main/docs/assets/';
+  README_DEMO_STEPS.forEach((image, index) => {
+    const altPrefix = `![Step ${index + 1} of ${README_DEMO_STEPS.length}: `;
+    const embed = readme.split('\n').find((line) => line.endsWith(`](${assetsUrl}${image})`));
+    assert.ok(embed?.startsWith(altPrefix), `README should embed ${image} with alt text starting "${altPrefix}"`);
+    assert.ok(fs.existsSync(path.join(root, 'docs/assets', image)), `docs/assets/${image} should exist`);
+  });
 });
 
 test('npm pack ships examples/*.ts and no implementation .ts or .cts source files', () => {
@@ -295,7 +305,9 @@ test('npm pack ships examples/*.ts and no implementation .ts or .cts source file
   const packedPaths = (parsed[0]?.files ?? []).map((entry) => entry.path);
   assert.ok(packedPaths.length > 0, 'npm pack reported no files');
   assert.ok(packedPaths.includes('README.md'), 'npm pack should include the README');
-  assert.ok(!packedPaths.includes('docs/assets/cli-workflow.gif'), 'npm pack should omit the remotely hosted demo');
+  for (const image of ['cli-workflow.gif', ...README_DEMO_STEPS]) {
+    assert.ok(!packedPaths.includes(`docs/assets/${image}`), 'npm pack should omit the remotely hosted demo images');
+  }
   assert.ok(packedPaths.includes('examples/slow.ts'), 'npm pack should include examples/slow.ts');
   assert.ok(packedPaths.includes('examples/indexed.ts'), 'npm pack should include examples/indexed.ts');
   for (const guidePath of [

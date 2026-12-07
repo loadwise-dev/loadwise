@@ -396,16 +396,19 @@ const htmlInvalidLang: ElementRule = (element, { document }) => {
   ];
 };
 
-const iframeMissingTitle: ElementRule = (element, { document, staticMediaDocument }) => {
+const iframeMissingTitle: ElementRule = (element, { document, ancestors, staticMediaDocument }) => {
   if (element.tagName !== 'iframe' || !element.isIntrinsic || element.hasSpreadAttributes) return [];
   const title = attributeNamed(element, 'title');
+  const hiddenInNoscript =
+    ancestors.some((ancestor) => ancestor.tagName === 'noscript') && hasHiddenInlineStyle(element, false);
   if (
     title?.value.kind === 'dynamic' ||
     Boolean(title?.value.text.trim()) ||
     hasAccessibleNameAttribute(element) ||
     isHiddenFromAssistiveTechnology(element) ||
-    // A stylesheet's !important rules can override normal inline declarations.
-    hasHiddenInlineStyle(element, !staticMediaDocument)
+    // A stylesheet's !important rules can override normal inline declarations, except in hidden <noscript> trackers.
+    hasHiddenInlineStyle(element, !staticMediaDocument) ||
+    hiddenInNoscript
   ) {
     return [];
   }

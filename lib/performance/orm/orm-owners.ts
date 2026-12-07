@@ -1,5 +1,5 @@
 import { ts } from '../engine/compiler.js';
-import type { ClassLikeDeclaration, Expression, Identifier, Node } from 'typescript';
+import type { CallExpression, ClassLikeDeclaration, Expression, Identifier, Node } from 'typescript';
 import type { CheckerAdapter, SymbolAdapter } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { packageNameOf } from '../../shared/system/text-helpers.js';
@@ -14,20 +14,44 @@ const typeormOwnerNames = new Map([
 // TypeORM and forks published under a scope, such as @n8n/typeorm; @nestjs/typeorm only wires
 // TypeORM into Nest.
 const typeormPackage = /^(?:@[^/]+\/)?typeorm$/;
+const mikroOrmPackage = /^(?:@mikro-orm\/.+|@medusajs\/framework\/mikro-orm(?:\/.+)?)$/;
 const MAX_HERITAGE_DEPTH = 4;
 
 function isTypeormPackage(name: string | undefined): boolean {
   return !!name && name !== '@nestjs/typeorm' && typeormPackage.test(name);
 }
 
+function namespaceMember(name: Node): { namespace: Node; member: Node } | undefined {
+  if (ts.isQualifiedName(name)) return { namespace: name.left, member: name.right };
+  if (ts.isPropertyAccessExpression(name)) return { namespace: name.expression, member: name.name };
+}
+
+function importSpecifierName(
+  name: Node,
+  checker: CheckerAdapter,
+  matchesModule: (specifier: string) => boolean,
+): string | undefined {
+  if (ts.isIdentifier(name)) {
+    const declaration = checker.getSymbolAtLocation(name)?.declarations?.[0];
+    if (!declaration || !ts.isImportSpecifier(declaration)) return;
+    const specifier = declaration.parent.parent.parent.moduleSpecifier;
+    if (ts.isStringLiteral(specifier) && matchesModule(specifier.text))
+      return (declaration.propertyName ?? declaration.name).text;
+    return;
+  }
+  // `Mikro.EntityManager` through `import * as Mikro from '@mikro-orm/core'`.
+  const qualified = namespaceMember(name);
+  if (!qualified || !ts.isIdentifier(qualified.namespace) || !ts.isIdentifier(qualified.member)) return;
+  const declaration = checker.getSymbolAtLocation(qualified.namespace)?.declarations?.[0];
+  if (!declaration || !ts.isNamespaceImport(declaration)) return;
+  const specifier = declaration.parent.parent.moduleSpecifier;
+  if (ts.isStringLiteral(specifier) && matchesModule(specifier.text)) return qualified.member.text;
+}
+
 // The exported name an identifier imports from TypeORM, whether or not the package's types are
 // installed.
 function typeormImportOf(identifier: Identifier, checker: CheckerAdapter): string | undefined {
-  const declaration = checker.getSymbolAtLocation(identifier)?.declarations?.[0];
-  if (!declaration || !ts.isImportSpecifier(declaration)) return;
-  const specifier = declaration.parent.parent.parent.moduleSpecifier;
-  if (ts.isStringLiteral(specifier) && isTypeormPackage(packageNameOf(specifier.text)))
-    return (declaration.propertyName ?? declaration.name).text;
+  return importSpecifierName(identifier, checker, (text) => isTypeormPackage(packageNameOf(text)));
 }
 
 function extendedClass(declaration: ClassLikeDeclaration | undefined): Expression | undefined {
@@ -37,13 +61,28 @@ function extendedClass(declaration: ClassLikeDeclaration | undefined): Expressio
 
 // `Repository` imported from TypeORM, or a project class such as `class UserRepository extends
 // Repository<User>`.
-function classTypeormOwner(name: Node | undefined, checker: CheckerAdapter, depth = 0): string | undefined {
-  if (depth > MAX_HERITAGE_DEPTH || !name || !ts.isIdentifier(name)) return;
-  const imported = typeormImportOf(name, checker);
-  if (imported) return typeormOwnerNames.get(imported);
+function classPackageOwner(
+  name: Node | undefined,
+  checker: CheckerAdapter,
+  resolveImport: (name: Node, checker: CheckerAdapter) => string | undefined,
+  depth = 0,
+): string | undefined {
+  if (depth > MAX_HERITAGE_DEPTH || !name) return;
+  const imported = resolveImport(name, checker);
+  if (imported) return imported;
+  if (!ts.isIdentifier(name)) return;
   let symbol = checker.getSymbolAtLocation(name);
   if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
-  return classTypeormOwner(extendedClass(symbol?.declarations?.find(ts.isClassDeclaration)), checker, depth + 1);
+  // A local `type Manager = SqlEntityManager` names the same owner.
+  const aliased = symbol?.declarations?.find(ts.isTypeAliasDeclaration)?.type;
+  if (aliased && ts.isTypeReferenceNode(aliased))
+    return classPackageOwner(aliased.typeName, checker, resolveImport, depth + 1);
+  return classPackageOwner(
+    extendedClass(symbol?.declarations?.find(ts.isClassDeclaration)),
+    checker,
+    resolveImport,
+    depth + 1,
+  );
 }
 
 function enclosingClass(node: Node): ClassLikeDeclaration | undefined {
@@ -53,20 +92,73 @@ function enclosingClass(node: Node): ClassLikeDeclaration | undefined {
   }
 }
 
-// Without TypeORM's types a method call resolves to nothing, but the receiver's declared type, such
-// as an injected
-// `Repository<User>` or `this` inside a class extending it, still names its owner.
-function declaredTypeormOwner(receiver: Expression, checker: CheckerAdapter): string | undefined {
+// `getActiveManager<SqlEntityManager>(ctx)` declared to return its type parameter returns the
+// manager its type argument names; an unresolved, unannotated, `any` or `List<T>` return proves
+// nothing.
+function returnsTypeArgument(call: CallExpression, checker: CheckerAdapter): boolean {
+  const declaration = checker.getResolvedSignature(call)?.declaration;
+  if (!declaration || !ts.isFunctionLike(declaration) || !declaration.type) return false;
+  const returned = declaration.type;
+  const typeParameter = declaration.typeParameters?.[0];
+  return (
+    !!typeParameter &&
+    ts.isTypeReferenceNode(returned) &&
+    ts.isIdentifier(returned.typeName) &&
+    returned.typeName.text === typeParameter.name.text
+  );
+}
+
+function declaredTypeNode(receiver: Expression, checker: CheckerAdapter): Node | undefined {
   const value = ts.skipOuterExpressions(receiver);
-  if (value.kind === ts.SyntaxKind.ThisKeyword) return classTypeormOwner(extendedClass(enclosingClass(value)), checker);
   const name = ts.isPropertyAccessExpression(value) ? value.name : value;
   if (!ts.isIdentifier(name)) return;
   const declaration = checker.getSymbolAtLocation(name)?.valueDeclaration;
-  const type =
+  if (
     declaration &&
     (ts.isParameter(declaration) || ts.isPropertyDeclaration(declaration) || ts.isVariableDeclaration(declaration)) &&
-    declaration.type;
-  if (type && ts.isTypeReferenceNode(type)) return classTypeormOwner(type.typeName, checker);
+    declaration.type
+  ) {
+    return declaration.type;
+  }
+  if (declaration && ts.isVariableDeclaration(declaration) && declaration.initializer) {
+    const initializer = ts.skipOuterExpressions(declaration.initializer);
+    if (
+      ts.isCallExpression(initializer) &&
+      initializer.typeArguments?.length === 1 &&
+      returnsTypeArgument(initializer, checker)
+    ) {
+      return initializer.typeArguments[0];
+    }
+  }
+}
+
+// Without TypeORM's types a method call resolves to nothing, but the receiver's declared type, such
+// as an injected `Repository<User>` or `this` inside a class extending it, still names its owner.
+function declaredTypeormOwner(receiver: Expression, checker: CheckerAdapter): string | undefined {
+  const value = ts.skipOuterExpressions(receiver);
+  const resolve = (name: Node, adapter: CheckerAdapter) => {
+    const imported = importSpecifierName(name, adapter, (text) => isTypeormPackage(packageNameOf(text)));
+    return imported ? typeormOwnerNames.get(imported) : undefined;
+  };
+  if (value.kind === ts.SyntaxKind.ThisKeyword)
+    return classPackageOwner(extendedClass(enclosingClass(value)), checker, resolve);
+  const type = declaredTypeNode(value, checker);
+  if (type && ts.isTypeReferenceNode(type)) return classPackageOwner(type.typeName, checker, resolve);
+}
+
+// Without MikroORM's types (such as in a source-only monorepo), a variable typed or initialized
+// with `EntityManager` / `SqlEntityManager` from `@mikro-orm/*` or `@medusajs/framework/mikro-orm/*`
+// still names MikroORM as its owner.
+function declaredMikroOrmOwner(receiver: Expression, checker: CheckerAdapter): string | undefined {
+  const value = ts.skipOuterExpressions(receiver);
+  const resolve = (name: Node, adapter: CheckerAdapter) => {
+    const imported = importSpecifierName(name, adapter, (text) => mikroOrmPackage.test(text));
+    return imported && mikroOrmOwners.has(imported) ? 'MikroORM' : undefined;
+  };
+  if (value.kind === ts.SyntaxKind.ThisKeyword)
+    return classPackageOwner(extendedClass(enclosingClass(value)), checker, resolve);
+  const type = declaredTypeNode(value, checker);
+  if (type && ts.isTypeReferenceNode(type)) return classPackageOwner(type.typeName, checker, resolve);
 }
 
 const typeormOwnerFamilies: ReadonlyMap<string, string> = new Map([
@@ -146,4 +238,4 @@ function methodOwner(name: Node, checker: CheckerAdapter) {
   return symbolOwner(checker.getSymbolAtLocation(name));
 }
 
-export { declaredTypeormOwner, isTypeormPackage, methodOwner, symbolOwner, typeormImportOf };
+export { declaredMikroOrmOwner, declaredTypeormOwner, isTypeormPackage, methodOwner, symbolOwner, typeormImportOf };

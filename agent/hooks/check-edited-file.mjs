@@ -304,12 +304,14 @@ async function checkFindings(local, relativeFile, deadline, checks) {
   const pending = checks.entries();
   const workers = Math.min(CONCURRENT_CHECKERS, checks.length);
   let started = 0;
+  let finished = 0;
   const hasPendingChecks = () => started < checks.length;
   await Promise.all(
     Array.from({ length: workers }, async () => {
       for (const [index, { args, fixCommand }] of pending) {
         if (interrupted) break;
-        const wavesRemaining = Math.ceil((checks.length - index) / workers);
+        // Count checks still running on other workers too, so a check starting beside them gets only its wave's share.
+        const wavesRemaining = Math.ceil((checks.length - finished) / workers);
         started++;
         const { report, canReuseWorker, outputLimitExceeded } = await runLoadwise(
           local.binary,
@@ -320,6 +322,7 @@ async function checkFindings(local, relativeFile, deadline, checks) {
           diagnostic('could not start', args[0]);
           return { report: null, canReuseWorker: true, outputLimitExceeded: false };
         });
+        finished++;
         reports[index] = findingsFor(report, local.projectRoot, relativeFile, fixCommand);
         if (outputLimitExceeded) oversizedChecks[index] = args[0];
         // An unconfirmed polyglot stop can leave its native scanner active.

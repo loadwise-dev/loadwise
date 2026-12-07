@@ -202,3 +202,294 @@ test('listener leak recognizes per-render elements created by a mapped list', ()
     [19, 29, 39, 69],
   );
 });
+
+test('listener leak recognizes ref-stored emitter alias cleaned up in onBeforeUnmount', () => {
+  const source = `declare function onMounted(cb: () => void | Promise<void>): void;
+    declare function onBeforeUnmount(cb: () => void): void;
+    declare function findScroller(): Promise<HTMLElement>;
+    declare const otherEl: HTMLElement;
+    export function useCleanScroller(scrollerRef: { value: HTMLElement | null }) {
+      const onScroll = () => {};
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll);
+      });
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+    }
+    export function useWrongEvent(scrollerRef: { value: HTMLElement | null }) {
+      const onScroll = () => {};
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll); // report
+      });
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('resize', onScroll);
+        }
+      });
+    }
+    export function useMismatchedRef(scrollerRef: { value: HTMLElement | null }) {
+      const onScroll = () => {};
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = otherEl;
+        scroller.addEventListener('scroll', onScroll); // report
+      });
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+    }
+    export function useInlineHandler(scrollerRef: { value: HTMLElement | null }) {
+      const onScroll = () => {};
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', () => onScroll()); // report
+      });
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+    }
+    export function useConditionalAlias(scrollerRef: { value: HTMLElement | null }, enabled: boolean) {
+      const onScroll = () => {};
+      onMounted(async () => {
+        const scroller = await findScroller();
+        if (enabled) scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll); // report
+      });
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+    }
+    export function useReplacedAlias(scrollerRef: { value: HTMLElement | null }, replacement: HTMLElement) {
+      const onScroll = () => {};
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll); // report
+      });
+      const swap = () => {
+        scrollerRef.value = replacement;
+      };
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+      return { swap };
+    }
+    export function useMissingUnmount(scrollerRef: { value: HTMLElement | null }) {
+      const onScroll = () => {};
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll); // report
+      });
+    }`;
+  const expected = source.split('\n').flatMap((line, index) => (line.includes('// report') ? [index + 1] : []));
+  assert.deepEqual(
+    lint(source)
+      .filter((finding) => finding.ruleId === 'node-event-listener-leak')
+      .map(({ line }) => line),
+    expected,
+  );
+});
+
+test('listener leak recognizes effect-owned fresh nodes destroyed in useEffect cleanup', () => {
+  const source = `declare function useEffect(effect: () => void | (() => void)): void;
+    declare class Circle {
+      constructor(opts: { name: string });
+      on(event: string, cb: () => void): void;
+      destroy(): void;
+    }
+    declare class Layer {
+      add(node: Circle): void;
+      find(selector: string): Circle[];
+    }
+    const ANCHOR_NAME = 'line-anchor';
+    export function useCleanAnchors(
+      layer: Layer,
+      otherLayer: Layer,
+      endpoints: number[],
+      sharedAnchor: Circle,
+      getLayer: () => Layer,
+    ) {
+      useEffect(() => {
+        const destroyAnchors = () => {
+          for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
+            node.destroy();
+          }
+        };
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {});
+          anchor.on('dragend', () => {});
+          layer.add(anchor);
+        }
+        return () => {
+          destroyAnchors();
+        };
+      });
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {}); // report
+          layer.add(anchor);
+        }
+      });
+      useEffect(() => {
+        const destroyOther = () => {
+          for (const node of otherLayer.find(\`.\${ANCHOR_NAME}\`)) {
+            node.destroy();
+          }
+        };
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {}); // report
+          layer.add(anchor);
+        }
+        return () => {
+          destroyOther();
+        };
+      });
+      useEffect(() => {
+        const destroyWrongName = () => {
+          for (const node of layer.find('.other-anchor')) {
+            node.destroy();
+          }
+        };
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {}); // report
+          layer.add(anchor);
+        }
+        return () => {
+          destroyWrongName();
+        };
+      });
+      useEffect(() => {
+        const destroyAnchors = () => {
+          for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
+            node.destroy();
+          }
+        };
+        for (const _ep of endpoints) {
+          const anchor = sharedAnchor;
+          anchor.on('dragstart', () => {}); // report
+          layer.add(anchor);
+        }
+        return () => {
+          destroyAnchors();
+        };
+      });
+      useEffect(() => {
+        if (!endpoints.length) return;
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {});
+          layer.add(anchor);
+        }
+        return () => {
+          for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
+            node.destroy();
+          }
+        };
+      });
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {}); // report
+          layer.add(anchor);
+        }
+        if (endpoints.length > 1) {
+          return () => {
+            for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
+              node.destroy();
+            }
+          };
+        }
+      });
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {}); // report
+          layer.add(anchor);
+        }
+        return () => {
+          for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
+            const destroyLater = () => node.destroy();
+          }
+        };
+      });
+      useEffect(() => {
+        let anchorName = ANCHOR_NAME;
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: anchorName });
+          anchor.on('dragstart', () => {}); // report
+          layer.add(anchor);
+        }
+        anchorName = 'renamed';
+        return () => {
+          for (const node of layer.find(\`.\${anchorName}\`)) {
+            node.destroy();
+          }
+        };
+      });
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {}); // report
+          getLayer().add(anchor);
+        }
+        return () => {
+          for (const node of getLayer().find(\`.\${ANCHOR_NAME}\`)) {
+            node.destroy();
+          }
+        };
+      });
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {}); // report
+          const addLater = () => otherLayer.add(anchor);
+          layer.add(anchor);
+        }
+        return () => {
+          for (const node of otherLayer.find(\`.\${ANCHOR_NAME}\`)) {
+            node.destroy();
+          }
+        };
+      });
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {}); // report
+          layer.add(anchor);
+        }
+        return () => {
+          for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
+            if (endpoints.length > 1) node.destroy();
+          }
+        };
+      });
+    }`;
+  const expected = source.split('\n').flatMap((line, index) => (line.includes('// report') ? [index + 1] : []));
+  assert.deepEqual(
+    lint(source)
+      .filter((finding) => finding.ruleId === 'node-event-listener-leak')
+      .map(({ line }) => line),
+    expected,
+  );
+});

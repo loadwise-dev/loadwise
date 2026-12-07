@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import ts from 'typescript';
 import { packageRoot } from '../../lib/shared/package-root.js';
 
 // Elapsed wall-clock time compared with a fixed number fails whenever a shared CI runner is busy, as several such
@@ -58,6 +59,108 @@ function hasWallClockBudget(source: string): boolean {
   return wallClockBudgets(source) > 0;
 }
 
+// A fixed sleep before an assertion bets that a child process, watcher or server finishes in that time, which a busy
+// macOS or Windows runner loses, as several such waits did on main. Wait for the event itself with a polling loop or
+// the `until` helper (test/editor/lsp-client.ts). A wait inside a loop or `until` is polling, and the rule ignores it.
+// Each entry is an upper bound on the fixed waits a file keeps, so removing one never fails this test.
+const pendingConversion = 'pre-existing; convert to `until` when touched';
+const allowedFixedWaits = new Map([
+  [
+    'test/agent-hooks/edit-hook.test.ts',
+    { waits: 1, reason: 'Proves a stopped descendant never finishes, and an absence takes elapsed time to show.' },
+  ],
+  [
+    'test/editor/language-server.test.ts',
+    {
+      waits: 2,
+      reason:
+        'One wait outlasts the scan debounce to prove no second watcher starts; the 100 ms one is ' +
+        pendingConversion +
+        '.',
+    },
+  ],
+  [
+    'test/performance/bench-scanner.test.ts',
+    { waits: 1, reason: 'The 35 ms wait is the module load being measured, not a wait for another process.' },
+  ],
+  [
+    'test/shared/check-watch.test.ts',
+    { waits: 1, reason: 'Proves the watcher does not relaunch while the old process group lives, an absence.' },
+  ],
+  ['test/shared/system/windows-orphans.test.ts', { waits: 6, reason: pendingConversion }],
+]);
+
+// `setTimeout` covers both the promise form from node:timers/promises and the callback inside `new Promise`.
+const waitHelpers = new Set(['setTimeout', 'delay', 'sleep', 'pause', 'wait']);
+const shortestFlaggedWaitMs = 20;
+
+/** Literal milliseconds, or a same-file `const name = <number>`; any other expression is not a fixed wait. */
+function literalMilliseconds(node: ts.Expression | undefined, constants: ReadonlyMap<string, number>) {
+  if (node && ts.isNumericLiteral(node)) return Number(node.text);
+  if (node && ts.isIdentifier(node)) return constants.get(node.text);
+  return undefined;
+}
+
+function waitMilliseconds(awaited: ts.Expression, constants: ReadonlyMap<string, number>): number | undefined {
+  if (ts.isCallExpression(awaited) && ts.isIdentifier(awaited.expression) && waitHelpers.has(awaited.expression.text)) {
+    return literalMilliseconds(awaited.arguments[0], constants);
+  }
+  if (!ts.isNewExpression(awaited) || !ts.isIdentifier(awaited.expression) || awaited.expression.text !== 'Promise') {
+    return undefined;
+  }
+  // Only a timer that resolves the promise is a sleep; one that rejects it is a timeout guard around a real event.
+  const [executor] = awaited.arguments ?? [];
+  if (!executor || !(ts.isArrowFunction(executor) || ts.isFunctionExpression(executor))) return undefined;
+  const resolve = executor.parameters[0]?.name;
+  if (!resolve || !ts.isIdentifier(resolve)) return undefined;
+  let milliseconds: number | undefined;
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'setTimeout') {
+      const [callback, delayArgument] = node.arguments;
+      if (callback && ts.isIdentifier(callback) && callback.text === resolve.text) {
+        milliseconds ??= literalMilliseconds(delayArgument, constants);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(executor.body);
+  return milliseconds;
+}
+
+function functionName(node: ts.SignatureDeclaration): string | undefined {
+  if (node.name && ts.isIdentifier(node.name)) return node.name.text;
+  const { parent } = node;
+  return ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name) ? parent.name.text : undefined;
+}
+
+/** A loop between the wait and its enclosing function, or an enclosing `until`, makes the wait part of a poll. */
+function isPolling(node: ts.Node): boolean {
+  for (let current = node.parent; current; current = current.parent) {
+    if (ts.isIterationStatement(current, false)) return true;
+    if (ts.isFunctionLike(current)) return functionName(current) === 'until';
+  }
+  return false;
+}
+
+/** Counts awaited fixed waits of 20 ms or more outside a polling loop or `until`. */
+function fixedWaits(source: string): number {
+  const file = ts.createSourceFile('test.ts', source, ts.ScriptTarget.Latest, true);
+  const constants = new Map<string, number>();
+  const awaits: ts.AwaitExpression[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      if (ts.isNumericLiteral(node.initializer)) constants.set(node.name.text, Number(node.initializer.text));
+    }
+    if (ts.isAwaitExpression(node)) awaits.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return awaits.filter((node) => {
+    const milliseconds = waitMilliseconds(node.expression, constants);
+    return milliseconds !== undefined && milliseconds >= shortestFlaggedWaitMs && !isPolling(node);
+  }).length;
+}
+
 function testSources(folder: string): string[] {
   const sources: string[] = [];
   for (const entry of fs.readdirSync(path.join(packageRoot, folder), { withFileTypes: true })) {
@@ -109,5 +212,41 @@ test('tests assert growth instead of a fixed wall-clock budget', () => {
     [...allowedBudgets].filter(([source, { budgets: allowed }]) => budgets.get(source) !== allowed),
     [],
     'Update allowlist entries whose budget count changed.',
+  );
+});
+
+test('the fixed-wait detector finds awaited sleeps outside a poll', () => {
+  assert.equal(fixedWaits('await new Promise((resolve) => setTimeout(resolve, 100));'), 1);
+  assert.equal(fixedWaits('await new Promise((r) => { setTimeout(r, 1_500); });'), 1);
+  assert.equal(fixedWaits('await setTimeout(2400);'), 1);
+  assert.equal(fixedWaits('await delay(250);\nawait sleep(50);\nawait pause(20);'), 3);
+  assert.equal(fixedWaits('const settleMs = 300;\nawait pause(settleMs);'), 1);
+  assert.equal(fixedWaits('for (const item of items) test(item, async () => { await delay(100); });'), 1);
+  assert.equal(fixedWaits('await delay(10);'), 0);
+  assert.equal(
+    fixedWaits("await new Promise((resolve, reject) => { setTimeout(() => reject(new Error('late')), 60000); });"),
+    0,
+  );
+  assert.equal(fixedWaits('await delay(Math.max(2000, Date.now() - started + 1000));'), 0);
+  assert.equal(fixedWaits('await pause(milliseconds);'), 0);
+  assert.equal(fixedWaits('for (let attempt = 0; attempt < 20; attempt++) await delay(50);'), 0);
+  assert.equal(fixedWaits('while (!done()) {\n  await new Promise((resolve) => setTimeout(resolve, 25));\n}'), 0);
+  assert.equal(fixedWaits('async function until(probe) { if (!probe()) await delay(25); }'), 0);
+  assert.equal(fixedWaits('const until = async () => { await sleep(25); };'), 0);
+  assert.equal(fixedWaits("const fixture = 'await delay(500);';"), 0);
+  assert.equal(fixedWaits('const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));'), 0);
+});
+
+test('tests wait for the event instead of a fixed sleep', () => {
+  const sources = testSources('test');
+  assert.ok(sources.length > 0);
+  const waits = sources.map((source) => ({
+    source,
+    waits: fixedWaits(fs.readFileSync(path.join(packageRoot, source), 'utf8')),
+  }));
+  assert.deepEqual(
+    waits.filter(({ source, waits: found }) => found > (allowedFixedWaits.get(source)?.waits ?? 0)),
+    [],
+    'Wait for the event with a polling loop or `until` (test/editor/lsp-client.ts) instead of a fixed sleep.',
   );
 });

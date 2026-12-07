@@ -1,5 +1,6 @@
 import { ts } from '../engine/compiler.js';
 import { isBulkListenerRegistration } from './bulk-listener-registration.js';
+import { hasEffectDestroyedFreshNodeCleanup, isStoredReceiverAlias } from './effect-node-cleanup.js';
 import { isFixedEmitterLoop } from './fixed-emitter-loop.js';
 import { isFreshLoopSocket } from './fresh-loop-socket.js';
 import { isFreshMappedElement } from './fresh-mapped-elements.js';
@@ -18,6 +19,7 @@ import type {
   CallExpression,
   ClassLikeDeclaration,
   Expression,
+  PropertyDeclaration,
   Identifier,
   Node,
   PropertyAccessExpression,
@@ -95,11 +97,6 @@ function hasListenerCleanup(
   );
 }
 
-function receiverText(call: CallExpression): string | undefined {
-  const callee = ts.skipOuterExpressions(call.expression);
-  return ts.isPropertyAccessExpression(callee) ? ts.skipOuterExpressions(callee.expression).getText() : undefined;
-}
-
 function isSameEvent(cleanEvent: Expression, regEvent: Expression): boolean {
   const cleanupEvent = ts.skipOuterExpressions(cleanEvent);
   const registrationEvent = ts.skipOuterExpressions(regEvent);
@@ -151,11 +148,22 @@ function removesAllListeners(
   );
 }
 
-function matchesCleanupTarget(cleanupCall: CallExpression, registration: CallExpression): boolean {
+function matchesCleanupTarget(
+  cleanupCall: CallExpression,
+  registration: CallExpression,
+  hook?: Node,
+  checker?: CheckerAdapter,
+): boolean {
   const cleanCallee = ts.skipOuterExpressions(cleanupCall.expression);
   if (!ts.isPropertyAccessExpression(cleanCallee) || !EVENT_REMOVE_METHODS.has(cleanCallee.name.text)) return false;
-  const receiver = receiverText(cleanupCall);
-  if (receiver === undefined || receiver !== receiverText(registration)) return false;
+  const regCallee = ts.skipOuterExpressions(registration.expression);
+  if (!ts.isPropertyAccessExpression(regCallee)) return false;
+  const cleanupReceiver = ts.skipOuterExpressions(cleanCallee.expression);
+  const regReceiver = ts.skipOuterExpressions(regCallee.expression);
+  if (cleanupReceiver.getText() !== regReceiver.getText()) {
+    if (!hook || !checker || !isStoredReceiverAlias(cleanupReceiver, regReceiver, registration, hook, checker))
+      return false;
+  }
   const [cleanEvent, cleanHandler] = cleanupCall.arguments;
   const [regEvent, regHandler] = registration.arguments;
   if (!cleanEvent || !regEvent || !isSameEvent(cleanEvent, regEvent)) return false;
@@ -166,7 +174,12 @@ function matchesCleanupTarget(cleanupCall: CallExpression, registration: CallExp
   return cleanupHandler.getText() === registrationHandler.getText();
 }
 
-function hasUnmountCleanup(enclosingFn: Node, registration: CallExpression): boolean {
+function hasUnmountCleanup(
+  enclosingFn: Node,
+  registration: CallExpression,
+  hook: Node,
+  checker: CheckerAdapter,
+): boolean {
   return containsMatchingNode(
     enclosingFn,
     (node) => {
@@ -178,7 +191,7 @@ function hasUnmountCleanup(enclosingFn: Node, registration: CallExpression): boo
         callback !== undefined &&
         containsMatchingNode(
           callback,
-          (inner) => ts.isCallExpression(inner) && matchesCleanupTarget(inner, registration),
+          (inner) => ts.isCallExpression(inner) && matchesCleanupTarget(inner, registration, hook, checker),
           false,
         )
       );
@@ -211,13 +224,15 @@ function readsListByIteration(call: CallExpression): boolean {
 
 function isIterationUse(reference: Identifier): boolean {
   const parent = reference.parent;
-  if (ts.isForOfStatement(parent)) return parent.expression === reference;
+  const target = ts.isPropertyAccessExpression(parent) && parent.name === reference ? parent : reference;
+  const container = target.parent;
+  if (ts.isForOfStatement(container)) return container.expression === target;
   return (
-    ts.isPropertyAccessExpression(parent) &&
-    parent.expression === reference &&
-    ts.isCallExpression(parent.parent) &&
-    parent.parent.expression === parent &&
-    readsListByIteration(parent.parent)
+    ts.isPropertyAccessExpression(container) &&
+    container.expression === target &&
+    ts.isCallExpression(container.parent) &&
+    container.parent.expression === container &&
+    readsListByIteration(container.parent)
   );
 }
 
@@ -234,26 +249,51 @@ function hasModuleSyntax(sourceFile: SourceFile): boolean {
   );
 }
 
+function isStaticReadonlyList(declaration: Node): declaration is PropertyDeclaration & { name: Identifier } {
+  if (!ts.isPropertyDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return false;
+  const modifiers = ts.getModifiers(declaration);
+  return (
+    !!modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword) &&
+    !!modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ReadonlyKeyword)
+  );
+}
+
 function isConstantList(expression: Expression, checker: CheckerAdapter): boolean {
   const value = unwrapExpression(expression);
   if (isLiteralList(value)) return true;
-  if (!ts.isIdentifier(value)) return false;
-  const symbol = valueSymbol(value, checker);
-  const declaration = symbol?.declarations?.[0];
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return false;
-  const list = declaration.parent;
-  if ((list.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const) return false;
+  if (!value) return false;
   const sourceFile = value.getSourceFile();
-  if (list.parent.parent === sourceFile && !hasModuleSyntax(sourceFile)) return false;
-  if (declaration.getSourceFile() !== sourceFile || !isLiteralList(declaration.initializer)) return false;
-  if (
-    ts.isVariableStatement(list.parent) &&
-    list.parent.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
+  let symbol: ReturnType<typeof valueSymbol>;
+  let declaredName: Identifier;
+  if (ts.isIdentifier(value)) {
+    symbol = valueSymbol(value, checker);
+    const declaration = symbol?.declarations?.[0];
+    if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return false;
+    const list = declaration.parent;
+    if ((list.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const) return false;
+    if (list.parent.parent === sourceFile && !hasModuleSyntax(sourceFile)) return false;
+    if (declaration.getSourceFile() !== sourceFile || !isLiteralList(declaration.initializer)) return false;
+    if (
+      ts.isVariableStatement(list.parent) &&
+      list.parent.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
+    ) {
+      return false;
+    }
+    declaredName = declaration.name;
+  } else if (
+    ts.isPropertyAccessExpression(value) &&
+    ts.isIdentifier(value.name) &&
+    (value.expression.kind === ts.SyntaxKind.ThisKeyword || ts.isIdentifier(value.expression))
   ) {
+    symbol = valueSymbol(value.name, checker);
+    const declaration = symbol?.declarations?.[0];
+    if (!declaration || !isStaticReadonlyList(declaration)) return false;
+    if (declaration.getSourceFile() !== sourceFile || !isLiteralList(declaration.initializer)) return false;
+    declaredName = declaration.name;
+  } else {
     return false;
   }
 
-  const declaredName = declaration.name;
   return !containsMatchingNode(
     sourceFile,
     (node) =>
@@ -283,32 +323,14 @@ function repeatingLoop(node: Node, checker: CheckerAdapter): Node | undefined {
 }
 
 const READ_STREAM_LOCAL_METHODS = new Set(['on', 'addListener', 'once', 'destroy', 'pipe']);
+const TEARDOWN_EVENTS = new Set(['close', 'aborted']);
+const TEARDOWN_SUBSCRIBE_METHODS = new Set(['on', 'once', 'addListener']);
 
 function directMemberCall(node: Node | undefined): CallExpression | undefined {
   return node && ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) ? node.expression : undefined;
 }
 
-function requestTeardownDestination(
-  statement: Node,
-  handler: NonNullable<ReturnType<typeof enclosingRequestHandler>>,
-  checker: CheckerAdapter,
-): Identifier | undefined {
-  const cleanup = directMemberCall(statement);
-  const callee = cleanup?.expression;
-  if (
-    !cleanup ||
-    cleanup.questionDotToken ||
-    !callee ||
-    !ts.isPropertyAccessExpression(callee) ||
-    callee.questionDotToken ||
-    callee.name.text !== 'once'
-  )
-    return;
-  const [event, callback] = cleanup.arguments;
-  if (!event || !ts.isStringLiteralLike(event) || !callback || !ts.isIdentifier(callee.expression)) return;
-  const owner = valueSymbol(callee.expression, checker)?.valueDeclaration;
-  if (!owner || (owner !== handler.parameters[0] && owner !== handler.parameters[1])) return;
-  if (event.text !== 'close' && (event.text !== 'aborted' || owner !== handler.parameters[0])) return;
+function destroyCallbackTarget(callback: Node): Identifier | undefined {
   if (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) return;
   const body = callback.body;
   const destroy = ts.isBlock(body)
@@ -326,6 +348,86 @@ function requestTeardownDestination(
     return target.expression;
 }
 
+function isDisconnectHelperBody(callee: Identifier, checker: CheckerAdapter): boolean {
+  let symbol = valueSymbol(callee, checker);
+  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  const declaration = symbol?.valueDeclaration;
+  const fn =
+    declaration && ts.isFunctionLike(declaration)
+      ? declaration
+      : declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
+        ? unwrapExpression(declaration.initializer)
+        : undefined;
+  if (!fn || !ts.isFunctionLike(fn) || !('body' in fn) || !fn.body || fn.parameters.length < 2) return false;
+  const body = fn.body;
+  const targetParam = fn.parameters[0].name;
+  const destroyParam = fn.parameters[1].name;
+  if (!ts.isIdentifier(targetParam) || !ts.isIdentifier(destroyParam)) return false;
+  const targetSymbol = valueSymbol(targetParam, checker);
+  const destroySymbol = valueSymbol(destroyParam, checker);
+  if (!targetSymbol || !destroySymbol) return false;
+  return containsMatchingNode(
+    body,
+    (node) => {
+      if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return false;
+      const access = node.expression;
+      if (!TEARDOWN_SUBSCRIBE_METHODS.has(access.name.text) || !ts.isIdentifier(access.expression)) return false;
+      if (valueSymbol(access.expression, checker) !== targetSymbol) return false;
+      const [event, cb] = node.arguments;
+      if (!event || !ts.isStringLiteralLike(event) || !TEARDOWN_EVENTS.has(event.text) || !cb) return false;
+      return containsMatchingNode(
+        cb,
+        (inner) =>
+          ts.isCallExpression(inner) &&
+          ts.isIdentifier(inner.expression) &&
+          valueSymbol(inner.expression, checker) === destroySymbol,
+        false,
+      );
+    },
+    false,
+  );
+}
+
+function requestTeardownDestination(
+  statement: Node,
+  handler: NonNullable<ReturnType<typeof enclosingRequestHandler>>,
+  checker: CheckerAdapter,
+): Identifier | undefined {
+  const condition = ts.isIfStatement(statement) ? unwrapExpression(statement.expression) : undefined;
+  const cleanup = directMemberCall(statement) ?? (condition && ts.isCallExpression(condition) ? condition : undefined);
+  if (!cleanup || cleanup.questionDotToken) return;
+  const callee = cleanup.expression;
+  if (ts.isPropertyAccessExpression(callee) && !callee.questionDotToken && callee.name.text === 'once') {
+    const [event, callback] = cleanup.arguments;
+    if (!event || !ts.isStringLiteralLike(event) || !callback || !ts.isIdentifier(callee.expression)) return;
+    const owner = valueSymbol(callee.expression, checker)?.valueDeclaration;
+    if (!owner || (owner !== handler.parameters[0] && owner !== handler.parameters[1])) return;
+    if (event.text !== 'close' && (event.text !== 'aborted' || owner !== handler.parameters[0])) return;
+    return destroyCallbackTarget(callback);
+  }
+  if (ts.isIdentifier(callee) && cleanup.arguments.length >= 2) {
+    const [ownerArg, callback] = cleanup.arguments;
+    if (!ownerArg || !ts.isIdentifier(ownerArg) || !callback) return;
+    const owner = valueSymbol(ownerArg, checker)?.valueDeclaration;
+    if (!owner || (owner !== handler.parameters[0] && owner !== handler.parameters[1])) return;
+    if (!isDisconnectHelperBody(callee, checker)) return;
+    return destroyCallbackTarget(callback);
+  }
+}
+
+function enclosingChainedStatement(call: CallExpression): Node {
+  let current: Node = call;
+  while (
+    ts.isPropertyAccessExpression(current.parent) &&
+    current.parent.expression === current &&
+    ts.isCallExpression(current.parent.parent) &&
+    current.parent.parent.expression === current.parent
+  ) {
+    current = current.parent.parent;
+  }
+  return current.parent;
+}
+
 function isRequestOwnedReadStream(
   call: CallExpression,
   declaration: VariableDeclaration,
@@ -335,7 +437,7 @@ function isRequestOwnedReadStream(
 ): boolean {
   const body = handler.body;
   const statement = declaration.parent.parent;
-  const registrationStatement = call.parent;
+  const registrationStatement = enclosingChainedStatement(call);
   if (
     !ts.isBlock(body) ||
     !ts.isVariableStatement(statement) ||
@@ -363,12 +465,28 @@ function isRequestOwnedReadStream(
     )
       return false;
     const use = member.parent;
-    return (
-      ts.isCallExpression(use) &&
-      use.expression === member &&
-      (ts.isExpressionStatement(use.parent) || (ts.isArrowFunction(use.parent) && use.parent.body === use))
-    );
+    if (!ts.isCallExpression(use) || use.expression !== member) return false;
+    const terminal = enclosingChainedStatement(use);
+    return ts.isExpressionStatement(terminal) || (ts.isArrowFunction(use.parent) && use.parent.body === use);
   });
+}
+
+function isRequestOwnedStreamCall(
+  callee: PropertyAccessExpression,
+  call: CallExpression,
+  handler: NonNullable<ReturnType<typeof enclosingRequestHandler>>,
+  checker: CheckerAdapter,
+): boolean {
+  const receiver = callee.expression;
+  if (!ts.isIdentifier(receiver)) return false;
+  const declaration = valueSymbol(receiver, checker)?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isVariableStatement(declaration.parent.parent))
+    return false;
+  if ((declaration.parent.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const) return false;
+  const init = declaration.initializer ? unwrapExpression(declaration.initializer) : undefined;
+  const callInit = init && ts.isAwaitExpression(init) ? unwrapExpression(init.expression) : init;
+  if (!callInit || !ts.isCallExpression(callInit)) return false;
+  return isRequestOwnedReadStream(call, declaration, receiver, handler, checker);
 }
 
 function isFreshReceiver(
@@ -488,13 +606,15 @@ function checkNodeEventListenerLeak(call: CallExpression, context: PerformanceRu
   if (!hook && !loop && !handler) return;
   if (loop && !hook && !handler && isBoundedLoopRegistration(call, callee, loop, context.checker)) return;
   if (isFreshReceiver(callee, call, hook, handler, context.checker)) return;
+  if (!loop && !hook && handler && isRequestOwnedStreamCall(callee, call, handler, context.checker)) return;
   if (callsOwnRegistryMethod(callee)) return;
   if (handler && !loop && !hook && isRequestScopedEmitter(callee)) return;
   const cleanupScope = hook ?? ts.findAncestor(call, ts.isFunctionLike);
   if (cleanupScope && hasListenerCleanup(cleanupScope, call, Boolean(hook), context.checker)) return;
+  if (hook && hasEffectDestroyedFreshNodeCleanup(hook, callee, loop, context.checker)) return;
   if (hook) {
     const enclosingFn = ts.findAncestor(hook.parent, ts.isFunctionLike);
-    if (enclosingFn && hasUnmountCleanup(enclosingFn, call)) return;
+    if (enclosingFn && hasUnmountCleanup(enclosingFn, call, hook, context.checker)) return;
   }
   context.report(
     call,
