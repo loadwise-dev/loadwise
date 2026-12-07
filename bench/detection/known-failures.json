@@ -301,6 +301,10 @@
         "detection-rel-resources/files.ts:36"
       ]
     },
+    "find-then-create-race": {
+      "expect": ["detection-rel-races/signups.ts:12", "detection-rel-races/signups.ts:23"],
+      "clean": ["detection-rel-races/signups.ts:17", "detection-rel-races/signups.ts:30"]
+    },
     "floating-promise": {
       "expect": [
         "detection-rel-async/notifications.ts:31",

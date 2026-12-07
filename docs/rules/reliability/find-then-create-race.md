@@ -10,11 +10,26 @@ fixable: manual
 
 ## What it flags
 
-A Prisma or TypeORM lookup by one key is followed in the same function by an insert with the same key, and the schema shows no unique constraint on it.
+A lookup by one key is followed in the same function, behind a check on its result, by an insert with the same key, and the schema shows no unique constraint on it. Covered shapes:
+
+- Prisma `findFirst`/`findUnique` then `create`; TypeORM `findOne`/`findOneBy` then `save`/`insert`.
+- Sequelize `findOne({ where })` then `create`.
+- Mongoose `findOne`/`exists` (also with `.lean()`) then `create`; MongoDB driver `findOne` then `insertOne`.
+- MikroORM `em.findOne(Entity, where)` then `em.create` + `flush` or `em.insert`, and the same calls on a repository.
+- Knex `knex(table).where(...).first()` and Objection `Model.query().findOne(...)` or `.where(...).first()` then `insert`; Kysely `selectFrom(table).where(col, '=', v).executeTakeFirst()` then `insertInto(table).values(...)`.
+- Redis (ioredis and node-redis) `get(key)` or `exists(key)` then `set(key, marker)` without `NX`.
+
+Unique keys come from the Prisma schema, TypeORM, Sequelize and MikroORM entities, Mongoose schemas (`unique: true`, `schema.index(..., { unique: true })`) and, for TypeORM, Knex, Kysely and Objection, SQL migrations in the project. The MongoDB driver, Knex, Kysely and Objection have no model to read, so their findings are contextual unless a migration settles the key.
+
+Redis findings need the same key expression on both calls and a fixed marker value (`'1'`, `'locked'`): a computed value is usually a cache fill, where a second writer does no harm.
+
+Not covered: Drizzle (see `drizzle-write-preflight`), node-postgres, postgres.js and mysql2 raw SQL (the key would have to be parsed out of the query text), and better-sqlite3 (synchronous, so a read and a write cannot interleave in one process).
 
 ## How to review or fix
 
-Add the constraint and catch the violation (Prisma P2002, Postgres 23505) or use `upsert` / `ON CONFLICT`. Without a readable schema the finding is contextual; serializable transactions, locks and handled duplicates are skipped.
+Add the constraint and catch the violation (Prisma P2002, Postgres 23505, MySQL `ER_DUP_ENTRY`, MongoDB 11000, Sequelize `UniqueConstraintError`, MikroORM `UniqueConstraintViolationException`), or write it in one statement: `upsert` / `ON CONFLICT`, Sequelize `findOrCreate`, MongoDB `findOneAndUpdate(filter, { $setOnInsert }, { upsert: true })`, MikroORM `em.upsert`, Knex and Objection `.onConflict().ignore()`/`.merge()`, Kysely `.onConflict(...)`. For Redis, use `set(key, value, 'NX')` (ioredis) or `set(key, value, { NX: true })` (node-redis).
+
+Without a readable schema the finding is contextual; serializable transactions, locks (`forUpdate`, a Sequelize `lock` option, MikroORM `LockMode.PESSIMISTIC_*`), a Redis `WATCH`, handled duplicates and inserts that already carry a conflict clause are skipped.
 
 ## Configuration
 
