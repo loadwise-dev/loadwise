@@ -426,7 +426,7 @@ const CODERABBIT_SEAT_REFUSAL = `<!-- This is an auto-generated comment: skip re
 >
 > This PR was authored by a bot without an assigned CodeRabbit review seat. Ask an organization administrator to assign a seat to the bot.`;
 const CUBIC_BOT_REFUSAL =
-  "@IbrahimHafez1 Couldn't start the review: cubic doesn't review PRs from @mintlify[bot]. Turn on Review PRs for @mintlify[bot] in your Members settings.";
+  "@octocat Couldn't start the review: cubic doesn't review PRs from @mintlify[bot]. Turn on Review PRs for @mintlify[bot] in your Members settings.";
 const MINTLIFY = { login: 'mintlify[bot]', type: 'Bot' };
 
 test('a successful first reviewer ends the rotation after one request', async () => {
