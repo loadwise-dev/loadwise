@@ -52,12 +52,16 @@
     { "ruleId": "react-missing-cleanup", "pillar": "perf", "projects": ["detection-frontend-react"] },
     { "ruleId": "react-context-value-recreated", "pillar": "perf", "projects": ["detection-frontend-react"] },
     { "ruleId": "llm-call-without-max-tokens", "pillar": "perf", "projects": ["detection-backend-llm"] },
-    { "ruleId": "list-query-overfetch", "pillar": "perf", "projects": ["detection-backend-sequelize-mongoose"] },
+    {
+      "ruleId": "list-query-overfetch",
+      "pillar": "perf",
+      "projects": ["detection-backend-sequelize-mongoose", "detection-backend-drizzle", "detection-backend-mikroorm"]
+    },
     { "ruleId": "sql-select-star-in-query", "pillar": "perf", "projects": ["detection-backend-query-builders"] },
     {
       "ruleId": "mikroorm-missing-identity-map-bypass",
       "pillar": "perf",
-      "projects": ["detection-backend-mikroorm"]
+      "projects": ["detection-backend-mikroorm-identity-map"]
     }
   ]
 }
