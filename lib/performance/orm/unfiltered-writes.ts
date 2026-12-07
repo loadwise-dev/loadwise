@@ -5,6 +5,8 @@ import { ts } from '../engine/compiler.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { consumesLazyQuery } from '../query-loops/query-results.js';
 import { prismaModelName } from './prisma.js';
+import { prismaClientReceiver } from '../models/client-imports.js';
+import { knexDatabaseTypes } from './knex-loop-operations.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import type { CallExpression, Expression, Node, PropertyAccessExpression, TaggedTemplateExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
@@ -55,8 +57,9 @@ const MIKRO_ORM_PACKAGES = [
   '@mikro-orm/mssql',
   '@mikro-orm/mongodb',
 ];
-// A Mongoose query runs on these; any other chained call, such as `.where()`, may add the filter.
-const MONGOOSE_RUNNERS = new Set(['exec', 'then', 'catch', 'finally', 'session', 'setOptions']);
+// Mongoose query options that leave the filter unchanged; any other chained call, such as
+// `.where()`, may add one.
+const MONGOOSE_OPTION_STEPS = new Set(['session', 'setOptions']);
 const PROMISE_METHODS = new Set(['then', 'catch', 'finally']);
 const KNEX_WRITES = new Map<string, UnfilteredWrite['operation']>([
   ['update', 'update'],
@@ -122,6 +125,9 @@ const SQL_UPDATE = /^update\s+\S+(?:\s+(?:as\s+)?\w+)?\s+set\s/i;
 const SQL_FILTER = /\b(?:where|limit)\b/i;
 // postgres.js values bound in SET are safe; any other interpolation may be the filter itself.
 const POSTGRES_JS_VALUE_SLOT = /(?:=|\bset)\s*$/i;
+// Quoted text and comments may hold a semicolon or a keyword that is not SQL syntax.
+const SQL_QUOTED_OR_COMMENT = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\/\*[\s\S]*?\*\/|--[^\n]*/g;
+const SQL_DOLLAR_QUOTE = /\$\w*\$/;
 const SEED_OR_MIGRATION_PATH =
   /\/(?:seeds?|seeders?|seeding|migrations?)\/|\/[^/]*(?:seed|migration)[^/]*\.[cm]?[jt]sx?$/i;
 
@@ -131,23 +137,20 @@ function isEmptyObject(node: Node | undefined): boolean {
   return ts.isObjectLiteralExpression(value) && value.properties.length === 0;
 }
 
-function propertyNamed(name: string, property: Node): boolean {
-  if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return false;
-  return (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) && property.name.text === name;
+// A property written as `name: value` or `name`, with a plain identifier or string name.
+function plainPropertyName(property: Node): string | undefined {
+  if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return;
+  if (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) return property.name.text;
 }
 
-// Prisma options without `where`, or with `where: {}`. A spread may carry the filter.
+// Prisma options without `where`, or with `where: {}`. A spread, method or computed name may carry
+// the filter.
 function lacksPrismaWhere(options: Expression | undefined): boolean {
   if (!options) return true;
   const value = ts.skipOuterExpressions(options);
   if (!ts.isObjectLiteralExpression(value)) return false;
-  if (
-    value.properties.some(
-      (property) => !ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property),
-    )
-  )
-    return false;
-  const where = value.properties.find((property) => propertyNamed('where', property));
+  if (value.properties.some((property) => plainPropertyName(property) === undefined)) return false;
+  const where = value.properties.find((property) => plainPropertyName(property) === 'where');
   return !where || (ts.isPropertyAssignment(where) && isEmptyObject(where.initializer));
 }
 
@@ -182,16 +185,40 @@ function stepsBelow(access: PropertyAccessExpression): StepsBelow {
 }
 
 // Awaited, returned from an async function, handed to a promise combinator, or followed by `.then`.
-function runsChain(outer: CallExpression, context: PerformanceRuleContext): boolean {
+function runsChain(outer: Expression, context: PerformanceRuleContext): boolean {
   const next = outer.parent;
   if (ts.isPropertyAccessExpression(next) && next.expression === outer && PROMISE_METHODS.has(next.name.text))
     return true;
   return consumesLazyQuery(outer, context.checker);
 }
 
+// Awaited, returned, `.exec()`-ed or `.then`-ed, past option steps such as `.session()`.
+function runsMongooseQuery(call: CallExpression, context: PerformanceRuleContext): boolean {
+  let outer = call;
+  for (;;) {
+    const next = outer.parent;
+    if (!ts.isPropertyAccessExpression(next) || next.expression !== outer) break;
+    if (!ts.isCallExpression(next.parent) || next.parent.expression !== next) return false;
+    const name = next.name.text;
+    if (name === 'exec' || PROMISE_METHODS.has(name)) return true;
+    if (!MONGOOSE_OPTION_STEPS.has(name)) return false;
+    outer = next.parent;
+  }
+  return consumesLazyQuery(outer, context.checker);
+}
+
+// A generated delegate declaration, or a client from a verified `@prisma/client` import; the
+// name-and-schema fallback alone is not evidence enough for this rule.
+function isPrismaDelegateCall(access: PropertyAccessExpression, context: PerformanceRuleContext): boolean {
+  if (!prismaModelName(access.name, context.checker)) return false;
+  if (context.checker.getSymbolAtLocation(access.name)?.declarations?.length) return true;
+  const delegate = ts.skipOuterExpressions(access.expression);
+  return ts.isPropertyAccessExpression(delegate) && prismaClientReceiver(delegate.expression, context.checker);
+}
+
 function prismaWrite(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   const operation = PRISMA_WRITES.get(access.name.text);
-  if (!operation || !prismaModelName(access.name, context.checker)) return;
+  if (!operation || !isPrismaDelegateCall(access, context)) return;
   if (!lacksPrismaWhere(call.arguments[0])) return;
   // `updateMany()` without data does not compile, so only `deleteMany()` may omit its options.
   if (operation === 'update' && !call.arguments[0]) return;
@@ -206,10 +233,10 @@ function mongoWrite(call: CallExpression, access: PropertyAccessExpression, cont
   if (declaredInPackage(access, context.checker, ['mongodb'])) {
     return { library: 'MongoDB', operation, unit: 'document' } satisfies UnfilteredWrite;
   }
-  // A Mongoose query built from another query, or followed by `.where()`, may still be filtered.
+  // A Mongoose query is lazy and mutable: one built from another query, kept in a variable or
+  // followed by `.where()` may still be filtered, so only a directly executed query counts.
   if (ts.isCallExpression(ts.skipOuterExpressions(access.expression))) return;
-  const next = call.parent;
-  if (ts.isPropertyAccessExpression(next) && next.expression === call && !MONGOOSE_RUNNERS.has(next.name.text)) return;
+  if (!runsMongooseQuery(call, context)) return;
   if (!declaredInPackage(access, context.checker, ['mongoose'])) return;
   return { library: 'Mongoose', operation, unit: 'document' } satisfies UnfilteredWrite;
 }
@@ -235,12 +262,12 @@ function knexWrite(call: CallExpression, access: PropertyAccessExpression, conte
   if (!base || !below.base?.arguments.length) return;
   if (![...below.steps, ...above.steps].every((step) => KNEX_STEPS.has(step))) return;
   if (!declaredInPackage(access, context.checker, ['knex'])) return;
-  // `knex('users')`, `db.table('users')` or a project's `this.knex('users')`; never `knex.where(...)`.
-  const startsTable =
-    ts.isIdentifier(base) ||
-    (ts.isPropertyAccessExpression(base) &&
-      (KNEX_TABLE_STARTS.has(base.name.text) || !declaredInPackage(base, context.checker, ['knex'])));
-  if (!startsTable || !runsChain(above.outer, context)) return;
+  // `knex('users')`, `this.knex('users')` or `db.table('users')` on a Knex instance. A project
+  // factory such as `scoped('users')` may already filter, and `knex.where(...)` does.
+  const connection =
+    ts.isPropertyAccessExpression(base) && KNEX_TABLE_STARTS.has(base.name.text) ? base.expression : base;
+  if (!context.isPackageType(connection, ['knex'], knexDatabaseTypes)) return;
+  if (!runsChain(above.outer, context)) return;
   return { library: 'Knex', operation, unit: 'row' } satisfies UnfilteredWrite;
 }
 
@@ -253,7 +280,9 @@ function objectionWrite(call: CallExpression, access: PropertyAccessExpression, 
   const base = below.base?.expression;
   if (!base || !ts.isPropertyAccessExpression(base) || base.name.text !== 'query') return;
   if (![...below.steps, ...above.steps].every((step) => OBJECTION_STEPS.has(step))) return;
+  // A model that overrides `query()` may add a default scope.
   if (!declaredInPackage(access, context.checker, ['objection'])) return;
+  if (!declaredInPackage(base, context.checker, ['objection'])) return;
   if (!runsChain(above.outer, context)) return;
   return { library: 'Objection', operation, unit: 'row' } satisfies UnfilteredWrite;
 }
@@ -277,12 +306,14 @@ function typeormWrite(call: CallExpression, access: PropertyAccessExpression, co
   if (above.steps.at(-1) !== 'execute') return;
   if (![...below.steps, ...above.steps].every((step) => TYPEORM_STEPS.has(step))) return;
   if (!declaredInPackage(access, context.checker, ['typeorm'])) return;
+  if (!declaredInPackage(base, context.checker, ['typeorm'])) return;
   return { library: 'TypeORM query builder', operation, unit: 'row' } satisfies UnfilteredWrite;
 }
 
 // Every statement of a literal script; a statement that is not a plain DELETE or UPDATE is skipped.
 function unfilteredSqlOperation(text: string): UnfilteredWrite['operation'] | undefined {
-  for (const statement of text.split(';')) {
+  if (SQL_DOLLAR_QUOTE.test(text)) return;
+  for (const statement of text.replaceAll(SQL_QUOTED_OR_COMMENT, "''").split(';')) {
     const trimmed = statement.trim();
     if (SQL_FILTER.test(trimmed)) continue;
     if (SQL_DELETE.test(trimmed)) return 'delete';
@@ -357,10 +388,14 @@ function checkTemplate(node: TaggedTemplateExpression, context: PerformanceRuleC
   } else {
     text = template.head.text;
     for (const span of template.templateSpans) {
-      if (!POSTGRES_JS_VALUE_SLOT.test(text)) return;
+      // A nested sql`...` fragment is inlined, so it may carry the WHERE.
+      if (!POSTGRES_JS_VALUE_SLOT.test(text) || ts.isTaggedTemplateExpression(ts.skipOuterExpressions(span.expression)))
+        return;
       text += '$1' + span.literal.text;
     }
   }
+  // A stored or nested fragment runs only inside another statement, which may filter it.
+  if (!runsChain(node, context)) return;
   const operation = unfilteredSqlOperation(text);
   if (!operation || !context.isPackageType(node.tag, POSTGRES_JS_PACKAGES)) return;
   report(node.tag, { library: 'SQL', operation, unit: 'row' }, context);

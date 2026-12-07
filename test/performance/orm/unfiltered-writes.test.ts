@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { lint, requireContextualReason, withProgram } from '../helpers.js';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import { analyzeFile } from '../../../lib/performance/analyze.js';
+import type { Finding } from '../../../lib/shared/types.js';
+import { tempProject } from '../../shared/temp-project.js';
 
 const ruleId = 'orm-unfiltered-write';
+const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 
 function reportedLines(source: string, files: Record<string, string>): number[] {
   return lint(source, files)
@@ -289,4 +294,106 @@ export async function reset() {
   }).filter((finding) => finding.ruleId === ruleId);
   assert.equal(findings.length, 1);
   assert.match(requireContextualReason(findings[0]), /seed or migration/);
+});
+
+test('Prisma options with a computed name stay quiet', () => {
+  const source = `import { PrismaClient } from '@prisma/client';
+declare const prisma: PrismaClient;
+export async function run(id: number) {
+  await prisma.user.deleteMany({ ['where']: { id } });
+  await prisma.user.deleteMany({});
+}`;
+  assert.deepEqual(reportedLines(source, prismaFiles), [5]);
+});
+
+test('Prisma without a generated client needs a verified @prisma/client import, not a name and schema', (context) => {
+  const directory = tempProject(context, {
+    'tsconfig.json': JSON.stringify({ include: ['index.ts'] }),
+    'prisma/schema.prisma': 'model User {\n  id String @id\n}\n',
+    'index.ts': `import { PrismaClient } from '@prisma/client';
+const client = new PrismaClient();
+export async function wipe(prisma: any) {
+  await prisma.user.deleteMany({});
+  await client.user.deleteMany({});
+}
+`,
+  });
+  const result = spawnSync(process.execPath, [bin, 'rel', '--json', '--include-contextual'], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: { ...process.env, LOADWISE_NO_CACHE: '1' },
+  });
+  // Exit code 1 means findings were reported.
+  assert.ok(result.status === 0 || result.status === 1, result.stderr);
+  const lines = JSON.parse(result.stdout)
+    .findings.filter((finding: Finding) => finding.ruleId === ruleId)
+    .map((finding: Finding) => finding.line);
+  assert.deepEqual(lines, [5]);
+});
+
+test('Mongoose queries filtered after option steps or kept in a variable stay quiet', () => {
+  const source = `import { model } from 'mongoose';
+const User = model<object>('User');
+declare const session: unknown;
+export async function run(tenantId: string) {
+  await User.deleteMany({}).session(session).where('tenantId', tenantId);
+  await User.deleteMany({}).setOptions({}).where('tenantId', tenantId).exec();
+  const query = User.deleteMany({});
+  query.where('tenantId', tenantId);
+  await query.exec();
+  await User.deleteMany({}).session(session);
+  await User.deleteMany({}).session(session).exec();
+}`;
+  const files = {
+    'node_modules/mongoose/index.d.ts': mongoFiles['node_modules/mongoose/index.d.ts'].replace(
+      'exec(): Promise<T>;',
+      'exec(): Promise<T>;\n  session(session: unknown): this;\n  setOptions(options: object): this;',
+    ),
+  };
+  assert.deepEqual(reportedLines(source, files), [10, 11]);
+});
+
+test('Knex chains started by a project factory stay quiet', () => {
+  const source = `import type { Knex } from 'knex';
+declare const knex: Knex;
+function scoped(table: string) {
+  return knex(table).where('tenantId', 1);
+}
+export async function run() {
+  await scoped('users').del();
+  await knex('users').del();
+}`;
+  assert.deepEqual(reportedLines(source, knexFiles), [8]);
+});
+
+test('Objection models that override query() stay quiet', () => {
+  const source = `import { Model, type QueryBuilder } from 'objection';
+declare const scope: QueryBuilder;
+class Tenant extends Model {
+  static query(): QueryBuilder {
+    return scope;
+  }
+}
+class Person extends Model {}
+export async function run() {
+  await Tenant.query().delete();
+  await Person.query().delete();
+}`;
+  assert.deepEqual(reportedLines(source, objectionFiles), [11]);
+});
+
+test('SQL quoted text, comments, nested fragments and unexecuted postgres.js fragments stay quiet', () => {
+  const source = `import { Pool } from 'pg';
+import postgres from 'postgres';
+declare const pool: Pool;
+const sql = postgres();
+export async function run(id: number) {
+  await pool.query("UPDATE users SET note = ';' WHERE id = $1", [id]);
+  await pool.query("UPDATE users SET note = 'where' -- WHERE id = 1");
+  await sql\`UPDATE users SET active = \${sql\`false WHERE id = \${id}\`}\`;
+  const removal = sql\`DELETE FROM sessions\`;
+  await sql\`\${removal} WHERE user_id = \${id}\`;
+  await pool.query('UPDATE users SET note = $1', ['x']);
+}`;
+  assert.deepEqual(reportedLines(source, driverFiles), [7, 11]);
 });
