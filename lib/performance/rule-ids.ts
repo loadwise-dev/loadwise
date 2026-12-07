@@ -464,7 +464,8 @@ const descriptionByRule = {
   'serial-awaits-in-literal': 'An array or object literal awaits two or more independent values one after another.',
   'service-query-in-loop': 'A loop calls a project function that runs several database operations per item.',
   'session-memory-store': 'An express-session middleware has no store, so sessions live in process memory.',
-  'sql-select-star-in-query': 'A raw SQL query selects every column with SELECT * instead of the columns it needs.',
+  'sql-select-star-in-query':
+    'A raw SQL query or a Knex or Kysely query builder selects every column instead of the columns it needs.',
   'typeorm-existence-materialization': 'A TypeORM entity is loaded only to check whether it exists.',
   'typeorm-load-then-save': 'A TypeORM entity is loaded only to change a few fields and save it back.',
   'typeorm-transaction-in-loop': 'A loop calls a helper that starts one TypeORM transaction per item.',

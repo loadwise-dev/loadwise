@@ -111,7 +111,7 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`serial-awaits-in-literal`](/rules/performance/serial-awaits-in-literal) (medium): An array or object literal awaits two or more independent values one after another.
 - [`service-query-in-loop`](/rules/performance/service-query-in-loop) (high): A loop calls a project function that runs several database operations per item.
 - [`session-memory-store`](/rules/performance/session-memory-store) (high): An express-session middleware has no store, so sessions live in process memory.
-- [`sql-select-star-in-query`](/rules/performance/sql-select-star-in-query) (low): A raw SQL query selects every column with SELECT \* instead of the columns it needs.
+- [`sql-select-star-in-query`](/rules/performance/sql-select-star-in-query) (low): A raw SQL query or a Knex or Kysely query builder selects every column instead of the columns it needs.
 - [`unbounded-list-query`](/rules/performance/unbounded-list-query) (high): A request handler returns query results without an apparent row limit.
 - [`unbounded-module-cache`](/rules/performance/unbounded-module-cache) (medium): A long-lived cache accepts dynamic keys without an apparent bound or eviction.
 - [`vue-v-for-missing-key`](/rules/performance/vue-v-for-missing-key) (low): A list rendered with h() or v-for has no key, so Vue cannot reliably reuse matching nodes.

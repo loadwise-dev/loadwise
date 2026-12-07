@@ -1,0 +1,228 @@
+// Query-builder forms of sql-select-star-in-query: Knex `.select('*')`, `.select()`, `.columns('*')` and
+// a read that never picks columns, and Kysely `.selectAll()` on a `selectFrom` chain. The chain must
+// start at a recognised client; anything else stays quiet.
+import { ts } from '../engine/compiler.js';
+import { importedClient } from '../models/client-imports.js';
+import { knexDatabaseTypes } from '../orm/knex-loop-operations.js';
+import { outermostExpression } from '../../shared/analysis/ast-semantics.js';
+import type { CallExpression, Expression } from 'typescript';
+import type { PerformanceRuleContext } from '../../shared/types.js';
+
+interface ChainStep {
+  call: CallExpression;
+  name: string;
+}
+
+interface BuilderChain {
+  top: CallExpression;
+  // Innermost first; a chain that starts by calling the client (`knex('users')`) has `tableCall` set.
+  steps: ChainStep[];
+  tableCall: boolean;
+}
+
+const RULE_ID = 'sql-select-star-in-query';
+const STAR = '*';
+const KNEX_PACKAGES = ['knex'];
+const KYSELY_PACKAGES = ['kysely'];
+const KYSELY_CLIENT_TYPES = ['Kysely', 'Transaction'];
+const KNEX_COLUMN_STEPS = new Set(['select', 'columns', 'column']);
+// A Knex chain that only filters, joins, orders and pages keeps every column of its table.
+const KNEX_ROW_READ_STEPS = new Set([
+  'where',
+  'andWhere',
+  'orWhere',
+  'whereNot',
+  'whereIn',
+  'whereNotIn',
+  'whereNull',
+  'whereNotNull',
+  'whereBetween',
+  'whereNotBetween',
+  'whereLike',
+  'whereILike',
+  'join',
+  'innerJoin',
+  'leftJoin',
+  'leftOuterJoin',
+  'rightJoin',
+  'orderBy',
+  'limit',
+  'offset',
+  'first',
+]);
+const KNEX_TABLE_ENTRY_STEPS = new Set(['from', 'table']);
+const PROMISE_STEPS = new Set(['then', 'catch', 'finally']);
+// Writes, aggregates, single-column reads and subqueries are not row reads, and a chain that is
+// only printed or compiled never runs.
+const KNEX_NON_ROW_STEPS = new Set([
+  'insert',
+  'update',
+  'upsert',
+  'del',
+  'delete',
+  'increment',
+  'decrement',
+  'truncate',
+  'count',
+  'countDistinct',
+  'min',
+  'max',
+  'sum',
+  'sumDistinct',
+  'avg',
+  'avgDistinct',
+  'pluck',
+  'as',
+  'union',
+  'unionAll',
+  'modify',
+  'clearSelect',
+  'toSQL',
+  'toString',
+  'toQuery',
+]);
+const KYSELY_NON_ROW_STEPS = new Set(['as', 'compile', 'union', 'unionAll']);
+const SINGLE_ROW_STEPS = new Set(['first', 'executeTakeFirst', 'executeTakeFirstOrThrow']);
+const SINGLE_ROW_REASON =
+  'A single-row lookup transfers little data; an explicit column list still keeps newly added sensitive columns out of the result.';
+const SELECT_STAR_COST =
+  'which transfers columns the code may not need, defeats covering-index scans, and exposes any column added later. List the columns you need.';
+
+function isKnexClient(expression: Expression, context: PerformanceRuleContext): boolean {
+  return (
+    context.isPackageType(expression, KNEX_PACKAGES, knexDatabaseTypes) ||
+    importedClient(expression, context.checker)?.packageName === 'knex'
+  );
+}
+
+function isKyselyClient(expression: Expression, context: PerformanceRuleContext): boolean {
+  return (
+    context.isPackageType(expression, KYSELY_PACKAGES, KYSELY_CLIENT_TYPES) ||
+    importedClient(expression, context.checker)?.packageName === 'kysely'
+  );
+}
+
+// The outermost call of the method chain `call` belongs to.
+function chainTop(call: CallExpression): CallExpression {
+  let top = call;
+  for (;;) {
+    const access = top.parent;
+    if (!ts.isPropertyAccessExpression(access) || access.expression !== top) return top;
+    const next = access.parent;
+    if (!ts.isCallExpression(next) || next.expression !== access) return top;
+    top = next;
+  }
+}
+
+// The steps from a client to the chain's outermost call, or undefined when the chain does not start at
+// a client `isClient` recognises.
+function builderChain(call: CallExpression, isClient: (expression: Expression) => boolean): BuilderChain | undefined {
+  const top = chainTop(call);
+  const steps: ChainStep[] = [];
+  let current: Expression = top;
+  for (;;) {
+    if (!ts.isCallExpression(current))
+      return steps.length && isClient(current) ? { top, steps, tableCall: false } : undefined;
+    const callee = ts.skipOuterExpressions(current.expression);
+    if (isClient(callee)) return { top, steps, tableCall: true };
+    if (!ts.isPropertyAccessExpression(callee)) return;
+    steps.unshift({ call: current, name: callee.name.text });
+    current = ts.skipOuterExpressions(callee.expression);
+  }
+}
+
+// A chain passed to another call is a subquery or an INSERT ... SELECT, not rows the code reads.
+function isNestedQuery(top: CallExpression): boolean {
+  const outer = outermostExpression(top);
+  const parent = outer.parent;
+  return (ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression !== outer;
+}
+
+function isStarLiteral(argument: Expression): boolean {
+  const value = ts.skipOuterExpressions(argument);
+  return ts.isStringLiteralLike(value) && value.text.trim() === STAR;
+}
+
+function picksColumns(step: ChainStep): boolean {
+  if (KNEX_COLUMN_STEPS.has(step.name)) return step.call.arguments.length > 0;
+  return step.name === 'first' && step.call.arguments.length > 0;
+}
+
+function singleRowReason(steps: readonly ChainStep[]): string | undefined {
+  return steps.some((step) => SINGLE_ROW_STEPS.has(step.name)) ? SINGLE_ROW_REASON : undefined;
+}
+
+// `.select('*')`, `.columns('*')`, or `.select()` with no other column list on the chain.
+function knexStarProjection(call: CallExpression, steps: readonly ChainStep[]): string | undefined {
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (!ts.isPropertyAccessExpression(callee) || !KNEX_COLUMN_STEPS.has(callee.name.text)) return;
+  const name = callee.name.text;
+  if (call.arguments.some(isStarLiteral)) return `.${name}('*')`;
+  if (name !== 'select' || call.arguments.length) return;
+  return steps.some((step) => step.call !== call && picksColumns(step)) ? undefined : '.select()';
+}
+
+function checkKnexStarProjection(call: CallExpression, context: PerformanceRuleContext): boolean {
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (!ts.isPropertyAccessExpression(callee) || !KNEX_COLUMN_STEPS.has(callee.name.text)) return false;
+  const chain = builderChain(call, (expression) => isKnexClient(expression, context));
+  if (!chain || isNestedQuery(chain.top) || chain.steps.some((step) => KNEX_NON_ROW_STEPS.has(step.name))) return false;
+  const form = knexStarProjection(call, chain.steps);
+  if (!form) return false;
+  context.report(
+    callee.name,
+    RULE_ID,
+    `Knex query selects every column with \`${form}\`, ${SELECT_STAR_COST}`,
+    singleRowReason(chain.steps),
+  );
+  return true;
+}
+
+function isAwaited(top: CallExpression): boolean {
+  return ts.isAwaitExpression(outermostExpression(top).parent);
+}
+
+// `await knex('users').where(...)` or `knex.from('users').then(...)`: a read that never names columns,
+// so Knex sends `SELECT *`.
+function checkKnexImplicitStar(call: CallExpression, context: PerformanceRuleContext): void {
+  if (chainTop(call) !== call) return;
+  const callee = ts.skipOuterExpressions(call.expression);
+  const endsInPromiseStep = ts.isPropertyAccessExpression(callee) && PROMISE_STEPS.has(callee.name.text);
+  if (!endsInPromiseStep && !isAwaited(call)) return;
+  const chain = builderChain(call, (expression) => isKnexClient(expression, context));
+  if (!chain || isNestedQuery(chain.top)) return;
+  const promiseIndex = chain.steps.findIndex((step) => PROMISE_STEPS.has(step.name));
+  const querySteps = promiseIndex === -1 ? chain.steps : chain.steps.slice(0, promiseIndex);
+  if (!chain.tableCall && !KNEX_TABLE_ENTRY_STEPS.has(querySteps[0]?.name ?? '')) return;
+  const filterSteps = chain.tableCall ? querySteps : querySteps.slice(1);
+  if (filterSteps.some((step) => !KNEX_ROW_READ_STEPS.has(step.name) || picksColumns(step))) return;
+  context.report(
+    chain.top,
+    RULE_ID,
+    `Knex query is read without \`.select(...)\`, so it runs \`SELECT *\`, ${SELECT_STAR_COST}`,
+    singleRowReason(querySteps),
+  );
+}
+
+// `db.selectFrom('users').selectAll()` or `.selectAll('users')`.
+function checkKyselySelectAll(call: CallExpression, context: PerformanceRuleContext): void {
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'selectAll') return;
+  const chain = builderChain(call, (expression) => isKyselyClient(expression, context));
+  if (!chain || chain.tableCall || chain.steps[0].name !== 'selectFrom' || isNestedQuery(chain.top)) return;
+  if (chain.steps.some((step) => KYSELY_NON_ROW_STEPS.has(step.name))) return;
+  context.report(
+    callee.name,
+    RULE_ID,
+    `Kysely query selects every column with \`.selectAll()\`, ${SELECT_STAR_COST}`,
+    singleRowReason(chain.steps),
+  );
+}
+
+function checkBuilderSelectStar(call: CallExpression, context: PerformanceRuleContext): void {
+  if (checkKnexStarProjection(call, context)) return;
+  checkKnexImplicitStar(call, context);
+  checkKyselySelectAll(call, context);
+}
+
+export { checkBuilderSelectStar };

@@ -17,6 +17,7 @@ import { importedFrom } from '../../security/bindings.js';
 import { calleeName, isFunctionWithBody } from '../analysis/call-syntax.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
 import { topLevelSelectStar } from './sql-select-star.js';
+import { checkBuilderSelectStar } from './sql-select-star-builders.js';
 import type {
   CallExpression,
   Expression,
@@ -612,6 +613,7 @@ function checkBackendMasteryCall(call: CallExpression, context: PerformanceRuleC
   checkSequentialHttp(call, context);
   if (isTestSource(call.getSourceFile().fileName)) return;
   checkSelectStar(call, context);
+  checkBuilderSelectStar(call, context);
   checkCheckThenUpdateRace(call, context);
   checkPaymentIdempotency(call, context);
   checkWebhookIdempotency(call, context);
