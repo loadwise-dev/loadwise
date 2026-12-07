@@ -560,11 +560,18 @@
       "clean": ["detection-sec-injection/routes.ts:83", "detection-sec-injection/routes.ts:88"]
     },
     "open-redirect": {
-      "expect": ["detection-sec-requests/files.ts:54", "detection-sec-requests/files.ts:61"],
+      "expect": [
+        "detection-sec-requests/files.ts:54",
+        "detection-sec-requests/files.ts:61",
+        "detection-sec-requests/sign-in.ts:14",
+        "detection-sec-requests/sign-in.ts:7"
+      ],
       "clean": [
         "detection-sec-requests/files.ts:67",
         "detection-sec-requests/files.ts:73",
-        "detection-sec-requests/files.ts:77"
+        "detection-sec-requests/files.ts:77",
+        "detection-sec-requests/sign-in.ts:11",
+        "detection-sec-requests/sign-in.ts:16"
       ]
     },
     "parse-failure-resets-file": {
@@ -723,8 +730,13 @@
       "clean": ["detection-modern-syntax/promises.ts:43", "detection-modern-syntax/promises.ts:47"]
     },
     "reflected-xss-response": {
-      "expect": ["detection-sec-web/settings.ts:46"],
-      "clean": ["detection-sec-web/settings.ts:50", "detection-sec-web/settings.ts:54"]
+      "expect": ["detection-sec-web/pages.ts:13", "detection-sec-web/pages.ts:7", "detection-sec-web/settings.ts:46"],
+      "clean": [
+        "detection-sec-web/pages.ts:18",
+        "detection-sec-web/pages.ts:9",
+        "detection-sec-web/settings.ts:50",
+        "detection-sec-web/settings.ts:54"
+      ]
     },
     "sequential-http-in-loop": {
       "expect": ["detection-backend-http/catalog.ts:14"],

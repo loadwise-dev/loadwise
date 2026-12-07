@@ -3,9 +3,11 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@sveltejs/kit": "^2.20.0",
     "dompurify": "^3.1.0",
     "eta": "^3.5.0",
     "express": "^4.21.0",
+    "hono": "^4.6.0",
     "liquidjs": "^10.19.0",
     "react": "^18.3.0",
     "react-dom": "^18.3.0"

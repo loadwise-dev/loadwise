@@ -1,0 +1,133 @@
+// reflected-xss-response for Hono `c.html`, the Web `Response`, h3 handlers and NestJS route returns.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { findingsOf } from './exposure-helpers.js';
+import type { LocatedFinding } from '../types/security.js';
+
+const ruleId = 'reflected-xss-response';
+const isDefault = (finding: LocatedFinding) => !finding.contextualReason;
+
+const nestStub = {
+  'node_modules/@nestjs/common/index.d.ts': [
+    'export declare function Controller(path?: string): ClassDecorator;',
+    'export declare function Get(path?: string): MethodDecorator;',
+    'export declare function Header(name: string, value: string): MethodDecorator;',
+    'export declare function Render(template: string): MethodDecorator;',
+    'export declare function Query(property?: string): ParameterDecorator;',
+    'export declare function Res(options?: { passthrough?: boolean }): ParameterDecorator;',
+  ].join('\n'),
+};
+
+function hono(body: string) {
+  return ["import { Hono } from 'hono';", 'const app = new Hono();', `app.get('/greet', (c) => ${body});`].join('\n');
+}
+
+function svelteKit(body: string) {
+  return [
+    "import type { RequestEvent } from '@sveltejs/kit';",
+    `export async function GET({ url }: RequestEvent) { ${body} }`,
+  ].join('\n');
+}
+
+function nest(decorators: string, parameters: string, body: string) {
+  return [
+    "import { Controller, Get, Header, Query, Render, Res } from '@nestjs/common';",
+    "@Controller('greet')",
+    'export class GreetController {',
+    `  ${decorators}`,
+    `  greet(${parameters}) { ${body} }`,
+    '}',
+  ].join('\n');
+}
+
+test('Hono c.html with request data in markup is reported by default', () => {
+  const findings = findingsOf(ruleId, hono("c.html(`<h1>Hello ${c.req.query('name')}</h1>`)"));
+  assert.equal(findings.length, 1);
+  assert.ok(isDefault(findings[0]));
+  assert.match(findings[0].message, /^`c\.req\.query\('name'\)` is placed into an HTML response/);
+});
+
+test('Hono c.html with the html tagged template or c.text stays quiet', () => {
+  const escaped = hono("c.html(html`<h1>Hello ${c.req.query('name')}</h1>`)").replace(
+    "import { Hono } from 'hono';",
+    "import { Hono } from 'hono';\nimport { html } from 'hono/html';",
+  );
+  assert.deepEqual(findingsOf(ruleId, escaped), []);
+  assert.deepEqual(findingsOf(ruleId, hono("c.text(`<h1>Hello ${c.req.query('name')}</h1>`)")), []);
+});
+
+test('a Web Response declared as text/html reports request data in its markup', () => {
+  const body =
+    "return new Response(`<p>${url.searchParams.get('q')}</p>`, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });";
+  const findings = findingsOf(ruleId, svelteKit(body));
+  assert.equal(findings.length, 1);
+  assert.ok(isDefault(findings[0]));
+});
+
+test('a Web Response without an HTML content type stays quiet', () => {
+  for (const body of [
+    "return new Response(`<p>${url.searchParams.get('q')}</p>`, { headers: { 'Content-Type': 'text/plain' } });",
+    "return new Response(`<p>${url.searchParams.get('q')}</p>`);",
+  ])
+    assert.deepEqual(findingsOf(ruleId, svelteKit(body)), [], body);
+});
+
+test('h3 send with text/html reports by default; a returned markup string is contextual', () => {
+  const sent = [
+    "import { defineEventHandler, getQuery, send } from 'h3';",
+    "export default defineEventHandler((event) => send(event, `<p>${getQuery(event).name}</p>`, 'text/html'));",
+  ].join('\n');
+  const sentFindings = findingsOf(ruleId, sent);
+  assert.equal(sentFindings.length, 1);
+  assert.ok(isDefault(sentFindings[0]));
+
+  const returned = [
+    "import { defineEventHandler, getQuery } from 'h3';",
+    'export default defineEventHandler((event) => `<p>${getQuery(event).name}</p>`);',
+  ].join('\n');
+  const returnedFindings = findingsOf(ruleId, returned);
+  assert.equal(returnedFindings.length, 1);
+  assert.ok(returnedFindings[0].contextualReason);
+});
+
+test('an h3 handler that sets a header or returns an object stays quiet', () => {
+  for (const handler of [
+    "(event) => { setResponseHeader(event, 'Content-Type', 'text/plain'); return `<p>${getQuery(event).name}</p>`; }",
+    '(event) => ({ html: `<p>${getQuery(event).name}</p>` })',
+  ]) {
+    const source = [
+      "import { defineEventHandler, getQuery, setResponseHeader } from 'h3';",
+      `export default defineEventHandler(${handler});`,
+    ].join('\n');
+    assert.deepEqual(findingsOf(ruleId, source), [], handler);
+  }
+});
+
+test('a NestJS route with an HTML @Header reports a returned markup string by default', () => {
+  const source = nest(
+    "@Get() @Header('Content-Type', 'text/html')",
+    "@Query('name') name: string",
+    'return `<h1>Hello ${name}</h1>`;',
+  );
+  const findings = findingsOf(ruleId, source, nestStub);
+  assert.equal(findings.length, 1);
+  assert.ok(isDefault(findings[0]));
+});
+
+test('a NestJS route without @Header is contextual, and JSON, @Render or @Res routes stay quiet', () => {
+  const plain = findingsOf(
+    ruleId,
+    nest('@Get()', "@Query('name') name: string", 'return `<h1>Hello ${name}</h1>`;'),
+    nestStub,
+  );
+  assert.equal(plain.length, 1);
+  assert.ok(plain[0].contextualReason);
+  for (const [decorators, parameters] of [
+    ["@Get() @Header('Content-Type', 'application/json')", "@Query('name') name: string"],
+    ["@Get() @Render('greet')", "@Query('name') name: string"],
+    ['@Get()', "@Query('name') name: string, @Res() response: unknown"],
+  ]) {
+    const source = nest(decorators, parameters, 'return `<h1>Hello ${name}</h1>`;');
+    assert.deepEqual(findingsOf(ruleId, source, nestStub), [], decorators + parameters);
+  }
+});

@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "express": "^4.21.0"
+    "@sveltejs/kit": "^2.20.0",
+    "express": "^4.21.0",
+    "h3": "^1.15.0"
   }
 }

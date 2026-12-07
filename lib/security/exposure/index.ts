@@ -7,6 +7,7 @@ import * as logging from './logging.js';
 import * as massAssignment from './mass-assignment.js';
 import * as prototypePollution from './prototype-pollution.js';
 import * as reflectedXss from './reflected-xss.js';
+import * as reflectedXssFrameworks from './reflected-xss-frameworks.js';
 import * as templateAutoescape from './template-autoescape.js';
 import * as validationPipe from './validation-pipe.js';
 import * as webhookVerification from './webhook-verification.js';
@@ -42,6 +43,7 @@ export const checks = {
     massAssignment.checkCall,
     prototypePollution.checkCall,
     reflectedXss.checkCall,
+    reflectedXssFrameworks.checkCall,
     templateAutoescape.check,
     xml.check,
     jsYaml.check,
@@ -59,7 +61,9 @@ export const checks = {
     templateAutoescape.check,
     validationPipe.check,
     graphql.checkServer,
+    reflectedXssFrameworks.checkNew,
   ],
+  ReturnStatement: [reflectedXssFrameworks.checkReturn],
   PropertyAccessExpression: [urlSecrets.checkPropertyAccess, clientEnv.checkEnvRead],
   ElementAccessExpression: [clientEnv.checkEnvRead],
   ImportSpecifier: [clientEnv.checkImportSpecifier],
