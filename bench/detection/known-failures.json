@@ -405,6 +405,10 @@
       "expect": ["detection-sec-auth/sessions.ts:11", "detection-sec-auth/sessions.ts:29"],
       "clean": ["detection-sec-auth/sessions.ts:17", "detection-sec-auth/sessions.ts:24"]
     },
+    "list-query-overfetch": {
+      "expect": ["detection-backend-drizzle/events.ts:14", "detection-backend-mikroorm/articles.ts:15"],
+      "clean": ["detection-backend-drizzle/events.ts:18", "detection-backend-mikroorm/articles.ts:19"]
+    },
     "long-parameter-list": {
       "expect": ["detection-maint-quality/src/admin/users.ts:45", "detection-maint-quality/src/admin/users.ts:6"],
       "clean": ["detection-maint-quality/src/admin/users.ts:19", "detection-maint-quality/src/admin/users.ts:40"]
