@@ -202,6 +202,24 @@
       "expect": ["detection-sec-rate-limit/app/api/auth/login/route.ts:9"],
       "clean": ["detection-sec-rate-limit/app/api/auth/signup/route.ts:10"]
     },
+    "client-env-secret-exposed": {
+      "expect": [
+        "detection-frontend-client-env/angular/src/environments/environment.ts:4",
+        "detection-frontend-client-env/angular/src/main.ts:1",
+        "detection-frontend-client-env/nuxt/app.config.ts:5",
+        "detection-frontend-client-env/nuxt/nuxt.config.ts:8",
+        "detection-frontend-client-env/vite/src/config.ts:7"
+      ],
+      "clean": [
+        "detection-frontend-client-env/angular/src/environments/environment.ts:3",
+        "detection-frontend-client-env/angular/src/environments/environment.ts:5",
+        "detection-frontend-client-env/angular/src/main.ts:2",
+        "detection-frontend-client-env/nuxt/app.config.ts:6",
+        "detection-frontend-client-env/nuxt/nuxt.config.ts:5",
+        "detection-frontend-client-env/nuxt/nuxt.config.ts:9",
+        "detection-frontend-client-env/vite/src/config.ts:8"
+      ]
+    },
     "command-injection": {
       "expect": ["detection-sec-injection/routes.ts:55", "detection-sec-injection/routes.ts:64"],
       "clean": [
@@ -296,6 +314,14 @@
         "detection-maint-types/src/jobs/runner.ts:36"
       ],
       "clean": ["detection-maint-types/src/api/client.ts:18", "detection-maint-types/src/api/client.ts:45"]
+    },
+    "expo-env-missing-prefix": {
+      "expect": ["detection-frontend-client-env/expo/app/index.tsx:3"],
+      "clean": [
+        "detection-frontend-client-env/expo/app/charge+api.ts:4",
+        "detection-frontend-client-env/expo/app/index.tsx:4",
+        "detection-frontend-client-env/expo/app/index.tsx:5"
+      ]
     },
     "file-handle-not-closed": {
       "expect": ["detection-rel-resources/files.ts:14", "detection-rel-resources/files.ts:6"],
@@ -846,6 +872,16 @@
     "var-declaration": {
       "expect": ["detection-modern-syntax/store.ts:22", "detection-modern-syntax/store.ts:26"],
       "clean": ["detection-modern-syntax/store.ts:41", "detection-modern-syntax/store.ts:46"]
+    },
+    "vite-env-missing-prefix": {
+      "expect": [
+        "detection-frontend-client-env/vite/src/config.ts:2",
+        "detection-frontend-client-env/vite/src/config.ts:5"
+      ],
+      "clean": [
+        "detection-frontend-client-env/vite/src/config.ts:3",
+        "detection-frontend-client-env/vite/src/config.ts:4"
+      ]
     },
     "vue-v-for-missing-key": {
       "expect": ["detection-frontend-vue/live-board.ts:82"],

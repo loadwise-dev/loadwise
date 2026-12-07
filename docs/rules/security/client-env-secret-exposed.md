@@ -10,7 +10,15 @@ fixable: manual
 
 ## What it flags
 
-A secret-named env variable (`SECRET`, `PASSWORD`, `PRIVATE_KEY`, `SERVICE_ROLE`, `DATABASE_URL`) is read under a browser prefix (`NEXT_PUBLIC_`, `REACT_APP_`, `EXPO_PUBLIC_`, Vite `VITE_`, `PUBLIC_` in Astro projects only, SvelteKit public env). Publishable, anon and public keys are clean. No fix.
+A secret-named env variable (`SECRET`, `PASSWORD`, `PRIVATE_KEY`, `SERVICE_ROLE`, `DATABASE_URL`) is read under a browser prefix (`NEXT_PUBLIC_`, `REACT_APP_`, `EXPO_PUBLIC_`, Vite `VITE_`, `PUBLIC_` in Astro projects only, SvelteKit public env, `NG_APP_` in Angular projects that declare `@ngx-env/builder`). Publishable, anon and public keys are clean. No fix.
+
+The rule also reports secret-named keys (`stripeSecretKey`, `clientSecret`, `dbPassword`) in config objects the build ships to the browser whole:
+
+- Nuxt: keys under `runtimeConfig.public` in `nuxt.config`, including environment overrides such as `$production`. An empty value is still reported, because Nuxt fills it from `NUXT_PUBLIC_*` at runtime.
+- Nuxt: any key in `app.config` (`defineAppConfig` or a default export).
+- Angular: any key in the exported object of `src/environments/environment*.ts`.
+
+Keys that hold a section, a flag, a number or, in `app.config` and Angular environment files, an empty string are not reported. Only the name is printed, never the value. A custom `@ngx-env/builder` prefix set in `angular.json` is not read.
 
 ## Configuration
 

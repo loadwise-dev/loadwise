@@ -53,6 +53,18 @@
       "pillar": "rel",
       "highImpact": true,
       "projects": ["detection-rel-files"]
+    },
+    {
+      "ruleId": "vite-env-missing-prefix",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-frontend-client-env"]
+    },
+    {
+      "ruleId": "expo-env-missing-prefix",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-frontend-client-env"]
     }
   ]
 }
