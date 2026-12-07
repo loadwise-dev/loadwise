@@ -7,35 +7,67 @@ import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import type { Node, SourceFile } from 'typescript';
 import type { ProgramAdapter } from '../../shared/types.js';
 
-const middlewareFile =
-  /(?:^|\/)(?:middleware|proxy|hooks\.server(?:\/index)?|server\/middleware\/.+|start\/kernel)\.[cm]?[jt]sx?$/;
+// Next runs `middleware.ts`/`proxy.ts` only beside its `app` or `pages` directory, and SvelteKit runs
+// `hooks.server.ts` only beside its `routes` directory.
+const nextMiddleware = /^(.*\/)(?:middleware|proxy)\.[cm]?[jt]sx?$/;
+const svelteKitHooks = /^(.*\/)hooks\.server(?:\/index)?\.[cm]?[jt]s$/;
+const anywhereMiddleware = /(?:^|\/)(?:server\/middleware\/.+|start\/kernel)\.[cm]?[jt]s$/;
 const nuxtConfigFile = /(?:^|\/)nuxt\.config\.[cm]?[jt]s$/;
-// nuxt-security enables its `rateLimiter` unless the config turns it off.
-const nuxtSecurityModule = /['"]nuxt-security['"]/;
-const nuxtRateLimiterOff = /rateLimiter\s*:\s*false/;
-// Names and package specifiers of limiters: `@upstash/ratelimit`, `sveltekit-rate-limiter`,
-// `limiter.consume(...)`, `checkRateLimit(...)`, `throttle`.
+// Names of limiters and the calls that enforce them: `ratelimit.limit(...)`, `limiter.consume(...)`,
+// `checkRateLimit(...)`, `throttle(...)`.
 const limiterWord = /rate-?limit|limiter|slow-?down|throttl/i;
 
 const limitedPrograms = new WeakMap<ProgramAdapter, boolean>();
 
-// Identifiers and string literals only, so a comment such as "TODO: add rate limiting" does not count.
-function mentionsLimiter(source: SourceFile) {
+// A call whose callee names a limiter, so an unused import, a bare `new` or a comment does not count.
+function callsLimiter(source: SourceFile) {
   if (!limiterWord.test(source.text)) return false;
   let found = false;
   (function visit(node: Node): void {
     if (found) return;
-    if ((ts.isIdentifier(node) || ts.isStringLiteralLike(node)) && limiterWord.test(node.text)) found = true;
+    if (ts.isCallExpression(node) && limiterWord.test(node.expression.getText(source))) found = true;
     else ts.forEachChild(node, visit);
   })(source);
   return found;
 }
 
-function appliesFrameworkLimit(source: SourceFile) {
+function propertyName(node: Node | undefined) {
+  return node && ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) ? node.name.text : undefined;
+}
+
+// nuxt-security in the `modules` list turns its `rateLimiter` on unless `security.rateLimiter` is
+// `false`.
+function nuxtSecurityLimits(source: SourceFile) {
+  let enabled = false;
+  let turnedOff = false;
+  (function visit(node: Node): void {
+    if (ts.isStringLiteral(node) && node.text === 'nuxt-security' && ts.isArrayLiteralExpression(node.parent))
+      enabled ||= propertyName(node.parent.parent) === 'modules';
+    if (
+      propertyName(node) === 'rateLimiter' &&
+      ts.isPropertyAssignment(node) &&
+      node.initializer.kind === ts.SyntaxKind.FalseKeyword
+    )
+      turnedOff ||= propertyName(node.parent.parent) === 'security';
+    ts.forEachChild(node, visit);
+  })(source);
+  return enabled && !turnedOff;
+}
+
+// `<directory>/middleware.ts` counts when the project has `<directory>/app/` or `<directory>/pages/`.
+function isFrameworkMiddleware(fileName: string, projectFiles: readonly string[]) {
+  if (anywhereMiddleware.test(fileName)) return true;
+  const next = nextMiddleware.exec(fileName)?.[1];
+  if (next && projectFiles.some((file) => file.startsWith(`${next}app/`) || file.startsWith(`${next}pages/`)))
+    return true;
+  const hooks = svelteKitHooks.exec(fileName)?.[1];
+  return Boolean(hooks && projectFiles.some((file) => file.startsWith(`${hooks}routes/`)));
+}
+
+function appliesFrameworkLimit(source: SourceFile, projectFiles: readonly string[]) {
   const fileName = normalizeSlashes(source.fileName);
-  if (nuxtConfigFile.test(fileName))
-    return nuxtSecurityModule.test(source.text) && !nuxtRateLimiterOff.test(source.text);
-  return middlewareFile.test(fileName) && mentionsLimiter(source);
+  if (nuxtConfigFile.test(fileName)) return nuxtSecurityLimits(source);
+  return isFrameworkMiddleware(fileName, projectFiles) && callsLimiter(source);
 }
 
 // Cached per program: some framework middleware file of the project applies a rate limit.
@@ -43,7 +75,8 @@ function frameworkMiddlewareLimited(program: ProgramAdapter) {
   const cached = limitedPrograms.get(program);
   if (cached !== undefined) return cached;
   const sources = (program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? []).filter(isProjectSource);
-  const limited = sources.some(appliesFrameworkLimit);
+  const projectFiles = sources.map((source) => normalizeSlashes(source.fileName));
+  const limited = sources.some((source) => appliesFrameworkLimit(source, projectFiles));
   limitedPrograms.set(program, limited);
   return limited;
 }

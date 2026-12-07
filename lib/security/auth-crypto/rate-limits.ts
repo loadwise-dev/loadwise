@@ -396,9 +396,9 @@ function controllerMethod(handler: Expression, checker: CheckerAdapter) {
 }
 
 // A call inside `node` that runs a limiter: `ratelimit.limit(ip)`, `limiter.penalize(key, ...)`,
-// `await checkRateLimit(request)`, `new RetryAfterRateLimiter(...)`.
+// `await checkRateLimit(request)`. Constructing a limiter with `new` enforces nothing.
 function callsLimiter(node: Node, context: CheckerHolder): boolean {
-  if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && isLimiter(node.expression, context)) return true;
+  if (ts.isCallExpression(node) && isLimiter(node.expression, context)) return true;
   return ts.forEachChild(node, (child) => callsLimiter(child, context) || undefined) ?? false;
 }
 
@@ -417,6 +417,11 @@ function chainedLimiter(call: CallExpression, context: CheckerHolder) {
       return true;
     current = outer;
   }
+}
+
+// `router` from `@adonisjs/core/services/router`, whatever the handler's shape.
+function isAdonisRouter(receiver: Expression, checker: CheckerAdapter) {
+  return importedFrom(unwrap(receiver), checker)?.module.startsWith('@adonisjs/') === true;
 }
 
 // The route call or a `router.group(() => { ... })` around it chains a limiter.
@@ -473,8 +478,9 @@ function checkRoute(call: CallExpression, context: SecurityRuleContext) {
   if (!handlers.length || !isHandler(handlers[handlers.length - 1])) return;
   if (handlers.some((handler) => isLimiter(handler, context)) || routeChainLimited(call, context)) return;
   const handler = handlers[handlers.length - 1];
-  const adonisRoute = controllerTuple(unwrap(handler)) !== undefined;
-  const method = adonisRoute ? controllerMethod(handler, context.checker) : undefined;
+  const controllerRoute = controllerTuple(unwrap(handler)) !== undefined;
+  const adonisRoute = controllerRoute || isAdonisRouter(registration.receiver, context.checker);
+  const method = controllerRoute ? controllerMethod(handler, context.checker) : undefined;
   if (method?.body && callsLimiter(method.body, context)) return;
   const binding =
     context.policy?.security?.trustedBindings?.length && !ts.isOptionalChain(call)

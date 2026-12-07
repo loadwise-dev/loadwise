@@ -162,12 +162,26 @@ function routeHandlers(source: SourceFile, path: string): RouteHandler[] {
   return handlers;
 }
 
+// `export default handler` and `export const POST = handler`: the handler declared elsewhere in the
+// file.
+function referencedHandler(handler: Node, context: SecurityRuleContext) {
+  const value = ts.isVariableDeclaration(handler) ? handler.initializer : handler;
+  if (!value || !ts.isIdentifier(value)) return;
+  return context.checker.getSymbolAtLocation(value)?.valueDeclaration;
+}
+
+function isLimited(handler: Node, context: SecurityRuleContext) {
+  if (callsLimiter(handler, context)) return true;
+  const referenced = referencedHandler(handler, context);
+  return Boolean(referenced && callsLimiter(referenced, context));
+}
+
 function checkFileRoutes(source: Node, context: SecurityRuleContext) {
   if (!ts.isSourceFile(source) || source.isDeclarationFile || isRegisteredTest(source)) return;
   const handlers = routeHandlers(source, scopedPath(source));
   if (!handlers.length || importsAuthLibrary(source)) return;
   for (const { at, handler } of handlers) {
-    if (!callsLimiter(handler, context)) reportUnlimited(at, context, undefined, undefined, true);
+    if (!isLimited(handler, context)) reportUnlimited(at, context, undefined, undefined, true);
   }
 }
 

@@ -68,6 +68,33 @@ export async function middleware(request: Request) {
   assertReported(nextLogin, { [nextLogin]: plainPost, 'src/middleware.ts': comment }, 4);
 });
 
+test('a Next middleware that only imports a limiter, or sits below the app directory, does not cover the route', () => {
+  const unused = `import { Ratelimit } from '@upstash/ratelimit';
+export function middleware() {}`;
+  assertReported(nextLogin, { [nextLogin]: plainPost, 'middleware.ts': unused }, 4);
+  const nested = `declare function checkRateLimit(): void;
+export function middleware() {
+  checkRateLimit();
+}`;
+  assertReported(nextLogin, { [nextLogin]: plainPost, 'app/admin/middleware.ts': nested }, 4);
+});
+
+test('a limited handler exported by name is accepted, and a bare new limiter is not', () => {
+  const byName = `declare function checkRateLimit(request: Request): Promise<void>;
+async function handler(request: Request) {
+  await checkRateLimit(request);
+  return Response.json(await request.json());
+}
+export const POST = handler;`;
+  assertQuiet(nextLogin, { [nextLogin]: byName });
+  const constructed = `declare class RetryAfterRateLimiter { constructor(options: unknown) }
+export async function POST(request: Request) {
+  new RetryAfterRateLimiter({ IP: [10, 'h'] });
+  return Response.json(await request.json());
+}`;
+  assertReported(nextLogin, { [nextLogin]: constructed }, 2);
+});
+
 test('a Next pages API login is reported, and not when wrapped in a limiter', () => {
   const file = 'pages/api/auth/signup.ts';
   const handler = 'export default async function handler(request: unknown, response: unknown) {}';
@@ -131,8 +158,14 @@ test('a SvelteKit signup endpoint is reported, and not with a limiter in hooks.s
   const file = 'src/routes/api/signup/+server.ts';
   const endpoint = 'export async function POST({ request }: { request: Request }) {\n  return request.json();\n}';
   assertReported(file, { [file]: endpoint }, 1);
-  const hooks = `import { RetryAfterRateLimiter } from 'sveltekit-rate-limiter/server';
+  const constructed = `import { RetryAfterRateLimiter } from 'sveltekit-rate-limiter/server';
 export const limiter = new RetryAfterRateLimiter({ IP: [10, 'h'] });`;
+  assertReported(file, { [file]: endpoint, 'src/hooks.server.ts': constructed }, 1);
+  const hooks = `${constructed}
+export async function handle({ event, resolve }: { event: unknown; resolve(event: unknown): unknown }) {
+  if (await limiter.isLimited(event)) return new Response('Too many requests', { status: 429 });
+  return resolve(event);
+}`;
   assertQuiet(file, { [file]: endpoint, 'src/hooks.server.ts': hooks });
 });
 
@@ -145,7 +178,15 @@ test('a Nuxt login route is reported, and not GET routes or with nuxt-security',
   const config = (security: string) => `export default { modules: ['nuxt-security'], security: { ${security} } };`;
   assertQuiet(file, { [file]: handler, 'nuxt.config.ts': config('') });
   assertReported(file, { [file]: handler, 'nuxt.config.ts': config('rateLimiter: false') }, 2);
-  assertQuiet(file, { [file]: handler, 'server/middleware/limits.ts': 'export const rateLimiter = {};' });
+  const commented = `// modules: ['nuxt-security'],
+export default { modules: [] };`;
+  assertReported(file, { [file]: handler, 'nuxt.config.ts': commented }, 2);
+  const middleware = `declare const rateLimiter: { consume(key: string): Promise<void> };
+export default defineEventHandler(async () => {
+  await rateLimiter.consume('client');
+});
+declare function defineEventHandler(handler: unknown): unknown;`;
+  assertQuiet(file, { [file]: handler, 'server/middleware/limits.ts': middleware });
 });
 
 const adonisRoutes = (suffix: string) => `import router from '@adonisjs/core/services/router';
@@ -183,4 +224,14 @@ export default class SessionController {
   }
 }`;
   assertQuiet('start/routes.ts', files(adonisRoutes(''), penalized));
+});
+
+test('an Adonis route with an inline handler is covered by a limiter in start/kernel.ts', () => {
+  const routes = `import router from '@adonisjs/core/services/router';
+router.post('/login', async () => {});`;
+  assertReported('start/routes.ts', { 'start/routes.ts': routes }, 2);
+  const kernel = `declare const router: { use(middleware: unknown[]): void };
+declare function throttleRequests(): unknown;
+router.use([throttleRequests()]);`;
+  assertQuiet('start/routes.ts', { 'start/routes.ts': routes, 'start/kernel.ts': kernel });
 });
