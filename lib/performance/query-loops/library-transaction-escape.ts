@@ -87,11 +87,14 @@ const SQL_METHODS: Readonly<Record<string, ReadonlySet<string>>> = {
 const SAME_HANDLE_LIBRARIES = new Set(['Knex', 'Drizzle', 'Kysely', 'postgres.js']);
 // Chain steps that bind a query to a connection, transaction or session the rule cannot follow.
 const BINDING_STEPS = new Set(['transacting', 'session', 'bindKnex', 'bindTransaction', 'connection']);
+// Final steps that only render the statement, so nothing runs on the connection.
+const RENDERING_STEPS = new Set(['compile', 'toSQL', 'toQuery', 'toString']);
 const BINDING_OPTIONS = new Set(['transaction', 'session']);
 // Settings that route every query in a callback to its transaction without passing it.
 const CONTEXT_ROUTING: Readonly<Record<string, RegExp>> = {
-  sequelize: /\buseCLS\s*\(/,
-  mongo: /\btransactionAsyncLocalStorage\b/,
+  Sequelize: /\buseCLS\s*\(/,
+  // Mongoose binds its own models only; MongoDB driver writes still need the session.
+  Mongoose: /\btransactionAsyncLocalStorage\b/,
 };
 const FIXES: Readonly<Record<string, string>> = {
   Knex: 'Run it on the transaction instead (`trx(table)` or `.transacting(trx)`).',
@@ -110,17 +113,17 @@ const routedPrograms = new WeakMap<ProgramAdapter, Map<string, boolean>>();
 
 // Sequelize CLS and Mongoose `transactionAsyncLocalStorage` bind queries without an argument, so a
 // project that enables one anywhere gets no findings for that library.
-function isContextRouted(family: string, context: PerformanceRuleContext, sourceText: string): boolean {
-  const pattern = CONTEXT_ROUTING[family];
+function isContextRouted(library: string, context: PerformanceRuleContext, sourceText: string): boolean {
+  const pattern = CONTEXT_ROUTING[library];
   if (!pattern) return false;
   let cache = routedPrograms.get(context.program);
   if (!cache) routedPrograms.set(context.program, (cache = new Map()));
-  let routed = cache.get(family);
+  let routed = cache.get(library);
   if (routed === undefined) {
     // The native engine lists project sources through getToolingSourceFiles only.
     const files = context.program.getToolingSourceFiles?.() ?? context.program.getSourceFiles?.() ?? [];
     routed = files.some((file) => !file.isDeclarationFile && pattern.test(file.text));
-    cache.set(family, routed);
+    cache.set(library, routed);
   }
   return routed || pattern.test(sourceText);
 }
@@ -163,6 +166,7 @@ function templateWrite(node: TaggedTemplateExpression, checker: CheckerAdapter):
 // The library write an awaited chain runs, if every step that could bind it is visible.
 function chainWrite(node: CallExpression, checker: CheckerAdapter): LibraryWrite | undefined {
   const calls = chainCalls(node);
+  if (RENDERING_STEPS.has(methodName(node) ?? '')) return;
   if (calls.some((call) => BINDING_STEPS.has(methodName(call) ?? ''))) return;
   for (const call of calls) {
     const name = methodName(call);
@@ -183,6 +187,27 @@ function chainWrite(node: CallExpression, checker: CheckerAdapter): LibraryWrite
     const sameHandle = SAME_HANDLE_LIBRARIES.has(library.name);
     return { library, sameHandle, label: `${ts.skipOuterExpressions(call.expression).getText()}()` };
   }
+}
+
+// The declaration a chain's root identifier binds to, as a stable key.
+function rootBinding(expression: Expression, checker: CheckerAdapter): string | undefined {
+  let root: Node = ts.skipOuterExpressions(expression);
+  while (
+    ts.isCallExpression(root) ||
+    ts.isPropertyAccessExpression(root) ||
+    ts.isElementAccessExpression(root) ||
+    ts.isTaggedTemplateExpression(root)
+  )
+    root = ts.skipOuterExpressions(ts.isTaggedTemplateExpression(root) ? root.tag : root.expression);
+  if (!ts.isIdentifier(root)) return root.kind === ts.SyntaxKind.ThisKeyword ? 'this' : undefined;
+  const [declaration] = checker.getSymbolAtLocation(root)?.declarations ?? [];
+  return declaration && `${declaration.getSourceFile().fileName}:${declaration.pos}`;
+}
+
+// Equal handle text is not enough: `const db = tx` inside the callback names the transaction `db`.
+function sameRootBinding(write: Expression, opener: Expression, checker: CheckerAdapter): boolean {
+  const binding = rootBinding(write, checker);
+  return binding !== undefined && binding === rootBinding(opener, checker);
 }
 
 function isClassReference(expression: Expression, checker: CheckerAdapter): boolean {
@@ -226,8 +251,9 @@ function checkLibraryTransactionEscape(
   if (write.sameHandle) {
     const openerHandles = handleTexts(opener);
     if (!handleTexts(node).some((text) => openerHandles.includes(text))) return;
+    if (!sameRootBinding(node, opener, checker)) return;
   } else if (!isSharedReceiver(node, checker) && !isClassReference(node, checker)) return;
-  if (isContextRouted(write.library.family, context, node.getSourceFile().text)) return;
+  if (isContextRouted(write.library.name, context, node.getSourceFile().text)) return;
   const reportNode = ts.isTaggedTemplateExpression(node) ? node.tag : node.expression;
   context.report(reportNode, RULE_ID, message(write, transactionLibrary, transaction.client));
 }

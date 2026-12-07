@@ -73,3 +73,36 @@ test('reports an HTTP call inside unmanaged mysql2, Sequelize and Knex transacti
       await got.post('https://after.test');
     }`);
 });
+
+test('ignores an HTTP call after an early commit on another branch', () => {
+  assertExternalCalls(`import got from 'got';
+    import { Pool } from 'mysql2/promise';
+    declare const pool: Pool;
+    export async function run(id: number, skipWrite: boolean) {
+      const conn = await pool.getConnection();
+      await conn.beginTransaction();
+      if (skipWrite) {
+        await conn.commit();
+        await got.post('https://after.test');
+        return;
+      }
+      await got.post('https://inside.test'); // report
+      await conn.execute('INSERT INTO orders VALUES (?)', [id]);
+      await conn.commit();
+    }`);
+});
+
+test('ignores an HTTP call in a function the transaction callback returns', () => {
+  assertExternalCalls(`import got from 'got';
+    import postgres from 'postgres';
+    const sql = postgres();
+    export async function run() {
+      const send = await sql.begin(async () => {
+        await got.post('https://inside.test'); // report
+        return async () => {
+          await got.post('https://after.test');
+        };
+      });
+      await send();
+    }`);
+});

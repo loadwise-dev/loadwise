@@ -28,6 +28,8 @@ const PACKAGE_LIBRARIES: readonly (readonly [prefix: string, library: Transactio
   ['mongodb/', { name: 'MongoDB', family: 'mongo' }],
   ['pg/', { name: 'pg', family: 'pg' }],
   ['@types/pg/', { name: 'pg', family: 'pg' }],
+  ['pg-pool/', { name: 'pg', family: 'pg' }],
+  ['@types/pg-pool/', { name: 'pg', family: 'pg' }],
   ['mysql2/', { name: 'mysql2', family: 'mysql2' }],
   ['postgres/', { name: 'postgres.js', family: 'postgres' }],
   ['@mikro-orm/', { name: 'MikroORM', family: 'mikro-orm' }],
@@ -126,9 +128,12 @@ function identifierReceiver(call: CallExpression): string | undefined {
  * `conn.beginTransaction()`.
  */
 function libraryTransactionStart(node: Node, checker: CheckerAdapter): string | undefined {
-  if (!ts.isCallExpression(node) || node.arguments.length) return;
+  if (!ts.isCallExpression(node)) return;
   const name = methodName(node);
   if (name !== 'transaction' && name !== 'beginTransaction') return;
+  // Knex and Sequelize take transaction options; a function argument makes it a managed transaction.
+  if (node.arguments.some((argument) => ts.isFunctionLike(argument))) return;
+  if (name === 'beginTransaction' && node.arguments.length) return;
   const family = libraryOf(node, checker)?.family;
   if (name === 'beginTransaction') return family === 'mysql2' ? identifierReceiver(node) : undefined;
   return family && UNMANAGED_START_FAMILIES.has(family) ? awaitedDeclarationName(node) : undefined;

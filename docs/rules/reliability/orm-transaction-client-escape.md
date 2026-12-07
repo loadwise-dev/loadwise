@@ -13,7 +13,7 @@ related: [prisma-transaction-client-escape, typeorm-transaction-client-escape]
 
 An awaited write inside a transaction that goes through the outer database handle instead of the transaction, so it runs on another pooled connection or session. It is not rolled back when the transaction fails, it can wait on rows the transaction has locked, and each request holds two connections.
 
-- Knex: `knex(table).insert/update/del/...` inside `knex.transaction(async trx => ...)` or between `trx = await knex.transaction()` and `trx.commit()`, on the same `knex` handle and without `.transacting(...)`.
+- Knex: `knex(table).insert/update/del/...` inside `knex.transaction(async trx => ...)` or between `trx = await knex.transaction(...)` and `trx.commit()`, on the same `knex` handle and without `.transacting(...)`.
 - Objection: `Model.query().insert/patch/update/delete/...` without a transaction argument inside `Model.transaction(...)`, `transaction(knex, ...)` or a Knex transaction.
 - Drizzle: `db.insert/update/delete(...)` inside `db.transaction(async tx => ...)`.
 - Kysely: `db.insertInto/updateTable/deleteFrom/replaceInto/mergeInto(...)` inside `db.transaction().execute(async trx => ...)`.
@@ -23,7 +23,7 @@ An awaited write inside a transaction that goes through the outer database handl
 - pg: a literal write statement through a pool between `client.query('BEGIN')` and `client.query('COMMIT')`.
 - mysql2: a literal write statement through a pool between `conn.beginTransaction()` and `conn.commit()`.
 
-Each library needs evidence from its types: the transaction and the write must both be declared by the same library family. A write through another library, another instance of the same builder, a receiver local to the function, or options built elsewhere (a variable or a spread) is left alone. Sequelize findings are dropped when the project calls `Sequelize.useCLS(...)`, and Mongoose and MongoDB findings when it sets `transactionAsyncLocalStorage`, since both route queries to the transaction without an argument. Writes reached only through a helper function are not followed.
+Each library needs evidence from its types: the transaction and the write must both be declared by the same library family. A write through another library, another instance of the same builder, a receiver local to the function, or options built elsewhere (a variable or a spread) is left alone. Sequelize findings are dropped when the project calls `Sequelize.useCLS(...)`, and Mongoose model findings when it sets `transactionAsyncLocalStorage`, since both route queries to the transaction without an argument (MongoDB driver writes still need the session). Writes reached only through a helper function are not followed.
 
 Prisma and TypeORM have their own rules, [`prisma-transaction-client-escape`](prisma-transaction-client-escape.md) and [`typeorm-transaction-client-escape`](typeorm-transaction-client-escape.md). Not covered: MikroORM, whose `em.transactional()` routes the global `em` to the transaction through its context; better-sqlite3, which has one connection and a synchronous `db.transaction(fn)`; and Mongoose `doc.save()`, since a document loaded with a session saves with it.
 

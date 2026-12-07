@@ -148,14 +148,28 @@ test('reports a Mongoose write without the session and not a bound one', () => {
     }`);
 });
 
-test('stays quiet for Mongoose when transactionAsyncLocalStorage is on', () => {
-  assertReports(`import { connection, model } from 'mongoose';
+test('stays quiet for Mongoose models but not driver writes when transactionAsyncLocalStorage is on', () => {
+  assertReports(`import { connection, model, set } from 'mongoose';
+    import { Db } from 'mongodb';
+    declare const db: Db;
     const Order = model('Order');
-    const settings = { transactionAsyncLocalStorage: true };
+    const audit = db.collection('audit');
+    set('transactionAsyncLocalStorage', true);
     export async function run(row: object) {
       await connection.transaction(async () => {
         await Order.create(row);
+        await audit.insertOne(row); // report
       });
+    }`);
+});
+
+test('reports a write in an unmanaged Knex transaction opened with options', () => {
+  assertReports(`import { knex as connect } from 'knex';
+    const knex = connect({});
+    export async function run(row: object) {
+      const trx = await knex.transaction({ isolationLevel: 'serializable' });
+      await knex('audit').insert(row); // report
+      await trx.commit();
     }`);
 });
 
@@ -222,6 +236,46 @@ test('ignores a write from another library inside the transaction', () => {
       await knex.transaction(async (trx) => {
         await trx('orders').insert(row);
         await Audit.create(row);
+      });
+    }`);
+});
+
+test('ignores a Kysely query that is only compiled inside the transaction', () => {
+  assertReports(
+    `import { Kysely } from 'kysely';
+    declare const db: Kysely<unknown>;
+    export async function run(row: object) {
+      await db.transaction().execute(async (trx) => {
+        await db.insertInto('audit').values(row).compile();
+        await db.insertInto('audit').values(row).execute(); // report
+      });
+    }`,
+    {
+      'node_modules/kysely/index.d.ts': `
+        export class InsertQueryBuilder {
+          values(row: object): InsertQueryBuilder;
+          execute(): Promise<unknown>;
+          compile(): { sql: string };
+        }
+        export class Kysely<DB> {
+          insertInto(table: string): InsertQueryBuilder;
+          transaction(): TransactionBuilder<DB>;
+        }
+        export class Transaction<DB> extends Kysely<DB> {}
+        export class TransactionBuilder<DB> { execute<T>(callback: (trx: Transaction<DB>) => Promise<T>): Promise<T> }
+      `,
+    },
+  );
+});
+
+test('ignores a write through a local that rebinds the outer handle name to the transaction', () => {
+  assertReports(`import { PgDatabase } from 'drizzle-orm';
+    declare const db: PgDatabase;
+    declare const users: unknown;
+    export async function run(row: object) {
+      await db.transaction(async (tx) => {
+        const db = tx;
+        await db.insert(users).values(row);
       });
     }`);
 });

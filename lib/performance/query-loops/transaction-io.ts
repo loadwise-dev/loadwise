@@ -58,6 +58,8 @@ interface TransactionSpan {
   opener: CallExpression;
   start: number;
   end: number;
+  // Ranges after an earlier commit of the same start on another branch, up to the end of its block.
+  committed: readonly { from: number; to: number }[];
 }
 
 const AXIOS_PACKAGES = ['axios/'];
@@ -379,15 +381,23 @@ function transactionEnd(node: Node, checker: CheckerAdapter): string | undefined
 function transactionSpans(owner: FunctionWithBody, checker: CheckerAdapter): TransactionSpan[] {
   const known = queryRunnerSpans.get(owner);
   if (known) return known;
-  const starts: { client: string; opener: CallExpression; start: number }[] = [];
+  const starts: { client: string; opener: CallExpression; start: number; committed: { from: number; to: number }[] }[] =
+    [];
   const spans: TransactionSpan[] = [];
   (function visit(node: Node): void {
     if (node !== owner.body && ts.isFunctionLike(node)) return;
     const started = transactionStart(node, checker);
-    if (started && ts.isCallExpression(node)) starts.push({ client: started, opener: node, start: node.end });
+    if (started && ts.isCallExpression(node))
+      starts.push({ client: started, opener: node, start: node.end, committed: [] });
     const committed = transactionEnd(node, checker);
     const open = committed === undefined ? undefined : starts.findLast((span) => span.client === committed);
-    if (open) spans.push({ ...open, end: node.getStart() });
+    if (open) {
+      spans.push({ ...open, end: node.getStart(), committed: [...open.committed] });
+      // A later commit of the same start sits on another branch; the rest of this commit's block runs
+      // after the transaction ended.
+      const block = ts.findAncestor(node, ts.isBlock);
+      if (block) open.committed.push({ from: node.end, to: block.end });
+    }
     ts.forEachChild(node, visit);
   })(owner.body);
   queryRunnerSpans.set(owner, spans);
@@ -427,12 +437,20 @@ function isDeferredCallback(callback: Node, checker: CheckerAdapter): boolean {
   return scheduled && isAmbient(callee.name, checker);
 }
 
+// A function the enclosing function returns runs after it, so outside its transaction.
+function isReturnedFunction(fn: Node): boolean {
+  let current = fn;
+  while (ts.isParenthesizedExpression(current.parent)) current = current.parent;
+  const parent = current.parent;
+  return ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body === current);
+}
+
 // The innermost transaction around `node`, with the name of its client: the callback parameter of a
 // `transaction(...)` call, or a TypeORM QueryRunner between startTransaction() and
 // commitTransaction().
 function enclosingTransaction(node: Node, checker: CheckerAdapter): EnclosingTransaction | undefined {
   for (let parent = node.parent; parent; parent = parent.parent) {
-    if (ts.isFunctionLike(parent) && isDeferredCallback(parent, checker)) return;
+    if (ts.isFunctionLike(parent) && (isDeferredCallback(parent, checker) || isReturnedFunction(parent))) return;
     if (!ts.isFunctionLike(parent) || !parent.parent || !ts.isCallExpression(parent.parent)) continue;
     if (!parent.parent.arguments.some((argument) => argument === parent) || !isTransactionCall(parent.parent, checker))
       continue;
@@ -442,7 +460,11 @@ function enclosingTransaction(node: Node, checker: CheckerAdapter): EnclosingTra
   }
   const owner = enclosingFunction(node);
   if (!owner || !hasBody(owner) || inCatchOrFinally(node, owner)) return;
-  const span = transactionSpans(owner, checker).find(({ start, end }) => start <= node.getStart() && node.end <= end);
+  const position = node.getStart();
+  const span = transactionSpans(owner, checker).find(
+    ({ start, end, committed }) =>
+      start <= position && node.end <= end && !committed.some(({ from, to }) => from <= position && node.end <= to),
+  );
   if (span) return { client: span.client, manager: `${span.client}.manager`, opener: span.opener };
 }
 

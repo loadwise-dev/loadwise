@@ -12,7 +12,7 @@ const libraryTransactionFiles = {
     }
     export interface Knex {
       (table: string): QueryBuilder;
-      transaction(): Promise<Knex.Transaction>;
+      transaction(config?: object): Promise<Knex.Transaction>;
       transaction<T>(scope: (trx: Knex.Transaction) => Promise<T>): Promise<T>;
     }
     export namespace Knex {
@@ -76,6 +76,7 @@ const libraryTransactionFiles = {
     export interface Connection { transaction<T>(fn: (session: ClientSession) => Promise<T>): Promise<T> }
     export declare function model(name: string): Model;
     export declare const connection: Connection;
+    export declare function set(key: string, value: unknown): void;
   `,
   'node_modules/pg/index.d.ts': `
     export class PoolClient { query(sql: string, values?: unknown[]): Promise<unknown>; release(): void }
