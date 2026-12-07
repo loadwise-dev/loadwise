@@ -55,11 +55,21 @@ function initializedByExpressCall(receiver: Expression, checker: CheckerAdapter)
   return !!call && ts.isCallExpression(call) && ts.isIdentifier(call.expression) && call.expression.text === 'express';
 }
 
-// `const app = await NestFactory.create(AppModule)` without installed Nest types.
-function initializedByNestFactory(receiver: Expression, checker: CheckerAdapter) {
+// The `NestFactory` method a `const app = await NestFactory.create(AppModule)` receiver comes from.
+function nestFactoryMethod(receiver: Expression, checker: CheckerAdapter) {
   const call = appInitializer(receiver, checker);
   const callee = call && ts.isCallExpression(call) && ts.isPropertyAccessExpression(call.expression) && call.expression;
-  return !!callee && ts.isIdentifier(callee.expression) && callee.expression.text === 'NestFactory';
+  return callee && ts.isIdentifier(callee.expression) && callee.expression.text === 'NestFactory'
+    ? callee.name.text
+    : undefined;
+}
+
+// Only `NestFactory.create()` serves HTTP; a `createMicroservice()` app listens on a transport such
+// as Redis or gRPC and sends no HTTP responses.
+function isNestHttpListen(callee: Expression, receiver: Expression, checker: CheckerAdapter) {
+  const method = nestFactoryMethod(receiver, checker);
+  if (method !== undefined) return method === 'create';
+  return declaredInPackage(callee, checker, NEST_PACKAGES);
 }
 
 function isRequireOf(expression: Expression, moduleName: string) {
@@ -89,10 +99,7 @@ function listenedFramework(call: CallExpression, checker: CheckerAdapter): Serve
     (declaredInPackage(callee, checker, EXPRESS_PACKAGES) || initializedByExpressCall(receiver, checker))
   )
     return 'express';
-  if (
-    importsModule(sourceFile, '@nestjs/core') &&
-    (declaredInPackage(callee, checker, NEST_PACKAGES) || initializedByNestFactory(receiver, checker))
-  )
+  if (importsModule(sourceFile, '@nestjs/core') && isNestHttpListen(callee, receiver, checker))
     return importsModule(sourceFile, '@nestjs/platform-fastify') ? 'nest-fastify' : 'nest';
   if (
     importsModule(sourceFile, 'fastify') &&

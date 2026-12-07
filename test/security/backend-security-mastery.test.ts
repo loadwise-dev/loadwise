@@ -20,6 +20,7 @@ const expressTypes = [
 const nestTypes = [
   'export declare class NestFactory {',
   '  static create(module: unknown): Promise<{ use(handler: unknown): void; listen(port: number): Promise<void> }>;',
+  '  static createMicroservice(module: unknown, options: unknown): Promise<{ listen(): Promise<void> }>;',
   '}',
 ].join('\n');
 const files = {
@@ -152,4 +153,10 @@ test('look-alike starts of other servers stay quiet', () => {
     "import { Hono } from 'hono';\nimport { serve } from './serve.js';\nconst app = new Hono();\nserve({ fetch: app.fetch });\n",
   ];
   for (const source of lookAlikes) assert.deepEqual(findings(source, {}, false), [], source);
+});
+
+test('a NestJS microservice is not an HTTP server, typed or untyped', () => {
+  const microservice =
+    "import { NestFactory } from '@nestjs/core';\nconst app = await NestFactory.createMicroservice({}, { transport: 1 });\nawait app.listen();\n";
+  for (const typed of [true, false]) assert.deepEqual(findings(microservice, {}, typed), [], `typed=${typed}`);
 });

@@ -54,3 +54,9 @@ test('Hono served by its runtime and a project serve() look-alike stay quiet', (
     [],
   );
 });
+
+test('a NestJS microservice listens on a transport, not HTTP, and stays quiet', () => {
+  const microservice =
+    "import { NestFactory } from '@nestjs/core';\nconst app = await NestFactory.createMicroservice({}, { transport: 1 });\nawait app.listen();\n";
+  assert.deepEqual(findings(microservice), []);
+});
