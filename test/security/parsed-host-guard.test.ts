@@ -94,3 +94,18 @@ test('a parsed-host Set allowlist counts only while no code can add an entry to 
     assertCount(ruleId, `${guard} ${sink}`, 1, `${allowed} ALLOWED.add(String(process.env.EXTRA));`);
   }
 });
+
+test('an exported Set allowlist imported from another file counts until its own file modifies it', () => {
+  const guard = 'const host = new URL(target).hostname; if (!ALLOWED.has(host)) return;';
+  const declaration = "export const ALLOWED = new Set(['api.example.com']);";
+  const preamble = "import { ALLOWED } from './hosts.js';";
+  for (const sink of [redirectSink, requestSink]) {
+    const ruleId = sink === redirectSink ? 'open-redirect' : 'ssrf-request-url';
+    const count = (hosts: string) =>
+      lintBothWays(route(`${guard} ${sink}`, preamble), { ...stubs.express, 'hosts.ts': hosts }).typed.filter(
+        (finding) => finding.ruleId === ruleId,
+      ).length;
+    assert.equal(count(declaration), 0, ruleId);
+    assert.equal(count(`${declaration} ALLOWED.add(String(process.env.EXTRA));`), 1, ruleId);
+  }
+});

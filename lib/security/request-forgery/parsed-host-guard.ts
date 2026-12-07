@@ -6,7 +6,7 @@
 // allowlist names whole hosts, so a link cannot pick another site.
 import { ts } from '../../performance/engine/compiler.js';
 import { constInitializer, isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
-import { isUnmodifiedList } from '../taint/filename-guard.js';
+import { unmodifiedListInitializer } from '../taint/filename-guard.js';
 import { isGuardedByCondition } from '../taint/guards.js';
 import { isUrlConstructor } from '../taint/url-parts.js';
 import { strip, scopeOf } from './shared.js';
@@ -172,8 +172,8 @@ function regexHosts(node: Expression, checker: CheckerAdapter): string[] | undef
 function literalList(node: Expression, checker: CheckerAdapter): string[] | undefined {
   let list = strip(node);
   if (ts.isIdentifier(list)) {
-    const initializer = constInitializer(list, checker);
-    if (!initializer || !isUnmodifiedList(list, checker)) return;
+    const initializer = unmodifiedListInitializer(list, checker);
+    if (!initializer) return;
     list = initializer;
   }
   if (ts.isNewExpression(list) && isUnshadowedGlobal(strip(list.expression), 'Set', checker))

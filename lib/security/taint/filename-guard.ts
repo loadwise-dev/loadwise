@@ -65,12 +65,13 @@ function onlyRegexCalls(declaration: VariableDeclaration) {
   return !escapes(declaration.getSourceFile());
 }
 
-type ReferenceRead = (reference: Identifier) => boolean;
+interface ReadPolicy {
+  isRead: (reference: Identifier) => boolean;
+  // An exported list is read by its importers. A Map stays file-local.
+  exportable: boolean;
+}
 
-const readOnlyCollections = new WeakMap<
-  ReferenceRead,
-  WeakMap<CheckerAdapter, WeakMap<VariableDeclaration, boolean>>
->();
+const readOnlyCollections = new WeakMap<ReadPolicy, WeakMap<CheckerAdapter, WeakMap<VariableDeclaration, boolean>>>();
 const commonJsFiles = new WeakMap<SourceFile, boolean>();
 // Array and Set methods that change the collection in place.
 const mutatingMethods = new Set([
@@ -90,12 +91,17 @@ const mutatingMethods = new Set([
 const portableFilenameKey = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
 const reservedWindowsName = /^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$)/i;
 
-function usesCommonJs(node: Node): boolean {
-  const exportsReference =
+// `module.exports` or `exports.name`.
+function isExportsReference(node: Node): boolean {
+  return (
     ts.isPropertyAccessExpression(node) &&
     ts.isIdentifier(node.expression) &&
-    (node.expression.text === 'exports' || (node.expression.text === 'module' && node.name.text === 'exports'));
-  return exportsReference || isRequireCall(node) || !!ts.forEachChild(node, usesCommonJs);
+    (node.expression.text === 'exports' || (node.expression.text === 'module' && node.name.text === 'exports'))
+  );
+}
+
+function usesCommonJs(node: Node): boolean {
+  return isExportsReference(node) || isRequireCall(node) || !!ts.forEachChild(node, usesCommonJs);
 }
 
 // An ES module or a Node CommonJS file keeps its top-level names to itself. A classic browser
@@ -107,19 +113,20 @@ function hasOwnTopLevelScope(sourceFile: SourceFile): boolean {
   return commonJs;
 }
 
-// A file- or block-local const whose every reference passes `isRead`. An export, alias or argument
-// could add an entry.
-function onlyReads(declaration: VariableDeclaration, checker: CheckerAdapter, isRead: ReferenceRead): boolean {
+// A const whose every reference in its file or block passes `policy.isRead`. An alias or argument
+// could add an entry, and so could an export unless the policy allows it.
+function onlyReads(declaration: VariableDeclaration, checker: CheckerAdapter, policy: ReadPolicy): boolean {
   const statement = declaration.parent.parent;
   if (!ts.isVariableStatement(statement) || !ts.isIdentifier(declaration.name)) return false;
-  if (statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) return false;
+  const exported = statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
+  if (exported && !policy.exportable) return false;
   const scope = statement.parent;
   if (!ts.isBlock(scope) && !(ts.isSourceFile(scope) && hasOwnTopLevelScope(scope))) return false;
   const { name } = declaration;
   const binding = checker.getSymbolAtLocation(name);
   if (!binding) return false;
-  let byChecker = readOnlyCollections.get(isRead);
-  if (!byChecker) readOnlyCollections.set(isRead, (byChecker = new WeakMap()));
+  let byChecker = readOnlyCollections.get(policy);
+  if (!byChecker) readOnlyCollections.set(policy, (byChecker = new WeakMap()));
   let cache = byChecker.get(checker);
   if (!cache) byChecker.set(checker, (cache = new WeakMap()));
   const known = cache.get(declaration);
@@ -128,11 +135,11 @@ function onlyReads(declaration: VariableDeclaration, checker: CheckerAdapter, is
   function escapes(node: Node): boolean | undefined {
     if (node !== name && ts.isIdentifier(node) && node.text === name.text) {
       const parent = node.parent;
-      if (ts.isExportSpecifier(parent)) return true;
+      if (ts.isExportSpecifier(parent)) return policy.exportable ? undefined : true;
       const symbol = ts.isShorthandPropertyAssignment(parent)
         ? checker.getShorthandAssignmentValueSymbol(parent)
         : checker.getSymbolAtLocation(node);
-      if (symbol === binding) return !isRead(node);
+      if (symbol === binding) return !policy.isRead(node);
     }
     return ts.forEachChild(node, escapes);
   }
@@ -166,7 +173,21 @@ function isMemberRead(access: PropertyAccessExpression | ElementAccessExpression
   return !(ts.isCallExpression(access.parent) && access.parent.expression === access);
 }
 
-// A use that reads the list's entries without handing the list itself to other code.
+// `module.exports = list`, `exports.name = list` or `module.exports = { list }`.
+function isCommonJsExportValue(reference: Identifier): boolean {
+  const parent = reference.parent;
+  const property =
+    ts.isShorthandPropertyAssignment(parent) || (ts.isPropertyAssignment(parent) && parent.initializer === reference);
+  const value = property && ts.isObjectLiteralExpression(parent.parent) ? parent.parent : reference;
+  const assignment = value.parent;
+  if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return false;
+  if (assignment.right !== value) return false;
+  for (let target = assignment.left; ts.isPropertyAccessExpression(target); target = target.expression)
+    if (isExportsReference(target)) return true;
+  return false;
+}
+
+// A use that reads the list's entries or exports it, without handing it to other code in this file.
 function isListRead(reference: Identifier): boolean {
   const parent = reference.parent;
   if (
@@ -176,6 +197,7 @@ function isListRead(reference: Identifier): boolean {
     return isMemberRead(parent);
   if (ts.isForOfStatement(parent)) return parent.expression === reference;
   return (
+    isCommonJsExportValue(reference) ||
     ts.isSpreadElement(parent) ||
     ts.isSpreadAssignment(parent) ||
     ts.isTemplateSpan(parent) ||
@@ -183,10 +205,20 @@ function isListRead(reference: Identifier): boolean {
   );
 }
 
-// `list` names a const array or Set allowlist that no code can add an entry to.
-function isUnmodifiedList(list: Identifier, checker: CheckerAdapter): boolean {
-  const declaration = checker.getSymbolAtLocation(list)?.valueDeclaration;
-  return !!declaration && ts.isVariableDeclaration(declaration) && onlyReads(declaration, checker, isListRead);
+const mapPolicy: ReadPolicy = { isRead: isMapRead, exportable: false };
+const listPolicy: ReadPolicy = { isRead: isListRead, exportable: true };
+
+// The array or `new Set(...)` that `list` names, declared `const` in this file or imported, when no
+// use in its declaring file can add an entry. A mutation in an importing file is not checked.
+function unmodifiedListInitializer(list: Identifier, checker: CheckerAdapter): Expression | undefined {
+  let symbol = checker.getSymbolAtLocation(list);
+  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  const declaration = symbol?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
+    return;
+  const initializer = declaration.initializer && ts.skipOuterExpressions(declaration.initializer);
+  if (!initializer || !(ts.isArrayLiteralExpression(initializer) || ts.isNewExpression(initializer))) return;
+  return onlyReads(declaration, checker, listPolicy) ? initializer : undefined;
 }
 
 function finiteFilenameMap(receiver: Expression, checker: CheckerAdapter): boolean {
@@ -211,7 +243,7 @@ function finiteFilenameMap(receiver: Expression, checker: CheckerAdapter): boole
         !ts.isOmittedExpression(value)
       );
     }) &&
-    (!declaration || onlyReads(declaration, checker, isMapRead))
+    (!declaration || onlyReads(declaration, checker, mapPolicy))
   );
 }
 
@@ -284,4 +316,4 @@ function excludesFilenamePart(condition: Expression, truth: boolean, part: strin
   ].some(([key, literal]) => isSubject(key) && ts.isStringLiteralLike(literal) && literal.text === part);
 }
 
-export { filenameValidation, excludedFilenameParts, excludesFilenamePart, isUnmodifiedList, onlyRegexCalls };
+export { filenameValidation, excludedFilenameParts, excludesFilenamePart, onlyRegexCalls, unmodifiedListInitializer };

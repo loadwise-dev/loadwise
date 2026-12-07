@@ -20,7 +20,7 @@ function expressRoute(body: string, preamble = '') {
   ].join('\n');
 }
 
-function findings(source: string, files = stubs.express) {
+function findings(source: string, files: Record<string, string> = stubs.express) {
   return lintBothWays(source, files).typed.filter((finding: LocatedFinding) => finding.ruleId === ruleId);
 }
 
@@ -543,9 +543,23 @@ test('a top-level allowlist in a CommonJS file counts while it is never modified
       moduleResolution: ts.ModuleResolutionKind.Node10,
     }).filter((finding: LocatedFinding) => finding.ruleId === ruleId);
   assert.equal(commonJsFindings(commonJs('')).length, 0);
+  assert.equal(commonJsFindings(commonJs('module.exports = { ALLOWED };')).length, 0);
   const mutated = commonJs('ALLOWED.push(String(process.argv[2]));');
   assert.deepEqual(
     commonJsFindings(mutated).map(({ line, column }) => ({ line, column })),
     [readFileCallLocation(mutated, 'file')],
   );
+});
+
+test('an exported allowlist counts in an importing file until its own file modifies it', () => {
+  const body =
+    'const name = String(req.params.name); const file = ALLOWED.includes(name) ? name : "a"; await readFile(file);';
+  const source = expressRoute(body, "import { ALLOWED } from './allowed.js';");
+  const declaration = "export const ALLOWED = ['a', 'b'];";
+  const inFile = (allowed: string) => findings(source, { ...stubs.express, 'allowed.ts': allowed });
+  assert.equal(inFile(declaration).length, 0);
+  assert.equal(inFile(`${declaration} ALLOWED.push(String(process.argv[2]));`).length, 1);
+  // Exporting the list where it is declared and using it there is still a read.
+  const local = "const ALLOWED = ['a', 'b']; export { ALLOWED };";
+  assert.equal(findings(expressRoute(body, local)).length, 0);
 });
