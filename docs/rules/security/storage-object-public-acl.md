@@ -1,7 +1,7 @@
 ---
 id: storage-object-public-acl
 title: storage-object-public-acl
-description: "A storage upload makes the object publicly readable."
+description: "A storage call makes a bucket or its objects publicly readable, or turns off a public-access guardrail."
 checker: security
 group: "Rules"
 impact: high
