@@ -163,11 +163,14 @@ const cases: LibraryCase[] = [
       "await pool.query('INSERT INTO users SET ?', [req.body]);",
       "await pool.query('UPDATE users SET ? WHERE id = ?', [req.body, 1]);",
       "await pool.query('INSERT INTO users SET ?', req.body);",
+      "await pool.query('INSERT INTO ?? SET ?', ['users', req.body]);",
+      "await pool.query('UPDATE ?? SET ? WHERE id = ?', ['users', req.body, 1]);",
     ],
     clean: [
       "await pool.query('UPDATE users SET name = ? WHERE id = ?', [req.body.name, 1]);",
       "await pool.query('UPDATE users SET ? WHERE id = ?', [{ name: req.body.name }, req.body]);",
       "await pool.execute('INSERT INTO users SET ?', [req.body]);",
+      "await pool.query('UPDATE ?? SET ? WHERE id = ?', [req.body, { name: req.body.name }, 1]);",
     ],
   },
   {

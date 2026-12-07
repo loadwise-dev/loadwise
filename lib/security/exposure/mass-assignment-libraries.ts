@@ -151,12 +151,13 @@ function mongodbData(call: CallExpression, method: string, context: SecurityRule
     .filter((value): value is Expression => value !== undefined);
 }
 
-// The positions of single `?` placeholders that bind an object as `col = value` pairs.
+// The value positions of the `?` placeholders that bind an object as `col = value` pairs. The driver
+// takes one value for each `?` or `??` (identifier) placeholder.
 function objectPlaceholderPositions(text: string): number[] {
   const positions: number[] = [];
   for (const match of text.matchAll(mysqlObjectPlaceholder)) {
     const before = text.slice(0, (match.index ?? 0) + match[0].length - 1);
-    positions.push((before.match(/\?\??/g) ?? []).filter((placeholder) => placeholder === '?').length);
+    positions.push((before.match(/\?\??/g) ?? []).length);
   }
   return positions;
 }
