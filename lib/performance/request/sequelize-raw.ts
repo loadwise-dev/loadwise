@@ -98,14 +98,21 @@ function isGetterDefinition(node: Node): boolean {
   return ts.isObjectLiteralExpression(node.parent) && staticPropertyName(node.name) === GETTER_OPTION;
 }
 
+// One walk per file per run: every read in a file, and every read of a model, checks the same files.
+const customizedFiles = new WeakMap<SourceFile, boolean>();
+
 function customizesInstanceOutput(sourceFile: SourceFile): boolean {
+  const known = customizedFiles.get(sourceFile);
+  if (known !== undefined) return known;
   function visit(node: Node): boolean {
     // `toJSON() {}`, `DataTypes.VIRTUAL` and their quoted forms such as `{ 'toJSON': ... }`.
     if ((ts.isIdentifier(node) || ts.isStringLiteral(node)) && INSTANCE_OUTPUT_NAMES.has(node.text)) return true;
     if (isGetterDefinition(node)) return true;
     return ts.forEachChild(node, visit) === true;
   }
-  return visit(sourceFile);
+  const customized = visit(sourceFile);
+  customizedFiles.set(sourceFile, customized);
+  return customized;
 }
 
 // The object literal an attributes or options argument names, or undefined when it is built in a
