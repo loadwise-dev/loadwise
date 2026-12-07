@@ -17,6 +17,7 @@ import { importedFrom } from '../../security/bindings.js';
 import { calleeName, isFunctionWithBody } from '../analysis/call-syntax.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
 import { topLevelSelectStar } from './sql-select-star.js';
+import { checkPaymentIdempotency } from './payment-idempotency.js';
 import type {
   CallExpression,
   Expression,
@@ -77,9 +78,6 @@ const TRANSACTION_OPTIONS = ['session', 'transaction', 'lock'];
 const QUERY_CHAIN_PROXIES = new Set(['session', 'lean', 'select', 'exec', 'populate']);
 const compoundArithmetic = () => new Set([ts.SyntaxKind.PlusEqualsToken, ts.SyntaxKind.MinusEqualsToken]);
 const arithmetic = () => new Set([ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken]);
-
-const STRIPE_PACKAGES = ['stripe'];
-const STRIPE_MONEY_RESOURCES = new Set(['paymentIntents', 'charges', 'refunds', 'transfers', 'payouts']);
 
 const ROUTER_PACKAGES = [
   'express',
@@ -402,28 +400,6 @@ function checkCheckThenUpdateRace(call: CallExpression, context: PerformanceRule
     enclosingRequestHandler(call)
       ? undefined
       : 'Not inside a request handler, so concurrent writers may not exist; confirm before changing.',
-  );
-}
-
-// ---- payment-missing-idempotency-key ----
-
-function hasIdempotencyKey(optionsArgument: Expression, checker: CheckerAdapter): boolean {
-  const options = ts.skipOuterExpressions(optionsArgument);
-  // Anything but a literal (a variable) may already carry the key.
-  return !ts.isObjectLiteralExpression(options) || isEffectivelySet(options, 'idempotencyKey', checker) !== false;
-}
-
-function checkPaymentIdempotency(call: CallExpression, context: PerformanceRuleContext): void {
-  const callee = propertyAccessCallee(call);
-  if (!callee || callee.name.text !== 'create') return;
-  const resource = ts.skipOuterExpressions(callee.expression);
-  if (!ts.isPropertyAccessExpression(resource) || !STRIPE_MONEY_RESOURCES.has(resource.name.text)) return;
-  if (!declaredInPackage(callee, context.checker, STRIPE_PACKAGES)) return;
-  if (call.arguments[1] && hasIdempotencyKey(call.arguments[1], context.checker)) return;
-  context.report(
-    call,
-    'payment-missing-idempotency-key',
-    `\`${resource.name.text}.create()\` moves money without an \`idempotencyKey\` option, so a retried request after a timeout can charge, refund or pay out twice. Pass \`{ idempotencyKey }\` derived from a stable order or attempt id.`,
   );
 }
 

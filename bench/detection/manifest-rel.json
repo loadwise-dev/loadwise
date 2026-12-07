@@ -53,6 +53,12 @@
       "pillar": "rel",
       "highImpact": true,
       "projects": ["detection-rel-files"]
+    },
+    {
+      "ruleId": "payment-missing-idempotency-key",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-payments"]
     }
   ]
 }

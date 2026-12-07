@@ -521,6 +521,22 @@
         "detection-sec-requests/storage.ts:29"
       ]
     },
+    "payment-missing-idempotency-key": {
+      "expect": [
+        "detection-rel-payments/payments.ts:14",
+        "detection-rel-payments/payments.ts:26",
+        "detection-rel-payments/payments.ts:35",
+        "detection-rel-payments/payments.ts:39",
+        "detection-rel-payments/payments.ts:49"
+      ],
+      "clean": [
+        "detection-rel-payments/payments.ts:18",
+        "detection-rel-payments/payments.ts:22",
+        "detection-rel-payments/payments.ts:31",
+        "detection-rel-payments/payments.ts:43",
+        "detection-rel-payments/payments.ts:55"
+      ]
+    },
     "pg-dynamic-query-text": {
       "expect": ["detection-sec-injection/db.ts:38"],
       "clean": ["detection-sec-injection/db.ts:43", "detection-sec-injection/db.ts:48"]
