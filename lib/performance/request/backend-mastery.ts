@@ -20,10 +20,12 @@ import { topLevelSelectStar } from './sql-select-star.js';
 import {
   flushedLibrary,
   hasVersionColumn,
+  isAnyType,
   isEntityWrite,
   isRedisReadModifyWrite,
-  isValueWrite,
+  writtenValueIndex,
   readLibrary,
+  sameManager,
   writesThroughTransaction,
   writtenProperties,
   type ReadModifyWriteLibrary,
@@ -383,6 +385,14 @@ function sameSymbol(identifier: Identifier, checker: CheckerAdapter): (receiver:
   return (receiver) => checker.getSymbolAtLocation(receiver) === symbol;
 }
 
+// `em` in `const wallet = await em.findOne(Wallet, { id })`: the manager whose unit of work loaded
+// the record.
+function readManager(record: Identifier, checker: CheckerAdapter): Expression | undefined {
+  const initializer = declarationOfIdentifier(record, checker)?.declaration.initializer;
+  const read = initializer && chainBase(initializer);
+  return read && propertyAccessCallee(read)?.expression;
+}
+
 // The records a save-style call writes back: `account.save()` writes `account`,
 // `repository.save(account)` and `em.persistAndFlush(account)` write their arguments, and MikroORM's
 // `em.flush()` writes every record it loaded.
@@ -408,7 +418,10 @@ function savedRecords(
     return (receiver) => matchers.some((matches) => matches(receiver));
   }
   const flushed = flushedLibrary(callee, checker);
-  if (flushed) return (receiver) => unlockedReadLibrary(receiver, checker) === flushed;
+  if (flushed)
+    return (receiver) =>
+      unlockedReadLibrary(receiver, checker) === flushed &&
+      sameManager(readManager(receiver, checker), callee.expression, checker);
 }
 
 function checkSavedAfterNumericEdit(
@@ -419,10 +432,6 @@ function checkSavedAfterNumericEdit(
   const records = savedRecords(callee, call, context.checker);
   if (!records || isTransactionalWrite(call, context.checker)) return false;
   return modifiesNumericFieldBefore(call, records, context.checker);
-}
-
-function isAnyType(node: Node, checker: CheckerAdapter): boolean {
-  return (checker.getTypeAtLocation(node).flags & ts.TypeFlags.Any) !== 0;
 }
 
 // `{ balance: row.balance - amount }` writes back arithmetic on the same numeric field it read; a
@@ -450,10 +459,10 @@ function checkWriteFromReadValue(
   callee: PropertyAccessExpression,
   context: PerformanceRuleContext,
 ): boolean {
-  if (!isValueWrite(callee, context.checker) || isTransactionalWrite(call, context.checker)) return false;
-  return call.arguments.some((argument) =>
-    writtenProperties(argument).some((property) => writesArithmeticOnRead(property, context.checker)),
-  );
+  const valueIndex = writtenValueIndex(callee, context.checker);
+  const values = valueIndex === undefined ? undefined : call.arguments[valueIndex];
+  if (!values || isTransactionalWrite(call, context.checker)) return false;
+  return writtenProperties(values).some((property) => writesArithmeticOnRead(property, context.checker));
 }
 
 const RACE_MESSAGE =

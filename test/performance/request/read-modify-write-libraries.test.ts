@@ -66,7 +66,7 @@ export async function refund(id: string, amount: number) {
   assert.deepEqual(raceLines(source, typeormFiles), [7, 11]);
 });
 
-test('TypeORM: a pessimistic lock or another column is quiet, a version column alone is not', () => {
+test('TypeORM: a lock, another column or a filter argument is quiet, a version column alone is not', () => {
   const source = `import { Repository, VersionColumn } from 'typeorm';
 class Wallet { id = ''; balance = 0; }
 class VersionedWallet { id = ''; balance = 0; @VersionColumn() version = 0; }
@@ -85,6 +85,10 @@ export async function optimistic(id: string, amount: number) {
 export async function snapshot(id: string, amount: number) {
   const wallet = await wallets.findOneBy({ id });
   await wallets.update(id, { previousBalance: wallet.balance - amount });
+}
+export async function filterOnly(id: string, amount: number) {
+  const wallet = await wallets.findOneBy({ id });
+  await wallets.update({ balance: wallet.balance - amount }, { status: 'reviewed' });
 }`;
   assert.deepEqual(raceLines(source, typeormFiles), [14]);
 });
@@ -178,7 +182,7 @@ const objectionFiles = {
     export interface SingleQueryBuilder<M> extends PromiseLike<M> {
       forUpdate(): SingleQueryBuilder<M>; patch(values: object): PromiseLike<number>;
     }
-    export interface QueryBuilder<M> extends PromiseLike<M[]> { findById(id: unknown): SingleQueryBuilder<M> }
+    export interface QueryBuilder<M> extends PromiseLike<M[]> { forUpdate(): QueryBuilder<M>; findById(id: unknown): SingleQueryBuilder<M> }
     export declare class Model { static query<M extends Model>(this: { new (): M }): QueryBuilder<M> }`,
 };
 
@@ -196,7 +200,7 @@ test('Objection: a model read for update is quiet', () => {
   const source = `import { Model } from 'objection';
 class Account extends Model { id = ''; balance = 0; }
 export async function pay(id: string, amount: number) {
-  const account = await Account.query().findById(id).forUpdate();
+  const account = await Account.query().forUpdate().findById(id);
   await Account.query().findById(id).patch({ balance: account.balance - amount });
 }`;
   assert.deepEqual(raceLines(source, objectionFiles), []);
@@ -266,7 +270,7 @@ export async function refund(id: string, amount: number) {
   assert.deepEqual(raceLines(source, mikroOrmFiles), [7, 12]);
 });
 
-test('MikroORM: a lockMode read or a version property is quiet', () => {
+test('MikroORM: a lockMode read, a version property or another manager flushing is quiet', () => {
   const source = `import { EntityManager, LockMode, Property } from '@mikro-orm/core';
 class Wallet { id = ''; balance = 0; }
 class VersionedWallet { id = ''; balance = 0; @Property({ version: true }) version = 1; }
@@ -280,6 +284,12 @@ export async function optimistic(id: string, amount: number) {
   const wallet = await em.findOne(VersionedWallet, { id });
   wallet.balance -= amount;
   await em.flush();
+}
+declare const otherEm: EntityManager;
+export async function otherManager(id: string, amount: number) {
+  const wallet = await em.findOne(Wallet, { id });
+  wallet.balance -= amount;
+  await otherEm.flush();
 }`;
   assert.deepEqual(raceLines(source, mikroOrmFiles), []);
 });
@@ -366,6 +376,12 @@ declare function nextKey(): string;
 export async function generatedKeys(points: number) {
   const current = await redis.get(nextKey());
   await redis.set(nextKey(), Number(current) + points);
+}
+export async function copyToSnapshot(points: number) {
+  let key = 'source';
+  const current = await redis.get(key);
+  key = 'snapshot';
+  await redis.set(key, Number(current) + points);
 }
 export async function guarded(key: string, points: number) {
   await redis.watch(key);

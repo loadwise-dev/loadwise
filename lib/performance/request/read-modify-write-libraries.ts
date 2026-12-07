@@ -20,15 +20,18 @@ import type {
   PropertyAccessExpression,
   PropertyAssignment,
 } from 'typescript';
-import type { CheckerAdapter, TypeAdapter } from '../../shared/types.js';
+import type { CheckerAdapter, SymbolAdapter, TypeAdapter } from '../../shared/types.js';
 
 interface ReadModifyWriteLibrary {
   /** Whether the called method is declared by this library. */
   readonly declares: (callee: PropertyAccessExpression, checker: CheckerAdapter) => boolean;
   /** Calls that resolve to one row, document or entity. */
   readonly readMethods: ReadonlySet<string>;
-  /** Calls whose object-literal arguments hold the values written. */
-  readonly writeMethods: ReadonlySet<string>;
+  /**
+   * Calls that write values, with the index of the argument holding them: TypeORM
+   * `update(criteria, values)` filters with its first argument and writes its second.
+   */
+  readonly writeMethods: ReadonlyMap<string, number>;
   /** Calls that write back the entities passed to them (`repository.save(entity)`). */
   readonly entityWriteMethods: ReadonlySet<string>;
   /** Calls that write back every entity the unit of work loaded (`em.flush()`). */
@@ -85,31 +88,48 @@ const none: ReadonlySet<string> = new Set();
 const DRIZZLE: ReadModifyWriteLibrary = {
   declares: inPackages('drizzle-orm'),
   readMethods: new Set(['findFirst']),
-  writeMethods: new Set(['set']),
+  writeMethods: new Map([['set', 0]]),
   entityWriteMethods: none,
   flushMethods: none,
 };
 
 const LIBRARIES: readonly ReadModifyWriteLibrary[] = [
+  // Mongoose and Sequelize keep the original lookup, which also recognizes a project model when the
+  // types are missing.
   {
-    // Kept on the original lookup, which also recognizes a project model when the types are missing.
-    declares: (callee, checker) => declaredInPackage(callee, checker, ['mongoose', 'sequelize']),
+    declares: (callee, checker) => declaredInPackage(callee, checker, ['mongoose']),
     readMethods: new Set(['findById', 'findOne', 'findByPk']),
-    writeMethods: new Set(['updateOne', 'update', 'findByIdAndUpdate', 'findOneAndUpdate']),
+    writeMethods: new Map([
+      ['updateOne', 1],
+      ['update', 1],
+      ['findByIdAndUpdate', 1],
+      ['findOneAndUpdate', 1],
+    ]),
+    entityWriteMethods: none,
+    flushMethods: none,
+  },
+  {
+    declares: (callee, checker) => declaredInPackage(callee, checker, ['sequelize']),
+    readMethods: new Set(['findById', 'findOne', 'findByPk']),
+    writeMethods: new Map([['update', 0]]),
     entityWriteMethods: none,
     flushMethods: none,
   },
   {
     declares: (callee, checker) => declaredInMatchingPackage(callee, checker, isTypeormPackage),
     readMethods: new Set(['findOne', 'findOneBy', 'findOneOrFail', 'findOneByOrFail', 'getOne', 'getOneOrFail']),
-    writeMethods: new Set(['update', 'save', 'set']),
+    writeMethods: new Map([
+      ['update', 1],
+      ['save', 0],
+      ['set', 0],
+    ]),
     entityWriteMethods: new Set(['save']),
     flushMethods: none,
   },
   {
     declares: (callee, checker) => declaredInMatchingPackage(callee, checker, (name) => name.startsWith('@mikro-orm/')),
     readMethods: new Set(['findOne', 'findOneOrFail']),
-    writeMethods: new Set(['nativeUpdate']),
+    writeMethods: new Map([['nativeUpdate', 2]]),
     entityWriteMethods: new Set(['persistAndFlush']),
     flushMethods: new Set(['flush']),
   },
@@ -117,20 +137,20 @@ const LIBRARIES: readonly ReadModifyWriteLibrary[] = [
   {
     declares: inPackages('knex'),
     readMethods: new Set(['first']),
-    writeMethods: new Set(['update']),
+    writeMethods: new Map([['update', 0]]),
     entityWriteMethods: none,
     flushMethods: none,
   },
   {
     declares: inPackages('objection'),
     readMethods: new Set(['findById', 'findOne', 'first']),
-    writeMethods: new Set([
-      'patch',
-      'update',
-      'patchAndFetch',
-      'patchAndFetchById',
-      'updateAndFetch',
-      'updateAndFetchById',
+    writeMethods: new Map([
+      ['patch', 0],
+      ['update', 0],
+      ['patchAndFetch', 0],
+      ['patchAndFetchById', 1],
+      ['updateAndFetch', 0],
+      ['updateAndFetchById', 1],
     ]),
     entityWriteMethods: none,
     flushMethods: none,
@@ -138,14 +158,17 @@ const LIBRARIES: readonly ReadModifyWriteLibrary[] = [
   {
     declares: inPackages('kysely'),
     readMethods: new Set(['executeTakeFirst', 'executeTakeFirstOrThrow']),
-    writeMethods: new Set(['set']),
+    writeMethods: new Map([['set', 0]]),
     entityWriteMethods: none,
     flushMethods: none,
   },
   {
     declares: inPackages('mongodb'),
     readMethods: new Set(['findOne']),
-    writeMethods: new Set(['updateOne', 'findOneAndUpdate']),
+    writeMethods: new Map([
+      ['updateOne', 1],
+      ['findOneAndUpdate', 1],
+    ]),
     entityWriteMethods: none,
     flushMethods: none,
   },
@@ -154,7 +177,7 @@ const LIBRARIES: readonly ReadModifyWriteLibrary[] = [
 function libraryFor(
   callee: PropertyAccessExpression,
   checker: CheckerAdapter,
-  methods: (library: ReadModifyWriteLibrary) => ReadonlySet<string>,
+  methods: (library: ReadModifyWriteLibrary) => { has(name: string): boolean },
 ): ReadModifyWriteLibrary | undefined {
   const name = callee.name.text;
   return LIBRARIES.find((library) => methods(library).has(name) && library.declares(callee, checker));
@@ -231,8 +254,9 @@ function writesThroughTransaction(call: CallExpression): boolean {
   return chainLocksOrScopes(chainCalls(outermostChainCall(call)));
 }
 
-function isValueWrite(callee: PropertyAccessExpression, checker: CheckerAdapter): boolean {
-  return !!libraryFor(callee, checker, (library) => library.writeMethods);
+// The index of the argument holding the written values, or undefined when `callee` writes none.
+function writtenValueIndex(callee: PropertyAccessExpression, checker: CheckerAdapter): number | undefined {
+  return libraryFor(callee, checker, (library) => library.writeMethods)?.writeMethods.get(callee.name.text);
 }
 
 function isEntityWrite(callee: PropertyAccessExpression, checker: CheckerAdapter): boolean {
@@ -284,6 +308,28 @@ function hasVersionColumn(record: Identifier, checker: CheckerAdapter): boolean 
   return classHasVersionColumn(checker.getNonNullableType(checker.getTypeAtLocation(record)), checker);
 }
 
+// `em` and `em`, or `this.em` and `this.em`; anything else (`em.fork()`, two managers) is not proven
+// to be the same unit of work.
+function sameManager(left: Expression | undefined, right: Expression, checker: CheckerAdapter): boolean {
+  if (!left) return false;
+  const leftManager = ts.skipOuterExpressions(left);
+  const rightManager = ts.skipOuterExpressions(right);
+  if (ts.isIdentifier(leftManager) && ts.isIdentifier(rightManager))
+    return checker.getSymbolAtLocation(leftManager) === checker.getSymbolAtLocation(rightManager);
+  return (
+    ts.isPropertyAccessExpression(leftManager) &&
+    ts.isPropertyAccessExpression(rightManager) &&
+    leftManager.expression.kind === ts.SyntaxKind.ThisKeyword &&
+    rightManager.expression.kind === ts.SyntaxKind.ThisKeyword &&
+    leftManager.name.text === rightManager.name.text
+  );
+}
+
+// An untyped value, such as a column of a plain Knex row.
+function isAnyType(node: Node, checker: CheckerAdapter): boolean {
+  return (checker.getTypeAtLocation(node).flags & ts.TypeFlags.Any) !== 0;
+}
+
 // ---- Redis GET then SET ----
 
 function calledName(call: CallExpression): string | undefined {
@@ -325,12 +371,56 @@ function containsCall(node: Node): boolean {
   return ts.isCallExpression(node) || !!ts.forEachChild(node, (child) => containsCall(child) || undefined);
 }
 
-function sameKeys(left: readonly Expression[], right: readonly Expression[], count: number): boolean {
+function isAssignmentTo(node: Node, symbol: SymbolAdapter, checker: CheckerAdapter): boolean {
+  let target: Node | undefined;
+  if (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+    node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+  )
+    target = node.left;
+  else if (
+    (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+    (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)
+  )
+    target = node.operand;
+  return !!target && ts.isIdentifier(target) && checker.getSymbolAtLocation(target) === symbol;
+}
+
+// A `const` or a parameter the function never reassigns names the same value at the read and the
+// write; a `let` such as `key = 'snapshot'` in between may not.
+function isStableBinding(identifier: Identifier, checker: CheckerAdapter): boolean {
+  const symbol = checker.getSymbolAtLocation(identifier);
+  const declaration = symbol?.valueDeclaration;
+  if (!symbol || !declaration) return false;
+  if (ts.isVariableDeclaration(declaration))
+    return ts.isVariableDeclarationList(declaration.parent) && (declaration.parent.flags & ts.NodeFlags.Const) !== 0;
+  if (!ts.isParameter(declaration)) return false;
+  return !(function reassigned(node: Node): boolean {
+    return isAssignmentTo(node, symbol, checker) || !!ts.forEachChild(node, (child) => reassigned(child) || undefined);
+  })(declaration.parent);
+}
+
+// Every variable in the key (`points:${userId}`) is stable; property names (`config.prefix`) are not
+// variables.
+function hasStableBindings(key: Node, checker: CheckerAdapter): boolean {
+  if (ts.isIdentifier(key)) return isStableBinding(key, checker);
+  if (ts.isPropertyAccessExpression(key)) return hasStableBindings(key.expression, checker);
+  return !ts.forEachChild(key, (child) => !hasStableBindings(child, checker) || undefined);
+}
+
+function sameKeys(
+  left: readonly Expression[],
+  right: readonly Expression[],
+  count: number,
+  checker: CheckerAdapter,
+): boolean {
   if (left.length < count || right.length < count) return false;
   for (let index = 0; index < count; index++) {
     const leftKey = ts.skipOuterExpressions(left[index]);
     const rightKey = ts.skipOuterExpressions(right[index]);
     if (containsCall(leftKey) || leftKey.getText() !== rightKey.getText()) return false;
+    if (!hasStableBindings(leftKey, checker)) return false;
   }
   return true;
 }
@@ -382,7 +472,7 @@ function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): 
       !!readCallee &&
       readCallee.name.text.toLowerCase() === command.read &&
       isRedisCommand(readCallee, checker) &&
-      sameKeys(read.arguments, call.arguments, command.keyCount)
+      sameKeys(read.arguments, call.arguments, command.keyCount, checker)
     );
   });
   return matched && !watchesKeys(call, checker);
@@ -391,10 +481,12 @@ function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): 
 export {
   flushedLibrary,
   hasVersionColumn,
+  isAnyType,
   isEntityWrite,
   isRedisReadModifyWrite,
-  isValueWrite,
+  writtenValueIndex,
   readLibrary,
+  sameManager,
   writesThroughTransaction,
   writtenProperties,
 };
