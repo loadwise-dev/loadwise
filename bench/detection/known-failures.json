@@ -682,6 +682,14 @@
         "detection-rel-react/status.ts:86"
       ]
     },
+    "template-autoescape-disabled": {
+      "expect": ["detection-sec-web/templates.ts:8", "detection-sec-web/templates.ts:9"],
+      "clean": ["detection-sec-web/templates.ts:10", "detection-sec-web/templates.ts:7"]
+    },
+    "template-injection": {
+      "expect": ["detection-sec-web/templates.ts:13", "detection-sec-web/templates.ts:19"],
+      "clean": ["detection-sec-web/templates.ts:14", "detection-sec-web/templates.ts:20"]
+    },
     "then-chain-in-async": {
       "expect": [
         "detection-modern-syntax/promises.ts:11",
