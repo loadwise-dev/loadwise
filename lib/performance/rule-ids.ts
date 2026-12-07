@@ -4,6 +4,7 @@ import type { ImpactLevel } from '../shared/types.js';
 const sourceRules = [
   'angular-default-change-detection',
   'angular-ngfor-missing-trackby',
+  'angular-route-missing-title',
   'angular-subscribe-without-cleanup',
   'angular-template-method-call',
   'array-repeated-find',
@@ -46,6 +47,10 @@ const sourceRules = [
   'node-sync-process-in-async',
   'notification-send-in-loop',
   'numeric-sort-for-extreme',
+  'nuxt-client-fetched-page-content',
+  'nuxt-fetch-waterfall',
+  'nuxt-missing-route-metadata',
+  'nuxt-sitewide-noindex',
   'orm-cartesian-include',
   'orm-count-materialization',
   'orm-deep-offset',
@@ -86,6 +91,9 @@ const sourceRules = [
   'service-query-in-loop',
   'session-memory-store',
   'sql-select-star-in-query',
+  'svelte-client-fetched-page-content',
+  'svelte-load-fetch-waterfall',
+  'svelte-missing-route-metadata',
   'typeorm-existence-materialization',
   'typeorm-load-then-save',
   'typeorm-transaction-in-loop',
@@ -157,6 +165,7 @@ const polyglotRules = [
 const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'angular-default-change-detection': 'low',
   'angular-ngfor-missing-trackby': 'low',
+  'angular-route-missing-title': 'medium',
   'angular-subscribe-without-cleanup': 'medium',
   'angular-template-method-call': 'low',
   'array-repeated-find': 'medium',
@@ -227,6 +236,10 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'node-sync-process-in-async': 'high',
   'notification-send-in-loop': 'high',
   'numeric-sort-for-extreme': 'low',
+  'nuxt-client-fetched-page-content': 'medium',
+  'nuxt-fetch-waterfall': 'medium',
+  'nuxt-missing-route-metadata': 'medium',
+  'nuxt-sitewide-noindex': 'high',
   'orm-cartesian-include': 'high',
   'orm-count-materialization': 'medium',
   'orm-deep-offset': 'high',
@@ -284,6 +297,9 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'service-query-in-loop': 'high',
   'session-memory-store': 'high',
   'sql-select-star-in-query': 'low',
+  'svelte-client-fetched-page-content': 'medium',
+  'svelte-load-fetch-waterfall': 'medium',
+  'svelte-missing-route-metadata': 'medium',
   'typeorm-existence-materialization': 'medium',
   'typeorm-load-then-save': 'high',
   'typeorm-transaction-in-loop': 'high',
@@ -306,6 +322,8 @@ const descriptionByRule = {
     'An Angular component uses default change detection instead of OnPush, so its subtree is re-checked on every event.',
   'angular-ngfor-missing-trackby':
     'An *ngFor has no trackBy, so a list replaced with new objects recreates the DOM of every item.',
+  'angular-route-missing-title':
+    'An Angular route renders a page without a title while other routes in the same table set one.',
   'angular-subscribe-without-cleanup':
     'An RxJS subscription in a component has no completing operator or ngOnDestroy unsubscribe and keeps running after destruction.',
   'angular-template-method-call':
@@ -396,6 +414,13 @@ const descriptionByRule = {
   'notification-send-in-loop':
     'A push, email or Firebase message is sent once per loop iteration instead of in one batch.',
   'numeric-sort-for-extreme': 'A numeric sort is used only to read the smallest or largest value.',
+  'nuxt-client-fetched-page-content':
+    'A public Nuxt page fetches the content it renders inside onMounted, so the server HTML lacks it.',
+  'nuxt-fetch-waterfall':
+    'A Nuxt component awaits independent useFetch or useAsyncData calls in sequence during setup.',
+  'nuxt-missing-route-metadata':
+    'A Nuxt page sets no title, and no app.vue, layout, plugin or nuxt.config sets one site-wide.',
+  'nuxt-sitewide-noindex': 'A Nuxt config marks every route noindex unconditionally.',
   'orm-cartesian-include': 'One query joins two or more one-to-many relations, so the returned rows multiply.',
   'orm-count-materialization': 'A TypeORM, Sequelize, Mongoose, Knex or Kysely query loads rows only to count them.',
   'orm-deep-offset':
@@ -465,6 +490,10 @@ const descriptionByRule = {
   'service-query-in-loop': 'A loop calls a project function that runs several database operations per item.',
   'session-memory-store': 'An express-session middleware has no store, so sessions live in process memory.',
   'sql-select-star-in-query': 'A raw SQL query selects every column with SELECT * instead of the columns it needs.',
+  'svelte-client-fetched-page-content':
+    'A public SvelteKit page fetches the content it renders inside onMount, so the server HTML lacks it.',
+  'svelte-load-fetch-waterfall': 'A SvelteKit load function awaits independent GET requests in sequence.',
+  'svelte-missing-route-metadata': 'A SvelteKit page and every layout above it write no <title> in <svelte:head>.',
   'typeorm-existence-materialization': 'A TypeORM entity is loaded only to check whether it exists.',
   'typeorm-load-then-save': 'A TypeORM entity is loaded only to change a few fields and save it back.',
   'typeorm-transaction-in-loop': 'A loop calls a helper that starts one TypeORM transaction per item.',

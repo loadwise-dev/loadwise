@@ -3,14 +3,27 @@
 // frontend node walk.
 import type { PerformanceRuleContext } from '../../../shared/types.js';
 import type { SourceFile } from 'typescript';
+import { checkAngularRouteTitles } from './angular-routes.js';
 import { checkClientFetchedContent } from './client-fetched-content.js';
+import { checkNuxtFetchWaterfall } from './nuxt-fetch-waterfall.js';
+import { checkNuxtPage } from './nuxt-routes.js';
+import { checkNuxtSitewideNoindex } from './nuxt-sitewide-noindex.js';
 import { checkRouteMetadata } from './route-metadata.js';
 import { checkSitewideNoindex } from './sitewide-noindex.js';
+import { checkSvelteLoadWaterfall } from './sveltekit-load.js';
+import { checkSvelteKitPage } from './sveltekit-routes.js';
 
 function checkSeoFile(sourceFile: SourceFile, context: PerformanceRuleContext): void {
   checkRouteMetadata(sourceFile, context);
   checkSitewideNoindex(sourceFile, context);
   checkClientFetchedContent(sourceFile, context);
+  // The Nuxt, SvelteKit and Angular equivalents.
+  checkNuxtPage(sourceFile, context);
+  checkNuxtFetchWaterfall(sourceFile, context);
+  checkNuxtSitewideNoindex(sourceFile, context);
+  checkSvelteKitPage(sourceFile, context);
+  checkSvelteLoadWaterfall(sourceFile, context);
+  checkAngularRouteTitles(sourceFile, context);
 }
 
 export { checkSeoFile };

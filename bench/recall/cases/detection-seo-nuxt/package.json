@@ -1,0 +1,9 @@
+{
+  "name": "detection-seo-nuxt",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "nuxt": "^4.7.1",
+    "vue": "^3.5.47"
+  }
+}

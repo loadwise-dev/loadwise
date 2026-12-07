@@ -4,7 +4,7 @@ import { ts } from '../../engine/compiler.js';
 import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import { hasUseClientDirective } from '../../../shared/analysis/execution-context.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
-import type { ArrayBindingPattern, Block, CallExpression, Node, SourceFile } from 'typescript';
+import type { ArrayBindingPattern, Block, CallExpression, Expression, Node, SourceFile } from 'typescript';
 import { REACT_MODULES, effectCallback, importedName, walkAll } from '../frontend-helpers.js';
 import { defaultExportedComponent, isPrivateRoute, nextRoute } from './next-routes.js';
 
@@ -25,7 +25,7 @@ const CREDENTIAL_WORDS = new Set([
   'signature',
   'token',
 ]);
-const CONTEXTUAL_REASON =
+const CLIENT_FETCH_REASON =
   'Google renders JavaScript later, but other crawlers and link previews read only the server HTML; leave it when this content does not need to be indexed.';
 
 // `[items, setItems]`: the state and setter names when both are plain identifiers.
@@ -143,37 +143,39 @@ function inErrorHandler(node: Node, boundary: Node): boolean {
   return false;
 }
 
-// The setter call runs with the response: inside the fetch's promise chain or after its `await` in the same function.
-function runsAfterResponse(setterCall: CallExpression, fetchCall: CallExpression): boolean {
+// The state write runs with the response: inside the fetch's promise chain, after its `await` in the same function,
+// or storing the awaited response itself (`items.value = await $fetch(url)`).
+function runsAfterResponse(setterCall: Node, fetchCall: CallExpression): boolean {
   const inside = (container: Node) => setterCall.pos >= container.pos && setterCall.end <= container.end;
   if (chainedCallbacks(fetchCall).some(inside)) return true;
   const awaited = awaitOf(fetchCall);
+  if (!awaited) return false;
+  const storesAwaited = awaited.pos >= setterCall.pos && awaited.end <= setterCall.end;
   return (
-    awaited !== undefined &&
-    setterCall.pos >= awaited.end &&
-    enclosingFunction(setterCall) === enclosingFunction(awaited)
+    storesAwaited || (setterCall.pos >= awaited.end && enclosingFunction(setterCall) === enclosingFunction(awaited))
   );
 }
 
-// The GET fetch inside an effect whose response is stored into rendered component state.
-function contentFetch(effectBody: Block, setters: Map<string, string>, checker: CheckerAdapter) {
+// A write that stores `value` into component state: a React setter call, a Svelte `let` assignment, a Vue ref's `.value`.
+type StateWrite = (node: Node) => { state: string; value: Expression } | undefined;
+
+// The GET fetch inside an effect or mount callback whose response is stored into rendered component state.
+function contentFetch(effectBody: Block, stateWrite: StateWrite, isFetch: (callee: Expression) => boolean) {
   const fetchCalls: CallExpression[] = [];
-  const setterCalls: { call: CallExpression; state: string }[] = [];
+  const writes: { node: Node; state: string }[] = [];
   walkAll(effectBody, (node) => {
-    if (!ts.isCallExpression(node)) return;
-    const callee = unwrapExpression(node.expression);
-    if (isUnshadowedGlobal(callee, 'fetch', checker)) {
+    if (ts.isCallExpression(node) && isFetch(unwrapExpression(node.expression))) {
       if (isGetRequest(node)) fetchCalls.push(node);
       return;
     }
-    const state = ts.isIdentifier(callee) ? setters.get(callee.text) : undefined;
+    const write = stateWrite(node);
     // `setLoading(false)` or `setError(null)` flags progress; the content is a value the request produced.
-    if (state && node.arguments.length && !isLiteralValue(node.arguments[0]) && !inErrorHandler(node, effectBody))
-      setterCalls.push({ call: node, state });
+    if (write && !isLiteralValue(write.value) && !inErrorHandler(node, effectBody))
+      writes.push({ node, state: write.state });
   });
   for (const fetchCall of fetchCalls) {
     const filledStates = new Set(
-      setterCalls.filter(({ call }) => runsAfterResponse(call, fetchCall)).map(({ state }) => state),
+      writes.filter(({ node }) => runsAfterResponse(node, fetchCall)).map(({ state }) => state),
     );
     if (filledStates.size) return { fetchCall, filledStates };
   }
@@ -187,18 +189,25 @@ function checkClientFetchedContent(sourceFile: SourceFile, { checker, report }: 
   if (!component?.body || !ts.isBlock(component.body)) return;
   const setters = stateSetters(component.body, checker);
   if (!setters.size) return;
+  const setterCall: StateWrite = (node) => {
+    if (!ts.isCallExpression(node) || !node.arguments.length) return;
+    const callee = unwrapExpression(node.expression);
+    const state = ts.isIdentifier(callee) ? setters.get(callee.text) : undefined;
+    return state ? { state, value: node.arguments[0] } : undefined;
+  };
+  const isFetch = (callee: Expression) => isUnshadowedGlobal(callee, 'fetch', checker);
   walkAll(component.body, (node) => {
     if (!ts.isCallExpression(node)) return;
     const effect = effectCallback(node, checker);
-    const found = effect && contentFetch(effect.body, setters, checker);
+    const found = effect && contentFetch(effect.body, setterCall, isFetch);
     if (!found || ![...found.filledStates].some((state) => renderedInJsx(component, state))) return;
     report(
       found.fetchCall,
       RULE_ID,
       'This page fetches the content it renders inside useEffect, so the server HTML that crawlers and link previews read has none of it. Fetch it on the server instead: in an async Server Component (move the interactive part into a client child), or with getStaticProps/getServerSideProps in the Pages Router.',
-      CONTEXTUAL_REASON,
+      CLIENT_FETCH_REASON,
     );
   });
 }
 
-export { checkClientFetchedContent };
+export { CLIENT_FETCH_REASON, checkClientFetchedContent, contentFetch, isCredentialName };

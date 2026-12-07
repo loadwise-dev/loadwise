@@ -1,0 +1,206 @@
+// The Next.js SEO and data rules' equivalents for Nuxt, SvelteKit and Angular.
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { tempProject } from '../shared/temp-project.js';
+
+const analyze =
+  process.env.PERF_CHECK_TEST_NATIVE === '1'
+    ? (await import('../../lib/performance/engine/native.js')).analyzeNative
+    : (await import('../../lib/performance/projects.js')).analyzeSources;
+const config = JSON.stringify({
+  compilerOptions: { target: 'ES2022', module: 'ESNext', lib: ['ES2022', 'DOM'], strict: false, types: [] },
+  include: ['**/*.ts', '**/*.vue', '**/*.svelte'],
+});
+const nuxtPackage = '{"dependencies":{"nuxt":"*","vue":"*"}}';
+const kitPackage = '{"devDependencies":{"@sveltejs/kit":"*","svelte":"*"}}';
+const angularPackage = '{"dependencies":{"@angular/core":"*","@angular/router":"*"}}';
+
+// [file, line] of each finding of `ruleId`, sorted.
+function findings(context: TestContext, packageJson: string, files: Record<string, string>, ruleId: string) {
+  const root = tempProject(context, { 'tsconfig.json': config, 'package.json': packageJson, ...files });
+  const output = analyze({ project: path.join(root, 'tsconfig.json'), files: [] });
+  assert.ok('findings' in output);
+  return output.findings
+    .filter((finding) => finding.ruleId === ruleId)
+    .map((finding) => [path.relative(root, finding.file ?? '').replaceAll('\\', '/'), finding.line] as const)
+    .sort((left, right) => left.join().localeCompare(right.join()));
+}
+
+const vuePage = (script: string, template = '<h1>Page</h1>') =>
+  `<script setup lang="ts">\n${script}\n</script>\n\n<template>\n  ${template}\n</template>\n`;
+const sveltePage = (script: string, markup = '<h1>Page</h1>') =>
+  `<script lang="ts">\n${script}\n</script>\n\n${markup}\n`;
+
+test('nuxt-missing-route-metadata reports pages with no title anywhere', (context) => {
+  const files = {
+    'pages/index.vue': vuePage("const greeting = 'Hello';", '<h1>{{ greeting }}</h1>'),
+    'pages/about.vue': vuePage("useSeoMeta({ title: 'About', description: 'Who we are' });"),
+    'pages/blog/[slug].vue': vuePage("definePageMeta({ title: 'Post' });"),
+    'pages/docs.vue': vuePage("const section = 'docs';", '<Title>Docs</Title><p>{{ section }}</p>'),
+    'pages/blog.vue': vuePage("const area = 'blog';", '<NuxtPage />'),
+    'pages/dashboard/index.vue': vuePage("const area = 'private';"),
+    'components/Card.vue': vuePage("const card = 'card';"),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [['pages/index.vue', 2]]);
+});
+
+test('nuxt-missing-route-metadata accepts a site-wide title and ignores projects without Nuxt', (context) => {
+  const page = { 'pages/index.vue': vuePage("const greeting = 'Hello';") };
+  const configTitle = {
+    ...page,
+    'nuxt.config.ts': "export default defineNuxtConfig({ app: { head: { titleTemplate: '%s | Shop' } } });\n",
+  };
+  assert.deepEqual(findings(context, nuxtPackage, configTitle, 'nuxt-missing-route-metadata'), []);
+  const appTitle = { ...page, 'app.vue': vuePage("useHead({ titleTemplate: '%s | Shop' });", '<NuxtPage />') };
+  assert.deepEqual(findings(context, nuxtPackage, appTitle, 'nuxt-missing-route-metadata'), []);
+  assert.deepEqual(findings(context, '{"dependencies":{"vue":"*"}}', page, 'nuxt-missing-route-metadata'), []);
+});
+
+test('nuxt-client-fetched-page-content reports rendered refs filled in onMounted', (context) => {
+  const files = {
+    'pages/products.vue': vuePage(
+      "const products = ref([]);\nonMounted(async () => {\n  products.value = await $fetch('/api/products');\n});",
+      '<li v-for="product in products" :key="product.id">{{ product.name }}</li>',
+    ),
+    'pages/catalog.vue': vuePage(
+      "import { onMounted, ref } from 'vue';\nconst items = ref([]);\nonMounted(() => {\n  fetch('/api/items').then((response) => response.json()).then((body) => { items.value = body; });\n});",
+      '<p>{{ items.length }}</p>',
+    ),
+    'pages/tracked.vue': vuePage(
+      "const views = ref(0);\nonMounted(async () => {\n  views.value = await $fetch('/api/views');\n});",
+      '<p>Views</p>',
+    ),
+    'pages/posted.vue': vuePage(
+      "const receipt = ref(null);\nonMounted(async () => {\n  receipt.value = await $fetch('/api/visit', { method: 'POST' });\n});",
+      '<p>{{ receipt }}</p>',
+    ),
+    'pages/served.vue': vuePage("const { data: items } = await useFetch('/api/items');", '<p>{{ items }}</p>'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
+    ['pages/catalog.vue', 5],
+    ['pages/products.vue', 4],
+  ]);
+  const spa = { ...files, 'nuxt.config.ts': 'export default defineNuxtConfig({ ssr: false });\n' };
+  assert.deepEqual(findings(context, nuxtPackage, spa, 'nuxt-client-fetched-page-content'), []);
+});
+
+test('nuxt-fetch-waterfall reports independent awaited data calls in a row', (context) => {
+  const files = {
+    'pages/home.vue': vuePage(
+      "const { data: posts } = await useFetch('/api/posts');\nconst { data: tags } = await useFetch('/api/tags');",
+    ),
+    'pages/post.vue': vuePage(
+      "const { data: post } = await useFetch('/api/post');\nconst { data: author } = await useFetch(() => `/api/authors/${post.value.authorId}`);",
+    ),
+    'pages/lazy.vue': vuePage(
+      "const { data: posts } = await useFetch('/api/posts');\nconst { data: tags } = await useFetch('/api/tags', { lazy: true });",
+    ),
+    'pages/together.vue': vuePage(
+      "const [{ data: posts }, { data: tags }] = await Promise.all([useFetch('/api/posts'), useFetch('/api/tags')]);",
+    ),
+    'pages/vueuse.vue': vuePage(
+      "import { useFetch } from '@vueuse/core';\nconst first = await useFetch('/api/posts');\nconst second = await useFetch('/api/tags');",
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-fetch-waterfall'), [['pages/home.vue', 3]]);
+});
+
+test('nuxt-sitewide-noindex reports unconditional noindex in nuxt.config only', (context) => {
+  const config = `export default defineNuxtConfig({
+  app: { head: { meta: [{ name: 'robots', content: 'noindex, nofollow' }, { name: 'viewport', content: 'width=device-width' }] } },
+  routeRules: { '/**': { robots: false }, '/admin/**': { robots: false } },
+  site: { indexable: process.env.NUXT_ENV === 'production' },
+});
+`;
+  assert.deepEqual(findings(context, nuxtPackage, { 'nuxt.config.ts': config }, 'nuxt-sitewide-noindex'), [
+    ['nuxt.config.ts', 2],
+    ['nuxt.config.ts', 3],
+  ]);
+  const gated = `const staging = process.env.NUXT_ENV !== 'production';
+export default defineNuxtConfig({
+  app: { head: { meta: staging ? [{ name: 'robots', content: 'noindex' }] : [] } },
+  site: { indexable: true },
+});
+`;
+  assert.deepEqual(findings(context, nuxtPackage, { 'nuxt.config.ts': gated }, 'nuxt-sitewide-noindex'), []);
+});
+
+test('svelte-missing-route-metadata reports pages with no <svelte:head> title up the layout chain', (context) => {
+  const files = {
+    'src/routes/+page.svelte': sveltePage("let name = 'Home';", '<h1>{name}</h1>'),
+    'src/routes/about/+page.svelte': sveltePage(
+      "let name = 'About';",
+      '<svelte:head><title>About</title></svelte:head>\n<h1>{name}</h1>',
+    ),
+    'src/routes/blog/+layout.svelte': '<svelte:head><title>Blog</title></svelte:head>\n<slot />\n',
+    'src/routes/blog/[slug]/+page.svelte': sveltePage("let name = 'Post';"),
+    'src/routes/shop/+page.svelte': sveltePage("import Seo from '$lib/Seo.svelte';", '<Seo title="Shop" />'),
+    'src/routes/(app)/settings/+page.svelte': sveltePage("let name = 'Settings';"),
+    'src/lib/Card.svelte': sveltePage("let name = 'Card';"),
+  };
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-missing-route-metadata'), [
+    ['src/routes/+page.svelte', 2],
+  ]);
+  assert.deepEqual(findings(context, '{"devDependencies":{"svelte":"*"}}', files, 'svelte-missing-route-metadata'), []);
+});
+
+test('svelte-client-fetched-page-content reports rendered state filled in onMount', (context) => {
+  const files = {
+    'src/routes/posts/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet posts = [];\nonMount(async () => {\n  const response = await fetch('/api/posts');\n  posts = await response.json();\n});",
+      '{#each posts as post}<p>{post.title}</p>{/each}',
+    ),
+    'src/routes/loaded/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet posts = [];\nonMount(async () => {\n  const response = await fetch('/api/posts');\n  posts = await response.json();\n});",
+      '{#each posts as post}<p>{post.title}</p>{/each}',
+    ),
+    'src/routes/loaded/+page.ts': "export const load = async () => ({ title: 'Loaded' });\n",
+    'src/routes/status/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet loading = true;\nonMount(async () => {\n  await fetch('/api/ping');\n  loading = false;\n});",
+      '{#if loading}<p>Loading</p>{/if}',
+    ),
+  };
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), [
+    ['src/routes/posts/+page.svelte', 5],
+  ]);
+});
+
+test('svelte-load-fetch-waterfall reports independent sequential fetches in load', (context) => {
+  const files = {
+    'src/routes/+page.ts':
+      "export async function load({ fetch }) {\n  const posts = await fetch('/api/posts');\n  const tags = await fetch('/api/tags');\n  return { posts: await posts.json(), tags: await tags.json() };\n}\n",
+    'src/routes/post/+page.server.ts':
+      "export const load = async (event) => {\n  const post = await event.fetch('/api/post');\n  const body = await post.json();\n  const author = await event.fetch(`/api/authors/${body.authorId}`);\n  return { body, author: await author.json() };\n};\n",
+    'src/lib/client.ts':
+      "export async function load({ fetch }) {\n  const posts = await fetch('/api/posts');\n  const tags = await fetch('/api/tags');\n  return [posts, tags];\n}\n",
+  };
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-load-fetch-waterfall'), [['src/routes/+page.ts', 3]]);
+});
+
+test('angular-route-missing-title reports untitled page routes in a titled table', (context) => {
+  const files = {
+    'src/app/app.routes.ts': `import { Routes } from '@angular/router';
+import { HomeComponent, PricingComponent, AdminComponent, DocsComponent, GuideComponent } from './pages';
+
+export const routes: Routes = [
+  { path: '', component: HomeComponent, title: 'Home' },
+  { path: 'pricing', component: PricingComponent },
+  { path: 'admin', component: AdminComponent },
+  { path: 'docs', title: 'Docs', children: [{ path: 'guide', component: GuideComponent }] },
+  { path: 'old', redirectTo: 'pricing' },
+  { path: '**', component: DocsComponent },
+];
+`,
+    'src/app/untitled.routes.ts': `import { Routes } from '@angular/router';
+import { HomeComponent } from './pages';
+
+export const untitled: Routes = [{ path: '', component: HomeComponent }];
+`,
+    'src/app/pages.ts':
+      'export class HomeComponent {}\nexport class PricingComponent {}\nexport class AdminComponent {}\nexport class DocsComponent {}\nexport class GuideComponent {}\n',
+  };
+  assert.deepEqual(findings(context, angularPackage, files, 'angular-route-missing-title'), [
+    ['src/app/app.routes.ts', 6],
+  ]);
+});

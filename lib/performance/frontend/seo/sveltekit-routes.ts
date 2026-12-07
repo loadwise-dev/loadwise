@@ -1,0 +1,147 @@
+// SvelteKit page rules, read from the script of a `src/routes/**/+page.svelte`:
+// - svelte-missing-route-metadata: neither the page nor any `+layout.svelte` above it writes a <title> in
+//   `<svelte:head>`, so the route is served without one.
+// - svelte-client-fetched-page-content: the page fills rendered state from a `fetch` inside `onMount`, which runs
+//   only in the browser, so the server HTML that crawlers and link previews read lacks that content.
+import fs from 'node:fs';
+import path from 'node:path';
+import { ts } from '../../engine/compiler.js';
+import { isUnshadowedGlobal, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
+import type { Node, SourceFile } from 'typescript';
+import { importedName, walkAll } from '../frontend-helpers.js';
+import { CLIENT_FETCH_REASON, contentFetch, isCredentialName } from './client-fetched-content.js';
+import {
+  componentMarkup,
+  firstScriptStatement,
+  hookCallbackBody,
+  markupReads,
+  packageDependsOn,
+  readText,
+  rendersHeadComponent,
+  scriptComponent,
+} from './component-pages.js';
+import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
+
+const PAGE = /^(src\/routes)\/(?:(.*)\/)?\+page\.svelte$/i;
+const HEAD_TITLE = /<svelte:head\b[^>]*>[\s\S]*?<title\b[\s\S]*?<\/svelte:head\s*>/i;
+const SCRIPT_EXTENSIONS = ['ts', 'js'];
+// `export const ssr = false` in a page or layout module renders the route only in the browser.
+const SSR_DISABLED = /export\s+const\s+ssr\s*(?::[^=]+)?=\s*false\b/;
+const SVELTE_MODULES = ['svelte'];
+
+interface SvelteKitPage {
+  component: string;
+  directory: string;
+  routesDirectory: string;
+}
+
+function svelteKitPage(sourceFile: SourceFile): SvelteKitPage | undefined {
+  const page = scriptComponent(sourceFile, '.svelte');
+  const match = page && PAGE.exec(page.scoped);
+  if (!page || !match) return undefined;
+  const segments = (match[2] ?? '').split('/').filter(Boolean);
+  if (hasPrivateSegment(segments) || inPrivatePackage(page.component)) return undefined;
+  if (!packageDependsOn(page.component, '@sveltejs/kit')) return undefined;
+  const directory = path.dirname(page.component);
+  const routesDirectory = path.join(page.component.slice(0, page.component.length - page.scoped.length), match[1]);
+  return { component: page.component, directory, routesDirectory };
+}
+
+// The page's directory and each one above it, up to the routes directory.
+function routeDirectories({ directory, routesDirectory }: SvelteKitPage): string[] {
+  const directories = [directory];
+  for (let current = directory; path.resolve(current) !== path.resolve(routesDirectory);) {
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    directories.push(parent);
+    current = parent;
+  }
+  return directories;
+}
+
+function writesTitle(markup: string | undefined): boolean {
+  return markup !== undefined && (HEAD_TITLE.test(markup) || rendersHeadComponent(markup));
+}
+
+function checkSvelteRouteMetadata(sourceFile: SourceFile, page: SvelteKitPage, { report }: PerformanceRuleContext) {
+  const markup = componentMarkup(page.component);
+  if (!markup?.trim() || writesTitle(markup)) return;
+  const layouts = routeDirectories(page).map((directory) => path.join(directory, '+layout.svelte'));
+  if (layouts.some((layout) => fs.existsSync(layout) && writesTitle(componentMarkup(layout)))) return;
+  const node = firstScriptStatement(sourceFile);
+  if (node)
+    report(
+      node,
+      'svelte-missing-route-metadata',
+      'This SvelteKit page and every `+layout.svelte` above it write no <title> in `<svelte:head>`, so the route is served without one and search results fall back to text the search engine picks. Add `<svelte:head><title>…</title><meta name="description" content="…" /></svelte:head>` here, or a title in a layout built from `page.data`.',
+    );
+}
+
+// A sibling `load` module already serves the page data, or a page or layout module turns server rendering off.
+function loadsOrSkipsServer(page: SvelteKitPage): boolean {
+  const sibling = (name: string) =>
+    SCRIPT_EXTENSIONS.some((extension) => fs.existsSync(path.join(page.directory, `${name}.${extension}`)));
+  if (sibling('+page') || sibling('+page.server')) return true;
+  return routeDirectories(page).some((directory) =>
+    ['+layout', '+layout.server'].some((name) =>
+      SCRIPT_EXTENSIONS.some((extension) =>
+        SSR_DISABLED.test(readText(path.join(directory, `${name}.${extension}`)) ?? ''),
+      ),
+    ),
+  );
+}
+
+// Top-level `let` names of the page script: Svelte's component state.
+function stateNames(sourceFile: SourceFile): Set<string> {
+  const names = new Set<string>();
+  for (const statement of sourceFile.statements) {
+    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Let)) continue;
+    for (const declaration of statement.declarationList.declarations)
+      if (ts.isIdentifier(declaration.name) && !isCredentialName(declaration.name.text))
+        names.add(declaration.name.text);
+  }
+  return names;
+}
+
+function onMountBody(node: Node, checker: CheckerAdapter) {
+  if (!ts.isCallExpression(node) || importedName(node.expression, checker, SVELTE_MODULES) !== 'onMount') return;
+  return hookCallbackBody(node);
+}
+
+function checkSvelteClientFetch(
+  sourceFile: SourceFile,
+  page: SvelteKitPage,
+  { checker, report }: PerformanceRuleContext,
+) {
+  const states = stateNames(sourceFile);
+  if (!states.size || loadsOrSkipsServer(page)) return;
+  const markup = componentMarkup(page.component);
+  if (!markup) return;
+  const stateWrite = (node: Node) => {
+    if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
+    const target = unwrapExpression(node.left);
+    return ts.isIdentifier(target) && states.has(target.text) ? { state: target.text, value: node.right } : undefined;
+  };
+  const isFetch = (callee: Node) => isUnshadowedGlobal(callee, 'fetch', checker);
+  walkAll(sourceFile, (node) => {
+    const body = onMountBody(node, checker);
+    const found = body && contentFetch(body, stateWrite, isFetch);
+    if (!found || ![...found.filledStates].some((state) => markupReads(markup, 'svelte', state))) return;
+    report(
+      found.fetchCall,
+      'svelte-client-fetched-page-content',
+      'This SvelteKit page fetches the content it renders inside `onMount`, which runs only in the browser, so the server HTML that crawlers and link previews read has none of it. Fetch it in a `load` function in `+page.ts` (or `+page.server.ts`) and render it from `data`.',
+      CLIENT_FETCH_REASON,
+    );
+  });
+}
+
+function checkSvelteKitPage(sourceFile: SourceFile, context: PerformanceRuleContext): void {
+  const page = svelteKitPage(sourceFile);
+  if (!page) return;
+  checkSvelteRouteMetadata(sourceFile, page, context);
+  checkSvelteClientFetch(sourceFile, page, context);
+}
+
+export { checkSvelteKitPage };

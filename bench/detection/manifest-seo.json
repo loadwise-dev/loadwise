@@ -2,6 +2,12 @@
   "description": "SEO rules of the performance checker for the per-rule detection-quality set; same marker format as manifest.json. highImpact follows the rule's own impact level.",
   "rules": [
     {
+      "ruleId": "angular-route-missing-title",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-seo-angular"]
+    },
+    {
       "ruleId": "frontend-navigation-without-link",
       "pillar": "perf",
       "highImpact": false,
@@ -24,6 +30,48 @@
       "pillar": "perf",
       "highImpact": true,
       "projects": ["detection-seo-app", "detection-seo-pages"]
+    },
+    {
+      "ruleId": "nuxt-client-fetched-page-content",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-seo-nuxt"]
+    },
+    {
+      "ruleId": "nuxt-fetch-waterfall",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-seo-nuxt"]
+    },
+    {
+      "ruleId": "nuxt-missing-route-metadata",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-seo-nuxt"]
+    },
+    {
+      "ruleId": "nuxt-sitewide-noindex",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-seo-nuxt"]
+    },
+    {
+      "ruleId": "svelte-client-fetched-page-content",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-seo-sveltekit"]
+    },
+    {
+      "ruleId": "svelte-load-fetch-waterfall",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-seo-sveltekit"]
+    },
+    {
+      "ruleId": "svelte-missing-route-metadata",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-seo-sveltekit"]
     }
   ]
 }

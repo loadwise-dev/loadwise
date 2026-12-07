@@ -123,4 +123,14 @@ function defaultExportedComponent(sourceFile: SourceFile): FunctionLikeDeclarati
   }
 }
 
-export { defaultExportedComponent, hasPrivateSegment, inPrivatePackage, isPrivateRoute, isSiteWideShell, nextRoute };
+export {
+  defaultExportedComponent,
+  hasPrivateSegment,
+  inPrivatePackage,
+  isPrivateRoute,
+  isSiteWideShell,
+  nearestPackageRoot,
+  nextRoute,
+  packagePath,
+  topLevelFunction,
+};
