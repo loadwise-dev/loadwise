@@ -17,7 +17,7 @@ A query that selects every column instead of the columns it needs:
 - an awaited or `.then()`-chained Knex read, such as `await knex('users').where(...)` or `.first()`, that never calls `select`, `columns`, `pluck` or `first` with columns, so Knex sends `SELECT *`;
 - a Kysely `.selectAll()` or `.selectAll('table')` on a `selectFrom` chain.
 
-The chain must start at a client the analysis recognises: a typed `Knex`, `Transaction` or `Kysely` value, or one built from an import of `knex` or `kysely`. Knex writes, counts and other aggregates, `pluck`, subqueries passed to another call, chains aliased with `.as()` and chains that are never read stay quiet, as does a Knex read with any step outside plain filters, joins, ordering and paging. A single-row read (`.first()`, `executeTakeFirst()`, or SQL with `LIMIT 1` or a `WHERE id =` filter) is reported as contextual.
+The chain must start at a client the analysis recognises: a typed `Knex`, `Transaction` or `Kysely` value, or one built from an import of `knex` or `kysely`. Knex writes, counts and other aggregates, `pluck`, subqueries passed to another call and chains aliased with `.as()` stay quiet. An explicit `select('*')` or `selectAll()` is reported where it is written, even when the chain has other steps such as `.transacting()` or runs later from a variable. A Knex read that never picks columns is reported only when it is awaited or chained with `.then()` and every step is a plain filter, join, ordering or paging step. A single-row read (`.first()`, `executeTakeFirst()`, or SQL with `LIMIT 1` or a `WHERE id =` filter) is reported as contextual.
 
 ## How to review or fix
 
