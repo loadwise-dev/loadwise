@@ -3,9 +3,8 @@
 // `` `key` = 'value' `` pairs, so `WHERE password = ?` given `{ "password": 1 }` compares a column
 // with itself and matches every row.
 import { ts } from '../../performance/engine/compiler.js';
-import { reportTraced, methodName, createdBy, initializerOf } from './shared.js';
+import { reportTraced, methodName, createdBy, initializerOf, localLiteral } from './shared.js';
 import { objectValueTrace, valueLeaves } from './nosql.js';
-import { localLiteral } from './prisma-operators.js';
 import type { CallExpression, Expression, NewExpression, ObjectLiteralExpression } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
 

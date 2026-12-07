@@ -201,3 +201,14 @@ test('a quoted stringifyObjects key and positional values that replace options.v
   );
   assert.deepEqual(findings(source), [[9, 'mysql-object-placeholder-injection']]);
 });
+
+test('TypeORM Mongo find options held in a local const are read through where only', () => {
+  const source = route(
+    ["import { MongoRepository } from 'typeorm';", 'declare const sessions: MongoRepository<unknown>;'],
+    'const sorted = { order: req.body.order, take: 10 };',
+    'await sessions.find(sorted);',
+    'const filtered = { where: { owner: req.body.owner } };',
+    'await sessions.find(filtered);',
+  );
+  assert.deepEqual(findings(source), [[9, 'nosql-operator-injection']]);
+});

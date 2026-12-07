@@ -3,6 +3,7 @@
 // filter as operators) and TypeORM's `MongoRepository` and `MongoEntityManager`.
 import { ts } from '../../performance/engine/compiler.js';
 import type { CallExpression, Expression, ObjectLiteralElementLike } from 'typescript';
+import { localLiteral } from './shared.js';
 import type { SecurityRuleContext } from '../../shared/types.js';
 
 const mikroOrmFilterMethods = new Set([
@@ -90,10 +91,10 @@ function optionKey(property: ObjectLiteralElementLike): string | undefined {
 }
 
 // `find({ where: { email } })` filters with `where` only, so `order` or `take` from the request is
-// not a filter; `find({ email })` is the filter itself.
-function whereOrFilter(argument: Expression): Expression[] {
-  const value = ts.skipOuterExpressions(argument);
-  if (!ts.isObjectLiteralExpression(value)) return [argument];
+// not a filter; `find({ email })` is the filter itself. Options held in a local `const` count too.
+function whereOrFilter(argument: Expression, context: SecurityRuleContext): Expression[] {
+  const value = localLiteral(argument, context);
+  if (!value) return [argument];
   const isOptions = value.properties.some((property) => typeormFindOptionKeys.has(optionKey(property) ?? ''));
   if (!isOptions) return [argument];
   const where = value.properties.find((property) => optionKey(property) === 'where');
@@ -109,7 +110,7 @@ function typeormMongoFilters(call: CallExpression, method: string, context: Secu
   if (index === undefined) return;
   const filter = call.arguments[index];
   if (!filter) return [];
-  return typeormOptionsMethods.has(method) ? whereOrFilter(filter) : [filter];
+  return typeormOptionsMethods.has(method) ? whereOrFilter(filter, context) : [filter];
 }
 
 // The filter arguments of a MikroORM or TypeORM Mongo call, or undefined for any other receiver.

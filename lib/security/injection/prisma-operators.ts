@@ -2,7 +2,7 @@
 // Prisma `where`. Prisma reads `{ "not": "" }` or `{ "startsWith": "" }` there as a filter, so a
 // lookup by a secret value can match any row.
 import { ts } from '../../performance/engine/compiler.js';
-import { reportTraced, methodName, createdBy, calledExport, initializerOf } from './shared.js';
+import { reportTraced, methodName, createdBy, calledExport, localLiteral } from './shared.js';
 import { objectValueTrace, wholeObjectTrace, valueLeaves } from './nosql.js';
 import type { CallExpression, Expression, NewExpression, ObjectLiteralElementLike } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
@@ -49,15 +49,6 @@ function isPrismaDelegateCall(call: CallExpression, context: SecurityRuleContext
 function propertyKey(property: ObjectLiteralElementLike): string | undefined {
   const name = property.name;
   return name && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) ? name.text : undefined;
-}
-
-// The object literal an expression is, or that a local `const` holds.
-function localLiteral(node: Expression, context: SecurityRuleContext) {
-  const value = ts.skipOuterExpressions(node);
-  if (ts.isObjectLiteralExpression(value)) return value;
-  const initializer = ts.isIdentifier(value) ? initializerOf(value, context.checker) : undefined;
-  const local = initializer && ts.skipOuterExpressions(initializer);
-  return local && ts.isObjectLiteralExpression(local) ? local : undefined;
 }
 
 // `where: req.body` or `where: req.body.filter`: a request object or any request value that can be one.
@@ -118,4 +109,4 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   else if (where && ts.isShorthandPropertyAssignment(where)) checkWhere(where.name, context);
 }
 
-export { check, localLiteral };
+export { check };
