@@ -35,6 +35,8 @@ const sessionModules = new Set([
 // cookie-session and koa-session read their flags from the options themselves; the other session
 // libraries from `cookie`.
 const flagsAtTopLevel = new Set(['cookie-session', 'koa-session']);
+// These restore their default when an option is explicitly `undefined`.
+const undefinedKeepsDefaultModules = new Set(['cookie-session', 'koa-session']);
 const deploymentReason = 'Only secure or sameSite is missing; confirm how the deployment sets them.';
 
 interface CookieFlagContext extends CookieDefaults {
@@ -98,28 +100,44 @@ function isClearingCookie(valueArgument: Expression, options: ObjectLiteralExpre
   return Boolean(expires && isEpochDate(expires.value));
 }
 
+function isUndefinedLiteral(node: Node | undefined) {
+  return Boolean(node && ts.isIdentifier(node) && node.text === 'undefined');
+}
+
 // `false`, or an explicit `undefined`, which overrides the library default and drops the attribute.
 function isUnset(node: Node | undefined) {
-  return isFalse(node) || Boolean(node && ts.isIdentifier(node) && node.text === 'undefined');
+  return isFalse(node) || isUndefinedLiteral(node);
 }
 
 // What a cookie options literal leaves out. A `...Default` is true where the library already sets
 // that flag.
 function assess(
   options: ObjectLiteralExpression | undefined,
-  { httpOnlyDefault, secureDefault, sameSiteDefault, scriptReadable }: CookieFlagContext,
+  {
+    httpOnlyDefault,
+    secureDefault,
+    secureForced,
+    sameSiteDefault,
+    undefinedKeepsDefault,
+    scriptReadable,
+  }: CookieFlagContext,
 ): CookieAssessment {
   const missing: string[] = [];
   let definite = false;
-  const httpOnly = options && findProperty(options, 'httpOnly');
+  // An `undefined` option the library replaces with its default counts as not given.
+  const option = (name: string) => {
+    const found = options && findProperty(options, name);
+    return found && undefinedKeepsDefault && isUndefinedLiteral(found.value) ? undefined : found;
+  };
+  const httpOnly = option('httpOnly');
   if (!scriptReadable && (isUnset(httpOnly?.value) || (!httpOnly && !httpOnlyDefault))) {
     missing.push('httpOnly');
     definite = true;
   }
-  const secure = options && findProperty(options, 'secure');
-  if (isUnset(secure?.value) || (!secure && !secureDefault)) missing.push('secure');
-  if (isFalse(secure?.value)) definite = true;
-  const sameSite = options && findProperty(options, 'sameSite');
+  const secure = option('secure');
+  if (!secureForced && (isUnset(secure?.value) || (!secure && !secureDefault))) missing.push('secure');
+  if (!secureForced && isFalse(secure?.value)) definite = true;
+  const sameSite = option('sameSite');
   if (isUnset(sameSite?.value) || (!sameSite && !sameSiteDefault)) missing.push('sameSite');
   return { missing, definite };
 }
@@ -306,7 +324,12 @@ function checkSessionCall(call: CallExpression, context: SecurityRuleContext) {
         return options && { node: cookie.property, options };
       })();
   if (!flagged || !isFullyLiteral(flagged.options)) return;
-  report(flagged.node, context, assess(flagged.options, { httpOnlyDefault: true, scriptReadable: false }));
+  const undefinedKeepsDefault = undefinedKeepsDefaultModules.has(session.module);
+  report(
+    flagged.node,
+    context,
+    assess(flagged.options, { httpOnlyDefault: true, undefinedKeepsDefault, scriptReadable: false }),
+  );
 }
 
 // `cookie.stringifySetCookie({ name, value, ...flags })` (cookie v1) states the flags in one object.

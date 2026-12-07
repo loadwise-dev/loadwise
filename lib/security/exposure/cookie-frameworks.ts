@@ -11,6 +11,10 @@ import type { SecurityRuleContext } from '../../shared/types.js';
 interface CookieDefaults {
   httpOnlyDefault: boolean;
   secureDefault?: boolean;
+  // Set whatever the options say, as Hono does for prefixed cookies.
+  secureForced?: boolean;
+  // An explicit `undefined` option restores the default instead of dropping the attribute.
+  undefinedKeepsDefault?: boolean;
   sameSiteDefault?: boolean;
 }
 
@@ -69,11 +73,7 @@ function chainRootIdentifier(expression: Expression): Identifier | undefined {
   return node && ts.isIdentifier(node) ? node : undefined;
 }
 
-function variableInitializer(identifier: Identifier, context: SecurityRuleContext) {
-  const declaration = context.checker.getSymbolAtLocation(identifier)?.valueDeclaration;
-  return declaration && ts.isVariableDeclaration(declaration) ? declaration.initializer : undefined;
-}
-
+// Only a `const` is followed: a reassigned binding may hold something else at the call.
 function constantInitializer(identifier: Identifier, context: SecurityRuleContext) {
   const declaration = context.checker.getSymbolAtLocation(identifier)?.valueDeclaration;
   if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
@@ -88,7 +88,7 @@ function nextServerExport(expression: Expression, context: SecurityRuleContext, 
   if (!root || depth > maxAliasDepth) return;
   const binding = importedFrom(root, context.checker) ?? declaredTypeImport(root, context.checker);
   if (binding) return binding.module === 'next/server' ? binding.exported : undefined;
-  const initializer = variableInitializer(root, context);
+  const initializer = constantInitializer(root, context);
   return initializer && nextServerExport(initializer, context, depth + 1);
 }
 
@@ -97,7 +97,7 @@ function isNextCookieStore(expression: Expression, context: SecurityRuleContext,
   const node = unwrapAwaited(expression);
   if (!node || depth > maxAliasDepth) return false;
   if (ts.isIdentifier(node)) {
-    const initializer = variableInitializer(node, context);
+    const initializer = constantInitializer(node, context);
     return Boolean(initializer && isNextCookieStore(initializer, context, depth + 1));
   }
   if (!ts.isCallExpression(node)) return false;
@@ -184,7 +184,7 @@ function setCookieWrite(
   // `prefix: COOKIE_PREFIX` with `const COOKIE_PREFIX = 'host'` forces secure too.
   const prefixValue = prefix && ts.isIdentifier(prefix) ? constantInitializer(prefix, context) : prefix;
   const prefixed = prefixValue && ts.isStringLiteralLike(prefixValue) && honoSecurePrefixes.has(prefixValue.text);
-  const defaults = prefixed ? { ...noDefaults, secureDefault: true } : noDefaults;
+  const defaults = prefixed ? { ...noDefaults, secureForced: true } : noDefaults;
   return { node: callee, name, value, options, defaults };
 }
 

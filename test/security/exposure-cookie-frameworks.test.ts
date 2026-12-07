@@ -41,6 +41,8 @@ test('Next cookies() and NextResponse cookies default httpOnly to off', () => {
     `${server}export function GET() { const response = NextResponse.next(); response.cookies.set('theme', 'dark'); return response; }`,
     // Request cookies are forwarded to the route, never sent to the browser.
     `import { NextRequest } from 'next/server';\n${tokenDeclaration}export function middleware(request: NextRequest) { request.cookies.set('session', token); }`,
+    // A reassigned binding may no longer hold the cookie store.
+    `${headers}export async function login() { let store: any = await cookies(); store = new Map(); store.set('session', token); }`,
   ];
   for (const source of clean) assert.equal(findingsOf(ruleId, source).length, 0, source);
 });
@@ -93,6 +95,8 @@ test('Hono setCookie and setSignedCookie have no flag defaults', () => {
     `${hono}setCookie(c, 'session', token, { httpOnly: true, secure: true, sameSite: 'Lax' });`,
     `${hono}setCookie(c, 'session', token, { httpOnly: true, prefix: 'host', sameSite: 'Strict' });`,
     `${hono}const COOKIE_PREFIX = 'secure';\nsetCookie(c, 'session', token, { httpOnly: true, prefix: COOKIE_PREFIX, sameSite: 'Strict' });`,
+    // Hono sets Secure on prefixed cookies whatever the secure option says.
+    `${hono}setCookie(c, 'session', token, { httpOnly: true, prefix: 'host', sameSite: 'Strict', secure: false });`,
     `${hono}setCookie(c, 'theme', 'dark');`,
     // Not Hono's helper: an unimported function of the same name.
     `${tokenDeclaration}declare function setCookie(...args: unknown[]): void;\ndeclare const c: any;\nsetCookie(c, 'session', token);`,
@@ -144,4 +148,10 @@ test('koa-session reads its flags from the top-level options', () => {
   assert.ok(contextual[0].contextualReason);
   const clean = `${koa}app.use(session({ key: 'sess', secure: true, sameSite: 'lax' }, app));`;
   assert.equal(findingsOf(ruleId, clean).length, 0);
+  // koa-session and cookie-session restore httpOnly when it is explicitly undefined.
+  const restored = `${koa}app.use(session({ key: 'sess', httpOnly: undefined, secure: true, sameSite: 'lax' }, app));`;
+  assert.equal(findingsOf(ruleId, restored).length, 0);
+  const cookieSession =
+    "import cookieSession from 'cookie-session';\ndeclare const app: any;\napp.use(cookieSession({ keys: ['k'], httpOnly: undefined, secure: true, sameSite: 'lax' }));";
+  assert.equal(findingsOf(ruleId, cookieSession).length, 0);
 });
