@@ -117,7 +117,8 @@ function isContextRouted(family: string, context: PerformanceRuleContext, source
   if (!cache) routedPrograms.set(context.program, (cache = new Map()));
   let routed = cache.get(family);
   if (routed === undefined) {
-    const files = context.program.getSourceFiles?.() ?? [];
+    // The native engine lists project sources through getToolingSourceFiles only.
+    const files = context.program.getToolingSourceFiles?.() ?? context.program.getSourceFiles?.() ?? [];
     routed = files.some((file) => !file.isDeclarationFile && pattern.test(file.text));
     cache.set(family, routed);
   }
