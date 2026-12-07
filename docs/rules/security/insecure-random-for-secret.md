@@ -12,6 +12,13 @@ fixable: inline
 
 `Math.random()` feeds a token, code, nonce, session or secret.
 
+Predictable id generators are flagged only when their value lands in a token, code or secret name, since generating plain ids is what they are for:
+
+- `nanoid()` and `customAlphabet(...)` generators from `nanoid/non-secure`, which draw from `Math.random()`. The main `nanoid` entry is secure and not flagged.
+- `shortid()` and `shortid.generate()`: the id is a timestamp and counter with little randomness.
+
+Not checked: `@faker-js/faker` and `chance` values, which belong in tests and seed data; a secret-named value from them in production code is rare enough that a name match would mostly find fixtures.
+
 ## How to review or fix
 
 Use `crypto.randomBytes`, `randomInt` or `randomUUID`; names that only end in `id` are contextual. `Math.floor(Math.random() * N)` has a source fix.

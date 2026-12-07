@@ -173,4 +173,4 @@ function checkMathRandom(call: CallExpression, context: SecurityRuleContext) {
     );
 }
 
-export { checkMathRandom };
+export { checkMathRandom, landingNames, classifyName };

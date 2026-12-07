@@ -17,6 +17,8 @@ import type { FixResult, SiteFixBuilder, SiteFixInput, TextEdit } from '../../sh
 
 const suggestedBcryptCost = 12;
 const secureRandomImport = "import { randomInt } from 'node:crypto';";
+// crypto-js `encrypt`/`decrypt` take the message first, not an algorithm name.
+const messageFirstCipherCalls = new Set(['encrypt', 'decrypt']);
 
 function tlsVerificationFix({ finding, node }: SiteFixInput): FixResult | undefined {
   if (!node || finding.contextualReason) return;
@@ -133,7 +135,7 @@ function insecureRandomFix({ node, sourceFile, text }: SiteFixInput): FixResult 
 function insecureCipherFix({ node }: SiteFixInput): FixResult | undefined {
   if (!node) return;
   const call = calleeCall(node);
-  if (!call || !call.arguments.length) return;
+  if (!call || !call.arguments.length || messageFirstCipherCalls.has(calleeName(call) ?? '')) return;
   const alg = ts.skipOuterExpressions(call.arguments[0]);
   if (!ts.isStringLiteralLike(alg)) return;
   return {

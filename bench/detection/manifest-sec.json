@@ -54,6 +54,19 @@
       "highImpact": true,
       "projects": ["detection-sec-auth"]
     },
+    { "ruleId": "insecure-cipher", "pillar": "sec", "projects": ["detection-sec-crypto"] },
+    {
+      "ruleId": "tls-verification-disabled",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-crypto"]
+    },
+    {
+      "ruleId": "insecure-random-for-secret",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-crypto"]
+    },
     { "ruleId": "dom-xss-sink", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
     { "ruleId": "prototype-pollution", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
     { "ruleId": "open-redirect", "pillar": "sec", "projects": ["detection-sec-requests"] },

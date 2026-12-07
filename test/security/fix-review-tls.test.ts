@@ -24,3 +24,17 @@ test('the TLS verification fix is review-only, names the CA prerequisite and nev
   await applyFixes([finding], { all: true });
   assert.equal(fs.readFileSync(finding.file, 'utf8'), source, '--yes leaves the verification option alone');
 });
+
+test('a crypto-js cipher finding gets no aes-256-gcm rewrite of its message argument', (context) => {
+  const files = {
+    'src/seal.ts': [
+      "import CryptoJS from 'crypto-js';",
+      "export const sealed = CryptoJS.DES.encrypt('hello', 'key');",
+      '',
+    ].join('\n'),
+  };
+  const { findings } = scanWithFixes(context, files, { analyzers: withSecurity });
+  const [finding] = findings.filter(({ ruleId }) => ruleId === 'insecure-cipher');
+  assert.ok(finding, 'the finding is kept');
+  assert.equal(finding.fix, undefined);
+});
