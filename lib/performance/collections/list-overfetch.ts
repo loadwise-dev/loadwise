@@ -8,6 +8,8 @@ import { declaredInPackage, objectProperty } from '../schema/ts-helpers.js';
 import { awaitedResult } from '../query-loops/query-results.js';
 import { returnedRowMap, wideTypes } from '../orm/typeorm-projection.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
+import { checkSequelize } from './list-overfetch-sequelize.js';
+import { checkMongoose } from './list-overfetch-mongoose.js';
 import type {
   BindingName,
   CallExpression,
@@ -252,6 +254,8 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (!ts.isPropertyAccessExpression(access)) return;
   checkPrisma(call, access, context);
   checkTypeorm(call, access, context);
+  checkSequelize(call, access, context);
+  checkMongoose(call, access, context);
 }
 
 export { check, SMALL_JSON_REASON };
