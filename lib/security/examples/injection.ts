@@ -27,9 +27,17 @@ const examples: RuleExamples = {
     "const rows = await knex('users').whereRaw('lower(email) = ?', [email]).orderByRaw('?? desc', [column]);",
     'Bind values with `?` and identifiers with `??`; choose identifiers from an allowlist.',
   ],
+  'kysely-sql-raw-dynamic': [
+    "const SORT_COLUMNS = { name: 'name', created: 'created_at' };\nconst column = Object.hasOwn(SORT_COLUMNS, sort) ? SORT_COLUMNS[sort] : 'created_at';\nconst rows = await db.selectFrom('users').selectAll().where('email', '=', email).orderBy(column).execute();",
+    'Bind values through the builder or the `sql` tag and choose names from a fixed map; keep `sql.raw` for constant text.',
+  ],
   'ldap-filter-injection': [
     "const filter = `(uid=${escapeFilterValue(req.query.uid)})`;\nconst { searchEntries } = await client.search(baseDn, { scope: 'sub', filter });",
     'Escape each interpolated value for an LDAP filter (RFC 4515) or build the filter with the library helper.',
+  ],
+  'mikro-orm-dynamic-query-text': [
+    "const rows = await em.execute('SELECT id FROM users WHERE email = ?', [email]);",
+    'Pass values as `?` parameters or use the `sql` tag; choose table and column names from a fixed allowlist.',
   ],
   'mysql-dynamic-query-text': [
     "const [rows] = await pool.execute('SELECT id FROM users WHERE email = ?', [email]);",
@@ -58,6 +66,10 @@ const examples: RuleExamples = {
   'sequelize-dynamic-query-text': [
     "const rows = await sequelize.query('SELECT id FROM users WHERE email = :email', {\n  replacements: { email },\n  type: QueryTypes.SELECT,\n});",
     'Pass values as `replacements` or `bind`; keep the SQL text constant.',
+  ],
+  'sqlite-dynamic-query-text': [
+    "const user = db.prepare('SELECT id FROM users WHERE email = ?').get(email);",
+    'Keep the SQL text constant and pass values separately: to the statement with better-sqlite3 or `node:sqlite`, or after the text with sqlite3 (`db.get(text, [email], callback)`); choose identifiers from a fixed allowlist.',
   ],
   'template-injection': [
     'const html = ejs.render(INVOICE_TEMPLATE, { name: req.body.name });',

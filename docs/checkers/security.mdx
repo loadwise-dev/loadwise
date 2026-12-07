@@ -17,7 +17,7 @@ npx loadwise sec dockerfile Dockerfile # only inspect the named Dockerfile
 
 Run `loadwise sec deps --help`, `loadwise sec polyglot --help`, or `loadwise sec dockerfile --help` for the options specific to those checks.
 
-It accepts the source-check flags of `loadwise perf`, including `--format`, `--min-impact`, `--baseline`, `--write-baseline`, `--loadwise-config`, `--workspace`, `--policy`, `--json`, `--include-contextual`, `--ignore`, `--fail-on`, `--fix` with `--yes` or `--only` and `--no-comments` or `--no-format`, `--staged` and `--changed-since`. `--engine auto` (the default) and `--engine js` both run TypeScript 6. `--engine native` (alias `--native`) runs TypeScript 7. The two engines can differ in coverage, so rerun with `--engine js` when comparing findings or investigating an unexpected result. Rules that need a package's types stay silent until it is installed. Test, fixture, mock, example and story files are contextual (`Test or example source.`). `--fail-on contract` enforces no security rule by default. `--fix --yes` leaves ValidationPipe whitelisting for individual review because it can strip undecorated DTO properties.
+It accepts the source-check flags of `loadwise perf`, including `--format`, `--min-impact`, `--baseline`, `--write-baseline`, `--loadwise-config`, `--workspace`, `--policy`, `--json`, `--include-contextual`, `--ignore`, `--fail-on`, `--fix` with `--yes` or `--only` and `--no-comments` or `--no-format`, `--staged` and `--changed-since`. `--engine auto` (the default) and `--engine js` both run TypeScript 6. `--engine native` (alias `--native`) runs TypeScript 7. The two engines can differ in coverage, so rerun with `--engine js` when comparing findings or investigating an unexpected result. Rules that need a package's types stay silent until it is installed. The `<script>` blocks of Vue and Svelte components are checked as described in the [performance source checks](/checkers/performance#source-checks). Test, fixture, mock, example and story files are contextual (`Test or example source.`). `--fail-on contract` enforces no security rule by default. `--fix --yes` leaves ValidationPipe whitelisting for individual review because it can strip undecorated DTO properties.
 
 ## Rules
 
@@ -49,14 +49,14 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`dockerfile-runs-as-root`](/rules/security/dockerfile-runs-as-root) (medium): The final image selects root or inherits an unverified base-image user.
 - [`dockerfile-secret-in-build`](/rules/security/dockerfile-secret-in-build) (high): A Dockerfile exposes a secret through a build argument or environment variable.
 - [`dockerfile-unpinned-base-image`](/rules/security/dockerfile-unpinned-base-image) (low): A Dockerfile uses a base image reference that can change between builds.
-- [`dom-xss-sink`](/rules/security/dom-xss-sink) (high): Untrusted or dynamic HTML reaches innerHTML, outerHTML, insertAdjacentHTML, document.write or createContextualFragment (DOM XSS).
+- [`dom-xss-sink`](/rules/security/dom-xss-sink) (high): Untrusted or dynamic HTML reaches an innerHTML-style DOM sink or a framework raw-HTML API (DOM XSS).
 - [`drizzle-scope-unverified`](/rules/security/drizzle-scope-unverified) (high): A Drizzle operation lacks the row scope required by the declared policy.
 - [`drizzle-sql-raw-dynamic`](/rules/security/drizzle-sql-raw-dynamic) (critical): A dynamic SQL fragment reaches Drizzle without parameter binding.
 - [`error-stack-in-response`](/rules/security/error-stack-in-response) (medium): An HTTP response includes an internal error stack.
 - [`escape-replace-incomplete`](/rules/security/escape-replace-incomplete) (medium): A hand-written string escape replaces only the first match, or escapes a delimiter without escaping backslashes first.
 - [`express-cookie-auth-missing-csrf`](/rules/security/express-cookie-auth-missing-csrf) (high): Cookie-based session or auth is paired with state-changing routes without CSRF protection or `sameSite: "strict"`.
 - [`express-missing-helmet`](/rules/security/express-missing-helmet) (low): The Express or NestJS server starts without helmet security headers middleware (contextual: a proxy may set them).
-- [`frontend-storage-secret-token`](/rules/security/frontend-storage-secret-token) (medium): A token, JWT, password or API key is stored in localStorage or sessionStorage, readable by any script on the page.
+- [`frontend-storage-secret-token`](/rules/security/frontend-storage-secret-token) (medium): A token, JWT, password or API key is stored in web storage or React Native AsyncStorage, where scripts or device backups can read it.
 - [`github-actions-pull-request-target-checkout`](/rules/security/github-actions-pull-request-target-checkout) (high): A pull_request_target or workflow_run workflow checks out the pull request code with the base repository secrets.
 - [`github-actions-script-injection`](/rules/security/github-actions-script-injection) (high): A workflow script expands attacker-controlled event text such as an issue title or branch name.
 - [`github-actions-unpinned-action`](/rules/security/github-actions-unpinned-action) (medium): A workflow runs a third-party action from a tag or branch instead of a commit SHA.
@@ -74,7 +74,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`jenkinsfile-credential-interpolation`](/rules/security/jenkinsfile-credential-interpolation) (medium): A Jenkinsfile shell step interpolates a bound credential with a Groovy double-quoted string.
 - [`jenkinsfile-script-injection`](/rules/security/jenkinsfile-script-injection) (high): A Jenkinsfile shell step interpolates a branch name, pull request field or build parameter into its script.
 - [`js-yaml-unsafe-schema`](/rules/security/js-yaml-unsafe-schema) (high): A resolved js-yaml loader enables JavaScript-specific YAML constructors.
-- [`jsx-javascript-url`](/rules/security/jsx-javascript-url) (high): In React 18 and older or Preact, a URL search parameter or location hash starts a JSX href, action or iframe src (javascript: XSS).
+- [`jsx-javascript-url`](/rules/security/jsx-javascript-url) (high): In React 18 and older, Preact or Solid, a URL search parameter or location hash starts a JSX href, action or iframe src (javascript: XSS).
 - [`jwt-decode-for-auth`](/rules/security/jwt-decode-for-auth) (high): Authentication uses decoded JWT claims without verifying the token signature.
 - [`jwt-none-algorithm`](/rules/security/jwt-none-algorithm) (critical): JWT signing or verification allows an unsigned token.
 - [`jwt-sign-without-expiry`](/rules/security/jwt-sign-without-expiry) (medium): A signed JWT has no explicit expiration.
@@ -83,8 +83,10 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`knex-raw-dynamic-text`](/rules/security/knex-raw-dynamic-text) (critical): A dynamic SQL fragment reaches Knex without parameter binding.
 - [`kubernetes-privileged-container`](/rules/security/kubernetes-privileged-container) (high): A Kubernetes workload explicitly requests a privileged container.
 - [`kysely-scope-unverified`](/rules/security/kysely-scope-unverified) (high): A Kysely read lacks the row scope required by the declared policy.
+- [`kysely-sql-raw-dynamic`](/rules/security/kysely-sql-raw-dynamic) (critical): A dynamic value reaches a Kysely `sql` helper that does not bind it.
 - [`ldap-filter-injection`](/rules/security/ldap-filter-injection) (high): Request data reaches an LDAP search filter without RFC 4515 filter escaping or a filter builder.
 - [`mass-assignment`](/rules/security/mass-assignment) (high): An unfiltered request body reaches a persistence operation.
+- [`mikro-orm-dynamic-query-text`](/rules/security/mikro-orm-dynamic-query-text) (critical): Dynamic SQL text reaches MikroORM without parameter binding.
 - [`mysql-dynamic-query-text`](/rules/security/mysql-dynamic-query-text) (critical): Dynamic SQL text reaches a MySQL client without parameter binding.
 - [`nest-validation-without-whitelist`](/rules/security/nest-validation-without-whitelist) (medium): A NestJS ValidationPipe permits properties outside the validated DTO.
 - [`next-image-any-remote-host`](/rules/security/next-image-any-remote-host) (medium): A Next.js images.remotePatterns entry sets hostname '\*\*', so the image optimizer fetches and serves any host (open proxy).
@@ -112,9 +114,10 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`secret-in-url-query`](/rules/security/secret-in-url-query) (medium): A password, token or API key is passed in a URL query string.
 - [`sequelize-dynamic-query-text`](/rules/security/sequelize-dynamic-query-text) (critical): Dynamic SQL text reaches Sequelize without parameter binding.
 - [`server-action-missing-auth`](/rules/security/server-action-missing-auth) (high): An exported Next.js Server Action performs work without verifying authentication or session state.
+- [`sqlite-dynamic-query-text`](/rules/security/sqlite-dynamic-query-text) (critical): Dynamic SQL text reaches a SQLite client without parameter binding.
 - [`ssrf-redirect-bypass`](/rules/security/ssrf-redirect-bypass) (high): An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.
 - [`ssrf-request-url`](/rules/security/ssrf-request-url) (high): Request data controls the destination of a server-side network request.
-- [`storage-object-public-acl`](/rules/security/storage-object-public-acl) (high): A storage upload makes the object publicly readable.
+- [`storage-object-public-acl`](/rules/security/storage-object-public-acl) (high): A storage call makes a bucket or its objects publicly readable, or turns off a public-access guardrail.
 - [`template-autoescape-disabled`](/rules/security/template-autoescape-disabled) (medium): A template engine is configured to render values without HTML escaping.
 - [`template-injection`](/rules/security/template-injection) (critical): Request data is interpreted as template source rather than a template value.
 - [`template-raw-html-binding`](/rules/security/template-raw-html-binding) (medium): A Vue or Svelte template inserts a dynamic value as raw HTML.
