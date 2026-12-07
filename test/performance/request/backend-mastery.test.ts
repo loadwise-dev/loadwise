@@ -462,6 +462,7 @@ const payPalLegacyFiles = {
   'node_modules/@paypal/checkout-server-sdk/index.d.ts': `
     declare class Request { requestBody(body: object): void; payPalRequestId(id: string): void; headers: Record<string, string> }
     declare const sdk: {
+      core: { PayPalHttpClient: new (environment: object) => { execute(request: Request): Promise<unknown> } };
       payments: { CapturesRefundRequest: new (id: string) => Request; CapturesGetRequest: new (id: string) => Request };
     };
     export default sdk;`,
@@ -469,7 +470,7 @@ const payPalLegacyFiles = {
 
 test('a legacy PayPal refund request executed without PayPal-Request-Id is reported', () => {
   const source = `import paypal from '@paypal/checkout-server-sdk';
-declare const client: { execute(request: object): Promise<unknown> };
+const client = new paypal.core.PayPalHttpClient({});
 export async function refund(captureId: string) {
   const request = new paypal.payments.CapturesRefundRequest(captureId);
   request.requestBody({ amount: { value: '5', currency_code: 'USD' } });
@@ -481,9 +482,20 @@ export async function refund(captureId: string) {
   );
 });
 
+test('a legacy PayPal request sent through a project client interface is quiet', () => {
+  const source = `import paypal from '@paypal/checkout-server-sdk';
+interface KeyedClient { execute(request: object): Promise<unknown> }
+declare const keyedClient: KeyedClient;
+export async function refund(captureId: string) {
+  const request = new paypal.payments.CapturesRefundRequest(captureId);
+  return keyedClient.execute(request);
+}`;
+  assert.deepEqual(findings(source, payPalLegacyFiles, paymentRule), []);
+});
+
 test('a legacy PayPal request with the header set, passed to a helper, or a read request is quiet', () => {
   const source = `import paypal from '@paypal/checkout-server-sdk';
-declare const client: { execute(request: object): Promise<unknown> };
+const client = new paypal.core.PayPalHttpClient({});
 declare function withRequestId(request: object): void;
 declare function configure(options: { viaShorthand: object }): void;
 const keyedClient = {

@@ -37,6 +37,13 @@ const PAYPAL_PACKAGES = ['@paypal/paypal-server-sdk'];
 const PAYPAL_MONEY_METHODS = new Set(['captureAuthorizedPayment', 'refundCapturedPayment']);
 
 const PAYPAL_LEGACY_MODULE = '@paypal/checkout-server-sdk';
+// Packages that declare the legacy client's `execute`, bundled or from DefinitelyTyped.
+const PAYPAL_LEGACY_CLIENT_PACKAGES = [
+  PAYPAL_LEGACY_MODULE,
+  '@paypal/paypalhttp',
+  '@types/paypal__checkout-server-sdk',
+  '@types/paypal__paypalhttp',
+];
 const PAYPAL_LEGACY_MONEY_REQUESTS = new Set(['CapturesRefundRequest', 'AuthorizationsCaptureRequest']);
 // Setup calls on a legacy request that cannot set the `PayPal-Request-Id` header.
 const PAYPAL_LEGACY_SETUP_METHODS = new Set(['requestBody', 'prefer']);
@@ -117,19 +124,32 @@ function declarationOfIdentifier(node: Node, checker: CheckerAdapter): Node | un
   return symbol?.declarations?.[0];
 }
 
-// `client.execute(request)` on the SDK client. A project-implemented `execute` (a wrapper class or
-// object) may set the header before sending, so it leaves the request unproven.
+// `const client = new paypal.core.PayPalHttpClient(env)` with `paypal` imported from the legacy SDK.
+function isLegacyClient(receiver: Expression, checker: CheckerAdapter): boolean {
+  const client = ts.skipOuterExpressions(receiver);
+  if (!ts.isIdentifier(client)) return false;
+  const declaration = declarationOfIdentifier(client, checker);
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return false;
+  const created = ts.skipOuterExpressions(declaration.initializer);
+  if (!ts.isNewExpression(created)) return false;
+  const constructor = ts.skipOuterExpressions(created.expression);
+  return (
+    ts.isPropertyAccessExpression(constructor) &&
+    constructor.name.text === 'PayPalHttpClient' &&
+    importedFrom(leftmostIdentifier(constructor), checker)?.module === PAYPAL_LEGACY_MODULE
+  );
+}
+
+// `client.execute(request)` on the SDK client: an `execute` the SDK's types declare or, for the untyped
+// SDK, a client built from its `PayPalHttpClient`. Any other `execute` (a project wrapper, or an
+// interface it implements) may set the header before sending, so it leaves the request unproven.
 function isSdkExecute(call: CallExpression, checker: CheckerAdapter): boolean {
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'execute' || call.arguments.length !== 1) {
     return false;
   }
-  const declarations = checker.getSymbolAtLocation(callee.name)?.declarations ?? [];
-  return declarations.every(
-    (declaration: Node) =>
-      declaration.getSourceFile().isDeclarationFile ||
-      ts.isMethodSignature(declaration) ||
-      ts.isPropertySignature(declaration),
+  return (
+    declaredInPackage(callee, checker, PAYPAL_LEGACY_CLIENT_PACKAGES) || isLegacyClient(callee.expression, checker)
   );
 }
 

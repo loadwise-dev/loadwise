@@ -17,7 +17,7 @@ The rule recognizes each SDK from the package that declares the call, so a proje
 - **Stripe** (`stripe`): `paymentIntents.create`, `charges.create`, `refunds.create`, `transfers.create`, `transfers.createReversal`, `payouts.create`, `subscriptions.create` and `topups.create` with no `{ idempotencyKey }` options argument.
 - **Adyen** (`@adyen/api-library`): `PaymentsApi.payments`, `ModificationsApi.captureAuthorisedPayment` and `ModificationsApi.refundCapturedPayment` with no `{ idempotencyKey }` request options.
 - **PayPal** (`@paypal/paypal-server-sdk`): `PaymentsController.captureAuthorizedPayment` and `PaymentsController.refundCapturedPayment` with no `paypalRequestId` in the request.
-- **PayPal legacy** (`@paypal/checkout-server-sdk`): a `const` set to `new paypal.payments.CapturesRefundRequest(...)` or `AuthorizationsCaptureRequest(...)` and passed to `execute()`, when the function only calls `requestBody()` or `prefer()` on it. Calling `payPalRequestId()`, writing `headers`, or passing the request to another function counts as setting the header.
+- **PayPal legacy** (`@paypal/checkout-server-sdk`): a `const` set to `new paypal.payments.CapturesRefundRequest(...)` or `AuthorizationsCaptureRequest(...)` and passed to the SDK client's `execute()` (a `PayPalHttpClient`; a project wrapper or interface may set the header and stays quiet), when the function only calls `requestBody()` or `prefer()` on it. Calling `payPalRequestId()`, writing `headers`, or passing the request to another function counts as setting the header.
 
 Options passed as a variable or a spread are assumed to carry the key, since they are often built once and reused.
 
