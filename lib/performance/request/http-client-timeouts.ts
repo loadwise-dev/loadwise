@@ -19,7 +19,7 @@ import {
   isUrlSyntax,
   unchangedOptionsLiteral,
 } from './http-timeouts.js';
-import type { CallExpression, Expression, Identifier, Node, SourceFile } from 'typescript';
+import type { CallExpression, Expression, Identifier, Node, SourceFile, Statement } from 'typescript';
 import type { CheckerAdapter, ModuleBinding, PerformanceRuleContext, ProgramAdapter } from '../../shared/types.js';
 import type { HttpCallDescription } from '../types/http-call.js';
 
@@ -41,6 +41,7 @@ const listenerMethods = new Set(['on', 'once']);
 const noOptionsIndex = -1;
 // `setGlobalDispatcher(new Agent({ headersTimeout }))` limits every undici call in the process.
 const globalDispatcherCall = /\bsetGlobalDispatcher\s*\(/;
+const globalDispatcherSetter = 'setGlobalDispatcher';
 const globalDispatcherByProgram = new WeakMap<ProgramAdapter, boolean>();
 
 function gotCall(call: CallExpression, receiver: Identifier, isMethod: boolean): HttpCallDescription {
@@ -137,10 +138,37 @@ function describeTimeoutCall(call: CallExpression, resolve: BindingResolver): Ht
   return binding && describeMethod(call, receiver, binding, method);
 }
 
-// The import an identifier names in its own file, read from syntax for fix builders that have no
-// checker. The checker has already resolved the binding for the finding.
+// The module of a top-level `require('module')` initializer.
+function requiredModule(initializer: Expression | undefined): string | undefined {
+  const value = initializer && unwrapExpression(initializer);
+  if (!value || !ts.isCallExpression(value) || !ts.isIdentifier(value.expression)) return;
+  const [specifier] = value.arguments;
+  if (value.expression.text !== 'require' || value.arguments.length !== 1 || !ts.isStringLiteralLike(specifier)) return;
+  return moduleName(specifier.text);
+}
+
+// `const http = require('http')` or `const { request } = require('undici')`.
+function requiredBinding(statement: Statement, name: string): ModuleBinding | undefined {
+  if (!ts.isVariableStatement(statement)) return;
+  for (const declaration of statement.declarationList.declarations) {
+    const module = requiredModule(declaration.initializer);
+    if (!module) continue;
+    if (ts.isIdentifier(declaration.name) && declaration.name.text === name) return { module, exported: '*' };
+    if (!ts.isObjectBindingPattern(declaration.name)) continue;
+    const element = declaration.name.elements.find(
+      (candidate) => ts.isIdentifier(candidate.name) && candidate.name.text === name,
+    );
+    const exported = element && (element.propertyName ?? element.name);
+    if (exported && ts.isIdentifier(exported)) return { module, exported: exported.text };
+  }
+}
+
+// The import or require an identifier names in its own file, read from syntax for fix builders that
+// have no checker. The checker has already resolved the binding for the finding.
 function importedBindingInFile(identifier: Identifier): ModuleBinding | undefined {
   for (const statement of identifier.getSourceFile().statements) {
+    const required = requiredBinding(statement, identifier.text);
+    if (required) return required;
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
     const module = moduleName(statement.moduleSpecifier.text);
     const clause = statement.importClause;
@@ -173,16 +201,30 @@ function lacksLimit(options: Expression, limitKeys: readonly string[], checker: 
   );
 }
 
+// A real `setGlobalDispatcher(...)` call, not a mention in a comment or string.
+function callsGlobalDispatcher(file: SourceFile): boolean {
+  if (!globalDispatcherCall.test(file.text)) return false;
+  return (function visit(node: Node): boolean {
+    if (ts.isCallExpression(node)) {
+      const callee = unwrapExpression(node.expression);
+      const name = ts.isIdentifier(callee)
+        ? callee.text
+        : ts.isPropertyAccessExpression(callee)
+          ? callee.name.text
+          : '';
+      if (name === globalDispatcherSetter) return true;
+    }
+    return ts.forEachChild(node, visit) ?? false;
+  })(file);
+}
+
 function setsGlobalDispatcher(program: ProgramAdapter, sourceFile: SourceFile): boolean {
   const files = program.getSourceFiles?.() ?? program.getToolingSourceFiles?.();
-  if (!files) return globalDispatcherCall.test(sourceFile.text);
+  if (!files) return callsGlobalDispatcher(sourceFile);
   let known = globalDispatcherByProgram.get(program);
   if (known === undefined) {
     known = files.some(
-      (file) =>
-        !file.isDeclarationFile &&
-        !/[\\/]node_modules[\\/]/.test(file.fileName) &&
-        globalDispatcherCall.test(file.text),
+      (file) => !file.isDeclarationFile && !/[\\/]node_modules[\\/]/.test(file.fileName) && callsGlobalDispatcher(file),
     );
     globalDispatcherByProgram.set(program, known);
   }

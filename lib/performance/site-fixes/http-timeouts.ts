@@ -14,6 +14,7 @@ const limitSource: Record<string, string> = {
 const gotTimeout = '{ request: 10_000 }';
 const superagentTimeout = '.timeout(10_000)';
 const nodeHttpTimeoutMs = '10_000';
+const errorListenerMethods = new Set(['on', 'once']);
 const placeholderNote = 'The 10 s limit is a placeholder; tune it to the slowest response this API should ever take.';
 const slowWorkNote =
   'This request sends a body or targets a long-running endpoint (upload, inference, export), so a 10 s limit can abort work that normally succeeds. ' +
@@ -80,9 +81,28 @@ function withReview(
   return { edits: [edit], note: slowWorkNote, requiresReview: true };
 }
 
+// `name.on('error', …)` or `name.once('error', …)` somewhere in the block that declares the request.
+function hasErrorListener(scope: Node, name: string): boolean {
+  return (function visit(node: Node): boolean {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === name &&
+      errorListenerMethods.has(node.expression.name.text) &&
+      !!node.arguments[0] &&
+      ts.isStringLiteralLike(node.arguments[0]) &&
+      node.arguments[0].text === 'error'
+    )
+      return true;
+    return ts.forEachChild(node, visit) ?? false;
+  })(scope);
+}
+
 // The option only emits `'timeout'`, so the fix also destroys the request. Only a request held in a
-// const gets one: the statement after it is the place to add the call.
-function nodeHttpFix(call: CallExpression, text: string): FixResult | undefined {
+// const gets one: the statement after it is the place to add the call. `destroy(error)` emits
+// `'error'`, which crashes the process unless the request already has an error listener.
+function nodeHttpFix(call: CallExpression, target: HttpCallDescription, text: string): FixResult | undefined {
   let expression: Node = call;
   while (ts.isParenthesizedExpression(expression.parent)) expression = expression.parent;
   const declaration = expression.parent;
@@ -90,19 +110,10 @@ function nodeHttpFix(call: CallExpression, text: string): FixResult | undefined 
   const statement = declaration.parent.parent;
   if (!ts.isVariableStatement(statement) || statement.declarationList.declarations.length !== 1) return;
   const name = declaration.name.text;
+  if (!hasErrorListener(statement.parent, name)) return;
   const indentation = indentationAt(text, statement.getStart());
   const line = `${name}.setTimeout(${nodeHttpTimeoutMs}, () => ${name}.destroy(new Error('Request timed out')));`;
-  return {
-    edits: [
-      {
-        start: statement.end,
-        end: statement.end,
-        text: `
-${indentation}${line}`,
-      },
-    ],
-    note: placeholderNote,
-  };
+  return withReview({ start: statement.end, end: statement.end, text: `\n${indentation}${line}` }, call, target);
 }
 
 function timeoutFix({ node, text }: SiteFixInput): FixResult | undefined {
@@ -112,7 +123,7 @@ function timeoutFix({ node, text }: SiteFixInput): FixResult | undefined {
   // The checker has already verified the receiver for this finding.
   const target = describeTimeoutCall(call, importedBindingInFile) ?? describeCall(call, () => true);
   if (!target) return;
-  if (target.library === 'http') return nodeHttpFix(call, text);
+  if (target.library === 'http') return nodeHttpFix(call, target, text);
   if (target.library === 'superagent') {
     return withReview({ start: call.end, end: call.end, text: superagentTimeout }, call, target);
   }

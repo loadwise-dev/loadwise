@@ -20,13 +20,13 @@ An outgoing HTTP call has no `signal` or `timeout`, so a hung upstream holds the
 - undici `request(url)` with no `signal`, `headersTimeout`, `bodyTimeout` or `dispatcher`. A project that calls `setGlobalDispatcher` anywhere is not checked for undici calls.
 - superagent: an awaited `request.get|post|…(url)` chain, or one ended with `.then`, `.catch` or `.end`, with no `.timeout()`. A chain stored for later is not checked.
 - Node `http`/`https` `request` and `get` with no `timeout`, `signal` or `agent` option and no `req.setTimeout()` or `'timeout'` listener. A request passed elsewhere is not checked.
-- AWS SDK v3 clients created with no `requestHandler` timeouts.
+- AWS SDK v3 clients created with no `requestHandler` option. A client given any `requestHandler` is not checked, even one without timeouts.
 
-Not covered: ky has a 10 s default `timeout`, so it is n/a. `cross-fetch`, `isomorphic-fetch` and `needle` are not recognized. Calls through `require()` are reported but get no automatic fix.
+Not covered: ky has a 10 s default `timeout`, so it is n/a. `cross-fetch`, `isomorphic-fetch` and `needle` are not recognized.
 
 ## How to review or fix
 
-Set a timeout or an abort signal. The fix adds the library's own form: `signal: AbortSignal.timeout(10_000)` for fetch, undici and node-fetch, `timeout: 10_000` for axios, `timeout: { request: 10_000 }` for got and `.timeout(10_000)` for superagent. For `http.request` it adds `req.setTimeout(10_000, () => req.destroy(…))` after the declaration, because the `timeout` option only emits an event and does not abort the request.
+Set a timeout or an abort signal. The fix adds the library's own form: `signal: AbortSignal.timeout(10_000)` for fetch, undici and node-fetch, `timeout: 10_000` for axios, `timeout: { request: 10_000 }` for got and `.timeout(10_000)` for superagent. For `http.request` it adds `req.setTimeout(10_000, () => req.destroy(…))` after the declaration, because the `timeout` option only emits an event and does not abort the request. That fix is offered only when the request already has an `'error'` listener, because `destroy(error)` emits `'error'`.
 
 ## Configuration
 

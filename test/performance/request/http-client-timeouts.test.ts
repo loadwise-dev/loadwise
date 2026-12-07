@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lint } from '../helpers.js';
-import { scanWithFixes, requireOnlyChange } from '../site-fix-helpers.js';
+import { scanWithFixes, requireOnlyChange, requireFix } from '../site-fix-helpers.js';
 import type { Finding } from '../../../lib/shared/types.js';
 
 const rule = 'http-call-without-timeout';
@@ -130,8 +130,31 @@ test('fixes add each library limit in its own form', (context) => {
   assert.match(
     fixedText(
       context,
-      "import http from 'node:http';\nexport function run() {\n  const req = http.request({ host: 'a.test' });\n  req.end();\n}",
+      "import http from 'node:http';\nexport function run() {\n  const req = http.request({ host: 'a.test' });\n  req.on('error', () => {});\n  req.end();\n}",
     ),
     /const req = http\.request\(\{ host: 'a\.test' \}\);\n\s*req\.setTimeout\(10_000, \(\) => req\.destroy\(new Error\('Request timed out'\)\)\);/,
   );
+});
+
+test('the http fix needs an error listener, resolves require() and asks for review on long requests', (context) => {
+  const { findings: unhandled } = scanWithFixes(context, {
+    'a.ts':
+      "import http from 'node:http';\nexport function run() {\n  const req = http.request({ host: 'a.test' });\n  req.end();\n}",
+  });
+  const [unhandledFinding] = unhandled.filter((entry) => entry.ruleId === rule);
+  assert.ok(unhandledFinding);
+  assert.equal(unhandledFinding.fix, undefined);
+  const { findings: required } = scanWithFixes(context, {
+    'a.ts':
+      "const http = require('node:http');\nexport function run() {\n  const req = http.request('https://a.test/upload');\n  req.on('error', () => {});\n  req.end();\n}",
+  });
+  const [requiredFinding] = required.filter((entry) => entry.ruleId === rule);
+  assert.match(requireOnlyChange(requiredFinding).after, /req\.setTimeout\(10_000, /);
+  assert.equal(requireFix(requiredFinding).requiresReview, true);
+});
+
+test('a setGlobalDispatcher mention in a comment does not silence undici calls', () => {
+  const source =
+    "import { request } from 'undici';\n// setGlobalDispatcher(new Agent()) is configured elsewhere\nexport async function run() { await request('https://a.test'); }";
+  assert.equal(findings(source).length, 1);
 });
