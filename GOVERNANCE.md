@@ -21,13 +21,13 @@ Loadwise is a maintainer-led project. This file describes how decisions are made
 
 ## Continuity
 
-If either maintainer is lost, the other can, within one week, triage and close issues and merge pull requests. Publishing a release needs GitHub write access to push the tag and npm access to approve the staged version; GitHub admin is only for changing rulesets, secrets, workflow settings and collaborators. The co-maintainer holds the write role today; the lead maintainer grants the admin and npm access when it is needed.
+If either maintainer is lost, the other can, within one week, triage and close issues and merge pull requests. Publishing a release needs GitHub write access to push the tag and npm access to approve the staged version; GitHub admin is only for changing rulesets, secrets, workflow settings and collaborators. Both maintainers already hold every access in the table below, so neither depends on the other to grant it.
 
 | Access                                  | Needed for                                                  | Lead maintainer | Co-maintainer                                                             |
 | --------------------------------------- | ----------------------------------------------------------- | --------------- | ------------------------------------------------------------------------- |
-| GitHub write on `loadwise-dev/loadwise` | Triage issues, merge pull requests, push a `vX.Y.Z` tag     | Yes (owner)     | Yes, write role (checked with the GitHub API on 2026-12-05)               |
-| GitHub admin                            | Edit rulesets, secrets, workflow settings and collaborators | Yes (owner)     | Granted by the lead maintainer when needed                                |
-| npm maintainer of `loadwise`, with 2FA  | Approve a staged release on npmjs.com so it goes live       | Yes             | Granted by the lead maintainer when needed                                |
+| GitHub write on `loadwise-dev/loadwise` | Triage issues, merge pull requests, push a `vX.Y.Z` tag     | Yes (owner)     | Yes, as an owner of the `loadwise-dev` organization (accepted 2026-12-07) |
+| GitHub admin                            | Edit rulesets, secrets, workflow settings and collaborators | Yes (owner)     | Yes, as an owner of the `loadwise-dev` organization (accepted 2026-12-07) |
+| npm maintainer of `loadwise`, with 2FA  | Approve a staged release on npmjs.com so it goes live       | Yes             | Yes, npm user `hafez` (checked on npmjs.com on 2026-12-06)                |
 | `SENTRY_AUTH_TOKEN` repository secret   | The optional Sentry release step only                       | Yes             | Not needed; a failed Sentry step does not block npm or GitHub publication |
 
 No private signing key exists to hand over. npm publishing uses Trusted Publishing through the workflow's GitHub OIDC identity (`id-token: write`, `npm stage publish --provenance`), so no npm token is stored. The editor packages are signed with Sigstore build provenance (`actions/attest-build-provenance`) through the same OIDC identity. Any maintainer who can push a release tag and approve the npm stage can therefore produce a fully signed release.
