@@ -405,6 +405,16 @@
       "expect": ["detection-sec-auth/sessions.ts:11", "detection-sec-auth/sessions.ts:29"],
       "clean": ["detection-sec-auth/sessions.ts:17", "detection-sec-auth/sessions.ts:24"]
     },
+    "list-query-overfetch": {
+      "expect": [
+        "detection-backend-sequelize-mongoose/articles.ts:19",
+        "detection-backend-sequelize-mongoose/uploads.ts:9"
+      ],
+      "clean": [
+        "detection-backend-sequelize-mongoose/articles.ts:23",
+        "detection-backend-sequelize-mongoose/uploads.ts:13"
+      ]
+    },
     "long-parameter-list": {
       "expect": ["detection-maint-quality/src/admin/users.ts:45", "detection-maint-quality/src/admin/users.ts:6"],
       "clean": ["detection-maint-quality/src/admin/users.ts:19", "detection-maint-quality/src/admin/users.ts:40"]
