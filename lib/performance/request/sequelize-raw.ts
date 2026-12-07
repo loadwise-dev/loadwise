@@ -40,7 +40,7 @@ const SHAPE_OPTIONS = ['raw', 'plain', 'include'];
 const MAX_OPTIONS_DEPTH = 8;
 // Getters, virtual attributes and a custom toJSON exist only on model instances, and a default scope
 // can add includes that raw rows would flatten, so raw rows would change the output.
-const INSTANCE_OUTPUT_NAMES = new Set(['VIRTUAL', 'toJSON', 'getterMethods', 'defaultScope']);
+const INSTANCE_OUTPUT_NAMES = new Set(['VIRTUAL', 'toJSON', 'getterMethods', 'defaultScope', 'DefaultScope']);
 const GETTER_OPTION = 'get';
 const MODEL_BASE = 'Model';
 const SEQUELIZE_TYPESCRIPT = 'sequelize-typescript';
@@ -94,6 +94,16 @@ function lacksShapeOptions(expression: Expression | undefined, checker: CheckerA
 
 function isGetterDefinition(node: Node): boolean {
   if (ts.isGetAccessorDeclaration(node)) return ts.isClassLike(node.parent);
+  // `attribute.get = getter` adds a getter to an attribute definition after it is declared.
+  if (ts.isPropertyAccessExpression(node)) {
+    const assignment = node.parent;
+    return (
+      node.name.text === GETTER_OPTION &&
+      ts.isBinaryExpression(assignment) &&
+      assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      assignment.left === node
+    );
+  }
   if (!ts.isMethodDeclaration(node) && !ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node)) {
     return false;
   }
@@ -126,23 +136,38 @@ function inspectableObject(expression: Expression, checker: CheckerAdapter): Obj
   return value;
 }
 
-// An attribute named through an identifier must resolve to a const in the project, so the scan can
-// read it; a parameter or other unknown binding could carry a getter from a caller.
+// An attribute definition the scan can read: a Sequelize data type (`DataTypes.STRING(50)`), an object
+// literal without spreads, or a const holding one of those. A parameter, another binding or a call to
+// a project helper could carry a getter the scan cannot see.
+function isReadableAttributeValue(expression: Expression, checker: CheckerAdapter, depth = 0): boolean {
+  const value = unwrapExpression(expression);
+  if (ts.isObjectLiteralExpression(value)) return !value.properties.some(ts.isSpreadAssignment);
+  if (ts.isCallExpression(value)) return isSequelizeRooted(value.expression, checker);
+  if (!ts.isIdentifier(value)) return true;
+  const declarations = symbolDeclarations(value, checker);
+  const [declaration] = declarations;
+  return (
+    depth < MAX_OPTIONS_DEPTH &&
+    declarations.length === 1 &&
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer !== undefined &&
+    (declaration.parent.flags & ts.NodeFlags.Const) !== 0 &&
+    isReadableAttributeValue(declaration.initializer, checker, depth + 1)
+  );
+}
+
+// `DataTypes.STRING` or `Sequelize.DataTypes.STRING`: the chain starts at a Sequelize import.
+function isSequelizeRooted(expression: Expression, checker: CheckerAdapter): boolean {
+  let root = unwrapExpression(expression);
+  while (ts.isPropertyAccessExpression(root) || ts.isCallExpression(root)) root = unwrapExpression(root.expression);
+  const imported = importedBinding(root, checker);
+  return imported !== undefined && SEQUELIZE_PACKAGES.includes(imported.module);
+}
+
 function hasReadableAttributes(attributes: ObjectLiteralExpression, checker: CheckerAdapter): boolean {
   return attributes.properties.every((property) => {
-    const value = ts.isShorthandPropertyAssignment(property)
-      ? property.name
-      : ts.isPropertyAssignment(property)
-        ? unwrapExpression(property.initializer)
-        : undefined;
-    if (!value || !ts.isIdentifier(value)) return true;
-    const declarations = symbolDeclarations(value, checker);
-    return (
-      declarations.length === 1 &&
-      ts.isVariableDeclaration(declarations[0]) &&
-      declarations[0].initializer !== undefined &&
-      (declarations[0].parent.flags & ts.NodeFlags.Const) !== 0
-    );
+    if (ts.isShorthandPropertyAssignment(property)) return isReadableAttributeValue(property.name, checker);
+    return !ts.isPropertyAssignment(property) || isReadableAttributeValue(property.initializer, checker);
   });
 }
 

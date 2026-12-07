@@ -333,3 +333,39 @@ export async function audit(log: (value: unknown) => void) {
     [],
   );
 });
+
+test('sequelize-missing-raw stays quiet for default scopes and attribute definitions it cannot read', () => {
+  const handler = `import { User } from './user';
+export async function list(res: any) {
+  res.json(await User.findAll());
+}`;
+  const defaultScopeDecorator = `import { Model, Table, DefaultScope } from 'sequelize-typescript';
+import { Team } from './team';
+@DefaultScope(() => ({ include: [Team] }))
+@Table
+export class User extends Model {}`;
+  const helperAttribute = `import { Model } from 'sequelize';
+import { makeName } from './attributes';
+export class User extends Model {}
+User.init({ name: makeName() }, { modelName: 'user' });`;
+  const spreadAttribute = `import { Model, DataTypes } from 'sequelize';
+import { base } from './attributes';
+export class User extends Model {}
+User.init({ name: { ...base, type: DataTypes.STRING } }, { modelName: 'user' });`;
+  const mutatedAttribute = `import { Model, DataTypes } from 'sequelize';
+const name: any = { type: DataTypes.STRING };
+name.get = () => 'display';
+export class User extends Model {}
+User.init({ name }, { modelName: 'user' });`;
+  const files = {
+    'team.ts': 'export class Team {}',
+    'attributes.ts': 'export const makeName = () => ({}); export const base = {};',
+  };
+  for (const model of [defaultScopeDecorator, helperAttribute, spreadAttribute, mutatedAttribute]) {
+    assert.deepEqual(rawWarnings(handler, { ...files, 'user.ts': model }), []);
+  }
+  const sizedType = `import { Model, DataTypes } from 'sequelize';
+export class User extends Model {}
+User.init({ name: DataTypes.STRING(50) }, { modelName: 'user' });`;
+  assert.deepEqual(rawWarnings(handler, { 'user.ts': sizedType }), [3]);
+});
