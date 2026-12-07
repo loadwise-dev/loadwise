@@ -2,11 +2,12 @@
 // commands, Google Cloud Storage makePublic, ACL and IAM grants, Azure Blob container access and
 // MinIO bucket policies and ACL metadata. Every call needs import or type evidence of its library.
 import { ts } from '../../performance/engine/compiler.js';
+import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { declaredTypeImport, importedFrom, stripExpression } from '../bindings.js';
 import { initializerOf } from '../injection/shared.js';
-import { findProperty, isFalse, isFullyLiteral, nameText, objectLiteralOf, unwrap } from './literals.js';
+import { isFalse, isFullyLiteral, nameText, objectLiteralOf, unwrap } from './literals.js';
 import { publicAssetsPattern, publicAssetsReason, publicS3Acls, readWriteAcls } from './storage-acl.js';
-import type { CallExpression, Expression, NewExpression, Node, ObjectLiteralExpression } from 'typescript';
+import type { CallExpression, Expression, Identifier, NewExpression, Node, ObjectLiteralExpression } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
 
 const ruleId = 'storage-object-public-acl';
@@ -47,6 +48,16 @@ const minioUploads = new Set(['putObject', 'fPutObject']);
 const gcsMethods = new Set(['makePublic', 'add', 'setPolicy', ...gcsEveryoneAdders]);
 const azureMethods = new Set(['create', 'createIfNotExists', 'createContainer', 'setAccessPolicy']);
 const minioMethods = new Set(['setBucketPolicy', ...minioUploads]);
+// Calls that only read the options or policy object passed to them.
+const valueReaders = new Set([
+  'stringify',
+  ...s3AclCalls,
+  ...s3PolicyCalls,
+  ...s3AccessBlockCalls,
+  ...gcsMethods,
+  ...azureMethods,
+  ...minioMethods,
+]);
 const locationProperties = new Set(['Bucket', 'Key', 'bucket', 'key', 'destination']);
 
 type Access = 'read' | 'write';
@@ -125,15 +136,96 @@ function report(node: Node, call: Call, access: Access, context: SecurityRuleCon
   context.report(node, ruleId, message, looksPublic ? publicAssetsReason : undefined);
 }
 
+// Only a string literal: a member such as `settings.PublicRead` can hold any value.
 function literalText(expression: Expression | undefined) {
   const value = unwrap(expression);
-  if (!value) return;
-  if (ts.isStringLiteralLike(value)) return value.text;
-  return ts.isPropertyAccessExpression(value) ? value.name.text : undefined;
+  return value && ts.isStringLiteralLike(value) ? value.text : undefined;
+}
+
+// The property the SDK reads for `name`; undefined when a later spread or computed key may override
+// it.
+function optionProperty(literal: ObjectLiteralExpression, name: string) {
+  const property = effectiveProperty(literal, name);
+  if (property === 'unknown' || !property) return;
+  if (ts.isPropertyAssignment(property)) return { property, value: unwrap(property.initializer) };
+  if (ts.isShorthandPropertyAssignment(property)) return { property, value: property.name };
+}
+
+function constDeclaration(identifier: Identifier, context: SecurityRuleContext) {
+  const symbol = ts.isShorthandPropertyAssignment(identifier.parent)
+    ? context.checker.getShorthandAssignmentValueSymbol(identifier.parent)
+    : context.checker.getSymbolAtLocation(identifier);
+  const declaration = symbol?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return;
+  return declaration.parent.flags & ts.NodeFlags.Const ? declaration : undefined;
+}
+
+// True when a reference only hands the whole value on: inside literals that end up as an argument
+// of a reading call, or as the initializer of another unchanged `const`.
+function readsWhole(reference: Node, context: SecurityRuleContext, depth: number): boolean {
+  let node = reference;
+  for (;;) {
+    const parent = node.parent;
+    const wraps =
+      ts.isParenthesizedExpression(parent) ||
+      ts.isAsExpression(parent) ||
+      ts.isNonNullExpression(parent) ||
+      ts.isArrayLiteralExpression(parent) ||
+      ts.isObjectLiteralExpression(parent) ||
+      ts.isShorthandPropertyAssignment(parent) ||
+      ts.isSpreadElement(parent) ||
+      ts.isSpreadAssignment(parent) ||
+      (ts.isPropertyAssignment(parent) && parent.initializer === node);
+    if (!wraps) break;
+    node = parent;
+  }
+  const parent = node.parent;
+  if (ts.isCallExpression(parent) || ts.isNewExpression(parent)) {
+    const name = calledName(parent);
+    return (
+      (parent.arguments ?? []).some((argument) => argument === node) && name !== undefined && valueReaders.has(name)
+    );
+  }
+  return (
+    ts.isVariableDeclaration(parent) &&
+    parent.initializer === node &&
+    ts.isIdentifier(parent.name) &&
+    constantInitializer(parent.name, context, depth + 1) !== undefined
+  );
+}
+
+// The initializer of a `const` in this file that nothing can have changed: every other reference
+// only reads it whole. A field write, method call or other escape could make the initializer stale.
+function constantInitializer(identifier: Identifier, context: SecurityRuleContext, depth = 0): Expression | undefined {
+  const declaration = depth > maxDepth ? undefined : constDeclaration(identifier, context);
+  if (!declaration?.initializer || declaration.getSourceFile() !== context.sourceFile) return;
+  const name = declaration.name;
+  let changed = false;
+  const visit = (node: Node) => {
+    if (changed) return;
+    if (
+      ts.isIdentifier(node) &&
+      node !== name &&
+      node.text === name.getText() &&
+      constDeclaration(node, context) === declaration &&
+      !readsWhole(node, context, depth)
+    )
+      changed = true;
+    else ts.forEachChild(node, visit);
+  };
+  visit(context.sourceFile);
+  return changed ? undefined : unwrap(declaration.initializer);
+}
+
+// An options object literal, written in place or held by an unchanged `const`.
+function optionsLiteral(expression: Expression | undefined, context: SecurityRuleContext) {
+  let value = unwrap(expression);
+  if (value && ts.isIdentifier(value)) value = constantInitializer(value, context);
+  return value && ts.isObjectLiteralExpression(value) ? value : undefined;
 }
 
 function firstOptions(call: Call, context: SecurityRuleContext) {
-  return objectLiteralOf(call.arguments?.[0], context.checker);
+  return optionsLiteral(call.arguments?.[0], context);
 }
 
 // A literal value as plain data; `undefined` marks anything not stated literally, including
@@ -159,7 +251,7 @@ function staticValue(expression: Expression | undefined, context: SecurityRuleCo
   if (ts.isStringLiteralLike(value)) return value.text;
   if (value.kind === ts.SyntaxKind.TrueKeyword) return true;
   if (isFalse(value)) return false;
-  if (ts.isIdentifier(value)) return staticValue(initializerOf(value, context.checker), context, depth + 1);
+  if (ts.isIdentifier(value)) return staticValue(constantInitializer(value, context), context, depth + 1);
   if (ts.isArrayLiteralExpression(value))
     return value.elements.map((element) =>
       ts.isSpreadElement(element) ? undefined : staticValue(element, context, depth + 1),
@@ -178,7 +270,7 @@ function listOf(value: StaticValue): StaticValue[] {
 // The policy document a `Policy` value states: a JSON string, or `JSON.stringify` of a literal.
 function policyDocument(expression: Expression | undefined, context: SecurityRuleContext): StaticValue {
   let value = unwrap(expression);
-  if (value && ts.isIdentifier(value)) value = unwrap(initializerOf(value, context.checker));
+  if (value && ts.isIdentifier(value)) value = constantInitializer(value, context);
   if (!value) return;
   if (ts.isStringLiteralLike(value)) {
     try {
@@ -205,15 +297,39 @@ function grantsEveryone(principal: StaticValue) {
   return isRecord(principal) && listOf(principal.AWS).includes('*');
 }
 
-// The widest access an unconditional `Allow` to Principal `*` grants; a Condition can restrict it,
-// so such statements stay quiet.
+function matchesAction(pattern: StaticValue, action: string) {
+  if (typeof pattern !== 'string') return true;
+  const source = pattern
+    .replaceAll(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replaceAll('*', '.*')
+    .replaceAll('?', '.');
+  return new RegExp(`^${source}$`, 'i').test(action);
+}
+
+// An unconditional Deny that can reach anonymous callers overrides a matching Allow. Unknown
+// principals and actions count as matching, so the rule stays quiet when it cannot tell.
+function deniesEveryone(statement: { [key: string]: StaticValue }, action: string) {
+  if (statement.Effect !== 'Deny' || 'Condition' in statement) return false;
+  const reachesEveryone =
+    'NotPrincipal' in statement || statement.Principal === undefined || grantsEveryone(statement.Principal);
+  const coversAction =
+    'NotAction' in statement || listOf(statement.Action).some((pattern) => matchesAction(pattern, action));
+  return reachesEveryone && coversAction;
+}
+
+// The widest access an unconditional `Allow` to Principal `*` grants that no Deny takes back; a
+// Condition can restrict an Allow, so such statements stay quiet.
 function publicPolicyAccess(policy: StaticValue): Access | undefined {
   if (!isRecord(policy)) return;
+  const statements = listOf(policy.Statement);
+  if (!statements.every((statement) => isRecord(statement) && typeof statement.Effect === 'string')) return;
+  const records = statements.filter(isRecord);
   let widest: Access | undefined;
-  for (const statement of listOf(policy.Statement)) {
-    if (!isRecord(statement) || statement.Effect !== 'Allow' || 'Condition' in statement) continue;
+  for (const statement of records) {
+    if (statement.Effect !== 'Allow' || 'Condition' in statement) continue;
     if (!grantsEveryone(statement.Principal)) continue;
     for (const action of listOf(statement.Action)) {
+      if (typeof action !== 'string' || records.some((other) => deniesEveryone(other, action))) continue;
       const access = actionAccess(action);
       if (access === 'write') return access;
       widest = access ?? widest;
@@ -227,23 +343,20 @@ function checkS3(call: Call, name: string, context: SecurityRuleContext) {
   if (s3AccessBlockDeletes.has(name)) return report(call, call, 'read', context, accessBlockMessage);
   if (!options) return;
   if (s3AclCalls.has(name)) {
-    const acl = findProperty(options, 'ACL');
+    const acl = optionProperty(options, 'ACL');
     const value = literalText(acl?.value);
     if (!acl || value === undefined || !publicS3Acls.has(value)) return;
     return report(acl.property, call, readWriteAcls.has(value) ? 'write' : 'read', context);
   }
   if (s3PolicyCalls.has(name)) {
-    const policy = findProperty(options, 'Policy');
+    const policy = optionProperty(options, 'Policy');
     const access = policy && publicPolicyAccess(policyDocument(policy.value, context));
     if (policy && access) report(policy.property, call, access, context);
     return;
   }
-  const configuration = objectLiteralOf(
-    findProperty(options, 'PublicAccessBlockConfiguration')?.value,
-    context.checker,
-  );
+  const configuration = optionsLiteral(optionProperty(options, 'PublicAccessBlockConfiguration')?.value, context);
   if (!configuration || !isFullyLiteral(configuration)) return;
-  if (accessBlockFlags.every((flag) => isFalse(findProperty(configuration, flag)?.value)))
+  if (accessBlockFlags.every((flag) => isFalse(optionProperty(configuration, flag)?.value)))
     report(configuration, call, 'read', context, accessBlockMessage);
 }
 
@@ -264,10 +377,10 @@ function checkGcs(call: CallExpression, name: string, context: SecurityRuleConte
   const options = firstOptions(call, context);
   if (!options) return;
   if (name === 'add' && receiverName === 'acl') {
-    const entity = findProperty(options, 'entity');
+    const entity = optionProperty(options, 'entity');
     const value = literalText(entity?.value);
     if (entity && value !== undefined && gcsEveryone.has(value))
-      report(entity.property, call, gcsRoleAccess(literalText(findProperty(options, 'role')?.value)), context);
+      report(entity.property, call, gcsRoleAccess(literalText(optionProperty(options, 'role')?.value)), context);
     return;
   }
   if (name !== 'setPolicy' || receiverName !== 'iam') return;
@@ -292,8 +405,8 @@ function checkAzure(call: CallExpression, name: string, context: SecurityRuleCon
     return;
   }
   const optionsIndex = name === 'createContainer' ? 1 : 0;
-  const options = objectLiteralOf(call.arguments[optionsIndex], context.checker);
-  const access = options && findProperty(options, 'access');
+  const options = optionsLiteral(call.arguments[optionsIndex], context);
+  const access = options && optionProperty(options, 'access');
   const value = literalText(access?.value);
   if (access && value !== undefined && azurePublicAccess.has(value))
     report(access.property, call, value === 'blob' ? 'read' : 'write', context);
@@ -307,13 +420,14 @@ function checkMinio(call: CallExpression, name: string, context: SecurityRuleCon
   }
   if (!minioUploads.has(name)) return;
   for (const argument of call.arguments) {
-    const metadata = objectLiteralOf(argument, context.checker);
-    const acl = metadata?.properties.find(
-      (property) => property.name && nameText(property.name)?.toLowerCase() === 'x-amz-acl',
-    );
-    const value = acl && ts.isPropertyAssignment(acl) ? literalText(acl.initializer) : undefined;
+    const metadata = optionsLiteral(argument, context);
+    const key = metadata?.properties
+      .map((property) => property.name && nameText(property.name))
+      .find((name) => name?.toLowerCase() === 'x-amz-acl');
+    const acl = metadata && key !== undefined ? optionProperty(metadata, key) : undefined;
+    const value = literalText(acl?.value);
     if (acl && value !== undefined && publicS3Acls.has(value))
-      return report(acl, call, readWriteAcls.has(value) ? 'write' : 'read', context);
+      return report(acl.property, call, readWriteAcls.has(value) ? 'write' : 'read', context);
   }
 }
 

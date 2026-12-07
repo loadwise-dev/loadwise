@@ -176,3 +176,40 @@ test('MinIO private policies and metadata are quiet', () => {
   ].join('\n');
   assert.equal(count(source), 0);
 });
+
+test('member ACLs, later overrides, mutated policies and matching Denys are quiet', () => {
+  const source = [
+    s3Header,
+    gcsHeader,
+    azureHeader,
+    minioHeader,
+    'declare const overrides: object;',
+    "const settings = { PublicRead: 'private' } as const;",
+    "s3.send(new PutBucketAclCommand({ Bucket: 'b', ACL: settings.PublicRead }));",
+    "s3.send(new PutBucketAclCommand({ Bucket: 'b', ACL: 'public-read', ...overrides }));",
+    "container.create({ access: 'container', ...overrides });",
+    "minio.putObject('b', 'k', 'data', 4, { 'x-amz-acl': 'public-read', ...overrides });",
+    "const binding = { role: 'roles/storage.objectViewer', members: ['allUsers'] };",
+    'const policy = { bindings: [binding] };',
+    "binding.members = ['user:a@example.com'];",
+    'bucket.iam.setPolicy(policy);',
+    "const statements = [{ Effect: 'Allow', Principal: '*', Action: 's3:GetObject' }, { Effect: 'Deny', Principal: '*', Action: 's3:*' }];",
+    "s3.send(new PutBucketPolicyCommand({ Bucket: 'b', Policy: JSON.stringify({ Statement: statements }) }));",
+  ].join('\n');
+  assert.equal(count(source), 0);
+});
+
+test('unchanged policies, earlier spreads and conditional Denys still report', () => {
+  const source = [
+    s3Header,
+    gcsHeader,
+    'declare const defaults: object;',
+    "const binding = { role: 'roles/storage.objectViewer', members: ['allUsers'] };",
+    'bucket.iam.setPolicy({ bindings: [binding] });',
+    "s3.send(new PutBucketAclCommand({ ...defaults, Bucket: 'b', ACL: 'public-read' }));",
+    "const transportOnly = { Effect: 'Deny', Principal: '*', Action: 's3:*', Condition: { Bool: { 'aws:SecureTransport': 'false' } } };",
+    "s3.send(new PutBucketPolicyCommand({ Bucket: 'b', Policy: JSON.stringify({ Statement: [{ Effect: 'Allow', Principal: '*', Action: 's3:GetObject' }, transportOnly] }) }));",
+    "s3.send(new PutBucketPolicyCommand({ Bucket: 'b', Policy: JSON.stringify({ Statement: [{ Effect: 'Allow', Principal: '*', Action: 's3:GetObject' }, { Effect: 'Deny', Principal: '*', Action: 's3:PutObject' }] }) }));",
+  ].join('\n');
+  assert.equal(defaultCount(source), 4);
+});
