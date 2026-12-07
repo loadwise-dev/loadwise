@@ -102,9 +102,11 @@ const descriptionByRule = {
   'knex-raw-dynamic-text': 'A dynamic SQL fragment reaches Knex without parameter binding.',
   'kubernetes-privileged-container': 'A Kubernetes workload explicitly requests a privileged container.',
   'kysely-scope-unverified': 'A Kysely read lacks the row scope required by the declared policy.',
+  'kysely-sql-raw-dynamic': 'A dynamic value reaches a Kysely `sql` helper that does not bind it.',
   'ldap-filter-injection':
     'Request data reaches an LDAP search filter without RFC 4515 filter escaping or a filter builder.',
   'mass-assignment': 'An unfiltered request body reaches a persistence operation.',
+  'mikro-orm-dynamic-query-text': 'Dynamic SQL text reaches MikroORM without parameter binding.',
   'mysql-dynamic-query-text': 'Dynamic SQL text reaches a MySQL client without parameter binding.',
   'mysql-object-placeholder-injection': 'Request data that can be an object is bound to a MySQL `?` placeholder.',
   'nest-validation-without-whitelist': 'A NestJS ValidationPipe permits properties outside the validated DTO.',
@@ -155,6 +157,7 @@ const descriptionByRule = {
   'sequelize-dynamic-query-text': 'Dynamic SQL text reaches Sequelize without parameter binding.',
   'server-action-missing-auth':
     'An exported Next.js Server Action performs work without verifying authentication or session state.',
+  'sqlite-dynamic-query-text': 'Dynamic SQL text reaches a SQLite client without parameter binding.',
   'ssrf-redirect-bypass':
     'An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.',
   'ssrf-request-url': 'Request data controls the destination of a server-side network request.',

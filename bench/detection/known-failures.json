@@ -424,6 +424,14 @@
         "detection-sec-auth/strategies.ts:13"
       ]
     },
+    "knex-raw-dynamic-text": {
+      "expect": ["detection-sec-sql-libraries/routes.ts:48"],
+      "clean": ["detection-sec-sql-libraries/routes.ts:52"]
+    },
+    "kysely-sql-raw-dynamic": {
+      "expect": ["detection-sec-sql-libraries/routes.ts:32"],
+      "clean": ["detection-sec-sql-libraries/routes.ts:36"]
+    },
     "list-query-overfetch": {
       "expect": [
         "detection-backend-sequelize-mongoose/articles.ts:19",
@@ -437,6 +445,10 @@
     "long-parameter-list": {
       "expect": ["detection-maint-quality/src/admin/users.ts:45", "detection-maint-quality/src/admin/users.ts:6"],
       "clean": ["detection-maint-quality/src/admin/users.ts:19", "detection-maint-quality/src/admin/users.ts:40"]
+    },
+    "mikro-orm-dynamic-query-text": {
+      "expect": ["detection-sec-sql-libraries/routes.ts:40"],
+      "clean": ["detection-sec-sql-libraries/routes.ts:44"]
     },
     "mysql-dynamic-query-text": {
       "expect": ["detection-sec-injection/db.ts:12", "detection-sec-injection/db.ts:28"],
@@ -555,8 +567,12 @@
       ]
     },
     "pg-dynamic-query-text": {
-      "expect": ["detection-sec-injection/db.ts:38"],
-      "clean": ["detection-sec-injection/db.ts:43", "detection-sec-injection/db.ts:48"]
+      "expect": ["detection-sec-injection/db.ts:38", "detection-sec-sql-libraries/routes.ts:16"],
+      "clean": [
+        "detection-sec-injection/db.ts:43",
+        "detection-sec-injection/db.ts:48",
+        "detection-sec-sql-libraries/routes.ts:20"
+      ]
     },
     "pg-query-in-loop": {
       "expect": [
@@ -691,6 +707,10 @@
     "sequential-http-in-loop": {
       "expect": ["detection-backend-http/catalog.ts:14"],
       "clean": ["detection-backend-http/catalog.ts:24", "detection-backend-http/catalog.ts:34"]
+    },
+    "sqlite-dynamic-query-text": {
+      "expect": ["detection-sec-sql-libraries/routes.ts:24"],
+      "clean": ["detection-sec-sql-libraries/routes.ts:28"]
     },
     "ssrf-request-url": {
       "expect": ["detection-sec-requests/files.ts:31", "detection-sec-requests/files.ts:37"],

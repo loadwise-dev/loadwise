@@ -83,8 +83,10 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`knex-raw-dynamic-text`](/rules/security/knex-raw-dynamic-text) (critical): A dynamic SQL fragment reaches Knex without parameter binding.
 - [`kubernetes-privileged-container`](/rules/security/kubernetes-privileged-container) (high): A Kubernetes workload explicitly requests a privileged container.
 - [`kysely-scope-unverified`](/rules/security/kysely-scope-unverified) (high): A Kysely read lacks the row scope required by the declared policy.
+- [`kysely-sql-raw-dynamic`](/rules/security/kysely-sql-raw-dynamic) (critical): A dynamic value reaches a Kysely `sql` helper that does not bind it.
 - [`ldap-filter-injection`](/rules/security/ldap-filter-injection) (high): Request data reaches an LDAP search filter without RFC 4515 filter escaping or a filter builder.
 - [`mass-assignment`](/rules/security/mass-assignment) (high): An unfiltered request body reaches a persistence operation.
+- [`mikro-orm-dynamic-query-text`](/rules/security/mikro-orm-dynamic-query-text) (critical): Dynamic SQL text reaches MikroORM without parameter binding.
 - [`mysql-dynamic-query-text`](/rules/security/mysql-dynamic-query-text) (critical): Dynamic SQL text reaches a MySQL client without parameter binding.
 - [`mysql-object-placeholder-injection`](/rules/security/mysql-object-placeholder-injection) (high): Request data that can be an object is bound to a MySQL `?` placeholder.
 - [`nest-validation-without-whitelist`](/rules/security/nest-validation-without-whitelist) (medium): A NestJS ValidationPipe permits properties outside the validated DTO.
@@ -114,6 +116,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`secret-in-url-query`](/rules/security/secret-in-url-query) (medium): A password, token or API key is passed in a URL query string.
 - [`sequelize-dynamic-query-text`](/rules/security/sequelize-dynamic-query-text) (critical): Dynamic SQL text reaches Sequelize without parameter binding.
 - [`server-action-missing-auth`](/rules/security/server-action-missing-auth) (high): An exported Next.js Server Action performs work without verifying authentication or session state.
+- [`sqlite-dynamic-query-text`](/rules/security/sqlite-dynamic-query-text) (critical): Dynamic SQL text reaches a SQLite client without parameter binding.
 - [`ssrf-redirect-bypass`](/rules/security/ssrf-redirect-bypass) (high): An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.
 - [`ssrf-request-url`](/rules/security/ssrf-request-url) (high): Request data controls the destination of a server-side network request.
 - [`storage-object-public-acl`](/rules/security/storage-object-public-acl) (high): A storage upload makes the object publicly readable.
