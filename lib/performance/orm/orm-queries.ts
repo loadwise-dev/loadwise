@@ -18,6 +18,8 @@ import {
   isArrayType,
   libraryLoopOperation,
   libraryMethodNames,
+  mongooseReadHasKeys,
+  sequelizeWhereHasKeys,
   taggedLoopQuery,
 } from './loop-library-operations.js';
 import { passesInBatch } from './typeorm-batch-filter.js';
@@ -326,7 +328,7 @@ const documentInsertAdvice = oneStatement('`insertMany(docs)`, or `bulkWrite(ope
 const writeAdvice: Record<string, string> = {
   Knex: 'Review a set-based write only if it preserves per-row values, filters, update order and transaction.',
   Sequelize: oneStatement(
-    '`bulkCreate(rows)`, or `update(values, { where: { id: ids } })` when every row gets the same change',
+    '`bulkCreate(rows, { individualHooks: true })` when per-row create hooks must still run, or `update(values, { where: { id: ids } })` when every row gets the same change',
   ),
   'Mongoose Model': oneStatement(
     '`bulkWrite(operations)` built from the per-item updates or deletes, or `updateMany({ _id: { $in: ids } }, change)` / `deleteMany({ _id: { $in: ids } })` when every document gets the same change',
@@ -467,6 +469,7 @@ function classifyMongoose(call: CallExpression, shape: QueryShape, context: Perf
   if (!executes && (mongoReads.has(name) || (owner === 'Mongoose Query' && mongoModifiers.has(name)))) {
     executes = consumesLazyQuery(call, context.checker);
   }
+  if (executes) executes = !mongooseReadHasKeys(call, context.checker);
   const countable = length && propertyAccess && countsModelFind(call, propertyAccess, owner, context.checker);
   return { owner, executes, countMethod: countable ? 'Model.countDocuments()' : undefined, write: false };
 }
@@ -501,7 +504,11 @@ function classifyExecution(call: CallExpression, shape: QueryShape, context: Per
     return { ...none, executes: !readsKeyList(call, owner, context.checker) };
   if (owner === 'Sequelize' && sequelizeReads.has(name)) {
     const countable = length && name === 'findAll' && isWhereOnlyOptions(call);
-    return { ...none, executes: true, countMethod: countable ? 'Model.count()' : undefined };
+    return {
+      ...none,
+      executes: !sequelizeWhereHasKeys(call, context.checker),
+      countMethod: countable ? 'Model.count()' : undefined,
+    };
   }
   if (owner === 'Mongoose Model' || owner === 'Mongoose Query') return classifyMongoose(call, shape, context);
   return none;

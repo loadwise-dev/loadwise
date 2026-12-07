@@ -8,6 +8,7 @@ const packages = {
     static create(values: object): Promise<Model>;
     static update(values: object, options: object): Promise<[number]>;
     static destroy(options: object): Promise<number>;
+    static findAll(options: object): Promise<Model[]>;
     save(): Promise<this>;
   }`,
   'node_modules/mongoose/index.d.ts': `export class Query<T> implements PromiseLike<T> {
@@ -19,6 +20,8 @@ const packages = {
     create(doc: object): Promise<T>;
     updateOne(filter: object, update: object): Query<object>;
     updateMany(filter: object, update: object): Query<object>;
+    find(filter: object): Query<object[]>;
+    countDocuments(filter: object): Query<number>;
   }`,
   'node_modules/@mikro-orm/core/index.d.ts': `export class EntityManager {
     nativeUpdate(entity: string, where: object, data: object): Promise<number>;
@@ -54,6 +57,7 @@ const packages = {
     find(filter: object): FindCursor<T>;
     updateMany(filter: object, update: object): Promise<object>;
     insertOne(doc: object): Promise<object>;
+    countDocuments(filter: object): Promise<number>;
   }`,
   'node_modules/postgres/index.d.ts': `export interface Sql {
     (template: TemplateStringsArray, ...parameters: unknown[]): Promise<object[]>;
@@ -95,8 +99,13 @@ test('Sequelize writes in a loop are reported unless the where clause already na
   const [created, saved] = assertLoopLines(`  for (const row of rows) await User.create(row); // loop
   for (const user of people) await user.save(); // loop
   for (const chunk of chunks) await User.update({ seen: true }, { where: { id: chunk } });
-  for (const chunk of chunks) await User.destroy({ where: { id: chunk } });`);
-  assert.match(created.message, /^Sequelize\.create\(\) runs one write per item.*`bulkCreate\(rows\)`/);
+  for (const chunk of chunks) await User.destroy({ where: { id: chunk } });
+  for (const id of ids) await User.findAll({ where: { ownerId: id } }); // loop
+  for (const chunk of chunks) await User.findAll({ where: { id: chunk } });`);
+  assert.match(
+    created.message,
+    /^Sequelize\.create\(\) runs one write per item.*`bulkCreate\(rows, \{ individualHooks: true \}\)`/,
+  );
   assert.match(saved.message, /^Sequelize\.save\(\) runs one write per item/);
 });
 
@@ -105,7 +114,10 @@ test('Mongoose writes in a loop are reported, with save middleware left to revie
     assertLoopLines(`  for (const row of rows) await users.updateOne({ _id: row.id }, { seen: true }); // loop
   for (const document of documents) await document.save(); // loop
   for (const row of rows) users.updateOne({ _id: row.id }, { seen: true });
-  for (const chunk of chunks) await users.updateMany({ _id: { $in: chunk } }, { seen: true });`);
+  for (const chunk of chunks) await users.updateMany({ _id: { $in: chunk } }, { seen: true });
+  for (const id of ids) await users.find({ owner: id }); // loop
+  for (const chunk of chunks) await users.find({ _id: { $in: chunk } });
+  for (const chunk of chunks) await users.countDocuments({ _id: { $in: chunk } }).exec();`);
   assert.match(updated.message, /^Mongoose Model\.updateOne\(\) runs one write per item.*`bulkWrite\(operations\)`/);
   assert.doesNotMatch(updated.message, /insertMany/);
   assert.equal(updated.contextualReason, undefined);
@@ -164,6 +176,7 @@ test('MongoDB driver reads and writes per item are reported, $in filters are not
   for (const chunk of chunks) await collection.find({ _id: { $in: chunk } }).toArray();
   for (const chunk of chunks) await collection.find({ _id: { $in: chunk } }).sort({ _id: 1 }).toArray();
   for (const chunk of chunks) await collection.updateMany({ _id: { $in: chunk } }, { $set: { seen: true } });
+  for (const chunk of chunks) await collection.countDocuments({ _id: { $in: chunk } });
   for (const id of ids) collection.find({ owner: id });`);
 });
 
@@ -175,7 +188,8 @@ test('awaited postgres.js tagged templates per item are reported, list parameter
   for (const chunk of chunks) await sql\`insert into users \${sql(chunk.map((id) => ({ id })))}\`;
   for (const id of ids) void sql\`select * from users where id = \${id}\`;
   for (const id of ids) await sql\`begin\`;
-  for (const id of ids) await sql\`with target as (select \${id} as id) update users set seen = true from target\`; // loop`);
+  for (const id of ids) await sql\`with target as (select \${id} as id) update users set seen = true from target\`; // loop
+  for (const row of rows) await sql\`insert into posts (tags) values (\${ids})\`; // loop`);
   assert.match(read.message, /^This postgres\.js query can run one database operation per item/);
   assert.match(written.message, /^This postgres\.js query runs one write per item/);
   assert.match(cte.message, /^This postgres\.js query runs one write per item/);

@@ -35,6 +35,7 @@ const mongooseQueryWrites = new Set([
   'findOneAndReplace',
 ]);
 const mongooseSaves = new Set(['create', 'save']);
+const mongooseListReads = new Set(['find', 'countDocuments', 'distinct']);
 const mikroOrmWrites = new Set([
   'insert',
   'nativeInsert',
@@ -127,6 +128,8 @@ const nonBatchableSql =
 // mysql2 `query()` expands an array bound to `IN (?)` into a list and nested arrays bound to
 // `VALUES ?` into rows, so one statement already covers many items; prepared `execute()` does not.
 const mysqlListPlaceholder = /\bin\s*\(\s*\?\s*\)|\bvalues\s*\?/i;
+// The SQL right before an interpolated array that makes it a key list.
+const listOperand = /\b(?:any|all)\s*\(\s*$/i;
 const SAVE_MIDDLEWARE_REASON =
   'Mongoose `create()` and `save()` run save middleware, validation and defaults for each document; `insertMany()` and `bulkWrite()` skip save middleware, so check the hooks before batching.';
 
@@ -217,13 +220,25 @@ function iteratesCollection(node: Node, checker: CheckerAdapter) {
   return !!owner && iteratedCollection(owner) !== undefined;
 }
 
-function sequelizeWrite(call: CallExpression, name: string, checker: CheckerAdapter): LibraryOperation | undefined {
-  if (!sequelizeWrites.has(name)) return;
-  const batched = call.arguments.some((argument) => {
+// A Sequelize `where` that already holds a list of keys (an array value or `[Op.in]`) covers a chunk.
+function sequelizeWhereHasKeys(call: CallExpression, checker: CheckerAdapter): boolean {
+  return call.arguments.some((argument) => {
     const where = propertyValue(argument, 'where');
     return !!where && hasKeyList(where, true, checker);
   });
-  return { executes: !batched, write: true };
+}
+
+// A Mongoose `find`, `countDocuments` or `distinct` whose filter already names a `$in` list, even
+// behind modifiers such as `lean()` or `exec()`.
+function mongooseReadHasKeys(call: CallExpression, checker: CheckerAdapter): boolean {
+  const read = chainCalls(call).find((step) => mongooseListReads.has(stepName(step) ?? ''));
+  const filter = read && (stepName(read) === 'distinct' ? read.arguments[1] : read.arguments[0]);
+  return !!filter && hasKeyList(filter, false, checker);
+}
+
+function sequelizeWrite(call: CallExpression, name: string, checker: CheckerAdapter): LibraryOperation | undefined {
+  if (!sequelizeWrites.has(name)) return;
+  return { executes: !sequelizeWhereHasKeys(call, checker), write: true };
 }
 
 function mongooseWrite(
@@ -302,7 +317,8 @@ function mongoDriverOperation(
   const cursorFind = chainCalls(call).find((step) => step !== call && stepName(step) === 'find');
   const filter =
     name === 'toArray' ? cursorFind?.arguments[0] : name === 'distinct' ? call.arguments[1] : call.arguments[0];
-  const batched = (name === 'toArray' || name === 'distinct' || name.endsWith('Many')) && !!filter;
+  const batched =
+    (name === 'toArray' || name === 'distinct' || name === 'countDocuments' || name.endsWith('Many')) && !!filter;
   return { executes: !(batched && hasKeyList(filter, false, checker)), write };
 }
 
@@ -361,15 +377,27 @@ function taggedLoopQuery(node: TaggedTemplateExpression, context: PerformanceRul
     ? template.text
     : [template.head.text, ...template.templateSpans.map((span) => span.literal.text)].join(' ');
   if (nonBatchableSql.test(text)) return;
-  // `= any(${ids})` and `${sql(rows)}` already send every item in one statement.
+  // `= any(${ids})`, `in ${sql(ids)}` and `${sql(rows)}` already send every item in one statement; an
+  // array for an array column, such as `values (${row.tags})`, does not.
   const spans = ts.isTemplateExpression(template) ? template.templateSpans : [];
-  const batched = spans.some(({ expression }) => {
+  const head = ts.isTemplateExpression(template) ? template.head.text : '';
+  const batched = spans.some(({ expression }, index) => {
     const value = ts.skipOuterExpressions(expression);
     const helperArgument = ts.isCallExpression(value) ? value.arguments[0] : undefined;
-    return isArrayType(value, context.checker) || (!!helperArgument && isArrayType(helperArgument, context.checker));
+    if (helperArgument) return isArrayType(helperArgument, context.checker);
+    const before = index === 0 ? head : spans[index - 1].literal.text;
+    return listOperand.test(before) && isArrayType(value, context.checker);
   });
   if (batched) return;
   return { owner, write: writeSql.test(text) };
 }
 
-export { hasKeyList, isArrayType, libraryLoopOperation, libraryMethodNames, taggedLoopQuery };
+export {
+  hasKeyList,
+  isArrayType,
+  libraryLoopOperation,
+  libraryMethodNames,
+  mongooseReadHasKeys,
+  sequelizeWhereHasKeys,
+  taggedLoopQuery,
+};
