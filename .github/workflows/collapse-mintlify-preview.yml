@@ -1,0 +1,29 @@
+name: Collapse Mintlify preview comment
+
+# Mintlify posts a preview-deployment comment on every pull request that touches the docs, and its dashboard has no
+# switch for the comment alone. This collapses it (marked outdated) so the preview link stays one click away without
+# taking space in the conversation. It reads only the comment's node ID from the event and runs no repository code.
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  collapse:
+    if: >-
+      github.event.issue.pull_request &&
+      github.event.comment.user.login == 'mintlify[bot]' &&
+      contains(github.event.comment.body, 'mintlify-preview-comment')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Mark the preview comment outdated
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENT_NODE_ID: ${{ github.event.comment.node_id }}
+        run: |
+          gh api graphql \
+            -f query='mutation($subjectId: ID!) { minimizeComment(input: { subjectId: $subjectId, classifier: OUTDATED }) { clientMutationId } }' \
+            -f subjectId="$COMMENT_NODE_ID"
