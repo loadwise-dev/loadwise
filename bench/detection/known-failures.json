@@ -198,6 +198,10 @@
         "detection-rel-async/routes.ts:46"
       ]
     },
+    "auth-route-without-rate-limit": {
+      "expect": ["detection-sec-rate-limit/app/api/auth/login/route.ts:9"],
+      "clean": ["detection-sec-rate-limit/app/api/auth/signup/route.ts:10"]
+    },
     "command-injection": {
       "expect": ["detection-sec-injection/routes.ts:55", "detection-sec-injection/routes.ts:64"],
       "clean": [
@@ -440,6 +444,25 @@
       "clean": [
         "detection-backend-sequelize-mongoose/articles.ts:23",
         "detection-backend-sequelize-mongoose/uploads.ts:13"
+      ]
+    },
+    "llm-call-without-max-tokens": {
+      "expect": [
+        "detection-backend-llm/assistant.ts:17",
+        "detection-backend-llm/assistant.ts:25",
+        "detection-backend-llm/assistant.ts:38",
+        "detection-backend-llm/assistant.ts:46",
+        "detection-backend-llm/assistant.ts:54",
+        "detection-backend-llm/assistant.ts:61"
+      ],
+      "clean": [
+        "detection-backend-llm/assistant.ts:21",
+        "detection-backend-llm/assistant.ts:29",
+        "detection-backend-llm/assistant.ts:34",
+        "detection-backend-llm/assistant.ts:42",
+        "detection-backend-llm/assistant.ts:50",
+        "detection-backend-llm/assistant.ts:58",
+        "detection-backend-llm/assistant.ts:62"
       ]
     },
     "long-parameter-list": {
