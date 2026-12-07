@@ -198,6 +198,10 @@
         "detection-rel-async/routes.ts:46"
       ]
     },
+    "auth-route-without-rate-limit": {
+      "expect": ["detection-sec-rate-limit/app/api/auth/login/route.ts:9"],
+      "clean": ["detection-sec-rate-limit/app/api/auth/signup/route.ts:10"]
+    },
     "child-process-without-error-listener": {
       "expect": ["detection-rel-resources/processes.ts:10", "detection-rel-resources/processes.ts:5"],
       "clean": ["detection-rel-resources/processes.ts:14", "detection-rel-resources/processes.ts:19"]
