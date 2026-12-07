@@ -400,7 +400,8 @@ const descriptionByRule = {
   'orm-count-materialization': 'A TypeORM, Sequelize, Mongoose, Knex or Kysely query loads rows only to count them.',
   'orm-deep-offset':
     'A list query pages with a large or unbounded offset, so the database reads and discards every skipped row.',
-  'orm-query-in-loop': 'A TypeORM, Sequelize, Mongoose, Knex or Kysely operation runs once per loop iteration.',
+  'orm-query-in-loop':
+    'An ORM, query builder or database driver operation (such as TypeORM, Sequelize, Mongoose, MikroORM, Knex, Kysely, Objection, mysql2, MongoDB or postgres.js) runs once per loop iteration.',
   'password-hash-pure-js': 'bcryptjs hashes passwords in pure JavaScript on the main thread.',
   'password-hash-sync-in-async': 'A synchronous bcrypt call blocks the event loop inside an async function.',
   'pg-count-materialization': 'A pg query loads rows only to count them.',

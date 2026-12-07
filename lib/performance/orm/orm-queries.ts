@@ -1,4 +1,4 @@
-import { ts, isDefaultLibrary } from '../engine/compiler.js';
+import { ts } from '../engine/compiler.js';
 import { findRepeatOwner, promiseCombinatorOf } from '../collections/repeated.js';
 import { awaitedResult, consumesLazyQuery } from '../query-loops/query-results.js';
 import { shouldReportLoopQuery } from '../query-loops/query-loops.js';
@@ -13,11 +13,26 @@ import {
   symbolOwner,
 } from './orm-owners.js';
 import { existenceUse, lengthRead } from './orm-result-uses.js';
+import {
+  hasKeyList,
+  isArrayType,
+  libraryLoopOperation,
+  libraryMethodNames,
+  taggedLoopQuery,
+} from './loop-library-operations.js';
 import { passesInBatch } from './typeorm-batch-filter.js';
 import { returnedRowMap, checkTypeormProjection, isWhereOnlyOptions } from './typeorm-projection.js';
 import { datastoreRead, skipsDatastoreRead } from '../datastores/repeated-reads.js';
 import { supabaseReadSteps } from '../datastores/supabase.js';
-import type { CallExpression, Expression, MemberName, Node, PropertyAccessExpression, SyntaxKind } from 'typescript';
+import type {
+  CallExpression,
+  Expression,
+  MemberName,
+  Node,
+  PropertyAccessExpression,
+  SyntaxKind,
+  TaggedTemplateExpression,
+} from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { ModelFamily } from '../types/model-fallback.js';
 
@@ -97,6 +112,10 @@ const batchReadExamples: Record<string, string> = {
   Payload: '`where: { id: { in: ids } }`',
   DynamoDB: '`BatchGetItem` or `BatchGetCommand` in supported batch sizes, retrying unprocessed keys',
   Supabase: 'one bounded PostgREST `.in(column, ids)` read',
+  Objection: '`findByIds(ids)` or `whereIn(column, ids)`',
+  mysql2: '`WHERE id IN (?)` bound to the id array',
+  MongoDB: '`{ _id: { $in: ids } }`',
+  'postgres.js': '`where id = any(${ids})`',
 };
 // ORMs whose project models are recognised from source when the package types are missing (reduced
 // precision).
@@ -107,11 +126,10 @@ const modelFallbackOwners: Partial<Record<ModelFamily, string>> = {
   knex: 'Knex',
   kysely: 'Kysely',
 };
+// Owners whose batching is read from the SQL text or template instead of an array argument.
+const sqlTextOwners = new Set(['mysql2', 'postgres.js', '@vercel/postgres', 'Neon']);
 const UNKNOWN_WRITE_SHAPE_REASON =
   'The ORM package is not installed, so the written value may already be a list saved in one statement.';
-// `{ where: { relation: { id: { in: ids } } } }` nests the key list this deep.
-const MAX_FILTER_DEPTH = 3;
-const listOperators = new Set(['in', '$in']);
 const candidateNames = new Set([
   'del',
   ...repoReads,
@@ -129,6 +147,7 @@ const candidateNames = new Set([
   'search',
   'send',
   ...supabaseReadSteps,
+  ...libraryMethodNames,
 ]);
 const knexPackages = ['knex'];
 const knexBuilders = ['QueryBuilder'];
@@ -239,33 +258,7 @@ function changesRows(call: CallExpression) {
 // A filter that already names a list of keys, such as one chunk of ids, reads them all in one call.
 // MikroORM treats any array value as `$in`; Payload spells it `{ in: ids }`.
 function readsKeyList(call: CallExpression, owner: string | undefined, checker: CheckerAdapter) {
-  return call.arguments.some((argument: Expression) => hasKeyList(argument, owner, checker, 0));
-}
-
-function hasKeyList(
-  expression: Expression,
-  owner: string | undefined,
-  checker: CheckerAdapter,
-  depth: number,
-): boolean {
-  const value = ts.skipOuterExpressions(expression);
-  if (depth > MAX_FILTER_DEPTH || !ts.isObjectLiteralExpression(value)) return false;
-  return value.properties.some(
-    (property) =>
-      ts.isPropertyAssignment(property) &&
-      (((owner === 'MikroORM' ||
-        (!ts.isComputedPropertyName(property.name) && listOperators.has(property.name.text))) &&
-        isArrayType(property.initializer, checker)) ||
-        hasKeyList(property.initializer, owner, checker, depth + 1)),
-  );
-}
-
-function isArrayType(node: Node, checker: CheckerAdapter) {
-  const symbol = checker.getTypeAtLocation(node).getSymbol();
-  return (
-    (symbol?.name === 'Array' || symbol?.name === 'ReadonlyArray') &&
-    !!symbol.declarations?.some((declaration) => isDefaultLibrary(checker, declaration.getSourceFile()))
-  );
+  return call.arguments.some((argument: Expression) => hasKeyList(argument, owner === 'MikroORM', checker));
 }
 
 interface ResolvedOrmOwner {
@@ -325,8 +318,35 @@ function reportTypeormRead(call: CallExpression, facts: TypeormReadFacts, contex
 
 const defaultWriteAdvice =
   'Write the rows in one statement where the per-row values allow it (for example `insert(rows)`, `save(entities)` in chunks, or `update({ id: In(ids) }, values)` when every row gets the same change); keep per-row hooks, ordering and transaction.';
+const oneStatement = (example: string) =>
+  `Write the rows in one statement where the per-row values allow it (for example ${example}); keep per-row hooks, ordering and transaction.`;
 const writeAdvice: Record<string, string> = {
   Knex: 'Review a set-based write only if it preserves per-row values, filters, update order and transaction.',
+  Sequelize: oneStatement(
+    '`bulkCreate(rows)`, or `update(values, { where: { id: ids } })` when every row gets the same change',
+  ),
+  'Mongoose Model': oneStatement(
+    '`insertMany(docs)`, `bulkWrite(operations)`, or `updateMany({ _id: { $in: ids } }, change)` when every document gets the same change',
+  ),
+  'Mongoose Document': oneStatement('`bulkWrite(operations)` built from the changed documents'),
+  MikroORM: oneStatement(
+    '`persist()` every entity and `flush()` once, `insertMany(rows)`, or `nativeUpdate(Entity, { id: ids }, values)` when every row gets the same change',
+  ),
+  Kysely: oneStatement(
+    "`insertInto(table).values(rows)`, or one `updateTable(table)` with `where('id', 'in', ids)` when every row gets the same change",
+  ),
+  Objection: oneStatement(
+    "`insert(rows)` (one statement on PostgreSQL only), or `patch(values).whereIn('id', ids)` when every row gets the same change",
+  ),
+  mysql2: oneStatement(
+    '`INSERT INTO t (a, b) VALUES ?` bound to an array of row arrays, or `UPDATE ... WHERE id IN (?)` when every row gets the same change',
+  ),
+  MongoDB: oneStatement(
+    '`insertMany(docs)`, `bulkWrite(operations)`, or `updateMany({ _id: { $in: ids } }, change)` when every document gets the same change',
+  ),
+  'postgres.js': oneStatement(
+    '`insert into t ${sql(rows)}`, or `update ... where id = any(${ids})` when every row gets the same change',
+  ),
 };
 
 interface LoopQueryFacts {
@@ -336,20 +356,29 @@ interface LoopQueryFacts {
   readonly writeCall?: CallExpression;
   readonly recognisedFromSource: boolean;
   readonly reportAt?: Node;
+  readonly reason?: string;
 }
 
-function reportLoopQuery(call: CallExpression, facts: LoopQueryFacts, context: PerformanceRuleContext): void {
+function reportLoopQuery(
+  call: CallExpression | TaggedTemplateExpression,
+  facts: LoopQueryFacts,
+  context: PerformanceRuleContext,
+): void {
   const { owner, name, write, writeCall, recognisedFromSource } = facts;
-  const access = call.expression;
+  const access = ts.isCallExpression(call) ? call.expression : call.tag;
   const member = ts.isPropertyAccessExpression(access) ? access.name : undefined;
   if (
-    (write && name !== 'query' && writesList(writeCall ?? call, context.checker)) ||
+    (write &&
+      name !== 'query' &&
+      !sqlTextOwners.has(owner) &&
+      ts.isCallExpression(call) &&
+      writesList(writeCall ?? call, context.checker)) ||
     isSequentialByDesign(call, findRepeatOwner(call, context.checker)) ||
-    (owner.startsWith('TypeORM') && passesInBatch(call, context.checker)) ||
+    (owner.startsWith('TypeORM') && ts.isCallExpression(call) && passesInBatch(call, context.checker)) ||
     !shouldReportLoopQuery(call, context.checker, { family: owner, method: name })
   )
     return;
-  const operation = `${owner}${name ? '.' + name : ''}()`;
+  const operation = ts.isCallExpression(call) ? `${owner}${name ? '.' + name : ''}()` : `This ${owner} query`;
   const batchRead =
     owner === 'Elasticsearch' || owner === 'OpenSearch'
       ? name === 'get'
@@ -367,7 +396,10 @@ function reportLoopQuery(call: CallExpression, facts: LoopQueryFacts, context: P
     write
       ? `${operation} runs one write per item, ${cost ?? 'adding a round trip each time.'} ${writeAdvice[owner] ?? defaultWriteAdvice}`
       : `${operation} can run one database operation per item, ${cost ?? 'adding a round trip each time.'} For independent reads, fetch all keys at once (for example ${batchRead}) and index the rows in a Map; keep per-item filters, ordering and transaction.`,
-    recognisedFromSource && write && !isObjectLiteralArgument(call) ? UNKNOWN_WRITE_SHAPE_REASON : undefined,
+    facts.reason ??
+      (recognisedFromSource && write && ts.isCallExpression(call) && !isObjectLiteralArgument(call)
+        ? UNKNOWN_WRITE_SHAPE_REASON
+        : undefined),
   );
 }
 
@@ -387,6 +419,7 @@ interface QueryExecution {
   readonly executes: boolean;
   readonly countMethod: string | undefined;
   readonly write: boolean;
+  readonly reason?: string;
 }
 
 function classifyKysely(shape: QueryShape, context: PerformanceRuleContext): QueryExecution {
@@ -433,6 +466,8 @@ function classifyMongoose(call: CallExpression, shape: QueryShape, context: Perf
 function classifyExecution(call: CallExpression, shape: QueryShape, context: PerformanceRuleContext): QueryExecution {
   const { propertyAccess, name, owner, length, callableTable } = shape;
   const none: QueryExecution = { owner, executes: false, countMethod: undefined, write: false };
+  const library = libraryLoopOperation(call, owner, name, context.checker);
+  if (library) return { ...none, ...library };
   if (owner === 'Kysely' && kyselyExecutors.has(name)) return classifyKysely(shape, context);
   if (
     (owner === 'Knex' && knexReads.has(name)) ||
@@ -494,13 +529,13 @@ function checkOrmQuery(call: CallExpression, context: PerformanceRuleContext) {
     }
   }
   const { owner: resolvedOwner, recognisedFromSource } = resolveOrmOwner(access, propertyAccess, member, context);
-  const { owner, executes, countMethod, write } = classifyExecution(
+  const { owner, executes, countMethod, write, reason } = classifyExecution(
     call,
     { propertyAccess, name, owner: resolvedOwner, length, callableTable, rowMap, exists, repeated },
     context,
   );
   if (repeated && executes && owner)
-    reportLoopQuery(call, { owner, name, write, recognisedFromSource: !!recognisedFromSource }, context);
+    reportLoopQuery(call, { owner, name, write, recognisedFromSource: !!recognisedFromSource, reason }, context);
   if (countMethod && length) {
     context.report(
       length,
@@ -510,4 +545,11 @@ function checkOrmQuery(call: CallExpression, context: PerformanceRuleContext) {
   }
 }
 
-export { checkOrmQuery, isTypeormPackage };
+// An awaited postgres.js `sql` tagged template runs one statement per loop item.
+function checkOrmTaggedQuery(node: TaggedTemplateExpression, context: PerformanceRuleContext) {
+  if (!context.isRepeated(node)) return;
+  const query = taggedLoopQuery(node, context);
+  if (query) reportLoopQuery(node, { ...query, name: '', recognisedFromSource: false }, context);
+}
+
+export { checkOrmQuery, checkOrmTaggedQuery, isTypeormPackage };

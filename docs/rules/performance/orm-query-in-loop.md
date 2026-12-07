@@ -1,7 +1,7 @@
 ---
 id: orm-query-in-loop
 title: orm-query-in-loop
-description: "A TypeORM, Sequelize, Mongoose, Knex or Kysely operation runs once per loop iteration."
+description: "An ORM, query builder or database driver operation (such as TypeORM, Sequelize, Mongoose, MikroORM, Knex, Kysely, Objection, mysql2, MongoDB or postgres.js) runs once per loop iteration."
 checker: performance
 group: "ORM and query integrity checks"
 impact: high
@@ -12,6 +12,25 @@ related: [drizzle-query-in-loop, typeorm-transaction-in-loop, orm-count-material
 ## What it flags
 
 `orm-query-in-loop`, `drizzle-query-in-loop` and `orm-count-materialization` preserve the distinction between building a lazy statement and executing it. Counts with pagination, grouping, joins, hooks or scopes need particular care. TypeORM checks also identify entity reads used only for existence (`typeorm-existence-materialization`), unused wide columns in a direct DTO projection (`typeorm-wide-projection`), and a loop calling a local private helper that starts a transaction (`typeorm-transaction-in-loop`). Before changing a projection or an existence check, verify entity-load side effects. For per-row transactions, check rollback, ordering and error reporting before batching. The adapters recognize specific typed APIs. Custom methods with the same name, raw queries and wrappers often have different semantics.
+
+### Libraries covered
+
+Each call is recognized from the package that declares the method, not from its name alone:
+
+- TypeORM `Repository`, `EntityManager`, `DataSource` and `QueryRunner` reads and writes (`save`, `insert`, `update`, `delete`, `upsert`, `increment`, and raw `query` text that starts with `UPDATE` or `DELETE`).
+- Sequelize `Model` reads, plus `create`, `update`, `destroy`, `upsert`, `save`, `increment` and `decrement`. A `where` that already holds an array of keys is a batch.
+- Mongoose `Model` and `Query` reads, `Model` writes (`create`, `updateOne`, `updateMany`, `replaceOne`, `deleteOne`, `deleteMany`, `findOneAndUpdate`, `findByIdAndUpdate`, `findOneAndDelete`, `findByIdAndDelete`, `findOneAndReplace`) and `Document.save()`. Query writes count only once awaited or executed, and a `$in` filter is a batch. `create()` and `save()` findings are contextual, because they run save middleware that `insertMany()` and `bulkWrite()` skip.
+- MikroORM `EntityManager` and `EntityRepository` reads, plus `insert`, `nativeInsert`, `nativeUpdate`, `nativeDelete`, `upsert`, `flush`, `persistAndFlush` and `removeAndFlush`. A `nativeUpdate` or `nativeDelete` filter with an array value is a batch.
+- Knex builders that are awaited or otherwise consumed, including `insert`, `update` and `del` chains on a typed connection.
+- Kysely `execute()`, `executeTakeFirst()` and `executeTakeFirstOrThrow()` on select, insert, update and delete builders. `values(rows)` with an array and `where(column, 'in', ids)` are batches.
+- Objection `Model.query()` and `$query()` chains that are awaited, reported once per chain. `findByIds(ids)`, `whereIn(column, ids)` and `insert(rows)` with an array are batches.
+- mysql2 `query()` and `execute()` on a `Connection`, `Pool` or `PoolConnection` (promise or callback API) in a loop over a collection. `IN (?)` and `VALUES ?` statements, session and schema commands, and a statement that is the loop item itself are skipped.
+- MongoDB driver `Collection` `findOne`, `countDocuments`, `distinct`, `insertOne`, `updateOne`, `updateMany`, `replaceOne`, `deleteOne`, `deleteMany` and `findOneAnd*`, and a cursor's `toArray()`, in a loop over a collection. A `$in` filter on `find`, `distinct` or a `*Many` write is a batch.
+- postgres.js (and `@vercel/postgres` and Neon) `` sql`...` `` tagged templates that are awaited in a loop over a collection. A template that interpolates an array (`= any(${ids})`) or `sql(rows)` is a batch, and session and schema commands are skipped.
+
+Drivers carry no schema, so for mysql2, MongoDB and postgres.js only loops that walk a collection are reported; a `while` loop that pages with a cursor stays quiet. Calls that already take a whole list, such as Sequelize `bulkCreate`, Mongoose and MongoDB `insertMany` and `bulkWrite`, and MikroORM `insertMany`, are never reported. Prisma, Drizzle and pg have their own rules (`prisma-query-in-loop`, `drizzle-query-in-loop`, `pg-query-in-loop`), and Redis commands are reported by `redis-command-in-loop`. better-sqlite3 is left out: it runs in process and synchronously, so a prepared statement per row costs no round trip. postgres.js `sql.unsafe()` and the `mysql` package are not recognized yet.
+
+### Datastore reads
 
 In JavaScript and TypeScript, `orm-query-in-loop` also reports these datastore reads repeated once per loop item, recognized from their package types and method names:
 

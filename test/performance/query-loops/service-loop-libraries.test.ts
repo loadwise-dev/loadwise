@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { lint } from '../helpers.js';
+import type { Finding } from '../../../lib/shared/types.js';
+
+const RULE_ID = 'service-query-in-loop';
+const packages = {
+  'node_modules/knex/index.d.ts': `export interface Knex { (table: string): QueryBuilder }
+    interface QueryBuilder extends PromiseLike<object[]> {
+      where(column: string, value: unknown): QueryBuilder;
+      first(): QueryBuilder;
+      toSQL(): object;
+    }`,
+  'node_modules/kysely/index.d.ts': `export class Kysely { selectFrom(table: string): SelectQueryBuilder }
+    export class SelectQueryBuilder {
+      selectAll(): SelectQueryBuilder;
+      where(column: string, operator: string, value: unknown): SelectQueryBuilder;
+      executeTakeFirst(): Promise<object>;
+    }`,
+  'node_modules/objection/index.d.ts': `export class QueryBuilder<R> extends Promise<R> {
+      findById(id: string): QueryBuilder<R>;
+    }
+    export class Model { static query(): QueryBuilder<Model[]>; }`,
+  'node_modules/mysql2/promise.d.ts': `export interface Pool {
+      query(sql: string, values?: unknown): Promise<[unknown, unknown]>;
+    }`,
+  'node_modules/mongodb/index.d.ts': `export class Collection<T> {
+      findOne(filter: object): Promise<T | null>;
+      watch(): object;
+    }`,
+};
+const services = `import type { Knex } from 'knex';
+  import type { Kysely } from 'kysely';
+  import { Model } from 'objection';
+  import type { Pool } from 'mysql2/promise';
+  import type { Collection } from 'mongodb';
+  class Person extends Model {}
+  export class Store {
+    constructor(private knex: Knex, private db: Kysely, private pool: Pool, private people: Collection<object>) {}
+    async knexRow(id: string) { return this.knex('people').where('id', id).first(); }
+    async kyselyRow(id: string) { return this.db.selectFrom('people').selectAll().where('id', '=', id).executeTakeFirst(); }
+    async objectionRow(id: string) { return Person.query().findById(id); }
+    async mysqlRow(id: string) { return this.pool.query('SELECT * FROM people WHERE id = ?', [id]); }
+    async mongoRow(id: string) { return this.people.findOne({ _id: id }); }
+    knexSql(id: string) { return this.knex('people').where('id', id).toSQL(); }
+    watchPeople() { return this.people.watch(); }
+  }`;
+
+test('a project helper that reads through Knex, Kysely, Objection, mysql2 or MongoDB is reported per item', () => {
+  const source = `import { Store } from './services.js';
+    declare const store: Store, ids: string[];
+    async function run() {
+      for (const id of ids) await store.knexRow(id); // report
+      for (const id of ids) await store.kyselyRow(id); // report
+      for (const id of ids) await store.objectionRow(id); // report
+      for (const id of ids) await store.mysqlRow(id); // report
+      for (const id of ids) await store.mongoRow(id); // report
+      for (const id of ids) store.knexSql(id);
+      for (const id of ids) store.watchPeople();
+    }`;
+  const findings = lint(source, { ...packages, 'services.ts': services }).filter(
+    (finding: Finding) => finding.ruleId === RULE_ID,
+  );
+  assert.deepEqual(
+    findings.map((finding: Finding) => finding.line),
+    source.split('\n').flatMap((line, index) => (line.includes('// report') ? [index + 1] : [])),
+  );
+  const [knexRow, kyselyRow, objectionRow, mysqlRow, mongoRow] = findings;
+  // `first`, `executeTakeFirst` and `query` do not say whether they read or write.
+  for (const neutral of [knexRow, kyselyRow, mysqlRow]) assert.match(neutral.message, /one batched query/);
+  assert.match(objectionRow.message, /`findByIds\(ids\)`/);
+  assert.match(mongoRow.message, /one `\$in` read/);
+});

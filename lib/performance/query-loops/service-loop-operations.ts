@@ -209,6 +209,66 @@ const payloadOperations = new Set([
   'count',
   'duplicate',
 ]);
+// Knex and Objection builders run when awaited; the outermost recognized step of a chain is counted
+// once.
+const knexOperations = new Set([
+  'select',
+  'first',
+  'where',
+  'andWhere',
+  'whereIn',
+  'pluck',
+  'count',
+  'insert',
+  'update',
+  'del',
+  'delete',
+  'increment',
+  'decrement',
+  'raw',
+]);
+// Only the call that runs a Kysely statement is counted.
+const kyselyOperations = new Set(['execute', 'executeTakeFirst', 'executeTakeFirstOrThrow']);
+const objectionOperations = new Set([
+  'query',
+  '$query',
+  'relatedQuery',
+  '$relatedQuery',
+  'findById',
+  'findByIds',
+  'findOne',
+  'first',
+  'where',
+  'whereIn',
+  'insert',
+  'insertGraph',
+  'upsertGraph',
+  'patch',
+  'patchAndFetchById',
+  'update',
+  'delete',
+  'deleteById',
+  'relate',
+  'unrelate',
+]);
+// A cursor costs its round trip when read; `find()` and `aggregate()` only build it.
+const mongodbOperations = new Set([
+  'findOne',
+  'toArray',
+  'countDocuments',
+  'distinct',
+  'insertOne',
+  'insertMany',
+  'updateOne',
+  'updateMany',
+  'replaceOne',
+  'deleteOne',
+  'deleteMany',
+  'findOneAndUpdate',
+  'findOneAndDelete',
+  'findOneAndReplace',
+  'bulkWrite',
+]);
 const queueOperations = new Set(['add', 'remove', 'getJob']);
 const transactionMethods = new Set(['transaction', '$transaction']);
 const packageOperations: readonly PackageOperations[] = [
@@ -217,6 +277,16 @@ const packageOperations: readonly PackageOperations[] = [
   { family: 'drizzle', packages: ['drizzle-orm'], operations: drizzleOperations },
   { family: 'sequelize', packages: ['sequelize', '@sequelize/core'], operations: sequelizeOperations },
   { family: 'mongoose', packages: ['mongoose'], operations: mongooseOperations },
+  { family: 'knex', packages: ['knex'], operations: knexOperations },
+  { family: 'kysely', packages: ['kysely'], operations: kyselyOperations },
+  { family: 'objection', packages: ['objection'], operations: objectionOperations },
+  { family: 'mysql2', packages: ['mysql2'], operations: new Set(['query', 'execute']) },
+  {
+    family: 'mongodb',
+    packages: ['mongodb'],
+    operations: mongodbOperations,
+    owners: new Set(['Collection', 'AbstractCursor', 'FindCursor', 'AggregationCursor']),
+  },
   {
     family: 'mikro-orm',
     packages: [

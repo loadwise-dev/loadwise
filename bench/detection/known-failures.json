@@ -496,6 +496,20 @@
         "detection-sec-requests/files.ts:77"
       ]
     },
+    "orm-query-in-loop": {
+      "expect": [
+        "detection-backend-db-loops/accounts.ts:15",
+        "detection-backend-db-loops/accounts.ts:27",
+        "detection-backend-db-loops/accounts.ts:37",
+        "detection-backend-db-loops/accounts.ts:45"
+      ],
+      "clean": [
+        "detection-backend-db-loops/accounts.ts:22",
+        "detection-backend-db-loops/accounts.ts:32",
+        "detection-backend-db-loops/accounts.ts:41",
+        "detection-backend-db-loops/accounts.ts:49"
+      ]
+    },
     "parse-failure-resets-file": {
       "expect": [
         "detection-rel-files/store.ts:14",
