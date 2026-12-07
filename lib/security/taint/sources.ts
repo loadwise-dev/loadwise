@@ -14,6 +14,7 @@ import type {
   CallExpression,
   Decorator,
   Expression,
+  Identifier,
   Node,
   ParameterDeclaration,
   SignatureDeclaration,
@@ -168,6 +169,26 @@ const h3Event: TaintContainer = {
     context: { fields: { params: whole } },
   },
 };
+// AdonisJS reads request data through `request` methods; `params` is also on the context itself.
+const adonisRequest: TaintContainer = {
+  calls: {
+    input: scalar,
+    param: scalar,
+    header: scalar,
+    cookie: scalar,
+    url: scalar,
+    completeUrl: scalar,
+    raw: scalar,
+    only: whole,
+    except: whole,
+    all: whole,
+    body: whole,
+    qs: whole,
+    params: whole,
+    headers: whole,
+  },
+};
+const adonisContext: TaintContainer = { fields: { request: adonisRequest, params: whole } };
 const elysiaContext: TaintContainer = {
   fields: {
     body: whole,
@@ -203,6 +224,8 @@ const typedRequests: Record<string, Record<string, TaintContainer>> = {
   h3: { H3Event: h3Event },
   elysia: { Context: elysiaContext },
   '@hapi/hapi': { Request: hapiRequest },
+  '@adonisjs/core/http': { HttpContext: adonisContext },
+  '@ioc:Adonis/Core/HttpContext': { HttpContextContract: adonisContext },
 };
 const routeHandlerNames = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
 
@@ -410,6 +433,61 @@ function isNextRouteFile(fn: Node) {
   return /(?:^|[/\\])route\.[cm]?[jt]sx?$/.test(fn.getSourceFile().fileName);
 }
 
+// SvelteKit server modules: `+server` exports verb handlers, `+page.server` and `+layout.server`
+// export `load`, and `+page.server` exports form `actions`. A universal `+page.ts` load also runs in
+// the browser, so it is not matched.
+const svelteKitServerFile = /(?:^|[/\\])\+(server|page\.server|layout\.server)\.[cm]?[jt]s$/;
+const svelteKitEndpointNames = new Set([...routeHandlerNames, 'fallback']);
+
+function svelteKitModule(fn: Node) {
+  return svelteKitServerFile.exec(fn.getSourceFile().fileName)?.[1];
+}
+
+// `export const actions = { name: async (event) => ... }`, possibly with `satisfies Actions`.
+function isSvelteKitAction(fn: SignatureDeclaration): boolean {
+  const member = ts.isMethodDeclaration(fn) ? fn : fn.parent;
+  if (!ts.isMethodDeclaration(member) && !(ts.isPropertyAssignment(member) && member.initializer === fn)) return false;
+  let value: Node = member.parent;
+  if (!ts.isObjectLiteralExpression(value)) return false;
+  while (
+    ts.isSatisfiesExpression(value.parent) ||
+    ts.isAsExpression(value.parent) ||
+    ts.isParenthesizedExpression(value.parent)
+  )
+    value = value.parent;
+  const declaration = value.parent;
+  return (
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer === value &&
+    ts.isIdentifier(declaration.name) &&
+    declaration.name.text === 'actions' &&
+    !!(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export)
+  );
+}
+
+function isSvelteKitHandler(fn: SignatureDeclaration, exported: string | undefined): boolean {
+  const module = svelteKitModule(fn);
+  if (!module) return false;
+  if (module === 'server') return !!exported && svelteKitEndpointNames.has(exported);
+  if (exported === 'load') return true;
+  return module === 'page.server' && isSvelteKitAction(fn);
+}
+
+const adonisControllerFile = /(?:^|[/\\])app[/\\]controllers[/\\]/;
+
+// An untyped AdonisJS controller action: a method of a class under `app/controllers/` whose first
+// parameter, unannotated or `any`, destructures `request` or `params` from the HTTP context.
+function isAdonisControllerAction(parameter: ParameterDeclaration, fn: SignatureDeclaration): boolean {
+  const untyped = !parameter.type || parameter.type.kind === ts.SyntaxKind.AnyKeyword;
+  if (!untyped || !ts.isMethodDeclaration(fn) || !ts.isClassLike(fn.parent)) return false;
+  if (!adonisControllerFile.test(fn.getSourceFile().fileName) || !ts.isObjectBindingPattern(parameter.name))
+    return false;
+  return parameter.name.elements.some((element) => {
+    const key = element.propertyName ?? element.name;
+    return ts.isIdentifier(key) && (key.text === 'request' || key.text === 'params');
+  });
+}
+
 // The first parameter's model for handlers recognised by how they are registered.
 function registeredHandlerRequest(fn: SignatureDeclaration, checker: CheckerAdapter): TaintContainer | undefined {
   if (isHonoHandler(fn)) return honoContext;
@@ -418,8 +496,56 @@ function registeredHandlerRequest(fn: SignatureDeclaration, checker: CheckerAdap
   if (isOakRouterHandler(fn, checker)) return oakRouterContext;
 }
 
-const h3WholeCalls = new Set(['readBody', 'getQuery', 'getRouterParams', 'getHeaders', 'readFormData']);
+const h3WholeCalls = new Set([
+  'readBody',
+  'getQuery',
+  'getRouterParams',
+  'getHeaders',
+  'readFormData',
+  'readMultipartFormData',
+]);
 const h3ScalarCalls = new Set(['getRouterParam', 'getHeader', 'getCookie', 'readRawBody']);
+const nuxtServerFile = /(?:^|[/\\])server[/\\](?:api|routes|middleware)[/\\]/;
+const eventHandlerFactories = new Set(['defineEventHandler', 'eventHandler', 'defineCachedEventHandler']);
+
+// Nuxt and Nitro auto-import h3 helpers, so the name has no import (or comes from `#imports`). The
+// name must not be declared in the project's own code, the file must be a Nitro server route or
+// middleware, and the call must sit inside an event handler.
+function isNuxtAutoImport(identifier: Identifier, module: string | undefined, checker: CheckerAdapter): boolean {
+  if (module !== undefined && module !== '#imports') return false;
+  if (!nuxtServerFile.test(identifier.getSourceFile().fileName)) return false;
+  if (module === undefined && hasProjectDeclaration(identifier, checker)) return false;
+  return insideEventHandler(identifier, checker);
+}
+
+// Generated Nuxt types declare auto-imports as globals in `.d.ts` files; any other declaration is
+// the project's own.
+function hasProjectDeclaration(identifier: Identifier, checker: CheckerAdapter): boolean {
+  const declarations = checker.getSymbolAtLocation(identifier)?.declarations ?? [];
+  return declarations.some((declaration) => !declaration.getSourceFile().isDeclarationFile);
+}
+
+function isEventHandlerFactory(callee: Expression, checker: CheckerAdapter): boolean {
+  if (!ts.isIdentifier(callee) || !eventHandlerFactories.has(callee.text)) return false;
+  const binding = importedFrom(callee, checker);
+  if (binding) return ['h3', 'nitropack', '#imports'].includes(binding.module);
+  return !hasProjectDeclaration(callee, checker);
+}
+
+function insideEventHandler(node: Node, checker: CheckerAdapter): boolean {
+  for (let current = node.parent; current; current = current.parent) {
+    if (!ts.isFunctionLike(current)) continue;
+    const call = current.parent;
+    if (
+      ts.isCallExpression(call) &&
+      call.arguments.some((argument) => argument === current) &&
+      isEventHandlerFactory(ts.skipOuterExpressions(call.expression), checker)
+    )
+      return true;
+  }
+  return false;
+}
+
 const socketReceiverPattern = /(?:^|\.)(?:ws|wss|socket|io)$/i;
 
 function h3SourceCall(
@@ -429,8 +555,9 @@ function h3SourceCall(
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isIdentifier(callee)) return;
   const binding = importedFrom(callee, checker);
-  if (binding?.module !== 'h3' && binding?.module !== 'nitropack') return;
-  const exported = binding.exported ?? callee.text;
+  const explicit = binding?.module === 'h3' || binding?.module === 'nitropack';
+  if (!explicit && !isNuxtAutoImport(callee, binding?.module, checker)) return;
+  const exported = binding?.exported ?? callee.text;
   if (h3WholeCalls.has(exported)) return { taint: 'whole', label: call.getText() };
   if (h3ScalarCalls.has(exported)) return { taint: 'scalar', label: call.getText() };
 }
@@ -507,6 +634,8 @@ function shapeSource(
   if (isTrpcResolver(fn)) return { container: trpcOptions, label: ts.isIdentifier(parameter.name) ? label : 'tRPC' };
   if (exported && isNextRouteFile(fn) && routeHandlerNames.has(exported)) return { container: webRequest, label };
   if (exported === 'loader' || exported === 'action') return { container: remixArguments, label };
+  if (isSvelteKitHandler(fn, exported)) return { container: svelteKitEvent, label };
+  if (isAdonisControllerAction(parameter, fn)) return { container: adonisContext, label };
 }
 
 // For a parameter: { taint: 'whole' | 'scalar', label }, { container, label }, null when a pipe
