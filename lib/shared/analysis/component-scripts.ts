@@ -2,8 +2,10 @@
 // Each component becomes one virtual script beside it whose text is the component's with everything outside its
 // script blocks blanked to spaces, line breaks kept. Every offset, line and column in the virtual script is therefore
 // the same in the component, so findings move back by changing only their file name.
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import { templateDocument } from '../../accessibility/template-elements.js';
+import type { templateDocument as TemplateDocument } from '../../accessibility/template-elements.js';
 import type { MarkupAttribute } from '../../accessibility/markup.js';
 import { readComponentSource } from '../system/component-source.js';
 import { recordSkippedFile } from '../reporting/coverage-notes.js';
@@ -11,6 +13,12 @@ import { relativeToWorkingDirectory } from '../system/posix-path.js';
 import type { Finding, SkippedFile } from '../types.js';
 
 const componentFile = /\.(?:vue|svelte)$/i;
+const loadModule = createRequire(import.meta.url);
+// The template parser loads the compiler, which the changed-lines fast path must not load, so it loads on first use.
+let parseTemplate: typeof TemplateDocument | undefined;
+// The packages whose projects write Vue or Svelte components.
+const componentFrameworks = ['vue', 'nuxt', 'svelte', '@sveltejs/kit'];
+const dependencyFields = ['dependencies', 'devDependencies', 'peerDependencies'];
 const scriptSuffix = '.loadwise-script';
 // The suffix names no file a project imports, so module resolution never reaches a virtual script.
 const virtualScript = /\.(?:vue|svelte)\.loadwise-script\.tsx?$/i;
@@ -69,11 +77,19 @@ interface ScriptBlock {
   language: string;
 }
 
+function templateParser(): typeof TemplateDocument {
+  const templateElements: { templateDocument: typeof TemplateDocument } = loadModule(
+    '../../accessibility/template-elements.js',
+  );
+  return templateElements.templateDocument;
+}
+
 /** The script blocks of a component, in order. Throws when a block cannot be located. */
 function scriptBlocks(filename: string, text: string): ScriptBlock[] {
   const bodies: { body: string; language: string }[] = [];
   const dialect = filename.toLowerCase().endsWith('.svelte') ? 'svelte' : 'vue';
-  templateDocument(filename, text, dialect, {
+  parseTemplate ??= templateParser();
+  parseTemplate(filename, text, dialect, {
     observers: {
       script(body, attributes) {
         const language = scriptLanguage(attributes);
@@ -119,6 +135,33 @@ function isInComponentScript(filename: string, text: string, offset: number): bo
     // A component whose blocks cannot be located had no script analyzed.
     return false;
   }
+}
+
+/**
+ * Whether a `package.json` in `directory` or a folder above it depends on Vue, Nuxt or Svelte. The native engine lists
+ * components with a second config parse, which projects without these frameworks skip.
+ */
+function usesComponentFramework(directory: string, seen = new Map<string, boolean>()): boolean {
+  const known = seen.get(directory);
+  if (known !== undefined) return known;
+  let manifest: Record<string, unknown> | undefined;
+  try {
+    manifest = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
+  } catch {
+    // A folder without a readable manifest decides nothing; its parent may.
+  }
+  const declares = dependencyFields.some((field) => {
+    const dependencies = manifest?.[field];
+    return (
+      typeof dependencies === 'object' &&
+      dependencies !== null &&
+      componentFrameworks.some((name) => name in dependencies)
+    );
+  });
+  const parent = path.dirname(directory);
+  const result = declares || (parent !== directory && usesComponentFramework(parent, seen));
+  seen.set(directory, result);
+  return result;
 }
 
 /** Records a component whose scripts the scan skipped; `reason` may start with the component's own location. */
@@ -231,4 +274,5 @@ export {
   isInComponentScript,
   recordSkippedComponent,
   toComponentFinding,
+  usesComponentFramework,
 };

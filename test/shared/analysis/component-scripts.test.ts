@@ -24,6 +24,9 @@ const config = JSON.stringify({
   include: ['**/*.ts', '**/*.vue', '**/*.svelte'],
 });
 
+// The native engine lists components only for projects that depend on a component framework.
+const manifest = JSON.stringify({ private: true, dependencies: { svelte: '^5.0.0', vue: '^3.5.0' } });
+
 const thrashing = `function equalize(cards: HTMLElement[]): void {
   for (const card of cards) {
     const height = card.offsetHeight;
@@ -54,7 +57,7 @@ ${thrashing}
 `;
 
 function scan(context: TestContext, files: Record<string, string>) {
-  const root = tempProject(context, { 'tsconfig.json': config, ...files });
+  const root = tempProject(context, { 'tsconfig.json': config, 'package.json': manifest, ...files });
   const output = analyze({ project: path.join(root, 'tsconfig.json'), files: [] });
   assert.ok('findings' in output);
   const located = (finding: Finding) =>
@@ -197,4 +200,32 @@ test('Nuxt auto-imported onMounted counts as Vue, a local function of that name 
   });
   const found = output.findings.filter(({ ruleId }) => ruleId === 'vue-watch-missing-cleanup').map(located);
   assert.deepEqual(found.map((location) => location.split(':')[0]).sort(), ['AutoImported.vue', 'Explicit.vue']);
+});
+
+test('a config that includes only components checks them instead of failing on no inputs', (context) => {
+  const { output, located } = scan(context, {
+    'tsconfig.json': JSON.stringify({ ...JSON.parse(config), include: ['**/*.vue'] }),
+    'Grid.vue': vueGrid,
+  });
+  assert.deepEqual(
+    output.findings
+      .filter(({ ruleId }) => ruleId === 'dom-layout-thrashing')
+      .map((finding) => located(finding).split(':')[0]),
+    ['Grid.vue'],
+  );
+});
+
+// The native engine leaves unresolved-package notes to the JS engine, for components and modules alike.
+const jsEngineOnly = { skip: process.env.PERF_CHECK_TEST_NATIVE === '1' && 'checks the JS engine' };
+
+test('a component importing a package that is not installed is noted', jsEngineOnly, (context) => {
+  const notes: string[] = [];
+  context.mock.method(console, 'error', (message: unknown) => notes.push(String(message)));
+  scan(context, {
+    'Chart.vue': `<script setup lang="ts">\nimport { Pool } from 'pg';\nnew Pool();\n</script>\n`,
+  });
+  assert.ok(
+    notes.some((note) => note.includes('pg is imported but not installed')),
+    notes.join('\n'),
+  );
 });

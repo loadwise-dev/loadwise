@@ -28,6 +28,7 @@ import {
   isComponentFile,
   recordSkippedComponent,
   toComponentFinding,
+  usesComponentFramework,
 } from '../../shared/analysis/component-scripts.js';
 import { withPrismaPackageInventory } from '../schema/prisma-owners.js';
 import { withManifestInventory } from '../../reliability/manifest-snapshot.js';
@@ -244,6 +245,8 @@ function scanNative({
   const skippedFiles: SkippedFile[] = [];
   const canonical = (filename: string) => api.getCanonicalFileName(path.resolve(filename));
   const componentScripts = new ComponentScripts(skippedFiles, canonical);
+  // Which folders' manifests name a component framework, shared by every config of the scan.
+  const frameworkFolders = new Map<string, boolean>();
 
   // Virtual component scripts reach the native process as a layer of files over the disk.
   function createProgram(
@@ -468,6 +471,9 @@ function scanNative({
     }
     visitedConfigs.add(key);
     const parsed = api.parseConfigFile(filename);
+    const components = usesComponentFramework(path.dirname(filename), frameworkFolders)
+      ? componentFilesOf(filename)
+      : [];
     // `checkJs` turns JavaScript on when `allowJs` is unset. A discovered config that lists no inputs because it
     // leaves the JavaScript out still has that JavaScript checked, so TS18003 waits for the final source count.
     const allowsJs = parsed.options.allowJs ?? parsed.options.checkJs;
@@ -475,7 +481,10 @@ function scanNative({
       parsed.errors?.filter(
         (diagnostic) =>
           !isIgnorableUnknownOption(diagnostic) &&
-          !(diagnostic.code === noInputsCode && (allowNoSourceFiles || (!allowsJs && !explicit))) &&
+          !(
+            diagnostic.code === noInputsCode &&
+            (components.length || allowNoSourceFiles || (!allowsJs && !explicit))
+          ) &&
           !(diagnostic.code === emptyFilesListCode && allowNoSourceFiles),
       ),
     );
@@ -498,7 +507,7 @@ function scanNative({
         standaloneRoots.add(folder);
       }
     }
-    const rootFiles = scopedProjectRoots([...existing, ...componentFilesOf(filename)], onlyFiles);
+    const rootFiles = scopedProjectRoots([...existing, ...components], onlyFiles);
     const isReported = (filename: string) =>
       (isSourceInput(filename) || isComponentFile(filename)) && isInScope(scope, filename);
     if (!rootFiles.some(isReported)) return;

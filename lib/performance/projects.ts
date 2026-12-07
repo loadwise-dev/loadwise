@@ -339,7 +339,7 @@ function scanProgram({
     if (!source) throw new Error('Unable to load source: ' + filename);
     if (localFiles.has(source)) continue;
     const analyze = (file: string) => runAnalyzers({ program, source, file, policy, skippedFiles, analyzers });
-    if (addComponentScriptFindings(findings, program, source, skippedFiles, analyze)) continue;
+    if (addComponentScriptFindings(findings, { program, source, skippedFiles, unresolvedPackages }, analyze)) continue;
     const syntaxErrors = remainingSyntaxFailures(
       source.fileName,
       program.getSyntacticDiagnostics(source),
