@@ -30,6 +30,10 @@ import { check as checkAsyncErrors } from './async/async-errors.js';
 import { check as checkMongoosePatterns } from './orm/mongoose-patterns.js';
 import { check as checkRequestHeavyWork } from './request/request-heavy-work.js';
 import { check as checkBackendMastery } from './request/backend-mastery.js';
+import {
+  check as checkUnfilteredWrites,
+  checkTemplate as checkUnfilteredWriteTemplate,
+} from './orm/unfiltered-writes.js';
 import { checkParallelReads as runParallelReads } from './query-loops/parallel-reads.js';
 import { checkPrismaCall, checkPrismaRawTemplate } from './orm/prisma.js';
 import { checkPostgresCall } from './datastores/postgres.js';
@@ -116,6 +120,7 @@ const callRules: CallRule[] = [
   checkMongoosePatterns,
   checkRequestHeavyWork,
   checkBackendMastery,
+  checkUnfilteredWrites,
 ];
 
 const drizzlePrograms = new WeakMap<ProgramAdapter, boolean>();
@@ -238,6 +243,7 @@ function scanFile(
       checkStreamErrors(node, context);
     } else if (ts.isTaggedTemplateExpression(node)) {
       checkPrismaRawTemplate(node, context);
+      checkUnfilteredWriteTemplate(node, context);
     } else if (ts.isReturnStatement(node)) {
       checkPromiseReturnEscapesCatch(node, context);
       checkReturnInFinally(node, context);

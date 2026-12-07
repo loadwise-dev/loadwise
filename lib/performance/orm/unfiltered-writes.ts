@@ -1,0 +1,369 @@
+// orm-unfiltered-write: an UPDATE or DELETE with no filter rewrites or removes every row. Only a
+// statement written in one expression is read: a builder kept in a variable may gain its filter
+// later, so it stays quiet.
+import { ts } from '../engine/compiler.js';
+import { declaredInPackage } from '../schema/ts-helpers.js';
+import { consumesLazyQuery } from '../query-loops/query-results.js';
+import { prismaModelName } from './prisma.js';
+import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import type { CallExpression, Expression, Node, PropertyAccessExpression, TaggedTemplateExpression } from 'typescript';
+import type { PerformanceRuleContext } from '../../shared/types.js';
+
+/** What an unfiltered statement is reported as: the library, the operation and what it changes. */
+interface UnfilteredWrite {
+  library: string;
+  operation: 'update' | 'delete';
+  unit: 'row' | 'document';
+}
+
+/** The method names chained on a call, read outwards up to the statement's outermost call. */
+interface StepsAbove {
+  steps: string[];
+  outer: CallExpression;
+}
+
+/** The method names chained below a call, read inwards down to the call that starts the chain. */
+interface StepsBelow {
+  steps: string[];
+  base: CallExpression | undefined;
+}
+
+const RULE_ID = 'orm-unfiltered-write';
+const PRISMA_WRITES = new Map<string, UnfilteredWrite['operation']>([
+  ['updateMany', 'update'],
+  ['updateManyAndReturn', 'update'],
+  ['deleteMany', 'delete'],
+]);
+const MONGO_WRITES = new Map<string, UnfilteredWrite['operation']>([
+  ['updateMany', 'update'],
+  ['deleteMany', 'delete'],
+]);
+const MIKRO_ORM_WRITES = new Map<string, UnfilteredWrite['operation']>([
+  ['nativeUpdate', 'update'],
+  ['nativeDelete', 'delete'],
+]);
+const MIKRO_ORM_PACKAGES = [
+  '@mikro-orm/core',
+  '@mikro-orm/knex',
+  '@mikro-orm/sql',
+  '@mikro-orm/postgresql',
+  '@mikro-orm/mysql',
+  '@mikro-orm/mariadb',
+  '@mikro-orm/sqlite',
+  '@mikro-orm/better-sqlite',
+  '@mikro-orm/libsql',
+  '@mikro-orm/mssql',
+  '@mikro-orm/mongodb',
+];
+// A Mongoose query runs on these; any other chained call, such as `.where()`, may add the filter.
+const MONGOOSE_RUNNERS = new Set(['exec', 'then', 'catch', 'finally', 'session', 'setOptions']);
+const PROMISE_METHODS = new Set(['then', 'catch', 'finally']);
+const KNEX_WRITES = new Map<string, UnfilteredWrite['operation']>([
+  ['update', 'update'],
+  ['del', 'delete'],
+  ['delete', 'delete'],
+]);
+const KNEX_STEPS = new Set(['update', 'del', 'delete', 'returning', 'transacting', 'timeout', 'debug', 'options']);
+const KNEX_TABLE_STARTS = new Set(['table', 'from', 'into']);
+const OBJECTION_WRITES = new Map<string, UnfilteredWrite['operation']>([
+  ['patch', 'update'],
+  ['update', 'update'],
+  ['delete', 'delete'],
+]);
+const OBJECTION_STEPS = new Set([
+  'patch',
+  'update',
+  'delete',
+  'returning',
+  'context',
+  'transacting',
+  'timeout',
+  'debug',
+]);
+const KYSELY_WRITES = new Map<string, UnfilteredWrite['operation']>([
+  ['updateTable', 'update'],
+  ['deleteFrom', 'delete'],
+]);
+const KYSELY_RUNNERS = new Set(['execute', 'executeTakeFirst', 'executeTakeFirstOrThrow']);
+const KYSELY_STEPS = new Set(['set', 'returning', 'returningAll', ...KYSELY_RUNNERS]);
+const TYPEORM_WRITES = new Map<string, UnfilteredWrite['operation']>([
+  ['update', 'update'],
+  ['delete', 'delete'],
+  ['softDelete', 'update'],
+]);
+const TYPEORM_STEPS = new Set([
+  'update',
+  'delete',
+  'softDelete',
+  'set',
+  'from',
+  'returning',
+  'output',
+  'callListeners',
+  'updateEntity',
+  'useTransaction',
+  'execute',
+]);
+const DRIVER_PACKAGES = [
+  'pg',
+  '@types/pg',
+  'pg-pool',
+  '@types/pg-pool',
+  'mysql2',
+  'better-sqlite3',
+  '@types/better-sqlite3',
+];
+const DRIVER_RUNNERS = new Set(['query', 'execute', 'exec']);
+const SQLITE_PACKAGES = ['better-sqlite3', '@types/better-sqlite3'];
+const POSTGRES_JS_PACKAGES = ['postgres'];
+const SQL_DELETE = /^delete\s+from\s+\S/i;
+const SQL_UPDATE = /^update\s+\S+(?:\s+(?:as\s+)?\w+)?\s+set\s/i;
+// A WHERE anywhere, even in a subquery, or a LIMIT on a batched purge, keeps the statement quiet.
+const SQL_FILTER = /\b(?:where|limit)\b/i;
+// postgres.js values bound in SET are safe; any other interpolation may be the filter itself.
+const POSTGRES_JS_VALUE_SLOT = /(?:=|\bset)\s*$/i;
+const SEED_OR_MIGRATION_PATH =
+  /\/(?:seeds?|seeders?|seeding|migrations?)\/|\/[^/]*(?:seed|migration)[^/]*\.[cm]?[jt]sx?$/i;
+
+function isEmptyObject(node: Node | undefined): boolean {
+  if (!node) return false;
+  const value = ts.skipOuterExpressions(node);
+  return ts.isObjectLiteralExpression(value) && value.properties.length === 0;
+}
+
+function propertyNamed(name: string, property: Node): boolean {
+  if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return false;
+  return (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) && property.name.text === name;
+}
+
+// Prisma options without `where`, or with `where: {}`. A spread may carry the filter.
+function lacksPrismaWhere(options: Expression | undefined): boolean {
+  if (!options) return true;
+  const value = ts.skipOuterExpressions(options);
+  if (!ts.isObjectLiteralExpression(value)) return false;
+  if (
+    value.properties.some(
+      (property) => !ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property),
+    )
+  )
+    return false;
+  const where = value.properties.find((property) => propertyNamed('where', property));
+  return !where || (ts.isPropertyAssignment(where) && isEmptyObject(where.initializer));
+}
+
+function stepsAbove(call: CallExpression): StepsAbove {
+  const steps: string[] = [];
+  let outer = call;
+  while (
+    ts.isPropertyAccessExpression(outer.parent) &&
+    outer.parent.expression === outer &&
+    ts.isCallExpression(outer.parent.parent) &&
+    outer.parent.parent.expression === outer.parent
+  ) {
+    const name = outer.parent.name.text;
+    if (PROMISE_METHODS.has(name)) break;
+    steps.push(name);
+    outer = outer.parent.parent;
+  }
+  return { steps, outer };
+}
+
+function stepsBelow(access: PropertyAccessExpression): StepsBelow {
+  const steps: string[] = [];
+  let receiver = ts.skipOuterExpressions(access.expression);
+  while (ts.isCallExpression(receiver)) {
+    const callee = receiver.expression;
+    if (!ts.isPropertyAccessExpression(callee) || !ts.isCallExpression(ts.skipOuterExpressions(callee.expression)))
+      return { steps, base: receiver };
+    steps.unshift(callee.name.text);
+    receiver = ts.skipOuterExpressions(callee.expression);
+  }
+  return { steps, base: undefined };
+}
+
+// Awaited, returned from an async function, handed to a promise combinator, or followed by `.then`.
+function runsChain(outer: CallExpression, context: PerformanceRuleContext): boolean {
+  const next = outer.parent;
+  if (ts.isPropertyAccessExpression(next) && next.expression === outer && PROMISE_METHODS.has(next.name.text))
+    return true;
+  return consumesLazyQuery(outer, context.checker);
+}
+
+function prismaWrite(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+  const operation = PRISMA_WRITES.get(access.name.text);
+  if (!operation || !prismaModelName(access.name, context.checker)) return;
+  if (!lacksPrismaWhere(call.arguments[0])) return;
+  // `updateMany()` without data does not compile, so only `deleteMany()` may omit its options.
+  if (operation === 'update' && !call.arguments[0]) return;
+  return { library: 'Prisma', operation, unit: 'row' } satisfies UnfilteredWrite;
+}
+
+function mongoWrite(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+  const operation = MONGO_WRITES.get(access.name.text);
+  if (!operation) return;
+  const filter = call.arguments[0];
+  if (filter ? !isEmptyObject(filter) : operation === 'update') return;
+  if (declaredInPackage(access, context.checker, ['mongodb'])) {
+    return { library: 'MongoDB', operation, unit: 'document' } satisfies UnfilteredWrite;
+  }
+  // A Mongoose query built from another query, or followed by `.where()`, may still be filtered.
+  if (ts.isCallExpression(ts.skipOuterExpressions(access.expression))) return;
+  const next = call.parent;
+  if (ts.isPropertyAccessExpression(next) && next.expression === call && !MONGOOSE_RUNNERS.has(next.name.text)) return;
+  if (!declaredInPackage(access, context.checker, ['mongoose'])) return;
+  return { library: 'Mongoose', operation, unit: 'document' } satisfies UnfilteredWrite;
+}
+
+// `em.nativeDelete(Entity, {})` takes the filter second; `repository.nativeDelete({})` first.
+function mikroOrmWrite(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+  const operation = MIKRO_ORM_WRITES.get(access.name.text);
+  if (!operation || !declaredInPackage(access, context.checker, MIKRO_ORM_PACKAGES)) return;
+  const owner = context.checker.getSymbolAtLocation(access.name)?.declarations?.[0]?.parent;
+  const ownerName = owner && (ts.isClassLike(owner) || ts.isInterfaceDeclaration(owner)) ? owner.name?.text : undefined;
+  if (!ownerName) return;
+  const filter = call.arguments[ownerName.includes('Repository') ? 0 : 1];
+  if (!isEmptyObject(filter)) return;
+  return { library: 'MikroORM', operation, unit: 'row' } satisfies UnfilteredWrite;
+}
+
+function knexWrite(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+  const operation = KNEX_WRITES.get(access.name.text);
+  if (!operation) return;
+  const below = stepsBelow(access);
+  const above = stepsAbove(call);
+  const base = below.base?.expression;
+  if (!base || !below.base?.arguments.length) return;
+  if (![...below.steps, ...above.steps].every((step) => KNEX_STEPS.has(step))) return;
+  if (!declaredInPackage(access, context.checker, ['knex'])) return;
+  // `knex('users')`, `db.table('users')` or a project's `this.knex('users')`; never `knex.where(...)`.
+  const startsTable =
+    ts.isIdentifier(base) ||
+    (ts.isPropertyAccessExpression(base) &&
+      (KNEX_TABLE_STARTS.has(base.name.text) || !declaredInPackage(base, context.checker, ['knex'])));
+  if (!startsTable || !runsChain(above.outer, context)) return;
+  return { library: 'Knex', operation, unit: 'row' } satisfies UnfilteredWrite;
+}
+
+// Only the static `Model.query()`: `$query()` and `$relatedQuery()` are already scoped to rows.
+function objectionWrite(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+  const operation = OBJECTION_WRITES.get(access.name.text);
+  if (!operation) return;
+  const below = stepsBelow(access);
+  const above = stepsAbove(call);
+  const base = below.base?.expression;
+  if (!base || !ts.isPropertyAccessExpression(base) || base.name.text !== 'query') return;
+  if (![...below.steps, ...above.steps].every((step) => OBJECTION_STEPS.has(step))) return;
+  if (!declaredInPackage(access, context.checker, ['objection'])) return;
+  if (!runsChain(above.outer, context)) return;
+  return { library: 'Objection', operation, unit: 'row' } satisfies UnfilteredWrite;
+}
+
+function kyselyWrite(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+  const operation = KYSELY_WRITES.get(access.name.text);
+  if (!operation) return;
+  const { steps } = stepsAbove(call);
+  if (!KYSELY_RUNNERS.has(steps.at(-1) ?? '') || !steps.every((step) => KYSELY_STEPS.has(step))) return;
+  if (!declaredInPackage(access, context.checker, ['kysely'])) return;
+  return { library: 'Kysely', operation, unit: 'row' } satisfies UnfilteredWrite;
+}
+
+function typeormWrite(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+  const operation = TYPEORM_WRITES.get(access.name.text);
+  if (!operation) return;
+  const below = stepsBelow(access);
+  const above = stepsAbove(call);
+  const base = below.base?.expression;
+  if (!base || !ts.isPropertyAccessExpression(base) || base.name.text !== 'createQueryBuilder') return;
+  if (above.steps.at(-1) !== 'execute') return;
+  if (![...below.steps, ...above.steps].every((step) => TYPEORM_STEPS.has(step))) return;
+  if (!declaredInPackage(access, context.checker, ['typeorm'])) return;
+  return { library: 'TypeORM query builder', operation, unit: 'row' } satisfies UnfilteredWrite;
+}
+
+// Every statement of a literal script; a statement that is not a plain DELETE or UPDATE is skipped.
+function unfilteredSqlOperation(text: string): UnfilteredWrite['operation'] | undefined {
+  for (const statement of text.split(';')) {
+    const trimmed = statement.trim();
+    if (SQL_FILTER.test(trimmed)) continue;
+    if (SQL_DELETE.test(trimmed)) return 'delete';
+    if (SQL_UPDATE.test(trimmed)) return 'update';
+  }
+}
+
+function literalText(node: Node | undefined): string | undefined {
+  if (!node) return;
+  const value = ts.skipOuterExpressions(node);
+  if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) return value.text;
+}
+
+function driverWrite(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+  const method = access.name.text;
+  let text: string | undefined;
+  if (DRIVER_RUNNERS.has(method)) {
+    text = literalText(call.arguments[0]);
+    if (text === undefined || !declaredInPackage(access, context.checker, DRIVER_PACKAGES)) return;
+  } else if (method === 'run' && call.arguments.length === 0) {
+    // better-sqlite3: `db.prepare('DELETE FROM t').run()`.
+    const prepared = ts.skipOuterExpressions(access.expression);
+    if (!ts.isCallExpression(prepared) || !ts.isPropertyAccessExpression(prepared.expression)) return;
+    if (prepared.expression.name.text !== 'prepare') return;
+    text = literalText(prepared.arguments[0]);
+    if (text === undefined || !declaredInPackage(prepared.expression, context.checker, SQLITE_PACKAGES)) return;
+  } else {
+    return;
+  }
+  const operation = unfilteredSqlOperation(text);
+  if (operation) return { library: 'SQL', operation, unit: 'row' } satisfies UnfilteredWrite;
+}
+
+function writeContext(node: Node): string | undefined {
+  if (SEED_OR_MIGRATION_PATH.test(normalizeSlashes(node.getSourceFile().fileName))) {
+    return 'Write in a seed or migration source. Verify the table is meant to be cleared or rewritten.';
+  }
+}
+
+function report(node: Node, write: UnfilteredWrite, context: PerformanceRuleContext): void {
+  const effect = write.operation === 'delete' ? 'deletes' : 'rewrites';
+  const scope = write.unit === 'row' ? 'table' : 'collection';
+  context.report(
+    node,
+    RULE_ID,
+    `This ${write.library} ${write.operation} has no filter, so it ${effect} every ${write.unit} in the ${scope}. Add the missing filter; if the whole ${scope} is meant to change, mark the line as reviewed.`,
+    writeContext(node),
+  );
+}
+
+function check(call: CallExpression, context: PerformanceRuleContext): void {
+  const access = call.expression;
+  if (!ts.isPropertyAccessExpression(access)) return;
+  const write =
+    prismaWrite(call, access, context) ??
+    mongoWrite(call, access, context) ??
+    mikroOrmWrite(call, access, context) ??
+    knexWrite(call, access, context) ??
+    objectionWrite(call, access, context) ??
+    kyselyWrite(call, access, context) ??
+    typeormWrite(call, access, context) ??
+    driverWrite(call, access, context);
+  if (write) report(access.name, write, context);
+}
+
+// postgres.js: sql`DELETE FROM sessions`, executed when awaited.
+function checkTemplate(node: TaggedTemplateExpression, context: PerformanceRuleContext): void {
+  const template = node.template;
+  let text: string;
+  if (ts.isNoSubstitutionTemplateLiteral(template)) {
+    text = template.text;
+  } else {
+    text = template.head.text;
+    for (const span of template.templateSpans) {
+      if (!POSTGRES_JS_VALUE_SLOT.test(text)) return;
+      text += '$1' + span.literal.text;
+    }
+  }
+  const operation = unfilteredSqlOperation(text);
+  if (!operation || !context.isPackageType(node.tag, POSTGRES_JS_PACKAGES)) return;
+  report(node.tag, { library: 'SQL', operation, unit: 'row' }, context);
+}
+
+export { check, checkTemplate };

@@ -506,6 +506,10 @@
         "detection-sec-requests/files.ts:77"
       ]
     },
+    "orm-unfiltered-write": {
+      "expect": ["detection-backend-prisma/maintenance.ts:10", "detection-backend-prisma/maintenance.ts:17"],
+      "clean": ["detection-backend-prisma/maintenance.ts:11", "detection-backend-prisma/maintenance.ts:18"]
+    },
     "parse-failure-resets-file": {
       "expect": [
         "detection-rel-files/store.ts:14",
