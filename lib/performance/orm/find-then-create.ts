@@ -199,34 +199,37 @@ const isNothing = (expression: Expression): boolean =>
   (ts.isIdentifier(expression) && expression.text === 'undefined') ||
   (ts.isNumericLiteral(expression) && expression.text === '0');
 
-// What a true condition says about the lookup result: `found`, `await lookup()` and `x !== null`
-// mean it was found, `!found` and `x === null` mean it was not; anything else is unknown.
-function conditionMeans(
-  condition: Expression,
-  names: ReadonlySet<string>,
-  call: CallExpression,
-): 'found' | 'missing' | undefined {
+// The value a condition has when the lookup found nothing: `found` and `await lookup()` are false,
+// `!found` and `found === null` are true, `&&` / `||` combine their sides, and anything else is
+// unknown (undefined).
+function valueOnMiss(condition: Expression, names: ReadonlySet<string>, call: CallExpression): boolean | undefined {
   const expression = ts.skipOuterExpressions(condition);
-  if (expression === call || (ts.isIdentifier(expression) && names.has(expression.text))) return 'found';
-  if (ts.isAwaitExpression(expression)) return conditionMeans(expression.expression, names, call);
+  if (expression === call || (ts.isIdentifier(expression) && names.has(expression.text))) return false;
+  if (ts.isAwaitExpression(expression)) return valueOnMiss(expression.expression, names, call);
   if (ts.isPrefixUnaryExpression(expression) && expression.operator === ts.SyntaxKind.ExclamationToken) {
-    const inner = conditionMeans(expression.operand, names, call);
-    return inner && (inner === 'found' ? 'missing' : 'found');
+    const inner = valueOnMiss(expression.operand, names, call);
+    return inner === undefined ? undefined : !inner;
   }
   if (!ts.isBinaryExpression(expression)) return;
   const operator = expression.operatorToken.kind;
+  if (operator === ts.SyntaxKind.AmpersandAmpersandToken || operator === ts.SyntaxKind.BarBarToken) {
+    const sides = [valueOnMiss(expression.left, names, call), valueOnMiss(expression.right, names, call)];
+    // A false side settles `&&` and a true side settles `||`.
+    const decisive = operator === ts.SyntaxKind.BarBarToken;
+    if (sides.includes(decisive)) return decisive;
+    return sides.every((side) => side === !decisive) ? !decisive : undefined;
+  }
   const isEquality = operator === ts.SyntaxKind.EqualsEqualsEqualsToken || operator === ts.SyntaxKind.EqualsEqualsToken;
   const isInequality =
     operator === ts.SyntaxKind.ExclamationEqualsEqualsToken || operator === ts.SyntaxKind.ExclamationEqualsToken;
   const [left, right] = [ts.skipOuterExpressions(expression.left), ts.skipOuterExpressions(expression.right)];
   const tested = isNothing(right) ? left : isNothing(left) ? right : undefined;
-  const result = tested && conditionMeans(tested, names, call);
-  if (result !== 'found' || !(isEquality || isInequality)) return;
-  return isEquality ? 'missing' : 'found';
+  if (!tested || valueOnMiss(tested, names, call) !== false || !(isEquality || isInequality)) return;
+  return isEquality;
 }
 
-// The creation only happens when the lookup found nothing: it sits in the branch of an `if` on the
-// result that runs when nothing was found, or follows an `if` that returns or throws when a row was.
+// The creation runs when the lookup found nothing: it sits in the branch of an `if` on the result
+// that a miss takes, or follows an `if` that returns or throws but is false on a miss.
 function dependsOnLookup(lookup: LookupSite, creation: CreationSite, owner: FunctionWithBody): boolean {
   const names = boundNames(lookup.call);
   const within = (node: Node | undefined) =>
@@ -235,11 +238,12 @@ function dependsOnLookup(lookup: LookupSite, creation: CreationSite, owner: Func
   (function visit(node: Node): void {
     if (gated || (node !== owner && ts.isFunctionLike(node))) return;
     if (ts.isIfStatement(node) && mentions(node.expression, names, lookup.call)) {
-      const meaning = conditionMeans(node.expression, names, lookup.call);
-      const whenTrue = within(node.thenStatement) && meaning !== 'found';
-      const whenFalse = within(node.elseStatement) && meaning !== 'missing';
+      // An unknown value proves nothing, so the creation must be reached whenever the lookup misses.
+      const onMiss = valueOnMiss(node.expression, names, lookup.call);
+      const whenTrue = within(node.thenStatement) && onMiss === true;
+      const whenFalse = within(node.elseStatement) && onMiss === false;
       const guardsRest =
-        !node.elseStatement && node.end <= creation.node.pos && exitsEarly(node.thenStatement) && meaning !== 'missing';
+        !node.elseStatement && node.end <= creation.node.pos && exitsEarly(node.thenStatement) && onMiss === false;
       gated = whenTrue || whenFalse || guardsRest;
     }
     ts.forEachChild(node, visit);
