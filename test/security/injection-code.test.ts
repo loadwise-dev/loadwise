@@ -113,6 +113,75 @@ test('request data revived by a function-reviving deserializer is insecure-deser
   );
 });
 
+const enginePackages = {
+  ...packages,
+  'node_modules/eta/index.d.ts': [
+    'export declare class Eta {',
+    '  constructor(options?: object);',
+    '  render(name: string, data: object): string;',
+    '  renderString(template: string, data: object): string;',
+    '  compile(template: string): unknown;',
+    '}',
+  ].join('\n'),
+  'node_modules/liquidjs/index.d.ts': [
+    'export declare class Liquid {',
+    '  constructor(options?: object);',
+    '  parse(html: string): unknown[];',
+    '  parseAndRender(html: string, scope?: object): Promise<string>;',
+    '  renderFile(file: string, scope?: object): Promise<string>;',
+    '}',
+  ].join('\n'),
+  'node_modules/underscore/index.d.ts': 'export declare function template(text: string): (data: object) => string;',
+  'node_modules/dot/index.d.ts':
+    'declare const doT: { template(text: string): (data: object) => string }; export default doT;',
+};
+
+function engineRoute(...body: string[]) {
+  return [
+    "import express from 'express';",
+    "import { Eta } from 'eta';",
+    "import { Liquid } from 'liquidjs';",
+    "import * as underscore from 'underscore';",
+    "import doT from 'dot';",
+    'const eta = new Eta();',
+    'const engine = new Liquid();',
+    'const app = express();',
+    "app.post('/x', async (req, res) => {",
+    ...body,
+    '});',
+  ].join('\n');
+}
+
+test('eta, liquidjs, underscore and doT template text from the request is reported; names and data are not', () => {
+  const reported = engineRoute(
+    'eta.renderString(req.body.template, {});',
+    'eta.compile(req.body.template);',
+    'await engine.parseAndRender(req.body.template, {});',
+    'engine.parse(req.query.layout);',
+    'underscore.template(req.body.template);',
+    'doT.template(req.body.template);',
+  );
+  const { typed } = lintBothWays(reported, enginePackages);
+  const lines = typed.filter((finding: LocatedFinding) => finding.ruleId === 'template-injection');
+  assert.deepEqual(
+    lines.map((finding: LocatedFinding) => finding.line),
+    [10, 11, 12, 13, 14, 15],
+  );
+  const safe = engineRoute(
+    "eta.renderString('<p><%= it.name %></p>', { name: req.body.name });",
+    "eta.render('profile', { name: req.body.name });",
+    "await engine.parseAndRender('{{ name }}', { name: req.body.name });",
+    'await engine.renderFile(req.query.page, {});',
+    "doT.template('{{=it.name}}')({ name: req.body.name });",
+  );
+  assert.deepEqual(
+    lintBothWays(safe, enginePackages).typed.filter(
+      (finding: LocatedFinding) => finding.ruleId === 'template-injection',
+    ),
+    [],
+  );
+});
+
 test('a render method that is not from a template library is not a sink', () => {
   const source = route('const view = { render(text: string) {} };', 'view.render(req.body.template);');
   assert.deepEqual(findings(source, 'template-injection'), []);

@@ -7,7 +7,36 @@
       "highImpact": true,
       "projects": ["detection-sec-injection"]
     },
-    { "ruleId": "pg-dynamic-query-text", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-injection"] },
+    {
+      "ruleId": "pg-dynamic-query-text",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-injection", "detection-sec-sql-libraries"]
+    },
+    {
+      "ruleId": "sqlite-dynamic-query-text",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-sql-libraries"]
+    },
+    {
+      "ruleId": "kysely-sql-raw-dynamic",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-sql-libraries"]
+    },
+    {
+      "ruleId": "mikro-orm-dynamic-query-text",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-sql-libraries"]
+    },
+    {
+      "ruleId": "knex-raw-dynamic-text",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-sql-libraries"]
+    },
     { "ruleId": "command-injection", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-injection"] },
     {
       "ruleId": "nosql-operator-injection",
@@ -30,6 +59,8 @@
     { "ruleId": "open-redirect", "pillar": "sec", "projects": ["detection-sec-requests"] },
     { "ruleId": "react-dangerously-set-inner-html", "pillar": "sec", "projects": ["detection-sec-web"] },
     { "ruleId": "cookie-missing-security-flags", "pillar": "sec", "projects": ["detection-sec-web"] },
-    { "ruleId": "reflected-xss-response", "pillar": "sec", "projects": ["detection-sec-web"] }
+    { "ruleId": "reflected-xss-response", "pillar": "sec", "projects": ["detection-sec-web"] },
+    { "ruleId": "template-injection", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
+    { "ruleId": "template-autoescape-disabled", "pillar": "sec", "projects": ["detection-sec-web"] }
   ]
 }
