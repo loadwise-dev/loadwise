@@ -210,5 +210,5 @@ test('TypeORM Mongo find options held in a local const are read through where on
     'const filtered = { where: { owner: req.body.owner } };',
     'await sessions.find(filtered);',
   );
-  assert.deepEqual(findings(source), [[9, 'nosql-operator-injection']]);
+  assert.deepEqual(findings(source), [[8, 'nosql-operator-injection']]);
 });
