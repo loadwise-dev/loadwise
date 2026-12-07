@@ -1,6 +1,13 @@
 // Keyed by ts.SyntaxKind name; each check is (node, context) => void and reports through
 // context.report.
-import { checkJwtDecode, checkJwtVerify, checkJwtNone, checkJwtSign } from './jwt.js';
+import {
+  checkJwtDecode,
+  checkJwtVerify,
+  checkJwtNone,
+  checkJwtSign,
+  checkJwtStrategy,
+  checkUnsecuredJwt,
+} from './jwt.js';
 import { checkSecretComparison } from './comparison.js';
 import { checkDiscardedSignatureVerification } from './signature-verification.js';
 import { checkMathRandom } from './random.js';
@@ -22,6 +29,7 @@ export const checks = {
     checkJwtDecode,
     checkJwtVerify,
     checkJwtSign,
+    checkUnsecuredJwt,
     checkSigningKey,
     checkDiscardedSignatureVerification,
     checkWeakPasswordHash,
@@ -33,7 +41,7 @@ export const checks = {
     checkPlaintextPassword,
     rateLimits.checkCall,
   ],
-  NewExpression: [checkTlsHostnameVerification],
+  NewExpression: [checkTlsHostnameVerification, checkJwtStrategy],
   PropertyAssignment: [checkJwtNone, checkTlsProperty],
   ShorthandPropertyAssignment: [checkTlsProperty],
   BinaryExpression: [checkSecretComparison, checkTlsAssignment],
