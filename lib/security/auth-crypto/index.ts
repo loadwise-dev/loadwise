@@ -17,6 +17,7 @@ import { checkWeakHash } from './weak-hash.js';
 import { checkStringLiteral, checkTemplateText, checkSigningKey } from './secrets.js';
 import { checkPlaintextPassword } from './plaintext-password.js';
 import * as rateLimits from './rate-limits.js';
+import { checkFileRoutes } from './file-route-rate-limits.js';
 import {
   checkTlsProperty,
   checkTlsAssignment,
@@ -28,6 +29,7 @@ import { checkLibraryCipher } from './library-ciphers.js';
 import { checkMongoTlsOption, checkMongoTlsUri } from './mongodb-tls.js';
 
 export const checks = {
+  SourceFile: [checkFileRoutes],
   CallExpression: [
     checkJwtDecode,
     checkJwtVerify,

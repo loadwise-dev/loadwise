@@ -19,10 +19,11 @@ import type {
 } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { frameworkMiddlewareLimited } from './rate-limit-middleware.js';
 
 const ruleId = 'auth-route-without-rate-limit';
 const message =
-  'This login or credential endpoint has no rate limit, so attackers can try passwords and one-time codes without end (brute force, credential stuffing). Limit attempts per IP and per account with express-rate-limit, @nestjs/throttler or @fastify/rate-limit. A limit enforced by a gateway or proxy is fine: dismiss this with a review comment.';
+  'This login or credential endpoint has no rate limit, so attackers can try passwords and one-time codes without end (brute force, credential stuffing). Limit attempts per IP and per account with express-rate-limit, @nestjs/throttler, @fastify/rate-limit, @upstash/ratelimit or @adonisjs/limiter. A limit enforced by a gateway, proxy or edge firewall is fine: dismiss this with a review comment.';
 const elsewhereReason =
   'A rate-limit package is used in a module this route is connected to by imports; confirm it covers this route (a gateway or proxy limit is also fine).';
 const otherReceiverReason =
@@ -36,6 +37,9 @@ const limiterPackages = [
   'fastify-rate-limit',
   'hono-rate-limiter',
   '@nestjs/throttler',
+  '@upstash/ratelimit',
+  '@adonisjs/limiter',
+  'sveltekit-rate-limiter',
 ];
 const limiterModules = new Set(limiterPackages);
 const limiterImport = new RegExp(`['"](?:${limiterPackages.map((name) => name.replace('/', '\\/')).join('|')})['"]`);
@@ -48,6 +52,8 @@ const nestApplicationType = /Nest\w*Application/;
 const nestGlobalGuard = /APP_GUARD[\s\S]{0,120}Throttler|Throttler[\s\S]{0,120}APP_GUARD/;
 const middlewareCall = /\.(?:use|register)\s*\(/;
 const middlewareMethods = new Set(['use', 'register']);
+// Adonis applies route and group middleware by chaining: `router.post(...).use(throttle)`.
+const chainedMiddlewareMethods = new Set(['use', 'middleware']);
 // Router mounts followed upwards from a route's router to an app that applies a limiter.
 const maxMountDepth = 4;
 
@@ -341,7 +347,93 @@ function objectHasLimiter(object: ObjectLiteralExpression, context: CheckerHolde
 function isHandler(argument: Expression) {
   const node = unwrap(argument);
   if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isPropertyAccessExpression(node)) return true;
+  if (controllerTuple(node)) return true;
   return ts.isIdentifier(node) && !dataArgument.test(node.text);
+}
+
+// Adonis `[SessionController, 'store']`, where the controller is a class or a lazy
+// `() => import('#controllers/session_controller')`.
+function controllerTuple(node: Expression) {
+  if (!ts.isArrayLiteralExpression(node) || node.elements.length !== 2) return;
+  const [controller, method] = node.elements;
+  if (!ts.isIdentifier(controller) || !ts.isStringLiteralLike(method)) return;
+  return { controller, method: method.text };
+}
+
+function isDynamicImport(node: Node): node is CallExpression {
+  return ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword;
+}
+
+function defaultExportedClass(source: SourceFile) {
+  return source.statements.find(
+    (statement) =>
+      ts.isClassDeclaration(statement) &&
+      statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword),
+  );
+}
+
+function controllerClass(controller: Expression, checker: CheckerAdapter): Node | undefined {
+  const declaration = receiverDeclaration(controller, checker);
+  if (!declaration) return;
+  if (ts.isClassDeclaration(declaration)) return declaration;
+  if (!ts.isVariableDeclaration(declaration) || !declaration.initializer) return;
+  const lazy = unwrap(declaration.initializer);
+  const body = ts.isArrowFunction(lazy) && !ts.isBlock(lazy.body) ? unwrap(lazy.body) : undefined;
+  if (!body || !isDynamicImport(body) || !body.arguments[0]) return;
+  const module = checker.getSymbolAtLocation(body.arguments[0])?.declarations?.[0];
+  return module && ts.isSourceFile(module) ? defaultExportedClass(module) : undefined;
+}
+
+// The method an Adonis controller tuple names, when its class resolves.
+function controllerMethod(handler: Expression, checker: CheckerAdapter) {
+  const tuple = controllerTuple(unwrap(handler));
+  const classNode = tuple && controllerClass(tuple.controller, checker);
+  if (!classNode || !ts.isClassDeclaration(classNode)) return;
+  return classNode.members.find(
+    (member): member is MethodDeclaration =>
+      ts.isMethodDeclaration(member) && ts.isIdentifier(member.name) && member.name.text === tuple.method,
+  );
+}
+
+// A call inside `node` that runs a limiter: `ratelimit.limit(ip)`, `limiter.penalize(key, ...)`,
+// `await checkRateLimit(request)`. Constructing a limiter with `new` enforces nothing.
+function callsLimiter(node: Node, context: CheckerHolder): boolean {
+  if (ts.isCallExpression(node) && isLimiter(node.expression, context)) return true;
+  return ts.forEachChild(node, (child) => callsLimiter(child, context) || undefined) ?? false;
+}
+
+// `router.post(...).as('login').use(throttle)`: a limiter chained onto the call.
+function chainedLimiter(call: CallExpression, context: CheckerHolder) {
+  let current: Node = call;
+  for (;;) {
+    const access = current.parent;
+    if (!access || !ts.isPropertyAccessExpression(access) || access.expression !== current) return false;
+    const outer = access.parent;
+    if (!outer || !ts.isCallExpression(outer) || outer.expression !== access) return false;
+    if (
+      chainedMiddlewareMethods.has(access.name.text) &&
+      outer.arguments.some((argument) => isLimiter(argument, context))
+    )
+      return true;
+    current = outer;
+  }
+}
+
+// `router` from `@adonisjs/core/services/router`, whatever the handler's shape.
+function isAdonisRouter(receiver: Expression, checker: CheckerAdapter) {
+  return importedFrom(unwrap(receiver), checker)?.module.startsWith('@adonisjs/') === true;
+}
+
+// The route call or a `router.group(() => { ... })` around it chains a limiter.
+function routeChainLimited(call: CallExpression, context: CheckerHolder) {
+  if (chainedLimiter(call, context)) return true;
+  for (let node: Node | undefined = call.parent; node; node = node.parent) {
+    if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) continue;
+    const group = node.parent;
+    if (group && ts.isCallExpression(group) && methodName(group) === 'group' && chainedLimiter(group, context))
+      return true;
+  }
+  return false;
 }
 
 function receiverName(receiver: Expression) {
@@ -384,7 +476,12 @@ function checkRoute(call: CallExpression, context: SecurityRuleContext) {
   if (!registration?.path || !credentialPath.test(registration.path)) return;
   const { handlers } = registration;
   if (!handlers.length || !isHandler(handlers[handlers.length - 1])) return;
-  if (handlers.some((handler) => isLimiter(handler, context))) return;
+  if (handlers.some((handler) => isLimiter(handler, context)) || routeChainLimited(call, context)) return;
+  const handler = handlers[handlers.length - 1];
+  const controllerRoute = controllerTuple(unwrap(handler)) !== undefined;
+  const adonisRoute = controllerRoute || isAdonisRouter(registration.receiver, context.checker);
+  const method = controllerRoute ? controllerMethod(handler, context.checker) : undefined;
+  if (method?.body && callsLimiter(method.body, context)) return;
   const binding =
     context.policy?.security?.trustedBindings?.length && !ts.isOptionalChain(call)
       ? handlers
@@ -397,14 +494,27 @@ function checkRoute(call: CallExpression, context: SecurityRuleContext) {
     binding,
     'is registered before the credential handler. Verify that it limits attempts for this route.',
   );
-  reportUnlimited(call, context, receiverDeclaration(registration.receiver, context.checker), routeMessage);
+  reportUnlimited(
+    call,
+    context,
+    receiverDeclaration(registration.receiver, context.checker),
+    routeMessage,
+    adonisRoute,
+  );
 }
 
 // Silent when the route's own app or router applies a limiter. A limiter applied in another file
 // cannot be tied to this route's app, so the text scan of those files still accepts it; one applied
 // in this file covers something else. A Nest route has no receiver, and a global throttler guard
-// covers every controller.
-function reportUnlimited(node: Node, context: SecurityRuleContext, receiver?: Node, routeMessage = message) {
+// covers every controller. A limit in framework middleware covers every file-routed or Adonis route.
+function reportUnlimited(
+  node: Node,
+  context: SecurityRuleContext,
+  receiver?: Node,
+  routeMessage = message,
+  frameworkRoute = false,
+) {
+  if (frameworkRoute && frameworkMiddlewareLimited(context.program)) return;
   const summary = summarizeProgram(context.program);
   if (receiver && limitedReceiver(summary, receiver)) return;
   if (!receiver && summary.nestAppLimited) return;
@@ -472,11 +582,28 @@ function checkNestRoute(call: CallExpression, context: SecurityRuleContext) {
   reportUnlimited(call, context);
 }
 
+// The file's path relative to its project, with forward slashes.
+function scopedPath(source: SourceFile) {
+  return normalizeSlashes(workspaceScopedPath(source.fileName, testRelativePath));
+}
+
+function isRegisteredTest(source: SourceFile) {
+  return registeredTestSource.test(scopedPath(source));
+}
+
 function checkCall(call: CallExpression, context: SecurityRuleContext) {
-  if (registeredTestSource.test(normalizeSlashes(workspaceScopedPath(call.getSourceFile().fileName, testRelativePath))))
-    return;
+  if (isRegisteredTest(call.getSourceFile())) return;
   if (call.parent && ts.isDecorator(call.parent)) checkNestRoute(call, context);
   else checkRoute(call, context);
 }
 
-export { checkCall };
+export {
+  callsLimiter,
+  checkCall,
+  directAuthPath,
+  isRegisteredTest,
+  isLimiter,
+  reportUnlimited,
+  scopedPath,
+  standaloneTokenPath,
+};
