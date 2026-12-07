@@ -170,6 +170,40 @@ function matchesOneRow(condition: Expression | undefined, shape: TableShape, che
   );
 }
 
+// `(posts, { eq }) => eq(posts.id, id)`, alone or inside `and(...)`: the relational query's callback
+// form, whose table and operators are parameters.
+function callbackMatchesOneRow(condition: Expression, table: string, shape: TableShape): boolean {
+  const value = ts.skipOuterExpressions(condition);
+  if (!ts.isCallExpression(value) || !ts.isIdentifier(value.expression)) return false;
+  if (value.expression.text === 'and') {
+    return value.arguments.some((argument) => callbackMatchesOneRow(argument, table, shape));
+  }
+  const column = value.arguments[0] && ts.skipOuterExpressions(value.arguments[0]);
+  return (
+    value.expression.text === 'eq' &&
+    !!column &&
+    ts.isPropertyAccessExpression(column) &&
+    ts.isIdentifier(column.expression) &&
+    column.expression.text === table &&
+    shape.unique.has(column.name.text)
+  );
+}
+
+// The relational `where`: a filter expression, or a callback that returns one.
+function whereMatchesOneRow(where: Expression | undefined, shape: TableShape, checker: CheckerAdapter): boolean {
+  const value = where && ts.skipOuterExpressions(where);
+  if (!value || (!ts.isArrowFunction(value) && !ts.isFunctionExpression(value)))
+    return matchesOneRow(value, shape, checker);
+  const table = value.parameters[0]?.name;
+  if (!table || !ts.isIdentifier(table)) return false;
+  let body: Node | undefined = value.body;
+  if (ts.isBlock(body)) {
+    const [statement] = body.statements;
+    body = body.statements.length === 1 && ts.isReturnStatement(statement) ? statement.expression : undefined;
+  }
+  return !!body && ts.isExpression(body) && callbackMatchesOneRow(body, table.text, shape);
+}
+
 // The `.where(...).orderBy(...).limit(...)` steps after `.from(table)` and the call that ends the
 // chain, or undefined when the chain does something other than read a list.
 function listChain(from: CallExpression): { steps: Map<string, CallExpression>; query: CallExpression } | undefined {
@@ -258,7 +292,8 @@ function relationalFindMany(call: CallExpression, access: PropertyAccessExpressi
   if (options && options.properties.some(ts.isSpreadAssignment)) return;
   if (options && (optionValue(options, 'columns') || isQuietLimit(optionValue(options, 'limit')))) return;
   const shape = relationalTable(access, checker);
-  if (!shape?.wide.length) return;
+  if (!shape?.wide.length || readsOneRow(call)) return;
+  if (options && whereMatchesOneRow(optionValue(options, 'where'), shape, checker)) return;
   return { query: call, node: access.name, label: 'findMany()', columns: shape.wide, fix: RELATIONAL_FIX };
 }
 

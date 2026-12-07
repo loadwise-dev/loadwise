@@ -79,12 +79,14 @@ const mikroOrmFiles: FileMap = {
   'node_modules/@mikro-orm/core/package.json': '{"name":"@mikro-orm/core","types":"index.d.ts"}',
   'node_modules/@mikro-orm/core/index.d.ts': `export declare function Entity(options?: object): (...args: any[]) => any;
 export declare function Property(options?: object): (...args: any[]) => any;
+export declare function PrimaryKey(options?: object): (...args: any[]) => any;
+export declare function Unique(options?: object): (...args: any[]) => any;
 export declare class JsonType {}
 export declare class TextType {}
 export declare class BlobType {}
 export declare const types: { json: unknown; text: unknown; blob: unknown; string: unknown; integer: unknown };
 export declare class EntitySchema<T = any> { constructor(meta: object) }
-interface Builder { primary(): this; nullable(): this; lazy(): this }
+interface Builder { primary(): this; unique(): this; nullable(): this; lazy(): this }
 export declare const p: { integer(): Builder; string(): Builder; json(): Builder; text(): Builder; blob(): Builder };
 export declare function defineEntity(meta: object): unknown;
 export declare class EntityManager {
@@ -97,7 +99,7 @@ export declare class EntityRepository<T> {
 }`,
 };
 
-const mikroOrmHeader = `import { Entity, Property, JsonType, TextType, types, EntitySchema, defineEntity, p, EntityManager, EntityRepository } from '@mikro-orm/core';
+const mikroOrmHeader = `import { Entity, Property, PrimaryKey, Unique, JsonType, TextType, types, EntitySchema, defineEntity, p, EntityManager, EntityRepository } from '@mikro-orm/core';
 @Entity() class Article {
   @Property() id!: number;
   @Property() title!: string;
@@ -106,6 +108,14 @@ const mikroOrmHeader = `import { Entity, Property, JsonType, TextType, types, En
   @Property({ type: 'text', lazy: true }) notes!: string;
 }
 @Entity() class Tag { @Property() id!: number; @Property({ type: 'string' }) name!: string; }
+@Entity() class Keyed {
+  @PrimaryKey() slug!: string;
+  @Property({ unique: true }) code!: string;
+  @Unique() @Property() title!: string;
+  @Property({ type: 'json' }) payload!: object;
+}
+const KeyedSchema = new EntitySchema({ name: 'KeyedSchema', properties: { ref: { type: 'string', primary: true }, body: { type: 'text' } } });
+const KeyedNote = defineEntity({ name: 'KeyedNote', properties: { handle: p.string().unique(), meta: p.json() } });
 class Plain { @Property({ type: JsonType }) payload!: object; }
 const Doc = new EntitySchema({ name: 'Doc', properties: { id: { type: 'number', primary: true }, content: { type: types.text } } });
 const Note = defineEntity({ name: 'Note', properties: { id: p.integer().primary(), meta: p.json(), cache: p.blob().lazy() } });
@@ -169,9 +179,20 @@ export const j = () => db.query.posts.findMany(options);
 export const k = () => db.select().from(posts).leftJoin(labels, eq(labels.id, posts.id));
 export const l = () => fake.select().from(posts);
 export const m = () => db.query.labels.findMany();
-export const n = () => db.query.posts.findMany({ ...options });`),
+export const n = () => db.query.posts.findMany({ ...options });
+export const o = () => db.query.posts.findMany({ where: eq(posts.id, id) });
+export const p = () => db.query.posts.findMany({ where: (table, { eq }) => eq(table.id, id) });
+export const q = () => db.query.posts.findMany({ where: (table, { and, eq }) => and(eq(table.title, 'x'), eq(table.id, id)) });
+export async function r() { return (await db.query.posts.findMany())[0]; }`),
     [],
   );
+});
+
+test('Drizzle: a relational filter on a non-key column is still a list', () => {
+  const found =
+    drizzleFindings(`export const a = () => db.query.posts.findMany({ where: (table, { eq }) => eq(table.title, 'x') });
+export const b = () => db.query.posts.findMany({ where: eq(posts.title, 'x') });`);
+  assert.equal(found.length, 2);
 });
 
 test('MikroORM: reports find() and findAll() on entities with large properties', () => {
@@ -188,6 +209,14 @@ export const d = () => em.findAll(Note);`);
   assert.match(found[3].message, /\(meta \(json\)\)/);
 });
 
+test('MikroORM: a filter on a non-key property or a list of keys is still reported', () => {
+  const found = mikroOrmFindings(`declare const ids: number[];
+export const a = () => em.find(Article, { title: 'x' });
+export const b = () => em.find(Article, { id: { $in: ids } });
+export const c = () => em.find(KeyedNote, { meta: null });`);
+  assert.equal(found.length, 3);
+});
+
 test('MikroORM: stays silent with fields, exclude, small limits, narrow or unknown entities and other receivers', () => {
   assert.deepEqual(
     mikroOrmFindings(`declare const options: object, limit: number;
@@ -202,7 +231,15 @@ export const g = () => em.find(Plain, {});
 export const h = () => em.find(Article, {}, options);
 export const i = () => repo.find({});
 export const j = () => fake.find(Article, {});
-export async function k() { const [first] = await em.find(Article, {}); return first; }`),
+export async function k() { const [first] = await em.find(Article, {}); return first; }
+declare const id: number, slug: string, code: string;
+export const l = () => em.find(Article, { id });
+export const m = () => em.find(Article, 1);
+export const n = () => em.find(Keyed, { slug: { $eq: slug } });
+export const o = () => em.find(Keyed, { code, title: 'x' });
+export const q = () => em.findAll(Article, { where: { id: 1 } });
+export const r = () => em.find(KeyedSchema, { ref: code });
+export const s = () => em.find(KeyedNote, { handle: code });`),
     [],
   );
 });

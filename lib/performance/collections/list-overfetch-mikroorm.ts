@@ -54,7 +54,21 @@ const WIDE_COLUMN_TYPES = new Set([
   'longblob',
   'bytea',
 ]);
+// Properties that pick one row; `id` and `_id` count even when the entity's keys cannot be read.
+const KEY_DECORATORS = new Set(['PrimaryKey', 'SerializedPrimaryKey', 'Unique']);
+const KEY_MODIFIERS = new Set(['primary', 'unique']);
+const CONVENTIONAL_KEYS = ['id', '_id'];
 const FIX = 'Add `fields` with only the fields the list needs (or `exclude` for the large ones, or mark them `lazy`)';
+
+// An entity's large eagerly loaded properties, and the properties that identify one row.
+interface EntityShape {
+  wide: SchemaColumn[];
+  keys: Set<string>;
+}
+
+function newShape(): EntityShape {
+  return { wide: [], keys: new Set(CONVENTIONAL_KEYS) };
+}
 
 // The name an identifier imports from a MikroORM package, whether or not its types are installed.
 function mikroImport(name: Identifier, checker: CheckerAdapter): string | undefined {
@@ -104,28 +118,42 @@ function wideOptionsType(options: ObjectLiteralExpression, checker: CheckerAdapt
   return wideTypeValue(optionValue(options, 'type'), checker);
 }
 
-// `@Property({ type: 'json' }) payload` in an `@Entity()` class.
-function classWideColumns(entity: ClassDeclaration, checker: CheckerAdapter): SchemaColumn[] | undefined {
+function isKeyOptions(options: ObjectLiteralExpression): boolean {
+  return isTrue(optionValue(options, 'primary')) || isTrue(optionValue(options, 'unique'));
+}
+
+// `@Property({ type: 'json' }) payload` in an `@Entity()` class, and its `@PrimaryKey()` and
+// `@Unique()` properties.
+function classShape(entity: ClassDeclaration, checker: CheckerAdapter): EntityShape | undefined {
   const isEntity = decoratorsOf(entity).some((decorator) => {
     const call = decoratorCall(decorator);
     return call && ts.isIdentifier(call.callee) && mikroImport(call.callee, checker) === 'Entity';
   });
   if (!isEntity) return;
-  const columns: SchemaColumn[] = [];
+  const shape = newShape();
   for (const member of entity.members) {
     const name = ts.isPropertyDeclaration(member) ? propertyName(member) : undefined;
-    const property = decoratorsOf(member)
-      .map(decoratorCall)
-      .find((call) => call && ts.isIdentifier(call.callee) && mikroImport(call.callee, checker) === 'Property');
-    const options = property?.args[0] && ts.skipOuterExpressions(property.args[0]);
-    const type = options && ts.isObjectLiteralExpression(options) ? wideOptionsType(options, checker) : undefined;
-    if (name && type) columns.push(wideColumn(name, type));
+    if (!name) continue;
+    for (const decorator of decoratorsOf(member)) {
+      const call = decoratorCall(decorator);
+      const imported = call && ts.isIdentifier(call.callee) ? mikroImport(call.callee, checker) : undefined;
+      const options = call?.args[0] && ts.skipOuterExpressions(call.args[0]);
+      const literal = options && ts.isObjectLiteralExpression(options) ? options : undefined;
+      if (imported && KEY_DECORATORS.has(imported)) shape.keys.add(name);
+      if (imported !== 'Property' || !literal) continue;
+      if (isKeyOptions(literal)) shape.keys.add(name);
+      const type = wideOptionsType(literal, checker);
+      if (type) shape.wide.push(wideColumn(name, type));
+    }
   }
-  return columns;
+  return shape;
 }
 
-// `p.json<Meta>().nullable()` in defineEntity: the builder, then its modifiers.
-function wideBuilderType(value: Expression, builderNames: ReadonlySet<string>): string | undefined {
+// `p.json<Meta>().nullable()` in defineEntity: the large type it declares, and whether it is a key.
+function readBuilder(
+  value: Expression,
+  builderNames: ReadonlySet<string>,
+): { type: string | undefined; key: boolean } | undefined {
   const calls: CallExpression[] = [];
   let current = ts.skipOuterExpressions(value);
   while (ts.isCallExpression(current) && ts.isPropertyAccessExpression(current.expression)) {
@@ -139,7 +167,8 @@ function wideBuilderType(value: Expression, builderNames: ReadonlySet<string>): 
     const name = calleeName(modifier);
     return name === 'lazy' || name === 'formula' || (name === 'persist' && isFalse(modifier.arguments[0]));
   });
-  return !unloaded && WIDE_TYPE_KEYS.has(method) ? method : undefined;
+  const key = modifiers.some((modifier) => KEY_MODIFIERS.has(calleeName(modifier) ?? ''));
+  return { type: !unloaded && WIDE_TYPE_KEYS.has(method) ? method : undefined, key };
 }
 
 // The `properties` of an EntitySchema or defineEntity: an object, or `(p) => ({ ... })`.
@@ -168,7 +197,7 @@ function schemaProperties(
 
 // `new EntitySchema({ properties: { body: { type: 'text' } } })` or
 // `defineEntity({ properties: { meta: p.json() } })`.
-function schemaWideColumns(definition: Expression, checker: CheckerAdapter): SchemaColumn[] | undefined {
+function schemaShape(definition: Expression, checker: CheckerAdapter): EntityShape | undefined {
   if (!ts.isNewExpression(definition) && !ts.isCallExpression(definition)) return;
   const callee = ts.skipOuterExpressions(definition.expression);
   const factory = ts.isIdentifier(callee) ? mikroImport(callee, checker) : undefined;
@@ -177,27 +206,43 @@ function schemaWideColumns(definition: Expression, checker: CheckerAdapter): Sch
   if (factory !== expected || !options || !ts.isObjectLiteralExpression(options)) return;
   const schema = schemaProperties(options, checker);
   if (!schema) return;
-  const columns: SchemaColumn[] = [];
+  const shape = newShape();
   for (const element of schema.properties.properties) {
     const name = propertyName(element);
     if (!name || !ts.isPropertyAssignment(element)) continue;
     const value = ts.skipOuterExpressions(element.initializer);
-    const type = ts.isObjectLiteralExpression(value)
-      ? wideOptionsType(value, checker)
-      : wideBuilderType(value, schema.builderNames);
-    if (type) columns.push(wideColumn(name, type));
+    const read = ts.isObjectLiteralExpression(value)
+      ? { type: wideOptionsType(value, checker), key: isKeyOptions(value) }
+      : readBuilder(value, schema.builderNames);
+    if (read?.key) shape.keys.add(name);
+    if (read?.type) shape.wide.push(wideColumn(name, read.type));
   }
-  return columns;
+  return shape;
 }
 
-function entityWideColumns(entity: Expression | undefined, checker: CheckerAdapter): SchemaColumn[] | undefined {
+function entityShape(entity: Expression | undefined, checker: CheckerAdapter): EntityShape | undefined {
   const value = entity && ts.skipOuterExpressions(entity);
   if (!value || (!ts.isIdentifier(value) && !ts.isPropertyAccessExpression(value))) return;
   const definition = initializerOf(value, checker);
   if (!definition) return;
-  return ts.isClassDeclaration(definition)
-    ? classWideColumns(definition, checker)
-    : schemaWideColumns(definition, checker);
+  return ts.isClassDeclaration(definition) ? classShape(definition, checker) : schemaShape(definition, checker);
+}
+
+// `{ id: 1 }` or `{ email: { $eq: email } }` on a key, or a bare primary key value, picks one row;
+// `{ id: { $in: ids } }` does not.
+function filtersOneRow(where: Expression | undefined, keys: ReadonlySet<string>): boolean {
+  const filter = where && ts.skipOuterExpressions(where);
+  if (!filter) return false;
+  if (ts.isNumericLiteral(filter) || ts.isStringLiteralLike(filter)) return true;
+  if (!ts.isObjectLiteralExpression(filter)) return false;
+  return filter.properties.some((property) => {
+    const name = propertyName(property);
+    const value = name !== undefined && keys.has(name) ? optionValue(filter, name) : undefined;
+    if (!value) return false;
+    if (ts.isArrayLiteralExpression(value)) return false;
+    if (!ts.isObjectLiteralExpression(value)) return true;
+    return value.properties.length === 1 && propertyName(value.properties[0]) === '$eq';
+  });
 }
 
 function isMikroOrmReceiver(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
@@ -221,9 +266,11 @@ function mikroOrmWideList(
   if (options && (optionValue(options, 'fields') || optionValue(options, 'exclude'))) return;
   if (options && isQuietLimit(optionValue(options, 'limit'))) return;
   if (readsOneRow(call)) return;
-  const columns = entityWideColumns(call.arguments[0], checker);
-  if (!columns?.length) return;
-  return { query: call, node: access.name, label: `${method}()`, columns, fix: FIX };
+  const shape = entityShape(call.arguments[0], checker);
+  if (!shape?.wide.length) return;
+  const where = method === 'find' ? call.arguments[1] : options && optionValue(options, 'where');
+  if (filtersOneRow(where, shape.keys)) return;
+  return { query: call, node: access.name, label: `${method}()`, columns: shape.wide, fix: FIX };
 }
 
 export { mikroOrmWideList };
