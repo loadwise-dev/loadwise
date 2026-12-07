@@ -191,3 +191,35 @@ export async function greeting(id: number) {
     1,
   );
 });
+
+test('stays silent when the global omit client is aliased, re-exported or subclassed', () => {
+  const clientFile = '../fixtures/prisma-wide/prisma-app/client.ts';
+  const reexportFile = '../fixtures/prisma-wide/prisma-app/prisma.ts';
+  const reexport = `export { PrismaClient as Client } from './node_modules/.prisma/client';`;
+  const clients = [
+    `import { PrismaClient as Client } from './node_modules/.prisma/client';
+export const db = new Client({ omit: { user: { profile: true } } });`,
+    `import { Client } from './prisma.js';
+export const db = new Client({ omit: { user: { profile: true } } });`,
+    `import { PrismaClient } from './node_modules/.prisma/client';
+class Database extends PrismaClient {
+  constructor() {
+    super({ omit: { user: { profile: true } } });
+  }
+}
+export const db = new Database();`,
+  ];
+  const source = `import { db } from '${clientFile.replace(/\.ts$/, '.js')}';
+export async function greeting(id: number) {
+  const user = await db.user.findUnique({ where: { id } });
+  return user?.name;
+}`;
+  for (const client of clients) {
+    const files = { ...parsed.files, [reexportFile]: reexport, [clientFile]: client };
+    assert.deepEqual(
+      lint(source, files).filter((finding: Finding) => finding.ruleId === RULE_ID),
+      [],
+      client,
+    );
+  }
+});

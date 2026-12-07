@@ -55,6 +55,7 @@
       "ruleId": "prisma-wide-projection",
       "pillar": "perf",
       "projects": ["detection-backend-prisma-projection"]
-    }
+    },
+    { "ruleId": "list-query-overfetch", "pillar": "perf", "projects": ["detection-backend-sequelize-mongoose"] }
   ]
 }

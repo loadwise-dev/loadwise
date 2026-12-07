@@ -29,6 +29,7 @@ const EQUALITY_OPERATORS = new Set([
 ]);
 
 const CLIENT_CLASS = 'PrismaClient';
+const OMIT_KEY = 'omit';
 const clientOmitByProgram = new WeakMap<ProgramAdapter, boolean>();
 
 // The query options this rule can read: the columns `omit` drops and the literal itself.
@@ -143,39 +144,40 @@ function fieldsRead(call: CallExpression, isList: boolean, checker: CheckerAdapt
   return uses.every((use) => follow(use, fields)) ? fields : undefined;
 }
 
-// `new PrismaClient({ omit })`, or options spread in from elsewhere that might carry one.
-function constructsClientWithOmit(node: Node): boolean {
-  if (ts.isNewExpression(node)) {
-    const callee = unwrap(node.expression);
-    const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) && callee.text;
-    const options = unwrap(node.arguments?.[0]);
-    if (
-      name === CLIENT_CLASS &&
-      options &&
-      ts.isObjectLiteralExpression(options) &&
-      options.properties.some(
-        (property) =>
-          ts.isSpreadAssignment(property) || (property.name !== undefined && literalKey(property.name) === 'omit'),
-      )
+// Options that set `omit`, or spread in options that might carry one when spreads count.
+function mayCarryOmit(options: Node | undefined, spreadCounts: boolean): boolean {
+  return (
+    !!options &&
+    ts.isObjectLiteralExpression(options) &&
+    options.properties.some((property) =>
+      ts.isSpreadAssignment(property)
+        ? spreadCounts
+        : property.name !== undefined && literalKey(property.name) === OMIT_KEY,
     )
-      return true;
-  }
-  return ts.forEachChild(node, constructsClientWithOmit) ?? false;
+  );
+}
+
+// Any `new Client({ omit })` or `super({ omit })`, whatever the class is called, since an aliased
+// import, a re-export or a subclass would hide the PrismaClient name.
+function constructsClientWithOmit(node: Node, spreadCounts: boolean): boolean {
+  const constructs =
+    ts.isNewExpression(node) || (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.SuperKeyword);
+  if (constructs && mayCarryOmit(unwrap(node.arguments?.[0]), spreadCounts)) return true;
+  return ts.forEachChild(node, (child) => constructsClientWithOmit(child, spreadCounts)) ?? false;
 }
 
 // A client-level omit already drops columns from every read, and which client a call uses is not
-// tracked across files, so any such client in the project keeps the rule quiet.
+// tracked across files, so any such client in the project keeps the rule quiet. Spread options count
+// only in files that name PrismaClient.
 function projectSetsClientOmit(program: ProgramAdapter): boolean {
   const known = clientOmitByProgram.get(program);
   if (known !== undefined) return known;
   const sources = program.getToolingSourceFiles?.() ?? program.getSourceFiles?.() ?? [];
-  const found = sources.some(
-    (source) =>
-      !source.isDeclarationFile &&
-      !/[\\/]node_modules[\\/]/.test(source.fileName) &&
-      source.text.includes(CLIENT_CLASS) &&
-      constructsClientWithOmit(source),
-  );
+  const found = sources.some((source) => {
+    if (source.isDeclarationFile || /[\\/]node_modules[\\/]/.test(source.fileName)) return false;
+    const namesClient = source.text.includes(CLIENT_CLASS);
+    return (namesClient || source.text.includes(OMIT_KEY)) && constructsClientWithOmit(source, namesClient);
+  });
   clientOmitByProgram.set(program, found);
   return found;
 }
