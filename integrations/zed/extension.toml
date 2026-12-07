@@ -1,6 +1,6 @@
 id = "loadwise"
 name = "Loadwise"
-version = "0.2.1"
+version = "0.2.2"
 schema_version = 1
 authors = ["Ibrahim Hafez"]
 description = "Loadwise diagnostics and code actions from the Loadwise language server installed for your project or user"
