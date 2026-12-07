@@ -9,6 +9,7 @@ import type {
   VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
+import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { isRequireCall } from '../bindings.js';
 import type { SubjectTest } from '../types/condition-guards.js';
 
@@ -66,28 +67,51 @@ function onlyRegexCalls(declaration: VariableDeclaration) {
 }
 
 interface ReadPolicy {
-  isRead: (reference: Identifier) => boolean;
+  isRead: (reference: Identifier, checker: CheckerAdapter) => boolean;
   // An exported list is read by its importers. A Map stays file-local.
   exportable: boolean;
 }
 
 const readOnlyCollections = new WeakMap<ReadPolicy, WeakMap<CheckerAdapter, WeakMap<VariableDeclaration, boolean>>>();
 const commonJsFiles = new WeakMap<SourceFile, boolean>();
-// Array and Set methods that change the collection in place.
-const mutatingMethods = new Set([
-  'push',
-  'pop',
-  'shift',
-  'unshift',
-  'splice',
-  'sort',
-  'reverse',
-  'fill',
-  'copyWithin',
-  'add',
-  'delete',
-  'clear',
+// Members of an array or Set that read it. Any other member, such as `push`, `valueOf` or
+// `__proto__`, may change or replace it.
+const listReadMembers = new Set([
+  'includes',
+  'has',
+  'indexOf',
+  'lastIndexOf',
+  'join',
+  'map',
+  'filter',
+  'some',
+  'every',
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+  'forEach',
+  'slice',
+  'concat',
+  'flat',
+  'flatMap',
+  'reduce',
+  'reduceRight',
+  'entries',
+  'keys',
+  'values',
+  'at',
+  'toString',
+  'toLocaleString',
+  'toSorted',
+  'toReversed',
+  'toSpliced',
+  'with',
+  'length',
+  'size',
 ]);
+// `list.push.call(...)` runs a member with another receiver or arguments.
+const rebindingMembers = new Set(['call', 'apply', 'bind']);
 const portableFilenameKey = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
 const reservedWindowsName = /^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$)/i;
 
@@ -139,7 +163,7 @@ function onlyReads(declaration: VariableDeclaration, checker: CheckerAdapter, po
       const symbol = ts.isShorthandPropertyAssignment(parent)
         ? checker.getShorthandAssignmentValueSymbol(parent)
         : checker.getSymbolAtLocation(node);
-      if (symbol === binding) return !policy.isRead(node);
+      if (symbol === binding) return !policy.isRead(node, checker);
     }
     return ts.forEachChild(node, escapes);
   }
@@ -160,17 +184,34 @@ function isMapRead(reference: Identifier): boolean {
   );
 }
 
-// `list.length`, `list[0]` or `list.map(...)`, but not a write, `delete` or mutating method.
+// `list.length`, `list[0]` or `list.map(...)`: a listed read member or an element read by a
+// numeric literal, not written, deleted or rebound with `call`, `apply` or `bind`.
 function isMemberRead(access: PropertyAccessExpression | ElementAccessExpression): boolean {
   if (ts.isAssignmentTarget(access)) return false;
   let use = access.parent;
   while (ts.isParenthesizedExpression(use) || ts.isNonNullExpression(use)) use = use.parent;
   if (ts.isDeleteExpression(use)) return false;
-  const key = ts.isPropertyAccessExpression(access) ? access.name : access.argumentExpression;
-  if (ts.isIdentifier(key) || ts.isPrivateIdentifier(key) || ts.isStringLiteralLike(key))
-    return !mutatingMethods.has(key.text);
-  // A computed key can name a mutating method: `list[method](value)`.
-  return !(ts.isCallExpression(access.parent) && access.parent.expression === access);
+  if (ts.isPropertyAccessExpression(use) && use.expression === access && rebindingMembers.has(use.name.text))
+    return false;
+  if (ts.isPropertyAccessExpression(access)) return listReadMembers.has(access.name.text);
+  const key = access.argumentExpression;
+  // A computed key such as `list[method]` can name any member.
+  return ts.isNumericLiteral(key) || (ts.isStringLiteralLike(key) && listReadMembers.has(key.text));
+}
+
+// `String(list)`, `JSON.stringify(list)` or `Array.from(list)` with the built-in globals.
+function isConversionArgument(reference: Identifier, checker: CheckerAdapter): boolean {
+  const call = reference.parent;
+  if (!ts.isCallExpression(call) || call.arguments[0] !== reference) return false;
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (isUnshadowedGlobal(callee, 'String', checker)) return true;
+  if (!ts.isPropertyAccessExpression(callee)) return false;
+  const owner = ts.skipOuterExpressions(callee.expression);
+  const method = callee.name.text;
+  return (
+    (method === 'stringify' && isUnshadowedGlobal(owner, 'JSON', checker)) ||
+    (method === 'from' && isUnshadowedGlobal(owner, 'Array', checker))
+  );
 }
 
 // `module.exports = list`, `exports.name = list` or `module.exports = { list }`.
@@ -188,7 +229,7 @@ function isCommonJsExportValue(reference: Identifier): boolean {
 }
 
 // A use that reads the list's entries or exports it, without handing it to other code in this file.
-function isListRead(reference: Identifier): boolean {
+function isListRead(reference: Identifier, checker: CheckerAdapter): boolean {
   const parent = reference.parent;
   if (
     (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
@@ -197,6 +238,7 @@ function isListRead(reference: Identifier): boolean {
     return isMemberRead(parent);
   if (ts.isForOfStatement(parent)) return parent.expression === reference;
   return (
+    isConversionArgument(reference, checker) ||
     isCommonJsExportValue(reference) ||
     ts.isSpreadElement(parent) ||
     ts.isSpreadAssignment(parent) ||

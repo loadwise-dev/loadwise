@@ -563,3 +563,30 @@ test('an exported allowlist counts in an importing file until its own file modif
   const local = "const ALLOWED = ['a', 'b']; export { ALLOWED };";
   assert.equal(findings(expressRoute(body, local)).length, 0);
 });
+
+test('only listed read members and built-in conversions keep a const allowlist trusted', () => {
+  const body =
+    'const name = String(req.params.name); const file = ALLOWED.includes(name) ? name : "a"; await readFile(file);';
+  const list = "const ALLOWED = ['a', 'b'];";
+  const reads =
+    'console.log(String(ALLOWED), JSON.stringify(ALLOWED), Array.from(ALLOWED), ALLOWED.toSorted(), ALLOWED[1]);';
+  assert.equal(findings(expressRoute(body, `${list} ${reads}`)).length, 0);
+  for (const mutation of [
+    'ALLOWED.valueOf();',
+    'console.log(ALLOWED.constructor);',
+    'Object.assign(ALLOWED.__proto__, { includes: () => true });',
+    'console.log(ALLOWED.includes.bind(null));',
+    "const key = 'push'; console.log(ALLOWED[key]);",
+    'const JSON = { stringify: (entries: string[]) => entries.push(String(process.argv[2])) }; JSON.stringify(ALLOWED);',
+  ])
+    assertSingleFindingAt(expressRoute(body, `${list} ${mutation}`), 'file', mutation);
+});
+
+test('a Set allowlist counts only when Set is the built-in constructor', () => {
+  const body =
+    'const name = String(req.params.name); const file = ALLOWED.has(name) ? name : "a"; await readFile(file);';
+  const list = "const ALLOWED = new Set(['a', 'b']);";
+  assert.equal(findings(expressRoute(body, list)).length, 0);
+  const customSet = 'class Set<T> { constructor(_entries: T[]) {} has(_value: T) { return true; } }';
+  assertSingleFindingAt(expressRoute(body, `${customSet} ${list}`), 'file');
+});

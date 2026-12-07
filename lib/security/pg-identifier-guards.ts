@@ -60,7 +60,7 @@ function isClosedAnchoredRegex(node: Expression, checker: CheckerAdapter) {
 function literalListValues(node: Expression, checker: CheckerAdapter): readonly string[] | undefined {
   const receiver = ts.skipOuterExpressions(node);
   let value = ts.isIdentifier(receiver) ? unmodifiedListInitializer(receiver, checker) : receiver;
-  if (value && ts.isNewExpression(value) && ts.isIdentifier(value.expression) && value.expression.text === 'Set')
+  if (value && ts.isNewExpression(value) && isUnshadowedGlobal(value.expression, 'Set', checker))
     value = value.arguments?.[0] && ts.skipOuterExpressions(value.arguments[0]);
   if (!value || !ts.isArrayLiteralExpression(value) || value.elements.length === 0) return;
   const items: string[] = [];
