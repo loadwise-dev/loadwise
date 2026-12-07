@@ -414,6 +414,21 @@ test('jsx-javascript-url: only React 18 and older or Preact render javascript: U
     assert.equal(urlFindingsOf(source, manifest).length, expected, JSON.stringify(manifest));
 });
 
+test('jsx-javascript-url: Solid JSX renders javascript: URLs as written', () => {
+  const link = 'export const View = () => <a href={location.hash.slice(1)}>Go</a>;';
+  const solidImport = "import { createSignal } from 'solid-js';\n";
+  const react19 = { dependencies: { react: '^19.0.0', 'react-dom': '^19.0.0' } };
+  const cases: [string, object | null, number][] = [
+    [link, { dependencies: { 'solid-js': '^1.9.0' } }, 1],
+    [solidImport + link, react19, 1],
+    [`/** @jsxImportSource solid-js */\n${link}`, null, 1],
+    [link, { dependencies: { 'solid-js': '^1.9.0', react: '^19.0.0' } }, 0],
+    [`/** @jsxImportSource react */\n${solidImport}${link}`, react19, 0],
+  ];
+  for (const [source, manifest, expected] of cases)
+    assert.equal(urlFindingsOf(source, manifest).length, expected, source);
+});
+
 test('jsx-javascript-url: a changed package.json takes effect without restarting the process', () => {
   const source = `${reactHeader}export const View = () => <a href={location.hash.slice(1)}>Go</a>;`;
   withDiskProject(react18, (scan, writeManifest) => {
