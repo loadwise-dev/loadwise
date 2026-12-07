@@ -2,6 +2,7 @@
 // sameSite.
 import { ts } from '../../performance/engine/compiler.js';
 import { importedFrom } from '../bindings.js';
+import { cookieStoreDefaults, frameworkCookieWrite } from './cookie-frameworks.js';
 import {
   unwrap,
   objectLiteralOf,
@@ -13,6 +14,7 @@ import {
 } from './literals.js';
 import type { CallExpression, Expression, Node, ObjectLiteralExpression, PropertyName } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
+import type { CookieDefaults, CookieWrite } from './cookie-frameworks.js';
 
 const ruleId = 'cookie-missing-security-flags';
 const sensitiveNamePattern = /sess|sid|token|auth|jwt|refresh|access/i;
@@ -23,15 +25,19 @@ const credentialNamePattern =
 const credentialValuePattern =
   /token|secret|password|passwd|pwd|credential|jwt|bearer|api[-_]?key|private[-_]?key|auth/i;
 const responseNames = new Set(['res', 'response', 'reply']);
-const sessionModules = new Set(['express-session', 'cookie-session', '@fastify/session', '@fastify/secure-session']);
-// cookie-session reads its flags from the options themselves; the other session libraries from
-// `cookie`.
-const flagsAtTopLevel = new Set(['cookie-session']);
+const sessionModules = new Set([
+  'express-session',
+  'cookie-session',
+  '@fastify/session',
+  '@fastify/secure-session',
+  'koa-session',
+]);
+// cookie-session and koa-session read their flags from the options themselves; the other session
+// libraries from `cookie`.
+const flagsAtTopLevel = new Set(['cookie-session', 'koa-session']);
+// These restore their default when an option is explicitly `undefined`.
+const undefinedKeepsDefaultModules = new Set(['cookie-session', 'koa-session']);
 const deploymentReason = 'Only secure or sameSite is missing; confirm how the deployment sets them.';
-
-interface CookieDefaults {
-  httpOnlyDefault: boolean;
-}
 
 interface CookieFlagContext extends CookieDefaults {
   scriptReadable: boolean;
@@ -51,9 +57,9 @@ function nameOf(expression: Expression) {
   return '';
 }
 
-function isSensitiveCookie(nameArgument: Expression, valueArgument: Expression) {
+function isSensitiveCookie(nameArgument: Expression, valueArgument: Expression | undefined) {
   const name = nameOf(nameArgument);
-  return sensitiveNamePattern.test(name) || sensitiveNamePattern.test(nameOf(valueArgument));
+  return sensitiveNamePattern.test(name) || Boolean(valueArgument && sensitiveNamePattern.test(nameOf(valueArgument)));
 }
 
 function isNonPositiveLiteral(expression: Expression | undefined): boolean {
@@ -94,24 +100,45 @@ function isClearingCookie(valueArgument: Expression, options: ObjectLiteralExpre
   return Boolean(expires && isEpochDate(expires.value));
 }
 
-// What a cookie options literal leaves out. `httpOnlyDefault` is true where the library already
-// sets it.
+function isUndefinedLiteral(node: Node | undefined) {
+  return Boolean(node && ts.isIdentifier(node) && node.text === 'undefined');
+}
+
+// `false`, or an explicit `undefined`, which overrides the library default and drops the attribute.
+function isUnset(node: Node | undefined) {
+  return isFalse(node) || isUndefinedLiteral(node);
+}
+
+// What a cookie options literal leaves out. A `...Default` is true where the library already sets
+// that flag.
 function assess(
   options: ObjectLiteralExpression | undefined,
-  { httpOnlyDefault, scriptReadable }: CookieFlagContext,
+  {
+    httpOnlyDefault,
+    secureDefault,
+    secureForced,
+    sameSiteDefault,
+    undefinedKeepsDefault,
+    scriptReadable,
+  }: CookieFlagContext,
 ): CookieAssessment {
   const missing: string[] = [];
   let definite = false;
-  const httpOnly = options && findProperty(options, 'httpOnly');
-  if (!scriptReadable && (isFalse(httpOnly?.value) || (!httpOnly && !httpOnlyDefault))) {
+  // An `undefined` option the library replaces with its default counts as not given.
+  const option = (name: string) => {
+    const found = options && findProperty(options, name);
+    return found && undefinedKeepsDefault && isUndefinedLiteral(found.value) ? undefined : found;
+  };
+  const httpOnly = option('httpOnly');
+  if (!scriptReadable && (isUnset(httpOnly?.value) || (!httpOnly && !httpOnlyDefault))) {
     missing.push('httpOnly');
     definite = true;
   }
-  const secure = options && findProperty(options, 'secure');
-  if (!secure || isFalse(secure.value)) missing.push('secure');
-  if (isFalse(secure?.value)) definite = true;
-  const sameSite = options && findProperty(options, 'sameSite');
-  if (!sameSite || isFalse(sameSite.value)) missing.push('sameSite');
+  const secure = option('secure');
+  if (!secureForced && (isUnset(secure?.value) || (!secure && !secureDefault))) missing.push('secure');
+  if (!secureForced && isFalse(secure?.value)) definite = true;
+  const sameSite = option('sameSite');
+  if (isUnset(sameSite?.value) || (!sameSite && !sameSiteDefault)) missing.push('sameSite');
   return { missing, definite };
 }
 
@@ -215,8 +242,8 @@ function report(node: Node, context: SecurityRuleContext, assessment: CookieAsse
   context.report(node, ruleId, message, assessment.definite ? undefined : deploymentReason);
 }
 
-// `res.cookie(name, value, options)`, `reply.setCookie(...)`, `ctx.cookies.set(...)`,
-// `cookie.serialize(...)`.
+// `res.cookie(name, value, options)`, `reply.setCookie(...)`, `ctx.cookies.set(...)`, Next's
+// `cookies().set(...)`, `cookie.serialize(...)`.
 function cookieCallForm(call: CallExpression, context: SecurityRuleContext): CookieDefaults | undefined {
   const callee = unwrap(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || call.arguments.length < 2) {
@@ -226,8 +253,7 @@ function cookieCallForm(call: CallExpression, context: SecurityRuleContext): Coo
   const receiver = unwrap(callee.expression);
   if (method === 'cookie' && responseNames.has(chainRootName(receiver) ?? '')) return { httpOnlyDefault: false };
   if (method === 'setCookie') return { httpOnlyDefault: false };
-  if (method === 'set' && ts.isPropertyAccessExpression(receiver) && receiver.name.text === 'cookies')
-    return { httpOnlyDefault: true };
+  if (method === 'set') return cookieStoreDefaults(receiver, context);
   return serializeForm(call, context);
 }
 
@@ -240,26 +266,32 @@ function serializeForm(call: CallExpression, context: SecurityRuleContext): Cook
   return isSerialize ? { httpOnlyDefault: false } : undefined;
 }
 
-function checkCookieCall(call: CallExpression, context: SecurityRuleContext) {
-  const form = cookieCallForm(call, context);
-  if (!form) return;
-  const [nameArgument, valueArgument, optionsArgument] = call.arguments;
-  if (!isSensitiveCookie(nameArgument, valueArgument)) return;
+function checkCookieWrite(write: CookieWrite, context: SecurityRuleContext) {
+  const { name: nameArgument, value: valueArgument, options: optionsArgument } = write;
+  if (!write.alwaysSensitive && (!nameArgument || !isSensitiveCookie(nameArgument, valueArgument))) return;
   let options: ObjectLiteralExpression | undefined;
   if (optionsArgument) {
     options = objectLiteralOf(optionsArgument, context.checker);
     if (!options || !isFullyLiteral(options)) return;
   }
-  if (isClearingCookie(valueArgument, options)) return;
-  const scriptReadable =
-    scriptReadableNamePattern.test(nameOf(nameArgument)) ||
-    isScriptReadableMetadataCookie(nameArgument, valueArgument, options, context.checker);
-  const callee = unwrap(call.expression);
-  report(
-    ts.isPropertyAccessExpression(callee) ? callee.name : callee,
-    context,
-    assess(options, { ...form, scriptReadable }),
+  if (valueArgument && isClearingCookie(valueArgument, options)) return;
+  const scriptReadable = Boolean(
+    nameArgument &&
+    (scriptReadableNamePattern.test(nameOf(nameArgument)) ||
+      (valueArgument && isScriptReadableMetadataCookie(nameArgument, valueArgument, options, context.checker))),
   );
+  report(write.node, context, assess(options, { ...write.defaults, scriptReadable }));
+}
+
+function checkCookieCall(call: CallExpression, context: SecurityRuleContext) {
+  const framework = frameworkCookieWrite(call, context);
+  if (framework) return checkCookieWrite(framework, context);
+  const defaults = cookieCallForm(call, context);
+  if (!defaults) return;
+  const [name, value, options] = call.arguments;
+  const callee = unwrap(call.expression);
+  const node = ts.isPropertyAccessExpression(callee) ? callee.name : callee;
+  checkCookieWrite({ node, name, value, options, defaults }, context);
 }
 
 function sessionOptions(call: CallExpression, context: SecurityRuleContext) {
@@ -273,7 +305,11 @@ function sessionOptions(call: CallExpression, context: SecurityRuleContext) {
   }
   const module = factory && importedFrom(factory, context.checker)?.module;
   if (!module || !sessionModules.has(module)) return;
-  return { options: objectLiteralOf(optionsArgument, context.checker), module };
+  // koa-session takes `session(options, app)` and, in older code, `session(app, options)`.
+  const options =
+    objectLiteralOf(optionsArgument, context.checker) ??
+    (module === 'koa-session' ? objectLiteralOf(call.arguments[1], context.checker) : undefined);
+  return { options, module };
 }
 
 // Session middleware options: `session({ cookie: { secure: false } })`.
@@ -288,7 +324,12 @@ function checkSessionCall(call: CallExpression, context: SecurityRuleContext) {
         return options && { node: cookie.property, options };
       })();
   if (!flagged || !isFullyLiteral(flagged.options)) return;
-  report(flagged.node, context, assess(flagged.options, { httpOnlyDefault: true, scriptReadable: false }));
+  const undefinedKeepsDefault = undefinedKeepsDefaultModules.has(session.module);
+  report(
+    flagged.node,
+    context,
+    assess(flagged.options, { httpOnlyDefault: true, undefinedKeepsDefault, scriptReadable: false }),
+  );
 }
 
 // `cookie.stringifySetCookie({ name, value, ...flags })` (cookie v1) states the flags in one object.
