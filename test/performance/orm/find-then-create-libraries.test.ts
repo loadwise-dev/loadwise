@@ -104,7 +104,7 @@ test('MongoDB driver: findOne then insertOne is contextual, a handled duplicate 
 const mikroStub = {
   'node_modules/@mikro-orm/core/index.d.ts': `export declare class EntityManager {
   findOne<T>(entity: new () => T, where: object, options?: object): Promise<T | null>;
-  create<T>(entity: new () => T, data: object): T;
+  create<T>(entity: new () => T, data: object, options?: object): T;
   insert<T>(entity: new () => T, data: object): Promise<unknown>;
   flush(): Promise<void>;
 }
@@ -142,6 +142,20 @@ test('MikroORM: findOne then create and flush is reported, unique properties and
   assert.match(finding.message, /em\.upsert/);
   assert.deepEqual(findings(claim('email'), mikroStub), []);
   assert.deepEqual(findings(claim('tenant, slug'), mikroStub), []);
+});
+
+test('MikroORM: a detached create with persist: false is quiet', () => {
+  assert.deepEqual(
+    findings(
+      `${mikroHeader}export async function preview(handle: string) {
+  const found = await em.findOne(Member, { handle });
+  if (found) return found;
+  return em.create(Member, { handle }, { persist: false });
+}`,
+      mikroStub,
+    ),
+    [],
+  );
 });
 
 const knexStub = {
@@ -293,4 +307,33 @@ export async function claim(key: string) {
 }`;
   assert.equal(findings(claim("client.set(key, 'processing')"), redisStub).length, 1);
   assert.deepEqual(findings(claim("client.set(key, 'processing', { NX: true })"), redisStub), []);
+});
+
+test('Redis: a write that runs only when the key exists is quiet, a write when it is missing is reported', () => {
+  const touch = (statements: string) => `import { createClient } from 'redis';
+const client = createClient();
+export async function touch(key: string) {
+${statements}
+}`;
+  assert.deepEqual(findings(touch("  if (await client.exists(key)) await client.set(key, 'active');"), redisStub), []);
+  assert.deepEqual(
+    findings(
+      touch(`  if (!(await client.exists(key))) return;
+  await client.set(key, 'active');`),
+      redisStub,
+    ),
+    [],
+  );
+  assert.equal(
+    findings(touch("  if (!(await client.exists(key))) await client.set(key, 'active');"), redisStub).length,
+    1,
+  );
+  assert.equal(
+    findings(
+      touch(`  const held = await client.get(key);
+  if (held === null) await client.set(key, 'active');`),
+      redisStub,
+    ).length,
+    1,
+  );
 });

@@ -186,6 +186,9 @@ function modelCreationOf(call: CallExpression, checker: CheckerAdapter): Creatio
   if (!Object.values(createMethods).some((methods) => methods.has(method))) return;
   const target = modelTarget(call, checker);
   if (!target || !createMethods[target.library].has(method)) return;
+  // MikroORM `create(Entity, data, { persist: false })` builds a detached entity and writes nothing.
+  const persist = target.library === 'mikro-orm' ? optionProperty(target.args[1], 'persist') : undefined;
+  if (persist?.kind === ts.SyntaxKind.FalseKeyword) return;
   const literal = target.args[0] && ts.skipOuterExpressions(target.args[0]);
   const fields = objectFields(literal, plainValue);
   if (!fields) return;

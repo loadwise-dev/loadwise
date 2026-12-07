@@ -194,17 +194,53 @@ function exitsEarly(statement: Statement): boolean {
   return last !== undefined && (ts.isReturnStatement(last) || ts.isThrowStatement(last));
 }
 
-// The creation only happens because of what the lookup returned: it sits inside an `if` on the
-// result, or follows an `if` on the result that returns or throws.
+const isNothing = (expression: Expression): boolean =>
+  expression.kind === ts.SyntaxKind.NullKeyword ||
+  (ts.isIdentifier(expression) && expression.text === 'undefined') ||
+  (ts.isNumericLiteral(expression) && expression.text === '0');
+
+// What a true condition says about the lookup result: `found`, `await lookup()` and `x !== null`
+// mean it was found, `!found` and `x === null` mean it was not; anything else is unknown.
+function conditionMeans(
+  condition: Expression,
+  names: ReadonlySet<string>,
+  call: CallExpression,
+): 'found' | 'missing' | undefined {
+  const expression = ts.skipOuterExpressions(condition);
+  if (expression === call || (ts.isIdentifier(expression) && names.has(expression.text))) return 'found';
+  if (ts.isAwaitExpression(expression)) return conditionMeans(expression.expression, names, call);
+  if (ts.isPrefixUnaryExpression(expression) && expression.operator === ts.SyntaxKind.ExclamationToken) {
+    const inner = conditionMeans(expression.operand, names, call);
+    return inner && (inner === 'found' ? 'missing' : 'found');
+  }
+  if (!ts.isBinaryExpression(expression)) return;
+  const operator = expression.operatorToken.kind;
+  const isEquality = operator === ts.SyntaxKind.EqualsEqualsEqualsToken || operator === ts.SyntaxKind.EqualsEqualsToken;
+  const isInequality =
+    operator === ts.SyntaxKind.ExclamationEqualsEqualsToken || operator === ts.SyntaxKind.ExclamationEqualsToken;
+  const [left, right] = [ts.skipOuterExpressions(expression.left), ts.skipOuterExpressions(expression.right)];
+  const tested = isNothing(right) ? left : isNothing(left) ? right : undefined;
+  const result = tested && conditionMeans(tested, names, call);
+  if (result !== 'found' || !(isEquality || isInequality)) return;
+  return isEquality ? 'missing' : 'found';
+}
+
+// The creation only happens when the lookup found nothing: it sits in the branch of an `if` on the
+// result that runs when nothing was found, or follows an `if` that returns or throws when a row was.
 function dependsOnLookup(lookup: LookupSite, creation: CreationSite, owner: FunctionWithBody): boolean {
   const names = boundNames(lookup.call);
+  const within = (node: Node | undefined) =>
+    node !== undefined && node.pos <= creation.node.pos && creation.node.end <= node.end;
   let gated = false;
   (function visit(node: Node): void {
     if (gated || (node !== owner && ts.isFunctionLike(node))) return;
     if (ts.isIfStatement(node) && mentions(node.expression, names, lookup.call)) {
-      const contains = node.pos <= creation.node.pos && creation.node.end <= node.end;
-      const guardsRest = !node.elseStatement && node.end <= creation.node.pos && exitsEarly(node.thenStatement);
-      gated = contains || guardsRest;
+      const meaning = conditionMeans(node.expression, names, lookup.call);
+      const whenTrue = within(node.thenStatement) && meaning !== 'found';
+      const whenFalse = within(node.elseStatement) && meaning !== 'missing';
+      const guardsRest =
+        !node.elseStatement && node.end <= creation.node.pos && exitsEarly(node.thenStatement) && meaning !== 'missing';
+      gated = whenTrue || whenFalse || guardsRest;
     }
     ts.forEachChild(node, visit);
   })(owner.body);
