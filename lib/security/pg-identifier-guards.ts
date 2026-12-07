@@ -5,7 +5,7 @@ import { isUnshadowedGlobal } from '../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression, Identifier, Node, Statement, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter, SymbolAdapter } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
-import { onlyListReads } from './taint/filename-guard.js';
+import { isUnmodifiedList } from './taint/filename-guard.js';
 
 // A wildcard, negated class, whitespace, broad escape (\S, \x, \u, \p), quote or semicolon could
 // let SQL syntax through.
@@ -68,11 +68,7 @@ function literalListValues(node: Expression, checker: CheckerAdapter): readonly 
     items.push(element.text);
   }
   const receiver = ts.skipOuterExpressions(node);
-  if (ts.isIdentifier(receiver)) {
-    const declaration = checker.getSymbolAtLocation(receiver)?.valueDeclaration;
-    if (!declaration || !ts.isVariableDeclaration(declaration) || !onlyListReads(declaration, checker)) return;
-  }
-  return items;
+  return ts.isIdentifier(receiver) && !isUnmodifiedList(receiver, checker) ? undefined : items;
 }
 
 function isLiteralList(node: Expression, checker: CheckerAdapter) {

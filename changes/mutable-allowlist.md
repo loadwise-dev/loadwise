@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-Security taint rules such as `path-traversal` and `ssrf-request-url` no longer trust a `const` allowlist array or `Set` (`ALLOWED.includes(value) ? value : 'default'`, `if (!ALLOWED.has(value)) return`) that is exported, passed to a function or modified with `push`, `add` or an index write. The list now has to pass the same read-only check as a `Map.has` filename allowlist.
+Security rules `path-traversal`, `ssrf-request-url` and `open-redirect` no longer trust a `const` allowlist array or `Set` (`ALLOWED.includes(value) ? value : 'default'`, `if (!ALLOWED.has(value)) return`) once the list is exported, aliased, passed to a function, written through an index or `length`, or changed by a method such as `push` or `add`. Reads such as `map`, `for…of`, spreading or `length` keep the list trusted, and so does a top-level list in a CommonJS file.

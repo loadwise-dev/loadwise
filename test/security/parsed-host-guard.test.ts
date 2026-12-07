@@ -84,3 +84,13 @@ test('a parsed-host allowlist that can let another host through stays reported',
     );
   }
 });
+
+test('a parsed-host Set allowlist counts only while no code can add an entry to it', () => {
+  const guard = 'const host = new URL(target).hostname; if (!ALLOWED.has(host)) return;';
+  const allowed = "const ALLOWED = new Set(['api.example.com']);";
+  for (const sink of [redirectSink, requestSink]) {
+    const ruleId = sink === redirectSink ? 'open-redirect' : 'ssrf-request-url';
+    assertCount(ruleId, `${guard} ${sink}`, 0, `${allowed} console.log(ALLOWED.size, [...ALLOWED]);`);
+    assertCount(ruleId, `${guard} ${sink}`, 1, `${allowed} ALLOWED.add(String(process.env.EXTRA));`);
+  }
+});

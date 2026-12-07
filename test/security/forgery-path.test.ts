@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ts } from '../../lib/performance/engine/compiler.js';
+import { analyzeFile } from '../../lib/security/analyze.js';
+import { withProgram } from '../performance/helpers.js';
 import { lintBothWays, lintWithoutTypes, stubs } from './helpers.js';
 import type { LocatedFinding } from '../types/security.js';
 
@@ -498,12 +501,20 @@ test('a const allowlist counts only while no code can add an entry to it', () =>
     'const name = String(req.params.name); const file = ALLOWED.includes(name) ? name : "a"; await readFile(file);';
   const guarded = 'const name = String(req.params.name); if (!ALLOWED.includes(name)) return; await readFile(name);';
   const list = "const ALLOWED = ['a', 'b'];";
+  const reads = [
+    'for (const entry of ALLOWED) console.log(entry);',
+    'console.log(ALLOWED.length, ALLOWED[0], [...ALLOWED], `${ALLOWED}`, ALLOWED.join());',
+    'console.log(ALLOWED.map((entry) => entry.toUpperCase()), ALLOWED.some((entry) => !entry));',
+  ];
   for (const body of [ternary, guarded]) {
-    assert.equal(findings(expressRoute(body, list)).length, 0, body);
+    for (const read of reads) assert.equal(findings(expressRoute(body, `${list} ${read}`)).length, 0, read);
     for (const mutation of [
       'ALLOWED.push(String(process.argv[2]));',
       'ALLOWED[2] = String(process.argv[2]);',
+      'ALLOWED.length = 0;',
+      'ALLOWED.splice(0, 0, String(process.argv[2]));',
       'register(ALLOWED);',
+      'const alias = ALLOWED; alias.push(String(process.argv[2]));',
     ]) {
       const source = expressRoute(body, `${list} declare function register(list: string[]): void; ${mutation}`);
       assertSingleFindingAt(source, body.includes('file') ? 'file' : 'name', mutation);
@@ -513,4 +524,28 @@ test('a const allowlist counts only while no code can add an entry to it', () =>
   const setTernary = ternary.replace('includes', 'has');
   assert.equal(findings(expressRoute(setTernary, set)).length, 0);
   assertSingleFindingAt(expressRoute(setTernary, `${set} ALLOWED.add(String(process.argv[2]));`), 'file');
+});
+
+test('a top-level allowlist in a CommonJS file counts while it is never modified', () => {
+  const commonJs = (setup: string) =>
+    [
+      "const express = require('express');",
+      "const { readFile } = require('fs/promises');",
+      "const ALLOWED = ['a', 'b'];",
+      setup,
+      'const app = express();',
+      "app.get('/files/:name', async (req, res) => { const name = String(req.params.name); const file = ALLOWED.includes(name) ? name : 'a'; await readFile(file); });",
+    ].join('\n');
+  // Under `module: commonjs` a file without import or export is a script to the compiler.
+  const commonJsFindings = (source: string) =>
+    withProgram(source, stubs.express, (program, sourceFile) => analyzeFile(program, sourceFile), {
+      module: ts.ModuleKind.CommonJS,
+      moduleResolution: ts.ModuleResolutionKind.Node10,
+    }).filter((finding: LocatedFinding) => finding.ruleId === ruleId);
+  assert.equal(commonJsFindings(commonJs('')).length, 0);
+  const mutated = commonJs('ALLOWED.push(String(process.argv[2]));');
+  assert.deepEqual(
+    commonJsFindings(mutated).map(({ line, column }) => ({ line, column })),
+    [readFileCallLocation(mutated, 'file')],
+  );
 });

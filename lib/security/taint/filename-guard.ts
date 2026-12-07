@@ -1,6 +1,15 @@
 import { isDefaultLibrary, ts } from '../../performance/engine/compiler.js';
-import type { Expression, Node, VariableDeclaration } from 'typescript';
+import type {
+  ElementAccessExpression,
+  Expression,
+  Identifier,
+  Node,
+  PropertyAccessExpression,
+  SourceFile,
+  VariableDeclaration,
+} from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
+import { isRequireCall } from '../bindings.js';
 import type { SubjectTest } from '../types/condition-guards.js';
 
 // Each accepted range stays within ASCII digits or one case of letters. A hyphen at the edge is
@@ -56,33 +65,61 @@ function onlyRegexCalls(declaration: VariableDeclaration) {
   return !escapes(declaration.getSourceFile());
 }
 
+type ReferenceRead = (reference: Identifier) => boolean;
+
 const readOnlyCollections = new WeakMap<
-  ReadonlySet<string>,
+  ReferenceRead,
   WeakMap<CheckerAdapter, WeakMap<VariableDeclaration, boolean>>
 >();
-const mapReads = new Set(['has', 'get']);
-// Methods that read an array or Set. A callback method is left out: the callback receives the list.
-const listReads = new Set(['includes', 'has', 'indexOf', 'lastIndexOf', 'join']);
+const commonJsFiles = new WeakMap<SourceFile, boolean>();
+// Array and Set methods that change the collection in place.
+const mutatingMethods = new Set([
+  'push',
+  'pop',
+  'shift',
+  'unshift',
+  'splice',
+  'sort',
+  'reverse',
+  'fill',
+  'copyWithin',
+  'add',
+  'delete',
+  'clear',
+]);
 const portableFilenameKey = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
 const reservedWindowsName = /^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$)/i;
 
-// A file- or block-local const whose every reference calls one of `methods`. An export, alias,
-// argument or other method call could add an entry.
-function onlyMethodReads(
-  declaration: VariableDeclaration,
-  checker: CheckerAdapter,
-  methods: ReadonlySet<string>,
-): boolean {
+function usesCommonJs(node: Node): boolean {
+  const exportsReference =
+    ts.isPropertyAccessExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    (node.expression.text === 'exports' || (node.expression.text === 'module' && node.name.text === 'exports'));
+  return exportsReference || isRequireCall(node) || !!ts.forEachChild(node, usesCommonJs);
+}
+
+// An ES module or a Node CommonJS file keeps its top-level names to itself. A classic browser
+// script shares them with every other script on the page.
+function hasOwnTopLevelScope(sourceFile: SourceFile): boolean {
+  if (ts.isExternalModule(sourceFile) || /\.[cm][jt]s$/i.test(sourceFile.fileName)) return true;
+  let commonJs = commonJsFiles.get(sourceFile);
+  if (commonJs === undefined) commonJsFiles.set(sourceFile, (commonJs = usesCommonJs(sourceFile)));
+  return commonJs;
+}
+
+// A file- or block-local const whose every reference passes `isRead`. An export, alias or argument
+// could add an entry.
+function onlyReads(declaration: VariableDeclaration, checker: CheckerAdapter, isRead: ReferenceRead): boolean {
   const statement = declaration.parent.parent;
   if (!ts.isVariableStatement(statement) || !ts.isIdentifier(declaration.name)) return false;
   if (statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) return false;
   const scope = statement.parent;
-  if (!ts.isBlock(scope) && !(ts.isSourceFile(scope) && ts.isExternalModule(scope))) return false;
+  if (!ts.isBlock(scope) && !(ts.isSourceFile(scope) && hasOwnTopLevelScope(scope))) return false;
   const { name } = declaration;
   const binding = checker.getSymbolAtLocation(name);
   if (!binding) return false;
-  let byChecker = readOnlyCollections.get(methods);
-  if (!byChecker) readOnlyCollections.set(methods, (byChecker = new WeakMap()));
+  let byChecker = readOnlyCollections.get(isRead);
+  if (!byChecker) readOnlyCollections.set(isRead, (byChecker = new WeakMap()));
   let cache = byChecker.get(checker);
   if (!cache) byChecker.set(checker, (cache = new WeakMap()));
   const known = cache.get(declaration);
@@ -95,15 +132,7 @@ function onlyMethodReads(
       const symbol = ts.isShorthandPropertyAssignment(parent)
         ? checker.getShorthandAssignmentValueSymbol(parent)
         : checker.getSymbolAtLocation(node);
-      if (symbol === binding) {
-        return !(
-          ts.isPropertyAccessExpression(parent) &&
-          parent.expression === node &&
-          methods.has(parent.name.text) &&
-          ts.isCallExpression(parent.parent) &&
-          parent.parent.expression === parent
-        );
-      }
+      if (symbol === binding) return !isRead(node);
     }
     return ts.forEachChild(node, escapes);
   }
@@ -113,9 +142,51 @@ function onlyMethodReads(
   return readOnly;
 }
 
-// A const array or Set allowlist that no code can add an entry to.
-function onlyListReads(declaration: VariableDeclaration, checker: CheckerAdapter): boolean {
-  return onlyMethodReads(declaration, checker, listReads);
+function isMapRead(reference: Identifier): boolean {
+  const parent = reference.parent;
+  return (
+    ts.isPropertyAccessExpression(parent) &&
+    parent.expression === reference &&
+    (parent.name.text === 'has' || parent.name.text === 'get') &&
+    ts.isCallExpression(parent.parent) &&
+    parent.parent.expression === parent
+  );
+}
+
+// `list.length`, `list[0]` or `list.map(...)`, but not a write, `delete` or mutating method.
+function isMemberRead(access: PropertyAccessExpression | ElementAccessExpression): boolean {
+  if (ts.isAssignmentTarget(access)) return false;
+  let use = access.parent;
+  while (ts.isParenthesizedExpression(use) || ts.isNonNullExpression(use)) use = use.parent;
+  if (ts.isDeleteExpression(use)) return false;
+  const key = ts.isPropertyAccessExpression(access) ? access.name : access.argumentExpression;
+  if (ts.isIdentifier(key) || ts.isPrivateIdentifier(key) || ts.isStringLiteralLike(key))
+    return !mutatingMethods.has(key.text);
+  // A computed key can name a mutating method: `list[method](value)`.
+  return !(ts.isCallExpression(access.parent) && access.parent.expression === access);
+}
+
+// A use that reads the list's entries without handing the list itself to other code.
+function isListRead(reference: Identifier): boolean {
+  const parent = reference.parent;
+  if (
+    (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
+    parent.expression === reference
+  )
+    return isMemberRead(parent);
+  if (ts.isForOfStatement(parent)) return parent.expression === reference;
+  return (
+    ts.isSpreadElement(parent) ||
+    ts.isSpreadAssignment(parent) ||
+    ts.isTemplateSpan(parent) ||
+    (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.PlusToken)
+  );
+}
+
+// `list` names a const array or Set allowlist that no code can add an entry to.
+function isUnmodifiedList(list: Identifier, checker: CheckerAdapter): boolean {
+  const declaration = checker.getSymbolAtLocation(list)?.valueDeclaration;
+  return !!declaration && ts.isVariableDeclaration(declaration) && onlyReads(declaration, checker, isListRead);
 }
 
 function finiteFilenameMap(receiver: Expression, checker: CheckerAdapter): boolean {
@@ -140,7 +211,7 @@ function finiteFilenameMap(receiver: Expression, checker: CheckerAdapter): boole
         !ts.isOmittedExpression(value)
       );
     }) &&
-    (!declaration || onlyMethodReads(declaration, checker, mapReads))
+    (!declaration || onlyReads(declaration, checker, isMapRead))
   );
 }
 
@@ -213,4 +284,4 @@ function excludesFilenamePart(condition: Expression, truth: boolean, part: strin
   ].some(([key, literal]) => isSubject(key) && ts.isStringLiteralLike(literal) && literal.text === part);
 }
 
-export { filenameValidation, excludedFilenameParts, excludesFilenamePart, onlyListReads, onlyRegexCalls };
+export { filenameValidation, excludedFilenameParts, excludesFilenamePart, isUnmodifiedList, onlyRegexCalls };
