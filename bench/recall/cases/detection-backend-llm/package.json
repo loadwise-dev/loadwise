@@ -1,0 +1,14 @@
+{
+  "name": "detection-backend-llm",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ai-sdk/openai": "^2.0.0",
+    "@google/genai": "^1.0.0",
+    "@langchain/openai": "^0.6.0",
+    "@mistralai/mistralai": "^1.0.0",
+    "ai": "^5.0.0",
+    "cohere-ai": "^7.0.0",
+    "openai": "^5.0.0"
+  }
+}

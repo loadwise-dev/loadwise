@@ -3,6 +3,7 @@ import { ts } from './engine/compiler.js';
 import { withPrismaPackageInventory } from './schema/prisma-owners.js';
 import { check as checkServiceLoops } from './query-loops/service-loops.js';
 import { checkAwsClient, check as checkHttpTimeouts } from './request/http-timeouts.js';
+import { check as checkHttpClientTimeouts } from './request/http-client-timeouts.js';
 import { check as checkLiteralAwaits } from './async/literal-awaits.js';
 import { check as checkTypeormUpdates } from './orm/typeorm-updates.js';
 import { check as checkQueueLoops } from './query-loops/queue-loops.js';
@@ -51,6 +52,7 @@ import { checkSeoFile } from './frontend/seo/seo-rules.js';
 import { checkNodeBlockingCall, flushBlockingCalls } from './request/node-fs.js';
 import { checkPoolCreation } from './datastores/pooling.js';
 import { check as checkLlmMaxTokens } from './request/llm-max-tokens.js';
+import { checkLangChainModel } from './request/llm-sdk-calls.js';
 import { checkCollectionCall, checkCollectionAssignment } from './collections/collections.js';
 import { isRepeated } from './collections/repeated.js';
 import { isTestSource, reviewedReason, reviewMarkers, repeatedReviewContext } from './analysis/review-context.js';
@@ -87,6 +89,7 @@ import { normalizeSlashes, relativePosix } from '../shared/system/posix-path.js'
 const callRules: CallRule[] = [
   checkServiceLoops,
   checkHttpTimeouts,
+  checkHttpClientTimeouts,
   checkLiteralAwaits,
   checkTypeormUpdates,
   checkQueueLoops,
@@ -247,6 +250,7 @@ function scanFile(
     } else if (ts.isNewExpression(node)) {
       checkPoolCreation(node, context);
       checkAwsClient(node, context);
+      checkLangChainModel(node, context);
       if (checkRegExp) checkRebuiltRegExp(node, context);
     } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       checkCollectionAssignment(node, context);
