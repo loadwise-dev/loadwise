@@ -1,7 +1,7 @@
 ---
 id: postmessage-missing-origin-check
 title: postmessage-missing-origin-check
-description: "postMessage targets '*', or a window message listener, onmessage handler or Angular @HostListener('window:message') method reads event.data without checking origin or source."
+description: "postMessage targets '*', or a window message listener reads event.data without checking origin or source."
 checker: security
 group: "Rules"
 impact: medium
@@ -10,9 +10,9 @@ fixable: manual
 
 ## What it flags
 
-postMessage targets '*', or a window message listener, onmessage handler or Angular @HostListener('window:message') method reads event.data without checking origin or source.
+postMessage targets '*', or a window message listener reads event.data without checking origin or source.
 
-Window listeners are read in three forms: `window.addEventListener('message', ...)`, a `window.onmessage = ...` handler, and an Angular `@HostListener('window:message', ['$event'])` method, where the `$event` argument is mapped to its parameter. A `@HostListener` that passes only `$event.data` is reported, because the method cannot check the sender. Workers, message ports and `self` in worker files are not windows and are not checked. Not covered: Angular `host: { '(window:message)': ... }` metadata and RxJS `fromEvent(window, 'message')`.
+Window listeners are read in three forms: `window.addEventListener('message', ...)`, a `window.onmessage = ...` handler, and an Angular `@HostListener('window:message', ['$event'])` method, where the `$event` argument is mapped to its parameter. A `@HostListener` that passes only `$event.data` is reported when the method reads it, because the method cannot check the sender. A separately mapped `$event.origin` or `$event.source` counts as a sender check. Workers, message ports and `self` in worker files are not windows and are not checked. Not covered: Angular `host: { '(window:message)': ... }` metadata and RxJS `fromEvent(window, 'message')`.
 
 Literal bracket names such as `window['postMessage'](...)`, `window['addEventListener'](...)` and `event['origin']` are read like dot names. A listener that reads the event through a computed key is not reported.
 

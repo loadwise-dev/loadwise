@@ -124,6 +124,10 @@ test('dom-xss-sink: the Solid innerHTML prop', () => {
   const findings = defaultFindingsOf('dom-xss-sink', source, jsxTypes, 'view.tsx');
   assert.equal(findings.length, 1);
   assert.match(findings[0].message, /Solid `innerHTML` prop/);
+  // Only a comment before the first token is a pragma; this string does not change the runtime.
+  const inertPragma =
+    "import { createSignal } from 'solid-js';\nexport const note = '@jsxImportSource preact';\nexport const View = () => <div innerHTML={location.hash} />;";
+  assert.equal(defaultFindingsOf('dom-xss-sink', inertPragma, jsxTypes, 'view.tsx').length, 1);
 });
 
 test('dom-xss-sink: sanitized Solid HTML and innerHTML outside Solid are clean', () => {
@@ -202,6 +206,11 @@ test('postmessage-missing-origin-check: Angular listeners that check the sender 
       "@HostListener('window:message', ['$event.data', '$event.origin'])",
       "onMessage(data: unknown, origin: string) { if (origin === 'https://app.example') render(data); }",
     ),
+    hostListener(
+      "@HostListener('window:message', ['$event', '$event.origin'])",
+      "onMessage(event: MessageEvent, origin: string) { if (origin === 'https://app.example') render(event.data); }",
+    ),
+    hostListener("@HostListener('window:message', ['$event.data'])", 'onMessage(_data: unknown) { render(null); }'),
     hostListener("@HostListener('window:resize', ['$event'])", 'onResize(event: UIEvent) { render(event.detail); }'),
     `declare function HostListener(name: string, args?: string[]): MethodDecorator;\nexport class Frame {\n@HostListener('window:message', ['$event'])\nonMessage(event: MessageEvent) { console.info(event.data); }\n}`,
   ];

@@ -43,7 +43,7 @@ const descriptionByRule = {
   'dockerfile-secret-in-build': 'A Dockerfile exposes a secret through a build argument or environment variable.',
   'dockerfile-unpinned-base-image': 'A Dockerfile uses a base image reference that can change between builds.',
   'dom-xss-sink':
-    'Untrusted or dynamic HTML reaches innerHTML, outerHTML, insertAdjacentHTML, document.write, createContextualFragment, Angular Renderer2.setProperty, the Solid innerHTML prop or Lit unsafeHTML (DOM XSS).',
+    'Untrusted or dynamic HTML reaches an innerHTML-style DOM sink or a framework raw-HTML API (DOM XSS).',
   'drizzle-scope-unverified': 'A Drizzle operation lacks the row scope required by the declared policy.',
   'drizzle-sql-raw-dynamic': 'A dynamic SQL fragment reaches Drizzle without parameter binding.',
   'error-stack-in-response': 'An HTTP response includes an internal error stack.',
@@ -54,7 +54,7 @@ const descriptionByRule = {
   'express-missing-helmet':
     'The Express or NestJS server starts without helmet security headers middleware (contextual: a proxy may set them).',
   'frontend-storage-secret-token':
-    'A token, JWT, password or API key is stored in localStorage or sessionStorage, readable by any script on the page, or unencrypted in React Native AsyncStorage.',
+    'A token, JWT, password or API key is stored in web storage or React Native AsyncStorage, where scripts or device backups can read it.',
   'github-actions-pull-request-target-checkout':
     'A pull_request_target or workflow_run workflow checks out the pull request code with the base repository secrets.',
   'github-actions-script-injection':
@@ -122,7 +122,7 @@ const descriptionByRule = {
   'pg-dynamic-query-text': 'Dynamic SQL text reaches the PostgreSQL client without parameter binding.',
   'plaintext-password-storage': 'A password is stored or written without being hashed.',
   'postmessage-missing-origin-check':
-    "postMessage targets '*', or a window message listener, onmessage handler or Angular @HostListener('window:message') method reads event.data without checking origin or source.",
+    "postMessage targets '*', or a window message listener reads event.data without checking origin or source.",
   'prisma-raw-unsafe-dynamic': 'Dynamic SQL text reaches an unsafe Prisma raw-query method.',
   'prisma-scope-unverified': 'A Prisma operation lacks the row scope required by the declared policy.',
   'prototype-pollution': 'Request data can supply keys to a write or merge that can modify an object prototype.',

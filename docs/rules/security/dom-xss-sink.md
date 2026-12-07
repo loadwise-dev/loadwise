@@ -1,7 +1,7 @@
 ---
 id: dom-xss-sink
 title: dom-xss-sink
-description: "Untrusted or dynamic HTML reaches innerHTML, outerHTML, insertAdjacentHTML, document.write, createContextualFragment, Angular Renderer2.setProperty, the Solid innerHTML prop or Lit unsafeHTML (DOM XSS)."
+description: "Untrusted or dynamic HTML reaches an innerHTML-style DOM sink or a framework raw-HTML API (DOM XSS)."
 checker: security
 group: "Rules"
 impact: high

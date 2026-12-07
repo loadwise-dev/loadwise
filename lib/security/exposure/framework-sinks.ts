@@ -100,8 +100,20 @@ function argumentTexts(argument: Expression | undefined): string[] | undefined {
   return list.elements.map((element) => (ts.isStringLiteralLike(element) ? element.text.trim() : ''));
 }
 
+// Whether the method body reads the parameter at `index`.
+function readsParameter(handler: MethodDeclaration, index: number, checker: CheckerAdapter) {
+  const parameter = handler.parameters[index];
+  const symbol = parameter && ts.isIdentifier(parameter.name) ? checker.getSymbolAtLocation(parameter.name) : undefined;
+  if (!symbol || !handler.body) return false;
+  return (function visit(node: Node): boolean {
+    if (ts.isIdentifier(node) && checker.getSymbolAtLocation(node) === symbol) return true;
+    return ts.forEachChild(node, visit) ?? false;
+  })(handler.body);
+}
+
 // `@HostListener('window:message', ['$event']) onMessage(event) {...}`: the method and the parameter
 // that receives the event. Passing only `$event.data` leaves the method no way to check the sender.
+// A separately mapped `$event.origin` or `$event.source` counts as a sender check.
 function hostMessageListener(call: CallExpression, checker: CheckerAdapter): HostMessageListener | undefined {
   const callee = unwrap(call.expression);
   const decorator = call.parent;
@@ -112,10 +124,19 @@ function hostMessageListener(call: CallExpression, checker: CheckerAdapter): Hos
   const texts = argumentTexts(argumentList);
   if (!texts) return;
   const handler = decorator.parent;
+  if (texts.some((text) => SENDER_ARGUMENTS.test(text))) return;
   const eventIndex = texts.indexOf(EVENT_ARGUMENT);
   if (eventIndex !== -1) return { kind: 'event', handler, eventIndex };
-  if (texts.some((text) => SENDER_ARGUMENTS.test(text))) return;
-  return texts.some((text) => DATA_ARGUMENT.test(text)) ? { kind: 'data-only', handler } : undefined;
+  const dataIndex = texts.findIndex((text) => DATA_ARGUMENT.test(text));
+  return dataIndex !== -1 && readsParameter(handler, dataIndex, checker) ? { kind: 'data-only', handler } : undefined;
+}
+
+// TypeScript reads `@jsxImportSource` only from the comments before the file's first token.
+function jsxImportSourcePragma(text: string) {
+  for (const range of ts.getLeadingCommentRanges(text, 0) ?? []) {
+    const runtime = JSX_IMPORT_SOURCE_PRAGMA.exec(text.slice(range.pos, range.end))?.[1];
+    if (runtime !== undefined) return runtime;
+  }
 }
 
 function manifestIsSolid(manifest: Manifest): boolean | undefined {
@@ -127,7 +148,7 @@ function manifestIsSolid(manifest: Manifest): boolean | undefined {
 // given. A `@jsxImportSource` pragma decides; then a solid-js import; then the nearest package.json
 // that declares a JSX runtime, which must be solid-js alone.
 function isSolidJsxFile(sourceFile: SourceFile) {
-  const pragma = JSX_IMPORT_SOURCE_PRAGMA.exec(sourceFile.text)?.[1];
+  const pragma = jsxImportSourcePragma(sourceFile.text);
   if (pragma !== undefined) return SOLID_MODULE.test(pragma);
   const importsSolid = sourceFile.statements.some(
     (statement) =>

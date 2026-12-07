@@ -1,7 +1,7 @@
 ---
 id: frontend-storage-secret-token
 title: frontend-storage-secret-token
-description: "A token, JWT, password or API key is stored in localStorage or sessionStorage, readable by any script on the page, or unencrypted in React Native AsyncStorage."
+description: "A token, JWT, password or API key is stored in web storage or React Native AsyncStorage, where scripts or device backups can read it."
 checker: security
 group: "Rules"
 impact: medium
@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A token, JWT, password or API key is stored in localStorage or sessionStorage, readable by any script on the page, or unencrypted in React Native AsyncStorage.
+A token, JWT, password or API key is stored in web storage or React Native AsyncStorage, where scripts or device backups can read it.
 
 Bracket calls with a literal method name, such as `localStorage['setItem'](...)`, are read like dot calls.
 
