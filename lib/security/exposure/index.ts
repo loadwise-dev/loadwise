@@ -2,7 +2,9 @@ import * as cors from './cors.js';
 import * as contentDisposition from './content-disposition.js';
 import * as cookies from './cookies.js';
 import * as errorResponses from './error-responses.js';
+import * as frameworkErrorResponses from './framework-error-responses.js';
 import * as graphql from './graphql.js';
+import * as graphqlErrorOptions from './graphql-error-options.js';
 import * as logging from './logging.js';
 import * as massAssignment from './mass-assignment.js';
 import * as prototypePollution from './prototype-pollution.js';
@@ -38,6 +40,7 @@ export const checks = {
     cors.checkCall,
     contentDisposition.check,
     errorResponses.checkCall,
+    frameworkErrorResponses.checkCall,
     logging.check,
     massAssignment.checkCall,
     prototypePollution.checkCall,
@@ -63,10 +66,13 @@ export const checks = {
   PropertyAccessExpression: [urlSecrets.checkPropertyAccess, clientEnv.checkEnvRead],
   ElementAccessExpression: [clientEnv.checkEnvRead],
   ImportSpecifier: [clientEnv.checkImportSpecifier],
+  ReturnStatement: [frameworkErrorResponses.checkReturn],
+  ArrowFunction: [frameworkErrorResponses.checkArrowBody],
   JsxAttribute: [frontend.checkJsxAttribute, jsxUrl.checkJsxUrlAttribute],
   PropertyAssignment: [
     cors.checkCorsProperty,
     graphql.checkProperty,
+    graphqlErrorOptions.checkProperty,
     storageAcl.checkProperty,
     frontend.checkProperty,
     nextImageConfig.checkProperty,

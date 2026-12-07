@@ -210,6 +210,10 @@
         "detection-sec-injection/routes.ts:74"
       ]
     },
+    "database-error-in-response": {
+      "expect": ["detection-sec-error-responses/api.ts:12", "detection-sec-error-responses/routes.ts:28"],
+      "clean": ["detection-sec-error-responses/api.ts:20"]
+    },
     "db-pool-client-not-released": {
       "expect": ["detection-rel-resources/db.ts:14", "detection-rel-resources/db.ts:23"],
       "clean": [
@@ -294,6 +298,19 @@
     "duplicate-implementation": {
       "expect": ["detection-maint-quality/src/admin/exports.ts:8", "detection-maint-quality/src/admin/normalize.ts:2"],
       "clean": ["detection-maint-quality/src/admin/normalize.ts:12"]
+    },
+    "error-stack-in-response": {
+      "expect": [
+        "detection-sec-error-responses/api.ts:24",
+        "detection-sec-error-responses/graphql.ts:14",
+        "detection-sec-error-responses/graphql.ts:8",
+        "detection-sec-error-responses/routes.ts:12"
+      ],
+      "clean": [
+        "detection-sec-error-responses/graphql.ts:13",
+        "detection-sec-error-responses/routes.ts:20",
+        "detection-sec-error-responses/routes.ts:36"
+      ]
     },
     "explicit-any": {
       "expect": [
