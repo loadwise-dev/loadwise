@@ -15,7 +15,7 @@ SQL text built from a runtime value reaches a SQLite database handle instead of 
 - better-sqlite3 and `node:sqlite`: `db.prepare(text)` and `db.exec(text)`;
 - `sqlite3` and the `sqlite` wrapper: `db.run`, `db.get`, `db.all`, `db.each`, `db.exec` and `db.prepare`.
 
-The handle must come from one of these packages, by its declared `Database` type or by the `new Database(...)` or `open(...)` call that created it. A statement's `run`, `get` and `all` take bound values, so they are not sinks. A request value in the text makes the finding default; assembled text with no traced part is contextual.
+The handle must come from one of these packages, by its declared `Database` or `DatabaseSync` type, or by the `new Database(...)`, `new DatabaseSync(...)` or `open(...)` call that created it. A statement's `run`, `get` and `all` take bound values, so they are not sinks. A request value in the text makes the finding default; assembled text with no traced part is contextual.
 
 ## Configuration
 

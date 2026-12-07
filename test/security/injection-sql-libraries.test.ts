@@ -52,7 +52,7 @@ const packages = {
   ].join('\n'),
   'node_modules/objection/index.d.ts': [
     'export declare function raw(text: string, bindings?: unknown[]): unknown;',
-    'export declare class Model { static raw(text: string, bindings?: unknown[]): unknown }',
+    'export declare class Model { static raw(text: string, bindings?: unknown[]): unknown; static query(): any }',
   ].join('\n'),
 };
 
@@ -211,5 +211,38 @@ test('Objection raw and Model.raw with request text are knex-raw-dynamic-text; b
   assert.deepEqual(sqlFindings(source), [
     ['knex-raw-dynamic-text', 5, 'D'],
     ['knex-raw-dynamic-text', 7, 'D'],
+  ]);
+});
+
+test('node:sqlite DatabaseSync text is reported; its statement values are not', () => {
+  const source = route(
+    [
+      'db.exec(`DELETE FROM t WHERE id = ${req.params.id}`);',
+      "db.prepare('SELECT * FROM t WHERE id = ?').get(req.params.id);",
+      'statement.run(req.body.name);',
+    ],
+    [
+      "import { DatabaseSync } from 'node:sqlite';",
+      "const db = new DatabaseSync('app.db');",
+      "const statement = db.prepare('INSERT INTO t (name) VALUES (?)');",
+    ],
+  );
+  assert.deepEqual(sqlFindings(source), [['sqlite-dynamic-query-text', 7, 'D']]);
+});
+
+test('Objection orWhereRaw, andWhereRaw and orHavingRaw with request text are reported; bindings are not', () => {
+  const source = route(
+    [
+      "Person.query().orWhereRaw(`name = '${req.query.name}'`);",
+      "Person.query().andWhereRaw('name = ' + req.query.name);",
+      'Person.query().orHavingRaw(`count(*) > ${req.query.min}`);',
+      "Person.query().orWhereRaw('name = ?', [req.query.name]);",
+    ],
+    ["import { Model } from 'objection';", 'class Person extends Model {}'],
+  );
+  assert.deepEqual(sqlFindings(source), [
+    ['knex-raw-dynamic-text', 6, 'D'],
+    ['knex-raw-dynamic-text', 7, 'D'],
+    ['knex-raw-dynamic-text', 8, 'D'],
   ]);
 });

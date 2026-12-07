@@ -28,7 +28,7 @@ const examples: RuleExamples = {
     'Bind values with `?` and identifiers with `??`; choose identifiers from an allowlist.',
   ],
   'kysely-sql-raw-dynamic': [
-    "const SORT_COLUMNS = { name: 'name', created: 'created_at' };\nconst rows = await db.selectFrom('users').selectAll().where('email', '=', email).orderBy(SORT_COLUMNS[sort] ?? 'created_at').execute();",
+    "const SORT_COLUMNS = { name: 'name', created: 'created_at' };\nconst column = Object.hasOwn(SORT_COLUMNS, sort) ? SORT_COLUMNS[sort] : 'created_at';\nconst rows = await db.selectFrom('users').selectAll().where('email', '=', email).orderBy(column).execute();",
     'Bind values through the builder or the `sql` tag and choose names from a fixed map; keep `sql.raw` for constant text.',
   ],
   'ldap-filter-injection': [
@@ -69,7 +69,7 @@ const examples: RuleExamples = {
   ],
   'sqlite-dynamic-query-text': [
     "const user = db.prepare('SELECT id FROM users WHERE email = ?').get(email);",
-    'Prepare constant SQL text and pass values to `run`, `get` or `all`; choose identifiers from a fixed allowlist.',
+    'Keep the SQL text constant and pass values separately: to the statement with better-sqlite3 or `node:sqlite`, or after the text with sqlite3 (`db.get(text, [email], callback)`); choose identifiers from a fixed allowlist.',
   ],
   'template-injection': [
     'const html = ejs.render(INVOICE_TEMPLATE, { name: req.body.name });',

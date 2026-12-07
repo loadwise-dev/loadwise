@@ -69,7 +69,17 @@ const typeormJoinMethods = new Set([
   'innerJoinAndMapOne',
   'innerJoinAndMapMany',
 ]);
-const knexRawMethods = new Set(['whereRaw', 'havingRaw', 'orderByRaw', 'groupByRaw', 'joinRaw', 'fromRaw']);
+const knexRawMethods = new Set([
+  'whereRaw',
+  'andWhereRaw',
+  'orWhereRaw',
+  'havingRaw',
+  'orHavingRaw',
+  'orderByRaw',
+  'groupByRaw',
+  'joinRaw',
+  'fromRaw',
+]);
 const sequelizeModules = new Set(['sequelize', 'sequelize-typescript']);
 const allSqlMethods = new Set([
   ...prismaUnsafeMethods,
