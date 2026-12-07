@@ -54,6 +54,7 @@
                   "rules/performance/angular-ngfor-missing-trackby",
                   "rules/performance/angular-subscribe-without-cleanup",
                   "rules/performance/angular-template-method-call",
+                  "rules/performance/angular-track-by-index",
                   "rules/performance/array-repeated-find",
                   "rules/performance/array-repeated-membership",
                   "rules/performance/array-shift-in-fifo-drain",
@@ -119,8 +120,11 @@
                   "rules/performance/service-query-in-loop",
                   "rules/performance/session-memory-store",
                   "rules/performance/sql-select-star-in-query",
+                  "rules/performance/svelte-each-missing-key",
+                  "rules/performance/svelte-index-as-key",
                   "rules/performance/unbounded-list-query",
                   "rules/performance/unbounded-module-cache",
+                  "rules/performance/vue-index-as-key",
                   "rules/performance/vue-v-for-missing-key",
                   "rules/performance/vue-v-if-with-v-for",
                   "rules/performance/vue-watch-missing-cleanup",
@@ -711,6 +715,10 @@
     {
       "source": "/rules/angular-template-method-call",
       "destination": "/rules/performance/angular-template-method-call"
+    },
+    {
+      "source": "/rules/angular-track-by-index",
+      "destination": "/rules/performance/angular-track-by-index"
     },
     {
       "source": "/rules/api-enum-value-removed",
@@ -2121,6 +2129,14 @@
       "destination": "/rules/reliability/stream-pipe-unhandled-error"
     },
     {
+      "source": "/rules/svelte-each-missing-key",
+      "destination": "/rules/performance/svelte-each-missing-key"
+    },
+    {
+      "source": "/rules/svelte-index-as-key",
+      "destination": "/rules/performance/svelte-index-as-key"
+    },
+    {
       "source": "/rules/swallowed-error",
       "destination": "/rules/reliability/swallowed-error"
     },
@@ -2287,6 +2303,10 @@
     {
       "source": "/rules/vm-sandbox-escape",
       "destination": "/rules/security/vm-sandbox-escape"
+    },
+    {
+      "source": "/rules/vue-index-as-key",
+      "destination": "/rules/performance/vue-index-as-key"
     },
     {
       "source": "/rules/vue-v-for-missing-key",

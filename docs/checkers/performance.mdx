@@ -49,6 +49,7 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`angular-ngfor-missing-trackby`](/rules/performance/angular-ngfor-missing-trackby) (low): An \*ngFor has no trackBy, so a list replaced with new objects recreates the DOM of every item.
 - [`angular-subscribe-without-cleanup`](/rules/performance/angular-subscribe-without-cleanup) (medium): An RxJS subscription in a component has no completing operator or ngOnDestroy unsubscribe and keeps running after destruction.
 - [`angular-template-method-call`](/rules/performance/angular-template-method-call) (low): An Angular template binding calls a component method that loops over a collection, so the loop reruns on every change detection pass.
+- [`angular-track-by-index`](/rules/performance/angular-track-by-index) (low): An Angular @for block tracks rows by $index, so form input, bound values and animations stay with the position.
 - [`array-repeated-find`](/rules/performance/array-repeated-find) (medium): An array is searched with find or findIndex repeatedly where a Map lookup would do.
 - [`array-repeated-membership`](/rules/performance/array-repeated-membership) (medium): An array is tested with includes or indexOf repeatedly where a Set would do.
 - [`array-shift-in-fifo-drain`](/rules/performance/array-shift-in-fifo-drain) (low): A FIFO drain repeatedly removes the first array element.
@@ -114,8 +115,11 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`service-query-in-loop`](/rules/performance/service-query-in-loop) (high): A loop calls a project function that runs several database operations per item.
 - [`session-memory-store`](/rules/performance/session-memory-store) (high): An express-session middleware has no store, so sessions live in process memory.
 - [`sql-select-star-in-query`](/rules/performance/sql-select-star-in-query) (low): A raw SQL query selects every column with SELECT \* instead of the columns it needs.
+- [`svelte-each-missing-key`](/rules/performance/svelte-each-missing-key) (low): A Svelte each block has no key, so form input, bound values and transitions stay with the position when items move.
+- [`svelte-index-as-key`](/rules/performance/svelte-index-as-key) (low): A Svelte each block is keyed by its index, so form input, bound values and transitions stay with the position.
 - [`unbounded-list-query`](/rules/performance/unbounded-list-query) (high): A request handler returns query results without an apparent row limit.
 - [`unbounded-module-cache`](/rules/performance/unbounded-module-cache) (medium): A long-lived cache accepts dynamic keys without an apparent bound or eviction.
+- [`vue-index-as-key`](/rules/performance/vue-index-as-key) (low): A v-for is keyed by its index, so form input, bound values and transitions stay with the position when items move.
 - [`vue-v-for-missing-key`](/rules/performance/vue-v-for-missing-key) (low): A list rendered with h() or v-for has no key, so Vue cannot reliably reuse matching nodes.
 - [`vue-v-if-with-v-for`](/rules/performance/vue-v-if-with-v-for) (low): A v-if on the same element as v-for filters by the loop variable, re-checking every item each render instead of using a computed list.
 - [`vue-watch-missing-cleanup`](/rules/performance/vue-watch-missing-cleanup) (medium): onMounted registers a global listener, timer or observer with no unmount cleanup.

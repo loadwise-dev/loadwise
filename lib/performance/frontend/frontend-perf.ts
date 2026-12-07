@@ -26,6 +26,7 @@ import {
   isFunctionNode,
 } from './frontend-render-perf.js';
 import { checkTemplateMethodCalls } from './angular-template-calls.js';
+import { checkForTrackIndex } from './angular-for-track.js';
 import { checkJsxElement } from './jsx-element-perf.js';
 import { effectiveOptions, optionsHookBody, teardownBodies, teardownMayRelease } from './vue-options-hooks.js';
 import { checkNavigationWithoutLink } from './seo/navigation-without-link.js';
@@ -428,6 +429,7 @@ function checkAngularClass(classNode: ClassDeclaration, context: PerformanceRule
   if (component) {
     const template = componentExternalTemplate(component.metadata);
     checkNgForTrackBy(component.metadata, template, context);
+    checkForTrackIndex(component.metadata, template, context);
     checkTemplateMethodCalls(classNode, component.metadata, template, context);
   }
   if (!isAngularComponentOrDirective(classNode, context.checker)) return;

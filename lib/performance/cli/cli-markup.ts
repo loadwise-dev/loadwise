@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isMarkupFile, scanMarkupFiles } from '../../accessibility/markup-files.js';
 import type { ScanResult } from '../../shared/types.js';
-import { scanVueTracking } from '../frontend/template-tracking.js';
+import { isPerfMarkupFile, scanPerfMarkup } from '../frontend/perf-markup.js';
 import type { ChangedScope } from '../types/source-scan-values.js';
 import type { SourceCommand } from '../types/source-command.js';
 import { scanFilter } from './cli-output.js';
@@ -22,7 +22,11 @@ interface MarkupScanInput {
 const isVueFile = (file: string) => path.extname(file).toLowerCase() === '.vue';
 
 function partitionMarkupInputs(namedFiles: readonly string[], commands: readonly SourceCommand[]) {
-  const markupFilter = commands.includes('a11y') ? isMarkupFile : commands.includes('perf') ? isVueFile : undefined;
+  const markupFilter = commands.includes('a11y')
+    ? isMarkupFile
+    : commands.includes('perf')
+      ? isPerfMarkupFile
+      : undefined;
   const markupFiles = markupFilter ? namedFiles.filter(markupFilter) : [];
   return {
     markupFiles,
@@ -35,7 +39,7 @@ function markupScan(
   { values, workspace, scope, markupFiles, hasNamedSources }: MarkupScanInput,
   mode: 'a11y' | 'perf',
 ): ScanResult {
-  const explicitFiles = mode === 'perf' ? markupFiles.filter(isVueFile) : markupFiles;
+  const explicitFiles = mode === 'perf' ? markupFiles.filter(isPerfMarkupFile) : markupFiles;
   if ((hasNamedSources || markupFiles.length) && !explicitFiles.length) return { scannedFiles: 0, findings: [] };
   const project = path.resolve(values.project ?? '.');
   const root = fs.statSync(project).isDirectory() ? project : path.dirname(project);
@@ -45,7 +49,7 @@ function markupScan(
     roots: explicitFiles.length ? [] : roots,
     explicitFiles,
     isScanned: scanFilter(values.settings, scope),
-    ...(mode === 'perf' && { acceptsFile: isVueFile, analyze: scanVueTracking, checker: 'performance' }),
+    ...(mode === 'perf' && { acceptsFile: isPerfMarkupFile, analyze: scanPerfMarkup, checker: 'performance' }),
   });
 }
 

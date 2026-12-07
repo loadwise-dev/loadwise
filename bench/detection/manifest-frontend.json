@@ -72,6 +72,10 @@
       "highImpact": true,
       "projects": ["detection-frontend-vue", "detection-frontend-sfc-scripts"]
     },
-    { "ruleId": "vue-v-for-missing-key", "pillar": "perf", "projects": ["detection-frontend-vue"] }
+    { "ruleId": "vue-v-for-missing-key", "pillar": "perf", "projects": ["detection-frontend-vue"] },
+    { "ruleId": "angular-track-by-index", "pillar": "perf", "projects": ["detection-frontend-list-identity"] },
+    { "ruleId": "svelte-each-missing-key", "pillar": "perf", "projects": ["detection-frontend-list-identity"] },
+    { "ruleId": "svelte-index-as-key", "pillar": "perf", "projects": ["detection-frontend-list-identity"] },
+    { "ruleId": "vue-index-as-key", "pillar": "perf", "projects": ["detection-frontend-list-identity"] }
   ]
 }

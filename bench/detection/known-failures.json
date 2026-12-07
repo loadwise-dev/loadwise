@@ -174,6 +174,14 @@
         "detection-frontend-angular-templates/cart.component.ts:65"
       ]
     },
+    "angular-track-by-index": {
+      "expect": ["detection-frontend-list-identity/todo-list.component.ts:8"],
+      "clean": [
+        "detection-frontend-list-identity/todo-list.component.ts:17",
+        "detection-frontend-list-identity/todo-list.component.ts:26",
+        "detection-frontend-list-identity/todo-list.component.ts:33"
+      ]
+    },
     "arguments-object": {
       "expect": ["detection-modern-syntax/store.ts:26", "detection-modern-syntax/store.ts:31"],
       "clean": [
@@ -738,6 +746,14 @@
       "expect": ["detection-sec-requests/files.ts:31", "detection-sec-requests/files.ts:37"],
       "clean": ["detection-sec-requests/files.ts:44", "detection-sec-requests/files.ts:49"]
     },
+    "svelte-each-missing-key": {
+      "expect": ["detection-frontend-list-identity/TodoList.svelte:10"],
+      "clean": ["detection-frontend-list-identity/TodoList.svelte:15"]
+    },
+    "svelte-index-as-key": {
+      "expect": ["detection-frontend-list-identity/TodoList.svelte:20"],
+      "clean": ["detection-frontend-list-identity/TodoList.svelte:25"]
+    },
     "swallowed-error": {
       "expect": [
         "detection-rel-async/errors.ts:18",
@@ -853,6 +869,10 @@
     "var-declaration": {
       "expect": ["detection-modern-syntax/store.ts:22", "detection-modern-syntax/store.ts:26"],
       "clean": ["detection-modern-syntax/store.ts:41", "detection-modern-syntax/store.ts:46"]
+    },
+    "vue-index-as-key": {
+      "expect": ["detection-frontend-list-identity/TodoList.vue:8"],
+      "clean": ["detection-frontend-list-identity/TodoList.vue:10", "detection-frontend-list-identity/TodoList.vue:12"]
     },
     "vue-v-for-missing-key": {
       "expect": ["detection-frontend-vue/live-board.ts:82"],

@@ -3,6 +3,7 @@ import { readVueTemplate, withReviewedReasons } from '../../accessibility/templa
 import { templateDocument } from '../../accessibility/template-elements.js';
 import type { MarkupDocument, MarkupElement } from '../../accessibility/markup.js';
 import type { Finding } from '../../shared/types.js';
+import { vueIndexKeyFindings } from './vue-index-key.js';
 
 type Attribute = { name: string; value?: string; start: number; end: number };
 
@@ -187,6 +188,9 @@ function scanVueTracking(file: string, text: string): { findings: Finding[] } {
         'This `v-if` filters the items of the `v-for` on the same element. Vue 2 re-checks every item of the whole list on every render; Vue 3 evaluates the `v-if` before the loop, where the loop variable does not exist. Loop over a `computed` list that is already filtered, or move the `v-if` to an inner element.',
     });
   }
+  const readAttributes = (element: MarkupElement) => openingAttributes(document, element, starts);
+  const at = (element: MarkupElement, attribute: Attribute) => attributePosition(element, attribute, starts);
+  findings.push(...vueIndexKeyFindings(document, readAttributes, at));
   return { findings: withReviewedReasons(text, findings) };
 }
 

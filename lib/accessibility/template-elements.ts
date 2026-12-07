@@ -94,6 +94,8 @@ export interface RawHtmlBinding {
 interface TemplateObservers {
   rawHtml?: (binding: RawHtmlBinding) => void;
   script?: (source: string, attributes: readonly MarkupAttribute[]) => void;
+  /** Each Svelte `{...}` tag in markup text, such as `{#each items as item (item.id)}`, with its offsets. */
+  svelteTag?: (tag: { content: string; start: number; end: number }) => void;
 }
 
 function lineStartOffsets(text: string): number[] {
@@ -309,6 +311,7 @@ class TemplateParser {
     if (this.dialect === 'svelte') {
       const end = this.closingBrace(at);
       if (end !== -1) this.trackSvelteConditional(this.text.slice(at + 1, end - 1));
+      if (end !== -1) this.observers?.svelteTag?.({ content: this.text.slice(at + 1, end - 1), start: at, end });
       if (end !== -1 && this.observers?.rawHtml) this.observeSvelteBrace(at, this.text.slice(at + 1, end - 1));
       return end;
     }
@@ -670,6 +673,7 @@ function mappedAngularDocument(file: string, text: string, sourcePosition: Posit
 export {
   TemplateBraceBudgetError,
   TemplateNestingLimitError,
+  lineStartOffsets,
   templateDocument,
   mappedAngularDocument,
   voidElements,

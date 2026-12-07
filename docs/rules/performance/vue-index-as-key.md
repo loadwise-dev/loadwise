@@ -1,0 +1,31 @@
+---
+id: vue-index-as-key
+title: vue-index-as-key
+description: "A v-for is keyed by its index, so form input, bound values and transitions stay with the position when items move."
+checker: performance
+group: "Source checks"
+impact: low
+fixable: manual
+---
+
+## What it flags
+
+A `v-for` in a `.vue` template keyed by its index, such as `<li v-for="(todo, index) in todos" :key="index">`, whose row holds state the DOM keeps per row: a form control (`<input>`, `<select>`, `<textarea>`) or a `v-model` on any element or component inside the row, a `<transition>` or `<keep-alive>`, or any row of a `<transition-group>`. An index key ties each row to its position, so when items are inserted, removed or reordered Vue patches the rows in place and typed text, focus, bound state and transitions stay with the position. See the [Vue guide on `key`](https://vuejs.org/guide/essentials/list.html#maintaining-state-with-key).
+
+With two aliases, `(value, key) in object` binds the second to a property name, which is a stable key, so the second alias is read as an index only when its name says so (`i`, `j`, `idx`, `index`, `rowIndex`). The third alias of `(value, key, index)` is always the index.
+
+Not reported: rows with only plain elements, text and components without `v-model` (most components rendered in lists are presentational), loops over a literal array or a number range (`n in 10`), loops whose item is named as unused (`(_, index) in urls`), keys derived from the index such as `` `row-${index}` ``, and keys on a `<template v-for>`.
+
+## How to review or fix
+
+Key the row by a stable identifier from the item: `:key="todo.id"`.
+
+## Configuration
+
+Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
+
+```json
+{
+  "rules": { "vue-index-as-key": "off" }
+}
+```
