@@ -160,6 +160,19 @@ test('an untyped AdonisJS controller action reads request data only under app/co
   assert.deepEqual(taintedLines('app/services/items_service.ts', body), []);
 });
 
+test('private, protected and static helpers of an AdonisJS controller are not actions', () => {
+  const body = [
+    'export default class ItemsController {',
+    '  async index({ params }: any) { await prisma.$queryRawUnsafe(`SELECT ${params.a}`); }',
+    '  async #run({ params }: any) { await prisma.$queryRawUnsafe(`SELECT ${params.b}`); }',
+    '  private async load({ params }: any) { await prisma.$queryRawUnsafe(`SELECT ${params.c}`); }',
+    '  protected async find({ request }: any) { await prisma.$queryRawUnsafe(`SELECT ${request.input("d")}`); }',
+    '  static async build({ params }: any) { await prisma.$queryRawUnsafe(`SELECT ${params.e}`); }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(taintedLines('app/controllers/items_controller.ts', body), [2]);
+});
+
 test('an AdonisJS request.only allowlist is not a whole-body write, request.all is', () => {
   const body = [
     'export default class ItemsController {',

@@ -15,6 +15,7 @@ import type {
   Decorator,
   Expression,
   Identifier,
+  MethodDeclaration,
   Node,
   ParameterDeclaration,
   SignatureDeclaration,
@@ -476,11 +477,19 @@ function isSvelteKitHandler(fn: SignatureDeclaration, exported: string | undefin
 
 const adonisControllerFile = /(?:^|[/\\])app[/\\]controllers[/\\]/;
 
+const unroutableModifiers = ts.ModifierFlags.Private | ts.ModifierFlags.Protected | ts.ModifierFlags.Static;
+
+// Adonis routes `[Controller, 'method']` only to public instance methods (`keyof InstanceType`),
+// so `#private`, `private`, `protected` and `static` helpers are never actions.
+function isRoutableMethod(method: MethodDeclaration): boolean {
+  return !ts.isPrivateIdentifier(method.name) && !(ts.getCombinedModifierFlags(method) & unroutableModifiers);
+}
+
 // An untyped AdonisJS controller action: a method of a class under `app/controllers/` whose first
 // parameter, unannotated or `any`, destructures `request` or `params` from the HTTP context.
 function isAdonisControllerAction(parameter: ParameterDeclaration, fn: SignatureDeclaration): boolean {
   const untyped = !parameter.type || parameter.type.kind === ts.SyntaxKind.AnyKeyword;
-  if (!untyped || !ts.isMethodDeclaration(fn) || !ts.isClassLike(fn.parent)) return false;
+  if (!untyped || !ts.isMethodDeclaration(fn) || !ts.isClassLike(fn.parent) || !isRoutableMethod(fn)) return false;
   if (!adonisControllerFile.test(fn.getSourceFile().fileName) || !ts.isObjectBindingPattern(parameter.name))
     return false;
   return parameter.name.elements.some((element) => {
