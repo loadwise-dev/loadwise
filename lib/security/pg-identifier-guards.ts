@@ -5,6 +5,7 @@ import { isUnshadowedGlobal } from '../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression, Identifier, Node, Statement, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter, SymbolAdapter } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
+import { unmodifiedListInitializer } from './taint/filename-guard.js';
 
 // A wildcard, negated class, whitespace, broad escape (\S, \x, \u, \p), quote or semicolon could
 // let SQL syntax through.
@@ -55,9 +56,11 @@ function isClosedAnchoredRegex(node: Expression, checker: CheckerAdapter) {
   return !hasTopLevelAlternation(source) && !openAlphabet.test(source.replaceAll(escapedPunctuation, ''));
 }
 
+// A literal array or Set, inline or in a const that is never modified.
 function literalListValues(node: Expression, checker: CheckerAdapter): readonly string[] | undefined {
-  let value = constantValue(node, checker);
-  if (value && ts.isNewExpression(value) && ts.isIdentifier(value.expression) && value.expression.text === 'Set')
+  const receiver = ts.skipOuterExpressions(node);
+  let value = ts.isIdentifier(receiver) ? unmodifiedListInitializer(receiver, checker) : receiver;
+  if (value && ts.isNewExpression(value) && isUnshadowedGlobal(value.expression, 'Set', checker))
     value = value.arguments?.[0] && ts.skipOuterExpressions(value.arguments[0]);
   if (!value || !ts.isArrayLiteralExpression(value) || value.elements.length === 0) return;
   const items: string[] = [];

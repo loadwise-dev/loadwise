@@ -379,6 +379,7 @@ export {
   stripExpression,
   libraryCall,
   importedFrom,
+  isRequireCall,
   declaredTypeImport,
   declaredPropertyTypeImport,
   declaringModule,
