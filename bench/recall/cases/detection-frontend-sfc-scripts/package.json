@@ -1,0 +1,9 @@
+{
+  "name": "detection-frontend-sfc-scripts",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "svelte": "^5.0.0",
+    "vue": "^3.5.0"
+  }
+}

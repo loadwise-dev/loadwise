@@ -2,7 +2,7 @@ import fs from 'node:fs';
 
 const maxComponentSourceBytes = 1 << 20;
 
-function readComponentSource(file: string, framework: 'Astro' | 'Jinja' | 'Vue'): string {
+function readComponentSource(file: string, framework: 'Astro' | 'Jinja' | 'Svelte' | 'Vue'): string {
   const descriptor = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
   try {
     const stat = fs.fstatSync(descriptor);

@@ -34,6 +34,8 @@ import { relativeToWorkingDirectory } from '../shared/system/posix-path.js';
 import { recordSkippedFile } from '../shared/reporting/coverage-notes.js';
 import { noteFlowSkips, recordUnparsedFile } from '../shared/reporting/flow-skips.js';
 import { withCallNameInventory } from '../shared/analysis/caller-name-inventory.js';
+import * as components from '../shared/analysis/component-scripts.js';
+import { addComponentScriptFindings } from './analysis/component-script-findings.js';
 import { missingPackageBase, workspacePackagesAround, workspaceSourceEntry } from '../shared/workspaces.js';
 import { existingRootFiles } from '../shared/config-root-files.js';
 import { locateDiagnostic, remainingSyntaxFailures } from '../shared/analysis/valid-javascript.js';
@@ -336,6 +338,8 @@ function scanProgram({
     const source = program.getSourceFile(filename);
     if (!source) throw new Error('Unable to load source: ' + filename);
     if (localFiles.has(source)) continue;
+    const analyze = (file: string) => runAnalyzers({ program, source, file, policy, skippedFiles, analyzers });
+    if (addComponentScriptFindings(findings, { program, source, skippedFiles, unresolvedPackages }, analyze)) continue;
     const syntaxErrors = remainingSyntaxFailures(
       source.fileName,
       program.getSyntacticDiagnostics(source),
@@ -433,10 +437,11 @@ function scanSources({
   const referenceFindings = new Map<string, Finding>();
   const unresolvedPackages = new Set<string>();
   const skippedFiles: SkippedFile[] = [];
+  const componentScripts = new components.ComponentScripts(skippedFiles, canonicalFileName);
   const probes: HostProbes = {
     fileExists: cachePathTest(ts.sys.fileExists),
     directoryExists: cachePathTest(ts.sys.directoryExists),
-    readFile: cacheFileText(ts.sys.readFile, preRead),
+    readFile: componentScripts.reader(cacheFileText(ts.sys.readFile, preRead)),
   };
   const findWorkspaceEntry = cacheWorkspaceEntries();
   let sharedLibs: SharedLibs | undefined;
@@ -459,12 +464,12 @@ function scanSources({
 
   // `analyzes` picks the roots to report on; the others still load for types.
   function scan(
-    roots: string[],
+    configRoots: string[],
     options: CompilerOptions,
     analyzes: (filename: string) => boolean = () => true,
     config?: string,
   ) {
-    const inputs = roots.filter((filename: string) => isSourceInput(filename) && analyzes(filename));
+    const { roots, inputs } = componentScripts.select(configRoots, analyzes, isSourceInput);
     if (!inputs.length) return;
     const settings = { ...withoutEmitOptions(options), ...analysisOptions };
     const allInputs = new Set(inputs);
@@ -537,6 +542,9 @@ function scanSources({
           throw new Error(diagnosticText(diagnostic));
         },
       },
+      undefined,
+      undefined,
+      components.componentExtensions,
     );
     if (!parsed) throw new Error('Unable to read project: ' + filename);
     const missingBases = uninstalledBaseConfigs(parsed);
@@ -578,7 +586,8 @@ function scanSources({
     const isNew = (filename: string) => !companion || !scanned.has(canonicalFileName(path.resolve(filename)));
     const rootFiles = existingRootFiles(filename, parsed.fileNames, probes.fileExists, notedRootFiles);
     if (!standaloneScope && !onlyFiles && analyzers?.includes(reliabilityAnalyzer)) {
-      for (const folder of sweptFolders({ config: filename, scope, explicit, fileNames: rootFiles })) {
+      const sources = rootFiles.filter((file) => !components.isComponentFile(file));
+      for (const folder of sweptFolders({ config: filename, scope, explicit, fileNames: sources })) {
         standaloneRoots.add(folder);
       }
     }
@@ -642,7 +651,8 @@ function scanSources({
       }),
     );
   noteFlowSkips(skippedFiles);
-  if (!scanned.size && !standaloneChecked.size && !onlyFiles && !skippedFiles.length && !allowNoSourceFiles)
+  const checkedFiles = scanned.size + componentScripts.size + standaloneChecked.size;
+  if (!checkedFiles && !onlyFiles && !skippedFiles.length && !allowNoSourceFiles)
     throw new Error('No JavaScript or TypeScript source files to check.');
   if (standaloneReliabilitySkips)
     standaloneReliabilitySkips.push(...skippedFiles.splice(firstStandaloneReliabilitySkip));
