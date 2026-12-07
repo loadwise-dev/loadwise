@@ -24,8 +24,25 @@ const templateCompilers: Record<string, ReadonlySet<string>> = {
   lodash: new Set(['template']),
   'lodash.template': new Set(['default']),
   'lodash/template': new Set(['default']),
+  underscore: new Set(['template']),
+  dot: new Set(['template', 'compile']),
+  // eta 3 instance methods; `render` takes a template name there, not template text.
+  eta: new Set(['renderString', 'renderStringAsync', 'compile']),
+  // Liquid cannot run JavaScript, but a caller-written template can read any value in scope.
+  liquidjs: new Set(['parse', 'parseAndRender', 'parseAndRenderSync']),
 };
-const templateMethodNames = new Set(['render', 'compile', 'precompile', 'renderString', 'template', 'default']);
+const templateMethodNames = new Set([
+  'render',
+  'compile',
+  'precompile',
+  'renderString',
+  'renderStringAsync',
+  'template',
+  'default',
+  'parse',
+  'parseAndRender',
+  'parseAndRenderSync',
+]);
 // Module -> exports that evaluate function source found in their input, so a crafted payload runs
 // code while it is parsed (node-serialize's `_$$ND_FUNC$$_` IIFE, for one).
 const functionRevivers: Record<string, ReadonlySet<string>> = {
