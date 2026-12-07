@@ -69,6 +69,10 @@ test('Vercel AI calls stay quiet when the model, provider options or a local loo
       "generateText({ model: openai('gpt-4o'), prompt: 'p', providerOptions: { openai: { maxCompletionTokens: 9 } } });",
       'declare const providerOptions: Record<string, Record<string, unknown>>;',
       "generateText({ model: openai('gpt-4o'), prompt: 'p', providerOptions });",
+      'const maxCompletionTokens = 9;',
+      "generateText({ model: openai('gpt-4o'), prompt: 'p', providerOptions: { openai: { maxCompletionTokens } } });",
+      'declare const openaiSettings: Record<string, unknown>;',
+      "generateText({ model: openai('gpt-4o'), prompt: 'p', providerOptions: { openai: openaiSettings } });",
       'function localGenerate(options: { model: string; prompt: string }) { return options; }',
       'const local = { generateText: localGenerate };',
       "local.generateText({ model: 'm', prompt: 'p' });",
@@ -173,10 +177,17 @@ test('LangChain chat model constructors report a missing cap', () => {
       "new ChatMistralAI({ model: 'mistral-large', maxTokens: 500 });",
       'class ChatAnthropic { constructor(fields: { model: string }) {} }',
       "new ChatAnthropic({ model: 'claude' });",
+      'new ChatOpenAI();',
+      'declare const kwargs: Record<string, unknown>;',
+      "new ChatOpenAI({ model: 'gpt-4o', modelKwargs: { extra: kwargs } });",
+      "const user = 'u';",
+      "new ChatOpenAI({ model: 'gpt-4o', modelKwargs: { user } });",
     ].join('\n');
   assert.deepEqual(reported(source, langChainFiles), [
     [4, 'maxTokens'],
     [5, 'maxOutputTokens'],
     [6, 'maxTokens'],
+    [13, 'maxTokens'],
+    [17, 'maxTokens'],
   ]);
 });

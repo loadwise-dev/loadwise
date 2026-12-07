@@ -21,7 +21,7 @@ An LLM call whose options object sets no output token limit, so the output lengt
 | `cohere-ai`            | `chat`, `chatStream`                                                                                                      | `maxTokens`                                                               |
 | LangChain              | `new ChatOpenAI`, `new ChatGoogleGenerativeAI`, `new ChatMistralAI`                                                       | `maxTokens` or `maxOutputTokens`                                          |
 
-Each call is recognized from the package's own type declarations, not from a look-alike local name, and only when those types declare the cap key. Calls with a spread or non-literal options are skipped. A Vercel AI call is checked only when its `model` is a model id string or a provider factory call such as `openai('gpt-4o')`, because a wrapped model or middleware can set a default cap; `providerOptions` or LangChain `modelKwargs` that are not plain literals, or that contain a `max...tokens` key, also keep the call quiet.
+Each call is recognized from the package's own type declarations, not from a look-alike local name, and only when those types declare the cap key. Calls with a spread or non-literal options are skipped. A Vercel AI call is checked only when its `model` is a model id string or a provider factory call such as `openai('gpt-4o')`, because a wrapped model or middleware can set a default cap; `providerOptions` or LangChain `modelKwargs` that are not object literals of primitive values, or that contain a `max...tokens` key, also keep the call quiet.
 
 Not checked:
 

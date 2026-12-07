@@ -160,24 +160,49 @@ function declaredCapKeys(type: TypeAdapter | undefined, sdk: SdkCall): string[] 
   return type ? sdk.capKeys.filter((key) => type.getProperty(key) !== undefined) : [];
 }
 
-// True when `expression` is a literal tree with no cap-like key, so it cannot set the cap.
-function provablyCapFree(expression: Expression): boolean {
+const PRIMITIVE_FLAGS =
+  ts.TypeFlags.StringLike |
+  ts.TypeFlags.NumberLike |
+  ts.TypeFlags.BooleanLike |
+  ts.TypeFlags.BigIntLike |
+  ts.TypeFlags.EnumLike |
+  ts.TypeFlags.Null |
+  ts.TypeFlags.Undefined;
+
+// A value of primitive type cannot carry a nested cap; an object, `any` or `unknown` value can.
+function isPrimitiveValue(expression: Expression, checker: CheckerAdapter): boolean {
+  const type = checker.getTypeAtLocation(expression);
+  const members = type.isUnion() ? (type.types ?? []) : [type];
+  return members.length > 0 && members.every((member) => (member.flags & PRIMITIVE_FLAGS) !== 0);
+}
+
+// True when `expression` is an object literal tree with no cap-like key whose other values are primitive,
+// so it cannot set the cap.
+function provablyCapFree(expression: Expression, checker: CheckerAdapter): boolean {
   const value = unwrapExpression(expression);
   if (!ts.isObjectLiteralExpression(value)) return false;
   return value.properties.every((property) => {
-    if (!ts.isPropertyAssignment(property)) return ts.isShorthandPropertyAssignment(property);
+    if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return false;
     const name = staticPropertyName(property.name);
     if (name === undefined || CAP_LIKE_KEY.test(name)) return false;
-    const initializer = unwrapExpression(property.initializer);
-    return !ts.isObjectLiteralExpression(initializer) || provablyCapFree(initializer);
+    const initializer = ts.isPropertyAssignment(property) ? unwrapExpression(property.initializer) : property.name;
+    return ts.isObjectLiteralExpression(initializer)
+      ? provablyCapFree(initializer, checker)
+      : isPrimitiveValue(initializer, checker);
   });
 }
 
-function indirectKeysAreCapFree(options: ObjectLiteralExpression, keys: readonly string[]): boolean {
+function indirectKeysAreCapFree(
+  options: ObjectLiteralExpression,
+  keys: readonly string[],
+  checker: CheckerAdapter,
+): boolean {
   return keys.every((key) => {
     const property = effectiveProperty(options, key, { guardSpreadGetters: true });
     if (property === undefined) return true;
-    return property !== 'unknown' && ts.isPropertyAssignment(property) && provablyCapFree(property.initializer);
+    return (
+      property !== 'unknown' && ts.isPropertyAssignment(property) && provablyCapFree(property.initializer, checker)
+    );
   });
 }
 
@@ -217,7 +242,7 @@ function capHolder(options: ObjectLiteralExpression, sdk: SdkCall): ObjectLitera
 // The key to name in the report, or undefined when the call may set a cap or the types do not
 // accept one.
 function missingCapKey(options: ObjectLiteralExpression, sdk: SdkCall, checker: CheckerAdapter): string | undefined {
-  if (sdk.indirectKeys && !indirectKeysAreCapFree(options, sdk.indirectKeys)) return;
+  if (sdk.indirectKeys && !indirectKeysAreCapFree(options, sdk.indirectKeys, checker)) return;
   if (sdk.modelMayCarryCap && !hasPlainModel(options, checker)) return;
   const holder = capHolder(options, sdk);
   if (holder === undefined || (holder && !lacksOutputCap(holder, checker, sdk.capKeys))) return;
@@ -261,14 +286,25 @@ function checkSdkCall(call: CallExpression, options: ObjectLiteralExpression, co
   if (sdk && key) report(call, sdk, key, context);
 }
 
+// `new ChatOpenAI()` passes no options, so the first cap key the constructor declares is missing.
+function constructorCapKey(node: NewExpression, sdk: SdkCall, checker: CheckerAdapter): string | undefined {
+  const declaration = checker.getResolvedSignature(node)?.declaration;
+  const parameter = declaration && ts.isFunctionLike(declaration) ? declaration.parameters[0] : undefined;
+  if (!parameter) return;
+  return declaredCapKeys(checker.getNonNullableType(checker.getTypeAtLocation(parameter)), sdk)[0];
+}
+
 function checkLangChainModel(node: NewExpression, context: PerformanceRuleContext): void {
   const name = calleeName(node.expression);
-  const options = node.arguments?.[0] && unwrapExpression(node.arguments[0]);
-  if (!name || !LANGCHAIN_CLASSES.has(name) || !options || !ts.isObjectLiteralExpression(options)) return;
+  if (!name || !LANGCHAIN_CLASSES.has(name)) return;
+  const argument = node.arguments?.[0];
+  const options = argument && unwrapExpression(argument);
+  if (options && !ts.isObjectLiteralExpression(options)) return;
   // The constructed type decides, so a subclass declared elsewhere or a local look-alike stays quiet.
   const sdk = LANGCHAIN_MODELS.find(({ packageName, names }) => context.isPackageType(node, [packageName], names));
-  const key = sdk && missingCapKey(options, sdk, context.checker);
-  if (sdk && key) report(node, sdk, key, context);
+  if (!sdk) return;
+  const key = options ? missingCapKey(options, sdk, context.checker) : constructorCapKey(node, sdk, context.checker);
+  if (key) report(node, sdk, key, context);
 }
 
 export { checkLangChainModel, checkSdkCall, lacksOutputCap };
