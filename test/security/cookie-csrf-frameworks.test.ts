@@ -128,3 +128,18 @@ test('NestJS: no cookie middleware in the project, or csurf, keeps routes quiet'
   assert.deepEqual(reportedLines(source), []);
   assert.deepEqual(reportedLines(source, { ...nestMain, 'csrf.ts': "import csurf from 'csurf';" }), []);
 });
+
+test('Koa del() and a Hono basePath() app are recognized; an uncalled nested helper is not a read', () => {
+  const koa = [
+    ...koaApp,
+    "router.del('/orders/:id', async (ctx) => { await cancel(ctx.session.userId); });",
+    "router.post('/later', async (ctx) => { const audit = () => ctx.session.userId; await queue(ctx.request.body); });",
+  ].join('\n');
+  assert.deepEqual(reportedLines(koa), [[4, false]]);
+  const hono = [
+    "import { Hono } from 'hono'; import { getCookie } from 'hono/cookie';",
+    "const api = new Hono().basePath('/api');",
+    "api.post('/transfer', (c) => c.json(transfer(getCookie(c, 'session'))));",
+  ].join('\n');
+  assert.deepEqual(reportedLines(hono), [[3, false]]);
+});

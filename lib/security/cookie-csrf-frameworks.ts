@@ -13,7 +13,8 @@ import type { CallExpression, Expression, MethodDeclaration, Node, ParameterDecl
 import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext } from '../shared/types.js';
 
 const RULE_ID = 'express-cookie-auth-missing-csrf';
-const STATE_CHANGING_METHODS = new Set(['post', 'put', 'patch', 'delete']);
+// `del` is Koa Router's alias for `delete`.
+const STATE_CHANGING_METHODS = new Set(['post', 'put', 'patch', 'delete', 'del']);
 const NEST_ROUTE_DECORATORS = new Set(['Post', 'Put', 'Patch', 'Delete']);
 const NEST_REQUEST_DECORATORS = new Set(['Req', 'Request']);
 const KOA_ROUTER_MODULES = new Set(['@koa/router', 'koa-router']);
@@ -95,14 +96,13 @@ function readsIdentity(node: Node, isSession: (expression: Expression) => boolea
   return sessionIdentityPattern.test(staticMemberName(node) ?? '');
 }
 
-function readsBody(body: Node | undefined, reads: (node: Node) => boolean) {
-  let found = false;
-  if (body)
-    walkNodes(body, (node) => {
-      found = reads(node);
-      return found;
-    });
-  return found;
+// Nested functions are skipped: a helper declared in the handler may never run on this route.
+function readsBody(body: Node | undefined, reads: (node: Node) => boolean): boolean {
+  function visit(node: Node): boolean | undefined {
+    if (ts.isFunctionLike(node)) return;
+    return reads(node) || ts.forEachChild(node, visit);
+  }
+  return !!body && !!(reads(body) || ts.forEachChild(body, visit));
 }
 
 function inlineHandler(argument: Expression | undefined) {
@@ -113,7 +113,15 @@ function inlineHandler(argument: Expression | undefined) {
 function constructedFrom(receiver: Expression, checker: CheckerAdapter, modules: Set<string>) {
   const value = unwrapExpression(receiver);
   const initializer = ts.isIdentifier(value) ? constantDeclaration(value, checker)?.initializer : undefined;
-  const created = initializer && unwrapExpression(initializer);
+  let created = initializer && unwrapExpression(initializer);
+  // `new Hono().basePath('/api')` returns the same kind of app.
+  while (
+    created &&
+    ts.isCallExpression(created) &&
+    ts.isPropertyAccessExpression(created.expression) &&
+    created.expression.name.text === 'basePath'
+  )
+    created = unwrapExpression(created.expression.expression);
   if (!created || !ts.isNewExpression(created) || !ts.isIdentifier(created.expression)) return false;
   return modules.has(importedFrom(created.expression, checker)?.module ?? '');
 }
