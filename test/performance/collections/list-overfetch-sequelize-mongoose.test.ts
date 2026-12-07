@@ -43,13 +43,21 @@ export const c = () => Note.findAll({ limit: 500 });`);
   assert.match(found[2].message, /payload \(json\)/);
 });
 
+test('Sequelize: an exclude list that keeps a large column reports only the kept ones', () => {
+  const [finding, ...rest] = sequelizeFindings(
+    "export const a = () => Article.findAll({ attributes: { exclude: ['body'] } });",
+  );
+  assert.equal(rest.length, 0);
+  assert.match(finding.message, /\(meta \(jsonb\)\)/);
+});
+
 test('Sequelize: stays silent with attributes, small or unknown limits, narrow or unknown models and non-literal options', () => {
   assert.deepEqual(
     sequelizeFindings(`declare const options: object;
 declare const pageSize: number;
 declare const Unknown: typeof Model;
 export const a = () => Article.findAll({ attributes: ['id', 'title'] });
-export const b = () => Article.findAll({ attributes: { exclude: ['body'] } });
+export const b = () => Article.findAll({ attributes: { exclude: ['body', 'meta'] } });
 export const c = () => Article.findAll({ limit: 20 });
 export const d = () => Article.findAll({ limit: pageSize });
 export const e = () => Tag.findAll();
@@ -68,6 +76,17 @@ export async function c() { return await Post.find({}, null).exec(); }`);
   assert.equal(found.length, 3);
   assert.match(found[0].message, /cover \(Buffer\), extra \(Mixed\).*`\.select\(\)`/);
   assert.match(found[1].message, /comments \(subdocument array\), meta\.labels \(Map\)/);
+});
+
+test('Mongoose: reports limit(0), an empty projection, inline schema arrays, registered-model fallbacks and neutral modifiers', () => {
+  const found = mongooseFindings(`declare const models: Record<string, typeof Post>;
+const Album = models.Album || model('Album', new Schema({ title: String, photos: [new Schema({ url: String })] }));
+export async function a() { return await Post.find().limit(0); }
+export async function b() { return await Post.find({}, {}); }
+export async function c() { return await Album.find(); }
+export async function d() { return await Post.find().hint({ title: 1 }).maxTimeMS(500); }`);
+  assert.equal(found.length, 4);
+  assert.match(found[2].message, /photos \(subdocument array\)/);
 });
 
 test('Mongoose: stays silent with select, a projection, a small or unknown limit, narrow or unknown models and stored queries', () => {

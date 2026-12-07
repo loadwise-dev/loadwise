@@ -19,7 +19,21 @@ const SMALL_PAGE_ROWS = 100;
 const MONGOOSE_PACKAGES = ['mongoose'];
 // Chain steps that neither project nor bound the rows; any other step (a cursor, setOptions, a
 // stored query) keeps the rule quiet.
-const NEUTRAL_CHAIN_STEPS = new Set(['sort', 'skip', 'lean', 'populate', 'where', 'session', 'exec', 'collation']);
+const NEUTRAL_CHAIN_STEPS = new Set([
+  'sort',
+  'skip',
+  'lean',
+  'populate',
+  'where',
+  'session',
+  'exec',
+  'collation',
+  'hint',
+  'maxTimeMS',
+  'read',
+  'batchSize',
+  'comment',
+]);
 const WIDE_TYPE_NAMES = new Map([
   ['Buffer', 'Buffer'],
   ['Mixed', 'Mixed'],
@@ -41,15 +55,21 @@ function isNullish(node: Expression): boolean {
   );
 }
 
+// `{}` selects every field, so it narrows nothing.
+function isEmptyObject(node: Expression): boolean {
+  return ts.isObjectLiteralExpression(node) && !node.properties.length;
+}
+
 function isMongooseSchema(node: Node | undefined, checker: CheckerAdapter): node is NewExpression {
   return !!node && ts.isNewExpression(node) && declaredInPackage(node.expression, checker, MONGOOSE_PACKAGES);
 }
 
-// `[{ title: String }]` or `[commentSchema]`: every document carries a whole list of subdocuments.
+// `[{ title: String }]`, `[commentSchema]` or `[new Schema({...})]`: every document carries a whole list of subdocuments.
 function isSubdocumentArray(value: Expression, checker: CheckerAdapter): boolean {
   if (!ts.isArrayLiteralExpression(value) || value.elements.length !== 1) return false;
   const element = unwrap(value.elements[0]);
   if (ts.isObjectLiteralExpression(element)) return element.properties.length > 0 && !objectProperty(element, 'type');
+  if (isMongooseSchema(element, checker)) return true;
   return ts.isIdentifier(element) && isMongooseSchema(initializerOf(element, checker), checker);
 }
 
@@ -83,11 +103,19 @@ function wideFields(definition: ObjectLiteralExpression, prefix: string, checker
   return fields;
 }
 
+// `mongoose.models.Post || mongoose.model('Post', schema)`: the registering branch is the model.
+function registeringBranch(initializer: Node | undefined): Node | undefined {
+  if (!initializer || !ts.isBinaryExpression(initializer)) return initializer;
+  const operator = initializer.operatorToken.kind;
+  const isFallback = operator === ts.SyntaxKind.BarBarToken || operator === ts.SyntaxKind.QuestionQuestionToken;
+  return isFallback ? unwrap(initializer.right) : initializer;
+}
+
 // `AuditLog` -> the definition object of `mongoose.model('AuditLog', new Schema({...}))`.
 function schemaDefinition(receiver: Expression, checker: CheckerAdapter): ObjectLiteralExpression | undefined {
   const value = unwrap(receiver);
   if (!ts.isIdentifier(value) && !ts.isPropertyAccessExpression(value)) return;
-  const modelCall = initializerOf(value, checker);
+  const modelCall = registeringBranch(initializerOf(value, checker));
   if (!modelCall || !ts.isCallExpression(modelCall) || calleeName(modelCall) !== 'model') return;
   if (!declaredInPackage(modelCall.expression, checker, MONGOOSE_PACKAGES)) return;
   const schemaArgument = modelCall.arguments[1] && unwrap(modelCall.arguments[1]);
@@ -98,9 +126,12 @@ function schemaDefinition(receiver: Expression, checker: CheckerAdapter): Object
   return definition && ts.isObjectLiteralExpression(definition) ? definition : undefined;
 }
 
+// `.limit(0)` means no limit in Mongoose, so only a positive literal up to the page size is small.
 function isSmallOrUnknownLimit(step: CallExpression): boolean {
   const limit = step.arguments[0] && unwrap(step.arguments[0]);
-  return !limit || !ts.isNumericLiteral(limit) || Number(limit.text) <= SMALL_PAGE_ROWS;
+  if (!limit || !ts.isNumericLiteral(limit)) return true;
+  const rows = Number(limit.text);
+  return rows > 0 && rows <= SMALL_PAGE_ROWS;
 }
 
 // Whether the awaited query chain leaves every field loaded on a page that may be large.
@@ -129,7 +160,8 @@ function checkMongoose(call: CallExpression, access: PropertyAccessExpression, c
   if (access.name.text !== 'find' || !declaredInPackage(access, context.checker, MONGOOSE_PACKAGES)) return;
   // A projection or options argument (which may hold one, or a limit) keeps the rule quiet.
   const [, projection, options] = call.arguments;
-  if (options || (projection && !isNullish(unwrap(projection)))) return;
+  const projectionValue = projection && unwrap(projection);
+  if (options || (projectionValue && !isNullish(projectionValue) && !isEmptyObject(projectionValue))) return;
   if (!chainLoadsAllFields(call)) return;
   const definition = schemaDefinition(access.expression, context.checker);
   if (!definition) return;
