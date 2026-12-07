@@ -14,7 +14,7 @@ fixable: manual
 - `sql.lit` receives a request value. It writes the value into the SQL text as a literal instead of binding it, so request data can change the statement.
 - `sql.ref`, `sql.id` or `sql.table` receives a request value. These helpers quote the name but do not restrict it, so a caller can pick any column or table.
 
-The helpers are reported only for request data, since they usually take fixed names or constants.
+`sql.lit`, `sql.ref`, `sql.id` and `sql.table` are reported only for request data, since they usually take fixed names or constants.
 
 The `sql` template tag binds its values and is never flagged.
 
