@@ -492,3 +492,25 @@ test('a ternary allowlist expression on a computed value clears only the matchin
   );
   assertSingleFindingAt(unsafeLiteralAllowlist, '`uploads/avatar.${ext}`');
 });
+
+test('a const allowlist counts only while no code can add an entry to it', () => {
+  const ternary =
+    'const name = String(req.params.name); const file = ALLOWED.includes(name) ? name : "a"; await readFile(file);';
+  const guarded = 'const name = String(req.params.name); if (!ALLOWED.includes(name)) return; await readFile(name);';
+  const list = "const ALLOWED = ['a', 'b'];";
+  for (const body of [ternary, guarded]) {
+    assert.equal(findings(expressRoute(body, list)).length, 0, body);
+    for (const mutation of [
+      'ALLOWED.push(String(process.argv[2]));',
+      'ALLOWED[2] = String(process.argv[2]);',
+      'register(ALLOWED);',
+    ]) {
+      const source = expressRoute(body, `${list} declare function register(list: string[]): void; ${mutation}`);
+      assertSingleFindingAt(source, body.includes('file') ? 'file' : 'name', mutation);
+    }
+  }
+  const set = "const ALLOWED = new Set(['a', 'b']);";
+  const setTernary = ternary.replace('includes', 'has');
+  assert.equal(findings(expressRoute(setTernary, set)).length, 0);
+  assertSingleFindingAt(expressRoute(setTernary, `${set} ALLOWED.add(String(process.argv[2]));`), 'file');
+});

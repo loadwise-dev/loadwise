@@ -323,3 +323,16 @@ test('a parsed URL whose protocol, host/hostname and port are overwritten with c
   );
   assert.equal(findings(overwrittenAgain).length, 1);
 });
+
+test('a ternary host allowlist counts only while no code can add an entry to it', () => {
+  const body =
+    "const host = String(req.query.host); const target = ALLOWED.includes(host) ? host : 'api.example.com'; await fetch(`https://${target}/data`);";
+  const list = "const ALLOWED = ['api.example.com', 'cdn.example.com'];";
+  assert.equal(findings(expressRoute(body, list)).length, 0);
+  assert.equal(findings(expressRoute(body, `${list} ALLOWED.push(String(process.env.EXTRA));`)).length, 1);
+  assert.equal(findings(expressRoute(body, `${list} ALLOWED[2] = String(process.env.EXTRA);`)).length, 1);
+  const set = "const ALLOWED = new Set(['api.example.com']);";
+  const setBody = body.replace('includes', 'has');
+  assert.equal(findings(expressRoute(setBody, set)).length, 0);
+  assert.equal(findings(expressRoute(setBody, `${set} ALLOWED.add(String(process.env.EXTRA));`)).length, 1);
+});

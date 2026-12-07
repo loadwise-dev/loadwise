@@ -56,11 +56,23 @@ function onlyRegexCalls(declaration: VariableDeclaration) {
   return !escapes(declaration.getSourceFile());
 }
 
-const readOnlyMaps = new WeakMap<CheckerAdapter, WeakMap<VariableDeclaration, boolean>>();
+const readOnlyCollections = new WeakMap<
+  ReadonlySet<string>,
+  WeakMap<CheckerAdapter, WeakMap<VariableDeclaration, boolean>>
+>();
+const mapReads = new Set(['has', 'get']);
+// Methods that read an array or Set. A callback method is left out: the callback receives the list.
+const listReads = new Set(['includes', 'has', 'indexOf', 'lastIndexOf', 'join']);
 const portableFilenameKey = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
 const reservedWindowsName = /^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$)/i;
 
-function onlyMapReads(declaration: VariableDeclaration, checker: CheckerAdapter): boolean {
+// A file- or block-local const whose every reference calls one of `methods`. An export, alias,
+// argument or other method call could add an entry.
+function onlyMethodReads(
+  declaration: VariableDeclaration,
+  checker: CheckerAdapter,
+  methods: ReadonlySet<string>,
+): boolean {
   const statement = declaration.parent.parent;
   if (!ts.isVariableStatement(statement) || !ts.isIdentifier(declaration.name)) return false;
   if (statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) return false;
@@ -69,8 +81,10 @@ function onlyMapReads(declaration: VariableDeclaration, checker: CheckerAdapter)
   const { name } = declaration;
   const binding = checker.getSymbolAtLocation(name);
   if (!binding) return false;
-  let cache = readOnlyMaps.get(checker);
-  if (!cache) readOnlyMaps.set(checker, (cache = new WeakMap()));
+  let byChecker = readOnlyCollections.get(methods);
+  if (!byChecker) readOnlyCollections.set(methods, (byChecker = new WeakMap()));
+  let cache = byChecker.get(checker);
+  if (!cache) byChecker.set(checker, (cache = new WeakMap()));
   const known = cache.get(declaration);
   if (known !== undefined) return known;
 
@@ -85,7 +99,7 @@ function onlyMapReads(declaration: VariableDeclaration, checker: CheckerAdapter)
         return !(
           ts.isPropertyAccessExpression(parent) &&
           parent.expression === node &&
-          (parent.name.text === 'has' || parent.name.text === 'get') &&
+          methods.has(parent.name.text) &&
           ts.isCallExpression(parent.parent) &&
           parent.parent.expression === parent
         );
@@ -97,6 +111,11 @@ function onlyMapReads(declaration: VariableDeclaration, checker: CheckerAdapter)
   const readOnly = !escapes(scope);
   cache.set(declaration, readOnly);
   return readOnly;
+}
+
+// A const array or Set allowlist that no code can add an entry to.
+function onlyListReads(declaration: VariableDeclaration, checker: CheckerAdapter): boolean {
+  return onlyMethodReads(declaration, checker, listReads);
 }
 
 function finiteFilenameMap(receiver: Expression, checker: CheckerAdapter): boolean {
@@ -121,7 +140,7 @@ function finiteFilenameMap(receiver: Expression, checker: CheckerAdapter): boole
         !ts.isOmittedExpression(value)
       );
     }) &&
-    (!declaration || onlyMapReads(declaration, checker))
+    (!declaration || onlyMethodReads(declaration, checker, mapReads))
   );
 }
 
@@ -194,4 +213,4 @@ function excludesFilenamePart(condition: Expression, truth: boolean, part: strin
   ].some(([key, literal]) => isSubject(key) && ts.isStringLiteralLike(literal) && literal.text === part);
 }
 
-export { filenameValidation, excludedFilenameParts, excludesFilenamePart, onlyRegexCalls };
+export { filenameValidation, excludedFilenameParts, excludesFilenamePart, onlyListReads, onlyRegexCalls };
