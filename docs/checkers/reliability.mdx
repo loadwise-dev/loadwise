@@ -48,7 +48,9 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`kotlin-run-blocking-in-suspend`](/rules/reliability/kotlin-run-blocking-in-suspend) (low): A direct coroutine runBlocking call blocks the thread of a suspend function.
 - [`loop-index-past-length`](/rules/reliability/loop-index-past-length) (high): A loop runs its index up to and including length, so the last pass reads past the end.
 - [`lossy-same-file-text-rewrite`](/rules/reliability/lossy-same-file-text-rewrite) (high): A caller-selected file is decoded permissively as UTF-8 and overwritten after a text edit.
+- [`mongodb-uncast-id`](/rules/reliability/mongodb-uncast-id) (high): A MongoDB driver filter compares an ObjectId \_id to an uncast string.
 - [`mongoose-aggregate-uncast-id`](/rules/reliability/mongoose-aggregate-uncast-id) (high): A Mongoose aggregate $match compares \_id to an uncast string instead of an ObjectId.
+- [`mysql-last-insert-id-on-pool`](/rules/reliability/mysql-last-insert-id-on-pool) (high): SELECT LAST_INSERT_ID() runs on a pool, so it can read the ID from another connection than the INSERT.
 - [`nan-comparison`](/rules/reliability/nan-comparison) (high): A value is compared to NaN with an equality operator, which is never true.
 - [`next-server-env-in-client`](/rules/reliability/next-server-env-in-client) (high): A 'use client' file reads a process.env variable without the NEXT_PUBLIC\_ prefix, so it is unavailable in the browser by default.
 - [`numeric-array-default-sort`](/rules/reliability/numeric-array-default-sort) (medium): An array of numbers is sorted without a comparator.

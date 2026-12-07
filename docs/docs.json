@@ -133,6 +133,7 @@
                   "rules/performance/drizzle-query-in-loop",
                   "rules/performance/guard-query-per-request",
                   "rules/performance/orm-count-materialization",
+                  "rules/performance/orm-load-then-save",
                   "rules/performance/orm-query-in-loop",
                   "rules/performance/prisma-distinct-in-memory",
                   "rules/performance/prisma-relation-count-in-list",
@@ -272,7 +273,9 @@
                   "rules/reliability/kotlin-run-blocking-in-suspend",
                   "rules/reliability/loop-index-past-length",
                   "rules/reliability/lossy-same-file-text-rewrite",
+                  "rules/reliability/mongodb-uncast-id",
                   "rules/reliability/mongoose-aggregate-uncast-id",
+                  "rules/reliability/mysql-last-insert-id-on-pool",
                   "rules/reliability/nan-comparison",
                   "rules/reliability/next-server-env-in-client",
                   "rules/reliability/numeric-array-default-sort",
@@ -1525,6 +1528,10 @@
       "destination": "/rules/performance/mongo-disk-sort"
     },
     {
+      "source": "/rules/mongodb-uncast-id",
+      "destination": "/rules/reliability/mongodb-uncast-id"
+    },
+    {
       "source": "/rules/mongoose-aggregate-uncast-id",
       "destination": "/rules/reliability/mongoose-aggregate-uncast-id"
     },
@@ -1539,6 +1546,10 @@
     {
       "source": "/rules/mysql-dynamic-query-text",
       "destination": "/rules/security/mysql-dynamic-query-text"
+    },
+    {
+      "source": "/rules/mysql-last-insert-id-on-pool",
+      "destination": "/rules/reliability/mysql-last-insert-id-on-pool"
     },
     {
       "source": "/rules/nan-comparison",
@@ -1631,6 +1642,10 @@
     {
       "source": "/rules/orm-deep-offset",
       "destination": "/rules/performance/orm-deep-offset"
+    },
+    {
+      "source": "/rules/orm-load-then-save",
+      "destination": "/rules/performance/orm-load-then-save"
     },
     {
       "source": "/rules/orm-query-in-loop",

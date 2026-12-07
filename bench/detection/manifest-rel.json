@@ -53,6 +53,13 @@
       "pillar": "rel",
       "highImpact": true,
       "projects": ["detection-rel-files"]
+    },
+    { "ruleId": "mongodb-uncast-id", "pillar": "rel", "highImpact": true, "projects": ["detection-backend-db-misc"] },
+    {
+      "ruleId": "mysql-last-insert-id-on-pool",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-backend-db-misc"]
     }
   ]
 }

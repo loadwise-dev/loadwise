@@ -406,6 +406,12 @@ const standaloneExamples: Record<string, FixExample> = {
     code: "await orders.createIndex({ status: 1, createdAt: -1 });\norders.find({ status: 'open' }).sort({ createdAt: -1 });",
     note: 'An index in sort order lets MongoDB skip the in-memory sort. Equality fields come first in the index.',
   },
+  'mongodb-uncast-id': {
+    language: 'javascript',
+    before: 'await users.findOne({ _id: req.params.id });',
+    code: 'await users.findOne({ _id: new ObjectId(req.params.id) });',
+    note: 'The MongoDB driver never casts strings; a string never equals an ObjectId _id.',
+  },
   'mongoose-aggregate-uncast-id': {
     language: 'javascript',
     before: 'await Order.aggregate([{ $match: { _id: id } }]);',
@@ -417,6 +423,13 @@ const standaloneExamples: Record<string, FixExample> = {
     before: 'const doc = await User.findById(id); return doc.toObject();',
     code: 'return await User.findById(id).lean();',
     note: 'Using .lean() returns a plain JavaScript object directly without hydrating a Mongoose Document.',
+  },
+  'mysql-last-insert-id-on-pool': {
+    language: 'javascript',
+    before:
+      "await pool.query('INSERT INTO orders SET ?', [row]);\nconst [[{ id }]] = await pool.query('SELECT LAST_INSERT_ID() AS id');",
+    code: "const [result] = await pool.query('INSERT INTO orders SET ?', [row]);\nconst id = result.insertId;",
+    note: 'LAST_INSERT_ID() is per connection, and a pool may run the lookup on another one.',
   },
   'next-client-fetched-page-content': {
     language: 'tsx',
@@ -455,6 +468,12 @@ const standaloneExamples: Record<string, FixExample> = {
     before: 'const rows = await prisma.order.findMany({ skip: Number(req.query.page) * 50, take: 50 });',
     code: "const rows = await prisma.order.findMany({ take: 50, ...(cursor && { cursor: { id: cursor }, skip: 1 }), orderBy: { id: 'asc' } });",
     note: 'A deep offset makes the database read and discard every earlier row. Page by the last seen key instead.',
+  },
+  'orm-load-then-save': {
+    language: 'javascript',
+    before: 'const user = await User.findByPk(id);\nuser.lastLoginAt = new Date();\nawait user.save();',
+    code: 'await User.update({ lastLoginAt: new Date() }, { where: { id } });',
+    note: 'One UPDATE instead of a read and a write. Instance hooks and save middleware do not run.',
   },
   'password-hash-pure-js': {
     language: 'javascript',
