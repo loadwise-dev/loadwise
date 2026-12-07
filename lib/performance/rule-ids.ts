@@ -335,7 +335,8 @@ const descriptionByRule = {
   'drizzle-last-insert-id': 'A MySQL insert is followed by an extra query for its generated ID.',
   'drizzle-query-in-loop': 'A Drizzle statement executes once per loop iteration.',
   'duplicate-key-read': 'A trace repeats the same key or row read under one parent span.',
-  'express-missing-compression': 'An Express server registers no response compression middleware.',
+  'express-missing-compression':
+    'A Node server (Express, NestJS, Fastify, Koa or Hono) registers no response compression middleware.',
   'external-call-in-transaction':
     'An external call is awaited inside a database transaction, holding its connection and locks.',
   'filter-for-existence': 'filter(...).length is used only to test whether any element matches.',

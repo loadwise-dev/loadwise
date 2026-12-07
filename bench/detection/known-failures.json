@@ -304,6 +304,42 @@
       ],
       "clean": ["detection-maint-types/src/api/client.ts:18", "detection-maint-types/src/api/client.ts:45"]
     },
+    "express-cookie-auth-missing-csrf": {
+      "expect": [
+        "detection-sec-servers/hono-server.ts:10",
+        "detection-sec-servers/koa-server.ts:13",
+        "detection-sec-servers/koa-server.ts:18",
+        "detection-sec-servers/nest-account.controller.ts:12",
+        "detection-sec-servers/nest-account.controller.ts:18"
+      ],
+      "clean": [
+        "detection-sec-servers/hono-server.ts:16",
+        "detection-sec-servers/hono-server.ts:19",
+        "detection-sec-servers/koa-server.ts:23",
+        "detection-sec-servers/koa-server.ts:28",
+        "detection-sec-servers/koa-server.ts:33",
+        "detection-sec-servers/nest-account.controller.ts:24",
+        "detection-sec-servers/nest-account.controller.ts:30"
+      ]
+    },
+    "express-missing-compression": {
+      "expect": [
+        "detection-sec-servers/fastify-server.ts:7",
+        "detection-sec-servers/hono-server.ts:21",
+        "detection-sec-servers/koa-server.ts:38",
+        "detection-sec-servers/nest-main.ts:9"
+      ],
+      "clean": ["detection-sec-servers/fastify-server.ts:11", "detection-sec-servers/hono-worker.ts:6"]
+    },
+    "express-missing-helmet": {
+      "expect": [
+        "detection-sec-servers/fastify-server.ts:7",
+        "detection-sec-servers/hono-server.ts:21",
+        "detection-sec-servers/koa-server.ts:38",
+        "detection-sec-servers/nest-main.ts:9"
+      ],
+      "clean": ["detection-sec-servers/fastify-server.ts:11", "detection-sec-servers/hono-worker.ts:6"]
+    },
     "file-handle-not-closed": {
       "expect": ["detection-rel-resources/files.ts:14", "detection-rel-resources/files.ts:6"],
       "clean": [

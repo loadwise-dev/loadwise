@@ -91,7 +91,7 @@ test('helmet, other header middleware or hand-set headers anywhere in the projec
   }
 });
 
-test('other listen() calls and servers that are not Express or Nest are clean', () => {
+test('other listen() calls and servers of no recognized framework are clean', () => {
   const socketFile = [
     "import express from 'express';",
     "import { Server } from 'socket.io';",
@@ -103,7 +103,53 @@ test('other listen() calls and servers that are not Express or Nest are clean', 
   assert.deepEqual(findings(socketFile, {}, false), []);
   assert.deepEqual(findings('import http from "node:http";\nhttp.createServer().listen(3000);'), []);
   assert.deepEqual(findings('declare const app: { listen(port: number): void };\napp.listen(3000);'), []);
-  const fastify =
-    "import { NestFactory } from '@nestjs/core';\nimport { FastifyAdapter } from '@nestjs/platform-fastify';\nconst app = await NestFactory.create({}, new FastifyAdapter());\nawait app.listen(3000);\n";
-  assert.deepEqual(findings(fastify, {}, false), []);
+});
+
+const fastifyServer =
+  "import Fastify from 'fastify';\nconst app = Fastify({ logger: true });\napp.listen({ port: 3000 });\n";
+const fastifyRequireServer = "const fastify = require('fastify')({ logger: true });\nfastify.listen({ port: 3000 });\n";
+const nestFastifyServer =
+  "import { NestFactory } from '@nestjs/core';\nimport { FastifyAdapter } from '@nestjs/platform-fastify';\nconst app = await NestFactory.create({}, new FastifyAdapter());\nawait app.listen(3000);\n";
+const koaServer = "import Koa from 'koa';\nconst app = new Koa();\napp.listen(3000);\n";
+const honoServer =
+  "import { serve } from '@hono/node-server';\nimport { Hono } from 'hono';\nconst app = new Hono();\nserve({ fetch: app.fetch, port: 3000 });\n";
+
+test('Fastify, NestJS on Fastify, Koa and Hono on Node servers without header middleware are reported', () => {
+  const servers: [string, RegExp][] = [
+    [fastifyServer, /@fastify\/helmet/],
+    [fastifyRequireServer, /@fastify\/helmet/],
+    [nestFastifyServer, /@fastify\/helmet/],
+    [koaServer, /koa-helmet/],
+    [honoServer, /hono\/secure-headers/],
+  ];
+  for (const [server, advice] of servers) {
+    const found = findings(server, {}, false);
+    assert.equal(found.length, 1, server);
+    assert.match(found[0].message, advice);
+    assert.match(reasonOf(found[0]), /reverse prox/i);
+  }
+});
+
+test('each framework header middleware silences its server', () => {
+  const handled: [string, string][] = [
+    [fastifyServer, "import helmet from '@fastify/helmet';\nexport default helmet;"],
+    [nestFastifyServer, "import helmet from '@fastify/helmet';\nexport default helmet;"],
+    [koaServer, "import helmet from 'koa-helmet';\nexport default helmet;"],
+    [honoServer, "import { secureHeaders } from 'hono/secure-headers';\nexport default secureHeaders;"],
+  ];
+  for (const [server, middleware] of handled)
+    assert.deepEqual(findings(server, { 'plugins/security.ts': middleware }, false), []);
+});
+
+test('look-alike starts of other servers stay quiet', () => {
+  const lookAlikes = [
+    // A project factory that shares the name is not the fastify package.
+    "import fastifyTypes from 'fastify';\nimport { Fastify } from './app.js';\nconst app = Fastify();\napp.listen({ port: 3000 });\n",
+    // Koa served through node:http has no listen() on the Koa app.
+    "import Koa from 'koa';\nimport http from 'node:http';\nconst app = new Koa();\nhttp.createServer(app.callback()).listen(3000);\n",
+    // Hono on Workers, Bun or Deno: the runtime serves the exported app.
+    "import { Hono } from 'hono';\nconst app = new Hono();\nexport default app;\n",
+    "import { Hono } from 'hono';\nimport { serve } from './serve.js';\nconst app = new Hono();\nserve({ fetch: app.fetch });\n",
+  ];
+  for (const source of lookAlikes) assert.deepEqual(findings(source, {}, false), [], source);
 });
