@@ -15,6 +15,18 @@
       "highImpact": true,
       "projects": ["detection-sec-injection"]
     },
+    {
+      "ruleId": "prisma-operator-injection",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-injection"]
+    },
+    {
+      "ruleId": "mysql-object-placeholder-injection",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-injection"]
+    },
     { "ruleId": "path-traversal", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-requests"] },
     { "ruleId": "ssrf-request-url", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-requests"] },
     { "ruleId": "hardcoded-secret", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-auth"] },

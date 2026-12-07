@@ -10,9 +10,17 @@ fixable: inline
 
 ## What it flags
 
-Request data that can arrive as an object is a Mongoose or MongoDB filter, a filter value or a `$where` expression. Contextual when applicable Express sanitizer registration is visible.
+Request data that can arrive as an object is a filter, a filter value or a `$where` expression for:
+
+- a Mongoose model or MongoDB driver collection;
+- a MikroORM `EntityManager` (`em.find(User, filter)`) or `EntityRepository` (`repo.find(filter)`) with any driver, SQL included, since MikroORM reads `$ne`, `$gt` and `$or` keys as operators everywhere: `find`, `findOne`, `findOneOrFail`, `findAndCount`, `findByCursor`, `count`, `nativeUpdate` and `nativeDelete`;
+- a TypeORM `MongoRepository` or `MongoEntityManager`, including the `where` of find options.
+
+Contextual when applicable Express sanitizer registration is visible. TypeORM SQL repositories are not covered: their operators are `FindOperator` instances, which JSON cannot produce. Sequelize is not covered because its operators are Symbols, which JSON cannot produce. Prisma has its own rule, `prisma-operator-injection`, and `mysql`/`mysql2` object placeholders have `mysql-object-placeholder-injection`.
 
 A filter value can be cleared by a completed Joi or Zod string validation immediately before the query. The check must validate the original constant binding in a literal input object against a plain string field and stop execution on failure. Unchecked validation results and request-derived strings used in `$where` remain reportable.
+
+A `typeof value === 'string'` check that the query runs under (inside the `if`, or after an early exit on `!==`) clears the value too.
 
 ## How to review or fix
 

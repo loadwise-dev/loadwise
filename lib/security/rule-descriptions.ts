@@ -106,6 +106,7 @@ const descriptionByRule = {
     'Request data reaches an LDAP search filter without RFC 4515 filter escaping or a filter builder.',
   'mass-assignment': 'An unfiltered request body reaches a persistence operation.',
   'mysql-dynamic-query-text': 'Dynamic SQL text reaches a MySQL client without parameter binding.',
+  'mysql-object-placeholder-injection': 'Request data that can be an object is bound to a MySQL `?` placeholder.',
   'nest-validation-without-whitelist': 'A NestJS ValidationPipe permits properties outside the validated DTO.',
   'next-image-any-remote-host':
     "A Next.js images.remotePatterns entry sets hostname '**', so the image optimizer fetches and serves any host (open proxy).",
@@ -123,6 +124,7 @@ const descriptionByRule = {
   'plaintext-password-storage': 'A password is stored or written without being hashed.',
   'postmessage-missing-origin-check':
     "postMessage targets '*', or a window message listener reads event.data without checking origin or source.",
+  'prisma-operator-injection': 'Request data can introduce filter operators into a Prisma `where`.',
   'prisma-raw-unsafe-dynamic': 'Dynamic SQL text reaches an unsafe Prisma raw-query method.',
   'prisma-scope-unverified': 'A Prisma operation lacks the row scope required by the declared policy.',
   'prototype-pollution': 'Request data can supply keys to a write or merge that can modify an object prototype.',

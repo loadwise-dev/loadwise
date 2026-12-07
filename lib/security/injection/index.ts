@@ -2,6 +2,8 @@
 // context.report.
 import * as sql from './sql.js';
 import * as nosql from './nosql.js';
+import * as mysqlObjectPlaceholder from './mysql-object-placeholder.js';
+import * as prismaOperators from './prisma-operators.js';
 import * as ldap from './ldap.js';
 import * as command from './command.js';
 import { checkCode, checkDeserialization, checkTemplate } from './code.js';
@@ -15,6 +17,8 @@ export const checks: SecurityCheckModule['checks'] = {
   CallExpression: [
     sql.check,
     nosql.check,
+    mysqlObjectPlaceholder.check,
+    prismaOperators.check,
     ldap.check,
     command.check,
     command.checkExecutable,

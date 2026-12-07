@@ -35,9 +35,17 @@ const examples: RuleExamples = {
     "const [rows] = await pool.execute('SELECT id FROM users WHERE email = ?', [email]);",
     'Pass values as placeholders; choose table and column names from a fixed allowlist.',
   ],
+  'mysql-object-placeholder-injection': [
+    "const [rows] = await pool.query('SELECT id FROM users WHERE email = ?', [String(req.body.email)]);",
+    'A string binds as one escaped value, so an object such as `{ "email": 1 }` cannot become a `email = 1` comparison. Validating the body with a schema also works.',
+  ],
   'nosql-operator-injection': [
     'const user = await User.findOne({ email: { $eq: req.body.email } });',
     '`$eq` matches the value literally, so an object such as `{ "$ne": null }` cannot change the query. Validating the body with a schema also works.',
+  ],
+  'prisma-operator-injection': [
+    'const user = await prisma.user.findFirst({ where: { resetToken: { equals: String(req.body.token) } } });',
+    'A string compares literally, so an object such as `{ "not": "" }` cannot become a filter. Validating the body with a schema also works.',
   ],
   'prisma-raw-unsafe-dynamic': [
     'const users = await prisma.$queryRaw`SELECT id FROM "User" WHERE email = ${email}`;',

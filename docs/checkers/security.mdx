@@ -86,6 +86,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`ldap-filter-injection`](/rules/security/ldap-filter-injection) (high): Request data reaches an LDAP search filter without RFC 4515 filter escaping or a filter builder.
 - [`mass-assignment`](/rules/security/mass-assignment) (high): An unfiltered request body reaches a persistence operation.
 - [`mysql-dynamic-query-text`](/rules/security/mysql-dynamic-query-text) (critical): Dynamic SQL text reaches a MySQL client without parameter binding.
+- [`mysql-object-placeholder-injection`](/rules/security/mysql-object-placeholder-injection) (high): Request data that can be an object is bound to a MySQL `?` placeholder.
 - [`nest-validation-without-whitelist`](/rules/security/nest-validation-without-whitelist) (medium): A NestJS ValidationPipe permits properties outside the validated DTO.
 - [`next-image-any-remote-host`](/rules/security/next-image-any-remote-host) (medium): A Next.js images.remotePatterns entry sets hostname '\*\*', so the image optimizer fetches and serves any host (open proxy).
 - [`nginx-proxy-pass-request-host`](/rules/security/nginx-proxy-pass-request-host) (high): An Nginx proxy_pass takes its upstream host from a client-sent value such as $http_host or a query argument.
@@ -98,6 +99,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`pg-dynamic-query-text`](/rules/security/pg-dynamic-query-text) (medium): Dynamic SQL text reaches the PostgreSQL client without parameter binding.
 - [`plaintext-password-storage`](/rules/security/plaintext-password-storage) (critical): A password is stored or written without being hashed.
 - [`postmessage-missing-origin-check`](/rules/security/postmessage-missing-origin-check) (medium): postMessage targets '\*', or a window message listener reads event.data without checking origin or source.
+- [`prisma-operator-injection`](/rules/security/prisma-operator-injection) (high): Request data can introduce filter operators into a Prisma `where`.
 - [`prisma-raw-unsafe-dynamic`](/rules/security/prisma-raw-unsafe-dynamic) (critical): Dynamic SQL text reaches an unsafe Prisma raw-query method.
 - [`prisma-scope-unverified`](/rules/security/prisma-scope-unverified) (high): A Prisma operation lacks the row scope required by the declared policy.
 - [`prototype-pollution`](/rules/security/prototype-pollution) (high): Request data can supply keys to a write or merge that can modify an object prototype.
