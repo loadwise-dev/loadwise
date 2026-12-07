@@ -1,7 +1,7 @@
 ---
 id: angular-missing-cleanup
 title: angular-missing-cleanup
-description: "An Angular component or directive starts a timer, socket, observer or global listener in its constructor or init hook that nothing releases."
+description: "An Angular component or directive starts a timer, socket, observer or global listener in a constructor or init hook nothing releases."
 checker: performance
 group: "Source checks"
 impact: medium

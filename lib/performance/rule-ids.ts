@@ -313,7 +313,7 @@ const descriptionByRule = {
   'angular-default-change-detection':
     'An Angular component uses default change detection instead of OnPush, so its subtree is re-checked on every event.',
   'angular-missing-cleanup':
-    'An Angular component or directive starts a timer, socket, observer or global listener in its constructor or init hook that nothing releases.',
+    'An Angular component or directive starts a timer, socket, observer or global listener in a constructor or init hook nothing releases.',
   'angular-ngfor-missing-trackby':
     'An *ngFor has no trackBy, so a list replaced with new objects recreates the DOM of every item.',
   'angular-subscribe-without-cleanup':

@@ -44,7 +44,7 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 {/* loadwise:rules:start checker=performance group=source-checks */}
 
 - [`angular-default-change-detection`](/rules/performance/angular-default-change-detection) (low): An Angular component uses default change detection instead of OnPush, so its subtree is re-checked on every event.
-- [`angular-missing-cleanup`](/rules/performance/angular-missing-cleanup) (medium): An Angular component or directive starts a timer, socket, observer or global listener in its constructor or init hook that nothing releases.
+- [`angular-missing-cleanup`](/rules/performance/angular-missing-cleanup) (medium): An Angular component or directive starts a timer, socket, observer or global listener in a constructor or init hook nothing releases.
 - [`angular-ngfor-missing-trackby`](/rules/performance/angular-ngfor-missing-trackby) (low): An \*ngFor has no trackBy, so a list replaced with new objects recreates the DOM of every item.
 - [`angular-subscribe-without-cleanup`](/rules/performance/angular-subscribe-without-cleanup) (medium): An RxJS subscription in a component has no completing operator or ngOnDestroy unsubscribe and keeps running after destruction.
 - [`angular-template-method-call`](/rules/performance/angular-template-method-call) (low): An Angular template binding calls a component method that loops over a collection, so the loop reruns on every change detection pass.
