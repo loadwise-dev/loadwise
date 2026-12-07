@@ -133,6 +133,10 @@
         "detection-a11y-controls/toolbar.tsx:211"
       ]
     },
+    "angular-async-effect-callback": {
+      "expect": ["detection-rel-signals/cart.component.ts:12"],
+      "clean": ["detection-rel-signals/cart.component.ts:17"]
+    },
     "angular-default-change-detection": {
       "expect": ["detection-frontend-angular/orders.component.ts:15"],
       "clean": [
@@ -146,6 +150,10 @@
         "detection-frontend-angular/orders.component.ts:32",
         "detection-frontend-angular/orders.component.ts:56"
       ]
+    },
+    "angular-signal-mutated-in-place": {
+      "expect": ["detection-rel-signals/cart.component.ts:22"],
+      "clean": ["detection-rel-signals/cart.component.ts:27"]
     },
     "angular-subscribe-without-cleanup": {
       "expect": ["detection-frontend-angular/orders.component.ts:24"],
@@ -453,6 +461,10 @@
         "detection-backend-sequelize-mongoose/uploads.ts:13"
       ]
     },
+    "lit-state-mutated-in-place": {
+      "expect": ["detection-rel-signals/todo-list.ts:10"],
+      "clean": ["detection-rel-signals/todo-list.ts:14"]
+    },
     "llm-call-without-max-tokens": {
       "expect": [
         "detection-backend-llm/assistant.ts:17",
@@ -730,6 +742,18 @@
       "expect": ["detection-backend-http/catalog.ts:14"],
       "clean": ["detection-backend-http/catalog.ts:24", "detection-backend-http/catalog.ts:34"]
     },
+    "solid-async-effect-callback": {
+      "expect": ["detection-rel-signals/todo-store.ts:25"],
+      "clean": ["detection-rel-signals/todo-store.ts:31"]
+    },
+    "solid-effect-writes-read-signal": {
+      "expect": ["detection-rel-signals/todo-store.ts:36"],
+      "clean": ["detection-rel-signals/todo-store.ts:40"]
+    },
+    "solid-signal-mutated-in-place": {
+      "expect": ["detection-rel-signals/todo-store.ts:13"],
+      "clean": ["detection-rel-signals/todo-store.ts:18"]
+    },
     "sqlite-dynamic-query-text": {
       "expect": ["detection-sec-sql-libraries/routes.ts:24"],
       "clean": ["detection-sec-sql-libraries/routes.ts:28"]
@@ -737,6 +761,10 @@
     "ssrf-request-url": {
       "expect": ["detection-sec-requests/files.ts:31", "detection-sec-requests/files.ts:37"],
       "clean": ["detection-sec-requests/files.ts:44", "detection-sec-requests/files.ts:49"]
+    },
+    "svelte-async-effect-callback": {
+      "expect": ["detection-rel-signals/SearchBox.svelte:11"],
+      "clean": ["detection-rel-signals/SearchBox.svelte:18"]
     },
     "swallowed-error": {
       "expect": [
@@ -853,6 +881,10 @@
     "var-declaration": {
       "expect": ["detection-modern-syntax/store.ts:22", "detection-modern-syntax/store.ts:26"],
       "clean": ["detection-modern-syntax/store.ts:41", "detection-modern-syntax/store.ts:46"]
+    },
+    "vue-async-effect-callback": {
+      "expect": ["detection-rel-signals/use-search.ts:11"],
+      "clean": ["detection-rel-signals/use-search.ts:18"]
     },
     "vue-v-for-missing-key": {
       "expect": ["detection-frontend-vue/live-board.ts:82"],

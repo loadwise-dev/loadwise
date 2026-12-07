@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { ruleIds } from './signal-fixtures.js';
+
+const solidImport = "import { createEffect, createMemo, createSignal, untrack } from 'solid-js';\n";
+const angularImport = "import { computed, effect, signal } from '@angular/core';\n";
+const vueImport = "import { reactive, ref, watch, watchEffect } from 'vue';\n";
+
+test('solid-async-effect-callback reports a signal read after the first await', () => {
+  const source = `${solidImport}const [userId] = createSignal(1);
+    const label = createMemo(() => String(userId()));
+    createEffect(async () => {
+      const response = await fetch('/me');
+      console.log(response.status, userId());
+    });
+    createEffect(async () => {
+      await fetch('/ping');
+      console.log(label());
+    });`;
+  assert.deepEqual(ruleIds(source), ['solid-async-effect-callback', 'solid-async-effect-callback']);
+});
+
+test('solid-async-effect-callback stays quiet when every read comes before the first await', () => {
+  const source = `${solidImport}const [userId, setUserId] = createSignal(1);
+    createEffect(async () => {
+      const id = userId();
+      const response = await fetch('/users/' + userId());
+      setUserId(id + 1);
+      console.log(response.status, untrack(() => userId()));
+    });
+    createEffect((previous) => previous, async () => {
+      await fetch('/later');
+      console.log(userId());
+    });`;
+  assert.deepEqual(ruleIds(source), []);
+});
+
+test('angular-async-effect-callback reports a class signal read after an await', () => {
+  const source = `${angularImport}export class Profile {
+    readonly id = signal(1);
+    readonly label = computed(() => String(this.id()));
+    constructor() {
+      effect(async () => {
+        await fetch('/ready');
+        console.log(this.label());
+      });
+    }
+  }`;
+  assert.deepEqual(ruleIds(source, 'profile.component.ts'), ['angular-async-effect-callback']);
+});
+
+test('angular-async-effect-callback ignores reads before the await and writes after it', () => {
+  const source = `${angularImport}export class Profile {
+    readonly id = signal(1);
+    readonly loaded = signal(false);
+    constructor() {
+      effect(async () => {
+        const id = this.id();
+        await fetch('/users/' + id);
+        this.loaded.set(true);
+      });
+    }
+  }`;
+  assert.deepEqual(ruleIds(source, 'profile.component.ts'), []);
+});
+
+test('vue-async-effect-callback reports a ref or reactive read after an await, not watch or writes', () => {
+  const reported = `${vueImport}const query = ref('');
+    const filters = reactive({ page: 1 });
+    watchEffect(async () => {
+      await fetch('/warm');
+      console.log(query.value, filters.page);
+    });`;
+  assert.deepEqual(ruleIds(reported, 'use-search.ts'), ['vue-async-effect-callback']);
+  const quiet = `${vueImport}const query = ref('');
+    const results = ref<string[]>([]);
+    watchEffect(async () => {
+      const response = await fetch('/search?q=' + query.value);
+      results.value = await response.json();
+      results.value.push('done');
+    });
+    watch(query, async () => {
+      await fetch('/warm');
+      console.log(query.value);
+    });`;
+  assert.deepEqual(ruleIds(quiet, 'use-search.ts'), []);
+});
+
+test('svelte-async-effect-callback reports rune state read after an await in a rune file only', () => {
+  const source = `let count = $state(0);
+    let doubled = $derived(count * 2);
+    $effect(async () => {
+      await fetch('/sync');
+      console.log(doubled);
+    });
+    export {};`;
+  assert.deepEqual(ruleIds(source, 'counter.svelte.ts'), ['svelte-async-effect-callback']);
+  assert.deepEqual(ruleIds(source, 'Counter.svelte.loadwise-script.ts'), ['svelte-async-effect-callback']);
+  assert.deepEqual(ruleIds(source, 'counter.ts'), []);
+  const local = `function $state<T>(value: T) { return value; }
+    function $effect(run: () => unknown) { void run(); }
+    let count = $state(0);
+    $effect(async () => { await fetch('/sync'); console.log(count); });
+    export {};`;
+  assert.deepEqual(ruleIds(local, 'counter.svelte.ts'), []);
+});
+
+test('svelte-async-effect-callback ignores state written after the await', () => {
+  const source = `let items = $state<string[]>([]);
+    let query = $state('');
+    $effect(async () => {
+      const response = await fetch('/search?q=' + query);
+      items = await response.json();
+      items.push('done');
+    });
+    export {};`;
+  assert.deepEqual(ruleIds(source, 'search.svelte.ts'), []);
+});
+
+test('solid-effect-writes-read-signal reports an unconditional write of a value derived from the read', () => {
+  const source = `${solidImport}const [count, setCount] = createSignal(0);
+    createEffect(() => setCount(count() + 1));
+    const [items, setItems] = createSignal<number[]>([]);
+    createEffect(() => {
+      console.log(items().length);
+      setItems([...items(), 1]);
+    });`;
+  assert.deepEqual(ruleIds(source), ['solid-effect-writes-read-signal', 'solid-effect-writes-read-signal']);
+});
+
+test('solid-effect-writes-read-signal ignores guarded, settling, untracked and other-signal writes', () => {
+  const source = `${solidImport}const [count, setCount] = createSignal(0);
+    const [ready, setReady] = createSignal(false);
+    const [total, setTotal] = createSignal(0);
+    createEffect(() => { if (count() < 10) setCount(count() + 1); });
+    createEffect(() => { console.log(ready()); setReady(true); });
+    createEffect(() => { setCount(untrack(() => count()) + 1); });
+    createEffect(() => { setTotal(count() * 2); });
+    createEffect(() => { if (total() > 5) return; setTotal(total() + count()); });`;
+  assert.deepEqual(ruleIds(source), []);
+});

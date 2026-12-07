@@ -5,6 +5,8 @@ import type { ImpactLevel } from '../shared/types.js';
 // The source rules are reported by the shared TypeScript pass; migrations and contracts by their own subcommands.
 // Keep sorted by rule id; test/shared/registry-order.test.ts checks it.
 const sourceRules = [
+  'angular-async-effect-callback',
+  'angular-signal-mutated-in-place',
   'assignment-in-condition',
   'async-array-predicate',
   'async-callback-unhandled-rejection',
@@ -28,6 +30,7 @@ const sourceRules = [
   'interval-not-cleared',
   'invalid-typeof-comparison',
   'json-parse-unguarded',
+  'lit-state-mutated-in-place',
   'loop-index-past-length',
   'lossy-same-file-text-rewrite',
   'mongoose-aggregate-uncast-id',
@@ -55,8 +58,12 @@ const sourceRules = [
   'return-in-finally',
   'return-newline',
   'same-file-stream-truncation',
+  'solid-async-effect-callback',
+  'solid-effect-writes-read-signal',
+  'solid-signal-mutated-in-place',
   'sql-insert-truncated-at-semicolon',
   'stream-pipe-unhandled-error',
+  'svelte-async-effect-callback',
   'swallowed-error',
   'switch-not-exhaustive',
   'test-cleanup-after-await',
@@ -68,6 +75,7 @@ const sourceRules = [
   'unguarded-boundary-access',
   'unreachable-code',
   'upload-without-size-limit',
+  'vue-async-effect-callback',
   'webhook-missing-idempotency-check',
 ];
 
@@ -140,6 +148,8 @@ const knownRules = new Set([
 // request can hit; medium a failure that needs an unusual input or condition; low a hygiene issue.
 // Keep sorted by rule id; test/shared/registry-order.test.ts checks it.
 const impactByRule: Readonly<Record<string, ImpactLevel>> = {
+  'angular-async-effect-callback': 'medium',
+  'angular-signal-mutated-in-place': 'high',
   'api-enum-value-removed': 'high',
   'api-removed-field': 'high',
   'api-removed-operation': 'critical',
@@ -180,6 +190,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'java-shared-date-format': 'medium',
   'json-parse-unguarded': 'medium',
   'kotlin-run-blocking-in-suspend': 'low',
+  'lit-state-mutated-in-place': 'high',
   'loop-index-past-length': 'high',
   'lossy-same-file-text-rewrite': 'high',
   'migration-breaking-drop': 'critical',
@@ -232,8 +243,12 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'rust-mutex-guard-across-await': 'medium',
   'rust-unwrap-in-production': 'medium',
   'same-file-stream-truncation': 'high',
+  'solid-async-effect-callback': 'medium',
+  'solid-effect-writes-read-signal': 'high',
+  'solid-signal-mutated-in-place': 'high',
   'sql-insert-truncated-at-semicolon': 'high',
   'stream-pipe-unhandled-error': 'high',
+  'svelte-async-effect-callback': 'medium',
   'swallowed-error': 'medium',
   'switch-not-exhaustive': 'medium',
   'test-cleanup-after-await': 'medium',
@@ -245,6 +260,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'unguarded-boundary-access': 'medium',
   'unreachable-code': 'medium',
   'upload-without-size-limit': 'high',
+  'vue-async-effect-callback': 'medium',
   'webhook-missing-idempotency-check': 'medium',
 };
 
@@ -252,6 +268,10 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
 // the per-site finding message. The README row for each rule has the full evidence.
 // Keep sorted by rule id; test/shared/registry-order.test.ts checks it.
 const descriptionByRule: Readonly<Record<string, string>> = {
+  'angular-async-effect-callback':
+    'An async Angular effect() reads a signal after its first await, so the effect never re-runs when it changes.',
+  'angular-signal-mutated-in-place':
+    'The value of an Angular signal is mutated in place, so the signal sees the same reference and notifies no reader.',
   'api-enum-value-removed': 'An enum value or string-literal option that clients could send was removed.',
   'api-removed-field':
     'A response field, GraphQL type, field, argument or union member, or returned DTO property was removed.',
@@ -310,6 +330,8 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'json-parse-unguarded':
     'JSON.parse reads outside input without a local catch. Malformed input throws unless a caller handles the error.',
   'kotlin-run-blocking-in-suspend': 'A direct coroutine runBlocking call blocks the thread of a suspend function.',
+  'lit-state-mutated-in-place':
+    'A Lit reactive property is mutated in place with no reassignment or requestUpdate(), so the element does not re-render.',
   'loop-index-past-length': 'A loop runs its index up to and including length, so the last pass reads past the end.',
   'lossy-same-file-text-rewrite':
     'A caller-selected file is decoded permissively as UTF-8 and overwritten after a text edit.',
@@ -381,9 +403,17 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'rust-mutex-guard-across-await': 'A standard Rust MutexGuard remains live across an await.',
   'rust-unwrap-in-production': 'Rust code outside tests calls unwrap(), turning an Err or None into a panic.',
   'same-file-stream-truncation': 'Connected Node read and write streams use the same file with truncating flags.',
+  'solid-async-effect-callback':
+    'An async Solid createEffect reads a signal after its first await, so the effect never re-runs when it changes.',
+  'solid-effect-writes-read-signal':
+    'A Solid effect sets a signal it also reads to a new value on every run, so it schedules itself forever.',
+  'solid-signal-mutated-in-place':
+    'The value of a Solid signal is mutated in place, so the signal sees the same reference and nothing updates.',
   'sql-insert-truncated-at-semicolon': 'A SQL dump parser ends INSERT values at a semicolon inside quoted text.',
   'stream-pipe-unhandled-error':
     'A stream is piped with .pipe() and no error handling, so a stream error can crash the process or leak the file.',
+  'svelte-async-effect-callback':
+    'An async Svelte $effect reads state after its first await, so the effect never re-runs when that state changes.',
   'swallowed-error': 'A catch block drops the error and the code after the try carries on as if it succeeded.',
   'switch-not-exhaustive':
     'A switch over a union or enum has no default and misses members, so the missing value leaves the result undefined.',
@@ -401,6 +431,8 @@ const descriptionByRule: Readonly<Record<string, string>> = {
     'A nested property is read from outside input or a lookup that can be missing, so absent data throws a TypeError.',
   'unreachable-code': 'Statements follow a return, throw, break or continue in the same block and never run.',
   'upload-without-size-limit': 'A multer or Nest upload interceptor has no file size limit.',
+  'vue-async-effect-callback':
+    'An async Vue watchEffect reads a ref after its first await, so the watcher never re-runs when it changes.',
   'webhook-missing-idempotency-check': 'A webhook route inserts rows without visible atomic deduplication by event ID.',
 };
 
