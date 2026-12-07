@@ -31,10 +31,15 @@ function indexAlias(loop: string | undefined): string | undefined {
   if (aliases.length === 2 && INDEX_NAME.test(aliases[1])) return aliases[1];
 }
 
-function holdsRowState(element: MarkupElement, readAttributes: ReadAttributes): boolean {
+// A `v-model` on state indexed by the position, such as `v-model="open[index]"`, follows the index on purpose.
+function bindsItemState({ name, value }: Attribute, index: string): boolean {
+  return MODEL_BINDING.test(name) && !value?.replaceAll(/\s/g, '').includes(`[${index}]`);
+}
+
+function holdsRowState(element: MarkupElement, readAttributes: ReadAttributes, index: string): boolean {
   if (STATEFUL_BUILT_INS.has(element.tagName) || isFormControl(element.tagName)) return true;
-  if (readAttributes(element).some(({ name }) => MODEL_BINDING.test(name))) return true;
-  return element.children.some((child) => holdsRowState(child, readAttributes));
+  if (readAttributes(element).some((attribute) => bindsItemState(attribute, index))) return true;
+  return element.children.some((child) => holdsRowState(child, readAttributes, index));
 }
 
 function* indexKeys(
@@ -48,7 +53,11 @@ function* indexKeys(
     const loops = attributes.filter(({ name }) => name === 'v-for');
     const keys = attributes.filter(({ name }) => KEY_BINDINGS.has(name));
     const index = loops.length === 1 && keys.length === 1 ? indexAlias(loops[0].value) : undefined;
-    if (index && keys[0].value?.trim() === index && (inTransitionGroup || holdsRowState(element, readAttributes)))
+    if (
+      index &&
+      keys[0].value?.trim() === index &&
+      (inTransitionGroup || holdsRowState(element, readAttributes, index))
+    )
       yield { element, key: keys[0], index };
     yield* indexKeys(element.children, readAttributes, TRANSITION_GROUPS.has(element.tagName));
   }

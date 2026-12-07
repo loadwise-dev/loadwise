@@ -87,6 +87,7 @@ test('vue-index-as-key ignores object keys, presentational rows, stable keys, ra
     '  <input v-for="(n, index) in 5" :key="index" />',
     '  <input v-for="(tab, index) in [\'a\', \'b\']" :key="index" />',
     '  <input v-for="(_, index) in urls" :key="index" v-model="urls[index]" />',
+    '  <Tabs v-for="(example, index) in examples" :key="index" v-model="openTabs[ index ]" />',
     '</template>',
   ].join('\n');
   assert.deepEqual(ruleFindings('List.vue', text, 'vue-index-as-key'), []);

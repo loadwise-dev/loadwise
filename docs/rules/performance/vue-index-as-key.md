@@ -14,7 +14,7 @@ A `v-for` in a `.vue` template keyed by its index, such as `<li v-for="(todo, in
 
 With two aliases, `(value, key) in object` binds the second to a property name, which is a stable key, so the second alias is read as an index only when its name says so (`i`, `j`, `idx`, `index`, `rowIndex`). The third alias of `(value, key, index)` is always the index.
 
-Not reported: rows with only plain elements, text and components without `v-model` (most components rendered in lists are presentational), loops over a literal array or a number range (`n in 10`), loops whose item is named as unused (`(_, index) in urls`), keys derived from the index such as `` `row-${index}` ``, and keys on a `<template v-for>`.
+Not reported: rows with only plain elements, text and components without `v-model` (most components rendered in lists are presentational), loops over a literal array or a number range (`n in 10`), loops whose item is named as unused (`(_, index) in urls`), a `v-model` on state indexed by the position itself (`v-model="openTabs[index]"`), keys derived from the index such as `` `row-${index}` ``, and keys on a `<template v-for>`.
 
 ## How to review or fix
 
