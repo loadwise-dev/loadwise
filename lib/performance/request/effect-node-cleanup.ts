@@ -1,7 +1,15 @@
 import { ts } from '../engine/compiler.js';
 import { propertyName } from '../schema/ts-helpers.js';
 import { containsMatchingNode, valueSymbol } from './phase5-ast.js';
-import type { BinaryExpression, Block, CallExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
+import type {
+  BinaryExpression,
+  Block,
+  CallExpression,
+  ElementAccessExpression,
+  Expression,
+  Node,
+  PropertyAccessExpression,
+} from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 interface DestroyLoopContext {
@@ -106,6 +114,16 @@ function resolvesLocalHelper(callee: Expression, hook: Node, checker: CheckerAda
   return ts.isArrowFunction(init) || ts.isFunctionExpression(init) ? init : undefined;
 }
 
+// A throw inside the `try` block of a try/catch within the loop body is handled there, so it cannot
+// skip the destroy.
+function isCaughtWithin(throwStatement: Node, loopBody: Node): boolean {
+  for (let child = throwStatement; child !== loopBody && child.parent; child = child.parent) {
+    const parent = child.parent;
+    if (ts.isTryStatement(parent) && parent.tryBlock === child && parent.catchClause) return true;
+  }
+  return false;
+}
+
 function hasDestroyLoop(scope: Node, ctx: DestroyLoopContext, allowHelperHop: boolean): boolean {
   const { containerExpr, nameExpr, hook, checker } = ctx;
   return containsMatchingNode(scope, (node) => {
@@ -133,7 +151,7 @@ function hasDestroyLoop(scope: Node, ctx: DestroyLoopContext, allowHelperHop: bo
           ts.isContinueStatement(inner) ||
           ts.isBreakStatement(inner) ||
           ts.isReturnStatement(inner) ||
-          ts.isThrowStatement(inner),
+          (ts.isThrowStatement(inner) && !isCaughtWithin(inner, node.statement)),
       )
     )
       return false;
@@ -216,12 +234,46 @@ function isAliasAssignment(node: Node, targetText: string): node is BinaryExpres
   );
 }
 
-function isRefWrite(node: Node, targetText: string): node is BinaryExpression {
+function isMemberAccess(expression: Expression): expression is PropertyAccessExpression | ElementAccessExpression {
+  return ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression);
+}
+
+function staticMemberName(expression: Expression): string | undefined {
+  if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
+  if (ts.isElementAccessExpression(expression) && ts.isStringLiteralLike(expression.argumentExpression)) {
+    return expression.argumentExpression.text;
+  }
+  return undefined;
+}
+
+// `ref['value']` and `ref.value` name the same target; a same-named binding in a nested scope does not.
+function sameRefTarget(write: Expression, target: Expression, checker: CheckerAdapter): boolean {
+  const left = ts.skipOuterExpressions(write);
+  const right = ts.skipOuterExpressions(target);
+  if (ts.isIdentifier(left) && ts.isIdentifier(right)) {
+    const leftSymbol = valueSymbol(left, checker);
+    const rightSymbol = valueSymbol(right, checker);
+    // An unresolved binding cannot be told apart, so it counts as the same target and keeps the
+    // finding.
+    return leftSymbol && rightSymbol ? leftSymbol === rightSymbol : left.text === right.text;
+  }
+  if (left.kind === ts.SyntaxKind.ThisKeyword || right.kind === ts.SyntaxKind.ThisKeyword)
+    return left.kind === right.kind;
+  if (!isMemberAccess(left) || !isMemberAccess(right)) return false;
+  const leftName = staticMemberName(left);
+  return (
+    leftName !== undefined &&
+    leftName === staticMemberName(right) &&
+    sameRefTarget(left.expression, right.expression, checker)
+  );
+}
+
+function isRefWrite(node: Node, target: Expression, checker: CheckerAdapter): node is BinaryExpression {
   return (
     ts.isBinaryExpression(node) &&
     node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
     node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
-    ts.skipOuterExpressions(node.left).getText() === targetText
+    sameRefTarget(node.left, target, checker)
   );
 }
 
@@ -260,10 +312,14 @@ export function isStoredReceiverAlias(
   let allMatch = true;
   const visit = (node: Node): void => {
     if (!allMatch) return;
-    if (isRefWrite(node, targetText)) {
+    if (isRefWrite(node, cleanupReceiver, checker)) {
       const rhs = ts.skipOuterExpressions(node.right);
       // Compound writes such as `&&=` can swap the element, so only a plain `=` of the same emitter matches.
-      if (!isAliasAssignment(node, targetText) || !ts.isIdentifier(rhs) || valueSymbol(rhs, checker) !== regSymbol) {
+      if (
+        node.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+        !ts.isIdentifier(rhs) ||
+        valueSymbol(rhs, checker) !== regSymbol
+      ) {
         allMatch = false;
         return;
       }

@@ -548,6 +548,38 @@ test('listener leak keeps fresh-node findings when a throw can skip the destroy 
           }
         };
       });
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {});
+          layer.add(anchor);
+        }
+        return () => {
+          for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
+            try {
+              if (node.locked) throw new Error('locked');
+            } catch {}
+            node.destroy();
+          }
+        };
+      });
+      useEffect(() => {
+        for (const _ep of endpoints) {
+          const anchor = new Circle({ name: ANCHOR_NAME });
+          anchor.on('dragstart', () => {}); // report
+          layer.add(anchor);
+        }
+        return () => {
+          for (const node of layer.find(\`.\${ANCHOR_NAME}\`)) {
+            try {
+              if (node.locked) throw new Error('locked');
+            } finally {
+              node.locked = false;
+            }
+            node.destroy();
+          }
+        };
+      });
     }`;
   const expected = source.split('\n').flatMap((line, index) => (line.includes('// report') ? [index + 1] : []));
   assert.deepEqual(
@@ -559,8 +591,14 @@ test('listener leak keeps fresh-node findings when a throw can skip the destroy 
 });
 
 test('listener leak keeps ref-alias findings when a compound assignment can swap the ref', () => {
-  const swapping = ['&&=', '||=', '??='].map(
-    (operator, index) => `
+  const writes = [
+    'scrollerRef.value &&=',
+    'scrollerRef.value ||=',
+    'scrollerRef.value ??=',
+    "scrollerRef['value'] &&=",
+  ];
+  const swapping = writes.map(
+    (write, index) => `
     export function useCompound${index}(scrollerRef: { value: HTMLElement | null }, other: HTMLElement) {
       const onScroll = () => {};
       onMounted(async () => {
@@ -569,7 +607,7 @@ test('listener leak keeps ref-alias findings when a compound assignment can swap
         scroller.addEventListener('scroll', onScroll); // report
       });
       const swap = () => {
-        scrollerRef.value ${operator} other;
+        ${write} other;
       };
       onBeforeUnmount(() => {
         if (scrollerRef.value && onScroll) {
@@ -594,9 +632,26 @@ test('listener leak keeps ref-alias findings when a compound assignment can swap
           scrollerRef.value.removeEventListener('scroll', onScroll);
         }
       });
+    }
+    export function useShadowedRef(scrollerRef: { value: HTMLElement | null }, other: HTMLElement) {
+      const onScroll = () => {};
+      onMounted(async () => {
+        const scroller = await findScroller();
+        scrollerRef.value = scroller;
+        scroller.addEventListener('scroll', onScroll);
+      });
+      const reset = (scrollerRef: { value: HTMLElement | null }) => {
+        scrollerRef.value ??= other;
+      };
+      onBeforeUnmount(() => {
+        if (scrollerRef.value && onScroll) {
+          scrollerRef.value.removeEventListener('scroll', onScroll);
+        }
+      });
+      return { reset };
     }${swapping.join('')}`;
   const expected = source.split('\n').flatMap((line, index) => (line.includes('// report') ? [index + 1] : []));
-  assert.equal(expected.length, 3);
+  assert.equal(expected.length, writes.length);
   assert.deepEqual(
     lint(source)
       .filter((finding) => finding.ruleId === 'node-event-listener-leak')

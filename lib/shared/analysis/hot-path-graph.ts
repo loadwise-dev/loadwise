@@ -437,8 +437,12 @@ function mayBeRenamed(declaration: NamedFunctionDeclaration, program: ProgramAda
       `\\{[^}]*\\[[^\\]'"\`]*\\]\\s*:[^}]*\\}\\s*=\\s*require\\s*\\(|` +
       `(?:const|let|var)\\s+(?!${escaped}\\s*=)[A-Za-z_$][\\w$]*\\s*=[^;]*?` +
       `(?:\\.\\s*${escaped}|\\[\\s*['"\`]${escaped}['"\`]\\s*\\])(?![\\w$]|\\s*\\()|` +
-      // A direct alias: the whole initializer is the bare name, not a call or a member access.
-      `(?:const|let|var)\\s+(?!${escaped}\\s*=)[A-Za-z_$][\\w$]*\\s*=\\s*${escaped}[ \\t]*(?:[;,]|\\r?\\n|$)|` +
+      // A direct alias, typed or after other declarators: the whole initializer is the bare name, not a
+      // call or a member access. A trailing comment may follow, and a next line that starts with `(`, `.`
+      // or an operator continues the expression instead of ending it.
+      `(?:const|let|var)\\s+(?:[A-Za-z_$][\\w$]*\\s*=[^;,\\n]*,\\s*)*(?!${escaped}\\s*[:=])[A-Za-z_$][\\w$]*` +
+      `(?:\\s*:(?:[^=;]|=>)*)?\\s*=\\s*${escaped}[ \\t]*(?:\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/[ \\t]*)?` +
+      `(?:[;,]|\\r?\\n(?![ \\t\\r\\n]*[(.[\`?+\\-*%&|^<>=])|$)|` +
       `exports\\.[A-Za-z_$][\\w$]*\\s*=\\s*${escaped}(?![\\w$])|` +
       `module\\.exports\\s*=\\s*\\{[^}]*:\\s*${escaped}(?![\\w$])`,
   );

@@ -289,20 +289,31 @@ test('a direct alias of a reducer function keeps it default, while a call result
       "import { optionKeys } from './main';",
       "export const posts = optionKeys({}, ['include', 'fields']);",
       "const pages = optionKeys({}, ['include']);",
-      'export { pages };',
+      'const continued = optionKeys',
+      "  ({}, ['fields']);",
+      'export { pages, continued };',
     ].join('\n'),
   };
   assert.deepEqual(reducerContexts(source, callers), [[2, true]]);
-  for (const keyword of ['const', 'let', 'var']) {
+  const aliases = [
+    'const other = optionKeys;',
+    'let other = optionKeys',
+    'var other = optionKeys;',
+    'const other: typeof optionKeys = optionKeys;',
+    'const other = optionKeys // shorter name',
+    'const other = optionKeys /* shorter name */;',
+    'const unrelated = 1, other = optionKeys;',
+  ];
+  for (const alias of aliases) {
     const aliased = {
       ...callers,
       'aliased.ts': [
         "import { optionKeys } from './main';",
-        `${keyword} other = optionKeys;`,
+        alias,
         'export function fromRequest(names: string[]) { return other({}, names); }',
       ].join('\n'),
     };
-    assert.deepEqual(reducerContexts(source, aliased), [[2, false]], keyword);
+    assert.deepEqual(reducerContexts(source, aliased), [[2, false]], alias);
   }
 });
 
