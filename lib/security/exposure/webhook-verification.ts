@@ -2,7 +2,7 @@ import { ts } from '../../performance/engine/compiler.js';
 import { staticMemberName, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { stripExpression } from '../bindings.js';
 import { expressRouterFactory } from '../express-registration.js';
-import { calledExport, createdBy, initializerOf, reportTraced } from '../injection/shared.js';
+import { calledExport, createdBy, reportTraced } from '../injection/shared.js';
 import { signatureProvider } from './webhook-providers.js';
 import type {
   CallExpression,
@@ -263,19 +263,26 @@ function verifiesOrUsesRequest(
 }
 
 // Whether an argument passes on the request, its headers, body data or a signature read from it,
-// also when nested in an object such as a PayPal verify-webhook-signature payload.
-function forwardsRequest(argument: Expression, request: ParameterDeclaration, context: SecurityRuleContext): boolean {
+// also when nested in an object such as a PayPal verify-webhook-signature payload or held in a
+// local variable whose initializer does so.
+function forwardsRequest(
+  argument: Expression,
+  request: ParameterDeclaration,
+  context: SecurityRuleContext,
+  visited = new Set<Node>(),
+): boolean {
   if (bodyTrace(argument, request, context)) return true;
   return contains(argument, (node) => {
     if (!ts.isExpression(node)) return false;
     if (requestReference(node, request, context) || signatureRead(node, request, context)) return true;
-    if (
-      !ts.isIdentifier(node) ||
-      !ts.isVariableDeclaration(context.checker.getSymbolAtLocation(node)?.valueDeclaration ?? node)
-    )
-      return false;
-    const initializer = initializerOf(node, context.checker);
-    return (!!initializer && signatureRead(initializer, request, context)) || !!bodyTrace(node, request, context);
+    if (!ts.isIdentifier(node)) return false;
+    const declaration = context.checker.getSymbolAtLocation(node)?.valueDeclaration;
+    if (!declaration || !ts.isVariableDeclaration(declaration) || visited.has(declaration)) return false;
+    visited.add(declaration);
+    const initializer = declaration.initializer;
+    return (
+      (!!initializer && forwardsRequest(initializer, request, context, visited)) || !!bodyTrace(node, request, context)
+    );
   });
 }
 

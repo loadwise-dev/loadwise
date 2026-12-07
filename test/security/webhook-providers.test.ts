@@ -53,6 +53,12 @@ test('webhook review names PayPal, Svix, Standard Webhooks, GitHub and Twilio ha
     "  const signature = req.header('X-Twilio-Signature');",
     `  await store.message.create({ data: { text: req.body.Body } }); ${marker}`,
     '});',
+    "app.post('/github/options', async (req, res) => {",
+    "  const signature = req.get('x-hub-signature-256');",
+    "  const options = { attempt: 1, source: 'github' };",
+    '  audit(options);',
+    `  await store.push.create({ data: { ref: req.body.ref } }); ${marker}`,
+    '});',
   ];
   const { findings, expected } = reportedLines(source);
   assert.deepEqual(
@@ -61,7 +67,7 @@ test('webhook review names PayPal, Svix, Standard Webhooks, GitHub and Twilio ha
   );
   assert.deepEqual(
     findings.map(({ message }) => message.split(' webhook')[0]),
-    ['This PayPal', 'This Svix', 'This Standard Webhooks', 'This GitHub', 'This Twilio'],
+    ['This PayPal', 'This Svix', 'This Standard Webhooks', 'This GitHub', 'This Twilio', 'This GitHub'],
   );
 });
 
@@ -95,6 +101,18 @@ test('webhook review stays quiet once a provider verifier receives the signature
     "  const signature = req.get('x-hub-signature-256');",
     '  audit({ headers: req.headers });',
     '  await store.push.create({ data: { ref: req.body.ref } });',
+    '});',
+    "app.post('/forwarded-object', async (req, res) => {",
+    "  const signature = req.get('x-hub-signature-256');",
+    '  const verification = { signature: signature };',
+    '  audit(verification);',
+    '  await store.push.create({ data: { ref: req.body.ref } });',
+    '});',
+    "app.post('/headers-alias', async (req, res) => {",
+    "  const signature = req.headers['svix-signature'];",
+    '  const headers = req.headers;',
+    '  new Webhook(secret).verify(rawPayload(), headers);',
+    '  await store.member.create({ data: req.body.data });',
     '});',
     "app.post('/unknown-provider', async (req, res) => {",
     "  const signature = req.get('x-signature');",
