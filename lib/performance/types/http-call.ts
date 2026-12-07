@@ -2,13 +2,13 @@
 // live.
 import type { Identifier } from 'typescript';
 
-type HttpLibrary = 'fetch' | 'axios';
+type HttpLibrary = 'fetch' | 'axios' | 'got' | 'undici' | 'node-fetch' | 'superagent' | 'http';
 
 export interface HttpCallDescription {
   library: HttpLibrary;
-  /** The `fetch` or `axios` identifier the call goes through. */
+  /** The imported or global identifier the call goes through (`fetch`, `axios`, `got`…). */
   receiver: Identifier;
-  /** Which argument holds the options object. */
+  /** Which argument holds the options object; -1 when the limit is chained or set on the request. */
   optionsIndex: number;
   /** Option keys that put a limit on the call. */
   limitKeys: readonly string[];
