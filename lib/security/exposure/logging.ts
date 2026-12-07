@@ -2,7 +2,7 @@
 import { ts } from '../../performance/engine/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
-import { loggerLibraryOf } from '../../shared/analysis/logger-libraries.js';
+import { createdWithOption, loggerLibraryOf } from '../../shared/analysis/logger-libraries.js';
 import { unwrap, nameText, chainRootName } from './literals.js';
 import type {
   CallExpression,
@@ -34,12 +34,18 @@ const credentialFactory = /^(?:generate|create|issue|mint)(?:[A-Z]\w*)?(?:Token|
 
 // A logger named like one, or any receiver whose method a logging library declares. A library
 // logger's `child(bindings)` writes the bindings into every later line; a second argument may
-// carry pino's `redact` option, so only the one-argument form counts.
+// carry pino's `redact` option, so only the one-argument form counts, and not on a logger created
+// here with a `redact` option, which the child inherits.
 function isLoggerCall(call: CallExpression, checker: CheckerAdapter) {
   const callee = unwrap(call.expression);
   if (!ts.isPropertyAccessExpression(callee)) return false;
   const method = callee.name.text;
-  if (method === 'child') return call.arguments.length === 1 && loggerLibraryOf(callee, checker) !== undefined;
+  if (method === 'child')
+    return (
+      call.arguments.length === 1 &&
+      loggerLibraryOf(callee, checker) !== undefined &&
+      !createdWithOption(callee.expression, 'redact', checker)
+    );
   if (!logMethods.has(method)) return false;
   const receiver = unwrap(callee.expression);
   const name = ts.isIdentifier(receiver)

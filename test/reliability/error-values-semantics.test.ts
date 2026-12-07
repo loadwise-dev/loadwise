@@ -751,7 +751,10 @@ function libraryLoggerRules(body: string): string[] {
     "import Bunyan = require('bunyan');",
     'declare function work(): void;',
     'const appLog = pino();',
-    'const hooked = pino({ hooks: { logMethod(args: unknown[], method: Function) { method(...args); } } });',
+    'const hookOptions = { hooks: { logMethod(args: unknown[], method: Function) { method(...args); } } };',
+    'const hooked = pino({ hooks: hookOptions.hooks });',
+    'const optioned = pino(hookOptions);',
+    'class Worker { private readonly hookedLog = pino({ hooks: hookOptions.hooks }); run() { try { work(); } catch (err) { this.hookedLog.error("payment failed", err); } } }',
     `export function run(trail: Bunyan) { try { work(); } catch (err) { ${body} } }`,
   ].join('\n');
   return withProgram(source, loggerPackages, (program, sourceFile) =>
@@ -771,6 +774,7 @@ test('error-logged-without-stack reports a pino error passed after a plain strin
   assert.deepEqual(libraryLoggerRules("appLog.error({ err }, 'payment failed');"), []);
   assert.deepEqual(libraryLoggerRules("appLog.error('payment failed: %o', err);"), []);
   assert.deepEqual(libraryLoggerRules("hooked.error('payment failed', err);"), []);
+  assert.deepEqual(libraryLoggerRules("optioned.error('payment failed', err);"), []);
   assert.deepEqual(libraryLoggerRules("appLog.error('payment failed', err); throw err;"), []);
   assert.deepEqual(libraryLoggerRules("trail.error('payment failed', err);"), []);
 });

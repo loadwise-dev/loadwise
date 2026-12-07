@@ -186,7 +186,9 @@ const libraryLoggerSource = (statement: string) =>
     "import { Logger, Notifier } from '@nestjs/common';",
     'declare const mask: (value: string) => string;',
     'const appLog = pino();',
+    "const redacted = pino({ redact: ['token'] });",
     'export class Service {',
+    "  private readonly scrubbed = pino({ redact: ['token'] });",
     '  constructor(private readonly audit: winston.Logger, private readonly trail: Bunyan, private readonly events: Logger, private readonly notifier: Notifier) {}',
     `  run(apiKey: string, password: string, token: string, passwordLength: number) { ${statement} }`,
     '}',
@@ -210,6 +212,8 @@ test('secret-in-log recognises pino, winston, bunyan and Nest loggers by their d
     'winston.info(mask(password));',
     'this.trail.warn({ passwordLength });',
     'this.notifier.log(token);',
+    'redacted.child({ token });',
+    'this.scrubbed.child({ token });',
   ];
   for (const statement of clean)
     assert.equal(findingsOf(ruleId, libraryLoggerSource(statement), loggerPackages).length, 0, statement);

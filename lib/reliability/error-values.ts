@@ -31,7 +31,7 @@ import type {
 import type { CheckerAdapter, Finding, ProgramAdapter } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
 import { isGlobalNamed } from '../shared/analysis/ast-helpers.js';
-import { loggerLibraryOf } from '../shared/analysis/logger-libraries.js';
+import { createdWithOption, loggerLibraryOf } from '../shared/analysis/logger-libraries.js';
 
 interface CaughtError {
   name: string;
@@ -445,8 +445,9 @@ function checkLoggedWithoutStack(
 }
 
 // pino reads a string first argument as the message and keeps later arguments only for its
-// placeholders, so `logger.error('failed', err)` drops the error. A logger built here with `hooks`
-// may rewrite the arguments (`hooks.logMethod`), so it is left alone.
+// placeholders, so `logger.error('failed', err)` drops the error. A logger built here with `hooks`,
+// or with options that cannot be read, may rewrite the arguments (`hooks.logMethod`), so it is left
+// alone.
 function pinoDroppedError(reference: Identifier, checker: CheckerAdapter): Node | undefined {
   const value = outermostWrapper(reference);
   const call = value.parent;
@@ -455,23 +456,8 @@ function pinoDroppedError(reference: Identifier, checker: CheckerAdapter): Node 
   if (!ts.isPropertyAccessExpression(callee) || !failureLogMethods.has(callee.name.text)) return;
   const message = unwrapExpression(call.arguments[0]);
   if (!ts.isStringLiteralLike(message) || formatPlaceholder.test(message.text)) return;
-  if (loggerLibraryOf(callee, checker) !== 'pino' || mayRewriteArguments(callee.expression, checker)) return;
+  if (loggerLibraryOf(callee, checker) !== 'pino' || createdWithOption(callee.expression, 'hooks', checker)) return;
   return call;
-}
-
-function mayRewriteArguments(receiver: Expression, checker: CheckerAdapter): boolean {
-  const logger = unwrapExpression(receiver);
-  const declaration = ts.isIdentifier(logger) ? symbolOf(logger, checker)?.valueDeclaration : undefined;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return false;
-  const created = unwrapExpression(declaration.initializer);
-  if (!ts.isCallExpression(created)) return false;
-  return created.arguments.some((argument) => {
-    const options = unwrapExpression(argument);
-    if (!ts.isObjectLiteralExpression(options)) return false;
-    return options.properties.some(
-      (property) => ts.isSpreadAssignment(property) || staticPropertyName(property.name) === 'hooks',
-    );
-  });
 }
 
 function checkPinoArgumentOrder(

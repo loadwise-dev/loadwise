@@ -3,8 +3,8 @@
 import { ts } from '../../performance/engine/compiler.js';
 import { normalizeSlashes } from '../system/posix-path.js';
 import { packageNameOf } from '../system/text-helpers.js';
-import { resolveImportedBinding, unwrapExpression } from './ast-semantics.js';
-import type { Node, PropertyAccessExpression } from 'typescript';
+import { resolveImportedBinding, staticPropertyName, unwrapExpression } from './ast-semantics.js';
+import type { Expression, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter } from '../types.js';
 
 const nodeModulesMarker = '/node_modules/';
@@ -66,4 +66,28 @@ function loggerLibraryOf(access: PropertyAccessExpression, checker: CheckerAdapt
   return binding.module;
 }
 
-export { loggerLibraryOf };
+// Whether the logger `receiver` names was created, in a variable or property initializer, by a
+// call whose options may set `option`: the option itself, a spread, or options that are not an
+// object literal and so cannot be read. A logger whose creation is not visible gives false.
+function createdWithOption(receiver: Expression, option: string, checker: CheckerAdapter): boolean {
+  const logger = unwrapExpression(receiver);
+  const name = ts.isIdentifier(logger) ? logger : ts.isPropertyAccessExpression(logger) ? logger.name : undefined;
+  const declaration = name && checker.getSymbolAtLocation(name)?.valueDeclaration;
+  if (
+    !declaration ||
+    !(ts.isVariableDeclaration(declaration) || ts.isPropertyDeclaration(declaration)) ||
+    !declaration.initializer
+  )
+    return false;
+  const created = unwrapExpression(declaration.initializer);
+  if (!ts.isCallExpression(created)) return false;
+  return created.arguments.some((argument) => {
+    const options = unwrapExpression(argument);
+    if (!ts.isObjectLiteralExpression(options)) return true;
+    return options.properties.some(
+      (property) => ts.isSpreadAssignment(property) || staticPropertyName(property.name) === option,
+    );
+  });
+}
+
+export { createdWithOption, loggerLibraryOf };
