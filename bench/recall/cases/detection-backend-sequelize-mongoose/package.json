@@ -1,0 +1,9 @@
+{
+  "name": "detection-backend-sequelize-mongoose",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "mongoose": "^8.0.0",
+    "sequelize": "^6.37.0"
+  }
+}
