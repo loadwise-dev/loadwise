@@ -827,6 +827,44 @@
             }
           ]
         },
+        "weak-password-hash": {
+          "oneOf": [
+            {
+              "enum": ["off", "warn", "error"]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "level": {
+                  "enum": ["off", "warn", "error"]
+                },
+                "options": {
+                  "type": "object",
+                  "properties": {
+                    "minArgon2MemoryCost": {
+                      "type": "integer",
+                      "minimum": 8,
+                      "maximum": 4294967295
+                    },
+                    "minPbkdf2Iterations": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 4294967295
+                    },
+                    "minScryptCost": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "required": ["level"],
+              "additionalProperties": false
+            }
+          ]
+        },
         "stray-console": {
           "oneOf": [
             {
@@ -1634,6 +1672,44 @@
                             "type": "integer",
                             "minimum": 1,
                             "maximum": 9007199254740991
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": ["level"],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "weak-password-hash": {
+                "oneOf": [
+                  {
+                    "enum": ["off", "warn", "error"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "level": {
+                        "enum": ["off", "warn", "error"]
+                      },
+                      "options": {
+                        "type": "object",
+                        "properties": {
+                          "minArgon2MemoryCost": {
+                            "type": "integer",
+                            "minimum": 8,
+                            "maximum": 4294967295
+                          },
+                          "minPbkdf2Iterations": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 4294967295
+                          },
+                          "minScryptCost": {
+                            "type": "integer",
+                            "minimum": 2,
+                            "maximum": 4294967295
                           }
                         },
                         "additionalProperties": false
