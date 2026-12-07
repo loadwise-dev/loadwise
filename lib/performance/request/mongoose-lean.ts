@@ -257,6 +257,25 @@ function hasSchemaVirtuals(sourceFile: SourceFile): boolean {
   return found;
 }
 
+// Queues the project declarations that identifiers under `node` name, skipping files already checked.
+function queueReferencedDeclarations(
+  node: Node,
+  checker: CheckerAdapter,
+  checkedFiles: ReadonlySet<SourceFile>,
+  queue: Node[],
+): void {
+  if (ts.isIdentifier(node)) {
+    for (const target of symbolDeclarations(node, checker)) {
+      const targetFile = target.getSourceFile();
+      if (!targetFile.isDeclarationFile && !checkedFiles.has(targetFile)) {
+        queue.push(target);
+      }
+    }
+    return;
+  }
+  ts.forEachChild(node, (child) => queueReferencedDeclarations(child, checker, checkedFiles, queue));
+}
+
 function modelUsesVirtuals(callee: PropertyAccessExpression, sourceFile: SourceFile, checker: CheckerAdapter): boolean {
   if (hasSchemaVirtuals(sourceFile)) return true;
   const checkedFiles = new Set<SourceFile>([sourceFile]);
@@ -272,18 +291,7 @@ function modelUsesVirtuals(callee: PropertyAccessExpression, sourceFile: SourceF
       if (hasSchemaVirtuals(file)) return true;
     }
     if (ts.isVariableDeclaration(declaration) && declaration.initializer) {
-      (function collectIdentifiers(node: Node): void {
-        if (ts.isIdentifier(node)) {
-          for (const target of symbolDeclarations(node, checker)) {
-            const targetFile = target.getSourceFile();
-            if (!targetFile.isDeclarationFile && !checkedFiles.has(targetFile)) {
-              queue.push(target);
-            }
-          }
-          return;
-        }
-        ts.forEachChild(node, collectIdentifiers);
-      })(declaration.initializer);
+      queueReferencedDeclarations(declaration.initializer, checker, checkedFiles, queue);
     }
   }
   return false;
@@ -442,4 +450,10 @@ function checkMongooseMissingLean(call: CallExpression, sourceFile: SourceFile, 
   }
 }
 
-export { checkMongooseMissingLean, initializedVariable, isDirectReadReturnOrSerialize, isVariableReturnedOrSerialized };
+export {
+  checkMongooseMissingLean,
+  initializedVariable,
+  isDirectReadReturnOrSerialize,
+  isVariableReturnedOrSerialized,
+  queueReferencedDeclarations,
+};

@@ -233,3 +233,43 @@ export class User extends Model {}
 User.init({ name: DataTypes.STRING }, { modelName: 'user' });`;
   assert.deepEqual(rawWarnings(handler, { 'user.ts': destructured }), [3]);
 });
+
+test('sequelize-missing-raw skips reads returned from block-bodied callbacks but keeps handler serialization', () => {
+  assert.deepEqual(
+    rawWarnings(`${MODEL}export async function chained(ready: Promise<void>) {
+  await ready.then(function () {
+    return User.findAll();
+  });
+}
+export async function each(ids: number[]) {
+  await Promise.all(
+    ids.map(async (id) => {
+      const user = await User.findByPk(id);
+      return user;
+    }),
+  );
+}
+export function route(app: any) {
+  app.get('/users', async (_req: any, res: any) => {
+    res.json(await User.findAll());
+  });
+}`),
+    [19],
+  );
+});
+
+test('sequelize-missing-raw treats quoted toJSON and VIRTUAL keys as output customization', () => {
+  const handler = `import { User } from './user';
+export async function list(res: any) {
+  res.json(await User.findAll());
+}`;
+  const quotedToJSON = `import { Model, DataTypes } from 'sequelize';
+export class User extends Model {}
+User.init({ name: DataTypes.STRING }, { modelName: 'user' });
+Object.assign(User.prototype, { 'toJSON': () => ({}) });`;
+  const quotedVirtual = `import { Model, DataTypes } from 'sequelize';
+export class User extends Model {}
+User.init({ fullName: { type: DataTypes['VIRTUAL'] } }, { modelName: 'user' });`;
+  assert.deepEqual(rawWarnings(handler, { 'user.ts': quotedToJSON }), []);
+  assert.deepEqual(rawWarnings(handler, { 'user.ts': quotedVirtual }), []);
+});

@@ -5,7 +5,12 @@ import { outsideWrappers } from '../query-loops/query-results.js';
 import { declaredInPackage, symbolDeclarations } from '../schema/ts-helpers.js';
 import { constInitializer, staticPropertyName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { bindingUses, mayWriteLimit } from './http-options-writes.js';
-import { initializedVariable, isDirectReadReturnOrSerialize, isVariableReturnedOrSerialized } from './mongoose-lean.js';
+import {
+  initializedVariable,
+  isDirectReadReturnOrSerialize,
+  isVariableReturnedOrSerialized,
+  queueReferencedDeclarations,
+} from './mongoose-lean.js';
 import type {
   CallExpression,
   ClassDeclaration,
@@ -81,7 +86,8 @@ function isGetterDefinition(node: Node): boolean {
 
 function customizesInstanceOutput(sourceFile: SourceFile): boolean {
   function visit(node: Node): boolean {
-    if (ts.isIdentifier(node) && INSTANCE_OUTPUT_NAMES.has(node.text)) return true;
+    // `toJSON() {}`, `DataTypes.VIRTUAL` and their quoted forms such as `{ 'toJSON': ... }`.
+    if ((ts.isIdentifier(node) || ts.isStringLiteral(node)) && INSTANCE_OUTPUT_NAMES.has(node.text)) return true;
     if (isGetterDefinition(node)) return true;
     return ts.forEachChild(node, visit) === true;
   }
@@ -247,16 +253,7 @@ function modelCustomizesOutput(callee: PropertyAccessExpression, sourceFile: Sou
         ? declaration
         : undefined;
     if (!followed) continue;
-    (function collectIdentifiers(node: Node): void {
-      if (ts.isIdentifier(node)) {
-        for (const target of symbolDeclarations(node, checker)) {
-          const targetFile = target.getSourceFile();
-          if (!targetFile.isDeclarationFile && !checkedFiles.has(targetFile)) queue.push(target);
-        }
-        return;
-      }
-      ts.forEachChild(node, collectIdentifiers);
-    })(followed);
+    queueReferencedDeclarations(followed, checker, checkedFiles, queue);
   }
   return false;
 }
@@ -275,24 +272,36 @@ function readsCountedResultMembers(outer: Node, checker: CheckerAdapter): boolea
   });
 }
 
-// `ids.map((id) => User.findByPk(id))` or `.then(() => User.findAll())`: the callback hands the
-// result to the calling code, which this rule does not follow.
-function isCallbackBody(outer: Node): boolean {
-  const callback = outer.parent;
+// `ids.map((id) => User.findByPk(id))` or `.then(() => { return User.findAll(); })`: a result
+// returned from a callback goes back to the calling code, which this rule does not follow. Passing it
+// to `res.json` inside the callback, as route handlers do, still counts.
+function isInsideCallback(node: Node): boolean {
+  const enclosing = ts.findAncestor(node.parent, ts.isFunctionLike);
   return (
-    ts.isArrowFunction(callback) &&
-    callback.body === outer &&
-    ts.isCallExpression(callback.parent) &&
-    callback.parent.arguments.some((argument) => argument === callback)
+    enclosing !== undefined &&
+    (ts.isArrowFunction(enclosing) || ts.isFunctionExpression(enclosing)) &&
+    ts.isCallExpression(enclosing.parent) &&
+    enclosing.parent.arguments.some((argument) => argument === enclosing)
+  );
+}
+
+function isReturnPosition(reference: Node): boolean {
+  const parent = reference.parent;
+  return (
+    (ts.isReturnStatement(parent) && parent.expression === reference) ||
+    (ts.isArrowFunction(parent) && parent.body === reference)
   );
 }
 
 function isReturnedOrSerialized(outer: Node, method: string, checker: CheckerAdapter): boolean {
-  if (isCallbackBody(outer)) return false;
-  if (isDirectReadReturnOrSerialize(outer)) return true;
+  const inCallback = isInsideCallback(outer);
+  if (isDirectReadReturnOrSerialize(outer)) return !(inCallback && isReturnPosition(outer));
   const declaration = initializedVariable(outer);
   if (!declaration) return false;
   if (method === COUNTED_READ && readsCountedResultMembers(outer, checker)) return false;
+  if (inCallback && bindingUses(declaration, checker).some((use) => isReturnPosition(outsideWrappers(use)))) {
+    return false;
+  }
   return isVariableReturnedOrSerialized(declaration, checker, method === ARRAY_READ);
 }
 
