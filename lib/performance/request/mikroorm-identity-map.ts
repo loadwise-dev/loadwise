@@ -156,7 +156,9 @@ function checkMikroOrmIdentityMap(call: CallExpression, context: PerformanceRule
   const outer = awaitedResult(call);
   const direct = directUse(outer);
   if (direct === 'return' && !returnsFromHandler(outer)) return;
-  const use = direct ?? variableUse(outer, method !== 'findAndCount', context);
+  // A stored findAndCount tuple hides its entities one index deep, where mutations go unseen, so only
+  // a direct return or serialization of it counts.
+  const use = direct ?? (method === 'findAndCount' ? undefined : variableUse(outer, true, context));
   if (!use || persistsNearby(call)) return;
   context.report(
     call,

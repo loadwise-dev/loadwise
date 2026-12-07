@@ -220,6 +220,22 @@ export async function run() {
   assert.match(reasonOf(found[1]), /single-row/);
 });
 
+test('an awaited builder read passed to a response call is reported, not treated as a subquery', () => {
+  const source = `import type { Knex } from 'knex';
+import { Kysely } from 'kysely';
+declare const db: Knex;
+declare const kdb: Kysely;
+declare const res: { json(body: unknown): void };
+export async function run() {
+  res.json(await db('orders').select('*'));
+  res.json(await kdb.selectFrom('orders').selectAll().execute());
+}`;
+  assert.deepEqual(
+    findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map((f: Finding) => f.line),
+    [7, 8],
+  );
+});
+
 test('uninstalled Knex and Kysely clients are recognised from their construction', () => {
   const source = `import knex from 'knex';
 import { Kysely } from 'kysely';

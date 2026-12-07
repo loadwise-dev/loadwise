@@ -108,3 +108,36 @@ test('an EntityManager is recognised from a typed @mikro-orm import without inst
     [7],
   );
 });
+
+test('a stored findAndCount tuple is quiet, even when only serialized', () => {
+  assert.deepEqual(
+    warnings(`app.get('/page', async (req, res) => {
+  const page = await em.findAndCount(Order, {});
+  page[0][0].total = 2;
+  res.json(page);
+});
+app.get('/count', async (req, res) => {
+  const page = await em.findAndCount(Order, {});
+  res.json(page);
+});`),
+    [],
+  );
+});
+
+test('a MongoEntityManager is recognised from a typed @mikro-orm/mongodb import without installed types', () => {
+  const findings = lint(
+    `import express from 'express';
+import type { MongoEntityManager } from '@mikro-orm/mongodb';
+class Order { id!: number; }
+declare const em: MongoEntityManager;
+const app = express();
+app.get('/orders', async (req, res) => {
+  res.json(await em.find(Order, {}));
+});`,
+    {},
+  );
+  assert.deepEqual(
+    findings.filter((finding) => finding.ruleId === ruleId).map(({ line }) => line),
+    [7],
+  );
+});

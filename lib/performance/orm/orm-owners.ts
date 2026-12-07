@@ -5,7 +5,7 @@ import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { packageNameOf } from '../../shared/system/text-helpers.js';
 
 const mikroOrmOwners = new Set(['EntityManager', 'SqlEntityManager', 'EntityRepository', 'SqlEntityRepository']);
-const mikroOrmManagers = new Set(['EntityManager', 'SqlEntityManager']);
+const mikroOrmManagers = new Set(['EntityManager', 'SqlEntityManager', 'MongoEntityManager']);
 const typeormOwnerNames = new Map([
   ['Repository', 'TypeORM'],
   ['EntityManager', 'TypeORM EntityManager'],
