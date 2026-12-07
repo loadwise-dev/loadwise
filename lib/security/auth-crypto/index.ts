@@ -9,6 +9,7 @@ import { checkWeakHash } from './weak-hash.js';
 import { checkStringLiteral, checkTemplateText, checkSigningKey } from './secrets.js';
 import { checkPlaintextPassword } from './plaintext-password.js';
 import * as rateLimits from './rate-limits.js';
+import { checkFileRoutes } from './file-route-rate-limits.js';
 import {
   checkTlsProperty,
   checkTlsAssignment,
@@ -18,6 +19,7 @@ import {
 } from './transport-and-ciphers.js';
 
 export const checks = {
+  SourceFile: [checkFileRoutes],
   CallExpression: [
     checkJwtDecode,
     checkJwtVerify,
