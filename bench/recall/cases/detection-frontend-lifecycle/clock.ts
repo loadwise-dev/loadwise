@@ -1,6 +1,6 @@
 // Svelte and Solid clock helpers. Positives start a timer, socket or store subscription in a mount hook
 // and drop its handle; negatives return or register a cleanup that releases it.
-import { onDestroy, onMount } from 'svelte';
+import { onMount } from 'svelte';
 import { writable } from 'svelte/store';
 import { createEffect, onCleanup } from 'solid-js';
 
@@ -24,7 +24,7 @@ export function useSvelteClock() {
   onMount(() => {
     // clean-next: svelte-missing-cleanup
     const unsubscribe = ticks.subscribe(tick);
-    onDestroy(unsubscribe);
+    return unsubscribe;
   });
 }
 

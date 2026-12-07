@@ -11,6 +11,7 @@ import { ts } from '../engine/compiler.js';
 import { propertyName, declaredInPackage } from '../schema/ts-helpers.js';
 import { thisField } from './angular-teardown.js';
 import { valueSymbol } from '../request/phase5-ast.js';
+import { resolveConstAlias } from '../request/node-event-listener-leak.js';
 import { outermostWrapper } from '../../reliability/resource-leaks.js';
 import { walkAll, walkSkippingFunctions } from './frontend-helpers.js';
 import { leakOfNode, type Leak } from './lifecycle-leaks.js';
@@ -21,7 +22,14 @@ import {
   svelteEffectRune,
   type MountFramework,
 } from './lifecycle-frameworks.js';
-import type { CallExpression, ClassDeclaration, Node } from 'typescript';
+import type {
+  CallExpression,
+  ClassDeclaration,
+  ClassElement,
+  ClassLikeDeclaration,
+  ExpressionWithTypeArguments,
+  Node,
+} from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
 
 type CleanupFramework = MountFramework | 'angular' | 'lit';
@@ -53,6 +61,8 @@ const CLEANUP_RULES: Readonly<Record<CleanupFramework, { ruleId: string; owner: 
 const ANGULAR_SETUP_METHODS = new Set(['ngOnInit', 'ngOnChanges', 'ngAfterViewInit', 'ngAfterContentInit']);
 // `renderer.listen('window', ...)` outlives the component; a listener on its own element goes with it.
 const GLOBAL_LISTEN_TARGETS = new Set(['window', 'document', 'body']);
+const ANGULAR_TEARDOWN = 'ngOnDestroy';
+const MAX_BASE_DEPTH = 5;
 
 type Handle = { kind: 'discarded' } | { kind: 'binding'; symbol: SymbolAdapter } | { kind: 'field'; name: string };
 
@@ -95,19 +105,31 @@ function mayReleaseThrough(reference: Node, release: string): boolean {
   return !(ts.isPropertyAccessExpression(parent) && parent.expression === reference && parent.name.text !== release);
 }
 
-function handleMayBeReleased(handle: Handle, leak: Leak, scope: Node, checker: CheckerAdapter): boolean {
+// `this.timer` or `this['timer']`.
+function thisMember(node: Node): string | undefined {
+  if (ts.isPropertyAccessExpression(node)) return thisField(node);
+  if (
+    ts.isElementAccessExpression(node) &&
+    node.expression.kind === ts.SyntaxKind.ThisKeyword &&
+    ts.isStringLiteralLike(node.argumentExpression)
+  )
+    return node.argumentExpression.text;
+}
+
+function handleMayBeReleased(handle: Handle, leak: Leak, scopes: readonly Node[], checker: CheckerAdapter): boolean {
   if (handle.kind === 'discarded') return false;
   let released = false;
-  walkAll(scope, (node) => {
-    if (released) return;
-    const isReference =
-      handle.kind === 'binding'
-        ? ts.isIdentifier(node) &&
-          !(ts.isVariableDeclaration(node.parent) && node.parent.name === node) &&
-          valueSymbol(node, checker) === handle.symbol
-        : ts.isPropertyAccessExpression(node) && thisField(node) === handle.name;
-    if (isReference && mayReleaseThrough(node, leak.release)) released = true;
-  });
+  for (const scope of scopes)
+    walkAll(scope, (node) => {
+      if (released) return;
+      const isReference =
+        handle.kind === 'binding'
+          ? ts.isIdentifier(node) &&
+            !(ts.isVariableDeclaration(node.parent) && node.parent.name === node) &&
+            valueSymbol(node, checker) === handle.symbol
+          : thisMember(node) === handle.name;
+      if (isReference && mayReleaseThrough(node, leak.release)) released = true;
+    });
   return released;
 }
 
@@ -127,7 +149,7 @@ function frameworkLeakOf(node: Node, framework: CleanupFramework, checker: Check
 
 // Inline handlers are dom-listener-without-cleanup's; a named handler leaks only when the class never
 // removes a listener for that event from that target.
-function globalListenerLeaks(call: CallExpression, scope: Node): boolean {
+function globalListenerLeaks(call: CallExpression, scopes: readonly Node[], checker: CheckerAdapter): boolean {
   const handler = call.arguments[1] && ts.skipOuterExpressions(call.arguments[1]);
   const event = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
   const options = call.arguments[2] && ts.skipOuterExpressions(call.arguments[2]);
@@ -136,21 +158,35 @@ function globalListenerLeaks(call: CallExpression, scope: Node): boolean {
   // An options object can carry an AbortSignal or `once`.
   if (options && options.kind !== ts.SyntaxKind.TrueKeyword && options.kind !== ts.SyntaxKind.FalseKeyword)
     return false;
-  const target = call.expression.expression.getText();
+  // `const target = window; target.removeEventListener(...)` removes from the same target.
+  const target = resolveConstAlias(call.expression.expression, checker).getText();
   let removed = false;
-  walkAll(scope, (node) => {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === 'removeEventListener' &&
-      node.expression.expression.getText() === target
-    )
-      removed = true;
-  });
+  for (const scope of scopes)
+    walkAll(scope, (node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === 'removeEventListener' &&
+        resolveConstAlias(node.expression.expression, checker).getText() === target
+      )
+        removed = true;
+    });
   return !removed;
 }
 
-function leakOfSite(node: Node, framework: CleanupFramework, scope: Node, checker: CheckerAdapter): Leak | undefined {
+// The code that can release what a hook starts. `unknownBase` marks a class whose inherited teardown the rule
+// cannot read, so a handle kept on `this` or a listener may be released there.
+interface ReleaseScope {
+  scopes: readonly Node[];
+  unknownBase: boolean;
+}
+
+function leakOfSite(
+  node: Node,
+  framework: CleanupFramework,
+  release: ReleaseScope,
+  checker: CheckerAdapter,
+): Leak | undefined {
   const leak = frameworkLeakOf(node, framework, checker) ?? leakOfNode(node, checker);
   if (!leak) return;
   // The Angular subscription rule owns RxJS subscriptions, and interval-not-cleared already reads Lit timers.
@@ -158,22 +194,24 @@ function leakOfSite(node: Node, framework: CleanupFramework, scope: Node, checke
   if (framework === 'lit' && leak.release === 'clearInterval') return;
   if (leak.release === 'removeEventListener') {
     const ownsListeners = framework === 'angular' || framework === 'lit';
-    return ownsListeners && ts.isCallExpression(node) && globalListenerLeaks(node, scope) ? leak : undefined;
+    if (!ownsListeners || release.unknownBase || !ts.isCallExpression(node)) return;
+    return globalListenerLeaks(node, release.scopes, checker) ? leak : undefined;
   }
   const handle = handleOf(node, checker);
-  return handle && !handleMayBeReleased(handle, leak, scope, checker) ? leak : undefined;
+  if (!handle || (handle.kind === 'field' && release.unknownBase)) return;
+  return handleMayBeReleased(handle, leak, release.scopes, checker) ? undefined : leak;
 }
 
 function reportSetupLeaks(
   setup: Node,
   hook: string,
   framework: CleanupFramework,
-  scope: Node,
+  release: ReleaseScope,
   context: PerformanceRuleContext,
 ): void {
   const rule = CLEANUP_RULES[framework];
   walkSkippingFunctions(setup, (node) => {
-    const leak = leakOfSite(node, framework, scope, context.checker);
+    const leak = leakOfSite(node, framework, release, context.checker);
     if (!leak) return;
     context.report(
       node,
@@ -193,13 +231,51 @@ function checkMountHookCleanup(call: CallExpression, context: PerformanceRuleCon
   const framework = mount?.framework ?? (rune ? 'svelte' : undefined);
   const hook = mount?.hook ?? rune;
   if (!framework || !hook) return;
-  reportSetupLeaks(callback, hook, framework, call.getSourceFile(), context);
+  reportSetupLeaks(callback, hook, framework, { scopes: [call.getSourceFile()], unknownBase: false }, context);
+}
+
+function callsSuperMethod(method: Node, name: string): boolean {
+  let calls = false;
+  walkAll(method, (node) => {
+    calls ||=
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.expression.kind === ts.SyntaxKind.SuperKeyword &&
+      node.expression.name.text === name;
+  });
+  return calls;
+}
+
+// Angular runs an inherited ngOnDestroy unless the class overrides it without calling super.ngOnDestroy(),
+// so the base classes whose teardown runs can release what the class starts.
+function angularReleaseScope(classNode: ClassDeclaration, checker: CheckerAdapter): ReleaseScope {
+  const scopes: Node[] = [classNode];
+  let current: ClassLikeDeclaration = classNode;
+  for (let depth = 0; depth < MAX_BASE_DEPTH; depth++) {
+    const base: ExpressionWithTypeArguments | undefined = current.heritageClauses?.find(
+      (clause) => clause.token === ts.SyntaxKind.ExtendsKeyword,
+    )?.types[0];
+    if (!base) return { scopes, unknownBase: false };
+    const teardown: ClassElement | undefined = current.members.find(
+      (member) => ts.isMethodDeclaration(member) && propertyName(member) === ANGULAR_TEARDOWN,
+    );
+    if (teardown && !callsSuperMethod(teardown, ANGULAR_TEARDOWN)) return { scopes, unknownBase: false };
+    const declaration: Node | undefined = checker
+      .getTypeAtLocation(base.expression)
+      .getSymbol()
+      ?.declarations?.find((candidate) => ts.isClassLike(candidate));
+    if (!declaration || !ts.isClassLike(declaration) || declaration.getSourceFile().isDeclarationFile) break;
+    scopes.push(declaration);
+    current = declaration;
+  }
+  return { scopes, unknownBase: true };
 }
 
 function checkClassSetupMethods(
   classNode: ClassDeclaration,
   framework: 'angular' | 'lit',
   setupMethods: ReadonlySet<string>,
+  release: ReleaseScope,
   context: PerformanceRuleContext,
 ): void {
   for (const member of classNode.members) {
@@ -207,18 +283,19 @@ function checkClassSetupMethods(
     const hook = isConstructor ? 'constructor' : propertyName(member);
     const isSetup = isConstructor || (ts.isMethodDeclaration(member) && !!hook && setupMethods.has(hook));
     if (!isSetup || !hook || !('body' in member) || !member.body) continue;
-    reportSetupLeaks(member.body, hook, framework, classNode, context);
+    reportSetupLeaks(member.body, hook, framework, release, context);
   }
 }
 
 // Called for an Angular @Component or @Directive class: each instance runs its constructor and init hooks.
 function checkAngularLifecycleCleanup(classNode: ClassDeclaration, context: PerformanceRuleContext): void {
-  checkClassSetupMethods(classNode, 'angular', ANGULAR_SETUP_METHODS, context);
+  const release = angularReleaseScope(classNode, context.checker);
+  checkClassSetupMethods(classNode, 'angular', ANGULAR_SETUP_METHODS, release, context);
 }
 
 function checkLitLifecycleCleanup(classNode: ClassDeclaration, context: PerformanceRuleContext): void {
   if (isLitElementClass(classNode, context.checker))
-    checkClassSetupMethods(classNode, 'lit', LIT_SETUP_METHODS, context);
+    checkClassSetupMethods(classNode, 'lit', LIT_SETUP_METHODS, { scopes: [classNode], unknownBase: false }, context);
 }
 
 export { checkAngularLifecycleCleanup, checkLitLifecycleCleanup, checkMountHookCleanup };

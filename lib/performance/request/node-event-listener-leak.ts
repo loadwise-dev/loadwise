@@ -6,6 +6,7 @@ import { isFreshLoopSocket } from './fresh-loop-socket.js';
 import { isFreshMappedElement } from './fresh-mapped-elements.js';
 import { enclosingRequestHandler } from './request-handlers.js';
 import { frameworkMountHook, isFrameworkUnmountHook, svelteEffectRune } from '../frontend/lifecycle-frameworks.js';
+import { isNonEscapingLocalTarget, removesStoredSubscription } from './framework-listener-cleanup.js';
 import { propertyName } from '../schema/ts-helpers.js';
 import { resolveImportedBinding, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import {
@@ -200,25 +201,6 @@ function hasUnmountCleanup(
           false,
         )
       );
-    },
-    false,
-  );
-}
-
-// React Native and Expo emitters return a subscription, so `const subscription =
-// AppState.addEventListener(...)` is released by `subscription.remove()`.
-function removesStoredSubscription(registration: CallExpression, scope: Node, checker: CheckerAdapter): boolean {
-  const declaration = registration.parent;
-  if (!ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return false;
-  const subscription = valueSymbol(declaration.name, checker);
-  return containsMatchingNode(
-    scope,
-    (node) => {
-      if (!ts.isCallExpression(node) || node.arguments.length) return false;
-      const callee = ts.skipOuterExpressions(node.expression);
-      if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'remove') return false;
-      const receiver = ts.skipOuterExpressions(callee.expression);
-      return ts.isIdentifier(receiver) && valueSymbol(receiver, checker) === subscription;
     },
     false,
   );
@@ -636,6 +618,7 @@ function checkNodeEventListenerLeak(call: CallExpression, context: PerformanceRu
   const cleanupScope = hook ?? ts.findAncestor(call, ts.isFunctionLike);
   if (cleanupScope && hasListenerCleanup(cleanupScope, call, Boolean(hook), context.checker)) return;
   if (cleanupScope && removesStoredSubscription(call, cleanupScope, context.checker)) return;
+  if (hook && isNonEscapingLocalTarget(callee, hook, context.checker)) return;
   if (hook && hasEffectDestroyedFreshNodeCleanup(hook, callee, loop, context.checker)) return;
   if (hook) {
     const enclosingFn = ts.findAncestor(hook.parent, ts.isFunctionLike);
@@ -648,4 +631,4 @@ function checkNodeEventListenerLeak(call: CallExpression, context: PerformanceRu
   );
 }
 
-export { checkNodeEventListenerLeak };
+export { checkNodeEventListenerLeak, resolveConstAlias };

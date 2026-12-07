@@ -340,6 +340,8 @@ test('interval-not-cleared reads Angular, Svelte and Solid files outside their l
     "import { createEffect } from 'solid-js';\nexport function Clock() { createEffect(() => { setInterval(poll, 1000); }); return null; }",
     "import { Component } from '@angular/core';\n@Component({})\nexport class Clock { timer: unknown; constructor() { this.timer = setInterval(poll, 1000); } }",
     "import { Injectable } from '@angular/core';\n@Injectable({ providedIn: 'root' })\nexport class Poller { timer: unknown; begin() { this.timer = setInterval(poll, 1000); } }",
+    "import { Injectable as Service } from '@angular/core';\n@Service({ providedIn: 'root' })\nexport class Poller { timer: unknown; begin() { this.timer = setInterval(poll, 1000); } }",
+    "import * as ng from '@angular/core';\n@ng.Injectable({ providedIn: 'platform' })\nexport class Poller { timer: unknown; begin() { this.timer = setInterval(poll, 1000); } }",
   ];
   for (const body of quiet) assert.deepEqual(ruleIds(body + '\nfunction poll() {}\n'), [], body);
 });

@@ -784,3 +784,21 @@ test('listener leak accepts subscription.remove() for React Native emitters', ()
     }`;
   assert.deepEqual(listenerLeakLines(source), [9]);
 });
+
+test('listener leak skips a local target a Svelte or Solid hook creates and never lets escape', () => {
+  const source = `import { onMount } from 'svelte';
+    declare const retained: EventTarget[];
+    export function track(onPing: () => void) {
+      onMount(() => {
+        const local = new EventTarget();
+        local.addEventListener('ping', onPing);
+        local.dispatchEvent(new Event('ping'));
+      });
+      onMount(() => {
+        const kept = new EventTarget();
+        kept.addEventListener('ping', onPing);
+        retained.push(kept);
+      });
+    }`;
+  assert.deepEqual(listenerLeakLines(source), [11]);
+});

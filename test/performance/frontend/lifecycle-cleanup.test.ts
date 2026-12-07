@@ -80,7 +80,7 @@ function linesOf(ruleId: string, source: string, fileName?: string): number[] {
 }
 
 test('svelte-missing-cleanup reports an onMount timer or store subscription nothing releases', () => {
-  const source = `import { onMount, onDestroy } from 'svelte';
+  const source = `import { onMount } from 'svelte';
 import { writable } from 'svelte/store';
 const count = writable(0);
 declare function tick(): void;
@@ -93,7 +93,7 @@ export function useClock() {
   });
   onMount(() => {
     const unsubscribe = count.subscribe(tick);
-    onDestroy(unsubscribe);
+    return unsubscribe;
   });
   onMount(() => count.subscribe(tick));
 }`;
@@ -115,6 +115,9 @@ test('svelte-missing-cleanup reads the $effect rune only in rune modules', () =>
   const local = `function $effect(fn: () => void) { fn(); }\n${source}`;
   assert.deepEqual(linesOf('svelte-missing-cleanup', local, 'live.svelte.ts'), []);
   assert.deepEqual(linesOf('svelte-missing-cleanup', source, 'live.ts'), []);
+  const imported = `import { $effect } from 'effect-helpers';
+${source}`;
+  assert.deepEqual(linesOf('svelte-missing-cleanup', imported, 'live.svelte.ts'), []);
 });
 
 test('solid-missing-cleanup reports an effect timer without onCleanup', () => {
@@ -240,4 +243,54 @@ export function Clock() {
     web.filter((finding) => finding.ruleId === 'react-missing-cleanup'),
     [],
   );
+});
+
+test('angular-missing-cleanup reads element-access releases and inherited ngOnDestroy', () => {
+  const source = `import { Component } from '@angular/core';
+declare function tick(): void;
+class Ticking {
+  timer?: ReturnType<typeof setInterval>;
+  ngOnDestroy() { clearInterval(this.timer); }
+}
+@Component({ selector: 'app-a', template: '' })
+export class ElementAccessClock {
+  timer?: ReturnType<typeof setInterval>;
+  ngOnInit() { this.timer = setInterval(tick, 1000); }
+  ngOnDestroy() { clearInterval(this['timer']); }
+}
+@Component({ selector: 'app-b', template: '' })
+export class InheritedClock extends Ticking {
+  ngOnInit() { this.timer = setInterval(tick, 1000); }
+}
+@Component({ selector: 'app-c', template: '' })
+export class SuperClock extends Ticking {
+  ngOnInit() { this.timer = setInterval(tick, 1000); }
+  ngOnDestroy() { super.ngOnDestroy(); }
+}
+@Component({ selector: 'app-d', template: '' })
+export class DroppedClock extends Ticking {
+  ngOnInit() { this.timer = setInterval(tick, 1000); }
+  ngOnDestroy() {}
+}`;
+  assert.deepEqual(linesOf('angular-missing-cleanup', source), [24]);
+});
+
+test('lit-missing-cleanup matches a removal through a const alias or parentheses', () => {
+  const source = `import { LitElement } from 'lit';
+export class AliasPanel extends LitElement {
+  connectedCallback() { window.addEventListener('resize', this.onResize); }
+  disconnectedCallback() { const target = window; target.removeEventListener('resize', this.onResize); }
+  onResize = () => {};
+}
+export class ParenPanel extends LitElement {
+  connectedCallback() { window.addEventListener('resize', this.onResize); }
+  disconnectedCallback() { (window).removeEventListener('resize', this.onResize); }
+  onResize = () => {};
+}
+export class OtherPanel extends LitElement {
+  connectedCallback() { window.addEventListener('resize', this.onResize); }
+  disconnectedCallback() { document.removeEventListener('resize', this.onResize); }
+  onResize = () => {};
+}`;
+  assert.deepEqual(linesOf('lit-missing-cleanup', source), [13]);
 });

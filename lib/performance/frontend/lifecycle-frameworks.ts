@@ -64,7 +64,8 @@ function svelteEffectRune(call: CallExpression, checker: CheckerAdapter): string
   const callee = ts.skipOuterExpressions(call.expression);
   const rune = ts.isPropertyAccessExpression(callee) ? callee.expression : callee;
   const name = callee.getText();
-  if (!SVELTE_EFFECT_RUNES.has(name) || !ts.isIdentifier(rune)) return;
+  // An imported `$effect` is some other package's function, not the compiler rune.
+  if (!SVELTE_EFFECT_RUNES.has(name) || !ts.isIdentifier(rune) || importedFrom(rune, checker)) return;
   const declarations = checker.getSymbolAtLocation(rune)?.declarations ?? [];
   // Unresolved when the project has no svelte types, ambient when it does; a local function is not the rune.
   return declarations.every((declaration) => declaration.getSourceFile().isDeclarationFile) ? name : undefined;
