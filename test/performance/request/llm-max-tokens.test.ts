@@ -11,11 +11,12 @@ const rule = 'llm-call-without-max-tokens';
 const files = {
   'node_modules/openai/index.d.ts': `
     export interface Options { model: string; max_tokens?: number; max_completion_tokens?: number; max_output_tokens?: number }
-    export class Completions { create(options: Options): Promise<{}> }
-    export class Responses { create(options: Options): Promise<{}> }
+    export class Completions { create(options: Options): Promise<{}>; parse(options: Options): Promise<{}>; stream(options: Options): {} }
+    export class Responses { create(options: Options): Promise<{}>; parse(options: Options): Promise<{}>; stream(options: Options): {} }
     export default class OpenAI {
       constructor(options?: {});
       chat: { completions: Completions };
+      beta: { chat: { completions: Completions } };
       responses: Responses;
     }`,
 };
@@ -29,6 +30,27 @@ test('reports OpenAI chat and responses calls without an output cap', () => {
   assert.deepEqual(
     findings.map(({ ruleId, line }) => [ruleId, line]),
     [3, 4].map((line) => [rule, line]),
+  );
+});
+
+test('reports parse and stream calls, including beta.chat.completions, and their capped forms stay quiet', () => {
+  const findings = lint(
+    header +
+      [
+        "client.chat.completions.parse({ model: 'm' });",
+        "client.chat.completions.stream({ model: 'm' });",
+        "client.beta.chat.completions.parse({ model: 'm' });",
+        "client.responses.stream({ model: 'm' });",
+        "client.responses.parse({ model: 'm' });",
+        "client.chat.completions.stream({ model: 'm', max_completion_tokens: 10 });",
+        "client.beta.chat.completions.parse({ model: 'm', max_tokens: 10 });",
+        "client.responses.parse({ model: 'm', max_output_tokens: 10 });",
+      ].join('\n'),
+    files,
+  );
+  assert.deepEqual(
+    findings.map(({ ruleId, line }) => [ruleId, line]),
+    [3, 4, 5, 6, 7].map((line) => [rule, line]),
   );
 });
 
