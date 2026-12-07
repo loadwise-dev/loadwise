@@ -1,6 +1,11 @@
 // ssrf-request-url: an outgoing HTTP request whose host a caller chooses.
 import { ts } from '../../performance/engine/compiler.js';
-import { constInitializer, effectiveProperty, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  effectiveProperty,
+  staticMemberName,
+  unwrapExpression,
+} from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../bindings.js';
 import {
   strip,
@@ -500,6 +505,17 @@ function unwrappedUrlIdentifier(expression: Expression, context: SecurityRuleCon
   return ts.isIdentifier(current) ? current : undefined;
 }
 
+// `url.host` or `url['host']` (any member access) on the tracked `URL` binding itself.
+function isMemberOf(
+  node: Node,
+  symbol: ReturnType<SecurityRuleContext['checker']['getSymbolAtLocation']>,
+  context: SecurityRuleContext,
+): node is PropertyAccessExpression | ElementAccessExpression {
+  if (!ts.isPropertyAccessExpression(node) && !ts.isElementAccessExpression(node)) return false;
+  const receiver = strip(node.expression);
+  return ts.isIdentifier(receiver) && context.checker.getSymbolAtLocation(receiver) === symbol;
+}
+
 function hasTaintedOriginWrite(
   scope: Node,
   symbol: ReturnType<SecurityRuleContext['checker']['getSymbolAtLocation']>,
@@ -514,15 +530,21 @@ function hasTaintedOriginWrite(
       node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
     ) {
       const left = strip(node.left);
-      if (
-        ts.isPropertyAccessExpression(left) &&
-        (originFields.has(left.name.text) || left.name.text === 'href') &&
-        ts.isIdentifier(left.expression) &&
-        context.checker.getSymbolAtLocation(left.expression) === symbol &&
-        (node.operatorToken.kind !== ts.SyntaxKind.EqualsToken || context.taint.trace(node.right, 'url'))
-      ) {
-        tainted = true;
-        return;
+      if (isMemberOf(left, symbol, context)) {
+        const field = staticMemberName(left);
+        // `url[key] = …` may name any origin field, so an unknown key keeps the finding.
+        if (field === undefined && ts.isElementAccessExpression(left)) {
+          tainted = true;
+          return;
+        }
+        if (
+          field !== undefined &&
+          (originFields.has(field) || field === 'href' || field === 'origin') &&
+          (node.operatorToken.kind !== ts.SyntaxKind.EqualsToken || context.taint.trace(node.right, 'url'))
+        ) {
+          tainted = true;
+          return;
+        }
       }
     }
     ts.forEachChild(node, visit);
@@ -560,14 +582,9 @@ function hasFixedRewrittenOrigin(call: CallExpression, expression: Expression, c
     const expr = strip(statement.expression);
     if (!ts.isBinaryExpression(expr) || expr.operatorToken.kind !== ts.SyntaxKind.EqualsToken) continue;
     const left = strip(expr.left);
-    if (
-      ts.isPropertyAccessExpression(left) &&
-      originFields.has(left.name.text) &&
-      ts.isIdentifier(left.expression) &&
-      context.checker.getSymbolAtLocation(left.expression) === symbol &&
-      !context.taint.trace(expr.right, 'url')
-    ) {
-      written.add(left.name.text);
+    const field = isMemberOf(left, symbol, context) ? staticMemberName(left) : undefined;
+    if (field !== undefined && originFields.has(field) && !context.taint.trace(expr.right, 'url')) {
+      written.add(field);
     }
   }
   return written.has('protocol') && (written.has('host') || (written.has('hostname') && written.has('port')));
