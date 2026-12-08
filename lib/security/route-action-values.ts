@@ -2,6 +2,8 @@ import { ts } from '../performance/engine/compiler.js';
 import {
   effectiveProperty,
   outermostExpression,
+  resolveImportedBinding,
+  resolveRequiredModule,
   staticMemberName,
   symbolOf,
   unwrapExpression,
@@ -10,6 +12,7 @@ import { identifiersByName } from '../performance/request/phase5-ast.js';
 import type { CheckerAdapter } from '../shared/types.js';
 import type {
   ArrowFunction,
+  CallExpression,
   ExportDeclaration,
   Expression,
   FunctionDeclaration,
@@ -23,6 +26,17 @@ import type {
 } from 'typescript';
 
 type ActionFunction = FunctionDeclaration | FunctionExpression | ArrowFunction | MethodDeclaration;
+const KNEX_FILTERS = new Set(['where', 'whereIn', 'andWhere']);
+const KNEX_FILTER_CHAIN = new Set([
+  ...KNEX_FILTERS,
+  'whereRaw',
+  'whereNull',
+  'whereNotNull',
+  'orWhere',
+  'orWhereRaw',
+  'orWhereNull',
+  'orWhereIn',
+]);
 const MAX_VALUE_HOPS = 16;
 
 function actionFunction(node: Node): node is ActionFunction {
@@ -250,6 +264,27 @@ function forwardedExport(
   }
 }
 
+function isKnexFactory(value: Node, checker: CheckerAdapter): boolean {
+  return (resolveImportedBinding(value, checker) ?? resolveRequiredModule(value, checker))?.module === 'knex';
+}
+
+function isKnexBuilder(receiver: CallExpression, checker: CheckerAdapter): boolean {
+  let builder: Node = receiver;
+  const seen = new Set<Node>();
+  while (ts.isCallExpression(builder) && !seen.has(builder)) {
+    seen.add(builder);
+    const callee = unwrapExpression(builder.expression);
+    if (isKnexFactory(callee, checker)) return true;
+    const initializer = resolveRouteValue(callee, checker, false);
+    if (ts.isCallExpression(initializer) && isKnexFactory(unwrapExpression(initializer.expression), checker))
+      return true;
+    if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
+    if (!KNEX_FILTER_CHAIN.has(staticMemberName(callee) ?? '')) return false;
+    builder = resolveRouteValue(callee.expression, checker, false);
+  }
+  return false;
+}
+
 function routeLocalsArgument(argument: Expression, handler: ActionFunction, checker: CheckerAdapter): boolean {
   let root = argument;
   if (ts.isPropertyAccessExpression(argument) || ts.isElementAccessExpression(argument)) {
@@ -264,5 +299,13 @@ function routeLocalsArgument(argument: Expression, handler: ActionFunction, chec
   return Boolean(declaration && ts.isParameter(declaration) && declaration.parent === handler);
 }
 
-export { actionFunction, forwardedExport, resolveRouteValue, routeExports, routeLocalsArgument };
+export {
+  actionFunction,
+  forwardedExport,
+  isKnexBuilder,
+  KNEX_FILTERS,
+  resolveRouteValue,
+  routeExports,
+  routeLocalsArgument,
+};
 export type { ActionFunction };
