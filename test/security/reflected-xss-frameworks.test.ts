@@ -2,6 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findingsOf } from './exposure-helpers.js';
+import { sourceFileNamed } from './helpers.js';
+import { withProgram } from '../performance/helpers.js';
+import { analyzeFile } from '../../lib/security/analyze.js';
+import type { ProgramAdapter } from '../../lib/shared/types.js';
 import type { LocatedFinding } from '../types/security.js';
 
 const ruleId = 'reflected-xss-response';
@@ -130,4 +134,78 @@ test('a NestJS route without @Header is contextual, and JSON, @Render or @Res ro
     const source = nest(decorators, parameters, 'return `<h1>Hello ${name}</h1>`;');
     assert.deepEqual(findingsOf(ruleId, source, nestStub), [], decorators + parameters);
   }
+});
+
+test('an HTML-only sink reports a bare request value with no literal markup around it', () => {
+  const findings = findingsOf(ruleId, hono("c.html(c.req.query('name'))"));
+  assert.equal(findings.length, 1);
+  assert.ok(isDefault(findings[0]));
+});
+
+test('a whole request object in an HTML sink is contextual, not default', () => {
+  const source = [
+    "import { defineEventHandler, getQuery, send } from 'h3';",
+    "export default defineEventHandler((event) => send(event, `<pre>${getQuery(event)}</pre>`, 'text/html'));",
+  ].join('\n');
+  const findings = findingsOf(ruleId, source);
+  assert.equal(findings.length, 1);
+  assert.ok(findings[0].contextualReason);
+});
+
+test('an h3 handler that only reads headers, defines an uncalled header writer or is passed by name is checked', () => {
+  for (const [module, handlers] of [
+    [
+      'h3',
+      "defineEventHandler((event) => { const agent = getHeader(event, 'user-agent'); return `<p>${getQuery(event).name} ${agent}</p>`; })",
+    ],
+    [
+      'h3',
+      "defineEventHandler((event) => { const later = () => setResponseHeader(event, 'Content-Type', 'text/plain'); return `<p>${getQuery(event).name}</p>`; })",
+    ],
+    ['h3', 'defineEventHandler(render)'],
+  ]) {
+    const source = [
+      `import { defineEventHandler, getHeader, getQuery, setResponseHeader } from '${module}';`,
+      'function render(event: any) { return `<p>${getQuery(event).name}</p>`; }',
+      `export default ${handlers};`,
+    ].join('\n');
+    const findings = findingsOf(ruleId, source);
+    assert.equal(findings.length, 1, handlers);
+    assert.ok(findings[0].contextualReason, handlers);
+  }
+});
+
+test('a Web Response with tuple headers set to text/html is checked', () => {
+  const body =
+    "return new Response(`<p>${url.searchParams.get('q')}</p>`, { headers: [['content-type', 'text/html']] });";
+  assert.equal(findingsOf(ruleId, svelteKit(body)).length, 1);
+  const plain = body.replace("'text/html'", "'text/plain'");
+  assert.deepEqual(findingsOf(ruleId, svelteKit(plain)), []);
+});
+
+test('a NestJS route with @Res passthrough or a computed content type is contextual', () => {
+  for (const [decorators, parameters] of [
+    ['@Get()', "@Query('name') name: string, @Res({ passthrough: true }) response: unknown"],
+    ["@Get() @Header('Content-Type', contentType)", "@Query('name') name: string"],
+  ]) {
+    const source = nest(decorators, parameters, 'return `<h1>Hello ${name}</h1>`;').replace(
+      "@Controller('greet')",
+      "declare const contentType: string;\n@Controller('greet')",
+    );
+    const findings = findingsOf(ruleId, source, nestStub);
+    assert.equal(findings.length, 1, decorators + parameters);
+    assert.ok(findings[0].contextualReason, decorators + parameters);
+  }
+});
+
+test('Nuxt h3 helpers imported from #imports are checked in a server route', () => {
+  const fileName = 'server/api/greet.ts';
+  const source = [
+    "import { defineEventHandler, getQuery, send } from '#imports';",
+    "export default defineEventHandler((event) => send(event, `<p>${getQuery(event).name}</p>`, 'text/html'));",
+  ].join('\n');
+  const findings = withProgram('', { [fileName]: source }, (program: ProgramAdapter) =>
+    analyzeFile(program, sourceFileNamed(program, fileName)),
+  ).filter((finding: LocatedFinding) => finding.ruleId === ruleId);
+  assert.equal(findings.length, 1);
 });

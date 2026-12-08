@@ -8,6 +8,7 @@ import { returnedExpressions } from '../taint/summaries.js';
 import { unwrap } from './literals.js';
 import { checkBody } from './reflected-xss.js';
 import type {
+  ArrayLiteralExpression,
   CallExpression,
   Decorator,
   Expression,
@@ -22,10 +23,10 @@ type MediaType = 'html' | 'other';
 
 // h3 1.x sends a returned string as `text/html`; 2.x sends it as `text/plain`, so a plain `h3` import
 // stays contextual. Nitro 2 (and Nuxt) bundle h3 1.x.
-const h3Modules = new Set(['h3', 'nitropack', 'nitropack/runtime']);
+const h3Modules = new Set(['h3', 'nitropack', 'nitropack/runtime', '#imports']);
 const h3HandlerFactories = new Set(['defineEventHandler', 'eventHandler']);
-// Any header write in the handler may replace h3's default content type.
-const headerWrite = /header|contenttype/i;
+// A header write in the handler may replace h3's default content type.
+const headerWrite = /^(?:set|append)\w*headers?$|^defaultcontenttype$/i;
 const nestRouteDecorators = new Set(['Get', 'Post', 'Put', 'Patch', 'Delete', 'All', 'Head', 'Options', 'Search']);
 // These send something other than the returned value, or hand the response to the method.
 const nestOtherResponses = new Set(['Render', 'Redirect', 'Sse']);
@@ -40,7 +41,7 @@ function mediaTypeOf(value: Expression | undefined): MediaType | undefined {
 // The value is the traced request read itself, a field of it, or an immutable alias, with no call in
 // between that could escape it.
 function isDirectSource(value: Expression, traced: Trace, checker: CheckerAdapter): boolean {
-  if (traced.hops !== 0) return false;
+  if (traced.hops !== 0 || traced.whole) return false;
   let current = unwrap(value);
   const seen = new Set<Node>();
   while (!seen.has(current)) {
@@ -59,8 +60,23 @@ function isDirectSource(value: Expression, traced: Trace, checker: CheckerAdapte
   return false;
 }
 
+// Hono's `html` tagged template and JSX escape what they interpolate.
+function isEscapingMarkup(node: Expression): boolean {
+  return (
+    ts.isTaggedTemplateExpression(node) ||
+    ts.isJsxElement(node) ||
+    ts.isJsxSelfClosingElement(node) ||
+    ts.isJsxFragment(node)
+  );
+}
+
+// A sink that always sends HTML: request data in it needs no literal markup around it.
 function checkHtmlBody(body: Expression | undefined, context: SecurityRuleContext) {
-  if (body) checkBody(body, context, (value, traced) => isDirectSource(value, traced, context.checker));
+  if (!body || isEscapingMarkup(unwrap(body))) return;
+  checkBody(body, context, {
+    isDirect: (value, traced) => isDirectSource(value, traced, context.checker),
+    markupOptional: true,
+  });
 }
 
 // `c` in `app.get('/', (c) => …)` or a parameter typed as Hono's `Context`.
@@ -85,9 +101,11 @@ function h3Export(callee: Expression, checker: CheckerAdapter): string | undefin
   return binding && h3Modules.has(binding.module) ? (binding.exported ?? node.text) : undefined;
 }
 
+// Header writes in the handler body; nested functions are skipped, as they may never run.
 function writesHeader(handler: Node): boolean {
   return Boolean(
     (function visit(node: Node): boolean | undefined {
+      if (node !== handler && ts.isFunctionLike(node)) return;
       if (ts.isCallExpression(node)) {
         const callee = unwrap(node.expression);
         const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) && callee.text;
@@ -100,9 +118,20 @@ function writesHeader(handler: Node): boolean {
 
 // `defineEventHandler((event) => \`<p>${getQuery(event).name}</p>\`)`: the returned string is HTML
 // only on h3 1.x, so it is contextual.
+function h3HandlerFunction(argument: Expression | undefined, checker: CheckerAdapter): Node | undefined {
+  let handler = argument && unwrap(argument);
+  if (handler && ts.isIdentifier(handler)) {
+    const declaration = checker.getSymbolAtLocation(handler)?.valueDeclaration;
+    if (declaration && ts.isFunctionDeclaration(declaration)) return declaration;
+    const initializer = constInitializer(handler, checker);
+    handler = initializer && unwrap(initializer);
+  }
+  return handler && (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler)) ? handler : undefined;
+}
+
 function checkH3Handler(call: CallExpression, context: SecurityRuleContext) {
-  const handler = call.arguments[0] && unwrap(call.arguments[0]);
-  if (!handler || !(ts.isArrowFunction(handler) || ts.isFunctionExpression(handler)) || writesHeader(handler)) return;
+  const handler = h3HandlerFunction(call.arguments[0], context.checker);
+  if (!handler || !ts.isFunctionLike(handler) || writesHeader(handler)) return;
   for (const returned of returnedExpressions(handler) ?? []) checkBody(returned, context);
 }
 
@@ -120,11 +149,22 @@ function checkCall(call: CallExpression, context: SecurityRuleContext) {
 
 function headerValue(headers: Expression | undefined, name: string): Expression | undefined {
   const literal = headers && unwrap(headers);
+  if (literal && ts.isArrayLiteralExpression(literal)) return tupleHeaderValue(literal, name);
   if (!literal || !ts.isObjectLiteralExpression(literal)) return;
   for (const property of literal.properties) {
     const key =
       property.name && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) && property.name.text;
     if (key && key.toLowerCase() === name && ts.isPropertyAssignment(property)) return property.initializer;
+  }
+}
+
+// `[['Content-Type', 'text/html']]`
+function tupleHeaderValue(headers: ArrayLiteralExpression, name: string): Expression | undefined {
+  for (const element of headers.elements) {
+    const pair = unwrap(element);
+    if (!ts.isArrayLiteralExpression(pair) || pair.elements.length !== 2) continue;
+    const key = unwrap(pair.elements[0]);
+    if (ts.isStringLiteralLike(key) && key.text.toLowerCase() === name) return pair.elements[1];
   }
 }
 
@@ -144,23 +184,37 @@ function nestDecorator(decorator: Decorator, checker: CheckerAdapter) {
   return { name: binding.exported ?? expression.expression.text, arguments: expression.arguments };
 }
 
-// The content type a NestJS route method declares: `html` or `other` from `@Header`, `undefined` with
-// no `@Header`, and `false` when the method is not a route that sends its return value.
+// `@Res({ passthrough: true })` still lets NestJS send the returned value.
+function isPassthrough(options: Expression | undefined): boolean {
+  const literal = options && unwrap(options);
+  if (!literal || !ts.isObjectLiteralExpression(literal)) return false;
+  return literal.properties.some(
+    (property) =>
+      ts.isPropertyAssignment(property) &&
+      ts.isIdentifier(property.name) &&
+      property.name.text === 'passthrough' &&
+      unwrap(property.initializer).kind === ts.SyntaxKind.TrueKeyword,
+  );
+}
+
+// The content type a NestJS route method declares: `html` or `other` from a literal `@Header`,
+// `undefined` with no `@Header` or a computed value, and `false` when the method is not a route that sends its return value.
 function nestContentType(method: MethodDeclaration, checker: CheckerAdapter): MediaType | undefined | false {
   const decorators = (ts.getDecorators(method) ?? []).map((decorator) => nestDecorator(decorator, checker));
   if (!decorators.some((decorator) => decorator && nestRouteDecorators.has(decorator.name))) return false;
   if (decorators.some((decorator) => decorator && nestOtherResponses.has(decorator.name))) return false;
   const takesResponse = method.parameters.some((parameter) =>
-    (ts.getDecorators(parameter) ?? []).some((decorator) =>
-      nestResponseParameters.has(nestDecorator(decorator, checker)?.name ?? ''),
-    ),
+    (ts.getDecorators(parameter) ?? []).some((decorator) => {
+      const nest = nestDecorator(decorator, checker);
+      return nest !== undefined && nestResponseParameters.has(nest.name) && !isPassthrough(nest.arguments[0]);
+    }),
   );
   if (takesResponse) return false;
   let contentType: MediaType | undefined;
   for (const decorator of decorators) {
     const name = decorator?.name === 'Header' && decorator.arguments[0] && unwrap(decorator.arguments[0]);
     if (name && ts.isStringLiteralLike(name) && name.text.toLowerCase() === 'content-type')
-      contentType = mediaTypeOf(decorator.arguments[1]) ?? 'other';
+      contentType = mediaTypeOf(decorator.arguments[1]);
   }
   return contentType;
 }

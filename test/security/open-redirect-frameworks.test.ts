@@ -1,7 +1,10 @@
 // open-redirect targets of SvelteKit, h3/Nitro, Next's permanentRedirect and AdonisJS's redirect builder.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lintBothWays, stubs } from './helpers.js';
+import { lintBothWays, sourceFileNamed, stubs } from './helpers.js';
+import { withProgram } from '../performance/helpers.js';
+import { analyzeFile } from '../../lib/security/analyze.js';
+import type { ProgramAdapter } from '../../lib/shared/types.js';
 import type { LocatedFinding } from '../types/security.js';
 
 const ruleId = 'open-redirect';
@@ -63,14 +66,49 @@ test('Next permanentRedirect reports a request-supplied target', () => {
   assert.deepEqual(findings(source("'/docs'")), []);
 });
 
+function adonisController(parameter: string, body: string) {
+  return [
+    "import type { HttpContext } from '@adonisjs/core/http';",
+    'export default class SessionController {',
+    `  async store(${parameter}) { ${body} }`,
+    '}',
+  ].join('\n');
+}
+
 test('the AdonisJS redirect builder reports a request-supplied toPath target', () => {
-  const route = (body: string) =>
-    [
-      "import express from 'express';",
-      'const app = express();',
-      `app.get('/login', (req, response: any) => { ${body} });`,
-    ].join('\n');
-  assert.equal(findings(route('response.redirect().withQs().toPath(req.query.next);'), stubs.express).length, 1);
-  assert.deepEqual(findings(route("response.redirect().toPath('/dashboard');"), stubs.express), []);
-  assert.deepEqual(findings(route('router.redirect().toPath(req.query.next);'), stubs.express), []);
+  const destructured = '{ request, response }: HttpContext';
+  for (const [parameter, body] of [
+    [destructured, "response.redirect().toPath(request.input('next'));"],
+    [destructured, "response.redirect().withQs().status(301).toPath(request.input('next'));"],
+    ['ctx: HttpContext', "ctx.response.redirect().toPath(ctx.request.input('next'));"],
+  ]) {
+    const [finding, ...rest] = findings(adonisController(parameter, body));
+    assert.equal(rest.length, 0, body);
+    assert.match(finding.message, /comes from `(?:ctx\.)?request\.input\('next'\)`/, body);
+  }
+});
+
+test('the AdonisJS redirect builder stays quiet for a fixed path or a response that is not the AdonisJS context', () => {
+  assert.deepEqual(
+    findings(adonisController('{ response }: HttpContext', "response.redirect().toPath('/dashboard');")),
+    [],
+  );
+  const express = [
+    "import express from 'express';",
+    'const app = express();',
+    "app.get('/login', (req, response: any) => { response.redirect().toPath(req.query.next); });",
+  ].join('\n');
+  assert.deepEqual(findings(express, stubs.express), []);
+});
+
+test('a sendRedirect imported from Nuxt #imports is checked in a server route', () => {
+  const fileName = 'server/api/login.ts';
+  const source = [
+    "import { defineEventHandler, getQuery, sendRedirect } from '#imports';",
+    'export default defineEventHandler((event) => sendRedirect(event, getQuery(event).next));',
+  ].join('\n');
+  const routeFindings = withProgram('', { [fileName]: source }, (program: ProgramAdapter) =>
+    analyzeFile(program, sourceFileNamed(program, fileName)),
+  ).filter((finding: LocatedFinding) => finding.ruleId === ruleId);
+  assert.equal(routeFindings.length, 1);
 });

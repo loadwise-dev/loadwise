@@ -83,21 +83,22 @@ function directRequestValue(value: Expression, response: ParameterDeclaration, c
   return false;
 }
 
-// `isDirect` is given only when the response is known to be HTML; a value it accepts is reported by
-// default, every other traced value is contextual.
-function checkBody(
-  body: Expression,
-  context: SecurityRuleContext,
-  isDirect?: (value: Expression, traced: Trace) => boolean,
-  allowContextual = true,
-) {
+// Given only when the response is known to be HTML: a value `isDirect` accepts is reported by
+// default, every other traced value is contextual. A sink that always sends HTML needs no literal
+// markup around the value.
+interface HtmlResponse {
+  isDirect: (value: Expression, traced: Trace) => boolean;
+  markupOptional?: boolean;
+}
+
+function checkBody(body: Expression, context: SecurityRuleContext, html?: HtmlResponse, allowContextual = true) {
   const parts = stringParts(body, context.checker);
-  if (!parts.hasMarkup) return;
+  if (!parts.hasMarkup && !html?.markupOptional) return;
   let contextual;
   for (const value of parts.values) {
     const traced = context.taint.trace(value, 'html');
     if (!traced) continue;
-    if (isDirect?.(value, traced))
+    if (html?.isDirect(value, traced))
       return reportTraced(context, value, ruleId, message.replace('<source>', traced.label), traced);
     if (allowContextual) contextual ??= { value, traced };
   }
@@ -120,11 +121,13 @@ function checkCall(call: CallExpression, context: SecurityRuleContext) {
   if (response?.noBody || response?.type === 'non-html' || (method === 'end' && response?.type !== 'html')) return;
   if (!response && !responseNames.has(chainRootName(call.expression) ?? '')) return;
   const htmlResponse = response?.type === 'html' ? response.parameter : undefined;
-  const isDirect = htmlResponse
-    ? (value: Expression, traced: Trace) =>
-        traced.hops === 0 && directRequestValue(value, htmlResponse, context.checker)
+  const html = htmlResponse
+    ? {
+        isDirect: (value: Expression, traced: Trace) =>
+          traced.hops === 0 && directRequestValue(value, htmlResponse, context.checker),
+      }
     : undefined;
-  checkBody(body, context, isDirect, method === 'send');
+  checkBody(body, context, html, method === 'send');
 }
 
 // `ctx.body = '<p>' + ctx.query.name`
