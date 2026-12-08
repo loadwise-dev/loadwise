@@ -96,7 +96,20 @@ test('allows a fixed statement that closes only with MySQL no-backslash escapes'
       query("SELECT GET_LOCK('report" + String.fromCharCode(92) + "', 10)"),
       query("SELECT GET_LOCK('report" + String.fromCharCode(92) + "', 10); SELECT 1"),
       query("SELECT GET_LOCK('report" + String.fromCharCode(92) + "'s archive', 10)"),
+      query("SELECT 'label" + String.fromCharCode(92) + "', GET_LOCK('x" + String.fromCharCode(92) + "', 10)"),
     ),
-    [1, 3],
+    [1, 3, 4],
+  );
+});
+
+test('recognizes quoted ON and OFF session autocommit values', () => {
+  assert.deepEqual(
+    sessionLines(
+      'pool.query("SET SESSION autocommit = \'OFF\'");',
+      'pool.query("SET @@local.autocommit := \'on\'");',
+      'pool.query("SET autocommit = \'0\'");',
+      'pool.query("SET GLOBAL autocommit = \'off\'");',
+    ),
+    [1, 2],
   );
 });

@@ -13,7 +13,7 @@ related: [pg-transaction-on-pool, pg-advisory-lock-session]
 
 A single fixed statement sent through `pool.query()` or `pool.execute()` on a mysql2 pool (callback or promise API) or a `mysql` pool when the statement belongs to one connection's session:
 
-- transaction control: `BEGIN`, `START TRANSACTION`, `COMMIT`, `ROLLBACK` and session `SET autocommit` assignments with either `=` or `:=`;
+- transaction control: `BEGIN`, `START TRANSACTION`, `COMMIT`, `ROLLBACK` and session `SET autocommit` assignments with either `=` or `:=`, including the string values `'ON'` and `'OFF'`;
 - a named lock: `SELECT GET_LOCK(...)`;
 - a table lock: `LOCK TABLES`.
 

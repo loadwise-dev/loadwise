@@ -53,7 +53,9 @@ function singleStatement(text: string, backslashEscapes: boolean): string | type
     if (character === "'" || character === '"' || character === '\x60') {
       const end = quotedEnd(text, index, backslashEscapes);
       if (end === undefined) return unterminatedQuote;
-      code += '?';
+      const quoted = text.slice(index + 1, end - 1);
+      // MySQL accepts the string enum values OFF and ON for this boolean system variable.
+      code += character === "'" && /^(?:off|on)$/i.test(quoted) ? quoted : '?';
       index = end;
       continue;
     }
