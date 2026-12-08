@@ -24,8 +24,14 @@ function workspaceCli(directory: string): string {
   if (isLoadwiseCheckout(directory)) return './dist/bin/loadwise.js';
   let portable = true;
   for (let folder = directory; ; folder = path.dirname(folder)) {
-    const installed = path.join(folder, 'node_modules/loadwise/dist/bin/loadwise.js');
-    if (fs.statSync(installed, { throwIfNoEntry: false })?.isFile()) {
+    const distribution = path.join(folder, 'node_modules/loadwise/dist');
+    const installed = path.join(distribution, 'bin/loadwise.js');
+    // Older installed packages can launch the CLI but cannot produce the built-in matcher format.
+    const editorFormat = path.join(distribution, 'lib/shared/formats/editor.js');
+    if (
+      fs.statSync(installed, { throwIfNoEntry: false })?.isFile() &&
+      fs.statSync(editorFormat, { throwIfNoEntry: false })?.isFile()
+    ) {
       if (!portable) return installed;
       const relative = path.relative(directory, installed).split(path.sep).join('/');
       return relative.startsWith('../') ? relative : './' + relative;

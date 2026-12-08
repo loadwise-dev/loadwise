@@ -49,9 +49,17 @@ test('extension-free setup uses the running CLI when there is no workspace insta
   assert.equal(fs.readFileSync(file, 'utf8'), source);
 });
 
+test('setup falls back to the running CLI when an installed version lacks editor format', (context) => {
+  const directory = tempProject(context, { 'node_modules/loadwise/dist/bin/loadwise.js': '' });
+  const file = setupWorkspaceTask(directory);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0].args[0], cli);
+});
+
 test('configured task uses a portable relative path to a hoisted CLI', (context) => {
   const root = tempProject(context, {
     'node_modules/loadwise/dist/bin/loadwise.js': 'console.log("hoisted CLI")',
+    'node_modules/loadwise/dist/lib/shared/formats/editor.js': '',
+    'packages/project/node_modules/loadwise/dist/bin/loadwise.js': 'console.log("older local CLI")',
     'packages/project/package.json': '{}',
   });
   const directory = path.join(root, 'packages', 'project');
@@ -105,8 +113,10 @@ test('a generated task lets each editor folder allocate its own matcher owner', 
 test('setup repairs a moved generated CLI without rewriting the other task text', (context) => {
   const home = tempProject(context, {
     'node_modules/loadwise/dist/bin/loadwise.js': '',
+    'node_modules/loadwise/dist/lib/shared/formats/editor.js': '',
     'packages/example/package.json': '{}',
     'packages/example/node_modules/loadwise/dist/bin/loadwise.js': '',
+    'packages/example/node_modules/loadwise/dist/lib/shared/formats/editor.js': '',
     'packages/example/.vscode/tasks.json': '{ "tasks": [{"label":"Build"}] }',
   });
   const directory = path.join(home, 'packages', 'example');
@@ -134,6 +144,7 @@ test('setup repairs a moved generated CLI without rewriting the other task text'
 test('a hoisted CLI outside the repository uses a machine-specific path', (context) => {
   const root = tempProject(context, {
     'node_modules/loadwise/dist/bin/loadwise.js': 'console.log("outside checkout")',
+    'node_modules/loadwise/dist/lib/shared/formats/editor.js': '',
     'checkout/.git/config': '',
     'checkout/packages/project/package.json': '{}',
   });
