@@ -102,6 +102,13 @@ test('a TypeORM Mongo field with a non-option value stays in the filter', () => 
   assert.deepEqual(filters("{ where: { label: 'archive' }, ...{ where: { label: 'active' } }, take: 5 }"), [
     "{ label: 'active' }",
   ]);
+  assert.deepEqual(filters("{ order: {} as { id: 'ASC' } & { createdAt: 'DESC' } }"), []);
+  assert.deepEqual(filters("{ order: {} as string & { __brand: 'x' } }"), [
+    "{ order: {} as string & { __brand: 'x' } }",
+  ]);
+  assert.deepEqual(filters("{ order: {} as (() => void) & { id: 'ASC' } }"), [
+    "{ order: {} as (() => void) & { id: 'ASC' } }",
+  ]);
 });
 
 test('MikroORM write inspection distinguishes stored wrapper aliases from a forked manager', () => {

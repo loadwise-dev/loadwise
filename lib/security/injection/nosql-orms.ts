@@ -110,6 +110,14 @@ function optionKey(property: ObjectLiteralElementLike): string | undefined {
 
 function matchesOptionShape(type: TypeAdapter, flags: number): boolean {
   if (type.isUnion()) return !!type.types?.every((part) => matchesOptionShape(part, flags));
+  if (type.flags & ts.TypeFlags.Intersection) {
+    if (type.getCallSignatures().length > 0) return false;
+    return (
+      !!(flags & typeormObjectOption) &&
+      !!type.types?.length &&
+      type.types.every((part) => matchesOptionShape(part, typeormObjectOption))
+    );
+  }
   if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return !!(flags & typeormObjectOption);
   if (type.flags & ts.TypeFlags.Object && type.getCallSignatures().length > 0) return false;
   return !!(type.flags & flags);
