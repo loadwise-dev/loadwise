@@ -299,3 +299,58 @@ test('Vue template literal bindings look past empty literal expressions', () => 
     [{ line: 2, contextual: true }],
   );
 });
+
+test('conditional literal prefixes preserve only open URL branches', () => {
+  assert.deepEqual(
+    reported('Links.vue', [
+      '<template>',
+      "  <a :href=\"`${shown ? '' : '/'}${profile.website}`\">Profile</a>",
+      "  <a :href=\"`${shown ? '/' : '#'}${profile.website}`\">Profile</a>",
+      "  <a :href=\"`${shown ? '' : '/'}/${profile.website}`\">Profile</a>",
+      "  <a :href=\"`${shown ? (dense ? '' : '/') : '#'}${profile.website}`\">Profile</a>",
+      '</template>',
+    ]),
+    [
+      { line: 2, contextual: true },
+      { line: 5, contextual: true },
+    ],
+  );
+  assert.deepEqual(
+    reported('Links.svelte', [
+      "<a href=\"{shown ? '' : '/'}{profile.website}\">Profile</a>",
+      "<a href=\"{shown ? '/' : '#'}{profile.website}\">Profile</a>",
+      "<a href=\"{shown ? '' : '/'}/{profile.website}\">Profile</a>",
+    ]),
+    [{ line: 1, contextual: true }],
+  );
+});
+
+test('unclosed Svelte attributes record incomplete URL binding coverage', (context) => {
+  const root = tempProject(context, {
+    'Unclosed.svelte': '<a href={profile.website}>Website</a>\n<a href={profile.website',
+    'UnclosedShorthand.svelte': '<a {href',
+  });
+  const result = scanProjectFiles([root]);
+  assert.deepEqual(
+    result.findings.map(({ ruleId, line }) => [ruleId, line]),
+    [['template-javascript-url', 1]],
+  );
+  assert.deepEqual(result.skippedFiles?.map(({ file }) => path.basename(file)).sort(), [
+    'Unclosed.svelte',
+    'UnclosedShorthand.svelte',
+  ]);
+  for (const skipped of result.skippedFiles ?? [])
+    assert.match(skipped.reason, /unclosed Svelte attribute expression/i);
+});
+
+test('Svelte interpolation braces recognize regex literals at expression and statement starts', () => {
+  assert.deepEqual(
+    reported('Links.svelte', [
+      '<a href={shown ? /[}]/.test(label) ? preferred : fallback : fallback}>Profile</a>',
+      '<a href={(() => { if (shown) /[}]/.test(label); return profile.website; })()}>Profile</a>',
+      '<a href={(() => { if (shown) inspect(label); else /[}]/.test(label); return profile.website; })()}>Profile</a>',
+      '<a href={mapper.if(count) / divisor / scale > 1 ? preferred : fallback}>Profile</a>',
+    ]),
+    [1, 2, 3, 4].map((line) => ({ line, contextual: true })),
+  );
+});

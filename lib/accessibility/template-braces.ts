@@ -11,6 +11,7 @@ const regexPrefixes = new Set([
   ts.SyntaxKind.TemplateMiddle,
   ts.SyntaxKind.ReturnKeyword,
   ts.SyntaxKind.IfKeyword,
+  ts.SyntaxKind.ElseKeyword,
   ts.SyntaxKind.ThrowKeyword,
   ts.SyntaxKind.CaseKeyword,
   ts.SyntaxKind.TypeOfKeyword,
@@ -20,6 +21,13 @@ const regexPrefixes = new Set([
   ts.SyntaxKind.YieldKeyword,
   ts.SyntaxKind.InKeyword,
   ts.SyntaxKind.InstanceOfKeyword,
+]);
+
+const statementHeaders = new Set([
+  ts.SyntaxKind.IfKeyword,
+  ts.SyntaxKind.ForKeyword,
+  ts.SyntaxKind.WhileKeyword,
+  ts.SyntaxKind.WithKeyword,
 ]);
 
 function expectsOperand(token: ts.SyntaxKind, previous: ts.SyntaxKind): boolean {
@@ -68,9 +76,11 @@ function svelteBraceEnd(text: string, open: number, end = text.length, consumeWo
     end - from,
   );
   const templateDepths: number[] = [];
+  const statementParentheses: boolean[] = [];
   let depth = 1;
   let previous = ts.SyntaxKind.Unknown;
   let canReadRegex = true;
+  let startsStatementHeader = false;
   let cursor = open;
   for (
     let token = scanToken(scanner, canReadRegex);
@@ -92,7 +102,12 @@ function svelteBraceEnd(text: string, open: number, end = text.length, consumeWo
     consumeWork?.(after - cursor);
     cursor = after;
     if (depth === 0) return scanner.getTokenStart();
-    canReadRegex = expectsOperand(token, previous) || isDirectiveToken(text, from, scanner, previous);
+    if (token === ts.SyntaxKind.OpenParenToken) statementParentheses.push(startsStatementHeader);
+    const closesHeader = token === ts.SyntaxKind.CloseParenToken && statementParentheses.pop();
+    startsStatementHeader =
+      statementHeaders.has(token) && previous !== ts.SyntaxKind.DotToken && previous !== ts.SyntaxKind.QuestionDotToken;
+    canReadRegex =
+      Boolean(closesHeader) || expectsOperand(token, previous) || isDirectiveToken(text, from, scanner, previous);
     previous = token;
   }
   consumeWork?.(end - cursor);
