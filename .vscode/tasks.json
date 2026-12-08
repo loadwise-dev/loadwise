@@ -39,7 +39,10 @@
           "file": 6
         },
         "background": {
-          "beginsPattern": "^Loadwise scan started$",
+          "beginsPattern": {
+            "regexp": "^(?:Loadwise scan started|Loadwise watch ready (.+))$",
+            "file": 1
+          },
           "endsPattern": "^Loadwise scan finished$"
         }
       }

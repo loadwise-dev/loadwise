@@ -44,6 +44,42 @@ test('editor format preserves separator paths and surfaces filenames the task te
   assert.match(rendered[1], /cannot link.*part\\tsecond\.html.*img-missing-alt/i);
 });
 
+test('first incomplete editor scan releases task readiness without publishing a snapshot', async (context) => {
+  const root = tempProject(context, {});
+  const worker = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+  const launch = context.mock.method(childProcess, 'spawn', () => worker);
+  const output: string[] = [];
+  const write = process.stdout.write;
+  context.mock.method(process.stdout, 'write', (chunk: unknown, ...args: unknown[]) => {
+    if (typeof chunk !== 'string' || !chunk.startsWith('Loadwise'))
+      return Reflect.apply(write, process.stdout, [chunk, ...args]);
+    output.push(chunk);
+    return true;
+  });
+  context.mock.method(console, 'error', () => {});
+  syncBuiltinESMExports();
+  const existing = new Set(process.rawListeners('SIGTERM'));
+  try {
+    const stopped = watchCheck({ args: [], directory: root, format: 'editor', dependencyFiles: [] });
+    const close = process.rawListeners('SIGTERM').find((listener) => !existing.has(listener));
+    assert.ok(close);
+    try {
+      worker.emit('close', 2, null);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const lines = output.flatMap((snapshot) => snapshot.trimEnd().split('\n'));
+      assert.equal(lines.length, 2);
+      assert.match(lines[0], /^Loadwise watch ready /);
+      assert.equal(lines[1], editorScanEnd);
+    } finally {
+      close.call(process, 'SIGTERM');
+      assert.equal(await stopped, 2);
+    }
+  } finally {
+    launch.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 test(
   'editor watch publishes a matchable finding and an empty snapshot after a saved fix',
   { timeout: 3 * scanBudgetMs },

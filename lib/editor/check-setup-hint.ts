@@ -1,24 +1,19 @@
-import { isPrivateDirectory, signalDirectory } from '../shared/agent/notify-editor.js';
+import { isEditorListening } from '../shared/agent/notify-editor.js';
 import { editorFromTerminal, isProduct } from './editor-launcher.js';
-import { hasWorkspaceTask } from './workspace-task.js';
-
-function hasEditorSession(directory: string): boolean {
-  try {
-    return isPrivateDirectory(signalDirectory(directory)) === true;
-  } catch {
-    return false;
-  }
-}
+import { workspaceTaskDirectory } from './workspace-task.js';
 
 export function editorSetupHint(
   directory: string,
   env: NodeJS.ProcessEnv = process.env,
   terminalDirectory = process.cwd(),
 ): string | undefined {
-  if (hasEditorSession(directory) || (directory !== terminalDirectory && hasEditorSession(terminalDirectory))) return;
+  if (isEditorListening(directory) || (directory !== terminalDirectory && isEditorListening(terminalDirectory))) return;
   const editor = editorFromTerminal(env);
   if (editor && isProduct(editor)) {
-    if (hasWorkspaceTask(directory)) return;
+    const configured = workspaceTaskDirectory(directory);
+    if (configured === directory || configured === terminalDirectory) return;
+    if (configured)
+      return 'A parent folder has a Loadwise task. If this folder is open on its own, run npx loadwise editor setup --no-extension';
     return 'Show findings in Problems with no extension: npx loadwise editor setup --no-extension';
   }
   if (editor === 'nvim' || editor === 'helix' || editor === 'emacs')

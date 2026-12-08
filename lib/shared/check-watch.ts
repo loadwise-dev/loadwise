@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { watchCheckInputs } from './check-watch-inputs.js';
 import { stopWatchWorker, verifyClosedWatchWorker } from './check-watch-process.js';
 import { cliEntryPath } from './package-root.js';
 import { terminalSafe } from './system/terminal-safe.js';
 import { nextEnvAncestorDependencies } from './analysis/next-env-config.js';
-import { editorScanEnd, editorScanStart } from './formats/editor.js';
+import { editorScanEnd, editorScanReady, editorScanStart } from './formats/editor.js';
 
 interface WatchInput {
   args: readonly string[];
@@ -25,6 +26,7 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
     let worker: ChildProcess | undefined;
     let dirty = false;
     let closing = false;
+    let editorReady = false;
     let exitCode = 2;
     let stopping: Promise<boolean> | undefined;
 
@@ -64,6 +66,12 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
       exitCode = 2;
       if (format === 'json') console.log(JSON.stringify({ watchError: terminalSafe(message) }));
       else console.error(terminalSafe(message));
+      if (format === 'editor' && !editorReady) {
+        editorReady = true;
+        // The readiness marker addresses only this non-source path, leaving last-known diagnostics intact.
+        const placeholder = path.join(path.parse(directory).root, '.loadwise-watch-ready');
+        process.stdout.write(`${editorScanReady} ${terminalSafe(placeholder)}\n${editorScanEnd}\n`);
+      }
     }
 
     function scan(): void {
@@ -108,7 +116,10 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
           else if (format === 'editor') {
             // Publish complete snapshots only. An interrupted or incomplete scan must not clear previous findings.
             if (exitCode === 2) printWatchError('Loadwise scan did not complete. See the task output for details.');
-            else process.stdout.write(editorScanStart + '\n' + stdout + editorScanEnd + '\n');
+            else {
+              editorReady = true;
+              process.stdout.write(editorScanStart + '\n' + stdout + editorScanEnd + '\n');
+            }
           } else if (format === 'json') {
             try {
               console.log(JSON.stringify(JSON.parse(stdout)));

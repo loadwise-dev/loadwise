@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import * as ts from 'typescript';
 import { hasWorkspaceTask, setupWorkspaceTask } from '../../lib/editor/workspace-task.js';
 import { editorSetupHint } from '../../lib/editor/check-setup-hint.js';
+import { signalDirectory } from '../../lib/shared/agent/notify-editor.js';
 import { tempDirectory, tempProject } from '../shared/temp-project.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
@@ -70,11 +71,34 @@ test('a valid ancestor task covers nested terminals while a task with only the l
   assert.match(editorSetupHint(nested, env, nested) ?? '', /editor setup/);
   fs.writeFileSync(file, '{}');
   setupWorkspaceTask(directory);
-  assert.equal(editorSetupHint(nested, env, nested), undefined);
+  assert.equal(editorSetupHint(nested, env, directory), undefined);
+  assert.match(editorSetupHint(nested, env, nested) ?? '', /if this folder is open on its own/i);
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   config.tasks[0].problemMatcher.pattern.file = 100;
   fs.writeFileSync(file, JSON.stringify(config));
   assert.match(editorSetupHint(nested, env, nested) ?? '', /editor setup/);
+});
+
+test('a hoisted CLI outside the repository uses a machine-specific path', (context) => {
+  const root = tempProject(context, {
+    'node_modules/loadwise/dist/bin/loadwise.js': 'console.log("outside checkout")',
+    'checkout/.git/config': '',
+    'checkout/packages/project/package.json': '{}',
+  });
+  const directory = path.join(root, 'checkout', 'packages', 'project');
+  const file = setupWorkspaceTask(directory);
+  assert.equal(
+    JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0].args[0],
+    path.join(root, 'node_modules', 'loadwise', 'dist', 'bin', 'loadwise.js'),
+  );
+});
+
+test('an empty private signal directory does not hide setup help', (context) => {
+  const directory = tempDirectory(context, 'loadwise-editor-empty-signal-');
+  const signal = signalDirectory(directory);
+  fs.mkdirSync(signal, { mode: 0o700 });
+  context.after(() => fs.rmdirSync(signal));
+  assert.match(editorSetupHint(directory, { TERM_PROGRAM: 'vscode' }, directory) ?? '', /editor setup/);
 });
 
 test('setup inserts the version without rewriting existing comments or task text', (context) => {
@@ -107,6 +131,32 @@ test('setup preserves an edit that arrives as the task file is replaced', (conte
   });
   assert.throws(() => setupWorkspaceTask(directory), /changed during setup/);
   assert.equal(fs.readFileSync(file, 'utf8'), edited);
+});
+
+test('an existing task file remains present through the atomic replacement', (context) => {
+  const original = '{"version":"2.0.0","tasks":[{"label":"Build"}]}';
+  const directory = tempProject(context, { '.vscode/tasks.json': original });
+  const file = path.join(directory, '.vscode', 'tasks.json');
+  const rename = fs.renameSync;
+  const snapshots: boolean[] = [];
+  context.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    rename(from, to);
+    if (from === file || to === file) snapshots.push(fs.existsSync(file));
+  });
+  setupWorkspaceTask(directory);
+  assert.deepEqual(snapshots, [true]);
+});
+
+test('a second setup succeeds after another invocation installs the same task', (context) => {
+  const directory = tempDirectory(context, 'loadwise-task-competing-');
+  const expectedFile = path.join(directory, '.vscode', 'tasks.json');
+  const link = fs.linkSync;
+  context.mock.method(fs, 'linkSync', (from: string, to: string) => {
+    if (to === expectedFile) fs.copyFileSync(from, to);
+    link(from, to);
+  });
+  assert.equal(setupWorkspaceTask(directory), expectedFile);
+  assert.ok(hasWorkspaceTask(directory));
 });
 
 test('extension-free setup preserves existing JSONC tasks and customized tasks', (context) => {

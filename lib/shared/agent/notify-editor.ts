@@ -18,13 +18,27 @@ function isPrivateDirectory(directory: string) {
   return stat?.isDirectory() && (!process.getuid || (stat.uid === process.getuid() && (stat.mode & 0o077) === 0));
 }
 
+function registeredSignals(directory: string): string[] {
+  if (!isPrivateDirectory(directory)) return [];
+  return fs
+    .readdirSync(directory, { withFileTypes: true })
+    .flatMap((entry) =>
+      entry.isFile() && /^watch-[0-9a-f]{32}$/.test(entry.name) ? [path.join(directory, entry.name)] : [],
+    );
+}
+
+function isEditorListening(root: string): boolean {
+  try {
+    return registeredSignals(signalDirectory(root)).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 function requestRefresh(root: string) {
-  const directory = signalDirectory(root);
-  if (!isPrivateDirectory(directory)) return;
-  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-    if (!entry.isFile() || !/^watch-[0-9a-f]{32}$/.test(entry.name)) continue;
+  for (const registration of registeredSignals(signalDirectory(root))) {
     try {
-      fs.unlinkSync(path.join(directory, entry.name));
+      fs.unlinkSync(registration);
     } catch {
       // A second CLI or the closing editor may already have removed the registration.
     }
@@ -47,4 +61,4 @@ function notifyEditor(input: string) {
   }
 }
 
-export { signalDirectory, isPrivateDirectory, notifyEditor };
+export { signalDirectory, isPrivateDirectory, isEditorListening, notifyEditor };

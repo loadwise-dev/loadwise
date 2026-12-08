@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import * as ts from 'typescript';
-import { editorProblemPattern, editorScanEnd, editorScanStart } from '../shared/formats/editor.js';
+import { editorProblemPattern, editorScanBeginPattern, editorScanEnd } from '../shared/formats/editor.js';
 import { cliEntryPath, packageRoot } from '../shared/package-root.js';
-import { renameWithRetry, temporarySibling } from '../shared/system/atomic-write.js';
+import { temporarySibling, writeResolvedFileAtomic } from '../shared/system/atomic-write.js';
 import { errorCode } from '../shared/system/error-code.js';
 import { isRecord } from '../shared/system/is-record.js';
 
@@ -20,12 +20,15 @@ function isLoadwiseCheckout(directory: string): boolean {
 
 function workspaceCli(directory: string): string {
   if (isLoadwiseCheckout(directory)) return './dist/bin/loadwise.js';
+  let portable = true;
   for (let folder = directory; ; folder = path.dirname(folder)) {
     const installed = path.join(folder, 'node_modules/loadwise/dist/bin/loadwise.js');
     if (fs.statSync(installed, { throwIfNoEntry: false })?.isFile()) {
+      if (!portable) return installed;
       const relative = path.relative(directory, installed).split(path.sep).join('/');
       return relative.startsWith('../') ? relative : './' + relative;
     }
+    if (fs.existsSync(path.join(folder, '.git'))) portable = false;
     if (folder === path.dirname(folder)) return cliEntryPath;
   }
 }
@@ -52,7 +55,7 @@ const workspaceTask = (directory: string, owner: string) => ({
     source: 'Loadwise',
     fileLocation: 'absolute',
     pattern: { regexp: editorProblemPattern, line: 1, column: 2, severity: 3, code: 4, message: 5, file: 6 },
-    background: { beginsPattern: '^' + editorScanStart + '$', endsPattern: '^' + editorScanEnd + '$' },
+    background: { beginsPattern: { regexp: editorScanBeginPattern, file: 1 }, endsPattern: '^' + editorScanEnd + '$' },
   },
 });
 
@@ -127,40 +130,53 @@ function readTaskFile(file: string): string | undefined {
   return fs.readFileSync(file, 'utf8');
 }
 
-function writeTaskFile(file: string, before: string | undefined, after: string): void {
+class TaskFileChanged extends Error {
+  constructor(file: string) {
+    super(`${file} changed during setup. Run setup again.`);
+  }
+}
+
+function linkNewTaskFile(file: string, after: string): void {
   const temporary = temporarySibling(file);
-  const previous = temporarySibling(file);
-  const changed = () => new Error(`${file} changed during setup. Run setup again.`);
-  let captured = false;
   try {
     fs.writeFileSync(temporary, after, { flag: 'wx' });
-    if (before !== undefined) {
-      renameWithRetry(file, previous, () => {
-        if (readTaskFile(file) !== before) throw changed();
-      });
-      captured = true;
-      // Read the file actually moved, which may differ from the file read before rename.
-      if (readTaskFile(previous) !== before) throw changed();
-      fs.chmodSync(temporary, fs.statSync(previous).mode & 0o7777);
-    }
-    // A competing save can recreate tasks.json while the old file is held beside it.
     fs.linkSync(temporary, file);
   } catch (error) {
-    if (captured) {
-      try {
-        fs.linkSync(previous, file);
-      } catch {
-        captured = false;
-        throw new Error(`${file} changed during setup. The captured version is preserved at ${previous}.`, {
-          cause: error,
-        });
-      }
-    }
-    if (errorCode(error) === 'EEXIST') throw changed();
+    if (errorCode(error) === 'EEXIST') throw new TaskFileChanged(file);
     throw error;
   } finally {
     fs.rmSync(temporary, { force: true });
-    if (captured) fs.rmSync(previous, { force: true });
+  }
+}
+
+function replaceTaskFile(file: string, before: string, after: string): void {
+  const previous = temporarySibling(file);
+  let preservePrevious = false;
+  try {
+    writeResolvedFileAtomic(file, after, () => {
+      if (!fs.existsSync(previous)) {
+        if (readTaskFile(file) !== before) throw new TaskFileChanged(file);
+        fs.linkSync(file, previous);
+      }
+      const captured = fs.lstatSync(previous, { bigint: true });
+      const current = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+      if (current?.ino !== captured.ino || current.dev !== captured.dev || fs.readFileSync(previous, 'utf8') !== before)
+        throw new TaskFileChanged(file);
+    });
+    // The original file stays linked without holding a Windows handle open across the rename.
+    const replaced = fs.readFileSync(previous, 'utf8');
+    if (replaced === before) return;
+    try {
+      writeResolvedFileAtomic(file, replaced, () => {
+        if (readTaskFile(file) !== after) throw new TaskFileChanged(file);
+      });
+    } catch (error) {
+      preservePrevious = true;
+      throw new Error(`A competing task edit is preserved at ${previous}.`, { cause: error });
+    }
+    throw new TaskFileChanged(file);
+  } finally {
+    if (!preservePrevious) fs.rmSync(previous, { force: true });
   }
 }
 
@@ -171,12 +187,17 @@ export function setupWorkspaceTask(directory: string): string {
   const after = patchTaskFile(directory, file, before ?? '');
   if (after !== before) {
     fs.mkdirSync(folder, { recursive: true });
-    writeTaskFile(file, before, after);
+    try {
+      if (before === undefined) linkNewTaskFile(file, after);
+      else replaceTaskFile(file, before, after);
+    } catch (error) {
+      if (!(error instanceof TaskFileChanged) || !hasWorkspaceTask(directory)) throw error;
+    }
   }
   return file;
 }
 
-function hasTaskFile(directory: string): boolean {
+export function hasWorkspaceTask(directory: string): boolean {
   const file = path.join(directory, '.vscode', 'tasks.json');
   try {
     const { config, error } = ts.parseConfigFileTextToJson(file, fs.readFileSync(file, 'utf8'));
@@ -191,9 +212,9 @@ function hasTaskFile(directory: string): boolean {
   }
 }
 
-export function hasWorkspaceTask(directory: string): boolean {
+export function workspaceTaskDirectory(directory: string): string | undefined {
   for (let folder = directory; ; folder = path.dirname(folder)) {
-    if (hasTaskFile(folder)) return true;
-    if (folder === path.dirname(folder) || fs.existsSync(path.join(folder, '.git'))) return false;
+    if (hasWorkspaceTask(folder)) return folder;
+    if (folder === path.dirname(folder) || fs.existsSync(path.join(folder, '.git'))) return;
   }
 }

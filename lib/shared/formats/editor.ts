@@ -6,6 +6,9 @@ import type { ReportEntry } from '../types/report-formats.js';
 // The task matcher consumes these exact markers, even when the snapshot has no findings.
 const editorScanStart = 'Loadwise scan started';
 const editorScanEnd = 'Loadwise scan finished';
+const editorScanReady = 'Loadwise watch ready';
+// Initial readiness after a failed scan uses a non-source resource, so it does not clear diagnostics.
+const editorScanBeginPattern = `^(?:${editorScanStart}|${editorScanReady} (.+))$`;
 const separator = ' | ';
 // Capture the path last so spaces and separators in it cannot shift the diagnostic fields.
 const editorProblemPattern = String.raw`^loadwise \| (\d+) \| (\d+) \| (error|warning|info) \| (.+?) \| (.*?) \| ([\s\S]+)$`;
@@ -44,4 +47,4 @@ function formatEditor(entries: readonly ReportEntry[]): string {
     .join('\n');
 }
 
-export { editorProblemPattern, editorScanEnd, editorScanStart, formatEditor };
+export { editorProblemPattern, editorScanBeginPattern, editorScanEnd, editorScanReady, editorScanStart, formatEditor };
