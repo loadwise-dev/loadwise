@@ -3,6 +3,7 @@
 // package its chain starts at, through imports, require() calls, const initialisers or installed
 // types.
 import { ts } from '../../performance/engine/compiler.js';
+import { tokenizeRange } from '../../performance/sql/mysql-tokens.js';
 import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
 import { initializerOf } from '../injection/shared.js';
 import { sqlAndValues, boundList, listBindings } from '../injection/mysql-object-placeholder.js';
@@ -15,6 +16,7 @@ import type {
   TemplateSpan,
 } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
+import type { MysqlToken } from '../../performance/types/mysql-statements.js';
 
 type Family = 'drizzle' | 'knex' | 'kysely' | 'mikro-orm' | 'objection' | 'mongodb' | 'mysql' | 'postgres';
 
@@ -76,10 +78,8 @@ const dataMethods = new Set([
   'assign',
   'query',
 ]);
-// mysql and mysql2 expand an object bound to `SET ?` (or `ON DUPLICATE KEY UPDATE ?`) into
-// `col = value` pairs for every key it holds. A comment may sit between the keyword and the `?`.
-const mysqlObjectPlaceholder =
-  /\b(?:set|on\s+duplicate\s+key\s+update)(?:\s|\/\*[\s\S]*?\*\/|(?:--|#)[^\n]*)+\?(?!\?)/gi;
+const mysqlPlaceholderPattern = /\?\??/g;
+const mysqlUpsertKeywords = ['ON', 'DUPLICATE', 'KEY', 'UPDATE'];
 // postgres.js `sql(object)` right after these becomes the column list and values of every key.
 // The table may carry an alias (`update users u set`, `insert into users as u`).
 const postgresWriteContext =
@@ -216,13 +216,31 @@ function mongodbData(call: CallExpression, method: string, context: SecurityRule
   return update ? updateDocumentData(update) : dataAt(call, 1);
 }
 
-// The value positions of the `?` placeholders that bind an object as `col = value` pairs. The driver
-// takes one value for each `?` or `??` (identifier) placeholder.
+function followsMysqlObjectClause(token: MysqlToken, index: number, tokens: MysqlToken[]): boolean {
+  if (token.type !== 'punct' || token.value !== '?') return false;
+  const previous = tokens[index - 1];
+  if (previous?.type !== 'word' || previous.end === token.start) return false;
+  if (previous.upper === 'SET') return true;
+  const clauseStart = index - mysqlUpsertKeywords.length;
+  return (
+    clauseStart >= 0 &&
+    mysqlUpsertKeywords.every((word, offset) => {
+      const keyword = tokens[clauseStart + offset];
+      return keyword.type === 'word' && keyword.upper === word;
+    })
+  );
+}
+
+// SQL tokens identify actual clauses. The driver also counts placeholders in quoted strings and
+// comments when it formats query bindings, so compute binding positions from the original text.
 function objectPlaceholderPositions(text: string): number[] {
+  const tokens = tokenizeRange(text, 0, text.length);
+  const objectOffsets = new Set(tokens.filter(followsMysqlObjectClause).map((token) => token.start));
   const positions: number[] = [];
-  for (const match of text.matchAll(mysqlObjectPlaceholder)) {
-    const before = text.slice(0, (match.index ?? 0) + match[0].length - 1);
-    positions.push((before.match(/\?\??/g) ?? []).length);
+  let position = 0;
+  for (const match of text.matchAll(mysqlPlaceholderPattern)) {
+    if (match[0] === '?' && objectOffsets.has(match.index)) positions.push(position);
+    position += 1;
   }
   return positions;
 }
@@ -236,7 +254,7 @@ function mysqlData(call: CallExpression, method: string, context: SecurityRuleCo
   const positions = objectPlaceholderPositions(sql);
   const list = boundList(values, context);
   if (!list) return positions.includes(0) ? [values] : [];
-  const bound = listBindings(list, (sql.match(/\?\??/g) ?? []).length);
+  const bound = listBindings(list, (sql.match(mysqlPlaceholderPattern) ?? []).length);
   return positions.map((position) => bound[position]).filter((element): element is Expression => element !== undefined);
 }
 

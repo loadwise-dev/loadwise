@@ -120,12 +120,17 @@ const cases: ShapeCase[] = [
       "await pool.query('UPDATE ?? SET ? WHERE id = ?', [...['users'], req.body, 1]);",
       "await pool.query('UPDATE users SET /* columns */ ? WHERE id = ?', [req.body, 1]);",
       "await pool.query('INSERT INTO users SET -- columns\\n ?', [req.body]);",
+      "await pool.query('UPDATE ?? SET /* diagnostic ? */ ? WHERE id = ?', ['users', 'label', req.body, 1]);",
+      "await pool.query('INSERT INTO users (id) VALUES (?) ON DUPLICATE KEY UPDATE /* columns */ ?', [1, req.body]);",
     ],
     clean: [
       "await pool.query({ sql: 'INSERT INTO users SET ?', values: [{ name: req.body.name }] });",
       'await pool.query(insertUser, [schema.parse(req.body)]);',
       "await pool.query('UPDATE users SET ? WHERE id = ?', [...[{ name: req.body.name }], req.body]);",
       "await pool.query('UPDATE users SET /* columns */ ? WHERE id = ?', [{ name: req.body.name }, req.body]);",
+      'await pool.query("SELECT \'SET ?\', ?", [req.body, 1]);',
+      "await pool.query('SELECT 1 /* SET ? */, ?', [req.body, 1]);",
+      "await pool.query('INSERT INTO users SET ??', [req.body]);",
     ],
   },
   {
