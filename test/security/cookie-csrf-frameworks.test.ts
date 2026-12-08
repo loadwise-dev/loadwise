@@ -143,3 +143,12 @@ test('Koa del() and a Hono basePath() app are recognized; an uncalled nested hel
   ].join('\n');
   assert.deepEqual(reportedLines(hono), [[3, false]]);
 });
+
+test('NestJS: writing or deleting a request cookie is not a credential read', () => {
+  const source = [
+    ...nestController,
+    "  @Post() clear(@Req() req: any) { delete req.cookies.refresh_token; req.cookies['session'] = ''; return 'ok'; }",
+    '}',
+  ].join('\n');
+  assert.deepEqual(reportedLines(source, nestMain), []);
+});

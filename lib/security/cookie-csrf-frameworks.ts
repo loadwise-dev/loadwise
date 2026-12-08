@@ -215,6 +215,7 @@ function nestParameterReadsCredential(parameter: ParameterDeclaration, body: Nod
   return readsBody(body, (node) => {
     if (readsIdentity(node, (expression) => storeOf(expression) === 'session')) return true;
     if (!ts.isPropertyAccessExpression(node) && !ts.isElementAccessExpression(node)) return false;
+    if (isWritten(node)) return false;
     const store = storeOf(node.expression);
     return (
       (store === 'cookies' || store === 'signedCookies') && credentialCookiePattern.test(staticMemberName(node) ?? '')
