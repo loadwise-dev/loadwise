@@ -281,6 +281,7 @@
                   "rules/reliability/nan-comparison",
                   "rules/reliability/next-server-env-in-client",
                   "rules/reliability/numeric-array-default-sort",
+                  "rules/reliability/orm-unfiltered-write",
                   "rules/reliability/parse-failure-resets-file",
                   "rules/reliability/payment-missing-idempotency-key",
                   "rules/reliability/pg-advisory-lock-session",
@@ -1654,6 +1655,10 @@
     {
       "source": "/rules/orm-query-in-loop",
       "destination": "/rules/performance/orm-query-in-loop"
+    },
+    {
+      "source": "/rules/orm-unfiltered-write",
+      "destination": "/rules/reliability/orm-unfiltered-write"
     },
     {
       "source": "/rules/package-script-remote-code",
