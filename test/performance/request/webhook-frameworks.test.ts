@@ -467,3 +467,72 @@ class Lookalike {}`,
     [11],
   );
 });
+
+test('Express mounted webhooks follow assigned registrations, path arrays and property callbacks', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string | string[], ...handlers: unknown[]): this;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'main.ts': `import express, { Router } from 'express';
+import { Payment } from './models';
+const app = express();
+const assignedRouter = Router(), arrayRouter = Router(), objectRouter = Router();
+const assigned = assignedRouter.post('/stripe', async () => { await Payment.create({}); });
+arrayRouter.post(['/paddle'], async () => { await Payment.create({}); });
+const actions = { async receive() { await Payment.create({}); } };
+objectRouter.post('/stripe', actions.receive);
+app.use('/webhooks', assignedRouter);
+app.use('/webhooks', arrayRouter);
+app.use('/webhooks', objectRouter);`,
+  };
+  assert.deepEqual(webhookLines('main.ts', files), [9, 10, 11]);
+});
+
+test('Express mounted webhooks follow default-exported and array-mounted routers', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'incoming.ts': `import { Router } from 'express';
+import { Payment } from './models';
+const incoming = Router();
+incoming.post('/stripe', async () => { await Payment.create({}); });
+export default incoming;`,
+    'main.ts': `import express, { Router } from 'express';
+import incoming from './incoming';
+import { Payment } from './models';
+const app = express();
+const router = Router();
+router.post('/paddle', async () => { await Payment.create({}); });
+app.use('/webhooks', incoming);
+app.use('/webhooks', [() => {}, [router]]);`,
+  };
+  assert.deepEqual(webhookLines('main.ts', files), [7, 8]);
+});
+
+test('Nest mounted controllers follow shorthand array bindings', () => {
+  const files = {
+    'node_modules/@nestjs/core/index.d.ts':
+      'export declare class RouterModule { static register(routes: unknown[]): unknown; }',
+    'main.ts': `import { Controller, Module, Post } from '@nestjs/common';
+import { RouterModule } from '@nestjs/core';
+import { Payment } from './models';
+@Controller('billing')
+class Billing {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+}
+const controllers = [Billing];
+@Module({ controllers })
+class BillingModule {}
+@Module({ imports: [RouterModule.register([{ path: 'webhooks', module: BillingModule }])] })
+class Root {}`,
+  };
+  assert.deepEqual(webhookLines('main.ts', files), [12]);
+});

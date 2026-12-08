@@ -2,7 +2,7 @@ import { ts } from '../engine/compiler.js';
 import { isFunctionWithBody } from '../analysis/call-syntax.js';
 import { controllerAction, mountedNestWebhooks, reportWebhookInsert } from './webhook-frameworks.js';
 import { declaredInPackage, initializerOf, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
-import { effectiveProperty, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, effectiveProperty, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../../security/bindings.js';
 import type {
   ArrayLiteralExpression,
@@ -106,6 +106,24 @@ function expressRouter(expression: Expression, checker: CheckerAdapter): CallExp
     return initializer;
 }
 
+function* literalItems(expressions: readonly Expression[]): IterableIterator<Expression> {
+  const pending = expressions.toReversed();
+  for (let element = pending.pop(); element; element = pending.pop()) {
+    const value = ts.skipOuterExpressions(element);
+    if (ts.isArrayLiteralExpression(value)) {
+      for (const item of value.elements.toReversed()) pending.push(item);
+    } else if (!ts.isSpreadElement(value)) {
+      yield value;
+    }
+  }
+}
+
+function statementInitializers(statement: Node): readonly Expression[] {
+  if (ts.isExpressionStatement(statement)) return [statement.expression];
+  if (!ts.isVariableStatement(statement)) return [];
+  return statement.declarationList.declarations.flatMap(({ initializer }) => (initializer ? [initializer] : []));
+}
+
 interface MountedRoute {
   call: CallExpression;
   path: string;
@@ -119,17 +137,20 @@ function expressRoutes(source: SourceFile, checker: CheckerAdapter): Map<CallExp
   const cached = byChecker.get(checker);
   if (cached) return cached;
   const routes = new Map<CallExpression, MountedRoute[]>();
-  for (const statement of source.statements) {
-    if (!ts.isExpressionStatement(statement)) continue;
-    const registration = memberCall(statement.expression);
+  for (const initializer of source.statements.flatMap(statementInitializers)) {
+    const registration = memberCall(ts.skipOuterExpressions(initializer));
     if (!registration || registration.callee.name.text !== 'post') continue;
     if (!declaredInPackage(registration.callee, checker, expressPackages)) continue;
-    const path = stringValue(registration.call.arguments[0]);
+    const pathArgument = registration.call.arguments[0];
+    if (!pathArgument) continue;
     const router = expressRouter(registration.callee.expression, checker);
-    if (path === undefined || !router) continue;
-    const previous = routes.get(router) ?? [];
-    previous.push({ call: registration.call, path });
-    routes.set(router, previous);
+    if (!router) continue;
+    const mounted = routes.get(router) ?? [];
+    for (const pathArgumentPart of literalItems([pathArgument])) {
+      const path = stringValue(pathArgumentPart);
+      if (path !== undefined) mounted.push({ call: registration.call, path });
+    }
+    routes.set(router, mounted);
   }
   byChecker.set(checker, routes);
   return routes;
@@ -148,8 +169,7 @@ function expressMountedRoutes(call: CallExpression, checker: CheckerAdapter): Mo
   )
     return [];
   const routes: MountedRoute[] = [];
-  for (const argument of call.arguments.slice(1)) {
-    if (ts.isSpreadElement(argument)) continue;
+  for (const argument of literalItems(call.arguments.slice(1))) {
     const router = expressRouter(argument, checker);
     if (!router) continue;
     for (const route of expressRoutes(router.getSourceFile(), checker).get(router) ?? []) {
@@ -185,7 +205,8 @@ function nestModuleControllers(module: Expression, checker: CheckerAdapter): Cla
   for (const modifier of declaration.modifiers ?? []) {
     if (!ts.isDecorator(modifier)) continue;
     const metadata = nestModuleMetadata(modifier.expression, checker);
-    const controllers = metadata && literalProperty(metadata, 'controllers');
+    const property = metadata && literalProperty(metadata, 'controllers');
+    const controllers = property && ts.isIdentifier(property) ? constInitializer(property, checker) : property;
     if (!controllers || !ts.isArrayLiteralExpression(controllers)) continue;
     return controllers.elements.flatMap((element) => {
       const controller = !ts.isSpreadElement(element) && initializerOf(element, checker);
@@ -271,25 +292,22 @@ function directWebhook(call: CallExpression, checker: CheckerAdapter): WebhookRe
 }
 
 function expressCallbacks(call: CallExpression, checker: CheckerAdapter): FunctionWithBody[] {
-  const pending = call.arguments.slice(1).reverse();
   const callbacks: FunctionWithBody[] = [];
-  for (let element = pending.pop(); element; element = pending.pop()) {
-    const value = ts.skipOuterExpressions(element);
-    if (ts.isArrayLiteralExpression(value)) {
-      for (const callback of value.elements.toReversed()) pending.push(callback);
-      continue;
-    }
+  for (const value of literalItems(call.arguments.slice(1))) {
     if (isFunctionWithBody(value)) {
       callbacks.push(value);
       continue;
     }
-    if (!ts.isIdentifier(value)) continue;
+    if (!ts.isIdentifier(value) && !ts.isPropertyAccessExpression(value)) continue;
     const handler = referenceDeclaration(value, checker);
     if (isFunctionWithBody(handler)) {
       callbacks.push(handler);
       continue;
     }
-    const initializer = initializerOf(value, checker);
+    const initializer =
+      handler && ts.isPropertyAssignment(handler)
+        ? ts.skipOuterExpressions(handler.initializer)
+        : initializerOf(value, checker);
     if (isFunctionWithBody(initializer)) callbacks.push(initializer);
   }
   return callbacks;
