@@ -14,6 +14,7 @@ import { referencesOf } from '../auth-crypto/shared.js';
 import { declaredTypeImport, importedFrom } from '../bindings.js';
 import { returnedExpressions } from '../taint/summaries.js';
 import { unwrap } from './literals.js';
+import { namedHonoParameterModel } from './reflected-hono-route.js';
 import { checkBody } from './reflected-xss.js';
 import type {
   ArrayLiteralExpression,
@@ -26,7 +27,7 @@ import type {
   Node,
   ReturnStatement,
 } from 'typescript';
-import type { CheckerAdapter, SecurityRuleContext, Trace } from '../../shared/types.js';
+import type { CheckerAdapter, SecurityRuleContext, TaintParameterModel, Trace } from '../../shared/types.js';
 
 type MediaType = 'html' | 'other';
 
@@ -92,17 +93,22 @@ function isEscapingMarkup(node: Expression, checker: CheckerAdapter): boolean {
 }
 
 // A sink that always sends HTML: request data in it needs no literal markup around it.
-function checkHtmlBody(body: Expression | undefined, context: SecurityRuleContext) {
+function checkHtmlBody(
+  body: Expression | undefined,
+  context: SecurityRuleContext,
+  parameterModel?: TaintParameterModel,
+) {
   if (!body) return;
   const value = unwrap(body);
   if (isEscapingMarkup(value, context.checker)) return;
   if (ts.isTaggedTemplateExpression(value)) {
-    checkBody(value.template, context, { markupOptional: true });
+    checkBody(value.template, context, { markupOptional: true, parameterModel });
     return;
   }
   checkBody(value, context, {
     isDirect: (value, traced) => isDirectSource(value, traced, context.checker),
     markupOptional: true,
+    parameterModel,
   });
 }
 
@@ -223,12 +229,12 @@ function checkH3Handler(call: CallExpression, context: SecurityRuleContext) {
 
 function checkCall(call: CallExpression, context: SecurityRuleContext) {
   const callee = unwrap(call.expression);
-  if (
-    ts.isPropertyAccessExpression(callee) &&
-    callee.name.text === 'html' &&
-    isHonoContext(callee.expression, context.checker)
-  ) {
-    checkHtmlBody(call.arguments[0], context);
+  if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'html') {
+    if (isHonoContext(callee.expression, context.checker)) checkHtmlBody(call.arguments[0], context);
+    else {
+      const model = namedHonoParameterModel(callee.expression, context.checker);
+      if (model) checkHtmlBody(call.arguments[0], context, model);
+    }
     return;
   }
   const exported = h3Export(callee, context.checker);
@@ -291,6 +297,12 @@ function nestDecorator(decorator: Decorator, checker: CheckerAdapter) {
 function isPassthrough(options: Expression | undefined, checker: CheckerAdapter): boolean | undefined {
   if (!options) return false;
   const value = unwrap(options);
+  if (ts.isIdentifier(value)) {
+    const declaration = checker.getSymbolAtLocation(value)?.valueDeclaration;
+    if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return;
+    const references = referencesOf(declaration.name, declaration.getSourceFile(), checker);
+    if (references.some((reference) => reference !== value)) return;
+  }
   const literal = ts.isIdentifier(value) ? constInitializer(value, checker) : value;
   if (!literal || !ts.isObjectLiteralExpression(literal)) return;
   const property = effectiveProperty(literal, 'passthrough', { guardSpreadGetters: true });

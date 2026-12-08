@@ -16,7 +16,7 @@ The same markup check covers other frameworks. A direct request field is reporte
 
 h3 helpers are recognized through named and namespace imports, including Nuxt's `#imports`. A single literal content type set on the handler's event before a return in the same block determines the response type. Unrelated headers or conditional content-type writes leave the finding contextual. Repeated Web Response tuple headers with conflicting HTML evidence are also contextual.
 
-A NestJS route with `@Render`, `@Redirect`, `@Sse`, a referenced `@Next()`, or an injected `@Res()` with passthrough disabled is skipped. Readable constant passthrough options allow the return check, and unknown passthrough remains contextual. AdonisJS `response.send(…)` is covered by the generic `send` check. Hono's imported `html` tag is treated as escaping. Other tags passed to `c.html()` receive a contextual check.
+A NestJS route with `@Render`, `@Redirect`, `@Sse`, a referenced `@Next()`, or an injected `@Res()` with passthrough disabled is skipped. Readable constant passthrough options used only by the decorator allow the return check, and unknown passthrough remains contextual. AdonisJS `response.send(…)` is covered by the generic `send` check. Named Hono callbacks count when their bindings are stable, they are declared in the same file, and they are registered directly on a local `const` initialized with the Hono constructor. Hono's imported `html` tag is treated as escaping. Other tags passed to `c.html()` receive a contextual check.
 
 ## Configuration
 

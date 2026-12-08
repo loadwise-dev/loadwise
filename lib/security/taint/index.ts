@@ -71,6 +71,7 @@ import type {
   ProgramAdapter,
   SinkKind,
   TaintApi,
+  TaintParameterModel,
   TaintResult,
   TaintState,
   TaintSummaries,
@@ -290,6 +291,14 @@ function createTaint(program: ProgramAdapter): TaintApi {
     }
     const settled = index === 0 && promiseOfThenCallback(fn);
     if (settled) return withStep(resolve(settled, state), parameter);
+    const model = state.parameterModel;
+    if (model?.declaration === parameter)
+      return {
+        container: model.container,
+        label: parameter.name.getText(),
+        hops: state.hops,
+        steps: [step(parameter)],
+      };
     const found = state.sinkKind === 'archive-path' ? undefined : parameterSource(parameter, checker);
     if (found === null) return;
     if (found?.container)
@@ -547,9 +556,9 @@ function createTaint(program: ProgramAdapter): TaintApi {
     return first(inputs, (node) => resolve(node, state), keepWhole);
   }
 
-  function trace(expression: Expression, sinkKind: SinkKind): Trace | undefined {
+  function trace(expression: Expression, sinkKind: SinkKind, parameterModel?: TaintParameterModel): Trace | undefined {
     if (!sinkKinds.has(sinkKind)) throw new Error('Unknown sink kind: ' + sinkKind);
-    const result = resolve(expression, { sinkKind, hops: 0 });
+    const result = resolve(expression, { sinkKind, hops: 0, parameterModel });
     return isTraced(result) ? publicTrace(result, strip(expression), checker) : undefined;
   }
 

@@ -668,4 +668,4 @@ function parameterSource(parameter: ParameterDeclaration, checker: CheckerAdapte
   return typedSource(parameter, checker) ?? shapeSource(parameter, fn, checker);
 }
 
-export { parameterSource, h3SourceCall };
+export { parameterSource, h3SourceCall, honoContext };

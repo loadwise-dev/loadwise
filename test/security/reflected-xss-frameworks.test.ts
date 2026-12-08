@@ -5,6 +5,8 @@ import { findingsOf } from './exposure-helpers.js';
 import { sourceFileNamed } from './helpers.js';
 import { withProgram } from '../performance/helpers.js';
 import { analyzeFile } from '../../lib/security/analyze.js';
+import { ts } from '../../lib/performance/engine/compiler.js';
+import { createTaint } from '../../lib/security/taint/index.js';
 import type { ProgramAdapter } from '../../lib/shared/types.js';
 import type { LocatedFinding } from '../types/security.js';
 
@@ -294,6 +296,58 @@ test('a typed h3 bare string return is contextual without an explicit content ty
     'export default defineEventHandler((event) => { const label: string = getQuery(event).label; return label; });',
   ].join('\n');
   const found = findingsOf(ruleId, source);
+  assert.equal(found.length, 1);
+  assert.ok(found[0].contextualReason);
+});
+
+test('a named Hono handler gains response evidence only through a proven local app', () => {
+  for (const [binding, callback, expected] of [
+    ["import { Hono } from 'hono';", "function render(c) { return c.html(c.req.query('label')); }", 1],
+    ["import { Hono } from 'hono';", "const render = (c) => c.html(c.req.query('label'));", 1],
+    ["import { Hono } from 'another-package';", "function render(c) { return c.html(c.req.query('label')); }", 0],
+    [
+      "import { Hono } from 'hono';",
+      "function render(c) { return c.html(c.req.query('label')); } render = () => 'static';",
+      0,
+    ],
+  ] as const) {
+    const source = [binding, 'const app = new Hono();', callback, "app.get('/card', render);"].join('\n');
+    const found = findingsOf(ruleId, source);
+    assert.equal(found.length, expected, source);
+    if (found[0]) assert.ok(isDefault(found[0]));
+  }
+});
+
+test('the named Hono request model is scoped to the reflected response trace', () => {
+  const source = [
+    "import { Hono } from 'hono';",
+    'const app = new Hono();',
+    "function render(c) { const label = c.req.query('label'); return c.html(label); }",
+    "app.get('/card', render);",
+  ].join('\n');
+  withProgram(source, {}, (program, file) => {
+    const handler = file.statements.find(ts.isFunctionDeclaration);
+    const statement = handler?.body?.statements[0];
+    assert.ok(statement && ts.isVariableStatement(statement));
+    const sourceRead = statement.declarationList.declarations[0]?.initializer;
+    assert.ok(sourceRead);
+    const taint = createTaint(program);
+    assert.equal(taint.trace(sourceRead, 'html'), undefined);
+    assert.equal(analyzeFile(program, file).filter((finding) => finding.ruleId === ruleId).length, 1);
+    assert.equal(taint.trace(sourceRead, 'html'), undefined);
+  });
+});
+
+test('Nest passthrough remains contextual when a constant options object escapes', () => {
+  const source = nest(
+    "@Get() @Header('Content-Type', 'text/html')",
+    "@Query('name') name: string, @Res(responseOptions) response: unknown",
+    'return name;',
+  ).replace(
+    "@Controller('greet')",
+    "const responseOptions = { passthrough: true };\nresponseOptions.passthrough = false;\n@Controller('greet')",
+  );
+  const found = findingsOf(ruleId, source, nestStub);
   assert.equal(found.length, 1);
   assert.ok(found[0].contextualReason);
 });
