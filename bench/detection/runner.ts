@@ -11,13 +11,14 @@ import ts from 'typescript';
 import type { Finding, Pillar } from '../../lib/shared/types.js';
 import { openingTagEnd } from '../../lib/accessibility/template-file.js';
 import { packagePath } from '../../lib/shared/package-root.js';
-
-interface RuleEntry {
-  ruleId: string;
-  pillar: Pillar;
-  highImpact?: boolean;
-  projects: string[];
-}
+import {
+  type InventoryChange,
+  type RuleCases,
+  type RuleEntry,
+  inventoryFile,
+  readBaseline,
+  readManifest,
+} from './sources.js';
 
 interface Marker {
   kind: 'expect' | 'clean';
@@ -47,9 +48,7 @@ interface RuleResult {
 }
 
 const CASES_DIR = packagePath('bench/recall/cases');
-// manifest.json holds the performance rules; each other checker keeps its rules in manifest-<checker>.json.
 const MANIFEST_DIRECTORY = packagePath('bench/detection');
-const MANIFEST_NAME = /^manifest(?:-[a-z0-9]+)?\.json$/;
 const CLI_PATH = packagePath('dist/bin/loadwise.js');
 const PILLAR_KEYS: Record<Pillar, string> = {
   perf: 'performance',
@@ -96,64 +95,35 @@ function failureKey(ruleId: string, location: Location): string {
   return `${ruleId} ${location.project}/${location.file}:${location.line}`;
 }
 
-// Each case is `<project>/<file>:<line>`, the location a marker targets.
-interface RuleCases {
-  expect: string[];
-  clean: string[];
-}
-
-interface Baseline {
-  failures: Set<string>;
-  inventory: Record<string, RuleCases>;
-}
-
 const CASE_KINDS: Marker['kind'][] = ['expect', 'clean'];
-const isStringList = (value: unknown) => Array.isArray(value) && value.every((item) => typeof item === 'string');
 
-function isInventory(value: unknown): value is Record<string, RuleCases> {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    Object.values(value).every((cases: Partial<RuleCases>) => isStringList(cases?.expect) && isStringList(cases?.clean))
-  );
-}
-
-// The known-failures file lists the misses and false positives the current rules still have, in the same
-// `MISS <rule> <project>/<file>:<line>` and `FP ...` form the runner prints, so CI fails only on new ones.
-// Its inventory pins every rule's expect and clean cases, so dropping or swapping a manifest entry or a
-// marker fails the gate instead of quietly changing the comparison set.
-function readBaseline(file: string): Baseline {
-  const parsed: { failures?: unknown; inventory?: unknown } = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (!Array.isArray(parsed.failures) || !parsed.failures.every((failure) => typeof failure === 'string'))
-    throw new Error(`${file} must hold a "failures" array of strings.`);
-  if (!isInventory(parsed.inventory))
-    throw new Error(`${file} must hold an "inventory" object of { "expect": [...], "clean": [...] } per rule.`);
-  return { failures: new Set(parsed.failures), inventory: parsed.inventory };
-}
-
-function inventoryChanges(results: RuleResult[], inventory: Record<string, RuleCases>, fullRun: boolean): string[] {
-  const changes: string[] = [];
+function inventoryChanges(
+  results: RuleResult[],
+  inventory: Record<string, RuleCases>,
+  fullRun: boolean,
+): InventoryChange[] {
+  const changes: InventoryChange[] = [];
+  const change = (ruleId: string, text: string, location?: string) =>
+    changes.push({ ruleId, location, message: `INVENTORY ${ruleId}: ${text}` });
   for (const result of results) {
     const listed = inventory[result.ruleId];
     if (!listed) {
-      changes.push(`INVENTORY ${result.ruleId}: not in the baseline inventory.`);
+      change(result.ruleId, 'not in the baseline inventory.');
       continue;
     }
     for (const kind of CASE_KINDS) {
       const baselineCases = new Set(listed[kind]);
       const currentCases = new Set(result.cases[kind]);
       for (const added of currentCases)
-        if (!baselineCases.has(added))
-          changes.push(`INVENTORY ${result.ruleId}: ${kind} case ${added} is not in the baseline.`);
+        if (!baselineCases.has(added)) change(result.ruleId, `${kind} case ${added} is not in the baseline.`, added);
       for (const removed of baselineCases)
-        if (!currentCases.has(removed))
-          changes.push(`INVENTORY ${result.ruleId}: baseline ${kind} case ${removed} is gone.`);
+        if (!currentCases.has(removed)) change(result.ruleId, `baseline ${kind} case ${removed} is gone.`, removed);
     }
   }
   if (fullRun) {
     const evaluated = new Set(results.map((result) => result.ruleId));
     for (const ruleId of Object.keys(inventory))
-      if (!evaluated.has(ruleId)) changes.push(`INVENTORY ${ruleId}: in the baseline inventory but in no manifest.`);
+      if (!evaluated.has(ruleId)) change(ruleId, 'in the baseline inventory but in no manifest.');
   }
   return changes;
 }
@@ -530,13 +500,7 @@ function printCheckers(summaries: CheckerSummary[]): void {
 
 async function main(argv: readonly string[]): Promise<number> {
   const options = parseArgs(argv);
-  const manifest: { rules: RuleEntry[] } = {
-    rules: fs
-      .readdirSync(MANIFEST_DIRECTORY)
-      .filter((name) => MANIFEST_NAME.test(name))
-      .sort()
-      .flatMap((name): RuleEntry[] => JSON.parse(fs.readFileSync(path.join(MANIFEST_DIRECTORY, name), 'utf8')).rules),
-  };
+  const manifest = { rules: readManifest(MANIFEST_DIRECTORY) };
   for (const ruleId of options.ruleIds) {
     if (!manifest.rules.some((rule) => rule.ruleId === ruleId)) throw new Error(`Unknown detection rule: ${ruleId}.`);
   }
@@ -592,7 +556,7 @@ async function main(argv: readonly string[]): Promise<number> {
           failingRules: failing.map((result) => result.ruleId),
           unexpected,
           fixed,
-          inventory,
+          inventory: inventory.map((change) => change.message),
         },
         null,
         2,
@@ -620,8 +584,12 @@ async function main(argv: readonly string[]): Promise<number> {
         console.log(`${failure}${mark(failure)} ${falsePositive.message ?? ''}`.trimEnd());
       }
     }
-    for (const failure of fixed) console.log(`FIXED ${failure}: remove it from ${options.expectedPath}.`);
-    for (const change of inventory) console.log(`${change} Update the inventory in ${options.expectedPath}.`);
+    if (baseline) {
+      for (const failure of fixed)
+        console.log(`FIXED ${failure}: remove it from ${baseline.failureSources.get(failure)}.`);
+      for (const change of inventory)
+        console.log(`${change.message} Update the inventory in ${inventoryFile(baseline, change)}.`);
+    }
     for (const rule of belowFloor)
       console.log(`BELOW FLOOR ${rule.ruleId}: precision ${rule.precision.toFixed(3)} < ${PRECISION_FLOOR}.`);
     const totals = results.reduce(
@@ -652,4 +620,4 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
     },
   );
 }
-export { assertUniqueMarkers, main, markersInSource };
+export { assertUniqueMarkers, inventoryChanges, main, markersInSource };

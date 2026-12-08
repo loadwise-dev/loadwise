@@ -31,6 +31,7 @@ import type {
 import type { CheckerAdapter, Finding, ProgramAdapter } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
 import { isGlobalNamed } from '../shared/analysis/ast-helpers.js';
+import { createdWithOption, loggerLibraryOf } from '../shared/analysis/logger-libraries.js';
 
 interface CaughtError {
   name: string;
@@ -48,6 +49,8 @@ const looseFolder =
   /(?:^|\/)(?:__fixtures__|__mocks__|fixtures?|e2e|migrations?|tests?|__tests__|testing|test[-_][\w-]*|[\w-]*[-_]tests?)\//i;
 const globalObjectName = /^(?:globalThis|global|window|self)$/;
 const loggerName = /^(?:console|_?logger|_?log)$/i;
+// A printf-style placeholder: pino passes the following arguments to these.
+const formatPlaceholder = /%[sdifjoO]/;
 
 // Statements of the catch block itself, not of callbacks declared inside it.
 function ownNodes(block: Block, visit: (node: Node) => void): void {
@@ -287,9 +290,10 @@ function checkThrowNonError(
   findings.push(finding);
 }
 
-function isFailureLog(node: Node): boolean {
+function isFailureLog(node: Node, checker: CheckerAdapter | undefined): boolean {
   if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return false;
   if (!failureLogMethods.has(node.expression.name.text)) return false;
+  if (checker && loggerLibraryOf(node.expression, checker) !== undefined) return true;
   let receiver = unwrapExpression(node.expression.expression);
   while (ts.isPropertyAccessExpression(receiver)) {
     if (loggerName.test(receiver.name.text)) return true;
@@ -317,9 +321,9 @@ function isMessageRead(reference: Identifier): boolean {
   );
 }
 
-function enclosingFailureLog(reference: Node, block: Block): Node | undefined {
+function enclosingFailureLog(reference: Node, block: Block, checker: CheckerAdapter | undefined): Node | undefined {
   for (let current: Node | undefined = reference; current && current !== block; current = current.parent)
-    if (isFailureLog(current)) return current;
+    if (isFailureLog(current, checker)) return current;
 }
 
 // The global `process` or the `process` module (`import proc from 'node:process'`); a local `process` is another object.
@@ -427,7 +431,7 @@ function checkLoggedWithoutStack(
   });
   const logReads = references.filter((reference) => !isTypeGuard(reference));
   if (!logReads.length || !logReads.every(isMessageRead)) return;
-  const logged = logReads.map((reference) => enclosingFailureLog(reference, clause.block)).find(Boolean);
+  const logged = logReads.map((reference) => enclosingFailureLog(reference, clause.block, checker)).find(Boolean);
   if (!logged) return;
   findings.push(
     findingAt(
@@ -436,6 +440,48 @@ function checkLoggedWithoutStack(
       logged,
       'error-logged-without-stack',
       `This catch block logs only ${name}.message and carries on, so the stack trace and any cause are lost. Log the error itself (for example \`logger.error({ err: ${name} }, ...)\`) or rethrow it.`,
+    ),
+  );
+}
+
+// pino reads a string first argument as the message and keeps later arguments only for its
+// placeholders, so `logger.error('failed', err)` drops the error. A logger built here with `hooks`,
+// or with options that cannot be read, may rewrite the arguments (`hooks.logMethod`), so it is left
+// alone.
+function pinoDroppedError(reference: Identifier, checker: CheckerAdapter): Node | undefined {
+  const value = outermostWrapper(reference);
+  const call = value.parent;
+  if (!ts.isCallExpression(call) || !call.arguments.slice(1).some((argument) => argument === value)) return;
+  const callee = unwrapExpression(call.expression);
+  if (!ts.isPropertyAccessExpression(callee) || !failureLogMethods.has(callee.name.text)) return;
+  const message = unwrapExpression(call.arguments[0]);
+  if (!ts.isStringLiteralLike(message) || formatPlaceholder.test(message.text)) return;
+  if (loggerLibraryOf(callee, checker) !== 'pino' || createdWithOption(callee.expression, 'hooks', checker)) return;
+  return call;
+}
+
+function checkPinoArgumentOrder(
+  clause: CatchClause,
+  sourceFile: SourceFile,
+  file: string,
+  checker: CheckerAdapter | undefined,
+  findings: Finding[],
+) {
+  if (!checker) return;
+  const caught = caughtError(clause, checker);
+  if (!caught || exitsOrThrows(clause.block, checker)) return;
+  let dropped: Node | undefined;
+  walkNodes(clause.block, (node: Node) => {
+    if (!dropped && readsCaughtError(node, caught, clause, checker)) dropped = pinoDroppedError(node, checker);
+  });
+  if (!dropped) return;
+  findings.push(
+    findingAt(
+      sourceFile,
+      file,
+      dropped,
+      'error-logged-without-stack',
+      `pino keeps arguments after a string message only for its format placeholders, so ${caught.name} and its stack are dropped from this log line. Pass the error first: \`logger.error({ err: ${caught.name} }, '...')\`.`,
     ),
   );
 }
@@ -456,6 +502,7 @@ function checkErrorValues(
       const rethrow = checkRethrowWithoutCause(node, sourceFile, file, checker, supportsErrorOptions);
       if (rethrow) findings.push(rethrow);
       checkLoggedWithoutStack(node, sourceFile, file, checker, findings);
+      checkPinoArgumentOrder(node, sourceFile, file, checker, findings);
     } else if (ts.isThrowStatement(node)) checkThrowNonError(node, sourceFile, file, throwContext, findings);
   });
   return findings;

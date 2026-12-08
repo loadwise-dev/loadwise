@@ -3,6 +3,7 @@ import type { ImpactLevel } from '../shared/types.js';
 // Keep sorted by rule id; test/shared/registry-order.test.ts checks it.
 const sourceRules = [
   'angular-default-change-detection',
+  'angular-missing-cleanup',
   'angular-ngfor-missing-trackby',
   'angular-subscribe-without-cleanup',
   'angular-template-method-call',
@@ -32,6 +33,7 @@ const sourceRules = [
   'known-reads-awaited-serially',
   'list-count-per-request',
   'list-query-overfetch',
+  'lit-missing-cleanup',
   'llm-call-without-max-tokens',
   'loop-copy-accumulator',
   'mongoose-hydrate-for-to-object',
@@ -68,6 +70,7 @@ const sourceRules = [
   'prisma-query-in-loop',
   'prisma-relation-count-in-list',
   'prisma-top-k-materialization',
+  'prisma-wide-projection',
   'promise-combinator-serial-await',
   'queue-add-in-loop',
   'react-component-defined-in-component',
@@ -86,9 +89,11 @@ const sourceRules = [
   'serial-awaits-in-literal',
   'service-query-in-loop',
   'session-memory-store',
+  'solid-missing-cleanup',
   'sql-select-star-in-query',
   'svelte-each-missing-key',
   'svelte-index-as-key',
+  'svelte-missing-cleanup',
   'typeorm-existence-materialization',
   'typeorm-load-then-save',
   'typeorm-transaction-in-loop',
@@ -160,6 +165,7 @@ const polyglotRules = [
 // Keep sorted by rule id; test/shared/registry-order.test.ts checks it.
 const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'angular-default-change-detection': 'low',
+  'angular-missing-cleanup': 'medium',
   'angular-ngfor-missing-trackby': 'low',
   'angular-subscribe-without-cleanup': 'medium',
   'angular-template-method-call': 'low',
@@ -213,6 +219,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'known-reads-awaited-serially': 'medium',
   'list-count-per-request': 'medium',
   'list-query-overfetch': 'medium',
+  'lit-missing-cleanup': 'medium',
   'llm-call-without-max-tokens': 'medium',
   'loop-copy-accumulator': 'medium',
   'mongo-collection-scan': 'high',
@@ -257,6 +264,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'prisma-query-in-loop': 'high',
   'prisma-relation-count-in-list': 'medium',
   'prisma-top-k-materialization': 'medium',
+  'prisma-wide-projection': 'low',
   'promise-combinator-serial-await': 'medium',
   'python-blocking-sleep-in-async': 'high',
   'python-copy-growing-list': 'medium',
@@ -288,9 +296,11 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'serial-awaits-in-literal': 'medium',
   'service-query-in-loop': 'high',
   'session-memory-store': 'high',
+  'solid-missing-cleanup': 'medium',
   'sql-select-star-in-query': 'low',
   'svelte-each-missing-key': 'low',
   'svelte-index-as-key': 'low',
+  'svelte-missing-cleanup': 'medium',
   'typeorm-existence-materialization': 'medium',
   'typeorm-load-then-save': 'high',
   'typeorm-transaction-in-loop': 'high',
@@ -312,6 +322,8 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
 const descriptionByRule = {
   'angular-default-change-detection':
     'An Angular component uses default change detection instead of OnPush, so its subtree is re-checked on every event.',
+  'angular-missing-cleanup':
+    'An Angular component or directive starts a timer, socket, observer or global listener in a constructor or init hook nothing releases.',
   'angular-ngfor-missing-trackby':
     'An *ngFor has no trackBy, so a list replaced with new objects recreates the DOM of every item.',
   'angular-subscribe-without-cleanup':
@@ -345,7 +357,8 @@ const descriptionByRule = {
   'drizzle-last-insert-id': 'A MySQL insert is followed by an extra query for its generated ID.',
   'drizzle-query-in-loop': 'A Drizzle statement executes once per loop iteration.',
   'duplicate-key-read': 'A trace repeats the same key or row read under one parent span.',
-  'express-missing-compression': 'An Express server registers no response compression middleware.',
+  'express-missing-compression':
+    'A Node server (Express, NestJS, Fastify, Koa or Hono) registers no response compression middleware.',
   'external-call-in-transaction':
     'An external call is awaited inside a database transaction, holding its connection and locks.',
   'filter-for-existence': 'filter(...).length is used only to test whether any element matches.',
@@ -380,6 +393,8 @@ const descriptionByRule = {
     'Two independent reads from a configured parallelReads group are awaited one after the other.',
   'list-count-per-request': 'A list endpoint runs a full count query on every request.',
   'list-query-overfetch': 'A list query loads large columns or nested relations without a narrow projection.',
+  'lit-missing-cleanup':
+    'A Lit element starts a socket, observer, subscription or global listener in connectedCallback or firstUpdated that nothing releases.',
   'llm-call-without-max-tokens': 'An LLM SDK call or chat model sets no output token limit.',
   'loop-copy-accumulator': 'A loop copies its growing result on every iteration.',
   'mongo-collection-scan': 'A MongoDB plan scans many documents for each one it returns.',
@@ -410,7 +425,8 @@ const descriptionByRule = {
   'orm-count-materialization': 'A TypeORM, Sequelize, Mongoose, Knex or Kysely query loads rows only to count them.',
   'orm-deep-offset':
     'A list query pages with a large or unbounded offset, so the database reads and discards every skipped row.',
-  'orm-query-in-loop': 'A TypeORM, Sequelize, Mongoose, Knex or Kysely operation runs once per loop iteration.',
+  'orm-query-in-loop':
+    'An ORM, query builder or driver call (TypeORM, Sequelize, Mongoose, Knex, mysql2, MongoDB and more) runs once per loop item.',
   'password-hash-pure-js': 'bcryptjs hashes passwords in pure JavaScript on the main thread.',
   'password-hash-sync-in-async': 'A synchronous bcrypt or argon2 call blocks the event loop inside an async function.',
   'pg-count-materialization': 'A pg query loads rows only to count them.',
@@ -435,6 +451,7 @@ const descriptionByRule = {
     'A paged Prisma findMany selects a relation _count computed over the whole related table.',
   'prisma-top-k-materialization':
     'A Prisma query loads an unbounded result that JavaScript sorts to keep the top rows.',
+  'prisma-wide-projection': 'A Prisma read loads large columns that the code never reads.',
   'promise-combinator-serial-await': 'Promise.all receives calls that were already awaited one by one.',
   'python-blocking-sleep-in-async': 'A blocking time.sleep call runs inside a Python async def function.',
   'python-copy-growing-list': 'A Python loop rebuilds a growing list with items = items + [value].',
@@ -474,11 +491,15 @@ const descriptionByRule = {
   'serial-awaits-in-literal': 'An array or object literal awaits two or more independent values one after another.',
   'service-query-in-loop': 'A loop calls a project function that runs several database operations per item.',
   'session-memory-store': 'An express-session middleware has no store, so sessions live in process memory.',
+  'solid-missing-cleanup':
+    'A Solid onMount or effect starts a timer, socket, observer or subscription with no onCleanup that releases it.',
   'sql-select-star-in-query': 'A raw SQL query selects every column with SELECT * instead of the columns it needs.',
   'svelte-each-missing-key':
     'A Svelte each block has no key, so form input, bound values and transitions stay with the position when items move.',
   'svelte-index-as-key':
     'A Svelte each block is keyed by its index, so form input, bound values and transitions stay with the position.',
+  'svelte-missing-cleanup':
+    'A Svelte onMount or $effect starts a timer, socket, observer or store subscription that no returned cleanup or onDestroy releases.',
   'typeorm-existence-materialization': 'A TypeORM entity is loaded only to check whether it exists.',
   'typeorm-load-then-save': 'A TypeORM entity is loaded only to change a few fields and save it back.',
   'typeorm-transaction-in-loop': 'A loop calls a helper that starts one TypeORM transaction per item.',

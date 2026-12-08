@@ -10,7 +10,8 @@
 // - vue-v-for-missing-key
 // frontend-render-perf.ts adds react-component-defined-in-component and angular-ngfor-missing-trackby,
 // angular-template-calls.ts angular-template-method-call, and jsx-element-perf.ts
-// frontend-render-blocking-script and react-unthrottled-input-fetch.
+// frontend-render-blocking-script and react-unthrottled-input-fetch. lifecycle-cleanup.ts adds the Angular, Lit,
+// Solid and Svelte cleanup rules.
 // Every rule rests on where a name comes from (its import), never on the name alone.
 import { ts } from '../engine/compiler.js';
 import { effectCleanup, effectDisposes, releases, type EffectCleanup } from './effect-cleanup.js';
@@ -31,6 +32,8 @@ import { checkJsxElement } from './jsx-element-perf.js';
 import { effectiveOptions, optionsHookBody, teardownBodies, teardownMayRelease } from './vue-options-hooks.js';
 import { checkNavigationWithoutLink } from './seo/navigation-without-link.js';
 import { returnedExpressions, unmanagedSubscription } from './rxjs-subscriptions.js';
+import { SUBSCRIBE_MAY_COMPLETE_REASON, leakOfNode, type Leak } from './lifecycle-leaks.js';
+import { checkAngularLifecycleCleanup, checkLitLifecycleCleanup, checkMountHookCleanup } from './lifecycle-cleanup.js';
 import {
   checkAddEventListener,
   checkForEachLayoutThrashing,
@@ -42,11 +45,9 @@ import {
   ANGULAR_MODULES,
   REACT_MODULES,
   VUE_MODULES,
-  calleeName,
   effectCallback,
   importedName,
   isBrowserGlobal,
-  isGlobalEventTarget,
   isVueImport,
   walkAll,
   walkSkippingFunctions,
@@ -60,66 +61,21 @@ import type {
   JsxOpeningLikeElement,
   JsxTagNameExpression,
   Node,
-  NewExpression,
   ObjectLiteralExpression,
   SourceFile,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
-const DEFINITE_LEAK_CONSTRUCTORS = new Set(['WebSocket', 'EventSource']);
-const OBSERVER_CONSTRUCTORS = new Set(['ResizeObserver', 'IntersectionObserver', 'MutationObserver']);
-
-const SUBSCRIBE_MAY_COMPLETE_REASON =
-  'The source may complete on its own (route params, single-emission or finite observables); dismiss if it does.';
 const FETCH_STATIC_DEPS_REASON =
   'With an empty dependency array the request runs once per mount, so only an unmount before the response matters.';
 const INDEX_KEY_REASON = 'Index keys are fine for lists that never reorder, insert, or delete items.';
 const INLINE_OBJECT_REASON =
   'Matters only when the memoised child re-renders often enough for the extra renders to show.';
-const OBSERVER_REASON =
-  'An observer attached to an element the component owns is collected with that element; it leaks when attached to document-level targets.';
 const ON_PUSH_REASON =
   'OnPush skips checks for @Input objects that are mutated in place, so confirm the inputs are immutable or signal-driven first; zoneless apps do not need it.';
 
-interface Leak {
-  label: string;
-  release: string;
-  reason?: string;
-}
-
 // --- React
 // ---------------------------------------------------------------------------------------------------
-
-function leakOfNode(node: Node, checker: CheckerAdapter): Leak | undefined {
-  if (ts.isNewExpression(node)) return leakOfConstructor(node, checker);
-  if (!ts.isCallExpression(node)) return;
-  const name = calleeName(node);
-  if (name === 'setInterval' && isBrowserGlobal(node.expression, checker))
-    return { label: 'setInterval()', release: 'clearInterval' };
-  const callee = ts.skipOuterExpressions(node.expression);
-  if (
-    name === 'addEventListener' &&
-    ts.isPropertyAccessExpression(callee) &&
-    isGlobalEventTarget(callee.expression, checker)
-  ) {
-    return { label: 'addEventListener()', release: 'removeEventListener' };
-  }
-  const kind = unmanagedSubscription(node, checker);
-  if (kind)
-    return {
-      label: 'subscribe()',
-      release: 'unsubscribe',
-      reason: kind === 'unknown' ? SUBSCRIBE_MAY_COMPLETE_REASON : undefined,
-    };
-}
-
-function leakOfConstructor(node: NewExpression, checker: CheckerAdapter): Leak | undefined {
-  if (!ts.isIdentifier(node.expression) || !isBrowserGlobal(node.expression, checker)) return;
-  const name = node.expression.text;
-  if (DEFINITE_LEAK_CONSTRUCTORS.has(name)) return { label: `new ${name}()`, release: 'close' };
-  if (OBSERVER_CONSTRUCTORS.has(name))
-    return { label: `new ${name}()`, release: 'disconnect', reason: OBSERVER_REASON };
-}
 
 function cleanupInvalidatesFetch(cleanup: EffectCleanup, call: CallExpression, checker: CheckerAdapter): boolean {
   // The stale-response flag belongs to this request only if its promise chain reads that flag.
@@ -433,6 +389,7 @@ function checkAngularClass(classNode: ClassDeclaration, context: PerformanceRule
     checkTemplateMethodCalls(classNode, component.metadata, template, context);
   }
   if (!isAngularComponentOrDirective(classNode, context.checker)) return;
+  checkAngularLifecycleCleanup(classNode, context);
   const teardown = angularTeardown(classNode, context.checker);
   walkAll(classNode, (node: Node) => {
     if (!ts.isCallExpression(node)) return;
@@ -579,6 +536,7 @@ function checkCall(call: CallExpression, context: PerformanceRuleContext) {
   checkVueMounted(call, context);
   checkVueOptionsMounted(call, context);
   checkVueListKey(call, context);
+  checkMountHookCleanup(call, context);
   checkAddEventListener(call, context);
   checkForEachLayoutThrashing(call, context);
 }
@@ -590,8 +548,10 @@ function checkFrontendNode(node: Node, context: PerformanceRuleContext) {
     checkInlineObjectProps(node, context);
     checkJsxElement(node, context);
     checkNavigationWithoutLink(node, context);
-  } else if (ts.isClassDeclaration(node)) checkAngularClass(node, context);
-  else if (isFunctionNode(node)) checkComponentInComponent(node, context);
+  } else if (ts.isClassDeclaration(node)) {
+    checkAngularClass(node, context);
+    checkLitLifecycleCleanup(node, context);
+  } else if (isFunctionNode(node)) checkComponentInComponent(node, context);
   else if (isLoop(node)) checkLayoutThrashing(node, context);
 }
 

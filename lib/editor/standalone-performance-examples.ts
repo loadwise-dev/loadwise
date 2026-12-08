@@ -39,6 +39,12 @@ const standaloneExamples: Record<string, FixExample> = {
     code: "@Component({ selector: 'x', changeDetection: ChangeDetectionStrategy.OnPush })\nclass X {}",
     note: 'Check inputs are not mutated in place first.',
   },
+  'angular-missing-cleanup': {
+    language: 'typescript',
+    before: 'class Clock {\n  ngOnInit() { this.timer = setInterval(() => this.refresh(), 5000); }\n}',
+    code: 'class Clock {\n  ngOnInit() { this.timer = setInterval(() => this.refresh(), 5000); }\n  ngOnDestroy() { clearInterval(this.timer); }\n}',
+    note: 'Release what the init hook started when the component is destroyed.',
+  },
   'angular-ngfor-missing-trackby': {
     language: 'typescript',
     before: '@Component({ template: \'<li *ngFor="let item of items"></li>\' })\nclass List {}',
@@ -308,6 +314,12 @@ const standaloneExamples: Record<string, FixExample> = {
     code: 'const posts = await prisma.post.findMany({ select: { id: true, title: true, author: { select: { name: true } } } });',
     note: 'Each row drags large columns or nested relations along. Select the fields the list shows and load the rest on demand.',
   },
+  'lit-missing-cleanup': {
+    language: 'typescript',
+    before: 'class LivePanel extends LitElement {\n  connectedCallback() { this.socket = new WebSocket(url); }\n}',
+    code: 'class LivePanel extends LitElement {\n  connectedCallback() { this.socket = new WebSocket(url); }\n  disconnectedCallback() { this.socket.close(); }\n}',
+    note: 'Close what connectedCallback opened when the element is removed.',
+  },
   'llm-call-without-max-tokens': {
     language: 'javascript',
     before: 'await openai.chat.completions.create({ model, messages });',
@@ -504,6 +516,12 @@ const standaloneExamples: Record<string, FixExample> = {
     code: "const brands = await prisma.brand.findMany({ take: 20 });\nconst counts = await prisma.product.groupBy({\n  by: ['brandId'],\n  where: { brandId: { in: brands.map((brand) => brand.id) } },\n  _count: { _all: true },\n});",
     note: 'The _count join groups the whole related table, not just the page. Counting only the page ids keeps the cost tied to take.',
   },
+  'prisma-wide-projection': {
+    language: 'javascript',
+    before: 'const user = await prisma.user.findUnique({ where: { id } });\nreturn user?.name;',
+    code: 'const user = await prisma.user.findUnique({ where: { id }, select: { name: true } });\nreturn user?.name;',
+    note: 'The read loads Json, Bytes or long-text columns the code never touches. Select the fields it reads, or omit the large columns.',
+  },
   'promise-return-escapes-catch': {
     language: 'javascript',
     before: 'try {\n  return loadProfile();\n} catch (error) {\n  return respondToFailure(error);\n}',
@@ -637,6 +655,12 @@ const standaloneExamples: Record<string, FixExample> = {
     code: 'app.use(session({ secret, resave: false, store: new RedisStore({ client: redisClient }) }));',
     note: 'A shared store keeps sessions across restarts and instances and does not grow process memory.',
   },
+  'solid-missing-cleanup': {
+    language: 'typescript',
+    before: 'createEffect(() => { const timer = setInterval(tick, 1000); });',
+    code: 'createEffect(() => { const timer = setInterval(tick, 1000); onCleanup(() => clearInterval(timer)); });',
+    note: 'Register onCleanup for what the effect starts.',
+  },
   'sql-select-star-in-query': {
     language: 'typescript',
     before: "await pool.query('SELECT * FROM orders WHERE status = $1', [s]);",
@@ -660,6 +684,12 @@ const standaloneExamples: Record<string, FixExample> = {
     before: '// {#each todos as todo, i (i)}<TodoRow {todo} />{/each}',
     code: '// {#each todos as todo, i (todo.id)}<TodoRow {todo} />{/each}',
     note: 'An index key is the same as no key; use a stable identifier.',
+  },
+  'svelte-missing-cleanup': {
+    language: 'typescript',
+    before: 'onMount(() => { setInterval(tick, 1000); });',
+    code: 'onMount(() => { const timer = setInterval(tick, 1000); return () => clearInterval(timer); });',
+    note: 'Return a cleanup function from onMount.',
   },
   'typeorm-load-then-save': {
     language: 'javascript',
