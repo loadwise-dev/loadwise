@@ -125,6 +125,9 @@ test('MikroORM manager existence advice reads only inline fixed tuple spreads', 
       if ((await em.count(...[Book] as const)) === 0) return; // exists
       if ((await em.count(...([Book, where] as const))) > 0) return; // exists
       if ((await em.count(Book, ...[undefined] as const)) > 0) return; // exists
+      if ((await em.count(...[] as const, Book)) === 0) return; // exists
+      if ((await em.count(Book, ...[] as const, where)) > 0) return; // exists
+      if ((await em.count(Book, where, ...[] as const)) > 0) return; // exists
       if ((await em.count(...[Book, where, { schema: 'catalog' }] as const)) > 0) return;
       if ((await em.count(Book, ...[where] as const, { schema: 'catalog' })) > 0) return;
       if ((await em.count(...knownAlias)) > 0) return;
@@ -136,6 +139,9 @@ test('MikroORM manager existence advice reads only inline fixed tuple spreads', 
   assert.match(findings[0].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
   assert.match(findings[1].message, /find\(Entity, where \?\? \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
   assert.match(findings[2].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[3].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[4].message, /find\(Entity, where \?\? \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[5].message, /find\(Entity, where \?\? \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
 });
 
 test('first-row advice preserves Sequelize raw output and top-k requires a subtraction comparator', () => {

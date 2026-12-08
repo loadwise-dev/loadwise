@@ -77,20 +77,19 @@ function mikroCountFilter(
 function mikroManagerCountArguments(args: readonly Expression[]): readonly Expression[] | undefined {
   // The third position may change which rows the count checks through options such as schema and filters.
   const maximumArguments = 2;
-  if (!args.length || args.length > maximumArguments) return;
   const resolved: Expression[] = [];
   for (const argument of args) {
     if (!ts.isSpreadElement(argument)) {
       resolved.push(argument);
-      continue;
+    } else {
+      const tuple = ts.skipOuterExpressions(argument.expression);
+      if (!ts.isArrayLiteralExpression(tuple)) return;
+      if (tuple.elements.some((element) => ts.isSpreadElement(element) || ts.isOmittedExpression(element))) return;
+      resolved.push(...tuple.elements);
     }
-    const tuple = ts.skipOuterExpressions(argument.expression);
-    if (!ts.isArrayLiteralExpression(tuple) || !tuple.elements.length || tuple.elements.length > maximumArguments)
-      return;
-    if (tuple.elements.some((element) => ts.isSpreadElement(element) || ts.isOmittedExpression(element))) return;
-    resolved.push(...tuple.elements);
+    if (resolved.length > maximumArguments) return;
   }
-  return resolved.length <= maximumArguments ? resolved : undefined;
+  return resolved.length ? resolved : undefined;
 }
 
 function mikroCountAdvice(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
