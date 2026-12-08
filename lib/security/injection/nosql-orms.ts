@@ -103,26 +103,26 @@ function matchesOptionShape(type: TypeAdapter, flags: number): boolean {
   return !!(type.flags & flags);
 }
 
-function isTypeormOption(property: ObjectLiteralElementLike, method: string, context: SecurityRuleContext): boolean {
+function typeormOptionShape(property: ObjectLiteralElementLike, method: string, context: SecurityRuleContext) {
   const key = optionKey(property);
-  if (!key) return false;
+  if (!key) return;
   const flags =
     (key === 'skip' || key === 'take') && !typeormSingleResultMethods.has(method)
       ? typeormPaginationOption
       : typeormOptionShapes.get(key);
-  if (!flags) return false;
+  if (!flags) return;
   const value = ts.isPropertyAssignment(property)
     ? property.initializer
     : ts.isShorthandPropertyAssignment(property)
       ? property.name
       : undefined;
-  return !!value && matchesOptionShape(context.checker.getTypeAtLocation(value), flags);
-}
-
-// `where: [a, b]` matches either filter, so each element is one.
-function whereFilters(where: Expression): Expression[] {
-  const value = ts.skipOuterExpressions(where);
-  return ts.isArrayLiteralExpression(value) ? [...value.elements] : [where];
+  if (!value) return;
+  const type = context.checker.getTypeAtLocation(value);
+  if (matchesOptionShape(type, flags)) return 'definite';
+  const parts = type.isUnion() ? type.types : undefined;
+  const defined = parts?.filter((part) => !(part.flags & ts.TypeFlags.Undefined));
+  if (defined?.length && defined.length !== parts?.length && defined.every((part) => matchesOptionShape(part, flags)))
+    return 'optional';
 }
 
 // `find({ where: { email } })` filters with `where` only, so `order` or `take` from the request is
@@ -130,11 +130,15 @@ function whereFilters(where: Expression): Expression[] {
 function whereOrFilter(argument: Expression, method: string, context: SecurityRuleContext): Expression[] {
   const value = localLiteral(argument, context);
   if (!value) return [argument];
-  const isOptions = value.properties.some((property) => isTypeormOption(property, method, context));
+  const shapes = value.properties.map((property) => typeormOptionShape(property, method, context));
+  // With only optional keys, TypeORM may see a filter when every option is absent. Other fields
+  // may still be meaningful in that filter, so only exclude an options-only object.
+  const isOptions = shapes.includes('definite') || (shapes.length > 0 && shapes.every((shape) => shape === 'optional'));
   if (!isOptions) return [argument];
   const where = value.properties.find((property) => optionKey(property) === 'where');
-  if (where && ts.isPropertyAssignment(where)) return whereFilters(where.initializer);
-  return where && ts.isShorthandPropertyAssignment(where) ? whereFilters(where.name) : [];
+  // The Mongo driver receives where as one filter document. Only its logical operators introduce branches.
+  if (where && ts.isPropertyAssignment(where)) return [where.initializer];
+  return where && ts.isShorthandPropertyAssignment(where) ? [where.name] : [];
 }
 
 function typeormMongoFilters(call: CallExpression, method: string, context: SecurityRuleContext) {

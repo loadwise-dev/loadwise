@@ -131,12 +131,50 @@ test('Prisma considers the effective where and writes that precede each query', 
   assert.deepEqual(lines(source), [[9, 'prisma-operator-injection']]);
 });
 
+test('Prisma keeps current filter writes and retains conditional alternatives', () => {
+  const source = route(
+    prismaImports,
+    'const normalized: Record<string, unknown> = { category: req.body.category };',
+    'normalized.category = req.body.category;',
+    'normalized.category = String(req.body.category);',
+    'await prisma.user.findMany({ where: normalized });',
+    'const conditional: Record<string, unknown> = {};',
+    'conditional.category = req.body.category;',
+    'if (req.body.normalize) conditional.category = String(req.body.category);',
+    'await prisma.user.findMany({ where: conditional });',
+    'const current: Record<string, unknown> = { category: "stationery" };',
+    'current.category = req.body.category;',
+    'await prisma.user.findMany({ where: current });',
+    'const separate: Record<string, unknown> = { category: req.body.category };',
+    'if (req.body.normalize) separate.category = String(req.body.category);',
+    'else await prisma.user.findMany({ where: separate });',
+  );
+  assert.deepEqual(lines(source), [
+    [11, 'prisma-operator-injection'],
+    [15, 'prisma-operator-injection'],
+    [17, 'prisma-operator-injection'],
+  ]);
+});
+
 test('Prisma checks computed names in explicit where filters', () => {
   const source = route(
     prismaImports,
     "await prisma.user.findFirst({ ['where']: { ['profile']: { ['is']: { email: req.body.email } } } });",
   );
   assert.deepEqual(lines(source), [[6, 'prisma-operator-injection']]);
+});
+
+test('Prisma can inspect a shared local filter again on a separate branch', () => {
+  const source = route(
+    prismaImports,
+    'const shared = { profile: { category: req.body.category } };',
+    'const deep = { team: { some: { group: { some: { member: { some: { posts: { some: shared } } } } } } } };',
+    'await prisma.user.findMany({ where: { OR: [deep, shared, { status: req.body.status }] } });',
+  );
+  assert.deepEqual(lines(source), [
+    [6, 'prisma-operator-injection'],
+    [8, 'prisma-operator-injection'],
+  ]);
 });
 
 test('mysql2 bindings after a spread, request binding arrays and request keys spread into a bound object are reported', () => {
@@ -192,20 +230,35 @@ test('a stringifyObjects flag that a spread or a later write can turn off is not
   ]);
 });
 
-test('TypeORM Mongo shorthand, quoted and array where options are read as filters', () => {
+test('TypeORM Mongo uses shorthand, quoted and explicit logical filters', () => {
   const source = route(
     ["import { MongoRepository } from 'typeorm';", 'declare const sessions: MongoRepository<unknown>;'],
     'const where = { token: req.body.token };',
     'await sessions.find({ where, take: 1 });',
     "await sessions.findOne({ 'where': { owner: req.body.owner } });",
-    'await sessions.find({ where: [{ owner: req.body.owner }, { token: String(req.body.token) }] });',
+    'await sessions.find({ where: [{ owner: req.body.owner }] });',
     "await sessions.find({ 'order': req.body.order, take: 10 });",
+    'await sessions.find({ where: { $or: [{ owner: req.body.owner }] } });',
   );
   assert.deepEqual(lines(source), [
     [6, 'nosql-operator-injection'],
     [8, 'nosql-operator-injection'],
-    [9, 'nosql-operator-injection'],
+    [11, 'nosql-operator-injection'],
   ]);
+});
+
+test('TypeORM Mongo preserves optional object options and checks unrelated filter fields', () => {
+  const source = route(
+    ["import { MongoRepository } from 'typeorm';", 'declare const inventory: MongoRepository<unknown>;'],
+    'const order = req.body.order as Record<string, unknown> | undefined;',
+    'await inventory.find({ order });',
+    'await inventory.find({ order, category: req.body.category });',
+    'await inventory.find({ take: req.body.count as Record<string, unknown> | undefined });',
+  );
+  const findingLines = lines(source).map(([line]) => line);
+  assert.ok(!findingLines.includes(7));
+  assert.ok(findingLines.includes(8));
+  assert.ok(findingLines.includes(9));
 });
 
 test('mysql2 uses the effective stringifyObjects flag when an options object is updated', () => {

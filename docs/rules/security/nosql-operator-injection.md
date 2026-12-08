@@ -14,7 +14,7 @@ Request data that can arrive as an object is a filter or a filter value for the 
 
 - a Mongoose model or MongoDB driver collection;
 - a MikroORM `EntityManager` (`em.find(User, filter)`) or `EntityRepository` (`repo.find(filter)`) with any driver, SQL included, since MikroORM reads `$ne`, `$gt` and `$or` keys as operators everywhere: `find`, `findOne`, `findOneOrFail`, `findAndCount`, `findByCursor`, `count`, `nativeUpdate` and `nativeDelete`;
-- a TypeORM `MongoRepository` or `MongoEntityManager`, including the `where` of find options (also written `{ where }` or `{ 'where': ... }`, and each filter of a `where` array). Option values must have the runtime shape TypeORM accepts.
+- a TypeORM `MongoRepository` or `MongoEntityManager`, including the `where` document of find options (also written `{ where }` or `{ 'where': ... }`). Mongo logical conditions use operators such as `$or` within that document. Option values must have the runtime shape TypeORM accepts. An options-only object can contain optional values.
 
 A MikroORM or TypeORM receiver is recognized only by its declared type or import (`EntityManager`, `EntityRepository`, `MongoRepository`, `MongoEntityManager`); a receiver without that evidence stays quiet.
 

@@ -13,7 +13,14 @@ import {
   fieldWritesOf,
 } from './shared.js';
 import { objectValueTrace, wholeObjectTrace, valueLeaves } from './nosql.js';
-import type { CallExpression, Expression, NewExpression } from 'typescript';
+import type {
+  BinaryExpression,
+  CallExpression,
+  Expression,
+  NewExpression,
+  Node,
+  ObjectLiteralExpression,
+} from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
 
 const ruleId = 'prisma-operator-injection';
@@ -66,6 +73,11 @@ const scalarFilterKeys = new Set([
 // Bounds the nested relation filters followed.
 const maxNestingDepth = 4;
 
+interface WhereTraversal {
+  query: CallExpression;
+  active: Set<ObjectLiteralExpression>;
+}
+
 function message(label: string) {
   return `\`${label}\` is used as a Prisma \`where\` value and can be an object such as \`{ "not": "" }\`, which Prisma reads as a filter and which changes what the query matches. Pass \`String(value)\` or wrap it as \`{ equals: value }\`, or validate the body with a schema.`;
 }
@@ -113,21 +125,21 @@ function reportValue(node: Expression, context: SecurityRuleContext) {
 
 // `AND: [...]`, `OR: [...]` and `NOT: {...}` hold nested `where` objects, also through a local
 // `const` array; a request array spread into them supplies whole `where` objects.
-function checkLogical(value: Expression, context: SecurityRuleContext, query: CallExpression, depth: number) {
+function checkLogical(value: Expression, context: SecurityRuleContext, traversal: WhereTraversal, depth: number) {
   let node = ts.skipOuterExpressions(value);
   const saved = ts.isIdentifier(node) ? initializerOf(node, context.checker) : undefined;
   if (saved && ts.isArrayLiteralExpression(ts.skipOuterExpressions(saved))) node = ts.skipOuterExpressions(saved);
   const branches = ts.isArrayLiteralExpression(node) ? node.elements : [node];
   for (const branch of branches) {
     if (ts.isSpreadElement(branch)) reportWhole(branch.expression, context);
-    else checkWhere(branch, context, query, depth);
+    else checkWhere(branch, context, traversal, depth);
   }
 }
 
 // A filter object the code wrote under a field: its operators (`{ equals: email }`) are validated
 // by Prisma, a relation filter (`{ some: {...} }`) or a related field (`author: { email }`) is
 // checked as a nested `where`, and a request object spread into it adds operators.
-function checkNestedFilter(node: Expression, context: SecurityRuleContext, query: CallExpression, depth: number) {
+function checkNestedFilter(node: Expression, context: SecurityRuleContext, traversal: WhereTraversal, depth: number) {
   if (!ts.isObjectLiteralExpression(node)) return;
   for (const property of node.properties) {
     if (ts.isSpreadAssignment(property)) {
@@ -142,8 +154,8 @@ function checkNestedFilter(node: Expression, context: SecurityRuleContext, query
         ? property.initializer
         : undefined;
     if (!value) continue;
-    if (relationFilterKeys.has(key)) checkWhere(value, context, query, depth + 1);
-    else checkField(key, value, context, query, depth + 1);
+    if (relationFilterKeys.has(key)) checkWhere(value, context, traversal, depth + 1);
+    else checkField(key, value, context, traversal, depth + 1);
   }
 }
 
@@ -151,31 +163,60 @@ function checkField(
   key: string | undefined,
   value: Expression,
   context: SecurityRuleContext,
-  query: CallExpression,
+  traversal: WhereTraversal,
   depth: number,
 ) {
-  if (key !== undefined && logicalKeys.has(key)) return checkLogical(value, context, query, depth);
+  if (key !== undefined && logicalKeys.has(key)) return checkLogical(value, context, traversal, depth);
   const node = ts.skipOuterExpressions(value);
-  if (ts.isObjectLiteralExpression(node)) return checkNestedFilter(node, context, query, depth);
+  if (ts.isObjectLiteralExpression(node)) return checkNestedFilter(node, context, traversal, depth);
   reportValue(node, context);
 }
 
-function checkWhere(where: Expression, context: SecurityRuleContext, query: CallExpression, depth = 0) {
+// A plain assignment statement runs before a later statement in the same block. A query in another
+// invocation or loop iteration can observe an earlier value, so keep that alternative.
+function overwritesBeforeQuery(assignment: BinaryExpression, query: CallExpression): boolean {
+  if (assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken || !ts.isExpressionStatement(assignment.parent))
+    return false;
+  const block = assignment.parent.parent;
+  if (!ts.isBlock(block) && !ts.isSourceFile(block)) return false;
+  for (let current: Node = query; current.parent; current = current.parent) {
+    if (ts.isFunctionLike(current) || ts.isIterationStatement(current, false)) return false;
+    if (current.parent === block) return true;
+  }
+  return false;
+}
+
+function checkWhere(where: Expression, context: SecurityRuleContext, traversal: WhereTraversal, depth = 0) {
   const literal = localLiteral(where, context);
   if (!literal) return reportWhole(where, context);
-  for (const property of literal.properties) {
-    if (ts.isSpreadAssignment(property)) reportWhole(property.expression, context);
-    else if (ts.isShorthandPropertyAssignment(property))
-      checkField(property.name.text, property.name, context, query, depth);
-    else if (ts.isPropertyAssignment(property))
-      checkField(staticPropertyName(property.name), property.initializer, context, query, depth);
-  }
-  // `const where = {}; where.email = req.body.email`: fields written after the literal.
+  if (traversal.active.has(literal)) return;
+  traversal.active.add(literal);
+
   const named = ts.skipOuterExpressions(where);
-  if (!ts.isIdentifier(named)) return;
-  for (const { name, assignment } of fieldWritesOf(named, context.checker))
-    if (assignment.getSourceFile() === query.getSourceFile() && assignment.end <= query.pos)
-      checkField(name, assignment.right, context, query, depth);
+  const query = traversal.query;
+  const writes = ts.isIdentifier(named)
+    ? fieldWritesOf(named, context.checker).filter(
+        ({ assignment }) => assignment.getSourceFile() === query.getSourceFile() && assignment.end <= query.pos,
+      )
+    : [];
+  const overwrites = new Map<string, number>();
+  for (const { name, assignment } of writes)
+    if (name !== undefined && overwritesBeforeQuery(assignment, query)) overwrites.set(name, assignment.pos);
+
+  for (const property of literal.properties) {
+    if (ts.isSpreadAssignment(property)) {
+      reportWhole(property.expression, context);
+      continue;
+    }
+    const name = staticPropertyName(property.name);
+    if (name !== undefined && overwrites.has(name)) continue;
+    if (ts.isShorthandPropertyAssignment(property)) checkField(name, property.name, context, traversal, depth);
+    else if (ts.isPropertyAssignment(property)) checkField(name, property.initializer, context, traversal, depth);
+  }
+  for (const { name, assignment } of writes)
+    if (name === undefined || (overwrites.get(name) ?? assignment.pos) <= assignment.pos)
+      checkField(name, assignment.right, context, traversal, depth);
+  traversal.active.delete(literal);
 }
 
 function check(call: CallExpression, context: SecurityRuleContext) {
@@ -186,8 +227,9 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   if (!options) return;
   const where = effectiveProperty(options, 'where');
   if (!where || where === 'unknown') return;
-  if (ts.isPropertyAssignment(where)) checkWhere(where.initializer, context, call);
-  else if (ts.isShorthandPropertyAssignment(where)) checkWhere(where.name, context, call);
+  const traversal: WhereTraversal = { query: call, active: new Set() };
+  if (ts.isPropertyAssignment(where)) checkWhere(where.initializer, context, traversal);
+  else if (ts.isShorthandPropertyAssignment(where)) checkWhere(where.name, context, traversal);
 }
 
 export { check };
