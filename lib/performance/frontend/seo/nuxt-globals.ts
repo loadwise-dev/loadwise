@@ -18,4 +18,4 @@ function isNuxtGlobal(expression: Node, checker: CheckerAdapter, name: string): 
   return declarations.every((declaration: Node) => declaration.getSourceFile().isDeclarationFile);
 }
 
-export { isNuxtGlobal };
+export { isNuxtGlobal, NUXT_MODULES };

@@ -12,6 +12,8 @@ fixable: manual
 
 The default-exported component of a Next.js page (an App Router `page` marked `'use client'`, or a Pages Router page with no `getStaticProps`, `getServerSideProps` or `getInitialProps`) calls the global `fetch` (a GET: no options, or an options object literal with no spread and no `method`, or a literal `'GET'`) inside a React `useEffect` and, inside that fetch's `.then`/`.catch`/`.finally` callbacks or after its `await` in the same function, stores a non-literal value in `useState` state that its JSX renders. The server HTML therefore holds none of that content: crawlers that do not run JavaScript, link previews and Google's first indexing pass see an empty page, and users wait for an extra round trip. Effects that only set flags such as `setLoading(false)`, setters called from a `catch` block or `.catch` callback (an error message), state named for a credential such as `hmacSession` or `csrfToken`, and routes under signed-in or transactional segments such as `dashboard`, `account`, `settings`, `admin`, `login` or `checkout`, are skipped. The finding appears with `--include-contextual`, because content that does not need indexing can stay client-side.
 
+A standalone `await fetch(...)` that discards its return value does not count as populating rendered state.
+
 ## How to review or fix
 
 Fetch the content on the server: make the page an async Server Component and move the interactive part into a client child, or use `getStaticProps` or `getServerSideProps` in the Pages Router. See the [Next.js data fetching guide](https://nextjs.org/docs/app/getting-started/fetching-data).

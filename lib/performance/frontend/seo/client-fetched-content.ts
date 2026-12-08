@@ -4,7 +4,15 @@ import { ts } from '../../engine/compiler.js';
 import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import { hasUseClientDirective } from '../../../shared/analysis/execution-context.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
-import type { ArrayBindingPattern, Block, CallExpression, Expression, Node, SourceFile } from 'typescript';
+import type {
+  ArrayBindingPattern,
+  AwaitExpression,
+  Block,
+  CallExpression,
+  Expression,
+  Node,
+  SourceFile,
+} from 'typescript';
 import { REACT_MODULES, effectCallback, importedName, walkAll } from '../frontend-helpers.js';
 import { defaultExportedComponent, isPrivateRoute, nextRoute } from './next-routes.js';
 
@@ -127,7 +135,7 @@ function chainedCallbacks(fetchCall: CallExpression): Node[] {
 }
 
 // The `await` this fetch is read through, such as `await fetch(url)` or `(await fetch(url)).json()`.
-function awaitOf(fetchCall: CallExpression): Node | undefined {
+function awaitOf(fetchCall: CallExpression): AwaitExpression | undefined {
   for (let node: Node = fetchCall.parent; node && !ts.isBlock(node) && !ts.isFunctionLike(node); node = node.parent)
     if (ts.isAwaitExpression(node)) return node;
 }
@@ -160,6 +168,8 @@ function runsAfterResponse(setterCall: Node, fetchCall: CallExpression): boolean
   if (chainedCallbacks(fetchCall).some(inside)) return true;
   const awaited = awaitOf(fetchCall);
   if (!awaited) return false;
+  // A standalone await that discards the fetch result cannot populate rendered state.
+  if (ts.isExpressionStatement(awaited.parent) && unwrapExpression(awaited.expression) === fetchCall) return false;
   // A function between the write and the await (`setActions({ reload: async () => await fetch(url) })`) defers it.
   if (enclosingFunction(setterCall) !== enclosingFunction(awaited)) return false;
   const storesAwaited = awaited.pos >= setterCall.pos && awaited.end <= setterCall.end;

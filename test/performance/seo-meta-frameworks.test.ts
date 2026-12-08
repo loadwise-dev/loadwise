@@ -86,6 +86,24 @@ test('nuxt-client-fetched-page-content reports rendered refs filled in onMounted
   assert.deepEqual(findings(context, nuxtPackage, spa, 'nuxt-client-fetched-page-content'), []);
 });
 
+test('nuxt missing route metadata recognizes a renamed Nuxt import', (context) => {
+  const files = {
+    'pages/renamed.vue': vuePage("import { useHead as setHead } from '#imports';\nsetHead({ title: 'Renamed' });"),
+    'pages/custom.vue': vuePage("import { useHead as setHead } from './helper';\nsetHead({ title: 'Custom' });"),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [['pages/custom.vue', 2]]);
+});
+
+test('nuxt client-fetched page content ignores a discarded fetch result', (context) => {
+  const files = {
+    'pages/unrelated.vue': vuePage(
+      "const items = ref([]);\nonMounted(async () => {\n  await fetch('/api/ping');\n  items.value = JSON.parse(localStorage.getItem('items') ?? '[]');\n});",
+      '<p>{{ items.length }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), []);
+});
+
 test('nuxt-fetch-waterfall reports independent awaited data calls in a row', (context) => {
   const files = {
     'pages/home.vue': vuePage(

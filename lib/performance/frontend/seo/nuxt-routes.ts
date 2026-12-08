@@ -9,7 +9,7 @@ import { ts } from '../../engine/compiler.js';
 import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
 import type { Expression, Node, SourceFile } from 'typescript';
-import { isVueImport, walkAll } from '../frontend-helpers.js';
+import { importedName, isVueImport, walkAll } from '../frontend-helpers.js';
 import { CLIENT_FETCH_REASON, contentFetch, isCredentialName } from './client-fetched-content.js';
 import {
   componentMarkup,
@@ -24,7 +24,7 @@ import {
   startsEmpty,
 } from './component-pages.js';
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
-import { isNuxtGlobal } from './nuxt-globals.js';
+import { isNuxtGlobal, NUXT_MODULES } from './nuxt-globals.js';
 
 const PAGE = /^(?:app\/)?pages\/(.+)\.vue$/i;
 const HEAD_CALL = /\buse(?:Server)?(?:Head|SeoMeta)(?:Safe)?\s*\(|\buseContentHead\s*\(/;
@@ -109,12 +109,15 @@ function calledName(node: Node): string | undefined {
 }
 
 // `definePageMeta({ title })` feeds a layout that reads `route.meta.title`.
-function setsPageTitle(sourceFile: SourceFile): boolean {
+function setsPageTitle(sourceFile: SourceFile, checker: CheckerAdapter): boolean {
   let found = false;
   walkAll(sourceFile, (node) => {
     const name = !found && calledName(node);
     if (!name || !ts.isCallExpression(node)) return;
-    if (HEAD_CALLS.has(name)) found = true;
+    if (HEAD_CALLS.has(name) || HEAD_CALLS.has(importedName(node.expression, checker, NUXT_MODULES) ?? '')) {
+      found = true;
+      return;
+    }
     const meta = name === 'definePageMeta' ? unwrapExpression(node.arguments[0]) : undefined;
     if (meta && ts.isObjectLiteralExpression(meta))
       found = meta.properties.some((property) => !property.name || staticPropertyName(property.name) === 'title');
@@ -122,12 +125,12 @@ function setsPageTitle(sourceFile: SourceFile): boolean {
   return found;
 }
 
-function checkNuxtRouteMetadata(sourceFile: SourceFile, page: NuxtPage, { report }: PerformanceRuleContext) {
+function checkNuxtRouteMetadata(sourceFile: SourceFile, page: NuxtPage, { checker, report }: PerformanceRuleContext) {
   const markup = componentMarkup(page.component);
   // A page that only hosts `<NuxtPage>` hands the route to its child pages.
   if (!markup?.trim() || /<NuxtPage[\s>/]/.test(markup) || TITLE_COMPONENT.test(markup) || rendersHeadComponent(markup))
     return;
-  if (setsPageTitle(sourceFile) || parentPageWritesHead(page) || setsHeadSiteWide(page.root)) return;
+  if (setsPageTitle(sourceFile, checker) || parentPageWritesHead(page) || setsHeadSiteWide(page.root)) return;
   const node = firstScriptStatement(sourceFile);
   if (node)
     report(
