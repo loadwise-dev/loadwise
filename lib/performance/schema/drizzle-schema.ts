@@ -292,4 +292,4 @@ function drizzleColumn(expression: Expression, checker: CheckerAdapter): ColumnR
   if (table?.columns.has(value.name.text)) return { table, column: value.name.text };
 }
 
-export { drizzleTableFromCall, drizzleTable, drizzleColumn };
+export { builderChain, drizzleTableFromCall, drizzleTable, drizzleColumn };

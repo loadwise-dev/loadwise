@@ -17,7 +17,19 @@
     },
     { "ruleId": "json-parse-unguarded", "pillar": "rel", "highImpact": false, "projects": ["detection-rel-async"] },
     {
+      "ruleId": "error-logged-without-stack",
+      "pillar": "rel",
+      "highImpact": false,
+      "projects": ["detection-rel-async"]
+    },
+    {
       "ruleId": "db-pool-client-not-released",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-resources"]
+    },
+    {
+      "ruleId": "child-process-without-error-listener",
       "pillar": "rel",
       "highImpact": true,
       "projects": ["detection-rel-resources"]
@@ -49,10 +61,24 @@
     },
     { "ruleId": "switch-not-exhaustive", "pillar": "rel", "highImpact": true, "projects": ["detection-rel-react"] },
     {
+      "ruleId": "check-then-update-race",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-races"]
+    },
+    {
       "ruleId": "parse-failure-resets-file",
       "pillar": "rel",
       "highImpact": true,
       "projects": ["detection-rel-files"]
-    }
+    },
+    { "ruleId": "find-then-create-race", "pillar": "rel", "highImpact": true, "projects": ["detection-rel-races"] },
+    {
+      "ruleId": "orm-unfiltered-write",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-backend-prisma"]
+    },
+    { "ruleId": "retry-without-backoff", "pillar": "rel", "projects": ["detection-backend-queues"] }
   ]
 }
