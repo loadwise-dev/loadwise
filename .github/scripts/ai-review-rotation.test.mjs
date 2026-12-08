@@ -125,7 +125,9 @@ test("evaluation recognises each reviewer's success and failure signals", () => 
       reviewer('coderabbit'),
       {
         ...emptyEvidence(),
-        reviews: [{ user: { login: 'coderabbitai[bot]' }, state: 'COMMENTED', submitted_at: late }],
+        reviews: [
+          { user: { login: 'coderabbitai[bot]' }, state: 'COMMENTED', submitted_at: late, body: 'Review summary' },
+        ],
       },
       since,
       SHA,
@@ -281,6 +283,7 @@ function simulate({
   pullCreatedAtMs = -60_000,
   headAt = () => SHA,
   extraReviews = [],
+  reviewComments = new Map(),
   failingReads = false,
   author = { login: 'author', type: 'User' },
   failingDeletes = false,
@@ -289,6 +292,7 @@ function simulate({
   let clock = START;
   let pullCalls = 0;
   const requested = [];
+  const reviewCommentReads = [];
   // Every write with the PR head at that moment, to prove a superseded run writes nothing.
   const writes = [];
   const record = (kind) => writes.push({ kind, head: headAt(clock, pullCalls) });
@@ -312,6 +316,7 @@ function simulate({
           user: { login: reviewer(request.id).botLogins[0] },
           state: 'COMMENTED',
           submitted_at: stamp,
+          body,
         });
       if (kind === 'check')
         evidence.checkRuns.push({
@@ -326,6 +331,7 @@ function simulate({
         user: { login: manualReview.login },
         state: 'COMMENTED',
         submitted_at: new Date(manualReview.submittedAtMs ?? clock).toISOString(),
+        body: 'Manual review summary',
       });
     }
     evidence.reviews.push(...extraReviews);
@@ -355,6 +361,10 @@ function simulate({
         throw error;
       }
       return evidenceNow().reviews;
+    },
+    listReviewComments: async (_number, reviewId) => {
+      reviewCommentReads.push(reviewId);
+      return reviewComments.get(reviewId) ?? [];
     },
     listCheckRuns: async () => evidenceNow().checkRuns,
     createComment: async (_number, body) => {
@@ -434,6 +444,7 @@ function simulate({
   return {
     run,
     requested,
+    reviewCommentReads,
     labels,
     comments,
     writes,
@@ -506,6 +517,74 @@ test('failures and a timeout fall through in order until one reviewer succeeds',
   );
   assert.equal(state.reviewedBy, 'coderabbit');
   assert.ok(world.minutes() >= 15 && world.minutes() < 40, `took ${world.minutes()} minutes`);
+});
+
+function emptySourceryReview(id, overrides = {}) {
+  return {
+    id,
+    user: { login: 'sourcery-ai[bot]' },
+    state: 'COMMENTED',
+    submitted_at: isoAfter(60_000),
+    commit_id: SHA,
+    body: '',
+    ...overrides,
+  };
+}
+
+test('a reply to an older inline thread does not finish the rotation and is looked up once', async () => {
+  const world = simulate({
+    prNumber: 1200,
+    behaviours: { coderabbit: succeeds('coderabbit') },
+    extraReviews: [
+      emptySourceryReview(20, { commit_id: NEXT_SHA }),
+      emptySourceryReview(21, { submitted_at: isoAfter(-120_000) }),
+      emptySourceryReview(22),
+    ],
+    reviewComments: new Map([[22, [{ id: 100, in_reply_to_id: 99 }]]]),
+  });
+  const state = await world.run();
+  assert.equal(state.reviewedBy, 'coderabbit');
+  assert.deepEqual(world.reviewCommentReads, [22]);
+  assert.deepEqual(
+    world.requested.map((request) => request.id),
+    ['coderabbit'],
+  );
+});
+
+test('an explicit review verdict can have an empty body', () => {
+  for (const state of ['APPROVED', 'CHANGES_REQUESTED']) {
+    const evidence = { ...emptyEvidence(), reviews: [emptySourceryReview(22, { state })] };
+    assert.equal(evaluateReviewer(reviewer('sourcery'), evidence, START, SHA), 'success');
+  }
+});
+
+test('an empty-body review with a new top-level inline comment finishes the rotation', async () => {
+  const world = simulate({
+    prNumber: 1200,
+    behaviours: {},
+    extraReviews: [emptySourceryReview(22)],
+    reviewComments: new Map([[22, [{ id: 100, in_reply_to_id: 99 }, { id: 101 }]]]),
+  });
+  const state = await world.run();
+  assert.equal(state.reviewedBy, 'sourcery');
+  assert.deepEqual(world.reviewCommentReads, [22]);
+  assert.deepEqual(world.requested, []);
+});
+
+test('provider completion evidence still finishes after an inline reply', async () => {
+  const world = simulate({
+    prNumber: 1203,
+    behaviours: { sourcery: () => ['check', { name: 'Sourcery review', conclusion: 'success' }] },
+    extraReviews: [emptySourceryReview(22)],
+    reviewComments: new Map([[22, [{ id: 100, in_reply_to_id: 99 }]]]),
+  });
+  const state = await world.run();
+  assert.equal(state.reviewedBy, 'sourcery');
+  assert.deepEqual(
+    world.requested.map((request) => request.id),
+    ['sourcery'],
+  );
+  assert.deepEqual(world.reviewCommentReads, [22]);
 });
 
 test('(e) when every reviewer is quota-limited the commit is deferred, not failed and not reviewed', async () => {
@@ -752,7 +831,13 @@ test('(b) a push after a completed review gets a new review of the new commit', 
     existing: [{ id: 7, body: renderState(reviewed), user: { login: 'github-actions[bot]' } }],
     // A late review of the earlier commit must not count for the new one.
     extraReviews: [
-      { user: { login: 'cubic-dev-ai[bot]' }, state: 'COMMENTED', submitted_at: isoAfter(0), commit_id: SHA },
+      {
+        user: { login: 'cubic-dev-ai[bot]' },
+        state: 'COMMENTED',
+        submitted_at: isoAfter(0),
+        commit_id: SHA,
+        body: 'Earlier review summary',
+      },
     ],
   });
   const state = await world.run({ headSha: NEXT_SHA });

@@ -14,12 +14,12 @@ A Stripe, Adyen or PayPal call that moves money has no idempotency key, so a ret
 
 The rule recognizes each SDK from the package that declares the call, so a project object with the same method names stays quiet:
 
-- **Stripe** (`stripe`): `paymentIntents.create`, `charges.create`, `refunds.create`, `transfers.create`, `transfers.createReversal`, `payouts.create`, `subscriptions.create` and `topups.create` with no `{ idempotencyKey }` options argument.
+- **Stripe** (`stripe`): `paymentIntents.create`, `charges.create`, `refunds.create`, `transfers.create`, `transfers.createReversal`, `payouts.create`, `subscriptions.create` and `topups.create` with no `{ idempotencyKey }` options argument. For `transfers.createReversal(id, params, options)` the options are the third argument once one is passed.
 - **Adyen** (`@adyen/api-library`): `PaymentsApi.payments`, `ModificationsApi.captureAuthorisedPayment` and `ModificationsApi.refundCapturedPayment` with no `{ idempotencyKey }` request options.
 - **PayPal** (`@paypal/paypal-server-sdk`): `PaymentsController.captureAuthorizedPayment` and `PaymentsController.refundCapturedPayment` with no `paypalRequestId` in the request.
-- **PayPal legacy** (`@paypal/checkout-server-sdk`): a `const` set to `new paypal.payments.CapturesRefundRequest(...)` or `AuthorizationsCaptureRequest(...)` and passed to the SDK client's `execute()` (a `PayPalHttpClient`; a project wrapper or interface may set the header and stays quiet), when the function only calls `requestBody()` or `prefer()` on it. Calling `payPalRequestId()`, writing `headers`, or passing the request to another function counts as setting the header.
+- **PayPal legacy** (`@paypal/checkout-server-sdk`): a `const` set to `new paypal.payments.CapturesRefundRequest(...)` or `AuthorizationsCaptureRequest(...)` and passed to the SDK client's `execute()` (a `PayPalHttpClient`; a project wrapper or interface may set the header and stays quiet), when the function only calls `requestBody()` or `prefer()` on it or writes another header (`request.headers['Content-Type'] = …`). The request may be wrapped in parentheses or a type assertion, and `execute` may be bound (`const execute = client.execute.bind(client)`). Calling `payPalRequestId()`, writing the `PayPal-Request-Id` header, or passing the request to another function before `execute()` counts as setting the header; doing so after `execute()` in the same function does not, unless a loop sends the request again.
 
-Options passed as a variable or a spread are assumed to carry the key, since they are often built once and reused.
+Options passed as a variable are assumed to carry the key, since they are often built once and reused. A spread is too, unless it is a tuple of fixed length that ends before the options position (`...[params]`). `undefined`, `void 0` and `null` options pass no key.
 
 Left out on purpose:
 

@@ -23,9 +23,29 @@ const phase5Examples: Record<string, readonly string[]> = {
     "const secret = process.env.JWT_SECRET;\nif (!secret) throw new Error('Missing JWT_SECRET');\nconst token = jwt.sign({ sub: userId }, secret, { expiresIn: '15m' });",
     'Load a high-entropy >= 256-bit secret from environment or KMS instead of a weak literal.',
   ],
+  'knex-scope-unverified': [
+    "const invoices = await db('invoice')\n  .where({ organization_id: requireOrg() })\n  .select('id', 'total');",
+    'Use the scoped column and the authorization helper named by the Knex policy.',
+  ],
   'kysely-scope-unverified': [
     "const invoices = await db.selectFrom('invoice')\n  .where('organizationId', '=', requireOrg())\n  .selectAll()\n  .execute();",
     'Use the scoped field and the authorization helper named by the Kysely policy.',
+  ],
+  'mikro-orm-scope-unverified': [
+    'const invoices = await em.find(Invoice, {\n  organizationId: requireOrg(),\n});',
+    'Use the scoped property and the authorization helper named by the MikroORM policy.',
+  ],
+  'mongodb-scope-unverified': [
+    "const invoices = await db.collection('invoices')\n  .find({ organizationId: requireOrg() })\n  .toArray();",
+    'Use the scoped field and the authorization helper named by the MongoDB policy.',
+  ],
+  'mongoose-scope-unverified': [
+    'const invoices = await Invoice.find({\n  organizationId: requireOrg(),\n}).lean();',
+    'Use the scoped path and the authorization helper named by the Mongoose policy.',
+  ],
+  'sequelize-scope-unverified': [
+    'const invoices = await Invoice.findAll({\n  where: { organizationId: requireOrg() },\n});',
+    'Use the scoped attribute and the authorization helper named by the Sequelize policy.',
   ],
   'server-action-missing-auth': [
     "'use server';\nexport async function deleteAccount(id: string) {\n  const session = await auth();\n  if (!session) throw new Error('Unauthorized');\n  await db.user.delete({ where: { id } });\n}",
@@ -34,6 +54,10 @@ const phase5Examples: Record<string, readonly string[]> = {
   'ssrf-redirect-bypass': [
     "if (!isAllowedUrl(targetUrl)) throw new Error('Blocked');\nconst res = await fetch(targetUrl, { redirect: 'error' });",
     'Disable automatic HTTP redirects (`redirect: "error"` or `"manual"`) on dynamic outbound requests.',
+  ],
+  'typeorm-scope-unverified': [
+    'const invoices = await invoiceRepository.find({\n  where: { organizationId: requireOrg() },\n});',
+    'Use the scoped property and the authorization helper named by the TypeORM policy.',
   ],
   'vm-sandbox-escape': [
     "import ivm from 'isolated-vm';\nconst isolate = new ivm.Isolate({ memoryLimit: 32 });\nconst result = await isolate.compileScript(code).then((s) => s.run(isolate.createContextSync()));",
