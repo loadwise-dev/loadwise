@@ -238,6 +238,10 @@
         "detection-sec-web/session-cookies.ts:29"
       ]
     },
+    "cors-credentials-any-origin": {
+      "expect": ["detection-sec-web/cors.ts:13", "detection-sec-web/cors.ts:28", "detection-sec-web/cors.ts:42"],
+      "clean": ["detection-sec-web/cors.ts:21", "detection-sec-web/cors.ts:33", "detection-sec-web/cors.ts:55"]
+    },
     "db-pool-client-not-released": {
       "expect": ["detection-rel-resources/db.ts:14", "detection-rel-resources/db.ts:23"],
       "clean": [
@@ -701,6 +705,22 @@
         "detection-sec-web/settings.ts:41"
       ]
     },
+    "queue-add-in-loop": {
+      "expect": [
+        "detection-backend-queues/enqueue.ts:17",
+        "detection-backend-queues/enqueue.ts:24",
+        "detection-backend-queues/enqueue.ts:31",
+        "detection-backend-queues/enqueue.ts:39",
+        "detection-backend-queues/enqueue.ts:49"
+      ],
+      "clean": [
+        "detection-backend-queues/enqueue.ts:19",
+        "detection-backend-queues/enqueue.ts:26",
+        "detection-backend-queues/enqueue.ts:34",
+        "detection-backend-queues/enqueue.ts:43",
+        "detection-backend-queues/enqueue.ts:52"
+      ]
+    },
     "react-component-defined-in-component": {
       "expect": ["detection-frontend-react-render/inbox.tsx:97"],
       "clean": ["detection-frontend-react-render/inbox.tsx:114"]
@@ -794,6 +814,20 @@
     "regex-from-input": {
       "expect": ["detection-sec-injection/search.ts:10"],
       "clean": ["detection-sec-injection/search.ts:15", "detection-sec-injection/search.ts:20"]
+    },
+    "retry-without-backoff": {
+      "expect": [
+        "detection-backend-queues/retries.ts:12",
+        "detection-backend-queues/retries.ts:19",
+        "detection-backend-queues/retries.ts:24"
+      ],
+      "clean": [
+        "detection-backend-queues/retries.ts:13",
+        "detection-backend-queues/retries.ts:14",
+        "detection-backend-queues/retries.ts:15",
+        "detection-backend-queues/retries.ts:20",
+        "detection-backend-queues/retries.ts:25"
+      ]
     },
     "sequential-http-in-loop": {
       "expect": ["detection-backend-http/catalog.ts:14"],
