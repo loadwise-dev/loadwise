@@ -21,13 +21,13 @@ Each pool query borrows any idle connection and returns it as soon as the statem
 
 A batch sent as one query (`BEGIN; ...; COMMIT`) runs on one connection and is not reported, nor is the same statement on a connection from `pool.getConnection()`. Statement text built at runtime is not checked. Knex `raw('BEGIN')` and TypeORM `dataSource.query('BEGIN')` have the same problem but are not checked, because the dialect is only known at runtime.
 
-The checker interprets separators and ordinary comments outside quoted SQL text. If backslash escaping leaves an unterminated quote, it also tries the `NO_BACKSLASH_ESCAPES` interpretation. Executable comments and multiple statements are skipped.
+The checker interprets separators and ordinary comments outside quoted SQL text. If backslash escaping leaves an unterminated quote, it also tries the `NO_BACKSLASH_ESCAPES` interpretation. The checker skips multiple statements and executable comments embedded in a larger statement.
 
 ## How to review or fix
 
 Check out one connection with `pool.getConnection()`, run every statement of the transaction or lock on it, and release it in `finally`. Roll back or release the lock before the connection goes back to the pool, and destroy it if that cleanup fails.
 
-The checker recognizes single-quoted and double-quoted autocommit values under ordinary MySQL quoting, and single-quoted values with a character-set introducer. Double quotes are identifiers under ANSI_QUOTES. Adjacent string literals are considered together, and a standalone executable comment can contain the session statement when the server executes that comment. When backslash handling could change whether the SQL is one statement or a batch, the query stays out of this single-statement check because the pool type does not establish the active SQL mode.
+The checker recognizes single-quoted and double-quoted autocommit values under ordinary MySQL quoting, and single-quoted values with a character-set introducer. Double quotes are identifiers under ANSI_QUOTES. Adjacent string literals are considered together even with ordinary comments between them. A standalone executable comment can contain the session statement. The driver type does not tell the checker whether the server meets a comment version threshold. When backslash handling could change whether the SQL is one statement or a batch, the query stays out of this single-statement check because the pool type does not establish the active SQL mode.
 
 ## Configuration
 

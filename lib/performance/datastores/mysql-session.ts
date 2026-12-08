@@ -45,15 +45,56 @@ function quotedEnd(text: string, start: number, backslashEscapes: boolean): numb
   }
 }
 
+const executableComment = /^\/\*M?!(?:[0-9]{5,6})?/i;
+
+function ordinaryCommentEnd(text: string, start: number): number | undefined {
+  if (text.startsWith('/*', start)) {
+    if (executableComment.test(text.slice(start))) return;
+    const end = text.indexOf('*/', start + 2);
+    return end === -1 ? undefined : end + 2;
+  }
+  const afterDash = text.charCodeAt(start + 2);
+  const dashComment = text.startsWith('--', start) && (afterDash <= 32 || afterDash === 127);
+  if (text[start] !== '#' && !dashComment) return;
+  let end = start + 1;
+  while (end < text.length && text[end] !== '\r' && text[end] !== '\n') end++;
+  return end;
+}
+
+function skipSqlTrivia(text: string, start: number): number {
+  let index = start;
+  while (index < text.length) {
+    if (/\s/.test(text[index])) {
+      index++;
+      continue;
+    }
+    const end = ordinaryCommentEnd(text, index);
+    if (end === undefined) break;
+    index = end;
+  }
+  return index;
+}
+
+function standaloneExecutableStatement(text: string): string | undefined {
+  const start = skipSqlTrivia(text, 0);
+  const marker = executableComment.exec(text.slice(start));
+  if (!marker) return;
+  const body = start + marker[0].length;
+  const end = text.indexOf('*/', body);
+  if (end === -1) return;
+  const suffix = skipSqlTrivia(text, end + 2);
+  const afterTerminator = text[suffix] === ';' ? skipSqlTrivia(text, suffix + 1) : suffix;
+  if (afterTerminator === text.length) return text.slice(body, end);
+}
+
 function readQuotedValue(text: string, start: number, backslashEscapes: boolean) {
   let end = quotedEnd(text, start, backslashEscapes);
   if (end === undefined) return;
   if (text[start] === '\x60') return { end, keyword: '?' };
   let quoted = text.slice(start + 1, end - 1);
   while (end < text.length) {
-    const adjacent = /^\s*['"]/.exec(text.slice(end));
-    if (!adjacent) break;
-    const next = end + adjacent[0].length - 1;
+    const next = skipSqlTrivia(text, end);
+    if (text[next] !== "'" && text[next] !== '"') break;
     const closing = quotedEnd(text, next, backslashEscapes);
     if (closing === undefined) return;
     quoted += text.slice(next + 1, closing - 1);
@@ -69,8 +110,7 @@ function singleStatement(
   text: string,
   backslashEscapes: boolean,
 ): string | typeof unterminatedQuote | typeof statementBatch | undefined {
-  const wrapped = /^\s*\/\*(?:M)?!(?:[0-9]{5,6})?((?:(?!\*\/)[\s\S])*)\*\/\s*;?\s*$/i.exec(text);
-  if (wrapped) text = wrapped[1];
+  text = standaloneExecutableStatement(text) ?? text;
   let code = '';
   for (let index = 0; index < text.length;) {
     const character = text[index];
@@ -82,22 +122,13 @@ function singleStatement(
       index = quote.end;
       continue;
     }
-    const afterDash = text.charCodeAt(index + 2);
-    const lineComment = text.startsWith('--', index) && (afterDash <= 32 || afterDash === 127);
-    if (character === '#' || lineComment) {
-      while (index < text.length && text[index] !== '\r' && text[index] !== '\n') index++;
+    const commentEnd = ordinaryCommentEnd(text, index);
+    if (commentEnd !== undefined) {
       code += ' ';
+      index = commentEnd;
       continue;
     }
-    if (text.startsWith('/*', index)) {
-      const start = index + 2;
-      if (text.startsWith('!', start) || text.startsWith('M!', start)) return;
-      const end = text.indexOf('*/', start);
-      if (end === -1) return;
-      code += ' ';
-      index = end + 2;
-      continue;
-    }
+    if (text.startsWith('/*', index)) return;
     code += character;
     index++;
   }

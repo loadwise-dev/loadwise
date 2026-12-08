@@ -141,7 +141,10 @@ test('recognizes standalone executable comments and adjacent autocommit strings'
       query("SET autocommit = 'O' 'FF'"),
       query("SET autocommit = 'O' 'N'"),
       query("SET autocommit = 'OFF' 'unexpected'"),
+      query("SET autocommit = 'O' /* between fragments */ 'FF'"),
+      query('/* before */ /*! START TRANSACTION */; /* after */'),
+      query('/* before */ /*! START TRANSACTION */; SELECT 1'),
     ),
-    [1, 2, 5, 6],
+    [1, 2, 5, 6, 8, 9],
   );
 });
