@@ -70,3 +70,33 @@ export async function load(id: string) {
 }`);
   assert.deepEqual(found, []);
 });
+
+test('reports string operands of $eq, $ne, $in and $nin on _id', () => {
+  const found = reported(`export async function load(id: string, ids: string[], other: string) {
+  await users.deleteOne({ _id: new ObjectId(id) });
+  await users.findOne({ _id: { $eq: id } });
+  await users.find({ _id: { $in: ids } }).toArray();
+  await users.find({ _id: { $nin: [other, 'fixed'] } }).toArray();
+  await users.find({ _id: { $in: ids.map((value) => new ObjectId(value)) } }).toArray();
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [6, 7, 8],
+  );
+});
+
+test('keeps ObjectId evidence to the same database handle and binding', () => {
+  const found = reported(`declare const archive: Db;
+export async function sameName(id: string) {
+  await db.collection('sessions').deleteOne({ _id: new ObjectId(id) });
+  return archive.collection('sessions').findOne({ _id: id });
+}
+export async function shadowed(id: string) {
+  const local = db.collection('carts');
+  await local.deleteOne({ _id: new ObjectId(id) });
+}
+export async function other(id: string, local: import('mongodb').Collection) {
+  return local.findOne({ _id: id });
+}`);
+  assert.deepEqual(found, []);
+});

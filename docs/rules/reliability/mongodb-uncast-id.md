@@ -10,12 +10,12 @@ fixable: manual
 
 ## What it flags
 
-A filter passed to a MongoDB driver (`mongodb`) collection method (`find`, `findOne`, `updateOne`, `updateMany`, `deleteOne`, `deleteMany`, `replaceOne`, `countDocuments`, the `findOneAnd*` methods, or an `aggregate()` `$match` stage) compares `_id` to a string variable. The driver never casts strings, so the filter matches nothing when the collection stores ObjectId ids.
+A filter passed to a MongoDB driver (`mongodb`) collection method (`find`, `findOne`, `updateOne`, `updateMany`, `deleteOne`, `deleteMany`, `replaceOne`, `countDocuments`, the `findOneAnd*` methods, or an `aggregate()` `$match` stage) compares `_id` to a string variable, directly or through `$eq`, `$ne`, `$in` or `$nin` (array elements or a `string[]` operand). The driver never casts strings, so the filter matches nothing when the collection stores ObjectId ids.
 
 The driver has no schema, so the rule reports only when the collection is known to store ObjectIds:
 
 - the collection is typed `Collection<{ _id: ObjectId }>`, or
-- another `_id` filter or `insertOne` document on the same collection in the same file builds an ObjectId (`new ObjectId(id)`, `ObjectId.createFromHexString(id)`). The same collection means the same `db.collection('name')`, directly or through a `const`, or the same receiver text.
+- another `_id` filter or `insertOne` document on the same collection in the same file builds an ObjectId (`new ObjectId(id)`, `ObjectId.createFromHexString(id)`). The same collection means the same name on the same database handle (`db.collection('name')`, directly or through a `const`), or the same variable binding.
 
 String literals are left alone, since a collection can hold a few documents with fixed string ids.
 

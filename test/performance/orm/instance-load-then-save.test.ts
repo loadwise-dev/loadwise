@@ -55,8 +55,35 @@ test('reports a Sequelize findByPk that is only assigned to and saved', () => {
   assert.match(finding.message, /`User\.update\(\{ name \}, \{ where \}\)` writes without the read/);
 });
 
-test('reports a Mongoose findById counter bump with the $inc rewrite', () => {
+test('reports a Mongoose findById field change with the $set rewrite', () => {
   const [finding] = reported(
+    mongooseHeader +
+      `export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`,
+  );
+  assert.match(finding.message, /`Account\.updateOne\(filter, \{ \$set: \{ name \} \}, \{ runValidators: true \}\)`/);
+});
+
+test('keeps the sign of a Sequelize decrement in the increment rewrite', () => {
+  const [finding] = reported(
+    sequelizeHeader +
+      `export async function spend(id: number) {
+  const user = await User.findByPk(id);
+  if (!user) throw new Error('missing');
+  user.logins -= 1;
+  await user.save();
+}`,
+  );
+  assert.match(finding.message, /`User\.increment\(\{ logins: -by \}, \{ where \}\)`/);
+  assert.match(finding.message, /lose concurrent updates/);
+});
+
+test('stays quiet for Mongoose counters, whose $inc skips update validators, and mixed directions', () => {
+  const mongooseCounter = reported(
     mongooseHeader +
       `export async function bump(id: string) {
   const account = await Account.findById(id);
@@ -65,8 +92,17 @@ test('reports a Mongoose findById counter bump with the $inc rewrite', () => {
   await account.save();
 }`,
   );
-  assert.match(finding.message, /\$inc: \{ logins: by \}/);
-  assert.match(finding.message, /lose concurrent updates/);
+  const mixed = reported(
+    sequelizeHeader +
+      `export async function churn(id: number) {
+  const user = await User.findByPk(id);
+  if (!user) throw new Error('missing');
+  user.logins += 2;
+  user.logins--;
+  await user.save();
+}`,
+  );
+  assert.deepEqual([...mongooseCounter, ...mixed], []);
 });
 
 test('stays quiet when the record is used again, loaded with options or saved in a loop', () => {

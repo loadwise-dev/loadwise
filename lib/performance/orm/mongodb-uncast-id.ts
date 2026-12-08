@@ -3,7 +3,7 @@
 // collection's id type is taken from its `Collection<{ _id: ObjectId }>` type argument or from
 // another `_id` filter on the same collection in the file that builds an ObjectId.
 import { ts } from '../engine/compiler.js';
-import { declaredTypeOf, initializerOf, stringValue } from '../schema/ts-helpers.js';
+import { declaredTypeOf, initializerOf, propertyName, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
 import { idValue, isObjectIdExpression, matchFilter } from './mongoose-patterns.js';
 import type { CallExpression, Expression, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
@@ -39,15 +39,24 @@ function idValues(call: CallExpression, method: string): Expression[] {
   return filtersOf(call, method).flatMap((filter) => filter.properties.flatMap((property) => idValue(property) ?? []));
 }
 
-// `db.collection('users')`, directly or through a const, names the collection; any other receiver is
-// keyed by its text.
+// A name stands for its declaration, so same-named bindings in other scopes stay apart; any other
+// expression is keyed by its text.
+function bindingKey(expression: Expression, checker: CheckerAdapter): string {
+  const symbol = ts.isIdentifier(expression) ? resolvedSymbol(expression, checker) : undefined;
+  const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+  if (declaration) return `binding:${declaration.getSourceFile().fileName}:${declaration.pos}`;
+  return 'text:' + expression.getText();
+}
+
+// `db.collection('users')`, directly or through a const, is keyed by its database handle and name;
+// any other receiver by its binding.
 function collectionKey(receiver: Expression, checker: CheckerAdapter): string {
   const value = ts.isIdentifier(receiver) ? (initializerOf(receiver, checker) ?? receiver) : receiver;
   if (ts.isCallExpression(value) && ts.isPropertyAccessExpression(value.expression)) {
     const name = value.expression.name.text === 'collection' ? stringValue(value.arguments[0]) : undefined;
-    if (name !== undefined) return 'collection:' + name;
+    if (name !== undefined) return `collection:${bindingKey(value.expression.expression, checker)}:${name}`;
   }
-  return 'text:' + receiver.getText();
+  return bindingKey(receiver, checker);
 }
 
 function containsObjectId(node: Node): boolean {
@@ -88,13 +97,40 @@ function isStringVariable(value: Expression, checker: CheckerAdapter): boolean {
   return Boolean(checker.getTypeAtLocation(inner).flags & ts.TypeFlags.String);
 }
 
+// A `string[]` variable, such as the operand of `{ $in: ids }`.
+function isStringArrayVariable(value: Expression, checker: CheckerAdapter): boolean {
+  const inner = ts.skipOuterExpressions(value);
+  if (ts.isArrayLiteralExpression(inner)) return false;
+  const type = checker.getTypeAtLocation(inner);
+  if (!checker.isArrayType(type)) return false;
+  const [element] = checker.getTypeArguments(type);
+  return Boolean(element && element.flags & ts.TypeFlags.String);
+}
+
+// The string operands an `_id` value compares against: the value itself, `$eq`/`$ne` operands, and
+// `$in`/`$nin` elements or `string[]` operands.
+function uncastOperands(value: Expression, checker: CheckerAdapter): Expression[] {
+  const inner = ts.skipOuterExpressions(value);
+  if (!ts.isObjectLiteralExpression(inner)) return isStringVariable(value, checker) ? [value] : [];
+  return inner.properties.flatMap((property): Expression[] => {
+    const operator = propertyName(property);
+    if (!ts.isPropertyAssignment(property)) return [];
+    const operand = property.initializer;
+    if (operator === '$eq' || operator === '$ne') return isStringVariable(operand, checker) ? [operand] : [];
+    if (operator !== '$in' && operator !== '$nin') return [];
+    const list = ts.skipOuterExpressions(operand);
+    if (ts.isArrayLiteralExpression(list)) return list.elements.filter((element) => isStringVariable(element, checker));
+    return isStringArrayVariable(operand, checker) ? [operand] : [];
+  });
+}
+
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const callee = call.expression;
   if (!ts.isPropertyAccessExpression(callee)) return;
   const method = callee.name.text;
   if (method !== 'aggregate' && !FILTER_METHODS.has(method)) return;
   const { checker } = context;
-  const values = idValues(call, method).filter((value) => isStringVariable(value, checker));
+  const values = idValues(call, method).flatMap((value) => uncastOperands(value, checker));
   if (!values.length) return;
   const receiver = callee.expression;
   if (!context.isPackageType(receiver, MONGODB_PACKAGES, ['Collection'])) return;

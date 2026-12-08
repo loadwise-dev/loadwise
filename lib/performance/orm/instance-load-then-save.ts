@@ -19,7 +19,10 @@ interface OrmFlavor {
   // Anything in the project that makes `save()` differ from a plain update.
   readonly saveExtras: RegExp;
   readonly virtualField: (field: string) => RegExp;
+  // `counters` are `field: by` or `field: -by` entries.
   readonly rewrite: (model: string, sets: readonly string[], counters: readonly string[]) => string;
+  // Mongoose update validators skip `$inc`, so a counter rewrite would drop min/max checks.
+  readonly countersAllowed: boolean;
   readonly skipped: string;
 }
 
@@ -34,13 +37,12 @@ const sequelize: OrmFlavor = {
   rewrite: (model, sets, counters) =>
     [
       sets.length ? `\`${model}.update({ ${sets.join(', ')} }, { where })\`` : '',
-      counters.length
-        ? `\`${model}.increment({ ${counters.map((field) => field + ': by').join(', ')} }, { where })\``
-        : '',
+      counters.length ? `\`${model}.increment({ ${counters.join(', ')} }, { where })\`` : '',
     ]
       .filter(Boolean)
       .join(' and ') + ' writes without the read',
   skipped: 'Instance hooks such as beforeUpdate and beforeSave will not run.',
+  countersAllowed: true,
 };
 
 const mongoose: OrmFlavor = {
@@ -49,13 +51,10 @@ const mongoose: OrmFlavor = {
   saveExtras:
     /\.(?:pre|post)\(\s*(?:\[[^\]]*)?['"](?:save|validate)['"]|\bvalidate\s*:|\brequired\s*:\s*(?:function\b|\()|\boptimisticConcurrency\s*:\s*true/,
   virtualField: (field) => new RegExp(`\\.virtual\\(\\s*['"\`]${field}['"\`]`),
-  rewrite: (model, sets, counters) => {
-    const set = sets.length ? `$set: { ${sets.join(', ')} }` : '';
-    const inc = counters.length ? `$inc: { ${counters.map((field) => field + ': by').join(', ')} }` : '';
-    const update = [set, inc].filter(Boolean).join(', ');
-    return `\`${model}.updateOne(filter, { ${update} }, { runValidators: true })\` is one write`;
-  },
+  rewrite: (model, sets) =>
+    `\`${model}.updateOne(filter, { $set: { ${sets.join(', ')} } }, { runValidators: true })\` is one write`,
   skipped: 'save() middleware will not run.',
+  countersAllowed: false,
 };
 
 const virtualPatterns = new Map<string, RegExp>();
@@ -146,6 +145,18 @@ function stepAllowed(step: UpdateStep, flavor: OrmFlavor, context: PerformanceRu
   return isNumeric(checker.getTypeAtLocation(step.access)) && (!value || isNumeric(checker.getTypeAtLocation(value)));
 }
 
+// `field: by` for `+=`/`++` and `field: -by` for `-=`/`--`; undefined when one field moves both ways.
+function counterEntries(steps: readonly UpdateStep[]): string[] | undefined {
+  const directions = new Map<string, string>();
+  for (const step of steps) {
+    if (step.kind === 'set') continue;
+    const amount = step.kind === 'decrement' ? '-by' : 'by';
+    if ((directions.get(step.field) ?? amount) !== amount) return;
+    directions.set(step.field, amount);
+  }
+  return [...directions].map(([field, amount]) => `${field}: ${amount}`);
+}
+
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const shape = loadThenSave(call, context.checker);
   if (!shape?.steps.length || enclosingIteration(call)) return;
@@ -154,7 +165,8 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (!steps.every((step) => stepAllowed(step, flavor, context))) return;
   const fields = [...new Set(steps.map((step) => step.field))];
   const sets = [...new Set(steps.filter((step) => step.kind === 'set').map((step) => step.field))];
-  const counters = [...new Set(steps.filter((step) => step.kind !== 'set').map((step) => step.field))];
+  const counters = counterEntries(steps);
+  if (!counters || (counters.length && !flavor.countersAllowed)) return;
   const raceNote = counters.length ? ' The `+=` on a loaded value can also lose concurrent updates.' : '';
   context.report(
     shape.saveName,
