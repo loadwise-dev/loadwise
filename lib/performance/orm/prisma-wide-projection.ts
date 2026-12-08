@@ -218,9 +218,10 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (!ts.isPropertyAccessExpression(access) || !READ_METHODS.has(access.name.text)) return;
   const method = access.name.text;
   const read = readOptions(call);
-  if (!read || takesNoRows(read.options) || leftToListRule(method, read.options, context)) return;
+  if (!read || takesNoRows(read.options)) return;
   const table = prismaTableFor(access, context.checker, PROVIDERS_WITHOUT_DIALECT);
-  if (!table || projectSetsClientOmit(context.program)) return;
+  if (!table || (table.dialect && leftToListRule(method, read.options, context))) return;
+  if (projectSetsClientOmit(context.program)) return;
   const loaded = [...table.columns.values()].filter(
     (column) => isWidePrismaColumn(column) && !read.omitted.has(column.name),
   );

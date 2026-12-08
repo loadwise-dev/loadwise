@@ -242,3 +242,19 @@ test('sequelize-missing-raw requires model-field evidence for an untyped project
     [],
   );
 });
+
+test('an implicit Sequelize id is available only when model options allow it', () => {
+  const projection = `export async function project() {
+  const users = await User.findAll();
+  return users.map((user) => user.id);
+}`;
+  const model = (primaryKey: string, noPrimaryKey: string) =>
+    `import { Model, DataTypes } from '@sequelize/core';
+class User extends Model {}
+User.init({ name: { type: DataTypes.STRING, primaryKey: ${primaryKey} } }, { noPrimaryKey: ${noPrimaryKey} });
+${projection}`;
+  assert.deepEqual(rawWarnings(model('false', 'false')), [5]);
+  assert.deepEqual(rawWarnings(model('true', 'false')), []);
+  assert.deepEqual(rawWarnings(model('false', 'true')), []);
+  assert.deepEqual(rawWarnings('declare const flag: boolean;\n' + model('flag', 'false')), []);
+});

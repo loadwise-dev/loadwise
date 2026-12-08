@@ -263,7 +263,7 @@ export async function renamed(id: number) {
   return user.name;
 }
 export async function keptProfile(id: number) {
-  const user = await prisma.user.findUnique({ where: { id }, omit: { email: false } });
+  const user = await prisma.user.findUnique({ where: { id }, omit: { profile: false } });
   return user?.name;
 }
 export async function emptyOmit() {
@@ -274,7 +274,9 @@ export async function emptyOmit() {
     found.map((finding) => finding.line),
     [4, 8, 13, 17],
   );
+  assert.match(found[0].message, /Use select: \{ name: true \}/);
   assert.match(found[1].message, /profile \(Json\)/);
+  assert.match(found[2].message, /profile \(Json\)/);
   assert.match(found[3].message, /body \(Text\)/);
 });
 
@@ -368,17 +370,22 @@ test('reports a findMany left to list-query-overfetch only when that rule is off
   assert.match(withoutList[0].message, /findMany\(\) .*body \(Text\)/);
 });
 
-test('reads SQLite and MongoDB schemas', () => {
+test('reads SQLite and MongoDB schemas without handing off queries the list rule cannot resolve', () => {
   for (const directory of ['sqlite-app', 'mongodb-app']) {
     const found = findings(
       `export async function greeting(id: string) {
   const user = await prisma.user.findFirst({ where: { name: id } });
   return user?.name;
+}
+export async function names() {
+  const users = await prisma.user.findMany({ where: { name: 'fixture' } });
+  return users.map((user) => user.name);
 }`,
       project(directory),
     );
-    assert.equal(found.length, 1, directory);
+    assert.equal(found.length, 2, directory);
     assert.match(found[0].message, /profile \(Json\)/);
+    assert.match(found[1].message, /findMany\(\) .*profile \(Json\)/);
   }
 });
 

@@ -4,6 +4,7 @@ import { ts } from '../engine/compiler.js';
 import { declaredInPackage, symbolDeclarations } from '../schema/ts-helpers.js';
 import {
   constInitializer,
+  effectiveProperty,
   staticMemberName,
   staticPropertyName,
   unwrapExpression,
@@ -334,16 +335,24 @@ function modelDefinition(receiver: Expression, checker: CheckerAdapter): Node[] 
   if (ts.isVariableDeclaration(declaration)) return defineDefinition(declaration, checker);
 }
 
-// Plain Sequelize definitions gain a default id when no custom primary key is declared.
+function flagIsAbsentOrFalse(object: ObjectLiteralExpression, key: string): boolean {
+  const property = effectiveProperty(object, key);
+  return (
+    property === undefined ||
+    (property !== 'unknown' &&
+      ts.isPropertyAssignment(property) &&
+      unwrapExpression(property.initializer).kind === ts.SyntaxKind.FalseKeyword)
+  );
+}
+
+// Plain Sequelize definitions gain a default id when there is no custom primary key or opt-out.
 function hasDefaultId(attributes: ObjectLiteralExpression, options: Expression | undefined, checker: CheckerAdapter) {
   const config = options && inspectableObject(options, checker);
-  if (config?.properties.some((property) => staticPropertyName(property.name) === 'noPrimaryKey')) return false;
+  if (options && (!config || !flagIsAbsentOrFalse(config, 'noPrimaryKey'))) return false;
   return attributes.properties.every((property) => {
     if (!ts.isPropertyAssignment(property)) return false;
     const value = unwrapExpression(property.initializer);
-    if (ts.isObjectLiteralExpression(value)) {
-      return value.properties.every((option) => staticPropertyName(option.name) !== 'primaryKey');
-    }
+    if (ts.isObjectLiteralExpression(value)) return flagIsAbsentOrFalse(value, 'primaryKey');
     return ts.isLiteralExpression(value) || isSequelizeRooted(value, checker);
   });
 }
