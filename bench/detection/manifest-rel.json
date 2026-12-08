@@ -23,6 +23,12 @@
       "projects": ["detection-rel-resources"]
     },
     {
+      "ruleId": "child-process-without-error-listener",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-resources"]
+    },
+    {
       "ruleId": "file-handle-not-closed",
       "pillar": "rel",
       "highImpact": true,
@@ -82,6 +88,7 @@
     },
     { "ruleId": "svelte-async-effect-callback", "pillar": "rel", "projects": ["detection-rel-signals"] },
     { "ruleId": "vue-async-effect-callback", "pillar": "rel", "projects": ["detection-rel-signals"] },
-    { "ruleId": "find-then-create-race", "pillar": "rel", "highImpact": true, "projects": ["detection-rel-races"] }
+    { "ruleId": "find-then-create-race", "pillar": "rel", "highImpact": true, "projects": ["detection-rel-races"] },
+    { "ruleId": "retry-without-backoff", "pillar": "rel", "projects": ["detection-backend-queues"] }
   ]
 }
