@@ -156,3 +156,24 @@ export const populate = () => em.find(User, {}, { populate: ['posts', 'tags', '$
     [],
   );
 });
+
+test('ignores a strategy member named JOINED outside MikroORM', () => {
+  assert.deepEqual(
+    findings(`
+const LocalStrategy = { JOINED: 'select-in' };
+export const local = () => em.find(User, {}, { populate: ['posts', 'tags'], strategy: LocalStrategy.JOINED });
+`),
+    [],
+  );
+});
+
+test('applies the same depth limit to nested MikroORM populate objects', () => {
+  const deeperThanSupported = '{ branch: '.repeat(32) + 'true' + ' }'.repeat(32);
+  assert.deepEqual(
+    findings(`
+export const reportable = () => em.find(User, {}, { populate: { posts: true, tags: true }, strategy: 'joined' });
+export const beyond = () => em.find(User, {}, { populate: { posts: true, tags: true, extra: ${deeperThanSupported} }, strategy: 'joined' });
+`).map((finding) => finding.line),
+    [header.split('\n').length + 1],
+  );
+});

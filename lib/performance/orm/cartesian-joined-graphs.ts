@@ -93,11 +93,27 @@ function unsafeRelationKey(name: string): boolean {
 }
 
 // Reject unsupported paths before the shared tree builder runs.
-function unsupportedPopulatePath(populate: Expression | undefined): boolean {
-  if (!populate || !ts.isArrayLiteralExpression(populate)) return false;
-  return populate.elements.some((element) => {
-    const segments = (stringLiteralValue(element) ?? '').split('.');
-    return segments.length > MAX_RELATION_DEPTH || segments.some(unsafeRelationKey);
+function unsupportedPopulatePath(populate: Expression | undefined, depth = 0): boolean {
+  const value = populate && ts.skipOuterExpressions(populate);
+  if (!value) return false;
+  if (ts.isArrayLiteralExpression(value)) {
+    return value.elements.some((element) => {
+      const path = stringLiteralValue(element);
+      if (!path) return false;
+      const segments = path.split('.');
+      return depth + segments.length > MAX_RELATION_DEPTH || segments.some(unsafeRelationKey);
+    });
+  }
+  if (!ts.isObjectLiteralExpression(value)) return false;
+  return value.properties.some((property) => {
+    if (!ts.isPropertyAssignment(property)) return false;
+    const name = propertyName(property);
+    return Boolean(
+      name &&
+      (depth >= MAX_RELATION_DEPTH ||
+        unsafeRelationKey(name) ||
+        unsupportedPopulatePath(property.initializer, depth + 1)),
+    );
   });
 }
 
@@ -129,13 +145,17 @@ function mikroOrmRelation(classSymbol: SymbolAdapter | undefined, name: string, 
 }
 
 // A spread or a repeated key could override the strategy, so only one plain `strategy` counts.
-function usesJoinedStrategy(options: ObjectLiteralExpression): boolean {
+function usesJoinedStrategy(options: ObjectLiteralExpression, checker: CheckerAdapter): boolean {
   const strategies = options.properties.filter((property) => propertyName(property) === 'strategy');
   if (options.properties.some(ts.isSpreadAssignment) || strategies.length !== 1) return false;
   const strategy = objectProperty(options, 'strategy');
   if (!strategy) return false;
   if (stringLiteralValue(strategy) === JOINED_STRATEGY) return true;
-  return ts.isPropertyAccessExpression(strategy) && strategy.name.text === JOINED_MEMBER;
+  return (
+    ts.isPropertyAccessExpression(strategy) &&
+    strategy.name.text === JOINED_MEMBER &&
+    declaredInPackage(strategy, checker, MIKRO_ORM)
+  );
 }
 
 function checkMikroOrmPopulate(call: MethodCall, context: PerformanceRuleContext): void {
@@ -146,7 +166,13 @@ function checkMikroOrmPopulate(call: MethodCall, context: PerformanceRuleContext
   const entityClass = entityArgument ?? repositoryEntity(call.expression.expression, context.checker);
   const optionsArgument = call.arguments[entityArgument ? index : index - 1];
   const options = optionsArgument && ts.skipOuterExpressions(optionsArgument);
-  if (!entityClass || !options || !ts.isObjectLiteralExpression(options) || !usesJoinedStrategy(options)) return;
+  if (
+    !entityClass ||
+    !options ||
+    !ts.isObjectLiteralExpression(options) ||
+    !usesJoinedStrategy(options, context.checker)
+  )
+    return;
   const populate = objectProperty(options, 'populate');
   if (unsupportedPopulatePath(populate)) return;
   const tree = relationTree(populate);
