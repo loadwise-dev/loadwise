@@ -4,6 +4,7 @@
   "description": "See Loadwise findings, explanations, and quick fixes as you edit.",
   "publisher": "IbrahimHafez1",
   "version": "0.10.4",
+  "icon": "icon.png",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
