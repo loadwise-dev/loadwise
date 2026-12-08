@@ -321,11 +321,17 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       return true;
     }
     if (ts.isDoStatement(node)) {
-      if (
-        containsMatchingNode(node.statement, (child) => ts.isBreakStatement(child) || ts.isContinueStatement(child))
-      ) {
+      const maySkipCondition = containsMatchingNode(
+        node.statement,
+        (jump) => ts.isBreakStatement(jump) || (ts.isContinueStatement(jump) && jump.label !== undefined),
+      );
+      if (maySkipCondition) {
         visitBranch(node.statement);
         visitBranch(node.expression);
+      } else if (containsMatchingNode(node.statement, ts.isContinueStatement)) {
+        // A local continue reaches the condition even when it skipped a check in the body.
+        visitBranch(node.statement);
+        visit(node.expression);
       } else if (!visit(node.statement)) {
         visit(node.expression);
       }

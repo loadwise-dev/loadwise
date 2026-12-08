@@ -441,3 +441,18 @@ test('route action auth retains checks executed on the way to the next statement
   );
   assert.equal(scanRoute(target, route('switch (flag) { case 1: requireUser(); break; }')).length, 1);
 });
+
+test('route action auth retains do-loop condition checks after local continue paths', () => {
+  const route = (body: string) => 'export function action() { ' + body + ' records.updateOne({}); }';
+  const target = 'app/routes/notes.ts';
+  assert.deepEqual(scanRoute(target, route('do { if (flag) continue; } while (requireUser());')), []);
+  assert.equal(scanRoute(target, route('do { if (flag) continue; break; } while (requireUser());')).length, 1);
+  assert.equal(scanRoute(target, route('do { if (flag) continue; requireUser(); } while (ready);')).length, 1);
+  assert.equal(
+    scanRoute(
+      target,
+      'export function action() { do { if (flag) continue; requireUser(); } while (records.deleteOne({})); }',
+    ).length,
+    1,
+  );
+});
