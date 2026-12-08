@@ -500,6 +500,14 @@ function reachesResponse(value: Node, handler: RequestHandlerFunction): boolean 
   return followsResponse(value, handler, sendsReturnValue, 0);
 }
 
+function responseCallUse(call: CallExpression, value: Node): 'wrapped' | 'sent' | undefined {
+  if (isFrameworkResponseCall(call)) {
+    return call.arguments[0] === value ? 'wrapped' : undefined;
+  }
+  const hasValue = call.arguments.some((argument) => argument === value);
+  if (hasValue && (isResponseCall(call) || isExportHelperCall(call))) return 'sent';
+}
+
 // True when `value` is returned from `handler` or passed to a response call, possibly after being
 // wrapped in an object or array, mapped, or stored in a local that is then returned. Stops at
 // nested callbacks.
@@ -519,14 +527,9 @@ function followsResponse(
     if (ts.isBinaryExpression(parent) && parent.left === current) continue;
     if (ts.isBinaryExpression(parent) && isFallbackOperator(parent.operatorToken.kind)) continue;
     if (ts.isCallExpression(parent)) {
-      if (isFrameworkResponseCall(parent)) {
-        if (parent.arguments[0] !== current) return false;
-        continue;
-      }
-      return (
-        parent.arguments.some((argument) => argument === current) &&
-        (isResponseCall(parent) || isExportHelperCall(parent))
-      );
+      const response = responseCallUse(parent, current);
+      if (response === 'wrapped') continue;
+      return response === 'sent';
     }
     if (ts.isPropertyAccessExpression(parent) && parent.expression === current) {
       const call = parent.parent;
