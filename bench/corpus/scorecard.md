@@ -273,7 +273,7 @@ Manifest repositories: 17
 
 ## sec
 
-119 rules: 17 measured, 26 thin, 76 unmeasured
+121 rules: 17 measured, 26 thin, 78 unmeasured
 
 | Rule                                        | Impact   |  TP |  FP | Missed | Labels | Precision (n) | Precision 95% lower | Recall (n) | Recall 95% lower | Fix | Status     |
 | ------------------------------------------- | -------- | --: | --: | -----: | -----: | ------------: | ------------------: | ---------: | ---------------: | --- | ---------- |
@@ -322,12 +322,14 @@ Manifest repositories: 17
 | mass-assignment                             | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | mikro-orm-dynamic-query-text                | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | mysql-dynamic-query-text                    | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
+| mysql-object-placeholder-injection          | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | next-image-any-remote-host                  | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | nginx-proxy-pass-request-host               | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | package-script-remote-code                  | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | package-script-tls-verification-disabled    | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | password-hash-in-response                   | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | pg-dynamic-query-text                       | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
+| prisma-operator-injection                   | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | prisma-scope-unverified                     | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | raw-content-disposition-filename            | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | react-dangerously-set-inner-html            | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |

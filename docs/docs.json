@@ -467,6 +467,7 @@
                   "rules/security/mass-assignment",
                   "rules/security/mikro-orm-dynamic-query-text",
                   "rules/security/mysql-dynamic-query-text",
+                  "rules/security/mysql-object-placeholder-injection",
                   "rules/security/nest-validation-without-whitelist",
                   "rules/security/next-image-any-remote-host",
                   "rules/security/nginx-proxy-pass-request-host",
@@ -479,6 +480,7 @@
                   "rules/security/pg-dynamic-query-text",
                   "rules/security/plaintext-password-storage",
                   "rules/security/postmessage-missing-origin-check",
+                  "rules/security/prisma-operator-injection",
                   "rules/security/prisma-raw-unsafe-dynamic",
                   "rules/security/prisma-scope-unverified",
                   "rules/security/prototype-pollution",
@@ -1554,6 +1556,10 @@
       "destination": "/rules/security/mysql-dynamic-query-text"
     },
     {
+      "source": "/rules/mysql-object-placeholder-injection",
+      "destination": "/rules/security/mysql-object-placeholder-injection"
+    },
+    {
       "source": "/rules/nan-comparison",
       "destination": "/rules/reliability/nan-comparison"
     },
@@ -1776,6 +1782,10 @@
     {
       "source": "/rules/prisma-first-materialization",
       "destination": "/rules/performance/prisma-first-materialization"
+    },
+    {
+      "source": "/rules/prisma-operator-injection",
+      "destination": "/rules/security/prisma-operator-injection"
     },
     {
       "source": "/rules/prisma-query-in-loop",
