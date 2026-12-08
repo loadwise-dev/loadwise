@@ -254,6 +254,40 @@ test('Svelte URL bindings look past empty literal expressions to the first dynam
   );
 });
 
+test('Svelte interpolation braces ignore comments and regular expression literals', () => {
+  assert.deepEqual(
+    reported('Links.svelte', [
+      '<a href={profile.website /* note } */}>Profile</a>',
+      '<a href={profile.website // note }',
+      '}>Profile</a>',
+      '<a href={/[}/*]/.test(label) ? preferred : fallback}>Profile</a>',
+      '<a href={count / 2 > 1 ? preferred : fallback}>Profile</a>',
+    ]),
+    [
+      { line: 1, contextual: true },
+      { line: 2, contextual: true },
+      { line: 4, contextual: true },
+      { line: 5, contextual: true },
+    ],
+  );
+});
+
+test('an unreadable Svelte URL expression records incomplete coverage and retains other findings', (context) => {
+  const root = tempProject(context, {
+    'Malformed.svelte': '<a href={profile.}>Profile</a>\n<a href={profile.website}>Website</a>',
+    'Static.svelte': '<a href="/static">Static</a>',
+  });
+  const result = scanProjectFiles([root]);
+  assert.deepEqual(
+    result.findings.map(({ ruleId, line }) => [ruleId, line]),
+    [['template-javascript-url', 2]],
+  );
+  assert.deepEqual(
+    result.skippedFiles?.map(({ file, reason }) => [path.basename(file), reason]),
+    [['Malformed.svelte', 'Svelte URL binding contains an unreadable expression.']],
+  );
+});
+
 test('Vue template literal bindings look past empty literal expressions', () => {
   assert.deepEqual(
     reported('Links.vue', [

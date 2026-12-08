@@ -2,6 +2,7 @@
 // source decides its scheme, so a `javascript:` URL runs script. Neither framework rewrites these
 // URLs. The markup parser finds the elements; their opening tags are re-read here for the raw values.
 import ts from 'typescript';
+import { svelteBraceEnd } from '../../accessibility/template-braces.js';
 import { markupDocument, readVueTemplate } from '../../accessibility/template-file.js';
 import { decodeSvelteAttributePrefix, decodeVueExpression } from '../../accessibility/template-binding-scope.js';
 import { TemplateBraceBudgetError, TemplateNestingLimitError } from '../../accessibility/template-elements.js';
@@ -54,21 +55,6 @@ interface ComponentEvidence {
   readsSveltePage: boolean;
 }
 
-function matchingBrace(text: string, open: number): number {
-  let depth = 0;
-  let quote = '';
-  for (let index = open; index < text.length; index++) {
-    const character = text[index];
-    if (quote) {
-      if (character === '\\') index++;
-      else if (character === quote) quote = '';
-    } else if (character === '"' || character === "'" || character === '`') quote = character;
-    else if (character === '{') depth++;
-    else if (character === '}' && --depth === 0) return index;
-  }
-  return -1;
-}
-
 // Where a sticky pattern's match at `index` ends, or -1 when it does not match there.
 function stickyMatchEnd(pattern: RegExp, text: string, index: number): number {
   pattern.lastIndex = index;
@@ -80,7 +66,7 @@ function stickyMatchEnd(pattern: RegExp, text: string, index: number): number {
 function attributeValueEnd(text: string, start: number): number {
   const opener = text[start];
   if (opener === '{') {
-    const close = matchingBrace(text, start);
+    const close = svelteBraceEnd(text, start);
     return close === -1 ? -1 : close + 1;
   }
   if (opener === '"' || opener === "'") {
@@ -101,7 +87,7 @@ function openingAttributes(text: string, start: number): RawAttribute[] {
     if (nameEnd === -1) return [];
     const offset = text.slice(index, nameEnd).search(/\S/) + index;
     if (text[offset] === '{') {
-      const close = matchingBrace(text, offset);
+      const close = svelteBraceEnd(text, offset);
       if (close === -1) return [];
       attributes.push({ name: text.slice(offset, close + 1), value: undefined, offset });
       index = close + 1;
@@ -235,7 +221,7 @@ function callSource(call: ts.CallExpression, evidence: ComponentEvidence): Sourc
 }
 
 // Svelte decodes literal text chunks independently from their interpolations.
-function svelteSource(value: string, evidence: ComponentEvidence): Source | undefined {
+function svelteSource(value: string, evidence: ComponentEvidence): Source | 'unreadable' | undefined {
   const text = unquoted(value);
   if (!text.includes('{')) return undefined;
   let prefix = '';
@@ -243,9 +229,9 @@ function svelteSource(value: string, evidence: ComponentEvidence): Source | unde
   for (let open = text.indexOf('{'); open !== -1; open = text.indexOf('{', start)) {
     prefix += decodeSvelteAttributePrefix(text.slice(start, open));
     if (!prefixLeavesSchemeOpen(prefix)) return 'safe';
-    const close = matchingBrace(text, open);
+    const close = svelteBraceEnd(text, open);
     const expression = close === -1 ? undefined : parseExpression(text.slice(open + 1, close));
-    if (!expression) return undefined;
+    if (!expression) return 'unreadable';
     const value = ts.skipOuterExpressions(expression);
     if (!ts.isStringLiteralLike(value)) return prefixSource(prefix, () => leadingSource(value, evidence));
     prefix += value.text;
@@ -342,6 +328,10 @@ function checkTemplateUrlBindings(file: string, text: string, noteSkip?: (reason
       const binding = urlBinding(attribute, evidence.isSvelte);
       if (!binding || !urlAttributeTags.get(binding.name)?.has(element.tagName)) continue;
       const source = evidence.isSvelte ? svelteSource(binding.value, evidence) : vueSource(binding.value, evidence);
+      if (source === 'unreadable') {
+        noteSkip?.('Svelte URL binding contains an unreadable expression.');
+        continue;
+      }
       if (source && source !== 'safe') findings.push(finding(starts, attribute, binding.name, source));
     }
   }
