@@ -3,7 +3,9 @@ title: "Editor (language server)"
 description: "Set up Loadwise diagnostics in your editor and verify a finding."
 ---
 
-Loadwise publishes source findings as Language Server Protocol diagnostics. After setup, look for sources such as `loadwise perf` in your editor's Problems, Issues, or Diagnostics view. The diagnostics appear alongside your language tools in clients that support multiple servers. The editor's checker selection and saved dismissals can affect which findings are visible. For a complete snapshot of a terminal scan, save an [HTML or SARIF report](/commands#ci-and-shareable-check-reports).
+Run `npx loadwise check` from any editor's terminal. Findings include source locations you can open directly in terminals that support file links. If you also want the editor's Problems, Issues, or Diagnostics view, the interactive check prints a setup command for your editor when it can identify it. The regular check needs no editor configuration.
+
+After language-server setup, look for sources such as `loadwise perf` in the diagnostics view. The editor's checker selection and saved dismissals can affect which findings are visible. For a complete snapshot of a terminal scan, save an [HTML or SARIF report](/commands#ci-and-shareable-check-reports).
 
 Run this once from your editor’s terminal with a Loadwise version that includes editor setup:
 
@@ -23,6 +25,22 @@ Use `--editor <name>` to select a client explicitly. Automated tests cover setup
 | Zed, Sublime Text                                                                           | `zed`, `sublime`                                                     | Zed: setup installs the prebuilt extension from the npm package. Sublime Text: LSP package.                                                                              |
 | Eclipse or another configurable LSP client                                                  | `stdio`                                                              | Register the printed command and arguments. Eclipse uses LSP4E. [Eclipse setup guide](https://github.com/loadwise-dev/loadwise/blob/main/integrations/eclipse/README.md) |
 | Visual Studio desktop, Xcode                                                                | Terminal                                                             | Run `npx loadwise check` in the project folder.                                                                                                                          |
+
+## Run Loadwise without an extension
+
+Repository maintainers can set this up once for everyone using the project. Run the command from the folder open in the editor. If the editor has a parent workspace open, use that folder when you run setup.
+
+```sh
+npx loadwise editor setup --no-extension
+```
+
+The **Loadwise: watch** task uses Node.js on your PATH and a workspace-installed Loadwise with editor-format support, including hoisted dependencies. If your installed version cannot produce editor diagnostics, setup uses the CLI that ran setup. Commit `.vscode/tasks.json` to share the task when Loadwise is installed within the checkout. An installation outside the checkout, including a global installation or an `npx` cache, uses a machine-specific path. It opens **Problems** in a trusted workspace when automatic tasks are allowed, with no package download. You can also start it from **Terminal → Run Task**. Saving refreshes the results and clears fixed findings. Running `loadwise check` from the editor terminal also refreshes the active task. If the task is configured but inactive, the check tells you how to start it. Scan errors and findings without a linkable source location appear in the task terminal. [VS Code tasks](https://code.visualstudio.com/docs/debugtest/tasks)
+
+Save any open edits to `.vscode/tasks.json` before running setup. If setup detects a change during installation, it asks you to run it again. Run setup again after moving your Loadwise installation to update a generated task's executable path.
+
+Other editors that implement VS Code's task system can use the same file. The task provides diagnostics and source navigation. Use the language-server setup for Loadwise hovers and Quick Fix actions.
+
+For Neovim 0.11+, Helix, or Emacs 29+, add `--editor nvim`, `--editor helix`, or `--editor emacs` to configure the built-in LSP client and follow the printed activation instructions. For another configurable LSP client, `--editor stdio --no-extension` prints its command and arguments. The terminal watch works independently of editor integration.
 
 ## VS Code, VSCodium, Grok Build, Devin and Antigravity IDE
 

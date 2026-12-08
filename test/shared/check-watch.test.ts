@@ -10,13 +10,160 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { watchCheckInputs } from '../../lib/shared/check-watch-inputs.js';
 import { stopWatchWorker, verifyClosedWatchWorker } from '../../lib/shared/check-watch-process.js';
+import { refreshListeningEditor, skipEditorRefreshVariable } from '../../lib/shared/agent/notify-editor.js';
 import { watchCheck } from '../../lib/shared/check-watch.js';
 import { tempDirectory, tempProject } from './temp-project.js';
+import {
+  editorProblemPattern,
+  editorScanEnd,
+  editorScanReady,
+  editorScanStart,
+  formatEditor,
+} from '../../lib/shared/formats/editor.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 // Each watch report is a fresh check that spawns the CLI and its checker processes. Under the weekly stress load one
 // check took longer than 20 s on macOS, so a test's deadline grows with the number of reports it waits for.
 const scanBudgetMs = 30_000;
+
+test('editor format preserves separator paths and surfaces filenames the task terminal cannot link', () => {
+  const root = path.resolve('test');
+  const separatorFile = 'part | second.html';
+  const formatControl = '\u202E';
+  const controlFile = 'part\tsecond.html';
+  const rendered = formatEditor([
+    {
+      root,
+      pillar: 'accessibility',
+      report: {
+        findings: [separatorFile, controlFile]
+          .map((file) => ({
+            file,
+            line: 2,
+            column: 3,
+            ruleId: 'img | missing-alt',
+            message: 'Description | with a separator' + formatControl,
+          }))
+          .concat([{ file: '', line: 1, column: 1, ruleId: 'project-rule', message: 'Workspace-wide check.' }]),
+      },
+    },
+  ]).split('\n');
+  const finding = new RegExp(editorProblemPattern).exec(rendered[0]);
+  assert.equal(finding?.[6], path.join(root, separatorFile));
+  assert.equal(finding?.[4], 'img |\u2009missing-alt');
+  assert.match(finding?.[5] ?? '', /Description.*with a separator/);
+  assert.equal(rendered.join('').includes(formatControl), false);
+  assert.match(rendered[1], /cannot link.*part\\tsecond\.html.*img \| missing-alt/i);
+  assert.match(rendered[2], /project-rule.*Workspace-wide check/);
+  assert.doesNotMatch(rendered[2], new RegExp(editorProblemPattern));
+});
+
+test('an editor refresh starts a new scan after an incomplete snapshot', { timeout: scanBudgetMs }, async (context) => {
+  const root = tempProject(context, {});
+  const worker = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+  const replacement = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+  const launched = new EventEmitter();
+  let launches = 0;
+  const launch = context.mock.method(childProcess, 'spawn', () => {
+    if (++launches === 1) return worker;
+    launched.emit('replacement');
+    return replacement;
+  });
+  const output: string[] = [];
+  const write = process.stdout.write;
+  context.mock.method(process.stdout, 'write', (chunk: unknown, ...args: unknown[]) => {
+    if (typeof chunk !== 'string' || !/^loadwise(?:[ |])/i.test(chunk))
+      return Reflect.apply(write, process.stdout, [chunk, ...args]);
+    output.push(chunk);
+    return true;
+  });
+  context.mock.method(console, 'error', () => {});
+  syncBuiltinESMExports();
+  const existing = new Set(process.rawListeners('SIGTERM'));
+  try {
+    const stopped = watchCheck({ args: [], directory: root, format: 'editor', dependencyFiles: [] });
+    const close = process.rawListeners('SIGTERM').find((listener) => !existing.has(listener));
+    assert.ok(close);
+    try {
+      assert.equal(launch.mock.calls[0]?.arguments[2]?.env?.[skipEditorRefreshVariable], '1');
+      const startupOutput = output.slice();
+      worker.stdout.write('loadwise | warning | 2 | 3 | test-rule | incomplete finding | fixture.html\n');
+      worker.emit('close', 2, null);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.deepEqual(output, startupOutput);
+      const lines = startupOutput.flatMap((snapshot) => snapshot.trimEnd().split('\n'));
+      assert.equal(lines.length, 2);
+      assert.equal(lines[0], editorScanReady + ' ' + path.join(path.parse(root).root, '.loadwise-watch-ready'));
+      assert.equal(lines[1], editorScanEnd);
+
+      const requestedScan = once(launched, 'replacement', { signal: context.signal });
+      assert.equal(await refreshListeningEditor(root), true);
+      await requestedScan;
+      assert.equal(launch.mock.callCount(), 2);
+      const finding = 'loadwise | 1 | 1 | warning | test-rule | refreshed finding | fixture.html';
+      replacement.stdout.write(finding + '\n');
+      replacement.emit('close', 1, null);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(output.at(-1), [editorScanStart, finding, editorScanEnd, ''].join('\n'));
+    } finally {
+      close.call(process, 'SIGTERM');
+      await stopped;
+    }
+  } finally {
+    launch.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test(
+  'editor watch refreshes on request and clears its finding after a saved fix',
+  { timeout: 4 * scanBudgetMs },
+  async (context) => {
+    const sourceFile = 'photo gallery.html';
+    const cleanups: (() => void)[] = [];
+    const root = tempProject({ after: (cleanup) => cleanups.push(cleanup) }, { [sourceFile]: '<img src="photo.png">' });
+    const child = spawn(process.execPath, [cli, 'check', '--watch', '--only', 'a11y', '--format', 'editor'], {
+      cwd: root,
+      env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_NO_CACHE: '1' },
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      windowsHide: true,
+    });
+    const exited = once(child, 'exit');
+    context.after(async () => {
+      if (child.connected) child.disconnect();
+      await exited;
+      for (const cleanup of cleanups) cleanup();
+    });
+    assert.ok(child.stdout && child.stderr);
+    let errors = '';
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => (errors += chunk));
+    const lines = readline.createInterface({ input: child.stdout });
+    const stream = lines[Symbol.asyncIterator]();
+    async function line() {
+      const result = await stream.next();
+      assert.equal(result.done, false, errors);
+      return result.value;
+    }
+    assert.equal(await line(), editorScanReady + ' ' + path.join(path.parse(root).root, '.loadwise-watch-ready'));
+    assert.equal(await line(), editorScanEnd);
+    assert.equal(await line(), editorScanStart);
+    const finding = new RegExp(editorProblemPattern).exec(await line());
+    assert.ok(finding);
+    assert.equal(finding[6], path.join(root, sourceFile));
+    assert.equal(finding[1], '1');
+    assert.equal(finding[3], 'warning');
+    assert.match(finding[4], /alt/);
+    assert.equal(await line(), editorScanEnd);
+    assert.equal(await refreshListeningEditor(root), true);
+    assert.equal(await line(), editorScanStart);
+    assert.match(await line(), /img-missing-alt/);
+    assert.equal(await line(), editorScanEnd);
+    fs.writeFileSync(path.join(root, sourceFile), '<img src="photo.png" alt="Gallery">');
+    assert.equal(await line(), editorScanStart);
+    assert.equal(await line(), editorScanEnd);
+    lines.close();
+  },
+);
 
 test('watch rejects Git change filters before checking for a Git repository', (context) => {
   const directory = tempDirectory(context, 'loadwise-watch-scope-');

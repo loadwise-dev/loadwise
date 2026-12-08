@@ -39,6 +39,8 @@ node --import ./dist/test/manual-session.js --test dist/test/editor/*.test.js
 
 Open this repository folder as a trusted workspace in VS Code or Grok Build (formerly Cursor) and enable the recommended Prettier extension; `.vscode/settings.json` formats supported files on save. Run `npm run format` to format files, `npm run lint` for correctness checks, or `npm run check` to verify formatting, lint and tests together.
 
+The repository includes a built-in **Loadwise: watch** task. After `npm run build`, it opens **Problems** and watches source files when automatic tasks are allowed. It uses the self-scan configuration below and needs only the locally built CLI. If your editor starts in manual mode, use **Terminal → Run Task → Loadwise: watch**.
+
 To scan Loadwise itself, run `node dist/bin/loadwise.js check --config scripts/self-scan/loadwise.config.json`. That config excludes vendored files, tests, examples and benchmark workloads so they keep their intended behavior. `node dist/bin/loadwise.js perf -p examples` scans the bundled examples.
 
 Baseline fingerprints come from the text of each finding's line, so a refactor that rewrites a baselined line moves its fingerprint. Only in that case, run `npm run selfscan:baseline` to rewrite `scripts/self-scan/loadwise-baseline.json`. Never use it to hide a new finding; fix the code instead. [scripts/self-scan/README.md](scripts/self-scan/README.md) records the current baseline audit.
