@@ -4,7 +4,7 @@
 import { ts } from '../engine/compiler.js';
 import type { BindingName, CallExpression, Expression, Identifier, Node, ParameterDeclaration } from 'typescript';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
-import { frameworkHandlerKind, h3HelperName } from './framework-request-handlers.js';
+import { frameworkHandlerKind, h3HelperName, isFrameworkGlobal } from './framework-request-handlers.js';
 import { isHonoHandler, isNextRouteHandler } from './request-handlers.js';
 
 // Reads that hand back client data. Validated reads (`c.req.valid`, `getValidatedQuery`,
@@ -50,7 +50,7 @@ interface InputPath {
 
 function isUrlConstructor(expression: Expression): boolean {
   const callee = ts.skipOuterExpressions(expression);
-  return ts.isIdentifier(callee) && callee.text === URL_CONSTRUCTOR;
+  return ts.isIdentifier(callee) && callee.text === URL_CONSTRUCTOR && isFrameworkGlobal(callee);
 }
 
 // The receiver an input read is made on: `x` for `x.get('k')`, `event` for `getQuery(event)`.

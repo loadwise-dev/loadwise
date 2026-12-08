@@ -9,16 +9,21 @@ import type {
   CallExpression,
   Declaration,
   Expression,
+  FunctionDeclaration,
   FunctionLikeDeclaration,
   Identifier,
   Node,
+  PropertyAccessExpression,
   SourceFile,
   TypeNode,
+  VariableDeclaration,
 } from 'typescript';
 
 type FrameworkHandlerKind = 'koa' | 'sveltekit' | 'remix' | 'h3' | 'adonis';
 
 const KOA_ROUTE_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'del', 'all', 'head', 'options', 'use']);
+const KOA_PACKAGES = /^(?:koa|@koa\/router|koa-router)$/;
+const KOA_ROUTER_PACKAGES = new Set(['@koa/router', 'koa-router']);
 const KOA_ASSIGNED_FIELDS = new Set(['body', 'status', 'type']);
 const KOA_CONTEXT_CALLS = new Set(['redirect', 'throw', 'assert']);
 const KOA_CONTEXT_NAME = 'ctx';
@@ -56,20 +61,37 @@ function hasExportModifier(declaration: Declaration): boolean {
   return (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) !== 0;
 }
 
-// The name `fn` is exported under, looking through `(async (event) => ...) satisfies PageServerLoad`.
-function exportedBindingName(fn: FunctionLikeDeclaration): string | undefined {
-  if (ts.isFunctionDeclaration(fn)) return hasExportModifier(fn) ? fn.name?.text : undefined;
+function handlerDeclaration(fn: FunctionLikeDeclaration): FunctionDeclaration | VariableDeclaration | undefined {
+  if (ts.isFunctionDeclaration(fn)) return fn;
   let value: Node = fn;
-  while (
-    ts.isParenthesizedExpression(value.parent) ||
-    ts.isSatisfiesExpression(value.parent) ||
-    ts.isAsExpression(value.parent)
-  )
-    value = value.parent;
+  while (value.parent && ts.skipOuterExpressions(value.parent) === fn) value = value.parent;
   const declaration = value.parent;
-  const named =
-    ts.isVariableDeclaration(declaration) && declaration.initializer === value && ts.isIdentifier(declaration.name);
-  return named && hasExportModifier(declaration) ? declaration.name.text : undefined;
+  if (ts.isVariableDeclaration(declaration) && declaration.initializer === value) return declaration;
+}
+
+// Value exports can use the local declaration name or publish it under an alias.
+function exportedNames(declaration: FunctionDeclaration | VariableDeclaration): string[] {
+  const name = declaration.name;
+  if (!name || !ts.isIdentifier(name)) return [];
+  const result = hasExportModifier(declaration) ? [name.text] : [];
+  const statement = ts.isFunctionDeclaration(declaration) ? declaration : declaration.parent.parent;
+  const file = statement.parent;
+  if (!ts.isSourceFile(file)) return result;
+  for (const item of file.statements) {
+    if (!ts.isExportDeclaration(item) || item.isTypeOnly || item.moduleSpecifier) continue;
+    const clause = item.exportClause;
+    if (!clause || !ts.isNamedExports(clause)) continue;
+    for (const specifier of clause.elements) {
+      if (!specifier.isTypeOnly && (specifier.propertyName ?? specifier.name).text === name.text)
+        result.push(specifier.name.text);
+    }
+  }
+  return result;
+}
+
+function handlerExportNames(fn: FunctionLikeDeclaration): string[] {
+  const declaration = handlerDeclaration(fn);
+  return declaration ? exportedNames(declaration) : [];
 }
 
 function koaBodyReceiver(value: Node): Identifier | undefined {
@@ -105,17 +127,87 @@ function usesKoaContext(body: Node, handler: FunctionLikeDeclaration): boolean {
   return !!ts.forEachChild(body, visit);
 }
 
-// `router.get('/x', async (ctx) => …)` or `app.use(async (ctx, next) => …)`.
+function koaReceiverPackage(receiver: Expression): string | undefined {
+  const value = ts.skipOuterExpressions(receiver);
+  const binding = ts.isIdentifier(value) && findLexicalDeclaration(value);
+  const initializer = binding && binding.kind === 'const' ? ts.skipOuterExpressions(binding.initializer) : value;
+  if (!ts.isNewExpression(initializer)) return;
+  const constructor = apiImport(ts.skipOuterExpressions(initializer.expression));
+  if (constructor && !constructor.typeOnly && KOA_PACKAGES.test(constructor.module)) return constructor.module;
+}
+
+function isLiteralRoutePath(node: Node): boolean {
+  return ts.isStringLiteralLike(node) && node.text.startsWith('/');
+}
+
+function isKoaRegisterSlot(call: CallExpression, receiver: Expression, position: number): boolean {
+  const [route, methods] = call.arguments;
+  if (position < 2 || !isLiteralRoutePath(route) || !ts.isArrayLiteralExpression(methods) || !methods.elements.length)
+    return false;
+  const owner = koaReceiverPackage(receiver);
+  return (
+    !!owner &&
+    KOA_ROUTER_PACKAGES.has(owner) &&
+    methods.elements.every(
+      (method) => ts.isStringLiteralLike(method) && KOA_ROUTE_METHODS.has(method.text.toLowerCase()),
+    )
+  );
+}
+
+function isKoaRegistrationSlot(call: CallExpression, access: PropertyAccessExpression, position: number): boolean {
+  if (position < 0) return false;
+  const method = access.name.text;
+  if (method === 'register') return isKoaRegisterSlot(call, access.expression, position);
+  if (method === 'use') return true;
+  return KOA_ROUTE_METHODS.has(method) && call.arguments.slice(0, position).some(isLiteralRoutePath);
+}
+
+const namedKoaHandlers = new WeakMap<SourceFile, Map<Node, Set<string>>>();
+
+function collectNamedKoaHandlers(call: CallExpression, handlers: Map<Node, Set<string>>): void {
+  const access = call.expression;
+  if (!ts.isPropertyAccessExpression(access)) return;
+  if (!KOA_ROUTE_METHODS.has(access.name.text) && access.name.text !== 'register') return;
+  if (!koaReceiverPackage(access.expression)) return;
+  call.arguments.forEach((argument, position) => {
+    const value = ts.skipOuterExpressions(argument);
+    if (!ts.isIdentifier(value) || !isKoaRegistrationSlot(call, access, position)) return;
+    const scope = bindingScopeOf(value);
+    if (!scope) return;
+    const names = handlers.get(scope) ?? new Set<string>();
+    names.add(value.text);
+    handlers.set(scope, names);
+  });
+}
+
+function koaHandlerBindings(file: SourceFile): Map<Node, Set<string>> {
+  const known = namedKoaHandlers.get(file);
+  if (known) return known;
+  const handlers = new Map<Node, Set<string>>();
+  if (importsFrom(file, KOA_PACKAGES)) {
+    const visit = (node: Node): void => {
+      if (ts.isCallExpression(node)) collectNamedKoaHandlers(node, handlers);
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
+  }
+  namedKoaHandlers.set(file, handlers);
+  return handlers;
+}
+
 function isKoaRegistration(fn: FunctionLikeDeclaration): boolean {
   const call = fn.parent;
-  if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return false;
-  const method = call.expression.name.text;
-  const position = call.arguments.findIndex((argument) => argument === fn);
-  if (position < 0 || !KOA_ROUTE_METHODS.has(method)) return false;
-  if (method === 'use') return true;
-  return call.arguments
-    .slice(0, position)
-    .some((argument) => ts.isStringLiteralLike(argument) && argument.text.startsWith('/'));
+  if (ts.isCallExpression(call) && ts.isPropertyAccessExpression(call.expression))
+    return isKoaRegistrationSlot(
+      call,
+      call.expression,
+      call.arguments.findIndex((argument) => argument === fn),
+    );
+
+  const name = handlerDeclaration(fn)?.name;
+  if (!name || !ts.isIdentifier(name)) return false;
+  const scope = bindingScopeOf(name);
+  return !!scope && !!koaHandlerBindings(fn.getSourceFile()).get(scope)?.has(name.text);
 }
 
 function isKoaHandler(fn: FunctionLikeDeclaration): boolean {
@@ -134,20 +226,15 @@ function isSvelteKitAction(fn: FunctionLikeDeclaration): boolean {
   let actions: Node = member.parent;
   while (ts.isSatisfiesExpression(actions.parent) || ts.isAsExpression(actions.parent)) actions = actions.parent;
   const declaration = actions.parent;
-  return (
-    ts.isVariableDeclaration(declaration) &&
-    ts.isIdentifier(declaration.name) &&
-    declaration.name.text === SVELTEKIT_ACTIONS &&
-    hasExportModifier(declaration)
-  );
+  return ts.isVariableDeclaration(declaration) && exportedNames(declaration).includes(SVELTEKIT_ACTIONS);
 }
 
 function isSvelteKitHandler(fn: FunctionLikeDeclaration): boolean {
   const module = SVELTEKIT_SERVER_FILE.exec(fn.getSourceFile().fileName)?.[1];
   if (!module) return false;
-  const exported = exportedBindingName(fn);
-  if (module === SVELTEKIT_ENDPOINT_MODULE) return exported !== undefined && SVELTEKIT_ENDPOINTS.has(exported);
-  if (exported === SVELTEKIT_LOAD) return true;
+  const exported = handlerExportNames(fn);
+  if (module === SVELTEKIT_ENDPOINT_MODULE) return exported.some((name) => SVELTEKIT_ENDPOINTS.has(name));
+  if (exported.includes(SVELTEKIT_LOAD)) return true;
   return module === SVELTEKIT_ACTIONS_MODULE && isSvelteKitAction(fn);
 }
 
@@ -174,15 +261,11 @@ function returnsReactRouterData(node: Node): boolean {
 }
 
 function isRemixHandler(fn: FunctionLikeDeclaration): boolean {
-  const exported = exportedBindingName(fn);
-  if (!exported || !REMIX_EXPORTS.has(exported)) return false;
   const file = fn.getSourceFile();
-  if (importsFrom(file, REMIX_MODULE)) return true;
-  return (
-    REACT_ROUTER_ROUTE.test(file.fileName) &&
-    !!fn.body &&
-    (isReactRouterData(fn.body) || returnsReactRouterData(fn.body))
-  );
+  const frameworkImport = importsFrom(file, REMIX_MODULE);
+  if (!frameworkImport && !REACT_ROUTER_ROUTE.test(file.fileName)) return false;
+  if (!handlerExportNames(fn).some((name) => REMIX_EXPORTS.has(name))) return false;
+  return frameworkImport || (!!fn.body && (isReactRouterData(fn.body) || returnsReactRouterData(fn.body)));
 }
 
 interface FrameworkImport {
@@ -220,6 +303,19 @@ function importBindings(file: SourceFile): Map<string, FrameworkImport> {
   }
   fileImports.set(file, found);
   return found;
+}
+
+function isFrameworkGlobal(identifier: Identifier): boolean {
+  const name = identifier.text;
+  if (importBindings(identifier.getSourceFile()).has(name) || findLexicalDeclaration(identifier)) return false;
+  // Class names also occupy the value namespace for a constructor expression.
+  for (let scope = identifier.parent; scope; scope = scope.parent) {
+    if (ts.isClassExpression(scope) && scope.name?.text === name) return false;
+    if (!ts.isSourceFile(scope) && !ts.isBlock(scope) && !ts.isModuleBlock(scope)) continue;
+    if (scope.statements.some((statement) => ts.isClassDeclaration(statement) && statement.name?.text === name))
+      return false;
+  }
+  return true;
 }
 
 function bindingOf(identifier: Identifier): FrameworkImport | undefined {
@@ -346,4 +442,4 @@ function isFrameworkResponseCall(call: CallExpression): boolean {
   return !!modules && !imported.typeOnly && modules.test(imported.module);
 }
 
-export { frameworkHandlerKind, h3HelperName, isKoaBodyWrite, isFrameworkResponseCall };
+export { frameworkHandlerKind, h3HelperName, isFrameworkGlobal, isKoaBodyWrite, isFrameworkResponseCall };

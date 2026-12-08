@@ -519,9 +519,13 @@ function followsResponse(
     if (ts.isBinaryExpression(parent) && parent.left === current) continue;
     if (ts.isBinaryExpression(parent) && isFallbackOperator(parent.operatorToken.kind)) continue;
     if (ts.isCallExpression(parent)) {
+      if (isFrameworkResponseCall(parent)) {
+        if (parent.arguments[0] !== current) return false;
+        continue;
+      }
       return (
         parent.arguments.some((argument) => argument === current) &&
-        (isResponseCall(parent) || isExportHelperCall(parent) || isFrameworkResponseCall(parent))
+        (isResponseCall(parent) || isExportHelperCall(parent))
       );
     }
     if (ts.isPropertyAccessExpression(parent) && parent.expression === current) {

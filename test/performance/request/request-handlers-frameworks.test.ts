@@ -290,8 +290,14 @@ test('Koa route callbacks that use the context are handlers, and ctx.body sends 
     'declare const cache: any;',
     "cache.get('/users', async (ctx: any) => { const users = await prisma.user.findMany(); return users; });",
     "router.get('/count', async (ctx) => { ctx.status = 200; return prisma.user.findMany(); });",
+    'const named = async (ctx) => { ctx.body = await prisma.user.findMany(); };',
+    "router.get('/named', named);",
+    "router.register('/registered', ['GET'], async (ctx) => { ctx.body = await prisma.user.findMany(); });",
+    "cache.register('/fake', ['GET'], async (ctx) => { ctx.body = await prisma.user.findMany(); });",
+    'const unregistered = async (ctx) => { ctx.body = await prisma.user.findMany(); };',
+    "function wrapper(unregistered: any) { router.get('/shadowed', unregistered); }",
   ].join('\n');
-  assert.deepEqual(reportedLines('src/routes.ts', body), [3, 4, 5]);
+  assert.deepEqual(reportedLines('src/routes.ts', body), [3, 4, 5, 9, 11]);
 });
 
 test('SvelteKit server modules export handlers, loads and form actions; universal loads are not', () => {
@@ -300,8 +306,11 @@ test('SvelteKit server modules export handlers, loads and form actions; universa
     'export const GET = async ({ url }: any) => json(await prisma.user.findMany());',
     'export async function POST() { return json(await prisma.user.findMany()); }',
     'export async function helper() { return json(await prisma.user.findMany()); }',
+    'export async function DELETE() { json(await prisma.user.findMany()); return new Response(); }',
+    'const getOptions = async () => json(await prisma.user.findMany());',
+    'export { getOptions as OPTIONS };',
   ].join('\n');
-  assert.deepEqual(reportedLines('src/routes/users/+server.ts', endpoint), [2, 3]);
+  assert.deepEqual(reportedLines('src/routes/users/+server.ts', endpoint), [2, 3, 6]);
   assert.deepEqual(reportedLines('src/lib/users.ts', endpoint), []);
   const page = [
     'export const load = (async () => ({ users: await prisma.user.findMany() })) satisfies (() => unknown);',
@@ -309,6 +318,11 @@ test('SvelteKit server modules export handlers, loads and form actions; universa
   ].join('\n');
   assert.deepEqual(reportedLines('src/routes/users/+page.server.ts', page), [1, 2]);
   assert.deepEqual(reportedLines('src/routes/users/+page.ts', page), []);
+  const aliasedActions = [
+    'const mutations = { async list() { return { users: await prisma.user.findMany() }; } };',
+    'export { mutations as actions };',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes/users/+page.server.ts', aliasedActions), [1]);
 });
 
 test('Remix and React Router loaders and actions are handlers when the module imports the framework', () => {
@@ -318,6 +332,13 @@ test('Remix and React Router loaders and actions are handlers when the module im
     'export const action = async () => ({ users: await prisma.user.findMany() });',
   ].join('\n');
   assert.deepEqual(reportedLines('app/routes/users.tsx', remix), [2, 3]);
+  const listed = [
+    "import { json } from '@remix-run/node';",
+    'const fetchEntries = () => json(prisma.user.findMany());',
+    'export { fetchEntries as loader };',
+  ].join('\n');
+  assert.deepEqual(reportedLines('app/routes/users.tsx', listed), [2]);
+
   const reactRouter = [
     "import type { Route } from './+types/users';",
     'export async function loader() { return { users: await prisma.user.findMany() }; }',
@@ -390,6 +411,21 @@ test('request numbers are read from Koa, Hono, Next.js, SvelteKit and Remix inpu
     '}',
   ].join('\n');
   assert.deepEqual(numberLines('app/api/items/route.ts', next), [3, 7]);
+  const shadowedUrl = [
+    "import { URL } from './custom-url';",
+    'export function GET(request: any) {',
+    "  return items[Number(new URL(request.url).searchParams.get('index'))];",
+    '}',
+  ].join('\n');
+  assert.deepEqual(numberLines('app/api/items/route.ts', shadowedUrl), []);
+  const classUrl = [
+    'declare class URL { constructor(url: string); searchParams: Map<string, number>; }',
+    'export function GET(request: any) {',
+    "  return items[Number(new URL(request.url).searchParams.get('index'))];",
+    '}',
+  ].join('\n');
+  assert.deepEqual(numberLines('app/api/items/route.ts', classUrl), []);
+
   const svelteKit = [
     "export const GET = ({ url }: any) => Response.json(items.slice(0, Number(url.searchParams.get('limit'))));",
     'export async function POST({ request, locals }: any) {',
