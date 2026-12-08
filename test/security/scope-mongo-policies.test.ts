@@ -16,6 +16,7 @@ test('Mongoose models must pin the configured path unless query middleware prove
         lean(): Query<R>;
         limit(count: number): Query<R>;
         setOptions(options: object): Query<R>;
+        session(session: object): Query<R>;
       }
       export interface Model<T> {
         find(filter?: object, projection?: object, options?: object): Query<T[]>;
@@ -25,10 +26,12 @@ test('Mongoose models must pin the configured path unless query middleware prove
         create(doc: object): Promise<T>;
         aggregate(pipeline: object[]): Promise<unknown[]>;
       }
+      export declare const models: Record<string, Model<unknown> | undefined>;
+      export declare function plugin(handler: () => void): void;
       export declare function model<T>(name: string, schema: Schema<T>): Model<T>;
     `,
   };
-  const source = `import { model, Schema } from 'mongoose';
+  const source = `import { model, models, Schema } from 'mongoose';
 import { requireOrg } from '@app/auth';
 declare const options: object;
 const InvoiceSchema = new Schema({});
@@ -46,6 +49,9 @@ const IndexedSchema = new Schema({});
 IndexedSchema.index({ organizationId: 1 });
 IndexedSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
 const Indexed = model('Indexed', IndexedSchema);
+const CachedSchema = new Schema({});
+CachedSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
+const Cached = models.Cached ?? model('Cached', CachedSchema);
 const LateSchema = new Schema({});
 const Late = model('Late', LateSchema);
 LateSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
@@ -80,6 +86,17 @@ Account.find({}); // report
 Account.create({ total: 1 }); // report
 Scoped.find({});
 Scoped.find().lean().limit(10);
+Scoped.find().session(options);
+(Scoped.find()).setOptions(options); // report
+const stored = Scoped.find({}); // report
+stored.setOptions(options);
+Cached.find({}); // report
+function createScopedQuery() {
+  const LocalSchema = new Schema({});
+  LocalSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
+  const Local = model('Local', LocalSchema);
+  Local.find({});
+}
 Scoped.find({}, { organizationId: 1 });
 Scoped.find().populate('lines'); // contextual
 Scoped.find({}, undefined, options); // report
@@ -100,12 +117,23 @@ External.find({}); // report
       Scoped: scope,
       ArrayModel: scope,
       Indexed: scope,
+      Cached: scope,
+      Local: scope,
       Late: scope,
       Audit: scope,
       Plugin: scope,
       External: scope,
     },
   });
+  const globalPlugin = `import { model, plugin, Schema } from 'mongoose';
+import { requireOrg } from '@app/auth';
+plugin(() => undefined);
+const GlobalSchema = new Schema({});
+GlobalSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
+const Global = model('Global', GlobalSchema);
+Global.find({}); // report
+`;
+  assertScopeFindings('mongoose-scope-unverified', globalPlugin, files, { mongooseScopes: { Global: scope } });
 });
 
 test('MongoDB collections named by literal must pin the configured field', () => {

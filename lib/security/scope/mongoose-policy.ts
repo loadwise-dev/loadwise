@@ -1,6 +1,8 @@
 // `mongoose-scope-unverified`: a Mongoose model call on a model that `mongooseScopes` protects must
 // pin the configured path to the trusted authorization helper. Needs resolved mongoose types.
 import { ts } from '../../performance/engine/compiler.js';
+import { typeFromPackage } from '../../performance/analysis/package-types.js';
+import { outermostExpression, resolveImportedBinding, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { declaredInPackage, decoratorCall, decoratorsOf, stringValue } from '../../performance/schema/ts-helpers.js';
 import {
@@ -14,7 +16,7 @@ import {
 } from './object-filter.js';
 import { mongoEvidence, mongoOperations } from './mongo-operations.js';
 import type { CallExpression, Expression, Node } from 'typescript';
-import type { CheckerAdapter, ScopePolicy, SecurityRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, ProgramAdapter, ScopePolicy, SecurityRuleContext } from '../../shared/types.js';
 import type { SecurityCheckModule } from '../types/security-check.js';
 
 const { plain } = scopeEvidence();
@@ -23,11 +25,40 @@ const packages = ['mongoose'];
 const primaryKeyCalls = new Set(['findById', 'findByIdAndUpdate', 'findByIdAndDelete']);
 // Query methods that add filter conditions after the model call.
 const chainedConditions = new Set(['where', 'and', 'or', 'nor', 'merge', 'setQuery', 'find', 'findOne']);
-const scopePreservingReads = new Set(['exec', 'lean', 'limit', 'populate', 'select', 'skip', 'sort']);
+const scopePreservingReads = new Set(['exec', 'lean', 'limit', 'populate', 'select', 'session', 'skip', 'sort']);
 
 interface ModelTarget {
   name: string;
   compilation?: CallExpression;
+}
+
+const globalPluginEvidence = new WeakMap<ProgramAdapter, boolean>();
+
+// Package-level or connection-level plugin references may register additional hooks at compilation.
+function hasGlobalPlugin(context: SecurityRuleContext): boolean {
+  const { checker, program } = context;
+  const cached = globalPluginEvidence.get(program);
+  if (cached !== undefined) return cached;
+  const visit = (node: Node): true | undefined => {
+    if (
+      (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+      staticMemberName(node) === 'plugin' &&
+      (resolveImportedBinding(node.expression, checker)?.module === 'mongoose' ||
+        typeFromPackage(checker.getTypeAtLocation(node.expression), packages, ['Connection', 'Mongoose']))
+    )
+      return true;
+    if (ts.isCallExpression(node)) {
+      const binding = resolveImportedBinding(plain(node.expression), checker);
+      if (binding?.module === 'mongoose' && binding.exported === 'plugin') return true;
+    }
+    return ts.forEachChild(node, visit);
+  };
+  const sources = program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? [];
+  const hasPlugin = sources.some(
+    (source) => !source.isDeclarationFile && source.text.includes('plugin') && visit(source),
+  );
+  globalPluginEvidence.set(program, hasPlugin);
+  return hasPlugin;
 }
 
 function hookEvents(argument: Expression | undefined): string[] | undefined {
@@ -37,7 +68,7 @@ function hookEvents(argument: Expression | undefined): string[] | undefined {
   if (events.every((event) => event !== undefined)) return events;
 }
 
-// Only top-level hooks registered before model compilation can prove scope for a direct read.
+// Only unconditional hooks in the same statement block and registered before compilation can prove scope.
 function hasScopeHook(
   compilation: CallExpression,
   operation: string,
@@ -48,12 +79,18 @@ function hasScopeHook(
   const declaration = schema && ts.isIdentifier(schema) ? resolvedDeclaration(schema, checker) : undefined;
   const source = compilation.getSourceFile();
   const modelStatement = ts.findAncestor(compilation, ts.isVariableStatement);
+  const block = modelStatement?.parent;
   if (
     !schema ||
     !ts.isIdentifier(schema) ||
     !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
     declaration.getSourceFile() !== source ||
-    modelStatement?.parent !== source
+    !modelStatement ||
+    !(modelStatement.declarationList.flags & ts.NodeFlags.Const) ||
+    !block ||
+    (!ts.isSourceFile(block) && !ts.isBlock(block)) ||
+    ts.findAncestor(declaration, ts.isVariableStatement)?.parent !== block
   )
     return false;
   const hooks: CallExpression[] = [];
@@ -81,7 +118,7 @@ function hasScopeHook(
     if (ts.isCallExpression(candidate)) {
       const receiver = receiverOf(candidate);
       if (receiver && ts.isIdentifier(receiver) && resolvedDeclaration(receiver, checker) === declaration) {
-        const direct = ts.isExpressionStatement(candidate.parent) && candidate.parent.parent === source;
+        const direct = ts.isExpressionStatement(candidate.parent) && candidate.parent.parent === block;
         if (direct && candidate.pos >= modelStatement.pos) return;
         const method = methodName(candidate);
         if (!declaredInPackage(candidate.expression, checker, packages)) {
@@ -120,14 +157,15 @@ function hasScopeHook(
 
 // `model('Invoice', schema)` or `mongoose.model(...)`, also behind `models.Invoice ?? ...`.
 function compiledModel(initializer: Expression | undefined, checker: CheckerAdapter): ModelTarget | undefined {
-  let node = initializer && plain(initializer);
+  const directCompilation = initializer && plain(initializer);
+  let node = directCompilation;
   while (node && ts.isBinaryExpression(node)) node = plain(node.right);
   if (!node || !ts.isCallExpression(node)) return;
   const callee = plain(node.expression);
   const named = ts.isPropertyAccessExpression(callee) ? callee.name : callee;
   if (!ts.isIdentifier(named) || named.text !== 'model' || !declaredInPackage(callee, checker, packages)) return;
   const name = stringValue(node.arguments[0]);
-  if (name) return { name, compilation: node };
+  if (name) return { name, compilation: node === directCompilation ? node : undefined };
 }
 
 // `@InjectModel(Invoice.name) private invoices: Model<Invoice>` in NestJS names the model by class.
@@ -186,15 +224,22 @@ function check(call: CallExpression, context: SecurityRuleContext) {
     return;
   }
   const chain = chainedCalls(call);
+  const end = outermostExpression(chain.at(-1)?.call ?? call);
+  const immediateUse =
+    ts.isAwaitExpression(end.parent) || ts.isExpressionStatement(end.parent) || chain.at(-1)?.name === 'exec';
   const provenHook =
     model.compilation &&
     (operation === 'find' || operation === 'findOne') &&
     // The third argument is query options, which can disable middleware.
     call.arguments.length <= 2 &&
+    immediateUse &&
     chain.every(
       (step) =>
-        scopePreservingReads.has(step.name) && declaredInPackage(step.call.expression, context.checker, packages),
+        scopePreservingReads.has(step.name) &&
+        (step.name !== 'exec' || step.call.arguments.length === 0) &&
+        declaredInPackage(step.call.expression, context.checker, packages),
     ) &&
+    !hasGlobalPlugin(context) &&
     hasScopeHook(model.compilation, operation, scope, context.checker);
   const evidence = provenHook
     ? undefined
