@@ -30,13 +30,13 @@
         "source": "Loadwise",
         "fileLocation": "absolute",
         "pattern": {
-          "regexp": "^loadwise \\| (.+?) \\| (\\d+) \\| (\\d+) \\| (error|warning|info) \\| (.+?) \\| (.*)$",
-          "file": 1,
-          "line": 2,
-          "column": 3,
-          "severity": 4,
-          "code": 5,
-          "message": 6
+          "regexp": "^loadwise \\| (\\d+) \\| (\\d+) \\| (error|warning|info) \\| (.+?) \\| (.*?) \\| ([\\s\\S]+)$",
+          "line": 1,
+          "column": 2,
+          "severity": 3,
+          "code": 4,
+          "message": 5,
+          "file": 6
         },
         "background": {
           "beginsPattern": "^Loadwise scan started$",

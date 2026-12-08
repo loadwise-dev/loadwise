@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as ts from 'typescript';
-import { setupWorkspaceTask } from '../../lib/editor/workspace-task.js';
+import { hasWorkspaceTask, setupWorkspaceTask } from '../../lib/editor/workspace-task.js';
 import { editorSetupHint } from '../../lib/editor/check-setup-hint.js';
 import { tempDirectory, tempProject } from '../shared/temp-project.js';
 
@@ -22,7 +22,7 @@ test('interactive editor hints offer one command and stop once the task is confi
   assert.equal(hint(code), undefined);
 });
 
-test('extension-free setup adds a portable built-in workspace task without launching an editor', (context) => {
+test('extension-free setup uses the running CLI when there is no workspace installation', (context) => {
   const directory = tempDirectory(context, 'loadwise task project ');
   const setup = spawnSync(process.execPath, [cli, 'editor', 'setup', '--no-extension', '--editor', 'codium'], {
     cwd: directory,
@@ -35,19 +35,78 @@ test('extension-free setup adds a portable built-in workspace task without launc
   const config = JSON.parse(source);
   assert.equal(config.version, '2.0.0');
   assert.equal(config.tasks[0].command, 'node');
-  assert.deepEqual(config.tasks[0].args, [
-    './node_modules/loadwise/dist/bin/loadwise.js',
-    'check',
-    '--watch',
-    '--format',
-    'editor',
-  ]);
+  assert.deepEqual(config.tasks[0].args, [cli, 'check', '--watch', '--format', 'editor']);
   assert.equal(config.tasks[0].options.cwd, '${workspaceFolder}');
   assert.equal(config.tasks[0].runOptions.runOn, 'folderOpen');
   assert.equal(config.tasks[0].presentation.revealProblems, 'always');
   assert.equal(config.tasks[0].isBackground, true);
   setupWorkspaceTask(directory);
   assert.equal(fs.readFileSync(file, 'utf8'), source);
+});
+
+test('configured task uses a portable relative path to a hoisted CLI', (context) => {
+  const root = tempProject(context, {
+    'node_modules/loadwise/dist/bin/loadwise.js': 'console.log("hoisted CLI")',
+    'packages/project/package.json': '{}',
+  });
+  const directory = path.join(root, 'packages', 'project');
+  const file = setupWorkspaceTask(directory);
+  const task = JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0];
+  assert.equal(task.args[0], '../../node_modules/loadwise/dist/bin/loadwise.js');
+  const result = spawnSync(process.execPath, task.args, { cwd: directory, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /hoisted CLI/);
+});
+
+test('a valid ancestor task covers nested terminals while a task with only the label does not', (context) => {
+  const directory = tempProject(context, {
+    '.vscode/tasks.json': '{"version":"2.0.0","tasks":[{"label":"Loadwise: watch","command":"echo"}]}',
+    'src/components/photo.html': '<img src="photo.png">',
+  });
+  const nested = path.join(directory, 'src', 'components');
+  const file = path.join(directory, '.vscode', 'tasks.json');
+  const env = { TERM_PROGRAM: 'vscode' };
+  assert.equal(hasWorkspaceTask(directory), false);
+  assert.match(editorSetupHint(nested, env, nested) ?? '', /editor setup/);
+  fs.writeFileSync(file, '{}');
+  setupWorkspaceTask(directory);
+  assert.equal(editorSetupHint(nested, env, nested), undefined);
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  config.tasks[0].problemMatcher.pattern.file = 100;
+  fs.writeFileSync(file, JSON.stringify(config));
+  assert.match(editorSetupHint(nested, env, nested) ?? '', /editor setup/);
+});
+
+test('setup inserts the version without rewriting existing comments or task text', (context) => {
+  const directory = tempProject(context, {
+    '.vscode/tasks.json': '{\n  // Keep this\n  "tasks":[{"label":"Build"}]\n}\n',
+  });
+  const file = setupWorkspaceTask(directory);
+  const text = fs.readFileSync(file, 'utf8');
+  const { config, error } = ts.parseConfigFileTextToJson(file, text);
+  assert.equal(error, undefined);
+  assert.equal(config.version, '2.0.0');
+  assert.equal(config.tasks.length, 2);
+  assert.match(text, /  \/\/ Keep this/);
+  assert.match(text, /\{"label":"Build"\}/);
+});
+
+test('setup preserves an edit that arrives as the task file is replaced', (context) => {
+  const original = '{"version":"2.0.0","tasks":[{"label":"Build"}]}';
+  const edited = '{"version":"2.0.0","tasks":[{"label":"Saved by editor"}]}';
+  const directory = tempProject(context, { '.vscode/tasks.json': original });
+  const file = path.join(directory, '.vscode', 'tasks.json');
+  const rename = fs.renameSync;
+  let editedOnce = false;
+  context.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    if (!editedOnce && (from === file || to === file)) {
+      editedOnce = true;
+      fs.writeFileSync(file, edited);
+    }
+    rename(from, to);
+  });
+  assert.throws(() => setupWorkspaceTask(directory), /changed during setup/);
+  assert.equal(fs.readFileSync(file, 'utf8'), edited);
 });
 
 test('extension-free setup preserves existing JSONC tasks and customized tasks', (context) => {

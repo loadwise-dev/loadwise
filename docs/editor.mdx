@@ -34,7 +34,7 @@ Repository maintainers can set this up once for everyone using the project. From
 npx loadwise editor setup --no-extension
 ```
 
-Commit the generated `.vscode/tasks.json` to share the **Loadwise: watch** task. It uses Node.js on your PATH and the project's installed CLI, so opening the folder triggers no package download. VS Code starts it in a trusted workspace when automatic tasks are allowed and opens **Problems**. You can also start it from **Terminal → Run Task**. Save changes to refresh the results and clear fixed findings. The task terminal shows scan errors. [VS Code tasks](https://code.visualstudio.com/docs/debugtest/tasks)
+The **Loadwise: watch** task uses Node.js on your PATH and a workspace-installed Loadwise, including hoisted dependencies. Commit `.vscode/tasks.json` to share the task when Loadwise is a dependency. When setup runs from a global installation or an `npx` cache without a workspace installation, the task uses that machine's CLI path. It opens **Problems** in a trusted workspace when automatic tasks are allowed, with no package download. You can also start it from **Terminal → Run Task**. Saving refreshes the results and clears fixed findings. Scan errors and filenames the built-in matcher cannot link appear in the task terminal. [VS Code tasks](https://code.visualstudio.com/docs/debugtest/tasks)
 
 Other editors that implement VS Code's task system can use the same file. The task provides diagnostics and source navigation. Use the language-server setup for Loadwise hovers and Quick Fix actions.
 

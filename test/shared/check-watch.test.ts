@@ -12,12 +12,37 @@ import { watchCheckInputs } from '../../lib/shared/check-watch-inputs.js';
 import { stopWatchWorker, verifyClosedWatchWorker } from '../../lib/shared/check-watch-process.js';
 import { watchCheck } from '../../lib/shared/check-watch.js';
 import { tempDirectory, tempProject } from './temp-project.js';
-import { editorProblemPattern, editorScanEnd, editorScanStart } from '../../lib/shared/formats/editor.js';
+import { editorProblemPattern, editorScanEnd, editorScanStart, formatEditor } from '../../lib/shared/formats/editor.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 // Each watch report is a fresh check that spawns the CLI and its checker processes. Under the weekly stress load one
 // check took longer than 20 s on macOS, so a test's deadline grows with the number of reports it waits for.
 const scanBudgetMs = 30_000;
+
+test('editor format preserves separator paths and surfaces filenames the task terminal cannot link', () => {
+  const root = path.resolve('test');
+  const separatorFile = 'part | second.html';
+  const controlFile = 'part\tsecond.html';
+  const rendered = formatEditor([
+    {
+      root,
+      pillar: 'accessibility',
+      report: {
+        findings: [separatorFile, controlFile].map((file) => ({
+          file,
+          line: 2,
+          column: 3,
+          ruleId: 'img-missing-alt',
+          message: 'Description | with a separator',
+        })),
+      },
+    },
+  ]).split('\n');
+  const finding = new RegExp(editorProblemPattern).exec(rendered[0]);
+  assert.equal(finding?.[6], path.join(root, separatorFile));
+  assert.match(finding?.[5] ?? '', /Description.*with a separator/);
+  assert.match(rendered[1], /cannot link.*part\\tsecond\.html.*img-missing-alt/i);
+});
 
 test(
   'editor watch publishes a matchable finding and an empty snapshot after a saved fix',
@@ -51,10 +76,10 @@ test(
     assert.equal(await line(), editorScanStart);
     const finding = new RegExp(editorProblemPattern).exec(await line());
     assert.ok(finding);
-    assert.equal(finding[1], path.join(root, sourceFile));
-    assert.equal(finding[2], '1');
-    assert.equal(finding[4], 'warning');
-    assert.match(finding[5], /alt/);
+    assert.equal(finding[6], path.join(root, sourceFile));
+    assert.equal(finding[1], '1');
+    assert.equal(finding[3], 'warning');
+    assert.match(finding[4], /alt/);
     assert.equal(await line(), editorScanEnd);
     fs.writeFileSync(path.join(root, sourceFile), '<img src="photo.png" alt="Gallery">');
     assert.equal(await line(), editorScanStart);

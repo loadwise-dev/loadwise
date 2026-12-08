@@ -4,25 +4,44 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import * as ts from 'typescript';
 import { editorProblemPattern, editorScanEnd, editorScanStart } from '../shared/formats/editor.js';
-import { packageRoot } from '../shared/package-root.js';
-import { writeResolvedFileAtomic } from '../shared/system/atomic-write.js';
+import { cliEntryPath, packageRoot } from '../shared/package-root.js';
+import { renameWithRetry, temporarySibling } from '../shared/system/atomic-write.js';
+import { errorCode } from '../shared/system/error-code.js';
 import { isRecord } from '../shared/system/is-record.js';
 
 const version = '2.0.0';
 const label = 'Loadwise: watch';
 const ownerPrefix = 'loadwise-';
+const selfScanConfig = './scripts/self-scan/loadwise.config.json';
+
+function isLoadwiseCheckout(directory: string): boolean {
+  return directory === packageRoot && fs.existsSync(path.join(directory, selfScanConfig));
+}
+
+function workspaceCli(directory: string): string {
+  if (isLoadwiseCheckout(directory)) return './dist/bin/loadwise.js';
+  for (let folder = directory; ; folder = path.dirname(folder)) {
+    const installed = path.join(folder, 'node_modules/loadwise/dist/bin/loadwise.js');
+    if (fs.statSync(installed, { throwIfNoEntry: false })?.isFile()) {
+      const relative = path.relative(directory, installed).split(path.sep).join('/');
+      return relative.startsWith('../') ? relative : './' + relative;
+    }
+    if (folder === path.dirname(folder)) return cliEntryPath;
+  }
+}
+
 // VS Code clears diagnostics by owner, so tasks from different project folders need distinct owners.
 const workspaceTask = (directory: string, owner: string) => ({
   label,
   type: 'process',
   command: 'node',
   args: [
-    directory === packageRoot ? './dist/bin/loadwise.js' : './node_modules/loadwise/dist/bin/loadwise.js',
+    workspaceCli(directory),
     'check',
     '--watch',
     '--format',
     'editor',
-    ...(directory === packageRoot ? ['--config', './scripts/self-scan/loadwise.config.json'] : []),
+    ...(isLoadwiseCheckout(directory) ? ['--config', selfScanConfig] : []),
   ],
   options: { cwd: '${workspaceFolder}' },
   isBackground: true,
@@ -32,10 +51,21 @@ const workspaceTask = (directory: string, owner: string) => ({
     owner,
     source: 'Loadwise',
     fileLocation: 'absolute',
-    pattern: { regexp: editorProblemPattern, file: 1, line: 2, column: 3, severity: 4, code: 5, message: 6 },
+    pattern: { regexp: editorProblemPattern, line: 1, column: 2, severity: 3, code: 4, message: 5, file: 6 },
     background: { beginsPattern: '^' + editorScanStart + '$', endsPattern: '^' + editorScanEnd + '$' },
   },
 });
+
+function matchesWorkspaceTask(directory: string, entry: unknown): boolean {
+  if (!isRecord(entry) || !isRecord(entry.problemMatcher)) return false;
+  const owner = entry.problemMatcher.owner;
+  if (typeof owner !== 'string' || !owner.startsWith(ownerPrefix)) return false;
+  const expected = workspaceTask(directory, owner);
+  return (
+    isDeepStrictEqual(entry, expected) &&
+    fs.statSync(path.resolve(directory, expected.args[0]), { throwIfNoEntry: false })?.isFile() === true
+  );
+}
 
 function insertFirst(source: string, opening: number, item: string, indent: string, populated: boolean): string {
   const lineEnding = source.includes('\r\n') ? '\r\n' : '\n';
@@ -57,22 +87,18 @@ function patchTaskFile(directory: string, file: string, source: string): string 
     throw new Error(`Expected tasks version ${version} in ${file}.`);
   const tasks: unknown = config.tasks;
   if (tasks !== undefined && !Array.isArray(tasks)) throw new Error(`Expected a tasks array in ${file}.`);
-  const existing = tasks?.filter((entry: unknown) => isRecord(entry) && entry.label === label) ?? [];
-  if (existing.length === 1) {
-    const owner: unknown = existing[0].problemMatcher?.owner;
-    if (
-      typeof owner === 'string' &&
-      owner.startsWith(ownerPrefix) &&
-      isDeepStrictEqual(existing[0], workspaceTask(directory, owner))
-    )
-      return source;
-  }
-  if (existing.length)
-    throw new Error(`The task "${label}" already exists in ${file}. Keep it or rename it before running setup.`);
-
   const syntax = ts.parseJsonText(file, source);
   const root = syntax.statements[0]?.expression;
   if (!root || !ts.isObjectLiteralExpression(root)) throw new Error(`Expected a JSONC object in ${file}.`);
+  const withVersion = (text: string) =>
+    config.version === undefined
+      ? insertFirst(text, root.getStart(syntax), `  "version": "${version}"`, '', true)
+      : text;
+  const existing = tasks?.filter((entry: unknown) => isRecord(entry) && entry.label === label) ?? [];
+  if (existing.length === 1 && matchesWorkspaceTask(directory, existing[0])) return withVersion(source);
+  if (existing.length)
+    throw new Error(`The task "${label}" already exists in ${file}. Keep it or rename it before running setup.`);
+
   const taskProperties = root.properties.filter(
     (property) =>
       ts.isPropertyAssignment(property) && ts.isStringLiteral(property.name) && property.name.text === 'tasks',
@@ -83,50 +109,91 @@ function patchTaskFile(directory: string, file: string, source: string): string 
     if (!ts.isPropertyAssignment(property) || !ts.isArrayLiteralExpression(property.initializer))
       throw new Error(`Expected a tasks array in ${file}.`);
     const array = property.initializer;
-    return insertFirst(
-      source,
-      array.getStart(syntax),
-      JSON.stringify(task, null, 2),
-      '    ',
-      array.elements.length > 0,
+    return withVersion(
+      insertFirst(source, array.getStart(syntax), JSON.stringify(task, null, 2), '    ', array.elements.length > 0),
     );
   }
   const fields = JSON.stringify({ ...(config.version === undefined ? { version } : {}), tasks: [task] }, null, 2);
   return insertFirst(source, root.getStart(syntax), fields.slice(2, -2), '', root.properties.length > 0);
 }
 
+function readTaskFile(file: string): string | undefined {
+  const folder = path.dirname(file);
+  if (fs.lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink())
+    throw new Error(`Refusing to follow a linked workspace task folder: ${folder}.`);
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return;
+  if (!stat.isFile() || stat.nlink > 1) throw new Error(`Expected a regular workspace task file at ${file}.`);
+  return fs.readFileSync(file, 'utf8');
+}
+
+function writeTaskFile(file: string, before: string | undefined, after: string): void {
+  const temporary = temporarySibling(file);
+  const previous = temporarySibling(file);
+  const changed = () => new Error(`${file} changed during setup. Run setup again.`);
+  let captured = false;
+  try {
+    fs.writeFileSync(temporary, after, { flag: 'wx' });
+    if (before !== undefined) {
+      renameWithRetry(file, previous, () => {
+        if (readTaskFile(file) !== before) throw changed();
+      });
+      captured = true;
+      // Read the file actually moved, which may differ from the file read before rename.
+      if (readTaskFile(previous) !== before) throw changed();
+      fs.chmodSync(temporary, fs.statSync(previous).mode & 0o7777);
+    }
+    // A competing save can recreate tasks.json while the old file is held beside it.
+    fs.linkSync(temporary, file);
+  } catch (error) {
+    if (captured) {
+      try {
+        fs.linkSync(previous, file);
+      } catch {
+        captured = false;
+        throw new Error(`${file} changed during setup. The captured version is preserved at ${previous}.`, {
+          cause: error,
+        });
+      }
+    }
+    if (errorCode(error) === 'EEXIST') throw changed();
+    throw error;
+  } finally {
+    fs.rmSync(temporary, { force: true });
+    if (captured) fs.rmSync(previous, { force: true });
+  }
+}
+
 export function setupWorkspaceTask(directory: string): string {
   const folder = path.join(directory, '.vscode');
   const file = path.join(folder, 'tasks.json');
-  function readTaskFile(): string | undefined {
-    if (fs.lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink())
-      throw new Error(`Refusing to follow a linked workspace task folder: ${folder}.`);
-    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-    if (!stat) return;
-    if (!stat.isFile() || stat.nlink > 1) throw new Error(`Expected a regular workspace task file at ${file}.`);
-    return fs.readFileSync(file, 'utf8');
-  }
-  const before = readTaskFile();
+  const before = readTaskFile(file);
   const after = patchTaskFile(directory, file, before ?? '');
   if (after !== before) {
     fs.mkdirSync(folder, { recursive: true });
-    writeResolvedFileAtomic(file, after, () => {
-      if (readTaskFile() !== before) throw new Error(`${file} changed during setup. Run setup again.`);
-    });
+    writeTaskFile(file, before, after);
   }
   return file;
 }
 
-export function hasWorkspaceTask(directory: string): boolean {
+function hasTaskFile(directory: string): boolean {
   const file = path.join(directory, '.vscode', 'tasks.json');
   try {
     const { config, error } = ts.parseConfigFileTextToJson(file, fs.readFileSync(file, 'utf8'));
     return (
       !error &&
-      Array.isArray(config?.tasks) &&
-      config.tasks.some((entry: unknown) => isRecord(entry) && entry.label === label)
+      config?.version === version &&
+      Array.isArray(config.tasks) &&
+      config.tasks.some((entry: unknown) => matchesWorkspaceTask(directory, entry))
     );
   } catch {
     return false;
+  }
+}
+
+export function hasWorkspaceTask(directory: string): boolean {
+  for (let folder = directory; ; folder = path.dirname(folder)) {
+    if (hasTaskFile(folder)) return true;
+    if (folder === path.dirname(folder) || fs.existsSync(path.join(folder, '.git'))) return false;
   }
 }

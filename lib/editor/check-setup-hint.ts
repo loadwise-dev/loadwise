@@ -18,7 +18,7 @@ export function editorSetupHint(
   if (hasEditorSession(directory) || (directory !== terminalDirectory && hasEditorSession(terminalDirectory))) return;
   const editor = editorFromTerminal(env);
   if (editor && isProduct(editor)) {
-    if (hasWorkspaceTask(directory) || (directory !== terminalDirectory && hasWorkspaceTask(terminalDirectory))) return;
+    if (hasWorkspaceTask(directory)) return;
     return 'Show findings in Problems with no extension: npx loadwise editor setup --no-extension';
   }
   if (editor === 'nvim' || editor === 'helix' || editor === 'emacs')
