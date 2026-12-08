@@ -1,0 +1,16 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id      Int    @id
+  name    String
+  email   String @unique
+  profile Json
+}
+
+model Asset {
+  id   Int    @id
+  name String
+  data Bytes
+}
