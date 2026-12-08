@@ -254,4 +254,3 @@ function isFrameworkResponseCall(call: CallExpression): boolean {
 }
 
 export { frameworkHandlerKind, isKoaBodyWrite, isFrameworkResponseCall };
-export type { FrameworkHandlerKind };
