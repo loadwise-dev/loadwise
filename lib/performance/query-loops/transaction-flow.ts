@@ -1,5 +1,6 @@
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { referencesOf } from '../../security/auth-crypto/shared.js';
+import { isStandardArrayCall } from '../collections/repeated.js';
 import { ts } from '../engine/compiler.js';
 import { stripSqlCommentsAndLiterals } from '../request/sql-select-star.js';
 import type { CallExpression, Expression, FunctionLikeDeclaration, Identifier, Node } from 'typescript';
@@ -91,20 +92,22 @@ function returningCallback(node: Node): Node | undefined {
 }
 
 // The `items.map(callback)` call whose callback returns `node`.
-function mappedCall(node: Node): CallExpression | undefined {
+function mappedCall(node: Node, checker: CheckerAdapter): CallExpression | undefined {
   const callback = returningCallback(node);
   if (!callback) return;
   const wrapped = outermostWrapper(callback);
   const map = wrapped.parent;
   if (!ts.isCallExpression(map) || map.arguments[0] !== wrapped) return;
   const callee = ts.skipOuterExpressions(map.expression);
-  return ts.isPropertyAccessExpression(callee) && callee.name.text === 'map' ? map : undefined;
+  return ts.isPropertyAccessExpression(callee) && callee.name.text === 'map' && isStandardArrayCall(map, checker)
+    ? map
+    : undefined;
 }
 
 // The aggregate a promise is handed to: an element of its array, or the result of a `map` over it.
 function joiningAggregate(node: Node, checker: CheckerAdapter): CallExpression | undefined {
   const current = outermostWrapper(node);
-  const joined = ts.isArrayLiteralExpression(current.parent) ? current.parent : mappedCall(node);
+  const joined = ts.isArrayLiteralExpression(current.parent) ? current.parent : mappedCall(node, checker);
   if (!joined) return;
   const spread = outermostWrapper(joined).parent;
   const container = ts.isSpreadElement(spread) && ts.isArrayLiteralExpression(spread.parent) ? spread.parent : joined;
@@ -113,32 +116,33 @@ function joiningAggregate(node: Node, checker: CheckerAdapter): CallExpression |
   return aggregate.arguments[0] === outermostWrapper(container) ? aggregate : undefined;
 }
 
-// The same function later awaits or returns the promise stored in `const pending = write()`.
-function isAwaitedThroughLocal(
+// The node that consumes `const pending = write()` by awaiting, returning, or joining it.
+function awaitedThroughLocal(
   node: Node,
   checker: CheckerAdapter,
   isReturnedFromTransaction: (node: Node) => boolean,
-): boolean {
+): Node | undefined {
   const current = outermostWrapper(node);
   const declaration = current.parent;
-  if (!ts.isVariableDeclaration(declaration) || declaration.initializer !== current) return false;
-  if (!ts.isIdentifier(declaration.name) || !(declaration.parent.flags & ts.NodeFlags.Const)) return false;
+  if (!ts.isVariableDeclaration(declaration) || declaration.initializer !== current) return;
+  if (!ts.isIdentifier(declaration.name) || !(declaration.parent.flags & ts.NodeFlags.Const)) return;
   const symbol = checker.getSymbolAtLocation(declaration.name);
   const scope = ts.findAncestor(declaration, (ancestor) => ts.isFunctionLike(ancestor) || ts.isSourceFile(ancestor));
-  if (!symbol || !scope) return false;
+  if (!symbol || !scope) return;
   const name = declaration.name.text;
-  return !!(function visit(child: Node): true | undefined {
+  return (function visit(child: Node): Node | undefined {
     if (child !== scope && ts.isFunctionLike(child)) return;
     if (
       ts.isIdentifier(child) &&
       child.text === name &&
       child !== declaration.name &&
-      checker.getSymbolAtLocation(child) === symbol &&
-      (isAwaited(child) ||
-        (isReturned(child) && isReturnedFromTransaction(child)) ||
-        joinedAndAwaited(child, checker, isReturnedFromTransaction))
-    )
-      return true;
+      checker.getSymbolAtLocation(child) === symbol
+    ) {
+      if (isAwaited(child)) return outermostWrapper(child).parent;
+      if (isReturned(child) && isReturnedFromTransaction(child)) return child;
+      const joined = joinedAggregateConsumer(child, checker, isReturnedFromTransaction);
+      if (joined) return joined;
+    }
     return ts.forEachChild(child, visit);
   })(scope);
 }
@@ -162,30 +166,39 @@ function promiseChainResult(aggregate: CallExpression): CallExpression {
   }
 }
 
-function joinedAndAwaited(
+function joinedAggregateConsumer(
   node: Node,
   checker: CheckerAdapter,
   isReturnedFromTransaction: (node: Node) => boolean,
-): boolean {
+): Node | undefined {
   const aggregate = joiningAggregate(node, checker);
-  return !!aggregate && isAwaitedWork(promiseChainResult(aggregate), checker, isReturnedFromTransaction);
+  return aggregate && awaitedWorkConsumer(promiseChainResult(aggregate), checker, isReturnedFromTransaction);
 }
 
 /**
- * Whether a transaction waits for a promise: it is awaited, returned by the transaction callback,
- * joined into an aggregate the transaction waits for, or stored in a const that is awaited later.
+ * The await or returned expression where a transaction waits for a promise: directly awaited,
+ * returned by the transaction callback, joined into an awaited aggregate, or stored in a const
+ * that is awaited later.
  */
+function awaitedWorkConsumer(
+  node: Node,
+  checker: CheckerAdapter,
+  isReturnedFromTransaction: (node: Node) => boolean,
+): Node | undefined {
+  if (isAwaited(node)) return outermostWrapper(node).parent;
+  if (isReturned(node) && isReturnedFromTransaction(node)) return node;
+  return (
+    joinedAggregateConsumer(node, checker, isReturnedFromTransaction) ??
+    awaitedThroughLocal(node, checker, isReturnedFromTransaction)
+  );
+}
+
 function isAwaitedWork(
   node: Node,
   checker: CheckerAdapter,
   isReturnedFromTransaction: (node: Node) => boolean,
 ): boolean {
-  return (
-    isAwaited(node) ||
-    (isReturned(node) && isReturnedFromTransaction(node)) ||
-    joinedAndAwaited(node, checker, isReturnedFromTransaction) ||
-    isAwaitedThroughLocal(node, checker, isReturnedFromTransaction)
-  );
+  return !!awaitedWorkConsumer(node, checker, isReturnedFromTransaction);
 }
 
 function isReturned(node: Node): boolean {
@@ -300,6 +313,7 @@ function callsPassingFunction(fn: FunctionLikeDeclaration, checker: CheckerAdapt
 }
 
 export {
+  awaitedWorkConsumer,
   callsPassingFunction,
   isAmbient,
   isAwaited,

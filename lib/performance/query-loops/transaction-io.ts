@@ -11,10 +11,10 @@ import {
   methodName,
 } from './library-transactions.js';
 import {
+  awaitedWorkConsumer,
   callsPassingFunction,
   isAmbient,
   isAwaited,
-  isAwaitedWork,
   isReturned,
   isReturnedFunction,
   isWriteSql,
@@ -582,8 +582,14 @@ function awaitedTransaction(node: Node, checker: CheckerAdapter): EnclosingTrans
     transaction = enclosingTransaction(node, checker);
     return !!transaction?.callback && transaction.callback === enclosingFunction(work);
   };
-  if (isAwaitedWork(node, checker, isReturnedFromTransaction))
-    return transaction ?? enclosingTransaction(node, checker);
+  const consumer = awaitedWorkConsumer(node, checker, isReturnedFromTransaction);
+  if (!consumer) return;
+  const declared = transaction ?? enclosingTransaction(node, checker);
+  if (!declared) return;
+  if (consumer === node) return declared;
+  const consumed = enclosingTransaction(consumer, checker);
+  if (!consumed || consumed.opener !== declared.opener) return;
+  return consumed;
 }
 
 function check(node: CallExpression, context: PerformanceRuleContext): void {

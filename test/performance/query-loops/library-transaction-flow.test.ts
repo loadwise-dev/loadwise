@@ -521,3 +521,47 @@ test('ends a committed range at its actual conditional branch, past plain nested
       }
     }`);
 });
+
+test('follows built-in array map into Promise aggregates, not custom map methods', () => {
+  assertExternalCalls(`import got from 'got';
+    import { knex as connect } from 'knex';
+    const knex = connect({});
+    const ignored = { map: (_fn: () => unknown) => [] as unknown[] };
+    export async function run(urls: string[]) {
+      await knex.transaction(async () => {
+        await Promise.allSettled(ignored.map(() => got.post('https://custom-map.test')));
+        await Promise.allSettled(urls.map((url) => got.post(url))); // report
+      });
+    }`);
+});
+
+test('checks unmanaged transaction window at the consuming await or aggregate', () => {
+  assertEscapes(`import { knex as connect } from 'knex';
+    const knex = connect({});
+    export async function afterCommit(row: object) {
+      const trx = await knex.transaction();
+      const pending = knex('audit').insert(row);
+      await trx.commit();
+      await pending;
+    }
+    export async function afterCommitAggregate(row: object) {
+      const trx = await knex.transaction();
+      const pending = knex('audit').insert(row);
+      await trx.commit();
+      await Promise.all([pending]);
+    }
+    export async function acrossTransactions(row: object) {
+      const trx1 = await knex.transaction();
+      const pending = knex('audit').insert(row);
+      await trx1.commit();
+      const trx2 = await knex.transaction();
+      await pending;
+      await trx2.commit();
+    }
+    export async function beforeCommit(row: object) {
+      const trx = await knex.transaction();
+      const pending = knex('audit').insert(row); // report
+      await pending;
+      await trx.commit();
+    }`);
+});
