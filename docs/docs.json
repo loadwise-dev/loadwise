@@ -293,6 +293,7 @@
                   "rules/reliability/mongodb-uncast-id",
                   "rules/reliability/mongoose-aggregate-uncast-id",
                   "rules/reliability/mysql-last-insert-id-on-pool",
+                  "rules/reliability/mysql-session-on-pool",
                   "rules/reliability/nan-comparison",
                   "rules/reliability/next-server-env-in-client",
                   "rules/reliability/numeric-array-default-sort",
@@ -1628,6 +1629,10 @@
     {
       "source": "/rules/mysql-object-placeholder-injection",
       "destination": "/rules/security/mysql-object-placeholder-injection"
+    },
+    {
+      "source": "/rules/mysql-session-on-pool",
+      "destination": "/rules/reliability/mysql-session-on-pool"
     },
     {
       "source": "/rules/nan-comparison",

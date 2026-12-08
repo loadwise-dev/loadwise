@@ -1,6 +1,8 @@
 // Text scanning shared by the server-template raw output readers. Every helper reads forward only, so a
 // malformed template stays linear: a missing closer ends the scan instead of rescanning the rest of the file.
 
+type TemplateComment = (pos: number, end: number) => void;
+
 interface RawOutput {
   offset: number;
   expression: string;
@@ -69,4 +71,4 @@ function withoutStrings(expression: string): string {
 }
 
 export { blank, closingQuote, delimited, unquotedIndexOf, withoutStrings };
-export type { RawOutput };
+export type { RawOutput, TemplateComment };

@@ -28,10 +28,14 @@ const config = JSON.stringify({
 
 function project(context: TestContext) {
   const root = tempDirectory(context, 'loadwise-query-');
+  // Watch polls policy files every 250 ms. An in-place write can show the poller the truncated file and then the
+  // written one, which refreshes twice and prints an extra report that the next transition then read as its own.
+  // Replacing the file in one rename gives each write one stat change.
   function write(name: string, contents: string) {
     const filename = path.join(root, name);
     fs.mkdirSync(path.dirname(filename), { recursive: true });
-    fs.writeFileSync(filename, contents);
+    fs.writeFileSync(filename + '.tmp', contents);
+    fs.renameSync(filename + '.tmp', filename);
   }
   write('app/tsconfig.json', config);
   write('node_modules/@app/auth/index.d.ts', 'export declare function requireAuthorizedTenantId(): string;');

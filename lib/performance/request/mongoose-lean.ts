@@ -8,15 +8,14 @@ import {
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
 import { bindingUses, mayWriteLimit } from './http-options-writes.js';
-import type {
-  CallExpression,
-  ElementAccessExpression,
-  Expression,
-  Node,
-  PropertyAccessExpression,
-  SourceFile,
-  VariableDeclaration,
-} from 'typescript';
+import {
+  initializedVariable,
+  isDirectReadReturnOrSerialize,
+  isSafeTruthinessCheck,
+  isVariableReturnedOrSerialized,
+  queueReferencedDeclarations,
+} from './read-result-uses.js';
+import type { CallExpression, Expression, Node, PropertyAccessExpression, SourceFile } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 const MONGOOSE_PACKAGES = ['mongoose'];
@@ -40,28 +39,6 @@ const MONGOOSE_QUERY_MODIFIERS = new Set([
   'batchSize',
   'setOptions',
 ]);
-const SAFE_ARRAY_METHODS = new Set([
-  'map',
-  'filter',
-  'slice',
-  'forEach',
-  'find',
-  'some',
-  'every',
-  'reduce',
-  'reduceRight',
-  'flatMap',
-  'concat',
-  'includes',
-  'indexOf',
-  'at',
-  'join',
-  'entries',
-  'keys',
-  'values',
-]);
-const SERIALIZATION_METHODS = new Set(['json', 'send', 'jsonp']);
-const RESPONSE_RECEIVERS = /^(?:res|response|reply|ctx|c|NextResponse|Response)$/;
 
 function hasMongooseImport(sourceFile: SourceFile): boolean {
   return sourceFile.statements.some(
@@ -151,11 +128,6 @@ function unwrapQueryChain(
   return { outer, hasLean };
 }
 
-function initializedVariable(initializer: Node) {
-  const parent = initializer.parent;
-  return parent && ts.isVariableDeclaration(parent) && parent.initializer === initializer ? parent : undefined;
-}
-
 // A repository method is distinct from a model. Report a wrapper only when its implementation
 // shows a hydrated model document that it immediately uses as a plain object.
 function convertsReadDocument(outer: Node, checker: CheckerAdapter): boolean {
@@ -208,29 +180,6 @@ function hasHydratingRepositoryRead(declarations: readonly Node[], checker: Chec
   return ts.forEachChild(implementation.body, findRead) === true;
 }
 
-function isJsonSerializationCall(node: Node, argNode: Node): boolean {
-  if (!ts.isCallExpression(node) || !node.arguments.some((arg) => arg === argNode)) return false;
-  const callee = ts.skipOuterExpressions(node.expression);
-  if (!ts.isPropertyAccessExpression(callee)) return false;
-  if (ts.isIdentifier(callee.expression) && callee.expression.text === 'JSON' && callee.name.text === 'stringify') {
-    return true;
-  }
-  return (
-    SERIALIZATION_METHODS.has(callee.name.text) &&
-    ts.isIdentifier(callee.expression) &&
-    RESPONSE_RECEIVERS.test(callee.expression.text)
-  );
-}
-
-function isDirectReadReturnOrSerialize(outer: Node): boolean {
-  const parent = outer.parent;
-  if (!parent) return false;
-  if (ts.isReturnStatement(parent) && parent.expression === outer) return true;
-  if (ts.isArrowFunction(parent) && parent.body === outer) return true;
-  if (ts.isExpression(outer) && isJsonSerializationCall(parent, outer)) return true;
-  return false;
-}
-
 function hasSchemaVirtuals(sourceFile: SourceFile): boolean {
   let found = false;
   function visit(node: Node): void {
@@ -257,25 +206,6 @@ function hasSchemaVirtuals(sourceFile: SourceFile): boolean {
   return found;
 }
 
-// Queues the project declarations that identifiers under `node` name, skipping files already checked.
-function queueReferencedDeclarations(
-  node: Node,
-  checker: CheckerAdapter,
-  checkedFiles: ReadonlySet<SourceFile>,
-  queue: Node[],
-): void {
-  if (ts.isIdentifier(node)) {
-    for (const target of symbolDeclarations(node, checker)) {
-      const targetFile = target.getSourceFile();
-      if (!targetFile.isDeclarationFile && !checkedFiles.has(targetFile)) {
-        queue.push(target);
-      }
-    }
-    return;
-  }
-  ts.forEachChild(node, (child) => queueReferencedDeclarations(child, checker, checkedFiles, queue));
-}
-
 function modelUsesVirtuals(callee: PropertyAccessExpression, sourceFile: SourceFile, checker: CheckerAdapter): boolean {
   if (hasSchemaVirtuals(sourceFile)) return true;
   const checkedFiles = new Set<SourceFile>([sourceFile]);
@@ -295,134 +225,6 @@ function modelUsesVirtuals(callee: PropertyAccessExpression, sourceFile: SourceF
     }
   }
   return false;
-}
-
-function isSafeTruthinessCheck(result: Node, parent: Node | undefined): boolean {
-  if (!parent) return false;
-  if (ts.isIfStatement(parent) && parent.expression === result) return true;
-  if (ts.isConditionalExpression(parent) && parent.condition === result) return true;
-  if (ts.isPrefixUnaryExpression(parent) && parent.operator === ts.SyntaxKind.ExclamationToken) return true;
-  if (ts.isBinaryExpression(parent)) {
-    const op = parent.operatorToken.kind;
-    if (op === ts.SyntaxKind.AmpersandAmpersandToken && parent.left === result) return true;
-    if (
-      op === ts.SyntaxKind.EqualsEqualsToken ||
-      op === ts.SyntaxKind.ExclamationEqualsToken ||
-      op === ts.SyntaxKind.EqualsEqualsEqualsToken ||
-      op === ts.SyntaxKind.ExclamationEqualsEqualsToken
-    ) {
-      const other = parent.left === result ? parent.right : parent.left;
-      const unwrapped = ts.skipOuterExpressions(other);
-      return (
-        unwrapped.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(unwrapped) && unwrapped.text === 'undefined')
-      );
-    }
-  }
-  return false;
-}
-
-function callbackUsesSafeElementReads(callback: Expression, checker: CheckerAdapter): boolean {
-  const fn = ts.skipOuterExpressions(callback);
-  if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return false;
-  const firstParam = fn.parameters[0];
-  if (!firstParam || !ts.isIdentifier(firstParam.name)) return false;
-  for (const use of bindingUses(firstParam, checker)) {
-    const result = outsideWrappers(use);
-    const parent = result.parent;
-    if (ts.isAssignmentTarget(result)) return false;
-    if (
-      (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
-      parent.expression === result
-    ) {
-      const member = outsideWrappers(parent);
-      const consumer = member.parent;
-      if (
-        ts.isAssignmentTarget(member) ||
-        ts.isDeleteExpression(consumer) ||
-        (ts.isCallExpression(consumer) && consumer.expression === member)
-      ) {
-        return false;
-      }
-      continue;
-    }
-    if (!isSafeTruthinessCheck(result, parent)) return false;
-  }
-  return true;
-}
-
-function isUnsafeArrayCallResult(call: CallExpression): boolean {
-  const callResult = outsideWrappers(call);
-  const callParent = callResult.parent;
-  const isMemberChain =
-    (ts.isPropertyAccessExpression(callParent) || ts.isElementAccessExpression(callParent)) &&
-    callParent.expression === callResult;
-  if (!isMemberChain) {
-    return (
-      ts.isVariableDeclaration(callParent) ||
-      ts.isAssignmentTarget(callResult) ||
-      (ts.isCallExpression(callParent) && !isJsonSerializationCall(callParent, callResult))
-    );
-  }
-  const nextMember = outsideWrappers(callParent);
-  const nextConsumer = nextMember.parent;
-  return (
-    ts.isAssignmentTarget(nextMember) ||
-    ts.isDeleteExpression(nextConsumer) ||
-    (ts.isCallExpression(nextConsumer) && nextConsumer.expression === nextMember)
-  );
-}
-
-function isMemberAccessOn(
-  node: Node,
-  expression: Expression,
-): node is PropertyAccessExpression | ElementAccessExpression {
-  return (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && node.expression === expression;
-}
-
-function isSafeMemberUse(
-  memberAccess: PropertyAccessExpression | ElementAccessExpression,
-  isArrayRead: boolean,
-  checker: CheckerAdapter,
-): boolean {
-  const member = outsideWrappers(memberAccess);
-  const consumer = member.parent;
-  const method = staticMemberName(memberAccess);
-  if (ts.isAssignmentTarget(member) || ts.isDeleteExpression(consumer)) return false;
-  if (isArrayRead && ts.isElementAccessExpression(memberAccess) && isMemberAccessOn(consumer, member)) {
-    // An indexed element is a Document, so follow its member uses (e.g. users[0]?.validate()).
-    return isSafeMemberUse(consumer, false, checker);
-  }
-  if (!ts.isCallExpression(consumer) || consumer.expression !== member) return true;
-  if (!isArrayRead || method === undefined || !SAFE_ARRAY_METHODS.has(method)) return false;
-  const [callback] = consumer.arguments;
-  if (callback && !callbackUsesSafeElementReads(callback, checker)) return false;
-  return !isUnsafeArrayCallResult(consumer);
-}
-
-function isVariableReturnedOrSerialized(
-  declaration: VariableDeclaration,
-  checker: CheckerAdapter,
-  isArrayRead: boolean,
-): boolean {
-  let returnedOrSerialized = false;
-  for (const use of bindingUses(declaration, checker)) {
-    const result = outsideWrappers(use);
-    const parent = result.parent;
-    if (ts.isAssignmentTarget(result)) return false;
-    if (
-      (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
-      parent.expression === result
-    ) {
-      if (!isSafeMemberUse(parent, isArrayRead, checker)) return false;
-      continue;
-    }
-    if ((ts.isReturnStatement(parent) && parent.expression === result) || isJsonSerializationCall(parent, result)) {
-      returnedOrSerialized = true;
-      continue;
-    }
-    if (!isSafeTruthinessCheck(result, parent)) return false;
-  }
-  return returnedOrSerialized;
 }
 
 function checkMongooseMissingLean(call: CallExpression, sourceFile: SourceFile, context: PerformanceRuleContext): void {
@@ -450,10 +252,6 @@ function checkMongooseMissingLean(call: CallExpression, sourceFile: SourceFile, 
   }
 }
 
-export {
-  checkMongooseMissingLean,
-  initializedVariable,
-  isDirectReadReturnOrSerialize,
-  isVariableReturnedOrSerialized,
-  queueReferencedDeclarations,
-};
+export { checkMongooseMissingLean };
+// The result-use helpers moved to read-result-uses.ts; importers of this module still reach them here.
+export * from './read-result-uses.js';
