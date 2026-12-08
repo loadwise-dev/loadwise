@@ -1,8 +1,10 @@
 import { ts } from '../engine/compiler.js';
 import {
+  constInitializer,
   effectiveProperty,
   importedMember,
   resolveImportedBinding,
+  resolveRequiredModule,
   staticMemberName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
@@ -32,9 +34,14 @@ function legacyTypeConstructor(binding: ReturnType<typeof resolveImportedBinding
   );
 }
 
+function isRequiredSequelizeConstructor(owner: Expression, checker: CheckerAdapter): boolean {
+  const initializer = ts.isIdentifier(owner) ? constInitializer(owner, checker) : owner;
+  return !!initializer && resolveRequiredModule(initializer, checker)?.module === 'sequelize';
+}
+
 function hasSequelizeDataTypes(owner: Expression, checker: CheckerAdapter): boolean {
   const binding = resolveImportedBinding(owner, checker) ?? importedMember(owner, checker);
-  if (legacyTypeConstructor(binding)) return true;
+  if (legacyTypeConstructor(binding) || isRequiredSequelizeConstructor(owner, checker)) return true;
   if (
     binding?.module &&
     sequelizePackages.includes(binding.module) &&
@@ -48,7 +55,7 @@ function hasSequelizeDataTypes(owner: Expression, checker: CheckerAdapter): bool
     return false;
   const constructor = unwrapExpression(owner.expression);
   const origin = resolveImportedBinding(constructor, checker) ?? importedMember(constructor, checker);
-  return legacyTypeConstructor(origin);
+  return legacyTypeConstructor(origin) || isRequiredSequelizeConstructor(constructor, checker);
 }
 
 function sequelizeDataType(type: Expression, checker: CheckerAdapter): string | undefined {

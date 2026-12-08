@@ -57,6 +57,7 @@ test('recognizes qualified Sequelize column data types through imported package 
   const named = sequelizeHeader.replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize as ORM }');
   const namespace = "import * as orm from 'sequelize';\n" + named;
   const defaultConstructor = "import ORM from 'sequelize';\n" + sequelizeHeader;
+  const commonJs = "const ORM = require('sequelize');\n" + sequelizeHeader;
   const subclassConstructor = "import { Sequelize as ORM } from 'sequelize-typescript';\n" + sequelizeHeader;
   for (const [header, type] of [
     [named, 'ORM.DataTypes.STRING'],
@@ -66,11 +67,22 @@ test('recognizes qualified Sequelize column data types through imported package 
     [namespace, 'orm.DataTypes.STRING'],
     [namespace, "orm['DataTypes']['STRING']"],
     [namespace, 'orm.Sequelize.DataTypes.STRING'],
+    [commonJs, 'ORM.STRING'],
+    [commonJs, 'ORM.DataTypes.STRING'],
   ] as const) {
     const source = header.replace('name: DataTypes.STRING', 'name: ' + type);
     const [finding] = reported(source + sequelizeWrite('user.name = inputName;'));
     assert.match(finding?.message ?? '', /User\.update\(/, type);
   }
+});
+
+test('ignores a namespace-only constructor alias and a shadowed require', () => {
+  const usingType = sequelizeHeader.replace('name: DataTypes.STRING', 'name: ORM.STRING');
+  const write = sequelizeWrite('user.name = inputName;');
+  const namespace = "import * as ORM from 'sequelize';\n";
+  const fake = "const require = (module: string) => ({ STRING: module });\nconst ORM = require('sequelize');\n";
+  assert.deepEqual(reported(namespace + usingType + write), []);
+  assert.deepEqual(reported(fake + usingType + write), []);
 });
 
 test('recognizes documented numeric Sequelize type modifiers only on real data types', () => {
