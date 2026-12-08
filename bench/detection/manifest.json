@@ -57,6 +57,12 @@
       "pillar": "perf",
       "projects": ["detection-backend-sequelize-mongoose", "detection-backend-drizzle", "detection-backend-mikroorm"]
     },
+    {
+      "ruleId": "queue-add-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-backend-queues"]
+    },
     { "ruleId": "orm-load-then-save", "pillar": "perf", "projects": ["detection-backend-db-misc"] }
   ]
 }

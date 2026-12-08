@@ -61,6 +61,7 @@
       "projects": ["detection-rel-files"]
     },
     { "ruleId": "find-then-create-race", "pillar": "rel", "highImpact": true, "projects": ["detection-rel-races"] },
+    { "ruleId": "retry-without-backoff", "pillar": "rel", "projects": ["detection-backend-queues"] },
     { "ruleId": "mongodb-uncast-id", "pillar": "rel", "highImpact": true, "projects": ["detection-backend-db-misc"] },
     {
       "ruleId": "mysql-last-insert-id-on-pool",
