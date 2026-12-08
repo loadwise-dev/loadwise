@@ -11,6 +11,7 @@ import {
 import { checkSecretComparison } from './comparison.js';
 import { checkDiscardedSignatureVerification } from './signature-verification.js';
 import { checkMathRandom } from './random.js';
+import { checkPredictableIdLibrary } from './random-libraries.js';
 import { checkWeakPasswordHash, checkBcryptCost } from './hashing.js';
 import { checkWeakHashParameters } from './hashing-parameters.js';
 import { checkWeakHash } from './weak-hash.js';
@@ -25,6 +26,8 @@ import {
   checkMysqlTls,
   checkCipher,
 } from './transport-and-ciphers.js';
+import { checkLibraryCipher } from './library-ciphers.js';
+import { checkMongoTlsOption, checkMongoTlsUri } from './mongodb-tls.js';
 
 export const checks = {
   SourceFile: [checkFileRoutes],
@@ -40,18 +43,20 @@ export const checks = {
     checkBcryptCost,
     checkWeakHashParameters,
     checkMathRandom,
+    checkPredictableIdLibrary,
     checkMysqlTls,
     checkCipher,
+    checkLibraryCipher,
     checkPlaintextPassword,
     rateLimits.checkCall,
   ],
   NewExpression: [checkTlsHostnameVerification, checkJwtStrategy],
-  PropertyAssignment: [checkJwtNone, checkTlsProperty],
-  ShorthandPropertyAssignment: [checkTlsProperty],
+  PropertyAssignment: [checkJwtNone, checkTlsProperty, checkMongoTlsOption],
+  ShorthandPropertyAssignment: [checkTlsProperty, checkMongoTlsOption],
   BinaryExpression: [checkSecretComparison, checkTlsAssignment],
-  StringLiteral: [checkStringLiteral],
-  NoSubstitutionTemplateLiteral: [checkStringLiteral],
-  TemplateHead: [checkTemplateText],
-  TemplateMiddle: [checkTemplateText],
-  TemplateTail: [checkTemplateText],
+  StringLiteral: [checkStringLiteral, checkMongoTlsUri],
+  NoSubstitutionTemplateLiteral: [checkStringLiteral, checkMongoTlsUri],
+  TemplateHead: [checkTemplateText, checkMongoTlsUri],
+  TemplateMiddle: [checkTemplateText, checkMongoTlsUri],
+  TemplateTail: [checkTemplateText, checkMongoTlsUri],
 };

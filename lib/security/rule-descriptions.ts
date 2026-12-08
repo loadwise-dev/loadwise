@@ -52,7 +52,7 @@ const descriptionByRule = {
   'express-cookie-auth-missing-csrf':
     'Cookie-based session or auth is paired with state-changing routes without CSRF protection or `sameSite: "strict"`.',
   'express-missing-helmet':
-    'The Express or NestJS server starts without helmet security headers middleware (contextual: a proxy may set them).',
+    'A Node server (Express, NestJS, Fastify, Koa or Hono) starts without security headers middleware (contextual: a proxy may set them).',
   'frontend-storage-secret-token':
     'A token, JWT, password or API key is stored in web storage or React Native AsyncStorage, where scripts or device backups can read it.',
   'github-actions-pull-request-target-checkout':
@@ -108,6 +108,7 @@ const descriptionByRule = {
   'mass-assignment': 'An unfiltered request body reaches a persistence operation.',
   'mikro-orm-dynamic-query-text': 'Dynamic SQL text reaches MikroORM without parameter binding.',
   'mysql-dynamic-query-text': 'Dynamic SQL text reaches a MySQL client without parameter binding.',
+  'mysql-object-placeholder-injection': 'Request data that can be an object is bound to a MySQL `?` placeholder.',
   'nest-validation-without-whitelist': 'A NestJS ValidationPipe permits properties outside the validated DTO.',
   'next-image-any-remote-host':
     "A Next.js images.remotePatterns entry sets hostname '**', so the image optimizer fetches and serves any host (open proxy).",
@@ -125,6 +126,7 @@ const descriptionByRule = {
   'plaintext-password-storage': 'A password is stored or written without being hashed.',
   'postmessage-missing-origin-check':
     "postMessage targets '*', or a window message listener reads event.data without checking origin or source.",
+  'prisma-operator-injection': 'Request data can introduce filter operators into a Prisma `where`.',
   'prisma-raw-unsafe-dynamic': 'Dynamic SQL text reaches an unsafe Prisma raw-query method.',
   'prisma-scope-unverified': 'A Prisma operation lacks the row scope required by the declared policy.',
   'prototype-pollution': 'Request data can supply keys to a write or merge that can modify an object prototype.',
@@ -163,7 +165,7 @@ const descriptionByRule = {
     'A storage call makes a bucket or its objects publicly readable, or turns off a public-access guardrail.',
   'template-autoescape-disabled': 'A template engine is configured to render values without HTML escaping.',
   'template-injection': 'Request data is interpreted as template source rather than a template value.',
-  'template-raw-html-binding': 'A Vue or Svelte template inserts a dynamic value as raw HTML.',
+  'template-raw-html-binding': 'A Vue, Svelte or server-side template inserts a dynamic value as raw HTML.',
   'terraform-admin-port-open-to-world':
     'A Terraform firewall rule opens an SSH, RDP or database port to every internet address.',
   'terraform-database-publicly-accessible': 'A Terraform database is reachable from the public internet.',
