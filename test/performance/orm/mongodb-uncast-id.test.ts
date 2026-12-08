@@ -362,3 +362,24 @@ export async function scan(id: string) {
   assert.equal(found.length, 1);
   assert.equal(found[0].line, 10);
 });
+
+test('does not share evidence across destructured database reassignments or string-producing ObjectId conversions', () => {
+  const destructuredDb = reported(`declare const archive: Db;
+export async function scan(id: string) {
+  let active = db;
+  const alias = active;
+  const captured = alias.collection('accounts');
+  await captured.findOne({ _id: new ObjectId(id) });
+  ({ active } = { active: archive });
+  await active.collection('accounts').findOne({ _id: id });
+}`);
+  assert.equal(destructuredDb.length, 0);
+
+  const encodedId = reported(`import { ObjectId as MongoId } from 'mongodb';
+declare function encodeId(value: MongoId): string;
+export async function scan(id: string) {
+  await db.collection('accounts').findOne({ _id: encodeId(new MongoId(id)) });
+  await db.collection('accounts').findOne({ _id: id });
+}`);
+  assert.equal(encodedId.length, 0);
+});

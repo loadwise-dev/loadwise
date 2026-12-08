@@ -197,6 +197,17 @@ function constOrigin(expression: Expression, checker: CheckerAdapter): Collectio
   return origin;
 }
 
+function assignmentTargetDeclaration(reference: Identifier, checker: CheckerAdapter): Node | undefined {
+  const parent = reference.parent;
+  if (ts.isShorthandPropertyAssignment(parent) && parent.name === reference) {
+    if (!ts.isAssignmentTarget(reference) && !ts.isAssignmentTarget(parent)) return;
+    let symbol = checker.getShorthandAssignmentValueSymbol(parent);
+    if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+    return symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+  }
+  return ts.isAssignmentTarget(reference) ? bindingDeclaration(reference, checker) : undefined;
+}
+
 function stableDatabaseBinding(database: Expression, checker: CheckerAdapter): boolean {
   if (!ts.isIdentifier(database)) return false;
   const declaration = bindingDeclaration(database, checker);
@@ -208,7 +219,7 @@ function stableDatabaseBinding(database: Expression, checker: CheckerAdapter): b
   const known = stableDatabaseBindings.get(declaration);
   if (known !== undefined) return known;
   const stable = !(identifiersByName(file).get(database.text) ?? []).some(
-    (reference) => ts.isAssignmentTarget(reference) && bindingDeclaration(reference, checker) === declaration,
+    (reference) => assignmentTargetDeclaration(reference, checker) === declaration,
   );
   stableDatabaseBindings.set(declaration, stable);
   return stable;
@@ -243,10 +254,23 @@ function isObjectIdType(node: Node, checker: CheckerAdapter): boolean {
 }
 
 function containsObjectId(node: Node, checker: CheckerAdapter): boolean {
-  return (
-    ((ts.isCallExpression(node) || ts.isNewExpression(node)) && isObjectIdType(node, checker)) ||
-    (ts.forEachChild(node, (child) => containsObjectId(child, checker) || undefined) ?? false)
-  );
+  const value = ts.isExpression(node) ? ts.skipOuterExpressions(node) : node;
+  if (ts.isCallExpression(value) || ts.isNewExpression(value)) return isObjectIdType(value, checker);
+  if (ts.isArrayLiteralExpression(value)) {
+    return value.elements.some((element) => !ts.isSpreadElement(element) && containsObjectId(element, checker));
+  }
+  if (ts.isConditionalExpression(value)) {
+    return containsObjectId(value.whenTrue, checker) || containsObjectId(value.whenFalse, checker);
+  }
+  if (
+    ts.isBinaryExpression(value) &&
+    (value.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+      value.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
+      value.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)
+  ) {
+    return containsObjectId(value.left, checker) || containsObjectId(value.right, checker);
+  }
+  return false;
 }
 
 function idHasObjectIdEvidence(expression: Expression, checker: CheckerAdapter): boolean {
