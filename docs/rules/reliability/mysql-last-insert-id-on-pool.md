@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-An awaited INSERT followed, in the next statement, by `SELECT LAST_INSERT_ID()` on the same connection pool. MySQL keeps the last generated ID per connection, and a pool can run the two queries on different connections, so under load the lookup returns another request's ID or `0`. The rule also checks lookups made on a mysql2 pool held in the same local `const` binding inside an inline INSERT callback. This includes destructured pool bindings and overloads with named callback types or callable query properties. Inside the INSERT callback, the rule follows immediately invoked functions and callbacks from queries on the same pool.
+An awaited INSERT followed, in the next statement, by `SELECT LAST_INSERT_ID()` on the same connection pool. MySQL keeps the last generated ID per connection, and a pool can run the two queries on different connections, so under load the lookup returns another request's ID or `0`. The rule also checks lookups on a mysql2 pool held in the same local `const` binding inside an INSERT callback, including an inline options object with a readable `sql` property. It recognizes destructured pool bindings and overloads with named callback types or callable query properties. The rule follows immediately invoked functions and inline or single-use local callbacks from queries on the same pool.
 
 Covered handles:
 

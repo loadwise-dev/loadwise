@@ -6,8 +6,9 @@ import type { Finding } from '../../../lib/shared/types.js';
 const files = {
   'node_modules/mysql2/index.d.ts': `
     type QueryCallback = (error: unknown, result: unknown) => void;
+    interface QueryOptions { sql: string; values?: unknown }
     export interface Connection {
-      query(sql: string, callback?: QueryCallback): void;
+      query(sql: string | QueryOptions, callback?: QueryCallback): void;
       execute(sql: string, values: unknown, callback: (error: unknown, result: unknown) => void): void;
     }
     export interface Pool extends Connection { getConnection(): void }
@@ -167,7 +168,10 @@ const writer = callbackPool('mysql://localhost/app');
 writer.query("INSERT INTO orders (name) VALUES ('draft')", () => {
   writer.query('SELECT LAST_INSERT_ID() AS id', () => {});
 });`);
-  assert.equal(found.length, 1);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [10],
+  );
 });
 
 test('recognizes a local const pool from destructuring and leaves mutable bindings quiet', () => {
@@ -176,8 +180,59 @@ CONST { primary: { writer } } = { primary: { writer: callbackPool('mysql://local
 writer.execute('INSERT INTO orders (name) VALUES (?)', ['draft'], () => {
   writer.query('SELECT LAST_INSERT_ID() AS id', () => {});
 });`;
-  assert.equal(reported(source.replace('CONST', 'const')).length, 1);
+  assert.deepEqual(
+    reported(source.replace('CONST', 'const')).map((finding) => finding.line),
+    [10],
+  );
   assert.deepEqual(reported(source.replace('CONST', 'let')), []);
+});
+
+test('follows a named callback used by one same-pool query inside an INSERT callback', () => {
+  const found = reported(`import { createPool as callbackPool } from 'mysql2';
+const writer = callbackPool('mysql://localhost/app');
+const reader = callbackPool('mysql://localhost/app');
+writer.query('INSERT INTO orders VALUES (?)', () => {
+  function onComplete() {
+    writer.query('SELECT LAST_INSERT_ID()', () => {});
+  }
+  writer.query('SELECT 1', onComplete);
+  function otherConnection() {
+    writer.query('SELECT LAST_INSERT_ID() AS other', () => {});
+  }
+  reader.query('SELECT 1', otherConnection);
+  const afterCommit = () => writer.query('SELECT LAST_INSERT_ID() AS afterCommitId', () => {});
+  writer.query('SELECT 2', afterCommit);
+  function deferred() {
+    writer.query('INSERT INTO orders VALUES (?)', deferred);
+    writer.query('SELECT LAST_INSERT_ID() AS deferredId', () => {});
+  }
+  let mutable = () => writer.query('SELECT LAST_INSERT_ID() AS mutableId', () => {});
+  mutable = () => {};
+  writer.query('SELECT 3', mutable);
+});`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [12, 19],
+  );
+});
+
+test('recognizes an inline mysql2 query-options INSERT when the effective SQL is visible', () => {
+  const found = reported(`import { createPool as callbackPool } from 'mysql2';
+const writer = callbackPool('mysql://localhost/app');
+declare const options: { sql: string };
+writer.query({ sql: 'INSERT INTO orders VALUES (?)', values: ['draft'] }, () => {
+  writer.query('SELECT LAST_INSERT_ID()', () => {});
+});
+writer.query({ sql: 'INSERT INTO orders VALUES (?)', ...options }, () => {
+  writer.query('SELECT LAST_INSERT_ID() AS opaque', () => {});
+});
+writer.query({ sql: 'SELECT 1' }, () => {
+  writer.query('SELECT LAST_INSERT_ID() AS nonInsert', () => {});
+});`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [11],
+  );
 });
 
 test('follows invoked callbacks and IIFEs within the pool INSERT callback', () => {
