@@ -64,6 +64,12 @@
       "highImpact": true,
       "projects": ["detection-sec-auth"]
     },
+    {
+      "ruleId": "cors-credentials-any-origin",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-web"]
+    },
     { "ruleId": "dom-xss-sink", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
     { "ruleId": "prototype-pollution", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
     { "ruleId": "mass-assignment", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-mass-assignment"] },
@@ -80,6 +86,12 @@
     },
     { "ruleId": "template-injection", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
     { "ruleId": "template-autoescape-disabled", "pillar": "sec", "projects": ["detection-sec-web"] },
-    { "ruleId": "upload-client-filename", "pillar": "sec", "projects": ["detection-sec-uploads"] }
+    { "ruleId": "upload-client-filename", "pillar": "sec", "projects": ["detection-sec-uploads"] },
+    {
+      "ruleId": "webhook-body-without-verification",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-webhooks"]
+    }
   ]
 }
