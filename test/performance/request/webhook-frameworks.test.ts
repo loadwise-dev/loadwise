@@ -563,6 +563,8 @@ class Root {}`;
   const effective = root("{ path: 'orders', module: BillingModule }, { path: 'webhooks', module: BillingModule }");
   assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': overwritten }), []);
   assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': effective }), [4]);
+  const empty = root("{ path: 'webhooks', module: BillingModule }, { path: '', module: BillingModule }");
+  assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': empty }), [4]);
   const unresolved = root(
     "{ path: 'webhooks', module: BillingModule }, { path: dynamic, module: BillingModule }",
   ).replace('@Module', 'declare const dynamic: string;\n@Module');
@@ -587,6 +589,11 @@ router.post('/stripe', actions.receive);
 app.use('/webhooks', router);`,
   };
   assert.deepEqual(webhookLines('main.ts', files), []);
+  const aliasMutation = files['main.ts'].replace(
+    'actions.receive = async () => {};',
+    'const alias = actions; alias.receive = async () => {};',
+  );
+  assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': aliasMutation }), []);
   const earlierArgument = files['main.ts']
     .replace('actions.receive = async () => {};\n', '')
     .replace(
@@ -594,4 +601,27 @@ app.use('/webhooks', router);`,
       "router.post('/stripe', (actions.receive = async () => {}), actions.receive)",
     );
   assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': earlierArgument }), []);
+});
+
+test('Express named mounted callbacks keep local binding changes out of findings', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'main.ts': `import express, { Router } from 'express';
+import { Payment } from './models';
+const app = express();
+const stable = Router(), mutable = Router();
+async function stableHandler() { await Payment.create({}); }
+async function mutableHandler() { await Payment.create({}); }
+mutableHandler = async () => {};
+stable.post('/stripe', stableHandler);
+mutable.post('/stripe', mutableHandler);
+app.use('/webhooks', stable);
+app.use('/webhooks', mutable);`,
+  };
+  assert.deepEqual(webhookLines('main.ts', files), [10]);
 });

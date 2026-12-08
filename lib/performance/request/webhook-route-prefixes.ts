@@ -9,8 +9,10 @@ import type {
   CallExpression,
   ClassDeclaration,
   Expression,
+  Identifier,
   Node,
   ObjectLiteralExpression,
+  PropertyAccessExpression,
   SourceFile,
   Statement,
 } from 'typescript';
@@ -305,45 +307,52 @@ function directWebhook(call: CallExpression, checker: CheckerAdapter): WebhookRe
   return handler && { handler, route };
 }
 
-// A property declaration is not necessarily the function passed to the route. Resolve it only
-// from a local object literal whose binding has not been used between setup and registration.
-function unchangedExpressCallback(
-  access: Expression,
-  call: CallExpression,
+// Avoid following a declaration across a possible mutation or escape before registration.
+function unchangedBindingBefore(
+  identifier: Identifier,
+  declaration: Statement,
+  selection: Node,
   checker: CheckerAdapter,
-): FunctionWithBody | undefined {
-  if (!ts.isPropertyAccessExpression(access)) return;
-  const receiver = ts.skipOuterExpressions(access.expression);
-  if (!ts.isIdentifier(receiver)) return;
-  const object = constInitializer(receiver, checker);
-  if (!object || !ts.isObjectLiteralExpression(object)) return;
-  const symbol = checker.getSymbolAtLocation(receiver);
-  const binding = symbol?.valueDeclaration;
-  if (!binding || !ts.isVariableDeclaration(binding)) return;
-  if (!ts.isVariableDeclarationList(binding.parent) || binding.parent.declarations.length !== 1) return;
-  const source = call.getSourceFile();
-  const declarationStatement = binding.parent.parent;
-  if (declarationStatement.parent !== source || !ts.isVariableStatement(declarationStatement)) return;
+): boolean {
+  const source = selection.getSourceFile();
+  if (declaration.parent !== source) return false;
+  const symbol = checker.getSymbolAtLocation(identifier);
+  if (!symbol) return false;
   const registration = ts.findAncestor(
-    call,
+    selection,
     (node): node is Statement => node.parent === source && ts.isStatement(node),
   );
-  if (!registration) return;
-  const start = source.statements.indexOf(declarationStatement);
+  if (!registration) return false;
+  const start = source.statements.indexOf(declaration);
   const finish = source.statements.indexOf(registration);
-  if (start < 0 || finish <= start) return;
-  const selection = access.getStart(source);
+  if (start < 0 || finish <= start) return false;
+  const position = selection.getStart(source);
   const references = (node: Node): true | undefined => {
     if (
       ts.isIdentifier(node) &&
-      node.text === receiver.text &&
-      node.getStart(source) < selection &&
+      node.text === identifier.text &&
+      node.getStart(source) < position &&
       checker.getSymbolAtLocation(node) === symbol
     )
       return true;
     return ts.forEachChild(node, references);
   };
-  if (source.statements.slice(start + 1, finish + 1).some(references)) return;
+  return !source.statements.slice(start + 1, finish + 1).some(references);
+}
+
+function unchangedExpressCallback(
+  access: PropertyAccessExpression,
+  checker: CheckerAdapter,
+): FunctionWithBody | undefined {
+  const receiver = ts.skipOuterExpressions(access.expression);
+  if (!ts.isIdentifier(receiver)) return;
+  const object = constInitializer(receiver, checker);
+  if (!object || !ts.isObjectLiteralExpression(object)) return;
+  const binding = checker.getSymbolAtLocation(receiver)?.valueDeclaration;
+  if (!binding || !ts.isVariableDeclaration(binding)) return;
+  if (!ts.isVariableDeclarationList(binding.parent) || binding.parent.declarations.length !== 1) return;
+  const statement = binding.parent.parent;
+  if (!ts.isVariableStatement(statement) || !unchangedBindingBefore(receiver, statement, access, checker)) return;
   const property = effectiveProperty(object, access.name.text, { guardSpreadGetters: true });
   if (!property || property === 'unknown') return;
   const handler = ts.isPropertyAssignment(property) ? ts.skipOuterExpressions(property.initializer) : property;
@@ -358,13 +367,19 @@ function expressCallbacks(call: CallExpression, checker: CheckerAdapter): Functi
       continue;
     }
     if (ts.isPropertyAccessExpression(value)) {
-      const handler = unchangedExpressCallback(value, call, checker);
+      const handler = unchangedExpressCallback(value, checker);
       if (handler) callbacks.push(handler);
       continue;
     }
     if (!ts.isIdentifier(value)) continue;
     const handler = referenceDeclaration(value, checker);
     if (isFunctionWithBody(handler)) {
+      if (
+        ts.isFunctionDeclaration(handler) &&
+        handler.getSourceFile() === value.getSourceFile() &&
+        !unchangedBindingBefore(value, handler, value, checker)
+      )
+        continue;
       callbacks.push(handler);
       continue;
     }
