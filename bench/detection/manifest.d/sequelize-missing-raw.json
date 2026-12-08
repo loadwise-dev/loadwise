@@ -1,0 +1,3 @@
+{
+  "rules": [{ "ruleId": "sequelize-missing-raw", "pillar": "perf", "projects": ["detection-backend-sequelize"] }]
+}

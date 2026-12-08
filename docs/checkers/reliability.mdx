@@ -55,6 +55,7 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`nan-comparison`](/rules/reliability/nan-comparison) (high): A value is compared to NaN with an equality operator, which is never true.
 - [`next-server-env-in-client`](/rules/reliability/next-server-env-in-client) (high): A 'use client' file reads a process.env variable without the NEXT_PUBLIC\_ prefix, so it is unavailable in the browser by default.
 - [`numeric-array-default-sort`](/rules/reliability/numeric-array-default-sort) (medium): An array of numbers is sorted without a comparator.
+- [`orm-transaction-client-escape`](/rules/reliability/orm-transaction-client-escape) (critical): A write inside a database transaction runs on the outer handle instead of the transaction.
 - [`orm-unfiltered-write`](/rules/reliability/orm-unfiltered-write) (critical): An ORM, query builder or SQL driver update or delete runs without any filter, so it changes every row.
 - [`parse-failure-resets-file`](/rules/reliability/parse-failure-resets-file) (high): A write after a read or parse failure can replace unreadable contents at the same path.
 - [`payment-missing-idempotency-key`](/rules/reliability/payment-missing-idempotency-key) (high): A Stripe, Adyen or PayPal call that moves money has no idempotency key, so a retry can charge, refund or pay out twice.
@@ -97,7 +98,7 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`unchecked-json-cast`](/rules/reliability/unchecked-json-cast) (medium): Parsed JSON, a response body or a request body is cast to a type without a schema check or type guard.
 - [`unguarded-boundary-access`](/rules/reliability/unguarded-boundary-access) (medium): A nested property is read from outside input or a lookup that can be missing, so absent data throws a TypeError.
 - [`unreachable-code`](/rules/reliability/unreachable-code) (medium): Statements follow a return, throw, break or continue in the same block and never run.
-- [`upload-without-size-limit`](/rules/reliability/upload-without-size-limit) (high): A multer or Nest upload interceptor has no file size limit.
+- [`upload-without-size-limit`](/rules/reliability/upload-without-size-limit) (high): A multer, Nest, busboy or h3 upload parser has no file size limit.
 - [`vite-env-missing-prefix`](/rules/reliability/vite-env-missing-prefix) (high): Code reads an import.meta.env variable without the VITE\_ prefix, so Vite leaves it undefined.
 - [`webhook-missing-idempotency-check`](/rules/reliability/webhook-missing-idempotency-check) (medium): A webhook route inserts rows without visible atomic deduplication by event ID.
 

@@ -3,6 +3,7 @@ import { ts } from '../engine/compiler.js';
 import { modulePathOf } from '../analysis/call-syntax.js';
 import { testRelativePath } from '../request/node-fs-context.js';
 import { isFunctionLikeDeclaration } from '../request/request-handlers.js';
+import { isLibraryTransactionCall, libraryTransactionEnd, libraryTransactionStart } from './library-transactions.js';
 import type {
   CallExpression,
   Expression,
@@ -47,13 +48,18 @@ type WorkClassifier = (call: CallExpression, checker: CheckerAdapter) => Classif
 interface EnclosingTransaction {
   client: string | undefined;
   manager: string | undefined;
+  // The call that opened the transaction: the callback's `transaction(...)` or the span's start.
+  opener: CallExpression;
 }
 
 /** The source range between `startTransaction()` and `commitTransaction()` on one client. */
 interface TransactionSpan {
   client: string;
+  opener: CallExpression;
   start: number;
   end: number;
+  // Ranges after an earlier commit of the same start on another branch, up to the end of its block.
+  committed: readonly { from: number; to: number }[];
 }
 
 const AXIOS_PACKAGES = ['axios/'];
@@ -233,7 +239,7 @@ function escapedWrite(call: CallExpression, checker: CheckerAdapter): EscapedWri
   return { label: `${callee.getText()}()`, kind: 'escape', receiverKind };
 }
 
-function isAwaited(call: CallExpression): boolean {
+function isAwaited(call: Node): boolean {
   let current: Node = call;
   while (current.parent && (ts.isParenthesizedExpression(current.parent) || ts.isAsExpression(current.parent))) {
     current = current.parent;
@@ -315,6 +321,7 @@ function typeFromPackages(type: TypeAdapter, packages: readonly string[]): boole
 }
 
 function isTransactionCall(call: CallExpression, checker: CheckerAdapter): boolean {
+  if (isLibraryTransactionCall(call, checker)) return true;
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee)) return false;
   if (callee.name.text === '$transaction') return true;
@@ -355,26 +362,42 @@ function postgresControlCall(node: Node, checker: CheckerAdapter, statement: Reg
 }
 
 function transactionStart(node: Node, checker: CheckerAdapter): string | undefined {
-  return queryRunnerCall(node, checker, 'startTransaction') ?? postgresControlCall(node, checker, BEGIN_SQL);
+  return (
+    queryRunnerCall(node, checker, 'startTransaction') ??
+    postgresControlCall(node, checker, BEGIN_SQL) ??
+    libraryTransactionStart(node, checker)
+  );
 }
 
 function transactionEnd(node: Node, checker: CheckerAdapter): string | undefined {
-  return queryRunnerCall(node, checker, 'commitTransaction') ?? postgresControlCall(node, checker, COMMIT_SQL);
+  return (
+    queryRunnerCall(node, checker, 'commitTransaction') ??
+    postgresControlCall(node, checker, COMMIT_SQL) ??
+    libraryTransactionEnd(node, checker)
+  );
 }
 
 // Source ranges between the start and the commit of a transaction in one function body.
 function transactionSpans(owner: FunctionWithBody, checker: CheckerAdapter): TransactionSpan[] {
   const known = queryRunnerSpans.get(owner);
   if (known) return known;
-  const starts: { client: string; start: number }[] = [];
+  const starts: { client: string; opener: CallExpression; start: number; committed: { from: number; to: number }[] }[] =
+    [];
   const spans: TransactionSpan[] = [];
   (function visit(node: Node): void {
     if (node !== owner.body && ts.isFunctionLike(node)) return;
     const started = transactionStart(node, checker);
-    if (started) starts.push({ client: started, start: node.end });
+    if (started && ts.isCallExpression(node))
+      starts.push({ client: started, opener: node, start: node.end, committed: [] });
     const committed = transactionEnd(node, checker);
     const open = committed === undefined ? undefined : starts.findLast((span) => span.client === committed);
-    if (open) spans.push({ ...open, end: node.getStart() });
+    if (open) {
+      spans.push({ ...open, end: node.getStart(), committed: [...open.committed] });
+      // A later commit of the same start sits on another branch; the rest of this commit's block runs
+      // after the transaction ended.
+      const block = ts.findAncestor(node, ts.isBlock);
+      if (block) open.committed.push({ from: node.end, to: block.end });
+    }
     ts.forEachChild(node, visit);
   })(owner.body);
   queryRunnerSpans.set(owner, spans);
@@ -414,23 +437,35 @@ function isDeferredCallback(callback: Node, checker: CheckerAdapter): boolean {
   return scheduled && isAmbient(callee.name, checker);
 }
 
+// A function the enclosing function returns runs after it, so outside its transaction.
+function isReturnedFunction(fn: Node): boolean {
+  let current = fn;
+  while (ts.isParenthesizedExpression(current.parent)) current = current.parent;
+  const parent = current.parent;
+  return ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body === current);
+}
+
 // The innermost transaction around `node`, with the name of its client: the callback parameter of a
 // `transaction(...)` call, or a TypeORM QueryRunner between startTransaction() and
 // commitTransaction().
 function enclosingTransaction(node: Node, checker: CheckerAdapter): EnclosingTransaction | undefined {
   for (let parent = node.parent; parent; parent = parent.parent) {
-    if (ts.isFunctionLike(parent) && isDeferredCallback(parent, checker)) return;
+    if (ts.isFunctionLike(parent) && (isDeferredCallback(parent, checker) || isReturnedFunction(parent))) return;
     if (!ts.isFunctionLike(parent) || !parent.parent || !ts.isCallExpression(parent.parent)) continue;
     if (!parent.parent.arguments.some((argument) => argument === parent) || !isTransactionCall(parent.parent, checker))
       continue;
     const [client] = parent.parameters;
     const name = client && ts.isIdentifier(client.name) ? client.name.text : undefined;
-    return { client: name, manager: name };
+    return { client: name, manager: name, opener: parent.parent };
   }
   const owner = enclosingFunction(node);
   if (!owner || !hasBody(owner) || inCatchOrFinally(node, owner)) return;
-  const span = transactionSpans(owner, checker).find(({ start, end }) => start <= node.getStart() && node.end <= end);
-  if (span) return { client: span.client, manager: `${span.client}.manager` };
+  const position = node.getStart();
+  const span = transactionSpans(owner, checker).find(
+    ({ start, end, committed }) =>
+      start <= position && node.end <= end && !committed.some(({ from, to }) => from <= position && node.end <= to),
+  );
+  if (span) return { client: span.client, manager: `${span.client}.manager`, opener: span.opener };
 }
 
 function mentions(node: Node, name: string): boolean {
@@ -483,4 +518,4 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
   context.report(reportNode, rule, message(work, node, transaction.manager), undefined, receiverDetails);
 }
 
-export { check };
+export { check, enclosingTransaction, isAwaited, isSharedReceiver, mentions, transactionSpans, WRITE_SQL };

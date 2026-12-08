@@ -9,6 +9,7 @@ import {
 } from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression, Identifier, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import { checkMultipartReader } from './multipart-readers.js';
 
 interface UploadHelper {
   index: number;
@@ -24,7 +25,8 @@ const NEST_INTERCEPTORS = new Map([
 ]);
 const NEST_PACKAGES = ['@nestjs/platform-express'];
 const MULTER_PACKAGES = ['multer', '@types/multer'];
-const UPLOAD_MODULES = ['multer', ...NEST_PACKAGES];
+const BUSBOY_PACKAGES = ['busboy', '@types/busboy'];
+const UPLOAD_MODULES = ['multer', 'busboy', ...NEST_PACKAGES];
 const uploadFiles = new WeakMap<SourceFile, boolean>();
 
 // Resolving a binding asks the checker, and most files never load an upload package, so only files
@@ -44,11 +46,12 @@ function boundName(callee: Identifier, checker: CheckerAdapter): string | undefi
   if (!quotesUploadModule(callee.getSourceFile())) return;
   const binding = resolveImportedBinding(callee, checker);
   if (binding?.exported !== 'default' && binding?.exported !== '*') return binding?.exported;
-  return binding.module === 'multer' ? 'multer' : undefined;
+  return binding.module === 'multer' || binding.module === 'busboy' ? binding.module : undefined;
 }
 
 function uploadHelper(name: string | undefined): UploadHelper | undefined {
   if (name === 'multer') return { index: 0, packages: MULTER_PACKAGES };
+  if (name === 'busboy') return { index: 0, packages: BUSBOY_PACKAGES };
   const index = name === undefined ? undefined : NEST_INTERCEPTORS.get(name);
   return index === undefined ? undefined : { index, packages: NEST_PACKAGES };
 }
@@ -139,6 +142,7 @@ function limitStatus(options: Expression | undefined, checker: CheckerAdapter): 
 // MulterModule.register({ limits }) in another file also caps uploads; that is not visible from
 // here.
 function check(node: CallExpression, context: PerformanceRuleContext): void {
+  checkMultipartReader(node, context);
   const callee = unwrapExpression(node.expression);
   const helper = calleeHelper(callee, context.checker);
   if (!helper || !context.isPackageType(callee, helper.packages)) return;
@@ -146,16 +150,14 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
   if (limitStatus(node.arguments[helper.index], context.checker) !== 'missing') return;
   const name = ts.isIdentifier(callee) ? callee.text : staticMemberName(callee);
   const maxBytes = context.ruleOption?.('upload-without-size-limit', 'maxBytes');
-  context.report(
-    callee,
-    'upload-without-size-limit',
-    `\`${name}\` has no local \`limits.fileSize\`. Large files can exhaust memory with memory storage. Check the application's effective upload limits, including any global Multer configuration, and choose a byte limit that supports the files this endpoint accepts.`,
-    undefined,
-    {
-      uploadOptionsIndex: helper.index,
-      ...(typeof maxBytes === 'number' ? { uploadMaxBytes: maxBytes } : {}),
-    },
-  );
+  const message =
+    helper.packages === BUSBOY_PACKAGES
+      ? `\`${name}\` has no \`limits.fileSize\`, and busboy accepts files of any size by default. A large upload can fill memory or disk wherever the file stream goes. Choose a byte limit that supports the files this endpoint accepts.`
+      : `\`${name}\` has no local \`limits.fileSize\`. Large files can exhaust memory with memory storage. Check the application's effective upload limits, including any global Multer configuration, and choose a byte limit that supports the files this endpoint accepts.`;
+  context.report(callee, 'upload-without-size-limit', message, undefined, {
+    uploadOptionsIndex: helper.index,
+    ...(typeof maxBytes === 'number' ? { uploadMaxBytes: maxBytes } : {}),
+  });
 }
 
 export { check };

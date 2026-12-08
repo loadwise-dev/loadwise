@@ -33,6 +33,7 @@ import { check as checkAsyncErrors } from './async/async-errors.js';
 import { check as checkMongoosePatterns } from './orm/mongoose-patterns.js';
 import { check as checkRequestHeavyWork } from './request/request-heavy-work.js';
 import { check as checkBackendMastery } from './request/backend-mastery.js';
+import { checkLibraryTransactionEscape } from './query-loops/library-transaction-escape.js';
 import {
   check as checkUnfilteredWrites,
   checkTemplate as checkUnfilteredWriteTemplate,
@@ -132,6 +133,7 @@ const callRules: CallRule[] = [
   checkInstanceLoadThenSave,
   checkRequestHeavyWork,
   checkBackendMastery,
+  checkLibraryTransactionEscape,
   checkUnfilteredWrites,
 ];
 
@@ -255,6 +257,7 @@ function scanFile(
       checkStreamErrors(node, context);
     } else if (ts.isTaggedTemplateExpression(node)) {
       checkPrismaRawTemplate(node, context);
+      checkLibraryTransactionEscape(node, context);
       checkOrmTaggedQuery(node, context);
       checkPostgresJsPaging(node, context);
       checkUnfilteredWriteTemplate(node, context);

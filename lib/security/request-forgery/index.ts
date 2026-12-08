@@ -4,6 +4,7 @@ import { checkArchiveWrite } from './zip-slip.js';
 import { checkTarExtract, checkTarUnpack } from './tar-preserve-paths.js';
 import { checkRedirectCall, checkNestRedirect } from './open-redirect.js';
 import { checkDiskStorage } from './upload-filename.js';
+import { checkUploadWrite, checkFormidableRename } from './upload-client-names.js';
 import type { SecurityCheckModule } from '../types/security-check.js';
 
 // Keyed by ts.SyntaxKind name; each check is (node, context) => void and reports through
@@ -16,7 +17,8 @@ export const checks: SecurityCheckModule['checks'] = {
     checkTarExtract,
     checkRedirectCall,
     checkDiskStorage,
+    checkUploadWrite,
   ],
-  NewExpression: [checkTarUnpack],
+  NewExpression: [checkTarUnpack, checkFormidableRename],
   ReturnStatement: [checkNestRedirect],
 };

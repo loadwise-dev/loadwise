@@ -1,0 +1,19 @@
+{
+  "failures": [],
+  "inventory": {
+    "notification-send-in-loop": {
+      "expect": [
+        "detection-backend-notifications/digest.ts:13",
+        "detection-backend-notifications/digest.ts:28",
+        "detection-backend-notifications/digest.ts:37"
+      ],
+      "clean": [
+        "detection-backend-notifications/digest.ts:19",
+        "detection-backend-notifications/digest.ts:24",
+        "detection-backend-notifications/digest.ts:32",
+        "detection-backend-notifications/digest.ts:43",
+        "detection-backend-notifications/digest.ts:48"
+      ]
+    }
+  }
+}
