@@ -241,6 +241,8 @@ test('Vue URL bindings inspect a single inline attribute spread without competin
       '  <a href="/help" v-bind="{ href: profile.website }">Help</a>',
       '  <a v-bind="{ href: profile.website }" :[attribute]="link">Profile</a>',
       '  <div v-bind="{ href: profile.website }">Profile</div>',
+      '  <a v-bind="{ href: profile.website }" v-bind.prop="{ href: \'/help\' }">Help</a>',
+      '  <a v-bind.prop="{ href: \'/help\' }" v-bind="{ href: profile.website }">Help</a>',
       '</template>',
     ]),
     [{ line: 2, contextual: true }],

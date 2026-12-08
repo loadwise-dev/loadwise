@@ -22,6 +22,7 @@ const urlAttributeTags = new Map([
 ]);
 const vueBindingPattern = /^(?::|v-bind:)([\w:-]+?)(?:\.[\w-]+)*$/i;
 const svelteSpreadStart = /^\{\s*\.\.\./;
+const vueObjectBinding = /^v-bind(?:\.[\w-]+)*$/;
 const vueDynamicBinding = /^(?::|v-bind:)\[/;
 // The parser errors that mean "this template cannot be read", not a bug: stay silent on them.
 const unreadableTemplateErrors = new Set(['UnsupportedVuePreprocessorError', 'UnterminatedVueTagError']);
@@ -300,9 +301,12 @@ function literalSpreadProperties(expression: ts.Expression): ReadonlyMap<string,
 }
 
 function literalSpread(attributes: readonly RawAttribute[], isSvelte: boolean) {
-  const spreads = attributes.filter(({ name }) => (isSvelte ? svelteSpreadStart.test(name) : name === 'v-bind'));
+  const spreads = attributes.filter(({ name }) =>
+    isSvelte ? svelteSpreadStart.test(name) : vueObjectBinding.test(name),
+  );
   if (spreads.length !== 1) return;
   const [attribute] = spreads;
+  if (!isSvelte && attribute.name !== 'v-bind') return;
   const text = isSvelte
     ? attribute.name.replace(svelteSpreadStart, '').slice(0, -1)
     : attribute.value && decodeVueExpression(unquoted(attribute.value));
