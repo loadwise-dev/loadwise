@@ -10,10 +10,10 @@ import {
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
 import { moduleName } from '../../security/bindings.js';
+import { hasEnclosingAbortTimeout } from './abort-timeout.js';
 import { bindingUses } from './http-options-writes.js';
 import {
   contextualReason,
-  hasEnclosingAbortTimeout,
   isClientFile,
   isRacedAgainstTimer,
   isUrlSyntax,
@@ -235,7 +235,7 @@ function optionsLackLimit(call: CallExpression, target: HttpCallDescription, con
   const { checker } = context;
   if (target.optionsIndex > 0 && !isUrlArgument(call.arguments[0], checker)) return false;
   if (target.library === 'undici' && setsGlobalDispatcher(context.program, call.getSourceFile())) return false;
-  if (hasEnclosingAbortTimeout(call)) return false;
+  if (hasEnclosingAbortTimeout(call, checker)) return false;
   const options = call.arguments[target.optionsIndex];
   return !options || lacksLimit(options, target.limitKeys, checker);
 }

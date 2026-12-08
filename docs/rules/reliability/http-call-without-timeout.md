@@ -22,6 +22,8 @@ An outgoing HTTP call has no `signal` or `timeout`, so a hung upstream holds the
 - Node `http`/`https` `request` and `get` with no `timeout`, `signal` or `agent` option and no `req.setTimeout()` or `'timeout'` listener. A request passed elsewhere is not checked.
 - AWS SDK v3 clients created with no `requestHandler` option. A client given any `requestHandler` is not checked, even one without timeouts.
 
+A request inside a function that creates an `AbortController` and aborts it from a `setTimeout` (or also uses `AbortSignal.timeout`) is not reported when the call receives that controller, for example through `const signal = controller.signal`. A controller and timer that the call never receives do not count.
+
 Not covered: ky has a 10 s default `timeout`, so it is n/a. `cross-fetch`, `isomorphic-fetch` and `needle` are not recognized.
 
 ## How to review or fix
