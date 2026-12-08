@@ -1,5 +1,5 @@
 // Handlebars raw output for template-raw-html-binding: `{{{value}}}` and `{{& value}}`.
-import { type RawOutput, unquotedIndexOf } from './server-template-text.js';
+import { type RawOutput, type TemplateComment, unquotedIndexOf } from './server-template-text.js';
 
 // What follows `{{` (after optional `~` whitespace control): a comment, a triple-stash or an ampersand tag.
 const tagHeader = /\{\{~?([!{&]?)/y;
@@ -56,17 +56,20 @@ const outputExpression = (body: string) => body.replace(/^~/, '').replace(/~$/, 
 
 // Reads the tag at `open`, adds it to `outputs` when it is raw, and returns where scanning resumes (-1 at a
 // tag that never closes, which Handlebars rejects).
-function readTag(text: string, open: number, outputs: RawOutput[]): number {
+function readTag(text: string, open: number, outputs: RawOutput[], onComment?: TemplateComment): number {
   // `\{{` makes the text up to the next `{{` literal.
   if (isEscaped(text, open)) return open + 2;
   if (text.startsWith('{{{{', open)) return rawBlockTagEnd(text, open);
   tagHeader.lastIndex = open;
   const kind = tagHeader.exec(text)?.[1] ?? '';
   const bodyStart = tagHeader.lastIndex;
-  if (kind === '!')
-    return text.startsWith('--', bodyStart)
+  if (kind === '!') {
+    const end = text.startsWith('--', bodyStart)
       ? regexEnd(longCommentEnd, text, bodyStart)
       : endAfter(text, '}}', bodyStart);
+    if (end >= 0) onComment?.(open, end);
+    return end;
+  }
   if (kind === '{') {
     const close = tripleStashClose(text, bodyStart);
     if (close < 0) return -1;
@@ -81,10 +84,10 @@ function readTag(text: string, open: number, outputs: RawOutput[]): number {
 
 // One forward pass, the way Handlebars' lexer reads: a comment or raw block hides any tag-shaped text inside
 // it, and a quoted helper argument may hold braces without closing its tag.
-function readHandlebars(text: string): RawOutput[] {
+function readHandlebars(text: string, onComment?: TemplateComment): RawOutput[] {
   const outputs: RawOutput[] = [];
   for (let open = text.indexOf('{{'); open >= 0;) {
-    const resume = readTag(text, open, outputs);
+    const resume = readTag(text, open, outputs, onComment);
     if (resume < 0) break;
     open = text.indexOf('{{', resume);
   }
