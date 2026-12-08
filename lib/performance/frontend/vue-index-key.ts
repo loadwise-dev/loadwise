@@ -127,8 +127,16 @@ function* indexKeys(
     const attributes = readAttributes(element);
     const loops = attributes.filter(({ name }) => name === 'v-for');
     const keys = attributes.filter(({ name }) => KEY_BINDINGS.has(name));
+    const keyIndex = keys.length === 1 ? attributes.indexOf(keys[0]) : -1;
+    const hasLaterKeyOverride =
+      keyIndex >= 0 &&
+      attributes
+        .slice(keyIndex + 1)
+        .some(({ name }) => name === 'v-bind' || name.startsWith(':[') || name.startsWith('v-bind:['));
     const aliases =
-      loops.length === 1 && keys.length === 1 ? loopAliases(loops[0].value, numeric, scopes.get(element)) : undefined;
+      loops.length === 1 && keys.length === 1 && !hasLaterKeyOverride
+        ? loopAliases(loops[0].value, numeric, scopes.get(element))
+        : undefined;
     if (
       aliases &&
       keys[0].value?.trim() === aliases.index &&

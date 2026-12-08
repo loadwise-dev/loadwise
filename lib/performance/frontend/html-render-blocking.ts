@@ -32,6 +32,17 @@ const NON_BLOCKING_FLAGS = ['async', 'defer', 'nomodule'];
 // The body can appear inside the parsed head when the closing head tag was omitted.
 const OUTSIDE_HEAD_CONTAINERS: ReadonlySet<string> = new Set(['body', 'noscript', 'template']);
 const HEAD_TAGS: ReadonlySet<string> = new Set(['head', 'svelte:head']);
+// HTML metadata elements allowed inside `<head>`; any other element implicitly closes `<head>` and opens `<body>`.
+const HEAD_CONTENT_TAGS: ReadonlySet<string> = new Set([
+  'base',
+  'link',
+  'meta',
+  'noscript',
+  'script',
+  'style',
+  'template',
+  'title',
+]);
 
 type OmittedAttribute = (source: MarkupAttribute) => boolean;
 
@@ -58,12 +69,16 @@ function isBlockingScript(element: MarkupElement, omittedAttribute: OmittedAttri
 function* headScripts(
   elements: readonly MarkupElement[],
   inHead: boolean,
+  inHtmlHead: boolean,
   omittedAttribute: OmittedAttribute,
 ): Generator<MarkupElement> {
   for (const element of elements) {
+    if (inHtmlHead && !HEAD_CONTENT_TAGS.has(element.tagName)) return;
     if (OUTSIDE_HEAD_CONTAINERS.has(element.tagName)) continue;
     if (inHead && isBlockingScript(element, omittedAttribute)) yield element;
-    yield* headScripts(element.children, inHead || HEAD_TAGS.has(element.tagName), omittedAttribute);
+    const isHtmlHead = element.tagName === 'head';
+    const nextInHead = inHead || HEAD_TAGS.has(element.tagName);
+    yield* headScripts(element.children, nextInHead, isHtmlHead, omittedAttribute);
   }
 }
 
@@ -79,7 +94,7 @@ function renderBlockingScriptFindings(document: MarkupDocument): Finding[] {
     omitted.lastIndex = starts[line - 1] + column - 1 + name.length;
     return omitted.test(document.text);
   };
-  return Array.from(headScripts(document.roots, false, omittedAttribute), (script) => ({
+  return Array.from(headScripts(document.roots, false, false, omittedAttribute), (script) => ({
     file: document.file,
     line: script.line,
     column: script.column,

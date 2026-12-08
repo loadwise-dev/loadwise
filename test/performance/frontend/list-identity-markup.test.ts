@@ -153,9 +153,12 @@ test('Vue object keys, presentational components and literal directives do not i
     '  <div v-for="(row, index) in rows" :key="index"><div v-pre><transition /></div></div>',
     '  <div v-for="(row, index) in rows" :key="index"><input v-pre v-model="positions[index]" /></div>',
     '  <div v-for="(row, index) in rows" :key="index"><Field v-model="row.title" /></div>',
+    '  <input v-for="(row, index) in rows" :key="index" v-bind="{ key: row.id }" />',
+    '  <input v-for="(row, index) in rows" :key="index" :[dynamicKey]="row.id" />',
+    '  <input v-for="(row, index) in rows" v-bind="{ key: row.id }" :key="index" />',
     '</template>',
   ].join('\n');
-  assert.deepEqual(lines('List.vue', text, 'vue-index-as-key'), [4, 5, 9, 10]);
+  assert.deepEqual(lines('List.vue', text, 'vue-index-as-key'), [4, 5, 9, 10, 13]);
 });
 
 test('frontend-render-blocking-script reads HTML shells and svelte:head', () => {
@@ -195,6 +198,9 @@ test('frontend-render-blocking-script reads HTML shells and svelte:head', () => 
     '<script src="/not-head.js"></script>',
   ].join('\n');
   assert.deepEqual(lines('Page.svelte', svelte, 'frontend-render-blocking-script'), [2, 4, 7, 11]);
+  const impliedBody =
+    '<html><head><script src="/early.js"></script><title>T</title><div>Ready</div><script src="/tail.js"></script></html>';
+  assert.deepEqual(lines('index.html', impliedBody, 'frontend-render-blocking-script'), [1]);
 });
 
 test('frontend-render-blocking-script stops at the body after an omitted head closing tag', () => {
