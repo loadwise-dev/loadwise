@@ -270,7 +270,8 @@ function rawIdentifier(tokens: readonly MysqlToken[], index: number) {
 function rawTokens(sql: string): MysqlToken[] {
   const code = sql.replaceAll(sqlQuotedParts, (part: string, delimiter: string | undefined) => {
     if (delimiter) return ' ';
-    if (part.startsWith('/*!')) return ' ' + part.slice(3, -2).replace(/^[0-9]{5,6}/, '') + ' ';
+    const executablePrefix = part.startsWith('/*M!') ? 4 : part.startsWith('/*!') ? 3 : 0;
+    if (executablePrefix) return ' ' + part.slice(executablePrefix, -2).replace(/^[0-9]{5,6}/, '') + ' ';
     return part;
   });
   return tokenizeRange(code, 0, code.length);
@@ -297,7 +298,7 @@ function widensScope(step: Step): boolean {
   if (widening.test(step.name)) return true;
   if (step.name !== 'whereRaw' && step.name !== 'andWhereRaw') return false;
   const sql = stringValue(step.call.arguments[0]);
-  if (sql === undefined || sql.includes('/*!')) return true;
+  if (sql === undefined) return true;
   const variants = rawTokenizations(sql).map(topLevelRawOr);
   return variants.includes(true) || variants.every((value) => value === undefined);
 }
@@ -308,13 +309,13 @@ function topLevelRawOr(tokens: readonly MysqlToken[]): boolean | undefined {
   for (const [index, token] of tokens.entries()) {
     if (token.type === 'punct' && token.value === '(') depth++;
     if (token.type === 'punct' && token.value === ')') depth--;
-    if (depth < 0) return;
+    if (depth < 0) return hasOr || undefined;
     if (depth !== 0) continue;
     const next = tokens[index + 1];
     if (token.type === 'word' && token.upper === 'OR') hasOr = true;
     if (token.type === 'punct' && token.value === '|' && next?.value === '|' && token.end === next.start) hasOr = true;
   }
-  return depth === 0 ? hasOr : undefined;
+  return hasOr || (depth === 0 ? false : undefined);
 }
 
 function directlyJoinedTables(step: Step): TableTarget[] {
