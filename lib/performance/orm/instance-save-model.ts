@@ -111,7 +111,7 @@ function sequelizeDataType(type: Expression, checker: CheckerAdapter): string | 
       current = owner;
       continue;
     }
-    if (hasNumericModifier && !numericAttributes.has(name) && name !== 'BIGINT') return;
+    if (hasNumericModifier && !numericAttributes.has(name) && name !== 'BIGINT' && name !== 'DECIMAL') return;
     if (hasSequelizeDataTypes(owner, checker)) return name;
     return;
   }

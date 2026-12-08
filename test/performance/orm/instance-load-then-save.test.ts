@@ -8,7 +8,7 @@ const files = {
   'node_modules/sequelize/index.d.ts': `
     interface IntegerType { (length: number): IntegerType; readonly UNSIGNED: IntegerType; readonly ZEROFILL: IntegerType }
     export declare class Sequelize { static readonly DataTypes: typeof DataTypes; define(name: string, attributes: object): typeof Model }
-    export declare const DataTypes: { STRING: unknown; INTEGER: IntegerType; VIRTUAL: unknown };
+    export declare const DataTypes: { STRING: unknown; INTEGER: IntegerType; DECIMAL: IntegerType; VIRTUAL: unknown };
     export declare class Model {
       static init(attributes: object, options: object): void;
       static findByPk<M extends Model>(this: new () => M, id: unknown, options?: object): Promise<M | null>;
@@ -704,4 +704,14 @@ test('recognizes documented numeric Sequelize type modifiers only on real data t
     'type: DataTypes.INTEGER.unproven, allowNull: false',
   );
   assert.deepEqual(reported(unknown + write), []);
+});
+
+test('accepts unsigned decimal for assignment while declining decimal counter advice', () => {
+  const decimal = sequelizeHeader.replace('name: DataTypes.STRING', 'name: DataTypes.DECIMAL.UNSIGNED');
+  assert.match(reported(decimal + sequelizeWrite('user.name = inputName;'))[0]?.message ?? '', /User\.update\(/);
+  const counter = sequelizeHeader.replace(
+    'type: DataTypes.INTEGER, allowNull: false',
+    'type: DataTypes.DECIMAL.UNSIGNED, allowNull: false',
+  );
+  assert.deepEqual(reported(counter + sequelizeWrite('user.logins += 1;')), []);
 });
