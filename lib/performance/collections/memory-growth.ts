@@ -6,6 +6,7 @@ import { enclosingRequestHandler, parameterName } from '../request/request-handl
 import { valueSymbol } from '../request/phase5-ast.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
+import { clientDownload, type ClientDownload } from './client-downloads.js';
 import type {
   BinaryExpression,
   CallExpression,
@@ -586,26 +587,30 @@ function isFetchResponse(receiver: Expression, checker: CheckerAdapter): boolean
   return checker.getTypeAtLocation(receiver).getSymbol()?.name === 'Response';
 }
 
-function checkDownloadedBody(
-  call: CallExpression,
-  access: PropertyAccessExpression,
-  context: PerformanceRuleContext,
-): void {
+function checkDownloadedBody(call: CallExpression, context: PerformanceRuleContext): void {
+  const download = clientDownload(call, context) ?? fetchDownload(call, context.checker);
+  const scope = download && ts.findAncestor(call, hasFunctionBody)?.body;
+  if (!download || !scope || !download.values.every((value) => isOnlyWrittenOut(value, scope, download.textOnly)))
+    return;
+  context.report(download.anchor, PAYLOAD_RULE_ID, download.message);
+}
+
+function fetchDownload(call: CallExpression, checker: CheckerAdapter): ClientDownload | undefined {
+  const access = call.expression;
   if (
+    !ts.isPropertyAccessExpression(access) ||
     !WHOLE_BODY_READS.has(access.name.text) ||
     call.arguments.length ||
-    !isFetchResponse(access.expression, context.checker)
+    !isFetchResponse(access.expression, checker)
   ) {
     return;
   }
-  const scope = ts.findAncestor(call, hasFunctionBody)?.body;
-  const fileOrStreamOnly = access.name.text === 'text';
-  if (!scope || !isOnlyWrittenOut(call, scope, fileOrStreamOnly)) return;
-  context.report(
-    access.name,
-    PAYLOAD_RULE_ID,
-    `\`${access.name.text}()\` buffers the whole download in memory only to write it out again. Stream it: \`await pipeline(Readable.fromWeb(response.body), createWriteStream(path))\` (\`node:stream\`, \`node:stream/promises\`).`,
-  );
+  return {
+    values: [call],
+    anchor: access.name,
+    textOnly: access.name.text === 'text',
+    message: `\`${access.name.text}()\` buffers the whole download in memory only to write it out again. Stream it: \`await pipeline(Readable.fromWeb(response.body), createWriteStream(path))\` (\`node:stream\`, \`node:stream/promises\`).`,
+  };
 }
 
 function pushesFromStream(pushCall: CallExpression): boolean {
@@ -663,9 +668,9 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
   const access = node.expression;
   if (ts.isPropertyAccessExpression(access)) {
     if (WRITE_METHODS.has(access.name.text)) checkCacheWrite(node, context);
-    checkDownloadedBody(node, access, context);
     checkBufferedStream(node, access, context);
   }
+  checkDownloadedBody(node, context);
   checkRequestFileRead(node, context);
 }
 

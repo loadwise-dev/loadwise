@@ -112,6 +112,7 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`redis-command-in-loop`](/rules/performance/redis-command-in-loop) (high): A per-key Redis command runs once per loop iteration.
 - [`redis-keys-command`](/rules/performance/redis-keys-command) (high): A Redis KEYS call blocks the server while it scans the keyspace.
 - [`reduce-copy-accumulator`](/rules/performance/reduce-copy-accumulator) (medium): A reduce callback copies its growing accumulator on every step.
+- [`sequelize-missing-raw`](/rules/performance/sequelize-missing-raw) (medium): A Sequelize read query is returned or serialized without raw: true, paying full model instance construction overhead.
 - [`sequential-http-in-loop`](/rules/performance/sequential-http-in-loop) (high): Independent HTTP requests are awaited one at a time inside a loop.
 - [`serial-awaits-in-literal`](/rules/performance/serial-awaits-in-literal) (medium): An array or object literal awaits two or more independent values one after another.
 - [`service-query-in-loop`](/rules/performance/service-query-in-loop) (high): A loop calls a project function that runs several database operations per item.
@@ -142,6 +143,7 @@ Covered libraries: Prisma, Drizzle ORM (PostgreSQL, MySQL and SQLite core APIs),
 - [`orm-first-materialization`](/rules/performance/orm-first-materialization) (medium): An ORM, query builder or driver query loads an unbounded result to read only its first row.
 - [`orm-query-in-loop`](/rules/performance/orm-query-in-loop) (high): An ORM, query builder or driver call (TypeORM, Sequelize, Mongoose, Knex, mysql2, MongoDB and more) runs once per loop item.
 - [`orm-top-k-materialization`](/rules/performance/orm-top-k-materialization) (medium): An ORM, query builder or MongoDB query loads all rows that JavaScript then sorts and truncates.
+- [`orm-transaction-in-loop`](/rules/performance/orm-transaction-in-loop) (high): A loop calls a helper that opens one database transaction per item.
 - [`prisma-distinct-in-memory`](/rules/performance/prisma-distinct-in-memory) (medium): Prisma findMany with distinct reads every matching row and de-duplicates in memory.
 - [`prisma-relation-count-in-list`](/rules/performance/prisma-relation-count-in-list) (medium): A paged Prisma findMany selects a relation \_count computed over the whole related table.
 - [`typeorm-existence-materialization`](/rules/performance/typeorm-existence-materialization) (medium): A TypeORM entity is loaded only to check whether it exists.
