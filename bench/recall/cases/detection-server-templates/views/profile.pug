@@ -1,0 +1,24 @@
+//- Profile page rendered by Pug: `!=` and `!{...}` are raw output.
+div
+  //- expect-next: template-raw-html-binding
+  p!= user.bio
+
+  //- clean-next: template-raw-html-binding
+  p= user.bio
+
+  //- expect-next: template-raw-html-binding
+  a(href=user.url,
+    title=user.name)!= user.label
+
+  //- expect-next: template-raw-html-binding
+  li: a(href=user.url)!= user.label
+
+  //- clean-next: template-raw-html-binding
+  p Hello #{user.name}
+
+  script.
+    //- clean-next: template-raw-html-binding
+    p!= user.bio
+
+    //- expect-next: template-raw-html-binding
+    var profile = !{ user.json };
