@@ -2,24 +2,22 @@
 // calls write values back, which chain methods lock or scope the read, and how a Redis GET then SET
 // loses an increment. Each library is decided from the package that declares the called method.
 import { ts } from '../engine/compiler.js';
-import { isEffectivelySet } from '../../shared/analysis/ast-semantics.js';
 import {
   declaredInPackage,
   decoratorCall,
   decoratorsOf,
-  initializerOf,
   objectProperty,
   packageOf,
   symbolDeclarations,
 } from '../schema/ts-helpers.js';
 import { isTypeormPackage } from '../orm/orm-owners.js';
+import { hasTransactionOption, isOptimisticMode } from './read-modify-write-options.js';
 import type {
   CallExpression,
   ClassDeclaration,
   Expression,
   Identifier,
   Node,
-  ObjectLiteralExpression,
   PropertyAccessExpression,
   PropertyAssignment,
   ShorthandPropertyAssignment,
@@ -61,9 +59,6 @@ const DRIZZLE_SELECT_METHODS = new Set(['select', 'selectDistinct']);
 const VERSION_DECORATORS = new Set(['Version']);
 const MAX_BASE_TYPE_DEPTH = 4;
 const MONGO_SET_OPERATOR = '$set';
-const TRANSACTION_OPTIONS = ['session', 'transaction', 'lock', 'lockMode'];
-// TypeORM's optimistic lock only compares the version while reading; the later write is unguarded.
-const OPTIMISTIC_LOCK_MODE = 'optimistic';
 // Mongoose `document.updateOne(update)` takes the update first, unlike `Model.updateOne(filter,
 // update)`; a MikroORM repository's `nativeUpdate(where, data)` has no entity argument first.
 const OWNER_VALUE_INDEXES = [
@@ -218,32 +213,11 @@ function chainCalls(expression: Expression): CallExpression[] {
   return calls;
 }
 
-function isOptimisticMode(mode: Expression | undefined): boolean {
-  return !!mode && ts.isStringLiteralLike(mode) && mode.text === OPTIMISTIC_LOCK_MODE;
-}
-
 function chainLocksOrScopes(calls: readonly CallExpression[]): boolean {
   return calls.some((call) => {
     const callee = propertyAccessCallee(call);
     if (!callee || !LOCKING_CHAIN_METHODS.has(callee.name.text)) return false;
     return !(callee.name.text === 'setLock' && isOptimisticMode(call.arguments[0]));
-  });
-}
-
-// The object literal of an options argument, written inline or held in a `const`.
-function optionsLiteral(argument: Expression, checker: CheckerAdapter): ObjectLiteralExpression | undefined {
-  const value = ts.skipOuterExpressions(argument);
-  const literal = ts.isIdentifier(value) ? initializerOf(value, checker) : value;
-  return literal && ts.isObjectLiteralExpression(literal) ? literal : undefined;
-}
-
-// `{ session }`, `{ transaction: t }` or a pessimistic `lock`/`lockMode`, inline or through a const.
-function hasTransactionOption(argument: Expression, checker: CheckerAdapter): boolean {
-  const options = optionsLiteral(argument, checker);
-  if (!options) return false;
-  return TRANSACTION_OPTIONS.some((key) => {
-    if (key === 'lock' && isOptimisticMode(objectProperty(objectProperty(options, 'lock'), 'mode'))) return false;
-    return isEffectivelySet(options, key, checker) !== false;
   });
 }
 

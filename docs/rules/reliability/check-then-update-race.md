@@ -25,7 +25,7 @@ A written value may be computed into a `const` first (`const balance = row.balan
 
 Not flagged:
 
-- a read that locks the row or runs on a transaction: a TypeORM `lock` option or `.setLock()`, `.forUpdate()`/`.forShare()` (Knex, Objection, Kysely), Drizzle `.for('update')`, a MikroORM `lockMode` option, a `session` or `transaction` option (written inline or in a `const` options object), Mongoose `.session()`, or Knex `.transacting(trx)`;
+- a read that locks the row or runs on a transaction: a TypeORM `lock` option or `.setLock()`, `.forUpdate()`/`.forShare()` (Knex, Objection, Kysely), Drizzle `.for('update')`, a MikroORM `lockMode` option, a `session` or `transaction` option (written inline or held in a variable: a `const` literal is read, and an options variable that may change or whose type has such an option counts), Mongoose `.session()`, or Knex `.transacting(trx)`;
 - a write inside a transaction callback (`transaction`, `transactional`, `withTransaction`, Kysely `transaction().execute`);
 - a MikroORM entity with an optimistic version column (`@Version` or `@Property({ version: true })`), on the entity or a class it extends;
 - a Redis write in a function that calls `WATCH`, a value from a `let` reassigned after the GET, a write to a different key, and a key built with a call (`nextKey()`), which may differ between the read and the write;

@@ -556,3 +556,37 @@ export async function guarded(key: string, points: number) {
   };
   assert.deepEqual(raceLines(source, files), [5]);
 });
+
+test('TypeORM: a lock passed through a variable must apply before the read', () => {
+  const source = `import { Repository } from 'typeorm';
+class Wallet { id = ''; balance = 0; }
+declare const wallets: Repository<Wallet>;
+export async function viaLet(id: string, amount: number) {
+  let options = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function viaParameter(id: string, amount: number, options: { where: object; lock?: object }) {
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function lockAddedLater(id: string, amount: number) {
+  const options: { where: object; lock?: object } = { where: { id } };
+  options.lock = { mode: 'pessimistic_write' };
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function unlockedConst(id: string, amount: number) {
+  const options = { where: { id } };
+  options.where = { id: id.trim() };
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function lockAddedAfterRead(id: string, amount: number) {
+  const options: { where: object; lock?: object } = { where: { id } };
+  const wallet = await wallets.findOne(options);
+  options.lock = { mode: 'pessimistic_write' };
+  await wallets.update(id, { balance: wallet.balance - amount });
+}`;
+  assert.deepEqual(raceLines(source, typeormFiles), [23, 29]);
+});
