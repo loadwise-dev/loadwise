@@ -1,0 +1,14 @@
+{
+  "name": "detection-rel-db-sessions",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "knex": "^3.3.0",
+    "mongodb": "^7.10.0",
+    "mysql2": "^3.26.1",
+    "postgres": "^4.2.0",
+    "sequelize": "^6.37.8",
+    "typeorm": "^1.1.4"
+  }
+}

@@ -144,7 +144,7 @@ test('excessive element nesting leaves component coverage incomplete', () => {
   }
 });
 
-test('tracked components without other file checks are admitted only when the template rule is enabled', (context) => {
+test('tracked components without other file checks are admitted only when a template rule is enabled', (context) => {
   const root = tempProject(context, {
     'Preview.vue': '<template lang="pug">div(v-html="preview")</template>',
     'Snippet.svelte': '<p>Preview</p>',
@@ -156,7 +156,7 @@ test('tracked components without other file checks are admitted only when the te
     const run = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', windowsHide: true });
     assert.equal(run.status, 0, run.stderr);
   }
-  const disabled = scanProjectFiles([root], { shouldCheckMarkup: () => false });
+  const disabled = scanProjectFiles([root], { shouldCheckMarkup: () => false, shouldCheckUrlBindings: () => false });
   assert.equal(disabled.scannedFiles, 0);
   assert.deepEqual(disabled.skippedFiles ?? [], []);
   const enabled = scanProjectFiles([root, root]);
@@ -182,7 +182,7 @@ test('oversized components are reported only where raw HTML analysis is enabled'
   assert.deepEqual(enabled.skippedFiles?.map(({ file }) => path.basename(file)).sort(), ['Large.svelte', 'Large.vue']);
   assert.ok(enabled.skippedFiles?.every(({ reason }) => reason.includes('1 MiB')));
 
-  const disabled = scanProjectFiles([root], { shouldCheckMarkup: () => false });
+  const disabled = scanProjectFiles([root], { shouldCheckMarkup: () => false, shouldCheckUrlBindings: () => false });
   assert.deepEqual(disabled.skippedFiles ?? [], []);
 });
 

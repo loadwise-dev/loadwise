@@ -1,7 +1,7 @@
 ---
 id: session-memory-store
 title: session-memory-store
-description: "An express-session middleware has no store, so sessions live in process memory."
+description: "Session middleware or session storage keeps sessions in process memory instead of a shared store."
 checker: performance
 group: "Source checks"
 impact: high
@@ -18,6 +18,17 @@ session({ secret: 's', store: new session.MemoryStore() });
 ```
 
 Options that may be mutated after creation or may inherit a store through `__proto__` are skipped.
+
+It also flags framework session storage that keeps sessions in memory:
+
+- **Remix and React Router**: `createMemorySessionStorage()` imported from `@remix-run/node`, `@remix-run/cloudflare`, `@remix-run/deno` or `react-router`.
+- **AdonisJS**: `defineConfig({ store: 'memory' })` from `@adonisjs/session`, where the active store is the literal `'memory'`. A store read from the environment, such as `env.get('SESSION_DRIVER')`, is skipped.
+
+```ts
+export const storage = createMemorySessionStorage({ cookie: { name: '__session' } });
+```
+
+Test files are skipped, and so are calls on the non-production branch of an environment check (the `NODE_ENV === 'test'` side, the else side of `NODE_ENV === 'production'`, `isDev && ...`, `import.meta.env.DEV`), since demos and test setups pick the memory store on purpose. A memory store on the production side is still reported. AdonisJS 5 (`@ioc:Adonis/Addons/Session`) is not covered: it is end-of-life.
 
 ## How to review or fix
 

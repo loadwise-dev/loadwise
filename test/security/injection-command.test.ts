@@ -297,3 +297,30 @@ test('a literal spread passes its elements in order, so a later element is not t
   const source = route("exec(...['echo fixed', { cwd: req.body.dir }]);", "exec(...[req.body.command, { cwd: '/' }]);");
   assert.deepEqual(commandFindings(source), [[10, 'D']]);
 });
+
+test('every argument after `cmd /c` and a PowerShell `-c` in any case reaches the shell', () => {
+  const source = route(
+    "spawn('cmd', ['/c', 'echo', req.body.text]);",
+    "spawn('cmd.exe', ['/S', '/C', 'type', req.query.file]);",
+    "spawn('powershell', ['-COMMAND', 'Get-Item', req.query.path]);",
+    "spawn('pwsh', ['-c', req.body.script]);",
+    "execFile('powershell.exe', ['-NoProfile', '-Com', `Write-Output ${req.body.text}`]);",
+  );
+  assert.deepEqual(commandFindings(source), [
+    [9, 'D'],
+    [10, 'D'],
+    [11, 'D'],
+    [12, 'D'],
+    [13, 'D'],
+  ]);
+});
+
+test('positional arguments after `sh -c`, `sh -C` and PowerShell `-File` arguments are silent', () => {
+  const source = route(
+    "spawn('sh', ['-c', 'echo \"$1\"', 'sh', req.body.text]);",
+    "spawn('sh', ['-C', req.body.text]);",
+    "spawn('powershell', ['-File', 'report.ps1', req.body.text]);",
+    "spawn('cmd', ['/d', 'report.cmd']);",
+  );
+  assert.deepEqual(commandFindings(source), []);
+});

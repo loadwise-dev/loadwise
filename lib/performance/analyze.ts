@@ -74,6 +74,9 @@ import { checkReturnNewline } from './async/return-newline.js';
 import { checkFrontendFile, checkFrontendNode } from './frontend/frontend-perf.js';
 import { checkPhase5PerfNode, collectPhase5PerfFindings, phase5CliReason } from './request/phase5-rules.js';
 import { checkLastInsertId } from './orm/last-insert-id.js';
+import { check as checkPoolLastInsertId } from './orm/pool-last-insert-id.js';
+import { check as checkMongodbUncastId } from './orm/mongodb-uncast-id.js';
+import { check as checkInstanceLoadThenSave } from './orm/instance-load-then-save.js';
 import { checkWorkbookDecodes } from './collections/workbook-decodes.js';
 import { isVendoredMinified } from '../shared/analysis/execution-context.js';
 import { hotPathOf } from '../shared/analysis/hot-path-graph.js';
@@ -125,6 +128,9 @@ const callRules: CallRule[] = [
   checkAsyncErrors,
   checkStreamErrors,
   checkMongoosePatterns,
+  checkMongodbUncastId,
+  checkPoolLastInsertId,
+  checkInstanceLoadThenSave,
   checkRequestHeavyWork,
   checkBackendMastery,
   checkLibraryTransactionEscape,
@@ -189,6 +195,7 @@ function scanFile(
     verbatimModuleSyntax: Boolean(compilerOptions?.verbatimModuleSyntax),
     fireAndForgetNames: new Set(policy?.fireAndForget),
     ruleOptions: (ruleId: string) => policy?.ruleOptions?.(ruleId, relativeFile),
+    isRuleEnabled: (ruleId: string) => policy?.performanceRuleEnabled?.(ruleId, sourceFile.fileName) !== false,
     isRepeated(node: Node) {
       let repeated = repeatedCache.get(node);
       if (repeated === undefined) {
