@@ -1,0 +1,9 @@
+{
+  "failures": [],
+  "inventory": {
+    "sequelize-missing-raw": {
+      "expect": ["detection-backend-sequelize/products.ts:14"],
+      "clean": ["detection-backend-sequelize/products.ts:19", "detection-backend-sequelize/products.ts:24"]
+    }
+  }
+}

@@ -35,6 +35,7 @@ const sourceRules = [
   'nan-comparison',
   'next-server-env-in-client',
   'numeric-array-default-sort',
+  'orm-transaction-client-escape',
   'orm-unfiltered-write',
   'parse-failure-resets-file',
   'payment-missing-idempotency-key',
@@ -207,6 +208,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'nan-comparison': 'high',
   'next-server-env-in-client': 'high',
   'numeric-array-default-sort': 'medium',
+  'orm-transaction-client-escape': 'critical',
   'orm-unfiltered-write': 'critical',
   'parse-failure-resets-file': 'high',
   'payment-missing-idempotency-key': 'high',
@@ -347,6 +349,8 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'next-server-env-in-client':
     "A 'use client' file reads a process.env variable without the NEXT_PUBLIC_ prefix, so it is unavailable in the browser by default.",
   'numeric-array-default-sort': 'An array of numbers is sorted without a comparator.',
+  'orm-transaction-client-escape':
+    'A write inside a database transaction runs on the outer handle instead of the transaction.',
   'orm-unfiltered-write':
     'An ORM, query builder or SQL driver update or delete runs without any filter, so it changes every row.',
   'parse-failure-resets-file':
@@ -411,7 +415,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'unguarded-boundary-access':
     'A nested property is read from outside input or a lookup that can be missing, so absent data throws a TypeError.',
   'unreachable-code': 'Statements follow a return, throw, break or continue in the same block and never run.',
-  'upload-without-size-limit': 'A multer or Nest upload interceptor has no file size limit.',
+  'upload-without-size-limit': 'A multer, Nest, busboy or h3 upload parser has no file size limit.',
   'vite-env-missing-prefix':
     'Code reads an import.meta.env variable without the VITE_ prefix, so Vite leaves it undefined.',
   'webhook-missing-idempotency-check': 'A webhook route inserts rows without visible atomic deduplication by event ID.',
