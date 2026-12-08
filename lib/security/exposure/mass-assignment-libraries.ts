@@ -4,7 +4,7 @@
 // types.
 import { ts } from '../../performance/engine/compiler.js';
 import { tokenizeRange } from '../../performance/sql/mysql-tokens.js';
-import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import { effectiveProperty, importedMember } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
 import { initializerOf } from '../injection/shared.js';
 import { sqlAndValues, boundList, listBindings } from '../injection/mysql-object-placeholder.js';
@@ -187,16 +187,11 @@ function mikroOrmData(call: CallExpression, method: string, context: SecurityRul
   if (method === 'create') return dataAt(call, library?.exported?.endsWith('Repository') ? 0 : 1);
   if (method !== 'assign') return [];
   const receiver = unwrapAwaited(receiverOf(call));
-  if (receiver && ts.isCallExpression(receiver)) return dataAt(call, 0);
-  // `const wrapped = wrap(user); wrapped.assign(data)`.
-  const stored = receiver && ts.isIdentifier(receiver) ? initializerOf(receiver, context.checker) : undefined;
+  const stored = receiver && ts.isIdentifier(receiver) ? initializerOf(receiver, context.checker) : receiver;
   const wrapped = stored && unwrapAwaited(stored);
-  const isWrap =
-    wrapped &&
-    ts.isCallExpression(wrapped) &&
-    ts.isIdentifier(wrapped.expression) &&
-    wrapped.expression.text === 'wrap';
-  return dataAt(call, isWrap ? 0 : 1);
+  const factory =
+    wrapped && ts.isCallExpression(wrapped) ? importedMember(wrapped.expression, context.checker) : undefined;
+  return dataAt(call, factory?.exported === 'wrap' && familyOf(factory.module) === 'mikro-orm' ? 0 : 1);
 }
 
 // The written data of an update document literal: the value of each field operator (`$set: data`,

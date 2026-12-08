@@ -211,6 +211,7 @@ test('mysql2 bindings after a spread, request binding arrays and request keys sp
     [7, 75, 'mysql-object-placeholder-injection'],
     [8, 51, 'mysql-object-placeholder-injection'],
     [9, 72, 'mysql-object-placeholder-injection'],
+    [11, 78, 'mysql-object-placeholder-injection'],
   ]);
 });
 

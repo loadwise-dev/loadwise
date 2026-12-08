@@ -2,6 +2,7 @@
 // managers and repositories (every driver, SQL included, reads `$ne`, `$gt` and `$or` keys in a
 // filter as operators) and TypeORM's `MongoRepository` and `MongoEntityManager`.
 import { ts } from '../../performance/engine/compiler.js';
+import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression, ObjectLiteralElementLike } from 'typescript';
 import { localLiteral } from './shared.js';
 import type { SecurityRuleContext, TypeAdapter } from '../../shared/types.js';
@@ -150,15 +151,21 @@ function typeormOptionShape(property: ObjectLiteralElementLike, method: string, 
 function whereOrFilter(argument: Expression, method: string, context: SecurityRuleContext): OrmFilterArgument[] {
   const value = localLiteral(argument, context);
   if (!value) return [{ filter: argument }];
-  const shapes = value.properties.map((property) => typeormOptionShape(property, method, context));
+  const effective = new Map<string | ObjectLiteralElementLike, ObjectLiteralElementLike>();
+  for (const property of value.properties) effective.set(optionKey(property) ?? property, property);
+  const properties = [...effective.values()];
+  const shapes = properties.map((property) => typeormOptionShape(property, method, context));
   // With only optional keys, TypeORM may see a filter when every option is absent. Other fields
   // may still be meaningful in that filter, so only exclude an options-only object.
   const isOptions = shapes.includes('definite') || (shapes.length > 0 && shapes.every((shape) => shape === 'optional'));
   if (!isOptions) {
-    const ignored = value.properties.filter((_property, index) => shapes[index] === 'scalar-or-option');
-    return [{ filter: argument, ignoredFields: ignored.length ? new Set(ignored) : undefined }];
+    const ignored = new Set(value.properties);
+    for (const [index, property] of properties.entries())
+      if (shapes[index] !== 'scalar-or-option') ignored.delete(property);
+    return [{ filter: argument, ignoredFields: ignored.size ? ignored : undefined }];
   }
-  const where = value.properties.find((property) => optionKey(property) === 'where');
+  const where = effectiveProperty(value, 'where');
+  if (where === 'unknown') return [];
   // The Mongo driver receives where as one filter document. Only its logical operators introduce branches.
   if (where && ts.isPropertyAssignment(where)) return [{ filter: where.initializer }];
   return where && ts.isShorthandPropertyAssignment(where) ? [{ filter: where.name }] : [];

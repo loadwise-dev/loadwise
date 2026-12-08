@@ -22,6 +22,7 @@ import type { SecurityRuleContext } from '../../shared/types.js';
 const ruleId = 'mysql-object-placeholder-injection';
 const placeholderPattern = /\?\??/g;
 const valuePlaceholder = '?';
+const maxInlineBindingDepth = 8;
 const listMutators = new Set(['copyWithin', 'fill', 'pop', 'push', 'reverse', 'shift', 'sort', 'splice', 'unshift']);
 // `SET ?` takes an object of columns on purpose; whether its keys are allowed is `mass-assignment`.
 const objectPlaceholderContext = /\bSET\s*$/i;
@@ -200,19 +201,24 @@ function boundList(values: Expression, context: SecurityRuleContext): ArrayLiter
   return local && ts.isArrayLiteralExpression(local) ? local : undefined;
 }
 
-// The element bound to each of `placeholderCount` placeholders. The elements before a spread fill
-// the first placeholders; with a single spread, the elements after it fill the last ones.
+// Map positions through authored array spreads. An unknown spread makes later positions uncertain.
 function listBindings(list: ArrayLiteralExpression, placeholderCount: number): (Expression | undefined)[] {
   const bound: (Expression | undefined)[] = Array.from({ length: placeholderCount });
-  const spreadIndexes = list.elements.flatMap((element, index) => (ts.isSpreadElement(element) ? [index] : []));
-  const head = spreadIndexes.length ? list.elements.slice(0, spreadIndexes[0]) : list.elements;
-  head.forEach((element, index) => (bound[index] = element));
-  if (spreadIndexes.length !== 1) return bound;
-  const tail = list.elements.slice(spreadIndexes[0] + 1);
-  tail.forEach((element, index) => {
-    const position = placeholderCount - tail.length + index;
-    if (position >= head.length) bound[position] = element;
-  });
+  let position = 0;
+  function append(array: ArrayLiteralExpression, depth: number): boolean {
+    for (const element of array.elements) {
+      if (position >= placeholderCount) return true;
+      if (!ts.isSpreadElement(element)) {
+        bound[position++] = ts.isOmittedExpression(element) ? undefined : element;
+        continue;
+      }
+      const spread = ts.skipOuterExpressions(element.expression);
+      if (depth >= maxInlineBindingDepth || !ts.isArrayLiteralExpression(spread) || !append(spread, depth + 1))
+        return false;
+    }
+    return true;
+  }
+  append(list, 0);
   return bound;
 }
 
