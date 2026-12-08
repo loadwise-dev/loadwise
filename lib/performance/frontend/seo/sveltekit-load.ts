@@ -30,28 +30,37 @@ function isExported(node: Declaration): boolean {
 }
 
 // SvelteKit calls only the module's exported `load`; a top-level helper of the same name never runs as one.
-function exportsLoad(sourceFile: SourceFile): boolean {
-  return sourceFile.statements.some((statement) => {
-    if (ts.isFunctionDeclaration(statement)) return statement.name?.text === 'load' && isExported(statement);
-    if (ts.isVariableStatement(statement))
-      return statement.declarationList.declarations.some(
+function exportedLoadName(sourceFile: SourceFile): string | undefined {
+  for (const statement of sourceFile.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name?.text === 'load' && isExported(statement)) return 'load';
+    if (
+      ts.isVariableStatement(statement) &&
+      statement.declarationList.declarations.some(
         (declaration) =>
           ts.isIdentifier(declaration.name) && declaration.name.text === 'load' && isExported(declaration),
-      );
-    return (
+      )
+    )
+      return 'load';
+    if (
       ts.isExportDeclaration(statement) &&
+      !statement.isTypeOnly &&
       !statement.moduleSpecifier &&
       statement.exportClause !== undefined &&
-      ts.isNamedExports(statement.exportClause) &&
-      statement.exportClause.elements.some((element) => element.name.text === 'load' && !element.propertyName)
-    );
-  });
+      ts.isNamedExports(statement.exportClause)
+    ) {
+      const exported = statement.exportClause.elements.find(
+        (element) => element.name.text === 'load' && !element.isTypeOnly,
+      );
+      if (exported) return (exported.propertyName ?? exported.name).text;
+    }
+  }
 }
 
 function checkSvelteLoadWaterfall(sourceFile: SourceFile, context: PerformanceRuleContext): void {
   if (!LOAD_FILE.test(packagePath(sourceFile.fileName)) || !packageDependsOn(sourceFile.fileName, '@sveltejs/kit'))
     return;
-  const load = exportsLoad(sourceFile) ? topLevelFunction(sourceFile, 'load') : undefined;
+  const name = exportedLoadName(sourceFile);
+  const load = name ? topLevelFunction(sourceFile, name) : undefined;
   if (!load?.body || !ts.isBlock(load.body)) return;
   const body: Block = load.body;
   checkSequentialFetches('This `load` function', body, context, {

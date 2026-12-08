@@ -3,14 +3,17 @@
 import { ts } from '../../engine/compiler.js';
 import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
-import type { CallExpression, Expression, Node, SourceFile, Statement } from 'typescript';
+import type { CallExpression, Expression, Node, ObjectLiteralElementLike, SourceFile, Statement } from 'typescript';
 import { packageDependsOn, scriptComponent } from './component-pages.js';
 import { isNuxtGlobal } from './nuxt-globals.js';
 
 const RULE_ID = 'nuxt-fetch-waterfall';
 const DATA_COMPOSABLES = ['useFetch', 'useAsyncData'];
-// Options under which the awaited call does not wait for the request on the server.
-const NON_BLOCKING_OPTIONS = new Set(['lazy', 'server', 'immediate']);
+const BLOCKING_DEFAULTS = new Map([
+  ['lazy', false],
+  ['server', true],
+  ['immediate', true],
+]);
 
 // The awaited expression of `const x = await …`, `const { data } = await …` or `await …;`.
 function awaitedExpression(statement: Statement): Expression | undefined {
@@ -22,17 +25,23 @@ function awaitedExpression(statement: Statement): Expression | undefined {
   return awaited && ts.isAwaitExpression(awaited) ? unwrapExpression(awaited.expression) : undefined;
 }
 
-// Every options object is a literal without the keys that make the call non-blocking.
+function keepsBlockingDefault(property: ObjectLiteralElementLike): boolean {
+  if (ts.isSpreadAssignment(property) || !property.name) return false;
+  const name = staticPropertyName(property.name);
+  if (name === undefined) return false;
+  const defaultValue = BLOCKING_DEFAULTS.get(name);
+  if (defaultValue === undefined) return true;
+  if (!ts.isPropertyAssignment(property)) return false;
+  const defaultKind = defaultValue ? ts.SyntaxKind.TrueKeyword : ts.SyntaxKind.FalseKeyword;
+  return unwrapExpression(property.initializer).kind === defaultKind;
+}
+
+// Every options object uses the defaults for the keys that determine request timing.
 function blocksOnServer(call: CallExpression): boolean {
   return call.arguments.every((argument) => {
     const value = unwrapExpression(argument);
     if (!ts.isObjectLiteralExpression(value)) return true;
-    return value.properties.every(
-      (property) =>
-        !ts.isSpreadAssignment(property) &&
-        // A quoted key (`'lazy': true`) or a computed one may name a non-blocking option too.
-        !(property.name && NON_BLOCKING_OPTIONS.has(staticPropertyName(property.name) ?? 'lazy')),
-    );
+    return value.properties.every(keepsBlockingDefault);
   });
 }
 

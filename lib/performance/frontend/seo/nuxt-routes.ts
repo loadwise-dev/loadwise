@@ -1,18 +1,21 @@
 // Nuxt page rules, read from the script of a `pages/**/*.vue` (or `app/pages/**/*.vue` in Nuxt 4):
-// - nuxt-missing-route-metadata: the page sets no title through `useHead`, `useSeoMeta`, `definePageMeta` or the
+// - nuxt-missing-route-metadata: the page sets no title through `useHead`, `useSeoMeta` or the
 //   `<Title>` component, and neither `app.vue`, a layout, a plugin nor `nuxt.config` sets one site-wide.
 // - nuxt-client-fetched-page-content: the page fills a rendered ref from a fetch inside `onMounted`, which runs only
 //   in the browser, so the server HTML that crawlers and link previews read lacks that content.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ts } from '../../engine/compiler.js';
+import * as bundled from 'typescript';
+import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
+import { ts, withSyntax } from '../../engine/compiler.js';
 import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
-import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../../shared/types.js';
 import type { Expression, Node, SourceFile } from 'typescript';
 import { importedName, isVueImport, walkAll } from '../frontend-helpers.js';
 import { CLIENT_FETCH_REASON, contentFetch, isCredentialName } from './client-fetched-content.js';
 import {
   componentMarkup,
+  excludeSetupPopulated,
   firstScriptStatement,
   hookCallbackBody,
   markupReads,
@@ -25,6 +28,8 @@ import {
 } from './component-pages.js';
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
 import { isNuxtGlobal, NUXT_MODULES } from './nuxt-globals.js';
+import { configObject } from './nuxt-sitewide-noindex.js';
+import { propertyValue } from './sitewide-noindex.js';
 
 const PAGE = /^(?:app\/)?pages\/(.+)\.vue$/i;
 const HEAD_CALL = /\buse(?:Server)?(?:Head|SeoMeta)(?:Safe)?\s*\(|\buseContentHead\s*\(/;
@@ -40,12 +45,13 @@ const HEAD_CALLS = new Set([
 const TITLE_COMPONENT = /<(?:Title|Head)[\s>/]/;
 // Modules that give every route a title from the site config.
 const SEO_MODULE = /['"](?:@nuxtjs\/seo|nuxt-seo-utils|nuxt-seo-kit|@nuxtjs\/seo-kit)['"]/;
-const CONFIG_TITLE = /\btitle(?:Template)?\s*:/;
 const SSR_DISABLED = /\bssr\s*:\s*false\b/;
 const CONFIG_NAMES = ['nuxt.config.ts', 'nuxt.config.js', 'nuxt.config.mjs', 'nuxt.config.mts'];
 // Files that wrap every page: the root component, layouts and plugins, in a Nuxt 3 or Nuxt 4 (`app/`) layout.
 const SITE_WIDE_FILES = ['app.vue', 'app/app.vue'];
-const SITE_WIDE_FOLDERS = ['layouts', 'app/layouts', 'plugins', 'app/plugins'];
+const SITE_WIDE_FOLDERS = ['plugins', 'app/plugins'];
+const LAYOUT_FOLDERS = ['layouts', 'app/layouts'];
+const sourcesByProgram = new WeakMap<ProgramAdapter, Map<string, SourceFile>>();
 
 interface NuxtPage {
   component: string;
@@ -80,60 +86,112 @@ function folderFiles(folder: string): string[] {
 }
 
 // A component, layout or plugin that writes the head for every page.
-function setsHeadSiteWide(root: string): boolean {
-  const config = nuxtConfigText(root);
-  if (CONFIG_TITLE.test(config) || SEO_MODULE.test(config)) return true;
+function configWritesTitle(root: string): boolean {
+  return CONFIG_NAMES.some((name) => {
+    const file = path.join(root, name);
+    const text = readText(file);
+    if (!text) return false;
+    if (SEO_MODULE.test(text)) return true;
+    return withSyntax(bundled, () => {
+      const config = configObject(bundled.createSourceFile(file, text, bundled.ScriptTarget.Latest, true));
+      const app = config && propertyValue(config, 'app');
+      const head = app && propertyValue(app, 'head');
+      return head !== undefined && canWriteTitle(head);
+    });
+  });
+}
+
+function selectedLayout(sourceFile: SourceFile, checker: CheckerAdapter): string | undefined {
+  for (const statement of sourceFile.statements) {
+    if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) continue;
+    const call = statement.expression;
+    const options = unwrapExpression(call.arguments[0]);
+    if (!options || !isNuxtGlobal(call.expression, checker, 'definePageMeta')) continue;
+    const layout = propertyValue(options, 'layout');
+    if (layout && ts.isStringLiteralLike(layout) && /^[\w-]+$/.test(layout.text)) return layout.text;
+    if (layout?.kind === ts.SyntaxKind.FalseKeyword) return undefined;
+  }
+  return 'default';
+}
+
+// The app shell and plugins apply globally. Layouts contribute only when the page selects them.
+function setsHeadSiteWide(root: string, layout: string | undefined, context: PerformanceRuleContext): boolean {
+  if (configWritesTitle(root)) return true;
   const files = [
     ...SITE_WIDE_FILES.map((name) => path.join(root, name)),
     ...SITE_WIDE_FOLDERS.flatMap((folder) => folderFiles(path.join(root, folder))),
+    ...(layout ? LAYOUT_FOLDERS.map((folder) => path.join(root, folder, `${layout}.vue`)) : []),
   ];
-  return files.some(writesHead);
+  return files.some((file) => writesHead(file, context));
 }
 
-function writesHead(file: string): boolean {
-  const text = readText(file);
-  return text !== undefined && (HEAD_CALL.test(text) || TITLE_COMPONENT.test(text));
+function programSource(file: string, program: ProgramAdapter): SourceFile | undefined {
+  let sources = sourcesByProgram.get(program);
+  if (!sources) {
+    const candidates = program.getToolingSourceFiles?.() ?? program.getSourceFiles?.() ?? [];
+    sources = new Map(
+      candidates.map((source) => [path.resolve(componentOfScript(source.fileName) ?? source.fileName), source]),
+    );
+    sourcesByProgram.set(program, sources);
+  }
+  return sources.get(path.resolve(file));
+}
+
+function writesHead(file: string, { checker, program }: PerformanceRuleContext): boolean {
+  const vue = file.endsWith('.vue');
+  if (vue && TITLE_COMPONENT.test(componentMarkup(file) ?? '')) return true;
+  const source = programSource(file, program);
+  if (source) return setsPageTitle(source, checker);
+  // A targeted scan may omit the shell's script. Preserve the existing conservative fallback.
+  return HEAD_CALL.test(readText(file) ?? '');
 }
 
 // `pages/shop.vue` renders `pages/shop/item.vue` inside its `<NuxtPage>`, so a title it sets covers the child.
-function parentPageWritesHead({ pagesDirectory, segments }: NuxtPage): boolean {
+function parentPageWritesHead({ pagesDirectory, segments }: NuxtPage, context: PerformanceRuleContext): boolean {
   return segments
     .slice(0, -1)
-    .some((_, index) => writesHead(`${path.join(pagesDirectory, ...segments.slice(0, index + 1))}.vue`));
+    .some((_, index) => writesHead(`${path.join(pagesDirectory, ...segments.slice(0, index + 1))}.vue`, context));
 }
 
-function calledName(node: Node): string | undefined {
-  if (!ts.isCallExpression(node)) return;
-  const callee = unwrapExpression(node.expression);
-  return ts.isIdentifier(callee) ? callee.text : undefined;
+function canWriteTitle(options: Expression | undefined): boolean {
+  const value = unwrapExpression(options);
+  if (!value) return false;
+  if (!ts.isObjectLiteralExpression(value)) return true;
+  return value.properties.some((property) => {
+    const name = property.name && staticPropertyName(property.name);
+    return name === undefined || name === 'title' || name === 'titleTemplate';
+  });
 }
 
-// `definePageMeta({ title })` feeds a layout that reads `route.meta.title`.
+// `definePageMeta({ title })` is route data. It only affects the document once a shell renders it.
 function setsPageTitle(sourceFile: SourceFile, checker: CheckerAdapter): boolean {
   let found = false;
   walkAll(sourceFile, (node) => {
-    const name = !found && calledName(node);
-    if (!name || !ts.isCallExpression(node)) return;
-    if (HEAD_CALLS.has(name) || HEAD_CALLS.has(importedName(node.expression, checker, NUXT_MODULES) ?? '')) {
-      found = true;
-      return;
-    }
-    const meta = name === 'definePageMeta' ? unwrapExpression(node.arguments[0]) : undefined;
-    if (meta && ts.isObjectLiteralExpression(meta))
-      found = meta.properties.some((property) => !property.name || staticPropertyName(property.name) === 'title');
+    if (found || !ts.isCallExpression(node)) return;
+    const callee = unwrapExpression(node.expression);
+    if (!ts.isIdentifier(callee)) return;
+    const name = callee.text;
+    const headCall = importedName(node.expression, checker, NUXT_MODULES) ?? name;
+    if (HEAD_CALLS.has(headCall) && isNuxtGlobal(node.expression, checker, headCall))
+      found = headCall === 'useContentHead' || canWriteTitle(node.arguments[0]);
   });
   return found;
 }
 
-function checkNuxtRouteMetadata(sourceFile: SourceFile, page: NuxtPage, { checker, report }: PerformanceRuleContext) {
+function checkNuxtRouteMetadata(sourceFile: SourceFile, page: NuxtPage, context: PerformanceRuleContext) {
   const markup = componentMarkup(page.component);
   // A page that only hosts `<NuxtPage>` hands the route to its child pages.
   if (!markup?.trim() || /<NuxtPage[\s>/]/.test(markup) || TITLE_COMPONENT.test(markup) || rendersHeadComponent(markup))
     return;
-  if (setsPageTitle(sourceFile, checker) || parentPageWritesHead(page) || setsHeadSiteWide(page.root)) return;
+  if (
+    setsPageTitle(sourceFile, context.checker) ||
+    parentPageWritesHead(page, context) ||
+    setsHeadSiteWide(page.root, selectedLayout(sourceFile, context.checker), context)
+  )
+    return;
   const node = firstScriptStatement(sourceFile);
   if (node)
-    report(
+    context.report(
       node,
       'nuxt-missing-route-metadata',
       "This Nuxt page sets no title, and neither `app.vue`, a layout, a plugin nor `nuxt.config` sets one for every page, so the route is served without a <title> and search results fall back to text the search engine picks. Call `useSeoMeta({ title: '…', description: '…' })` here, or set `app.head.titleTemplate` in `nuxt.config`.",
@@ -188,9 +246,11 @@ function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker,
   };
   const isFetch = (callee: Node) =>
     isUnshadowedGlobal(callee, 'fetch', checker) || isNuxtGlobal(callee, checker, '$fetch');
+  excludeSetupPopulated(refs, sourceFile, refWrite);
+  if (!refs.size) return;
   walkAll(sourceFile, (node) => {
     const body = onMountedBody(node, checker);
-    const found = body && contentFetch(body, refWrite, isFetch);
+    const found = body && contentFetch(body, refWrite, isFetch, checker);
     if (!found || ![...found.filledStates].some((state) => markupReads(markup, 'vue', state))) return;
     report(
       found.fetchCall,

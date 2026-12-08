@@ -1,7 +1,12 @@
 // next-client-fetched-page-content: a public Next.js page renders state that it fills from a
 // `fetch` inside useEffect, so the server HTML that crawlers and link previews read lacks that content.
 import { ts } from '../../engine/compiler.js';
-import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  isUnshadowedGlobal,
+  staticPropertyName,
+  unwrapExpression,
+} from '../../../shared/analysis/ast-semantics.js';
 import { hasUseClientDirective } from '../../../shared/analysis/execution-context.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
 import type {
@@ -107,11 +112,13 @@ function isGetRequest(fetchCall: CallExpression): boolean {
   const methodUnknown = options.properties.some(
     (property) =>
       ts.isSpreadAssignment(property) ||
-      (ts.isShorthandPropertyAssignment(property) && property.name.text === 'method') ||
+      (!ts.isPropertyAssignment(property) &&
+        property.name !== undefined &&
+        staticPropertyName(property.name) === 'method') ||
       (property.name !== undefined && staticPropertyName(property.name) === undefined),
   );
   if (methodUnknown) return false;
-  const method = options.properties.find(
+  const method = options.properties.findLast(
     (property) => ts.isPropertyAssignment(property) && staticPropertyName(property.name) === 'method',
   );
   if (!method || !ts.isPropertyAssignment(method)) return true;
@@ -161,28 +168,60 @@ function inErrorHandler(node: Node, boundary: Node): boolean {
   return false;
 }
 
-// The state write runs with the response: inside the fetch's promise chain, after its `await` in the same function,
-// or storing the awaited response itself (`items.value = await $fetch(url)`).
-function runsAfterResponse(setterCall: Node, fetchCall: CallExpression): boolean {
+// Follow the stored value and preceding local const initializers back to this await. Skip deferred callbacks and
+// consts belonging to other functions.
+function readsAwaited(value: Expression, awaited: AwaitExpression, checker: CheckerAdapter): boolean {
+  const scope = enclosingFunction(awaited);
+  const visited = new Set<Node>();
+  const pending: Node[] = [value];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    if (node === awaited) return true;
+    if (visited.has(node) || ts.isFunctionLike(node) || node.end < awaited.end) continue;
+    visited.add(node);
+    const initializer = ts.isIdentifier(node) ? constInitializer(node, checker) : undefined;
+    if (initializer && initializer.end <= node.pos && enclosingFunction(initializer) === scope)
+      pending.push(initializer);
+    ts.forEachChild(node, (child) => {
+      pending.push(child);
+    });
+  }
+  return false;
+}
+
+interface RenderedWrite {
+  node: Node;
+  state: string;
+  value: Expression;
+}
+
+// Promise-chain callbacks run with the response. An await also needs to supply the written value.
+function runsAfterResponse(
+  { node: setterCall, value }: RenderedWrite,
+  fetchCall: CallExpression,
+  checker: CheckerAdapter,
+): boolean {
   const inside = (container: Node) => setterCall.pos >= container.pos && setterCall.end <= container.end;
   if (chainedCallbacks(fetchCall).some(inside)) return true;
   const awaited = awaitOf(fetchCall);
-  if (!awaited) return false;
-  // A standalone await that discards the fetch result cannot populate rendered state.
-  if (ts.isExpressionStatement(awaited.parent) && unwrapExpression(awaited.expression) === fetchCall) return false;
-  // A function between the write and the await (`setActions({ reload: async () => await fetch(url) })`) defers it.
-  if (enclosingFunction(setterCall) !== enclosingFunction(awaited)) return false;
-  const storesAwaited = awaited.pos >= setterCall.pos && awaited.end <= setterCall.end;
-  return storesAwaited || setterCall.pos >= awaited.end;
+  return (
+    awaited !== undefined &&
+    enclosingFunction(setterCall) === enclosingFunction(awaited) &&
+    readsAwaited(value, awaited, checker)
+  );
 }
 
 // A write that stores `value` into component state: a React setter call, a Svelte `let` assignment, a Vue ref's `.value`.
 type StateWrite = (node: Node) => { state: string; value: Expression } | undefined;
 
 // The GET fetch inside an effect or mount callback whose response is stored into rendered component state.
-function contentFetch(effectBody: Block, stateWrite: StateWrite, isFetch: (callee: Expression) => boolean) {
+function contentFetch(
+  effectBody: Block,
+  stateWrite: StateWrite,
+  isFetch: (callee: Expression) => boolean,
+  checker: CheckerAdapter,
+) {
   const fetchCalls: CallExpression[] = [];
-  const writes: { node: Node; state: string }[] = [];
+  const writes: RenderedWrite[] = [];
   walkAll(effectBody, (node) => {
     if (ts.isCallExpression(node) && isFetch(unwrapExpression(node.expression))) {
       if (isGetRequest(node)) fetchCalls.push(node);
@@ -190,12 +229,11 @@ function contentFetch(effectBody: Block, stateWrite: StateWrite, isFetch: (calle
     }
     const write = stateWrite(node);
     // `setLoading(false)` or `setError(null)` flags progress; the content is a value the request produced.
-    if (write && !isLiteralValue(write.value) && !inErrorHandler(node, effectBody))
-      writes.push({ node, state: write.state });
+    if (write && !isLiteralValue(write.value) && !inErrorHandler(node, effectBody)) writes.push({ node, ...write });
   });
   for (const fetchCall of fetchCalls) {
     const filledStates = new Set(
-      writes.filter(({ node }) => runsAfterResponse(node, fetchCall)).map(({ state }) => state),
+      writes.filter((write) => runsAfterResponse(write, fetchCall, checker)).map(({ state }) => state),
     );
     if (filledStates.size) return { fetchCall, filledStates };
   }
@@ -219,7 +257,7 @@ function checkClientFetchedContent(sourceFile: SourceFile, { checker, report }: 
   walkAll(component.body, (node) => {
     if (!ts.isCallExpression(node)) return;
     const effect = effectCallback(node, checker);
-    const found = effect && contentFetch(effect.body, setterCall, isFetch);
+    const found = effect && contentFetch(effect.body, setterCall, isFetch, checker);
     if (!found || ![...found.filledStates].some((state) => renderedInJsx(component, state))) return;
     report(
       found.fetchCall,

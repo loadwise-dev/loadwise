@@ -16,6 +16,13 @@ const nuxtPackage = '{"dependencies":{"nuxt":"*","vue":"*"}}';
 const robotsPackage = '{"dependencies":{"nuxt":"*","vue":"*","@nuxtjs/robots":"*"}}';
 const kitPackage = '{"devDependencies":{"@sveltejs/kit":"*","svelte":"*"}}';
 const angularPackage = '{"dependencies":{"@angular/core":"*","@angular/router":"*"}}';
+const contextualRules = new Set([
+  'nuxt-client-fetched-page-content',
+  'nuxt-fetch-waterfall',
+  'nuxt-sitewide-noindex',
+  'svelte-client-fetched-page-content',
+  'svelte-load-fetch-waterfall',
+]);
 
 // [file, line] of each finding of `ruleId`, sorted.
 function findings(context: TestContext, packageJson: string, files: Record<string, string>, ruleId: string) {
@@ -24,7 +31,10 @@ function findings(context: TestContext, packageJson: string, files: Record<strin
   assert.ok('findings' in output);
   return output.findings
     .filter((finding) => finding.ruleId === ruleId)
-    .map((finding) => [path.relative(root, finding.file ?? '').replaceAll('\\', '/'), finding.line] as const)
+    .map((finding) => {
+      if (contextualRules.has(ruleId)) assert.ok(finding.contextualReason, `${ruleId} must explain its context`);
+      return [path.relative(root, finding.file ?? '').replaceAll('\\', '/'), finding.line] as const;
+    })
     .sort((left, right) => left.join().localeCompare(right.join()));
 }
 
@@ -43,7 +53,10 @@ test('nuxt-missing-route-metadata reports pages with no title anywhere', (contex
     'pages/dashboard/index.vue': vuePage("const area = 'private';"),
     'components/Card.vue': vuePage("const card = 'card';"),
   };
-  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [['pages/index.vue', 2]]);
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [
+    ['pages/blog/[slug].vue', 2],
+    ['pages/index.vue', 2],
+  ]);
 });
 
 test('nuxt-missing-route-metadata accepts a site-wide title and ignores projects without Nuxt', (context) => {
@@ -55,6 +68,27 @@ test('nuxt-missing-route-metadata accepts a site-wide title and ignores projects
   assert.deepEqual(findings(context, nuxtPackage, configTitle, 'nuxt-missing-route-metadata'), []);
   const appTitle = { ...page, 'app.vue': vuePage("useHead({ titleTemplate: '%s | Shop' });", '<NuxtPage />') };
   assert.deepEqual(findings(context, nuxtPackage, appTitle, 'nuxt-missing-route-metadata'), []);
+  const sharedDescription = { ...page, 'app.vue': vuePage("useSeoMeta({ description: 'Shop' });", '<NuxtPage />') };
+  assert.deepEqual(findings(context, nuxtPackage, sharedDescription, 'nuxt-missing-route-metadata'), [
+    ['pages/index.vue', 2],
+  ]);
+  const routeTitle = {
+    'pages/index.vue': vuePage("definePageMeta({ title: 'Shop' });"),
+    'layouts/default.vue': vuePage(
+      'const route = useRoute();\nuseHead({ title: () => route.meta.title });',
+      '<slot />',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, routeTitle, 'nuxt-missing-route-metadata'), []);
+  const unrelatedTitle = {
+    ...page,
+    'nuxt.config.ts': "export default defineNuxtConfig({ runtimeConfig: { public: { title: 'Catalog' } } });\n",
+    'layouts/marketing.vue': vuePage("useHead({ title: 'Marketing' });", '<slot />'),
+    'pages/campaign.vue': vuePage("definePageMeta({ layout: 'marketing' });"),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, unrelatedTitle, 'nuxt-missing-route-metadata'), [
+    ['pages/index.vue', 2],
+  ]);
   assert.deepEqual(findings(context, '{"dependencies":{"vue":"*"}}', page, 'nuxt-missing-route-metadata'), []);
 });
 
@@ -77,6 +111,10 @@ test('nuxt-client-fetched-page-content reports rendered refs filled in onMounted
       '<p>{{ receipt }}</p>',
     ),
     'pages/served.vue': vuePage("const { data: items } = await useFetch('/api/items');", '<p>{{ items }}</p>'),
+    'pages/setup.vue': vuePage(
+      "const products = ref([]);\nproducts.value = ['Staged item'];\nonMounted(async () => {\n  products.value = await $fetch('/api/products');\n});",
+      '<p>{{ products }}</p>',
+    ),
   };
   assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
     ['pages/catalog.vue', 5],
@@ -90,8 +128,17 @@ test('nuxt missing route metadata recognizes a renamed Nuxt import', (context) =
   const files = {
     'pages/renamed.vue': vuePage("import { useHead as setHead } from '#imports';\nsetHead({ title: 'Renamed' });"),
     'pages/custom.vue': vuePage("import { useHead as setHead } from './helper';\nsetHead({ title: 'Custom' });"),
+    'pages/shadowed.vue': vuePage("import { useHead } from './helper';\nuseHead({ title: 'Custom' });"),
+    'pages/description.vue': vuePage("useSeoMeta({ description: 'Description only' });"),
+    'pages/external-style.vue':
+      '<style src="./site.css" />\n' + vuePage("const label = 'Styled';", '<p>{{ label }}</p>'),
   };
-  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [['pages/custom.vue', 2]]);
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [
+    ['pages/custom.vue', 2],
+    ['pages/description.vue', 2],
+    ['pages/external-style.vue', 3],
+    ['pages/shadowed.vue', 2],
+  ]);
 });
 
 test('nuxt client-fetched page content ignores a discarded fetch result', (context) => {
@@ -115,6 +162,9 @@ test('nuxt-fetch-waterfall reports independent awaited data calls in a row', (co
     'pages/lazy.vue': vuePage(
       "const { data: posts } = await useFetch('/api/posts');\nconst { data: tags } = await useFetch('/api/tags', { lazy: true });",
     ),
+    'pages/defaults.vue': vuePage(
+      "const posts = await useFetch('/api/posts');\nconst tags = await useFetch('/api/tags', { 'lazy': false, server: true, immediate: true });",
+    ),
     'pages/together.vue': vuePage(
       "const [{ data: posts }, { data: tags }] = await Promise.all([useFetch('/api/posts'), useFetch('/api/tags')]);",
     ),
@@ -122,7 +172,10 @@ test('nuxt-fetch-waterfall reports independent awaited data calls in a row', (co
       "import { useFetch } from '@vueuse/core';\nconst first = await useFetch('/api/posts');\nconst second = await useFetch('/api/tags');",
     ),
   };
-  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-fetch-waterfall'), [['pages/home.vue', 3]]);
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-fetch-waterfall'), [
+    ['pages/defaults.vue', 3],
+    ['pages/home.vue', 3],
+  ]);
 });
 
 test('nuxt-sitewide-noindex reports unconditional noindex in nuxt.config only', (context) => {
@@ -147,6 +200,10 @@ export default defineNuxtConfig({
 });
 `;
   assert.deepEqual(findings(context, nuxtPackage, { 'nuxt.config.ts': gated }, 'nuxt-sitewide-noindex'), []);
+  const schema = "export default defineNuxtConfig({ $schema: './config.schema.json', site: { indexable: false } });\n";
+  assert.deepEqual(findings(context, robotsPackage, { 'nuxt.config.ts': schema }, 'nuxt-sitewide-noindex'), [
+    ['nuxt.config.ts', 1],
+  ]);
 });
 
 test('svelte-missing-route-metadata reports pages with no <svelte:head> title up the layout chain', (context) => {
@@ -159,11 +216,20 @@ test('svelte-missing-route-metadata reports pages with no <svelte:head> title up
     'src/routes/blog/+layout.svelte': '<svelte:head><title>Blog</title></svelte:head>\n<slot />\n',
     'src/routes/blog/[slug]/+page.svelte': sveltePage("let name = 'Post';"),
     'src/routes/shop/+page.svelte': sveltePage("import Seo from '$lib/Seo.svelte';", '<Seo title="Shop" />'),
+    'src/routes/archive/+page.svelte': sveltePage(
+      "import Header from '$lib/Header.svelte';",
+      '<!-- <PageHead /> -->\n<style>h1 { color: red; }</style>\n<Header /><TitleCard /><h1>Archive</h1>',
+    ),
+    'src/routes/news/+page.svelte': sveltePage(
+      "import SEOHead from '$lib/SEOHead.svelte';",
+      '<SEOHead title="News" />',
+    ),
     'src/routes/(app)/settings/+page.svelte': sveltePage("let name = 'Settings';"),
     'src/lib/Card.svelte': sveltePage("let name = 'Card';"),
   };
   assert.deepEqual(findings(context, kitPackage, files, 'svelte-missing-route-metadata'), [
     ['src/routes/+page.svelte', 2],
+    ['src/routes/archive/+page.svelte', 2],
   ]);
   assert.deepEqual(findings(context, '{"devDependencies":{"svelte":"*"}}', files, 'svelte-missing-route-metadata'), []);
 });
@@ -175,16 +241,36 @@ test('svelte-client-fetched-page-content reports rendered state filled in onMoun
       '{#each posts as post}<p>{post.title}</p>{/each}',
     ),
     'src/routes/loaded/+page.svelte': sveltePage(
-      "import { onMount } from 'svelte';\nlet posts = [];\nonMount(async () => {\n  const response = await fetch('/api/posts');\n  posts = await response.json();\n});",
-      '{#each posts as post}<p>{post.title}</p>{/each}',
+      "import { onMount } from 'svelte';\nexport let data;\nlet posts = [];\nonMount(async () => {\n  const response = await fetch('/api/posts');\n  posts = await response.json();\n});",
+      '<h1>{data.title}</h1>{#each posts as post}<p>{post.title}</p>{/each}',
     ),
     'src/routes/loaded/+page.ts': "export const load = async () => ({ title: 'Loaded' });\n",
+    'src/routes/live-count/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nexport let data;\nlet comments = [];\nonMount(async () => {\n  comments = await (await fetch('/api/comments')).json();\n});",
+      '<h1>{data.title}</h1><aside>{comments.length} comments</aside>',
+    ),
+    'src/routes/live-count/+page.ts': "export const load = async () => ({ title: 'Loaded' });\n",
+    'src/routes/loaded-client/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet posts = [];\nonMount(async () => {\n  posts = await (await fetch('/api/posts')).json();\n});",
+      '{#each posts as post}<p>{post.title}</p>{/each}',
+    ),
+    'src/routes/loaded-client/+page.ts': 'export const ssr = false;\n',
+    'src/routes/prefilled/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nexport let data;\nlet posts = data.posts;\nonMount(async () => {\n  posts = await (await fetch('/api/posts')).json();\n});",
+      '{#each posts as post}<p>{post.title}</p>{/each}',
+    ),
+    'src/routes/prefilled/+page.ts': "export const load = async () => ({ posts: [{ title: 'Served post' }] });\n",
+    'src/routes/setup/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet posts = [];\nposts = ['Staged post'];\nonMount(async () => {\n  posts = await (await fetch('/api/posts')).json();\n});",
+      '<p>{posts}</p>',
+    ),
     'src/routes/status/+page.svelte': sveltePage(
       "import { onMount } from 'svelte';\nlet loading = true;\nonMount(async () => {\n  await fetch('/api/ping');\n  loading = false;\n});",
       '{#if loading}<p>Loading</p>{/if}',
     ),
   };
   assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), [
+    ['src/routes/loaded/+page.svelte', 6],
     ['src/routes/posts/+page.svelte', 5],
   ]);
 });
@@ -195,10 +281,15 @@ test('svelte-load-fetch-waterfall reports independent sequential fetches in load
       "export async function load({ fetch }) {\n  const posts = await fetch('/api/posts');\n  const tags = await fetch('/api/tags');\n  return { posts: await posts.json(), tags: await tags.json() };\n}\n",
     'src/routes/post/+page.server.ts':
       "export const load = async (event) => {\n  const post = await event.fetch('/api/post');\n  const body = await post.json();\n  const author = await event.fetch(`/api/authors/${body.authorId}`);\n  return { body, author: await author.json() };\n};\n",
+    'src/routes/alias/+page.ts':
+      "async function loadPosts({ fetch }) {\n  const posts = await fetch('/api/posts');\n  const tags = await fetch('/api/tags');\n  return { posts, tags };\n}\nexport { loadPosts as load };\n",
     'src/lib/client.ts':
       "export async function load({ fetch }) {\n  const posts = await fetch('/api/posts');\n  const tags = await fetch('/api/tags');\n  return [posts, tags];\n}\n",
   };
-  assert.deepEqual(findings(context, kitPackage, files, 'svelte-load-fetch-waterfall'), [['src/routes/+page.ts', 3]]);
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-load-fetch-waterfall'), [
+    ['src/routes/+page.ts', 3],
+    ['src/routes/alias/+page.ts', 3],
+  ]);
   // SvelteKit runs only the exported `load`; a top-level helper of the same name is never a route's load.
   const helper = {
     'src/routes/+page.ts': files['src/routes/+page.ts'].replace('export async function', 'async function'),
@@ -289,6 +380,17 @@ test('nuxt-sitewide-noindex skips settings an environment override sets again', 
   assert.deepEqual(findings(context, robotsPackage, { 'nuxt.config.ts': otherKey }, 'nuxt-sitewide-noindex'), [
     ['nuxt.config.ts', 2],
   ]);
+  const narrowerOverrides = `export default defineNuxtConfig({
+  site: { indexable: false },
+  routeRules: { '/**': { robots: false } },
+  $development: { site: { indexable: true } },
+  $production: { routeRules: { '/admin': { robots: true } } },
+});
+`;
+  assert.deepEqual(findings(context, robotsPackage, { 'nuxt.config.ts': narrowerOverrides }, 'nuxt-sitewide-noindex'), [
+    ['nuxt.config.ts', 2],
+    ['nuxt.config.ts', 3],
+  ]);
 });
 
 test('svelte rules accept an app.html title and skip state that starts with content', (context) => {
@@ -314,14 +416,29 @@ const adminRoutes: Routes = [
   { path: 'users', component: UsersComponent },
 ];
 
+const publicRoutes: Routes = [
+  { path: 'guide', component: UsersComponent },
+];
+
 export const routes: Routes = [
   { path: '', component: HomeComponent, title: 'Home' },
   { path: 'pricing', component: PricingComponent, data: { pageTitle: 'Pricing' } },
   { path: 'admin', title: 'Admin', children: adminRoutes },
+  { path: 'docs', children: publicRoutes },
 ];
 `,
     'src/app/pages.ts':
       'export class HomeComponent {}\nexport class PricingComponent {}\nexport class AdminComponent {}\nexport class UsersComponent {}\n',
+    'src/app/redirect.routes.ts': `import { Routes } from '@angular/router';
+import { HomeComponent, AdminComponent } from './pages';
+export const redirectRoutes: Routes = [
+  { path: '', component: HomeComponent },
+  { path: 'old', redirectTo: '/', title: 'Old' },
+  { path: 'admin', component: AdminComponent, title: 'Admin' },
+];
+`,
   };
-  assert.deepEqual(findings(context, angularPackage, files, 'angular-route-missing-title'), []);
+  assert.deepEqual(findings(context, angularPackage, files, 'angular-route-missing-title'), [
+    ['src/app/app.routes.ts', 10],
+  ]);
 });

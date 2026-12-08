@@ -3,26 +3,39 @@
 // drops out of search.
 import path from 'node:path';
 import { ts } from '../../engine/compiler.js';
-import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import { effectiveProperty, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { PerformanceRuleContext } from '../../../shared/types.js';
 import type { Expression, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
-import { walkAll } from '../frontend-helpers.js';
 import { packageDependsOn, packageRootOf } from './component-pages.js';
-import { hasNoindexDirective, isConditional, literalText, propertyValue } from './sitewide-noindex.js';
+import { hasNoindexDirective, isConditional, literalText } from './sitewide-noindex.js';
 
 const RULE_ID = 'nuxt-sitewide-noindex';
 const CONFIG_FILE = /^nuxt\.config\.[cm]?[jt]s$/i;
 const ROBOTS_META_NAMES = new Set(['robots', 'googlebot']);
 const ALL_ROUTES = '/**';
-const OVERRIDABLE_KEYS = ['meta', 'robots', 'indexable'];
+const META_PATH = ['app', 'head', 'meta'];
+const ROBOTS_PATH = ['routeRules', ALL_ROUTES, 'robots'];
+const INDEXABLE_PATH = ['site', 'indexable'];
 const ROBOTS_MODULES = ['@nuxtjs/robots', '@nuxtjs/seo'];
 const CONTEXTUAL_REASON =
   'Intentional for private, internal or staging-only apps; confirm this config ships to the public production site.';
 const MESSAGE =
   'This Nuxt config marks every route noindex with no environment condition, so search engines drop the whole production site. Set it only outside production (for example from an environment variable), or only on the routes that must stay out of search.';
 
-function property(object: Expression | undefined, name: string): Expression | undefined {
-  return object && propertyValue(object, name);
+function configValue(
+  root: Expression | 'unknown' | undefined,
+  keys: readonly string[],
+): Expression | 'unknown' | undefined {
+  let value = root;
+  for (const key of keys) {
+    if (value === undefined) return;
+    if (value === 'unknown' || !ts.isObjectLiteralExpression(value)) return 'unknown';
+    const property = effectiveProperty(value, key);
+    if (!property) return;
+    if (property === 'unknown' || !ts.isPropertyAssignment(property)) return 'unknown';
+    value = unwrapExpression(property.initializer);
+  }
+  return value;
 }
 
 // `defineNuxtConfig({ ... })` or a plain `export default { ... }`.
@@ -36,45 +49,45 @@ function configObject(sourceFile: SourceFile): ObjectLiteralExpression | undefin
 }
 
 function robotsMetaTags(config: ObjectLiteralExpression): Node[] {
-  const meta = property(property(property(config, 'app'), 'head'), 'meta');
-  if (!meta || !ts.isArrayLiteralExpression(meta)) return [];
+  const meta = configValue(config, META_PATH);
+  if (!meta || meta === 'unknown' || !ts.isArrayLiteralExpression(meta)) return [];
   return meta.elements.filter((element) => {
     const tag = unwrapExpression(element);
-    const name = literalText(property(tag, 'name'))?.toLowerCase();
-    const content = literalText(property(tag, 'content'));
+    const nameValue = configValue(tag, ['name']);
+    const contentValue = configValue(tag, ['content']);
+    const name = nameValue !== 'unknown' ? literalText(nameValue)?.toLowerCase() : undefined;
+    const content = contentValue !== 'unknown' ? literalText(contentValue) : undefined;
     return name !== undefined && ROBOTS_META_NAMES.has(name) && content !== undefined && hasNoindexDirective(content);
   });
 }
 
 // `robots: false` or `robots: 'noindex'` on the rule for every route (the `@nuxtjs/robots` module reads it).
-function allRoutesRobots(config: ObjectLiteralExpression): Node | undefined {
-  const robots = property(property(property(config, 'routeRules'), ALL_ROUTES), 'robots');
-  if (!robots) return;
+function robotsExclude(robots: Expression): boolean {
   const text = literalText(robots);
-  if (robots.kind === ts.SyntaxKind.FalseKeyword || (text !== undefined && hasNoindexDirective(text))) return robots;
+  return robots.kind === ts.SyntaxKind.FalseKeyword || (text !== undefined && hasNoindexDirective(text));
+}
+
+function allRoutesRobots(config: ObjectLiteralExpression): Node | undefined {
+  const robots = configValue(config, ROBOTS_PATH);
+  if (robots && robots !== 'unknown' && robotsExclude(robots)) return robots;
 }
 
 function siteNotIndexable(config: ObjectLiteralExpression): Node | undefined {
-  const indexable = property(property(config, 'site'), 'indexable');
-  return indexable?.kind === ts.SyntaxKind.FalseKeyword ? indexable : undefined;
+  const indexable = configValue(config, INDEXABLE_PATH);
+  if (indexable && indexable !== 'unknown' && indexable.kind === ts.SyntaxKind.FalseKeyword) return indexable;
 }
 
-// Property names set anywhere inside an environment override (`$production`, `$development`, `$env`), whose
-// resolved value this file alone does not show. A spread or an override built elsewhere may set any of them.
-function overriddenNames(config: ObjectLiteralExpression): Set<string> {
-  const names = new Set<string>();
-  for (const override of config.properties) {
-    const name = override.name && staticPropertyName(override.name);
-    if (!name?.startsWith('$')) continue;
-    const value = ts.isPropertyAssignment(override) ? unwrapExpression(override.initializer) : undefined;
-    if (!value || !ts.isObjectLiteralExpression(value)) return new Set(OVERRIDABLE_KEYS);
-    walkAll(value, (node) => {
-      if (ts.isSpreadAssignment(node)) OVERRIDABLE_KEYS.forEach((key) => names.add(key));
-      const nested = ts.isPropertyAssignment(node) && staticPropertyName(node.name);
-      if (nested) names.add(nested);
-    });
-  }
-  return names;
+function overriddenInProduction(config: ObjectLiteralExpression, keys: readonly string[]): boolean {
+  const envName = configValue(config, ['envName']);
+  const environment = envName && envName !== 'unknown' ? (literalText(envName) ?? 'production') : 'production';
+  // c12 gives $env.<name> priority over the matching $<name> configuration.
+  const value =
+    configValue(config, ['$env', environment, ...keys]) ?? configValue(config, [`$${environment}`, ...keys]);
+  if (value === undefined) return false;
+  if (value === 'unknown') return true;
+  if (keys === ROBOTS_PATH) return !robotsExclude(value);
+  if (keys === INDEXABLE_PATH) return value.kind !== ts.SyntaxKind.FalseKeyword;
+  return true;
 }
 
 function checkNuxtSitewideNoindex(sourceFile: SourceFile, { report }: PerformanceRuleContext): void {
@@ -84,17 +97,17 @@ function checkNuxtSitewideNoindex(sourceFile: SourceFile, { report }: Performanc
   if (!packageDependsOn(sourceFile.fileName, 'nuxt')) return;
   const config = configObject(sourceFile);
   if (!config) return;
-  const overridden = overriddenNames(config);
   // `routeRules` robots and `site.indexable` do nothing unless a robots module reads them.
   const robotsModule = ROBOTS_MODULES.some((name) => packageDependsOn(sourceFile.fileName, name));
   // Each finding with the key an environment override must set again to change it.
-  const findings: [string, Node | undefined][] = [
-    ...robotsMetaTags(config).map((tag): [string, Node] => ['meta', tag]),
-    ['robots', robotsModule ? allRoutesRobots(config) : undefined],
-    ['indexable', robotsModule ? siteNotIndexable(config) : undefined],
+  const findings: [readonly string[], Node | undefined][] = [
+    ...robotsMetaTags(config).map((tag): [readonly string[], Node] => [META_PATH, tag]),
+    [ROBOTS_PATH, robotsModule ? allRoutesRobots(config) : undefined],
+    [INDEXABLE_PATH, robotsModule ? siteNotIndexable(config) : undefined],
   ];
-  for (const [key, node] of findings)
-    if (node && !overridden.has(key) && !isConditional(node)) report(node, RULE_ID, MESSAGE, CONTEXTUAL_REASON);
+  for (const [keys, node] of findings)
+    if (node && !overriddenInProduction(config, keys) && !isConditional(node))
+      report(node, RULE_ID, MESSAGE, CONTEXTUAL_REASON);
 }
 
-export { checkNuxtSitewideNoindex };
+export { checkNuxtSitewideNoindex, configObject };

@@ -13,6 +13,7 @@ import { importedName, walkAll } from '../frontend-helpers.js';
 import { CLIENT_FETCH_REASON, contentFetch, isCredentialName } from './client-fetched-content.js';
 import {
   componentMarkup,
+  excludeSetupPopulated,
   firstScriptStatement,
   hookCallbackBody,
   markupReads,
@@ -25,7 +26,7 @@ import {
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
 
 const PAGE = /^(src\/routes)\/(?:(.*)\/)?\+page\.svelte$/i;
-const HEAD_TITLE = /<svelte:head\b[^>]*>[\s\S]*?<title\b[\s\S]*?<\/svelte:head\s*>/i;
+const HEAD_TAGS = /<(\/?svelte:head|title)(?=[\s/>])/gi;
 const SCRIPT_EXTENSIONS = ['ts', 'js'];
 // `export const ssr = false` in a page or layout module renders the route only in the browser.
 const SSR_DISABLED = /export\s+const\s+ssr\s*(?::[^=]+)?=\s*false\b/;
@@ -63,7 +64,24 @@ function routeDirectories({ directory, routesDirectory }: SvelteKitPage): string
 }
 
 function writesTitle(markup: string | undefined): boolean {
-  return markup !== undefined && (HEAD_TITLE.test(markup) || rendersHeadComponent(markup));
+  if (markup === undefined) return false;
+  let insideHead = false;
+  let hasTitle = false;
+  for (const [, tag] of markup.matchAll(HEAD_TAGS)) {
+    switch (tag.toLowerCase()) {
+      case 'svelte:head':
+        insideHead = true;
+        hasTitle = false;
+        break;
+      case 'title':
+        hasTitle ||= insideHead;
+        break;
+      case '/svelte:head':
+        if (hasTitle) return true;
+        insideHead = false;
+    }
+  }
+  return rendersHeadComponent(markup);
 }
 
 function checkSvelteRouteMetadata(sourceFile: SourceFile, page: SvelteKitPage, { report }: PerformanceRuleContext) {
@@ -82,13 +100,14 @@ function checkSvelteRouteMetadata(sourceFile: SourceFile, page: SvelteKitPage, {
     );
 }
 
-// A sibling `load` module already serves the page data, or a page or layout module turns server rendering off.
-function loadsOrSkipsServer(page: SvelteKitPage): boolean {
-  const sibling = (name: string) =>
-    SCRIPT_EXTENSIONS.some((extension) => fs.existsSync(path.join(page.directory, `${name}.${extension}`)));
-  if (sibling('+page') || sibling('+page.server')) return true;
+// A page or layout module can turn server rendering off. A sibling load can serve other data while this state
+// still starts empty and is populated only in the browser.
+function skipsServer(page: SvelteKitPage): boolean {
   return routeDirectories(page).some((directory) =>
-    ['+layout', '+layout.server'].some((name) =>
+    (directory === page.directory
+      ? ['+page', '+page.server', '+layout', '+layout.server']
+      : ['+layout', '+layout.server']
+    ).some((name) =>
       SCRIPT_EXTENSIONS.some((extension) =>
         SSR_DISABLED.test(readText(path.join(directory, `${name}.${extension}`)) ?? ''),
       ),
@@ -132,19 +151,23 @@ function checkSvelteClientFetch(
   { checker, report }: PerformanceRuleContext,
 ) {
   const states = stateNames(sourceFile);
-  if (!states.size || loadsOrSkipsServer(page)) return;
+  if (!states.size || skipsServer(page)) return;
   const markup = componentMarkup(page.component);
   if (!markup) return;
+  // A page that renders server data can also show a live count without serving that count in its document.
+  const hasServerData = markupReads(markup, 'svelte', 'data');
   const stateWrite = (node: Node) => {
     if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
     const target = unwrapExpression(node.left);
     return ts.isIdentifier(target) && states.has(target.text) ? { state: target.text, value: node.right } : undefined;
   };
   const isFetch = (callee: Node) => isUnshadowedGlobal(callee, 'fetch', checker);
+  excludeSetupPopulated(states, sourceFile, stateWrite);
+  if (!states.size) return;
   walkAll(sourceFile, (node) => {
     const body = onMountBody(node, checker);
-    const found = body && contentFetch(body, stateWrite, isFetch);
-    if (!found || ![...found.filledStates].some((state) => markupReads(markup, 'svelte', state))) return;
+    const found = body && contentFetch(body, stateWrite, isFetch, checker);
+    if (!found || ![...found.filledStates].some((state) => markupReads(markup, 'svelte', state, hasServerData))) return;
     report(
       found.fetchCall,
       'svelte-client-fetched-page-content',

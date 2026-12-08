@@ -1,19 +1,18 @@
 // Shared by the Nuxt and SvelteKit route rules: where a component sits in its package, what its package depends on,
 // and the markup around its script blocks, which the virtual script blanks out.
-import fs from 'node:fs';
 import path from 'node:path';
 import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
-import { readComponentSource } from '../../../shared/system/component-source.js';
+import { readBoundedSource } from '../../../shared/system/component-source.js';
 import { ts } from '../../engine/compiler.js';
 import { unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { Block, CallExpression, Expression, Node, SourceFile } from 'typescript';
 import { isLiteralValue } from './client-fetched-content.js';
 import { nearestPackageRoot, packagePath } from './next-routes.js';
 
-const NON_MARKUP = /<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi;
 // A component whose name says it writes the document head, such as `<Seo>`, `<MetaTags>` or `<PageHead>`.
 const HEAD_COMPONENT = /<([A-Z][\w.]*)/g;
-const HEAD_COMPONENT_NAME = /seo|meta|head|title/i;
+const HEAD_WORDS = new Set(['seo', 'meta', 'head', 'title']);
+const COMPONENT_WORD_BOUNDARY = /[._\d]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/;
 // Expressions in markup: Svelte `{…}` blocks, Vue `{{ … }}` interpolations and bound or directive attributes.
 const SVELTE_EXPRESSION = /\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g;
 const VUE_INTERPOLATION = /\{\{([\s\S]*?)\}\}/g;
@@ -29,7 +28,7 @@ function manifestDependencies(root: string): Set<string> {
   if (cached) return cached;
   const names = new Set<string>();
   try {
-    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+    const manifest = JSON.parse(readText(path.join(root, 'package.json')) ?? '{}');
     for (const field of DEPENDENCY_FIELDS)
       if (manifest?.[field] && typeof manifest[field] === 'object')
         for (const name of Object.keys(manifest[field])) names.add(name);
@@ -62,25 +61,64 @@ function scriptComponent(sourceFile: SourceFile, extension: string): { component
 
 function readText(fileName: string): string | undefined {
   try {
-    return fs.readFileSync(fileName, 'utf8');
+    return readBoundedSource(fileName, 'Project', true);
   } catch {
     return undefined;
   }
+}
+
+function rawOpeningEnd(text: string, from: number): number {
+  for (let cursor = from; cursor < text.length; cursor++) {
+    const character = text[cursor];
+    if (character === '>') return cursor;
+    if (character !== "'" && character !== '"') continue;
+    cursor = text.indexOf(character, cursor + 1);
+    if (cursor === -1) break;
+  }
+  return -1;
 }
 
 /** A component's markup with its scripts, styles and comments removed, or undefined when it cannot be read. */
 function componentMarkup(fileName: string): string | undefined {
   let text: string;
   try {
-    text = readComponentSource(fileName, fileName.toLowerCase().endsWith('.svelte') ? 'Svelte' : 'Vue');
+    text = readBoundedSource(fileName, fileName.toLowerCase().endsWith('.svelte') ? 'Svelte' : 'Vue', true);
   } catch {
     return undefined;
   }
-  return text.replaceAll(NON_MARKUP, ' ');
+  const opener = /<!--|<(script|style)(?=[\s/>])/gi;
+  const scriptEnd = /<\/script\s*>/gi;
+  const styleEnd = /<\/style\s*>/gi;
+  const commentEnd = /-->/g;
+  const markup: string[] = [];
+  let cursor = 0;
+  for (let start = opener.exec(text); start; start = opener.exec(text)) {
+    markup.push(text.slice(cursor, start.index), ' ');
+    if (start[1]) {
+      const openingEnd = rawOpeningEnd(text, opener.lastIndex);
+      if (openingEnd === -1) return markup.join('');
+      opener.lastIndex = openingEnd + 1;
+      if (text[openingEnd - 1] === '/') {
+        cursor = opener.lastIndex;
+        continue;
+      }
+    }
+    const closingTag = start[1]?.toLowerCase() === 'script' ? scriptEnd : start[1] ? styleEnd : commentEnd;
+    closingTag.lastIndex = opener.lastIndex;
+    if (!closingTag.exec(text)) return markup.join('');
+    cursor = opener.lastIndex = closingTag.lastIndex;
+  }
+  markup.push(text.slice(cursor));
+  return markup.join('');
 }
 
 function rendersHeadComponent(markup: string): boolean {
-  return [...markup.matchAll(HEAD_COMPONENT)].some(([, name]) => HEAD_COMPONENT_NAME.test(name));
+  for (const [, name] of markup.matchAll(HEAD_COMPONENT)) {
+    const words = name.toLowerCase() === 'metatags' ? ['meta'] : name.split(COMPONENT_WORD_BOUNDARY);
+    const lastWord = words.at(-1)?.toLowerCase();
+    if (lastWord && HEAD_WORDS.has(lastWord)) return true;
+  }
+  return false;
 }
 
 function markupExpressions(markup: string, dialect: 'svelte' | 'vue'): string[] {
@@ -92,9 +130,14 @@ function markupExpressions(markup: string, dialect: 'svelte' | 'vue'): string[] 
 }
 
 /** Whether markup reads `name` in an expression, not just as text. */
-function markupReads(markup: string, dialect: 'svelte' | 'vue', name: string): boolean {
-  const word = new RegExp(`(?<![\\w$.])${name.replaceAll('$', '\\$')}(?![\\w$])`);
-  return markupExpressions(markup, dialect).some((expression) => word.test(expression.replaceAll(QUOTED_STRING, "''")));
+function markupReads(markup: string, dialect: 'svelte' | 'vue', name: string, ignoreCount = false): boolean {
+  const word = `(?<![\\w$.])${name.replaceAll('$', '\\$')}(?![\\w$])`;
+  const value = new RegExp(word);
+  const count = ignoreCount ? new RegExp(`${word}\\s*(?:\\?\\.|\\.)\\s*length(?![\\w$])`, 'g') : undefined;
+  return markupExpressions(markup, dialect).some((expression) => {
+    const code = expression.replaceAll(QUOTED_STRING, "''");
+    return value.test(count ? code.replaceAll(count, '') : code);
+  });
 }
 
 /** Whether a state's initial value holds no content yet: none, a literal, or an empty array or object. */
@@ -104,6 +147,22 @@ function startsEmpty(initial: Expression | undefined): boolean {
   if (ts.isArrayLiteralExpression(value)) return !value.elements.length;
   if (ts.isObjectLiteralExpression(value)) return !value.properties.length;
   return isLiteralValue(value);
+}
+
+function excludeSetupPopulated(
+  states: Set<string>,
+  sourceFile: SourceFile,
+  stateWrite: (node: Node) => { state: string; value: Expression } | undefined,
+): void {
+  const prefilled = new Set<string>();
+  for (const statement of sourceFile.statements) {
+    if (!ts.isExpressionStatement(statement)) continue;
+    const write = stateWrite(unwrapExpression(statement.expression));
+    if (!write) continue;
+    if (startsEmpty(write.value)) prefilled.delete(write.state);
+    else prefilled.add(write.state);
+  }
+  for (const state of prefilled) states.delete(state);
 }
 
 /** The block body of a lifecycle hook's callback, such as `onMount(async () => { ... })`. */
@@ -121,6 +180,7 @@ function firstScriptStatement(sourceFile: SourceFile): Node | undefined {
 }
 
 export {
+  excludeSetupPopulated,
   componentMarkup,
   firstScriptStatement,
   hookCallbackBody,

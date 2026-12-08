@@ -2,7 +2,7 @@
 // same table set one. The Router's title strategy only writes the document title for routes that define one, so
 // navigating to this route keeps the previous page's title, and a server-rendered response carries none of its own.
 import { ts } from '../../engine/compiler.js';
-import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import { constInitializer, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../../../security/bindings.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
 import type {
@@ -23,11 +23,6 @@ const ROUTE_CONFIG_METHODS = new Set(['forRoot', 'forChild']);
 // secondary outlet, whose title the Router never reads.
 const NON_PAGE_PROPERTIES = ['redirectTo', 'loadChildren', 'outlet'];
 const PAGE_PROPERTIES = ['component', 'loadComponent'];
-
-interface RouteEntry {
-  entry: ObjectLiteralExpression;
-  properties: Map<string, Expression>;
-}
 
 function isRouterImport(name: Node | undefined, exported: string, checker: CheckerAdapter): boolean {
   const binding = importedFrom(name, checker);
@@ -97,30 +92,57 @@ function pathSegments(properties: Map<string, Expression>): string[] | undefined
 
 interface RouteTree {
   titled: number;
-  untitled: RouteEntry[];
+  untitled: Set<ObjectLiteralExpression>;
+}
+
+function childArray(value: Expression | undefined, checker: CheckerAdapter): ArrayLiteralExpression | undefined {
+  const children = value && ts.isIdentifier(value) ? constInitializer(value, checker) : value;
+  if (children && ts.isArrayLiteralExpression(children) && children.getSourceFile() === value?.getSourceFile())
+    return children;
 }
 
 // Collects the page entries no title reaches: the Router takes the deepest title on the active branch, so a
 // parent's title covers its children.
-function collectRoutes(array: ArrayLiteralExpression, inherited: boolean, parentPath: string[], tree: RouteTree) {
-  for (const element of array.elements) {
-    const entry = unwrapExpression(element);
+function collectRoutes(array: ArrayLiteralExpression, tree: RouteTree, checker: CheckerAdapter) {
+  const pending = [
+    {
+      entries: array.elements[Symbol.iterator](),
+      inheritedTitle: false,
+      inheritedPrivate: false,
+    },
+  ];
+  // Multiple routes can reuse the same table. Only the two inherited conditions change its findings.
+  const visited = new Map([[array, new Set(['false:false'])]]);
+  for (let branch = pending.at(-1); branch; branch = pending.at(-1)) {
+    const next = branch.entries.next();
+    if (next.done) {
+      pending.pop();
+      continue;
+    }
+    const entry = unwrapExpression(next.value);
     if (!ts.isObjectLiteralExpression(entry)) continue;
     const properties = routeProperties(entry);
     const segments = properties && pathSegments(properties);
     if (!properties || !segments) continue;
     const titled = setsTitle(properties);
-    if (properties.has('title')) tree.titled++;
-    const routePath = [...parentPath, ...segments];
+    const privateRoute = branch.inheritedPrivate || hasPrivateSegment(segments);
     const children = properties.get('children');
-    if (children && ts.isArrayLiteralExpression(children))
-      collectRoutes(children, inherited || titled, routePath, tree);
-    const isPage =
-      PAGE_PROPERTIES.some((name) => properties.has(name)) &&
-      !children &&
-      !NON_PAGE_PROPERTIES.some((name) => properties.has(name)) &&
-      !segments.includes('**');
-    if (isPage && !inherited && !titled && !hasPrivateSegment(routePath)) tree.untitled.push({ entry, properties });
+    const nested = childArray(children, checker);
+    if (nested) {
+      const inheritedTitle = branch.inheritedTitle || titled;
+      const conditions = `${inheritedTitle}:${privateRoute}`;
+      const priorVisits = visited.get(nested) ?? new Set<string>();
+      if (!priorVisits.has(conditions)) {
+        priorVisits.add(conditions);
+        visited.set(nested, priorVisits);
+        pending.push({ entries: nested.elements[Symbol.iterator](), inheritedTitle, inheritedPrivate: privateRoute });
+      }
+    }
+    const publicRoute =
+      !privateRoute && !NON_PAGE_PROPERTIES.some((name) => properties.has(name)) && !segments.includes('**');
+    const isPage = publicRoute && !children && PAGE_PROPERTIES.some((name) => properties.has(name));
+    if (publicRoute && (isPage || nested) && properties.has('title')) tree.titled++;
+    if (isPage && !branch.inheritedTitle && !titled) tree.untitled.add(entry);
   }
 }
 
@@ -151,11 +173,11 @@ function checkAngularRouteTitles(sourceFile: SourceFile, { checker, report }: Pe
     if (!ts.isArrayLiteralExpression(node) || !isRouteTable(node, checker)) return;
     const name = tableName(node);
     if (name && childTables.has(name)) return;
-    const tree: RouteTree = { titled: 0, untitled: [] };
-    collectRoutes(node, false, [], tree);
+    const tree: RouteTree = { titled: 0, untitled: new Set() };
+    collectRoutes(node, tree, checker);
     // A table where no route sets a title names its pages some other way (the Title service in each component).
     if (!tree.titled) return;
-    for (const { entry } of tree.untitled)
+    for (const entry of tree.untitled)
       report(
         entry,
         RULE_ID,
