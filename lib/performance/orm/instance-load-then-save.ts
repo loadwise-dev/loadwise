@@ -285,7 +285,9 @@ function rewrite(
   if (load.flavor === mongoose) {
     if (!timestampsDisabled)
       return 'retain the lookup and save to preserve the timestamp behavior of unchanged and concurrently modified documents';
-    const missingRow = 'Check matchedCount when the document is missing. ' + writeConditions;
+    const missingRow =
+      'Check matchedCount when the document is missing. Retain the lookup and save if a no-op must preserve a concurrent change from the loaded value. ' +
+      writeConditions;
     const keepLookup = load.method === 'findOne' || !input || !exactValues;
     const id = keepLookup ? `${load.record}._id` : input;
     if (!exactValues)
@@ -311,9 +313,9 @@ function rewrite(
       ' with a changed-value predicate only if write-time comparison is appropriate. To preserve load-time timestamp behavior, retain the lookup and save. ' +
       missingRow
     );
-  if (sets.length && counters.length)
-    return `review one database update with the assignments { ${sets.join(', ')} } and signed adjustments { ${counters.join(', ')} } using ${where}. ${missingRow}`;
   const guardedWhere = `{ where: { [Op.and]: [{ [${model}.primaryKeyAttribute]: ${input} }, changedValuePredicate] } }`;
+  if (sets.length && counters.length)
+    return `review one database update with the assignments { ${sets.join(', ')} } and signed adjustments { ${counters.join(', ')} } using ${guardedWhere}. ${missingRow}`;
   const update = sets.length ? `\`${model}.update({ ${sets.join(', ')} }, ${guardedWhere})\`` : undefined;
   const increment = counters.length ? `\`${model}.increment({ ${counters.join(', ')} }, ${guardedWhere})\`` : undefined;
   return `${update ?? increment} writes without the read. ${missingRow}`;
@@ -326,6 +328,19 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (!declaredInPackage(call.expression, context.checker, flavor.packages)) return;
   if (programSourceMatches(context.program, flavor.saveExtras)) return;
   const { checker, program } = context;
+  const staticWrites =
+    flavor === mongoose
+      ? ['updateOne']
+      : [...new Set(steps.map((step) => (step.kind === 'set' ? 'update' : 'increment')))];
+  const modelType = checker.getTypeAtLocation(model);
+  if (
+    staticWrites.some((method) =>
+      modelType
+        .getProperty(method)
+        ?.declarations?.some((declaration) => !flavor.packages.includes(packageOf(declaration) ?? '')),
+    )
+  )
+    return;
   if (mutatesModelPrototype(model, checker, program, flavor.packages)) return;
   let singlePrimaryKey = false;
   let timestampsDisabled = false;

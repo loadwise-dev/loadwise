@@ -222,7 +222,7 @@ test('prints actual values, keys, and amounts and keeps mixed changes in one dat
   assert.match(finding.message, /name: inputName/);
   assert.match(finding.message, /logins: -\(amount\)/);
   assert.match(finding.message, /primaryKeyAttribute\]: id/);
-  assert.match(finding.message, /one database update/);
+  assert.match(finding.message, /one database update.*changedValuePredicate/);
   assert.doesNotMatch(finding.message, /User\.(?:update|increment)\(/);
   const [mongoose] = reported(
     mongooseHeader +
@@ -497,6 +497,7 @@ export async function rename(id: string, name: string) {
     'schema.pre(/^find/, () => {});',
     "schema.static('findById', () => {});",
     'schema.statics.findById = async function () {};',
+    "const path = schema.path('name'); path.set((value: string) => value.trim());",
   ])
     assert.deepEqual(reported(schema + config + body), [], config);
 });
@@ -743,4 +744,12 @@ test('keeps opaque Sequelize owners and new prototype writers out of direct advi
     "Object.defineProperty(User.prototype, 'name', { set(value) {} });",
   ])
     assert.deepEqual(reported(sequelizeHeader + mutation + sequelizeWrite('user.name = inputName;')), []);
+});
+
+test('does not recommend an application-defined static write method', () => {
+  const hook = sequelizeHeader.replace(
+    'declare id: number;',
+    'declare id: number; static async update() { return [0]; }',
+  );
+  assert.deepEqual(reported(hook + sequelizeWrite('user.name = inputName;')), []);
 });

@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A record is loaded by `const x = await Model.findByPk(id)` or `Model.findOne({ where })` (Sequelize), or `Model.findById(id)` or `Model.findOne(filter)` (Mongoose), then only null-checked and given new scalar field values, then `await x.save()`. A primary-key lookup followed by a simple save can often become one write. The rule requires a visible stored field in a Sequelize init or define block or the loaded Mongoose schema. Sequelize attributes can be recognized without a class field declaration.
+A record is loaded by `const x = await Model.findByPk(id)` or `Model.findOne({ where })` (Sequelize), or `Model.findById(id)` or `Model.findOne(filter)` (Mongoose), then only given new scalar field values and saved with `await x.save()`. The rule accepts an immediate null guard when present. A primary-key lookup followed by a simple save can often become one write. The rule requires a visible stored field in a Sequelize init or define block or the loaded Mongoose schema. Sequelize attributes can be recognized without a class field declaration.
 
 The rule stays quiet when `save()` can do more than the write:
 

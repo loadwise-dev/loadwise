@@ -392,7 +392,7 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
           virtuals.add(field);
         }
         if (
-          ['plugin', 'add', 'remove', 'set', 'pre', 'post', 'loadClass', 'method', 'static'].includes(name) &&
+          ['plugin', 'add', 'remove', 'set', 'pre', 'post', 'loadClass', 'method', 'static', 'path'].includes(name) &&
           isSchema(expression)
         )
           return true;
