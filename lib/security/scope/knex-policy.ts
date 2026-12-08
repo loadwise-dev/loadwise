@@ -4,7 +4,7 @@
 import { ts } from '../../performance/engine/compiler.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { typeFromPackage } from '../../performance/analysis/package-types.js';
-import { declaredInPackage, stringValue } from '../../performance/schema/ts-helpers.js';
+import { declaredInPackage, propertyName, stringValue } from '../../performance/schema/ts-helpers.js';
 import { plainSyntax, scopeMessage, scopedDocument, scopedFilter } from './object-filter.js';
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { CheckerAdapter, ScopePolicy, SecurityRuleContext } from '../../shared/types.js';
@@ -15,6 +15,7 @@ const ruleId = 'knex-scope-unverified';
 const packages = ['knex'];
 // `'invoice'` or `'invoice as i'`: the table and its optional alias.
 const tableReference = /^([a-z_]\w*)(?:\s+as\s+([a-z_]\w*))?$/i;
+const identifier = /^[a-z_]\w*$/i;
 const tableSteps = new Set(['from', 'table', 'into', 'fromRaw']);
 const scopingSteps = new Set(['where', 'andWhere']);
 // Steps that replace or widen the WHERE, or hand the builder to other code.
@@ -37,16 +38,32 @@ function isKnexInstance(node: Expression, checker: CheckerAdapter): boolean {
   return typeFromPackage(checker.getTypeAtLocation(node), packages, ['Knex', 'Transaction']);
 }
 
+// Knex accepts a string table reference or an object with one literal alias and table.
+function readTableReference(argument: Expression | undefined): Pick<KnexQuery, 'table' | 'alias'> | undefined {
+  const reference = stringValue(argument);
+  if (reference !== undefined) {
+    const match = tableReference.exec(reference);
+    return match ? { table: match[1], alias: match[2] } : undefined;
+  }
+  const value = argument && plain(argument);
+  if (!value || !ts.isObjectLiteralExpression(value) || value.properties.length !== 1) return;
+  const [property] = value.properties;
+  if (!ts.isPropertyAssignment(property)) return;
+  const alias = propertyName(property);
+  const table = stringValue(property.initializer);
+  if (alias && table && identifier.test(alias) && identifier.test(table)) return { table, alias };
+}
+
 // Walks from the outermost call down to `db('invoice')` or `db.from('invoice')`.
 function readQuery(top: CallExpression, checker: CheckerAdapter): KnexQuery | undefined {
   const steps: Step[] = [];
-  let reference: string | undefined;
+  let reference: Expression | undefined;
   let current: Expression = top;
   while (ts.isCallExpression(current)) {
     const callee = plain(current.expression);
     // `db('invoice')` or `this.knex('invoice')`.
     if (isKnexInstance(callee, checker)) {
-      reference = stringValue(current.arguments[0]);
+      reference = current.arguments[0];
       break;
     }
     if (!ts.isPropertyAccessExpression(callee) || !declaredInPackage(callee.name, checker, packages)) return;
@@ -58,11 +75,11 @@ function readQuery(top: CallExpression, checker: CheckerAdapter): KnexQuery | un
   const tableSelection = steps.findLast((step) => tableSteps.has(step.name));
   if (tableSelection) {
     if (tableSelection.name === 'fromRaw') return;
-    reference = stringValue(tableSelection.call.arguments[0]);
+    reference = tableSelection.call.arguments[0];
   }
-  const match = reference !== undefined ? tableReference.exec(reference) : null;
+  const target = readTableReference(reference);
   const site = ts.isPropertyAccessExpression(top.expression) ? top.expression.name : top.expression;
-  if (match) return { table: match[1], alias: match[2], steps, site };
+  if (target) return { ...target, steps, site };
 }
 
 // The chain ends here and its result is awaited, returned or chained with `then`.

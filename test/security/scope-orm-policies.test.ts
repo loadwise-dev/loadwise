@@ -159,9 +159,9 @@ test('Knex queries must pin the configured column before they run', () => {
           andWhere(...args: unknown[]): QueryBuilder;
           orWhere(...args: unknown[]): QueryBuilder;
           select(...columns: string[]): QueryBuilder;
-          from(table: string): QueryBuilder;
-          table(table: string): QueryBuilder;
-          into(table: string): QueryBuilder;
+          from(table: string | Record<string, string>): QueryBuilder;
+          table(table: string | Record<string, string>): QueryBuilder;
+          into(table: string | Record<string, string>): QueryBuilder;
           fromRaw(statement: string): QueryBuilder;
           update(data: object): QueryBuilder;
           del(): QueryBuilder;
@@ -169,7 +169,7 @@ test('Knex queries must pin the configured column before they run', () => {
           then<R>(done: (rows: unknown[]) => R): Promise<R>;
         }
         interface Knex {
-          (table: string): QueryBuilder;
+          (table: string | Record<string, string>): QueryBuilder;
           select(...columns: string[]): QueryBuilder;
         }
       }
@@ -202,6 +202,10 @@ async function run(dynamicTable: string) {
   await db('note').table('invoice').from('note').where({ id: 1 });
   await db('note').from('note').table('invoice').where({ id: 1 }); // report
   await db('note').into('invoice').insert({ total: 1 }); // report
+  await db({ i: 'invoice' }).where({ id: 1 }); // report
+  await db('note').from({ i: 'invoice' }).where({ id: 1 }); // report
+  await db('note').from({ i: 'invoice' }).where('i.organization_id', requireOrg());
+  await db('invoice').from({ n: 'note' }).where({ id: 1 });
   const pending = db('invoice').where({ id: 1 });
   return pending;
 }
