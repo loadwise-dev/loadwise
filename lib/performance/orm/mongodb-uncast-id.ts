@@ -1,25 +1,18 @@
 // The driver does not cast string operands to ObjectId. Infer the collection's ID type before
 // checking its filters so that collections using string IDs stay quiet.
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
+import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { ts } from '../engine/compiler.js';
 import { identifiersByName } from '../request/phase5-ast.js';
 import { declaredTypeOf, packageOf, propertyName, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
-import { idValue, isObjectIdExpression, matchFilter } from './mongoose-patterns.js';
-import type {
-  CallExpression,
-  Expression,
-  Identifier,
-  Node,
-  ObjectLiteralElementLike,
-  ObjectLiteralExpression,
-  SourceFile,
-} from 'typescript';
+import { isObjectIdExpression } from './mongoose-patterns.js';
+import type { CallExpression, Expression, Identifier, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 const RULE = 'mongodb-uncast-id';
 const MONGODB_PACKAGES = ['mongodb'];
 const OBJECT_ID_PACKAGES = new Set(['mongodb', 'bson']);
-const LOGICAL_OPERATORS = new Set(['$and', '$or', '$nor']);
+const LOGICAL_OPERATORS = ['$and', '$or', '$nor'];
 const MAX_COLLECTION_ALIAS_DEPTH = 8;
 // Collection methods whose first argument is a filter.
 const FILTER_METHODS = new Set([
@@ -76,6 +69,24 @@ function filterLiteral(expression: Expression, checker: CheckerAdapter): Express
   return shared ? value : initializer;
 }
 
+// Later spreads or computed keys can replace an earlier filter property. Only use the value the
+// object is known to supply.
+function effectiveFilterValue(filter: ObjectLiteralExpression, key: string): Expression | undefined {
+  const property = effectiveProperty(filter, key, { guardSpreadGetters: true });
+  if (!property || property === 'unknown') return;
+  if (ts.isShorthandPropertyAssignment(property)) return property.name;
+  if (ts.isPropertyAssignment(property)) return property.initializer;
+}
+
+function filterObject(
+  expression: Expression | undefined,
+  checker: CheckerAdapter,
+): ObjectLiteralExpression | undefined {
+  if (!expression) return;
+  const value = filterLiteral(expression, checker);
+  return ts.isObjectLiteralExpression(value) ? value : undefined;
+}
+
 // The objects an `_id` can sit in: the filter argument, or each `$match` of an aggregate pipeline.
 function filtersOf(call: CallExpression, method: string, checker: CheckerAdapter): ObjectLiteralExpression[] {
   if (method !== 'aggregate' && method !== 'insertOne' && !FILTER_METHODS.has(method)) return [];
@@ -83,27 +94,34 @@ function filtersOf(call: CallExpression, method: string, checker: CheckerAdapter
   if (!first) return [];
   if (method !== 'aggregate') return ts.isObjectLiteralExpression(first) ? [first] : [];
   if (!ts.isArrayLiteralExpression(first)) return [];
-  return first.elements.flatMap((stage) => matchFilter(stage) ?? []);
+
+  const filters: ObjectLiteralExpression[] = [];
+  for (const element of first.elements) {
+    const stage = filterObject(element, checker);
+    const match = stage && filterObject(effectiveFilterValue(stage, '$match'), checker);
+    if (match) filters.push(match);
+  }
+  return filters;
 }
 
-function logicalFilters(property: ObjectLiteralElementLike, checker: CheckerAdapter): ObjectLiteralExpression[] {
-  if (!ts.isPropertyAssignment(property)) return [];
-  const name = propertyName(property);
-  if (!name || !LOGICAL_OPERATORS.has(name)) return [];
-  const branches = filterLiteral(property.initializer, checker);
+function logicalFilters(expression: Expression | undefined, checker: CheckerAdapter): ObjectLiteralExpression[] {
+  if (!expression) return [];
+  const branches = filterLiteral(expression, checker);
   if (!ts.isArrayLiteralExpression(branches)) return [];
-  return branches.elements.map((branch) => ts.skipOuterExpressions(branch)).filter(ts.isObjectLiteralExpression);
+  return branches.elements.map((branch) => filterObject(branch, checker)).filter((branch) => branch !== undefined);
 }
 
 function idValues(call: CallExpression, method: string, checker: CheckerAdapter): Expression[] {
   const filters = filtersOf(call, method, checker);
   const values: Expression[] = [];
   for (let index = 0; index < filters.length; index++) {
-    for (const property of filters[index].properties) {
-      const value = idValue(property);
-      if (value) values.push(value);
-      if (method === 'insertOne') continue;
-      for (const nested of logicalFilters(property, checker)) filters.push(nested);
+    const filter = filters[index];
+    const value = effectiveFilterValue(filter, '_id');
+    if (value) values.push(value);
+    if (method === 'insertOne') continue;
+    for (const operator of LOGICAL_OPERATORS) {
+      const expression = effectiveFilterValue(filter, operator);
+      for (const nested of logicalFilters(expression, checker)) filters.push(nested);
     }
   }
   return values;

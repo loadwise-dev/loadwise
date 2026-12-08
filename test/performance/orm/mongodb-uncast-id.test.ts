@@ -236,3 +236,37 @@ test('resolves single-use const logical branches and leaves reused arrays opaque
     [6],
   );
 });
+
+test('reports the effective _id after spreads and ignores filters whose ID is replaced', () => {
+  const found = reported(`export async function load(id: string) {
+  await users.findOne({ _id: new ObjectId(id) });
+  const cast = { _id: new ObjectId(id) };
+  const overridden = { _id: id, ...cast };
+  await users.findOne(overridden);
+  const effective = { ...cast, _id: id };
+  await users.findOne(effective);
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [9],
+  );
+});
+
+test('resolves single-use const stages, match values and logical branch objects', () => {
+  const found = reported(`export async function load(id: string) {
+  await users.findOne({ _id: new ObjectId(id) });
+  const match = { _id: id };
+  await users.aggregate([{ $match: match }]).toArray();
+  const stage = { $match: { _id: id } };
+  await users.aggregate([stage]).toArray();
+  const branch = { _id: id };
+  await users.findOne({ $nor: [branch] });
+  const shared: { _id: string | ObjectId } = { _id: id };
+  shared._id = new ObjectId(id);
+  await users.findOne({ $and: [shared] });
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [6, 8, 10],
+  );
+});
