@@ -361,6 +361,10 @@
       "expect": ["detection-maint-quality/src/admin/exports.ts:8", "detection-maint-quality/src/admin/normalize.ts:2"],
       "clean": ["detection-maint-quality/src/admin/normalize.ts:12"]
     },
+    "error-logged-without-stack": {
+      "expect": ["detection-rel-async/logging.ts:16", "detection-rel-async/logging.ts:26"],
+      "clean": ["detection-rel-async/logging.ts:36"]
+    },
     "explicit-any": {
       "expect": [
         "detection-maint-types/src/api/client.ts:12",
@@ -882,6 +886,10 @@
         "detection-backend-queues/retries.ts:20",
         "detection-backend-queues/retries.ts:25"
       ]
+    },
+    "secret-in-log": {
+      "expect": ["detection-sec-auth/logging.ts:11", "detection-sec-auth/logging.ts:16"],
+      "clean": ["detection-sec-auth/logging.ts:12", "detection-sec-auth/logging.ts:17"]
     },
     "sequential-http-in-loop": {
       "expect": ["detection-backend-http/catalog.ts:14"],

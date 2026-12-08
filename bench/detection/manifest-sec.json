@@ -65,6 +65,7 @@
       "highImpact": true,
       "projects": ["detection-sec-auth"]
     },
+    { "ruleId": "secret-in-log", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-auth"] },
     {
       "ruleId": "cors-credentials-any-origin",
       "pillar": "sec",
