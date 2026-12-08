@@ -17,7 +17,7 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`async-promise-executor`](/rules/reliability/async-promise-executor) (high): The built-in Promise constructor is given an async executor.
 - [`async-route-unhandled-rejection`](/rules/reliability/async-route-unhandled-rejection) (high): An Express 4 async route handler has no error handling, so a rejection never reaches the error middleware.
 - [`browser-not-closed`](/rules/reliability/browser-not-closed) (high): A Playwright or Puppeteer browser is not closed in a finally block, so an error leaves the process running.
-- [`check-then-update-race`](/rules/reliability/check-then-update-race) (high): A Mongoose or Sequelize document's numeric field is read, changed in JavaScript and saved without a transaction, losing concurrent updates.
+- [`check-then-update-race`](/rules/reliability/check-then-update-race) (high): A numeric field or Redis value is read, changed in JavaScript and written back without a lock, losing concurrent updates.
 - [`child-process-without-error-listener`](/rules/reliability/child-process-without-error-listener) (high): A child process can fail to start before emitting exit. Handle its failure through an error listener or an exec callback.
 - [`crlf-unsafe-line-split`](/rules/reliability/crlf-unsafe-line-split) (medium): Splitting file text on a bare newline leaves carriage returns on CRLF lines and can change exact comparisons.
 - [`csharp-async-void`](/rules/reliability/csharp-async-void) (high): An async void method cannot be awaited and can crash the process on unhandled exceptions.
