@@ -49,6 +49,55 @@ function reported(source: string, extraFiles: FileMap = {}) {
   );
 }
 
+test('recognizes qualified Sequelize column data types through imported package identities', () => {
+  const named = sequelizeHeader.replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize as ORM }');
+  const namespace = "import * as orm from 'sequelize';\n" + named;
+  for (const [header, type] of [
+    [named, 'ORM.DataTypes.STRING'],
+    [namespace, 'orm.DataTypes.STRING'],
+    [namespace, "orm['DataTypes']['STRING']"],
+    [namespace, 'orm.Sequelize.DataTypes.STRING'],
+  ] as const) {
+    const source = header.replace('name: DataTypes.STRING', 'name: ' + type);
+    const [finding] = reported(source + sequelizeWrite('user.name = inputName;'));
+    assert.match(finding?.message ?? '', /User\.update\(/, type);
+  }
+});
+
+test('recognizes documented numeric Sequelize type modifiers only on real data types', () => {
+  const write = sequelizeWrite('user.logins += 1;');
+  const source = sequelizeHeader.replace(
+    'type: DataTypes.INTEGER, allowNull: false',
+    'type: DataTypes.INTEGER(10).UNSIGNED.ZEROFILL, allowNull: false',
+  );
+  assert.match(reported(source + write)[0]?.message ?? '', /User\.increment\(/);
+  const fake = 'const orm = { DataTypes: { INTEGER: { UNSIGNED: 1 } } };\n' + sequelizeHeader;
+  assert.deepEqual(
+    reported(
+      fake.replace(
+        'type: DataTypes.INTEGER, allowNull: false',
+        'type: orm.DataTypes.INTEGER.UNSIGNED, allowNull: false',
+      ) + write,
+    ),
+    [],
+  );
+  const unknown = sequelizeHeader.replace(
+    'type: DataTypes.INTEGER, allowNull: false',
+    'type: DataTypes.INTEGER.unproven, allowNull: false',
+  );
+  assert.deepEqual(reported(unknown + write), []);
+});
+
+test('accepts unsigned decimal for assignment while declining decimal counter advice', () => {
+  const decimal = sequelizeHeader.replace('name: DataTypes.STRING', 'name: DataTypes.DECIMAL.UNSIGNED');
+  assert.match(reported(decimal + sequelizeWrite('user.name = inputName;'))[0]?.message ?? '', /User\.update\(/);
+  const counter = sequelizeHeader.replace(
+    'type: DataTypes.INTEGER, allowNull: false',
+    'type: DataTypes.DECIMAL.UNSIGNED, allowNull: false',
+  );
+  assert.deepEqual(reported(counter + sequelizeWrite('user.logins += 1;')), []);
+});
+
 test('reports a Sequelize findByPk that is only assigned to and saved', () => {
   const [finding] = reported(
     sequelizeHeader +
@@ -62,7 +111,7 @@ test('reports a Sequelize findByPk that is only assigned to and saved', () => {
   assert.equal(finding.line, 13);
   assert.match(
     finding.message,
-    /`User\.update\(\{ name \}, \{ where: \{ \[User\.primaryKeyAttribute\]: id \} \}\)` writes without the read/,
+    /`User\.update\(.*\[User\.primaryKeyAttribute\]: id.*changedValuePredicate.*\)` writes without the read/,
   );
 });
 
@@ -92,10 +141,7 @@ test('keeps the sign of a Sequelize decrement in the increment rewrite', () => {
   await user.save();
 }`,
   );
-  assert.match(
-    finding.message,
-    /`User\.increment\(\{ logins: -1 \}, \{ where: \{ \[User\.primaryKeyAttribute\]: id \} \}\)`/,
-  );
+  assert.match(finding.message, /`User\.increment\(.*\[User\.primaryKeyAttribute\]: id.*changedValuePredicate.*\)`/);
   assert.match(finding.message, /lose concurrent updates/);
 });
 
@@ -499,6 +545,8 @@ export async function rename(id: string, name: string) {
     "schema.path('name').required(true);",
     "schema.pre('init', () => {});",
     'schema.pre(/^find/, () => {});',
+    "schema.static('findById', () => {});",
+    'schema.statics.findById = async function () {};',
   ])
     assert.deepEqual(reported(schema + config + body), [], config);
 });
@@ -666,6 +714,11 @@ test('finds a Sequelize init in the consuming module and rejects unrelated initi
   const [finding] = reported(lookup + types + init + write, { 'user.ts': model });
   assert.match(finding?.message ?? '', /User\.update\(/);
   assert.deepEqual(reported(lookup + write, { 'user.ts': model, 'unused-setup.ts': lookup + types + init }), []);
+  const [fromImportedSetup] = reported("import './setup.js';\n" + lookup + write, {
+    'user.ts': model,
+    'setup.ts': lookup + types + init,
+  });
+  assert.match(fromImportedSetup?.message ?? '', /User\.update\(/);
   assert.deepEqual(reported(lookup + types + init + init + write, { 'user.ts': model }), []);
 });
 
@@ -729,51 +782,15 @@ test('does not bypass custom prototype methods installed through Object or Refle
   );
 });
 
-test('recognizes qualified Sequelize column data types through imported package identities', () => {
-  const named = sequelizeHeader.replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize as ORM }');
-  const namespace = "import * as orm from 'sequelize';\n" + named;
-  for (const [header, type] of [
-    [named, 'ORM.DataTypes.STRING'],
-    [namespace, 'orm.DataTypes.STRING'],
-    [namespace, "orm['DataTypes']['STRING']"],
-    [namespace, 'orm.Sequelize.DataTypes.STRING'],
-  ] as const) {
-    const source = header.replace('name: DataTypes.STRING', 'name: ' + type);
-    const [finding] = reported(source + sequelizeWrite('user.name = inputName;'));
-    assert.match(finding?.message ?? '', /User\.update\(/, type);
-  }
-});
-
-test('recognizes documented numeric Sequelize type modifiers only on real data types', () => {
-  const write = sequelizeWrite('user.logins += 1;');
-  const source = sequelizeHeader.replace(
-    'type: DataTypes.INTEGER, allowNull: false',
-    'type: DataTypes.INTEGER(10).UNSIGNED.ZEROFILL, allowNull: false',
-  );
-  assert.match(reported(source + write)[0]?.message ?? '', /User\.increment\(/);
-  const fake = 'const orm = { DataTypes: { INTEGER: { UNSIGNED: 1 } } };\n' + sequelizeHeader;
-  assert.deepEqual(
-    reported(
-      fake.replace(
-        'type: DataTypes.INTEGER, allowNull: false',
-        'type: orm.DataTypes.INTEGER.UNSIGNED, allowNull: false',
-      ) + write,
-    ),
-    [],
-  );
-  const unknown = sequelizeHeader.replace(
-    'type: DataTypes.INTEGER, allowNull: false',
-    'type: DataTypes.INTEGER.unproven, allowNull: false',
-  );
-  assert.deepEqual(reported(unknown + write), []);
-});
-
-test('accepts unsigned decimal for assignment while declining decimal counter advice', () => {
-  const decimal = sequelizeHeader.replace('name: DataTypes.STRING', 'name: DataTypes.DECIMAL.UNSIGNED');
-  assert.match(reported(decimal + sequelizeWrite('user.name = inputName;'))[0]?.message ?? '', /User\.update\(/);
-  const counter = sequelizeHeader.replace(
-    'type: DataTypes.INTEGER, allowNull: false',
-    'type: DataTypes.DECIMAL.UNSIGNED, allowNull: false',
-  );
-  assert.deepEqual(reported(counter + sequelizeWrite('user.logins += 1;')), []);
+test('keeps opaque Sequelize owners and new prototype writers out of direct advice', () => {
+  const owner = sequelizeHeader.replace('timestamps: false', 'timestamps: false, sequelize: owner');
+  const factory = 'declare function makeOwner(): object;\nconst owner = makeOwner();\n';
+  const [finding] = reported(factory + owner + sequelizeWrite('user.name = inputName;'));
+  assert.match(finding?.message ?? '', /retain the lookup/);
+  assert.doesNotMatch(finding.message, /User\.update\(/);
+  for (const mutation of [
+    "Reflect.set(User.prototype, 'save', async function () {});",
+    "Object.defineProperty(User.prototype, 'name', { set(value) {} });",
+  ])
+    assert.deepEqual(reported(sequelizeHeader + mutation + sequelizeWrite('user.name = inputName;')), []);
 });

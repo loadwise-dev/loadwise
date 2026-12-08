@@ -10,7 +10,7 @@ import {
   staticMemberName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
-import type { Expression, Node, ObjectLiteralExpression, SyntaxKind } from 'typescript';
+import type { Expression, Node, ObjectLiteralExpression, SourceFile, SyntaxKind } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter } from '../../shared/types.js';
 
 const sequelizePackages = ['sequelize', 'sequelize-typescript', '@sequelize/core'];
@@ -41,10 +41,15 @@ function changesOption(options: Expression | undefined, key: string, expected: S
   );
 }
 
-function hasGlobalModelDefaults(receiver: Expression, checker: CheckerAdapter): boolean {
+function sequelizeConstructor(receiver: Expression, checker: CheckerAdapter) {
   const creation = ts.isNewExpression(receiver) ? receiver : initializerOf(receiver, checker);
-  if (!creation || !ts.isNewExpression(creation) || !declaredInPackage(creation.expression, checker, sequelizePackages))
-    return false;
+  if (creation && ts.isNewExpression(creation) && declaredInPackage(creation.expression, checker, sequelizePackages))
+    return creation;
+}
+
+function hasGlobalModelDefaults(receiver: Expression, checker: CheckerAdapter): boolean {
+  const creation = sequelizeConstructor(receiver, checker);
+  if (!creation) return false;
   const args = creation.arguments;
   // The older three-argument constructor takes database, username and password.
   if (!args?.length || args.length === 3) return false;
@@ -71,6 +76,18 @@ function hasOpaqueSequelizeValidation(attributes: ObjectLiteralExpression): bool
   });
 }
 
+function sourcesWithSetup(roots: readonly SourceFile[], checker: CheckerAdapter): Set<SourceFile> {
+  const sources = new Set(roots);
+  for (const source of roots) {
+    for (const statement of source.statements) {
+      if (!ts.isImportDeclaration(statement) || statement.importClause) continue;
+      const imported = checker.getSymbolAtLocation(statement.moduleSpecifier)?.declarations?.[0];
+      if (imported && ts.isSourceFile(imported) && !imported.isDeclarationFile) sources.add(imported);
+    }
+  }
+  return sources;
+}
+
 function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
   const declaration = initializerOf(model, checker);
   if (!declaration) return;
@@ -84,12 +101,18 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
       return;
     const attributes = unwrapExpression(declaration.arguments[1]);
     const options = unwrapExpression(declaration.arguments[2]);
-    if (attributes && ts.isObjectLiteralExpression(attributes)) return { attributes, options };
+    if (attributes && ts.isObjectLiteralExpression(attributes))
+      return {
+        attributes,
+        options,
+        knownOwner: Boolean(sequelizeConstructor(declaration.expression.expression, checker)),
+      };
     return;
   }
   if (decoratorsOf(declaration).length) return;
-  let definition: { attributes: ObjectLiteralExpression; options: Expression | undefined } | undefined;
-  const sources = new Set([declaration.getSourceFile(), model.getSourceFile()]);
+  let definition:
+    { attributes: ObjectLiteralExpression; options: Expression | undefined; knownOwner: boolean } | undefined;
+  const sources = sourcesWithSetup([declaration.getSourceFile(), model.getSourceFile()], checker);
   for (const statement of [...sources].flatMap((source) => source.statements)) {
     if (!ts.isExpressionStatement(statement)) continue;
     const call = unwrapExpression(statement.expression);
@@ -117,7 +140,11 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
       !ts.isObjectLiteralExpression(attributes)
     )
       return;
-    definition = { attributes, options };
+    definition = {
+      attributes,
+      options,
+      knownOwner: !owner || Boolean(instance && sequelizeConstructor(instance, checker)),
+    };
   }
   return definition;
 }
@@ -208,7 +235,7 @@ function hasSinglePrimaryKey(attributes: ObjectLiteralExpression, checker: Check
 
 const prototypeOverrides = new WeakMap<ProgramAdapter, WeakMap<Node, boolean>>();
 
-function overridesInstanceMethods(
+function mutatesModelPrototype(
   model: Expression,
   checker: CheckerAdapter,
   program: ProgramAdapter,
@@ -240,13 +267,11 @@ function overridesInstanceMethods(
     const target = initializerOf(prototype.expression, checker);
     return Boolean(target && declarations.has(target)) || declaredInPackage(prototype.expression, checker, packages);
   };
-  const isSaveMethod = (key: string | undefined) => key === 'save' || key === 'validate';
   const overrides = (node: Node): true | undefined => {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const member = unwrapExpression(node.left);
       if (
         (ts.isPropertyAccessExpression(member) || ts.isElementAccessExpression(member)) &&
-        isSaveMethod(staticMemberName(member)) &&
         targetsPrototype(member.expression)
       )
         return true;
@@ -259,36 +284,15 @@ function overridesInstanceMethods(
       ) {
         const method = staticMemberName(callee);
         const object = isUnshadowedGlobal(callee.expression, 'Object', checker);
-        if (
-          method === 'defineProperty' &&
-          isSaveMethod(stringValue(node.arguments[1])) &&
-          (object || isUnshadowedGlobal(callee.expression, 'Reflect', checker))
-        )
-          return true;
-        if (
-          method === 'assign' &&
-          object &&
-          node.arguments.slice(1).some((argument) => {
-            const properties = unwrapExpression(argument);
-            return (
-              !ts.isObjectLiteralExpression(properties) ||
-              Boolean(effectiveProperty(properties, 'save') || effectiveProperty(properties, 'validate'))
-            );
-          })
-        )
-          return true;
+        const reflect = isUnshadowedGlobal(callee.expression, 'Reflect', checker);
+        if ((method === 'defineProperty' && (object || reflect)) || (method === 'set' && reflect)) return true;
+        if (method === 'assign' && object) return true;
       }
     }
     return ts.forEachChild(node, overrides);
   };
   const sources = program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? [];
-  const found = sources.some(
-    (file) =>
-      !file.isDeclarationFile &&
-      file.text.includes('prototype') &&
-      /\b(?:save|validate|assign)\b/.test(file.text) &&
-      overrides(file),
-  );
+  const found = sources.some((file) => !file.isDeclarationFile && file.text.includes('prototype') && overrides(file));
   cache.set(definition, found);
   return found;
 }
@@ -375,7 +379,9 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
     if (
       changesOption(options, 'optimisticConcurrency', ts.SyntaxKind.FalseKeyword) ||
       changesOption(options, 'validateBeforeSave', ts.SyntaxKind.TrueKeyword) ||
-      (options && ts.isObjectLiteralExpression(options) && effectiveProperty(options, 'shardKey'))
+      (options &&
+        ts.isObjectLiteralExpression(options) &&
+        ['shardKey', 'statics'].some((key) => effectiveProperty(options, key)))
     )
       return;
     timestampsEnabled = changesOption(options, 'timestamps', ts.SyntaxKind.FalseKeyword);
@@ -403,7 +409,7 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
   const opaqueSchemaUse = (node: Node): true | undefined => {
     if (
       (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
-      ['options', 'methods'].includes(staticMemberName(node) ?? '') &&
+      ['options', 'methods', 'statics'].includes(staticMemberName(node) ?? '') &&
       isSchema(node.expression)
     )
       return true;
@@ -417,7 +423,7 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
           virtuals.add(field);
         }
         if (
-          ['plugin', 'add', 'remove', 'set', 'pre', 'post', 'loadClass', 'method'].includes(name) &&
+          ['plugin', 'add', 'remove', 'set', 'pre', 'post', 'loadClass', 'method', 'static'].includes(name) &&
           isSchema(expression)
         )
           return true;
@@ -441,7 +447,7 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
       (schemaName && file.text.includes(schemaName)) || (modelName && file.text.includes(modelName));
     if (
       !refersToSchema &&
-      !/\b(?:schema|virtual|plugin|add|remove|set|pre|post|loadClass|options|methods?)\b/.test(file.text)
+      !/\b(?:schema|virtual|plugin|add|remove|set|pre|post|loadClass|options|methods?|statics?)\b/.test(file.text)
     )
       continue;
     if (opaqueSchemaUse(file)) {
@@ -460,7 +466,7 @@ export {
   isPlainMongooseAttribute,
   isScalarAttribute,
   mongooseDefinition,
-  overridesInstanceMethods,
+  mutatesModelPrototype,
   sequelizeDefinition,
   sequelizePackages,
 };

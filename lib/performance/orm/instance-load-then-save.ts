@@ -14,7 +14,7 @@ import {
   isPlainMongooseAttribute,
   isScalarAttribute,
   mongooseDefinition,
-  overridesInstanceMethods,
+  mutatesModelPrototype,
   sequelizeDefinition,
   sequelizePackages,
 } from './instance-save-model.js';
@@ -268,7 +268,7 @@ function reusableKey(type: TypeAdapter): boolean {
 }
 
 const writeConditions =
-  'A direct write matches at write time. Use a changed-value predicate for no-op behavior, or retain the lookup and save when behavior depends on the row observed at load time.';
+  'A direct write matches at write time. Use a changed-value predicate for no-op behavior, or retain the lookup and save when behavior depends on the row observed at load time';
 
 function rewrite(
   load: RecordLoad & { record: string },
@@ -313,8 +313,9 @@ function rewrite(
     );
   if (sets.length && counters.length)
     return `review one database update with the assignments { ${sets.join(', ')} } and signed adjustments { ${counters.join(', ')} } using ${where}. ${missingRow}`;
-  const update = sets.length ? `\`${model}.update({ ${sets.join(', ')} }, ${where})\`` : undefined;
-  const increment = counters.length ? `\`${model}.increment({ ${counters.join(', ')} }, ${where})\`` : undefined;
+  const guardedWhere = `{ where: { [Op.and]: [{ [${model}.primaryKeyAttribute]: ${input} }, changedValuePredicate] } }`;
+  const update = sets.length ? `\`${model}.update({ ${sets.join(', ')} }, ${guardedWhere})\`` : undefined;
+  const increment = counters.length ? `\`${model}.increment({ ${counters.join(', ')} }, ${guardedWhere})\`` : undefined;
   return `${update ?? increment} writes without the read. ${missingRow}`;
 }
 
@@ -325,7 +326,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (!declaredInPackage(call.expression, context.checker, flavor.packages)) return;
   if (programSourceMatches(context.program, flavor.saveExtras)) return;
   const { checker, program } = context;
-  if (overridesInstanceMethods(model, checker, program, flavor.packages)) return;
+  if (mutatesModelPrototype(model, checker, program, flavor.packages)) return;
   let singlePrimaryKey = false;
   let timestampsDisabled = false;
   if (flavor === sequelize) {
@@ -353,7 +354,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
       timestamps !== 'unknown' &&
       ts.isPropertyAssignment(timestamps) &&
       unwrapExpression(timestamps.initializer)?.kind === ts.SyntaxKind.FalseKeyword;
-    singlePrimaryKey = hasSinglePrimaryKey(attributes, checker);
+    singlePrimaryKey = definition.knownOwner && hasSinglePrimaryKey(attributes, checker);
     if (
       hasOpaqueSequelizeValidation(attributes) ||
       !steps.every((step) => stepAllowed(step, flavor, attributes, undefined, context))
