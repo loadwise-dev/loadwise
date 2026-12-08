@@ -460,7 +460,9 @@ function isStringMessage(message: Expression | undefined, checker: CheckerAdapte
   if (!message) return false;
   const value = unwrapExpression(message);
   if (ts.isStringLiteralLike(value) || ts.isTemplateExpression(value)) return true;
-  return Boolean(checker.getTypeAtLocation(value).flags & ts.TypeFlags.StringLike);
+  const type = checker.getTypeAtLocation(value);
+  if (!type.isUnion()) return Boolean(type.flags & ts.TypeFlags.StringLike);
+  return type.types?.every((member) => Boolean(member.flags & ts.TypeFlags.StringLike)) === true;
 }
 
 // pino reads a string first argument as the message and uses later arguments only as values for its

@@ -297,3 +297,43 @@ test('secret-in-log reports an aliased child binding at the reference in the cal
   assert.equal(finding.line, line);
   assert.equal(finding.column, source.split('\n')[line - 1].indexOf('bindings);') + 1);
 });
+
+test('secret-in-log uses complete paths for Pino child bindings', () => {
+  const cases = [
+    ["pino({ redact: ['auth.token'] }).child({ token });", 1],
+    ["pino({ redact: ['token'] }).child({ auth: { token } });", 1],
+    ["pino({ redact: ['auth'] }).child({ auth: { token } });", 0],
+    ["pino({ redact: ['user.*'] }).child({ auth: { token } });", 1],
+    ["pino({ redact: ['user.*'] }).child({ user: { token } });", 0],
+    ["pino({ redact: ['token'] }).child({ auth: { ...bindings } });", 1],
+    ["pino({ redact: ['auth.token'] }).child({ auth: { ...bindings } });", 0],
+    [`pino({ redact: ['["a.b"].token'] }).child({ 'a.b': { token } });`, 0],
+    [`pino({ redact: ['a.b.token'] }).child({ 'a.b': { token } });`, 1],
+    ["pino({ redact: ['users[*].token'] }).child({ users: [{ token }] });", 0],
+  ] as const;
+  for (const [statement, count] of cases)
+    assert.equal(defaultFindingsOf(ruleId, childSource(statement), loggerPackages).length, count, statement);
+});
+
+test('secret-in-log checks each readable Pino option branch and honors child overrides', () => {
+  const cases = [
+    ["const branch = Math.random() > 0.5 ? pino({ redact: ['token'] }) : pino(); branch.child({ token });", 1],
+    [
+      "const branch = Math.random() > 0.5 ? pino({ redact: ['token'] }) : pino({ redact: ['*'] }); branch.child({ token });",
+      0,
+    ],
+    ["tokenRedacted.child({ token }, { redact: ['password'] });", 1],
+    ['tokenRedacted.child({}, { redact: [] }).child({ token });', 1],
+    ['tokenRedacted.child({ token }, { redact: undefined });', 0],
+    ["const plainOptions = { level: 'info' }; appLog.child({ token }, plainOptions);", 1],
+    ["const parentOptions = { redact: ['token'] }; pino(parentOptions).child({ token });", 0],
+    ['pino({ redact: { paths } }).child({ token });', 1],
+    ['pino({ redact: { paths } }).child({ password });', 0],
+    [
+      "const pathsToKeep = ['token']; const pathsAlias = pathsToKeep; pino({ redact: { paths: pathsAlias } }).child({ token });",
+      0,
+    ],
+  ] as const;
+  for (const [statement, count] of cases)
+    assert.equal(defaultFindingsOf(ruleId, childSource(statement), loggerPackages).length, count, statement);
+});

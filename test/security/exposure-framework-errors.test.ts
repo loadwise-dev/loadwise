@@ -301,3 +301,24 @@ export const server = new ApolloServer({ typeDefs, ${options} });`;
   const elsewhere = 'const options = { formatError(formatted: any, error: any) { return { stack: error.stack }; } };';
   assert.equal(findingsOf(stackRule, apollo(elsewhere, 'resolvers: {}')).length, 0);
 });
+
+test('h3 createError uses the final status and data after readable spread options', () => {
+  const h3 = (body: string) => `import { defineEventHandler, createError } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  const cases = [
+    ['const status = { statusCode: 503 }; throw createError({ ...status, data: { error: err.message } });', 1],
+    ['const body = { data: { error: err.message } }; throw createError({ ...body, statusCode: 409 });', 0],
+    ['const body = { data: { error: err.message } }; throw createError({ ...body, statusCode: 503 });', 1],
+    ['const body = { data: { error: err.message } }; throw createError({ ...body });', 1],
+    [
+      'const body = { data: { error: err.message } }; throw createError({ ...body, statusCode: 409, ...{ statusCode: 503 } });',
+      1,
+    ],
+    [
+      'const options = { statusCode: 503, data: { error: err.message } }; const alias = options; throw createError(alias);',
+      1,
+    ],
+  ] as const;
+  for (const [body, count] of cases)
+    assert.equal(defaultFindingsOf(databaseRule, h3(inCatch('prisma.user.create({})', body))).length, count, body);
+});

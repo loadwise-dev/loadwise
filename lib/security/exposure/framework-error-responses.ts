@@ -3,12 +3,12 @@
 // handler results, and values returned from Next server actions.
 import { ts } from '../../performance/engine/compiler.js';
 import { isHonoHandler, isServerAction } from '../../performance/request/request-handlers.js';
-import { constInitializer } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, staticFalsy, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { importedFrom } from '../bindings.js';
 import { checkBody, checkDatabaseBody, checkStackReads } from './error-responses.js';
 import { isHonoErrorHandler } from './hono-apps.js';
-import { unwrap, unwrapAwaited, findProperty, isFullyLiteral, nameText } from './literals.js';
+import { unwrap, unwrapAwaited, findProperty, isFullyLiteral } from './literals.js';
 import { localResponseContext } from './local-response-payload.js';
 import type {
   ArrowFunction,
@@ -16,6 +16,7 @@ import type {
   Expression,
   Identifier,
   Node,
+  ObjectLiteralElementLike,
   ObjectLiteralExpression,
   ReturnStatement,
 } from 'typescript';
@@ -36,6 +37,7 @@ const nuxtGeneratedFile = /(?:^|\/)\.nuxt\//;
 const h3DataProperty = 'data';
 const h3ServerOnlyProperty = 'cause';
 const h3StatusProperties = ['statusCode', 'status'];
+const maxPayloadDepth = 6;
 
 // A literal 5xx or no status (the 200 default) keeps the database check; a 4xx or a computed status
 // is a mapped error.
@@ -89,56 +91,79 @@ function h3HelperName(callee: Expression, context: SecurityRuleContext) {
   return isNuxtAutoImport(callee, context) ? callee.text : undefined;
 }
 
-// A payload built in a local `const` (`const body = { ... }; return body;`) is read from its object
-// or array literal.
+// Follow the bounded local aliases of an object or array passed to a response helper.
 function localPayload(value: Expression, context: SecurityRuleContext): Expression {
-  const node = unwrap(value);
-  const initializer = ts.isIdentifier(node) ? constInitializer(node, context.checker) : undefined;
-  return initializer && (ts.isObjectLiteralExpression(initializer) || ts.isArrayLiteralExpression(initializer))
-    ? initializer
-    : node;
-}
-
-// h3 answers `createError` with status 500 unless `statusCode` says otherwise.
-function createErrorStatus(options: ObjectLiteralExpression): Expression | undefined {
-  for (const name of h3StatusProperties) {
-    const found = findProperty(options, name);
-    if (found) return found.value;
+  const original = unwrap(value);
+  let node = original;
+  for (let depth = 0; depth < maxPayloadDepth && ts.isIdentifier(node); depth++) {
+    const initializer = constInitializer(node, context.checker);
+    if (!initializer) break;
+    node = initializer;
   }
-  return isFullyLiteral(options) ? undefined : options;
+  return ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node) ? node : original;
 }
 
-function checkCreateErrorOptions(
+function* createErrorProperties(
   options: ObjectLiteralExpression,
   context: SecurityRuleContext,
-  writtenKeys = new Set<string>(),
-  visitedOptions = new Set<ObjectLiteralExpression>(),
-) {
-  if (visitedOptions.has(options)) return;
-  visitedOptions.add(options);
-  const status = createErrorStatus(options);
+  depth = 0,
+  visited = new Set<ObjectLiteralExpression>(),
+): Generator<ObjectLiteralElementLike> {
+  if (visited.has(options)) return;
+  visited.add(options);
   for (const property of options.properties.toReversed()) {
-    if (ts.isSpreadAssignment(property)) {
+    if (ts.isSpreadAssignment(property) && depth < maxPayloadDepth) {
       const spread = localPayload(property.expression, context);
-      if (ts.isObjectLiteralExpression(spread)) checkCreateErrorOptions(spread, context, writtenKeys, visitedOptions);
-      continue;
+      if (ts.isObjectLiteralExpression(spread) && !spread.properties.some(ts.isGetAccessorDeclaration)) {
+        yield* createErrorProperties(spread, context, depth + 1, visited);
+        continue;
+      }
     }
-    const value = ts.isPropertyAssignment(property)
-      ? property.initializer
-      : ts.isShorthandPropertyAssignment(property)
-        ? property.name
-        : undefined;
-    if (!value) continue;
-    const name = nameText(property.name);
-    if (name !== undefined) {
-      if (writtenKeys.has(name)) continue;
-      writtenKeys.add(name);
-    }
-    if (name === h3DataProperty) {
-      const data = localPayload(value, context);
-      checkResponse(data, status, localResponseContext(data, value, context));
-    } else if (name !== h3ServerOnlyProperty && ts.isPropertyAssignment(property)) checkStackReads(value, context);
+    yield property;
   }
+}
+
+function optionValue(property: ObjectLiteralElementLike): Expression | undefined {
+  if (ts.isPropertyAssignment(property)) return property.initializer;
+  if (ts.isShorthandPropertyAssignment(property)) return property.name;
+}
+
+function checkCreateErrorOptions(options: ObjectLiteralExpression, context: SecurityRuleContext) {
+  const writtenKeys = new Set<string>();
+  const statuses = new Map<string, Expression | 'unknown'>();
+  let data: Expression | undefined;
+  for (const property of createErrorProperties(options, context)) {
+    const key = staticPropertyName(property.name);
+    // An unreadable spread or computed key can override either status alias.
+    if (
+      ts.isSpreadAssignment(property) ||
+      (key === undefined && property.name && ts.isComputedPropertyName(property.name))
+    ) {
+      for (const name of h3StatusProperties.filter((name) => !writtenKeys.has(name))) {
+        statuses.set(name, 'unknown');
+        writtenKeys.add(name);
+      }
+    }
+    if (key !== undefined) {
+      if (writtenKeys.has(key)) continue;
+      writtenKeys.add(key);
+    }
+    const value = optionValue(property);
+    if (key === h3DataProperty) data = value;
+    else if (key !== undefined && h3StatusProperties.includes(key)) {
+      if (!value || !staticFalsy(value, context.checker)) statuses.set(key, value ?? 'unknown');
+    } else if (key !== h3ServerOnlyProperty && ts.isPropertyAssignment(property) && value) {
+      checkStackReads(value, context);
+    }
+  }
+  if (!data) return;
+  const body = localPayload(data, context);
+  const response = localResponseContext(body, data, context);
+  checkBody(body, response);
+  // h3 defaults to 500. The precedence of the two aliases differs by version, so only
+  // classify an error as server-side when every visible status agrees.
+  if ([...statuses.values()].every((status) => status !== 'unknown' && isServerErrorOrUnset(status)))
+    checkDatabaseBody(body, response);
 }
 
 // `createError({ statusMessage, data })`: the stack anywhere, and a whole error or, unless the status

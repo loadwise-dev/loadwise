@@ -860,3 +860,11 @@ test('error-logged-without-stack reads pino options through destinations, childr
   assert.deepEqual(pinoShapeRules("this.log.error('payment failed', err);"), []);
   assert.deepEqual(pinoShapeRules("this.assigned.error('payment failed', err);"), []);
 });
+
+test('error-logged-without-stack understands an unset Pino hook and string unions', () => {
+  assert.deepEqual(libraryLoggerRules("const hooks = undefined; pino({ hooks }).error('failed', err);"), logged);
+  assert.deepEqual(
+    libraryLoggerRules("const message = verbose ? 'failed' : 'retry'; appLog.error(message, err);"),
+    logged,
+  );
+});

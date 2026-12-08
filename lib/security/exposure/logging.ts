@@ -1,6 +1,6 @@
 // secret-in-log: a credential-like value passed to a logger call.
 import { ts } from '../../performance/engine/compiler.js';
-import { constInitializer, isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, isUnshadowedGlobal, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { loggerLibraryOf } from '../../shared/analysis/logger-libraries.js';
 import { unwrap, nameText, chainRootName } from './literals.js';
@@ -10,6 +10,7 @@ import type {
   Expression,
   Node,
   ObjectLiteralElementLike,
+  ObjectLiteralExpression,
   PropertyAssignment,
   ShorthandPropertyAssignment,
   SourceFile,
@@ -114,6 +115,7 @@ interface SecretSite {
   name: string;
   /** Where to report a secret read through a `const` alias or spread rather than written in place. */
   at?: Node;
+  path?: readonly string[];
 }
 
 function isNullishArgument(argument: Expression | undefined, checker: CheckerAdapter): boolean {
@@ -199,46 +201,89 @@ function collectProperty(
 // read too; its secrets are reported at the reference in the call.
 const maxBindingDepth = 3;
 
+function childBindingPath(path: readonly string[] | undefined, key: string | undefined): string[] | undefined {
+  return path && key !== undefined ? [...path, key] : undefined;
+}
+
 function collectBindingSecrets(argument: Expression, secrets: SecretSite[], checker: CheckerAdapter): void {
-  const writtenKeys = new Set<string>();
   const groups: SecretSite[][] = [];
 
-  function collect(value: Expression, at?: Node, depth = 0): void {
+  function record(found: SecretSite[], path: readonly string[] | undefined, at?: Node): void {
+    if (found.length) groups.push(found.map((site) => ({ ...site, at, path })));
+  }
+
+  function collect(
+    value: Expression,
+    path: readonly string[] | undefined,
+    at?: Node,
+    depth = 0,
+    writtenKeys = new Set<string>(),
+  ): void {
     const bindings = unwrap(value);
     const aliased =
       ts.isIdentifier(bindings) && depth < maxBindingDepth ? constInitializer(bindings, checker) : undefined;
-    if (aliased && ts.isObjectLiteralExpression(aliased)) return collect(aliased, at ?? bindings, depth + 1);
-    if (!ts.isObjectLiteralExpression(bindings)) {
-      const found: SecretSite[] = [];
-      collectSites(bindings, found, checker, at);
-      if (found.length) groups.push(found);
+    if (
+      aliased &&
+      (ts.isObjectLiteralExpression(aliased) || ts.isArrayLiteralExpression(aliased) || ts.isIdentifier(aliased))
+    )
+      return collect(aliased, path, at ?? bindings, depth + 1, writtenKeys);
+
+    if (ts.isArrayLiteralExpression(bindings)) {
+      const firstSpread = bindings.elements.findIndex(ts.isSpreadElement);
+      for (let index = bindings.elements.length - 1; index >= 0; index--) {
+        const element = bindings.elements[index];
+        const key = firstSpread === -1 || index < firstSpread ? String(index) : undefined;
+        collect(element, childBindingPath(path, key), at, depth);
+      }
       return;
     }
 
+    if (!ts.isObjectLiteralExpression(bindings)) {
+      const found: SecretSite[] = [];
+      collectSecrets(bindings, found, checker);
+      record(found, path, at);
+      return;
+    }
+
+    collectProperties(bindings, path, at, depth, writtenKeys);
+  }
+
+  function collectProperties(
+    bindings: ObjectLiteralExpression,
+    path: readonly string[] | undefined,
+    at: Node | undefined,
+    depth: number,
+    writtenKeys: Set<string>,
+  ): void {
     // Visit the last writer of a known key first, including keys supplied by readable spreads.
     for (const property of bindings.properties.toReversed()) {
       if (ts.isSpreadAssignment(property)) {
-        collect(property.expression, at ?? property.expression, depth + 1);
+        collect(property.expression, path, at ?? property.expression, depth + 1, writtenKeys);
         continue;
       }
-      const key = nameText(property.name);
+      const key = staticPropertyName(property.name);
       if (key !== undefined && writtenKeys.has(key)) continue;
       if (key !== undefined && (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)))
         writtenKeys.add(key);
+      const nestedPath = childBindingPath(path, key);
+      const initializer = ts.isPropertyAssignment(property) ? unwrap(property.initializer) : undefined;
+      if (initializer && (ts.isObjectLiteralExpression(initializer) || ts.isArrayLiteralExpression(initializer))) {
+        collect(initializer, nestedPath, at, depth);
+        continue;
+      }
       const found: SecretSite[] = [];
       collectProperty(property, found, checker, false);
-      if (found.length) groups.push(found.map((site) => ({ ...site, at })));
+      if (!found.length && initializer && ts.isIdentifier(initializer)) {
+        const literal = depth < maxBindingDepth ? constInitializer(initializer, checker) : undefined;
+        if (literal && (ts.isObjectLiteralExpression(literal) || ts.isArrayLiteralExpression(literal)))
+          collect(literal, nestedPath, at ?? initializer, depth + 1);
+      }
+      record(found, nestedPath, at);
     }
   }
 
-  collect(argument);
+  collect(argument, []);
   for (const group of groups.reverse()) secrets.push(...group);
-}
-
-function collectSites(expression: Expression, secrets: SecretSite[], checker: CheckerAdapter, at?: Node): void {
-  const found: SecretSite[] = [];
-  collectSecrets(expression, found, checker);
-  secrets.push(...found.map((site) => ({ ...site, at })));
 }
 
 function requestObjectText(argument: Expression) {
@@ -284,7 +329,7 @@ function loggedArguments(call: CallExpression, checker: CheckerAdapter) {
 
 // pino censors the paths of a `redact` option set on the child or a logger it descends from.
 function isRedacted(site: SecretSite, call: CallExpression, library: string | undefined, checker: CheckerAdapter) {
-  return library === 'pino' && redactionCovers(call, site.node, checker);
+  return library === 'pino' && redactionCovers(call, site.path, checker);
 }
 
 function check(call: CallExpression, context: SecurityRuleContext) {
