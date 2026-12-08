@@ -169,10 +169,14 @@ function receiverOf(call: CallExpression): Expression | undefined {
 function chainedCalls(call: CallExpression, throughWrappers = false): { name: string; call: CallExpression }[] {
   const chained: { name: string; call: CallExpression }[] = [];
   let current: Node = throughWrappers ? outermostExpression(call) : call;
-  while (ts.isPropertyAccessExpression(current.parent) && current.parent.expression === current) {
+  while (
+    (ts.isPropertyAccessExpression(current.parent) ||
+      (throughWrappers && ts.isElementAccessExpression(current.parent))) &&
+    current.parent.expression === current
+  ) {
     const access = current.parent;
     if (!ts.isCallExpression(access.parent) || access.parent.expression !== access) break;
-    chained.push({ name: access.name.text, call: access.parent });
+    chained.push({ name: methodName(access.parent) ?? '', call: access.parent });
     current = throughWrappers ? outermostExpression(access.parent) : access.parent;
   }
   return chained;
