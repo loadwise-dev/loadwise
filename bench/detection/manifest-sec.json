@@ -7,7 +7,36 @@
       "highImpact": true,
       "projects": ["detection-sec-injection"]
     },
-    { "ruleId": "pg-dynamic-query-text", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-injection"] },
+    {
+      "ruleId": "pg-dynamic-query-text",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-injection", "detection-sec-sql-libraries"]
+    },
+    {
+      "ruleId": "sqlite-dynamic-query-text",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-sql-libraries"]
+    },
+    {
+      "ruleId": "kysely-sql-raw-dynamic",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-sql-libraries"]
+    },
+    {
+      "ruleId": "mikro-orm-dynamic-query-text",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-sql-libraries"]
+    },
+    {
+      "ruleId": "knex-raw-dynamic-text",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-sql-libraries"]
+    },
     { "ruleId": "command-injection", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-injection"] },
     {
       "ruleId": "nosql-operator-injection",
@@ -15,8 +44,18 @@
       "highImpact": true,
       "projects": ["detection-sec-injection"]
     },
-    { "ruleId": "path-traversal", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-requests"] },
-    { "ruleId": "ssrf-request-url", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-requests"] },
+    {
+      "ruleId": "path-traversal",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-requests", "detection-sec-frameworks"]
+    },
+    {
+      "ruleId": "ssrf-request-url",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-requests", "detection-sec-frameworks"]
+    },
     { "ruleId": "hardcoded-secret", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-auth"] },
     { "ruleId": "weak-password-hash", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-auth"] },
     {
@@ -26,12 +65,33 @@
       "projects": ["detection-sec-auth"]
     },
     { "ruleId": "secret-in-log", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-auth"] },
+    {
+      "ruleId": "cors-credentials-any-origin",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-web"]
+    },
     { "ruleId": "dom-xss-sink", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
     { "ruleId": "prototype-pollution", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
+    { "ruleId": "mass-assignment", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-mass-assignment"] },
+    { "ruleId": "auth-route-without-rate-limit", "pillar": "sec", "projects": ["detection-sec-rate-limit"] },
     { "ruleId": "open-redirect", "pillar": "sec", "projects": ["detection-sec-requests"] },
     { "ruleId": "react-dangerously-set-inner-html", "pillar": "sec", "projects": ["detection-sec-web"] },
+    { "ruleId": "cookie-missing-security-flags", "pillar": "sec", "projects": ["detection-sec-web"] },
     { "ruleId": "reflected-xss-response", "pillar": "sec", "projects": ["detection-sec-web"] },
+    {
+      "ruleId": "storage-object-public-acl",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-storage"]
+    },
     { "ruleId": "template-injection", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
-    { "ruleId": "template-autoescape-disabled", "pillar": "sec", "projects": ["detection-sec-web"] }
+    { "ruleId": "template-autoescape-disabled", "pillar": "sec", "projects": ["detection-sec-web"] },
+    {
+      "ruleId": "webhook-body-without-verification",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-webhooks"]
+    }
   ]
 }

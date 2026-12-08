@@ -42,8 +42,17 @@
       "pillar": "perf",
       "projects": ["detection-frontend-react-render"]
     },
-    { "ruleId": "dom-layout-thrashing", "pillar": "perf", "highImpact": true, "projects": ["detection-frontend-dom"] },
-    { "ruleId": "dom-unthrottled-scroll-resize", "pillar": "perf", "projects": ["detection-frontend-dom"] },
+    {
+      "ruleId": "dom-layout-thrashing",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-frontend-dom", "detection-frontend-sfc-scripts"]
+    },
+    {
+      "ruleId": "dom-unthrottled-scroll-resize",
+      "pillar": "perf",
+      "projects": ["detection-frontend-dom", "detection-frontend-sfc-scripts"]
+    },
     { "ruleId": "dom-listener-without-cleanup", "pillar": "perf", "projects": ["detection-frontend-dom"] },
     {
       "ruleId": "angular-subscribe-without-cleanup",
@@ -61,7 +70,7 @@
       "ruleId": "vue-watch-missing-cleanup",
       "pillar": "perf",
       "highImpact": true,
-      "projects": ["detection-frontend-vue"]
+      "projects": ["detection-frontend-vue", "detection-frontend-sfc-scripts"]
     },
     { "ruleId": "vue-v-for-missing-key", "pillar": "perf", "projects": ["detection-frontend-vue"] }
   ]

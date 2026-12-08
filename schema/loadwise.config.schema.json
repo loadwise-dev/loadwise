@@ -258,6 +258,7 @@
               "kotlin-run-blocking-in-suspend",
               "kubernetes-privileged-container",
               "kysely-scope-unverified",
+              "kysely-sql-raw-dynamic",
               "large-class",
               "large-module",
               "ldap-filter-injection",
@@ -286,6 +287,7 @@
               "migration-table-rewrite-command",
               "migration-unparsed",
               "migration-volatile-default",
+              "mikro-orm-dynamic-query-text",
               "mongo-collection-scan-observed",
               "mongoose-aggregate-uncast-id",
               "mongoose-hydrate-for-to-object",
@@ -424,6 +426,7 @@
               "session-memory-store",
               "sql-insert-truncated-at-semicolon",
               "sql-select-star-in-query",
+              "sqlite-dynamic-query-text",
               "ssrf-redirect-bypass",
               "ssrf-request-url",
               "storage-object-public-acl",
@@ -816,6 +819,44 @@
             }
           ]
         },
+        "weak-password-hash": {
+          "oneOf": [
+            {
+              "enum": ["off", "warn", "error"]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "level": {
+                  "enum": ["off", "warn", "error"]
+                },
+                "options": {
+                  "type": "object",
+                  "properties": {
+                    "minArgon2MemoryCost": {
+                      "type": "integer",
+                      "minimum": 8,
+                      "maximum": 4294967295
+                    },
+                    "minPbkdf2Iterations": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 4294967295
+                    },
+                    "minScryptCost": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "required": ["level"],
+              "additionalProperties": false
+            }
+          ]
+        },
         "stray-console": {
           "oneOf": [
             {
@@ -1064,6 +1105,7 @@
                     "kotlin-run-blocking-in-suspend",
                     "kubernetes-privileged-container",
                     "kysely-scope-unverified",
+                    "kysely-sql-raw-dynamic",
                     "large-class",
                     "large-module",
                     "ldap-filter-injection",
@@ -1092,6 +1134,7 @@
                     "migration-table-rewrite-command",
                     "migration-unparsed",
                     "migration-volatile-default",
+                    "mikro-orm-dynamic-query-text",
                     "mongo-collection-scan-observed",
                     "mongoose-aggregate-uncast-id",
                     "mongoose-hydrate-for-to-object",
@@ -1230,6 +1273,7 @@
                     "session-memory-store",
                     "sql-insert-truncated-at-semicolon",
                     "sql-select-star-in-query",
+                    "sqlite-dynamic-query-text",
                     "ssrf-redirect-bypass",
                     "ssrf-request-url",
                     "storage-object-public-acl",
@@ -1612,6 +1656,44 @@
                             "type": "integer",
                             "minimum": 1,
                             "maximum": 9007199254740991
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": ["level"],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "weak-password-hash": {
+                "oneOf": [
+                  {
+                    "enum": ["off", "warn", "error"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "level": {
+                        "enum": ["off", "warn", "error"]
+                      },
+                      "options": {
+                        "type": "object",
+                        "properties": {
+                          "minArgon2MemoryCost": {
+                            "type": "integer",
+                            "minimum": 8,
+                            "maximum": 4294967295
+                          },
+                          "minPbkdf2Iterations": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 4294967295
+                          },
+                          "minScryptCost": {
+                            "type": "integer",
+                            "minimum": 2,
+                            "maximum": 4294967295
                           }
                         },
                         "additionalProperties": false

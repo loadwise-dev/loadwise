@@ -8,6 +8,12 @@ import type { CheckerAdapter, SymbolAdapter } from '../../shared/types.js';
 const REACT_MODULES = ['react', 'preact', 'preact/hooks', 'preact/compat'];
 const VUE_MODULES = ['vue', '@vue/runtime-core'];
 const ANGULAR_MODULES = ['@angular/core'];
+// Nuxt re-exports Vue's API from its virtual modules, and declares the auto-imported names as globals typed
+// `typeof import('vue')['onMounted']` in its generated declarations.
+const NUXT_VUE_MODULES = [...VUE_MODULES, '#imports', '#app'];
+const NUXT_AUTO_IMPORTS_FILE = /[\\/]\.nuxt[\\/](?:types[\\/])?imports\.d\.ts$/;
+const NUXT_VUE_GLOBAL_TYPE =
+  /^typeof\s+import\(\s*['"](?:vue|@vue\/runtime-core)['"]\s*\)\s*\[\s*['"]([\w$]+)['"]\s*\]$/;
 
 const REACT_EFFECTS = new Set(['useEffect', 'useLayoutEffect']);
 const DOM_LIB_FILE = /[\\/]lib\.(?:dom|webworker)(?:\.[a-z]+)*\.d\.ts$/;
@@ -89,8 +95,23 @@ function effectCallback(call: CallExpression, checker: CheckerAdapter) {
   return { hook, body: callback.body };
 }
 
+// An unimported name resolves to the global Nuxt generated for it.
+function isNuxtAutoImport(expression: Expression, checker: CheckerAdapter, exportName: string): boolean {
+  const target = ts.skipOuterExpressions(expression);
+  if (!ts.isIdentifier(target)) return false;
+  const declarations = checker.getSymbolAtLocation(target)?.declarations ?? [];
+  return declarations.some((declaration: Node) => {
+    if (!ts.isVariableDeclaration(declaration) || !declaration.type) return false;
+    if (!NUXT_AUTO_IMPORTS_FILE.test(declaration.getSourceFile().fileName)) return false;
+    return NUXT_VUE_GLOBAL_TYPE.exec(declaration.type.getText())?.[1] === exportName;
+  });
+}
+
 function isVueImport(expression: Expression, checker: CheckerAdapter, exportName: string): boolean {
-  return importedName(expression, checker, VUE_MODULES) === exportName;
+  return (
+    importedName(expression, checker, NUXT_VUE_MODULES) === exportName ||
+    isNuxtAutoImport(expression, checker, exportName)
+  );
 }
 
 export {

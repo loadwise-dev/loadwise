@@ -1,9 +1,10 @@
 // jsx-javascript-url: an untrusted value at the start of a JSX link, form action or frame source
-// decides its scheme, so a `javascript:` URL runs script. Only React 18 and older and Preact render
-// these URLs as written; react-version.ts reads which one the project uses.
+// decides its scheme, so a `javascript:` URL runs script. Only React 18 and older, Preact and Solid
+// render these URLs as written; react-version.ts reads the React or Preact version the project uses.
 import { ts, isDefaultLibrary } from '../../performance/engine/compiler.js';
 import { staticMemberName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { rendersJavaScriptUrls } from './react-version.js';
+import { isSolidJsxFile } from './framework-sinks.js';
 import {
   MAX_DEPTH,
   declarationsOf,
@@ -375,7 +376,8 @@ function checkJsxUrlAttribute(attribute: JsxAttribute, context: SecurityRuleCont
   if (!ts.isJsxExpression(initializer) || !initializer.expression) return;
   if (!isUrlSink(attribute, context)) return;
   const source = urlLeadSource(initializer.expression, context);
-  if (!source || !rendersJavaScriptUrls(context.sourceFile.fileName)) return;
+  if (!source) return;
+  if (!rendersJavaScriptUrls(context.sourceFile.fileName) && !isSolidJsxFile(context.sourceFile)) return;
   context.report(
     attribute,
     'jsx-javascript-url',

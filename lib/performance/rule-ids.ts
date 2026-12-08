@@ -370,7 +370,7 @@ const descriptionByRule = {
     'Two independent reads from a configured parallelReads group are awaited one after the other.',
   'list-count-per-request': 'A list endpoint runs a full count query on every request.',
   'list-query-overfetch': 'A list query loads large columns or nested relations without a narrow projection.',
-  'llm-call-without-max-tokens': 'An OpenAI chat or responses call sets no output token limit.',
+  'llm-call-without-max-tokens': 'An LLM SDK call or chat model sets no output token limit.',
   'loop-copy-accumulator': 'A loop copies its growing result on every iteration.',
   'mongo-collection-scan': 'A MongoDB plan scans many documents for each one it returns.',
   'mongo-collection-scan-observed': 'Profiled MongoDB operations scanned a whole collection.',
@@ -400,9 +400,10 @@ const descriptionByRule = {
   'orm-count-materialization': 'A TypeORM, Sequelize, Mongoose, Knex or Kysely query loads rows only to count them.',
   'orm-deep-offset':
     'A list query pages with a large or unbounded offset, so the database reads and discards every skipped row.',
-  'orm-query-in-loop': 'A TypeORM, Sequelize, Mongoose, Knex or Kysely operation runs once per loop iteration.',
+  'orm-query-in-loop':
+    'An ORM, query builder or driver call (TypeORM, Sequelize, Mongoose, Knex, mysql2, MongoDB and more) runs once per loop item.',
   'password-hash-pure-js': 'bcryptjs hashes passwords in pure JavaScript on the main thread.',
-  'password-hash-sync-in-async': 'A synchronous bcrypt call blocks the event loop inside an async function.',
+  'password-hash-sync-in-async': 'A synchronous bcrypt or argon2 call blocks the event loop inside an async function.',
   'pg-count-materialization': 'A pg query loads rows only to count them.',
   'pg-deep-offset': 'A PostgreSQL plan walks past many rows with OFFSET to return a page.',
   'pg-disk-sort': 'A PostgreSQL sort spilled to disk.',

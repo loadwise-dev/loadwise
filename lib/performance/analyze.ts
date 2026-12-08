@@ -41,7 +41,7 @@ import { checkPrismaIntegrity } from './orm/prisma-integrity.js';
 import { checkDependentWrites } from './query-loops/dependent-writes.js';
 import { checkDrizzleCall } from './orm/drizzle.js';
 import { checkWritePreflight } from './orm/drizzle-write-preflight.js';
-import { checkOrmQuery } from './orm/orm-queries.js';
+import { checkOrmQuery, checkOrmTaggedQuery } from './orm/orm-queries.js';
 import { createTransactionLoopCheck } from './orm/typeorm-transaction-loops.js';
 import { checkPromiseAwait } from './async/awaits.js';
 import { checkSortExtreme } from './collections/sort-extreme.js';
@@ -51,6 +51,7 @@ import { checkSeoFile } from './frontend/seo/seo-rules.js';
 import { checkNodeBlockingCall, flushBlockingCalls } from './request/node-fs.js';
 import { checkPoolCreation } from './datastores/pooling.js';
 import { check as checkLlmMaxTokens } from './request/llm-max-tokens.js';
+import { checkLangChainModel } from './request/llm-sdk-calls.js';
 import { checkCollectionCall, checkCollectionAssignment } from './collections/collections.js';
 import { isRepeated } from './collections/repeated.js';
 import { isTestSource, reviewedReason, reviewMarkers, repeatedReviewContext } from './analysis/review-context.js';
@@ -240,6 +241,7 @@ function scanFile(
       checkStreamErrors(node, context);
     } else if (ts.isTaggedTemplateExpression(node)) {
       checkPrismaRawTemplate(node, context);
+      checkOrmTaggedQuery(node, context);
     } else if (ts.isReturnStatement(node)) {
       checkPromiseReturnEscapesCatch(node, context);
       checkReturnInFinally(node, context);
@@ -247,6 +249,7 @@ function scanFile(
     } else if (ts.isNewExpression(node)) {
       checkPoolCreation(node, context);
       checkAwsClient(node, context);
+      checkLangChainModel(node, context);
       if (checkRegExp) checkRebuiltRegExp(node, context);
     } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       checkCollectionAssignment(node, context);
