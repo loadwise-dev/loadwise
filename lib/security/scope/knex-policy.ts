@@ -339,7 +339,7 @@ function topLevelRawDisjunction(tokens: readonly MysqlToken[]): boolean | undefi
     if (depth < 0) return hasDisjunction || undefined;
     if (depth !== 0) continue;
     const next = tokens[index + 1];
-    if (token.type === 'word' && token.upper === 'OR') hasDisjunction = true;
+    if (token.type === 'word' && (token.upper === 'OR' || token.upper === 'UNION')) hasDisjunction = true;
     if (isRawXor(token, tokens[index - 1], next, tokens[index + 2])) hasDisjunction = true;
     if (token.type === 'punct' && token.value === '|' && next?.value === '|' && token.end === next.start)
       hasDisjunction = true;
