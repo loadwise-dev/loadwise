@@ -95,9 +95,15 @@ interface StoredQueryTrace {
   execution?: Statement;
 }
 
+const queryExecutors = new Set(['exec', 'then', 'catch', 'finally']);
+const cursorConsumers = new Set(['next', 'eachAsync']);
+
 function executesQuery(steps: readonly QueryStep[], checker: CheckerAdapter): boolean {
-  return steps.some(
-    (step) => (step.name === 'exec' || step.name === 'then') && declaredQueryMethod(step.call, checker),
+  if (steps.some((step) => queryExecutors.has(step.name) && declaredQueryMethod(step.call, checker))) return true;
+  const cursor = steps.findIndex((step) => step.name === 'cursor' && declaredQueryMethod(step.call, checker));
+  return (
+    cursor >= 0 &&
+    steps.slice(cursor + 1).some((step) => cursorConsumers.has(step.name) && declaredQueryMethod(step.call, checker))
   );
 }
 
@@ -330,6 +336,7 @@ function cloneFilterChange(
   if (replacement && !scopedFilter(filter, scope, checker, mongoSyntax(scope.field))) {
     return { site: replacement.expression, opaque: escaped };
   }
+  if (stored.opaque && !replacement) return { site: call.expression, opaque: true };
 }
 
 function cloneExecutes(

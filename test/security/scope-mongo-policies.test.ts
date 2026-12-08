@@ -20,6 +20,9 @@ test('Mongoose models must pin the configured path unless query middleware prove
         mod(values: number[]): Query<R>;
         then(callback: (rows: R) => void): Promise<void>;
         exec(): Promise<R>;
+        catch(callback: (error: unknown) => void): Promise<R>;
+        finally(callback: () => void): Promise<R>;
+        cursor(): QueryCursor<R>;
         clone(): Query<R>;
         getFilter(): Record<string, unknown>;
         merge(filter: object): Query<R>;
@@ -37,6 +40,7 @@ test('Mongoose models must pin the configured path unless query middleware prove
         pipeline(): object[];
         exec(): Promise<object[]>;
       }
+      export interface QueryCursor<R> { next(): Promise<R | null> }
       export interface Model<T> {
         find(filter?: object, projection?: object, options?: object): Query<T[]>;
         findOne(filter?: object, projection?: object): Query<T | null>;
@@ -288,6 +292,13 @@ async function repeatScopedRead() {
   handleQuery(handedOff);
   handleQuery(original.clone().setQuery({})); // contextual
   handleQuery(original.clone().setQuery({ organizationId: requireOrg() }));
+  original.clone().setQuery({}).catch(() => undefined); // report
+  original.clone().setQuery({}).finally(() => undefined); // report
+  await original.clone().setQuery({}).cursor().next(); // report
+  await original.clone().cursor().next();
+  const opaque = original.clone(); // contextual
+  if (Math.random() > 0.5) opaque.setQuery({});
+  await opaque;
   return returning;
 }
 Invoice.find({}).setQuery({ organizationId: requireOrg() }).where({ organizationId: 'other' }); // report

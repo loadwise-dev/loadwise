@@ -205,7 +205,9 @@ function reportQueryChanges(target: ScopedModelQuery, query: QueryShape, context
     reportScope(
       { ...target, site: clone.site },
       context,
-      'The cloned query replaces the configured scope filter before it executes.',
+      clone.opaque
+        ? 'Verify the filter for the cloned query.'
+        : 'The cloned query changes the configured scope filter before it executes.',
       clone.opaque ? 'Verify the scope after the clone is reconfigured.' : undefined,
     );
   }
