@@ -4,7 +4,6 @@ import { declaredInPackage, decoratorsOf, initializerOf, resolvedSymbol, stringV
 import {
   constInitializer,
   effectiveProperty,
-  importedMember,
   isUnshadowedGlobal,
   resolveImportedBinding,
   staticMemberName,
@@ -21,21 +20,7 @@ import type {
 } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter } from '../../shared/types.js';
 
-const sequelizePackages = ['sequelize', 'sequelize-typescript', '@sequelize/core'];
-const numericAttributes = new Set(['TINYINT', 'SMALLINT', 'MEDIUMINT', 'INTEGER', 'FLOAT', 'DOUBLE', 'REAL']);
-const scalarAttributes = new Set([
-  ...numericAttributes,
-  'BIGINT',
-  'DECIMAL',
-  'STRING',
-  'CHAR',
-  'TEXT',
-  'BOOLEAN',
-  'DATE',
-  'DATEONLY',
-  'UUID',
-  'ENUM',
-]);
+import { attributeKind, isScalarAttribute, sequelizePackages } from './instance-save-sequelize-types.js';
 
 function changesOption(options: Expression | undefined, key: string, expected: SyntaxKind): boolean {
   if (!options) return false;
@@ -323,66 +308,6 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
   return definition;
 }
 
-function legacyTypeConstructor(binding: ReturnType<typeof resolveImportedBinding>): boolean {
-  return (
-    (binding?.module === 'sequelize' && (binding.exported === 'Sequelize' || binding.exported === 'default')) ||
-    (binding?.module === 'sequelize-typescript' && binding.exported === 'Sequelize')
-  );
-}
-
-function hasSequelizeDataTypes(owner: Expression, checker: CheckerAdapter): boolean {
-  const binding = resolveImportedBinding(owner, checker) ?? importedMember(owner, checker);
-  if (legacyTypeConstructor(binding)) return true;
-  if (
-    binding?.module &&
-    sequelizePackages.includes(binding.module) &&
-    (binding.exported === 'DataTypes' || binding.exported === 'DataType')
-  )
-    return true;
-  if (
-    (!ts.isPropertyAccessExpression(owner) && !ts.isElementAccessExpression(owner)) ||
-    staticMemberName(owner) !== 'DataTypes'
-  )
-    return false;
-  const constructor = unwrapExpression(owner.expression);
-  const origin = resolveImportedBinding(constructor, checker) ?? importedMember(constructor, checker);
-  return legacyTypeConstructor(origin);
-}
-
-function sequelizeDataType(type: Expression, checker: CheckerAdapter): string | undefined {
-  let current = type;
-  let hasNumericModifier = false;
-  while (true) {
-    const member = ts.isCallExpression(current) ? unwrapExpression(current.expression) : current;
-    if (!ts.isPropertyAccessExpression(member) && !ts.isElementAccessExpression(member)) return;
-    const name = staticMemberName(member);
-    if (!name) return;
-    const owner = unwrapExpression(member.expression);
-    if (name === 'UNSIGNED' || name === 'ZEROFILL') {
-      if (ts.isCallExpression(current)) return;
-      hasNumericModifier = true;
-      current = owner;
-      continue;
-    }
-    if (hasNumericModifier && !numericAttributes.has(name) && name !== 'BIGINT' && name !== 'DECIMAL') return;
-    if (hasSequelizeDataTypes(owner, checker)) return name;
-    return;
-  }
-}
-
-function attributeKind(attribute: Expression | undefined, checker: CheckerAdapter): string | undefined {
-  const property =
-    attribute && ts.isObjectLiteralExpression(attribute) ? effectiveProperty(attribute, 'type') : undefined;
-  if (property && (property === 'unknown' || !ts.isPropertyAssignment(property))) return;
-  const type = property ? unwrapExpression(property.initializer) : attribute;
-  if (type) return sequelizeDataType(type, checker);
-}
-
-function isScalarAttribute(attribute: Expression | undefined, numeric: boolean, checker: CheckerAdapter): boolean {
-  const kind = attributeKind(attribute, checker);
-  return kind !== undefined && (numeric ? numericAttributes : scalarAttributes).has(kind);
-}
-
 const mongooseScalarTypes = new Set(['String', 'Number', 'Boolean', 'Date']);
 function isPlainMongooseAttribute(attribute: Expression | undefined, checker: CheckerAdapter): boolean {
   const type = attribute && ts.isObjectLiteralExpression(attribute) ? effectiveProperty(attribute, 'type') : undefined;
@@ -499,14 +424,20 @@ function hasDocumentValidation(fields: ObjectLiteralExpression, checker: Checker
   return Boolean(findRequired(fields));
 }
 
-const schemaVirtuals = new WeakMap<ProgramAdapter, WeakMap<Node, ReadonlySet<string> | false>>();
+const modelVirtuals = new WeakMap<ProgramAdapter, WeakMap<Node, ReadonlySet<string> | false>>();
 
 function mongooseFields(schema: Node, checker: CheckerAdapter) {
   let fields = schema;
   let timestampsEnabled = false;
   if (ts.isNewExpression(schema)) {
     const binding = resolveImportedBinding(schema.expression, checker);
-    if (binding?.module !== 'mongoose' || binding.exported !== 'Schema') return;
+    const constructor = schema.expression;
+    const importedSchema = binding?.module === 'mongoose' && binding.exported === 'Schema';
+    const memberSchema =
+      (ts.isPropertyAccessExpression(constructor) || ts.isElementAccessExpression(constructor)) &&
+      staticMemberName(constructor) === 'Schema' &&
+      declaredInPackage(constructor, checker, ['mongoose']);
+    if (!importedSchema && !memberSchema) return;
     const options = unwrapExpression(schema.arguments?.[1]);
     if (
       changesOption(options, 'optimisticConcurrency', ts.SyntaxKind.FalseKeyword) ||
@@ -571,12 +502,12 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
   const definition = mongooseFields(schema, checker);
   if (!definition) return;
   const { fields, timestampsEnabled } = definition;
-  const cached = schemaVirtuals.get(program) ?? new WeakMap<Node, ReadonlySet<string> | false>();
-  schemaVirtuals.set(program, cached);
-  const previous = cached.get(schema);
+  const cached = modelVirtuals.get(program) ?? new WeakMap<Node, ReadonlySet<string> | false>();
+  modelVirtuals.set(program, cached);
+  const previous = cached.get(declaration);
   if (previous !== undefined) return previous ? { fields, virtuals: previous, timestampsEnabled } : undefined;
   if (hasDocumentValidation(fields, checker)) {
-    cached.set(schema, false);
+    cached.set(declaration, false);
     return;
   }
   const virtuals = new Set<string>();
@@ -610,11 +541,11 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
     )
       continue;
     if (opaqueSchemaUse(file)) {
-      cached.set(schema, false);
+      cached.set(declaration, false);
       return;
     }
   }
-  cached.set(schema, virtuals);
+  cached.set(declaration, virtuals);
   return { fields, virtuals, timestampsEnabled };
 }
 

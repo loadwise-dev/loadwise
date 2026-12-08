@@ -7,7 +7,7 @@ import type { FileMap } from '../../types/project-files.js';
 const files = {
   'node_modules/sequelize/index.d.ts': `
     interface IntegerType { (length: number): IntegerType; readonly UNSIGNED: IntegerType; readonly ZEROFILL: IntegerType }
-    export declare class Sequelize { static readonly DataTypes: typeof DataTypes; static readonly STRING: unknown; define(name: string, attributes: object): typeof Model }
+    export declare class Sequelize { static readonly DataTypes: typeof DataTypes; static readonly STRING: unknown; define(name: string, attributes: object): typeof Model; addHook(name: string, hook: () => void): void }
     export declare const DataTypes: { STRING: unknown; INTEGER: IntegerType; DECIMAL: IntegerType; VIRTUAL: unknown };
     export declare class Model {
       static init(attributes: object, options: object): void;
@@ -1004,6 +1004,46 @@ export async function rename(id: string, name: string) {
     ).length,
     1,
   );
+});
+
+test('recognizes a namespaced Schema and preserves model-specific discriminator behavior', () => {
+  const findings = reported(
+    [
+      "import * as mongoose from 'mongoose';",
+      'interface Account { name: string }',
+      'const schema = new mongoose.Schema({ name: String });',
+      "const Plain = mongoose.model<Account>('Plain', schema);",
+      "const Account = mongoose.model<Account>('Account', new mongoose.Schema({ name: String }));",
+      "Account.discriminator('Special', { name: String });",
+      'async function savePlain(id: string, name: string) {',
+      '  const account = await Plain.findById(id);',
+      '  if (!account) return;',
+      '  account.name = name;',
+      '  await account.save();',
+      '}',
+      'async function saveAccount(id: string, name: string) {',
+      '  const account = await Account.findById(id);',
+      '  if (!account) return;',
+      '  account.name = name;',
+      '  await account.save();',
+      '}',
+    ].join('\n'),
+  );
+  assert.equal(findings.length, 1);
+  assert.match(findings[0].message, /Plain\.updateOne/);
+});
+
+test('preserves bound global Sequelize hook registration', () => {
+  const owner = sequelizeHeader.replace(
+    "import { Model, DataTypes } from 'sequelize';",
+    "import { Model, DataTypes, Sequelize } from 'sequelize';",
+  );
+  const code =
+    owner +
+    '\nconst database = new Sequelize();\n' +
+    'declare const kind: string;\nconst install = database.addHook.bind(database); install(kind, () => undefined);\n' +
+    sequelizeWrite('user.name = inputName;');
+  assert.deepEqual(reported(code), []);
 });
 
 test('keeps reflective Sequelize defaults and changed spread fields out of advice', () => {

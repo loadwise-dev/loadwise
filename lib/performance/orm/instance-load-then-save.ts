@@ -45,7 +45,7 @@ const sequelize: OrmFlavor = {
   packages: sequelizePackages,
   loads: new Set(['findByPk', 'findOne']),
   saveExtras:
-    /\b(?:before|after)(?:Save|Update|BulkUpdate|Upsert|Validate|Find(?:AfterExpandIncludeAll|AfterOptions)?)\b|\b(?:addHook|addScope)\s*\(|\bhooks['"]?\s*:|\bversion['"]?\s*:\s*(?:true\b|['"])/i,
+    /\b(?:before|after)(?:Save|Update|BulkUpdate|Upsert|Validate|Find(?:AfterExpandIncludeAll|AfterOptions)?)\b|\b(?:addHook|addScope)\s*(?:\(|\.\s*(?:bind|call|apply)\s*\()|\bhooks['"]?\s*:|\bversion['"]?\s*:\s*(?:true\b|['"])/i,
   skipped: 'Instance hooks such as beforeUpdate and beforeSave will not run.',
 };
 
