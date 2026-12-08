@@ -1,0 +1,13 @@
+{
+  "name": "detection-sec-webhooks",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@octokit/webhooks": "^14.3.0",
+    "@prisma/client": "^5.22.0",
+    "express": "^4.21.0",
+    "stripe": "^17.0.0",
+    "svix": "^1.40.0",
+    "twilio": "^5.3.0"
+  }
+}
