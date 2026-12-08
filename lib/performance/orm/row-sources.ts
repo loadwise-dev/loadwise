@@ -1,6 +1,5 @@
 import { ts } from '../engine/compiler.js';
 import { constInitializer, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
-import { containsMatchingNode } from '../request/phase5-ast.js';
 import { executedQuery } from './drizzle.js';
 import { knexDatabaseTypes } from './knex-loop-operations.js';
 import { declaredMikroOrmOwner, declaredTypeormOwner, methodOwner } from './orm-owners.js';
@@ -283,20 +282,69 @@ function mongoCountProjection(options: Expression): boolean {
     if (!ts.isPropertyAssignment(property) || ts.isComputedPropertyName(property.name)) return false;
     const flag = ts.skipOuterExpressions(property.initializer);
     if (!ts.isNumericLiteral(flag) || (flag.text !== '0' && flag.text !== '1')) return false;
-    if (property.name.text !== '_id') modes.add(flag.text);
+    if (property.name.text !== '_id' || flag.text === '1') modes.add(flag.text);
   }
   return modes.size <= 1;
 }
 
-function mongoCountFilter(filter: Expression, projected: boolean): boolean {
-  const value = ts.skipOuterExpressions(filter);
-  if (!ts.isObjectLiteralExpression(value)) return !projected;
-  return !containsMatchingNode(value, (node) => {
-    if (ts.isSpreadAssignment(node) || ts.isSpreadElement(node)) return projected;
-    if (!ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node)) return false;
-    const name = staticPropertyName(node.name);
-    return name === undefined ? projected : mongoCountUnsupportedOperators.has(name);
-  });
+function isSafeMongoCountValue(
+  expression: Expression,
+  projected: boolean,
+  checker: CheckerAdapter,
+  seen: Set<Expression>,
+): boolean {
+  const value = ts.skipOuterExpressions(expression);
+  if (ts.isObjectLiteralExpression(value)) {
+    for (const property of value.properties) {
+      if (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) {
+        const name = staticPropertyName(property.name);
+        if (name === undefined ? projected : mongoCountUnsupportedOperators.has(name)) return false;
+        const next = ts.isPropertyAssignment(property) ? property.initializer : property.name;
+        if (!isSafeMongoCountValue(next, projected, checker, seen)) return false;
+      } else {
+        if (projected) return false;
+        if (!ts.isSpreadAssignment(property)) {
+          const name = staticPropertyName(property.name);
+          if (name !== undefined && mongoCountUnsupportedOperators.has(name)) return false;
+        }
+      }
+    }
+    return true;
+  }
+  if (ts.isArrayLiteralExpression(value)) {
+    return value.elements.every((element) =>
+      ts.isSpreadElement(element) ? !projected : isSafeMongoCountValue(element, projected, checker, seen),
+    );
+  }
+  if (!projected) return true;
+  if (
+    ts.isStringLiteral(value) ||
+    ts.isNoSubstitutionTemplateLiteral(value) ||
+    ts.isTemplateExpression(value) ||
+    ts.isNumericLiteral(value) ||
+    ts.isBigIntLiteral(value) ||
+    ts.isRegularExpressionLiteral(value) ||
+    value.kind === ts.SyntaxKind.TrueKeyword ||
+    value.kind === ts.SyntaxKind.FalseKeyword ||
+    value.kind === ts.SyntaxKind.NullKeyword
+  ) {
+    return true;
+  }
+  if (ts.isPrefixUnaryExpression(value)) return isSafeMongoCountValue(value.operand, projected, checker, seen);
+  if (ts.isIdentifier(value)) {
+    if (value.text === 'undefined') return true;
+    const initializer = constInitializer(value, checker);
+    if (!initializer || seen.has(initializer)) return false;
+    seen.add(initializer);
+    const safe = isSafeMongoCountValue(initializer, projected, checker, seen);
+    seen.delete(initializer);
+    return safe;
+  }
+  return false;
+}
+
+function mongoCountFilter(filter: Expression, projected: boolean, checker: CheckerAdapter): boolean {
+  return isSafeMongoCountValue(filter, projected, checker, new Set());
 }
 
 function mongodbSource(
@@ -315,7 +363,7 @@ function mongodbSource(
       const [filter, options] = current.arguments;
       if (current.arguments.length > 2 || (options && (!countOnly || !mongoCountProjection(options)))) return;
       projected ||= options !== undefined;
-      if (countOnly && filter && !mongoCountFilter(filter, projected)) return;
+      if (countOnly && filter && !mongoCountFilter(filter, projected, context.checker)) return;
       return source('MongoDB', step.name, { filters: filter ? [filterTerm(filter)] : [], projected });
     }
     if (step.name.text === 'project') projected = true;

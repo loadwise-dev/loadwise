@@ -191,6 +191,9 @@ test('MongoDB counts skip operators unsupported by countDocuments', () => {
   assertRowFindings(`import type { Collection } from 'mongodb';
     declare const orders: Collection<{ status: string; total: number }>;
     declare const filter: object;
+    declare const nearFilter: object;
+    const inlineNear = { $near: [1, 2] };
+    const safeStatus = 'paid';
     export async function reads() {
       const near = (await orders.find({ place: { $near: [1, 2] } }).project({ status: 1 }).toArray()).length;
       const nested = (await orders.find({ $or: [{ place: { ['$nearSphere']: [1, 2] } }] }).project({ status: 1 }).toArray()).length;
@@ -198,6 +201,10 @@ test('MongoDB counts skip operators unsupported by countDocuments', () => {
       const unprojected = (await orders.find({ place: { $near: [1, 2] } }).toArray()).length;
       const unknown = (await orders.find(filter).project({ status: 1 }).toArray()).length;
       const spread = (await orders.find({ ...filter }).project({ status: 1 }).toArray()).length;
+      const accessor = (await orders.find({ get place() { return { $near: [1, 2] }; } }).project({ status: 1 }).toArray()).length;
+      const nestedOpaque = (await orders.find({ place: nearFilter }).project({ status: 1 }).toArray()).length;
+      const nestedConst = (await orders.find({ place: inlineNear }).project({ status: 1 }).toArray()).length;
+      const safeConst = (await orders.find({ status: safeStatus }).project({ status: 1 }).toArray()).length; // count
       const word = (await orders.find({ status: '$near' }).toArray()).length; // count
     }`);
 });
@@ -213,6 +220,7 @@ test('MongoDB find options support only projections for row counts', () => {
       const paged = (await orders.find({}, { projection: { status: 1 }, skip: 2 }).toArray()).length;
       const collated = (await orders.find({}, { projection: { status: 1 }, collation: { locale: 'fr' } }).toArray()).length;
       const mixed = (await orders.find({}, { projection: { status: 1, total: 0 } }).toArray()).length;
+      const mixedId = (await orders.find({}, { projection: { _id: 1, status: 0 } }).toArray()).length;
       const first = (await orders.find({}, { projection: { status: 1 } }).toArray())[0];
       const filtered = (await orders.find({}, { projection: { status: 1 } }).toArray()).filter((row) => row.status === 'paid');
       const top = (await orders.find({}, { projection: { total: 1 } }).toArray()).sort((left, right) => right.total - left.total).slice(0, 3);
