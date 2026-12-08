@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-A MySQL insert is followed by a separate query for the last generated ID.
+A Drizzle MySQL insert is followed by a separate query for the last generated ID. The same lookup on a mysql2 pool, Knex or Kysely is covered by [`mysql-last-insert-id-on-pool`](../reliability/mysql-last-insert-id-on-pool.md).
 
 ## How to review or fix
 

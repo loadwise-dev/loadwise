@@ -1,0 +1,10 @@
+{
+  "rules": [
+    {
+      "ruleId": "template-javascript-url",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-web"]
+    }
+  ]
+}
