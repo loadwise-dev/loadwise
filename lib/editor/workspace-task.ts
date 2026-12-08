@@ -149,47 +149,20 @@ function linkNewTaskFile(file: string, after: string): void {
   }
 }
 
-function replaceTaskFile(file: string, before: string, after: string): void {
-  const previous = temporarySibling(file);
-  let preservePrevious = false;
-  try {
-    writeResolvedFileAtomic(file, after, () => {
-      if (!fs.existsSync(previous)) {
-        if (readTaskFile(file) !== before) throw new TaskFileChanged(file);
-        fs.linkSync(file, previous);
-      }
-      const captured = fs.lstatSync(previous, { bigint: true });
-      const current = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
-      if (current?.ino !== captured.ino || current.dev !== captured.dev || fs.readFileSync(previous, 'utf8') !== before)
-        throw new TaskFileChanged(file);
-    });
-    // The original file stays linked without holding a Windows handle open across the rename.
-    const replaced = fs.readFileSync(previous, 'utf8');
-    if (replaced === before) return;
-    try {
-      writeResolvedFileAtomic(file, replaced, () => {
-        if (readTaskFile(file) !== after) throw new TaskFileChanged(file);
-      });
-    } catch (error) {
-      preservePrevious = true;
-      throw new Error(`A competing task edit is preserved at ${previous}.`, { cause: error });
-    }
-    throw new TaskFileChanged(file);
-  } finally {
-    if (!preservePrevious) fs.rmSync(previous, { force: true });
-  }
-}
-
 export function setupWorkspaceTask(directory: string): string {
   const folder = path.join(directory, '.vscode');
   const file = path.join(folder, 'tasks.json');
+  if (hasWorkspaceTask(directory)) return file;
   const before = readTaskFile(file);
   const after = patchTaskFile(directory, file, before ?? '');
   if (after !== before) {
     fs.mkdirSync(folder, { recursive: true });
     try {
       if (before === undefined) linkNewTaskFile(file, after);
-      else replaceTaskFile(file, before, after);
+      else
+        writeResolvedFileAtomic(file, after, () => {
+          if (readTaskFile(file) !== before) throw new TaskFileChanged(file);
+        });
     } catch (error) {
       if (!(error instanceof TaskFileChanged) || !hasWorkspaceTask(directory)) throw error;
     }
@@ -200,6 +173,8 @@ export function setupWorkspaceTask(directory: string): string {
 export function hasWorkspaceTask(directory: string): boolean {
   const file = path.join(directory, '.vscode', 'tasks.json');
   try {
+    if (fs.lstatSync(path.dirname(file), { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return false;
     const { config, error } = ts.parseConfigFileTextToJson(file, fs.readFileSync(file, 'utf8'));
     return (
       !error &&

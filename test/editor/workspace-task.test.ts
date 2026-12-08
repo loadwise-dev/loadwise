@@ -158,19 +158,19 @@ test('setup inserts the version without rewriting existing comments or task text
   assert.match(text, /\{"label":"Build"\}/);
 });
 
-test('setup preserves an edit that arrives as the task file is replaced', (context) => {
+test('setup preserves an edit it detects before replacing the task file', (context) => {
   const original = '{"version":"2.0.0","tasks":[{"label":"Build"}]}';
   const edited = '{"version":"2.0.0","tasks":[{"label":"Saved by editor"}]}';
   const directory = tempProject(context, { '.vscode/tasks.json': original });
   const file = path.join(directory, '.vscode', 'tasks.json');
-  const rename = fs.renameSync;
+  const read = fs.readFileSync;
   let editedOnce = false;
-  context.mock.method(fs, 'renameSync', (from: string, to: string) => {
-    if (!editedOnce && (from === file || to === file)) {
+  context.mock.method(fs, 'readFileSync', (filename: unknown, ...args: unknown[]) => {
+    if (!editedOnce && filename === file && fs.readdirSync(path.dirname(file)).some((name) => name.endsWith('.tmp'))) {
       editedOnce = true;
       fs.writeFileSync(file, edited);
     }
-    rename(from, to);
+    return Reflect.apply(read, fs, [filename, ...args]);
   });
   assert.throws(() => setupWorkspaceTask(directory), /changed during setup/);
   assert.equal(fs.readFileSync(file, 'utf8'), edited);
@@ -200,6 +200,15 @@ test('a second setup succeeds after another invocation installs the same task', 
   });
   assert.equal(setupWorkspaceTask(directory), expectedFile);
   assert.ok(hasWorkspaceTask(directory));
+});
+
+test('repeating setup after an interrupted publish accepts the complete installed task', (context) => {
+  const directory = tempDirectory(context, 'loadwise-task-recover-');
+  const file = setupWorkspaceTask(directory);
+  const live = fs.readFileSync(file, 'utf8');
+  fs.linkSync(file, path.join(directory, '.vscode', 'interrupted.tmp'));
+  assert.equal(setupWorkspaceTask(directory), file);
+  assert.equal(fs.readFileSync(file, 'utf8'), live);
 });
 
 test('extension-free setup preserves existing JSONC tasks and customized tasks', (context) => {

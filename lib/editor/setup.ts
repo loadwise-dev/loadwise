@@ -92,6 +92,7 @@ export async function runEditor(args: readonly string[]): Promise<number> {
       const { setupWorkspaceTask } = await import('./workspace-task.js');
       const taskFile = terminalSafe(setupWorkspaceTask(process.cwd())).replaceAll(/[\r\n\t]/g, ' ');
       console.log(`Configured ${taskFile}.`);
+      console.log('Use setup from the folder open in your editor, including when a parent folder is the workspace.');
       console.log(
         'Open the trusted workspace and allow automatic tasks. The task uses the project’s local Loadwise CLI.',
       );
