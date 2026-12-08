@@ -3,6 +3,8 @@ import { awaitedResult, clientSideQuery, firstElementRead, outsideWrappers } fro
 import { checkCountForExistence } from './count-existence.js';
 import { lengthRead } from './orm-result-uses.js';
 import { rowSource } from './row-sources.js';
+import { typeormTable } from '../schema/typeorm-schema.js';
+import { pinsTypeormKey } from './typeorm-row-key.js';
 import type { CallExpression, Expression, MemberName, Node, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { RowLibrary, RowSource } from '../types/row-source.js';
@@ -165,6 +167,11 @@ function selectsMongoIdentity(filter: ObjectLiteralExpression): boolean | undefi
 // True when the filter fixes a key column, false when it visibly does not, and undefined when the
 // filter cannot be read.
 function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker: CheckerAdapter) {
+  if (source.library === 'TypeORM') {
+    const entity = row?.getSymbol()?.declarations?.find(ts.isClassDeclaration);
+    const table = typeormTable(entity, checker);
+    if (table?.complete) return pinsTypeormKey(table, source.filters[0], checker);
+  }
   const unique = (key: string) =>
     keyNames.has(key) || !!(row && checker.getPropertyOfType(row, key)?.declarations?.some(declaresUniqueColumn));
   const mongo = source.library === 'MongoDB' || source.library === 'Mongoose';

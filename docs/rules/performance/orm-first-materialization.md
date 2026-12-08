@@ -30,6 +30,8 @@ The query must be a plain filter and order: a limit, offset, grouping, distinct 
 
 For MongoDB and Mongoose, a whole-value `_id` comparison or an explicit `$eq` can pin the identity. An ordinary `id` field, a range, a regular expression, or membership in a list with multiple values can still match several documents.
 
+For a readable TypeORM entity, first-row advice uses its declared primary and unconditional unique keys. Each field in a composite key needs a single equality. A column named `id` alone or a partial key can still match several rows.
+
 Prisma and pg have their own rules, [`prisma-first-materialization`](prisma-first-materialization.md) and [`pg-first-materialization`](pg-first-materialization.md); postgres.js tagged queries are reported by the pg rule.
 
 Not covered: mysql2, whose `[rows, fields]` result reaches the read through a destructured variable these rules do not follow, and Kysely `executeTakeFirst()` without `.limit(1)`, which this rule does not inspect.

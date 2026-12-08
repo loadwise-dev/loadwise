@@ -194,3 +194,27 @@ test('unknown receivers and look-alike methods stay quiet', () => {
       if ((await other.count({ where: {} })) > 0) return;
     }`);
 });
+
+test('TypeORM checks every declared key field before suppressing first-row advice', () => {
+  assertRowFindings(`import { Repository, Entity, PrimaryColumn, Column, Unique, Index } from 'typeorm';
+    @Entity()
+    @Unique(['tenant', 'email'])
+    @Index(['alias'], { unique: true, where: 'active' })
+    class Account {
+      @PrimaryColumn() tenant!: string;
+      @PrimaryColumn() key!: number;
+      @Column() id!: number;
+      @Column() email!: string;
+      @Column() alias!: string;
+    }
+    declare const accounts: Repository<Account>;
+    export async function reads(tenant: string) {
+      const partition = (await accounts.findBy({ tenant }))[0]; // first
+      const sharedId = (await accounts.findBy({ id: 7 }))[0]; // first
+      const unscopedAlias = (await accounts.findBy({ alias: 'a' }))[0]; // first
+      const composite = (await accounts.findBy({ tenant, key: 7 }))[0];
+      const natural = (await accounts.find({ where: { tenant, email: 'a' } }))[0];
+      const missingKey = (await accounts.findBy({ tenant, key: undefined }))[0]; // first
+      const unknownFilter = (await accounts.findBy({ tenant, key: { value: 7 } }))[0];
+    }`);
+});
