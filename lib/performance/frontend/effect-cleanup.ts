@@ -1,5 +1,6 @@
 import { ts } from '../engine/compiler.js';
-import { isBrowserGlobal, walkSkippingFunctions } from './frontend-helpers.js';
+import { walkSkippingFunctions } from './frontend-helpers.js';
+import { isTimerGlobal } from './lifecycle-frameworks.js';
 import type { Expression, Node, ReturnStatement, Statement } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
@@ -65,7 +66,7 @@ export function releases(acquisition: Node, method: string, release: Expression,
     return (
       ((ts.isIdentifier(release.expression) && release.expression.text === method) ||
         (ts.isPropertyAccessExpression(release.expression) && release.expression.name.text === method)) &&
-      isBrowserGlobal(release.expression, checker) &&
+      isTimerGlobal(release.expression, checker) &&
       sameValue(owner.name, release.arguments[0], checker)
     );
   return (
