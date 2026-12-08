@@ -513,3 +513,25 @@ test('skips transaction-bound repositories, reads, and helpers handed the manage
   );
   assert.equal(findings.length, 0);
 });
+
+test('recognizes raw TypeORM CTE writes after a leading delimiter', () => {
+  const findings = findingsFor(
+    [
+      ...escapeHeader,
+      'class Service {',
+      '  constructor(private readonly dataSource: DataSource, private readonly usage: Repository<Usage>) {}',
+      '  async run() {',
+      '    await this.dataSource.transaction(async () => {',
+      "      await this.usage.query(';WITH selected AS (SELECT 1) UPDATE usage SET count = 1');",
+      "      await this.usage.query('/* note */ ;WITH selected AS (SELECT 1) SELECT * FROM selected');",
+      '    });',
+      '  }',
+      '}',
+    ].join('\n'),
+    'typeorm-transaction-client-escape',
+  );
+  assert.deepEqual(
+    findings.map((finding: Finding) => finding.line),
+    [15],
+  );
+});

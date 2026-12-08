@@ -8,7 +8,7 @@ import type { CheckerAdapter } from '../../shared/types.js';
 // Aggregates that wait for every promise they are given.
 const JOINING_AGGREGATES = new Set(['all', 'allSettled']);
 const PROMISE_CHAIN_METHODS = new Set(['then', 'catch', 'finally']);
-const WRITE_PREFIX = /^\s*(?:insert\b|update\b|delete\b|merge\b|replace\b|with\b|\/\*|--|#)/i;
+const WRITE_PREFIX = /^\s*(?:insert\b|update\b|delete\b|merge\b|replace\b|with\b|\/\*|--|#|;)/i;
 const WRITE_STATEMENT = /^(?:insert|update|delete|merge|replace)\b/i;
 // A data-modifying statement after a `WITH` list; quoted text is blanked out before matching.
 const CTE_WRITE =
@@ -34,7 +34,9 @@ function maskSql(sql: string, mysql = false): string {
 function isWriteSql(sql: string, mysql = false): boolean {
   if (!WRITE_PREFIX.test(sql)) return false;
   if (WRITE_STATEMENT.test(sql.trimStart())) return true;
-  const statement = maskSql(sql, mysql).trimStart();
+  const statement = maskSql(sql, mysql)
+    .trimStart()
+    .replace(/^;\s*(?=with\b)/i, '');
   if (WRITE_STATEMENT.test(statement)) return true;
   return /^with\b/i.test(statement) && CTE_WRITE.test(statement);
 }

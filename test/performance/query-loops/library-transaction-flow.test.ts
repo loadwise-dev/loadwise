@@ -502,3 +502,22 @@ test('recognizes ambient globalThis.Promise aggregates but not a local facade', 
       });
     }`);
 });
+
+test('ends a committed range at its actual conditional branch, past plain nested blocks', () => {
+  assertExternalCalls(`import got from 'got';
+    import { Pool } from 'mysql2/promise';
+    declare const pool: Pool;
+    export async function run(done: boolean) {
+      const conn = await pool.getConnection();
+      await conn.beginTransaction();
+      if (done) {
+        {
+          await conn.commit();
+        }
+        await got.post('https://after-commit.test');
+      } else {
+        await got.post('https://before-commit.test'); // report
+        await conn.commit();
+      }
+    }`);
+});

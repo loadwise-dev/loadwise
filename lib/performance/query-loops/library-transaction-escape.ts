@@ -1,4 +1,4 @@
-import { symbolOf } from '../../shared/analysis/ast-semantics.js';
+import { effectiveProperty, symbolOf } from '../../shared/analysis/ast-semantics.js';
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import { ts } from '../engine/compiler.js';
 import { testRelativePath } from '../request/node-fs-context.js';
@@ -134,13 +134,25 @@ function hasOptionsBinding(call: CallExpression, optionsIndex: number, checker: 
   const literal = ts.skipOuterExpressions(options);
   // Options built elsewhere can carry the transaction.
   if (!ts.isObjectLiteralExpression(literal)) return true;
-  return literal.properties.some((property) => {
-    if (ts.isSpreadAssignment(property)) return true;
-    if (ts.isPropertyAssignment(property) && isEmptyValue(property.initializer, checker)) return false;
-    const key = property.name && propertyKey(property.name);
-    // A key computed from a value can name the binding option.
-    return key === undefined ? property.name !== undefined : BINDING_OPTIONS.has(key);
-  });
+  for (const key of BINDING_OPTIONS) {
+    const property = effectiveProperty(literal, key, { guardSpreadGetters: true });
+    if (property === undefined) continue;
+    if (property !== 'unknown') {
+      if (!ts.isPropertyAssignment(property) || !isEmptyValue(property.initializer, checker)) return true;
+      continue;
+    }
+    // A dynamic key or opaque spread can still supply the binding. An empty value cannot.
+    if (
+      literal.properties.some((candidate) => {
+        if (ts.isSpreadAssignment(candidate)) return true;
+        if (ts.isPropertyAssignment(candidate) && isEmptyValue(candidate.initializer, checker)) return false;
+        const candidateName = candidate.name && propertyKey(candidate.name);
+        return candidateName === key || (candidateName === undefined && candidate.name !== undefined);
+      })
+    )
+      return true;
+  }
+  return false;
 }
 
 function sqlText(argument: Expression | undefined): string | undefined {

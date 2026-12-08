@@ -395,3 +395,16 @@ test('empty computed options cannot bind an ORM write', () => {
       });
     }`);
 });
+
+test('checks the final value of a binding option after a computed literal override', () => {
+  assertReports(`import { Model, Sequelize } from 'sequelize';
+    class Order extends Model {}
+    declare const sequelize: Sequelize;
+    export async function run(row: object) {
+      await sequelize.transaction(async (transaction) => {
+        await Order.create(row, { transaction: {}, ['transaction']: undefined }); // report
+        await Order.create(row, { transaction: {}, ...{ ['transaction']: null } }); // report
+        await Order.create(row, { transaction: '', ['transaction']: transaction });
+      });
+    }`);
+});

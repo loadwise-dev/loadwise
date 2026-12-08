@@ -441,8 +441,19 @@ function transactionSpans(owner: FunctionWithBody, checker: CheckerAdapter): Tra
 // body of an `if` (`if (done) await trx.commit();` leaves the main path inside the transaction).
 function branchEnd(commit: Node): number | undefined {
   for (let child: Node = commit, parent = commit.parent; parent; child = parent, parent = parent.parent) {
-    if (ts.isBlock(parent) || ts.isCaseClause(parent) || ts.isDefaultClause(parent)) return parent.end;
+    if (ts.isCaseClause(parent) || ts.isDefaultClause(parent)) return parent.end;
     if (ts.isIfStatement(parent) && child !== parent.expression) return child.end;
+    if (!ts.isBlock(parent)) continue;
+    const holder = parent.parent;
+    // Plain lexical blocks do not end a branch. Keep the boundary of a handler, loop or function body.
+    if (
+      ts.isTryStatement(holder) ||
+      ts.isCatchClause(holder) ||
+      ts.isIterationStatement(holder, false) ||
+      ts.isLabeledStatement(holder) ||
+      ts.isFunctionLike(holder)
+    )
+      return parent.end;
   }
 }
 
