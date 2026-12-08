@@ -16,7 +16,9 @@ import {
   detectEditor,
   editorEnvironment,
   editorLauncher,
+  extensionId,
   isProduct,
+  legacyExtensionId,
   type EditorLauncher,
 } from './editor-launcher.js';
 
@@ -61,6 +63,36 @@ function install(launcher: EditorLauncher, vsix: string): void {
   if (result.error) throw result.error;
   if (result.status !== 0)
     throw new Error(`${launcher.product} extension installation failed (${result.signal ?? result.status}).`);
+  removeLegacyExtension(launcher);
+}
+
+// Keep an older local VSIX installed until the replacement is present.
+function removeLegacyExtension(launcher: EditorLauncher): void {
+  const listed = spawnSync(launcher.executable, [...launcher.args, '--list-extensions'], {
+    encoding: 'utf8',
+    env: editorEnvironment(),
+    windowsHide: true,
+    timeout: 15_000,
+  });
+  const listing = listed.stdout?.trim();
+  if (listed.error || listed.status !== 0 || !listing) {
+    console.error(
+      `Could not verify the installed extensions. In the editor's Extensions view, uninstall ${legacyExtensionId} only if ${extensionId} is installed.`,
+    );
+    return;
+  }
+  const installed = new Set(listing.split(/\r?\n/).map((line) => line.trim().toLowerCase()));
+  if (!installed.has(extensionId) || !installed.has(legacyExtensionId.toLowerCase())) return;
+  const removed = spawnSync(launcher.executable, [...launcher.args, '--uninstall-extension', legacyExtensionId], {
+    env: editorEnvironment(),
+    stdio: 'inherit',
+    windowsHide: true,
+    timeout: 60_000,
+  });
+  if (removed.status !== 0)
+    console.error(
+      `Could not remove the old ${legacyExtensionId} extension. Uninstall it from the editor's Extensions view.`,
+    );
 }
 
 export async function runEditor(args: readonly string[]): Promise<number> {

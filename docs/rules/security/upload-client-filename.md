@@ -10,19 +10,20 @@ fixable: manual
 
 ## What it flags
 
-An upload is saved under the client's file name, so same-named uploads overwrite each other and the client picks the extension. A name kept as is or only re-cased, trimmed or with characters replaced counts; a generated prefix or a generated name with the original extension does not.
+An upload is saved under the client's file name, so same-named uploads overwrite each other and the client picks the extension. A name kept as is, re-cased, trimmed, with characters replaced, reduced to `path.basename(name)` or followed by a constant suffix (`${name}.txt`) counts; a generated prefix or a generated name with the original extension does not. The name may be held in a `const` or in a `let` that is never reassigned.
 
 It covers:
 
 - multer `diskStorage({ filename })` callbacks that pass `file.originalname` to the callback.
-- busboy `file` listeners: `info.filename` (or `{ filename }`) in busboy 1.x, and the file name argument of busboy 0.x `new Busboy()`.
-- formidable: a `filename` option that returns `part.originalFilename` or `name + ext`, and a `File`'s `originalFilename`.
-- `@fastify/multipart` `filename`, the `filename` of an h3 `MultiPartData` passed on to a helper (a part read in the same handler is request data, so `path-traversal` reports that write), and the Web `File`'s `name` (for example from `formData.get('file') as File`).
+- busboy `file` listeners: `info.filename` (or `{ filename }`) in busboy 1.x, and the file name argument of busboy 0.x `new Busboy()`. The listener may be written inline or declared apart (`function onFile(…)`, `const onFile = …`) and passed by name.
+- formidable: a `filename` option that returns `part.originalFilename` or `name + ext`, inline or as a function passed by name, and a `File`'s `originalFilename`.
+- `@fastify/multipart` `filename` (also destructured from a typed parameter, `({ filename }: MultipartFile)`), the `filename` of an h3 1.x `MultiPartData` or h3 2.x multipart part passed on to a helper (a part read in the same handler is request data, so `path-traversal` reports that write), and the Web `File`'s `name` (for example from `formData.get('file') as File`).
+- express-fileupload: `file.mv(path.join(dir, file.name))` and fs writes of an `UploadedFile`'s `name`.
 - AdonisJS `file.move(dir, { name: file.clientName })` and `file.moveToDisk(…)` with the client's name.
 
-Outside multer and formidable's option, the name must be the last segment of an fs write destination (`createWriteStream`, `writeFile`, `outputFile`, `rename`, `copyFile`, `copy`, `move`), directly, through `path.join`/`path.resolve`, or after a `/` in a template or concatenation. When the taint analysis already traces the destination, `path-traversal` reports the write instead, so it gets one finding. Except for busboy's listener shape and formidable's option, the upload object must be typed by its package.
+Outside multer, formidable's option and express-fileupload's `mv`, the name must be the last segment of an fs write destination (`createWriteStream`, `writeFile`, `outputFile`, `rename`, `copyFile`, `copy`, `move`, also when imported under another name such as `import { writeFileSync as save }`), directly, through `path.join`/`path.resolve`, or after a `/` in a template or concatenation. When `path-traversal` reports the write, it gets that one finding; a write that `path-traversal` clears because a containment check keeps it inside the directory is still reported here, since it still overwrites earlier uploads of the same name. Except for busboy's listener shape and formidable's option, the upload object must be typed by its package.
 
-Left out: an Adonis `move` without a `name` (Adonis 6 generates one), and `express-fileupload` `file.mv(…)`.
+Left out: an Adonis `move` without a `name` (Adonis 6 generates one).
 
 ## Configuration
 

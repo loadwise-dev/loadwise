@@ -258,6 +258,12 @@ export interface RulePolicy {
   prismaScopes?: Readonly<Record<string, ScopePolicy>>;
   drizzleScopes?: Readonly<Record<string, ScopePolicy>>;
   kyselyScopes?: Readonly<Record<string, ScopePolicy>>;
+  typeormScopes?: Readonly<Record<string, ScopePolicy>>;
+  sequelizeScopes?: Readonly<Record<string, ScopePolicy>>;
+  mongooseScopes?: Readonly<Record<string, ScopePolicy>>;
+  mongodbScopes?: Readonly<Record<string, ScopePolicy>>;
+  mikroOrmScopes?: Readonly<Record<string, ScopePolicy>>;
+  knexScopes?: Readonly<Record<string, ScopePolicy>>;
   ruleOptions?: (ruleId: string, relativeFile?: string) => Readonly<RuleOptions> | undefined;
   isRuleEnabled?: (ruleId: string, filename: string) => boolean;
   projectDirectory?: string;
