@@ -305,6 +305,9 @@ test('next-client-fetched-page-content needs the setter to run with the GET resp
       'app/options/page.tsx': clientPage(
         "const options = { method: 'POST' };\n    fetch('/api/items', options).then((response) => response.json()).then((rows) => setItems(rows));",
       ),
+      'app/shorthand/page.tsx': clientPage(
+        "const method = 'POST';\n    fetch('/api/items', { method }).then((response) => response.json()).then((rows) => setItems(rows));",
+      ),
       'app/deferred/page.tsx': clientPage("setItems([{ reload: async () => await fetch('/api/items') }]);"),
     },
     'next-client-fetched-page-content',

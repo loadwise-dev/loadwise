@@ -234,6 +234,9 @@ test('nuxt rules skip titles from parent pages, prefilled refs, string literals 
     'pages/factory.vue': vuePage(
       "const optionsFactory = () => ({ server: false });\nconst { data: posts } = await useFetch('/api/posts');\nconst { data: tags } = await useFetch('/api/tags', optionsFactory());",
     ),
+    'pages/quoted-lazy.vue': vuePage(
+      "const { data: posts } = await useFetch('/api/posts');\nconst { data: tags } = await useFetch('/api/tags', { 'lazy': true });",
+    ),
     'pages/written.vue': vuePage(
       "let authorId;\nconst { data: post } = await useFetch('/api/post');\nauthorId = post.value.authorId;\nconst { data: author } = await useFetch(() => `/api/authors/${authorId}`);",
     ),
@@ -242,6 +245,7 @@ test('nuxt rules skip titles from parent pages, prefilled refs, string literals 
     ['pages/factory.vue', 2],
     ['pages/posted.vue', 2],
     ['pages/prefilled.vue', 2],
+    ['pages/quoted-lazy.vue', 2],
     ['pages/quoted.vue', 2],
     ['pages/written.vue', 2],
   ]);

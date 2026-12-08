@@ -1,7 +1,7 @@
 // nuxt-fetch-waterfall: a Nuxt component's `<script setup>` awaits one `useFetch`/`useAsyncData` and only then starts
 // another whose arguments do not depend on the first, so server rendering pays both round trips in a row.
 import { ts } from '../../engine/compiler.js';
-import { unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
 import type { CallExpression, Expression, Node, SourceFile, Statement } from 'typescript';
 import { packageDependsOn, scriptComponent } from './component-pages.js';
@@ -30,7 +30,8 @@ function blocksOnServer(call: CallExpression): boolean {
     return value.properties.every(
       (property) =>
         !ts.isSpreadAssignment(property) &&
-        !(property.name && ts.isIdentifier(property.name) && NON_BLOCKING_OPTIONS.has(property.name.text)),
+        // A quoted key (`'lazy': true`) or a computed one may name a non-blocking option too.
+        !(property.name && NON_BLOCKING_OPTIONS.has(staticPropertyName(property.name) ?? 'lazy')),
     );
   });
 }
