@@ -572,6 +572,8 @@ test('keeps runtime ORM overrides and Sequelize default scopes out of bulk-write
   for (const setup of [
     'User.prototype.save = async function () { return this; };',
     "User['prototype']['validate'] = async function () {};",
+    'const recordMethods = User.prototype; recordMethods.save = async function () { return this; };',
+    "Object.defineProperty(User.prototype, 'validate', { value: async function () {} });",
   ])
     assert.deepEqual(reported(sequelizeHeader + setup + body), [], setup);
   const customValidate = sequelizeHeader.replace('declare id: number;', 'declare id: number; async validate() {}');
@@ -611,5 +613,55 @@ test('requires a changed-value predicate for timestamped Sequelize updates', () 
   const timestamped = sequelizeHeader.replace('}, { timestamps: false });', '}, {});');
   const [finding] = reported(timestamped + sequelizeWrite('user.name = inputName;'));
   assert.match(finding.message, /changed-value predicate/);
+  assert.match(finding.message, /retain the lookup and save/);
   assert.doesNotMatch(finding.message, /User\.update\(/);
+});
+
+test('preserves queried Mongoose document behavior for shards, setters, and timestamps', () => {
+  const header = mongooseHeader
+    .replace('{ model }', '{ model, Schema }')
+    .replace(
+      "model<Account>('Account', { name: String, logins: Number, tags: [String] })",
+      "model<Account>('Account', schema)",
+    )
+    .replace('const Account', 'const schema = new Schema({ name: String });\nconst Account');
+  const body = `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`;
+  const withOptions = (options: string) =>
+    header.replace('new Schema({ name: String })', 'new Schema({ name: String }, ' + options + ')');
+  assert.deepEqual(reported(withOptions('{ shardKey: { organizationId: 1 } }') + body), []);
+  const setter = header.replace(
+    'new Schema({ name: String })',
+    'new Schema({ name: { type: String, set(value: string) { return value.trim(); } } })',
+  );
+  assert.deepEqual(reported(setter + body), []);
+  const [timestamped] = reported(withOptions('{ timestamps: { updatedAt: "modified_on" } }') + body);
+  assert.match(timestamped?.message ?? '', /retain the lookup and save/);
+  assert.doesNotMatch(timestamped.message, /Account\.updateOne\(/);
+});
+
+test('skips quoted Sequelize hook options', () => {
+  const header = sequelizeHeader.replace('timestamps: false', "timestamps: false, 'hooks': behavior");
+  assert.deepEqual(
+    reported('declare const behavior: object;\n' + header + sequelizeWrite('user.name = inputName;')),
+    [],
+  );
+});
+
+test('finds a Sequelize init in the consuming module and rejects unrelated initialization files', () => {
+  const model = "import { Model } from 'sequelize'; export class User extends Model { declare name: string; }";
+  const lookup = "import { User } from './user.js';\n";
+  const types = "import { DataTypes } from 'sequelize';\n";
+  const init =
+    'User.init({ id: { type: DataTypes.INTEGER, primaryKey: true }, name: DataTypes.STRING }, { timestamps: false });\n';
+  const write = sequelizeWrite('user.name = inputName;');
+  const [finding] = reported(lookup + types + init + write, { 'user.ts': model });
+  assert.match(finding?.message ?? '', /User\.update\(/);
+  assert.deepEqual(reported(lookup + write, { 'user.ts': model, 'unused-setup.ts': lookup + types + init }), []);
+  assert.deepEqual(reported(lookup + types + init + init + write, { 'user.ts': model }), []);
 });

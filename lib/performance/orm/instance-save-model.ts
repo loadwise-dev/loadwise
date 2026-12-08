@@ -57,7 +57,8 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
   }
   if (decoratorsOf(declaration).length) return;
   let definition: { attributes: ObjectLiteralExpression; options: Expression | undefined } | undefined;
-  for (const statement of declaration.getSourceFile().statements) {
+  const sources = new Set([declaration.getSourceFile(), model.getSourceFile()]);
+  for (const statement of [...sources].flatMap((source) => source.statements)) {
     if (!ts.isExpressionStatement(statement)) continue;
     const call = unwrapExpression(statement.expression);
     if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) continue;
@@ -65,7 +66,13 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
     if (name.text !== 'init' || initializerOf(expression, checker) !== declaration) continue;
     const attributes = unwrapExpression(call.arguments[0]);
     const options = unwrapExpression(call.arguments[1]);
-    if (definition || !attributes || !ts.isObjectLiteralExpression(attributes)) return;
+    if (
+      definition ||
+      !declaredInPackage(call.expression, checker, sequelizePackages) ||
+      !attributes ||
+      !ts.isObjectLiteralExpression(attributes)
+    )
+      return;
     definition = { attributes, options };
   }
   return definition;
@@ -139,21 +146,35 @@ function overridesInstanceMethods(
   prototypeOverrides.set(program, cache);
   const prior = cache.get(definition);
   if (prior !== undefined) return prior;
+  const targetsPrototype = (owner: Expression, key: string | undefined): boolean => {
+    if (key !== 'save' && key !== 'validate') return false;
+    const expression = unwrapExpression(owner);
+    const prototype = (ts.isIdentifier(expression) && constInitializer(expression, checker)) || expression;
+    return (
+      (ts.isPropertyAccessExpression(prototype) || ts.isElementAccessExpression(prototype)) &&
+      staticMemberName(prototype) === 'prototype' &&
+      (initializerOf(prototype.expression, checker) === definition ||
+        declaredInPackage(prototype.expression, checker, packages))
+    );
+  };
   const overrides = (node: Node): true | undefined => {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const member = unwrapExpression(node.left);
-      if (ts.isPropertyAccessExpression(member) || ts.isElementAccessExpression(member)) {
-        const name = staticMemberName(member);
-        const owner = unwrapExpression(member.expression);
-        if (
-          (name === 'save' || name === 'validate') &&
-          (ts.isPropertyAccessExpression(owner) || ts.isElementAccessExpression(owner)) &&
-          staticMemberName(owner) === 'prototype' &&
-          (initializerOf(owner.expression, checker) === definition ||
-            declaredInPackage(owner.expression, checker, packages))
-        )
-          return true;
-      }
+      if (
+        (ts.isPropertyAccessExpression(member) || ts.isElementAccessExpression(member)) &&
+        targetsPrototype(member.expression, staticMemberName(member))
+      )
+        return true;
+    }
+    if (ts.isCallExpression(node) && node.arguments.length === 3) {
+      const callee = unwrapExpression(node.expression);
+      if (
+        (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) &&
+        staticMemberName(callee) === 'defineProperty' &&
+        isUnshadowedGlobal(callee.expression, 'Object', checker) &&
+        targetsPrototype(node.arguments[0], stringValue(node.arguments[1]))
+      )
+        return true;
     }
     return ts.forEachChild(node, overrides);
   };
@@ -230,15 +251,18 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
   const schema = argument && (ts.isIdentifier(argument) ? initializerOf(argument, checker) : argument);
   if (!schema) return;
   let fields = schema;
+  let timestampsEnabled = false;
   if (ts.isNewExpression(schema)) {
     const binding = resolveImportedBinding(schema.expression, checker);
     if (binding?.module !== 'mongoose' || binding.exported !== 'Schema') return;
     const options = unwrapExpression(schema.arguments?.[1]);
     if (
       changesOption(options, 'optimisticConcurrency', ts.SyntaxKind.FalseKeyword) ||
-      changesOption(options, 'validateBeforeSave', ts.SyntaxKind.TrueKeyword)
+      changesOption(options, 'validateBeforeSave', ts.SyntaxKind.TrueKeyword) ||
+      (options && ts.isObjectLiteralExpression(options) && effectiveProperty(options, 'shardKey'))
     )
       return;
+    timestampsEnabled = changesOption(options, 'timestamps', ts.SyntaxKind.FalseKeyword);
     const definition = unwrapExpression(schema.arguments?.[0]);
     if (!definition) return;
     fields = definition;
@@ -247,7 +271,7 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
   const cached = schemaVirtuals.get(program) ?? new WeakMap<Node, ReadonlySet<string> | false>();
   schemaVirtuals.set(program, cached);
   const previous = cached.get(schema);
-  if (previous !== undefined) return previous ? { fields, virtuals: previous } : undefined;
+  if (previous !== undefined) return previous ? { fields, virtuals: previous, timestampsEnabled } : undefined;
   if (hasRequiredPath(fields)) {
     cached.set(schema, false);
     return;
@@ -310,7 +334,7 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
     }
   }
   cached.set(schema, virtuals);
-  return { fields, virtuals };
+  return { fields, virtuals, timestampsEnabled };
 }
 
 export {
