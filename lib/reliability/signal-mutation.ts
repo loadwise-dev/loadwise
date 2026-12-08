@@ -100,7 +100,7 @@ function solidTarget(receiver: Expression, checker: CheckerAdapter): ReactiveTar
   const callee = getterCallee(receiver);
   const binding =
     callee && ts.isIdentifier(callee) ? solidSignalBinding(declarationOf(callee, checker), checker) : undefined;
-  if (binding?.index !== 0 || !keepsDefaultEquality(binding.call, 'equals')) return;
+  if (binding?.index !== 0 || !keepsDefaultEquality(binding.call, 'equals', checker)) return;
   return {
     ruleId: 'solid-signal-mutated-in-place',
     base: receiver,
@@ -114,7 +114,12 @@ function angularTarget(receiver: Expression, checker: CheckerAdapter): ReactiveT
   const call = angularSignalCall(receiver, checker);
   const callee = getterCallee(receiver);
   const declaration = callee && declarationOf(callee, checker);
-  if (!call || !declaration || angularFactory(call, checker) !== 'signal' || !keepsDefaultEquality(call, 'equal'))
+  if (
+    !call ||
+    !declaration ||
+    angularFactory(call, checker) !== 'signal' ||
+    !keepsDefaultEquality(call, 'equal', checker)
+  )
     return;
   return { ruleId: 'angular-signal-mutated-in-place', base: receiver, declaration, initial: call.arguments[0] };
 }
@@ -391,7 +396,7 @@ function updaterTarget(call: CallExpression, checker: CheckerAdapter): ReactiveT
   const callee = ts.skipOuterExpressions(call.expression);
   const setter = ts.isIdentifier(callee) ? solidSignalBinding(declarationOf(callee, checker), checker) : undefined;
   if (setter) {
-    if (setter.index !== 1 || !keepsDefaultEquality(setter.call, 'equals')) return;
+    if (setter.index !== 1 || !keepsDefaultEquality(setter.call, 'equals', checker)) return;
     return {
       ruleId: 'solid-signal-mutated-in-place',
       base: callee,
@@ -403,7 +408,7 @@ function updaterTarget(call: CallExpression, checker: CheckerAdapter): ReactiveT
   const declaration = declarationNamed(callee.expression, checker);
   const signalCall = initializerCall(declaration);
   if (!declaration || !signalCall || angularFactory(signalCall, checker) !== 'signal') return;
-  if (!keepsDefaultEquality(signalCall, 'equal')) return;
+  if (!keepsDefaultEquality(signalCall, 'equal', checker)) return;
   return { ruleId: 'angular-signal-mutated-in-place', base: callee.expression, declaration };
 }
 

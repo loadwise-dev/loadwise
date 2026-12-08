@@ -123,6 +123,20 @@ test('signal rules treat name-only options as default equality', () => {
   assert.deepEqual(ruleIds(angular, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
 });
 
+test('only Angular keeps default signal equality when the equality option is undefined', () => {
+  const angular = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([], { equal: undefined });
+    add(item: string) { this.items().push(item); }
+  }`;
+  assert.deepEqual(ruleIds(angular, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
+  const solid = `${solidImport}export function Cart() {
+    const [items] = createSignal<string[]>([], { equals: undefined });
+    const add = (item: string) => { items().push(item); };
+    return { add };
+  }`;
+  assert.deepEqual(ruleIds(solid, 'cart.tsx'), []);
+});
+
 test('signal effect rules read named effect callbacks', () => {
   const source = `${solidImport}const [count, setCount] = createSignal(0);
     function bump() { setCount(count() + 1); }
@@ -439,6 +453,20 @@ test('solid-effect-writes-read-signal ignores reads in untracked or deferred cal
     createEffect(() => { queueMicrotask(() => count()); setCount((value) => value + 1); });
     createEffect(() => { untrack(() => count()); setCount((value) => value + 1); });`;
   assert.deepEqual(ruleIds(source), []);
+});
+
+test('Solid tracks async updater reads only before their first await', () => {
+  const source = `${solidImport}const [count, setCount] = createSignal(Promise.resolve(0));
+    createEffect(() => setCount(async () => {
+      await Promise.resolve();
+      return (await count()) + 1;
+    }));
+    createEffect(() => setCount(async () => {
+      const previous = count();
+      await Promise.resolve();
+      return (await previous) + 1;
+    }));`;
+  assert.deepEqual(ruleIds(source), [loop]);
 });
 
 test('Solid effect rules recognize memo options and quoted or numeric initial-value keys', () => {

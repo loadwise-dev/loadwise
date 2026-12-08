@@ -15,7 +15,7 @@ The value of a writable `signal()` from `@angular/core` is changed in place thro
 Not reported:
 
 - Nested access through a computed getter that can return a copy of the stored value.
-- A signal created with options that set `equal`, spread or pass a variable; options that only set `debugName` keep the default check and are reported.
+- A signal created with custom equality, spread options or an options variable. Options that set only `debugName` or explicitly set `equal: undefined` keep the default comparator.
 - A later `.update(...)` or `.set(...)` on the same signal in the same function can notify readers. An updater that returns its parameter unchanged, a setter given the signal's own value, and a write skipped by a preceding `return` or `throw` do not count as notifications.
 - Changes to a replacement value returned by an updater, such as an updater that assigns a new array to its parameter and then appends to it.
 - A change in a constructor, `ngOnChanges` or `ngOnInit`, including an updater called there before change detection reads the signal for that pass. Updater calls or body statements made unreachable by a preceding `return` or `throw` also stay quiet.
