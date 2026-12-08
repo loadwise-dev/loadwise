@@ -29,7 +29,8 @@ const files = {
       findOne(filter: object): Query<HydratedDocument<T> | null>;
       discriminator(name: string, schema: object): Model<T>;
     }
-    export declare function model<T>(name: string, schema: object): Model<T>;`,
+    export declare function model<T>(name: string, schema: object): Model<T>;
+    export declare function plugin(handler: () => void): void;`,
 };
 
 const sequelizeHeader = `import { Model, DataTypes } from 'sequelize';
@@ -151,10 +152,7 @@ test('keeps the sign of a Sequelize decrement in the increment rewrite', () => {
   await user.save();
 }`,
   );
-  assert.match(
-    finding.message,
-    /\x60User\.increment\(.*?, \{ where: \{ \[Op\.and\]: \[\{ \[User\.primaryKeyAttribute\]: id \}, changedValuePredicate\] \} \}\)\x60/,
-  );
+  assert.match(finding.message, /\x60User\.increment\(.*?, \{ where: \{ \[User\.primaryKeyAttribute\]: id \} \}\)\x60/);
   assert.match(finding.message, /logins: -1(?:[ ,}])/);
   assert.match(finding.message, /lose concurrent updates/);
 });
@@ -286,7 +284,7 @@ test('prints actual values, keys, and amounts and keeps mixed changes in one dat
   assert.match(finding.message, /name: inputName/);
   assert.match(finding.message, /logins: -\(amount\)/);
   assert.match(finding.message, /primaryKeyAttribute\]: id/);
-  assert.match(finding.message, /one database update.*changedValuePredicate/);
+  assert.match(finding.message, /one database update.*Apply adjustments independently of the assignment comparison/);
   assert.doesNotMatch(finding.message, /User\.(?:update|increment)\(/);
   const [mongoose] = reported(
     mongooseHeader +
@@ -1044,6 +1042,18 @@ test('preserves bound global Sequelize hook registration', () => {
     'declare const kind: string;\nconst install = database.addHook.bind(database); install(kind, () => undefined);\n' +
     sequelizeWrite('user.name = inputName;');
   assert.deepEqual(reported(code), []);
+  assert.deepEqual(
+    reported(code.replace('const install = database.addHook.bind(database); install', "database['addHook']")),
+    [],
+  );
+});
+
+test('preserves custom methods from runtime prototype changes', () => {
+  const write = sequelizeWrite('user.name = inputName;');
+  for (const global of ['Object', 'Reflect']) {
+    const setup = global + '.setPrototypeOf(User.prototype, { save() {} });';
+    assert.deepEqual(reported(sequelizeHeader + setup + write), []);
+  }
 });
 
 test('keeps reflective Sequelize defaults and changed spread fields out of advice', () => {
