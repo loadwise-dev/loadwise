@@ -100,3 +100,104 @@ export async function other(id: string, local: import('mongodb').Collection) {
 }`);
   assert.deepEqual(found, []);
 });
+
+test('explains how uncast exclusions change the comparison', () => {
+  const found = reported(`export async function load(id: string, ids: string[]) {
+  await users.findOne({ _id: new ObjectId(id) });
+  await users.findOne({ _id: { $ne: id }, active: true });
+  await users.find({ _id: { $nin: ids }, active: true }).toArray();
+}`);
+  assert.equal(found.length, 2);
+  assert.match(found[0].message, /\$ne.*does not exclude/);
+  assert.match(found[1].message, /\$nin.*do not exclude/);
+});
+
+test('finds an _id comparison in nested logical filters but not in document fields', () => {
+  const found = reported(`export async function load(id: string) {
+  await users.findOne({ $and: [{ _id: new ObjectId(id) }] });
+  await users.findOne({ $and: [{ $or: [{ _id: id }] }] });
+  await users.aggregate([{ $match: { $nor: [{ _id: id }] } }]).toArray();
+  await users.findOne({ $or: [{ profile: { _id: id } }, { _id: new ObjectId(id) }] });
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [6, 7],
+  );
+});
+
+test('distinguishes readonly strings from readonly ObjectIds and mixed lists', () => {
+  const found =
+    reported(`export async function load(id: string, ids: readonly string[], cast: ReadonlyArray<ObjectId>, mixed: readonly (string | ObjectId)[]) {
+  await users.findOne({ _id: new ObjectId(id) });
+  await users.findOne({ _id: { $in: ids } });
+  await users.findOne({ _id: { $nin: ids } });
+  await users.findOne({ _id: { $in: cast } });
+  await users.findOne({ _id: { $nin: mixed } });
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [6, 7],
+  );
+});
+
+test('recognizes ObjectId schema aliases and ignores a foreign type with the same name', () => {
+  const found = reported(`import type { ObjectId as MongoId } from 'mongodb';
+type AccountId = MongoId;
+namespace External { export type ObjectId = string }
+export async function load(id: string) {
+  await db.collection<{ _id: AccountId }>('accounts').findOne({ _id: id });
+  await db.collection<{ _id: External.ObjectId }>('settings').findOne({ _id: id });
+  await db.collection<{ _id: MongoId | string }>('mixed').findOne({ _id: id });
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [8],
+  );
+});
+
+test('shares ObjectId evidence through constant aliases of collections and database handles', () => {
+  const found = reported(`declare function getCollection(): import('mongodb').Collection;
+const fallback = getCollection();
+const firstAlias = fallback;
+const secondAlias = firstAlias;
+const database = db;
+const databaseAlias = database;
+export async function load(id: string) {
+  await fallback.findOne({ _id: new ObjectId(id) });
+  await secondAlias.findOne({ _id: id });
+  await databaseAlias.collection('users').findOne({ _id: new ObjectId(id) });
+  await users.findOne({ _id: id });
+}
+export async function switchHandles(id: string) {
+  let current = getCollection();
+  const original = current;
+  current = getCollection();
+  await original.findOne({ _id: new ObjectId(id) });
+  await current.findOne({ _id: id });
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [12, 14],
+  );
+});
+
+test('resolves single-use local filter and pipeline literals while leaving mutable aliases alone', () => {
+  const found = reported(`export async function load(id: string) {
+  await users.findOne({ _id: new ObjectId(id) });
+  const filter = { _id: id };
+  await users.findOne(filter);
+  const pipeline = [{ $match: { _id: id } }];
+  await users.aggregate(pipeline).toArray();
+  const changed = { _id: id };
+  Object.assign(changed, { _id: new ObjectId(id) });
+  await users.findOne(changed);
+  const escaped = [{ $match: { _id: id } }];
+  const alias = escaped;
+  alias[0] = { $match: { _id: new ObjectId(id) } };
+  await users.aggregate(escaped).toArray();
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [6, 8],
+  );
+});
