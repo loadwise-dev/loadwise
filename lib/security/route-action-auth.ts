@@ -138,18 +138,29 @@ function chainMentionsLocals(expression: Expression): boolean {
   return ts.isIdentifier(current) && current.text === 'locals';
 }
 
-// `locals.user`, `event.locals.session`, `locals.pb.authStore`, or `{ locals: { user } }`.
+// The pattern destructures `locals`: `{ locals: { user } }` in parameters, or `const { user } = locals`
+// / `= event.locals`.
+function destructuresLocals(holder: Node): boolean {
+  if (ts.isBindingElement(holder)) return (holder.propertyName ?? holder.name).getText() === 'locals';
+  return (
+    ts.isVariableDeclaration(holder) && holder.initializer !== undefined && chainMentionsLocals(holder.initializer)
+  );
+}
+
+// `locals.user`, `locals['user']`, `event.locals.session`, `locals.pb.authStore`, or a destructured
+// `user` from `locals`.
 function isLocalsAuthRead(node: Node): boolean {
   if (ts.isPropertyAccessExpression(node)) {
     return LOCALS_AUTH_NAME.test(node.name.text) && chainMentionsLocals(node.expression);
   }
+  if (ts.isElementAccessExpression(node)) {
+    const key = node.argumentExpression;
+    return ts.isStringLiteralLike(key) && LOCALS_AUTH_NAME.test(key.text) && chainMentionsLocals(node.expression);
+  }
   if (!ts.isBindingElement(node) || !ts.isObjectBindingPattern(node.parent)) return false;
-  const holder = node.parent.parent;
-  const holderName = ts.isBindingElement(holder) ? (holder.propertyName ?? holder.name) : undefined;
   const ownName = node.propertyName ?? node.name;
   return (
-    holderName !== undefined &&
-    holderName.getText() === 'locals' &&
+    destructuresLocals(node.parent.parent) &&
     !ts.isObjectBindingPattern(ownName) &&
     !ts.isArrayBindingPattern(ownName) &&
     LOCALS_AUTH_NAME.test(ownName.getText())

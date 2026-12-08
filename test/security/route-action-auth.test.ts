@@ -132,6 +132,14 @@ test('server-action-missing-auth: allows SvelteKit form actions that read the se
     .replace('ARGS', 'locals: { user }')
     .replace('CHECK', "if (!user) error(401, 'Unauthorized');");
   assert.deepEqual(scanRoute(svelteKitPage, destructured), []);
+  const fromLocals = svelteKitActions
+    .replace('ARGS', 'locals')
+    .replace('CHECK', "const { user } = locals; if (!user) error(401, 'Unauthorized');");
+  assert.deepEqual(scanRoute(svelteKitPage, fromLocals), []);
+  const elementAccess = svelteKitActions
+    .replace('ARGS', 'locals')
+    .replace('CHECK', "if (!locals['session']) error(401, 'Unauthorized');");
+  assert.deepEqual(scanRoute(svelteKitPage, elementAccess), []);
 });
 
 test('server-action-missing-auth: reports SvelteKit actions that reference a top-level handler', () => {
@@ -198,6 +206,15 @@ test('graphql-batching-unbounded: allows Mercurius batching with a limit, or wit
     [],
   );
   assert.deepEqual(scanMercurius(withOptions('allowBatchedQueries: true, validationRules: rules')), []);
+  assert.deepEqual(
+    scanMercurius(
+      [
+        "import limit from 'graphql-depth-limit';",
+        withOptions('allowBatchedQueries: true, validationRules: [limit(5)]'),
+      ].join(' '),
+    ),
+    [],
+  );
   assert.deepEqual(scanMercurius(withOptions('allowBatchedQueries: false')), []);
   // Another plugin with the same option name is not Mercurius.
   assert.deepEqual(scanMercurius('app.register(otherPlugin, { allowBatchedQueries: true });'), []);

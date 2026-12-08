@@ -51,6 +51,15 @@ test('reports memory storage on the production side of an environment check', ()
   assert.deepEqual(check(developmentOnly), []);
 });
 
+test('allows memory storage behind a compound development guard', () => {
+  const compound = [
+    "import { createMemorySessionStorage } from '@remix-run/node';",
+    'export let storage;',
+    "if (isDev && process.env.NODE_ENV === 'development') storage = createMemorySessionStorage();",
+  ].join(' ');
+  assert.deepEqual(check(compound), []);
+});
+
 test('reports memory storage called through a namespace import', () => {
   const namespace = [
     "import * as remix from '@remix-run/node';",

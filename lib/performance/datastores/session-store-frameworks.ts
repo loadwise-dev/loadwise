@@ -26,6 +26,19 @@ function importedCallee(call: CallExpression, context: PerformanceRuleContext) {
   return namespace?.exported === '*' ? { module: namespace.module, exported: callee.name.text } : undefined;
 }
 
+// `a && b` holds only when both hold, so one side that says which environment it is decides, unless
+// the sides disagree. `a || b` says something only when both sides say the same.
+function logicalMeansNonProduction(
+  left: boolean | undefined,
+  right: boolean | undefined,
+  conjunction: boolean,
+): boolean | undefined {
+  if (!conjunction) return left === right ? left : undefined;
+  if (left === undefined) return right;
+  if (right === undefined) return left;
+  return left === right ? left : undefined;
+}
+
 // True when the condition holding means a non-production process, false when it means production,
 // undefined when it says neither.
 function meansNonProduction(condition: Expression): boolean | undefined {
@@ -41,6 +54,13 @@ function meansNonProduction(condition: Expression): boolean | undefined {
   }
   if (!ts.isBinaryExpression(expression)) return;
   const operator = expression.operatorToken.kind;
+  if (operator === ts.SyntaxKind.AmpersandAmpersandToken || operator === ts.SyntaxKind.BarBarToken) {
+    return logicalMeansNonProduction(
+      meansNonProduction(expression.left),
+      meansNonProduction(expression.right),
+      operator === ts.SyntaxKind.AmpersandAmpersandToken,
+    );
+  }
   const equality = operator === ts.SyntaxKind.EqualsEqualsEqualsToken || operator === ts.SyntaxKind.EqualsEqualsToken;
   const inequality =
     operator === ts.SyntaxKind.ExclamationEqualsEqualsToken || operator === ts.SyntaxKind.ExclamationEqualsToken;
