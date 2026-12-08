@@ -309,6 +309,8 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # mask_fn() = 0 OR active = true'); // contextual
   await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # :mask = 0 OR active = true'); // contextual
   await db('invoice').where('organization_id', requireOrg()).whereRaw('active = true XOR :archived'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('active = true XOR .5'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('(active = true XOR .5)');
   await db('invoice').where('organization_id', requireOrg()).whereRaw('flag$ # 1 = 0 OR active = true'); // contextual
   await db('invoice').where('organization_id', requireOrg()).whereRaw('flagé # 1 = 0 OR active = true'); // contextual
   await db('invoice').where('organization_id', requireOrg()).whereRaw('archived = xor(flagged)');
