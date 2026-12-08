@@ -5,6 +5,8 @@ import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isEditorScan } from '../system/environment.js';
 
+// A task's own check must not trigger another editor scan. Its coverage still matches a terminal check.
+const skipEditorRefreshVariable = 'LOADWISE_SKIP_EDITOR_REFRESH';
 const refreshWaitMilliseconds = 1000;
 const refreshPollMilliseconds = 25;
 
@@ -79,7 +81,7 @@ async function refreshListeningEditor(root: string, checkStartedAt?: number): Pr
 }
 
 function notifyEditor(input: string) {
-  if (isEditorScan()) return;
+  if (isEditorScan() || process.env[skipEditorRefreshVariable] === '1') return;
   try {
     const canonical = fs.realpathSync.native(input);
     const root = fs.statSync(canonical).isDirectory() ? canonical : path.dirname(canonical);
@@ -94,4 +96,4 @@ function notifyEditor(input: string) {
   }
 }
 
-export { signalDirectory, isPrivateDirectory, refreshListeningEditor, notifyEditor };
+export { signalDirectory, isPrivateDirectory, refreshListeningEditor, notifyEditor, skipEditorRefreshVariable };

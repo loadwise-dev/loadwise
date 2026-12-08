@@ -10,6 +10,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { watchCheckInputs } from '../../lib/shared/check-watch-inputs.js';
 import { stopWatchWorker, verifyClosedWatchWorker } from '../../lib/shared/check-watch-process.js';
+import { refreshListeningEditor, skipEditorRefreshVariable } from '../../lib/shared/agent/notify-editor.js';
 import { watchCheck } from '../../lib/shared/check-watch.js';
 import { tempDirectory, tempProject } from './temp-project.js';
 import { editorProblemPattern, editorScanEnd, editorScanStart, formatEditor } from '../../lib/shared/formats/editor.js';
@@ -67,6 +68,7 @@ test('first incomplete editor scan releases task readiness without publishing a 
   const existing = new Set(process.rawListeners('SIGTERM'));
   try {
     const stopped = watchCheck({ args: [], directory: root, format: 'editor', dependencyFiles: [] });
+    assert.equal(launch.mock.calls[0]?.arguments[2]?.env?.[skipEditorRefreshVariable], '1');
     const close = process.rawListeners('SIGTERM').find((listener) => !existing.has(listener));
     assert.ok(close);
     try {
@@ -88,8 +90,8 @@ test('first incomplete editor scan releases task readiness without publishing a 
 });
 
 test(
-  'editor watch publishes a matchable finding and an empty snapshot after a saved fix',
-  { timeout: 3 * scanBudgetMs },
+  'editor watch refreshes on request and clears its finding after a saved fix',
+  { timeout: 4 * scanBudgetMs },
   async (context) => {
     const sourceFile = 'photo gallery.html';
     const cleanups: (() => void)[] = [];
@@ -123,6 +125,10 @@ test(
     assert.equal(finding[1], '1');
     assert.equal(finding[3], 'warning');
     assert.match(finding[4], /alt/);
+    assert.equal(await line(), editorScanEnd);
+    assert.equal(await refreshListeningEditor(root), true);
+    assert.equal(await line(), editorScanStart);
+    assert.match(await line(), /img-missing-alt/);
     assert.equal(await line(), editorScanEnd);
     fs.writeFileSync(path.join(root, sourceFile), '<img src="photo.png" alt="Gallery">');
     assert.equal(await line(), editorScanStart);

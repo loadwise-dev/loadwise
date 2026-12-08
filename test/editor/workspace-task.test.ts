@@ -15,7 +15,7 @@ import { tempDirectory, tempProject } from '../shared/temp-project.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 
-test('interactive editor hints offer one command and stop once the task is configured', async (context) => {
+test('interactive editor hints guide setup and starting an inactive task', async (context) => {
   const directory = tempDirectory(context, 'loadwise-editor-hint-');
   const code = { TERM_PROGRAM: 'vscode' };
   const hint = (env: NodeJS.ProcessEnv) => editorSetupHint(directory, env);
@@ -24,7 +24,7 @@ test('interactive editor hints offer one command and stop once the task is confi
   assert.match((await hint({ TERMINAL_EMULATOR: 'JetBrains-JediTerm' })) ?? '', /--editor jetbrains$/);
   assert.match((await hint({})) ?? '', /editor setup --help$/);
   setupWorkspaceTask(directory);
-  assert.equal(await hint(code), undefined);
+  assert.match((await hint(code)) ?? '', /automatic tasks.*Loadwise: watch/);
 });
 
 test('extension-free setup uses the running CLI when there is no workspace installation', (context) => {
@@ -84,7 +84,10 @@ test('a valid ancestor task gives scoped guidance while a task with only the lab
   assert.match((await editorSetupHint(nested, env)) ?? '', /editor setup/);
   fs.writeFileSync(file, '{}');
   setupWorkspaceTask(directory);
-  assert.match((await editorSetupHint(nested, env)) ?? '', /folder open in your editor/);
+  assert.match(
+    (await editorSetupHint(nested, env)) ?? '',
+    /workspace open in your editor.*Loadwise: watch.*separate folder/,
+  );
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   config.tasks[0].problemMatcher.pattern.file = 100;
   fs.writeFileSync(file, JSON.stringify(config));

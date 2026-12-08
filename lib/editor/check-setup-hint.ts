@@ -22,9 +22,10 @@ export async function editorSetupHint(
   if (active.some(Boolean)) return;
   if (editor && isProduct(editor)) {
     const configured = ancestors.find(hasWorkspaceTask);
-    if (configured === directory) return;
+    if (configured === directory)
+      return 'To show Loadwise findings in Problems, trust this workspace and allow automatic tasks, or start Loadwise: watch from Terminal → Run Task.';
     if (configured)
-      return 'A parent folder has Loadwise diagnostics configured. To set up a separate workspace, run npx loadwise editor setup --no-extension from the folder open in your editor.';
+      return 'A parent folder has Loadwise diagnostics configured. In the workspace open in your editor, allow automatic tasks or run Loadwise: watch. If you opened a separate folder, run npx loadwise editor setup --no-extension there.';
     return 'Show findings in Problems with no extension: npx loadwise editor setup --no-extension';
   }
   if (editor === 'nvim' || editor === 'helix' || editor === 'emacs')

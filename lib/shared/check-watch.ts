@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
+import { listenForEditorRefresh } from '../performance/cli/editor-signal.js';
+import { skipEditorRefreshVariable } from './agent/notify-editor.js';
 import { watchCheckInputs } from './check-watch-inputs.js';
 import { stopWatchWorker, verifyClosedWatchWorker } from './check-watch-process.js';
 import { cliEntryPath } from './package-root.js';
@@ -50,6 +52,7 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
       closing = true;
       if (dirty || worker) exitCode = 2;
       if (debounce) clearTimeout(debounce);
+      refreshListener?.close();
       inputs.close();
       if (!worker) return finish();
       stopScan(worker);
@@ -86,7 +89,11 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
         detached: process.platform !== 'win32',
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'inherit'],
-        env: { ...process.env, LOADWISE_AGENT: '0' },
+        env: {
+          ...process.env,
+          LOADWISE_AGENT: '0',
+          ...(format === 'editor' ? { [skipEditorRefreshVariable]: '1' } : {}),
+        },
       });
       worker = child;
       child.stdout.setEncoding('utf8').on('data', (text: string) => {
@@ -141,6 +148,7 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
       printWatchError(error.message);
       close();
     });
+    const refreshListener = format === 'editor' ? listenForEditorRefresh(directory, rerun) : undefined;
     // A repeated stop signal should not restore the default exit action while cleanup is still running.
     for (const signal of stopSignals) process.on(signal, close);
     if (process.connected) process.once('disconnect', close);
