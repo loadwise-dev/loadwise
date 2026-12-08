@@ -43,6 +43,7 @@ const postExport = new Set(['POST']);
 const actionExport = new Set(['action']);
 const defaultExportName = new Set(['default']);
 const eventHandlerFactories = new Set(['defineEventHandler', 'eventHandler']);
+const eventHandlerModules = new Set(['h3', 'nitropack', 'nitropack/runtime', '#imports']);
 // AdonisJS calls `handle` when a controller tuple names no method.
 const adonisDefaultAction = 'handle';
 // `export { handler as default }` -> `const handler = defineEventHandler({ handler })` -> `const
@@ -135,8 +136,13 @@ function declarationOf(symbol: SymbolAdapter | undefined, checker: CheckerAdapte
 // Nuxt's `defineEventHandler`, auto-imported or imported under another name.
 function isEventHandlerFactory(callee: Expression, checker: CheckerAdapter): boolean {
   if (!ts.isIdentifier(callee)) return false;
-  const exported = importedFrom(callee, checker)?.exported;
-  return eventHandlerFactories.has(exported ?? callee.text);
+  const binding = importedFrom(callee, checker);
+  if (!binding) return eventHandlerFactories.has(callee.text);
+  return (
+    binding.exported !== undefined &&
+    eventHandlerModules.has(binding.module) &&
+    eventHandlerFactories.has(binding.exported)
+  );
 }
 
 // The function behind an exported route: the declaration itself, `export const POST = async () =>

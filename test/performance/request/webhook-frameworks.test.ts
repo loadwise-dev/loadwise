@@ -452,6 +452,17 @@ export default handle(async () => {
   assert.deepEqual(webhookLines('server/api/webhooks/other.post.ts', files), []);
 });
 
+test('a Nuxt webhook path does not make a factory from another module a route handler', () => {
+  const route = 'server/api/webhooks/stripe.post.ts';
+  const source = `import { defineEventHandler as configure } from '../../../other';
+import { Payment } from '../../../models';
+export default configure(async () => {
+  await Payment.create({});
+});`;
+  const other = 'export function defineEventHandler(configure: () => unknown) { return { configure }; }';
+  assert.deepEqual(webhookLines(route, { [route]: source, 'other.ts': other }), []);
+});
+
 test('Lucid firstOrCreate, updateOrCreate and raw INSERT queries count as webhook inserts', () => {
   const routes = `import router from '@adonisjs/core/services/router';
 import db from '@adonisjs/lucid/services/db';
@@ -469,9 +480,13 @@ router.post('/webhooks/raw', async () => {
 router.post('/webhooks/claimed', async () => {
   await db.rawQuery('INSERT INTO events (event_id) VALUES (?) ON CONFLICT (event_id) DO NOTHING', ['evt']);
 });
+router.post('/webhooks/claimed-but-continues', async () => {
+  await db.rawQuery('INSERT INTO events (event_id) VALUES (?) ON CONFLICT (event_id) DO NOTHING', ['evt']);
+  await Payment.create({ eventId: 'evt' });
+});
 router.post('/webhooks/read', async () => {
   await db.rawQuery('SELECT * FROM payments WHERE event_id = ?', ['evt']);
   await Payment.find('evt');
 });`;
-  assert.deepEqual(webhookLines('start/routes.ts', { 'start/routes.ts': routes }), [6, 9, 12]);
+  assert.deepEqual(webhookLines('start/routes.ts', { 'start/routes.ts': routes }), [6, 9, 12, 19]);
 });
