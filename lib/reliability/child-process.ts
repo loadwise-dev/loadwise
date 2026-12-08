@@ -19,6 +19,8 @@ import type { CheckerAdapter, Finding, ModuleBinding, SymbolAdapter } from '../s
 // exec and execFile report a failed spawn through their callback, so only the callback-free form is a risk.
 const alwaysEmitting = new Set(['spawn', 'fork']);
 const callbackAccepting = new Set(['exec', 'execFile']);
+// cross-spawn's `spawn` returns the ChildProcess of child_process.spawn; its sync variants return results.
+const spawningModules = new Set(['child_process', 'cross-spawn']);
 const listenerMethods = new Set(['on', 'once', 'addListener', 'prependListener', 'prependOnceListener']);
 // Array methods that run their callback before returning.
 const synchronousIterators = new Set([
@@ -112,7 +114,7 @@ function requireBindingEvidence(
   const declaration = declarations?.length === 1 ? declarations[0] : undefined;
   const binding = declaration && requiredDeclaration(declaration, checker);
   const evidence =
-    declaration && binding?.module === 'child_process'
+    declaration && binding && spawningModules.has(binding.module)
       ? {
           binding,
           firstWrite: firstBindingWrite(expression.getSourceFile(), symbol, checker),
@@ -197,10 +199,30 @@ function memberWriteOwner(
   }
 }
 
-function spawnedMember(call: CallExpression, checker: CheckerAdapter, bindings: RequireBindings): string | undefined {
+// The module member a call runs, as `module:member`, so a replaced member of one module leaves the other alone.
+function replacementKey(module: string, member: string): string {
+  return `${module}:${member}`;
+}
+
+// The member a call spawns with and the replacement that would stand in for it.
+function spawnedMember(
+  call: CallExpression,
+  checker: CheckerAdapter,
+  bindings: RequireBindings,
+): { member: string; replacement: string } | undefined {
   const origin = moduleExport(call.expression, checker, bindings, isTopLevelCall(call) ? call.pos : undefined);
-  if (origin?.module !== 'child_process' || origin.exported === undefined) return;
-  const member = origin.exported;
+  if (!origin?.exported) return;
+  // cross-spawn 7 is itself `spawn` (a default import or the required module) and also has `.spawn`.
+  if (origin.module === 'cross-spawn')
+    return origin.exported === '*' || origin.exported === 'spawn'
+      ? { member: 'spawn', replacement: replacementKey(origin.module, origin.exported) }
+      : undefined;
+  if (origin.module !== 'child_process') return;
+  const member = childProcessMember(call, origin.exported);
+  return member === undefined ? undefined : { member, replacement: replacementKey(origin.module, member) };
+}
+
+function childProcessMember(call: CallExpression, member: string): string | undefined {
   if (alwaysEmitting.has(member)) return member;
   // The first argument is the command or file, never the callback; a later identifier or member (`handlers.done`) may be the callback.
   const hasCallback = call.arguments.some((argument, index) => {
@@ -501,15 +523,17 @@ function mayReadReplacement(read: Node, firstWrite: number): boolean {
 }
 
 function checkChildProcesses(sourceFile: SourceFile, file: string, checker: CheckerAdapter): Finding[] {
-  if (!sourceFile.text.includes('child_process') || isIgnoredSource(sourceFile, file)) return [];
+  const text = sourceFile.text;
+  if ((!text.includes('child_process') && !text.includes('cross-spawn')) || isIgnoredSource(sourceFile, file))
+    return [];
   const requireBindings: RequireBindings = new Map();
   // Only direct top-level statements establish order. Other writes can affect any call.
   const firstMemberWrite = new Map<string, number>();
-  const calls: { call: CallExpression; member: string }[] = [];
+  const calls: { call: CallExpression; member: string; replacement: string }[] = [];
   walkNodes(sourceFile, (node: Node) => {
     if (ts.isCallExpression(node)) {
-      const member = spawnedMember(node, checker, requireBindings);
-      if (member) calls.push({ call: node, member });
+      const spawned = spawnedMember(node, checker, requireBindings);
+      if (spawned) calls.push({ call: node, ...spawned });
       return;
     }
     if (!ts.isPropertyAccessExpression(node) && !ts.isElementAccessExpression(node)) return;
@@ -518,19 +542,21 @@ function checkChildProcesses(sourceFile: SourceFile, file: string, checker: Chec
     const position = memberWritePosition(node);
     if (position === undefined) return;
     const owner = memberWriteOwner(node.expression, checker, requireBindings, position);
-    if (owner?.module === 'child_process' && owner.exported === '*') {
-      firstMemberWrite.set(member, Math.min(firstMemberWrite.get(member) ?? position, position));
+    if (owner && spawningModules.has(owner.module) && owner.exported === '*') {
+      const key = replacementKey(owner.module, member);
+      firstMemberWrite.set(key, Math.min(firstMemberWrite.get(key) ?? position, position));
     } else if (position === Number.NEGATIVE_INFINITY) {
       // Different require bindings can share the namespace object before either is rebound.
       const symbol = receiverSymbol(node.expression, checker);
-      if (symbol && requireBindings.get(symbol)?.binding.exported === '*') firstMemberWrite.set(member, position);
+      const binding = symbol && requireBindings.get(symbol)?.binding;
+      if (binding?.exported === '*') firstMemberWrite.set(replacementKey(binding.module, member), position);
     }
   });
   const findings: Finding[] = [];
-  for (const { call, member } of calls) {
+  for (const { call, member, replacement } of calls) {
     const callee = unwrapExpression(call.expression);
     const read = ts.isIdentifier(callee) ? aliasMemberRead(callee, checker) : call;
-    const firstWrite = firstMemberWrite.get(member);
+    const firstWrite = firstMemberWrite.get(replacement);
     if (read && firstWrite !== undefined && mayReadReplacement(read, firstWrite)) continue;
     if (!lacksErrorListener(call, checker)) continue;
     findings.push(findingAt(sourceFile, file, call, 'child-process-without-error-listener', failureMessage(member)));
