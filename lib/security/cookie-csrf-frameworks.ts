@@ -35,7 +35,7 @@ const HONO_COOKIE_KEY_INDEX: Record<string, number> = { getCookie: 1, getSignedC
 const KOA_SESSION_PATTERN = /['"](?:koa-session|koa-generic-session)['"]/;
 const NEST_COOKIE_MIDDLEWARE_PATTERN =
   /['"](?:cookie-parser|express-session|cookie-session|@fastify\/cookie|@fastify\/session|@fastify\/secure-session)['"]/;
-const STRICT_SAME_SITE_PATTERN = /sameSite['"]?\s*:\s*['"`]strict['"`]/i;
+const SAME_SITE_KEY_PATTERN = /sameSite/i;
 // A CSRF package, token header or project guard named for it may verify requests anywhere in the app.
 const CSRF_DEFENCE_PATTERN = /csrf|xsrf|csurf/i;
 const MESSAGE =
@@ -52,7 +52,7 @@ const evidenceByProgram = new WeakMap<ProgramAdapter, ProjectEvidence>();
 
 // A `sameSite: 'strict'` property in code, not in a comment or string.
 function setsStrictSameSite(source: SourceFile) {
-  if (!STRICT_SAME_SITE_PATTERN.test(source.text)) return false;
+  if (!SAME_SITE_KEY_PATTERN.test(source.text)) return false;
   let found = false;
   walkNodes(source, (node) => {
     if (!ts.isPropertyAssignment(node) || staticPropertyName(node.name)?.toLowerCase() !== 'samesite') return;

@@ -227,6 +227,10 @@ test('a comment can identify the session module but cannot establish a sameSite 
     reportedLines([...koaApp, route].join('\n'), { 'notes.ts': "// TODO: sameSite: 'strict'\nexport const x = 1;" }),
     [[4, false]],
   );
+  assert.deepEqual(
+    reportedLines([...koaApp, route].join('\n'), { 'config.ts': "export const cookie = { ['sameSite']: 'strict' };" }),
+    [],
+  );
   const required = [
     "const session = require('koa-session'); import Router from '@koa/router'; const router = new Router();",
     route,
