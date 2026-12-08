@@ -202,6 +202,10 @@
       "expect": ["detection-sec-rate-limit/app/api/auth/login/route.ts:9"],
       "clean": ["detection-sec-rate-limit/app/api/auth/signup/route.ts:10"]
     },
+    "child-process-without-error-listener": {
+      "expect": ["detection-rel-resources/processes.ts:10", "detection-rel-resources/processes.ts:5"],
+      "clean": ["detection-rel-resources/processes.ts:14", "detection-rel-resources/processes.ts:19"]
+    },
     "client-env-secret-exposed": {
       "expect": [
         "detection-frontend-client-env/angular/src/environments/environment.ts:4",
@@ -221,8 +225,18 @@
       ]
     },
     "command-injection": {
-      "expect": ["detection-sec-injection/routes.ts:55", "detection-sec-injection/routes.ts:64"],
+      "expect": [
+        "detection-sec-injection/commands.ts:10",
+        "detection-sec-injection/commands.ts:15",
+        "detection-sec-injection/commands.ts:20",
+        "detection-sec-injection/commands.ts:25",
+        "detection-sec-injection/routes.ts:55",
+        "detection-sec-injection/routes.ts:64"
+      ],
       "clean": [
+        "detection-sec-injection/commands.ts:30",
+        "detection-sec-injection/commands.ts:35",
+        "detection-sec-injection/commands.ts:40",
         "detection-sec-injection/routes.ts:59",
         "detection-sec-injection/routes.ts:70",
         "detection-sec-injection/routes.ts:74"

@@ -116,7 +116,7 @@ test('child-process-without-error-listener resolves direct requires, bracket acc
   ]);
   assertQuiet([
     "function require(name: string) { return { spawn(command: string) {} }; }\nrequire('child_process').spawn('ls');",
-    "require('cross-spawn').spawn('ls');",
+    "require('spawn-wrapper').spawn('ls');",
     "import * as cp from 'child_process';\ndeclare const method: 'spawn';\ncp[method]('ls');",
     "import { spawn } from 'child_process';\nlet run = spawn;\nrun('ls');",
   ]);
@@ -444,4 +444,27 @@ test('child-process-without-error-listener runs the constructor of a variable-bo
     ),
   );
   assertQuiet([`const child = spawn('ls');\n${watcher}\nnew Watcher();`].map((source) => spawnImport + source));
+});
+
+test('child-process-without-error-listener covers cross-spawn, whose spawn returns a ChildProcess', () => {
+  assertFlagged([
+    "import spawn from 'cross-spawn';\nspawn('npm', ['install']);",
+    "const spawn = require('cross-spawn');\nconst child = spawn('npm', ['install']);\nchild.on('exit', done);",
+    "import { spawn } from 'cross-spawn';\nspawn('npm', ['install']);",
+    "require('cross-spawn').spawn('ls');",
+  ]);
+  assertQuiet([
+    "import spawn from 'cross-spawn';\nconst child = spawn('npm', ['install']);\nchild.on('error', onError);",
+    "import spawn from 'cross-spawn';\nspawn.sync('npm', ['install']);",
+    "import { spawnSync } from 'cross-spawn';\nspawnSync('npm', ['install']);",
+  ]);
+});
+
+test('child-process-without-error-listener honours a replaced cross-spawn member, per module', () => {
+  assertQuiet(["import spawn from 'cross-spawn';\nspawn.spawn = guardedSpawn;\nspawn.spawn('ls');"]);
+  assertFlagged([
+    "import * as cp from 'child_process';\nimport spawn from 'cross-spawn';\nspawn.spawn = guardedSpawn;\ncp.spawn('ls');",
+    "import * as cp from 'child_process';\nimport spawn from 'cross-spawn';\ncp.spawn = guardedSpawn;\nspawn.spawn('ls');",
+    "import spawn from 'cross-spawn';\nspawn.spawn = guardedSpawn;\nspawn('ls');",
+  ]);
 });
