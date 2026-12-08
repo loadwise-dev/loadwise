@@ -413,7 +413,8 @@ const descriptionByRule = {
     'An ORM, query builder or MongoDB query loads rows that JavaScript then filters by one field.',
   'orm-first-materialization':
     'An ORM, query builder or driver query loads an unbounded result to read only its first row.',
-  'orm-query-in-loop': 'A TypeORM, Sequelize, Mongoose, Knex or Kysely operation runs once per loop iteration.',
+  'orm-query-in-loop':
+    'An ORM, query builder or driver call (TypeORM, Sequelize, Mongoose, Knex, mysql2, MongoDB and more) runs once per loop item.',
   'orm-top-k-materialization':
     'An ORM, query builder or MongoDB query loads all rows that JavaScript then sorts and truncates.',
   'password-hash-pure-js': 'bcryptjs hashes passwords in pure JavaScript on the main thread.',
