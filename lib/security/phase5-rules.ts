@@ -447,6 +447,7 @@ export const checks: Readonly<Record<string, readonly SecurityCheck[]>> = {
     (node, context) => {
       if (!ts.isNewExpression(node)) return;
       checkVmCall(node, context);
+      checkUnsafeEvalLibraryCall(node, context);
       checkPassportJwtSecret(node, context);
       checkGraphqlBatching(node, context);
     },

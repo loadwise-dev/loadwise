@@ -15,7 +15,9 @@ Code that relies on a JavaScript "sandbox" that can be escaped to run code on th
 - Node `vm` (`runInNewContext`, `runInContext`, `runInThisContext`, `new vm.Script`) given dynamic code or an untrusted context object. Fixed string literals stay quiet.
 - `vm2`: every `new NodeVM(...)` or `new VM(...)`. It has known critical sandbox escapes.
 - `safe-eval` and `notevil` (the module function and `notevil.eval`) given anything but fixed text. Both have public escapes.
-- `static-eval` given an AST built from request data. It is meant for build-time code, so other inputs stay quiet.
+- `static-eval` given an AST built from request data. It is meant for build-time code, so other inputs stay quiet. The parser input is followed through `const` locals, `let` locals never assigned again, and destructuring (`const { body } = parse(source)`).
+
+These packages count when imported, required (also `require('notevil')['eval']`) or loaded with `await import(...)`, and when called directly, with `new`, or through `.call` and `.apply` with an array literal. Request data passed as the scope of fixed `safe-eval` or `notevil` code is reported too, as the `vm` branch does for a context object.
 
 `isolated-vm` is not reported: it runs code in a separate V8 isolate and is the recommended fix. notevil's `Function`/`FunctionFactory` exports are not checked yet.
 

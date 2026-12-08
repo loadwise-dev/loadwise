@@ -4,10 +4,13 @@ import { ts } from '../performance/engine/compiler.js';
 import {
   constInitializer,
   importedMember,
+  resolveDynamicImport,
   resolveRequiredModule,
+  staticMemberName,
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
-import type { CallExpression, Expression } from 'typescript';
+import { isReassigned } from './taint/guards.js';
+import type { CallExpression, Expression, Identifier, NewExpression, Node } from 'typescript';
 import type { SecurityRuleContext } from '../shared/types.js';
 
 // Module -> exports that evaluate their first argument. '*' and 'default' are the module function
@@ -21,15 +24,31 @@ const moduleNamePattern = /safe-eval|notevil|static-eval/;
 
 const maxAliasDepth = 4;
 
-// `require('notevil').eval(code)`: the shared resolver reads a `require(...)` receiver only through a variable.
+// `require('notevil').eval(code)`, `require('notevil')['eval']` and `(await import('notevil')).eval`:
+// the shared resolver reads a module receiver only through a variable.
 function requiredMember(callee: Expression, context: SecurityRuleContext) {
-  if (!ts.isPropertyAccessExpression(callee)) return;
-  const owner = resolveRequiredModule(unwrapExpression(callee.expression), context.checker);
-  return owner && { module: owner.module, exported: callee.name.text };
+  if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return;
+  const receiver = unwrapExpression(callee.expression);
+  const owner = resolveRequiredModule(receiver, context.checker) ?? resolveDynamicImport(receiver);
+  const member = staticMemberName(callee);
+  return owner && member !== undefined ? { module: owner.module, exported: member } : undefined;
 }
 
-function evaluatorModule(call: CallExpression, context: SecurityRuleContext): string | undefined {
+// The function an evaluation runs and its arguments: `f(code)`, `new f(code)`, `f.call(self, code)`
+// or `f.apply(self, [code])`.
+function invokedFunction(call: CallExpression | NewExpression) {
   const callee = unwrapExpression(call.expression);
+  const args = call.arguments ?? [];
+  if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(callee)) return { callee, args };
+  const target = unwrapExpression(callee.expression);
+  if (callee.name.text === 'call') return { callee: target, args: args.slice(1) };
+  if (callee.name.text !== 'apply') return { callee, args };
+  const list = args[1] && unwrapExpression(args[1]);
+  if (!list || !ts.isArrayLiteralExpression(list) || list.elements.some(ts.isSpreadElement)) return;
+  return { callee: target, args: list.elements };
+}
+
+function evaluatorModule(callee: Expression, context: SecurityRuleContext): string | undefined {
   const binding =
     importedMember(callee, context.checker) ??
     resolveRequiredModule(callee, context.checker) ??
@@ -40,6 +59,20 @@ function evaluatorModule(call: CallExpression, context: SecurityRuleContext): st
 
 function constValue(expression: Expression, context: SecurityRuleContext): Expression | undefined {
   return ts.isIdentifier(expression) ? constInitializer(expression, context.checker) : undefined;
+}
+
+// The value a local holds: a `const`, a `let` or `var` never assigned again, or the object a
+// destructured name reads from (`const { body } = parse(source)`).
+function localValue(identifier: Identifier, context: SecurityRuleContext): Expression | undefined {
+  const symbol = context.checker.getSymbolAtLocation(identifier);
+  let declaration: Node | undefined = symbol?.valueDeclaration;
+  while (declaration && ts.isBindingElement(declaration) && !declaration.dotDotDotToken)
+    declaration = declaration.parent.parent;
+  if (!symbol || !declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return;
+  const constant = (declaration.parent.flags & ts.NodeFlags.Const) !== 0;
+  const scope = ts.findAncestor(declaration, (node: Node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
+  if (!constant && (!scope || isReassigned(scope, symbol, context.checker))) return;
+  return unwrapExpression(declaration.initializer);
 }
 
 // Literals, no-substitution templates and `+` joins of them, directly or through `const`s.
@@ -56,7 +89,7 @@ function isFixedText(code: Expression, context: SecurityRuleContext, depth = 0):
 }
 
 // static-eval takes `parse(source).body[0].expression`. Taint stops at the parser call, so the
-// parser's input stands for the AST. `const` aliases and member reads are followed on the way.
+// parser's input stands for the AST. Locals, destructuring and member reads are followed on the way.
 function parserInput(ast: Expression, context: SecurityRuleContext): Expression | undefined {
   let current: Expression | undefined = unwrapExpression(ast);
   for (let aliases = 0; current && aliases <= maxAliasDepth;) {
@@ -64,19 +97,20 @@ function parserInput(ast: Expression, context: SecurityRuleContext): Expression 
     if (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current))
       current = unwrapExpression(current.expression);
     else {
-      current = constValue(current, context);
+      current = ts.isIdentifier(current) ? localValue(current, context) : undefined;
       aliases++;
     }
   }
   return undefined;
 }
 
-function checkUnsafeEvalLibraryCall(call: CallExpression, context: SecurityRuleContext): void {
+function checkUnsafeEvalLibraryCall(call: CallExpression | NewExpression, context: SecurityRuleContext): void {
   // Avoid resolving bindings in files that cannot import one of these packages.
   if (!moduleNamePattern.test(context.sourceFile.text)) return;
-  const library = evaluatorModule(call, context);
-  const [codeArgument, scopeArgument] = call.arguments;
-  if (!library || !codeArgument) return;
+  const invoked = invokedFunction(call);
+  const library = invoked && evaluatorModule(invoked.callee, context);
+  const [codeArgument, scopeArgument] = invoked?.args ?? [];
+  if (!library || !codeArgument || ts.isSpreadElement(codeArgument)) return;
   const code = unwrapExpression(codeArgument);
   const source = library === 'static-eval' ? parserInput(codeArgument, context) : undefined;
   const trace =
