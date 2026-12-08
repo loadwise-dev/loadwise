@@ -4,9 +4,7 @@
 // alone do not count, since most rendered in lists are presentational.
 
 const OPENERS: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '}' };
-const LITERAL_ITEM = String.raw`(?:'[^']*'|"[^"]*"|-?\d+(?:\.\d+)?|true|false)`;
-// `['a', 'b']` or `[1, 2, 3]`: rows that never change, so their identity does not matter.
-const LITERAL_ARRAY = new RegExp(String.raw`^\[\s*(?:${LITERAL_ITEM}\s*(?:,\s*${LITERAL_ITEM}\s*)*,?)?\s*\]$`);
+const LITERAL_ITEM = /^(?:'[^']*'|"[^"]*"|-?\d+(?:\.\d+)?|true|false)$/;
 // `{ length: n }`, `Array(n)`, `Array.from({ length: n })` or `5`: a range of positions, whose index is the identity.
 const RANGE = /^(?:\{\s*length\s*:|(?:new\s+)?Array\s*\(|Array\.from\s*\(\s*\{\s*length\s*:|\d+$)/;
 // Form controls keep what the user typed, checked or focused in the DOM node itself.
@@ -15,7 +13,12 @@ const FORM_CONTROLS: ReadonlySet<string> = new Set(['input', 'select', 'textarea
 /** A literal array or a range of positions: lists whose rows keep their identity whatever the key. */
 function isFixedList(expression: string): boolean {
   const list = expression.trim();
-  return LITERAL_ARRAY.test(list) || RANGE.test(list);
+  if (!list.startsWith('[') || !list.endsWith(']')) return RANGE.test(list);
+  // Split once so spacing between elements is never reconsidered by the literal matcher.
+  const items = splitTopLevel(list.slice(1, -1));
+  if (!items) return false;
+  if (items.at(-1) === '') items.pop();
+  return items.every((item) => LITERAL_ITEM.test(item));
 }
 
 /** `_` or `_row`: a loop variable named as unused, so the row has no item identity to key by but its position. */

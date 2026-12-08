@@ -4,6 +4,7 @@ import ts from 'typescript';
 import { createRuleContext, withProgram } from '../helpers.js';
 import { checkFrontendFile } from '../../../lib/performance/frontend/frontend-perf.js';
 import { isPerfMarkupFile } from '../../../lib/accessibility/frontend-detect.js';
+import { isFixedList } from '../../../lib/performance/frontend/list-identity.js';
 import { scanPerfMarkup } from '../../../lib/performance/frontend/perf-markup.js';
 import type { Node } from 'typescript';
 import type { ProgramAdapter } from '../../../lib/shared/types.js';
@@ -290,6 +291,13 @@ test('angular-track-by-index associates nested stateful controls with the contai
   const found = angularFindings(template);
   assert.equal(found.length, 1);
   assert.match(found[0], /@for \(group of groups; track \$index\).*and 1 more/);
+});
+
+test('fixed literal lists handle spacing, embedded commas and trailing commas', () => {
+  for (const list of ['[]', '[   ]', `["first, second", 'third', -1.25, true, false, ]`, '5'])
+    assert.equal(isFixedList(list), true, list);
+  for (const list of ['[,]', '[1,,]', '[true, enabled]', '[...items]', '[[1], [2]]', '[item.title]'])
+    assert.equal(isFixedList(list), false, list);
 });
 
 test('fixed boolean arrays have stable positional rows', () => {
