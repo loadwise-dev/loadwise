@@ -7,21 +7,22 @@ import { pathToFileURL } from 'node:url';
 import * as ts from 'typescript';
 import { hasWorkspaceTask, setupWorkspaceTask } from '../../lib/editor/workspace-task.js';
 import { editorSetupHint } from '../../lib/editor/check-setup-hint.js';
+import { listenForEditorRefresh } from '../../lib/performance/cli/editor-signal.js';
 import { signalDirectory } from '../../lib/shared/agent/notify-editor.js';
 import { tempDirectory, tempProject } from '../shared/temp-project.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 
-test('interactive editor hints offer one command and stop once the task is configured', (context) => {
+test('interactive editor hints offer one command and stop once the task is configured', async (context) => {
   const directory = tempDirectory(context, 'loadwise-editor-hint-');
   const code = { TERM_PROGRAM: 'vscode' };
   const hint = (env: NodeJS.ProcessEnv) => editorSetupHint(directory, env, directory);
-  assert.match(hint(code) ?? '', /editor setup --no-extension$/);
-  assert.match(hint({ NVIM: 'running' }) ?? '', /--no-extension --editor nvim$/);
-  assert.match(hint({ TERMINAL_EMULATOR: 'JetBrains-JediTerm' }) ?? '', /--editor jetbrains$/);
-  assert.match(hint({}) ?? '', /editor setup --help$/);
+  assert.match((await hint(code)) ?? '', /editor setup --no-extension$/);
+  assert.match((await hint({ NVIM: 'running' })) ?? '', /--no-extension --editor nvim$/);
+  assert.match((await hint({ TERMINAL_EMULATOR: 'JetBrains-JediTerm' })) ?? '', /--editor jetbrains$/);
+  assert.match((await hint({})) ?? '', /editor setup --help$/);
   setupWorkspaceTask(directory);
-  assert.equal(hint(code), undefined);
+  assert.equal(await hint(code), undefined);
 });
 
 test('extension-free setup uses the running CLI when there is no workspace installation', (context) => {
@@ -60,24 +61,25 @@ test('configured task uses a portable relative path to a hoisted CLI', (context)
   assert.match(result.stdout, /hoisted CLI/);
 });
 
-test('a valid ancestor task covers nested terminals while a task with only the label does not', (context) => {
+test('a valid ancestor task covers nested terminals while a task with only the label does not', async (context) => {
   const directory = tempProject(context, {
     '.vscode/tasks.json': '{"version":"2.0.0","tasks":[{"label":"Loadwise: watch","command":"echo"}]}',
+    'src/.git/config': '',
     'src/components/photo.html': '<img src="photo.png">',
   });
   const nested = path.join(directory, 'src', 'components');
   const file = path.join(directory, '.vscode', 'tasks.json');
   const env = { TERM_PROGRAM: 'vscode' };
   assert.equal(hasWorkspaceTask(directory), false);
-  assert.match(editorSetupHint(nested, env, nested) ?? '', /editor setup/);
+  assert.match((await editorSetupHint(nested, env, nested)) ?? '', /editor setup/);
   fs.writeFileSync(file, '{}');
   setupWorkspaceTask(directory);
-  assert.equal(editorSetupHint(nested, env, directory), undefined);
-  assert.match(editorSetupHint(nested, env, nested) ?? '', /if this folder is open on its own/i);
+  assert.equal(await editorSetupHint(nested, env, directory), undefined);
+  assert.match((await editorSetupHint(nested, env, nested)) ?? '', /if this folder is open on its own/i);
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   config.tasks[0].problemMatcher.pattern.file = 100;
   fs.writeFileSync(file, JSON.stringify(config));
-  assert.match(editorSetupHint(nested, env, nested) ?? '', /editor setup/);
+  assert.match((await editorSetupHint(nested, env, nested)) ?? '', /editor setup/);
 });
 
 test('a hoisted CLI outside the repository uses a machine-specific path', (context) => {
@@ -94,31 +96,39 @@ test('a hoisted CLI outside the repository uses a machine-specific path', (conte
   );
 });
 
-test('an empty private signal directory does not hide setup help', (context) => {
+test('an empty private signal directory does not hide setup help', async (context) => {
   const directory = tempDirectory(context, 'loadwise-editor-empty-signal-');
   const signal = signalDirectory(directory);
   fs.mkdirSync(signal, { mode: 0o700 });
   context.after(() => fs.rmdirSync(signal));
-  assert.match(editorSetupHint(directory, { TERM_PROGRAM: 'vscode' }, directory) ?? '', /editor setup/);
+  assert.match((await editorSetupHint(directory, { TERM_PROGRAM: 'vscode' }, directory)) ?? '', /editor setup/);
 });
 
-test('editor hints distinguish live workspace listeners from stale registrations', (context) => {
+test('editor hints distinguish live workspace listeners from stale registrations', async (context) => {
   const directory = tempProject(context, { 'src/nested/fixture.html': '<img src="photo.png">' });
   const nested = path.join(directory, 'src', 'nested');
   const signal = signalDirectory(directory);
   fs.mkdirSync(signal, { mode: 0o700 });
   const registration = path.join(signal, 'watch-' + 'a'.repeat(32));
-  fs.writeFileSync(registration, '2147483647\n');
-  context.after(() => {
-    fs.unlinkSync(registration);
-    fs.rmdirSync(signal);
-  });
-  const env = { TERM_PROGRAM: 'vscode' };
-  assert.match(editorSetupHint(directory, env, directory) ?? '', /editor setup/);
   fs.writeFileSync(registration, process.pid + '\n');
-  assert.equal(editorSetupHint(directory, env, directory), undefined);
-  assert.equal(editorSetupHint(nested, env, directory), undefined);
-  assert.match(editorSetupHint(nested, env, nested) ?? '', /if this folder is open on its own/i);
+  context.after(() => fs.rmdirSync(signal));
+  const env = { TERM_PROGRAM: 'vscode' };
+  assert.match((await editorSetupHint(directory, env, directory)) ?? '', /editor setup/);
+  assert.equal(fs.existsSync(registration), false);
+  let refreshCount = 0;
+  const listener = listenForEditorRefresh(directory, () => refreshCount++);
+  try {
+    // The on-disk protocol still supports older editor servers with empty registrations.
+    const live = fs.readdirSync(signal);
+    assert.equal(live.length, 1);
+    assert.equal(fs.readFileSync(path.join(signal, live[0]), 'utf8'), '');
+    assert.equal(await editorSetupHint(directory, env, directory), undefined);
+    assert.equal(await editorSetupHint(nested, env, directory), undefined);
+    assert.match((await editorSetupHint(nested, env, nested)) ?? '', /if this folder is open on its own/i);
+    assert.equal(refreshCount, 3);
+  } finally {
+    listener.close();
+  }
 });
 
 test('an interactive CLI check prints setup guidance before a workspace task is configured', (context) => {

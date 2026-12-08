@@ -2,11 +2,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isEditorScan } from '../system/environment.js';
-import { errorCode } from '../system/error-code.js';
 
-const maximumRegistrationBytes = 24;
-const maximumProcessId = 0x7fffffff;
+const refreshWaitMilliseconds = 400;
+const refreshPollMilliseconds = 25;
 
 // Both standalone CLIs refresh the editor by deleting a registered signal file.
 function signalDirectory(root: string) {
@@ -31,46 +31,34 @@ function registeredSignals(directory: string): string[] {
     );
 }
 
-function listenerPid(file: string): number | undefined {
-  try {
-    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-    if (!stat?.isFile() || stat.size > maximumRegistrationBytes) return;
-    const content = fs.readFileSync(file, 'utf8').trim();
-    if (!/^[1-9]\d{0,9}$/.test(content)) return;
-    const pid = Number(content);
-    if (pid <= maximumProcessId) return pid;
-  } catch {
-    // A refresh or editor shutdown can remove the registration between stat and read.
-  }
-}
-
-function isLiveRegistration(file: string): boolean {
-  const pid = listenerPid(file);
-  if (pid === undefined) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return errorCode(error) === 'EPERM';
-  }
-}
-
-function isEditorListening(root: string): boolean {
-  try {
-    return registeredSignals(signalDirectory(root)).some(isLiveRegistration);
-  } catch {
-    return false;
-  }
-}
-
-function requestRefresh(root: string) {
+function requestRefresh(root: string): string[] {
+  const requested: string[] = [];
   for (const registration of registeredSignals(signalDirectory(root))) {
     try {
       fs.unlinkSync(registration);
+      requested.push(registration);
     } catch {
       // A second CLI or the closing editor may already have removed the registration.
     }
   }
+  return requested;
+}
+
+async function refreshListeningEditor(root: string): Promise<boolean> {
+  try {
+    const requested = requestRefresh(root);
+    if (!requested.length) return false;
+    // A live watch re-arms the exact signal it consumed. An orphaned file cannot acknowledge it,
+    // and this also works with older editor integrations that use an empty registration file.
+    const deadline = performance.now() + refreshWaitMilliseconds;
+    do {
+      if (requested.some((file) => fs.lstatSync(file, { throwIfNoEntry: false })?.isFile())) return true;
+      await delay(refreshPollMilliseconds);
+    } while (performance.now() < deadline);
+  } catch {
+    // A missing editor or unavailable signal directory must not affect command results.
+  }
+  return false;
 }
 
 function notifyEditor(input: string) {
@@ -89,4 +77,4 @@ function notifyEditor(input: string) {
   }
 }
 
-export { signalDirectory, isPrivateDirectory, isEditorListening, notifyEditor };
+export { signalDirectory, isPrivateDirectory, refreshListeningEditor, notifyEditor };

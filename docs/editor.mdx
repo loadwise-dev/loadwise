@@ -36,6 +36,8 @@ npx loadwise editor setup --no-extension
 
 The **Loadwise: watch** task uses Node.js on your PATH and a workspace-installed Loadwise, including hoisted dependencies. Commit `.vscode/tasks.json` to share the task when Loadwise is installed within the checkout. An installation outside the checkout, including a global installation or an `npx` cache, uses a machine-specific path. It opens **Problems** in a trusted workspace when automatic tasks are allowed, with no package download. You can also start it from **Terminal → Run Task**. Saving refreshes the results and clears fixed findings. Scan errors and filenames the built-in matcher cannot link appear in the task terminal. [VS Code tasks](https://code.visualstudio.com/docs/debugtest/tasks)
 
+Save any open edits to `.vscode/tasks.json` before running setup. If setup detects a change during installation, it asks you to run it again.
+
 Other editors that implement VS Code's task system can use the same file. The task provides diagnostics and source navigation. Use the language-server setup for Loadwise hovers and Quick Fix actions.
 
 For Neovim 0.11+, Helix, or Emacs 29+, add `--editor nvim`, `--editor helix`, or `--editor emacs` to configure the built-in LSP client and follow the printed activation instructions. For another configurable LSP client, `--editor stdio --no-extension` prints its command and arguments. The terminal watch works independently of editor integration.

@@ -51,7 +51,7 @@ test('first incomplete editor scan releases task readiness without publishing a 
   const output: string[] = [];
   const write = process.stdout.write;
   context.mock.method(process.stdout, 'write', (chunk: unknown, ...args: unknown[]) => {
-    if (typeof chunk !== 'string' || !chunk.startsWith('Loadwise'))
+    if (typeof chunk !== 'string' || !/^loadwise(?:[ |])/i.test(chunk))
       return Reflect.apply(write, process.stdout, [chunk, ...args]);
     output.push(chunk);
     return true;
@@ -64,6 +64,7 @@ test('first incomplete editor scan releases task readiness without publishing a 
     const close = process.rawListeners('SIGTERM').find((listener) => !existing.has(listener));
     assert.ok(close);
     try {
+      worker.stdout.write('loadwise | warning | 2 | 3 | test-rule | incomplete finding | fixture.html\n');
       worker.emit('close', 2, null);
       await new Promise<void>((resolve) => setImmediate(resolve));
       const lines = output.flatMap((snapshot) => snapshot.trimEnd().split('\n'));

@@ -528,7 +528,7 @@ async function runCheck(
       !isEditorScan()
     ) {
       const { editorSetupHint } = await import('../editor/check-setup-hint.js');
-      const hint = editorSetupHint(directory);
+      const hint = await editorSetupHint(directory);
       if (hint) console.error(hint);
     }
   } else {

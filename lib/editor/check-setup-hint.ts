@@ -1,30 +1,33 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import { isEditorListening } from '../shared/agent/notify-editor.js';
+import { refreshListeningEditor } from '../shared/agent/notify-editor.js';
 import { editorFromTerminal, isProduct } from './editor-launcher.js';
 import { hasWorkspaceTask } from './workspace-task.js';
 
-function configuredDirectory(directory: string): string | undefined {
+async function configuredDirectory(directory: string): Promise<string | undefined> {
   for (let folder = directory; ; folder = path.dirname(folder)) {
-    if (hasWorkspaceTask(folder) || isEditorListening(folder)) return folder;
-    if (folder === path.dirname(folder) || fs.existsSync(path.join(folder, '.git'))) return;
+    if (hasWorkspaceTask(folder) || (await refreshListeningEditor(folder))) return folder;
+    if (folder === path.dirname(folder)) return;
   }
 }
 
-export function editorSetupHint(
+export async function editorSetupHint(
   directory: string,
   env: NodeJS.ProcessEnv = process.env,
   terminalDirectory = process.cwd(),
-): string | undefined {
-  if (isEditorListening(directory) || (directory !== terminalDirectory && isEditorListening(terminalDirectory))) return;
+): Promise<string | undefined> {
   const editor = editorFromTerminal(env);
   if (editor && isProduct(editor)) {
-    const configured = configuredDirectory(directory);
+    const configured = await configuredDirectory(directory);
     if (configured === directory || configured === terminalDirectory) return;
     if (configured)
       return 'A parent folder has Loadwise diagnostics. If this folder is open on its own, run npx loadwise editor setup --no-extension';
     return 'Show findings in Problems with no extension: npx loadwise editor setup --no-extension';
   }
+  if (
+    (await refreshListeningEditor(directory)) ||
+    (directory !== terminalDirectory && (await refreshListeningEditor(terminalDirectory)))
+  )
+    return;
   if (editor === 'nvim' || editor === 'helix' || editor === 'emacs')
     return `Enable Loadwise diagnostics with your built-in language client: npx loadwise editor setup --no-extension --editor ${editor}`;
   if (editor) return `Set up diagnostics for this editor: npx loadwise editor setup --editor ${editor}`;
