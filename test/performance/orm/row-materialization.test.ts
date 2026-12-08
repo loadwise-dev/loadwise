@@ -212,6 +212,8 @@ test('MongoDB driver and better-sqlite3 reads', () => {
       const queryPlan = sqlite.prepare('explain query plan select * from users').all()[0];
       const instructions = sqlite.prepare('explain select * from users').all()[0];
       const outerLimit = sqlite.prepare('select * from users where team in (select id from teams) limit 1').all()[0];
+      const scalarAggregate = sqlite.prepare('select count(*) from users where id = ?').all(1)[0];
+      const groupedAggregate = sqlite.prepare('select count(*) from users group by status').all()[0]; // first
       const [first] = unbounded.all('a'); // first
       const [one] = limitedStatement.all('a');
       const [unseen] = statement.all();
