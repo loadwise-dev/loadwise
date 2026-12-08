@@ -103,6 +103,12 @@ function createdWithOption(receiver: Expression, option: string, checker: Checke
   if (depth > maxCreationDepth) return true;
   const logger = unwrapExpression(receiver);
   if (ts.isCallExpression(logger)) return callMaySet(logger, option, checker, depth);
+  // Either branch may be the logger in use.
+  if (ts.isConditionalExpression(logger))
+    return (
+      createdWithOption(logger.whenTrue, option, checker, depth + 1) ||
+      createdWithOption(logger.whenFalse, option, checker, depth + 1)
+    );
   const name = ts.isIdentifier(logger) ? logger : ts.isPropertyAccessExpression(logger) ? logger.name : undefined;
   const declaration = name && checker.getSymbolAtLocation(name)?.valueDeclaration;
   if (
@@ -113,7 +119,7 @@ function createdWithOption(receiver: Expression, option: string, checker: Checke
     return false;
   if (ts.isVariableDeclaration(declaration) && !(declaration.parent.flags & ts.NodeFlags.Const)) return true;
   const created = unwrapExpression(declaration.initializer);
-  if (ts.isIdentifier(created) || ts.isPropertyAccessExpression(created))
+  if (ts.isIdentifier(created) || ts.isPropertyAccessExpression(created) || ts.isConditionalExpression(created))
     return createdWithOption(created, option, checker, depth + 1);
   return ts.isCallExpression(created) && callMaySet(created, option, checker, depth);
 }
