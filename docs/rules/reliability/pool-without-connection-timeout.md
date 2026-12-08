@@ -17,7 +17,9 @@ Two libraries build that pool from their own options and are checked too:
 - TypeORM `new DataSource({ type: 'postgres', ... })` without `connectTimeoutMS` or `extra.connectionTimeoutMillis`;
 - Drizzle `drizzle(url)` or `drizzle({ connection })` from `drizzle-orm/node-postgres` whose connection sets no `connectionTimeoutMillis`. `drizzle(pool)` and `drizzle({ client })` reuse a pool that is checked where it is built.
 
-Other drivers are not checked because their defaults already time out: Prisma `pool_timeout`, Sequelize `acquire`, Knex, Objection and MikroORM `acquireConnectionTimeout`, mysql2 `connectTimeout`, postgres.js `connect_timeout`, MongoDB and Mongoose `serverSelectionTimeoutMS`, ioredis and node-redis. Kysely receives a pg `Pool` that the caller constructs, which is checked there. Options held in a variable or spread may set the timeout, so they are not reported.
+Other drivers are not checked because their defaults already time out: Prisma `pool_timeout`, Sequelize `acquire`, Knex, Objection and MikroORM `acquireConnectionTimeout`, postgres.js `connect_timeout`, MongoDB and Mongoose `serverSelectionTimeoutMS`, ioredis and node-redis. Kysely receives a pg `Pool` that the caller constructs, which is checked there. Options held in a variable or spread may set the timeout, so they are not reported.
+
+MySQL2 uses `connectTimeout` for connection setup. An exhausted MySQL2 pool can wait indefinitely under its default queue settings. This rule covers the PostgreSQL options above. [MySQL2 timeout reference](https://sidorares.github.io/node-mysql2/docs/documentation/timeouts)
 
 ## How to review or fix
 
