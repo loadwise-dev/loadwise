@@ -536,3 +536,62 @@ class Root {}`,
   };
   assert.deepEqual(webhookLines('main.ts', files), [12]);
 });
+
+test('Nest uses the last flattened registration for a repeated module', () => {
+  const files = {
+    'node_modules/@nestjs/core/index.d.ts':
+      'export declare class RouterModule { static register(routes: unknown[]): unknown; }',
+    'billing.ts': `import { Controller, Module, Post } from '@nestjs/common';
+import { Payment } from './models';
+@Controller('billing')
+class Billing {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+}
+@Module({ controllers: [Billing] })
+export class BillingModule {}`,
+  };
+  const root = (paths: string) => `import { Module } from '@nestjs/common';
+import { RouterModule } from '@nestjs/core';
+import { BillingModule } from './billing';
+@Module({ imports: [RouterModule.register([${paths}])] })
+class Root {}`;
+
+  const overwritten = root(
+    "{ path: 'webhooks', children: [{ path: 'events', module: BillingModule }] }, { path: 'orders', module: BillingModule }",
+  );
+  const effective = root("{ path: 'orders', module: BillingModule }, { path: 'webhooks', module: BillingModule }");
+  assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': overwritten }), []);
+  assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': effective }), [4]);
+  const unresolved = root(
+    "{ path: 'webhooks', module: BillingModule }, { path: dynamic, module: BillingModule }",
+  ).replace('@Module', 'declare const dynamic: string;\n@Module');
+  assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': unresolved }), []);
+});
+
+test('Express mounted webhooks leave a property callback quiet after an earlier reassignment', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'main.ts': `import express, { Router } from 'express';
+import { Payment } from './models';
+const app = express();
+const router = Router();
+const actions = { async receive() { await Payment.create({}); } };
+actions.receive = async () => {};
+router.post('/stripe', actions.receive);
+app.use('/webhooks', router);`,
+  };
+  assert.deepEqual(webhookLines('main.ts', files), []);
+  const earlierArgument = files['main.ts']
+    .replace('actions.receive = async () => {};\n', '')
+    .replace(
+      "router.post('/stripe', actions.receive)",
+      "router.post('/stripe', (actions.receive = async () => {}), actions.receive)",
+    );
+  assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': earlierArgument }), []);
+});

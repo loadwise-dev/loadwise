@@ -12,6 +12,7 @@ import type {
   Node,
   ObjectLiteralExpression,
   SourceFile,
+  Statement,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
@@ -199,10 +200,8 @@ function nestModuleMetadata(node: Node, checker: CheckerAdapter): ObjectLiteralE
   return metadata && ts.isObjectLiteralExpression(metadata) ? metadata : undefined;
 }
 
-function nestModuleControllers(module: Expression, checker: CheckerAdapter): ClassDeclaration[] {
-  const declaration = initializerOf(module, checker);
-  if (!declaration || !ts.isClassDeclaration(declaration)) return [];
-  for (const modifier of declaration.modifiers ?? []) {
+function nestModuleControllers(module: ClassDeclaration, checker: CheckerAdapter): ClassDeclaration[] {
+  for (const modifier of module.modifiers ?? []) {
     if (!ts.isDecorator(modifier)) continue;
     const metadata = nestModuleMetadata(modifier.expression, checker);
     const property = metadata && literalProperty(metadata, 'controllers');
@@ -235,36 +234,51 @@ function isNestRouterModule(expression: Expression, checker: CheckerAdapter): bo
   return binding?.module === nestCore && binding.exported === 'RouterModule';
 }
 
-// Follow literal routes from RouterModule.register inside effective Nest @Module imports.
-// Controller declarations stay reachable from the reporting file's imports.
+// Nest assigns module-path metadata in flattened declaration order. Later entries for the
+// same class replace earlier paths, including a later path that cannot be resolved statically.
+function nestModulePrefixes(routes: ArrayLiteralExpression, checker: CheckerAdapter) {
+  const pending: { route: Expression; prefix: string | undefined }[] = routes.elements
+    .toReversed()
+    .map((route) => ({ route, prefix: '' }));
+  const prefixes = new Map<ClassDeclaration, string | undefined>();
+  for (let entry = pending.pop(); entry; entry = pending.pop()) {
+    const { route, prefix } = entry;
+    if (!ts.isObjectLiteralExpression(route)) return;
+    if (
+      ['path', 'module', 'children'].some(
+        (key) => effectiveProperty(route, key, { guardSpreadGetters: true }) === 'unknown',
+      )
+    )
+      return;
+    const pathNode = literalProperty(route, 'path');
+    const constant = pathNode && ts.isIdentifier(pathNode) ? initializerOf(pathNode, checker) : undefined;
+    const path = stringValue(constant ?? pathNode);
+    const combined = prefix !== undefined && path !== undefined ? joinPaths(prefix, path) : undefined;
+    const target = literalProperty(route, 'module');
+    const module = target && initializerOf(target, checker);
+    if (module && ts.isClassDeclaration(module) && (prefix !== '' || path !== '')) prefixes.set(module, combined);
+    const children = literalProperty(route, 'children');
+    if (!children) continue;
+    if (!ts.isArrayLiteralExpression(children)) return;
+    for (const child of children.elements.toReversed()) pending.push({ route: child, prefix: combined });
+  }
+  return prefixes;
+}
+
+// Only consider registrations in effective Nest @Module imports.
 function nestMountedControllers(call: CallExpression, checker: CheckerAdapter): MountedController[] {
   const register = memberCall(call);
   if (!register || register.callee.name.text !== 'register') return [];
   if (!isNestRouterModule(register.callee.expression, checker) || !isNestRouterImport(call, checker)) return [];
   const routes = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
   if (!routes || !ts.isArrayLiteralExpression(routes)) return [];
-  const pending: Array<{ routes: ArrayLiteralExpression; prefix: string }> = [{ routes, prefix: '' }];
-  const controllers: MountedController[] = [];
-  for (let index = 0; index < pending.length; index++) {
-    const { routes, prefix } = pending[index];
-    for (const element of routes.elements) {
-      if (!ts.isObjectLiteralExpression(element)) continue;
-      const pathNode = literalProperty(element, 'path');
-      const constant = pathNode && ts.isIdentifier(pathNode) ? initializerOf(pathNode, checker) : undefined;
-      const path = stringValue(constant ?? pathNode);
-      if (path === undefined) continue;
-      const fullPath = joinPaths(prefix, path);
-      const module = literalProperty(element, 'module');
-      if (module && webhookSegment.test(fullPath)) {
-        controllers.push(
-          ...nestModuleControllers(module, checker).map((controller) => ({ controller, prefix: fullPath })),
-        );
-      }
-      const children = literalProperty(element, 'children');
-      if (children && ts.isArrayLiteralExpression(children)) pending.push({ routes: children, prefix: fullPath });
-    }
-  }
-  return controllers;
+  const prefixes = nestModulePrefixes(routes, checker);
+  if (!prefixes) return [];
+  return [...prefixes].flatMap(([module, prefix]) =>
+    prefix && webhookSegment.test(prefix)
+      ? nestModuleControllers(module, checker).map((controller) => ({ controller, prefix }))
+      : [],
+  );
 }
 
 interface WebhookRegistration {
@@ -291,6 +305,51 @@ function directWebhook(call: CallExpression, checker: CheckerAdapter): WebhookRe
   return handler && { handler, route };
 }
 
+// A property declaration is not necessarily the function passed to the route. Resolve it only
+// from a local object literal whose binding has not been used between setup and registration.
+function unchangedExpressCallback(
+  access: Expression,
+  call: CallExpression,
+  checker: CheckerAdapter,
+): FunctionWithBody | undefined {
+  if (!ts.isPropertyAccessExpression(access)) return;
+  const receiver = ts.skipOuterExpressions(access.expression);
+  if (!ts.isIdentifier(receiver)) return;
+  const object = constInitializer(receiver, checker);
+  if (!object || !ts.isObjectLiteralExpression(object)) return;
+  const symbol = checker.getSymbolAtLocation(receiver);
+  const binding = symbol?.valueDeclaration;
+  if (!binding || !ts.isVariableDeclaration(binding)) return;
+  if (!ts.isVariableDeclarationList(binding.parent) || binding.parent.declarations.length !== 1) return;
+  const source = call.getSourceFile();
+  const declarationStatement = binding.parent.parent;
+  if (declarationStatement.parent !== source || !ts.isVariableStatement(declarationStatement)) return;
+  const registration = ts.findAncestor(
+    call,
+    (node): node is Statement => node.parent === source && ts.isStatement(node),
+  );
+  if (!registration) return;
+  const start = source.statements.indexOf(declarationStatement);
+  const finish = source.statements.indexOf(registration);
+  if (start < 0 || finish <= start) return;
+  const selection = access.getStart(source);
+  const references = (node: Node): true | undefined => {
+    if (
+      ts.isIdentifier(node) &&
+      node.text === receiver.text &&
+      node.getStart(source) < selection &&
+      checker.getSymbolAtLocation(node) === symbol
+    )
+      return true;
+    return ts.forEachChild(node, references);
+  };
+  if (source.statements.slice(start + 1, finish + 1).some(references)) return;
+  const property = effectiveProperty(object, access.name.text, { guardSpreadGetters: true });
+  if (!property || property === 'unknown') return;
+  const handler = ts.isPropertyAssignment(property) ? ts.skipOuterExpressions(property.initializer) : property;
+  return isFunctionWithBody(handler) ? handler : undefined;
+}
+
 function expressCallbacks(call: CallExpression, checker: CheckerAdapter): FunctionWithBody[] {
   const callbacks: FunctionWithBody[] = [];
   for (const value of literalItems(call.arguments.slice(1))) {
@@ -298,16 +357,18 @@ function expressCallbacks(call: CallExpression, checker: CheckerAdapter): Functi
       callbacks.push(value);
       continue;
     }
-    if (!ts.isIdentifier(value) && !ts.isPropertyAccessExpression(value)) continue;
+    if (ts.isPropertyAccessExpression(value)) {
+      const handler = unchangedExpressCallback(value, call, checker);
+      if (handler) callbacks.push(handler);
+      continue;
+    }
+    if (!ts.isIdentifier(value)) continue;
     const handler = referenceDeclaration(value, checker);
     if (isFunctionWithBody(handler)) {
       callbacks.push(handler);
       continue;
     }
-    const initializer =
-      handler && ts.isPropertyAssignment(handler)
-        ? ts.skipOuterExpressions(handler.initializer)
-        : initializerOf(value, checker);
+    const initializer = initializerOf(value, checker);
     if (isFunctionWithBody(initializer)) callbacks.push(initializer);
   }
   return callbacks;
