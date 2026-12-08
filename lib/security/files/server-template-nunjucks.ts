@@ -1,5 +1,11 @@
 // Nunjucks tag and comment lexing shared by raw-output checks and benchmark marker discovery.
-import { type RawOutput, type TemplateComment, unquotedIndexOf, withoutStrings } from './server-template-text.js';
+import {
+  type IncompleteTemplate,
+  type RawOutput,
+  type TemplateComment,
+  unquotedIndexOf,
+  withoutStrings,
+} from './server-template-text.js';
 
 const nunjucksTagStart = /\{[{%#]/g;
 const nunjucksLiteralBlock = /^-?\s*(raw|verbatim)\s*-?$/;
@@ -19,7 +25,7 @@ function nunjucksStatementEnd(text: string, bodyStart: number): number {
 // One forward pass over `{{ }}` output, `{% %}` statements and `{# #}` comments, as Nunjucks' lexer reads
 // them: a tag-shaped string inside a statement or comment is not output, and `}}` in a quoted string does
 // not end a tag.
-function readNunjucks(text: string, onComment?: TemplateComment): RawOutput[] {
+function readNunjucks(text: string, onComment?: TemplateComment, onIncomplete?: IncompleteTemplate): RawOutput[] {
   const outputs: RawOutput[] = [];
   nunjucksTagStart.lastIndex = 0;
   for (let open = nunjucksTagStart.exec(text); open; open = nunjucksTagStart.exec(text)) {
@@ -27,14 +33,20 @@ function readNunjucks(text: string, onComment?: TemplateComment): RawOutput[] {
     if (open[0] !== '{{') {
       const comment = open[0] === '{#';
       const end = comment ? text.indexOf('#}', bodyStart) : nunjucksStatementEnd(text, bodyStart);
-      if (end < 0) break;
+      if (end < 0) {
+        onIncomplete?.(open.index);
+        break;
+      }
       const resume = comment ? end + 2 : end;
       if (comment) onComment?.(open.index, resume);
       nunjucksTagStart.lastIndex = resume;
       continue;
     }
     const close = unquotedIndexOf(text, '}}', bodyStart);
-    if (close < 0) break;
+    if (close < 0) {
+      onIncomplete?.(open.index);
+      break;
+    }
     nunjucksTagStart.lastIndex = close + 2;
     const body = text.slice(bodyStart, close).replace(/^-/, '').replace(/-$/, '');
     const safeFilter = /\|\s*safe\b/.exec(withoutStrings(body));
