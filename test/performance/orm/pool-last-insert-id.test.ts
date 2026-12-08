@@ -179,3 +179,68 @@ writer.execute('INSERT INTO orders (name) VALUES (?)', ['draft'], () => {
   assert.equal(reported(source.replace('CONST', 'const')).length, 1);
   assert.deepEqual(reported(source.replace('CONST', 'let')), []);
 });
+
+test('follows invoked callbacks and IIFEs within the pool INSERT callback', () => {
+  const source = [
+    "import { createPool as callbackPool } from 'mysql2';",
+    "const writer = callbackPool('mysql://localhost/app');",
+    "writer.query('INSERT INTO orders VALUES (?)', () => {",
+    "  writer.query('SELECT 1', () => {",
+    "    writer.query('SELECT LAST_INSERT_ID() AS callbackId', done);",
+    '  });',
+    "  (() => writer.query('SELECT LAST_INSERT_ID() AS immediateId', done))();",
+    "  (() => writer.query('SELECT LAST_INSERT_ID() AS uncalledId', done));",
+    "  register(() => writer.query('SELECT LAST_INSERT_ID() AS unknownId', done));",
+    "  (function* () { writer.query('SELECT LAST_INSERT_ID() AS generatorId', done); })();",
+    '});',
+  ].join('\n');
+  const lines = (header + source).split('\n');
+  const findings = reported(source);
+  assert.deepEqual(
+    findings.map((finding) => finding.line),
+    ['callbackId', 'immediateId'].map((alias) => lines.findIndex((line) => line.includes(alias)) + 1),
+  );
+});
+
+test('recognizes the callback overload of a callable query property', () => {
+  const mysql2 = [
+    'type QueryCallback = (error: unknown, result: unknown) => void;',
+    'interface Query {',
+    '  (sql: string, callback: QueryCallback): void;',
+    '  (sql: string, values: unknown, callback: QueryCallback): void;',
+    '}',
+    'export interface Pool { query: Query; getConnection(): void }',
+    'export function createPool(uri: string): Pool;',
+  ].join('\n');
+  const source = [
+    "import { createPool } from 'mysql2';",
+    "const writer = createPool('mysql://localhost/app');",
+    "writer.query('INSERT INTO orders VALUES (?)', [{}], () => {",
+    "  writer.query('SELECT LAST_INSERT_ID() AS id', () => {});",
+    '});',
+  ].join('\n');
+  const findings: Finding[] = lint(source, { ...files, 'node_modules/mysql2/index.d.ts': mysql2 });
+  assert.deepEqual(
+    findings.filter((finding) => finding.ruleId === 'mysql-last-insert-id-on-pool').map((finding) => finding.line),
+    [4],
+  );
+});
+
+test('stays quiet on aliases of nested destructured connection parameters', () => {
+  const found = reported(
+    [
+      'export async function run({ nested: [knexHandle], kyselyHandle }: {',
+      '  nested: [ReturnType<typeof knex>]; kyselyHandle: Kysely<object>;',
+      '}) {',
+      '  const pinnedKnex = knexHandle;',
+      "  await pinnedKnex('orders').insert({ name: 'draft' });",
+      "  const id = await pinnedKnex.raw('SELECT LAST_INSERT_ID() AS id');",
+      '  const pinnedKysely = kyselyHandle;',
+      "  await pinnedKysely.insertInto('orders').values({}).execute();",
+      '  const lookup = await sql`SELECT LAST_INSERT_ID() AS id`.execute(pinnedKysely);',
+      '  return [id, lookup];',
+      '}',
+    ].join('\n'),
+  );
+  assert.deepEqual(found, []);
+});

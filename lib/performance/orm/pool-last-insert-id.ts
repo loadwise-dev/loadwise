@@ -4,7 +4,7 @@
 // connections and handles received as parameters can hold one connection, so they are left alone.
 import { ts } from '../engine/compiler.js';
 import { declaredInPackage, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
-import { constInitializer } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, immediateInvocation, outermostExpression } from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression, Node, Statement } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 
@@ -134,7 +134,7 @@ function isParameter(receiver: Expression, checker: CheckerAdapter): boolean {
   while (current && ts.isIdentifier(current) && !seen.has(current)) {
     seen.add(current);
     const declaration = resolvedSymbol(current, checker)?.valueDeclaration;
-    if (declaration && ts.isParameter(declaration)) return true;
+    if (declaration && ts.isParameter(enclosingBinding(declaration))) return true;
     current = constInitializer(current, checker);
   }
   return false;
@@ -145,30 +145,52 @@ function isCallbackType(type: TypeAdapter): boolean {
   return type.getCallSignatures().length > 0;
 }
 
-function isConstBinding(binding: Node): boolean {
-  let declaration = binding;
-  while (ts.isBindingElement(declaration)) declaration = declaration.parent.parent;
-  return ts.isVariableDeclaration(declaration) && Boolean(declaration.parent.flags & ts.NodeFlags.Const);
+function enclosingBinding(binding: Node): Node {
+  while (ts.isBindingElement(binding)) binding = binding.parent.parent;
+  return binding;
 }
 
-// A callback overload binds execution to the INSERT's completion, but using the pool again
-// still doesn't bind the lookup to that INSERT's connection.
+function mysqlCallbackQuery(callback: Node, binding: Node, checker: CheckerAdapter): CallExpression | undefined {
+  const argument = outermostExpression(callback);
+  const query = argument.parent;
+  if (!ts.isCallExpression(query) || query.arguments.at(-1) !== argument) return;
+  const callee = query.expression;
+  if (!ts.isPropertyAccessExpression(callee) || !mysql2Queries.has(callee.name.text)) return;
+  if (resolvedSymbol(callee.expression, checker)?.valueDeclaration !== binding) return;
+  const overload = checker.getResolvedSignature(query)?.declaration;
+  if (
+    !overload ||
+    (!ts.isMethodSignature(overload) && !ts.isMethodDeclaration(overload) && !ts.isCallSignatureDeclaration(overload))
+  )
+    return;
+  const callbackType = overload.parameters[query.arguments.length - 1]?.type;
+  if (callbackType && isCallbackType(checker.getTypeAtLocation(callbackType))) return query;
+}
+
+// Cross only immediately invoked functions or proven callbacks on the same pool. An ordinary
+// nested function or a callback passed to opaque code might never run.
 function insideMysqlInsertCallback(call: CallExpression, receiver: Expression, checker: CheckerAdapter): boolean {
   if (!ts.isIdentifier(receiver)) return false;
-  const callback = ts.findAncestor(call.parent, ts.isFunctionLike);
-  if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return false;
-  let argument: Node = callback;
-  while (ts.isOuterExpression(argument.parent)) argument = argument.parent;
-  const insert = argument.parent;
-  if (!ts.isCallExpression(insert) || insert.arguments.at(-1) !== argument) return false;
-  if (!ts.isPropertyAccessExpression(insert.expression) || !mysql2Insert(insert, receiver.text)) return false;
   const binding = resolvedSymbol(receiver, checker)?.valueDeclaration;
-  if (!binding || !isConstBinding(binding)) return false;
-  if (resolvedSymbol(insert.expression.expression, checker)?.valueDeclaration !== binding) return false;
-  const overload = checker.getResolvedSignature(insert)?.declaration;
-  if (!overload || (!ts.isMethodSignature(overload) && !ts.isMethodDeclaration(overload))) return false;
-  const callbackType = overload.parameters[insert.arguments.length - 1]?.type;
-  return callbackType !== undefined && isCallbackType(checker.getTypeAtLocation(callbackType));
+  if (!binding) return false;
+  const declaration = enclosingBinding(binding);
+  if (!ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const)) return false;
+
+  let ancestor = call.parent;
+  for (;;) {
+    const callback = ts.findAncestor(ancestor, ts.isFunctionLike);
+    if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) || callback.asteriskToken)
+      return false;
+    const invoked = immediateInvocation(callback);
+    if (invoked) {
+      ancestor = invoked.parent;
+      continue;
+    }
+    const query = mysqlCallbackQuery(callback, binding, checker);
+    if (!query) return false;
+    if (mysql2Insert(query, receiver.text)) return true;
+    ancestor = query.parent;
+  }
 }
 
 function check(call: CallExpression, context: PerformanceRuleContext): void {
