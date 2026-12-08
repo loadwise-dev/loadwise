@@ -23,6 +23,12 @@
       "projects": ["detection-rel-resources"]
     },
     {
+      "ruleId": "child-process-without-error-listener",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-resources"]
+    },
+    {
       "ruleId": "file-handle-not-closed",
       "pillar": "rel",
       "highImpact": true,
@@ -54,6 +60,11 @@
       "highImpact": true,
       "projects": ["detection-rel-files"]
     },
-    { "ruleId": "find-then-create-race", "pillar": "rel", "highImpact": true, "projects": ["detection-rel-races"] }
+    { "ruleId": "find-then-create-race", "pillar": "rel", "highImpact": true, "projects": ["detection-rel-races"] },
+    {
+      "ruleId": "retry-without-backoff",
+      "pillar": "rel",
+      "projects": ["detection-backend-queues", "detection-backend-http"]
+    }
   ]
 }

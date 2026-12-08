@@ -35,12 +35,6 @@
       "projects": ["detection-backend-http"]
     },
     {
-      "ruleId": "retry-without-backoff",
-      "pillar": "rel",
-      "highImpact": false,
-      "projects": ["detection-backend-http"]
-    },
-    {
       "ruleId": "node-sync-crypto-in-async",
       "pillar": "perf",
       "highImpact": true,
@@ -68,6 +62,12 @@
       "ruleId": "list-query-overfetch",
       "pillar": "perf",
       "projects": ["detection-backend-sequelize-mongoose", "detection-backend-drizzle", "detection-backend-mikroorm"]
+    },
+    {
+      "ruleId": "queue-add-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-backend-queues"]
     }
   ]
 }

@@ -627,7 +627,8 @@ function axiosRetryFix(call: CallExpression, callee: Identifier, text: string): 
 
 function retryBackoffFix(context: SiteFixInput): FixResult | undefined {
   const { node, sourceFile, text } = context;
-  if (!node || !sourceFile || text === undefined) return;
+  // A queue job's retry options need a backoff option, not a wait in a surrounding catch block.
+  if (!node || !sourceFile || text === undefined || context.finding.queueRetryConfig) return;
   const call = ts.findAncestor(node, ts.isCallExpression);
   if (!call) return;
   const callee = ts.skipOuterExpressions(call.expression);
