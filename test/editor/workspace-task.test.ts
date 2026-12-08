@@ -180,6 +180,23 @@ test('editor hints distinguish live workspace listeners from stale registrations
   }
 });
 
+test('a stale registration at the scan start time does not count as a refresh', async (context) => {
+  const directory = tempDirectory(context, 'loadwise-editor-equal-timestamp-');
+  const signal = signalDirectory(directory);
+  fs.mkdirSync(signal, { mode: 0o700 });
+  const file = path.join(signal, 'watch-' + 'd'.repeat(32));
+  fs.writeFileSync(file, '');
+  const seconds = Math.floor(Date.now() / 1000);
+  fs.utimesSync(file, seconds, seconds);
+  const start = fs.statSync(file).mtimeMs;
+  try {
+    assert.match((await editorSetupHint(directory, { NVIM: 'running' }, start)) ?? '', /--editor nvim/);
+  } finally {
+    fs.rmSync(file, { force: true });
+    fs.rmdirSync(signal);
+  }
+});
+
 test('a task plus an active listener refreshes once when the check has not notified it', async (context) => {
   const directory = tempDirectory(context, 'loadwise-task-with-lsp-');
   setupWorkspaceTask(directory);

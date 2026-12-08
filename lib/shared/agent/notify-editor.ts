@@ -50,7 +50,7 @@ async function refreshListeningEditor(root: string, checkStartedAt?: number): Pr
     const registrations = registeredSignals(directory);
     const rearmedDuringCheck = (file: string) => {
       const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-      return checkStartedAt !== undefined && stat?.isFile() && stat.mtimeMs >= checkStartedAt;
+      return checkStartedAt !== undefined && stat?.isFile() && stat.mtimeMs > checkStartedAt;
     };
     if (checkStartedAt !== undefined && registrations.some(rearmedDuringCheck)) return true;
     let requested = requestRefresh(registrations);
