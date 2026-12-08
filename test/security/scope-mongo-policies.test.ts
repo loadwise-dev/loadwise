@@ -19,6 +19,8 @@ test('Mongoose models must pin the configured path unless query middleware prove
         in(values: unknown[]): Query<R>;
         mod(values: number[]): Query<R>;
         then(callback: (rows: R) => void): Promise<void>;
+        exec(): Promise<R>;
+        getFilter(): Record<string, unknown>;
         populate(path: string): Query<R>;
         lean(): Query<R>;
         limit(count: number): Query<R>;
@@ -60,8 +62,10 @@ ArraySchema.pre(['find', 'findOne'], function () { this.where({ organizationId: 
 const ArrayModel = model('ArrayModel', ArraySchema);
 const IndexedSchema = new Schema({});
 IndexedSchema.index({ organizationId: 1 });
-IndexedSchema.add({ title: String });
+IndexedSchema.add({ title: { type: String } });
 IndexedSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
+function namedScope(this: Query<unknown>) { this.where({ organizationId: requireOrg() }); }
+IndexedSchema.pre('findOne', { query: true }, namedScope);
 const Indexed = model('Indexed', IndexedSchema);
 const CachedSchema = new Schema({});
 CachedSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
@@ -103,6 +107,13 @@ DocumentOnlySchema.pre('updateOne', { query: false, document: true }, function (
 const DocumentOnly = model('DocumentOnly', DocumentOnlySchema);
 DocumentOnly.updateOne({ organizationId: requireOrg() }, { total: 1 });
 Invoice.find({ organizationId: requireOrg() }).lean();
+const HelpersSchema = new Schema({});
+function setFilter(query: Query<unknown>) { query.setQuery({}); }
+HelpersSchema.pre('find', function () { setFilter(this); });
+HelpersSchema.pre('findOne', function () { this.getFilter().organizationId = 'other'; });
+const Helpers = model('Helpers', HelpersSchema);
+Helpers.find({ organizationId: requireOrg() }); // contextual
+Helpers.findOne({ organizationId: requireOrg() }); // contextual
 Invoice.find({ organizationId: requireOrg() }).setQuery({}); // report
 (Invoice.find({ organizationId: requireOrg() })).setQuery({}); // report
 Invoice.find({ organizationId: requireOrg() }).setQuery({ organizationId: requireOrg() });
@@ -111,6 +122,7 @@ Invoice.find({ organizationId: requireOrg() }).where({ total: 1 });
 Invoice.find({ organizationId: requireOrg() }).where('organizationId', requireOrg()).equals('other'); // report
 Invoice.find({ organizationId: requireOrg() }).where('organizationId', requireOrg()).in(['other']); // report
 Invoice.find({ organizationId: { $eq: requireOrg() } }).where('organizationId').in(['other']); // contextual
+Invoice.find({ organizationId: requireOrg() }).where('organizationId').in(['other']); // report
 Invoice.find({ organizationId: requireOrg() }).where('organizationId', requireOrg()).mod([2, 0]); // contextual
 Invoice.find({ organizationId: requireOrg() })['setQuery']({}); // report
 function buildScopedQuery() { return Invoice.find({ organizationId: requireOrg() }); } // contextual
@@ -171,6 +183,7 @@ Account.find({}); // report
 Account.create({ total: 1 }); // report
 Scoped.find({});
 Scoped.find().then(() => undefined);
+Scoped.find().exec().then(() => undefined);
 const readArguments = [{}, {}, options] as const;
 Scoped.find(...readArguments); // report
 model('Scoped').find({}); // report
@@ -195,6 +208,7 @@ Scoped.find().setOptions(options); // report
 ArrayModel.find({});
 ArrayModel.findOne({});
 Indexed.find({});
+Indexed.findOne({});
 Scoped.create({ total: 1 }); // report
 Late.find({}); // report
 Audit.find({}); // report
@@ -207,6 +221,7 @@ External.find({}); // report
     mongooseScopes: {
       Invoice: scope,
       Reconfigured: scope,
+      Helpers: scope,
       DocumentOnly: scope,
       Account: scope,
       Scoped: scope,
@@ -225,8 +240,9 @@ External.find({}); // report
   const opaqueSchemaAdd = source
     .replaceAll(' // report', '')
     .replaceAll(' // contextual', '')
-    .replace('IndexedSchema.add({ title: String });', 'IndexedSchema.add(options);')
-    .replace('Indexed.find({});', 'Indexed.find({}); // report');
+    .replace('IndexedSchema.add({ title: { type: String } });', 'IndexedSchema.add(options);')
+    .replace('Indexed.find({});', 'Indexed.find({}); // report')
+    .replace('Indexed.findOne({});', 'Indexed.findOne({}); // report');
   assertScopeFindings('mongoose-scope-unverified', opaqueSchemaAdd, files, { mongooseScopes: { Indexed: scope } });
   const globalPlugin = `import { model, plugin, Schema } from 'mongoose';
 import { requireOrg } from '@app/auth';
@@ -256,6 +272,10 @@ Global.find({}); // report
     )
     .replace('installPlugin(() => undefined);', 'receiver.plugin(() => undefined);');
   assertScopeFindings('mongoose-scope-unverified', mutableReceiver, files, { mongooseScopes: { Global: scope } });
+  const pluginArgument = globalPlugin
+    .replace('let installPlugin = plugin;', 'function installPlugin(register: any) { register(() => undefined); }')
+    .replace('installPlugin(() => undefined);', 'installPlugin(plugin);');
+  assertScopeFindings('mongoose-scope-unverified', pluginArgument, files, { mongooseScopes: { Global: scope } });
   const requiredPlugin = globalPlugin.replace(
     'let installPlugin = plugin;',
     "const { plugin: installPlugin } = require('mongoose');",

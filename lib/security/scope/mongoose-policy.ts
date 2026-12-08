@@ -30,7 +30,7 @@ import {
   scopedFilter,
 } from './object-filter.js';
 import { mongoEvidence, mongoOperations } from './mongo-operations.js';
-import type { CallExpression, Expression, Node } from 'typescript';
+import type { CallExpression, Expression, FunctionDeclaration, FunctionExpression, Node } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter, ScopePolicy, SecurityRuleContext } from '../../shared/types.js';
 import type { SecurityCheckModule } from '../types/security-check.js';
 
@@ -133,7 +133,7 @@ function pluginAlias(target: Expression, checker: CheckerAdapter, assignments: A
   const declaration = resolvedDeclaration(callee, checker);
   if (!declaration || seen.has(declaration)) return false;
   seen.add(declaration);
-  if (ts.isVariableDeclaration(declaration)) {
+  if (ts.isVariableDeclaration(declaration) || ts.isParameter(declaration)) {
     const values = assignments.get(declaration) ?? [];
     if (declaration.initializer && pluginAlias(declaration.initializer, checker, assignments, seen)) return true;
     return values.some((value) => pluginAlias(value, checker, assignments, seen));
@@ -219,9 +219,14 @@ function addsUnrelatedScalarPaths(call: CallExpression, scope: ScopePolicy, chec
     if (!path || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(path) || path === scope.field || scope.field.startsWith(path + '.'))
       return false;
     if (['__proto__', 'constructor', 'prototype'].includes(path)) return false;
-    return ['String', 'Number', 'Boolean', 'Date'].some((type) =>
-      isUnshadowedGlobal(plain(property.initializer), type, checker),
-    );
+    const definition = plain(property.initializer);
+    const type =
+      ts.isObjectLiteralExpression(definition) && definition.properties.length === 1
+        ? effectiveProperty(definition, 'type')
+        : undefined;
+    const constructor =
+      type && type !== 'unknown' && ts.isPropertyAssignment(type) ? plain(type.initializer) : definition;
+    return ['String', 'Number', 'Boolean', 'Date'].some((type) => isUnshadowedGlobal(constructor, type, checker));
   });
 }
 
@@ -303,8 +308,18 @@ function scopeHookEvidence(
           if (!events) opaque = true;
           if (events?.includes(operation)) {
             const [, optionsOrCallback, specifiedCallback] = candidate.arguments;
+            let explicitOptions = false;
             if (specifiedCallback && optionsOrCallback) {
               const options = plain(optionsOrCallback);
+              explicitOptions =
+                ts.isObjectLiteralExpression(options) &&
+                options.properties.every(
+                  (property) =>
+                    ts.isPropertyAssignment(property) &&
+                    ['query', 'document'].includes(staticPropertyName(property.name) ?? '') &&
+                    (plain(property.initializer).kind === ts.SyntaxKind.TrueKeyword ||
+                      plain(property.initializer).kind === ts.SyntaxKind.FalseKeyword),
+                );
               const query = ts.isObjectLiteralExpression(options) ? effectiveProperty(options, 'query') : undefined;
               if (
                 query &&
@@ -316,7 +331,7 @@ function scopeHookEvidence(
             }
             const callback = specifiedCallback ?? optionsOrCallback;
             if (!direct || ts.isOptionalChain(candidate) || !callback || candidate.arguments.length > 3) opaque = true;
-            else hooks.push({ callback, directProof: !specifiedCallback });
+            else hooks.push({ callback, directProof: !specifiedCallback || explicitOptions });
           }
         } else if (method !== 'index' && !(method === 'add' && addsUnrelatedScalarPaths(candidate, scope, checker))) {
           opaque = true;
@@ -326,45 +341,74 @@ function scopeHookEvidence(
     ts.forEachChild(candidate, visit);
   };
   ts.forEachChild(source, visit);
-  const queryReceiver = (value: Expression | undefined): boolean => {
-    if (!value) return false;
-    const receiver = plain(value);
-    if (receiver.kind === ts.SyntaxKind.ThisKeyword) return true;
-    if (!ts.isIdentifier(receiver)) return false;
-    const initializer = constInitializer(receiver, checker);
-    return initializer?.kind === ts.SyntaxKind.ThisKeyword;
+  const callbackOf = (value: Expression): FunctionExpression | FunctionDeclaration | undefined => {
+    const expression = plain(value);
+    const declaration = ts.isIdentifier(expression) ? resolvedDeclaration(expression, checker) : undefined;
+    if (declaration && ts.isFunctionDeclaration(declaration) && declaration.getSourceFile() === source)
+      return declaration;
+    const callback = ts.isIdentifier(expression) ? constInitializer(expression, checker) : expression;
+    if (callback && ts.isFunctionExpression(callback) && callback.getSourceFile() === source) return callback;
   };
-  const replacesFilter = (node: Node): true | undefined => {
-    if (ts.isFunctionLike(node)) return;
-    if (ts.isCallExpression(node) && queryReceiver(receiverOf(node)) && declaredQueryMethod(node, checker)) {
-      const name = methodName(node);
-      if (name === 'setQuery' && !scopedFilter(node.arguments[0], scope, checker, mongoSyntax(scope.field)))
-        return true;
-      if (name && scopeChange({ name, call: node }, undefined, undefined, scope, checker) === 'unscoped') return true;
-    }
-    return ts.forEachChild(node, replacesFilter);
+  const replacesFilter = (body: Node, incoming: ReadonlySet<Node>, visited: Set<Node>): boolean => {
+    if (visited.has(body)) return false;
+    visited.add(body);
+    const isQuery = (value: Expression | undefined): boolean => {
+      if (!value) return false;
+      const receiver = plain(value);
+      if (receiver.kind === ts.SyntaxKind.ThisKeyword) return true;
+      if (!ts.isIdentifier(receiver)) return false;
+      const declaration = resolvedDeclaration(receiver, checker);
+      if (declaration && incoming.has(declaration)) return true;
+      const initializer = constInitializer(receiver, checker);
+      return initializer?.kind === ts.SyntaxKind.ThisKeyword;
+    };
+    const visit = (node: Node): true | undefined => {
+      if (ts.isFunctionLike(node)) return;
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+        const target = plain(node.left);
+        if (ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target)) {
+          const filter = plain(target.expression);
+          const name = staticMemberName(target);
+          if (
+            (name === undefined || name === scope.field) &&
+            ts.isCallExpression(filter) &&
+            methodName(filter) === 'getFilter' &&
+            isQuery(receiverOf(filter)) &&
+            declaredQueryMethod(filter, checker) &&
+            !trustedValue(node.right, scope, checker)
+          )
+            return true;
+        }
+      }
+      if (ts.isCallExpression(node)) {
+        if (isQuery(receiverOf(node)) && declaredQueryMethod(node, checker)) {
+          const name = methodName(node);
+          if (name === 'setQuery' && !scopedFilter(node.arguments[0], scope, checker, mongoSyntax(scope.field)))
+            return true;
+          if (name && scopeChange({ name, call: node }, undefined, undefined, scope, checker) === 'unscoped')
+            return true;
+        } else if (ts.isIdentifier(node.expression)) {
+          const helper = callbackOf(node.expression);
+          if (helper?.body) {
+            const parameters = new Set<Node>(helper.parameters.filter((_, index) => isQuery(node.arguments[index])));
+            if (parameters.size && replacesFilter(helper.body, parameters, visited)) return true;
+          }
+        }
+      }
+      return ts.forEachChild(node, visit);
+    };
+    const found = !!visit(body);
+    visited.delete(body);
+    return found;
   };
   for (const hook of hooks) {
-    const expression = plain(hook.callback);
-    const declaration = ts.isIdentifier(expression) ? resolvedDeclaration(expression, checker) : undefined;
-    const callback =
-      declaration && ts.isFunctionDeclaration(declaration)
-        ? declaration
-        : ts.isIdentifier(expression)
-          ? constInitializer(expression, checker)
-          : expression;
-    if (
-      callback &&
-      (ts.isFunctionExpression(callback) || ts.isFunctionDeclaration(callback)) &&
-      callback.body &&
-      replacesFilter(callback.body)
-    )
-      return 'replaced';
+    const callback = callbackOf(hook.callback);
+    if (callback?.body && replacesFilter(callback.body, new Set(), new Set())) return 'replaced';
   }
   if (opaque || hooks.length !== 1) return;
   if (!hooks[0].directProof) return;
-  const callback = plain(hooks[0].callback);
-  if (!ts.isFunctionExpression(callback) || callback.asteriskToken || callback.body.statements.length !== 1) return;
+  const callback = callbackOf(hooks[0].callback);
+  if (!callback?.body || callback.asteriskToken || callback.body.statements.length !== 1) return;
   const statement = callback.body.statements[0];
   if (!ts.isExpressionStatement(statement)) return;
   const predicate = plain(statement.expression);
@@ -516,17 +560,24 @@ function scopeChange(
   scope: ScopePolicy,
   checker: CheckerAdapter,
   priorStep?: QueryStep,
+  priorStepIsFirst = false,
 ): 'trusted' | 'unscoped' | 'opaque' | undefined {
   const first = step.call.arguments[0];
   if (!first) return;
   if (activePath === scope.field && pathOperators.has(step.name)) {
     const operand = plain(first);
+    const whereArgs = priorStep?.name === 'where' ? priorStep.call.arguments : undefined;
+    const caller = priorStepIsFirst && whereArgs?.length === 1 && queryFilter && plain(queryFilter);
+    const initial = caller && ts.isObjectLiteralExpression(caller) ? effectiveProperty(caller, scope.field) : undefined;
+    const previousValue =
+      whereArgs?.[1] ??
+      (initial && initial !== 'unknown' && ts.isPropertyAssignment(initial) ? initial.initializer : undefined);
     if (
       step.name === 'in' &&
-      priorStep?.name === 'where' &&
-      priorStep.call.arguments.length === 2 &&
-      stringValue(priorStep.call.arguments[0]) === scope.field &&
-      scalar(checker.getTypeAtLocation(priorStep.call.arguments[1]), false) &&
+      whereArgs &&
+      stringValue(whereArgs[0]) === scope.field &&
+      previousValue &&
+      scalar(checker.getTypeAtLocation(previousValue), false) &&
       ts.isArrayLiteralExpression(operand) &&
       operand.elements.length &&
       operand.elements.every((value) => ts.isStringLiteralLike(plain(value)) || ts.isNumericLiteral(plain(value)))
@@ -618,6 +669,11 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   const hookOperation = operation === 'exists' ? 'findOne' : operation;
   const hook =
     model.compilation && hasFilter ? cachedScopeHook(model.compilation, hookOperation, scope, context) : undefined;
+  const execIndex = chain.findIndex(
+    (step) =>
+      step.name === 'exec' && step.call.arguments.length === 0 && declaredQueryMethod(step.call, context.checker),
+  );
+  const hookSteps = execIndex >= 0 ? chain.slice(0, execIndex + 1) : chain;
   const provenHook =
     (operation === 'find' || operation === 'findOne') &&
     hook === 'trusted' &&
@@ -625,7 +681,7 @@ function check(call: CallExpression, context: SecurityRuleContext) {
     call.arguments.length <= 2 &&
     !call.arguments.some(ts.isSpreadElement) &&
     immediateUse &&
-    chain.every(
+    hookSteps.every(
       (step) =>
         scopePreservingReads.has(step.name) &&
         (step.name !== 'exec' || step.call.arguments.length === 0) &&
@@ -705,6 +761,7 @@ function check(call: CallExpression, context: SecurityRuleContext) {
           scope,
           context.checker,
           laterSteps[index - 1],
+          index === 1,
         );
       })
       .findLast((state) => state !== undefined);
