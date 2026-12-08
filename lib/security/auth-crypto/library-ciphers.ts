@@ -87,7 +87,10 @@ function checkCryptoJsCipher(call: CallExpression, context: SecurityRuleContext)
   if (brokenCryptoJsCiphers.has(name))
     return reportWeakCipher(call, `${name} is a broken or outdated cipher`, remedy, context);
   const ecb = cryptoJsEcbMode(call.arguments[2], context.checker);
-  if (ecb) reportWeakCipher(ecb, ecbReason, remedy, context);
+  // `options.mode = CryptoJS.mode.CTR` before the call replaces the literal's mode.
+  const options = call.arguments[2] && ts.skipOuterExpressions(call.arguments[2]);
+  if (ecb && options && !mayChangeBeforeUse(options, context, options))
+    reportWeakCipher(ecb, ecbReason, remedy, context);
 }
 
 // `forge.cipher.createCipher('DES-CBC', key)` or `cipher.createCipher(...)` imported from

@@ -3,7 +3,7 @@
 import { ts } from '../../performance/engine/compiler.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { fileMentions, propertyKeyName } from './shared.js';
-import { reportTlsOverride, settingValue } from './transport-and-ciphers.js';
+import { isOverriddenAtEveryUse, reportTlsOverride, settingValue } from './transport-and-ciphers.js';
 import type {
   Node,
   NoSubstitutionTemplateLiteral,
@@ -44,6 +44,7 @@ function checkMongoTlsOption(property: PropertyAssignment | ShorthandPropertyAss
   const disabledValue = insecureWhenTrue.has(key) ? true : key === legacyValidateOption ? false : undefined;
   if (disabledValue === undefined || settingValue(property, context.checker) !== disabledValue) return;
   if (effectiveProperty(property.parent, key) !== property || isReplacedByEnclosingObject(property, key)) return;
+  if (isOverriddenAtEveryUse(property, key, context)) return;
   if (key === legacyValidateOption && !fileMentions(context.sourceFile, ['mongo', 'Mongo'])) return;
   reportTlsOverride(property, context, message(key));
 }

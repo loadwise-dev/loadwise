@@ -240,3 +240,24 @@ test('insecure-random-for-secret ignores a predictable value used only as a cond
   );
   assert.deepEqual(lines(findings, 'insecure-random-for-secret'), [4]);
 });
+
+test('mutated crypto-js options and MongoDB bases overridden at every use stay quiet', () => {
+  const findings = lint(
+    [
+      "import CryptoJS from 'crypto-js';",
+      "import { MongoClient } from 'mongodb';",
+      'declare const uri: string;',
+      'export function seal(message: string, key: string) {',
+      '  const options = { mode: CryptoJS.mode.ECB };',
+      '  options.mode = CryptoJS.mode.CTR;',
+      '  return CryptoJS.AES.encrypt(message, key, options);',
+      '}',
+      'const base = { tlsInsecure: true };',
+      'export const client = new MongoClient(uri, { ...base, tlsInsecure: false });',
+      'const leaky = { tlsInsecure: true };',
+      'export const other = new MongoClient(uri, { ...leaky });',
+    ].join('\n'),
+  );
+  assert.deepEqual(lines(findings, 'insecure-cipher'), []);
+  assert.deepEqual(lines(findings, 'tls-verification-disabled'), [11]);
+});

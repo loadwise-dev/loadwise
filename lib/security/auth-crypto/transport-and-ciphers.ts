@@ -632,5 +632,6 @@ export {
   checkCipher,
   reportTlsOverride,
   settingValue,
+  isOverriddenAtEveryUse,
   isStaticInitializationVector,
 };
