@@ -17,7 +17,7 @@ const { plain, scalar, trustedValue } = scopeEvidence();
 const ruleId = 'knex-scope-unverified';
 const packages = ['knex'];
 // `'invoice'` or `'invoice as i'`: the table and its optional alias.
-const tableReference = /^([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s+as\s+([a-z_][\w$]*))?$/i;
+const tableReference = /^([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s+as\s+([a-z_$][\w$]*))?$/i;
 const sqlQuotedParts =
   /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:\\[\s\S]|""|[^"\\])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/g;
 const identifier = /^[a-z_]\w*$/i;
@@ -93,26 +93,40 @@ function readTableReferences(argument: Expression | undefined): TableTarget[] {
   const unresolvedAliases = collectAliases(value, aliases);
   const targets: TableTarget[] = [];
   const requireQualifier = aliases.size + unresolvedAliases > 1;
+  const uncertainAliases = new Set<string>();
   for (const alias of aliases) {
     const property = effectiveProperty(value, alias);
-    if (!property || property === 'unknown') continue;
+    if (property === 'unknown') {
+      uncertainAliases.add(alias);
+      continue;
+    }
+    if (!property) continue;
     const table = tableOfAlias(property);
     if (table) targets.push({ table, alias, requireQualifier });
   }
-  const collectDynamic = (object: ObjectLiteralExpression, laterMayOverride = false): void => {
+  const collectPossibleAliases = (object: ObjectLiteralExpression, laterMayOverride = false): void => {
     for (const property of object.properties) {
       const maybeOverridden = laterMayOverride || property !== object.properties.at(-1);
       if (ts.isSpreadAssignment(property)) {
         const spread = ts.skipOuterExpressions(property.expression);
-        if (ts.isObjectLiteralExpression(spread)) collectDynamic(spread, maybeOverridden);
+        if (ts.isObjectLiteralExpression(spread)) collectPossibleAliases(spread, maybeOverridden);
         continue;
       }
-      if (!ts.isPropertyAssignment(property) || staticPropertyName(property.name) !== undefined) continue;
+      if (!ts.isPropertyAssignment(property)) continue;
+      const alias = staticPropertyName(property.name);
+      if (alias !== undefined && !uncertainAliases.has(alias)) continue;
       const table = tableOfAlias(property);
-      if (table) targets.push({ table, alias: undefined, unknownAlias: true, requireQualifier, maybeOverridden });
+      if (table && !targets.some((target) => target.table === table && target.alias === alias))
+        targets.push({
+          table,
+          alias,
+          unknownAlias: alias === undefined,
+          requireQualifier,
+          maybeOverridden: maybeOverridden || alias !== undefined,
+        });
     }
   };
-  collectDynamic(value);
+  collectPossibleAliases(value);
   return targets;
 }
 
@@ -197,7 +211,7 @@ function missingEvidence(query: KnexQuery, target: TableTarget, scope: ScopePoli
     (step) =>
       scopingSteps.has(step.name) && scopedPredicate(step, target, scope, checker, target.requireQualifier === true),
   );
-  const widened = names.some((name) => widening.test(name));
+  const widened = query.steps.some(widensScope);
   const joined = names.some((name) => joins.test(name));
   if (verified && !widened && !joined) return;
   return {
@@ -251,15 +265,33 @@ function rawIdentifier(tokens: readonly MysqlToken[], index: number) {
   if (name && identifier.test(name)) return { name, next: index + (bracketed ? 3 : 1) };
 }
 
+function rawTokens(sql: string): MysqlToken[] {
+  const code = sql.replaceAll(sqlQuotedParts, (part: string, delimiter: string | undefined) =>
+    delimiter ? ' ' : part,
+  );
+  return tokenizeRange(code, 0, code.length);
+}
+
+function widensScope(step: Step): boolean {
+  if (widening.test(step.name)) return true;
+  if (step.name !== 'whereRaw' && step.name !== 'andWhereRaw') return false;
+  const sql = stringValue(step.call.arguments[0]);
+  if (sql === undefined || sql.includes('/*!')) return true;
+  let depth = 0;
+  for (const token of rawTokens(sql)) {
+    if (token.type === 'punct' && token.value === '(') depth++;
+    if (token.type === 'punct' && token.value === ')') depth--;
+    if (depth <= 0 && token.type === 'word' && token.upper === 'OR') return true;
+  }
+  return depth !== 0;
+}
+
 function directlyJoinedTables(step: Step): TableTarget[] {
   if (step.name !== 'joinRaw') return readTableReferences(step.call.arguments[0]);
   const sql = stringValue(step.call.arguments[0]);
   if (!sql) return [];
-  const code = sql.replaceAll(sqlQuotedParts, (part: string, delimiter: string | undefined) =>
-    delimiter ? ' ' : part,
-  );
   const targets: TableTarget[] = [];
-  const tokens = tokenizeRange(code, 0, code.length);
+  const tokens = rawTokens(sql);
   let depth = 0;
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
@@ -325,7 +357,7 @@ function check(call: CallExpression, context: SecurityRuleContext) {
       context.report(query.site, ruleId, scopeMessage(name, evidence.detail), evidence.contextualReason ?? reason);
     }
   }
-  const widened = query.steps.some((step) => widening.test(step.name) || step.name === 'joinRaw');
+  const widened = query.steps.some((step) => widensScope(step) || step.name === 'joinRaw');
   let joinSchema: SelectedSchema;
   for (const join of query.steps) {
     if (join.name === 'withSchema') joinSchema = selectedSchema(join, checker);

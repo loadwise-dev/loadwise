@@ -169,6 +169,7 @@ test('Knex queries must pin the configured column before they run', () => {
           leftJoin(table: string, first: string | (() => void), second?: string): QueryBuilder;
           joinRaw(statement: string): QueryBuilder;
           withSchema(schema: string): QueryBuilder;
+          whereRaw(predicate: string): QueryBuilder;
           update(data: object): QueryBuilder;
           del(): QueryBuilder;
           insert(data: object | object[]): QueryBuilder;
@@ -190,6 +191,8 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('invoice').where({ organization_id: requireOrg() });
   await db('invoice').where('organization_id', requireOrg());
   await db('invoice as i').where('i.organization_id', '=', requireOrg()).select('id');
+  await db('invoice as $i').where({ id: 1 }); // report
+  await db('invoice as $i').where('$i.organization_id', requireOrg());
   await db('invoice').where({ id: 1 }); // report
   await db.select('id').from('invoice'); // report
   await db('invoice').where({ organization_id: requireOrg() }).orWhere({ id: 1 }); // contextual
@@ -218,9 +221,14 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db({ i: 'invoice', n: 'note' }).where('organization_id', requireOrg()); // report
   await db('invoice').from('note').leftJoin('invoice as i', 'i.note_id', 'note.id'); // report
   await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg());
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw('i.id = 1 OR i.id = 2'); // contextual
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw('(i.id = 1 OR i.id = 2)');
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw("i.title = 'OR'");
+  await db('invoice').where('organization_id', requireOrg()).whereRaw(dynamicTable); // contextual
   await db({ ...aliases, i: 'invoice' }).where({ id: 1 }); // report
   await db({ i: 'invoice', n: dynamicTable }).where({ id: 1 }); // report
-  await db({ i: 'invoice', ...aliases }).where({ id: 1 });
+  await db({ i: 'invoice', ...aliases }).where({ id: 1 }); // contextual
+  await db({ i: 'invoice', [dynamicTable]: 'note' }).where({ id: 1 }); // contextual
   await db({ i: 'billing.invoice' }).where({ id: 1 }); // report
   await db({ i: 'billing.invoice' }).where('i.billing_org', requireOrg());
   await db('invoice').withSchema('billing').where({ id: 1 }); // report
