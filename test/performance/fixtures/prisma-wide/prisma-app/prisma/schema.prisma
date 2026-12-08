@@ -1,0 +1,25 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id      Int    @id
+  name    String
+  email   String @unique
+  profile Json
+  posts   Post[]
+}
+
+model Asset {
+  id   Int    @id
+  name String
+  data Bytes
+}
+
+model Post {
+  id       Int    @id
+  title    String
+  body     String @db.Text
+  authorId Int
+  author   User   @relation(fields: [authorId], references: [id])
+}

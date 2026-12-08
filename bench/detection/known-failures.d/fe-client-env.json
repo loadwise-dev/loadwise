@@ -1,0 +1,41 @@
+{
+  "failures": [],
+  "inventory": {
+    "client-env-secret-exposed": {
+      "expect": [
+        "detection-frontend-client-env/angular/src/environments/environment.ts:4",
+        "detection-frontend-client-env/angular/src/main.ts:1",
+        "detection-frontend-client-env/nuxt/app.config.ts:5",
+        "detection-frontend-client-env/nuxt/nuxt.config.ts:8",
+        "detection-frontend-client-env/vite/src/config.ts:7"
+      ],
+      "clean": [
+        "detection-frontend-client-env/angular/src/environments/environment.ts:3",
+        "detection-frontend-client-env/angular/src/environments/environment.ts:5",
+        "detection-frontend-client-env/angular/src/main.ts:2",
+        "detection-frontend-client-env/nuxt/app.config.ts:6",
+        "detection-frontend-client-env/nuxt/nuxt.config.ts:5",
+        "detection-frontend-client-env/nuxt/nuxt.config.ts:9",
+        "detection-frontend-client-env/vite/src/config.ts:8"
+      ]
+    },
+    "vite-env-missing-prefix": {
+      "expect": [
+        "detection-frontend-client-env/vite/src/config.ts:2",
+        "detection-frontend-client-env/vite/src/config.ts:5"
+      ],
+      "clean": [
+        "detection-frontend-client-env/vite/src/config.ts:3",
+        "detection-frontend-client-env/vite/src/config.ts:4"
+      ]
+    },
+    "expo-env-missing-prefix": {
+      "expect": ["detection-frontend-client-env/expo/app/index.tsx:3"],
+      "clean": [
+        "detection-frontend-client-env/expo/app/charge+api.ts:4",
+        "detection-frontend-client-env/expo/app/index.tsx:4",
+        "detection-frontend-client-env/expo/app/index.tsx:5"
+      ]
+    }
+  }
+}

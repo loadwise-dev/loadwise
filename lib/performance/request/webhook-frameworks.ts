@@ -15,7 +15,7 @@ import {
   svelteKitEndpoint,
 } from '../../security/auth-crypto/file-route-rate-limits.js';
 import type { CallExpression, ClassDeclaration, Expression, MethodDeclaration, Node, SourceFile } from 'typescript';
-import type { CheckerAdapter } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 
 interface WebhookHandler {
@@ -199,4 +199,13 @@ function controllerAction(handler: Expression | undefined, checker: CheckerAdapt
   return isFunctionWithBody(action) ? action : undefined;
 }
 
-export { controllerAction, enclosingWebhookHandler };
+function reportWebhookInsert(node: Node, route: string, context: PerformanceRuleContext): void {
+  context.report(
+    node,
+    'webhook-missing-idempotency-check',
+    `Webhook route \`${route}\` inserts a row without a visible atomic event-id guard. Concurrent deliveries can both pass a lookup. Enforce a unique event ID and handle duplicate events before applying the effect.`,
+    'The check may live in middleware or the insert may be keyed by the event id through a unique index; confirm before changing.',
+  );
+}
+
+export { controllerAction, enclosingWebhookHandler, reportWebhookInsert };

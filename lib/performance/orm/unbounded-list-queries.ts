@@ -7,6 +7,7 @@ import { MONGOOSE_CHAIN_STEPS, isIdListOperator } from './unbounded-list-chain.j
 import { supabaseRead } from '../datastores/supabase.js';
 import { methodOwner } from './orm-owners.js';
 import { isDrizzleRelationalList } from './drizzle.js';
+import { builderListRecognisers } from './unbounded-list-builders.js';
 import {
   RULE_ID,
   PG_PACKAGES,
@@ -53,6 +54,8 @@ interface ListQuery {
   top: CallExpression;
   reportNode: Node;
   idList?: Expression;
+  reason?: string;
+  reaches?: (handler: RequestHandlerFunction) => boolean;
 }
 
 type ListRecogniser = (
@@ -425,6 +428,7 @@ const recognisers: readonly ListRecogniser[] = [
   sequelizeList,
   mikroOrmList,
   mongooseList,
+  ...builderListRecognisers,
 ];
 
 function recognised(call: CallExpression, context: PerformanceRuleContext): ListQuery | undefined {
@@ -585,14 +589,14 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (checkLimitOneHop(call, handler, context)) return;
   const list = recognised(call, context);
   if (!list) return checkOneHop(call, handler, context);
-  if (!reachesResponse(list.top, handler)) return;
+  if (!(list.reaches ? list.reaches(handler) : reachesResponse(list.top, handler))) return;
   if (list.idList) return checkIdList(list, list.idList, handler, context);
   context.report(
     list.reportNode,
     RULE_ID,
     message(list.label, 'a request handler'),
-    isUserScopedQuery(call) ? USER_SCOPED_REASON : undefined,
+    list.reason ?? (isUserScopedQuery(call) ? USER_SCOPED_REASON : undefined),
   );
 }
 
-export { check };
+export { check, message };
