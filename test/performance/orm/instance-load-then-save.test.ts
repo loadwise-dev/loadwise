@@ -6,8 +6,9 @@ import type { FileMap } from '../../types/project-files.js';
 
 const files = {
   'node_modules/sequelize/index.d.ts': `
-    export declare class Sequelize { define(name: string, attributes: object): typeof Model }
-    export declare const DataTypes: { STRING: unknown; INTEGER: unknown; VIRTUAL: unknown };
+    interface IntegerType { (length: number): IntegerType; readonly UNSIGNED: IntegerType; readonly ZEROFILL: IntegerType }
+    export declare class Sequelize { static readonly DataTypes: typeof DataTypes; define(name: string, attributes: object): typeof Model }
+    export declare const DataTypes: { STRING: unknown; INTEGER: IntegerType; VIRTUAL: unknown };
     export declare class Model {
       static init(attributes: object, options: object): void;
       static findByPk<M extends Model>(this: new () => M, id: unknown, options?: object): Promise<M | null>;
@@ -612,4 +613,43 @@ test('requires a changed-value predicate for timestamped Sequelize updates', () 
   const [finding] = reported(timestamped + sequelizeWrite('user.name = inputName;'));
   assert.match(finding.message, /changed-value predicate/);
   assert.doesNotMatch(finding.message, /User\.update\(/);
+});
+
+test('recognizes qualified Sequelize column data types through imported package identities', () => {
+  const named = sequelizeHeader.replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize as ORM }');
+  const namespace = "import * as orm from 'sequelize';\n" + named;
+  for (const [header, type] of [
+    [named, 'ORM.DataTypes.STRING'],
+    [namespace, 'orm.DataTypes.STRING'],
+    [namespace, "orm['DataTypes']['STRING']"],
+    [namespace, 'orm.Sequelize.DataTypes.STRING'],
+  ] as const) {
+    const source = header.replace('name: DataTypes.STRING', 'name: ' + type);
+    const [finding] = reported(source + sequelizeWrite('user.name = inputName;'));
+    assert.match(finding?.message ?? '', /User\.update\(/, type);
+  }
+});
+
+test('recognizes documented numeric Sequelize type modifiers only on real data types', () => {
+  const write = sequelizeWrite('user.logins += 1;');
+  const source = sequelizeHeader.replace(
+    'type: DataTypes.INTEGER, allowNull: false',
+    'type: DataTypes.INTEGER(10).UNSIGNED.ZEROFILL, allowNull: false',
+  );
+  assert.match(reported(source + write)[0]?.message ?? '', /User\.increment\(/);
+  const fake = 'const orm = { DataTypes: { INTEGER: { UNSIGNED: 1 } } };\n' + sequelizeHeader;
+  assert.deepEqual(
+    reported(
+      fake.replace(
+        'type: DataTypes.INTEGER, allowNull: false',
+        'type: orm.DataTypes.INTEGER.UNSIGNED, allowNull: false',
+      ) + write,
+    ),
+    [],
+  );
+  const unknown = sequelizeHeader.replace(
+    'type: DataTypes.INTEGER, allowNull: false',
+    'type: DataTypes.INTEGER.unproven, allowNull: false',
+  );
+  assert.deepEqual(reported(unknown + write), []);
 });

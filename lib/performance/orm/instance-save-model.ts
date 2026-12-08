@@ -4,6 +4,7 @@ import { declaredInPackage, decoratorsOf, initializerOf, stringValue } from '../
 import {
   constInitializer,
   effectiveProperty,
+  importedMember,
   isUnshadowedGlobal,
   resolveImportedBinding,
   staticMemberName,
@@ -71,20 +72,50 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
   return definition;
 }
 
-function attributeKind(attribute: Expression | undefined, checker: CheckerAdapter): string | undefined {
-  const property =
-    attribute && ts.isObjectLiteralExpression(attribute) ? effectiveProperty(attribute, 'type') : undefined;
-  if (property && (property === 'unknown' || !ts.isPropertyAssignment(property))) return;
-  const type = property ? unwrapExpression(property.initializer) : attribute;
-  const expression = type && (ts.isCallExpression(type) ? unwrapExpression(type.expression) : type);
-  if (!expression || !ts.isPropertyAccessExpression(expression)) return;
-  const binding = resolveImportedBinding(expression.expression, checker);
+function hasSequelizeDataTypes(owner: Expression, checker: CheckerAdapter): boolean {
+  const binding = resolveImportedBinding(owner, checker) ?? importedMember(owner, checker);
   if (
     binding?.module &&
     sequelizePackages.includes(binding.module) &&
     (binding.exported === 'DataTypes' || binding.exported === 'DataType' || binding.exported === 'Sequelize')
   )
-    return expression.name.text;
+    return true;
+  if (
+    (!ts.isPropertyAccessExpression(owner) && !ts.isElementAccessExpression(owner)) ||
+    staticMemberName(owner) !== 'DataTypes'
+  )
+    return false;
+  const constructor = unwrapExpression(owner.expression);
+  const origin = resolveImportedBinding(constructor, checker) ?? importedMember(constructor, checker);
+  return origin?.module === 'sequelize' && origin.exported === 'Sequelize';
+}
+
+function sequelizeDataType(type: Expression, checker: CheckerAdapter): string | undefined {
+  let current = type;
+  let hasNumericModifier = false;
+  while (true) {
+    const member = ts.isCallExpression(current) ? unwrapExpression(current.expression) : current;
+    if (!ts.isPropertyAccessExpression(member) && !ts.isElementAccessExpression(member)) return;
+    const name = staticMemberName(member);
+    if (!name) return;
+    const owner = unwrapExpression(member.expression);
+    if (name === 'UNSIGNED' || name === 'ZEROFILL') {
+      hasNumericModifier = true;
+      current = owner;
+      continue;
+    }
+    if (hasNumericModifier && !numericAttributes.has(name) && name !== 'BIGINT') return;
+    if (hasSequelizeDataTypes(owner, checker)) return name;
+    return;
+  }
+}
+
+function attributeKind(attribute: Expression | undefined, checker: CheckerAdapter): string | undefined {
+  const property =
+    attribute && ts.isObjectLiteralExpression(attribute) ? effectiveProperty(attribute, 'type') : undefined;
+  if (property && (property === 'unknown' || !ts.isPropertyAssignment(property))) return;
+  const type = property ? unwrapExpression(property.initializer) : attribute;
+  if (type) return sequelizeDataType(type, checker);
 }
 
 function isScalarAttribute(attribute: Expression | undefined, numeric: boolean, checker: CheckerAdapter): boolean {
