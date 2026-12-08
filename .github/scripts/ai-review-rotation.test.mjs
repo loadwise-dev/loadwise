@@ -26,17 +26,18 @@ const emptyEvidence = () => ({ issueComments: [], reviews: [], checkRuns: [] });
 const botComment = (login, body, at) => ({ user: { login }, body, created_at: at, updated_at: at });
 const isoAfter = (milliseconds) => new Date(START + milliseconds).toISOString();
 
-test('the reviewer list is ordered and Qodo and Greptile are disabled', () => {
+test('the reviewer list is ordered and Qodo, cubic and Greptile are disabled', () => {
   assert.deepEqual(ids(REVIEWERS), ['coderabbit', 'qodo', 'cubic', 'sourcery', 'greptile']);
   assert.equal(REVIEWERS.find((reviewer) => reviewer.id === 'qodo').enabled, false);
+  assert.equal(REVIEWERS.find((reviewer) => reviewer.id === 'cubic').enabled, false);
   assert.equal(REVIEWERS.find((reviewer) => reviewer.id === 'greptile').enabled, false);
-  assert.deepEqual(ids(enabledReviewers()), ['coderabbit', 'cubic', 'sourcery']);
+  assert.deepEqual(ids(enabledReviewers()), ['coderabbit', 'sourcery']);
 });
 
 test('the first reviewer rotates with the PR number over the enabled reviewers', () => {
-  assert.deepEqual(ids(rotationOrder(1200)), ['coderabbit', 'cubic', 'sourcery']);
-  assert.deepEqual(ids(rotationOrder(1201)), ['cubic', 'sourcery', 'coderabbit']);
-  assert.deepEqual(ids(rotationOrder(1202)), ['sourcery', 'coderabbit', 'cubic']);
+  assert.deepEqual(ids(rotationOrder(1200)), ['coderabbit', 'sourcery']);
+  assert.deepEqual(ids(rotationOrder(1201)), ['sourcery', 'coderabbit']);
+  assert.deepEqual(ids(rotationOrder(1202)), ['coderabbit', 'sourcery']);
   const withGreptile = REVIEWERS.map((reviewer) => ({ ...reviewer, enabled: true }));
   assert.deepEqual(ids(rotationOrder(1202, withGreptile)), ['cubic', 'sourcery', 'greptile', 'coderabbit', 'qodo']);
   assert.deepEqual(rotationOrder(5, []), []);
@@ -44,14 +45,14 @@ test('the first reviewer rotates with the PR number over the enabled reviewers',
 
 test('fallback walks the rotation, wraps around and ends after every reviewer was asked', () => {
   const asked = [];
-  for (let step = 0; step < 3; step += 1) {
+  for (let step = 0; step < 2; step += 1) {
     const next = nextReviewer(
       1202,
       asked.map((id) => ({ id })),
     );
     asked.push(next.id);
   }
-  assert.deepEqual(asked, ['sourcery', 'coderabbit', 'cubic']);
+  assert.deepEqual(asked, ['coderabbit', 'sourcery']);
   assert.equal(
     nextReviewer(
       1202,
@@ -78,9 +79,9 @@ test('pull requests from an allowlisted bot author are eligible', () => {
 });
 
 const reviewer = (id) => REVIEWERS.find((candidate) => candidate.id === id);
-// The rotation scenarios were written for four reviewers; Qodo stays in them so they keep covering its comment-based review.
+// The rotation scenarios were written for four reviewers; Qodo and cubic stay in them so they keep covering comment-based reviews and trigger cleanup.
 const SCENARIO_REVIEWERS = REVIEWERS.map((candidate) =>
-  candidate.id === 'qodo' ? { ...candidate, enabled: true } : candidate,
+  candidate.id === 'qodo' || candidate.id === 'cubic' ? { ...candidate, enabled: true } : candidate,
 );
 // Qodo's review comment links the commit it reviewed in a hidden HTML comment.
 const qodoCommitLink = (sha) => `<!-- https://github.com/loadwise-dev/loadwise/commit/${sha} -->`;
