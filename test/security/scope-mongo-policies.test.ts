@@ -6,16 +6,20 @@ test('Mongoose models must pin the configured path unless query middleware prove
     'node_modules/mongoose/index.d.ts': `
       export declare class Schema<T = unknown> {
         constructor(definition: object);
-        pre(hook: string, fn: (this: Query<unknown>) => void): this;
+        pre(hook: string | string[], fn: (this: Query<unknown>) => void): this;
+        index(keys: object): this;
         plugin(callback: () => void): this;
       }
       export interface Query<R> {
         where(filter: object): Query<R>;
         populate(path: string): Query<R>;
         lean(): Query<R>;
+        limit(count: number): Query<R>;
+        setOptions(options: object): Query<R>;
       }
       export interface Model<T> {
-        find(filter?: object): Query<T[]>;
+        find(filter?: object, projection?: object, options?: object): Query<T[]>;
+        findOne(filter?: object, projection?: object): Query<T | null>;
         findById(id: unknown): Query<T | null>;
         updateOne(filter: object, update: object): Query<unknown>;
         create(doc: object): Promise<T>;
@@ -26,6 +30,7 @@ test('Mongoose models must pin the configured path unless query middleware prove
   };
   const source = `import { model, Schema } from 'mongoose';
 import { requireOrg } from '@app/auth';
+declare const options: object;
 const InvoiceSchema = new Schema({});
 const Invoice = model('Invoice', InvoiceSchema);
 const AccountSchema = new Schema({});
@@ -34,6 +39,13 @@ const Account = model('Account', AccountSchema);
 const ScopedSchema = new Schema({});
 ScopedSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
 const Scoped = model('Scoped', ScopedSchema);
+const ArraySchema = new Schema({});
+ArraySchema.pre(['find', 'findOne'], function () { this.where({ organizationId: requireOrg() }); });
+const ArrayModel = model('ArrayModel', ArraySchema);
+const IndexedSchema = new Schema({});
+IndexedSchema.index({ organizationId: 1 });
+IndexedSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
+const Indexed = model('Indexed', IndexedSchema);
 const LateSchema = new Schema({});
 const Late = model('Late', LateSchema);
 LateSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
@@ -67,6 +79,14 @@ Invoice.aggregate([{ $group: { _id: null } }]); // report
 Account.find({}); // report
 Account.create({ total: 1 }); // report
 Scoped.find({});
+Scoped.find().lean().limit(10);
+Scoped.find({}, { organizationId: 1 });
+Scoped.find().populate('lines'); // contextual
+Scoped.find({}, undefined, options); // report
+Scoped.find().setOptions(options); // report
+ArrayModel.find({});
+ArrayModel.findOne({});
+Indexed.find({});
 Scoped.create({ total: 1 }); // report
 Late.find({}); // report
 Audit.find({}); // report
@@ -78,6 +98,8 @@ External.find({}); // report
       Invoice: scope,
       Account: scope,
       Scoped: scope,
+      ArrayModel: scope,
+      Indexed: scope,
       Late: scope,
       Audit: scope,
       Plugin: scope,

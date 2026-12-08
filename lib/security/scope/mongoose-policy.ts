@@ -23,10 +23,18 @@ const packages = ['mongoose'];
 const primaryKeyCalls = new Set(['findById', 'findByIdAndUpdate', 'findByIdAndDelete']);
 // Query methods that add filter conditions after the model call.
 const chainedConditions = new Set(['where', 'and', 'or', 'nor', 'merge', 'setQuery', 'find', 'findOne']);
+const scopePreservingReads = new Set(['exec', 'lean', 'limit', 'populate', 'select', 'skip', 'sort']);
 
 interface ModelTarget {
   name: string;
   compilation?: CallExpression;
+}
+
+function hookEvents(argument: Expression | undefined): string[] | undefined {
+  if (!argument) return;
+  const value = ts.skipOuterExpressions(argument);
+  const events = ts.isArrayLiteralExpression(value) ? value.elements.map(stringValue) : [stringValue(value)];
+  if (events.every((event) => event !== undefined)) return events;
 }
 
 // Only top-level hooks registered before model compilation can prove scope for a direct read.
@@ -76,14 +84,16 @@ function hasScopeHook(
         const direct = ts.isExpressionStatement(candidate.parent) && candidate.parent.parent === source;
         if (direct && candidate.pos >= modelStatement.pos) return;
         const method = methodName(candidate);
-        if (method === 'pre') {
-          const event = stringValue(candidate.arguments[0]);
-          if (!event) opaque = true;
-          if (event === operation) {
+        if (!declaredInPackage(candidate.expression, checker, packages)) {
+          opaque = true;
+        } else if (method === 'pre') {
+          const events = hookEvents(candidate.arguments[0]);
+          if (!events) opaque = true;
+          if (events?.includes(operation)) {
             if (!direct || candidate.arguments.length !== 2) opaque = true;
             else hooks.push(candidate);
           }
-        } else {
+        } else if (method !== 'index') {
           opaque = true;
         }
       }
@@ -175,31 +185,30 @@ function check(call: CallExpression, context: SecurityRuleContext) {
     );
     return;
   }
-  if (
+  const chain = chainedCalls(call);
+  const provenHook =
     model.compilation &&
     (operation === 'find' || operation === 'findOne') &&
-    call.arguments.length <= 1 &&
-    !chainedCalls(call).length &&
-    hasScopeHook(model.compilation, operation, scope, context.checker)
-  )
-    return;
-  const evidence = mongoEvidence(
-    operation === 'exists' ? 'findOne' : operation,
-    call.arguments,
-    scope,
-    context.checker,
-    true,
-  );
+    // The third argument is query options, which can disable middleware.
+    call.arguments.length <= 2 &&
+    chain.every(
+      (step) =>
+        scopePreservingReads.has(step.name) && declaredInPackage(step.call.expression, context.checker, packages),
+    ) &&
+    hasScopeHook(model.compilation, operation, scope, context.checker);
+  const evidence = provenHook
+    ? undefined
+    : mongoEvidence(operation === 'exists' ? 'findOne' : operation, call.arguments, scope, context.checker, true);
   if (evidence) {
     // `Invoice.find().where({ organizationId })` adds its conditions after the call this check reads.
-    const chainedFilter = chainedCalls(call).some((step) => chainedConditions.has(step.name));
+    const chainedFilter = chain.some((step) => chainedConditions.has(step.name));
     const contextualReason =
       evidence.contextualReason ??
       (chainedFilter ? 'Chained query conditions need a separate scope review.' : undefined);
     context.report(site, ruleId, scopeMessage(model.name, evidence.detail), contextualReason);
     return;
   }
-  if (chainedCalls(call).some((step) => step.name === 'populate'))
+  if (chain.some((step) => step.name === 'populate'))
     context.report(
       site,
       ruleId,
