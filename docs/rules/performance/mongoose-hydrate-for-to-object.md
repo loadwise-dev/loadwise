@@ -5,7 +5,7 @@ description: "A Mongoose query hydrates full Documents only to convert them imme
 checker: performance
 group: "Source checks"
 impact: medium
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags
