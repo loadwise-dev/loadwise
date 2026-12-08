@@ -366,3 +366,32 @@ test('requires a proven effective Mongoose routing setting', () => {
     run("set('transactionAsyncLocalStorage', true); if (enabled) set('transactionAsyncLocalStorage', false);"),
   );
 });
+
+test('conditional or uncalled Sequelize CLS setup does not suppress escape findings', () => {
+  const source = `import { Model, Sequelize } from 'sequelize';
+    declare const sequelize: Sequelize;
+    declare const enabled: boolean;
+    CONFIGURE
+    class Order extends Model {}
+    export async function run(row: object) {
+      await sequelize.transaction(async () => {
+        await Order.create(row); // report
+      });
+    }`;
+  for (const setup of ['if (enabled) Sequelize.useCLS({});', 'function configure() { Sequelize.useCLS({}); }']) {
+    assertReports(source.replace('CONFIGURE', setup));
+  }
+});
+
+test('empty computed options cannot bind an ORM write', () => {
+  assertReports(`import { Model, Sequelize } from 'sequelize';
+    declare const sequelize: Sequelize;
+    class Order extends Model {}
+    export async function run(key: string, row: object) {
+      await sequelize.transaction(async (transaction) => {
+        await Order.create(row, { [key]: undefined }); // report
+        await Order.create(row, { [key]: null }); // report
+        await Order.create(row, { [key]: transaction });
+      });
+    }`);
+});

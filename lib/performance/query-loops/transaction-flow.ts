@@ -1,3 +1,4 @@
+import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { referencesOf } from '../../security/auth-crypto/shared.js';
 import { ts } from '../engine/compiler.js';
 import { stripSqlCommentsAndLiterals } from '../request/sql-select-star.js';
@@ -6,6 +7,7 @@ import type { CheckerAdapter } from '../../shared/types.js';
 
 // Aggregates that wait for every promise they are given.
 const JOINING_AGGREGATES = new Set(['all', 'allSettled']);
+const PROMISE_CHAIN_METHODS = new Set(['then', 'catch', 'finally']);
 const WRITE_PREFIX = /^\s*(?:insert\b|update\b|delete\b|merge\b|replace\b|with\b|\/\*|--|#)/i;
 const WRITE_STATEMENT = /^(?:insert|update|delete|merge|replace)\b/i;
 // A data-modifying statement after a `WITH` list; quoted text is blanked out before matching.
@@ -55,16 +57,24 @@ function isAwaited(node: Node): boolean {
   return !!current.parent && ts.isAwaitExpression(current.parent);
 }
 
-// `Promise.all(...)` or `Promise.allSettled(...)` on the built-in Promise.
+function isBuiltInPromise(receiver: Expression, checker: CheckerAdapter): boolean {
+  if (ts.isIdentifier(receiver)) return receiver.text === 'Promise' && isAmbient(receiver, checker);
+  return (
+    ts.isPropertyAccessExpression(receiver) &&
+    receiver.name.text === 'Promise' &&
+    isUnshadowedGlobal(ts.skipOuterExpressions(receiver.expression), 'globalThis', checker) &&
+    isAmbient(receiver.name, checker)
+  );
+}
+
+// Promise.all and Promise.allSettled on the built-in Promise.
 function isJoiningAggregate(call: Node, checker: CheckerAdapter): call is CallExpression {
   if (!ts.isCallExpression(call)) return false;
   const callee = ts.skipOuterExpressions(call.expression);
   return (
     ts.isPropertyAccessExpression(callee) &&
     JOINING_AGGREGATES.has(callee.name.text) &&
-    ts.isIdentifier(callee.expression) &&
-    callee.expression.text === 'Promise' &&
-    isAmbient(callee.expression, checker)
+    isBuiltInPromise(ts.skipOuterExpressions(callee.expression), checker)
   );
 }
 
@@ -131,13 +141,32 @@ function isAwaitedThroughLocal(
   })(scope);
 }
 
+// Promise chaining keeps the aggregate's outcome in the promise that the caller waits for.
+function promiseChainResult(aggregate: CallExpression): CallExpression {
+  let result = aggregate;
+  for (;;) {
+    const receiver = outermostWrapper(result);
+    const access = receiver.parent;
+    if (
+      !ts.isPropertyAccessExpression(access) ||
+      receiver !== access.expression ||
+      !PROMISE_CHAIN_METHODS.has(access.name.text)
+    )
+      return result;
+    const callee = outermostWrapper(access);
+    const invocation = callee.parent;
+    if (!ts.isCallExpression(invocation) || callee !== invocation.expression) return result;
+    result = invocation;
+  }
+}
+
 function joinedAndAwaited(
   node: Node,
   checker: CheckerAdapter,
   isReturnedFromTransaction: (node: Node) => boolean,
 ): boolean {
   const aggregate = joiningAggregate(node, checker);
-  return !!aggregate && isAwaitedWork(aggregate, checker, isReturnedFromTransaction);
+  return !!aggregate && isAwaitedWork(promiseChainResult(aggregate), checker, isReturnedFromTransaction);
 }
 
 /**

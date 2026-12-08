@@ -136,11 +136,10 @@ function hasOptionsBinding(call: CallExpression, optionsIndex: number, checker: 
   if (!ts.isObjectLiteralExpression(literal)) return true;
   return literal.properties.some((property) => {
     if (ts.isSpreadAssignment(property)) return true;
+    if (ts.isPropertyAssignment(property) && isEmptyValue(property.initializer, checker)) return false;
     const key = property.name && propertyKey(property.name);
     // A key computed from a value can name the binding option.
-    if (key === undefined) return property.name !== undefined;
-    if (!BINDING_OPTIONS.has(key)) return false;
-    return !ts.isPropertyAssignment(property) || !isEmptyValue(property.initializer, checker);
+    return key === undefined ? property.name !== undefined : BINDING_OPTIONS.has(key);
   });
 }
 

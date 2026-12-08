@@ -474,3 +474,31 @@ test('reports a local helper awaited inside the transaction even when its functi
       });
     }`);
 });
+
+test('follows native promise aggregate chains to an awaited or returned result', () => {
+  assertEscapes(`import { knex as connect } from 'knex';
+    const knex = connect({});
+    export async function run(row: object) {
+      await knex.transaction(async () => {
+        Promise.all([knex('audit').insert(row)]).then(() => {});
+        await Promise.all([knex('audit').insert(row)]).then(() => {}).catch(() => {}); // report
+        return Promise.allSettled([knex('audit').insert(row)]).finally(() => {}); // report
+      });
+    }`);
+});
+
+test('recognizes ambient globalThis.Promise aggregates but not a local facade', () => {
+  assertEscapes(`import { knex as connect } from 'knex';
+    const knex = connect({});
+    export async function run(row: object) {
+      await knex.transaction(async () => {
+        await globalThis.Promise.all([knex('audit').insert(row)]); // report
+        return globalThis.Promise.allSettled([knex('audit').insert(row)]); // report
+      });
+    }
+    export async function local(row: object, globalThis: { Promise: typeof Promise }) {
+      await knex.transaction(async () => {
+        await globalThis.Promise.all([knex('audit').insert(row)]);
+      });
+    }`);
+});

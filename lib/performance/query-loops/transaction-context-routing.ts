@@ -82,9 +82,11 @@ function fileMongooseSetting(file: SourceFile, checker: CheckerAdapter): Mongoos
 
 function enablesSequelizeRouting(file: SourceFile, checker: CheckerAdapter): boolean {
   if (file.isDeclarationFile || !file.text.includes('useCLS')) return false;
-  return !!(function visit(node: Node): true | undefined {
-    return enablesSequelizeCls(node, checker) || ts.forEachChild(node, visit);
-  })(file);
+  return file.statements.some(
+    (statement) =>
+      ts.isExpressionStatement(statement) &&
+      enablesSequelizeCls(ts.skipOuterExpressions(statement.expression), checker),
+  );
 }
 
 /** Whether the project's observable settings establish automatic transaction binding. */
