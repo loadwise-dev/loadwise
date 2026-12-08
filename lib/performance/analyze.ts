@@ -198,6 +198,7 @@ function scanFile(
     verbatimModuleSyntax: Boolean(compilerOptions?.verbatimModuleSyntax),
     fireAndForgetNames: new Set(policy?.fireAndForget),
     ruleOptions: (ruleId: string) => policy?.ruleOptions?.(ruleId, relativeFile),
+    isRuleEnabled: (ruleId: string) => policy?.performanceRuleEnabled?.(ruleId, sourceFile.fileName) !== false,
     isRepeated(node: Node) {
       let repeated = repeatedCache.get(node);
       if (repeated === undefined) {

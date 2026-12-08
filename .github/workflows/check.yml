@@ -441,7 +441,8 @@ jobs:
       - native-engine
       - editor-package
       - detection-bench
-    runs-on: ubuntu-latest
+    # This job only reads the completed job results and needs no checkout or dependencies.
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - name: Verify required job results
