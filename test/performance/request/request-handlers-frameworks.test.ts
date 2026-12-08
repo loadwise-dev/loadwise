@@ -530,13 +530,15 @@ test('request numbers are read from h3 and Adonis inputs, and validated reads st
   assert.deepEqual(numberLines('app/controllers/items_controller.ts', adonisAliases), [6, 7, 8]);
 });
 
-test('whole-payload-in-memory follows destructured SvelteKit request fields', () => {
+test('whole-payload-in-memory follows destructured SvelteKit request fields without matching property names', () => {
   const body = [
     "import { readFile } from 'node:fs/promises';",
     'export async function GET({ params, locals }: any) {',
     '  const report = await readFile(`reports/${params.name}`);',
     '  const cached = await readFile(`cache/${locals.name}`);',
-    '  return new Response(report.toString() + cached.toString());',
+    "  const options = { params: '/srv/banner.bin' };",
+    '  const banner = await readFile(options.params);',
+    '  return new Response(report.toString() + cached.toString() + banner.toString());',
     '}',
   ].join('\n');
   const files = {
@@ -544,4 +546,19 @@ test('whole-payload-in-memory follows destructured SvelteKit request fields', ()
       "declare module 'node:fs/promises' { export function readFile(path: string): Promise<Buffer>; }",
   };
   assert.deepEqual(reportedLines('src/routes/reports/+server.ts', body, files, '', 'whole-payload-in-memory'), [3]);
+});
+
+test('request-number-unvalidated ignores shadowed local bindings of destructured request parameters', () => {
+  const body = [
+    'export function GET({ params }: any) {',
+    '  {',
+    '    const params = { index: 0 };',
+    '    return items[Number(params.index)];',
+    '  }',
+    '}',
+    'export function POST({ params }: any) {',
+    '  return items[Number(params.index)];',
+    '}',
+  ].join('\n');
+  assert.deepEqual(numberLines('src/routes/items/+server.ts', body), [9]);
 });

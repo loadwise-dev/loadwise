@@ -222,6 +222,25 @@ test('a whole ORM row reaches a Koa body or a returned framework response wrappe
         'export async function action() { payload(await prisma.user.findMany()); return new Response(); }',
       ],
     },
+    {
+      fileName: 'app/routes/namespace-response.ts',
+      expectedLine: 2,
+      body: [
+        "import * as response from '@remix-run/node';",
+        'export async function loader() { return response.json(await prisma.user.findMany()); }',
+        'export async function action() { response.json(await prisma.user.findMany()); return { ok: true }; }',
+      ],
+    },
+    {
+      fileName: 'src/koa-uncalled-closure.ts',
+      expectedLine: 3,
+      body: [
+        "import Router from '@koa/router';",
+        'const router = new Router();',
+        "router.get('/direct', async (ctx) => { const rows = await prisma.user.findMany(); ctx.body = rows; });",
+        "router.get('/unused', async (ctx) => { const rows = await prisma.user.findMany(); const unused = () => { ctx.body = rows; }; ctx.body = { ok: true }; });",
+      ],
+    },
   ];
   for (const { fileName, body, expectedLine } of cases) {
     const findings = withProgram('', { [fileName]: [prismaClient, ...body].join('\n') }, (program) =>

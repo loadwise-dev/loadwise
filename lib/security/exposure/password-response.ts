@@ -248,8 +248,8 @@ function responseThroughCall(
 ): boolean | undefined {
   const argumentIndex = call.arguments.findIndex((argument) => argument === value);
   if (argumentIndex < 0) return false;
+  if (isFrameworkResponseCall(call)) return argumentIndex === 0 ? undefined : false;
   if (isResponseCall(call)) return true;
-  if (argumentIndex === 0 && isFrameworkResponseCall(call)) return;
   if (depth < maxAliasDepth && helperPreservesValue(call, argumentIndex, checker)) return;
   return false;
 }
@@ -268,7 +268,12 @@ function reachesResponse(value: Node, handler: Node, checker: CheckerAdapter, de
   ) {
     if (ts.isReturnStatement(parent)) return sendsReturnValue && ts.findAncestor(parent, ts.isFunctionLike) === handler;
     if (ts.isArrowFunction(parent) && parent.body === current) return sendsReturnValue && parent === handler;
-    if (frameworkHandler && ts.isBinaryExpression(parent) && isKoaBodyWrite(parent, current, frameworkHandler))
+    if (
+      frameworkHandler &&
+      ts.isBinaryExpression(parent) &&
+      isKoaBodyWrite(parent, current, frameworkHandler) &&
+      ts.findAncestor(parent, ts.isFunctionLike) === frameworkHandler
+    )
       return true;
     if (ts.isCallExpression(parent)) {
       const tracked = responseThroughCall(parent, current, checker, depth);

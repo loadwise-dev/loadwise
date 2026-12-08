@@ -2,8 +2,8 @@
 // bodies held in memory only to be written out again.
 import { ts } from '../engine/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
-import { enclosingRequestHandler, parameterName } from '../request/request-handlers.js';
-import { destructuredRequestNames } from '../request/request-input-frameworks.js';
+import { enclosingRequestHandler } from '../request/request-handlers.js';
+import { destructuredRequestBindings } from '../request/request-input-frameworks.js';
 import { valueSymbol } from '../request/phase5-ast.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
@@ -20,7 +20,7 @@ import type {
   SourceFile,
   VariableStatement,
 } from 'typescript';
-import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter, TypeAdapter } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 
 const CACHE_RULE_ID = 'unbounded-module-cache';
@@ -486,24 +486,60 @@ function mentionsAny(node: Node, names: ReadonlySet<string>): boolean {
   return mentioned;
 }
 
-// Handler parameters (minus the response objects) and locals computed from them.
-function requestDerivedNames(handler: FunctionWithBody): Set<string> {
-  const names = new Set(
-    handler.parameters.map(parameterName).filter((name): name is string => !!name && !REQUEST_SCOPED_NAMES.test(name)),
+function isPropertyNameIdentifier(node: Identifier): boolean {
+  const parent = node.parent;
+  return (
+    (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+    (ts.isPropertyAssignment(parent) && parent.name === node) ||
+    (ts.isBindingElement(parent) && parent.propertyName === node) ||
+    (ts.isPropertyDeclaration(parent) && parent.name === node) ||
+    (ts.isPropertySignature(parent) && parent.name === node) ||
+    (ts.isMethodDeclaration(parent) && parent.name === node)
   );
-  for (const name of destructuredRequestNames(handler)) names.add(name);
+}
+
+function mentionsAnySymbol(node: Node, symbols: ReadonlySet<SymbolAdapter>, checker: CheckerAdapter): boolean {
+  let mentioned = false;
+  (function visit(child: Node): void {
+    if (mentioned) return;
+    if (ts.isIdentifier(child)) {
+      if (!isPropertyNameIdentifier(child)) {
+        const symbol = valueSymbol(child, checker);
+        if (symbol && symbols.has(symbol)) mentioned = true;
+      }
+      return;
+    }
+    ts.forEachChild(child, visit);
+  })(node);
+  return mentioned;
+}
+
+// Handler parameters (minus the response objects) and locals computed from them.
+function requestDerivedSymbols(handler: FunctionWithBody, checker: CheckerAdapter): Set<SymbolAdapter> {
+  const symbols = new Set<SymbolAdapter>();
+  for (const parameter of handler.parameters) {
+    if (ts.isIdentifier(parameter.name) && !REQUEST_SCOPED_NAMES.test(parameter.name.text)) {
+      const symbol = checker.getSymbolAtLocation(parameter.name);
+      if (symbol) symbols.add(symbol);
+    }
+  }
+  for (const binding of destructuredRequestBindings(handler)) {
+    const symbol = checker.getSymbolAtLocation(binding);
+    if (symbol) symbols.add(symbol);
+  }
   (function visit(node: Node): void {
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
       node.initializer &&
-      mentionsAny(node.initializer, names)
+      mentionsAnySymbol(node.initializer, symbols, checker)
     ) {
-      names.add(node.name.text);
+      const symbol = checker.getSymbolAtLocation(node.name);
+      if (symbol) symbols.add(symbol);
     }
     ts.forEachChild(node, visit);
   })(handler.body);
-  return names;
+  return symbols;
 }
 
 const SMALL_TEXT_FILE_PATTERN = /['"]\.(?:ya?ml|json|toml|ini|tf|md)['"]|['"]Dockerfile['"]/;
@@ -533,7 +569,7 @@ function checkRequestFileRead(call: CallExpression, context: PerformanceRuleCont
     isParsedOrTransformedRead(call)
   )
     return;
-  if (!mentionsAny(path, requestDerivedNames(handler))) return;
+  if (!mentionsAnySymbol(path, requestDerivedSymbols(handler, context.checker), context.checker)) return;
   const handlerText = handler.body.getText();
   if (/\.endsWith\(\s*['"]\.(?:ya?ml|tf|json|md)['"]/.test(handlerText) && /\.split\(/.test(handlerText)) return;
   context.report(

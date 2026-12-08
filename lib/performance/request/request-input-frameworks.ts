@@ -5,6 +5,7 @@ import { ts } from '../engine/compiler.js';
 import type { BindingName, CallExpression, Expression, Identifier, Node, ParameterDeclaration } from 'typescript';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 import { frameworkHandlerKind, h3HelperName, isFrameworkGlobal } from './framework-request-handlers.js';
+import { bindingScopeOf } from '../../security/lexical-declaration.js';
 import { isHonoHandler, isNextRouteHandler } from './request-handlers.js';
 
 // Reads that hand back client data. Validated reads (`c.req.valid`, `getValidatedQuery`,
@@ -132,14 +133,14 @@ function parameterPrefix(name: BindingName, root: Identifier): string[] | undefi
 function isFrameworkRequestInput(handler: FunctionWithBody, parameter: ParameterDeclaration, node: Node): boolean {
   const roots = inputRootsFor(handler, parameter);
   const path = roots && inputPath(node);
-  const prefix = path && parameterPrefix(parameter.name, path.root);
+  const prefix = path && bindingScopeOf(path.root) === handler ? parameterPrefix(parameter.name, path.root) : undefined;
   if (!roots || !path || !prefix) return false;
   const read = [...prefix, ...path.segments].join('.');
   return roots.some((root) => read === root || read.startsWith(`${root}.`));
 }
 
-/** Locals bound to client data by a destructured first parameter: `request` in `({ request, locals })`. */
-function destructuredRequestNames(handler: FunctionWithBody): string[] {
+/** Binding identifiers for client data in a destructured first parameter: `request` in `({ request, locals })`. */
+function destructuredRequestBindings(handler: FunctionWithBody): Identifier[] {
   const pattern = handler.parameters[0]?.name;
   const kind = frameworkHandlerKind(handler);
   if (
@@ -151,8 +152,20 @@ function destructuredRequestNames(handler: FunctionWithBody): string[] {
   return pattern.elements.flatMap((element) => {
     const key = element.propertyName ?? element.name;
     const fromRequest = ts.isIdentifier(key) && DESTRUCTURED_REQUEST_FIELDS.has(key.text);
-    return fromRequest && ts.isIdentifier(element.name) ? [element.name.text] : [];
+    return fromRequest && ts.isIdentifier(element.name) ? [element.name] : [];
   });
 }
 
-export { inputPath, isInputRead, inputKey, isFrameworkRequestInput, destructuredRequestNames };
+/** Locals bound to client data by a destructured first parameter: `request` in `({ request, locals })`. */
+function destructuredRequestNames(handler: FunctionWithBody): string[] {
+  return destructuredRequestBindings(handler).map((binding) => binding.text);
+}
+
+export {
+  inputPath,
+  isInputRead,
+  inputKey,
+  isFrameworkRequestInput,
+  destructuredRequestBindings,
+  destructuredRequestNames,
+};

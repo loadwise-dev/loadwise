@@ -3,6 +3,7 @@
 import { ts } from '../engine/compiler.js';
 import { propertyName, symbolDeclarations } from '../schema/ts-helpers.js';
 import { parameterName } from './request-handlers.js';
+import { bindingScopeOf } from '../../security/lexical-declaration.js';
 import { inputPath, isInputRead, inputKey, isFrameworkRequestInput } from './request-input-frameworks.js';
 import type {
   BinaryExpression,
@@ -93,6 +94,7 @@ function declaredNames(name: BindingName): Identifier[] {
 }
 
 function parameterDeclaring(scope: FunctionWithBody, identifier: Identifier): ParameterDeclaration | undefined {
+  if (bindingScopeOf(identifier) !== scope) return undefined;
   return scope.parameters.find((parameter) =>
     declaredNames(parameter.name).some((name) => name.text === identifier.text),
   );
