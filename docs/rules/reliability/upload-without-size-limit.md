@@ -1,7 +1,7 @@
 ---
 id: upload-without-size-limit
 title: upload-without-size-limit
-description: "A multer or Nest upload interceptor has no file size limit."
+description: "A multer, Nest, busboy or h3 upload parser has no file size limit."
 checker: reliability
 group: "Source rules"
 impact: high
@@ -10,7 +10,18 @@ fixable: inline
 
 ## What it flags
 
-A multer or Nest upload interceptor has no `limits.fileSize`, so one large upload can exhaust memory. A global `MulterModule.register({ limits })` set elsewhere is not visible to the check.
+An upload parser accepts files of any size, so one large upload can exhaust memory or disk. A global `MulterModule.register({ limits })` set elsewhere is not visible to the check.
+
+It covers:
+
+- multer and the Nest `FileInterceptor`, `FilesInterceptor`, `FileFieldsInterceptor` and `AnyFilesInterceptor` helpers without `limits.fileSize`.
+- busboy (`busboy({ headers })`) without `limits.fileSize`; busboy accepts files of any size by default. The inline fix adds the same limit.
+- h3 `readMultipartFormData(event)`, which reads the whole body into memory and takes no size option. It stays quiet when the handler reads the `content-length` header, and needs an explicit `h3` import (Nuxt auto-imports are not resolved). This finding has no inline fix.
+
+Left out:
+
+- formidable (200 MB `maxFileSize` by default) and `@fastify/multipart` (Fastify's 1 MiB `bodyLimit` by default) already cap uploads.
+- Hono `c.req.parseBody()`/`formData()` and Next.js route-handler `request.formData()`: the limit is usually a `bodyLimit()` middleware, a proxy or the hosting platform (Vercel caps request bodies at 4.5 MB), none of which is visible from the handler's file.
 
 ## Configuration
 

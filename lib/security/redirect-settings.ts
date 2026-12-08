@@ -9,6 +9,7 @@ import {
 } from '../shared/analysis/ast-semantics.js';
 import { referencesOf } from './auth-crypto/shared.js';
 import { importedFrom } from './bindings.js';
+import { otherRedirectClient } from './redirect-clients.js';
 import type { CallExpression, Expression, ObjectLiteralExpression } from 'typescript';
 import type { SecurityRuleContext } from '../shared/types.js';
 
@@ -76,6 +77,7 @@ function clientCall(call: CallExpression, context: SecurityRuleContext) {
   const receiver = ts.isPropertyAccessExpression(callee) ? callee.expression : callee;
   const binding = importedFrom(receiver, context.checker);
   if (!binding?.module) return;
+  if (binding.module === 'ky' || binding.module === 'superagent') return otherRedirectClient(call, context);
   const member = ts.isPropertyAccessExpression(callee);
   const namespace =
     binding.exported === '*' ||

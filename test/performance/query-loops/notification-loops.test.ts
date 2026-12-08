@@ -15,6 +15,24 @@ const files = {
     export class PublishCommand { constructor(input: object) }
     export class SNSClient { send(command: PublishCommand): Promise<unknown> }
   `,
+  'node_modules/resend/index.d.ts': `
+    declare class Emails { send(payload: object): Promise<unknown>; create(payload: object): Promise<unknown> }
+    declare class Batch { send(payload: object[]): Promise<unknown> }
+    declare class Broadcasts { send(id: string): Promise<unknown> }
+    export declare class Resend { constructor(key?: string); readonly emails: Emails; readonly batch: Batch; readonly broadcasts: Broadcasts }
+  `,
+  'node_modules/postmark/index.d.ts': `
+    export declare class ServerClient {
+      constructor(token: string);
+      sendEmail(message: object): Promise<unknown>;
+      sendEmailBatch(messages: object[]): Promise<unknown>;
+    }
+  `,
+  'node_modules/mailgun.js/index.d.ts': `
+    interface IMessagesClient { create(domain: string, data: object): Promise<unknown> }
+    interface IDomainCredentials { create(domain: string, data: object): Promise<unknown> }
+    export interface MailgunClient { messages: IMessagesClient; domains: { domainCredentials: IDomainCredentials } }
+  `,
   'node_modules/other/index.d.ts': `export declare const mail: { send(data: object): Promise<unknown> };`,
 };
 
@@ -106,4 +124,55 @@ test('ignores a fixed literal list, a send outside a loop and an unrelated packa
     ].join('\n'),
   );
   assert.equal(findings.length, 0);
+});
+
+test('reports Resend and Postmark single sends in a loop as default findings', () => {
+  const findings = check(
+    [
+      "import { Resend } from 'resend';",
+      "import { ServerClient } from 'postmark';",
+      "const resend = new Resend('key');",
+      "const postmark = new ServerClient('token');",
+      'export async function run(emails: string[]) {',
+      '  for (const to of emails) await resend.emails.send({ to });',
+      '  for (const To of emails) await postmark.sendEmail({ To });',
+      '}',
+    ].join('\n'),
+  );
+  assert.equal(findings.length, 2);
+  assert.ok(findings.every((finding) => finding.contextualReason === undefined));
+  assert.match(findings[0].message, /resend\.batch\.send/);
+  assert.match(findings[1].message, /sendEmailBatch/);
+});
+
+test('ignores Resend and Postmark batch calls and other Resend resources in a loop', () => {
+  const findings = check(
+    [
+      "import { Resend } from 'resend';",
+      "import { ServerClient } from 'postmark';",
+      "const resend = new Resend('key');",
+      "const postmark = new ServerClient('token');",
+      'export async function run(chunks: { to: string }[][], broadcasts: string[]) {',
+      '  for (const chunk of chunks) await resend.batch.send(chunk);',
+      '  for (const chunk of chunks) await postmark.sendEmailBatch(chunk);',
+      '  for (const id of broadcasts) await resend.broadcasts.send(id);',
+      '}',
+    ].join('\n'),
+  );
+  assert.equal(findings.length, 0);
+});
+
+test('keeps a Mailgun message per loop item contextual and ignores other Mailgun create calls', () => {
+  const findings = check(
+    [
+      "import type { MailgunClient } from 'mailgun.js';",
+      'export async function run(mg: MailgunClient, emails: string[], domains: string[]) {',
+      "  for (const to of emails) await mg.messages.create('mg.example.test', { to });",
+      "  for (const domain of domains) await mg.domains.domainCredentials.create(domain, { login: 'bot' });",
+      '}',
+    ].join('\n'),
+  );
+  assert.equal(findings.length, 1);
+  assert.ok(findings[0].contextualReason);
+  assert.match(findings[0].message, /recipient-variables/);
 });
