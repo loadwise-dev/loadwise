@@ -17,6 +17,8 @@ A bound value starts the URL of a link, form action or frame in a Vue or Svelte 
 
 A value read from the route query (`$route.query.next`, `route.query.next` after `const route = useRoute()`, SvelteKit `page.url.searchParams.get('next')` from `$app/state` or `$app/stores`) is reported. Any other value is reported as contextual, because a template does not show where it comes from: review it, or mark it reviewed. A constant `javascript:` start followed by a bound value (`'javascript:open(' + id + ')'`) is reported the same way, as is a constant `vbscript:` or `data:text/html` start; other data URLs such as `data:text/csv,` downloads are not.
 
+A single inline attribute spread can expose a URL binding through a literal object. For Vue, the spread property is checked when it has no competing explicit or dynamically named attribute, because Vue 2 and Vue 3 differ on precedence. For Svelte, a later explicit attribute overrides the literal spread. Multiple spreads, unknown object keys, and computed spread values leave spread coverage inconclusive.
+
 Both template kinds follow literal pieces until the first dynamic expression. An empty literal interpolation leaves subsequent expressions able to determine the URL scheme.
 
 Not reported: literals; a constant start that settles the scheme (`/`, `#`, `?`, `./`, `https://`, `mailto:`) in a template string, a `+` concatenation or Svelte attribute text; values from SvelteKit `$app/paths` (`base`, `resolve()`); calls whose name starts with `sanitize` (`sanitizeUrl(link)`), nuxt-i18n `localePath()` and translation lookups with a literal key (`$t('links.docs')`); constant names such as `DOCS_URL`; `router.resolve(to).href`; static attributes; elements under `v-pre`.

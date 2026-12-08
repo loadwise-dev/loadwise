@@ -20,6 +20,8 @@ const urlAttributeTags = new Map([
   ['src', new Set(['iframe', 'frame', 'embed'])],
 ]);
 const vueBindingPattern = /^(?::|v-bind:)([\w:-]+?)(?:\.[\w-]+)*$/i;
+const svelteSpreadStart = /^\{\s*\.\.\./;
+const vueDynamicBinding = /^(?::|v-bind:)\[/;
 // The parser errors that mean "this template cannot be read", not a bug: stay silent on them.
 const unreadableTemplateErrors = new Set(['UnsupportedVuePreprocessorError', 'UnterminatedVueTagError']);
 // URL starts that run script: `javascript:`, legacy `vbscript:`, and an HTML document as a data URL
@@ -270,6 +272,65 @@ function urlBinding(attribute: RawAttribute, isSvelte: boolean): { name: string;
   return bound && attribute.value !== undefined ? { name: bound.toLowerCase(), value: attribute.value } : undefined;
 }
 
+function literalSpreadProperties(expression: ts.Expression): ReadonlyMap<string, ts.Expression> | undefined {
+  const object = ts.skipOuterExpressions(expression);
+  if (!ts.isObjectLiteralExpression(object)) return;
+  const properties = new Map<string, ts.Expression>();
+  for (const property of object.properties) {
+    if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return;
+    const key = property.name;
+    if (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)) return;
+    if (!urlAttributeTags.has(key.text.toLowerCase())) continue;
+    // Different spellings of the same attribute can have framework-specific precedence.
+    if (key.text !== key.text.toLowerCase()) return;
+    properties.set(key.text, ts.isPropertyAssignment(property) ? property.initializer : key);
+  }
+  return properties;
+}
+
+function literalSpread(attributes: readonly RawAttribute[], isSvelte: boolean) {
+  const spreads = attributes.filter(({ name }) => (isSvelte ? svelteSpreadStart.test(name) : name === 'v-bind'));
+  if (spreads.length !== 1) return;
+  const [attribute] = spreads;
+  const text = isSvelte
+    ? attribute.name.replace(svelteSpreadStart, '').slice(0, -1)
+    : attribute.value && decodeVueExpression(unquoted(attribute.value));
+  const expression = text && parseExpression(text);
+  const properties = expression && literalSpreadProperties(expression);
+  return properties ? { attribute, properties } : undefined;
+}
+
+function spreadCanBeOverridden(
+  attributes: readonly RawAttribute[],
+  spread: RawAttribute,
+  name: string,
+  isSvelte: boolean,
+): boolean {
+  return attributes.some((attribute) => {
+    if (attribute === spread || (isSvelte && attribute.offset < spread.offset)) return false;
+    if (!isSvelte && vueDynamicBinding.test(attribute.name)) return true;
+    return attribute.name.toLowerCase() === name || urlBinding(attribute, isSvelte)?.name === name;
+  });
+}
+
+function spreadUrlFindings(
+  attributes: readonly RawAttribute[],
+  tagName: string,
+  evidence: ComponentEvidence,
+  starts: readonly number[],
+): FileFinding[] {
+  const spread = literalSpread(attributes, evidence.isSvelte);
+  if (!spread) return [];
+  const findings: FileFinding[] = [];
+  for (const [name, expression] of spread.properties) {
+    if (!urlAttributeTags.get(name)?.has(tagName)) continue;
+    if (spreadCanBeOverridden(attributes, spread.attribute, name, evidence.isSvelte)) continue;
+    const source = leadingSource(expression, evidence);
+    if (source !== 'safe') findings.push(finding(starts, spread.attribute, name, source));
+  }
+  return findings;
+}
+
 function componentEvidence(file: string, text: string): ComponentEvidence {
   const pathHelpers = new Set<string>();
   for (const [, names] of text.matchAll(sveltePathsImport)) {
@@ -338,12 +399,14 @@ function checkTemplateUrlBindings(file: string, text: string, noteSkip?: (reason
   const starts = lineStartsOf(text);
   const findings: FileFinding[] = [];
   for (const element of urlElements(document.roots)) {
-    for (const attribute of openingAttributes(text, starts[element.line - 1] + element.column - 1)) {
+    const attributes = openingAttributes(text, starts[element.line - 1] + element.column - 1);
+    for (const attribute of attributes) {
       const binding = urlBinding(attribute, evidence.isSvelte);
       if (!binding || !urlAttributeTags.get(binding.name)?.has(element.tagName)) continue;
       const source = evidence.isSvelte ? svelteSource(binding.value, evidence) : vueSource(binding.value, evidence);
       if (source && source !== 'safe') findings.push(finding(starts, attribute, binding.name, source));
     }
+    findings.push(...spreadUrlFindings(attributes, element.tagName, evidence, starts));
   }
   return findings;
 }

@@ -231,3 +231,34 @@ test('Vue template literal bindings look past empty literal expressions', () => 
     [{ line: 2, contextual: true }],
   );
 });
+
+test('Vue URL bindings inspect a single inline attribute spread without competing keys', () => {
+  assert.deepEqual(
+    reported('Links.vue', [
+      '<template>',
+      '  <a v-bind="{ href: profile.website }">Profile</a>',
+      '  <a v-bind="{ href: profile.website }" href="/help">Help</a>',
+      '  <a href="/help" v-bind="{ href: profile.website }">Help</a>',
+      '  <a v-bind="{ href: profile.website }" :[attribute]="link">Profile</a>',
+      '  <div v-bind="{ href: profile.website }">Profile</div>',
+      '</template>',
+    ]),
+    [{ line: 2, contextual: true }],
+  );
+});
+
+test('Svelte URL bindings honor later attributes around an inline literal spread', () => {
+  assert.deepEqual(
+    reported('Links.svelte', [
+      '<a {...{ href: profile.website }}>Profile</a>',
+      '<a {...{ href: profile.website }} href="/help">Help</a>',
+      '<a href="/help" {...{ href: profile.website }}>Profile</a>',
+      '<a {...{ href: profile.website }} {...overrides}>Profile</a>',
+      '<a {...{ href: profile.website, href: "/help" }}>Help</a>',
+    ]),
+    [
+      { line: 1, contextual: true },
+      { line: 3, contextual: true },
+    ],
+  );
+});
