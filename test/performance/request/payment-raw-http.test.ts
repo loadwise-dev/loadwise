@@ -226,8 +226,11 @@ export function local(crypto: { randomUUID(): string }) {
 }
 export function fromNode() {
   return retry(() => fetch(endpoint, { method: 'POST', headers: { 'Idempotency-Key': createKey() } }));
+}
+export function empty() {
+  return retry(() => fetch(endpoint, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() } }), {});
 }`;
-  assert.deepEqual(paymentLines(source), [5, 18]);
+  assert.deepEqual(paymentLines(source), [5, 18, 21]);
 });
 
 test('Axios does not confuse defaults merging or assume interceptor property casing', () => {
@@ -247,4 +250,23 @@ export async function omits(data: string) {
   return axios.post(refund, data, { headers: { 'idempotency-key': null } });
 }`;
   assert.deepEqual(paymentLines(source), [14]);
+});
+
+test('Axios follows const aliases of its import without assuming mutable receiver identity', () => {
+  const source = `import axios, { type AxiosStatic } from 'axios';
+const refund = 'https://api.stripe.com/v1/refunds';
+const alias = axios;
+const sameClient = alias;
+export async function shared() {
+  sameClient.interceptors.request.use((config) => { config.headers.delete('idempotency-key'); return config; });
+  return axios.post(refund, {}, { headers: { 'Idempotency-Key': 'order-1' } });
+}
+export async function reassigned(next: AxiosStatic) {
+  let client = axios;
+  const previous = client;
+  client = next;
+  previous.interceptors.request.use((config) => { config.headers.delete('idempotency-key'); return config; });
+  return client.post(refund, {}, { headers: { 'Idempotency-Key': 'order-2' } });
+}`;
+  assert.deepEqual(paymentLines(source), [7]);
 });

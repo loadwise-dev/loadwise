@@ -202,7 +202,9 @@ function retryCallbackCanRegenerateKey(
   const handler = ts.findAncestor(call.parent, ts.isFunctionLike);
   if (!handler) return false;
   const owner = handler.parent;
-  if (!ts.isCallExpression(owner) || owner.arguments.length !== 1 || owner.arguments[0] !== handler) return false;
+  if (!ts.isCallExpression(owner) || owner.arguments[0] !== handler || owner.arguments.length > 2) return false;
+  const retryOptions = owner.arguments[1] && ts.skipOuterExpressions(owner.arguments[1]);
+  if (retryOptions && (!ts.isObjectLiteralExpression(retryOptions) || retryOptions.properties.length > 0)) return false;
   const binding = importedFrom(owner.expression, checker);
   return binding?.module === 'p-retry' && binding.exported === 'default';
 }
