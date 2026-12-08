@@ -1,6 +1,11 @@
 import { ts } from '../engine/compiler.js';
 import { awaitedResult, outsideWrappers } from '../query-loops/query-results.js';
-import { declaredMikroOrmOwner, declaredTypeormOwner, methodOwner } from './orm-owners.js';
+import {
+  declaredMikroOrmOwner,
+  declaredMikroOrmReceiverName,
+  declaredTypeormOwner,
+  methodOwner,
+} from './orm-owners.js';
 import { declaringType, onlyOptionKeys } from './row-sources.js';
 import type { AwaitExpression, CallExpression, PropertyAccessExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
@@ -60,12 +65,14 @@ function receiverHas(access: PropertyAccessExpression, member: string, context: 
 function mikroCountAdvice(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   const { checker } = context;
   const args = call.arguments;
-  const manager = declaringType(access.name, checker)?.endsWith('EntityManager');
-  if (args.length > (manager ? 2 : 1)) return;
-  if (manager && args.length) {
+  if (args.some(ts.isSpreadElement)) return;
+  const receiver = declaringType(access.name, checker) ?? declaredMikroOrmReceiverName(access.expression, checker);
+  if (receiver?.endsWith('EntityManager')) {
+    if (!args.length || args.length > 2) return;
     const filter = args.length === 2 ? 'where' : '{}';
     return `Use \`em.find(Entity, ${filter}, { limit: 1, fields: [primaryKey] })\` with the same entity, then test for an empty result.`;
   }
+  if (args.length > 1) return;
   return 'Use `find()` with the same filter, `limit: 1` and `fields` set to the primary key, then test for an empty result; it stops at the first match.';
 }
 

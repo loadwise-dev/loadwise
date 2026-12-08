@@ -149,16 +149,20 @@ function declaredTypeormOwner(receiver: Expression, checker: CheckerAdapter): st
 // Without MikroORM's types (such as in a source-only monorepo), a variable typed or initialized
 // with `EntityManager` / `SqlEntityManager` from `@mikro-orm/*` or `@medusajs/framework/mikro-orm/*`
 // still names MikroORM as its owner.
-function declaredMikroOrmOwner(receiver: Expression, checker: CheckerAdapter): string | undefined {
+function declaredMikroOrmReceiverName(receiver: Expression, checker: CheckerAdapter): string | undefined {
   const value = ts.skipOuterExpressions(receiver);
   const resolve = (name: Node, adapter: CheckerAdapter) => {
     const imported = importSpecifierName(name, adapter, (text) => mikroOrmPackage.test(text));
-    return imported && mikroOrmOwners.has(imported) ? 'MikroORM' : undefined;
+    return imported && mikroOrmOwners.has(imported) ? imported : undefined;
   };
   if (value.kind === ts.SyntaxKind.ThisKeyword)
     return classPackageOwner(extendedClass(enclosingClass(value)), checker, resolve);
   const type = declaredTypeNode(value, checker);
   if (type && ts.isTypeReferenceNode(type)) return classPackageOwner(type.typeName, checker, resolve);
+}
+
+function declaredMikroOrmOwner(receiver: Expression, checker: CheckerAdapter): string | undefined {
+  if (declaredMikroOrmReceiverName(receiver, checker)) return 'MikroORM';
 }
 
 const typeormOwnerFamilies: ReadonlyMap<string, string> = new Map([
@@ -267,4 +271,12 @@ function methodOwner(name: Node, checker: CheckerAdapter) {
   return symbolOwner(checker.getSymbolAtLocation(name));
 }
 
-export { declaredMikroOrmOwner, declaredTypeormOwner, isTypeormPackage, methodOwner, symbolOwner, typeormImportOf };
+export {
+  declaredMikroOrmOwner,
+  declaredMikroOrmReceiverName,
+  declaredTypeormOwner,
+  isTypeormPackage,
+  methodOwner,
+  symbolOwner,
+  typeormImportOf,
+};
