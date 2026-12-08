@@ -2,7 +2,7 @@
 // call: NestJS controller methods, file-routed handlers (Next.js, Remix and React Router, SvelteKit,
 // Nuxt) and AdonisJS controller actions named in `router.post('/webhooks/...', [Controller, 'method'])`.
 import { ts } from '../engine/compiler.js';
-import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import { effectiveProperty, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { valueSymbol } from './phase5-ast.js';
 import { isFunctionWithBody } from '../analysis/call-syntax.js';
 import { isConstAssertion } from '../collections/collection-bindings.js';
@@ -230,11 +230,50 @@ function isEventHandlerFactory(callee: Expression, checker: CheckerAdapter): boo
   );
 }
 
+function isMutatedHandlerObject(declaration: Node, checker: CheckerAdapter): boolean {
+  if (!ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return false;
+  const initializer = declaration.initializer && ts.skipOuterExpressions(declaration.initializer);
+  if (!initializer || !ts.isObjectLiteralExpression(initializer)) return false;
+  const symbol = checker.getSymbolAtLocation(declaration.name);
+  if (!symbol) return false;
+  let mutated = false;
+  const visit = (node: Node): void => {
+    if (mutated) return;
+    if (ts.isIdentifier(node) && checker.getSymbolAtLocation(node) === symbol) {
+      const parent = node.parent;
+      if (
+        (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
+        parent.expression === node &&
+        staticMemberName(parent) === 'handler'
+      ) {
+        const outer = parent.parent;
+        if ((isAssignmentExpression(outer) && outer.left === parent) || ts.isDeleteExpression(outer)) {
+          mutated = true;
+          return;
+        }
+      } else if (ts.isCallExpression(parent) && parent.arguments[0] === node) {
+        const callee = ts.skipOuterExpressions(parent.expression);
+        if (
+          ts.isPropertyAccessExpression(callee) &&
+          ts.isIdentifier(callee.expression) &&
+          callee.expression.text === 'Object' &&
+          callee.name.text === 'assign'
+        ) {
+          mutated = true;
+          return;
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(declaration.getSourceFile());
+  return mutated;
+}
+
 function handlerTarget(node: Node, checker: CheckerAdapter): Node | undefined {
   if (ts.isVariableDeclaration(node)) {
-    return ts.isVariableDeclarationList(node.parent) && node.parent.flags & ts.NodeFlags.Const
-      ? node.initializer
-      : undefined;
+    if (!ts.isVariableDeclarationList(node.parent) || !(node.parent.flags & ts.NodeFlags.Const)) return;
+    return isMutatedHandlerObject(node, checker) ? undefined : node.initializer;
   }
   if (ts.isPropertyAssignment(node)) return node.initializer;
   if (ts.isExportSpecifier(node)) return declarationOf(checker.getSymbolAtLocation(node.name), checker);

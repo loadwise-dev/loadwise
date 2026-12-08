@@ -655,4 +655,24 @@ receive = async () => {};`;
     }),
     [],
   );
+
+  const mutatedNuxtOptions = `import { defineEventHandler } from 'h3';
+import { Payment } from '../../../models';
+const options = { handler: async () => { await Payment.create({}); } };
+options.handler = async () => {};
+export default defineEventHandler(options);`;
+  const unchangedNuxtOptions = `import { defineEventHandler } from 'h3';
+import { Payment } from '../../../models';
+const options = { handler: async () => { await Payment.create({}); } };
+export default defineEventHandler(options);`;
+  assert.deepEqual(
+    webhookLines('server/api/webhooks/stripe.post.ts', { 'server/api/webhooks/stripe.post.ts': mutatedNuxtOptions }),
+    [],
+  );
+  assert.deepEqual(
+    webhookLines('server/api/webhooks/stripe.post.ts', {
+      'server/api/webhooks/stripe.post.ts': unchangedNuxtOptions,
+    }),
+    [3],
+  );
 });
