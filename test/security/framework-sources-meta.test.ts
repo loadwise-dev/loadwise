@@ -318,6 +318,71 @@ test('h3 URL targets trace whole URL values for navigation sinks', () => {
   }
 });
 
+test('a complete fixed h3 destination reassignment must reach the sink', () => {
+  const fileName = 'server/api/preview.ts';
+  const labelFor = (statements: string, sinkKind: SinkKind) =>
+    tracedLabel(
+      fileName,
+      "import { getRequestURL } from 'h3';\n" +
+        `export function preview(event: unknown, next: string, enabled: boolean) {
+          const target = getRequestURL(event);
+          ${statements}
+          sink(target);
+        }`,
+      sinkKind,
+    );
+  const rewrite = "target.href = 'https://example.test/preview';";
+  const captured = [
+    "import { getRequestURL } from 'h3';",
+    'export function preview(event: unknown, next: string) {',
+    '  const target = getRequestURL(event);',
+    "  target.href = 'https://example.test/preview';",
+    '  rewrite();',
+    '  sink(target);',
+    '  function rewrite() { target.href = next; }',
+    '}',
+  ].join('\n');
+  assert.equal(tracedLabel(fileName, captured, 'redirect'), 'getRequestURL(event)');
+  for (const kind of ['url', 'redirect'] as const) {
+    assert.equal(labelFor(rewrite, kind), undefined);
+    assert.equal(labelFor("target['href'] = 'https://example.test/preview';", kind), undefined);
+    assert.equal(labelFor("target.host = 'example.test';", kind), 'getRequestURL(event)');
+    assert.equal(labelFor(`if (enabled) { ${rewrite} }`, kind), 'getRequestURL(event)');
+    assert.equal(labelFor(`${rewrite} target.href = next;`, kind), 'getRequestURL(event)');
+    assert.equal(labelFor(`${rewrite} mutate(target);`, kind), 'getRequestURL(event)');
+    assert.equal(labelFor("target.href = 'https://';", kind), 'getRequestURL(event)');
+  }
+});
+
+test('HTTP clients and redirects report only the still request-derived h3 destination', () => {
+  const body = [
+    "import { getRequestURL, sendRedirect } from 'h3';",
+    'export function fixedFetch(event: unknown) {',
+    '  const target = getRequestURL(event);',
+    "  target.href = 'https://example.test/preview';",
+    '  return fetch(target);',
+    '}',
+    'export function fixedRedirect(event: unknown) {',
+    '  const target = getRequestURL(event);',
+    "  target.href = 'https://example.test/preview';",
+    '  return sendRedirect(event, target);',
+    '}',
+    'export function partialFetch(event: unknown) {',
+    '  const target = getRequestURL(event);',
+    "  target.host = 'example.test';",
+    '  return fetch(target);',
+    '}',
+    'export function partialRedirect(event: unknown) {',
+    '  const target = getRequestURL(event);',
+    "  target.host = 'example.test';",
+    '  return sendRedirect(event, target);',
+    '}',
+  ].join('\n');
+  const fileName = 'server/api/preview.ts';
+  assert.deepEqual(ruleLines('ssrf-request-url', fileName, body), [15]);
+  assert.deepEqual(ruleLines('open-redirect', fileName, body), [20]);
+});
+
 test('the h3 URL object model preserves field-specific and sink-specific limits', () => {
   const fileName = 'server/api/preview.ts';
   const labelFor = (value: string, sinkKind: SinkKind) =>

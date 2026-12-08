@@ -34,6 +34,7 @@ import { assignmentsTo, conditionalAllowlistBranches, fieldWritesTo, alwaysOverw
 import { boundField, fieldOf, isSanitizingCall, maxLabelLength, objectField, resolveBinary } from './field-access.js';
 import type { ResolveNext } from './field-access.js';
 import { createUrlControl, isUrlConstructor } from './url-parts.js';
+import { hasFixedH3Url } from './h3-url-rewrite.js';
 import {
   argumentsRecord,
   bindingPath,
@@ -560,13 +561,13 @@ function createTaint(program: ProgramAdapter): TaintApi {
 
   function trace(expression: Expression, sinkKind: SinkKind, parameterModel?: TaintParameterModel): Trace | undefined {
     if (!sinkKinds.has(sinkKind)) throw new Error('Unknown sink kind: ' + sinkKind);
-    const result = resolve(expression, { sinkKind, hops: 0, parameterModel });
+    let result = resolve(expression, { sinkKind, hops: 0, parameterModel });
     // Promote the object only at a URL boundary so unlisted properties still use the field model.
-    const traced =
-      result?.container?.urlTarget && (sinkKind === 'url' || sinkKind === 'redirect')
-        ? { ...result, taint: 'scalar' as const }
-        : result;
-    return isTraced(traced) ? publicTrace(traced, strip(expression), checker) : undefined;
+    if (result?.container?.urlTarget && (sinkKind === 'url' || sinkKind === 'redirect')) {
+      if (hasFixedH3Url(expression, result.sourceNode, checker)) return;
+      result = { ...result, taint: 'scalar' };
+    }
+    return isTraced(result) ? publicTrace(result, strip(expression), checker) : undefined;
   }
 
   function isUntracedParameter(expression: Expression): boolean {
