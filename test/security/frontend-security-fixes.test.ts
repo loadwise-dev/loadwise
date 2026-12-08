@@ -138,6 +138,8 @@ test('express-missing-helmet: no fix when the app, the module style or the name 
     "import express from 'express';\nimport { app } from './app';\napp.listen(3000);\n",
     "import express from 'express';\nconst helmet = 1;\nconst app = express();\napp.listen(3000);\n",
     'const app = express();\napp.listen(3000);\n',
+    // NestJS on Fastify registers @fastify/helmet instead.
+    "import { NestFactory } from '@nestjs/core';\nimport { FastifyAdapter } from '@nestjs/platform-fastify';\nasync function main() {\n  const app = await NestFactory.create({}, new FastifyAdapter());\n  await app.listen(3000);\n}\n",
   ];
   for (const source of cases)
     assert.equal(applyFix('express-missing-helmet', source, 'app.listen', backendFixes), undefined, source);

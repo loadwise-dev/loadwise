@@ -12,6 +12,10 @@ fixable: manual
 
 `.on()`, `.addListener()`, or `.addEventListener()` is registered in a request handler, loop, or lifecycle hook without cleanup.
 
+The lifecycle hooks are `useEffect`, `useLayoutEffect`, `onMounted` and `onBeforeMount` (matched by name), `onMount` imported from `svelte`, `onMount`, `createEffect` and `createRenderEffect` imported from `solid-js`, and Svelte's `$effect` rune in `.svelte.ts` and `.svelte.js` modules. A removal anywhere in the hook, including in the cleanup function it returns, counts, and so does one in an `onBeforeUnmount`, `onUnmounted`, Svelte `onDestroy` or Solid `onCleanup` callback in the enclosing function. A listener on a `const` that a Svelte or Solid hook creates with `new` (such as `new EventTarget()`) and only calls its own methods on is not reported, because the target and its listeners become unreachable when the hook returns. Angular and Lit class hooks are not modeled here; `angular-missing-cleanup` and `lit-missing-cleanup` report global listeners they never remove.
+
+React Native and Expo emitters return a subscription instead of taking a remover: `const subscription = AppState.addEventListener('change', onChange)` is accepted when the same scope calls `subscription.remove()`.
+
 For example, calling `sharedSocket.on('close', handler)` on every iteration accumulates handlers on the same socket. The rule recognizes cases where each iteration creates its own Node.js socket. It also recognizes a registry's bulk registration method forwarding caller-supplied listeners to its own registration method with a corresponding removal API.
 
 Inside a request handler, a listener on a local stream is accepted when the handler first arranges to destroy the stream. The stream must be a `const` declared directly in the handler body and set from a call or an `await`ed call, such as `fs.createReadStream(path)`. This stream exception does not apply to listeners inside a loop or lifecycle hook; the hook cases below have their own rules.

@@ -51,6 +51,7 @@
                 "group": "Source checks",
                 "pages": [
                   "rules/performance/angular-default-change-detection",
+                  "rules/performance/angular-missing-cleanup",
                   "rules/performance/angular-ngfor-missing-trackby",
                   "rules/performance/angular-subscribe-without-cleanup",
                   "rules/performance/angular-template-method-call",
@@ -73,6 +74,7 @@
                   "rules/performance/json-stringify-in-loop",
                   "rules/performance/list-count-per-request",
                   "rules/performance/list-query-overfetch",
+                  "rules/performance/lit-missing-cleanup",
                   "rules/performance/llm-call-without-max-tokens",
                   "rules/performance/loop-copy-accumulator",
                   "rules/performance/mongoose-hydrate-for-to-object",
@@ -102,6 +104,7 @@
                   "rules/performance/prisma-first-materialization",
                   "rules/performance/prisma-query-in-loop",
                   "rules/performance/prisma-top-k-materialization",
+                  "rules/performance/prisma-wide-projection",
                   "rules/performance/queue-add-in-loop",
                   "rules/performance/react-component-defined-in-component",
                   "rules/performance/react-context-value-recreated",
@@ -118,7 +121,9 @@
                   "rules/performance/serial-awaits-in-literal",
                   "rules/performance/service-query-in-loop",
                   "rules/performance/session-memory-store",
+                  "rules/performance/solid-missing-cleanup",
                   "rules/performance/sql-select-star-in-query",
+                  "rules/performance/svelte-missing-cleanup",
                   "rules/performance/unbounded-list-query",
                   "rules/performance/unbounded-module-cache",
                   "rules/performance/vue-v-for-missing-key",
@@ -254,6 +259,7 @@
                   "rules/reliability/drizzle-write-preflight",
                   "rules/reliability/error-logged-without-stack",
                   "rules/reliability/error-rethrown-without-cause",
+                  "rules/reliability/expo-env-missing-prefix",
                   "rules/reliability/file-handle-not-closed",
                   "rules/reliability/find-then-create-race",
                   "rules/reliability/floating-promise",
@@ -276,6 +282,7 @@
                   "rules/reliability/nan-comparison",
                   "rules/reliability/next-server-env-in-client",
                   "rules/reliability/numeric-array-default-sort",
+                  "rules/reliability/orm-unfiltered-write",
                   "rules/reliability/parse-failure-resets-file",
                   "rules/reliability/payment-missing-idempotency-key",
                   "rules/reliability/pg-advisory-lock-session",
@@ -318,6 +325,7 @@
                   "rules/reliability/unguarded-boundary-access",
                   "rules/reliability/unreachable-code",
                   "rules/reliability/upload-without-size-limit",
+                  "rules/reliability/vite-env-missing-prefix",
                   "rules/reliability/webhook-missing-idempotency-check"
                 ]
               },
@@ -462,6 +470,7 @@
                   "rules/security/mass-assignment",
                   "rules/security/mikro-orm-dynamic-query-text",
                   "rules/security/mysql-dynamic-query-text",
+                  "rules/security/mysql-object-placeholder-injection",
                   "rules/security/nest-validation-without-whitelist",
                   "rules/security/next-image-any-remote-host",
                   "rules/security/nginx-proxy-pass-request-host",
@@ -474,6 +483,7 @@
                   "rules/security/pg-dynamic-query-text",
                   "rules/security/plaintext-password-storage",
                   "rules/security/postmessage-missing-origin-check",
+                  "rules/security/prisma-operator-injection",
                   "rules/security/prisma-raw-unsafe-dynamic",
                   "rules/security/prisma-scope-unverified",
                   "rules/security/prototype-pollution",
@@ -700,6 +710,10 @@
     {
       "source": "/rules/angular-default-change-detection",
       "destination": "/rules/performance/angular-default-change-detection"
+    },
+    {
+      "source": "/rules/angular-missing-cleanup",
+      "destination": "/rules/performance/angular-missing-cleanup"
     },
     {
       "source": "/rules/angular-ngfor-missing-trackby",
@@ -1066,6 +1080,10 @@
       "destination": "/rules/maintainability/explicit-any"
     },
     {
+      "source": "/rules/expo-env-missing-prefix",
+      "destination": "/rules/reliability/expo-env-missing-prefix"
+    },
+    {
       "source": "/rules/express-cookie-auth-missing-csrf",
       "destination": "/rules/security/express-cookie-auth-missing-csrf"
     },
@@ -1414,6 +1432,10 @@
       "destination": "/rules/performance/list-query-overfetch"
     },
     {
+      "source": "/rules/lit-missing-cleanup",
+      "destination": "/rules/performance/lit-missing-cleanup"
+    },
+    {
       "source": "/rules/llm-call-without-max-tokens",
       "destination": "/rules/performance/llm-call-without-max-tokens"
     },
@@ -1542,6 +1564,10 @@
       "destination": "/rules/security/mysql-dynamic-query-text"
     },
     {
+      "source": "/rules/mysql-object-placeholder-injection",
+      "destination": "/rules/security/mysql-object-placeholder-injection"
+    },
+    {
       "source": "/rules/nan-comparison",
       "destination": "/rules/reliability/nan-comparison"
     },
@@ -1636,6 +1662,10 @@
     {
       "source": "/rules/orm-query-in-loop",
       "destination": "/rules/performance/orm-query-in-loop"
+    },
+    {
+      "source": "/rules/orm-unfiltered-write",
+      "destination": "/rules/reliability/orm-unfiltered-write"
     },
     {
       "source": "/rules/package-script-remote-code",
@@ -1766,6 +1796,10 @@
       "destination": "/rules/performance/prisma-first-materialization"
     },
     {
+      "source": "/rules/prisma-operator-injection",
+      "destination": "/rules/security/prisma-operator-injection"
+    },
+    {
       "source": "/rules/prisma-query-in-loop",
       "destination": "/rules/performance/prisma-query-in-loop"
     },
@@ -1792,6 +1826,10 @@
     {
       "source": "/rules/prisma-transaction-client-escape",
       "destination": "/rules/reliability/prisma-transaction-client-escape"
+    },
+    {
+      "source": "/rules/prisma-wide-projection",
+      "destination": "/rules/performance/prisma-wide-projection"
     },
     {
       "source": "/rules/promise-combinator-serial-await",
@@ -2090,6 +2128,10 @@
       "destination": "/rules/performance/session-memory-store"
     },
     {
+      "source": "/rules/solid-missing-cleanup",
+      "destination": "/rules/performance/solid-missing-cleanup"
+    },
+    {
       "source": "/rules/sql-insert-truncated-at-semicolon",
       "destination": "/rules/reliability/sql-insert-truncated-at-semicolon"
     },
@@ -2120,6 +2162,10 @@
     {
       "source": "/rules/stream-pipe-unhandled-error",
       "destination": "/rules/reliability/stream-pipe-unhandled-error"
+    },
+    {
+      "source": "/rules/svelte-missing-cleanup",
+      "destination": "/rules/performance/svelte-missing-cleanup"
     },
     {
       "source": "/rules/swallowed-error",
@@ -2288,6 +2334,10 @@
     {
       "source": "/rules/var-declaration",
       "destination": "/rules/maintainability/var-declaration"
+    },
+    {
+      "source": "/rules/vite-env-missing-prefix",
+      "destination": "/rules/reliability/vite-env-missing-prefix"
     },
     {
       "source": "/rules/vm-sandbox-escape",

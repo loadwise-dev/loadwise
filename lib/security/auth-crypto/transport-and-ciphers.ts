@@ -624,4 +624,14 @@ function checkCipher(call: CallExpression, context: SecurityRuleContext) {
     );
 }
 
-export { checkTlsProperty, checkTlsAssignment, checkTlsHostnameVerification, checkMysqlTls, checkCipher };
+export {
+  checkTlsProperty,
+  checkTlsAssignment,
+  checkTlsHostnameVerification,
+  checkMysqlTls,
+  checkCipher,
+  reportTlsOverride,
+  settingValue,
+  isOverriddenAtEveryUse,
+  isStaticInitializationVector,
+};
