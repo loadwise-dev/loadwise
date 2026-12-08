@@ -45,6 +45,24 @@ function quotedEnd(text: string, start: number, backslashEscapes: boolean): numb
   }
 }
 
+function readQuotedValue(text: string, start: number, backslashEscapes: boolean) {
+  let end = quotedEnd(text, start, backslashEscapes);
+  if (end === undefined) return;
+  if (text[start] === '\x60') return { end, keyword: '?' };
+  let quoted = text.slice(start + 1, end - 1);
+  while (end < text.length) {
+    const adjacent = /^\s*['"]/.exec(text.slice(end));
+    if (!adjacent) break;
+    const next = end + adjacent[0].length - 1;
+    const closing = quotedEnd(text, next, backslashEscapes);
+    if (closing === undefined) return;
+    quoted += text.slice(next + 1, closing - 1);
+    end = closing;
+  }
+  // MySQL accepts the string enum values OFF and ON for this boolean system variable.
+  return { end, keyword: /^(?:off|on)$/i.test(quoted) ? quoted : '?' };
+}
+
 // Keep only the SQL syntax used by the session matcher. Quoted comments, semicolons and function
 // names are data. A complete standalone executable comment can contain the fixed statement.
 function singleStatement(
@@ -57,25 +75,11 @@ function singleStatement(
   for (let index = 0; index < text.length;) {
     const character = text[index];
     if (character === "'" || character === '"' || character === '\x60') {
-      let end = quotedEnd(text, index, backslashEscapes);
-      if (end === undefined) return unterminatedQuote;
-      let quoted = text.slice(index + 1, end - 1);
-      if (character !== '\x60') {
-        while (end < text.length) {
-          const adjacent = /^\s*['"]/.exec(text.slice(end));
-          if (!adjacent) break;
-          const start = end + adjacent[0].length - 1;
-          const closing = quotedEnd(text, start, backslashEscapes);
-          if (closing === undefined) return unterminatedQuote;
-          quoted += text.slice(start + 1, closing - 1);
-          end = closing;
-        }
-      }
-      // MySQL accepts the string enum values OFF and ON for this boolean system variable.
-      const keyword = character !== '\x60' && /^(?:off|on)$/i.test(quoted) ? quoted : '?';
-      if (keyword !== '?' && character === "'") code = code.replace(/(?<![\w$])(?:n|_[a-z0-9_]+)$/i, '');
-      code += ' ' + keyword + ' ';
-      index = end;
+      const quote = readQuotedValue(text, index, backslashEscapes);
+      if (!quote) return unterminatedQuote;
+      if (quote.keyword !== '?' && character === "'") code = code.replace(/(?<![\w$])(?:n|_[a-z0-9_]+)$/i, '');
+      code += ' ' + quote.keyword + ' ';
+      index = quote.end;
       continue;
     }
     const afterDash = text.charCodeAt(index + 2);
