@@ -114,19 +114,20 @@ test('MongoDB connection strings: uppercase scheme, percent-encoding and literal
 });
 
 test('MongoDB TLS options under computed keys and member assignments are reported', () => {
-  const findings = lint(
-    [
-      "import { MongoClient, type MongoClientOptions } from 'mongodb';",
-      "export const computed = new MongoClient('mongodb://db', { ['tlsAllowInvalidCertificates']: true });",
-      'export function configure(options: MongoClientOptions) {',
-      '  options.tlsInsecure = true;',
-      '  options.sslValidate = false;',
-      '  options.tlsAllowInvalidHostnames = false;',
-      "  options['tlsAllowInvalidCertificates'] = true;",
-      '}',
-    ].join('\n'),
-  );
-  assert.deepEqual(lines(findings, 'tls-verification-disabled'), [2, 4, 5, 7]);
+  const source = [
+    "import { MongoClient, type MongoClientOptions } from 'mongodb';",
+    "export const computed = new MongoClient('mongodb://db', { ['tlsAllowInvalidCertificates']: true });",
+    'export function configure(options: MongoClientOptions) {',
+    '  options.tlsInsecure = true;',
+    '  options.sslValidate = false;',
+    '  options.tlsAllowInvalidHostnames = false;',
+    "  options['tlsAllowInvalidCertificates'] = true;",
+    "  const key = 'tlsInsecure';",
+    '  options[key] = true;',
+    '  options[key] = false;',
+    '}',
+  ].join('\n');
+  assertBothWays(source, 'tls-verification-disabled', [2, 4, 5, 7, 9]);
   const unrelated = lint('declare const options: { sslValidate: boolean };\noptions.sslValidate = false;');
   assert.deepEqual(lines(unrelated, 'tls-verification-disabled'), []);
 });
@@ -244,9 +245,11 @@ test('fixed WebCrypto IVs from fill, const lengths and node:util TextEncoder are
     "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: Buffer.alloc(12).fill(7) }, key, data);",
     "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: new TextEncoder().encode('static-nonce') }, key, data);",
     "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: new Uint8Array(12).fill(seed) }, key, data);",
+    "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: Buffer.alloc(12).fill('fixture') }, key, data);",
+    "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: Buffer.alloc(12).fill(String(seed)) }, key, data);",
     '}',
   ].join('\n');
-  assert.deepEqual(lines(lint(source), 'insecure-cipher'), [5, 6, 7, 8]);
+  assertBothWays(source, 'insecure-cipher', [5, 6, 7, 8, 10]);
 });
 
 test('aliases of nanoid/non-secure and shortid.generate report when their output is a secret', () => {
@@ -290,4 +293,46 @@ test('Math.random choosing between fixed literals for a secret is reported as co
     ].join('\n'),
   );
   assert.deepEqual(summary(findings, 'insecure-random-for-secret'), [[1, true]]);
+});
+
+test('a local module loader does not identify a crypto dependency', () => {
+  const source = [
+    "import CryptoJS from 'crypto-js';",
+    'export function checkLocal(require: (name: string) => typeof CryptoJS) {',
+    "  return require('crypto-js').DES;",
+    '}',
+    'export function checkCipher(require: (name: string) => typeof CryptoJS) {',
+    "  return require('crypto-js').DES.encrypt('fixture', 'fixture');",
+    '}',
+    'export function checkAlias(require: (name: string) => typeof CryptoJS) {',
+    "  const { DES } = require('crypto-js');",
+    "  return DES.encrypt('fixture', 'fixture');",
+    '}',
+    'export function inspectImported() {',
+    "  return CryptoJS.DES.encrypt('fixture', 'fixture');",
+    '}',
+  ].join('\n');
+  assertBothWays(source, 'insecure-cipher', [13]);
+});
+
+test('MongoDB URI precedence requires a proven client and stable options', () => {
+  const source = [
+    "import { MongoClient as Client, Server } from 'mongodb';",
+    "import * as mongodb from 'mongodb';",
+    "import mongoose, { createConnection as createMongooseConnection } from 'mongoose';",
+    'declare function unrelated(uri: string, configuration: object): unknown;',
+    'declare function adjust(options: object): void;',
+    'const known = { tlsInsecure: false };',
+    'const adjusted = { tlsInsecure: false };',
+    'adjust(adjusted);',
+    "new Client('mongodb://fixture.invalid/?tlsInsecure=true', known);",
+    "new mongodb.MongoClient('mongodb://fixture.invalid/?tlsInsecure=true', { tlsInsecure: false });",
+    "unrelated('mongodb://fixture.invalid/?tlsInsecure=true', { tlsInsecure: false });",
+    "new Client('mongodb://fixture.invalid/?tlsInsecure=true', adjusted);",
+    "mongoose.connect('mongodb://fixture.invalid/?tlsInsecure=true', { tlsInsecure: false });",
+    "createMongooseConnection('mongodb://fixture.invalid/?tlsInsecure=true', { tlsInsecure: false });",
+    "new Server.MongoClient('mongodb://fixture.invalid/?tlsInsecure=true', { tlsInsecure: false });",
+    "mongoose.models.connect('mongodb://fixture.invalid/?tlsInsecure=true', { tlsInsecure: false });",
+  ].join('\n');
+  assertBothWays(source, 'tls-verification-disabled', [11, 12, 15, 16]);
 });

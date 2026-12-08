@@ -2,8 +2,14 @@
 import { ts } from '../../performance/engine/compiler.js';
 import { effectiveProperty, isUnshadowedGlobal, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { enclosingFunction } from '../../shared/analysis/ast-helpers.js';
-import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
-import { fileMentions, resolveConstant, resolveStable, referencesOf, variableDeclarationOf } from './shared.js';
+import {
+  fileMentions,
+  moduleBinding,
+  resolveConstant,
+  resolveStable,
+  referencesOf,
+  variableDeclarationOf,
+} from './shared.js';
 import { isStaticInitializationVector } from './transport-and-ciphers.js';
 import type {
   CallExpression,
@@ -35,13 +41,6 @@ const webCryptoNonceParameter = new Map([
 
 function reportWeakCipher(node: Node, reason: string, remedy: string, context: SecurityRuleContext) {
   context.report(node, 'insecure-cipher', `This cipher setup is weak (${reason}). ${remedy}`);
-}
-
-// The module an import binding or an inline `require('...')` stands for, with `exported` '*' for a
-// whole module.
-function moduleBinding(node: Expression, checker: CheckerAdapter) {
-  if (isRequireCall(node)) return { module: moduleName(node.arguments[0].text), exported: '*' };
-  return importedFrom(node, checker);
 }
 
 function isWholeModule(binding: { exported?: string }) {
@@ -135,7 +134,7 @@ function checkForgeCipher(call: CallExpression, context: SecurityRuleContext) {
 function isSubtleCrypto(expression: Expression, checker: CheckerAdapter): boolean {
   const value = resolveConstant(expression, checker);
   if (ts.isIdentifier(value)) {
-    const binding = importedFrom(value, checker);
+    const binding = moduleBinding(value, checker);
     return binding?.module === 'crypto' && binding.exported === 'subtle';
   }
   if (!(ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value))) return false;
@@ -146,7 +145,7 @@ function isSubtleCrypto(expression: Expression, checker: CheckerAdapter): boolea
 function isWebCryptoObject(owner: Expression, checker: CheckerAdapter): boolean {
   if (ts.isIdentifier(owner)) {
     if (isUnshadowedGlobal(owner, 'crypto', checker)) return true;
-    const binding = importedFrom(owner, checker);
+    const binding = moduleBinding(owner, checker);
     return binding?.module === 'crypto' && ['default', '*', 'webcrypto'].includes(binding.exported ?? '');
   }
   if (!(ts.isPropertyAccessExpression(owner) || ts.isElementAccessExpression(owner))) return false;
@@ -155,7 +154,7 @@ function isWebCryptoObject(owner: Expression, checker: CheckerAdapter): boolean 
   if (member === 'crypto')
     return ['globalThis', 'window', 'self'].some((name) => isUnshadowedGlobal(base, name, checker));
   if (member !== 'webcrypto' || !ts.isIdentifier(base)) return false;
-  const binding = importedFrom(base, checker);
+  const binding = moduleBinding(base, checker);
   return binding?.module === 'crypto' && (binding.exported === 'default' || binding.exported === '*');
 }
 
@@ -168,7 +167,7 @@ function propertyValue(property: PropertyAssignment | ShorthandPropertyAssignmen
 // `TextEncoder` as the global or imported from node:util.
 function isTextEncoder(expression: Expression, checker: CheckerAdapter) {
   if (isUnshadowedGlobal(expression, 'TextEncoder', checker)) return true;
-  const binding = importedFrom(expression, checker);
+  const binding = moduleBinding(expression, checker);
   return binding?.module === 'util' && binding.exported === 'TextEncoder';
 }
 
@@ -200,7 +199,9 @@ function withoutConstantFill(value: Expression, checker: CheckerAdapter): Expres
   if (!ts.isCallExpression(value) || !ts.isPropertyAccessExpression(value.expression)) return value;
   if (value.expression.name.text !== 'fill' || value.arguments.length !== 1) return value;
   const fill = resolveConstant(value.arguments[0], checker);
-  return ts.isNumericLiteral(fill) ? ts.skipOuterExpressions(value.expression.expression) : value;
+  const receiver = ts.skipOuterExpressions(value.expression.expression);
+  if (ts.isNumericLiteral(fill) || (ts.isStringLiteralLike(fill) && ts.isCallExpression(receiver))) return receiver;
+  return value;
 }
 
 // Whether `reference` can run before `call`: it comes earlier, sits inside the call, shares a loop

@@ -18,6 +18,8 @@ MongoDB driver and Mongoose connections are covered too: a literal `tlsAllowInva
 
 An inline Node HTTPS agent callback that discards the result of the built-in `tls.checkServerIdentity()` is also flagged. The callback must return a hostname verification error or handle it. The certificate chain can still be checked while the hostname error is lost. This case requires a manual fix.
 
+For a URI finding, Loadwise checks precedence only for a MongoDB client constructor or a Mongoose connection function identified through the package binding. It reads an inline options literal or a local `const` object used only as that client argument.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

@@ -1,11 +1,19 @@
 // MongoDB driver and Mongoose TLS options, and connection-string parameters, that skip certificate
 // or hostname verification.
 import { ts } from '../../performance/engine/compiler.js';
-import { effectiveProperty, staticMemberName, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
-import { fileMentions, resolveConstant } from './shared.js';
+import {
+  effectiveProperty,
+  outermostExpression,
+  staticMemberName,
+  staticPropertyName,
+} from '../../shared/analysis/ast-semantics.js';
+import { fileMentions, moduleBinding, referencesOf, resolveConstant, variableDeclarationOf } from './shared.js';
 import { isOverriddenAtEveryUse, reportTlsOverride, settingValue } from './transport-and-ciphers.js';
 import type {
   BinaryExpression,
+  CallExpression,
+  Expression,
+  NewExpression,
   Node,
   NoSubstitutionTemplateLiteral,
   PropertyAssignment,
@@ -81,7 +89,8 @@ function checkMongoTlsAssignment(assignment: BinaryExpression, context: Security
   if (assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
   const target = ts.skipOuterExpressions(assignment.left);
   if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) return;
-  const key = staticMemberName(target);
+  const computed = ts.isElementAccessExpression(target) && resolveConstant(target.argumentExpression, context.checker);
+  const key = computed && ts.isStringLiteralLike(computed) ? computed.text : staticMemberName(target);
   const disabledValue = key === undefined ? undefined : disabledValueOf(key);
   if (key === undefined || disabledValue === undefined || !usesMongo(context)) return;
   const kind = resolveConstant(assignment.right, context.checker).kind;
@@ -137,19 +146,49 @@ function checkMongoTlsUri(
     reportTlsOverride(literal, context, message(option, true));
 }
 
-// `new MongoClient(uri, { tlsInsecure: false })`, or a const options object: the driver lets the
-// options override the connection string.
+function isMongoClientCall(call: CallExpression | NewExpression, context: SecurityRuleContext) {
+  const callee = ts.skipOuterExpressions(call.expression);
+  const target = ts.isPropertyAccessExpression(callee) ? ts.skipOuterExpressions(callee.expression) : callee;
+  const binding = moduleBinding(target, context.checker);
+  if (!binding) return false;
+  if (ts.isPropertyAccessExpression(callee) && binding.exported !== '*' && binding.exported !== 'default') return false;
+  const library = context.libraryCall(call);
+  if (library?.tier !== 'import' || library.module !== binding.module) return false;
+  if (ts.isNewExpression(call))
+    return library.module === 'mongodb' && (library.method ?? library.exported) === 'MongoClient';
+  const method = library.method ?? library.exported;
+  return library.module === 'mongoose' && (method === 'connect' || method === 'createConnection');
+}
+
+// An inline literal or a local const object handed directly to a single client cannot be mutated
+// through an earlier alias. A const binding alone says nothing about the object's fields.
+function clientOptions(argument: Expression, context: SecurityRuleContext) {
+  const value = ts.skipOuterExpressions(argument);
+  if (ts.isObjectLiteralExpression(value)) return value;
+  if (!ts.isIdentifier(value)) return;
+  const declaration = variableDeclarationOf(value, context.checker);
+  if (!declaration?.initializer || !ts.isIdentifier(declaration.name)) return;
+  if (!(declaration.parent.flags & ts.NodeFlags.Const)) return;
+  const statement = declaration.parent.parent;
+  if (
+    ts.isVariableStatement(statement) &&
+    ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
+  )
+    return;
+  if (referencesOf(declaration.name, context.sourceFile, context.checker).some((reference) => reference !== value))
+    return;
+  const initializer = ts.skipOuterExpressions(declaration.initializer);
+  if (initializer.end < argument.getStart() && ts.isObjectLiteralExpression(initializer)) return initializer;
+}
+
+// A proven client's options take precedence over the connection string.
 function isSetByClientOptions(uri: Node, option: string, context: SecurityRuleContext) {
-  let value: Node = uri;
-  while (ts.isOuterExpression(value.parent)) value = value.parent;
+  const value = outermostExpression(uri);
   const client = value.parent;
   if (!(ts.isNewExpression(client) || ts.isCallExpression(client)) || client.arguments?.[0] !== value) return false;
-  const options = client.arguments[1] && resolveConstant(client.arguments[1], context.checker);
-  return (
-    !!options &&
-    ts.isObjectLiteralExpression(options) &&
-    isKnownSetting(effectiveProperty(options, option), context.checker)
-  );
+  if (!client.arguments[1] || !isMongoClientCall(client, context)) return false;
+  const options = clientOptions(client.arguments[1], context);
+  return !!options && isKnownSetting(effectiveProperty(options, option), context.checker);
 }
 
 export { checkMongoTlsOption, checkMongoTlsUri, checkMongoTlsAssignment };

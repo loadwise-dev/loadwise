@@ -1,6 +1,8 @@
 // Helpers the auth and crypto rules share: library function names, constant resolution and name
 // matching.
 import { ts } from '../../performance/engine/compiler.js';
+import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
+import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
 import type {
   CallExpression,
   Expression,
@@ -49,6 +51,23 @@ function libraryFunction(call: CallExpression, context: SecurityRuleContext, mod
   if (!info?.module || !modules.includes(info.module)) return;
   const name = info.method ?? info.exported;
   return name === 'default' ? undefined : name;
+}
+
+function moduleBinding(node: Expression, checker: CheckerAdapter) {
+  if (isRequireCall(node)) {
+    if (isUnshadowedGlobal(node.expression, 'require', checker))
+      return { module: moduleName(node.arguments[0].text), exported: '*' };
+    return;
+  }
+  if (!ts.isIdentifier(node)) return;
+  const declaration = checker.getSymbolAtLocation(node)?.declarations?.[0];
+  const variable = declaration && ts.isBindingElement(declaration) ? declaration.parent.parent : declaration;
+  if (variable && ts.isVariableDeclaration(variable) && variable.initializer) {
+    if (!(variable.parent.flags & ts.NodeFlags.Const)) return;
+    const initializer = ts.skipOuterExpressions(variable.initializer);
+    if (!isRequireCall(initializer) || !isUnshadowedGlobal(initializer.expression, 'require', checker)) return;
+  }
+  return importedFrom(node, checker);
 }
 
 // Follows `const x = <expression>` chains in the same program to the expression that defines the
@@ -164,6 +183,7 @@ export {
   fileMentions,
   libraryInfo,
   libraryFunction,
+  moduleBinding,
   resolveConstant,
   resolveStable,
   variableDeclarationOf,
