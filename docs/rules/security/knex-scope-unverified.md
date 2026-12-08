@@ -18,9 +18,9 @@ An awaited, returned or `then`-chained Knex query on a table named in `knexScope
 
 A builder stored in a variable and run later is not checked, and neither is `knex.raw` SQL.
 
-The checker inspects readable inline join builders and union branches, including simple conditionals and single-use local builder bindings. Query builders that escape or are modified separately require their own review.
-
 Contextual findings are excluded from the default security exit status. Use `--include-contextual` to include them in the report and apply the configured failure threshold.
+
+The checker inspects readable inline join builders and union branches, including simple conditionals and single-use local builder bindings. Query builders that escape or are modified separately require their own review.
 
 ## Configuration
 
