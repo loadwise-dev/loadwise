@@ -14,7 +14,8 @@ const RULE_ID = 'nuxt-sitewide-noindex';
 const CONFIG_FILE = /^nuxt\.config\.[cm]?[jt]s$/i;
 const ROBOTS_META_NAMES = new Set(['robots', 'googlebot']);
 const ALL_ROUTES = '/**';
-const OVERRIDABLE_SECTIONS = ['app', 'routeRules', 'site'];
+const OVERRIDABLE_KEYS = ['meta', 'robots', 'indexable'];
+const ROBOTS_MODULES = ['@nuxtjs/robots', '@nuxtjs/seo'];
 const CONTEXTUAL_REASON =
   'Intentional for private, internal or staging-only apps; confirm this config ships to the public production site.';
 const MESSAGE =
@@ -59,16 +60,16 @@ function siteNotIndexable(config: ObjectLiteralExpression): Node | undefined {
 }
 
 // Property names set anywhere inside an environment override (`$production`, `$development`, `$env`), whose
-// resolved value this file alone does not show. A spread or an override built elsewhere may set any section.
+// resolved value this file alone does not show. A spread or an override built elsewhere may set any of them.
 function overriddenNames(config: ObjectLiteralExpression): Set<string> {
   const names = new Set<string>();
   for (const override of config.properties) {
     const name = override.name && staticPropertyName(override.name);
     if (!name?.startsWith('$')) continue;
     const value = ts.isPropertyAssignment(override) ? unwrapExpression(override.initializer) : undefined;
-    if (!value || !ts.isObjectLiteralExpression(value)) return new Set(OVERRIDABLE_SECTIONS);
+    if (!value || !ts.isObjectLiteralExpression(value)) return new Set(OVERRIDABLE_KEYS);
     walkAll(value, (node) => {
-      if (ts.isSpreadAssignment(node)) OVERRIDABLE_SECTIONS.forEach((section) => names.add(section));
+      if (ts.isSpreadAssignment(node)) OVERRIDABLE_KEYS.forEach((key) => names.add(key));
       const nested = ts.isPropertyAssignment(node) && staticPropertyName(node.name);
       if (nested) names.add(nested);
     });
@@ -84,13 +85,16 @@ function checkNuxtSitewideNoindex(sourceFile: SourceFile, { report }: Performanc
   const config = configObject(sourceFile);
   if (!config) return;
   const overridden = overriddenNames(config);
+  // `routeRules` robots and `site.indexable` do nothing unless a robots module reads them.
+  const robotsModule = ROBOTS_MODULES.some((name) => packageDependsOn(sourceFile.fileName, name));
+  // Each finding with the key an environment override must set again to change it.
   const findings: [string, Node | undefined][] = [
-    ...robotsMetaTags(config).map((tag): [string, Node] => ['app', tag]),
-    ['routeRules', allRoutesRobots(config)],
-    ['site', siteNotIndexable(config)],
+    ...robotsMetaTags(config).map((tag): [string, Node] => ['meta', tag]),
+    ['robots', robotsModule ? allRoutesRobots(config) : undefined],
+    ['indexable', robotsModule ? siteNotIndexable(config) : undefined],
   ];
-  for (const [section, node] of findings)
-    if (node && !overridden.has(section) && !isConditional(node)) report(node, RULE_ID, MESSAGE, CONTEXTUAL_REASON);
+  for (const [key, node] of findings)
+    if (node && !overridden.has(key) && !isConditional(node)) report(node, RULE_ID, MESSAGE, CONTEXTUAL_REASON);
 }
 
 export { checkNuxtSitewideNoindex };

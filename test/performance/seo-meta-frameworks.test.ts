@@ -13,6 +13,7 @@ const config = JSON.stringify({
   include: ['**/*.ts', '**/*.vue', '**/*.svelte'],
 });
 const nuxtPackage = '{"dependencies":{"nuxt":"*","vue":"*"}}';
+const robotsPackage = '{"dependencies":{"nuxt":"*","vue":"*","@nuxtjs/robots":"*"}}';
 const kitPackage = '{"devDependencies":{"@sveltejs/kit":"*","svelte":"*"}}';
 const angularPackage = '{"dependencies":{"@angular/core":"*","@angular/router":"*"}}';
 
@@ -113,9 +114,13 @@ test('nuxt-sitewide-noindex reports unconditional noindex in nuxt.config only', 
   site: { indexable: process.env.NUXT_ENV === 'production' },
 });
 `;
-  assert.deepEqual(findings(context, nuxtPackage, { 'nuxt.config.ts': config }, 'nuxt-sitewide-noindex'), [
+  assert.deepEqual(findings(context, robotsPackage, { 'nuxt.config.ts': config }, 'nuxt-sitewide-noindex'), [
     ['nuxt.config.ts', 2],
     ['nuxt.config.ts', 3],
+  ]);
+  // Without a robots module, route-rule robots and `site.indexable` change nothing.
+  assert.deepEqual(findings(context, nuxtPackage, { 'nuxt.config.ts': config }, 'nuxt-sitewide-noindex'), [
+    ['nuxt.config.ts', 2],
   ]);
   const gated = `const staging = process.env.NUXT_ENV !== 'production';
 export default defineNuxtConfig({
@@ -176,6 +181,11 @@ test('svelte-load-fetch-waterfall reports independent sequential fetches in load
       "export async function load({ fetch }) {\n  const posts = await fetch('/api/posts');\n  const tags = await fetch('/api/tags');\n  return [posts, tags];\n}\n",
   };
   assert.deepEqual(findings(context, kitPackage, files, 'svelte-load-fetch-waterfall'), [['src/routes/+page.ts', 3]]);
+  // SvelteKit runs only the exported `load`; a top-level helper of the same name is never a route's load.
+  const helper = {
+    'src/routes/+page.ts': files['src/routes/+page.ts'].replace('export async function', 'async function'),
+  };
+  assert.deepEqual(findings(context, kitPackage, helper, 'svelte-load-fetch-waterfall'), []);
 });
 
 test('angular-route-missing-title reports untitled page routes in a titled table', (context) => {
@@ -213,6 +223,10 @@ test('nuxt rules skip titles from parent pages, prefilled refs, string literals 
       "const products = ref(await $fetch('/api/products'));\nonMounted(async () => {\n  products.value = await $fetch('/api/products');\n});",
       '<p>{{ products }}</p>',
     ),
+    'pages/posted.vue': vuePage(
+      "const options = { method: 'POST' };\nconst receipt = ref(null);\nonMounted(async () => {\n  receipt.value = await $fetch('/api/visit', options);\n});",
+      '<p>{{ receipt }}</p>',
+    ),
     'pages/quoted.vue': vuePage(
       "const items = ref([]);\nonMounted(async () => {\n  items.value = await $fetch('/api/items');\n});",
       "<p>{{ 'items' }}</p>",
@@ -226,6 +240,7 @@ test('nuxt rules skip titles from parent pages, prefilled refs, string literals 
   };
   assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [
     ['pages/factory.vue', 2],
+    ['pages/posted.vue', 2],
     ['pages/prefilled.vue', 2],
     ['pages/quoted.vue', 2],
     ['pages/written.vue', 2],
@@ -234,15 +249,23 @@ test('nuxt rules skip titles from parent pages, prefilled refs, string literals 
   assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-fetch-waterfall'), []);
 });
 
-test('nuxt-sitewide-noindex skips sections an environment override sets again', (context) => {
+test('nuxt-sitewide-noindex skips settings an environment override sets again', (context) => {
   const config = `export default defineNuxtConfig({
   site: { indexable: false },
   routeRules: { '/**': { robots: false } },
   $production: { site: { indexable: true } },
 });
 `;
-  assert.deepEqual(findings(context, nuxtPackage, { 'nuxt.config.ts': config }, 'nuxt-sitewide-noindex'), [
+  assert.deepEqual(findings(context, robotsPackage, { 'nuxt.config.ts': config }, 'nuxt-sitewide-noindex'), [
     ['nuxt.config.ts', 3],
+  ]);
+  const otherKey = `export default defineNuxtConfig({
+  site: { indexable: false },
+  $production: { site: { url: 'https://shop.example' } },
+});
+`;
+  assert.deepEqual(findings(context, robotsPackage, { 'nuxt.config.ts': otherKey }, 'nuxt-sitewide-noindex'), [
+    ['nuxt.config.ts', 2],
   ]);
 });
 

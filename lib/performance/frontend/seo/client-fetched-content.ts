@@ -89,14 +89,16 @@ function isLiteralValue(expression: Node): boolean {
   );
 }
 
-// A `method` other than a literal GET makes the request a write (tracking, a form post), not page content.
+// A `method` other than a literal GET makes the request a write (tracking, a form post), not page content. Options
+// built elsewhere (a variable, a call, a spread) may set one, so only a literal without a method counts as a GET.
 function isGetRequest(fetchCall: CallExpression): boolean {
   const options = unwrapExpression(fetchCall.arguments[1]);
-  if (!options || !ts.isObjectLiteralExpression(options)) return true;
+  if (!options) return true;
+  if (!ts.isObjectLiteralExpression(options)) return false;
   const method = options.properties.find(
     (property) => ts.isPropertyAssignment(property) && staticPropertyName(property.name) === 'method',
   );
-  if (!method || !ts.isPropertyAssignment(method)) return true;
+  if (!method || !ts.isPropertyAssignment(method)) return !options.properties.some(ts.isSpreadAssignment);
   const value = unwrapExpression(method.initializer);
   return ts.isStringLiteralLike(value) && value.text.toUpperCase() === 'GET';
 }
