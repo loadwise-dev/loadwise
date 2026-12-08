@@ -29,11 +29,13 @@ function statementText(argument: Expression | undefined): string | undefined {
   return ts.isStringLiteralLike(sql) ? sql.text : undefined;
 }
 
-function quotedEnd(text: string, start: number): number | undefined {
+const unterminatedQuote = Symbol('unterminated SQL quote');
+
+function quotedEnd(text: string, start: number, backslashEscapes: boolean): number | undefined {
   const quote = text[start];
   for (let index = start + 1; index < text.length; index++) {
     const character = text[index];
-    if (character === '\\' && quote !== '\x60') {
+    if (backslashEscapes && character === '\\' && quote !== '\x60') {
       index++;
     } else if (character === quote) {
       if (text[index + 1] !== quote) return index + 1;
@@ -44,13 +46,13 @@ function quotedEnd(text: string, start: number): number | undefined {
 
 // Keep only the SQL syntax used by the session matcher. Quoted comments, semicolons and function
 // names are data, while executable comments require a separate dialect-aware statement analysis.
-function singleStatement(text: string): string | undefined {
+function singleStatement(text: string, backslashEscapes: boolean): string | typeof unterminatedQuote | undefined {
   let code = '';
   for (let index = 0; index < text.length;) {
     const character = text[index];
     if (character === "'" || character === '"' || character === '\x60') {
-      const end = quotedEnd(text, index);
-      if (end === undefined) return;
+      const end = quotedEnd(text, index, backslashEscapes);
+      if (end === undefined) return unterminatedQuote;
       code += '?';
       index = end;
       continue;
@@ -93,8 +95,12 @@ function checkMysqlSession(call: CallExpression, context: RuleContext): void {
   const method = staticMemberName(access);
   if (method === undefined || !queryMethods.has(method)) return;
   const text = statementText(call.arguments[0]);
-  const statement = text === undefined ? undefined : singleStatement(text);
-  const problem = statement === undefined ? undefined : sessionProblem(statement);
+  const defaultStatement = text === undefined ? undefined : singleStatement(text, true);
+  // NO_BACKSLASH_ESCAPES may make a statement with an otherwise unterminated quote valid.
+  // A known batch or executable comment must not fall back to another interpretation.
+  const statement =
+    defaultStatement === unterminatedQuote && text !== undefined ? singleStatement(text, false) : defaultStatement;
+  const problem = typeof statement === 'string' ? sessionProblem(statement) : undefined;
   if (!problem || !context.isPackageType(access.expression, mysqlPackages, poolTypes)) return;
   context.report(
     ts.isPropertyAccessExpression(access) ? access.name : access.argumentExpression,

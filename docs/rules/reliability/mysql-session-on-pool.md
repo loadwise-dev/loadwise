@@ -21,7 +21,7 @@ Each pool query borrows any idle connection and returns it as soon as the statem
 
 A batch sent as one query (`BEGIN; ...; COMMIT`) runs on one connection and is not reported, nor is the same statement on a connection from `pool.getConnection()`. Statement text built at runtime is not checked. Knex `raw('BEGIN')` and TypeORM `dataSource.query('BEGIN')` have the same problem but are not checked, because the dialect is only known at runtime.
 
-The checker interprets separators and ordinary comments outside quoted SQL text. Executable comments and multiple statements are skipped.
+The checker interprets separators and ordinary comments outside quoted SQL text. If backslash escaping leaves an unterminated quote, it also tries the `NO_BACKSLASH_ESCAPES` interpretation. Executable comments and multiple statements are skipped.
 
 ## How to review or fix
 

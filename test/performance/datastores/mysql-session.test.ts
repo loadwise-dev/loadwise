@@ -88,3 +88,15 @@ test('recognizes one session statement with quotes and comments', () => {
     [1, 2, 3, 4, 5, 6],
   );
 });
+
+test('allows a fixed statement that closes only with MySQL no-backslash escapes', () => {
+  const query = (sql: string) => 'pool.query(' + JSON.stringify(sql) + ');';
+  assert.deepEqual(
+    sessionLines(
+      query("SELECT GET_LOCK('report" + String.fromCharCode(92) + "', 10)"),
+      query("SELECT GET_LOCK('report" + String.fromCharCode(92) + "', 10); SELECT 1"),
+      query("SELECT GET_LOCK('report" + String.fromCharCode(92) + "'s archive', 10)"),
+    ),
+    [1, 3],
+  );
+});
