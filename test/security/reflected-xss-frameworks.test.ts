@@ -249,11 +249,31 @@ test('a Web Response uses the last exact object key and treats repeated tuple he
   const body =
     "return new Response(url.searchParams.get('q'), { headers: { 'Content-Type': 'text/html', 'Content-Type': 'text/plain' } });";
   assert.deepEqual(findingsOf(ruleId, svelteKit(body)), []);
+  const reversedBody =
+    "return new Response(url.searchParams.get('q'), { headers: { 'Content-Type': 'text/plain', 'Content-Type': 'text/html' } });";
+  const reversed = findingsOf(ruleId, svelteKit(reversedBody));
+  assert.equal(reversed.length, 1);
+  assert.ok(isDefault(reversed[0]));
   const tuple =
     "return new Response(`<p>${url.searchParams.get('q')}</p>`, { headers: [['Content-Type', 'text/html'], ['content-type', 'text/plain']] });";
   const found = findingsOf(ruleId, svelteKit(tuple));
   assert.equal(found.length, 1);
   assert.ok(found[0].contextualReason);
+});
+
+test('a Web Response with repeated content types that include an unknown value is contextual', () => {
+  for (const headers of [
+    "{ 'Content-Type': 'text/plain', 'content-type': responseType }",
+    "[['Content-Type', 'text/plain'], ['content-type', responseType]]",
+  ]) {
+    const body = [
+      "const responseType = String(url.searchParams.get('type'));",
+      "return new Response(`<p>${url.searchParams.get('q')}</p>`, { headers: " + headers + ' });',
+    ].join('\n');
+    const findings = findingsOf(ruleId, svelteKit(body));
+    assert.equal(findings.length, 1, headers);
+    assert.ok(findings[0].contextualReason, headers);
+  }
 });
 
 test('a quoted passthrough in immutable Nest options allows the return response', () => {

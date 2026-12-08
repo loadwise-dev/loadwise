@@ -243,6 +243,10 @@ function checkCall(call: CallExpression, context: SecurityRuleContext) {
   else if (exported && h3HandlerFactories.has(exported)) checkH3Handler(call, context);
 }
 
+function combineContentTypes(values: readonly (MediaType | undefined)[]): MediaType | 'ambiguous' | undefined {
+  return values.length > 1 && values.some((value) => value !== 'other') ? 'ambiguous' : values[0];
+}
+
 function headerMediaType(headers: Expression | undefined): MediaType | 'ambiguous' | undefined {
   const literal = headers && unwrap(headers);
   if (!literal) return;
@@ -259,7 +263,7 @@ function headerMediaType(headers: Expression | undefined): MediaType | 'ambiguou
       ? mediaTypeOf(property.initializer)
       : undefined;
   });
-  return values.length > 1 && values.includes('html') ? 'ambiguous' : values[0];
+  return combineContentTypes(values);
 }
 
 function tupleHeaderMediaType(headers: ArrayLiteralExpression): MediaType | 'ambiguous' | undefined {
@@ -271,7 +275,7 @@ function tupleHeaderMediaType(headers: ArrayLiteralExpression): MediaType | 'amb
     if (ts.isStringLiteralLike(key) && key.text.toLowerCase() === 'content-type')
       matches.push(mediaTypeOf(pair.elements[1]));
   }
-  return matches.length > 1 && matches.includes('html') ? 'ambiguous' : matches[0];
+  return combineContentTypes(matches);
 }
 
 function checkNew(node: NewExpression, context: SecurityRuleContext) {
