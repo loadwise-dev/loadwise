@@ -6,6 +6,7 @@ import { markupDocument, readVueTemplate } from '../../accessibility/template-fi
 import { decodeSvelteAttributePrefix, decodeVueExpression } from '../../accessibility/template-binding-scope.js';
 import { TemplateBraceBudgetError, TemplateNestingLimitError } from '../../accessibility/template-elements.js';
 import { findLineIndex } from '../../performance/sql/locations.js';
+import { extractComponentScript } from '../../shared/analysis/component-scripts.js';
 import { lineStartsOf } from '../../shared/fix/fix-hunks.js';
 import type { MarkupElement } from '../../accessibility/markup.js';
 import type { FileFinding } from '../types/file-finding.js';
@@ -37,8 +38,7 @@ const safeCallPattern = /^saniti[sz]e|^(?:localePath|localeRoute|switchLocalePat
 // key comes back as written, so the key decides the start.
 const translationCalls = new Set(['$t', 't', 'baseText']);
 const constantNamePattern = /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)+$/;
-const svelteRouteModules = /from\s*['"]\$app\/(?:stores|state)['"]/;
-const sveltePathsImport = /import\s*\{([^}]*)\}\s*from\s*['"]\$app\/paths['"]/g;
+const sveltePathExports = new Set(['asset', 'assets', 'base', 'resolve', 'resolveRoute']);
 const vueRouteDeclaration = /\b(?:const|let|var)\s+([$A-Z_a-z][$\w]*)\s*=\s*useRoute\s*\(\s*\)/g;
 
 type Source = 'safe' | 'query' | 'unknown';
@@ -53,7 +53,7 @@ interface ComponentEvidence {
   isSvelte: boolean;
   routeNames: ReadonlySet<string>;
   pathHelpers: ReadonlySet<string>;
-  readsSveltePage: boolean;
+  sveltePageNames: ReadonlySet<string>;
 }
 
 function matchingBrace(text: string, open: number): number {
@@ -163,8 +163,7 @@ function readsQuery(node: ts.Expression, evidence: ComponentEvidence): boolean {
   const chain = rootAndPath(node);
   if (!chain) return false;
   if (evidence.isSvelte) {
-    const isPage = chain.root === '$page' || chain.root === 'page';
-    return evidence.readsSveltePage && isPage && chain.path.join('.').startsWith('url.searchParams.get');
+    return evidence.sveltePageNames.has(chain.root) && /^url\.searchParams\.get(?:All)?$/.test(chain.path.join('.'));
   }
   const isRoute = chain.root === '$route' || evidence.routeNames.has(chain.root);
   return isRoute && chain.path[0] === 'query';
@@ -229,7 +228,8 @@ function isConstantOrRouterLink(value: ts.Expression): boolean {
 function callSource(call: ts.CallExpression, evidence: ComponentEvidence): Source {
   const name = calleeName(call);
   if (name === undefined) return 'unknown';
-  if (safeCallPattern.test(name) || evidence.pathHelpers.has(name)) return 'safe';
+  if (safeCallPattern.test(name)) return 'safe';
+  if (evidence.pathHelpers.has(name) && ts.isIdentifier(ts.skipOuterExpressions(call.expression))) return 'safe';
   const [firstArgument] = call.arguments;
   if (translationCalls.has(name)) return firstArgument ? leadingSource(firstArgument, evidence) : 'unknown';
   const receiver = ts.isPropertyAccessExpression(call.expression) ? call.expression.expression : firstArgument;
@@ -331,22 +331,51 @@ function spreadUrlFindings(
   return findings;
 }
 
+function* svelteNamedImports(file: string, text: string) {
+  if (!text.includes('$app/')) return;
+  let script;
+  try {
+    script = extractComponentScript(file, text);
+  } catch {
+    // Template URL findings can still be contextual when a component's script cannot be located.
+    return;
+  }
+  if (!script) return;
+  const source = ts.createSourceFile(file + script.extension, script.text, ts.ScriptTarget.Latest);
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const { importClause, moduleSpecifier } = statement;
+    const bindings = importClause?.namedBindings;
+    if (importClause?.isTypeOnly || !bindings || !ts.isNamedImports(bindings)) continue;
+    for (const binding of bindings.elements) {
+      if (!binding.isTypeOnly) {
+        yield {
+          module: moduleSpecifier.text,
+          exported: (binding.propertyName ?? binding.name).text,
+          local: binding.name.text,
+        };
+      }
+    }
+  }
+}
+
 function componentEvidence(file: string, text: string): ComponentEvidence {
+  const isSvelte = file.toLowerCase().endsWith('.svelte');
   const pathHelpers = new Set<string>();
-  for (const [, names] of text.matchAll(sveltePathsImport)) {
-    for (const name of names.split(',')) {
-      const local = name
-        .split(/\s+as\s+/)
-        .pop()
-        ?.trim();
-      if (local) pathHelpers.add(local);
+  const sveltePageNames = new Set<string>();
+  if (isSvelte) {
+    for (const imported of svelteNamedImports(file, text)) {
+      const { module, exported, local } = imported;
+      if (module === '$app/paths' && sveltePathExports.has(exported)) pathHelpers.add(local);
+      if (exported === 'page' && module === '$app/state') sveltePageNames.add(local);
+      if (exported === 'page' && module === '$app/stores') sveltePageNames.add(`$${local}`);
     }
   }
   return {
-    isSvelte: file.toLowerCase().endsWith('.svelte'),
-    routeNames: new Set(Array.from(text.matchAll(vueRouteDeclaration), (match) => match[1])),
+    isSvelte,
+    routeNames: isSvelte ? new Set() : new Set(Array.from(text.matchAll(vueRouteDeclaration), (match) => match[1])),
     pathHelpers,
-    readsSveltePage: svelteRouteModules.test(text),
+    sveltePageNames,
   };
 }
 

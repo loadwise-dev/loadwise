@@ -262,3 +262,51 @@ test('Svelte URL bindings honor later attributes around an inline literal spread
     ],
   );
 });
+
+test('SvelteKit URL binding evidence comes from the named runtime imports', () => {
+  assert.deepEqual(
+    reported('Links.svelte', [
+      '<script lang="ts">',
+      "  import { navigating, page as activePage } from '$app/state';",
+      "  import { page as legacyPage } from '$app/stores';",
+      "  import { type page as PageType } from '$app/state';",
+      "  import { type resolve as resolveType, resolve as resolveRoute } from '$app/paths';",
+      "  // import { asset as fromComment } from '$app/paths';",
+      '</script>',
+      "<a href={activePage.url.searchParams.get('next')}>Current</a>",
+      "<a href={$legacyPage.url.searchParams.get('next')}>Legacy</a>",
+      "<a href={page.url.searchParams.get('next')}>Local</a>",
+      "<a href={legacyPage.url.searchParams.get('next')}>Raw store</a>",
+      "<a href={PageType.url.searchParams.get('next')}>Type only</a>",
+      "<a href={resolveRoute('/help')}>Resolved</a>",
+      '<a href={resolveType(profile.website)}>Type only</a>',
+      '<a href={fromComment(profile.website)}>Comment</a>',
+      "<a href={String(activePage.url.searchParams.getAll('next'))}>All</a>",
+      '<a href={profile.resolveRoute(profile.website)}>Same name</a>',
+    ]),
+    [
+      { line: 8, contextual: false },
+      { line: 9, contextual: false },
+      { line: 10, contextual: true },
+      { line: 11, contextual: true },
+      { line: 12, contextual: true },
+      { line: 14, contextual: true },
+      { line: 15, contextual: true },
+      { line: 16, contextual: false },
+      { line: 17, contextual: true },
+    ],
+  );
+});
+
+test('Svelte markup comments and script strings do not declare a route import', () => {
+  assert.deepEqual(
+    reported('Links.svelte', [
+      "<!-- import { page } from '$app/state'; -->",
+      '<script>',
+      '  const note = "import { page } from \'$app/state\';";',
+      '</script>',
+      "<a href={page.url.searchParams.get('next')}>Local</a>",
+    ]),
+    [{ line: 5, contextual: true }],
+  );
+});
