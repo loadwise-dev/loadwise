@@ -2,6 +2,7 @@
 import { ts } from '../../performance/engine/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
+import { createdWithOption, loggerLibraryOf } from '../../shared/analysis/logger-libraries.js';
 import { unwrap, nameText, chainRootName } from './literals.js';
 import type {
   CallExpression,
@@ -31,16 +32,28 @@ const commandSource = /\.command\.[cm]?[jt]s$/i;
 const commandPackages = new Set(['commander', 'nest-commander']);
 const credentialFactory = /^(?:generate|create|issue|mint)(?:[A-Z]\w*)?(?:Token|Key|Secret|Password)$/;
 
-function isLoggerCall(call: CallExpression) {
+// A logger named like one, or any receiver whose method a logging library declares. A library
+// logger's `child(bindings)` writes the bindings into every later line; a second argument may
+// carry pino's `redact` option, so only the one-argument form counts, and not on a logger created
+// here with a `redact` option, which the child inherits.
+function isLoggerCall(call: CallExpression, checker: CheckerAdapter) {
   const callee = unwrap(call.expression);
-  if (!ts.isPropertyAccessExpression(callee) || !logMethods.has(callee.name.text)) return false;
+  if (!ts.isPropertyAccessExpression(callee)) return false;
+  const method = callee.name.text;
+  if (method === 'child')
+    return (
+      call.arguments.length === 1 &&
+      loggerLibraryOf(callee, checker) !== undefined &&
+      !createdWithOption(callee.expression, 'redact', checker)
+    );
+  if (!logMethods.has(method)) return false;
   const receiver = unwrap(callee.expression);
   const name = ts.isIdentifier(receiver)
     ? receiver.text
     : ts.isPropertyAccessExpression(receiver)
       ? receiver.name.text
       : '';
-  return loggerNamePattern.test(name);
+  return loggerNamePattern.test(name) || loggerLibraryOf(callee, checker) !== undefined;
 }
 
 function isScalarType(node: Node, checker: CheckerAdapter) {
@@ -216,7 +229,7 @@ function isNewCredential(node: SecretNode, call: CallExpression, checker: Checke
 }
 
 function check(call: CallExpression, context: SecurityRuleContext) {
-  if (!isLoggerCall(call)) return;
+  if (!isLoggerCall(call, context.checker)) return;
   const commandOutput = isCommandOutput(call, context.sourceFile);
   const runtime = classifyExecutionContext(context.sourceFile).runtime;
   const cliOrTestReason =

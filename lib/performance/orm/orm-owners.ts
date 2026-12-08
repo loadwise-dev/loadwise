@@ -193,6 +193,7 @@ const packageOwnerRules: readonly PackageOwnerRule[] = [
     families: new Map([
       ['Model', 'Mongoose Model'],
       ['Query', 'Mongoose Query'],
+      ['Document', 'Mongoose Document'],
     ]),
   },
   {
@@ -207,7 +208,35 @@ const packageOwnerRules: readonly PackageOwnerRule[] = [
     families: new Map([
       ['SelectQueryBuilder', 'Kysely'],
       ['QueryCreator', 'Kysely'],
+      ['InsertQueryBuilder', 'Kysely'],
+      ['UpdateQueryBuilder', 'Kysely'],
+      ['DeleteQueryBuilder', 'Kysely'],
     ]),
+  },
+  {
+    packagePrefix: 'objection/',
+    families: new Map([
+      ['Model', 'Objection'],
+      ['QueryBuilder', 'Objection'],
+    ]),
+  },
+  {
+    packagePrefix: 'mongodb/',
+    families: new Map([
+      ['Collection', 'MongoDB'],
+      ['AbstractCursor', 'MongoDB'],
+      ['FindCursor', 'MongoDB'],
+      ['AggregationCursor', 'MongoDB'],
+    ]),
+  },
+  // Promise and callback connections, pools and the base classes newer typings declare the methods on.
+  {
+    packagePrefix: 'mysql2/',
+    families: new Map(
+      ['Connection', 'Pool', 'PoolConnection', 'PoolNamespace', 'QueryableBase', 'ExecutableBase'].map(
+        (name): [string, string] => [name, 'mysql2'],
+      ),
+    ),
   },
   {
     packagePrefix: '@mikro-orm/',
