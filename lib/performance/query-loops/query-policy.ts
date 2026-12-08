@@ -5,6 +5,7 @@ import { isRecord } from '../../shared/system/is-record.js';
 import { readPolicyJsonFile } from '../../shared/system/jsonc-config.js';
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const QUALIFIED_KNEX_NAME = /^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/;
 const scopeSections = [
   'prismaScopes',
   'drizzleScopes',
@@ -77,7 +78,7 @@ function validateQueryPolicy(policy: unknown): PerformancePolicy {
     const checkedScopes: [string, ScopePolicy][] = [];
     for (const [name, scope] of Object.entries(scopes)) {
       if (
-        !NAME.test(name) ||
+        !(NAME.test(name) || (section === 'knexScopes' && QUALIFIED_KNEX_NAME.test(name))) ||
         !isRecord(scope) ||
         Object.keys(scope).sort().join(',') !== (drizzle ? 'export,field,from,tableFrom' : 'export,field,from') ||
         typeof scope.field !== 'string' ||

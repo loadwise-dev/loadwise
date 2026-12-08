@@ -15,6 +15,9 @@ test('row-scope policies accept the new ORM sections and reject malformed entrie
     assert.deepEqual(validateQueryPolicy({ [section]: { Invoice: scope } }), { [section]: { Invoice: scope } });
     assert.throws(() => validateQueryPolicy({ [section]: { Invoice: { field: 'organizationId' } } }), /Invalid/);
   }
+  const qualifiedKnex = { knexScopes: { 'billing.invoice': scope } };
+  assert.deepEqual(validateQueryPolicy(qualifiedKnex), qualifiedKnex);
+  assert.throws(() => validateQueryPolicy({ knexScopes: { 'billing.invoice.invalid': scope } }), /Invalid/);
 });
 
 test('TypeORM repositories, managers and select builders must pin the configured property', () => {
@@ -159,14 +162,21 @@ test('Knex queries must pin the configured column before they run', () => {
           andWhere(...args: unknown[]): QueryBuilder;
           orWhere(...args: unknown[]): QueryBuilder;
           select(...columns: string[]): QueryBuilder;
-          from(table: string): QueryBuilder;
+          from(table: string | Record<string, string>): QueryBuilder;
+          table(table: string | Record<string, string>): QueryBuilder;
+          into(table: string | Record<string, string>): QueryBuilder;
+          fromRaw(statement: string): QueryBuilder;
+          leftJoin(table: string, first: string | (() => void), second?: string): QueryBuilder;
+          joinRaw(statement: string): QueryBuilder;
+          withSchema(schema: string): QueryBuilder;
+          whereRaw(predicate: string): QueryBuilder;
           update(data: object): QueryBuilder;
           del(): QueryBuilder;
           insert(data: object | object[]): QueryBuilder;
           then<R>(done: (rows: unknown[]) => R): Promise<R>;
         }
         interface Knex {
-          (table: string): QueryBuilder;
+          (table: string | Record<string, string>): QueryBuilder;
           select(...columns: string[]): QueryBuilder;
         }
       }
@@ -177,10 +187,12 @@ test('Knex queries must pin the configured column before they run', () => {
   const source = `import { Knex } from 'knex';
 import { requireOrg } from '@app/auth';
 declare const db: Knex;
-async function run() {
+async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('invoice').where({ organization_id: requireOrg() });
   await db('invoice').where('organization_id', requireOrg());
   await db('invoice as i').where('i.organization_id', '=', requireOrg()).select('id');
+  await db('invoice as $i').where({ id: 1 }); // report
+  await db('invoice as $i').where('$i.organization_id', requireOrg());
   await db('invoice').where({ id: 1 }); // report
   await db.select('id').from('invoice'); // report
   await db('invoice').where({ organization_id: requireOrg() }).orWhere({ id: 1 }); // contextual
@@ -191,11 +203,94 @@ async function run() {
   await db('invoice').insert({ organization_id: requireOrg() });
   await db('invoice').insert({ total: 1 }); // report
   await db('note').where({ id: 1 });
+  await db('invoice').from('note').where({ id: 1 });
+  await db('note').from('invoice').where({ id: 1 }); // report
+  await db('invoice').from(dynamicTable).where({ id: 1 });
+  await db('invoice').fromRaw('note').where({ id: 1 });
+  await db('note').from('invoice as i').where('i.organization_id', requireOrg());
+  await db('note').table('invoice').from('note').where({ id: 1 });
+  await db('note').from('note').table('invoice').where({ id: 1 }); // report
+  await db('note').into('invoice').insert({ total: 1 }); // report
+  await db({ i: 'invoice' }).where({ id: 1 }); // report
+  await db('note').from({ i: 'invoice' }).where({ id: 1 }); // report
+  await db('note').from({ i: 'invoice' }).where('i.organization_id', requireOrg());
+  await db('invoice').from({ n: 'note' }).where({ id: 1 });
+  await db('note').from({ i: 'invoice' } as const).where({ id: 1 }); // report
+  await db({ i: 'invoice', n: 'note' }).where({ id: 1 }); // report
+  await db({ i: 'invoice', n: 'note' }).where('i.organization_id', requireOrg());
+  await db({ i: 'invoice', n: 'note' }).where('organization_id', requireOrg()); // report
+  await db('invoice').from('note').leftJoin('invoice as i', 'i.note_id', 'note.id'); // report
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg());
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw('i.id = 1 OR i.id = 2'); // contextual
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw('(i.id = 1 OR i.id = 2)');
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw("i.title = 'OR'");
+  await db('invoice').where('organization_id', requireOrg()).whereRaw(dynamicTable); // contextual
+  await db({ ...aliases, i: 'invoice' }).where({ id: 1 }); // report
+  await db({ i: 'invoice', n: dynamicTable }).where({ id: 1 }); // report
+  await db({ i: 'invoice', ...aliases }).where({ id: 1 }); // contextual
+  await db({ i: 'invoice', [dynamicTable]: 'note' }).where({ id: 1 }); // contextual
+  await db({ i: 'billing.invoice' }).where({ id: 1 }); // report
+  await db({ i: 'billing.invoice' }).where('i.billing_org', requireOrg());
+  await db('invoice').withSchema('billing').where({ id: 1 }); // report
+  await db('invoice').withSchema('billing').where('billing_org', requireOrg());
+  await db('note').leftJoin('invoice as i', () => {}); // contextual
+  await db('note').leftJoin('invoice as i', 'i.organization_id', 'note.organization_id'); // contextual
+  await db('note').joinRaw('left join billing.invoice as i on i.note_id = note.id'); // contextual
+  await db('note').joinRaw('left join billing.invoices_archive as i on i.note_id = note.id');
+  await db({ ...{ i: 'invoice' } }).where({ id: 1 }); // report
+  await db({ ...{ i: 'invoice' }, i: 'note' }).where({ id: 1 });
+  await db({ ['i']: 'invoice' }).where({ id: 1 }); // report
+  await db({ ['__proto__']: 'invoice' }).where({ id: 1 }); // report
+  await db({ __proto__: 'invoice' }).where({ id: 1 });
+  await db({ ...{ i: 'note' }, i: 'invoice' }).where('organization_id', requireOrg());
+  await db({ ...{}, i: 'invoice' }).where('organization_id', requireOrg());
+  await db({ ...aliases, i: 'invoice' }).where('organization_id', requireOrg()); // report
+  await db('payment').withSchema(dynamicTable).where({ id: 1 }); // contextual
+  const schema = 'billing';
+  await db('invoice').withSchema(schema).where('organization_id', requireOrg()); // report
+  await db('invoice').withSchema(dynamicTable).where('organization_id', requireOrg()); // contextual
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').withSchema('billing').where('i.organization_id', requireOrg());
+  await db('note').withSchema('billing').leftJoin('invoice as i', 'i.note_id', 'note.id').withSchema('audit').where('i.organization_id', requireOrg()); // report
+  await db('note').joinRaw('join catalog as c on c.id = note.id join "billing"."invoice" as i on i.note_id = note.id'); // contextual
+  await db('note').joinRaw("join catalog on catalog.caption = 'join billing.invoice as i on true'");
+  await db('note').joinRaw('join catalog on catalog.id = note.id /* join billing.invoice as i on true */');
+  await db('invoice').where({ id: 1 }).orWhere({ archived: true }); // report
+  await db('invoice').leftJoin('note', 'invoice.note_id', 'note.id'); // report
+  await db('note').leftJoin('invoice', 'invoice.note_id', 'note.id').joinRaw('join catalog on catalog.id = note.id'); // report
+  await db({ [dynamicTable]: 'invoice' }).where({ id: 1 }); // report
+  await db({ ...{ [dynamicTable]: 'invoice' } }).where({ id: 1 }); // report
+  await db({ ...{ [dynamicTable]: 'invoice' } }).where('organization_id', requireOrg());
+  await db({ ...{ [dynamicTable]: 'invoice' }, i: 'note' }).where({ id: 1 }); // contextual
+  await db('note').joinRaw('join \`billing\`.\`invoice\` as i on i.note_id = note.id'); // contextual
+  await db({ [dynamicTable]: 'invoice' }).where('organization_id', requireOrg());
+  await db({ 'i$': 'invoice' }).where({ id: 1 }); // report
+  await db('charge').where({ id: 1 }); // contextual
+  await db('note').joinRaw('JOIN ONLY billing.invoice AS i ON i.note_id = note.id'); // contextual
+  await db('note').joinRaw('STRAIGHT_JOIN invoice ON invoice.note_id = note.id'); // contextual
+  await db('note').joinRaw("join catalog on catalog.caption = $text$it's not join invoice$text$ join billing.invoice on billing.invoice.note_id = note.id"); // contextual
+  await db({ '$i': 'invoice' }).where({ id: 1 }); // report
+  await db({ 'invoice copy': 'invoice' }).where({ id: 1 }); // report
+  await db('note').leftJoin('billing.invoice', 'billing.invoice.note_id', 'note.id').where('billing.invoice.billing_org', requireOrg());
+  await db('note').joinRaw('join [billing].[invoice] as i on i.note_id = note.id'); // contextual
   const pending = db('invoice').where({ id: 1 });
   return pending;
 }
 `;
-  assertScopeFindings('knex-scope-unverified', source, files, {
-    knexScopes: { invoice: { ...scope, field: 'organization_id' } },
+  const findings = assertScopeFindings('knex-scope-unverified', source, files, {
+    knexScopes: {
+      invoice: { ...scope, field: 'organization_id' },
+      'billing.invoice': { ...scope, field: 'billing_org' },
+      payment: { ...scope, field: 'organization_id' },
+      'billing.charge': { ...scope, field: 'billing_org' },
+    },
   });
+  const lines = source.split('\n');
+  for (const selector of [
+    "db({ i: 'billing.invoice' }).where({ id: 1 })",
+    "db('invoice').withSchema('billing').where({ id: 1 })",
+  ]) {
+    const line = lines.findIndex((text) => text.includes(selector)) + 1;
+    const finding = findings.find((entry) => entry.line === line);
+    assert.match(finding?.message ?? '', /billing[.]invoice.*billing_org/);
+  }
 });

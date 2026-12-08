@@ -1,0 +1,559 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { ruleIds } from './signal-fixtures.js';
+
+const solidImport = "import { createEffect, createMemo, createSignal } from 'solid-js';\n";
+const angularImport = "import { signal } from '@angular/core';\n";
+const vueImport = "import { ref, watchEffect } from 'vue';\n";
+const litImport = "import { LitElement } from 'lit';\nimport { state } from 'lit/decorators.js';\n";
+const loop = 'solid-effect-writes-read-signal';
+
+test('solid-effect-writes-read-signal reports block-bodied updaters and reads inside the updater', () => {
+  const source = `${solidImport}const [count, setCount] = createSignal(0);
+    createEffect(() => { console.log(count()); setCount((previous) => { return previous + 1; }); });
+    createEffect(() => setCount(() => count() + 1));`;
+  assert.deepEqual(ruleIds(source), [loop, loop]);
+  const quiet = `${solidImport}const [count, setCount] = createSignal(0);
+    const [total, setTotal] = createSignal(0);
+    createEffect(() => {
+      console.log(count());
+      setCount((previous) => { if (previous > 5) return previous; return previous + 1; });
+    });
+    createEffect(() => setTotal(() => count() + 1));`;
+  assert.deepEqual(ruleIds(quiet), []);
+});
+
+test('solid-effect-writes-read-signal preserves settling updaters that rewrite their parameter', () => {
+  const source = `${solidImport}
+    const [count, setCount] = createSignal(0);
+    const [ready, setReady] = createSignal(false);
+    createEffect(() => {
+      console.log(count());
+      setCount((previous) => { previous = Math.min(previous, 5); return previous + 1; });
+    });
+    createEffect(() => {
+      console.log(ready());
+      setReady((previous) => { previous = false; return !previous; });
+    });
+    createEffect(() => { console.log(count()); setCount((previous) => previous + 1); });
+    createEffect(() => { console.log(ready()); setReady((previous) => !previous); });
+  `;
+  assert.deepEqual(ruleIds(source), [loop, loop]);
+});
+
+test('solid-effect-writes-read-signal keeps constant memo output opaque', () => {
+  const source = `${solidImport}
+    const [count, setCount] = createSignal(0);
+    const constant = createMemo(() => count() * 0);
+    const doubled = createMemo(() => count() * 2);
+    createEffect(() => { console.log(constant()); setCount((previous) => previous + 1); });
+    createEffect(() => { console.log(doubled()); setCount((previous) => previous + 1); });
+  `;
+  assert.deepEqual(ruleIds(source), [loop]);
+});
+
+test('solid effect rules read the Solid 1.x createEffect(fn, initialValue) shape, not Solid 2 bundles', () => {
+  const source = `${solidImport}const [count, setCount] = createSignal(0);
+    createEffect((previous) => { setCount(count() + 1); return previous; }, 0);
+    createEffect(async () => { await fetch('/ping'); console.log(count()); }, undefined);`;
+  assert.deepEqual(ruleIds(source), [loop, 'solid-async-effect-callback']);
+  const quiet = `${solidImport}const [count, setCount] = createSignal(0);
+    const initial = 0;
+    createEffect(() => count(), { effect: (value: number) => setCount(value + 1) });
+    createEffect(() => setCount(count() + 1), initial);`;
+  assert.deepEqual(ruleIds(quiet), []);
+});
+
+test('solid-effect-writes-read-signal reports returned writes and writes after a caught throw', () => {
+  const source = `${solidImport}const [count, setCount] = createSignal(0);
+    createEffect(() => { console.log(count()); return setCount(count() + 1); });
+    createEffect(() => {
+      try { if (!count()) throw new Error('empty'); } catch { console.log('empty'); }
+      setCount(count() + 1);
+    });`;
+  assert.deepEqual(ruleIds(source), [loop, loop]);
+  const quiet = `${solidImport}const [count, setCount] = createSignal(0);
+    createEffect(() => { if (count() > 9) return 0; return setCount(count() + 1); });
+    createEffect(() => {
+      try { if (!count()) throw new Error('empty'); } catch { return; }
+      setCount(count() + 1);
+    });`;
+  assert.deepEqual(ruleIds(quiet), []);
+});
+
+test('solid-effect-writes-read-signal reports boolean toggles of the read signal', () => {
+  const source = `${solidImport}const [ready, setReady] = createSignal(false);
+    createEffect(() => setReady(!ready()));
+    createEffect(() => { console.log(ready()); setReady((value) => !value); });`;
+  assert.deepEqual(ruleIds(source), [loop, loop]);
+  const quiet = `${solidImport}const [ready, setReady] = createSignal(false);
+    const [open] = createSignal(false);
+    createEffect(() => { console.log(ready()); setReady(!open()); });
+    createEffect(() => { if (open()) setReady(!ready()); });`;
+  assert.deepEqual(ruleIds(quiet), []);
+});
+
+test('solid-effect-writes-read-signal follows memos that change with their input', () => {
+  const source = `${solidImport}const [count, setCount] = createSignal(0);
+    const doubled = createMemo(() => count() * 2);
+    createEffect(() => setCount(doubled() + 1));`;
+  assert.deepEqual(ruleIds(source), [loop]);
+  const quiet = `${solidImport}const [count, setCount] = createSignal(0);
+    const big = createMemo(() => count() > 5);
+    createEffect(() => { console.log(big()); setCount((value) => value + 1); });`;
+  assert.deepEqual(ruleIds(quiet), []);
+});
+
+test('signal rules treat name-only options as default equality', () => {
+  const effect = `${solidImport}const [count, setCount] = createSignal(0, { name: 'count' });
+    createEffect(() => setCount(count() + 1));`;
+  assert.deepEqual(ruleIds(effect), [loop]);
+  const solid = `${solidImport}export function TodoList() {
+    const [items] = createSignal<string[]>([], { name: 'items' });
+    const add = (item: string) => { items().push(item); };
+    return { add };
+  }`;
+  assert.deepEqual(ruleIds(solid, 'todo-list.tsx'), ['solid-signal-mutated-in-place']);
+  const angular = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([], { debugName: 'items' });
+    readonly loose = signal<string[]>([], { debugName: 'loose', equal: () => false });
+    add(item: string) { this.items().push(item); this.loose().push(item); }
+  }`;
+  assert.deepEqual(ruleIds(angular, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
+});
+
+test('only Angular keeps default signal equality when the equality option is undefined', () => {
+  const angular = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([], { equal: undefined });
+    add(item: string) { this.items().push(item); }
+  }`;
+  assert.deepEqual(ruleIds(angular, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
+  const solid = `${solidImport}export function Cart() {
+    const [items] = createSignal<string[]>([], { equals: undefined });
+    const add = (item: string) => { items().push(item); };
+    return { add };
+  }`;
+  assert.deepEqual(ruleIds(solid, 'cart.tsx'), []);
+});
+
+test('signal effect rules read named effect callbacks', () => {
+  const source = `${solidImport}const [count, setCount] = createSignal(0);
+    function bump() { setCount(count() + 1); }
+    const load = async () => { await fetch('/ping'); console.log(count()); };
+    createEffect(bump);
+    createEffect(load);`;
+  assert.deepEqual(ruleIds(source), [loop, 'solid-async-effect-callback']);
+  const quiet = `${solidImport}const [count, setCount] = createSignal(0);
+    let sync = () => setCount(count() + 1);
+    sync = () => undefined;
+    createEffect(sync);`;
+  assert.deepEqual(ruleIds(quiet), []);
+});
+
+test('async effect rules count awaits in both branches and in do bodies', () => {
+  const source = `${vueImport}const query = ref('');
+    watchEffect(async () => {
+      if (Math.random() > 0.5) await fetch('/a');
+      else await fetch('/b');
+      console.log(query.value);
+    });
+    watchEffect(async () => {
+      do { await fetch('/poll'); } while (Math.random() > 0.5);
+      console.log(query.value);
+    });`;
+  assert.deepEqual(ruleIds(source, 'use-search.ts'), ['vue-async-effect-callback', 'vue-async-effect-callback']);
+  const quiet = `${vueImport}const query = ref('');
+    watchEffect(async () => {
+      do { if (Math.random() > 0.5) break; await fetch('/poll'); } while (Math.random() > 0.5);
+      console.log(query.value);
+    });`;
+  assert.deepEqual(ruleIds(quiet, 'use-search.ts'), []);
+});
+
+test('svelte-async-effect-callback reads $state class fields', () => {
+  const source = `export class Search {
+    query = $state('');
+    cache: string[] = [];
+    results = $state<string[]>([]);
+    constructor() {
+      $effect(async () => {
+        await fetch('/warm');
+        console.log(this.query);
+      });
+      $effect(async () => {
+        const response = await fetch('/search');
+        this.results = await response.json();
+        console.log(this.cache);
+      });
+    }
+  }`;
+  assert.deepEqual(ruleIds(source, 'search.svelte.ts'), ['svelte-async-effect-callback']);
+});
+
+test('signal mutation rules report changes nested below a signal value or Lit field', () => {
+  const source = `${solidImport}export function Board() {
+    const [items, setItems] = createSignal<{ tags: string[] }[]>([]);
+    const [user] = createSignal({ profile: { name: '' } });
+    const tag = (name: string) => { items()[0].tags.push(name); };
+    const rename = (name: string) => { user().profile.name = name; };
+    const retag = (name: string) => { items()[0].tags.push(name); setItems([...items()]); };
+    return { tag, rename, retag };
+  }`;
+  assert.deepEqual(ruleIds(source, 'board.tsx'), ['solid-signal-mutated-in-place', 'solid-signal-mutated-in-place']);
+  const lit = `${litImport}export class Profile extends LitElement {
+    @state() user = { profile: { name: '' } };
+    @state() anchor = document.createElement('div');
+    rename(name: string) { this.user.profile.name = name; }
+    place(left: string) { this.anchor.style.left = left; }
+    replace(name: string) { this.user.profile.name = name; this.user = { ...this.user }; }
+  }`;
+  assert.deepEqual(ruleIds(lit, 'profile.ts'), ['lit-state-mutated-in-place']);
+});
+
+test('lit-state-mutated-in-place reports changes after super.update() and same-reference reassignment', () => {
+  const source = `${litImport}export class TodoList extends LitElement {
+    @state() items: string[] = [];
+    update(changed: Map<string, unknown>) { super.update(changed); this.items.push('rendered'); }
+    add(item: string) { this.items.push(item); this.items = this.items; }
+  }`;
+  assert.deepEqual(ruleIds(source, 'todo-list.ts'), ['lit-state-mutated-in-place', 'lit-state-mutated-in-place']);
+  const quiet = `${litImport}export class TodoList extends LitElement {
+    @state() items: string[] = [];
+    update(changed: Map<string, unknown>) { this.items.push('pending'); super.update(changed); }
+  }`;
+  assert.deepEqual(ruleIds(quiet, 'todo-list.ts'), []);
+});
+
+test('signal mutation rules ignore notifications that cannot run after the mutation', () => {
+  const source = `${solidImport}export function TodoList() {
+    const [items, setItems] = createSignal<string[]>([]);
+    const add = (item: string) => { items().push(item); return; setItems([...items()]); };
+    const maybe = (item: string, skip: boolean) => { items().push(item); if (skip) return; setItems([...items()]); };
+    return { add, maybe };
+  }`;
+  assert.deepEqual(ruleIds(source, 'todo-list.tsx'), ['solid-signal-mutated-in-place']);
+});
+
+test('signal mutation rules report updaters that change and return the previous value', () => {
+  const solid = `${solidImport}export function TodoList() {
+    const [items, setItems] = createSignal<string[]>([]);
+    const add = (item: string) => setItems((previous) => { previous.push(item); return previous; });
+    const copy = (item: string) => setItems((previous) => { const next = [...previous]; next.push(item); return next; });
+    return { add, copy };
+  }`;
+  assert.deepEqual(ruleIds(solid, 'todo-list.tsx'), ['solid-signal-mutated-in-place']);
+  const angular = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([]);
+    add(item: string) { this.items.update((items) => { items.push(item); return items; }); }
+    copy(item: string) { this.items.update((items) => [...items, item]); }
+  }`;
+  assert.deepEqual(ruleIds(angular, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
+});
+
+test('signal mutation rules keep safe and unreachable updater mutations quiet', () => {
+  const solid = `${solidImport}export function Board() {
+    const [items, setItems] = createSignal<string[]>([]);
+    setItems((previous) => { previous.push('initial'); return previous; });
+    const unreachable = () => { return; setItems((previous) => { previous.push('never'); return previous; }); };
+    const unreachableBody = () => setItems((previous) => { return previous; previous.push('never'); return previous; });
+    const replace = () => {
+      setItems((previous) => { previous.push('later'); return previous; });
+      setItems([...items()]);
+    };
+    return { unreachable, unreachableBody, replace };
+  }`;
+  assert.deepEqual(ruleIds(solid, 'board.tsx'), []);
+  const angular = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([]);
+    ngOnInit() { this.items.update((items) => { items.push('initial'); return items; }); }
+    replace() {
+      this.items.update((items) => { items.push('later'); return items; });
+      this.items.set([]);
+    }
+  }`;
+  assert.deepEqual(ruleIds(angular, 'cart.component.ts'), []);
+});
+
+test('signal mutation rules do not treat a second in-place updater as a notification', () => {
+  const angular = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([]);
+    append() {
+      this.items.update((items) => { items.push('first'); return items; });
+      this.items.update((items) => { items.push('second'); return items; });
+    }
+  }`;
+  assert.deepEqual(ruleIds(angular, 'cart.component.ts'), [
+    'angular-signal-mutated-in-place',
+    'angular-signal-mutated-in-place',
+  ]);
+});
+
+test('signal mutation rules preserve a direct hoisted notification before returning', () => {
+  const source = `${solidImport}export function TodoList() {
+    const [items, setItems] = createSignal<string[]>([]);
+    function add(item: string) {
+      items().push(item);
+      flush();
+      return;
+      function flush() { setItems([...items()]); }
+    }
+    function addWithoutFlush(item: string) {
+      items().push(item);
+      return;
+      function flush() { setItems([...items()]); }
+    }
+    return { add, addWithoutFlush };
+  }`;
+  assert.deepEqual(ruleIds(source, 'todo-list.tsx'), ['solid-signal-mutated-in-place']);
+});
+
+test('signal mutation rules keep mutations of replacement updater values quiet', () => {
+  const source = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([]);
+    replace() {
+      this.items.update((previous) => { previous = [...previous]; previous.push('replacement'); return previous; });
+    }
+    append() {
+      this.items.update((previous) => { previous.push('original'); return previous; });
+    }
+  }`;
+  assert.deepEqual(ruleIds(source, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
+});
+
+test('signal mutation rules require evidence of plain data for nested mutations', () => {
+  const solid = `${solidImport}export function Board() {
+    const [user, setUser] = createSignal({ anchor: document.createElement('div'), info: {} as any });
+    const place = () => setUser((user) => { user.anchor.style.left = '0'; return user; });
+    const track = () => { user().info.profile.name = ''; };
+    return { place, track };
+  }`;
+  assert.deepEqual(ruleIds(solid, 'board.tsx'), []);
+  const tuple = `${solidImport}export function Board() {
+    const [items] = createSignal<[{ label: string }]>([{ label: '' }]);
+    const rename = () => { items()[0].label = 'new'; };
+    return { rename };
+  }`;
+  assert.deepEqual(ruleIds(tuple, 'board.tsx'), ['solid-signal-mutated-in-place']);
+});
+
+test('signal mutation rules distinguish computed accessors from stored fields', () => {
+  const source = `${solidImport}
+    class Catalog {
+      entries = ['b', 'a'];
+      get sorted() { return [...this.entries].sort(); }
+    }
+    export function Board() {
+      const [catalog] = createSignal(new Catalog());
+      const reverseCopy = () => catalog().sorted.reverse();
+      const reverseBracketCopy = () => catalog()['sorted'].reverse();
+      const reverseStored = () => catalog().entries.reverse();
+      return { reverseCopy, reverseBracketCopy, reverseStored };
+    }`;
+  assert.deepEqual(ruleIds(source, 'board.tsx'), ['solid-signal-mutated-in-place']);
+});
+
+test('lit-state-mutated-in-place distinguishes deferred callbacks and conditional renders', () => {
+  const source = `${litImport}export class TodoList extends LitElement {
+    @state() items: string[] = [];
+    update(changed: Map<string, unknown>) {
+      if (changed.has('items')) super.update(changed);
+      this.items.push('sometimes after render');
+    }
+  }`;
+  assert.deepEqual(ruleIds(source, 'todo-list.ts'), ['lit-state-mutated-in-place']);
+  const quiet = `${litImport}export class TodoList extends LitElement {
+    @state() items: string[] = [];
+    update(changed: Map<string, unknown>) {
+      const render = () => super.update(changed);
+      this.items.push('before render');
+      render();
+    }
+  }`;
+  assert.deepEqual(ruleIds(quiet, 'todo-list.ts'), []);
+});
+
+test('lit-state-mutated-in-place follows paths from super.update() to the mutation', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${litImport}export class TodoList extends LitElement {
+      @state() items: string[] = [];
+      update(changed: Map<string, unknown>) { ${body} }
+    }`,
+      'todo-list.ts',
+    );
+
+  assert.deepEqual(
+    scan(`
+    if (changed.has('items')) super.update(changed);
+    else this.items.push('before render');
+  `),
+    [],
+  );
+  assert.deepEqual(
+    scan(`
+    if (changed.has('items')) { super.update(changed); return; }
+    this.items.push('before render');
+  `),
+    [],
+  );
+  assert.deepEqual(
+    scan(`
+    for (const key of changed.keys()) {
+      if (key === 'items') super.update(changed);
+      else this.items.push('possibly after a prior render');
+    }
+  `),
+    ['lit-state-mutated-in-place'],
+  );
+  assert.deepEqual(
+    scan(`
+    try {
+      if (changed.has('items')) { super.update(changed); return; }
+    } finally {
+      this.items.push('possibly after render');
+    }
+  `),
+    ['lit-state-mutated-in-place'],
+  );
+});
+
+test('Lit updates distinguish terminating throws and throws handled before a mutation', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${litImport}export class TodoList extends LitElement {
+      @state() items: string[] = [];
+      update(changed: Map<string, unknown>) { ${body} }
+    }`,
+      'todo-list.ts',
+    );
+
+  assert.deepEqual(
+    scan(`
+    if (changed.has('items')) { super.update(changed); throw new Error('stop'); }
+    this.items.push('before render');
+    super.update(changed);
+  `),
+    [],
+  );
+  assert.deepEqual(
+    scan(`
+    try {
+      if (changed.has('items')) { super.update(changed); throw new Error('handled'); }
+    } catch { console.log('handled'); }
+    this.items.push('possibly after render');
+  `),
+    ['lit-state-mutated-in-place'],
+  );
+});
+
+test('solid-effect-writes-read-signal ignores reads in untracked or deferred call arguments', () => {
+  const source = `import { createEffect, createSignal, untrack } from 'solid-js';
+    const [count, setCount] = createSignal(0);
+    createEffect(() => { queueMicrotask(() => count()); setCount((value) => value + 1); });
+    createEffect(() => { untrack(() => count()); setCount((value) => value + 1); });`;
+  assert.deepEqual(ruleIds(source), []);
+});
+
+test('Solid tracks async updater reads only before their first await', () => {
+  const source = `${solidImport}const [count, setCount] = createSignal(Promise.resolve(0));
+    createEffect(() => setCount(async () => {
+      await Promise.resolve();
+      return (await count()) + 1;
+    }));
+    createEffect(() => setCount(async () => {
+      const previous = count();
+      await Promise.resolve();
+      return (await previous) + 1;
+    }));`;
+  assert.deepEqual(ruleIds(source), [loop]);
+});
+
+test('Solid effect rules recognize memo options and quoted or numeric initial-value keys', () => {
+  const source = `${solidImport}const [count, setCount] = createSignal(0);
+    const doubled = createMemo(() => count() * 2, 0, { name: 'doubled' });
+    createEffect(() => setCount(doubled() + 1), { 'initial-value': 0, 0: '' });`;
+  assert.deepEqual(ruleIds(source), [loop]);
+  const quiet = `${solidImport}const [count, setCount] = createSignal(0);
+    const doubled = createMemo(() => count() * 2, 0, { equals: () => true });
+    createEffect(() => setCount(doubled() + 1));
+    createEffect(() => setCount(count() + 1), { 'effect': () => {} });`;
+  assert.deepEqual(ruleIds(quiet), []);
+});
+
+test('async effect rules find reads after awaits inside both branches', () => {
+  const source = `${vueImport}const query = ref('');
+    watchEffect(async () => {
+      if (Math.random() > 0.5) { await fetch('/a'); console.log(query.value); }
+      else { await fetch('/b'); }
+    });`;
+  assert.deepEqual(ruleIds(source, 'use-search.ts'), ['vue-async-effect-callback']);
+});
+
+test('async effect rules distinguish nested jumps from jumps that skip the pause', () => {
+  const source = `${vueImport}const query = ref('');
+    watchEffect(async () => {
+      do {
+        for (const topic of ['skip']) { if (topic) continue; }
+        await fetch('/pause');
+      } while (Math.random() > 0.5);
+      console.log(query.value);
+    });`;
+  assert.deepEqual(ruleIds(source, 'use-search.ts'), ['vue-async-effect-callback']);
+  const quiet = `${vueImport}const query = ref('');
+    watchEffect(async () => {
+      outer: do {
+        for (const topic of ['skip']) { if (topic) break outer; }
+        await fetch('/pause');
+      } while (Math.random() > 0.5);
+      console.log(query.value);
+    });`;
+  assert.deepEqual(ruleIds(quiet, 'use-search.ts'), []);
+});
+
+test('async effect rules ignore pauses that a caught throw can skip', () => {
+  const source = `${vueImport}const query = ref('');
+    watchEffect(async () => {
+      try {
+        if (Math.random() > 0.5) {
+          if (Math.random() > 0.5) throw new Error('early');
+          await fetch('/a');
+        } else await fetch('/b');
+      } catch {}
+      console.log(query.value);
+    });`;
+  assert.deepEqual(ruleIds(source, 'use-search.ts'), []);
+});
+
+test('svelte-async-effect-callback ignores type-only class field reads', () => {
+  const source = `export class Search {
+    query = $state('');
+    constructor() {
+      $effect(async () => {
+        await fetch('/warm');
+        type Query = typeof this.query;
+        const initial: Query = '';
+        console.log(initial);
+      });
+    }
+  }`;
+  assert.deepEqual(ruleIds(source, 'search.svelte.ts'), []);
+});
+
+test('signal effect rules only follow stable named declarations', () => {
+  const solid = `${solidImport}const [count, setCount] = createSignal(0);
+    function bump() { setCount(count() + 1); }
+    bump = () => undefined;
+    createEffect(bump);`;
+  const vue = `${vueImport}const label = ref('');
+    async function sync() { await fetch('/ping'); console.log(label.value); }
+    sync = async () => undefined;
+    watchEffect(sync);`;
+  const shadowed = `${solidImport}const [count, setCount] = createSignal(0);
+    function bump() { setCount(count() + 1); }
+    function irrelevant() { let bump = () => undefined; bump = () => undefined; return bump; }
+    createEffect(bump);`;
+  assert.deepEqual(ruleIds(solid), []);
+  assert.deepEqual(ruleIds(vue), []);
+  assert.deepEqual(ruleIds(shadowed), [loop]);
+});

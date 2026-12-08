@@ -27,7 +27,7 @@ import {
   checkCipher,
 } from './transport-and-ciphers.js';
 import { checkLibraryCipher } from './library-ciphers.js';
-import { checkMongoTlsOption, checkMongoTlsUri } from './mongodb-tls.js';
+import { checkMongoTlsOption, checkMongoTlsUri, checkMongoTlsAssignment } from './mongodb-tls.js';
 
 export const checks = {
   SourceFile: [checkFileRoutes],
@@ -53,7 +53,7 @@ export const checks = {
   NewExpression: [checkTlsHostnameVerification, checkJwtStrategy],
   PropertyAssignment: [checkJwtNone, checkTlsProperty, checkMongoTlsOption],
   ShorthandPropertyAssignment: [checkTlsProperty, checkMongoTlsOption],
-  BinaryExpression: [checkSecretComparison, checkTlsAssignment],
+  BinaryExpression: [checkSecretComparison, checkTlsAssignment, checkMongoTlsAssignment],
   StringLiteral: [checkStringLiteral, checkMongoTlsUri],
   NoSubstitutionTemplateLiteral: [checkStringLiteral, checkMongoTlsUri],
   TemplateHead: [checkTemplateText, checkMongoTlsUri],

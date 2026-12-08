@@ -10,11 +10,11 @@ fixable: none
 
 ## What it flags
 
-An awaited, returned or `then`-chained Knex query on a table named in `knexScopes` (from `db('invoice')`, `db('invoice as i')` or `.from`/`.table`/`.into`) must pin the configured column to the scalar returned by the trusted helper.
+An awaited, returned or `then`-chained Knex query on a table named in `knexScopes` (from `db('invoice')`, `db('invoice as i')`, `db({ i: 'invoice' })` or `.from`/`.table`/`.into`) must pin the configured column to the scalar returned by the trusted helper. The final table selection determines which policy applies. A literal alias map can name multiple tables. When it does, each configured scope must name its table alias explicitly. Use a schema-qualified policy key such as `billing.invoice` for an explicitly selected schema. With `.withSchema()`, the last schema applies to the base table and joins retain the schema in effect when they were added. A known joined table needs its own qualified scope predicate. A missing or unreadable schema makes fallback matches to schema-specific policy keys contextual. An unscoped base table remains an ordinary finding when unrelated joins or OR conditions appear in the same query. The checker reports supported top-level literal raw JOIN targets contextually. Dynamic and raw base table selections are skipped.
 
 - `where`/`andWhere` with `{ organization_id: value }`, `('organization_id', value)` or `('organization_id', '=', value)` proves the scope; the column may be qualified by the table or its alias. Other `where*` steps are ANDed and do not break it.
 - `update` may not move the row to another scope, each `insert` row must set the column from the helper, and `truncate` always reports.
-- `orWhere*`, unions, joins, `clear*`, `modify` and `with` make the finding contextual.
+- When an otherwise verified scope is combined with `orWhere*`, a union, a join, `clear*`, `modify` or a composed builder, the finding is contextual. Known static join targets without a verified scope produce ordinary findings unless the join condition or selected schema needs contextual review.
 
 A builder stored in a variable and run later is not checked, and neither is `knex.raw` SQL.
 
