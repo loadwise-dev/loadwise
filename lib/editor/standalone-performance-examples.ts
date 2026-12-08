@@ -485,8 +485,8 @@ const standaloneExamples: Record<string, FixExample> = {
     language: 'javascript',
     before:
       'const user = await User.findByPk(id);\nif (!user) return;\nuser.lastLoginAt = loggedInAt;\nawait user.save();',
-    code: 'await User.update({ lastLoginAt: loggedInAt }, { where: { [User.primaryKeyAttribute]: id, [Op.or]: [{ lastLoginAt: { [Op.ne]: loggedInAt } }, { lastLoginAt: { [Op.is]: null } }] } });',
-    note: 'Import Op from Sequelize. For a non-null login time, this predicate compares the value at write time. Keep the lookup and save if timestamps depend on the loaded value or you need to distinguish missing rows from unchanged rows.',
+    code: 'const changed = loggedInAt === null\n  ? { lastLoginAt: { [Op.ne]: null } }\n  : { [Op.or]: [{ lastLoginAt: { [Op.ne]: loggedInAt } }, { lastLoginAt: { [Op.is]: null } }] };\nawait User.update({ lastLoginAt: loggedInAt }, { where: { [Op.and]: [{ [User.primaryKeyAttribute]: id }, changed] } });',
+    note: 'Import Op from Sequelize. This example uses one primary key and compares values at write time. For composite keys use the complete key. Keep the lookup and save when timestamps depend on the loaded value, an unchanged assignment must preserve intervening writes, or you need to distinguish missing and unchanged rows.',
   },
   'password-hash-pure-js': {
     language: 'javascript',

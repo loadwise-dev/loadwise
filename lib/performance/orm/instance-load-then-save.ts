@@ -14,10 +14,10 @@ import {
   isPlainMongooseAttribute,
   isScalarAttribute,
   mongooseDefinition,
-  mutatesModelPrototype,
   sequelizeDefinition,
   sequelizePackages,
 } from './instance-save-model.js';
+import { hasRuntimeModelOverrides } from './instance-save-overrides.js';
 import { programSourceMatches } from './mongoose-patterns.js';
 import { containerOf, isNumeric, isScalarValue, mentions, nullGuardOf, stepOf } from './typeorm-updates.js';
 import type {
@@ -98,7 +98,11 @@ function isRecordGuard(statement: Statement, record: string): boolean {
   if (nullGuardOf(statement, record)) return true;
   if (!ts.isIfStatement(statement) || statement.elseStatement) return false;
   const condition = ts.skipOuterExpressions(statement.expression);
-  if (!ts.isBinaryExpression(condition) || condition.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsToken)
+  if (
+    !ts.isBinaryExpression(condition) ||
+    (condition.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsToken &&
+      condition.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsEqualsToken)
+  )
     return false;
   const left = ts.skipOuterExpressions(condition.left);
   const right = ts.skipOuterExpressions(condition.right);
@@ -125,19 +129,24 @@ function loadThenSave(call: CallExpression, checker: CheckerAdapter) {
   const statements = saveStatement.parent.statements;
   const steps: UpdateStep[] = [];
   let guards = 0;
+  let guardedBeforeFirstWrite = false;
   for (let index = statements.indexOf(saveStatement) - 1; index >= 0; index--) {
     const statement = statements[index];
     const load = loadOf(statement, record.text, checker);
     if (load) {
       const used = steps.length + guards + 2;
-      if (mentions(containerOf(statement), record.text) !== used) return;
+      if ((guards > 0 && !guardedBeforeFirstWrite) || mentions(containerOf(statement), record.text) !== used) return;
       return { ...load, record: record.text, recordNode: record, steps: steps.reverse(), saveName: callee.name };
     }
     const step = stepOf(statement, record.text);
     if (mentions(statement, record.text) !== 1) return;
-    if (step) steps.push(step);
-    else if (isRecordGuard(statement, record.text)) guards++;
-    else return;
+    if (step) {
+      steps.push(step);
+      guardedBeforeFirstWrite = false;
+    } else if (isRecordGuard(statement, record.text)) {
+      guards++;
+      guardedBeforeFirstWrite = true;
+    } else return;
   }
 }
 
@@ -156,6 +165,15 @@ function stepAllowed(
 ): boolean {
   const { checker } = context;
   const declarations = resolvedSymbol(step.access.name, checker)?.declarations ?? [];
+  if (
+    flavor === sequelize &&
+    declarations.some(
+      (declaration) =>
+        ts.isPropertyDeclaration(declaration) &&
+        !(ts.getCombinedModifierFlags(declaration) & (ts.ModifierFlags.Ambient | ts.ModifierFlags.Abstract)),
+    )
+  )
+    return false;
   const typed = declarations.some(
     (declaration) => ts.isPropertyDeclaration(declaration) || ts.isPropertySignature(declaration),
   );
@@ -166,44 +184,49 @@ function stepAllowed(
   if (attribute && ts.isObjectLiteralExpression(attribute)) {
     if (['get', 'set', 'validate'].some((key) => effectiveProperty(attribute, key))) return false;
   }
-  if (flavor === mongoose) {
-    if (!typed || counter || virtuals?.has(step.field) || !isPlainMongooseAttribute(attribute, checker)) return false;
-    if (
-      attribute &&
-      ts.isObjectLiteralExpression(attribute) &&
-      changesOption(attribute, 'required', ts.SyntaxKind.FalseKeyword)
-    )
-      return false;
-  } else {
-    if (!isScalarAttribute(attribute, counter, checker)) return false;
-    if (
-      declarations.some(
-        (declaration) =>
-          ts.isGetAccessorDeclaration(declaration) ||
-          ts.isSetAccessorDeclaration(declaration) ||
-          decoratorsOf(declaration).length,
-      )
-    )
-      return false;
-    if (counter) {
-      const nullable =
-        attribute && ts.isObjectLiteralExpression(attribute) ? effectiveProperty(attribute, 'allowNull') : undefined;
-      if (
-        !nullable ||
-        nullable === 'unknown' ||
-        !ts.isPropertyAssignment(nullable) ||
-        unwrapExpression(nullable.initializer).kind !== ts.SyntaxKind.FalseKeyword
-      )
-        return false;
-      if (typed && !isNumeric(checker.getTypeAtLocation(step.access))) return false;
-    }
-  }
+  const editAllowed =
+    flavor === mongoose
+      ? typed && !counter && !virtuals?.has(step.field) && mongooseFieldAllowed(attribute, checker)
+      : sequelizeFieldAllowed(attribute, step, checker) &&
+        declarations.every(
+          (declaration) =>
+            !ts.isGetAccessorDeclaration(declaration) &&
+            !ts.isSetAccessorDeclaration(declaration) &&
+            !decoratorsOf(declaration).length,
+        );
+  if (!editAllowed || (counter && typed && !isNumeric(checker.getTypeAtLocation(step.access)))) return false;
   const value = step.value && checker.getTypeAtLocation(step.value);
   if (counter) return !value || isNumeric(value);
+  const prohibitUndefined =
+    flavor === mongoose ||
+    (attribute &&
+      ts.isObjectLiteralExpression(attribute) &&
+      effectiveProperty(attribute, 'allowNull') !== 'unknown' &&
+      changesOption(attribute, 'allowNull', ts.SyntaxKind.TrueKeyword));
   return Boolean(
     value &&
     isScalarValue(value) &&
-    (flavor !== mongoose || !mayHaveType(value, ts.TypeFlags.Undefined | ts.TypeFlags.Void)),
+    (!prohibitUndefined || !mayHaveType(value, ts.TypeFlags.Undefined | ts.TypeFlags.Void)),
+  );
+}
+
+function mongooseFieldAllowed(attribute: Expression, checker: CheckerAdapter): boolean {
+  return (
+    isPlainMongooseAttribute(attribute, checker) &&
+    (!ts.isObjectLiteralExpression(attribute) || !changesOption(attribute, 'required', ts.SyntaxKind.FalseKeyword))
+  );
+}
+
+function sequelizeFieldAllowed(attribute: Expression, step: UpdateStep, checker: CheckerAdapter): boolean {
+  const counter = step.kind !== 'set';
+  if (!isScalarAttribute(attribute, counter, checker)) return false;
+  if (!counter) return true;
+  const nullable = ts.isObjectLiteralExpression(attribute) ? effectiveProperty(attribute, 'allowNull') : undefined;
+  return (
+    !!nullable &&
+    nullable !== 'unknown' &&
+    ts.isPropertyAssignment(nullable) &&
+    unwrapExpression(nullable.initializer).kind === ts.SyntaxKind.FalseKeyword
   );
 }
 
@@ -268,7 +291,7 @@ function reusableKey(type: TypeAdapter): boolean {
 }
 
 const writeConditions =
-  'A direct write matches at write time. Use a changed-value predicate for no-op behavior, or retain the lookup and save when behavior depends on the row observed at load time';
+  'Use a changed-value predicate only when no-op behavior may be decided at write time. Retain the lookup and save when a no-op must preserve concurrent changes after the row was loaded';
 
 function rewrite(
   load: RecordLoad & { record: string },
@@ -281,11 +304,13 @@ function rewrite(
   const input = reusableKey(checker.getTypeAtLocation(load.argument))
     ? displayValue(load.argument, checker)
     : undefined;
-  const { sets, counters, exactValues } = entries;
+  const { sets, exactValues } = entries;
   if (load.flavor === mongoose) {
     if (!timestampsDisabled)
       return 'retain the lookup and save to preserve the timestamp behavior of unchanged and concurrently modified documents';
-    const missingRow = 'Check matchedCount when the document is missing. ' + writeConditions;
+    const missingRow =
+      'Check matchedCount when the document is missing. Retain the lookup and save if a no-op must preserve a concurrent change from the loaded value. ' +
+      writeConditions;
     const keepLookup = load.method === 'findOne' || !input || !exactValues;
     const id = keepLookup ? `${load.record}._id` : input;
     if (!exactValues)
@@ -296,7 +321,17 @@ function rewrite(
       : `${update} is one write. ${missingRow}`;
   }
 
-  if (load.method === 'findOne' || !input || !singlePrimaryKey) {
+  return sequelizeRewrite(load.method, entries, model, input, { singlePrimaryKey, timestampsDisabled });
+}
+
+function sequelizeRewrite(
+  method: RecordLoad['method'],
+  { sets, counters, exactValues }: NonNullable<ReturnType<typeof updateEntries>>,
+  model: string,
+  input: string | undefined,
+  { singlePrimaryKey, timestampsDisabled }: { singlePrimaryKey: boolean; timestampsDisabled: boolean },
+): string {
+  if (method === 'findOne' || !input || !singlePrimaryKey) {
     return 'retain the lookup and scope any replacement write to the primary key of the selected row. Use its complete primary key';
   }
   const missingRow = 'Check missing rows using a reliable matched-row count. ' + writeConditions;
@@ -311,14 +346,58 @@ function rewrite(
       ' with a changed-value predicate only if write-time comparison is appropriate. To preserve load-time timestamp behavior, retain the lookup and save. ' +
       missingRow
     );
-  if (sets.length && counters.length)
-    return `review one database update with the assignments { ${sets.join(', ')} } and signed adjustments { ${counters.join(', ')} } using ${where}. ${missingRow}`;
   const guardedWhere = `{ where: { [Op.and]: [{ [${model}.primaryKeyAttribute]: ${input} }, changedValuePredicate] } }`;
+  if (sets.length && counters.length)
+    return `review one database update with the assignments { ${sets.join(', ')} } and signed adjustments { ${counters.join(', ')} } using ${guardedWhere}. ${missingRow}`;
   const update = sets.length ? `\`${model}.update({ ${sets.join(', ')} }, ${guardedWhere})\`` : undefined;
   const increment = counters.length ? `\`${model}.increment({ ${counters.join(', ')} }, ${guardedWhere})\`` : undefined;
   return `${update ?? increment} writes without the read. ${missingRow}`;
 }
 
+type SaveShape = NonNullable<ReturnType<typeof loadThenSave>>;
+
+function supportedSequelizeWrite(shape: SaveShape, context: PerformanceRuleContext) {
+  const { model, steps, flavor } = shape;
+  const { checker } = context;
+  const definition = sequelizeDefinition(model, checker);
+  if (!definition) return;
+  const { attributes, options } = definition;
+  if (
+    changesOption(options, 'version', ts.SyntaxKind.FalseKeyword) ||
+    changesOption(options, 'paranoid', ts.SyntaxKind.FalseKeyword)
+  )
+    return;
+  if (
+    options &&
+    ts.isObjectLiteralExpression(options) &&
+    ['validate', 'defaultScope', 'hooks'].some((key) => effectiveProperty(options, key))
+  )
+    return;
+  const validate = checker.getTypeAtLocation(shape.recordNode).getProperty('validate');
+  if (validate?.declarations?.some((declaration) => !sequelizePackages.includes(packageOf(declaration) ?? ''))) return;
+  const timestamps =
+    options && ts.isObjectLiteralExpression(options) ? effectiveProperty(options, 'timestamps') : undefined;
+  const timestampsDisabled =
+    !!timestamps &&
+    timestamps !== 'unknown' &&
+    ts.isPropertyAssignment(timestamps) &&
+    unwrapExpression(timestamps.initializer)?.kind === ts.SyntaxKind.FalseKeyword;
+  const singlePrimaryKey = hasSinglePrimaryKey(attributes, checker);
+  if (
+    hasOpaqueSequelizeValidation(attributes, checker) ||
+    !steps.every((step) => stepAllowed(step, flavor, attributes, undefined, context))
+  )
+    return;
+  return { singlePrimaryKey, timestampsDisabled };
+}
+
+function supportedMongooseWrite(shape: SaveShape, context: PerformanceRuleContext) {
+  const { model, steps, flavor } = shape;
+  const definition = mongooseDefinition(model, context.checker, context.program);
+  if (!definition || !steps.every((step) => stepAllowed(step, flavor, definition.fields, definition.virtuals, context)))
+    return;
+  return { singlePrimaryKey: false, timestampsDisabled: !definition.timestampsEnabled };
+}
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const shape = loadThenSave(call, context.checker);
   if (!shape?.steps.length || enclosingIteration(call)) return;
@@ -326,55 +405,33 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (!declaredInPackage(call.expression, context.checker, flavor.packages)) return;
   if (programSourceMatches(context.program, flavor.saveExtras)) return;
   const { checker, program } = context;
-  if (mutatesModelPrototype(model, checker, program, flavor.packages)) return;
-  let singlePrimaryKey = false;
-  let timestampsDisabled = false;
-  if (flavor === sequelize) {
-    const definition = sequelizeDefinition(model, checker);
-    if (!definition) return;
-    const { attributes, options } = definition;
-    if (
-      changesOption(options, 'version', ts.SyntaxKind.FalseKeyword) ||
-      changesOption(options, 'paranoid', ts.SyntaxKind.FalseKeyword)
+  const staticWrites =
+    flavor === mongoose
+      ? ['updateOne']
+      : [...new Set(steps.map((step) => (step.kind === 'set' ? 'update' : 'increment')))];
+  const involvedMethods = new Set([shape.method, ...staticWrites]);
+  if (shape.method === 'findByPk' || shape.method === 'findById') involvedMethods.add('findOne');
+  if (flavor === sequelize) involvedMethods.add('findAll');
+  const modelType = checker.getTypeAtLocation(model);
+  if (
+    [...involvedMethods].some((method) =>
+      modelType
+        .getProperty(method)
+        ?.declarations?.some((declaration) => !flavor.packages.includes(packageOf(declaration) ?? '')),
     )
-      return;
-    if (
-      options &&
-      ts.isObjectLiteralExpression(options) &&
-      ['validate', 'defaultScope', 'hooks'].some((key) => effectiveProperty(options, key))
-    )
-      return;
-    const validate = checker.getTypeAtLocation(shape.recordNode).getProperty('validate');
-    if (validate?.declarations?.some((declaration) => !sequelizePackages.includes(packageOf(declaration) ?? '')))
-      return;
-    const timestamps =
-      options && ts.isObjectLiteralExpression(options) ? effectiveProperty(options, 'timestamps') : undefined;
-    timestampsDisabled =
-      !!timestamps &&
-      timestamps !== 'unknown' &&
-      ts.isPropertyAssignment(timestamps) &&
-      unwrapExpression(timestamps.initializer)?.kind === ts.SyntaxKind.FalseKeyword;
-    singlePrimaryKey = definition.knownOwner && hasSinglePrimaryKey(attributes, checker);
-    if (
-      hasOpaqueSequelizeValidation(attributes) ||
-      !steps.every((step) => stepAllowed(step, flavor, attributes, undefined, context))
-    )
-      return;
-  } else {
-    const definition = mongooseDefinition(model, checker, program);
-    if (
-      !definition ||
-      !steps.every((step) => stepAllowed(step, flavor, definition.fields, definition.virtuals, context))
-    )
-      return;
-    timestampsDisabled = !definition.timestampsEnabled;
-  }
+  )
+    return;
+  if (hasRuntimeModelOverrides(model, checker, program, flavor.packages, involvedMethods)) return;
+  const storage =
+    flavor === sequelize ? supportedSequelizeWrite(shape, context) : supportedMongooseWrite(shape, context);
+  if (!storage) return;
+  const { singlePrimaryKey, timestampsDisabled } = storage;
   const entries = updateEntries(steps, checker);
   const replacement = entries && rewrite(shape, entries, checker, singlePrimaryKey, timestampsDisabled);
   if (!replacement) return;
   const fields = [...new Set(steps.map((step) => step.field))];
   const raceNote = entries?.counters.length
-    ? ' The counter change on a loaded value can also lose concurrent updates.'
+    ? ' The counter change on a loaded value can lose concurrent updates. Replaying a direct increment can apply it again after an ambiguous failure. Use an idempotent operation or keep the original save when retries reuse the loaded instance.'
     : '';
   context.report(
     shape.saveName,
