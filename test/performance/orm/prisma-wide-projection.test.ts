@@ -223,3 +223,31 @@ export async function greeting(id: number) {
     );
   }
 });
+
+test('stays silent when the client receives its global omit through an options variable', () => {
+  const clientFile = '../fixtures/prisma-wide/prisma-app/client.ts';
+  const source = `import { db } from '${clientFile.replace(/\.ts$/, '.js')}';
+export async function greeting(id: number) {
+  const user = await db.user.findUnique({ where: { id } });
+  return user?.name;
+}`;
+  const findingsWith = (client: string) =>
+    lint(source, { ...parsed.files, [clientFile]: client }).filter((finding: Finding) => finding.ruleId === RULE_ID);
+  const quiet = [
+    `import { PrismaClient } from './node_modules/.prisma/client';
+const options = { omit: { user: { profile: true } } };
+export const db = new PrismaClient(options);`,
+    `import { PrismaClient as Client } from './node_modules/.prisma/client';
+const options = { omit: { user: { profile: true } } };
+export const db = new Client(options);`,
+    `import { PrismaClient } from './node_modules/.prisma/client';
+declare function loadOptions(): object;
+const options = loadOptions();
+export const db = new PrismaClient(options);`,
+  ];
+  for (const client of quiet) assert.deepEqual(findingsWith(client), [], client);
+  const reported = `import { PrismaClient } from './node_modules/.prisma/client';
+const options = { log: ['query'] };
+export const db = new PrismaClient(options);`;
+  assert.equal(findingsWith(reported).length, 1);
+});

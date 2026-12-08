@@ -15,7 +15,7 @@ import {
   isWidePrismaColumn,
   looksLikeSmallJson,
 } from '../collections/list-overfetch.js';
-import type { CallExpression, Identifier, Node, ObjectLiteralExpression } from 'typescript';
+import type { CallExpression, Identifier, NewExpression, Node, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../shared/types.js';
 
 const RULE_ID = 'prisma-wide-projection';
@@ -157,13 +157,38 @@ function mayCarryOmit(options: Node | undefined, spreadCounts: boolean): boolean
   );
 }
 
+function namesClientClass(construction: NewExpression | CallExpression): boolean {
+  const callee = unwrap(construction.expression);
+  const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) && callee.text;
+  return name === CLIENT_CLASS;
+}
+
+// Options held in a variable count through its object literal initializer; any other value may carry
+// an omit, so a constructor named PrismaClient that receives it is assumed to.
+function variableMayCarryOmit(
+  construction: NewExpression | CallExpression,
+  argument: Identifier,
+  spreadCounts: boolean,
+  checker: CheckerAdapter,
+): boolean {
+  const declaration = checker.getSymbolAtLocation(argument)?.valueDeclaration;
+  const initializer =
+    declaration && ts.isVariableDeclaration(declaration) ? unwrap(declaration.initializer) : undefined;
+  return initializer && ts.isObjectLiteralExpression(initializer)
+    ? mayCarryOmit(initializer, spreadCounts)
+    : namesClientClass(construction);
+}
+
 // Any `new Client({ omit })` or `super({ omit })`, whatever the class is called, since an aliased
 // import, a re-export or a subclass would hide the PrismaClient name.
-function constructsClientWithOmit(node: Node, spreadCounts: boolean): boolean {
-  const constructs =
-    ts.isNewExpression(node) || (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.SuperKeyword);
-  if (constructs && mayCarryOmit(unwrap(node.arguments?.[0]), spreadCounts)) return true;
-  return ts.forEachChild(node, (child) => constructsClientWithOmit(child, spreadCounts)) ?? false;
+function constructsClientWithOmit(node: Node, spreadCounts: boolean, checker: CheckerAdapter): boolean {
+  if (ts.isNewExpression(node) || (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.SuperKeyword)) {
+    const argument = unwrap(node.arguments?.[0]);
+    if (mayCarryOmit(argument, spreadCounts)) return true;
+    if (argument && ts.isIdentifier(argument) && variableMayCarryOmit(node, argument, spreadCounts, checker))
+      return true;
+  }
+  return ts.forEachChild(node, (child) => constructsClientWithOmit(child, spreadCounts, checker)) ?? false;
 }
 
 // A client-level omit already drops columns from every read, and which client a call uses is not
@@ -176,7 +201,10 @@ function projectSetsClientOmit(program: ProgramAdapter): boolean {
   const found = sources.some((source) => {
     if (source.isDeclarationFile || /[\\/]node_modules[\\/]/.test(source.fileName)) return false;
     const namesClient = source.text.includes(CLIENT_CLASS);
-    return (namesClient || source.text.includes(OMIT_KEY)) && constructsClientWithOmit(source, namesClient);
+    return (
+      (namesClient || source.text.includes(OMIT_KEY)) &&
+      constructsClientWithOmit(source, namesClient, program.getTypeChecker())
+    );
   });
   clientOmitByProgram.set(program, found);
   return found;
