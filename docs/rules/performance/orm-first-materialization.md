@@ -18,7 +18,7 @@ Covered list reads, each recognised from the library's types:
 - TypeORM `Repository.find()` and `findBy()`;
 - Sequelize `Model.findAll()`;
 - Mongoose `Model.find()`, also through `lean()`, `sort()`, `select()`, `populate()` and `exec()`;
-- MikroORM `em.find()` and `repository.find()`;
+- MikroORM `find()` and `findAll()` on an entity manager or repository;
 - MongoDB `collection.find().toArray()`, also through `sort()` and `project()`;
 - Knex `knex('table')` and `knex.select().from('table')` chains;
 - Kysely `selectFrom(...).execute()`;
@@ -38,7 +38,7 @@ Ask the database for one row:
 
 - For TypeORM `find()`, use `findOne()` and retain the existing filter, ordering, projection and relations. Use `findOneBy(where)` for `findBy()`. Both return `null` for an empty result.
 - For Sequelize, Mongoose and MongoDB, use `findOne()` and keep the existing filter, ordering and projection. Retain Sequelize `include` and `raw: true` where present. Keep Mongoose `populate()` or `lean()`. The query returns `null` for an empty result.
-- For MikroORM, set `limit: 1` on the existing `find()` options. Preserve the filter, ordering, selected fields and population.
+- For MikroORM, set `limit: 1` on the existing `find()` or `findAll()` options. Preserve the filter, ordering, selected fields and population.
 - Knex: `.first()`, which adds `LIMIT 1`.
 - Kysely: `.limit(1).executeTakeFirst()`; `executeTakeFirst()` alone adds no `LIMIT`.
 - Drizzle: `.limit(1)`.

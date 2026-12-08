@@ -30,7 +30,8 @@ const firstAdvice: Record<RowLibrary, string> = {
     'Use `findOne()` with the existing where, order, attributes and include options. Keep `raw: true` if the original query sets it. It adds LIMIT 1 and returns null for an empty result.',
   Mongoose:
     'Use `findOne()` with the same filter, sort, projection and population. Keep query modifiers such as `lean()`. The query returns null for an empty result.',
-  MikroORM: 'Set `limit: 1` on the existing `find()` options, keeping the filter, orderBy, fields and populate.',
+  MikroORM:
+    'Set `limit: 1` on the existing `find()` or `findAll()` options, keeping the filter, orderBy, fields and populate.',
   MongoDB:
     'Use `findOne()` with the same filter, sort and projection. It reads one document and returns null for an empty result.',
   Knex: 'Use `.first()`, which adds LIMIT 1 and keeps undefined for an empty result.',
