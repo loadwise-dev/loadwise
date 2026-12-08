@@ -242,6 +242,12 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db({ ...{ i: 'invoice' } }).where({ id: 1 }); // report
   await db({ ...{ i: 'invoice' }, i: 'note' }).where({ id: 1 });
   await db({ ['i']: 'invoice' }).where({ id: 1 }); // report
+  await db({ ['__proto__']: 'invoice' }).where({ id: 1 }); // report
+  await db({ __proto__: 'invoice' }).where({ id: 1 });
+  await db({ ...{ i: 'note' }, i: 'invoice' }).where('organization_id', requireOrg());
+  await db({ ...{}, i: 'invoice' }).where('organization_id', requireOrg());
+  await db({ ...aliases, i: 'invoice' }).where('organization_id', requireOrg()); // report
+  await db('payment').withSchema(dynamicTable).where({ id: 1 }); // contextual
   const schema = 'billing';
   await db('invoice').withSchema(schema).where('organization_id', requireOrg()); // report
   await db('invoice').withSchema(dynamicTable).where('organization_id', requireOrg()); // contextual
@@ -254,6 +260,10 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('invoice').leftJoin('note', 'invoice.note_id', 'note.id'); // report
   await db('note').leftJoin('invoice', 'invoice.note_id', 'note.id').joinRaw('join catalog on catalog.id = note.id'); // report
   await db({ [dynamicTable]: 'invoice' }).where({ id: 1 }); // report
+  await db({ ...{ [dynamicTable]: 'invoice' } }).where({ id: 1 }); // report
+  await db({ ...{ [dynamicTable]: 'invoice' } }).where('organization_id', requireOrg());
+  await db({ ...{ [dynamicTable]: 'invoice' }, i: 'note' }).where({ id: 1 }); // contextual
+  await db('note').joinRaw('join \`billing\`.\`invoice\` as i on i.note_id = note.id'); // contextual
   await db({ [dynamicTable]: 'invoice' }).where('organization_id', requireOrg());
   await db({ 'i$': 'invoice' }).where({ id: 1 }); // report
   await db('charge').where({ id: 1 }); // contextual
@@ -272,6 +282,7 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
     knexScopes: {
       invoice: { ...scope, field: 'organization_id' },
       'billing.invoice': { ...scope, field: 'billing_org' },
+      payment: { ...scope, field: 'organization_id' },
       'billing.charge': { ...scope, field: 'billing_org' },
     },
   });

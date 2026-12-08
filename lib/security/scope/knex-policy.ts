@@ -50,16 +50,26 @@ function isKnexInstance(node: Expression, checker: CheckerAdapter): boolean {
   return typeFromPackage(checker.getTypeAtLocation(node), packages, ['Knex', 'Transaction']);
 }
 
-function literalAliases(object: ObjectLiteralExpression, aliases: Set<string>): void {
+function collectAliases(object: ObjectLiteralExpression, aliases: Set<string>): number {
+  let unresolvedAliases = 0;
   for (const property of object.properties) {
     if (ts.isSpreadAssignment(property)) {
       const spread = ts.skipOuterExpressions(property.expression);
-      if (ts.isObjectLiteralExpression(spread)) literalAliases(spread, aliases);
-    } else {
-      const name = staticPropertyName(property.name);
-      if (name && name !== '__proto__') aliases.add(name);
+      if (ts.isObjectLiteralExpression(spread)) unresolvedAliases += collectAliases(spread, aliases);
+      // An opaque spread can contribute multiple aliases.
+      else unresolvedAliases += 2;
+      continue;
     }
+    const name = staticPropertyName(property.name);
+    if (name === undefined) {
+      unresolvedAliases++;
+      continue;
+    }
+    if (name === '__proto__' && ts.isPropertyAssignment(property) && !ts.isComputedPropertyName(property.name))
+      continue;
+    aliases.add(name);
   }
+  return unresolvedAliases;
 }
 
 // Knex accepts literal table references and object maps of aliases to tables.
@@ -80,27 +90,29 @@ function readTableReferences(argument: Expression | undefined): TableTarget[] {
   }
   if (!ts.isObjectLiteralExpression(value)) return [];
   const aliases = new Set<string>();
-  literalAliases(value, aliases);
+  const unresolvedAliases = collectAliases(value, aliases);
   const targets: TableTarget[] = [];
-  const requireQualifier = value.properties.length > 1 || aliases.size > 1;
+  const requireQualifier = aliases.size + unresolvedAliases > 1;
   for (const alias of aliases) {
     const property = effectiveProperty(value, alias);
     if (!property || property === 'unknown') continue;
     const table = tableOfAlias(property);
     if (table) targets.push({ table, alias, requireQualifier });
   }
-  for (const property of value.properties) {
-    if (!ts.isPropertyAssignment(property) || staticPropertyName(property.name) !== undefined) continue;
-    const table = tableOfAlias(property);
-    if (table)
-      targets.push({
-        table,
-        alias: undefined,
-        unknownAlias: true,
-        requireQualifier,
-        maybeOverridden: property !== value.properties.at(-1),
-      });
-  }
+  const collectDynamic = (object: ObjectLiteralExpression, laterMayOverride = false): void => {
+    for (const property of object.properties) {
+      const maybeOverridden = laterMayOverride || property !== object.properties.at(-1);
+      if (ts.isSpreadAssignment(property)) {
+        const spread = ts.skipOuterExpressions(property.expression);
+        if (ts.isObjectLiteralExpression(spread)) collectDynamic(spread, maybeOverridden);
+        continue;
+      }
+      if (!ts.isPropertyAssignment(property) || staticPropertyName(property.name) !== undefined) continue;
+      const table = tableOfAlias(property);
+      if (table) targets.push({ table, alias: undefined, unknownAlias: true, requireQualifier, maybeOverridden });
+    }
+  };
+  collectDynamic(value);
   return targets;
 }
 
@@ -304,7 +316,9 @@ function joinedBuilders(argument: Expression | undefined): CallExpression[] {
 
 function uncertainTable(target: TableTarget, name: string, schema: SelectedSchema): boolean {
   return (
-    target.maybeOverridden === true || (typeof schema !== 'string' && !target.table.includes('.') && name.includes('.'))
+    schema === null ||
+    target.maybeOverridden === true ||
+    (typeof schema !== 'string' && !target.table.includes('.') && name.includes('.'))
   );
 }
 
