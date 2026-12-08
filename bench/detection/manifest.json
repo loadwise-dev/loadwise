@@ -57,6 +57,12 @@
       "pillar": "perf",
       "projects": ["detection-backend-sequelize-mongoose", "detection-backend-drizzle", "detection-backend-mikroorm"]
     },
-    { "ruleId": "express-missing-compression", "pillar": "perf", "projects": ["detection-sec-servers"] }
+    { "ruleId": "express-missing-compression", "pillar": "perf", "projects": ["detection-sec-servers"] },
+    {
+      "ruleId": "queue-add-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-backend-queues"]
+    }
   ]
 }

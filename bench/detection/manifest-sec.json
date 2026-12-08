@@ -64,6 +64,12 @@
       "highImpact": true,
       "projects": ["detection-sec-auth"]
     },
+    {
+      "ruleId": "cors-credentials-any-origin",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-web"]
+    },
     { "ruleId": "dom-xss-sink", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
     { "ruleId": "prototype-pollution", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
     { "ruleId": "mass-assignment", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-mass-assignment"] },
@@ -72,6 +78,12 @@
     { "ruleId": "react-dangerously-set-inner-html", "pillar": "sec", "projects": ["detection-sec-web"] },
     { "ruleId": "cookie-missing-security-flags", "pillar": "sec", "projects": ["detection-sec-web"] },
     { "ruleId": "reflected-xss-response", "pillar": "sec", "projects": ["detection-sec-web"] },
+    {
+      "ruleId": "storage-object-public-acl",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-storage"]
+    },
     { "ruleId": "template-injection", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
     { "ruleId": "template-autoescape-disabled", "pillar": "sec", "projects": ["detection-sec-web"] },
     {
@@ -80,6 +92,12 @@
       "highImpact": true,
       "projects": ["detection-sec-servers"]
     },
-    { "ruleId": "express-missing-helmet", "pillar": "sec", "projects": ["detection-sec-servers"] }
+    { "ruleId": "express-missing-helmet", "pillar": "sec", "projects": ["detection-sec-servers"] },
+    {
+      "ruleId": "webhook-body-without-verification",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-webhooks"]
+    }
   ]
 }
