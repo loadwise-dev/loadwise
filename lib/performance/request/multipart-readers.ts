@@ -52,8 +52,7 @@ function rejectsLargeBody(statement: Statement, checker: CheckerAdapter): boolea
   let expression = unwrapExpression(statement.expression);
   if (ts.isAwaitExpression(expression)) expression = unwrapExpression(expression.expression);
   return (
-    ts.isCallExpression(expression) &&
-    h3Export(unwrapExpression(expression.expression), checker) === H3_SIZE_ASSERTION
+    ts.isCallExpression(expression) && h3Export(unwrapExpression(expression.expression), checker) === H3_SIZE_ASSERTION
   );
 }
 

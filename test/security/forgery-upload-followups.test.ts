@@ -145,7 +145,10 @@ export function upload(headers: unknown) {
     `import formidable from 'formidable';\n${declaration}\nexport const form = formidable({ uploadDir: dir, ${option} });`;
   assert.equal(
     findings(
-      rename('function rename(name: string, ext: string, part: any) { return part.originalFilename; }', 'filename: rename'),
+      rename(
+        'function rename(name: string, ext: string, part: any) { return part.originalFilename; }',
+        'filename: rename',
+      ),
     ).length,
     1,
   );

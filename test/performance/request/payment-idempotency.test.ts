@@ -117,7 +117,10 @@ test('legacy PayPal unrelated header writes, wrapped arguments and bound execute
     [6],
   );
   assert.deepEqual(
-    paymentLines(legacyRefund("request.headers['PayPal-Request-Id'] = key;\n  await client.execute(request);"), payPalLegacyFiles),
+    paymentLines(
+      legacyRefund("request.headers['PayPal-Request-Id'] = key;\n  await client.execute(request);"),
+      payPalLegacyFiles,
+    ),
     [],
   );
   assert.deepEqual(paymentLines(legacyRefund('await client.execute((request));'), payPalLegacyFiles), [5]);
@@ -131,7 +134,9 @@ test('legacy PayPal unrelated header writes, wrapped arguments and bound execute
   );
   assert.deepEqual(
     paymentLines(
-      legacyRefund('const execute = client.execute.bind(client);\n  request.payPalRequestId(key);\n  await execute(request);'),
+      legacyRefund(
+        'const execute = client.execute.bind(client);\n  request.payPalRequestId(key);\n  await execute(request);',
+      ),
       payPalLegacyFiles,
     ),
     [],

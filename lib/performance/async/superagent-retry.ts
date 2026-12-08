@@ -32,7 +32,8 @@ function startsAtSuperagent(receiver: Expression, context: PerformanceRuleContex
 
 export function checkSuperagentRetry(node: CallExpression, context: PerformanceRuleContext): void {
   const callee = unwrapExpression(node.expression);
-  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'retry' || !retriesAtLeastOnce(node, context)) return;
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'retry' || !retriesAtLeastOnce(node, context))
+    return;
   if (!startsAtSuperagent(callee.expression, context)) return;
   context.report(
     callee.name,

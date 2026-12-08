@@ -175,7 +175,6 @@ export function clientDownload(call: CallExpression, context: PerformanceRuleCon
   return (
     (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)
       ? bodyReadDownload(call, callee, context)
-      : undefined) ??
-    responseTypeDownload(call, context)
+      : undefined) ?? responseTypeDownload(call, context)
   );
 }
