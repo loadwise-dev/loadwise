@@ -51,6 +51,7 @@ const sourceRules = [
   'orm-cartesian-include',
   'orm-count-materialization',
   'orm-deep-offset',
+  'orm-load-then-save',
   'orm-query-in-loop',
   'orm-transaction-in-loop',
   'password-hash-pure-js',
@@ -239,6 +240,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'orm-cartesian-include': 'high',
   'orm-count-materialization': 'medium',
   'orm-deep-offset': 'high',
+  'orm-load-then-save': 'medium',
   'orm-query-in-loop': 'high',
   'orm-transaction-in-loop': 'high',
   'password-hash-pure-js': 'medium',
@@ -419,6 +421,7 @@ const descriptionByRule = {
   'orm-count-materialization': 'A TypeORM, Sequelize, Mongoose, Knex or Kysely query loads rows only to count them.',
   'orm-deep-offset':
     'A list query pages with a large or unbounded offset, so the database reads and discards every skipped row.',
+  'orm-load-then-save': 'A Sequelize or Mongoose record is loaded only to change a few fields and save it back.',
   'orm-query-in-loop':
     'An ORM, query builder or driver call (TypeORM, Sequelize, Mongoose, Knex, mysql2, MongoDB and more) runs once per loop item.',
   'orm-transaction-in-loop': 'A loop calls a helper that opens one database transaction per item.',
