@@ -2,6 +2,7 @@
 // and `save()` it, which costs a read and a write where one UPDATE would do. Instance hooks, save
 // middleware, custom validators, optimistic versioning and virtual fields make `save()` do more than
 // the write, so any of them in the project keeps the rule quiet.
+import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
 import { ts } from '../engine/compiler.js';
 import { declaredInPackage, decoratorsOf, propertyName, resolvedSymbol } from '../schema/ts-helpers.js';
 import { effectiveProperty, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
@@ -42,7 +43,7 @@ const mongoose: OrmFlavor = {
   packages: ['mongoose'],
   loads: new Set(['findById', 'findOne']),
   saveExtras:
-    /\.(?:pre|post)\s*\(\s*(?:\[[^\]]*?)?['"](?:save|validate|find(?:One)?|update(?:One|Many))['"]|\.path\s*\([^)]*\)\s*\.validate\s*\(|\bvalidate\s*:|\brequired\s*:\s*(?:function\b|\()|\boptimisticConcurrency['"]?\s*:\s*(?:true\b|\[)/,
+    /\.(?:pre|post)\s*\(\s*(?:\[[^\]]*?)?['"](?:init|save|validate|find(?:One)?|update(?:One|Many))['"]|\.path\s*\([^)]*\)\s*\.validate\s*\(|\bvalidate\s*:|\brequired\s*:\s*(?:function\b|\()|\boptimisticConcurrency['"]?\s*:\s*(?:true\b|\[)/,
   skipped: 'save() middleware will not run.',
 };
 
@@ -131,9 +132,9 @@ function loadThenSave(call: CallExpression, checker: CheckerAdapter) {
 }
 
 // A value that Mongoose can omit from an update must not be rendered as a $set.
-function mayBeUndefined(type: TypeAdapter): boolean {
-  if (type.isUnion()) return type.types?.some(mayBeUndefined) ?? true;
-  return Boolean(type.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void));
+function mayHaveType(type: TypeAdapter, flags: number): boolean {
+  if (type.isUnion()) return type.types?.some((member) => mayHaveType(member, flags)) ?? true;
+  return Boolean(type.flags & flags);
 }
 
 function stepAllowed(
@@ -174,21 +175,43 @@ function stepAllowed(
       )
     )
       return false;
-    if (counter && typed && !isNumeric(checker.getTypeAtLocation(step.access))) return false;
+    if (counter) {
+      const nullable =
+        attribute && ts.isObjectLiteralExpression(attribute) ? effectiveProperty(attribute, 'allowNull') : undefined;
+      if (
+        !nullable ||
+        nullable === 'unknown' ||
+        !ts.isPropertyAssignment(nullable) ||
+        unwrapExpression(nullable.initializer).kind !== ts.SyntaxKind.FalseKeyword
+      )
+        return false;
+      if (typed && !isNumeric(checker.getTypeAtLocation(step.access))) return false;
+    }
   }
   const value = step.value && checker.getTypeAtLocation(step.value);
   if (counter) return !value || isNumeric(value);
-  return Boolean(value && isScalarValue(value) && (flavor !== mongoose || !mayBeUndefined(value)));
+  return Boolean(
+    value &&
+    isScalarValue(value) &&
+    (flavor !== mongoose || !mayHaveType(value, ts.TypeFlags.Undefined | ts.TypeFlags.Void)),
+  );
 }
 
 // Keep snippets on one line and omit literals other than ordinary unit counter steps.
-function displayValue(expression: Expression, numeric = false): string | undefined {
+function displayValue(expression: Expression, checker: CheckerAdapter, numeric = false): string | undefined {
   const value = ts.skipOuterExpressions(expression);
-  if (ts.isIdentifier(value)) return value.text;
+  if (ts.isIdentifier(value)) {
+    const declaration = resolvedSymbol(value, checker)?.valueDeclaration;
+    if (
+      declaration &&
+      (ts.isParameter(declaration) || (ts.isVariableDeclaration(declaration) && isConstDeclaration(declaration)))
+    )
+      return value.text;
+  }
   if (numeric && ts.isNumericLiteral(value) && value.text === '1') return value.text;
 }
 
-function updateEntries(steps: readonly UpdateStep[]) {
+function updateEntries(steps: readonly UpdateStep[], checker: CheckerAdapter) {
   const fields = new Set<string>();
   const sets: string[] = [];
   const counters: string[] = [];
@@ -197,7 +220,7 @@ function updateEntries(steps: readonly UpdateStep[]) {
     if (fields.has(step.field)) return;
     fields.add(step.field);
     const counter = step.kind !== 'set';
-    const value = step.value ? displayValue(step.value, counter) : '1';
+    const value = step.value ? displayValue(step.value, checker, counter) : '1';
     if (!value) exactValues = false;
     if (step.kind === 'set') {
       sets.push(!value || value === step.field ? step.field : `${step.field}: ${value}`);
@@ -216,17 +239,17 @@ function rewrite(
   singlePrimaryKey: boolean,
 ): string | undefined {
   const model = load.model.getText();
-  const input = displayValue(load.argument);
+  const argumentType = checker.getTypeAtLocation(load.argument);
+  const input = mayHaveType(argumentType, ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void)
+    ? undefined
+    : displayValue(load.argument, checker);
   const { sets, counters, exactValues } = entries;
   if (load.flavor === mongoose) {
     const missingRow = 'Check matchedCount and preserve the original handling when the document is missing';
-    const keepLookup = load.method === 'findOne' || !input;
+    const keepLookup = load.method === 'findOne' || !input || !exactValues;
     const id = keepLookup ? `${load.record}._id` : input;
-    if (!exactValues) {
-      return keepLookup
-        ? `retain the lookup and use updateOne scoped to ${id} with the existing assignment values and runValidators enabled. ${missingRow}`
-        : `review a single updateOne scoped to the original ID, using the existing assignment values and runValidators enabled. ${missingRow}`;
-    }
+    if (!exactValues)
+      return `retain the lookup and use updateOne scoped to ${id} with the existing assignment values and runValidators enabled. ${missingRow}`;
     const update = `\`${model}.updateOne({ _id: ${id} }, { $set: { ${sets.join(', ')} } }, { runValidators: true })\``;
     return keepLookup
       ? `keep the lookup and target its document with ${update}. ${missingRow}`
@@ -238,7 +261,7 @@ function rewrite(
   }
   const missingRow =
     'Preserve the original missing-row handling using a reliable matched-row count, or keep the lookup';
-  if (!isScalarValue(checker.getTypeAtLocation(load.argument))) return;
+  if (!isScalarValue(argumentType)) return;
   if (!exactValues) {
     return `review a single primary-key write using the existing values and preserving their evaluation order. ${missingRow}`;
   }
@@ -263,7 +286,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
     const { attributes, options } = definition;
     if (changesOption(options, 'version', ts.SyntaxKind.FalseKeyword)) return;
     if (options && ts.isObjectLiteralExpression(options) && effectiveProperty(options, 'validate')) return;
-    singlePrimaryKey = hasSinglePrimaryKey(attributes, checker);
+    singlePrimaryKey = hasSinglePrimaryKey(attributes, options, checker);
     if (!steps.every((step) => stepAllowed(step, flavor, attributes, undefined, context))) return;
   } else {
     const definition = mongooseDefinition(model, checker, program);
@@ -273,7 +296,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
     )
       return;
   }
-  const entries = updateEntries(steps);
+  const entries = updateEntries(steps, checker);
   const replacement = entries && rewrite(shape, entries, checker, singlePrimaryKey);
   if (!replacement) return;
   const fields = [...new Set(steps.map((step) => step.field))];

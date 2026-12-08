@@ -33,7 +33,7 @@ class User extends Model {
   declare logins: number;
   get label(): string { return this.name; }
 }
-User.init({ name: DataTypes.STRING, logins: DataTypes.INTEGER }, {});
+User.init({ name: DataTypes.STRING, logins: { type: DataTypes.INTEGER, allowNull: false } }, {});
 `;
 const mongooseHeader = `import { model } from 'mongoose';
 interface Account { name: string; logins: number; tags: string[] }
@@ -184,7 +184,7 @@ export async function rename(id: number, name: string) {
 
 const untypedSequelize = `import { Model, DataTypes } from 'sequelize';
 class User extends Model {}
-User.init({ name: DataTypes.STRING, logins: DataTypes.INTEGER }, {});
+User.init({ name: DataTypes.STRING, logins: { type: DataTypes.INTEGER, allowNull: false } }, {});
 `;
 
 function sequelizeWrite(writes: string, options = { load: 'User.findByPk(id)', guard: '!user' }) {
@@ -358,7 +358,7 @@ test('does not bypass attribute or model validators, or accessor declarations', 
 
 test('does not treat a declared field as stored when its runtime definition is opaque', () => {
   const sequelize = sequelizeHeader.replace(
-    'User.init({ name: DataTypes.STRING, logins: DataTypes.INTEGER }, {});',
+    'User.init({ name: DataTypes.STRING, logins: { type: DataTypes.INTEGER, allowNull: false } }, {});',
     'declare const attributes: object; User.init(attributes, {});',
   );
   assert.deepEqual(reported(sequelize + sequelizeWrite('user.name = inputName;')), []);
@@ -448,4 +448,50 @@ export async function rename(id: string, name: string) {
 }`,
   );
   assert.match(mongoose.message, /matchedCount/);
+});
+
+test('keeps missing or nullable keys out of direct writes', () => {
+  const noKey = untypedSequelize.replace('}, {});', '}, { noPrimaryKey: true });');
+  const [missingKey] = reported(noKey + sequelizeWrite('user.name = inputName;'));
+  assert.doesNotMatch(missingKey.message, /User\.update\(/);
+  const [nullable] = reported(
+    sequelizeHeader + sequelizeWrite('user.name = inputName;').replace('id: number', 'id: number | null'),
+  );
+  assert.doesNotMatch(nullable.message, /User\.update\(/);
+  const [mutable] = reported(
+    sequelizeHeader +
+      'let currentId = 1;\n' +
+      sequelizeWrite('user.name = inputName;', { load: 'User.findByPk(currentId)', guard: '!user' }),
+  );
+  assert.doesNotMatch(mutable.message, /User\.update\(/);
+});
+
+test('keeps nullable counters out of direct Sequelize arithmetic', () => {
+  const nullable = sequelizeHeader.replace('allowNull: false', 'allowNull: true');
+  assert.deepEqual(reported(nullable + sequelizeWrite('user.logins += amount;')), []);
+});
+
+test('declines opaque Mongoose schema handlers attached by path or through a model', () => {
+  const schema = mongooseHeader
+    .replace('{ model }', '{ model, Schema }')
+    .replace(
+      "model<Account>('Account', { name: String, logins: Number, tags: [String] })",
+      "model<Account>('Account', schema)",
+    )
+    .replace('const Account', 'const schema = new Schema({ name: String });\nconst Account');
+  const body = `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`;
+  for (const config of [
+    'Account.schema.plugin(() => {});',
+    "schema.path('name').set((value: string) => value.trim());",
+    "schema.path('name').required(true);",
+    "schema.pre('init', () => {});",
+    'schema.pre(/^find/, () => {});',
+  ])
+    assert.deepEqual(reported(schema + config + body), [], config);
 });

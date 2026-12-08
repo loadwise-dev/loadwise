@@ -84,7 +84,11 @@ function isScalarAttribute(attribute: Expression | undefined, numeric: boolean, 
   return kind !== undefined && (numeric ? numericAttributes : scalarAttributes).has(kind);
 }
 
-function hasSinglePrimaryKey(attributes: ObjectLiteralExpression, checker: CheckerAdapter): boolean {
+function hasSinglePrimaryKey(
+  attributes: ObjectLiteralExpression,
+  options: Expression | undefined,
+  checker: CheckerAdapter,
+): boolean {
   let primaryKeys = 0;
   for (const property of attributes.properties) {
     if (!ts.isPropertyAssignment(property)) return false;
@@ -101,7 +105,7 @@ function hasSinglePrimaryKey(attributes: ObjectLiteralExpression, checker: Check
     if (kind === ts.SyntaxKind.FalseKeyword) continue;
     if (kind !== ts.SyntaxKind.TrueKeyword || ++primaryKeys > 1) return false;
   }
-  return true;
+  return primaryKeys === 1 || !changesOption(options, 'noPrimaryKey', ts.SyntaxKind.FalseKeyword);
 }
 
 const globalPlugins = new WeakMap<ProgramAdapter, boolean>();
@@ -156,7 +160,11 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
   if (previous !== undefined) return previous ? { fields, virtuals: previous } : undefined;
   const virtuals = new Set<string>();
   const schemaName = argument && ts.isIdentifier(argument) ? argument.text : undefined;
-  const isSchema = (expression: Expression) => initializerOf(expression, checker) === schema;
+  const isSchema = (expression: Expression) =>
+    initializerOf(expression, checker) === schema ||
+    (ts.isPropertyAccessExpression(expression) &&
+      expression.name.text === 'schema' &&
+      initializerOf(expression.expression, checker) === declaration);
   // A plugin or helper can register paths the literal schema does not describe.
   const opaqueSchemaUse = (node: Node): true | undefined => {
     if (ts.isCallExpression(node) && node !== declaration) {
@@ -167,23 +175,27 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
           if (field === undefined) return true;
           virtuals.add(field);
         }
-        if (['plugin', 'add', 'remove', 'set'].includes(name.text) && isSchema(expression)) return true;
+        if (['plugin', 'add', 'remove', 'set', 'pre', 'post'].includes(name.text) && isSchema(expression)) return true;
+        if (
+          ['set', 'get', 'validate', 'required'].includes(name.text) &&
+          ts.isCallExpression(expression) &&
+          ts.isPropertyAccessExpression(expression.expression) &&
+          expression.expression.name.text === 'path' &&
+          isSchema(expression.expression.expression)
+        )
+          return true;
       }
       if (node.arguments.some((value) => ts.isIdentifier(value) && isSchema(value))) return true;
     }
     return ts.forEachChild(node, opaqueSchemaUse);
   };
-  if (schemaName) {
-    for (const file of program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? []) {
-      if (
-        file.isDeclarationFile ||
-        (!file.text.includes(schemaName) && !/\.\s*(?:virtual|plugin|add|remove|set)\b/.test(file.text))
-      )
-        continue;
-      if (opaqueSchemaUse(file)) {
-        cached.set(schema, false);
-        return;
-      }
+  for (const file of program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? []) {
+    if (file.isDeclarationFile) continue;
+    const refersToSchema = schemaName && file.text.includes(schemaName);
+    if (!refersToSchema && !/\.\s*(?:schema|virtual|plugin|add|remove|set|pre|post)\b/.test(file.text)) continue;
+    if (opaqueSchemaUse(file)) {
+      cached.set(schema, false);
+      return;
     }
   }
   cached.set(schema, virtuals);
