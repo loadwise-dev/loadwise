@@ -7,8 +7,6 @@ import {
   isUnshadowedGlobal,
   neverEvaluatesRight,
   outermostExpression,
-  resolveImportedBinding,
-  resolveRequiredModule,
   staticFalsy,
   staticMemberName,
   staticNullish,
@@ -21,6 +19,8 @@ import { containsMatchingNode } from '../performance/request/phase5-ast.js';
 import {
   actionFunction,
   forwardedExport,
+  isKnexBuilder,
+  KNEX_FILTERS,
   resolveRouteValue,
   routeExports,
   routeLocalsArgument,
@@ -92,17 +92,6 @@ const WHERE_WRITE_METHODS = new Set(['update', 'delete', 'upsert', 'destroy']);
 // `db.update(table).set(...)` (Drizzle) and `knex('t').where(...).del()`.
 const CHAINED_WRITE_METHODS = new Set(['update', 'delete', 'del']);
 const DRIZZLE_CHAIN_NEXT = new Set(['set', 'where', 'returning']);
-const KNEX_FILTERS = new Set(['where', 'whereIn', 'andWhere']);
-const KNEX_FILTER_CHAIN = new Set([
-  ...KNEX_FILTERS,
-  'whereRaw',
-  'whereNull',
-  'whereNotNull',
-  'orWhere',
-  'orWhereRaw',
-  'orWhereNull',
-  'orWhereIn',
-]);
 const MESSAGE =
   'Route action updates or deletes data without an authentication or session check. A parent loader does not protect an action: check the session (for example `requireUser(request)` or `locals.user`) in the action itself.';
 const MIDDLEWARE_REASON =
@@ -132,27 +121,6 @@ function hasWhereObject(call: CallExpression): boolean {
   });
 }
 
-function isKnexFactory(value: Node, checker: CheckerAdapter): boolean {
-  return (resolveImportedBinding(value, checker) ?? resolveRequiredModule(value, checker))?.module === 'knex';
-}
-
-function isKnexDelete(receiver: CallExpression, checker: CheckerAdapter): boolean {
-  let builder: Node = receiver;
-  const seen = new Set<Node>();
-  while (ts.isCallExpression(builder) && !seen.has(builder)) {
-    seen.add(builder);
-    const callee = unwrapExpression(builder.expression);
-    if (isKnexFactory(callee, checker)) return true;
-    const initializer = resolveRouteValue(callee, checker, false);
-    if (ts.isCallExpression(initializer) && isKnexFactory(unwrapExpression(initializer.expression), checker))
-      return true;
-    if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
-    if (!KNEX_FILTER_CHAIN.has(staticMemberName(callee) ?? '')) return false;
-    builder = resolveRouteValue(callee.expression, checker, false);
-  }
-  return false;
-}
-
 function isChainedWrite(call: CallExpression, method: string, checker: CheckerAdapter): boolean {
   if (!CHAINED_WRITE_METHODS.has(method)) return false;
   const callee = ts.skipOuterExpressions(call.expression);
@@ -161,7 +129,7 @@ function isChainedWrite(call: CallExpression, method: string, checker: CheckerAd
   if (ts.isCallExpression(receiver) && KNEX_FILTERS.has(callName(receiver) ?? '')) return true;
   if (method === 'delete' || method === 'del') {
     const builder = resolveRouteValue(receiver, checker, false);
-    if (ts.isCallExpression(builder) && isKnexDelete(builder, checker)) return true;
+    if (ts.isCallExpression(builder) && isKnexBuilder(builder, checker)) return true;
   }
   const next = call.parent;
   return (
