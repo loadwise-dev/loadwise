@@ -1,4 +1,5 @@
 import { ts } from '../engine/compiler.js';
+import { constInitializer } from '../../shared/analysis/ast-semantics.js';
 import { awaitedResult, clientSideQuery, firstElementRead, outsideWrappers } from '../query-loops/query-results.js';
 import { checkCountForExistence } from './count-existence.js';
 import { lengthRead } from './orm-result-uses.js';
@@ -138,7 +139,7 @@ function objectKeys(filter: ObjectLiteralExpression): string[] | undefined {
   return keys;
 }
 
-function selectsMongoIdentity(filter: ObjectLiteralExpression): boolean | undefined {
+function selectsMongoIdentity(filter: ObjectLiteralExpression, checker: CheckerAdapter): boolean | undefined {
   const keys = objectKeys(filter);
   if (!keys) return;
   if (!keys.includes('_id')) return false;
@@ -152,14 +153,17 @@ function selectsMongoIdentity(filter: ObjectLiteralExpression): boolean | undefi
   const operators = objectKeys(value);
   if (!operators) return;
   if (operators.includes('$eq') || operators.every((key) => !key.startsWith('$'))) return true;
-  const membership = value.properties.length === 1 && value.properties[0];
-  if (!membership || operators[0] !== '$in' || !ts.isPropertyAssignment(membership)) return false;
-  const values = ts.skipOuterExpressions(membership.initializer);
-  return (
-    ts.isArrayLiteralExpression(values) &&
-    values.elements.length <= 1 &&
-    values.elements.every((entry) => !ts.isSpreadElement(entry) && !ts.isRegularExpressionLiteral(entry))
+  if (!operators.includes('$in')) return false;
+  const membership = value.properties.findLast(
+    (property) => property.name && !ts.isComputedPropertyName(property.name) && property.name.text === '$in',
   );
+  if (!membership || !ts.isPropertyAssignment(membership)) return undefined;
+  const rawValues = ts.skipOuterExpressions(membership.initializer);
+  const resolved = ts.isIdentifier(rawValues) ? constInitializer(rawValues, checker) : rawValues;
+  if (!resolved || !ts.isArrayLiteralExpression(resolved)) return undefined;
+  if (resolved.elements.some(ts.isSpreadElement)) return undefined;
+  if (resolved.elements.length > 1) return false;
+  return !resolved.elements.some(ts.isRegularExpressionLiteral);
 }
 
 // True when the filter fixes a key column, false when it visibly does not, and undefined when the
@@ -170,7 +174,7 @@ function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker:
   const mongo = source.library === 'MongoDB' || source.library === 'Mongoose';
   for (const term of source.filters) {
     if (term.kind === 'opaque') return undefined;
-    if (mongo && term.kind === 'object') return selectsMongoIdentity(term.node);
+    if (mongo && term.kind === 'object') return selectsMongoIdentity(term.node, checker);
     const keys = term.kind === 'object' ? objectKeys(term.node) : term.equality ? [term.name] : [];
     if (!keys) return undefined;
     if (keys.some(unique)) return true;

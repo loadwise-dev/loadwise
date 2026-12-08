@@ -168,14 +168,22 @@ test('MongoDB first-row advice distinguishes key equality from multi-result oper
     import type { Model } from 'mongoose';
     declare const raw: Collection<{ status: string }>, documents: Model<{ status: string }>;
     const ids = ['a', 'b'];
+    const single = ['a'];
+    declare const dynamicIds: string[];
     export async function reads(id: string) {
       const several = (await raw.find({_id: {$in: ids}}).toArray())[0]; // first
+      const severalWithSibling = (await raw.find({_id: {$in: ['a', 'b'], $exists: true}}).toArray())[0]; // first
       const larger = (await documents.find({_id: {$gte: id}}))[0]; // first
       const byPattern = (await raw.find({_id: /^archive/}).toArray())[0]; // first
       const ordinaryField = (await raw.find({id}).toArray())[0]; // first
       const one = (await raw.find({_id: id}).toArray())[0];
       const explicit = (await documents.find({_id: {$eq: id}}))[0];
       const singleton = (await raw.find({_id: {$in: [id]}}).toArray())[0];
+      const singletonSibling = (await raw.find({_id: {$in: [id], $exists: true}}).toArray())[0];
+      const singletonAlias = (await raw.find({_id: {$in: single}}).toArray())[0];
+      const singletonMongoose = (await documents.find({_id: {$in: single}}))[0];
+      const unreadable = (await raw.find({_id: {$in: dynamicIds}}).toArray())[0];
+      const spread = (await raw.find({_id: {$in: [...dynamicIds]}}).toArray())[0];
       const compoundValue = (await raw.find({_id: {tenant: 'local', record: id}}).toArray())[0];
     }`);
 });
