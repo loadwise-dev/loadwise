@@ -140,6 +140,16 @@
         "detection-frontend-angular/orders.component.ts:53"
       ]
     },
+    "angular-missing-cleanup": {
+      "expect": [
+        "detection-frontend-lifecycle/clock.component.ts:12",
+        "detection-frontend-lifecycle/clock.component.ts:16"
+      ],
+      "clean": [
+        "detection-frontend-lifecycle/clock.component.ts:25",
+        "detection-frontend-lifecycle/clock.component.ts:30"
+      ]
+    },
     "angular-ngfor-missing-trackby": {
       "expect": ["detection-frontend-angular/orders.component.ts:17"],
       "clean": [
@@ -501,6 +511,10 @@
         "detection-backend-sequelize-mongoose/uploads.ts:13"
       ]
     },
+    "lit-missing-cleanup": {
+      "expect": ["detection-frontend-lifecycle/live-panel.ts:10"],
+      "clean": ["detection-frontend-lifecycle/live-panel.ts:19"]
+    },
     "llm-call-without-max-tokens": {
       "expect": [
         "detection-backend-llm/assistant.ts:17",
@@ -843,6 +857,10 @@
       "expect": ["detection-backend-http/catalog.ts:14"],
       "clean": ["detection-backend-http/catalog.ts:24", "detection-backend-http/catalog.ts:34"]
     },
+    "solid-missing-cleanup": {
+      "expect": ["detection-frontend-lifecycle/clock.ts:34"],
+      "clean": ["detection-frontend-lifecycle/clock.ts:38"]
+    },
     "sqlite-dynamic-query-text": {
       "expect": ["detection-sec-sql-libraries/routes.ts:24"],
       "clean": ["detection-sec-sql-libraries/routes.ts:28"]
@@ -873,6 +891,10 @@
         "detection-sec-storage/buckets.ts:34",
         "detection-sec-storage/buckets.ts:39"
       ]
+    },
+    "svelte-missing-cleanup": {
+      "expect": ["detection-frontend-lifecycle/clock.ts:13", "detection-frontend-lifecycle/clock.ts:17"],
+      "clean": ["detection-frontend-lifecycle/clock.ts:21", "detection-frontend-lifecycle/clock.ts:26"]
     },
     "swallowed-error": {
       "expect": [
