@@ -361,3 +361,40 @@ test('finds the root handle beyond four nested savepoints', () => {
       });
     }`);
 });
+
+test('pairs assigned unmanaged starts and ends across shadowing by their bindings', () => {
+  assertEscapes(`import { knex as connect, Knex } from 'knex';
+    const knex = connect({});
+    export async function run(row: object) {
+      let trx: Knex.Transaction;
+      trx = await knex.transaction();
+      await knex('audit').insert(row); // report
+      {
+        const trx = await knex.transaction();
+        await trx('orders').insert(row);
+        await trx.commit();
+      }
+      await knex('audit').insert(row); // report
+      await trx.commit();
+      await knex('audit').insert(row);
+    }`);
+});
+
+test('keeps work in a separate switch case inside an unmanaged transaction', () => {
+  assertExternalCalls(`import got from 'got';
+    import { Pool } from 'mysql2/promise';
+    declare const pool: Pool;
+    export async function run(mode: string) {
+      const conn = await pool.getConnection();
+      await conn.beginTransaction();
+      switch (mode) {
+        case 'finish':
+          await conn.commit();
+          await got.post('https://after-commit.test');
+          break;
+        default:
+          await got.post('https://before-commit.test'); // report
+          await conn.commit();
+      }
+    }`);
+});

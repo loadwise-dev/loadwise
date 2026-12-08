@@ -350,17 +350,17 @@ function enclosingFunction(node: Node): FunctionLikeDeclaration | undefined {
 
 const queryRunnerSpans = new WeakMap<FunctionWithBody, TransactionSpan[]>();
 
-function queryRunnerCall(node: Node, checker: CheckerAdapter, method: string): string | undefined {
+function queryRunnerCall(node: Node, checker: CheckerAdapter, method: string): Identifier | undefined {
   if (!ts.isCallExpression(node)) return;
   const callee = ts.skipOuterExpressions(node.expression);
   if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== method) return;
   const receiver = ts.skipOuterExpressions(callee.expression);
   if (!ts.isIdentifier(receiver) || !isInPackages(declarationOf(node, checker), TYPEORM_PACKAGES)) return;
-  return receiver.text;
+  return receiver;
 }
 
 // `client.query('BEGIN')` or `client.query('COMMIT')` on a checked-out pg client.
-function postgresControlCall(node: Node, checker: CheckerAdapter, statement: RegExp): string | undefined {
+function postgresControlCall(node: Node, checker: CheckerAdapter, statement: RegExp): Identifier | undefined {
   if (!ts.isCallExpression(node)) return;
   const callee = ts.skipOuterExpressions(node.expression);
   if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'query') return;
@@ -369,10 +369,10 @@ function postgresControlCall(node: Node, checker: CheckerAdapter, statement: Reg
   if (!ts.isIdentifier(receiver) || !sql || !ts.isStringLiteralLike(sql)) return;
   if (!statement.test(SQL_COMMENT_START.test(sql.text) ? maskSql(sql.text) : sql.text)) return;
   if (!isInPackages(declarationOf(node, checker), POSTGRES_PACKAGES)) return;
-  return receiver.text;
+  return receiver;
 }
 
-function transactionStart(node: Node, checker: CheckerAdapter): string | undefined {
+function transactionStart(node: Node, checker: CheckerAdapter): Identifier | undefined {
   return (
     queryRunnerCall(node, checker, 'startTransaction') ??
     postgresControlCall(node, checker, BEGIN_SQL) ??
@@ -380,14 +380,15 @@ function transactionStart(node: Node, checker: CheckerAdapter): string | undefin
   );
 }
 
-function transactionEnd(node: Node, checker: CheckerAdapter): { client: string; rollback: boolean } | undefined {
+function transactionEnd(node: Node, checker: CheckerAdapter): { client: Identifier; rollback: boolean } | undefined {
   if (!ts.isCallExpression(node)) return;
   const libraryClient = libraryTransactionEnd(node, checker);
   if (libraryClient) return { client: libraryClient, rollback: methodName(node) === 'rollback' };
   const committed =
     queryRunnerCall(node, checker, 'commitTransaction') ?? postgresControlCall(node, checker, COMMIT_SQL);
   if (committed) return { client: committed, rollback: false };
-  const rolledBack = postgresControlCall(node, checker, ROLLBACK_SQL);
+  const rolledBack =
+    queryRunnerCall(node, checker, 'rollbackTransaction') ?? postgresControlCall(node, checker, ROLLBACK_SQL);
   if (rolledBack) return { client: rolledBack, rollback: true };
 }
 
@@ -395,18 +396,32 @@ function transactionEnd(node: Node, checker: CheckerAdapter): { client: string; 
 function transactionSpans(owner: FunctionWithBody, checker: CheckerAdapter): TransactionSpan[] {
   const known = queryRunnerSpans.get(owner);
   if (known) return known;
-  const starts: { client: string; opener: CallExpression; start: number; committed: { from: number; to: number }[] }[] =
-    [];
+  const starts: {
+    client: string;
+    binding: SymbolAdapter;
+    opener: CallExpression;
+    start: number;
+    committed: { from: number; to: number }[];
+  }[] = [];
   const spans: TransactionSpan[] = [];
   (function visit(node: Node): void {
     if (node !== owner.body && ts.isFunctionLike(node)) return;
     const started = transactionStart(node, checker);
-    if (started && ts.isCallExpression(node))
-      starts.push({ client: started, opener: node, start: node.end, committed: [] });
+    const startBinding = started && checker.getSymbolAtLocation(started);
+    if (started && startBinding && ts.isCallExpression(node))
+      starts.push({ client: started.text, binding: startBinding, opener: node, start: node.end, committed: [] });
     const ended = transactionEnd(node, checker);
-    const open = ended && starts.findLast((span) => span.client === ended.client);
+    const endBinding = ended && checker.getSymbolAtLocation(ended.client);
+    const open = endBinding && starts.findLast((span) => span.binding === endBinding);
     if (ended && open) {
-      spans.push({ ...open, end: node.getStart(), rollback: ended.rollback, committed: [...open.committed] });
+      spans.push({
+        client: open.client,
+        opener: open.opener,
+        start: open.start,
+        end: node.getStart(),
+        rollback: ended.rollback,
+        committed: [...open.committed],
+      });
       // A later commit of the same start sits on another branch; the rest of this commit's block runs
       // after the transaction ended.
       const to = branchEnd(node);
@@ -418,11 +433,11 @@ function transactionSpans(owner: FunctionWithBody, checker: CheckerAdapter): Tra
   return spans;
 }
 
-// The end of the branch a commit sits on: its block, or the statement itself when it is the unbraced
+// The end of the branch a commit sits on: its block, its switch case, or the statement itself in the unbraced
 // body of an `if` (`if (done) await trx.commit();` leaves the main path inside the transaction).
 function branchEnd(commit: Node): number | undefined {
   for (let child: Node = commit, parent = commit.parent; parent; child = parent, parent = parent.parent) {
-    if (ts.isBlock(parent)) return parent.end;
+    if (ts.isBlock(parent) || ts.isCaseClause(parent) || ts.isDefaultClause(parent)) return parent.end;
     if (ts.isIfStatement(parent) && child !== parent.expression) return child.end;
   }
 }

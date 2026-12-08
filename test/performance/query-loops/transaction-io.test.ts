@@ -440,6 +440,27 @@ test('leaves backtick-quoted CTE identifiers quiet in raw TypeORM reads', () => 
   );
 });
 
+test('ends a QueryRunner span on rollbackTransaction as well as commitTransaction', () => {
+  const source = [
+    "import { QueryRunner } from 'typeorm/repository';",
+    'export async function run(runner: QueryRunner, rollback: boolean) {',
+    '  await runner.startTransaction();',
+    '  if (rollback) {',
+    '    await runner.rollbackTransaction();',
+    "    await fetch('https://after-rollback.test');",
+    '    return;',
+    '  }',
+    "  await fetch('https://before-commit.test');",
+    '  await runner.commitTransaction();',
+    '}',
+  ].join('\n');
+  const findings = findingsFor(source, 'external-call-in-transaction');
+  assert.deepEqual(
+    findings.map((finding: Finding) => finding.line),
+    [10],
+  );
+});
+
 test('reports injected repository writes between QueryRunner startTransaction and commitTransaction', () => {
   const findings = findingsFor(
     [

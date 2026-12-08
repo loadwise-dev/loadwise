@@ -2,7 +2,7 @@ import { ts } from '../engine/compiler.js';
 import { modulePathOf } from '../analysis/call-syntax.js';
 import { isGeneratedPrismaFile } from '../orm/prisma.js';
 import { namedFunction } from './transaction-flow.js';
-import type { CallExpression, Expression, FunctionLikeDeclaration, Node } from 'typescript';
+import type { CallExpression, Expression, FunctionLikeDeclaration, Identifier, Node } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 /** The database library a declaration belongs to, and the connection family its transactions share. */
@@ -110,30 +110,30 @@ function isLibraryTransactionCall(call: CallExpression, checker: CheckerAdapter)
   return transactionOpener(call, checker) !== undefined;
 }
 
-function awaitedDeclarationName(call: CallExpression): string | undefined {
+function awaitedClientBinding(call: CallExpression): Identifier | undefined {
   let current: Node = call;
   while (ts.isParenthesizedExpression(current.parent)) current = current.parent;
   const awaited = current.parent;
   if (!ts.isAwaitExpression(awaited)) return;
   const target = awaited.parent;
-  if (ts.isVariableDeclaration(target)) return ts.isIdentifier(target.name) ? target.name.text : undefined;
+  if (ts.isVariableDeclaration(target)) return ts.isIdentifier(target.name) ? target.name : undefined;
   if (!ts.isBinaryExpression(target) || target.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
-  return target.right === awaited && ts.isIdentifier(target.left) ? target.left.text : undefined;
+  return target.right === awaited && ts.isIdentifier(target.left) ? target.left : undefined;
 }
 
-function identifierReceiver(call: CallExpression): string | undefined {
+function identifierReceiver(call: CallExpression): Identifier | undefined {
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee)) return;
   const receiver = ts.skipOuterExpressions(callee.expression);
-  return ts.isIdentifier(receiver) ? receiver.text : undefined;
+  return ts.isIdentifier(receiver) ? receiver : undefined;
 }
 
 /**
- * The client name of an unmanaged transaction this node starts: `const trx = await
+ * The client binding of an unmanaged transaction this node starts: `const trx = await
  * knex.transaction()`, `t = await sequelize.transaction()` on a declared `t`, or mysql2
  * `conn.beginTransaction()`.
  */
-function libraryTransactionStart(node: Node, checker: CheckerAdapter): string | undefined {
+function libraryTransactionStart(node: Node, checker: CheckerAdapter): Identifier | undefined {
   if (!ts.isCallExpression(node)) return;
   const name = methodName(node);
   if (name !== 'transaction' && name !== 'beginTransaction') return;
@@ -142,11 +142,11 @@ function libraryTransactionStart(node: Node, checker: CheckerAdapter): string | 
   if (name === 'beginTransaction' && node.arguments.length) return;
   const family = libraryOf(node, checker)?.family;
   if (name === 'beginTransaction') return family === 'mysql2' ? identifierReceiver(node) : undefined;
-  return family && UNMANAGED_START_FAMILIES.has(family) ? awaitedDeclarationName(node) : undefined;
+  return family && UNMANAGED_START_FAMILIES.has(family) ? awaitedClientBinding(node) : undefined;
 }
 
-/** The client name an unmanaged Knex, Sequelize or mysql2 transaction commits or rolls back on. */
-function libraryTransactionEnd(node: Node, checker: CheckerAdapter): string | undefined {
+/** The client binding an unmanaged Knex, Sequelize or mysql2 transaction commits or rolls back on. */
+function libraryTransactionEnd(node: Node, checker: CheckerAdapter): Identifier | undefined {
   if (!ts.isCallExpression(node)) return;
   const name = methodName(node);
   if (name !== 'commit' && name !== 'rollback') return;
