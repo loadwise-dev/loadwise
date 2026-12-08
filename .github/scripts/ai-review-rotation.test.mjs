@@ -4,6 +4,7 @@ import test from 'node:test';
 
 import {
   REVIEWERS,
+  createClient,
   enabledReviewers,
   evaluateReviewer,
   exitCodeFor,
@@ -271,6 +272,52 @@ test('the state comment round-trips', () => {
   assert.deepEqual(parseState(body), state);
 });
 
+test('comment lookup stops after the first page containing a new inline comment', async () => {
+  const pages = [];
+  const replies = Array.from({ length: 100 }, (_, index) => ({ id: index + 1, in_reply_to_id: 418 }));
+  const client = createClient({
+    token: 'test-token',
+    repository: 'example/demo',
+    fetchImplementation: async (url) => {
+      const page = Number(new URL(url).searchParams.get('page'));
+      pages.push(page);
+      assert.ok(pages.length <= 2);
+      return Response.json(page === 1 ? replies : [{ id: 101 }]);
+    },
+  });
+  assert.equal(await client.hasTopLevelReviewComment(1, 42), true);
+  assert.deepEqual(pages, [1, 2]);
+
+  pages.length = 0;
+  replies[15] = { id: 16 };
+  assert.equal(await client.hasTopLevelReviewComment(1, 42), true);
+  assert.deepEqual(pages, [1]);
+});
+
+test('an expired GitHub read reports its endpoint even while consuming the response body', async ({ mock }) => {
+  const deadline = new AbortController();
+  mock.method(AbortSignal, 'timeout', (milliseconds) => {
+    assert.ok(milliseconds > 0 && milliseconds <= 60_000);
+    return deadline.signal;
+  });
+  const client = createClient({
+    token: 'test-token',
+    repository: 'example/demo',
+    fetchImplementation: async (_url, { signal }) => {
+      assert.equal(signal, deadline.signal);
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          deadline.abort(new DOMException('Deadline elapsed', 'TimeoutError'));
+          signal.throwIfAborted();
+        },
+      };
+    },
+  });
+  await assert.rejects(client.getPull(1), /GET \/pulls\/1 timed out/);
+});
+
 // A fake GitHub: `script(reviewerId, minutesSinceRequest)` returns the evidence a reviewer produces. In a comment,
 // COMMIT_PLACEHOLDER becomes the PR head at the time the reviewer was asked.
 const COMMIT_PLACEHOLDER = '{commit}';
@@ -284,6 +331,7 @@ function simulate({
   headAt = () => SHA,
   extraReviews = [],
   reviewComments = new Map(),
+  workflowRequestedAt,
   failingReads = false,
   author = { login: 'author', type: 'User' },
   failingDeletes = false,
@@ -362,9 +410,9 @@ function simulate({
       }
       return evidenceNow().reviews;
     },
-    listReviewComments: async (_number, reviewId) => {
+    hasTopLevelReviewComment: async (_number, reviewId) => {
       reviewCommentReads.push(reviewId);
-      return reviewComments.get(reviewId) ?? [];
+      return (reviewComments.get(reviewId) ?? []).some((comment) => comment.in_reply_to_id == null);
     },
     listCheckRuns: async () => evidenceNow().checkRuns,
     createComment: async (_number, body) => {
@@ -433,6 +481,7 @@ function simulate({
       triggerClient,
       prNumber,
       headSha,
+      workflowRequestedAt,
       retry,
       reviewers: SCENARIO_REVIEWERS,
       now: () => clock,
@@ -695,6 +744,54 @@ test('a review submitted before the rotation began does not end it', async () =>
     world.requested.map((request) => request.id),
     ['qodo'],
   );
+});
+
+test('a delayed rotation counts a completed exact-head review after the workflow request', async () => {
+  const workflowRequestedAt = isoAfter(-30 * 60_000);
+  const review = {
+    user: { login: 'cubic-dev-ai[bot]' },
+    commit_id: SHA,
+    submitted_at: isoAfter(-10 * 60_000),
+    state: 'COMMENTED',
+    body: 'Manually requested review',
+  };
+  const world = simulate({ prNumber: 1201, behaviours: {}, workflowRequestedAt, extraReviews: [review] });
+  const state = await world.run();
+  assert.equal(state.reviewedBy, 'cubic');
+  assert.deepEqual(world.requested, []);
+
+  for (const otherReview of [
+    { ...review, commit_id: NEXT_SHA },
+    { ...review, commit_id: undefined },
+    { ...review, submitted_at: isoAfter(-31 * 60_000) },
+  ]) {
+    const stale = simulate({
+      prNumber: 1201,
+      behaviours: { qodo: succeeds('qodo') },
+      workflowRequestedAt,
+      extraReviews: [otherReview],
+    });
+    assert.equal((await stale.run()).reviewedBy, 'qodo');
+  }
+});
+
+test('dismissed reviews do not satisfy the qualifying review evidence requirement', async () => {
+  const dismissed = {
+    id: 42,
+    user: { login: 'cubic-dev-ai[bot]' },
+    commit_id: SHA,
+    submitted_at: isoAfter(20_000),
+    state: 'DISMISSED',
+    body: 'Dismissed review',
+  };
+  const world = simulate({
+    prNumber: 1201,
+    behaviours: { qodo: succeeds('qodo') },
+    extraReviews: [dismissed, { ...dismissed, id: 43, body: '' }],
+    reviewComments: new Map([[43, [{ id: 101 }]]]),
+  });
+  assert.equal((await world.run()).reviewedBy, 'qodo');
+  assert.deepEqual(world.reviewCommentReads, []);
 });
 
 test('an allowlisted bot pull request is reviewed without asking CodeRabbit', async () => {
