@@ -247,6 +247,7 @@ test('next-client-fetched-page-content needs the setter to run with the GET resp
       'app/awaited/page.tsx': clientPage(
         "async function load() {\n      const response = await fetch('/api/items', { method: 'GET' });\n      setItems(await response.json());\n    }\n    void load();",
       ),
+      'app/deferred/page.tsx': clientPage("setItems([{ reload: async () => await fetch('/api/items') }]);"),
     },
     'next-client-fetched-page-content',
   );

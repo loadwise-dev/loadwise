@@ -3,9 +3,10 @@
 // drops out of search.
 import path from 'node:path';
 import { ts } from '../../engine/compiler.js';
-import { unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { PerformanceRuleContext } from '../../../shared/types.js';
 import type { Expression, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
+import { walkAll } from '../frontend-helpers.js';
 import { packageDependsOn, packageRootOf } from './component-pages.js';
 import { hasNoindexDirective, isConditional, literalText, propertyValue } from './sitewide-noindex.js';
 
@@ -13,6 +14,7 @@ const RULE_ID = 'nuxt-sitewide-noindex';
 const CONFIG_FILE = /^nuxt\.config\.[cm]?[jt]s$/i;
 const ROBOTS_META_NAMES = new Set(['robots', 'googlebot']);
 const ALL_ROUTES = '/**';
+const OVERRIDABLE_SECTIONS = ['app', 'routeRules', 'site'];
 const CONTEXTUAL_REASON =
   'Intentional for private, internal or staging-only apps; confirm this config ships to the public production site.';
 const MESSAGE =
@@ -56,6 +58,24 @@ function siteNotIndexable(config: ObjectLiteralExpression): Node | undefined {
   return indexable?.kind === ts.SyntaxKind.FalseKeyword ? indexable : undefined;
 }
 
+// Property names set anywhere inside an environment override (`$production`, `$development`, `$env`), whose
+// resolved value this file alone does not show. A spread or an override built elsewhere may set any section.
+function overriddenNames(config: ObjectLiteralExpression): Set<string> {
+  const names = new Set<string>();
+  for (const override of config.properties) {
+    const name = override.name && staticPropertyName(override.name);
+    if (!name?.startsWith('$')) continue;
+    const value = ts.isPropertyAssignment(override) ? unwrapExpression(override.initializer) : undefined;
+    if (!value || !ts.isObjectLiteralExpression(value)) return new Set(OVERRIDABLE_SECTIONS);
+    walkAll(value, (node) => {
+      if (ts.isSpreadAssignment(node)) OVERRIDABLE_SECTIONS.forEach((section) => names.add(section));
+      const nested = ts.isPropertyAssignment(node) && staticPropertyName(node.name);
+      if (nested) names.add(nested);
+    });
+  }
+  return names;
+}
+
 function checkNuxtSitewideNoindex(sourceFile: SourceFile, { report }: PerformanceRuleContext): void {
   if (!CONFIG_FILE.test(path.basename(sourceFile.fileName))) return;
   const root = packageRootOf(sourceFile.fileName);
@@ -63,8 +83,14 @@ function checkNuxtSitewideNoindex(sourceFile: SourceFile, { report }: Performanc
   if (!packageDependsOn(sourceFile.fileName, 'nuxt')) return;
   const config = configObject(sourceFile);
   if (!config) return;
-  const nodes = [...robotsMetaTags(config), allRoutesRobots(config), siteNotIndexable(config)];
-  for (const node of nodes) if (node && !isConditional(node)) report(node, RULE_ID, MESSAGE, CONTEXTUAL_REASON);
+  const overridden = overriddenNames(config);
+  const findings: [string, Node | undefined][] = [
+    ...robotsMetaTags(config).map((tag): [string, Node] => ['app', tag]),
+    ['routeRules', allRoutesRobots(config)],
+    ['site', siteNotIndexable(config)],
+  ];
+  for (const [section, node] of findings)
+    if (node && !overridden.has(section) && !isConditional(node)) report(node, RULE_ID, MESSAGE, CONTEXTUAL_REASON);
 }
 
 export { checkNuxtSitewideNoindex };

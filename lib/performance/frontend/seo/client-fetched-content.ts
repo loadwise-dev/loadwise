@@ -150,10 +150,10 @@ function runsAfterResponse(setterCall: Node, fetchCall: CallExpression): boolean
   if (chainedCallbacks(fetchCall).some(inside)) return true;
   const awaited = awaitOf(fetchCall);
   if (!awaited) return false;
+  // A function between the write and the await (`setActions({ reload: async () => await fetch(url) })`) defers it.
+  if (enclosingFunction(setterCall) !== enclosingFunction(awaited)) return false;
   const storesAwaited = awaited.pos >= setterCall.pos && awaited.end <= setterCall.end;
-  return (
-    storesAwaited || (setterCall.pos >= awaited.end && enclosingFunction(setterCall) === enclosingFunction(awaited))
-  );
+  return storesAwaited || setterCall.pos >= awaited.end;
 }
 
 // A write that stores `value` into component state: a React setter call, a Svelte `let` assignment, a Vue ref's `.value`.
@@ -210,4 +210,4 @@ function checkClientFetchedContent(sourceFile: SourceFile, { checker, report }: 
   });
 }
 
-export { CLIENT_FETCH_REASON, checkClientFetchedContent, contentFetch, isCredentialName };
+export { CLIENT_FETCH_REASON, checkClientFetchedContent, contentFetch, isCredentialName, isLiteralValue };

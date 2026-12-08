@@ -6,7 +6,8 @@ import { componentOfScript } from '../../../shared/analysis/component-scripts.js
 import { readComponentSource } from '../../../shared/system/component-source.js';
 import { ts } from '../../engine/compiler.js';
 import { unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
-import type { Block, CallExpression, Node, SourceFile } from 'typescript';
+import type { Block, CallExpression, Expression, Node, SourceFile } from 'typescript';
+import { isLiteralValue } from './client-fetched-content.js';
 import { nearestPackageRoot, packagePath } from './next-routes.js';
 
 const NON_MARKUP = /<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi;
@@ -17,6 +18,8 @@ const HEAD_COMPONENT_NAME = /seo|meta|head|title/i;
 const SVELTE_EXPRESSION = /\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g;
 const VUE_INTERPOLATION = /\{\{([\s\S]*?)\}\}/g;
 const VUE_BOUND_ATTRIBUTE = /\s(?::[\w.:-]+|v-[\w.:-]+|#[\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+// Quoted strings inside a markup expression, which render constant text rather than reading a name.
+const QUOTED_STRING = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g;
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
 
 const dependenciesByRoot = new Map<string, Set<string>>();
@@ -91,7 +94,16 @@ function markupExpressions(markup: string, dialect: 'svelte' | 'vue'): string[] 
 /** Whether markup reads `name` in an expression, not just as text. */
 function markupReads(markup: string, dialect: 'svelte' | 'vue', name: string): boolean {
   const word = new RegExp(`(?<![\\w$.])${name.replaceAll('$', '\\$')}(?![\\w$])`);
-  return markupExpressions(markup, dialect).some((expression) => word.test(expression));
+  return markupExpressions(markup, dialect).some((expression) => word.test(expression.replaceAll(QUOTED_STRING, "''")));
+}
+
+/** Whether a state's initial value holds no content yet: none, a literal, or an empty array or object. */
+function startsEmpty(initial: Expression | undefined): boolean {
+  if (!initial) return true;
+  const value = unwrapExpression(initial);
+  if (ts.isArrayLiteralExpression(value)) return !value.elements.length;
+  if (ts.isObjectLiteralExpression(value)) return !value.properties.length;
+  return isLiteralValue(value);
 }
 
 /** The block body of a lifecycle hook's callback, such as `onMount(async () => { ... })`. */
@@ -118,4 +130,5 @@ export {
   readText,
   rendersHeadComponent,
   scriptComponent,
+  startsEmpty,
 };

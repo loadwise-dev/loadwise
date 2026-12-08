@@ -204,3 +204,79 @@ export const untitled: Routes = [{ path: '', component: HomeComponent }];
     ['src/app/app.routes.ts', 6],
   ]);
 });
+
+test('nuxt rules skip titles from parent pages, prefilled refs, string literals and unknown options', (context) => {
+  const files = {
+    'pages/shop.vue': vuePage("useHead({ title: 'Shop' });", '<NuxtPage />'),
+    'pages/shop/item.vue': vuePage("const item = 'Item';", '<h1>{{ item }}</h1>'),
+    'pages/prefilled.vue': vuePage(
+      "const products = ref(await $fetch('/api/products'));\nonMounted(async () => {\n  products.value = await $fetch('/api/products');\n});",
+      '<p>{{ products }}</p>',
+    ),
+    'pages/quoted.vue': vuePage(
+      "const items = ref([]);\nonMounted(async () => {\n  items.value = await $fetch('/api/items');\n});",
+      "<p>{{ 'items' }}</p>",
+    ),
+    'pages/factory.vue': vuePage(
+      "const optionsFactory = () => ({ server: false });\nconst { data: posts } = await useFetch('/api/posts');\nconst { data: tags } = await useFetch('/api/tags', optionsFactory());",
+    ),
+    'pages/written.vue': vuePage(
+      "let authorId;\nconst { data: post } = await useFetch('/api/post');\nauthorId = post.value.authorId;\nconst { data: author } = await useFetch(() => `/api/authors/${authorId}`);",
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [
+    ['pages/factory.vue', 2],
+    ['pages/prefilled.vue', 2],
+    ['pages/quoted.vue', 2],
+    ['pages/written.vue', 2],
+  ]);
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), []);
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-fetch-waterfall'), []);
+});
+
+test('nuxt-sitewide-noindex skips sections an environment override sets again', (context) => {
+  const config = `export default defineNuxtConfig({
+  site: { indexable: false },
+  routeRules: { '/**': { robots: false } },
+  $production: { site: { indexable: true } },
+});
+`;
+  assert.deepEqual(findings(context, nuxtPackage, { 'nuxt.config.ts': config }, 'nuxt-sitewide-noindex'), [
+    ['nuxt.config.ts', 3],
+  ]);
+});
+
+test('svelte rules accept an app.html title and skip state that starts with content', (context) => {
+  const files = {
+    'src/app.html':
+      '<!doctype html><html><head><title>Shop</title>%sveltekit.head%</head><body>%sveltekit.body%</body></html>\n',
+    'src/routes/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nexport let data;\nlet posts = data.posts;\nonMount(async () => {\n  const response = await fetch('/api/posts');\n  posts = await response.json();\n});",
+      '{#each posts as post}<p>{post.title}</p>{/each}',
+    ),
+  };
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-missing-route-metadata'), []);
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), []);
+});
+
+test('angular-route-missing-title skips data titles and child tables a titled parent uses', (context) => {
+  const files = {
+    'src/app/app.routes.ts': `import { Routes } from '@angular/router';
+import { HomeComponent, PricingComponent, AdminComponent, UsersComponent } from './pages';
+
+const adminRoutes: Routes = [
+  { path: '', component: AdminComponent, title: 'Admin' },
+  { path: 'users', component: UsersComponent },
+];
+
+export const routes: Routes = [
+  { path: '', component: HomeComponent, title: 'Home' },
+  { path: 'pricing', component: PricingComponent, data: { pageTitle: 'Pricing' } },
+  { path: 'admin', title: 'Admin', children: adminRoutes },
+];
+`,
+    'src/app/pages.ts':
+      'export class HomeComponent {}\nexport class PricingComponent {}\nexport class AdminComponent {}\nexport class UsersComponent {}\n',
+  };
+  assert.deepEqual(findings(context, angularPackage, files, 'angular-route-missing-title'), []);
+});

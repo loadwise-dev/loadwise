@@ -21,6 +21,7 @@ import {
   readText,
   rendersHeadComponent,
   scriptComponent,
+  startsEmpty,
 } from './component-pages.js';
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
 import { isNuxtGlobal } from './nuxt-globals.js';
@@ -49,6 +50,9 @@ const SITE_WIDE_FOLDERS = ['layouts', 'app/layouts', 'plugins', 'app/plugins'];
 interface NuxtPage {
   component: string;
   root: string;
+  // The `pages` directory and the page's path segments under it.
+  pagesDirectory: string;
+  segments: string[];
 }
 
 function nuxtPage(sourceFile: SourceFile): NuxtPage | undefined {
@@ -59,7 +63,8 @@ function nuxtPage(sourceFile: SourceFile): NuxtPage | undefined {
   if (hasPrivateSegment(segments) || inPrivatePackage(page.component)) return undefined;
   const root = packageRootOf(page.component);
   if (!root || !packageDependsOn(page.component, 'nuxt')) return undefined;
-  return { component: page.component, root };
+  const pagesDirectory = page.component.slice(0, page.component.length - match[1].length - '.vue'.length - 1);
+  return { component: page.component, root, pagesDirectory, segments };
 }
 
 function nuxtConfigText(root: string): string {
@@ -82,10 +87,19 @@ function setsHeadSiteWide(root: string): boolean {
     ...SITE_WIDE_FILES.map((name) => path.join(root, name)),
     ...SITE_WIDE_FOLDERS.flatMap((folder) => folderFiles(path.join(root, folder))),
   ];
-  return files.some((file) => {
-    const text = readText(file);
-    return text !== undefined && (HEAD_CALL.test(text) || TITLE_COMPONENT.test(text));
-  });
+  return files.some(writesHead);
+}
+
+function writesHead(file: string): boolean {
+  const text = readText(file);
+  return text !== undefined && (HEAD_CALL.test(text) || TITLE_COMPONENT.test(text));
+}
+
+// `pages/shop.vue` renders `pages/shop/item.vue` inside its `<NuxtPage>`, so a title it sets covers the child.
+function parentPageWritesHead({ pagesDirectory, segments }: NuxtPage): boolean {
+  return segments
+    .slice(0, -1)
+    .some((_, index) => writesHead(`${path.join(pagesDirectory, ...segments.slice(0, index + 1))}.vue`));
 }
 
 function calledName(node: Node): string | undefined {
@@ -113,7 +127,7 @@ function checkNuxtRouteMetadata(sourceFile: SourceFile, page: NuxtPage, { report
   // A page that only hosts `<NuxtPage>` hands the route to its child pages.
   if (!markup?.trim() || /<NuxtPage[\s>/]/.test(markup) || TITLE_COMPONENT.test(markup) || rendersHeadComponent(markup))
     return;
-  if (setsPageTitle(sourceFile) || setsHeadSiteWide(page.root)) return;
+  if (setsPageTitle(sourceFile) || parentPageWritesHead(page) || setsHeadSiteWide(page.root)) return;
   const node = firstScriptStatement(sourceFile);
   if (node)
     report(
@@ -123,16 +137,17 @@ function checkNuxtRouteMetadata(sourceFile: SourceFile, page: NuxtPage, { report
     );
 }
 
-// `ref(...)` or `shallowRef(...)` from Vue, imported or auto-imported.
-function isRefCall(expression: Expression | undefined, checker: CheckerAdapter): boolean {
+// `ref(...)` or `shallowRef(...)` from Vue, imported or auto-imported, that starts without content, such as `ref([])`;
+// `ref(await $fetch(url))` already renders its content on the server.
+function isEmptyRefCall(expression: Expression | undefined, checker: CheckerAdapter): boolean {
   const call = unwrapExpression(expression);
-  if (!call || !ts.isCallExpression(call)) return false;
+  if (!call || !ts.isCallExpression(call) || !startsEmpty(call.arguments[0])) return false;
   return ['ref', 'shallowRef'].some(
     (name) => isVueImport(call.expression, checker, name) || isNuxtGlobal(call.expression, checker, name),
   );
 }
 
-// Top-level `const items = ref(...)` names of the page script.
+// Top-level `const items = ref([])` names of the page script.
 function refNames(sourceFile: SourceFile, checker: CheckerAdapter): Set<string> {
   const names = new Set<string>();
   for (const statement of sourceFile.statements) {
@@ -141,7 +156,7 @@ function refNames(sourceFile: SourceFile, checker: CheckerAdapter): Set<string> 
       if (
         ts.isIdentifier(declaration.name) &&
         !isCredentialName(declaration.name.text) &&
-        isRefCall(declaration.initializer, checker)
+        isEmptyRefCall(declaration.initializer, checker)
       )
         names.add(declaration.name.text);
   }

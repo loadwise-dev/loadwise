@@ -38,10 +38,12 @@ function blocksOnServer(call: CallExpression): boolean {
 function dataCall(expression: Expression | undefined, checker: CheckerAdapter): CallExpression | undefined {
   if (!expression || !ts.isCallExpression(expression)) return;
   const isComposable = DATA_COMPOSABLES.some((name) => isNuxtGlobal(expression.expression, checker, name));
-  // A useFetch options value held in a variable may set `lazy` or `server`.
-  const optionsAreLiteral = expression.arguments
-    .slice(1)
-    .every((argument) => !ts.isIdentifier(unwrapExpression(argument)));
+  // After the URL or key, only a handler function or an options literal: options built elsewhere (a variable, a
+  // factory call) may set `lazy` or `server`.
+  const optionsAreLiteral = expression.arguments.slice(1).every((argument) => {
+    const value = unwrapExpression(argument);
+    return ts.isObjectLiteralExpression(value) || ts.isArrowFunction(value) || ts.isFunctionExpression(value);
+  });
   return isComposable && optionsAreLiteral && blocksOnServer(expression) ? expression : undefined;
 }
 
@@ -67,7 +69,12 @@ function checkNuxtFetchWaterfall(sourceFile: SourceFile, { checker, report }: Pe
   let previous: Statement | undefined;
   for (const statement of sourceFile.statements) {
     const awaited = awaitedExpression(statement);
-    if (!awaited) continue;
+    if (!awaited) {
+      // A declaration is covered by the dependency check below; any other statement may write what the next request
+      // reads (`authorId = post.value.authorId`).
+      if (!ts.isVariableStatement(statement)) previous = undefined;
+      continue;
+    }
     const call = dataCall(awaited, checker);
     if (call && previous && !readsDeclarationsIn(call, previous.pos, statement.pos, checker))
       report(

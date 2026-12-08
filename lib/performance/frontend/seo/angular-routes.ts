@@ -84,11 +84,9 @@ function routeProperties(entry: ObjectLiteralExpression): Map<string, Expression
   return properties;
 }
 
-// `title`, or a `data` object that may carry the title a custom title strategy reads.
+// `title`, or `data` that a custom title strategy may read a title from under any key.
 function setsTitle(properties: Map<string, Expression>): boolean {
-  if (properties.has('title')) return true;
-  const data = properties.get('data');
-  return data !== undefined && (!ts.isObjectLiteralExpression(data) || routeProperties(data)?.has('title') !== false);
+  return properties.has('title') || properties.has('data');
 }
 
 function pathSegments(properties: Map<string, Expression>): string[] | undefined {
@@ -126,10 +124,33 @@ function collectRoutes(array: ArrayLiteralExpression, inherited: boolean, parent
   }
 }
 
+// Names of tables used as another route's `children` in this file: the parent's title and path reach them.
+function childTableNames(sourceFile: SourceFile): Set<string> {
+  const names = new Set<string>();
+  walkAll(sourceFile, (node) => {
+    if (ts.isShorthandPropertyAssignment(node) && node.name.text === 'children') names.add(node.name.text);
+    if (!ts.isPropertyAssignment(node) || staticPropertyName(node.name) !== 'children') return;
+    const value = unwrapExpression(node.initializer);
+    if (ts.isIdentifier(value)) names.add(value.text);
+  });
+  return names;
+}
+
+// The variable a route table initializes, such as `children` in `const children: Routes = [...]`.
+function tableName(array: ArrayLiteralExpression): string | undefined {
+  let parent = array.parent;
+  while (ts.isParenthesizedExpression(parent) || ts.isSatisfiesExpression(parent) || ts.isAsExpression(parent))
+    parent = parent.parent;
+  return ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name) ? parent.name.text : undefined;
+}
+
 function checkAngularRouteTitles(sourceFile: SourceFile, { checker, report }: PerformanceRuleContext): void {
   if (!sourceFile.text.includes(ROUTER_MODULE) || inPrivatePackage(sourceFile.fileName)) return;
+  const childTables = childTableNames(sourceFile);
   walkAll(sourceFile, (node) => {
     if (!ts.isArrayLiteralExpression(node) || !isRouteTable(node, checker)) return;
+    const name = tableName(node);
+    if (name && childTables.has(name)) return;
     const tree: RouteTree = { titled: 0, untitled: [] };
     collectRoutes(node, false, [], tree);
     // A table where no route sets a title names its pages some other way (the Title service in each component).

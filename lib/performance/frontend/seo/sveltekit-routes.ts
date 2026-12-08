@@ -8,7 +8,7 @@ import path from 'node:path';
 import { ts } from '../../engine/compiler.js';
 import { isUnshadowedGlobal, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
-import type { Node, SourceFile } from 'typescript';
+import type { Expression, Node, SourceFile } from 'typescript';
 import { importedName, walkAll } from '../frontend-helpers.js';
 import { CLIENT_FETCH_REASON, contentFetch, isCredentialName } from './client-fetched-content.js';
 import {
@@ -20,6 +20,7 @@ import {
   readText,
   rendersHeadComponent,
   scriptComponent,
+  startsEmpty,
 } from './component-pages.js';
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
 
@@ -29,6 +30,7 @@ const SCRIPT_EXTENSIONS = ['ts', 'js'];
 // `export const ssr = false` in a page or layout module renders the route only in the browser.
 const SSR_DISABLED = /export\s+const\s+ssr\s*(?::[^=]+)?=\s*false\b/;
 const SVELTE_MODULES = ['svelte'];
+const TEMPLATE_TITLE = /<title\b[^>]*>\s*[^<\s]/i;
 
 interface SvelteKitPage {
   component: string;
@@ -69,6 +71,8 @@ function checkSvelteRouteMetadata(sourceFile: SourceFile, page: SvelteKitPage, {
   if (!markup?.trim() || writesTitle(markup)) return;
   const layouts = routeDirectories(page).map((directory) => path.join(directory, '+layout.svelte'));
   if (layouts.some((layout) => fs.existsSync(layout) && writesTitle(componentMarkup(layout)))) return;
+  // `src/app.html` is the template of every response, so a title there reaches each page.
+  if (TEMPLATE_TITLE.test(readText(path.join(path.dirname(page.routesDirectory), 'app.html')) ?? '')) return;
   const node = firstScriptStatement(sourceFile);
   if (node)
     report(
@@ -92,13 +96,26 @@ function loadsOrSkipsServer(page: SvelteKitPage): boolean {
   );
 }
 
-// Top-level `let` names of the page script: Svelte's component state.
+// The initial value of a `let`, inside Svelte 5's `$state(...)` when present.
+function initialValue(initializer: Expression | undefined): Expression | undefined {
+  const value = unwrapExpression(initializer);
+  if (!value || !ts.isCallExpression(value)) return value;
+  const callee = unwrapExpression(value.expression);
+  return ts.isIdentifier(callee) && callee.text === '$state' ? value.arguments[0] : value;
+}
+
+// Top-level `let` names of the page script that start without content: Svelte's component state. State initialized
+// from `data` or another value already renders its content on the server.
 function stateNames(sourceFile: SourceFile): Set<string> {
   const names = new Set<string>();
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Let)) continue;
     for (const declaration of statement.declarationList.declarations)
-      if (ts.isIdentifier(declaration.name) && !isCredentialName(declaration.name.text))
+      if (
+        ts.isIdentifier(declaration.name) &&
+        !isCredentialName(declaration.name.text) &&
+        startsEmpty(initialValue(declaration.initializer))
+      )
         names.add(declaration.name.text);
   }
   return names;
