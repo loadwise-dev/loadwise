@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { lint } from '../helpers.js';
+import type { Finding } from '../../../lib/shared/types.js';
+
+const files = {
+  'node_modules/mysql2/promise.d.ts': `
+    export interface Connection {
+      query(sql: string, values?: unknown): Promise<[any, unknown]>;
+      execute(sql: string, values?: unknown): Promise<[any, unknown]>;
+    }
+    export interface PoolConnection extends Connection { release(): void }
+    export interface Pool extends Connection { getConnection(): Promise<PoolConnection> }
+    export function createPool(uri: string): Pool;
+    export function createConnection(uri: string): Promise<Connection>;`,
+  'node_modules/knex/index.d.ts': `
+    interface QueryBuilder extends PromiseLike<any> { insert(row: object): QueryBuilder; into(table: string): QueryBuilder }
+    export interface Knex {
+      (table: string): QueryBuilder;
+      raw(sql: string): PromiseLike<any>;
+      insert(row: object): QueryBuilder;
+      transaction<T>(run: (trx: Knex.Transaction) => Promise<T>): Promise<T>;
+    }
+    export declare namespace Knex { interface Transaction extends Knex { commit(): Promise<void> } }
+    export declare function knex(config: object): Knex;`,
+  'node_modules/kysely/index.d.ts': `
+    interface InsertBuilder { values(row: object): { execute(): Promise<unknown[]>; executeTakeFirst(): Promise<{ insertId?: bigint }> } }
+    export declare class Kysely<DB> {
+      insertInto(table: string): InsertBuilder;
+      connection(): { execute<T>(run: (db: Kysely<DB>) => Promise<T>): Promise<T> };
+      transaction(): { execute<T>(run: (trx: Transaction<DB>) => Promise<T>): Promise<T> };
+    }
+    export declare class Transaction<DB> extends Kysely<DB> {}
+    export interface RawBuilder<T> { execute(db: Kysely<any>): Promise<{ rows: T[] }> }
+    export declare const sql: <T = unknown>(parts: TemplateStringsArray, ...values: unknown[]) => RawBuilder<T>;`,
+};
+
+const header = `import { createPool, createConnection } from 'mysql2/promise';
+import { knex } from 'knex';
+import { Kysely, sql } from 'kysely';
+const pool = createPool('mysql://localhost/app');
+const db = knex({ client: 'mysql2' });
+declare const kysely: Kysely<object>;
+`;
+
+function reported(body: string) {
+  return lint(header + body, files).filter((finding: Finding) => finding.ruleId === 'mysql-last-insert-id-on-pool');
+}
+
+test('reports LAST_INSERT_ID() right after an INSERT on a mysql2 pool, Knex and Kysely', () => {
+  const found = reported(`export async function createMysql(name: string) {
+  await pool.query('INSERT INTO orders (name) VALUES (?)', [name]);
+  const [rows] = await pool.query('SELECT LAST_INSERT_ID() AS id');
+  return rows;
+}
+export async function createKnex(name: string) {
+  await db('orders').insert({ name });
+  const result = await db.raw('select last_insert_id() as id');
+  return result;
+}
+export async function createKysely(name: string) {
+  await kysely.insertInto('orders').values({ name }).execute();
+  const { rows } = await sql<{ id: number }>\`SELECT LAST_INSERT_ID() AS id\`.execute(kysely);
+  return rows;
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [9, 14, 19],
+  );
+  assert.match(found[0].message, /insertId/);
+});
+
+test('stays quiet on one connection: a checked-out connection, a transaction or a callback handle', () => {
+  const found = reported(`export async function checkedOut(name: string) {
+  const connection = await pool.getConnection();
+  await connection.query('INSERT INTO orders (name) VALUES (?)', [name]);
+  const [rows] = await connection.query('SELECT LAST_INSERT_ID() AS id');
+  connection.release();
+  return rows;
+}
+export async function single(name: string) {
+  const connection = await createConnection('mysql://localhost/app');
+  await connection.execute('INSERT INTO orders (name) VALUES (?)', [name]);
+  return connection.execute('SELECT LAST_INSERT_ID()');
+}
+export function inTransaction(name: string) {
+  return db.transaction(async (trx) => {
+    await trx('orders').insert({ name });
+    return trx.raw('SELECT LAST_INSERT_ID() AS id');
+  });
+}
+export function pinned(name: string) {
+  return kysely.connection().execute(async (conn) => {
+    await conn.insertInto('orders').values({ name }).execute();
+    const { rows } = await sql\`SELECT LAST_INSERT_ID() AS id\`.execute(conn);
+    return rows;
+  });
+}`);
+  assert.deepEqual(found, []);
+});
+
+test('stays quiet when the lookup does not follow an INSERT on the same handle', () => {
+  const found = reported(`export async function other(name: string) {
+  await pool.query('UPDATE orders SET name = ?', [name]);
+  const [first] = await pool.query('SELECT LAST_INSERT_ID() AS id');
+  await db('orders').insert({ name });
+  const second = await kysely.insertInto('x').values({}).execute();
+  const third = await db.raw('SELECT LAST_INSERT_ID() AS id');
+  return [first, second, third];
+}`);
+  assert.deepEqual(found, []);
+});
