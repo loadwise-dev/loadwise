@@ -98,7 +98,11 @@ function isRecordGuard(statement: Statement, record: string): boolean {
   if (nullGuardOf(statement, record)) return true;
   if (!ts.isIfStatement(statement) || statement.elseStatement) return false;
   const condition = ts.skipOuterExpressions(statement.expression);
-  if (!ts.isBinaryExpression(condition) || condition.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsToken)
+  if (
+    !ts.isBinaryExpression(condition) ||
+    (condition.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsToken &&
+      condition.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsEqualsToken)
+  )
     return false;
   const left = ts.skipOuterExpressions(condition.left);
   const right = ts.skipOuterExpressions(condition.right);
@@ -406,7 +410,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (!replacement) return;
   const fields = [...new Set(steps.map((step) => step.field))];
   const raceNote = entries?.counters.length
-    ? ' The counter change on a loaded value can also lose concurrent updates.'
+    ? ' The counter change on a loaded value can lose concurrent updates. Replaying a direct increment can apply it again after an ambiguous failure. Use an idempotent operation or keep the original save when retries reuse the loaded instance.'
     : '';
   context.report(
     shape.saveName,

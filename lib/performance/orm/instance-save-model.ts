@@ -85,6 +85,11 @@ function writesGlobalDefaults(creation: Node, initialization: CallExpression, ch
   for (const earlier of [...earlierStatements, ...otherSources.flatMap((source) => source.statements)]) {
     if (!ts.isExpressionStatement(earlier)) continue;
     const assignment = unwrapExpression(earlier.expression);
+    if (
+      ts.isCallExpression(assignment) &&
+      assignment.arguments.some((argument) => initializerOf(unwrapExpression(argument), checker) === creation)
+    )
+      return true;
     if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) continue;
     const path: (string | undefined)[] = [];
     let receiver = unwrapExpression(assignment.left);
@@ -181,11 +186,18 @@ function evaluatedImport(statement: ImportDeclaration, checker: CheckerAdapter):
 
 function sourcesWithSetup(roots: readonly SourceFile[], checker: CheckerAdapter): Set<SourceFile> {
   const sources = new Set(roots);
-  for (const source of roots) {
+  for (const source of sources) {
     for (const statement of source.statements) {
-      if (!ts.isImportDeclaration(statement) || !evaluatedImport(statement, checker)) continue;
+      if (!ts.isImportDeclaration(statement)) continue;
       const imported = checker.getSymbolAtLocation(statement.moduleSpecifier)?.declarations?.[0];
-      if (imported && ts.isSourceFile(imported) && !imported.isDeclarationFile) sources.add(imported);
+      if (
+        imported &&
+        ts.isSourceFile(imported) &&
+        !imported.isDeclarationFile &&
+        !sources.has(imported) &&
+        evaluatedImport(statement, checker)
+      )
+        sources.add(imported);
     }
   }
   return sources;
@@ -263,7 +275,12 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
         : undefined;
     const instance =
       assigned ??
-      (shorthand && ts.isVariableDeclaration(shorthand) ? unwrapExpression(shorthand.initializer) : undefined);
+      (shorthand &&
+      ts.isVariableDeclaration(shorthand) &&
+      ts.isVariableDeclarationList(shorthand.parent) &&
+      shorthand.parent.flags & ts.NodeFlags.Const
+        ? unwrapExpression(shorthand.initializer)
+        : undefined);
     if (
       definition ||
       (owner && (!instance || hasOpaqueOrGlobalDefaults(instance, call, checker))) ||
@@ -558,6 +575,7 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
       if (ts.isPropertyAccessExpression(node.expression) || ts.isElementAccessExpression(node.expression)) {
         const { expression } = node.expression;
         const name = staticMemberName(node.expression) ?? '';
+        if (name === 'discriminator' && isModel(expression)) return true;
         if (name === 'virtual' && isSchema(expression)) {
           const field = stringValue(node.arguments[0]);
           if (field === undefined) return true;

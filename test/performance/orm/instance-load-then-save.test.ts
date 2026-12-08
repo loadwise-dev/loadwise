@@ -24,6 +24,7 @@ const files = {
     export interface Model<T> {
       findById(id: string): Query<HydratedDocument<T> | null>;
       findOne(filter: object): Query<HydratedDocument<T> | null>;
+      discriminator(name: string, schema: object): Model<T>;
     }
     export declare function model<T>(name: string, schema: object): Model<T>;`,
 };
@@ -894,6 +895,53 @@ export async function rename(id: string, name: string) {
   await account.save();
 }`;
   assert.equal(reported(mongoose + modelWrite).length, 1);
+});
+
+test('keeps owner escapes, transitive setup changes, and reassigned owners out of save advice', () => {
+  const directOwner = sequelizeHeader
+    .replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize }')
+    .replace('class User', 'const database = new Sequelize();\nclass User')
+    .replace('timestamps: false', 'timestamps: false, sequelize: database');
+  const write = sequelizeWrite('user.name = inputName;');
+  const helper = directOwner.replace(
+    'User.init(',
+    'declare function configure(db: object): void; configure(database); User.init(',
+  );
+  assert.deepEqual(reported(helper + write), []);
+  const mutable = directOwner
+    .replace('const database = new Sequelize();', 'let sequelize = new Sequelize();')
+    .replace('User.init(', 'sequelize = new Sequelize({ define: { version: true } }); User.init(')
+    .replace('sequelize: database', 'sequelize');
+  assert.deepEqual(reported(mutable + write), []);
+  const ownerImport = "import { database } from './database.js'; import './startup.js';\n";
+  const owner = sequelizeHeader.replace('timestamps: false', 'timestamps: false, sequelize: database');
+  assert.deepEqual(
+    reported(ownerImport + owner + write, {
+      'database.ts': "import { Sequelize } from 'sequelize'; export const database = new Sequelize();",
+      'startup.ts': "import './configure.js';",
+      'configure.ts': "import { database } from './database.js'; database.options.define.version = true;",
+    }),
+    [],
+  );
+});
+
+test('keeps base model discriminator behavior out of direct advice', () => {
+  const write = `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`;
+  const discriminator =
+    "Account.discriminator('Special', { name: { type: String, set(value: string) { return value.trim(); } } });";
+  assert.deepEqual(reported(mongooseHeader + discriminator + write), []);
+  assert.equal(
+    reported(
+      sequelizeHeader + sequelizeWrite('user.name = inputName;', { load: 'User.findByPk(id)', guard: 'user === null' }),
+    ).length,
+    1,
+  );
 });
 
 test('covers invoked global Mongoose plugin methods', () => {
