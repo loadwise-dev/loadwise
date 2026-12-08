@@ -83,14 +83,6 @@ const MIDDLEWARE_REASON =
   'The route exports middleware that may authenticate requests before the action runs; check that it covers the write.';
 const MAX_HELPER_DEPTH = 16;
 const MAX_HELPER_VISITS = 64;
-const OPTIONAL_CHILDREN = new Set([
-  'ForStatement',
-  'ForInStatement',
-  'ForOfStatement',
-  'WhileStatement',
-  'DoStatement',
-  'CaseBlock',
-]);
 const HOOKS_REASON =
   'A SvelteKit `hooks.server` file may reject unauthenticated requests before this action runs; check that it covers this route.';
 
@@ -270,6 +262,33 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     return { exits, checked };
   }
 
+  function visitLoop(node: Node): boolean {
+    if (ts.isForStatement(node)) {
+      if (node.initializer) visit(node.initializer);
+      if (node.condition) visit(node.condition);
+      visitBranch(node.statement);
+      visitBranch(node.incrementor);
+      return true;
+    }
+    if (ts.isWhileStatement(node)) {
+      visit(node.expression);
+      visitBranch(node.statement);
+      return true;
+    }
+    if (ts.isForInStatement(node) || ts.isForOfStatement(node)) {
+      visit(node.expression);
+      visitBranch(node.initializer);
+      visitBranch(node.statement);
+      return true;
+    }
+    if (ts.isDoStatement(node)) {
+      visitBranch(node.statement);
+      visitBranch(node.expression);
+      return true;
+    }
+    return false;
+  }
+
   function visitBranches(node: Node): boolean | undefined {
     if (ts.isIfStatement(node)) {
       visit(node.expression);
@@ -290,7 +309,8 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       visitBranch(node.right);
       return false;
     }
-    if (OPTIONAL_CHILDREN.has(ts.SyntaxKind[node.kind])) {
+    if (visitLoop(node)) return false;
+    if (ts.isCaseBlock(node)) {
       ts.forEachChild(node, (child) => {
         visitBranch(child);
       });

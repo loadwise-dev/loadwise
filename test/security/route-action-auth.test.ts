@@ -233,6 +233,15 @@ test('route action auth retains checks on all paths that reach a write', () => {
   assert.equal(scanRoute(target, route('option && requireUser(); records.updateOne({});')).length, 1);
 });
 
+test('route action auth follows loop conditions before the body while keeping optional iterations separate', () => {
+  const route = (body: string) => 'export function action() { ' + body + ' }';
+  const target = 'app/routes/notes.ts';
+  assert.deepEqual(scanRoute(target, route('while (requireUser()) { records.updateOne({}); }')), []);
+  assert.deepEqual(scanRoute(target, route('for (requireUser(); option;) { records.updateOne({}); }')), []);
+  assert.equal(scanRoute(target, route('for (; option; requireUser()) { records.updateOne({}); }')).length, 1);
+  assert.equal(scanRoute(target, route('while (option) { requireUser(); } records.updateOne({});')).length, 1);
+});
+
 test('route action auth follows aliases without trusting conditional or asynchronous guards', () => {
   const route = (body: string) => 'export async function action() { ' + body + ' }';
   const target = 'app/routes/notes.ts';
