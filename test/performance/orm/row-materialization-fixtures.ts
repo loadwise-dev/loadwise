@@ -12,6 +12,7 @@ const rowLibraryFiles: Record<string, string> = {
     exists(options?: object): Promise<boolean>;
     existsBy(where: object): Promise<boolean>;
   }
+  export declare function Entity(): ClassDecorator;
   export declare function PrimaryGeneratedColumn(): PropertyDecorator;
   export declare function Column(options?: object): PropertyDecorator;`,
   'node_modules/sequelize/index.d.ts': `export class Model {

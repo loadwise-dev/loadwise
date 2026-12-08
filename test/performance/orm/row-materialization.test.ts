@@ -52,6 +52,30 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
   assert.match(findings[8].message, /when no match exists/);
 });
 
+test('TypeORM undecorated and select: false properties stay quiet for client-side filter and top-k', () => {
+  assertRowFindings(`import { Column, Entity, PrimaryGeneratedColumn, Repository } from 'typeorm';
+    @Entity()
+    class User {
+      @PrimaryGeneratedColumn() id!: number;
+      @Column() status!: string;
+      @Column() score!: number;
+      @Column({ select: false }) secretRank!: number;
+      @Column({ select: false }) secretTag!: string;
+      displayStatus = 'PAID';
+      computedScore = 10;
+    }
+    declare const users: Repository<User>;
+    export async function reads() {
+      const a = (await users.find()).filter((u) => u.status === 'paid'); // filter
+      const b = (await users.find()).sort((x, y) => x.score - y.score)[0]; // top-k
+      const c = (await users.find()).filter((u) => u.displayStatus === 'PAID');
+      const d = (await users.find()).sort((x, y) => x.computedScore - y.computedScore)[0];
+      const e = (await users.find()).filter((u) => u.secretTag === 'vip');
+      const f = (await users.find()).sort((x, y) => x.secretRank - y.secretRank)[0];
+      return { a, b, c, d, e, f };
+    }`);
+});
+
 test('first-row advice keeps TypeORM find calls valid without a where option', () => {
   const findings = assertRowFindings(`import type { Repository } from 'typeorm';
     declare const users: Repository<{ name: string }>;

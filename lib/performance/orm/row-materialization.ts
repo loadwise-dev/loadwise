@@ -3,6 +3,7 @@ import { awaitedResult, clientSideQuery, firstElementRead, outsideWrappers } fro
 import { checkCountForExistence } from './count-existence.js';
 import { lengthRead } from './orm-result-uses.js';
 import { rowSource } from './row-sources.js';
+import { typeormReadableColumn } from './typeorm-projection.js';
 import type { CallExpression, Expression, MemberName, Node, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { RowLibrary, RowSource } from '../types/row-source.js';
@@ -170,6 +171,8 @@ function filtersField(source: RowSource, field: string): boolean {
 // A field JavaScript reads from the loaded row that the database also stores: not a getter or method.
 function storedField(row: TypeAdapter | undefined, field: string, checker: CheckerAdapter): boolean {
   if (!row || row.flags & ts.TypeFlags.Any) return false;
+  const typeormColumn = typeormReadableColumn(row, field, checker);
+  if (typeormColumn !== undefined) return typeormColumn;
   const symbol = checker.getPropertyOfType(row, field);
   return (
     !!symbol &&
