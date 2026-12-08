@@ -124,6 +124,7 @@ test('setup repairs a moved generated CLI without rewriting the other task text'
   const getTask = () => JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0];
   const originalText = fs.readFileSync(file, 'utf8');
   fs.writeFileSync(file, originalText.replace('"problemMatcher": {', '"problemMatcher": {"owner":"loadwise-legacy",'));
+  assert.equal(hasWorkspaceTask(directory), true);
   const original = getTask();
   const abandoned = temporarySibling(file);
   fs.linkSync(file, abandoned);
@@ -232,20 +233,27 @@ test('setup hint waits for an editor acknowledging an in-flight refresh', async 
   fs.mkdirSync(signal, { mode: 0o700 });
   const registration = path.join(signal, 'watch-' + 'c'.repeat(32));
   let requests = 0;
+  let acknowledged = false;
+  let pendingAcknowledgment: ReturnType<typeof setTimeout> | undefined;
   const unlink = fs.unlinkSync;
   context.mock.method(fs, 'unlinkSync', (file: fs.PathLike) => {
     unlink(file);
     if (file !== registration) return;
     requests++;
-    fs.writeFileSync(registration, '');
+    pendingAcknowledgment = setTimeout(() => {
+      fs.writeFileSync(registration, '');
+      acknowledged = true;
+    }, 75);
   });
   const reply = setTimeout(() => fs.writeFileSync(registration, ''), 450);
   try {
     assert.equal(await editorSetupHint(directory, { TERM_PROGRAM: 'vscode' }), undefined);
     assert.equal(requests, 1);
+    assert.equal(acknowledged, true);
     assert.ok(fs.existsSync(registration));
   } finally {
     clearTimeout(reply);
+    clearTimeout(pendingAcknowledgment);
     fs.rmSync(registration, { force: true });
     fs.rmdirSync(signal);
   }
