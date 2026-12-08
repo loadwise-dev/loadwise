@@ -92,13 +92,16 @@ function mappedCall(node: Node): CallExpression | undefined {
 // The aggregate a promise is handed to: an element of its array, or the result of a `map` over it.
 function joiningAggregate(node: Node, checker: CheckerAdapter): CallExpression | undefined {
   const current = outermostWrapper(node);
-  const container = ts.isArrayLiteralExpression(current.parent) ? current.parent : mappedCall(node);
-  const aggregate = container && outermostWrapper(container).parent;
-  if (!aggregate || !isJoiningAggregate(aggregate, checker)) return;
+  const joined = ts.isArrayLiteralExpression(current.parent) ? current.parent : mappedCall(node);
+  if (!joined) return;
+  const spread = outermostWrapper(joined).parent;
+  const container = ts.isSpreadElement(spread) && ts.isArrayLiteralExpression(spread.parent) ? spread.parent : joined;
+  const aggregate = outermostWrapper(container).parent;
+  if (!isJoiningAggregate(aggregate, checker)) return;
   return aggregate.arguments[0] === outermostWrapper(container) ? aggregate : undefined;
 }
 
-// `const pending = write(); ... await pending`: the local is awaited later in the same function.
+// The same function later awaits or returns the promise stored in `const pending = write()`.
 function isAwaitedThroughLocal(
   node: Node,
   checker: CheckerAdapter,
@@ -119,7 +122,9 @@ function isAwaitedThroughLocal(
       child.text === name &&
       child !== declaration.name &&
       checker.getSymbolAtLocation(child) === symbol &&
-      (isAwaited(child) || joinedAndAwaited(child, checker, isReturnedFromTransaction))
+      (isAwaited(child) ||
+        (isReturned(child) && isReturnedFromTransaction(child)) ||
+        joinedAndAwaited(child, checker, isReturnedFromTransaction))
     )
       return true;
     return ts.forEachChild(child, visit);

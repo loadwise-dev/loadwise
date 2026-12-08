@@ -130,6 +130,23 @@ test('stays quiet for Sequelize when the project enables CLS', () => {
   });
 });
 
+test('Sequelize CLS requires the setter to belong to the package class', () => {
+  assertReports(
+    `import { Model, Sequelize } from 'sequelize';
+      class Order extends Model {}
+      declare const sequelize: Sequelize;
+      export async function run(row: object) {
+        await sequelize.transaction(async () => {
+          await Order.create(row); // report
+        });
+      }`,
+    {
+      'settings.ts': `const elsewhere = { useCLS(value: object) { return value; } };
+        elsewhere.useCLS({});`,
+    },
+  );
+});
+
 test('reports a Mongoose write without the session and not a bound one', () => {
   assertReports(`import { connection, model } from 'mongoose';
     import type { ClientSession } from 'mongodb';
@@ -198,7 +215,9 @@ test('Mongoose routing requires a call to the package setting API', () => {
   for (const setting of ['{ transactionAsyncLocalStorage: enabled }', "'transactionAsyncLocalStorage', enabled"]) {
     assertReports(run(' // report'), {
       'settings.ts': `import { set } from 'mongoose';
-        const enabled = false;
+        const disabled = false;
+        const baseline = disabled;
+        const enabled = baseline;
         set(${setting});`,
     });
   }

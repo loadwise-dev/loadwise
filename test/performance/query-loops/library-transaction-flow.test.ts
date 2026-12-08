@@ -398,3 +398,25 @@ test('keeps work in a separate switch case inside an unmanaged transaction', () 
       }
     }`);
 });
+
+test('follows an outer-handle write stored in a promise returned by the transaction callback', () => {
+  assertEscapes(`import { knex as connect } from 'knex';
+    const knex = connect({});
+    export async function run(row: object) {
+      await knex.transaction(async () => {
+        const pending = knex('audit').insert(row); // report
+        return pending;
+      });
+    }`);
+});
+
+test('follows external work spread into an awaited promise aggregate', () => {
+  assertExternalCalls(`import got from 'got';
+    import postgres from 'postgres';
+    const sql = postgres();
+    export async function run(paths: string[]) {
+      await sql.begin(async () => {
+        await Promise.allSettled([...paths.map((path) => got.post(path))]); // report
+      });
+    }`);
+});

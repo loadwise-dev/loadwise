@@ -1,4 +1,4 @@
-import { constInitializer, importedMember } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, importedMember, resolveImportedBinding } from '../../shared/analysis/ast-semantics.js';
 import { ts } from '../engine/compiler.js';
 import { propertyKey } from './transaction-flow.js';
 import type { Expression, Node, SourceFile } from 'typescript';
@@ -11,18 +11,27 @@ const SETTING_TEXT: Readonly<Record<string, string>> = { Sequelize: 'useCLS', Mo
 const routedPrograms = new WeakMap<ProgramAdapter, Map<string, boolean>>();
 
 function isFalse(node: Expression | undefined, checker: CheckerAdapter): boolean {
-  if (!node) return false;
-  const value = ts.skipOuterExpressions(node);
-  const initializer = ts.isIdentifier(value) ? constInitializer(value, checker) : value;
-  return initializer?.kind === ts.SyntaxKind.FalseKeyword;
+  let value = node && ts.skipOuterExpressions(node);
+  const seen = new Set<Expression>();
+  while (value && ts.isIdentifier(value)) {
+    if (seen.has(value)) return false;
+    seen.add(value);
+    value = constInitializer(value, checker);
+  }
+  return value?.kind === ts.SyntaxKind.FalseKeyword;
 }
 
 // `Sequelize.useCLS(namespace)`.
-function enablesSequelizeCls(node: Node): boolean {
+function enablesSequelizeCls(node: Node, checker: CheckerAdapter): boolean {
   if (!ts.isCallExpression(node) || !node.arguments.length) return false;
   const callee = ts.skipOuterExpressions(node.expression);
-  const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : '';
-  return name === 'useCLS';
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'useCLS') return false;
+  const receiver = ts.skipOuterExpressions(callee.expression);
+  const binding = importedMember(receiver, checker) ?? resolveImportedBinding(receiver, checker);
+  return (
+    binding?.module === 'sequelize' &&
+    (binding.exported === 'Sequelize' || binding.exported === 'default' || binding.exported === '*')
+  );
 }
 
 function enablesMongooseOption(node: Node, checker: CheckerAdapter): boolean {
