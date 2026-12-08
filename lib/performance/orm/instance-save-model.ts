@@ -1,6 +1,6 @@
 import { ts } from '../engine/compiler.js';
 import { typeFromPackage } from '../analysis/package-types.js';
-import { declaredInPackage, decoratorsOf, initializerOf, stringValue } from '../schema/ts-helpers.js';
+import { declaredInPackage, decoratorsOf, initializerOf, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
 import {
   constInitializer,
   effectiveProperty,
@@ -9,7 +9,15 @@ import {
   staticMemberName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
-import type { CallExpression, Expression, Node, ObjectLiteralExpression, SourceFile, SyntaxKind } from 'typescript';
+import type {
+  CallExpression,
+  Expression,
+  ImportDeclaration,
+  Node,
+  ObjectLiteralExpression,
+  SourceFile,
+  SyntaxKind,
+} from 'typescript';
 import type { CheckerAdapter, ProgramAdapter } from '../../shared/types.js';
 
 const sequelizePackages = ['sequelize', 'sequelize-typescript', '@sequelize/core'];
@@ -68,9 +76,13 @@ function environmentUrl(expression: Expression, checker: CheckerAdapter): boolea
 function writesGlobalDefaults(creation: Node, initialization: CallExpression, checker: CheckerAdapter): boolean {
   const statement = ts.findAncestor(initialization, ts.isStatement);
   const block = statement?.parent;
-  if (!block || (!ts.isBlock(block) && !ts.isSourceFile(block))) return false;
-  for (const earlier of block.statements) {
-    if (earlier === statement) break;
+  if (!statement || !block || (!ts.isBlock(block) && !ts.isSourceFile(block))) return false;
+  const initializationSource = initialization.getSourceFile();
+  const otherSources = [...sourcesWithSetup([initializationSource, creation.getSourceFile()], checker)].filter(
+    (source) => source !== initializationSource,
+  );
+  const earlierStatements = block.statements.slice(0, block.statements.indexOf(statement));
+  for (const earlier of [...earlierStatements, ...otherSources.flatMap((source) => source.statements)]) {
     if (!ts.isExpressionStatement(earlier)) continue;
     const assignment = unwrapExpression(earlier.expression);
     if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) continue;
@@ -141,16 +153,77 @@ function hasOpaqueSequelizeValidation(
   return found;
 }
 
+function evaluatedImport(statement: ImportDeclaration, checker: CheckerAdapter): boolean {
+  const clause = statement.importClause;
+  if (!clause) return true;
+  if (clause.isTypeOnly) return false;
+  const bindings = clause.namedBindings;
+  const names = [
+    clause.name,
+    ...(bindings && ts.isNamedImports(bindings)
+      ? bindings.elements.filter((element) => !element.isTypeOnly).map((element) => element.name)
+      : [bindings?.name]),
+  ].filter((name) => name !== undefined);
+  const known = new Set(names.map((name) => resolvedSymbol(name, checker)));
+  known.delete(undefined);
+  const runtimeReference = (node: Node): true | undefined => {
+    if (ts.isTypeNode(node) || ts.isImportDeclaration(node)) return;
+    if (
+      ts.isIdentifier(node) &&
+      names.some((name) => name.text === node.text) &&
+      known.has(resolvedSymbol(node, checker))
+    )
+      return true;
+    return ts.forEachChild(node, runtimeReference);
+  };
+  return !!ts.forEachChild(statement.getSourceFile(), runtimeReference);
+}
+
 function sourcesWithSetup(roots: readonly SourceFile[], checker: CheckerAdapter): Set<SourceFile> {
   const sources = new Set(roots);
   for (const source of roots) {
     for (const statement of source.statements) {
-      if (!ts.isImportDeclaration(statement) || statement.importClause) continue;
+      if (!ts.isImportDeclaration(statement) || !evaluatedImport(statement, checker)) continue;
       const imported = checker.getSymbolAtLocation(statement.moduleSpecifier)?.declarations?.[0];
       if (imported && ts.isSourceFile(imported) && !imported.isDeclarationFile) sources.add(imported);
     }
   }
   return sources;
+}
+
+function localDefinition(argument: Expression | undefined, checker: CheckerAdapter): Expression | undefined {
+  const value = unwrapExpression(argument);
+  if (!value || !ts.isIdentifier(value)) return value;
+  const symbol = resolvedSymbol(value, checker);
+  const declaration = symbol?.valueDeclaration;
+  const initializer = constInitializer(value, checker);
+  if (
+    !initializer ||
+    !ts.isObjectLiteralExpression(initializer) ||
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    declaration.getSourceFile() !== value.getSourceFile() ||
+    declaration.pos >= value.pos
+  )
+    return;
+  const statement = declaration.parent.parent;
+  if (
+    !ts.isVariableStatement(statement) ||
+    ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
+  )
+    return;
+  const otherReference = (node: Node): true | undefined => {
+    if (
+      node !== value &&
+      node !== declaration.name &&
+      ts.isIdentifier(node) &&
+      node.text === value.text &&
+      resolvedSymbol(node, checker) === symbol
+    )
+      return true;
+    return ts.forEachChild(node, otherReference);
+  };
+  if (!otherReference(value.getSourceFile())) return initializer;
 }
 
 function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
@@ -164,7 +237,7 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
       hasOpaqueOrGlobalDefaults(declaration.expression.expression, declaration, checker)
     )
       return;
-    const attributes = unwrapExpression(declaration.arguments[1]);
+    const attributes = localDefinition(declaration.arguments[1], checker);
     const options = unwrapExpression(declaration.arguments[2]);
     if (attributes && ts.isObjectLiteralExpression(attributes)) return { attributes, options };
     return;
@@ -178,7 +251,7 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
     if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) continue;
     const { name, expression } = call.expression;
     if (name.text !== 'init' || initializerOf(expression, checker) !== declaration) continue;
-    const attributes = unwrapExpression(call.arguments[0]);
+    const attributes = localDefinition(call.arguments[0], checker);
     const options = unwrapExpression(call.arguments[1]);
     const owner =
       options && ts.isObjectLiteralExpression(options) ? effectiveProperty(options, 'sequelize') : undefined;
@@ -322,7 +395,7 @@ function hasRuntimeModelOverrides(
           if ((method === 'defineProperty' && (object || reflect)) || (method === 'set' && reflect)) {
             if (targetsPrototype(target) || overridesStatic(target, stringValue(value))) return true;
           }
-          if (method === 'assign' && object) {
+          if ((method === 'assign' || method === 'defineProperties') && object) {
             if (targetsPrototype(target)) return true;
             if (
               targetsModel(target) &&
@@ -453,7 +526,7 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
     )
       return;
     timestampsEnabled = changesOption(options, 'timestamps', ts.SyntaxKind.FalseKeyword);
-    const definition = unwrapExpression(schema.arguments?.[0]);
+    const definition = localDefinition(schema.arguments?.[0], checker);
     if (!definition) return;
     fields = definition;
   }

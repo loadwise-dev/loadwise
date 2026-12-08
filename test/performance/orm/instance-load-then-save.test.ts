@@ -840,6 +840,62 @@ test('keeps inherited Sequelize selector methods and emitted class fields out of
   assert.deepEqual(reported(field + sequelizeWrite('user.name = inputName;')), []);
 });
 
+test('keeps external Sequelize owner mutations out and follows a used setup import', () => {
+  const ownerImport = "import { database } from './database.js';\n";
+  const owner = sequelizeHeader.replace('timestamps: false', 'timestamps: false, sequelize: database');
+  const database = "import { Sequelize } from 'sequelize'; export const database = new Sequelize();";
+  assert.deepEqual(
+    reported(ownerImport + owner + sequelizeWrite('user.name = inputName;'), {
+      'database.ts': database + 'database.options.define.version = true;',
+    }),
+    [],
+  );
+  const model = "import { Model } from 'sequelize'; export class User extends Model { declare name: string; }";
+  const setup =
+    "import { User } from './user.js'; import { DataTypes } from 'sequelize'; User.init({ id: { type: DataTypes.INTEGER, primaryKey: true }, name: DataTypes.STRING }, { timestamps: false }); export const setup = true;";
+  const body =
+    "import { setup } from './setup.js'; import { User } from './user.js'; void setup;\n" +
+    sequelizeWrite('user.name = inputName;');
+  assert.equal(reported(body, { 'user.ts': model, 'setup.ts': setup }).length, 1);
+});
+
+test('keeps defineProperties overrides out of ORM save advice', () => {
+  const write = sequelizeWrite('user.name = inputName;');
+  assert.deepEqual(
+    reported(sequelizeHeader + 'Object.defineProperties(User.prototype, { save: { value() {} } });' + write),
+    [],
+  );
+  assert.deepEqual(
+    reported(sequelizeHeader + 'Object.defineProperties(User, { update: { value() {} } });' + write),
+    [],
+  );
+  assert.equal(reported(sequelizeHeader + 'Object.defineProperties(User, { label: { value: 1 } });' + write).length, 1);
+});
+
+test('reads a single-use local attribute definition without trusting a later mutation', () => {
+  const write = sequelizeWrite('user.name = inputName;');
+  const definition = sequelizeHeader
+    .replace('User.init({', 'const fields = {')
+    .replace('}, { timestamps: false });', '}; User.init(fields, { timestamps: false });');
+  assert.equal(reported(definition + write).length, 1);
+  assert.deepEqual(
+    reported(definition.replace('User.init(fields', 'fields.name = DataTypes.VIRTUAL; User.init(fields') + write),
+    [],
+  );
+  const mongoose = mongooseHeader
+    .replace('{ model }', '{ model, Schema }')
+    .replace('const Account', 'const fields = { name: String }; const schema = new Schema(fields); const Account')
+    .replace('{ name: String, logins: Number, tags: [String] }', 'schema');
+  const modelWrite = `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`;
+  assert.equal(reported(mongoose + modelWrite).length, 1);
+});
+
 test('covers invoked global Mongoose plugin methods', () => {
   const header = mongooseHeader.replace('{ model }', '{ model, plugin }');
   const write = `
