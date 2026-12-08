@@ -21,6 +21,7 @@ const sourceRules = [
   'drizzle-write-preflight',
   'error-logged-without-stack',
   'error-rethrown-without-cause',
+  'expo-env-missing-prefix',
   'file-handle-not-closed',
   'find-then-create-race',
   'floating-promise',
@@ -36,6 +37,7 @@ const sourceRules = [
   'nan-comparison',
   'next-server-env-in-client',
   'numeric-array-default-sort',
+  'orm-unfiltered-write',
   'parse-failure-resets-file',
   'payment-missing-idempotency-key',
   'pg-advisory-lock-session',
@@ -70,6 +72,7 @@ const sourceRules = [
   'unguarded-boundary-access',
   'unreachable-code',
   'upload-without-size-limit',
+  'vite-env-missing-prefix',
   'webhook-missing-idempotency-check',
 ];
 
@@ -166,6 +169,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'drizzle-write-preflight': 'medium',
   'error-logged-without-stack': 'low',
   'error-rethrown-without-cause': 'low',
+  'expo-env-missing-prefix': 'high',
   'file-handle-not-closed': 'high',
   'find-then-create-race': 'high',
   'floating-promise': 'high',
@@ -207,6 +211,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'nan-comparison': 'high',
   'next-server-env-in-client': 'high',
   'numeric-array-default-sort': 'medium',
+  'orm-unfiltered-write': 'critical',
   'parse-failure-resets-file': 'high',
   'payment-missing-idempotency-key': 'high',
   'pg-advisory-lock-session': 'high',
@@ -249,6 +254,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'unguarded-boundary-access': 'medium',
   'unreachable-code': 'medium',
   'upload-without-size-limit': 'high',
+  'vite-env-missing-prefix': 'high',
   'webhook-missing-idempotency-check': 'medium',
 };
 
@@ -273,7 +279,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'browser-not-closed':
     'A Playwright or Puppeteer browser is not closed in a finally block, so an error leaves the process running.',
   'check-then-update-race':
-    "A Mongoose or Sequelize document's numeric field is read, changed in JavaScript and saved without a transaction, losing concurrent updates.",
+    'A numeric field or Redis value is read, changed in JavaScript and written back without a lock, losing concurrent updates.',
   'child-process-without-error-listener':
     'A child process can fail to start before emitting exit. Handle its failure through an error listener or an exec callback.',
   'crlf-unsafe-line-split':
@@ -288,9 +294,12 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'discarded-file-write-count': 'A chunk-writing loop discards the byte count returned by a low-level Node write.',
   'drizzle-unfiltered-write': 'A Drizzle update or delete executes without an effective where clause.',
   'drizzle-write-preflight': 'A separate existence check before a Drizzle write can race with another request.',
-  'error-logged-without-stack': 'A catch block logs only error.message and carries on, so the stack trace is lost.',
+  'error-logged-without-stack':
+    'A catch block logs only error.message, or passes the error after a pino message, so the stack trace is lost.',
   'error-rethrown-without-cause':
     'A catch block throws a new error without the caught one, so the original message and stack are lost.',
+  'expo-env-missing-prefix':
+    'Expo app code reads a process.env variable without the EXPO_PUBLIC_ prefix, so it is undefined in the app.',
   'file-handle-not-closed':
     'A FileHandle from fs/promises open() is not closed on every path, leaking a file descriptor.',
   'find-then-create-race':
@@ -345,10 +354,12 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'next-server-env-in-client':
     "A 'use client' file reads a process.env variable without the NEXT_PUBLIC_ prefix, so it is unavailable in the browser by default.",
   'numeric-array-default-sort': 'An array of numbers is sorted without a comparator.',
+  'orm-unfiltered-write':
+    'An ORM, query builder or SQL driver update or delete runs without any filter, so it changes every row.',
   'parse-failure-resets-file':
     'A write after a read or parse failure can replace unreadable contents at the same path.',
   'payment-missing-idempotency-key':
-    'A Stripe call that moves money has no idempotency key, so a retry can charge or pay out twice.',
+    'A Stripe, Adyen or PayPal call that moves money has no idempotency key, so a retry can charge, refund or pay out twice.',
   'pg-advisory-lock-session': 'A PostgreSQL session can return to the pool while it holds an advisory lock.',
   'pg-listen-session': 'A PostgreSQL listener connection can return to the pool while it is still subscribed.',
   'pg-transaction-on-pool':
@@ -408,6 +419,8 @@ const descriptionByRule: Readonly<Record<string, string>> = {
     'A nested property is read from outside input or a lookup that can be missing, so absent data throws a TypeError.',
   'unreachable-code': 'Statements follow a return, throw, break or continue in the same block and never run.',
   'upload-without-size-limit': 'A multer or Nest upload interceptor has no file size limit.',
+  'vite-env-missing-prefix':
+    'Code reads an import.meta.env variable without the VITE_ prefix, so Vite leaves it undefined.',
   'webhook-missing-idempotency-check': 'A webhook route inserts rows without visible atomic deduplication by event ID.',
 };
 

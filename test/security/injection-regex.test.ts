@@ -137,3 +137,35 @@ test('recognizes RegExp.escape and equivalent replaceAll/reordered escapes, whil
   );
   assert.deepEqual(regexLines(incomplete), [7, 8, 9]);
 });
+
+test('escape-string-regexp, lodash and es-toolkit escapes are silent, a local look-alike that returns its input is not', () => {
+  const imports = [
+    "import escapeStringRegexp from 'escape-string-regexp';",
+    "import escapeRegExpPackage from 'lodash.escaperegexp';",
+    "import _ from 'lodash';",
+    "import { escapeRegExp as escapeEs } from 'lodash-es';",
+    "import escapeFromPath from 'lodash/escapeRegExp';",
+    "import { escapeRegExp as escapeToolkit } from 'es-toolkit';",
+    "const escapeRequired = require('escape-string-regexp');",
+  ];
+  const safe = [
+    ...imports,
+    "import express from 'express';",
+    'const app = express();',
+    "app.get('/search', (req, res) => {",
+    "  new RegExp(escapeStringRegexp(req.query.q), 'i');",
+    '  new RegExp(escapeRegExpPackage(req.query.q));',
+    '  new RegExp(`^${_.escapeRegExp(req.query.q)}$`);',
+    '  new RegExp(escapeEs(req.query.q));',
+    '  new RegExp(escapeFromPath(req.query.q));',
+    '  new RegExp(escapeToolkit(req.query.q));',
+    '  new RegExp(escapeRequired(req.query.q));',
+    '});',
+  ].join('\n');
+  assert.deepEqual(regexLines(safe), []);
+  const lookAlike = route(
+    'const escapeStringRegexp = (text: string) => text;',
+    "new RegExp(escapeStringRegexp(req.query.q), 'i');",
+  );
+  assert.deepEqual(regexLines(lookAlike), [8]);
+});

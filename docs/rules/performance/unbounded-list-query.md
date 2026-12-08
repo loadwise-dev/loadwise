@@ -17,6 +17,14 @@ The list check also covers these JavaScript and TypeScript clients, recognized f
 - MikroORM `find()` and `findAll()` on an `EntityManager` or `EntityRepository` from `@mikro-orm/core` without a `limit` option. A filter that is an array of literal keys, or one that pins a unique column, is skipped.
 - Drizzle relational queries (`db.query.<table>.findMany()`) without a `limit`.
 - Supabase reads built from `from(...).select(...)` on a `SupabaseClient` that are awaited or otherwise consumed and returned from a request handler. Chains that call `range()`, `limit()`, `single()` or `maybeSingle()`, and `select()` calls with `{ head: true }`, are skipped. The server-side row cap depends on your deployment settings, so set a bounded range or limit and return pagination metadata.
+- Query builders and drivers that carry no schema, reported as contextual because a filter on a unique column other than `id` cannot be ruled out:
+  - Knex chains that start from `knex('table')` or use `from()`, and Objection `Model.query()` chains, that only select, filter, order or join, with no `where('id', …)`.
+  - Kysely `selectFrom(…).execute()` with no `limit()`, `top()`, `groupBy()` or aggregate `select`.
+  - MongoDB driver `collection.find(filter).toArray()` with no `limit` (as a cursor step or option) and no `_id` filter.
+  - mysql2 `query()`/`execute()`, better-sqlite3 `prepare(…).all()` and postgres.js sql`…` queries whose literal `SELECT` text has no `LIMIT`, aggregate or `WHERE id = ?`. A postgres.js query with a nested sql`…` fragment is skipped, since the fragment may add the limit.
+
+  A chain with any other step (such as `modify()`, `$if()` or a conditional builder) is skipped. Objection `$relatedQuery()` lists rows of one parent and is not checked. A page size from request input on a Kysely, Objection, MongoDB driver or MikroORM query builder `limit()` is checked like the other `limit()` calls.
+
 - Elasticsearch `search()` calls on a `Client` from `@elastic/elasticsearch` whose `size` or `from` (top-level or inside `body`) traces to request input with no local upper bound. Cap the size, and cap the offset or switch to cursor pagination. This window check does not apply to OpenSearch clients.
 
 Wrappers and custom clients with the same method names are not recognized.

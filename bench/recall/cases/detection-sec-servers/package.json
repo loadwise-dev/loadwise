@@ -1,0 +1,16 @@
+{
+  "name": "detection-sec-servers",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@hono/node-server": "^1.13.0",
+    "@koa/router": "^13.1.0",
+    "@nestjs/common": "^10.4.0",
+    "@nestjs/core": "^10.4.0",
+    "cookie-parser": "^1.4.7",
+    "fastify": "^5.1.0",
+    "hono": "^4.6.0",
+    "koa": "^2.15.0",
+    "koa-session": "^7.0.0"
+  }
+}

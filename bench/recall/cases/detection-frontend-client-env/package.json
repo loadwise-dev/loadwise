@@ -1,0 +1,5 @@
+{
+  "name": "detection-frontend-client-env",
+  "private": true,
+  "type": "module"
+}

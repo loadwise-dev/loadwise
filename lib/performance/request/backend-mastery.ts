@@ -17,6 +17,20 @@ import { importedFrom } from '../../security/bindings.js';
 import { calleeName, isFunctionWithBody } from '../analysis/call-syntax.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
 import { topLevelSelectStar } from './sql-select-star.js';
+import { checkPaymentIdempotency } from './payment-idempotency.js';
+import {
+  flushedLibrary,
+  hasVersionColumn,
+  isAnyType,
+  isEntityWrite,
+  isRedisReadModifyWrite,
+  writtenValueIndex,
+  readLibrary,
+  sameManager,
+  writesThroughTransaction,
+  writtenProperties,
+  type ReadModifyWriteLibrary,
+} from './read-modify-write-libraries.js';
 import type {
   CallExpression,
   Expression,
@@ -24,21 +38,13 @@ import type {
   Node,
   ObjectLiteralExpression,
   PropertyAccessExpression,
+  PropertyAssignment,
   VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
 import { isLoopStatement, type LoopStatement } from '../../shared/analysis/ast-helpers.js';
-
-/**
- * The call a query chain starts at, with the proxy methods (`session`, `lean`, ...) the chain went
- * through.
- */
-interface ChainBase {
-  call: CallExpression;
-  proxiedNames: string[];
-}
 
 let cachedRefChecksTs: typeof ts | undefined;
 let cachedRefChecks: ReturnType<typeof createReferenceChecks> | undefined;
@@ -69,17 +75,11 @@ const HTTP_CLIENT_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'r
 const AXIOS_TYPES = ['AxiosInstance', 'AxiosStatic'];
 const JSX_FILE_RE = /\.[jt]sx$/i;
 
-const READ_MODEL_PACKAGES = ['mongoose', 'sequelize'];
-const READ_ONE_METHODS = new Set(['findById', 'findOne', 'findByPk']);
-const WRITE_METHODS = new Set(['updateOne', 'update', 'findByIdAndUpdate', 'findOneAndUpdate']);
-const TRANSACTION_CALLBACK_METHODS = new Set(['transaction', 'withTransaction']);
-const TRANSACTION_OPTIONS = ['session', 'transaction', 'lock'];
+const TRANSACTION_CALLBACK_METHODS = new Set(['transaction', 'transactional', 'withTransaction']);
+const TRANSACTION_OPTIONS = ['session', 'transaction', 'lock', 'lockMode'];
 const QUERY_CHAIN_PROXIES = new Set(['session', 'lean', 'select', 'exec', 'populate']);
 const compoundArithmetic = () => new Set([ts.SyntaxKind.PlusEqualsToken, ts.SyntaxKind.MinusEqualsToken]);
 const arithmetic = () => new Set([ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken]);
-
-const STRIPE_PACKAGES = ['stripe'];
-const STRIPE_MONEY_RESOURCES = new Set(['paymentIntents', 'charges', 'refunds', 'transfers', 'payouts']);
 
 const ROUTER_PACKAGES = [
   'express',
@@ -222,24 +222,36 @@ function checkSequentialHttp(call: CallExpression, context: PerformanceRuleConte
 
 // ---- check-then-update-race ----
 
-function declarationOfIdentifier(identifier: Identifier, checker: CheckerAdapter): VariableDeclaration | undefined {
-  const declaration = checker.getSymbolAtLocation(identifier)?.valueDeclaration;
-  return declaration && ts.isVariableDeclaration(declaration) ? declaration : undefined;
+interface RecordDeclaration {
+  declaration: VariableDeclaration;
+  /** `const [row] = await query`: the variable is the first row of the result. */
+  destructuredFirst: boolean;
 }
 
-function chainBase(expression: Expression): ChainBase | undefined {
+function declarationOfIdentifier(identifier: Identifier, checker: CheckerAdapter): RecordDeclaration | undefined {
+  const declaration = checker.getSymbolAtLocation(identifier)?.valueDeclaration;
+  if (!declaration) return;
+  if (ts.isVariableDeclaration(declaration)) return { declaration, destructuredFirst: false };
+  if (!ts.isBindingElement(declaration) || declaration.dotDotDotToken || declaration.propertyName) return;
+  const pattern = declaration.parent;
+  if (!ts.isArrayBindingPattern(pattern) || pattern.elements[0] !== declaration) return;
+  return ts.isVariableDeclaration(pattern.parent)
+    ? { declaration: pattern.parent, destructuredFirst: true }
+    : undefined;
+}
+
+// The call a query chain starts at, past the proxy methods (`session`, `lean`, ...) it went through.
+function chainBase(expression: Expression): CallExpression | undefined {
   let current = ts.skipOuterExpressions(expression);
   if (ts.isAwaitExpression(current)) current = ts.skipOuterExpressions(current.expression);
-  const proxiedNames: string[] = [];
   while (ts.isCallExpression(current)) {
     const callee = ts.skipOuterExpressions(current.expression);
     if (!ts.isPropertyAccessExpression(callee)) return;
     const inner = ts.skipOuterExpressions(callee.expression);
     if (!(ts.isCallExpression(inner) && QUERY_CHAIN_PROXIES.has(callee.name.text))) break;
-    proxiedNames.push(callee.name.text);
     current = inner;
   }
-  return ts.isCallExpression(current) ? { call: current, proxiedNames } : undefined;
+  return ts.isCallExpression(current) ? current : undefined;
 }
 
 function hasTransactionOption(argument: Expression, checker: CheckerAdapter): boolean {
@@ -250,31 +262,52 @@ function hasTransactionOption(argument: Expression, checker: CheckerAdapter): bo
   );
 }
 
-// `const account = await Account.findById(id)` on a Mongoose or Sequelize model, read outside any
-// session or lock.
+// `const account = await Account.findById(id)`, `const row = await knex('accounts').first()` and
+// the like: one record read outside any session, transaction or lock, from an entity without an
+// optimistic version column.
+function unlockedReadLibrary(identifier: Identifier, checker: CheckerAdapter): ReadModifyWriteLibrary | undefined {
+  const record = declarationOfIdentifier(identifier, checker);
+  const initializer = record?.declaration.initializer;
+  const read = initializer && chainBase(initializer);
+  if (!read || read.arguments.some((argument) => hasTransactionOption(argument, checker))) return;
+  const library = readLibrary(initializer, read, record.destructuredFirst, checker);
+  return library && !hasVersionColumn(identifier, checker) ? library : undefined;
+}
+
 function isUnlockedModelRead(identifier: Identifier, checker: CheckerAdapter): boolean {
-  const initializer = declarationOfIdentifier(identifier, checker)?.initializer;
-  const chain = initializer && chainBase(initializer);
-  const callee = chain && propertyAccessCallee(chain.call);
-  if (!callee || !READ_ONE_METHODS.has(callee.name.text)) return false;
-  if (
-    chain.proxiedNames.includes('session') ||
-    chain.call.arguments.some((argument) => hasTransactionOption(argument, checker))
-  )
-    return false;
-  return declaredInPackage(callee, checker, READ_MODEL_PACKAGES);
+  return !!unlockedReadLibrary(identifier, checker);
+}
+
+// Kysely runs the callback through `db.transaction().execute(async (trx) => ...)`.
+function isTransactionCallbackCall(call: CallExpression): boolean {
+  const name = calleeName(call);
+  if (name !== undefined && TRANSACTION_CALLBACK_METHODS.has(name)) return true;
+  const callee = propertyAccessCallee(call);
+  const receiver = callee && ts.skipOuterExpressions(callee.expression);
+  return (
+    callee?.name.text === 'execute' &&
+    !!receiver &&
+    ts.isCallExpression(receiver) &&
+    calleeName(receiver) === 'transaction'
+  );
 }
 
 function isInsideTransactionCallback(node: Node): boolean {
   return !!ts.findAncestor(node, (ancestor) => {
     if (!ts.isCallExpression(ancestor)) return false;
-    const name = calleeName(ancestor);
     return (
-      name !== undefined &&
-      TRANSACTION_CALLBACK_METHODS.has(name) &&
+      isTransactionCallbackCall(ancestor) &&
       ancestor.arguments.some((argument) => ts.isFunctionLike(ts.skipOuterExpressions(argument)))
     );
   });
+}
+
+function isTransactionalWrite(call: CallExpression, checker: CheckerAdapter): boolean {
+  return (
+    call.arguments.some((argument) => hasTransactionOption(argument, checker)) ||
+    writesThroughTransaction(call) ||
+    isInsideTransactionCallback(call)
+  );
 }
 
 // `account!.balance` and `account.balance` both read the field of the variable `account`.
@@ -328,23 +361,65 @@ function incrementedField(node: Node, checker: CheckerAdapter): PropertyAccessEx
   return isAssignment && arithmeticOn(node.right, field, checker) ? field : undefined;
 }
 
-function modifiesNumericFieldBefore(save: CallExpression, receiver: Identifier, checker: CheckerAdapter): boolean {
-  const scope = ts.findAncestor(save, ts.isFunctionLike);
+// Whether a numeric field of a read record that `accepts` is changed in the function before `write`.
+function modifiesNumericFieldBefore(
+  write: CallExpression,
+  accepts: (receiver: Identifier) => boolean,
+  checker: CheckerAdapter,
+): boolean {
+  const scope = ts.findAncestor(write, ts.isFunctionLike);
   if (!scope) return false;
-  const receiverSymbol = checker.getSymbolAtLocation(receiver);
   return !!(function visit(node: Node): boolean | undefined {
-    if (node.pos >= save.pos) return;
+    if (node.pos >= write.pos) return;
     const field = incrementedField(node, checker);
     const fieldReceiver = field && receiverOf(field);
-    if (
-      field &&
-      fieldReceiver &&
-      checker.getSymbolAtLocation(fieldReceiver) === receiverSymbol &&
-      isNumberType(field, checker)
-    )
-      return true;
+    if (field && fieldReceiver && accepts(fieldReceiver) && isNumberType(field, checker)) return true;
     return ts.forEachChild(node, visit);
   })(scope);
+}
+
+function sameSymbol(identifier: Identifier, checker: CheckerAdapter): (receiver: Identifier) => boolean {
+  const symbol = checker.getSymbolAtLocation(identifier);
+  return (receiver) => checker.getSymbolAtLocation(receiver) === symbol;
+}
+
+// `em` in `const wallet = await em.findOne(Wallet, { id })`: the manager whose unit of work loaded
+// the record.
+function readManager(record: Identifier, checker: CheckerAdapter): Expression | undefined {
+  const initializer = declarationOfIdentifier(record, checker)?.declaration.initializer;
+  const read = initializer && chainBase(initializer);
+  return read && propertyAccessCallee(read)?.expression;
+}
+
+// The records a save-style call writes back: `account.save()` writes `account`,
+// `repository.save(account)` and `em.persistAndFlush(account)` write their arguments, and MikroORM's
+// `em.flush()` writes every record it loaded.
+function savedRecords(
+  callee: PropertyAccessExpression,
+  call: CallExpression,
+  checker: CheckerAdapter,
+): ((receiver: Identifier) => boolean) | undefined {
+  if (
+    callee.name.text === 'save' &&
+    ts.isIdentifier(callee.expression) &&
+    isUnlockedModelRead(callee.expression, checker)
+  )
+    return sameSymbol(callee.expression, checker);
+  if (isEntityWrite(callee, checker)) {
+    const records = call.arguments
+      .map((argument) => ts.skipOuterExpressions(argument))
+      .filter(
+        (argument): argument is Identifier => ts.isIdentifier(argument) && isUnlockedModelRead(argument, checker),
+      );
+    if (records.length === 0) return;
+    const matchers = records.map((record) => sameSymbol(record, checker));
+    return (receiver) => matchers.some((matches) => matches(receiver));
+  }
+  const flushed = flushedLibrary(callee, checker);
+  if (flushed)
+    return (receiver) =>
+      unlockedReadLibrary(receiver, checker) === flushed &&
+      sameManager(readManager(receiver, checker), callee.expression, checker);
 }
 
 function checkSavedAfterNumericEdit(
@@ -352,14 +427,27 @@ function checkSavedAfterNumericEdit(
   callee: PropertyAccessExpression,
   context: PerformanceRuleContext,
 ): boolean {
-  if (callee.name.text !== 'save' || !ts.isIdentifier(callee.expression)) return false;
-  if (!isUnlockedModelRead(callee.expression, context.checker)) return false;
-  if (
-    call.arguments.some((argument) => hasTransactionOption(argument, context.checker)) ||
-    isInsideTransactionCallback(call)
-  )
-    return false;
-  return modifiesNumericFieldBefore(call, callee.expression, context.checker);
+  const records = savedRecords(callee, call, context.checker);
+  if (!records || isTransactionalWrite(call, context.checker)) return false;
+  return modifiesNumericFieldBefore(call, records, context.checker);
+}
+
+// `{ balance: row.balance - amount }` writes back arithmetic on the same numeric field it read; a
+// value derived into another column (`{ previousBalance: row.balance - amount }`) loses nothing. An
+// untyped row (plain Knex) counts when the other operand is a number.
+function writesArithmeticOnRead(property: PropertyAssignment, checker: CheckerAdapter): boolean {
+  const value = ts.skipOuterExpressions(property.initializer);
+  if (!ts.isBinaryExpression(value) || !arithmetic().has(value.operatorToken.kind)) return false;
+  return [
+    [value.left, value.right],
+    [value.right, value.left],
+  ].some(([read, other]) => {
+    const field = fieldOfReadModel(read, checker);
+    const name = property.name;
+    const sameColumn = !!field && (ts.isIdentifier(name) || ts.isStringLiteral(name)) && name.text === field.name.text;
+    if (!field || !sameColumn) return false;
+    return isNumberType(field, checker) || (isAnyType(field, checker) && isNumberType(other, checker));
+  });
 }
 
 // `Account.updateOne({ _id }, { balance: account.balance - amount })`: the new value is computed
@@ -369,61 +457,32 @@ function checkWriteFromReadValue(
   callee: PropertyAccessExpression,
   context: PerformanceRuleContext,
 ): boolean {
-  if (!WRITE_METHODS.has(callee.name.text) || !declaredInPackage(callee, context.checker, READ_MODEL_PACKAGES))
-    return false;
-  if (
-    call.arguments.some((argument) => hasTransactionOption(argument, context.checker)) ||
-    isInsideTransactionCallback(call)
-  )
-    return false;
-  return call.arguments.some((argument) => {
-    const literal = ts.skipOuterExpressions(argument);
-    return (
-      ts.isObjectLiteralExpression(literal) &&
-      literal.properties.some((property) => {
-        if (!ts.isPropertyAssignment(property)) return false;
-        const value = ts.skipOuterExpressions(property.initializer);
-        if (!ts.isBinaryExpression(value) || !arithmetic().has(value.operatorToken.kind)) return false;
-        const field = fieldOfReadModel(value.left, context.checker) ?? fieldOfReadModel(value.right, context.checker);
-        return !!field && isNumberType(field, context.checker);
-      })
-    );
-  });
+  const valueIndex = writtenValueIndex(callee, context.checker);
+  const values = valueIndex === undefined ? undefined : call.arguments[valueIndex];
+  if (!values || isTransactionalWrite(call, context.checker)) return false;
+  return writtenProperties(values).some((property) => writesArithmeticOnRead(property, context.checker));
 }
+
+const RACE_MESSAGE =
+  'A numeric field is read from the database, changed in JavaScript, and written back outside a transaction, so two concurrent requests can both start from the same value and one update is lost. Use an atomic update (`$inc`, `increment`, `UPDATE ... SET col = col - $1 WHERE col >= $1`) or lock the row inside a transaction.';
+const REDIS_RACE_MESSAGE =
+  'A Redis value is read, changed in JavaScript, and written back, so two concurrent requests can both start from the same value and one update is lost. Use `INCRBY`, `INCRBYFLOAT` or `HINCRBY`, or guard the read with `WATCH` and write inside `MULTI`.';
 
 function checkCheckThenUpdateRace(call: CallExpression, context: PerformanceRuleContext): void {
   const callee = propertyAccessCallee(call);
   if (!callee) return;
-  if (!checkSavedAfterNumericEdit(call, callee, context) && !checkWriteFromReadValue(call, callee, context)) return;
+  let message: string;
+  if (checkSavedAfterNumericEdit(call, callee, context) || checkWriteFromReadValue(call, callee, context))
+    message = RACE_MESSAGE;
+  else if (isRedisReadModifyWrite(call, context.checker)) message = REDIS_RACE_MESSAGE;
+  else return;
   context.report(
     call,
     'check-then-update-race',
-    'A numeric field is read from the database, changed in JavaScript, and written back outside a transaction, so two concurrent requests can both start from the same value and one update is lost. Use an atomic update (`$inc`, `increment`, `UPDATE ... SET col = col - $1 WHERE col >= $1`) or lock the row inside a transaction.',
+    message,
     enclosingRequestHandler(call)
       ? undefined
       : 'Not inside a request handler, so concurrent writers may not exist; confirm before changing.',
-  );
-}
-
-// ---- payment-missing-idempotency-key ----
-
-function hasIdempotencyKey(optionsArgument: Expression, checker: CheckerAdapter): boolean {
-  const options = ts.skipOuterExpressions(optionsArgument);
-  // Anything but a literal (a variable) may already carry the key.
-  return !ts.isObjectLiteralExpression(options) || isEffectivelySet(options, 'idempotencyKey', checker) !== false;
-}
-
-function checkPaymentIdempotency(call: CallExpression, context: PerformanceRuleContext): void {
-  const callee = propertyAccessCallee(call);
-  if (!callee || callee.name.text !== 'create') return;
-  const resource = ts.skipOuterExpressions(callee.expression);
-  if (!ts.isPropertyAccessExpression(resource) || !STRIPE_MONEY_RESOURCES.has(resource.name.text)) return;
-  if (!declaredInPackage(callee, context.checker, STRIPE_PACKAGES)) return;
-  if (call.arguments[1] && hasIdempotencyKey(call.arguments[1], context.checker)) return;
-  context.report(
-    call,
-    'payment-missing-idempotency-key',
-    `\`${resource.name.text}.create()\` moves money without an \`idempotencyKey\` option, so a retried request after a timeout can charge, refund or pay out twice. Pass \`{ idempotencyKey }\` derived from a stable order or attempt id.`,
   );
 }
 

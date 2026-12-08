@@ -1,0 +1,11 @@
+{
+  "name": "detection-rel-payments",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@adyen/api-library": "^28.0.0",
+    "@paypal/checkout-server-sdk": "^1.0.3",
+    "@paypal/paypal-server-sdk": "^1.0.0",
+    "stripe": "^17.0.0"
+  }
+}

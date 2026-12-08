@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import test from 'node:test';
+import ts from 'typescript';
+import { createAnalyzer } from '../../lib/security/analyze.js';
+import { checks } from '../../lib/security/exposure/index.js';
+import { tempProject } from '../shared/temp-project.js';
+
+type CleanupContext = Parameters<typeof tempProject>[0];
+
+const analyzeFile = createAnalyzer([{ checks }]);
+const ruleId = 'client-env-secret-exposed';
+const nuxt = JSON.stringify({ dependencies: { nuxt: '^4.0.0' } });
+const angular = JSON.stringify({ dependencies: { '@angular/core': '^20.0.0' } });
+const ngxEnv = JSON.stringify({
+  dependencies: { '@angular/core': '^20.0.0' },
+  devDependencies: { '@ngx-env/builder': '^20.0.0' },
+});
+const processDeclaration = 'declare const process: { env: Record<string, string | undefined> };\n';
+
+// The rule reads the owning package.json from disk, so each case is a small real project.
+function exposedKeys(context: CleanupContext, manifest: string, fileName: string, source: string): string[] {
+  const root = tempProject(context, { 'package.json': manifest, [fileName]: source });
+  const sourcePath = path.join(root, fileName);
+  const program = ts.createProgram([sourcePath], { module: ts.ModuleKind.ESNext, types: [], noEmit: true });
+  const sourceFile = program.getSourceFile(sourcePath);
+  assert.ok(sourceFile);
+  return analyzeFile(program, sourceFile)
+    .filter((finding) => finding.ruleId === ruleId)
+    .map(({ message }) => /^`([^`]+)`/.exec(message)?.[1] ?? message);
+}
+
+test('client-env-secret-exposed: secret keys in Nuxt public runtime config', (context) => {
+  const config = (body: string) => `export default defineNuxtConfig({\n  runtimeConfig: ${body},\n});`;
+  const scan = (body: string) => exposedKeys(context, nuxt, 'nuxt.config.ts', config(body));
+  assert.deepEqual(scan("{ public: { stripeSecretKey: '', apiBase: '/api' } }"), ['stripeSecretKey']);
+  assert.deepEqual(scan('{ public: { auth: { clientSecret: process.env.AUTH_SECRET } } }'), ['clientSecret']);
+  // Private runtime config stays on the server; publishable keys and sections are not secrets.
+  assert.deepEqual(scan("{ stripeSecretKey: '', public: { stripePublishableKey: '' } }"), []);
+  assert.deepEqual(scan('{ public: { password: { minLength: 8 } } }'), []);
+  const override =
+    "export default defineNuxtConfig({ $production: { runtimeConfig: { public: { dbPassword: '' } } } });";
+  assert.deepEqual(exposedKeys(context, nuxt, 'nuxt.config.ts', override), ['dbPassword']);
+  const withoutNuxt = JSON.stringify({ dependencies: { vue: '^3.5.0' } });
+  assert.deepEqual(exposedKeys(context, withoutNuxt, 'nuxt.config.ts', config("{ public: { apiSecret: '' } }")), []);
+});
+
+test('client-env-secret-exposed: secret keys in Nuxt app.config', (context) => {
+  const scan = (body: string) =>
+    exposedKeys(context, nuxt, 'app.config.ts', `export default defineAppConfig(${body});`);
+  assert.deepEqual(scan("{ mailer: { apiSecret: 'sk_live' }, title: 'Shop' }"), ['apiSecret']);
+  assert.deepEqual(scan("{ apiSecret: '', theme: { primary: 'green' } }"), []);
+  // Angular's app.config.ts exports providers, not a Nuxt app config.
+  const angularConfig = "export const appConfig = { providers: [], adminPassword: 'x' };";
+  assert.deepEqual(exposedKeys(context, angular, 'src/app/app.config.ts', angularConfig), []);
+});
+
+test('client-env-secret-exposed: secret keys in Angular environment files', (context) => {
+  const scan = (fileName: string, body: string) =>
+    exposedKeys(context, angular, fileName, `export const environment = ${body};`);
+  const body = "{ production: true, firebase: { apiKey: 'AIza' }, stripeSecretKey: 'sk_live_x' }";
+  assert.deepEqual(scan('src/environments/environment.ts', body), ['stripeSecretKey']);
+  assert.deepEqual(scan('src/environments/environment.prod.ts', "{ auth0: { clientSecret: 'x' } } as const"), [
+    'clientSecret',
+  ]);
+  assert.deepEqual(scan('src/environments/environment.ts', "{ apiSecret: '', production: false }"), []);
+  assert.deepEqual(scan('src/app/environment.ts', "{ apiSecret: 'x' }"), []);
+  const local = "const environment = { apiSecret: 'x' };\nexport default {};";
+  assert.deepEqual(exposedKeys(context, angular, 'src/environments/environment.ts', local), []);
+});
+
+test('client-env-secret-exposed: @ngx-env/builder NG_APP_ variables', (context) => {
+  const read = `${processDeclaration}export const secret = process.env.NG_APP_STRIPE_SECRET_KEY;\nexport const key = import.meta.env.NG_APP_DB_PASSWORD;`;
+  assert.deepEqual(exposedKeys(context, ngxEnv, 'src/main.ts', read), [
+    'NG_APP_STRIPE_SECRET_KEY',
+    'NG_APP_DB_PASSWORD',
+  ]);
+  assert.deepEqual(exposedKeys(context, angular, 'src/main.ts', read), []);
+  const publicName = `${processDeclaration}export const key = process.env.NG_APP_STRIPE_PUBLISHABLE_KEY;`;
+  assert.deepEqual(exposedKeys(context, ngxEnv, 'src/main.ts', publicName), []);
+});
+
+test('client-env-secret-exposed: a custom ngxEnv prefix that excludes NG_APP_ keeps those reads quiet', (context) => {
+  const read = `${processDeclaration}export const secret = process.env.NG_APP_STRIPE_SECRET_KEY;`;
+  const workspace = (prefix: string) =>
+    JSON.stringify({ projects: { shop: { architect: { build: { options: { ngxEnv: { prefix } } } } } } });
+  const scan = (prefix: string) => {
+    const root = tempProject(context, {
+      'package.json': ngxEnv,
+      'angular.json': workspace(prefix),
+      'src/main.ts': read,
+    });
+    const sourcePath = path.join(root, 'src/main.ts');
+    const program = ts.createProgram([sourcePath], { module: ts.ModuleKind.ESNext, types: [], noEmit: true });
+    const sourceFile = program.getSourceFile(sourcePath);
+    assert.ok(sourceFile);
+    return analyzeFile(program, sourceFile).filter((finding) => finding.ruleId === ruleId).length;
+  };
+  assert.equal(scan('NGX_'), 0);
+  assert.equal(scan('(NG|ORG)_'), 1);
+  assert.equal(scan('(unclosed'), 0);
+});
