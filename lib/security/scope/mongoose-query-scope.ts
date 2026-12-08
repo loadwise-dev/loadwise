@@ -67,13 +67,29 @@ function asyncReturn(statement: Node): boolean {
   );
 }
 
+function asyncIterationQuery(node: Node): Expression | undefined {
+  if (ts.isForOfStatement(node) && node.awaitModifier) return node.expression;
+}
+
+function afterQueryExec(name: string, owner: Expression, checker: CheckerAdapter): boolean {
+  const call = unwrapExpression(owner);
+  return (
+    ['then', 'catch', 'finally'].includes(name) &&
+    ts.isCallExpression(call) &&
+    methodName(call) === 'exec' &&
+    declaredQueryMethod(call, checker)
+  );
+}
+
 function storedQueryUse(statement: Statement, declaration: VariableDeclaration, checker: CheckerAdapter) {
+  const iteration = asyncIterationQuery(statement);
   const expression =
-    ts.isVariableStatement(statement) && statement.declarationList.declarations.length === 1
+    iteration ??
+    (ts.isVariableStatement(statement) && statement.declarationList.declarations.length === 1
       ? statement.declarationList.declarations[0].initializer
       : ts.isExpressionStatement(statement) || ts.isReturnStatement(statement)
         ? statement.expression
-        : undefined;
+        : undefined);
   if (!expression) return;
   const value = plain(expression);
   const awaited = ts.isAwaitExpression(value);
@@ -82,11 +98,13 @@ function storedQueryUse(statement: Statement, declaration: VariableDeclaration, 
   while (ts.isCallExpression(receiver)) {
     const called = methodName(receiver);
     const owner = receiverOf(receiver);
-    if (!called || !owner || ts.isOptionalChain(receiver) || !declaredQueryMethod(receiver, checker)) return;
+    if (!called || !owner || ts.isOptionalChain(receiver)) return;
+    if (!declaredQueryMethod(receiver, checker) && !afterQueryExec(called, owner, checker)) return;
     steps.unshift({ name: called, call: receiver });
     receiver = plain(owner);
   }
-  if (ts.isIdentifier(receiver) && resolvedDeclaration(receiver, checker) === declaration) return { steps, awaited };
+  if (ts.isIdentifier(receiver) && resolvedDeclaration(receiver, checker) === declaration)
+    return { steps, awaited: awaited || !!iteration };
 }
 
 interface StoredQueryTrace {
@@ -138,7 +156,7 @@ function inspectStoredQuery(
       continue;
     }
     const use = storedQueryUse(next, declaration, checker);
-    if (!use) return { steps: changes, opaque: true };
+    if (!use || use.steps.some((step) => step.name === 'clone')) return { steps: changes, opaque: true };
     changes.push(...use.steps);
     if (use.awaited || executesQuery(use.steps, checker)) return { steps: changes, opaque: false, execution: next };
     if (ts.isReturnStatement(next)) {
@@ -331,12 +349,13 @@ function cloneFilterChange(
   const replacement = steps[index]?.call;
   const filter = replacement ? replacement.arguments[0] : sourceFilter;
   const change = lastScopeChange(steps.slice(index + 1), filter, scope, checker);
+  if (stored.opaque)
+    return { site: change?.step.call.expression ?? replacement?.expression ?? call.expression, opaque: true };
   if (change?.state === 'trusted') return;
   if (change) return { site: change.step.call.expression, opaque: change.state === 'opaque' || escaped };
   if (replacement && !scopedFilter(filter, scope, checker, mongoSyntax(scope.field))) {
     return { site: replacement.expression, opaque: escaped };
   }
-  if (stored.opaque && !replacement) return { site: call.expression, opaque: true };
 }
 
 function cloneExecutes(
@@ -349,6 +368,7 @@ function cloneExecutes(
   return (
     !!stored.execution ||
     ts.isAwaitExpression(parent) ||
+    asyncIterationQuery(parent) === end ||
     (ts.isReturnStatement(parent) && asyncReturn(parent)) ||
     executesQuery(steps, checker)
   );

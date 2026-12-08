@@ -12,7 +12,7 @@ test('Mongoose models must pin the configured path unless query middleware prove
         add(paths: object): this;
         plugin(callback: () => void): this;
       }
-      export interface Query<R> {
+      export interface Query<R> extends AsyncIterable<R> {
         where(filter: object): Query<R>;
         where(path: string, value?: unknown): Query<R>;
         equals(value: unknown): Query<R>;
@@ -300,6 +300,24 @@ async function repeatScopedRead() {
   if (Math.random() > 0.5) opaque.setQuery({});
   await opaque;
   return returning;
+}
+async function streamClone() {
+  const source = Invoice.find({ organizationId: requireOrg() });
+  await source.exec().then(() => undefined);
+  for await (const item of source.clone().setQuery({})) { // report
+    void item;
+  }
+  const scoped = source.clone();
+  scoped.setQuery({ organizationId: requireOrg() }); // contextual
+  if (Math.random() > 0.5) scoped.setQuery({});
+  await scoped;
+}
+async function runFirstClone() {
+  const source = Invoice.find({ organizationId: requireOrg() }); // contextual
+  await source.clone();
+  const secondClone = source.clone();
+  secondClone.setQuery({});
+  await secondClone;
 }
 Invoice.find({}).setQuery({ organizationId: requireOrg() }).where({ organizationId: 'other' }); // report
 Invoice.find({ _id: '1' }); // report
