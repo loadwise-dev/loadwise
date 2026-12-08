@@ -587,6 +587,11 @@ export async function lockAddedAfterRead(id: string, amount: number) {
   const wallet = await wallets.findOne(options);
   options.lock = { mode: 'pessimistic_write' };
   await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function viaOptimisticLet(id: string, amount: number) {
+  let options = { where: { id }, lock: { mode: 'optimistic', version: 1 } };
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
 }`;
-  assert.deepEqual(raceLines(source, typeormFiles), [23, 29]);
+  assert.deepEqual(raceLines(source, typeormFiles), [23, 29, 34]);
 });

@@ -78,7 +78,10 @@ function hasTransactionOption(argument: Expression, checker: CheckerAdapter): bo
   const value = ts.skipOuterExpressions(argument);
   if (ts.isObjectLiteralExpression(value)) return literalHasTransactionOption(value, checker);
   if (!ts.isIdentifier(value)) return false;
-  const literal = initializerOf(value, checker);
+  const declaration = checker.getSymbolAtLocation(value)?.valueDeclaration;
+  const directInitializer = declaration && ts.isVariableDeclaration(declaration) && declaration.initializer;
+  const literal =
+    initializerOf(value, checker) ?? (directInitializer ? ts.skipOuterExpressions(directInitializer) : undefined);
   if (literal && ts.isObjectLiteralExpression(literal)) {
     return literalHasTransactionOption(literal, checker) || hasEarlierTransactionAssignment(value, checker);
   }

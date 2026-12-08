@@ -25,7 +25,7 @@ A written value may be computed into a `const` first (`const balance = row.balan
 
 Not flagged:
 
-- a read that locks the row or runs on a transaction: a TypeORM `lock` option or `.setLock()`, `.forUpdate()`/`.forShare()` (Knex, Objection, Kysely), Drizzle `.for('update')`, a MikroORM `lockMode` option, a `session` or `transaction` option (written inline or held in a variable: a `const` literal is read, and an options variable that may change or whose type has such an option counts), Mongoose `.session()`, or Knex `.transacting(trx)`;
+- a read that locks the row or runs on a transaction: a TypeORM `lock` option or `.setLock()`, `.forUpdate()`/`.forShare()` (Knex, Objection, Kysely), Drizzle `.for('update')`, a MikroORM `lockMode` option, a `session` or `transaction` option, Mongoose `.session()`, or Knex `.transacting(trx)`;
 - a write inside a transaction callback (`transaction`, `transactional`, `withTransaction`, Kysely `transaction().execute`);
 - a MikroORM entity with an optimistic version column (`@Version` or `@Property({ version: true })`), on the entity or a class it extends;
 - a Redis write in a function that calls `WATCH`, a value from a `let` reassigned after the GET, a write to a different key, and a key built with a call (`nextKey()`), which may differ between the read and the write;
@@ -33,7 +33,9 @@ Not flagged:
 
 Findings outside a request handler are contextual, because concurrent writers may not exist there.
 
-The read and the write are each checked on their own: a read in one transaction or session and a write in another are not matched against each other.
+For options passed through a variable, the rule checks the object literal, direct assignments in the same block before the call, or the declared option types when the literal is unavailable.
+
+The rule checks the read and the write separately. It does not compare their transaction or session objects.
 
 Libraries left out: node-postgres, postgres.js and mysql2 take SQL text, so the read and the write would have to be matched by parsing both statements; better-sqlite3 is synchronous, so a read and a write in one process cannot interleave; Prisma has its own rule, `prisma-read-modify-write`.
 
