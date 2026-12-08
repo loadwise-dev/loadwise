@@ -52,7 +52,7 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
   assert.match(findings[8].message, /when no match exists/);
 });
 
-test('TypeORM undecorated and select: false properties stay quiet for client-side filter and top-k', () => {
+test('TypeORM undecorated, select: false and transformed properties stay quiet for client-side filter and top-k', () => {
   assertRowFindings(`import { Column, Entity, PrimaryGeneratedColumn, Repository } from 'typeorm';
     @Entity()
     class User {
@@ -61,6 +61,7 @@ test('TypeORM undecorated and select: false properties stay quiet for client-sid
       @Column() score!: number;
       @Column({ select: false }) secretRank!: number;
       @Column({ select: false }) secretTag!: string;
+      @Column({ transformer: { to: (n: number) => -n, from: (n: number) => -n } }) transformedScore!: number;
       displayStatus = 'PAID';
       computedScore = 10;
     }
@@ -72,7 +73,8 @@ test('TypeORM undecorated and select: false properties stay quiet for client-sid
       const d = (await users.find()).sort((x, y) => x.computedScore - y.computedScore)[0];
       const e = (await users.find()).filter((u) => u.secretTag === 'vip');
       const f = (await users.find()).sort((x, y) => x.secretRank - y.secretRank)[0];
-      return { a, b, c, d, e, f };
+      const g = (await users.find()).sort((x, y) => x.transformedScore - y.transformedScore)[0];
+      return { a, b, c, d, e, f, g };
     }`);
 });
 

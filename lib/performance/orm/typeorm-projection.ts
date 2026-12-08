@@ -177,19 +177,22 @@ function collectSelectedColumn(info: ColumnInfo, columns: Set<string>, memberNam
 }
 
 function isColumnSelected(call: CallExpression): boolean {
+  let selected = true;
   for (const argument of call.arguments) {
     if (!ts.isObjectLiteralExpression(argument)) continue;
     for (const property of argument.properties) {
-      if (
-        ts.isPropertyAssignment(property) &&
-        (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
-        property.name.text === 'select'
-      ) {
-        return property.initializer.kind === ts.SyntaxKind.TrueKeyword;
+      if (ts.isShorthandPropertyAssignment(property)) {
+        if (property.name.text === 'transformer' || property.name.text === 'select') return false;
+        continue;
       }
+      if (!ts.isPropertyAssignment(property) || !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)))
+        continue;
+      const key = property.name.text;
+      if (key === 'transformer') return false;
+      if (key === 'select') selected = property.initializer.kind === ts.SyntaxKind.TrueKeyword;
     }
   }
-  return true;
+  return selected;
 }
 
 function hasAnyColumnDecorator(entity: ClassDeclaration, checker: CheckerAdapter): boolean {
