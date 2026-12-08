@@ -23,7 +23,7 @@ import { declaredInPackage } from '../schema/ts-helpers.js';
 import { importedFrom } from '../../security/bindings.js';
 import { calleeName, isFunctionWithBody } from '../analysis/call-syntax.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
-import { topLevelSelectStar } from './sql-select-star.js';
+import { topLevelInsertValues, topLevelSelectStar } from './sql-select-star.js';
 import { checkPaymentIdempotency } from './payment-idempotency.js';
 import { checkRawHttpPaymentIdempotency } from './payment-raw-http.js';
 import {
@@ -125,8 +125,9 @@ const INSERT_METHODS = new Set([
   'updateOrCreate',
 ]);
 const INSERT_SQL_RE = /^\s*insert\b/i;
-const IDEMPOTENT_INSERT_SQL_RE = /\bon\s+conflict\s*\(\s*"?event_?id"?\s*\)\s+do\s+nothing\b/i;
+const IDEMPOTENT_INSERT_SQL_RE = /\bon\s+conflict\s*\(\s*"?(event_?id)"?\s*\)\s+do\s+nothing\b/i;
 const eventIdFields = new Set(['eventId', 'event_id']);
+const generatedSqlId = /^(?:pg_catalog\.)?(?:gen_random_uuid|uuid_generate_v4|uuidv4)\s*\(\s*\)$/i;
 const drizzlePackages = ['drizzle-orm'];
 
 function propertyAccessCallee(call: CallExpression): PropertyAccessExpression | undefined {
@@ -589,7 +590,14 @@ function isInsertWithoutConflictHandling(
     );
   if (!SQL_QUERY_METHODS.has(callee.name.text)) return false;
   const sql = staticSqlText(call.arguments[0]);
-  return !!sql && INSERT_SQL_RE.test(sql) && !IDEMPOTENT_INSERT_SQL_RE.test(sql);
+  if (!sql || !INSERT_SQL_RE.test(sql)) return false;
+  const conflictMatch = IDEMPOTENT_INSERT_SQL_RE.exec(sql);
+  if (!conflictMatch) return true;
+  if (callee.name.text !== 'rawQuery') return false;
+  const conflictTarget = conflictMatch[1].toLowerCase();
+  const insert = topLevelInsertValues(sql);
+  const eventId = insert?.columns.indexOf(conflictTarget) ?? -1;
+  return eventId >= 0 && generatedSqlId.test(insert?.values[eventId] ?? '');
 }
 
 // `const claimed = await db.insert(t).values(..).onConflictDoNothing({target: t.eventId}).returning(..)`

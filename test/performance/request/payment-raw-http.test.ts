@@ -270,3 +270,86 @@ export async function reassigned(next: AxiosStatic) {
 }`;
   assert.deepEqual(paymentLines(source), [7]);
 });
+
+test('Axios accepts const require roots while rejecting mutable require bindings', () => {
+  const source = `import type { AxiosStatic } from 'axios';
+const refund = 'https://api.stripe.com/v1/refunds';
+const axiosClient = require('axios');
+const alias = axiosClient;
+export async function sharedRequire() {
+  alias.interceptors.request.use((config) => { config.headers.delete('idempotency-key'); return config; });
+  return axiosClient.post(refund, {}, { headers: { 'Idempotency-Key': 'order-1' } });
+}
+export async function reassignedRequire(next: AxiosStatic) {
+  let client: AxiosStatic = require('axios');
+  const previous = client;
+  client = next;
+  previous.interceptors.request.use((config) => { config.headers.delete('idempotency-key'); return config; });
+  return client.post(refund, {}, { headers: { 'Idempotency-Key': 'order-2' } });
+}`;
+  assert.deepEqual(paymentLines(source), [7]);
+});
+
+test('reports omitted Axios aliases and an interceptor removing the inherited key', () => {
+  const source = `import axios from 'axios';
+const endpoint = 'https://api.stripe.com/v1/refunds';
+const missing = undefined;
+const intermediate = missing;
+const key = intermediate;
+export async function aliasedOmission() {
+  return axios.post(endpoint, {}, { headers: { 'Idempotency-Key': key } }); // finding
+}
+export async function removedDefault() {
+  axios.interceptors.request.use((config) => { config.headers.delete('Idempotency-Key'); return config; });
+  axios.defaults.headers.post['Idempotency-Key'] = 'order-1';
+  return axios.post(endpoint, {}); // finding
+}
+export async function presentDefault() {
+  axios.interceptors.request.use((config) => { config.headers.delete('Accept'); return config; });
+  axios.defaults.headers.post['Idempotency-Key'] = 'order-2';
+  return axios.post(endpoint, {});
+}`;
+  const expected = source.split('\n').flatMap((line, index) => (line.endsWith('// finding') ? [index + 1] : []));
+  assert.deepEqual(paymentLines(source), expected);
+});
+
+test('reports retry-local UUID aliases and namespace generators but preserves a snapshot', () => {
+  const source = `import retry from 'p-retry';
+import * as nodeCrypto from 'node:crypto';
+const endpoint = 'https://api.stripe.com/v1/refunds';
+const saved = nodeCrypto.randomUUID();
+export async function retryWork() {
+  await retry(async () => {
+    const generated = crypto.randomUUID();
+    const key = generated;
+    return fetch(endpoint, { method: 'POST', headers: { 'Idempotency-Key': key } }); // finding
+  });
+  await retry(() => fetch(endpoint, { method: 'POST', headers: { 'Idempotency-Key': nodeCrypto.randomUUID() } })); // finding
+  await retry(() => fetch(endpoint, { method: 'POST', headers: { 'Idempotency-Key': saved } }));
+}`;
+  const expected = source.split('\n').flatMap((line, index) => (line.endsWith('// finding') ? [index + 1] : []));
+  assert.deepEqual(paymentLines(source), expected);
+});
+
+test('recognizes a case-variant Stripe authority and preserves path case', () => {
+  const source = `export async function charge() {
+  await fetch('https://API.STRIPE.COM/v1/charges', { method: 'POST' });
+  await fetch('https://API.STRIPE.COM/v1/Charges', { method: 'POST' });
+  await fetch('https://API.STRIPE.COM.example.test/v1/charges', { method: 'POST' });
+}`;
+  assert.deepEqual(paymentLines(source), [2]);
+});
+
+test('inspects Axios common and post header buckets while keeping empty buckets reportable', () => {
+  const source = `import axios from 'axios';
+const endpoint = 'https://api.stripe.com/v1/charges';
+export async function buckets() {
+  await axios.post(endpoint, {}, { headers: { post: { 'Idempotency-Key': 'order-1' } } });
+  await axios.post(endpoint, {}, { headers: { common: { 'Idempotency-Key': 'order-2' } } });
+  await axios.post(endpoint, {}, { headers: { post: {}, common: { Accept: 'application/json' } } }); // finding
+  await axios.post(endpoint, {}, { headers: { post: { 'Idempotency-Key': undefined } } }); // finding
+  await fetch(endpoint, { method: 'POST', headers: { post: { 'Idempotency-Key': 'order-3' } } as any }); // finding
+}`;
+  const expected = source.split('\n').flatMap((line, index) => (line.endsWith('// finding') ? [index + 1] : []));
+  assert.deepEqual(paymentLines(source), expected);
+});

@@ -2,7 +2,7 @@ import { ts } from '../engine/compiler.js';
 import { constInitializer, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../../security/bindings.js';
 import { stringValue } from '../schema/ts-helpers.js';
-import type { CallExpression, Expression, Node, Statement } from 'typescript';
+import type { CallExpression, Expression, Identifier, Node, Statement } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 const idempotencyKeyHeader = 'idempotency-key';
@@ -51,7 +51,10 @@ function requestStatement(call: CallExpression): Statement | undefined {
     return list.parent;
 }
 
-function precedingExpression(call: CallExpression): Expression | undefined {
+function precedingExpression(
+  call: CallExpression,
+  canSkip?: (expression: Expression) => boolean,
+): Expression | undefined {
   const statement = requestStatement(call);
   if (!statement) return;
   const owner = statement.parent;
@@ -59,7 +62,9 @@ function precedingExpression(call: CallExpression): Expression | undefined {
   for (let index = owner.statements.indexOf(statement) - 1; index >= 0; index--) {
     const previous = owner.statements[index];
     if (isInertStatement(previous)) continue;
-    return ts.isExpressionStatement(previous) ? ts.skipOuterExpressions(previous.expression) : undefined;
+    if (!ts.isExpressionStatement(previous)) return;
+    const expression = ts.skipOuterExpressions(previous.expression);
+    if (!canSkip?.(expression)) return expression;
   }
 }
 
@@ -74,13 +79,32 @@ function sameIdentifier(left: Node, right: Node, checker: CheckerAdapter): boole
   return symbol !== undefined && symbol === checker.getSymbolAtLocation(right);
 }
 
+function isMutableBinding(identifier: Identifier, checker: CheckerAdapter): boolean {
+  const declaration = checker.getSymbolAtLocation(identifier)?.declarations?.[0];
+  if (!declaration) return false;
+  if (ts.isVariableDeclaration(declaration)) {
+    return !ts.isVariableDeclarationList(declaration.parent) || !(declaration.parent.flags & ts.NodeFlags.Const);
+  }
+  if (ts.isBindingElement(declaration)) {
+    const variable = declaration.parent.parent;
+    return (
+      !ts.isVariableDeclaration(variable) ||
+      !ts.isVariableDeclarationList(variable.parent) ||
+      !(variable.parent.flags & ts.NodeFlags.Const)
+    );
+  }
+  return false;
+}
+
 function axiosImportRoot(receiver: Expression, checker: CheckerAdapter): Expression | undefined {
   const visited = new Set<Expression>();
   let current: Expression | undefined = receiver;
   while (current && ts.isIdentifier(current) && !visited.has(current)) {
     visited.add(current);
     const binding = importedFrom(current, checker);
-    if (binding?.module === 'axios' && (binding.exported === 'default' || binding.exported === '*')) return current;
+    if (binding?.module === 'axios' && (binding.exported === 'default' || binding.exported === '*')) {
+      return isMutableBinding(current, checker) ? undefined : current;
+    }
     current = constInitializer(current, checker);
   }
 }
@@ -120,7 +144,7 @@ function deletesKeyAndReturnsConfig(callback: Expression, checker: CheckerAdapte
 // A preceding registration in the same block is visible evidence even if other setup can still
 // change the header. Stop at effective statements and registrations that may have runtime options.
 function precedingAxiosInterceptorRemovesKey(call: CallExpression, checker: CheckerAdapter): boolean {
-  const registration = precedingExpression(call);
+  const registration = precedingExpression(call, (expression) => assignsAxiosPostDefaultKey(expression, call, checker));
   if (!registration || !ts.isCallExpression(registration) || registration.questionDotToken) return false;
   if (registration.arguments.length === 0 || registration.arguments.length > 2) return false;
   if (registration.arguments.some(ts.isSpreadElement)) return false;
@@ -136,10 +160,8 @@ function precedingAxiosInterceptorRemovesKey(call: CallExpression, checker: Chec
 
 // A POST header default is more specific than the common bucket. Require a literal value on the
 // same instance and leave broader headers, defaults replacement, and interceptor order unknown.
-function precedingAxiosPostDefaultProvidesKey(call: CallExpression, checker: CheckerAdapter): boolean {
-  const assignment = precedingExpression(call);
-  if (!assignment || !ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken)
-    return false;
+function assignsAxiosPostDefaultKey(assignment: Expression, call: CallExpression, checker: CheckerAdapter): boolean {
+  if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return false;
   const target = ts.skipOuterExpressions(assignment.left);
   if (!ts.isElementAccessExpression(target) || staticMemberName(target)?.toLowerCase() !== idempotencyKeyHeader)
     return false;
@@ -151,6 +173,11 @@ function precedingAxiosPostDefaultProvidesKey(call: CallExpression, checker: Che
     sameAxiosInstance(axios, requestReceiver(call), checker) &&
     Boolean(stringValue(assignment.right))
   );
+}
+
+function precedingAxiosPostDefaultProvidesKey(call: CallExpression, checker: CheckerAdapter): boolean {
+  const assignment = precedingExpression(call);
+  return !!assignment && assignsAxiosPostDefaultKey(assignment, call, checker);
 }
 
 export { idempotencyKeyHeader, precedingAxiosInterceptorRemovesKey, precedingAxiosPostDefaultProvidesKey };
