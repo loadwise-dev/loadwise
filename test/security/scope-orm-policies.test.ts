@@ -240,6 +240,16 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw('join catalog as c on c.id = note.id join "billing"."invoice" as i on i.note_id = note.id'); // contextual
   await db('note').joinRaw("join catalog on catalog.caption = 'join billing.invoice as i on true'");
   await db('note').joinRaw('join catalog on catalog.id = note.id /* join billing.invoice as i on true */');
+  await db('invoice').where({ id: 1 }).orWhere({ archived: true }); // report
+  await db('invoice').leftJoin('note', 'invoice.note_id', 'note.id'); // report
+  await db('note').leftJoin('invoice', 'invoice.note_id', 'note.id').joinRaw('join catalog on catalog.id = note.id'); // report
+  await db({ [dynamicTable]: 'invoice' }).where({ id: 1 }); // report
+  await db({ [dynamicTable]: 'invoice' }).where('organization_id', requireOrg());
+  await db({ 'i$': 'invoice' }).where({ id: 1 }); // report
+  await db('charge').where({ id: 1 }); // contextual
+  await db('note').joinRaw('JOIN ONLY billing.invoice AS i ON i.note_id = note.id'); // contextual
+  await db('note').joinRaw('STRAIGHT_JOIN invoice ON invoice.note_id = note.id'); // contextual
+  await db('note').joinRaw("join catalog on catalog.caption = $text$it's not join invoice$text$ join billing.invoice on billing.invoice.note_id = note.id"); // contextual
   const pending = db('invoice').where({ id: 1 });
   return pending;
 }
@@ -248,6 +258,7 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
     knexScopes: {
       invoice: { ...scope, field: 'organization_id' },
       'billing.invoice': { ...scope, field: 'billing_org' },
+      'billing.charge': { ...scope, field: 'billing_org' },
     },
   });
 });
