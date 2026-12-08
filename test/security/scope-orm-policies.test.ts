@@ -282,6 +282,10 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw('join ((billing.invoice as i inner join catalog as c on c.id = i.id) inner join record on record.id = i.id) on i.id = note.invoice_id'); // contextual
   await db('note').joinRaw('join (only billing.invoice as i inner join catalog as c on c.id = i.id) on i.id = note.invoice_id'); // contextual
   await db('note').joinRaw('join (generate_series(1, 2) as sequence inner join billing.invoice as i on i.id = sequence.value) on i.id = note.invoice_id'); // contextual
+  await db('note').joinRaw('cross apply (select id from billing.invoice) as i'); // contextual
+  await db('note').joinRaw('outer apply (select id from [billing].[invoice]) as i'); // contextual
+  await db('note').joinRaw('cross apply (select id from catalog) as c');
+  await db('note').joinRaw('join (catalog as c inner join records as r on c.labels = ARRAY[r.label, invoice]) on c.id = note.id');
   await db('note').joinRaw('join (select id from catalog) as c on c.id = note.id');
   await db('note').joinRaw("join catalog on catalog.caption = concat('join (select id from billing.invoice)', note.title)");
   await db('note').joinRaw('join catalog as "tail\\\\" on true join billing.invoice as i on i.note_id = note.id'); // contextual

@@ -397,7 +397,13 @@ function readRawRelations(
   if (table) tables.push(table);
 }
 
-function entersRawRelation(token: MysqlToken, depth: number, groups: Map<number, RelationGroup>): boolean {
+function entersRawRelation(
+  tokens: readonly MysqlToken[],
+  index: number,
+  depth: number,
+  groups: Map<number, RelationGroup>,
+): boolean {
+  const token = tokens[index];
   const group = groups.get(depth);
   if (depth !== 0 && !group) return false;
   if (token.type === 'punct') return token.value === ',' && group !== 'projection';
@@ -411,6 +417,10 @@ function entersRawRelation(token: MysqlToken, depth: number, groups: Map<number,
     /^(?:WHERE|GROUP|HAVING|WINDOW|ORDER|LIMIT|OFFSET|FETCH|UNION|INTERSECT|EXCEPT|FOR)$/.test(token.upper)
   )
     groups.set(depth, 'projection');
+  if (token.upper === 'APPLY') {
+    const modifier = tokens[index - 1];
+    return modifier?.type === 'word' && (modifier.upper === 'CROSS' || modifier.upper === 'OUTER');
+  }
   return token.upper === 'JOIN' || token.upper === 'STRAIGHT_JOIN';
 }
 
@@ -418,14 +428,20 @@ function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
   const tables: string[] = [];
   const groups = new Map<number, RelationGroup>();
   let depth = 0;
+  let brackets = 0;
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
+    if (token.type === 'punct' && token.value === '[') brackets++;
+    if (brackets) {
+      if (token.type === 'punct' && token.value === ']') brackets--;
+      continue;
+    }
     if (token.type === 'punct' && token.value === '(') depth++;
     if (token.type === 'punct' && token.value === ')') {
       groups.delete(depth);
       depth--;
     }
-    if (entersRawRelation(token, depth, groups)) readRawRelations(tokens, index + 1, depth, groups, tables);
+    if (entersRawRelation(tokens, index, depth, groups)) readRawRelations(tokens, index + 1, depth, groups, tables);
   }
   return tables;
 }
