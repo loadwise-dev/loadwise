@@ -26,7 +26,7 @@ function isOptimisticMode(mode: Expression | undefined, checker: CheckerAdapter)
 
 function mayBeNullish(type: TypeAdapter): boolean {
   if (type.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void)) return true;
-  return type.types?.some(mayBeNullish) ?? false;
+  return type.isUnion() && type.types?.some(mayBeNullish) === true;
 }
 
 function optimisticLock(option: Expression, checker: CheckerAdapter): boolean {
