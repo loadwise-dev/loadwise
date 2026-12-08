@@ -21,7 +21,7 @@ const tableReference = /^([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s+as\s+([a-z_$][\w$]*))?
 const sqlQuotedParts =
   /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:\\[\s\S]|""|[^"\\])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/g;
 const standardQuotedParts =
-  /--[^\r\n]*|#(?:>>?|-)|#(?=\s*(?:[+-]?[0-9]|\?|\(|[\p{L}_][\p{L}\p{N}_$.]*\s*(?:[<>=+\-*/&|^#]|\b(?:AND|OR|IS|IN|BETWEEN)\b)))|#[^\r\n]*|\/\*[\s\S]*?\*\/|\b[Ee]'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/gu;
+  /--[^\r\n]*|#(?:>>?|-)|#(?=(?:\s|\/\*(?:(?!\*\/)[\s\S])*\*\/)*(?:[+-]?[0-9]|\?|\(|[\p{L}_][\p{L}\p{N}_$.]*\s*(?:[<>=+\-*/&|^#]|\b(?:AND|OR|IS|IN|BETWEEN)\b)))|#[^\r\n]*|\/\*[\s\S]*?\*\/|\b[Ee]'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/gu;
 const identifier = /^[a-z_]\w*$/i;
 const tableSteps = new Set(['from', 'table', 'into', 'fromRaw']);
 const scopingSteps = new Set(['where', 'andWhere']);
@@ -277,6 +277,16 @@ function rawTokens(sql: string): MysqlToken[] {
   return tokenizeRange(code, 0, code.length);
 }
 
+function hasHashLeftOperand(sql: string, offset: number): boolean {
+  let prior = sql.slice(0, offset).trimEnd();
+  while (prior.endsWith('*/')) {
+    const commentStart = prior.lastIndexOf('/*', prior.length - 2);
+    if (commentStart === -1) return false;
+    prior = prior.slice(0, commentStart).trimEnd();
+  }
+  return /[\p{L}\p{N}_$)\]'"]$/u.test(prior);
+}
+
 function rawTokenizations(sql: string): MysqlToken[][] {
   const primary = rawTokens(sql);
   // Knex builders need not expose the client. Inspect ordinary PostgreSQL-style quotes as a possible interpretation.
@@ -286,7 +296,7 @@ function rawTokenizations(sql: string): MysqlToken[][] {
     (part: string, delimiter: string | undefined, offset: number) => {
       if (delimiter || /^e?'/i.test(part) || part.startsWith('--')) return ' ';
       if (part === '#>' || part === '#>>' || part === '#-') return '>';
-      if (part === '#' && /[\p{L}\p{N}_$)\]'"]$/u.test(sql.slice(0, offset).trimEnd())) return '^';
+      if (part === '#' && hasHashLeftOperand(sql, offset)) return '^';
       // Protect the quote boundary without classifying identifiers containing backslashes as policy names.
       if (part.startsWith('"')) return part.replaceAll('\\', '!');
       return part;
