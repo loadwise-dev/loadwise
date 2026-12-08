@@ -14,7 +14,10 @@ const ownerPrefix = 'loadwise-';
 const selfScanConfig = './scripts/self-scan/loadwise.config.json';
 
 function isLoadwiseCheckout(directory: string): boolean {
-  return directory === packageRoot && fs.existsSync(path.join(directory, selfScanConfig));
+  return (
+    fs.realpathSync.native(directory) === fs.realpathSync.native(packageRoot) &&
+    fs.existsSync(path.join(directory, selfScanConfig))
+  );
 }
 
 function workspaceCli(directory: string): string {

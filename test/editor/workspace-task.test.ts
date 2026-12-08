@@ -87,6 +87,13 @@ test('setup recognizes the checked-in contributor task with an editor-assigned o
   assert.equal(hasWorkspaceTask(packageRoot), true);
 });
 
+test('workspace setup recognizes the Loadwise checkout through a directory link', (context) => {
+  const temp = tempDirectory(context, 'loadwise-symlinked-checkout-');
+  const linked = path.join(temp, 'checkout');
+  fs.symlinkSync(packageRoot, linked, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal(hasWorkspaceTask(linked), true);
+});
+
 test('a generated task lets each editor folder allocate its own matcher owner', (context) => {
   const directory = tempDirectory(context, 'loadwise-task-owner-');
   const file = setupWorkspaceTask(directory);
@@ -105,6 +112,8 @@ test('setup repairs a moved generated CLI without rewriting the other task text'
   const directory = path.join(home, 'packages', 'example');
   const file = setupWorkspaceTask(directory);
   const getTask = () => JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0];
+  const originalText = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, originalText.replace('"problemMatcher": {', '"problemMatcher": {"owner":"loadwise-legacy",'));
   const original = getTask();
   const abandoned = temporarySibling(file);
   fs.linkSync(file, abandoned);
@@ -116,7 +125,7 @@ test('setup repairs a moved generated CLI without rewriting the other task text'
   assert.equal(setupWorkspaceTask(directory), file);
   const repaired = getTask();
   assert.equal(repaired.args[0], '../../node_modules/loadwise/dist/bin/loadwise.js');
-  assert.equal(repaired.problemMatcher.owner, original.problemMatcher.owner);
+  assert.equal(repaired.problemMatcher.owner, 'loadwise-legacy');
   assert.equal(fs.existsSync(abandoned), false);
   assert.equal(fs.readFileSync(unrelated, 'utf8'), 'unrelated staged data');
   assert.match(fs.readFileSync(file, 'utf8'), /\{"label":"Build"\}/);
@@ -206,6 +215,26 @@ test('a listener in the terminal workspace does not cover a different scan root'
   }
 });
 
+test('nested stale registrations share one acknowledgment wait', async (context) => {
+  const root = tempProject(context, { 'sub/.keep': '' });
+  const sub = path.join(root, 'sub');
+  const registrations = [root, sub].map((directory) => {
+    const signal = signalDirectory(directory);
+    fs.mkdirSync(signal, { mode: 0o700 });
+    const file = path.join(signal, 'watch-' + 'b'.repeat(32));
+    fs.writeFileSync(file, '');
+    return { file, signal };
+  });
+  const hint = editorSetupHint(sub, { NVIM: 'running' });
+  try {
+    assert.ok(registrations.every(({ file }) => !fs.existsSync(file)));
+  } finally {
+    await hint;
+    for (const { signal } of registrations) fs.rmdirSync(signal);
+  }
+  assert.match((await hint) ?? '', /--editor nvim/);
+});
+
 test('an interactive CLI check prints setup guidance before a workspace task is configured', (context) => {
   const directory = tempProject(context, {
     'photo.html': '<img src="photo.png">',
@@ -268,11 +297,12 @@ test('an existing task file remains present through the atomic replacement', (co
   const rename = fs.renameSync;
   const snapshots: boolean[] = [];
   context.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    if (to === file) snapshots.push(fs.existsSync(file));
     rename(from, to);
-    if (from === file || to === file) snapshots.push(fs.existsSync(file));
+    if (to === file) snapshots.push(fs.existsSync(file));
   });
   setupWorkspaceTask(directory);
-  assert.deepEqual(snapshots, [true]);
+  assert.deepEqual(snapshots, [true, true]);
 });
 
 test('a second setup succeeds after another invocation installs the same task', (context) => {
