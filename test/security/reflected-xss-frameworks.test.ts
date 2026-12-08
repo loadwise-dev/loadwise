@@ -265,6 +265,8 @@ test('a Web Response with repeated content types that include an unknown value i
   for (const headers of [
     "{ 'Content-Type': 'text/plain', 'content-type': responseType }",
     "[['Content-Type', 'text/plain'], ['content-type', responseType]]",
+    "{ ...{ 'Content-Type': 'text/plain' }, 'content-type': responseType }",
+    "[...[['Content-Type', 'text/plain']], ['content-type', responseType]]",
   ]) {
     const body = [
       "const responseType = String(url.searchParams.get('type'));",
@@ -274,6 +276,24 @@ test('a Web Response with repeated content types that include an unknown value i
     assert.equal(findings.length, 1, headers);
     assert.ok(findings[0].contextualReason, headers);
   }
+});
+
+test('a Web Response reads inline header spreads and preserves exact-key overrides', () => {
+  for (const headers of [
+    "{ ...{ ...{ 'Content-Type': 'text/html' } } }",
+    "[...[...[['Content-Type', 'text/html']]]]",
+  ]) {
+    const body = "return new Response(url.searchParams.get('q'), { headers: " + headers + ' });';
+    const found = findingsOf(ruleId, svelteKit(body));
+    assert.equal(found.length, 1, headers);
+    assert.ok(isDefault(found[0]), headers);
+  }
+  const overridden =
+    "return new Response(url.searchParams.get('q'), { headers: { ...{ 'Content-Type': 'text/html' }, 'Content-Type': 'text/plain' } });";
+  assert.deepEqual(findingsOf(ruleId, svelteKit(overridden)), []);
+  const opaque =
+    "const extra = Object.create(null); return new Response(`<p>${url.searchParams.get('q')}</p>`, { headers: { ...extra } });";
+  assert.deepEqual(findingsOf(ruleId, svelteKit(opaque)), []);
 });
 
 test('a quoted passthrough in immutable Nest options allows the return response', () => {

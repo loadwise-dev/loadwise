@@ -25,6 +25,7 @@ import type {
   MethodDeclaration,
   NewExpression,
   Node,
+  ObjectLiteralExpression,
   ReturnStatement,
 } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext, TaintParameterModel, Trace } from '../../shared/types.js';
@@ -247,17 +248,27 @@ function combineContentTypes(values: readonly (MediaType | undefined)[]): MediaT
   return values.length > 1 && values.some((value) => value !== 'other') ? 'ambiguous' : values[0];
 }
 
+function objectContentTypeKeys(headers: ObjectLiteralExpression): Set<string> {
+  const keys = new Set<string>();
+  const pending = [headers];
+  for (const literal of pending) {
+    for (const property of literal.properties) {
+      const key = staticPropertyName(property.name);
+      if (key?.toLowerCase() === 'content-type') keys.add(key);
+      if (!ts.isSpreadAssignment(property)) continue;
+      const spread = unwrap(property.expression);
+      if (ts.isObjectLiteralExpression(spread)) pending.push(spread);
+    }
+  }
+  return keys;
+}
+
 function headerMediaType(headers: Expression | undefined): MediaType | 'ambiguous' | undefined {
   const literal = headers && unwrap(headers);
   if (!literal) return;
   if (ts.isArrayLiteralExpression(literal)) return tupleHeaderMediaType(literal);
   if (!ts.isObjectLiteralExpression(literal)) return;
-  const keys = new Set<string>();
-  for (const property of literal.properties) {
-    const key = staticPropertyName(property.name);
-    if (key?.toLowerCase() === 'content-type') keys.add(key);
-  }
-  const values = [...keys].map((key) => {
+  const values = [...objectContentTypeKeys(literal)].map((key) => {
     const property = effectiveProperty(literal, key, { guardSpreadGetters: true });
     return property && property !== 'unknown' && ts.isPropertyAssignment(property)
       ? mediaTypeOf(property.initializer)
@@ -266,14 +277,26 @@ function headerMediaType(headers: Expression | undefined): MediaType | 'ambiguou
   return combineContentTypes(values);
 }
 
+function tupleContentTypeValue(entry: Expression): Expression | undefined {
+  const pair = unwrap(entry);
+  if (!ts.isArrayLiteralExpression(pair) || pair.elements.length !== 2) return;
+  const key = unwrap(pair.elements[0]);
+  if (ts.isStringLiteralLike(key) && key.text.toLowerCase() === 'content-type') return pair.elements[1];
+}
+
 function tupleHeaderMediaType(headers: ArrayLiteralExpression): MediaType | 'ambiguous' | undefined {
   const matches: (MediaType | undefined)[] = [];
-  for (const element of headers.elements) {
-    const pair = unwrap(element);
-    if (!ts.isArrayLiteralExpression(pair) || pair.elements.length !== 2) continue;
-    const key = unwrap(pair.elements[0]);
-    if (ts.isStringLiteralLike(key) && key.text.toLowerCase() === 'content-type')
-      matches.push(mediaTypeOf(pair.elements[1]));
+  const pending = [headers];
+  for (const literal of pending) {
+    for (const entry of literal.elements) {
+      const spread = ts.isSpreadElement(entry) ? unwrap(entry.expression) : undefined;
+      if (spread && ts.isArrayLiteralExpression(spread)) {
+        pending.push(spread);
+        continue;
+      }
+      const value = tupleContentTypeValue(entry);
+      if (value) matches.push(mediaTypeOf(value));
+    }
   }
   return combineContentTypes(matches);
 }
