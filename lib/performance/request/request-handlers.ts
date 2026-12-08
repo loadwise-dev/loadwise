@@ -480,8 +480,10 @@ function identifiersNamed(root: Node, name: string, declaration: Node): Identifi
   return found;
 }
 
-function isTransparent(node: Node): boolean {
-  return TRANSPARENT_KINDS.some((kind) => ts[kind](node));
+function passesResponseValue(parent: Node, value: Node): boolean {
+  if (TRANSPARENT_KINDS.some((kind) => ts[kind](parent))) return true;
+  if (ts.isConditionalExpression(parent)) return parent.condition !== value;
+  return ts.isBinaryExpression(parent) && (parent.left === value || isFallbackOperator(parent.operatorToken.kind));
 }
 
 function returnsFromHandler(parent: Node, value: Node, handler: RequestHandlerFunction): boolean {
@@ -521,11 +523,8 @@ function followsResponse(
   for (let parent = current.parent; parent; current = parent, parent = parent.parent) {
     if (returnsFromHandler(parent, current, handler)) return sendsReturnValue;
     if (ts.isFunctionLike(parent)) return false;
-    if (isTransparent(parent)) continue;
-    if (ts.isConditionalExpression(parent) && parent.condition !== current) continue;
     if (ts.isBinaryExpression(parent) && isKoaBodyWrite(parent, current, handler)) return true;
-    if (ts.isBinaryExpression(parent) && parent.left === current) continue;
-    if (ts.isBinaryExpression(parent) && isFallbackOperator(parent.operatorToken.kind)) continue;
+    if (passesResponseValue(parent, current)) continue;
     if (ts.isCallExpression(parent)) {
       const response = responseCallUse(parent, current);
       if (response === 'wrapped') continue;
