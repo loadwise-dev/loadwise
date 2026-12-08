@@ -360,3 +360,21 @@ test('svelte-async-effect-callback ignores type-only class field reads', () => {
   }`;
   assert.deepEqual(ruleIds(source, 'search.svelte.ts'), []);
 });
+
+test('signal effect rules only follow stable named declarations', () => {
+  const solid = `${solidImport}const [count, setCount] = createSignal(0);
+    function bump() { setCount(count() + 1); }
+    bump = () => undefined;
+    createEffect(bump);`;
+  const vue = `${vueImport}const label = ref('');
+    async function sync() { await fetch('/ping'); console.log(label.value); }
+    sync = async () => undefined;
+    watchEffect(sync);`;
+  const shadowed = `${solidImport}const [count, setCount] = createSignal(0);
+    function bump() { setCount(count() + 1); }
+    function irrelevant() { let bump = () => undefined; bump = () => undefined; return bump; }
+    createEffect(bump);`;
+  assert.deepEqual(ruleIds(solid), []);
+  assert.deepEqual(ruleIds(vue), []);
+  assert.deepEqual(ruleIds(shadowed), [loop]);
+});

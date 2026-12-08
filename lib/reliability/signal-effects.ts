@@ -436,13 +436,32 @@ function checkSelfTriggeringEffect(effect: Effect, sourceFile: SourceFile, file:
 
 const frameworkMarkers = /solid-js|@angular\/core|vue|#imports|#app|watch(?:Post|Sync)?Effect|\$effect/;
 
+function reassignedFunctions(sourceFile: SourceFile, checker: CheckerAdapter): Set<FunctionDeclaration> {
+  const reassigned = new Set<FunctionDeclaration>();
+  function visit(node: Node): void {
+    if (ts.isIdentifier(node) && ts.isAssignmentTarget(node)) {
+      const declaration = declarationOf(node, checker);
+      if (declaration && ts.isFunctionDeclaration(declaration)) reassigned.add(declaration);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sourceFile);
+  return reassigned;
+}
+
 function checkSignalEffects(sourceFile: SourceFile, file: string, checker: CheckerAdapter): Finding[] {
   if (!frameworkMarkers.test(sourceFile.text)) return [];
   const runes = isRuneFile(file);
   const findings: Finding[] = [];
+  let reassigned: Set<FunctionDeclaration> | undefined;
+  function isStable(callback: EffectCallback): boolean {
+    if (!ts.isFunctionDeclaration(callback)) return true;
+    reassigned ??= reassignedFunctions(sourceFile, checker);
+    return !reassigned.has(callback);
+  }
   const visit = (node: Node): void => {
     const effect = ts.isCallExpression(node) ? effectOf(node, checker, runes) : undefined;
-    if (effect) {
+    if (effect && isStable(effect.callback)) {
       const finding =
         checkAsyncEffect(effect, sourceFile, file, checker) ??
         checkSelfTriggeringEffect(effect, sourceFile, file, checker);

@@ -7,3 +7,5 @@ section: Changed
 - `solid-signal-mutated-in-place`, `angular-signal-mutated-in-place` and `lit-state-mutated-in-place` now report changes nested below the value (`items()[0].tags.push(tag)`, `this.user.profile.name = name`), updaters that change and return the previous value, signals whose options only set a name, a Lit change after `super.update()` in `update()` and same-reference Lit reassignment, and no longer count a notification placed after a `return` or `throw`.
 
 - Signal checks now distinguish reads in Solid setter updaters from deferred callback reads, use the correct memo options argument, and account for branch-local pauses, caught throws and nested loop jumps. Mutation checks require plain-data evidence on nested paths, respect lifecycle and fresh writes around updater calls, and ignore the lexical position of Lit renders inside nested callbacks.
+
+Signal effect rules keep named callbacks quiet when the declaration can be reassigned.
