@@ -31,7 +31,8 @@ import type {
 import type { CheckerAdapter, Finding, ProgramAdapter } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
 import { isGlobalNamed } from '../shared/analysis/ast-helpers.js';
-import { createdWithOption, loggerLibraryOf } from '../shared/analysis/logger-libraries.js';
+import { loggerLibraryOf } from '../shared/analysis/logger-libraries.js';
+import { createdWithOption } from '../shared/analysis/logger-options.js';
 
 interface CaughtError {
   name: string;
@@ -49,8 +50,6 @@ const looseFolder =
   /(?:^|\/)(?:__fixtures__|__mocks__|fixtures?|e2e|migrations?|tests?|__tests__|testing|test[-_][\w-]*|[\w-]*[-_]tests?)\//i;
 const globalObjectName = /^(?:globalThis|global|window|self)$/;
 const loggerName = /^(?:console|_?logger|_?log)$/i;
-// A printf-style placeholder: pino passes the following arguments to these.
-const formatPlaceholder = /%[sdifjoO]/;
 
 // Statements of the catch block itself, not of callbacks declared inside it.
 function ownNodes(block: Block, visit: (node: Node) => void): void {
@@ -444,18 +443,38 @@ function checkLoggedWithoutStack(
   );
 }
 
-// pino reads a string first argument as the message and keeps later arguments only for its
-// placeholders, so `logger.error('failed', err)` drops the error. A logger built here with `hooks`,
-// or with options that cannot be read, may rewrite the arguments (`hooks.logMethod`), so it is left
-// alone.
+// The logged argument that carries `reference`: the reference itself, or an object or array
+// literal that holds it as a value (`{ err }`, `[err]`). `err.stack` hands over a string instead.
+function loggedArgumentOf(reference: Identifier): Node {
+  let value = outermostWrapper(reference);
+  for (;;) {
+    const parent = value.parent;
+    if ((ts.isPropertyAssignment(parent) && parent.initializer === value) || ts.isShorthandPropertyAssignment(parent))
+      value = outermostWrapper(parent.parent);
+    else if (ts.isArrayLiteralExpression(parent)) value = outermostWrapper(parent);
+    else return value;
+  }
+}
+
+function isStringMessage(message: Expression | undefined, checker: CheckerAdapter): boolean {
+  if (!message) return false;
+  const value = unwrapExpression(message);
+  if (ts.isStringLiteralLike(value) || ts.isTemplateExpression(value)) return true;
+  return Boolean(checker.getTypeAtLocation(value).flags & ts.TypeFlags.StringLike);
+}
+
+// pino reads a string first argument as the message and uses later arguments only as values for its
+// format placeholders, which drop an error or turn it into text (`%s`, `%j`, `%o`), so
+// `logger.error('failed', err)` and `logger.error('failed: %o', { err })` lose the stack. A logger
+// built with `hooks`, or with options that cannot be read, may rewrite the arguments
+// (`hooks.logMethod`), so it is left alone.
 function pinoDroppedError(reference: Identifier, checker: CheckerAdapter): Node | undefined {
-  const value = outermostWrapper(reference);
+  const value = loggedArgumentOf(reference);
   const call = value.parent;
   if (!ts.isCallExpression(call) || !call.arguments.slice(1).some((argument) => argument === value)) return;
   const callee = unwrapExpression(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || !failureLogMethods.has(callee.name.text)) return;
-  const message = unwrapExpression(call.arguments[0]);
-  if (!ts.isStringLiteralLike(message) || formatPlaceholder.test(message.text)) return;
+  if (!isStringMessage(call.arguments[0], checker)) return;
   if (loggerLibraryOf(callee, checker) !== 'pino' || createdWithOption(callee.expression, 'hooks', checker)) return;
   return call;
 }
@@ -481,7 +500,7 @@ function checkPinoArgumentOrder(
       file,
       dropped,
       'error-logged-without-stack',
-      `pino keeps arguments after a string message only for its format placeholders, so ${caught.name} and its stack are dropped from this log line. Pass the error first: \`logger.error({ err: ${caught.name} }, '...')\`.`,
+      `pino uses arguments after a string message only as values for its format placeholders, which drop ${caught.name} or turn it into text, so its stack is lost from this log line. Pass the error first: \`logger.error({ err: ${caught.name} }, '...')\`.`,
     ),
   );
 }

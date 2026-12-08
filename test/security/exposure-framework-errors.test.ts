@@ -156,3 +156,114 @@ export const server = createYoga({ schema, maskedErrors: false });`;
   assert.ok(reported[0].contextualReason);
   assert.equal(scan('{"graphql-yoga":"^5.0.0"}').length, 0);
 });
+
+test('h3 createError data gets the database check unless its status is a literal 4xx', () => {
+  const h3 = (body: string) => `import { defineEventHandler, createError } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  const reported = [
+    'throw createError({ data: { error: err.message } });',
+    'throw createError({ statusCode: 500, data: { error: err.message } });',
+    'const data = { error: err.message }; throw createError({ statusCode: 503, data });',
+    'const options = { statusCode: 500, data: { error: err.message } }; throw createError(options);',
+    "const base = { statusCode: 500, data: { error: err.message } }; throw createError({ ...base, statusMessage: 'Failed' });",
+  ];
+  for (const body of reported)
+    assert.equal(defaultFindingsOf(databaseRule, h3(inCatch('prisma.user.create({})', body))).length, 1, body);
+  const clean = [
+    'throw createError({ statusCode: 422, data: { error: err.message } });',
+    'throw createError({ status: 409, data: { error: err.message } });',
+    'declare const status: number; throw createError({ statusCode: status, data: { error: err.message } });',
+    'throw createError({ ...{ statusCode: 400 }, data: { error: err.message } });',
+  ];
+  for (const body of clean)
+    assert.equal(findingsOf(databaseRule, h3(inCatch('prisma.user.create({})', body))).length, 0, body);
+  const shorthandStack = 'const data = { stack: err.stack }; throw createError({ statusCode: 500, data });';
+  assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', shorthandStack))).length, 1);
+});
+
+test('local payloads returned from h3 handlers and server actions are read', () => {
+  const h3 = (body: string) => `import { defineEventHandler } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  const action = (body: string) => `'use server';
+${declarations}export async function save() { ${body} }`;
+  const returned = 'const body = { stack: err.stack }; return body;';
+  assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', returned))).length, 1);
+  assert.equal(defaultFindingsOf(stackRule, action(inCatch('load()', returned))).length, 1);
+  const database = 'const body = { error: err.message }; return body;';
+  assert.equal(defaultFindingsOf(databaseRule, action(inCatch('prisma.user.create({})', database))).length, 1);
+  const generic = "const body = { error: 'Could not save' }; return body;";
+  assert.equal(findingsOf(stackRule, action(inCatch('load()', generic))).length, 0);
+  assert.equal(findingsOf(stackRule, h3(inCatch('load()', 'const failure = err; return failure;'))).length, 0);
+});
+
+test('namespace imports of SvelteKit and h3 helpers are checked', () => {
+  const kit = `import * as kit from '@sveltejs/kit';
+${declarations}export async function GET() { ${inCatch('load()', 'return kit.json({ stack: err.stack });')} }`;
+  assert.equal(defaultFindingsOf(stackRule, kit).length, 1);
+  const h3 = `import * as h3 from 'h3';
+${declarations}export default h3.defineEventHandler(async () => { ${inCatch('load()', 'throw h3.createError({ statusCode: 500, data: { stack: err.stack } });')} });`;
+  assert.equal(defaultFindingsOf(stackRule, h3).length, 1);
+  const other = `import * as utils from './utils.js';
+${declarations}export async function GET() { ${inCatch('load()', 'return utils.json({ stack: err.stack });')} }`;
+  assert.equal(
+    findingsOf(stackRule, other, { 'utils.ts': 'export declare function json(body: unknown): Response;' }).length,
+    0,
+  );
+});
+
+test('a Hono onError message is a contextual database error when the project uses a database', (context) => {
+  const onError = `import { Hono } from 'hono';
+const app = new Hono();
+app.onError((err: Error, c) => c.json({ message: err.message }, 500));
+const other = { onError(handler: (err: Error, c: any) => unknown) { return handler; } };
+other.onError((err: Error, c: any) => c.json({ message: err.message }, 500));`;
+  const scan = (dependencies: string) =>
+    scanWithFixes(
+      context,
+      { 'package.json': `{"dependencies":${dependencies}}`, 'main.ts': onError },
+      { analyzers: withSecurity },
+    ).findings.filter((finding) => finding.ruleId === databaseRule);
+  const reported = scan('{"hono":"^4.0.0","pg":"^8.0.0"}');
+  assert.equal(reported.length, 1);
+  assert.ok(reported[0].contextualReason);
+  assert.equal(scan('{"hono":"^4.0.0"}').length, 0);
+});
+
+test('Nuxt auto-imports declared by the generated .nuxt types still count inside server/', (context) => {
+  const handler = `export default defineEventHandler(async () => {
+  try { await load(); } catch (err: any) { return { stack: err.stack }; }
+});
+declare function load(): Promise<void>;`;
+  const generated = `export {};
+declare global {
+  const defineEventHandler: (handler: (...args: any[]) => unknown) => unknown;
+}`;
+  const { findings } = scanWithFixes(
+    context,
+    {
+      'package.json': '{"dependencies":{"nuxt":"^4.0.0"}}',
+      'tsconfig.json': '{"compilerOptions":{"strict":true},"include":["server/**/*.ts",".nuxt/**/*.d.ts"]}',
+      '.nuxt/types/imports.d.ts': generated,
+      'server/api/users.ts': handler,
+    },
+    { analyzers: withSecurity },
+  );
+  assert.equal(findings.filter((finding) => finding.ruleId === stackRule).length, 1);
+});
+
+test('GraphQL formatters passed by name or written as methods are checked', () => {
+  const apollo = (prelude: string, options: string) => `import { ApolloServer } from '@apollo/server';
+declare const typeDefs: string;
+${prelude}
+export const server = new ApolloServer({ typeDefs, ${options} });`;
+  const leaking = 'function formatError(formatted: any, error: any) { return { ...formatted, stack: error.stack }; }';
+  assert.equal(defaultFindingsOf(stackRule, apollo(leaking, 'formatError')).length, 1);
+  const constant = 'const format = (formatted: any, error: any) => ({ ...formatted, stack: error.stack });';
+  assert.equal(defaultFindingsOf(stackRule, apollo(constant, 'formatError: format')).length, 1);
+  const method = 'formatError(formatted: any, error: any) { return { ...formatted, stack: error.stack }; }';
+  assert.equal(defaultFindingsOf(stackRule, apollo('', method)).length, 1);
+  const safe = 'function formatError(formatted: any) { return { message: formatted.message }; }';
+  assert.equal(findingsOf(stackRule, apollo(safe, 'formatError')).length, 0);
+  const elsewhere = 'const options = { formatError(formatted: any, error: any) { return { stack: error.stack }; } };';
+  assert.equal(findingsOf(stackRule, apollo(elsewhere, 'resolvers: {}')).length, 0);
+});

@@ -3,15 +3,25 @@
 // handler results, and values returned from Next server actions.
 import { ts } from '../../performance/engine/compiler.js';
 import { isHonoHandler, isServerAction } from '../../performance/request/request-handlers.js';
+import { constInitializer } from '../../shared/analysis/ast-semantics.js';
+import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { importedFrom } from '../bindings.js';
 import { checkBody, checkDatabaseBody, checkStackReads } from './error-responses.js';
-import { unwrap, unwrapAwaited, findProperty, isFullyLiteral, methodName, nameText } from './literals.js';
-import type { ArrowFunction, CallExpression, Expression, Node, ReturnStatement } from 'typescript';
-import type { SecurityRuleContext } from '../../shared/types.js';
+import { isHonoErrorHandler } from './hono-apps.js';
+import { unwrap, unwrapAwaited, findProperty, isFullyLiteral, nameText } from './literals.js';
+import type {
+  ArrowFunction,
+  CallExpression,
+  Expression,
+  Identifier,
+  Node,
+  ObjectLiteralExpression,
+  ReturnStatement,
+} from 'typescript';
+import type { ModuleBinding, SecurityRuleContext } from '../../shared/types.js';
 
 const serverErrorStatusMinimum = 500;
 const honoWriters = new Set(['json', 'text', 'html', 'body']);
-const honoModule = /^hono(?:\/|$)/;
 const svelteKitModule = '@sveltejs/kit';
 const remixModule = /^(?:@remix-run\/(?:node|cloudflare|deno|server-runtime)|react-router)$/;
 const remixResponders = new Set(['json', 'data']);
@@ -19,9 +29,12 @@ const h3Modules = new Set(['h3', 'nitropack', 'nitropack/runtime', '#imports']);
 const h3HandlerFactories = new Set(['defineEventHandler', 'eventHandler']);
 // Nuxt auto-imports h3 helpers inside `server/`, so they carry no import there.
 const nuxtServerFile = /(?:^|[\\/])server[\\/]/;
+// Nuxt writes global declarations for its auto-imports under `.nuxt/`.
+const nuxtGeneratedFile = /(?:^|\/)\.nuxt\//;
 // h3 serializes `data` only; `cause` stays on the server.
 const h3DataProperty = 'data';
 const h3ServerOnlyProperty = 'cause';
+const h3StatusProperties = ['statusCode', 'status'];
 
 // A literal 5xx or no status (the 200 default) keeps the database check; a 4xx or a computed status
 // is a mapped error.
@@ -40,18 +53,6 @@ function checkResponse(body: Expression | undefined, status: Expression | undefi
   if (isServerErrorOrUnset(status)) checkDatabaseBody(body, context);
 }
 
-// `app` in `app.onError(...)` is a `new Hono()` from the hono package.
-function isHonoApp(receiver: Expression, context: SecurityRuleContext) {
-  const node = unwrap(receiver);
-  if (!ts.isIdentifier(node)) return false;
-  const declaration = context.checker.getSymbolAtLocation(node)?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration)) return false;
-  const initializer = unwrap(declaration.initializer);
-  if (!initializer || !ts.isNewExpression(initializer)) return false;
-  const constructor = unwrap(initializer.expression);
-  return honoModule.test(importedFrom(constructor, context.checker)?.module ?? '');
-}
-
 // `c` in a Hono route handler `(c) => ...`, or in an error handler `app.onError((err, c) => ...)`.
 function isHonoContext(receiver: Expression, context: SecurityRuleContext) {
   if (!ts.isIdentifier(receiver)) return false;
@@ -60,47 +61,87 @@ function isHonoContext(receiver: Expression, context: SecurityRuleContext) {
   const handler = declaration.parent;
   const position = handler.parameters.indexOf(declaration);
   if (position === 0) return isHonoHandler(handler);
-  const registration = handler.parent;
-  return (
-    position === 1 &&
-    ts.isCallExpression(registration) &&
-    registration.arguments[0] === handler &&
-    methodName(registration) === 'onError' &&
-    ts.isPropertyAccessExpression(registration.expression) &&
-    isHonoApp(registration.expression.expression, context)
+  return position === 1 && isHonoErrorHandler(handler, context);
+}
+
+// The module export a callee names: an imported helper, or a member of a namespace import
+// (`kit.json`, `h3.createError`).
+function helperBinding(callee: Expression, context: SecurityRuleContext): ModuleBinding | undefined {
+  if (!ts.isPropertyAccessExpression(callee)) return importedFrom(callee, context.checker);
+  const namespace = importedFrom(unwrap(callee.expression), context.checker);
+  return namespace?.exported === '*' ? { module: namespace.module, exported: callee.name.text } : undefined;
+}
+
+// A Nuxt auto-import has no declaration, or only the global ones Nuxt generates under `.nuxt/`.
+function isNuxtAutoImport(callee: Expression, context: SecurityRuleContext): callee is Identifier {
+  if (!ts.isIdentifier(callee) || !nuxtServerFile.test(callee.getSourceFile().fileName)) return false;
+  const declarations = context.checker.getSymbolAtLocation(callee)?.declarations ?? [];
+  return declarations.every((declaration) =>
+    nuxtGeneratedFile.test(normalizeSlashes(declaration.getSourceFile().fileName)),
   );
 }
 
-// The h3 helper an identifier names: imported from h3/Nitro, or auto-imported in a Nuxt `server/`
-// file.
+// The h3 helper a callee names: imported from h3/Nitro, or auto-imported in a Nuxt `server/` file.
 function h3HelperName(callee: Expression, context: SecurityRuleContext) {
-  if (!ts.isIdentifier(callee)) return;
-  const binding = importedFrom(callee, context.checker);
+  const binding = helperBinding(callee, context);
   if (binding) return h3Modules.has(binding.module) ? binding.exported : undefined;
-  const autoImported =
-    !context.checker.getSymbolAtLocation(callee) && nuxtServerFile.test(callee.getSourceFile().fileName);
-  return autoImported ? callee.text : undefined;
+  return isNuxtAutoImport(callee, context) ? callee.text : undefined;
 }
 
-// `createError({ statusMessage, data })`: the stack anywhere, and a whole error only in `data`.
-function checkCreateError(input: Expression | undefined, context: SecurityRuleContext) {
-  const node = unwrap(input);
-  if (!node) return;
-  if (!ts.isObjectLiteralExpression(node)) {
-    if (!ts.isIdentifier(node)) checkStackReads(node, context);
-    return;
+// A payload built in a local `const` (`const body = { ... }; return body;`) is read from its object
+// or array literal.
+function localPayload(value: Expression, context: SecurityRuleContext): Expression {
+  const node = unwrap(value);
+  const initializer = ts.isIdentifier(node) ? constInitializer(node, context.checker) : undefined;
+  return initializer && (ts.isObjectLiteralExpression(initializer) || ts.isArrayLiteralExpression(initializer))
+    ? initializer
+    : node;
+}
+
+// h3 answers `createError` with status 500 unless `statusCode` says otherwise.
+function createErrorStatus(options: ObjectLiteralExpression): Expression | undefined {
+  for (const name of h3StatusProperties) {
+    const found = findProperty(options, name);
+    if (found) return found.value;
   }
-  for (const property of node.properties) {
-    if (!ts.isPropertyAssignment(property)) continue;
+  return isFullyLiteral(options) ? undefined : options;
+}
+
+function checkCreateErrorOptions(options: ObjectLiteralExpression, context: SecurityRuleContext) {
+  const status = createErrorStatus(options);
+  for (const property of options.properties) {
+    if (ts.isSpreadAssignment(property)) {
+      const spread = localPayload(property.expression, context);
+      if (ts.isObjectLiteralExpression(spread)) checkCreateErrorOptions(spread, context);
+      continue;
+    }
+    const value = ts.isPropertyAssignment(property)
+      ? property.initializer
+      : ts.isShorthandPropertyAssignment(property)
+        ? property.name
+        : undefined;
+    if (!value) continue;
     const name = nameText(property.name);
-    if (name === h3DataProperty) checkBody(property.initializer, context);
-    else if (name !== h3ServerOnlyProperty) checkStackReads(property.initializer, context);
+    if (name === h3DataProperty) {
+      const data = localPayload(value, context);
+      checkBody(data, context);
+      if (isServerErrorOrUnset(status)) checkDatabaseBody(data, context);
+    } else if (name !== h3ServerOnlyProperty && ts.isPropertyAssignment(property)) checkStackReads(value, context);
   }
+}
+
+// `createError({ statusMessage, data })`: the stack anywhere, and a whole error or, unless the status
+// is a literal 4xx, a database error only in `data`.
+function checkCreateError(input: Expression | undefined, context: SecurityRuleContext) {
+  if (!input) return;
+  const node = localPayload(input, context);
+  if (ts.isObjectLiteralExpression(node)) return checkCreateErrorOptions(node, context);
+  if (!ts.isIdentifier(node)) checkStackReads(node, context);
 }
 
 function checkImportedHelper(call: CallExpression, context: SecurityRuleContext) {
   const callee = unwrap(call.expression);
-  const binding = importedFrom(callee, context.checker);
+  const binding = helperBinding(callee, context);
   const [first, second] = call.arguments;
   if (binding?.module === svelteKitModule) {
     if (binding.exported === 'json') checkResponse(first, second, context);
@@ -114,9 +155,13 @@ function checkImportedHelper(call: CallExpression, context: SecurityRuleContext)
 
 function checkCall(call: CallExpression, context: SecurityRuleContext) {
   const callee = unwrap(call.expression);
-  if (!ts.isPropertyAccessExpression(callee)) return checkImportedHelper(call, context);
-  if (honoWriters.has(callee.name.text) && isHonoContext(unwrap(callee.expression), context))
-    checkResponse(call.arguments[0], call.arguments[1], context);
+  if (
+    ts.isPropertyAccessExpression(callee) &&
+    honoWriters.has(callee.name.text) &&
+    isHonoContext(unwrap(callee.expression), context)
+  )
+    return checkResponse(call.arguments[0], call.arguments[1], context);
+  checkImportedHelper(call, context);
 }
 
 function isH3Handler(handler: Node, context: SecurityRuleContext) {
@@ -129,8 +174,9 @@ function isH3Handler(handler: Node, context: SecurityRuleContext) {
 // A value returned from a server action or an h3 handler is the response body. Returned calls are
 // left to the call checks, and h3 turns a returned Error into its own masked error response.
 function checkReturnedValue(value: Expression | undefined, handler: Node, context: SecurityRuleContext) {
-  const body = unwrapAwaited(value);
-  if (!body || ts.isCallExpression(body) || ts.isNewExpression(body)) return;
+  const returned = unwrapAwaited(value);
+  if (!returned || ts.isCallExpression(returned) || ts.isNewExpression(returned)) return;
+  const body = localPayload(returned, context);
   if (isServerAction(handler)) return checkResponse(body, undefined, context);
   if (!ts.isIdentifier(body) && isH3Handler(handler, context)) checkResponse(body, undefined, context);
 }

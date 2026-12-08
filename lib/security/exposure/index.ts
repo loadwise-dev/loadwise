@@ -74,8 +74,10 @@ export const checks = {
   ElementAccessExpression: [clientEnv.checkEnvRead],
   ImportSpecifier: [clientEnv.checkImportSpecifier],
   ReturnStatement: [frameworkErrorResponses.checkReturn],
+  ShorthandPropertyAssignment: [graphqlErrorOptions.checkShorthand],
   ArrowFunction: [frameworkErrorResponses.checkArrowBody],
   JsxAttribute: [frontend.checkJsxAttribute, jsxUrl.checkJsxUrlAttribute],
+  MethodDeclaration: [graphqlErrorOptions.checkMethod],
   PropertyAssignment: [
     cors.checkCorsProperty,
     graphql.checkProperty,

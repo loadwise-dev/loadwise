@@ -5,7 +5,14 @@ import { ts } from '../../performance/engine/compiler.js';
 import { isServerOptions } from './graphql.js';
 import { projectUsesDatabase } from './error-responses.js';
 import { unwrap, isTrue, isFalse, methodName, underNonProductionGuard } from './literals.js';
-import type { Node, PropertyAccessExpression, PropertyAssignment, SignatureDeclaration } from 'typescript';
+import type {
+  MethodDeclaration,
+  Node,
+  PropertyAccessExpression,
+  PropertyAssignment,
+  ShorthandPropertyAssignment,
+  SignatureDeclaration,
+} from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
 
 const stackRuleId = 'error-stack-in-response';
@@ -80,8 +87,30 @@ function stackReads(node: Node, found: PropertyAccessExpression[] = []) {
   return found;
 }
 
-function checkFormatter(formatter: Node, context: SecurityRuleContext) {
-  if (!ts.isArrowFunction(formatter) && !ts.isFunctionExpression(formatter)) return;
+// A formatter passed by name (`formatError: format` or `{ formatError }`): a function declaration
+// or a `const` function in this file.
+function namedFormatter(reference: Node, context: SecurityRuleContext): Node | undefined {
+  if (!ts.isIdentifier(reference)) return;
+  const symbol = ts.isShorthandPropertyAssignment(reference.parent)
+    ? context.checker.getShorthandAssignmentValueSymbol(reference.parent)
+    : context.checker.getSymbolAtLocation(reference);
+  const declaration = symbol?.valueDeclaration;
+  if (!declaration || declaration.getSourceFile() !== context.sourceFile) return;
+  if (ts.isFunctionDeclaration(declaration)) return declaration;
+  if (ts.isVariableDeclaration(declaration) && declaration.parent.flags & ts.NodeFlags.Const)
+    return unwrap(declaration.initializer);
+}
+
+function checkFormatter(value: Node, context: SecurityRuleContext) {
+  const formatter = namedFormatter(value, context) ?? value;
+  if (
+    !ts.isArrowFunction(formatter) &&
+    !ts.isFunctionExpression(formatter) &&
+    !ts.isFunctionDeclaration(formatter) &&
+    !ts.isMethodDeclaration(formatter)
+  )
+    return;
+  if (!formatter.body) return;
   for (const read of stackReads(formatter.body))
     if (
       readsErrorParameter(read, formatter, context) &&
@@ -89,6 +118,19 @@ function checkFormatter(formatter: Node, context: SecurityRuleContext) {
       !underNonProductionGuard(read)
     )
       context.report(read, stackRuleId, stackMessage);
+}
+
+// `formatError(formatted, error) { ... }` written as a method of the server options.
+function checkMethod(method: MethodDeclaration, context: SecurityRuleContext) {
+  if (!ts.isIdentifier(method.name) || !formatterOptions.has(method.name.text)) return;
+  if (!ts.isObjectLiteralExpression(method.parent) || !isServerOptions(method.parent, context)) return;
+  if (!underNonProductionGuard(method)) checkFormatter(method, context);
+}
+
+function checkShorthand(property: ShorthandPropertyAssignment, context: SecurityRuleContext) {
+  if (!formatterOptions.has(property.name.text) || !ts.isObjectLiteralExpression(property.parent)) return;
+  if (isServerOptions(property.parent, context) && !underNonProductionGuard(property))
+    checkFormatter(property.name, context);
 }
 
 function checkProperty(property: PropertyAssignment, context: SecurityRuleContext) {
@@ -105,4 +147,4 @@ function checkProperty(property: PropertyAssignment, context: SecurityRuleContex
   } else checkFormatter(value, context);
 }
 
-export { checkProperty };
+export { checkMethod, checkProperty, checkShorthand };
