@@ -268,11 +268,18 @@ test('nuxt-fetch-waterfall reports independent awaited data calls in a row', (co
     'pages/mutations.vue': vuePage(
       "const first = await useFetch('/api/change', { method: 'POST' });\nconst second = await useFetch('/api/update', { method: 'PATCH' });",
     ),
+    'pages/async-reads.vue': vuePage(
+      "const first = await useAsyncData('products', () => $fetch('/api/products'));\nconst second = await useAsyncData('tags', async () => { return await $fetch('/api/tags'); });",
+    ),
+    'pages/async-writes.vue': vuePage(
+      "const first = await useAsyncData('create', () => $fetch('/api/create', { method: 'POST' }));\nconst second = await useAsyncData('update', () => $fetch('/api/update', { method: 'PATCH' }));",
+    ),
     'pages/vueuse.vue': vuePage(
       "import { useFetch } from '@vueuse/core';\nconst first = await useFetch('/api/posts');\nconst second = await useFetch('/api/tags');",
     ),
   };
   assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-fetch-waterfall'), [
+    ['pages/async-reads.vue', 3],
     ['pages/defaults.vue', 3],
     ['pages/home.vue', 3],
   ]);
@@ -362,6 +369,23 @@ test('svelte-client-fetched-page-content reports rendered state filled in onMoun
       '<h1>{data.title}</h1><aside>{comments.length} comments</aside>',
     ),
     'src/routes/live-count/+page.ts': "export const load = async () => ({ title: 'Loaded' });\n",
+    'src/routes/local-data/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nconst data = { title: 'Page' };\nlet comments = [];\nonMount(async () => {\n  comments = await (await fetch('/api/comments')).json();\n});",
+      '<h1>{data.title}</h1><aside>{comments.length} comments</aside>',
+    ),
+    'src/routes/pushed/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet posts = $state([]);\nonMount(async () => {\n  posts.push(...await (await fetch('/api/posts')).json());\n});",
+      '<p>{posts}</p>',
+    ),
+    'src/routes/legacy-push/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet posts = [];\nonMount(async () => {\n  posts.push(...await (await fetch('/api/posts')).json());\n});",
+      '<p>{posts}</p>',
+    ),
+    'src/routes/reactive/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nexport let data;\nlet posts = [];\n$: posts = data.posts;\nonMount(async () => {\n  posts = await (await fetch('/api/posts')).json();\n});",
+      '<p>{posts}</p>',
+    ),
+    'src/routes/reactive/+page.server.ts': "export const load = () => ({ posts: ['A post'] });",
     'src/routes/loaded-client/+page.svelte': sveltePage(
       "import { onMount } from 'svelte';\nlet posts = [];\nonMount(async () => {\n  posts = await (await fetch('/api/posts')).json();\n});",
       '{#each posts as post}<p>{post.title}</p>{/each}',
@@ -383,7 +407,9 @@ test('svelte-client-fetched-page-content reports rendered state filled in onMoun
   };
   assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), [
     ['src/routes/loaded/+page.svelte', 6],
+    ['src/routes/local-data/+page.svelte', 6],
     ['src/routes/posts/+page.svelte', 5],
+    ['src/routes/pushed/+page.svelte', 5],
   ]);
 });
 
@@ -456,6 +482,55 @@ export const untitled: Routes = [{ path: '', component: HomeComponent }];
   };
   assert.deepEqual(findings(context, angularPackage, files, 'angular-route-missing-title'), [
     ['src/app/app.routes.ts', 6],
+  ]);
+});
+
+test('angular-route-missing-title treats a statically undefined title as missing', (context) => {
+  const files = {
+    'app.routes.ts': `import { Routes } from '@angular/router';
+declare const Page: any;
+const noTitle = undefined;
+export const routes: Routes = [
+  { path: '', component: Page, title: 'Home' },
+  { path: 'pricing', component: Page, title: undefined },
+  { path: 'docs', title: noTitle, children: [{ path: 'guide', component: Page }] },
+  { path: 'help', title: 'Help', children: [{ path: 'faq', component: Page, title: undefined }] },
+];`,
+    'untitled.routes.ts': `import { Routes } from '@angular/router';
+declare const Page: any;
+export const routes: Routes = [
+  { path: '', component: Page, title: void 0 },
+  { path: 'about', component: Page },
+];`,
+  };
+  assert.deepEqual(findings(context, angularPackage, files, 'angular-route-missing-title'), [
+    ['app.routes.ts', 6],
+    ['app.routes.ts', 7],
+  ]);
+});
+
+test('nuxt client content follows conditional values but skips conditions and uncalled helpers', (context) => {
+  const files = {
+    'pages/condition.vue': vuePage(
+      "const products = ref([]); onMounted(async () => { products.value = (await $fetch('/api/check')) ? first : second; });",
+      '<p>{{ products }}</p>',
+    ),
+    'pages/uncalled.vue': vuePage(
+      "const products = ref([]); onMounted(() => { async function populate() { products.value = await $fetch('/api/products'); } });",
+      '<p>{{ products }}</p>',
+    ),
+    'pages/pushed.vue': vuePage(
+      "const products = ref([]); onMounted(async () => { products.value.push(...await $fetch('/api/products')); });",
+      '<p>{{ products }}</p>',
+    ),
+    'pages/selected.vue': vuePage(
+      "const products = ref([]); onMounted(async () => { products.value = preferred ? await $fetch('/api/products') : second; });",
+      '<p>{{ products }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
+    ['pages/pushed.vue', 2],
+    ['pages/selected.vue', 2],
   ]);
 });
 
