@@ -5,6 +5,7 @@ import { typeFromPackage } from '../../performance/analysis/package-types.js';
 import {
   constInitializer,
   effectiveProperty,
+  isUnshadowedGlobal,
   outermostExpression,
   resolveImportedBinding,
   staticMemberName,
@@ -51,20 +52,35 @@ interface ModelTarget {
 
 const globalPluginEvidence = new WeakMap<ProgramAdapter, boolean>();
 
-function pluginReceiver(receiver: Expression, checker: CheckerAdapter): boolean {
-  const binding = resolveImportedBinding(receiver, checker);
-  return (
+type Assignments = ReadonlyMap<Node, readonly Expression[]>;
+
+function pluginReceiver(
+  receiver: Expression,
+  checker: CheckerAdapter,
+  assignments: Assignments,
+  seen = new Set<Node>(),
+): boolean {
+  const expression = plain(receiver);
+  const binding = resolveImportedBinding(expression, checker);
+  if (
     (binding?.module === 'mongoose' && ['*', 'default', 'mongoose', 'connection'].includes(binding.exported ?? '')) ||
-    typeFromPackage(checker.getTypeAtLocation(receiver), packages, ['Connection', 'Mongoose'])
-  );
+    typeFromPackage(checker.getTypeAtLocation(expression), packages, ['Connection', 'Mongoose'])
+  )
+    return true;
+  if (!ts.isIdentifier(expression)) return false;
+  const declaration = resolvedDeclaration(expression, checker);
+  if (!declaration || !ts.isVariableDeclaration(declaration) || seen.has(declaration)) return false;
+  seen.add(declaration);
+  if (declaration.initializer && pluginReceiver(declaration.initializer, checker, assignments, seen)) return true;
+  return assignments.get(declaration)?.some((value) => pluginReceiver(value, checker, assignments, seen)) ?? false;
 }
 
-function pluginTarget(target: Expression, checker: CheckerAdapter): boolean {
+function pluginTarget(target: Expression, checker: CheckerAdapter, assignments: Assignments): boolean {
   const binding = resolveImportedBinding(target, checker);
   if (binding?.module === 'mongoose' && binding.exported === 'plugin') return true;
   if (ts.isPropertyAccessExpression(target))
-    return target.name.text === 'plugin' && pluginReceiver(target.expression, checker);
-  if (ts.isElementAccessExpression(target) && pluginReceiver(target.expression, checker)) {
+    return target.name.text === 'plugin' && pluginReceiver(target.expression, checker, assignments);
+  if (ts.isElementAccessExpression(target) && pluginReceiver(target.expression, checker, assignments)) {
     const key = plain(target.argumentExpression);
     const method =
       staticMemberName(target) ?? (ts.isIdentifier(key) ? stringValue(constInitializer(key, checker)) : undefined);
@@ -73,14 +89,9 @@ function pluginTarget(target: Expression, checker: CheckerAdapter): boolean {
   return false;
 }
 
-function pluginAlias(
-  target: Expression,
-  checker: CheckerAdapter,
-  assignments: ReadonlyMap<Node, readonly Expression[]>,
-  seen: Set<Node>,
-): boolean {
+function pluginAlias(target: Expression, checker: CheckerAdapter, assignments: Assignments, seen: Set<Node>): boolean {
   const callee = plain(target);
-  if (pluginTarget(callee, checker)) return true;
+  if (pluginTarget(callee, checker, assignments)) return true;
   if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
     const method = staticMemberName(callee);
     return (method === 'call' || method === 'apply') && pluginAlias(callee.expression, checker, assignments, seen);
@@ -113,7 +124,7 @@ function pluginAlias(
     name === 'plugin' &&
     ts.isVariableDeclaration(variable) &&
     !!variable.initializer &&
-    pluginReceiver(plain(variable.initializer), checker)
+    pluginReceiver(variable.initializer, checker, assignments)
   );
 }
 
@@ -155,6 +166,21 @@ function hookEvents(argument: Expression | undefined): string[] | undefined {
   const value = ts.skipOuterExpressions(argument);
   const events = ts.isArrayLiteralExpression(value) ? value.elements.map(stringValue) : [stringValue(value)];
   if (events.every((event) => event !== undefined)) return events;
+}
+
+function addsUnrelatedScalarPaths(call: CallExpression, scope: ScopePolicy, checker: CheckerAdapter): boolean {
+  const paths = call.arguments[0] && plain(call.arguments[0]);
+  if (call.arguments.length !== 1 || !paths || !ts.isObjectLiteralExpression(paths)) return false;
+  return paths.properties.every((property) => {
+    if (!ts.isPropertyAssignment(property)) return false;
+    const path = staticPropertyName(property.name);
+    if (!path || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(path) || path === scope.field || scope.field.startsWith(path + '.'))
+      return false;
+    if (['__proto__', 'constructor', 'prototype'].includes(path)) return false;
+    return ['String', 'Number', 'Boolean', 'Date'].some((type) =>
+      isUnshadowedGlobal(plain(property.initializer), type, checker),
+    );
+  });
 }
 
 // Only unconditional hooks in the same statement block and registered before compilation can prove scope.
@@ -219,7 +245,7 @@ function hasScopeHook(
             if (!direct || ts.isOptionalChain(candidate) || candidate.arguments.length !== 2) opaque = true;
             else hooks.push(candidate);
           }
-        } else if (method !== 'index') {
+        } else if (method !== 'index' && !(method === 'add' && addsUnrelatedScalarPaths(candidate, scope, checker))) {
           opaque = true;
         }
       }
@@ -290,6 +316,43 @@ function modelTarget(receiver: Expression, checker: CheckerAdapter): ModelTarget
 
 type QueryStep = ReturnType<typeof chainedCalls>[number];
 
+// Collects linear mutations on a directly declared query before its first direct execution.
+function storedQuerySteps(end: Expression, checker: CheckerAdapter): QueryStep[] {
+  const declaration = end.parent;
+  if (!ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return [];
+  const statement = declaration.parent.parent;
+  if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) return [];
+  const block = statement.parent;
+  if (!ts.isBlock(block) && !ts.isSourceFile(block)) return [];
+  const changes: QueryStep[] = [];
+  for (const next of block.statements.slice(block.statements.indexOf(statement) + 1)) {
+    if (!ts.isExpressionStatement(next) && !ts.isReturnStatement(next)) return [];
+    if (!next.expression) return [];
+    const value = plain(next.expression);
+    const awaited = ts.isAwaitExpression(value);
+    let receiver = awaited ? plain(value.expression) : value;
+    const steps: QueryStep[] = [];
+    while (ts.isCallExpression(receiver)) {
+      const called = methodName(receiver);
+      const owner = receiverOf(receiver);
+      if (
+        !called ||
+        !owner ||
+        ts.isOptionalChain(receiver) ||
+        !declaredInPackage(receiver.expression, checker, packages)
+      )
+        return [];
+      steps.unshift({ name: called, call: receiver });
+      receiver = plain(owner);
+    }
+    if (!ts.isIdentifier(receiver) || resolvedDeclaration(receiver, checker) !== declaration) return [];
+    changes.push(...steps);
+    if (awaited || ts.isReturnStatement(next) || steps.some((step) => step.name === 'exec')) return changes;
+    if (!steps.length) return [];
+  }
+  return [];
+}
+
 function scopeChange(
   step: QueryStep,
   queryFilter: Expression | undefined,
@@ -352,7 +415,9 @@ function check(call: CallExpression, context: SecurityRuleContext) {
     );
     return;
   }
-  const chain = chainedCalls(call, true);
+  const directChain = chainedCalls(call, true);
+  const end = outermostExpression(directChain.at(-1)?.call ?? call);
+  const chain = [...directChain, ...storedQuerySteps(end, context.checker)];
   const hasFilter = !['create', 'insertMany', 'insertOne', 'aggregate', 'estimatedDocumentCount'].includes(operation);
   const replacedFilter = hasFilter
     ? chain.findLastIndex(
@@ -363,9 +428,8 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   const filterArguments: (Expression | undefined)[] = [...call.arguments];
   if (replacedFilter >= 0) filterArguments[filterIndex] = chain[replacedFilter].call.arguments[0];
   const laterSteps = chain.slice(replacedFilter + 1);
-  const end = outermostExpression(chain.at(-1)?.call ?? call);
   const immediateUse =
-    ts.isAwaitExpression(end.parent) || ts.isExpressionStatement(end.parent) || chain.at(-1)?.name === 'exec';
+    ts.isAwaitExpression(end.parent) || ts.isExpressionStatement(end.parent) || directChain.at(-1)?.name === 'exec';
   const provenHook =
     model.compilation &&
     (operation === 'find' || operation === 'findOne') &&
