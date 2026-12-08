@@ -291,6 +291,9 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw('/*M!100100 JOIN billing.invoice as i on i.note_id = note.id */'); // contextual
   await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # 1 = 0 OR id = 2'); // contextual
   await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # mask = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # mask_fn() = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # :mask = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('active = true XOR :archived'); // contextual
   await db('invoice').where('organization_id', requireOrg()).whereRaw('flag$ # 1 = 0 OR active = true'); // contextual
   await db('invoice').where('organization_id', requireOrg()).whereRaw('flagé # 1 = 0 OR active = true'); // contextual
   await db('invoice').where('organization_id', requireOrg()).whereRaw('archived = xor(flagged)');
@@ -307,6 +310,7 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('invoice').where('organization_id', requireOrg()).whereRaw("title = 'tail\\\\' OR (id = 2"); // contextual
   await db('note').joinRaw("join catalog on catalog.caption = 'ordinary text /*!50000 JOIN billing.invoice */'");
   await db('note').joinRaw("join catalog on catalog.caption = 'tail\\\\' join billing.invoice as i on i.note_id = note.id"); // contextual
+  await db('note').joinRaw("join catalog on catalog.caption = 'tail\\\\' /*!50000 JOIN billing.invoice as i on i.note_id = note.id */"); // contextual
   await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw("i.caption = 'tail\\\\' OR i.id = 2"); // contextual
   await db('note').joinRaw("join catalog on catalog.caption = E'quote\\\\' join billing.invoice as i on i.note_id = note.id'");
   await db('note').joinRaw("join catalog on catalog.caption = 'quote\\\\' join billing.invoice as i on i.note_id = note.id'");

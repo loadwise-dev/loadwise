@@ -21,7 +21,7 @@ const tableReference = /^([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s+as\s+([a-z_$][\w$]*))?
 const sqlQuotedParts =
   /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:\\[\s\S]|""|[^"\\])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/g;
 const standardQuotedParts =
-  /--[^\r\n]*|#(?:>>?|-)|#(?=(?:\s|\/\*(?:(?!\*\/)[\s\S])*\*\/)*(?:[+-]?[0-9]|'[+-]?[0-9]+'|\?|\(|[\p{L}_][\p{L}\p{N}_$.]*\s*(?:[<>=+\-*/&|^#]|\b(?:AND|OR|IS|IN|BETWEEN)\b)))|#[^\r\n]*|\/\*[\s\S]*?\*\/|\b[Ee]'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/gu;
+  /--[^\r\n]*|#(?:>>?|-)|#(?=(?:\s|\/\*(?:(?!\*\/)[\s\S])*\*\/)*(?:[+-]?[0-9]|'[+-]?[0-9]+'|\?|:[a-zA-Z_]\w*\b|\(|[\p{L}_][\p{L}\p{N}_$.]*\s*(?:[<>=+\-*/&|^#(]|\b(?:AND|OR|IS|IN|BETWEEN)\b)))|#[^\r\n]*|\/\*[\s\S]*?\*\/|\b[Ee]'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/gu;
 const identifier = /^[a-z_]\w*$/i;
 const tableSteps = new Set(['from', 'table', 'into', 'fromRaw']);
 const scopingSteps = new Set(['where', 'andWhere']);
@@ -267,12 +267,15 @@ function rawIdentifier(tokens: readonly MysqlToken[], index: number) {
   if (name && identifier.test(name)) return { name, next: index + (bracketed ? 3 : 1) };
 }
 
+function executableBody(part: string): string | undefined {
+  const prefix = part.startsWith('/*M!') ? 4 : part.startsWith('/*!') ? 3 : 0;
+  if (prefix) return ' ' + part.slice(prefix, -2).replace(/^[0-9]{5,6}/, '') + ' ';
+}
+
 function rawTokens(sql: string): MysqlToken[] {
   const code = sql.replaceAll(sqlQuotedParts, (part: string, delimiter: string | undefined) => {
     if (delimiter) return ' ';
-    const executablePrefix = part.startsWith('/*M!') ? 4 : part.startsWith('/*!') ? 3 : 0;
-    if (executablePrefix) return ' ' + part.slice(executablePrefix, -2).replace(/^[0-9]{5,6}/, '') + ' ';
-    return part;
+    return executableBody(part) ?? part;
   });
   return tokenizeRange(code, 0, code.length);
 }
@@ -291,7 +294,7 @@ function standardRawSql(sql: string): string {
   return sql.replaceAll(standardQuotedParts, (part: string, delimiter: string | undefined, offset: number) => {
     previousOperand = lastRawCharacter(sql, previousEnd, offset) ?? previousOperand;
     previousEnd = offset + part.length;
-    if (part.startsWith('--') || part.startsWith('/*')) return ' ';
+    if (part.startsWith('--') || part.startsWith('/*')) return executableBody(part) ?? ' ';
     const left = previousOperand < 0 ? '' : sql.slice(Math.max(0, previousOperand - 1), previousOperand + 1);
     previousOperand = previousEnd - 1;
     if (delimiter || /^e?'/i.test(part)) return ' ';
@@ -337,21 +340,22 @@ function topLevelRawDisjunction(tokens: readonly MysqlToken[]): boolean | undefi
     if (depth !== 0) continue;
     const next = tokens[index + 1];
     if (token.type === 'word' && token.upper === 'OR') hasDisjunction = true;
-    if (isRawXor(token, tokens[index - 1], next)) hasDisjunction = true;
+    if (isRawXor(token, tokens[index - 1], next, tokens[index + 2])) hasDisjunction = true;
     if (token.type === 'punct' && token.value === '|' && next?.value === '|' && token.end === next.start)
       hasDisjunction = true;
   }
   return hasDisjunction || (depth === 0 ? false : undefined);
 }
 
-function isRawXor(token: MysqlToken, previous?: MysqlToken, next?: MysqlToken): boolean {
+function isRawXor(token: MysqlToken, previous?: MysqlToken, next?: MysqlToken, following?: MysqlToken): boolean {
   if (token.type !== 'word' || token.upper !== 'XOR' || !previous || !next) return false;
   // In other dialects XOR can be a column name or a function.
   const hasLeft =
     previous.type === 'punct'
       ? previous.value === ')' || previous.value === '?'
       : !/^(?:AND|NOT|IS|IN|LIKE)$/.test(previous.upper);
-  const hasRight = next.type !== 'punct' || /^[?(+!~-]$/.test(next.value);
+  const binding = next.value === ':' && following?.type === 'word';
+  const hasRight = next.type !== 'punct' || binding || /^[?(+!~-]$/.test(next.value);
   return hasLeft && hasRight;
 }
 
