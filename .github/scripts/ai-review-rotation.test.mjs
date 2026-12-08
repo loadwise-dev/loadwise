@@ -623,25 +623,48 @@ test('an empty-body review with a new top-level inline comment finishes the rota
 });
 
 test('transient empty comment pages delay fallback until a submitted review becomes visible', async () => {
-  let reads = 0;
+  const lookupMinutes = [];
   const world = simulate({
     prNumber: 1200,
     behaviours: {},
     extraReviews: [emptySourceryReview(22)],
-    reviewComments: new Map([[22, () => (++reads < 3 ? [] : [{ id: 101 }])]]),
+    reviewComments: new Map([
+      [
+        22,
+        () => {
+          lookupMinutes.push(world.minutes());
+          return lookupMinutes.length < 3 ? [] : [{ id: 101 }];
+        },
+      ],
+    ]),
   });
   assert.equal((await world.run()).reviewedBy, 'sourcery');
   assert.deepEqual(world.reviewCommentReads, [22, 22, 22]);
+  assert.deepEqual(
+    lookupMinutes.map((minute) => minute - lookupMinutes[0]),
+    [0, 1, 2],
+  );
   assert.deepEqual(world.requested, []);
 
+  let firstEmptyLookupMinutes;
   const empty = simulate({
     prNumber: 1200,
     behaviours: { coderabbit: succeeds('coderabbit') },
     extraReviews: [emptySourceryReview(22)],
-    reviewComments: new Map([[22, []]]),
+    reviewComments: new Map([
+      [
+        22,
+        () => {
+          firstEmptyLookupMinutes ??= empty.minutes();
+          return [];
+        },
+      ],
+    ]),
   });
   assert.equal((await empty.run()).reviewedBy, 'coderabbit');
-  assert.ok(empty.reviewCommentReads.length > 2 && empty.reviewCommentReads.length <= 16);
+  const timeToFallback = (empty.requested[0].at - START) / 60_000 - firstEmptyLookupMinutes;
+  assert.equal(timeToFallback, reviewer('sourcery').timeoutMinutes);
+  assert.equal(empty.reviewCommentReads.length, timeToFallback + 1);
   assert.deepEqual(
     empty.requested.map((request) => request.id),
     ['coderabbit'],
