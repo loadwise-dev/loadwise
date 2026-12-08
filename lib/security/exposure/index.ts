@@ -73,11 +73,10 @@ export const checks = {
     storageAclLibraries.check,
     reflectedXssFrameworks.checkNew,
   ],
-  ReturnStatement: [reflectedXssFrameworks.checkReturn],
   PropertyAccessExpression: [urlSecrets.checkPropertyAccess, clientEnv.checkEnvRead],
   ElementAccessExpression: [clientEnv.checkEnvRead],
   ImportSpecifier: [clientEnv.checkImportSpecifier],
-  ReturnStatement: [frameworkErrorResponses.checkReturn],
+  ReturnStatement: [frameworkErrorResponses.checkReturn, reflectedXssFrameworks.checkReturn],
   ArrowFunction: [frameworkErrorResponses.checkArrowBody],
   JsxAttribute: [frontend.checkJsxAttribute, jsxUrl.checkJsxUrlAttribute],
   PropertyAssignment: [
