@@ -132,7 +132,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`trust-boundary-violation`](/rules/security/trust-boundary-violation) (medium): Request data is stored in application-wide state that later requests trust.
 - [`typeorm-dynamic-query-text`](/rules/security/typeorm-dynamic-query-text) (critical): A dynamic SQL fragment reaches TypeORM without parameter binding.
 - [`upload-client-filename`](/rules/security/upload-client-filename) (medium): A file upload is stored under the original name supplied by the client.
-- [`vm-sandbox-escape`](/rules/security/vm-sandbox-escape) (critical): Node `vm` or `vm2` executes dynamic code or an untrusted context, risking sandbox escape and host RCE.
+- [`vm-sandbox-escape`](/rules/security/vm-sandbox-escape) (critical): Node `vm`, `vm2` or a safe-eval-style package runs dynamic code or an untrusted context, risking host RCE.
 - [`vue-v-html-unsanitized`](/rules/security/vue-v-html-unsanitized) (high): A Vue render function binds unsanitized dynamic HTML to innerHTML.
 - [`weak-hash`](/rules/security/weak-hash) (medium): A request credential is hashed with MD5 or SHA-1.
 - [`weak-password-hash`](/rules/security/weak-password-hash) (high): A password is hashed with an algorithm unsuitable for password storage.

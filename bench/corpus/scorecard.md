@@ -58,6 +58,7 @@ Manifest repositories: 17
 | next-server-fetch-waterfall          | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | next-sitewide-noindex                | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | notification-send-in-loop            | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
+| orm-transaction-in-loop              | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | password-hash-pure-js                | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | pg-count-materialization             | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | pg-filter-materialization            | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
@@ -141,10 +142,12 @@ Manifest repositories: 17
 
 ## rel
 
-90 rules: 14 measured, 3 thin, 73 unmeasured
+98 rules: 14 measured, 3 thin, 81 unmeasured
 
 | Rule                                  | Impact   |  TP |  FP | Missed | Labels | Precision (n) | Precision 95% lower | Recall (n) | Recall 95% lower | Fix | Status     |
 | ------------------------------------- | -------- | --: | --: | -----: | -----: | ------------: | ------------------: | ---------: | ---------------: | --- | ---------- |
+| angular-async-effect-callback         | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
+| angular-signal-mutated-in-place       | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | api-enum-value-removed                | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | api-removed-field                     | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | api-removed-operation                 | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
@@ -167,6 +170,7 @@ Manifest repositories: 17
 | go-http-call-without-deadline         | low      |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | interval-not-cleared                  | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | invalid-typeof-comparison             | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
+| lit-state-mutated-in-place            | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | loop-index-past-length                | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | lossy-same-file-text-rewrite          | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | migration-breaking-drop               | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
@@ -190,6 +194,7 @@ Manifest repositories: 17
 | nan-comparison                        | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | next-server-env-in-client             | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | numeric-array-default-sort            | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
+| orm-transaction-client-escape         | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | orm-unfiltered-write                  | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | parse-failure-resets-file             | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | payment-missing-idempotency-key       | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
@@ -210,7 +215,11 @@ Manifest repositories: 17
 | return-in-finally                     | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | return-newline                        | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | same-file-stream-truncation           | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
+| solid-async-effect-callback           | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
+| solid-effect-writes-read-signal       | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
+| solid-signal-mutated-in-place         | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | sql-insert-truncated-at-semicolon     | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
+| svelte-async-effect-callback          | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | test-cleanup-after-await              | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | typeorm-transaction-client-escape     | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | uncaught-exception-continues          | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
@@ -218,6 +227,7 @@ Manifest repositories: 17
 | unreachable-code                      | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | upload-without-size-limit             | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | vite-env-missing-prefix               | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
+| vue-async-effect-callback             | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | webhook-missing-idempotency-check     | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | switch-not-exhaustive                 | medium   |   2 |   8 |      0 |     10 |      20% (10) |                  4% |   100% (2) |              22% | no  | measured   |
 | throw-non-error                       | medium   |   5 |   3 |      0 |      8 |       63% (8) |                 29% |   100% (5) |              55% | yes | thin       |

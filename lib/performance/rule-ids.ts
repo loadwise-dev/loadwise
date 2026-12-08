@@ -52,6 +52,7 @@ const sourceRules = [
   'orm-count-materialization',
   'orm-deep-offset',
   'orm-query-in-loop',
+  'orm-transaction-in-loop',
   'password-hash-pure-js',
   'password-hash-sync-in-async',
   'pg-count-materialization',
@@ -239,6 +240,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'orm-count-materialization': 'medium',
   'orm-deep-offset': 'high',
   'orm-query-in-loop': 'high',
+  'orm-transaction-in-loop': 'high',
   'password-hash-pure-js': 'medium',
   'password-hash-sync-in-async': 'high',
   'pg-count-materialization': 'medium',
@@ -419,6 +421,7 @@ const descriptionByRule = {
     'A list query pages with a large or unbounded offset, so the database reads and discards every skipped row.',
   'orm-query-in-loop':
     'An ORM, query builder or driver call (TypeORM, Sequelize, Mongoose, Knex, mysql2, MongoDB and more) runs once per loop item.',
+  'orm-transaction-in-loop': 'A loop calls a helper that opens one database transaction per item.',
   'password-hash-pure-js': 'bcryptjs hashes passwords in pure JavaScript on the main thread.',
   'password-hash-sync-in-async': 'A synchronous bcrypt or argon2 call blocks the event loop inside an async function.',
   'pg-count-materialization': 'A pg query loads rows only to count them.',

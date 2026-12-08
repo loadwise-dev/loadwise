@@ -1,0 +1,10 @@
+{
+  "rules": [
+    {
+      "ruleId": "notification-send-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-backend-notifications"]
+    }
+  ]
+}
