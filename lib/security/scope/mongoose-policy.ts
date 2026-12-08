@@ -37,7 +37,22 @@ import type { SecurityCheckModule } from '../types/security-check.js';
 const { plain, scalar, trustedValue } = scopeEvidence();
 const ruleId = 'mongoose-scope-unverified';
 const packages = ['mongoose'];
-const pathOperators = new Set(['in', 'nin', 'ne', 'gt', 'gte', 'lt', 'lte', 'exists', 'regex', 'all', 'elemMatch']);
+const pathOperators = new Set([
+  'in',
+  'nin',
+  'ne',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'exists',
+  'regex',
+  'all',
+  'elemMatch',
+  'mod',
+  'size',
+  'type',
+]);
 const primaryKeyCalls = new Set(['findById', 'findByIdAndUpdate', 'findByIdAndDelete']);
 // Query methods that add filter conditions after the model call.
 const chainedConditions = new Set(['where', 'and', 'or', 'nor', 'merge', 'setQuery', 'find', 'findOne', 'equals']);
@@ -51,6 +66,7 @@ const scopePreservingReads = new Set([
   'session',
   'skip',
   'sort',
+  'then',
 ]);
 
 interface ModelTarget {
@@ -209,13 +225,31 @@ function addsUnrelatedScalarPaths(call: CallExpression, scope: ScopePolicy, chec
   });
 }
 
+type HookEvidence = 'trusted' | 'replaced' | undefined;
+const modelHookEvidence = new WeakMap<ProgramAdapter, WeakMap<CallExpression, Map<string, HookEvidence>>>();
+
+function cachedScopeHook(
+  compilation: CallExpression,
+  operation: string,
+  scope: ScopePolicy,
+  context: SecurityRuleContext,
+): HookEvidence {
+  const program = modelHookEvidence.get(context.program) ?? new WeakMap<CallExpression, Map<string, HookEvidence>>();
+  modelHookEvidence.set(context.program, program);
+  const model = program.get(compilation) ?? new Map<string, HookEvidence>();
+  program.set(compilation, model);
+  const key = JSON.stringify([operation, scope]);
+  if (!model.has(key)) model.set(key, scopeHookEvidence(compilation, operation, scope, context.checker));
+  return model.get(key);
+}
+
 // Only unconditional hooks in the same statement block and registered before compilation can prove scope.
 function scopeHookEvidence(
   compilation: CallExpression,
   operation: string,
   scope: ScopePolicy,
   checker: CheckerAdapter,
-): 'trusted' | 'replaced' | undefined {
+): HookEvidence {
   const schema = compilation.arguments[1] && plain(compilation.arguments[1]);
   const declaration = schema && ts.isIdentifier(schema) ? resolvedDeclaration(schema, checker) : undefined;
   const source = compilation.getSourceFile();
@@ -234,7 +268,7 @@ function scopeHookEvidence(
     ts.findAncestor(declaration, ts.isVariableStatement)?.parent !== block
   )
     return;
-  const hooks: CallExpression[] = [];
+  const hooks: { callback: Expression; directProof: boolean }[] = [];
   let opaque = false;
   const visit = (candidate: Node): void => {
     if (opaque) return;
@@ -268,8 +302,21 @@ function scopeHookEvidence(
           const events = hookEvents(candidate.arguments[0]);
           if (!events) opaque = true;
           if (events?.includes(operation)) {
-            if (!direct || ts.isOptionalChain(candidate) || candidate.arguments.length !== 2) opaque = true;
-            else hooks.push(candidate);
+            const [, optionsOrCallback, specifiedCallback] = candidate.arguments;
+            if (specifiedCallback && optionsOrCallback) {
+              const options = plain(optionsOrCallback);
+              const query = ts.isObjectLiteralExpression(options) ? effectiveProperty(options, 'query') : undefined;
+              if (
+                query &&
+                query !== 'unknown' &&
+                ts.isPropertyAssignment(query) &&
+                plain(query.initializer).kind === ts.SyntaxKind.FalseKeyword
+              )
+                return;
+            }
+            const callback = specifiedCallback ?? optionsOrCallback;
+            if (!direct || ts.isOptionalChain(candidate) || !callback || candidate.arguments.length > 3) opaque = true;
+            else hooks.push({ callback, directProof: !specifiedCallback });
           }
         } else if (method !== 'index' && !(method === 'add' && addsUnrelatedScalarPaths(candidate, scope, checker))) {
           opaque = true;
@@ -279,24 +326,44 @@ function scopeHookEvidence(
     ts.forEachChild(candidate, visit);
   };
   ts.forEachChild(source, visit);
+  const queryReceiver = (value: Expression | undefined): boolean => {
+    if (!value) return false;
+    const receiver = plain(value);
+    if (receiver.kind === ts.SyntaxKind.ThisKeyword) return true;
+    if (!ts.isIdentifier(receiver)) return false;
+    const initializer = constInitializer(receiver, checker);
+    return initializer?.kind === ts.SyntaxKind.ThisKeyword;
+  };
   const replacesFilter = (node: Node): true | undefined => {
     if (ts.isFunctionLike(node)) return;
-    if (
-      ts.isCallExpression(node) &&
-      methodName(node) === 'setQuery' &&
-      receiverOf(node)?.kind === ts.SyntaxKind.ThisKeyword &&
-      declaredInPackage(node.expression, checker, packages) &&
-      !scopedFilter(node.arguments[0], scope, checker, mongoSyntax(scope.field))
-    )
-      return true;
+    if (ts.isCallExpression(node) && queryReceiver(receiverOf(node)) && declaredQueryMethod(node, checker)) {
+      const name = methodName(node);
+      if (name === 'setQuery' && !scopedFilter(node.arguments[0], scope, checker, mongoSyntax(scope.field)))
+        return true;
+      if (name && scopeChange({ name, call: node }, undefined, undefined, scope, checker) === 'unscoped') return true;
+    }
     return ts.forEachChild(node, replacesFilter);
   };
   for (const hook of hooks) {
-    const callback = plain(hook.arguments[1]);
-    if (ts.isFunctionExpression(callback) && replacesFilter(callback.body)) return 'replaced';
+    const expression = plain(hook.callback);
+    const declaration = ts.isIdentifier(expression) ? resolvedDeclaration(expression, checker) : undefined;
+    const callback =
+      declaration && ts.isFunctionDeclaration(declaration)
+        ? declaration
+        : ts.isIdentifier(expression)
+          ? constInitializer(expression, checker)
+          : expression;
+    if (
+      callback &&
+      (ts.isFunctionExpression(callback) || ts.isFunctionDeclaration(callback)) &&
+      callback.body &&
+      replacesFilter(callback.body)
+    )
+      return 'replaced';
   }
   if (opaque || hooks.length !== 1) return;
-  const callback = plain(hooks[0].arguments[1]);
+  if (!hooks[0].directProof) return;
+  const callback = plain(hooks[0].callback);
   if (!ts.isFunctionExpression(callback) || callback.asteriskToken || callback.body.statements.length !== 1) return;
   const statement = callback.body.statements[0];
   if (!ts.isExpressionStatement(statement)) return;
@@ -404,6 +471,12 @@ function storedQuerySteps(end: Expression, checker: CheckerAdapter) {
     if (ts.isIdentifier(node) && resolvedDeclaration(node, checker) === declaration) return true;
     return ts.forEachChild(node, refersToQuery);
   };
+  if (
+    !assigned &&
+    ts.isVariableDeclarationList(declaration.parent) &&
+    declaration.parent.declarations.slice(declaration.parent.declarations.indexOf(declaration) + 1).some(refersToQuery)
+  )
+    return { steps: changes, opaque: true };
   for (const next of block.statements.slice(block.statements.indexOf(statement) + 1)) {
     if (!refersToQuery(next)) continue;
     const expression =
@@ -442,10 +515,25 @@ function scopeChange(
   activePath: string | undefined,
   scope: ScopePolicy,
   checker: CheckerAdapter,
+  priorStep?: QueryStep,
 ): 'trusted' | 'unscoped' | 'opaque' | undefined {
   const first = step.call.arguments[0];
   if (!first) return;
-  if (activePath === scope.field && pathOperators.has(step.name)) return 'opaque';
+  if (activePath === scope.field && pathOperators.has(step.name)) {
+    const operand = plain(first);
+    if (
+      step.name === 'in' &&
+      priorStep?.name === 'where' &&
+      priorStep.call.arguments.length === 2 &&
+      stringValue(priorStep.call.arguments[0]) === scope.field &&
+      scalar(checker.getTypeAtLocation(priorStep.call.arguments[1]), false) &&
+      ts.isArrayLiteralExpression(operand) &&
+      operand.elements.length &&
+      operand.elements.every((value) => ts.isStringLiteralLike(plain(value)) || ts.isNumericLiteral(plain(value)))
+    )
+      return 'unscoped';
+    return 'opaque';
+  }
   if (step.name === 'equals') {
     if (activePath !== scope.field) return;
     return scalar(checker.getTypeAtLocation(first), false) && trustedValue(first, scope, checker)
@@ -523,12 +611,15 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   if (replacedFilter >= 0) filterArguments[filterIndex] = chain[replacedFilter].call.arguments[0];
   const laterSteps = chain.slice(replacedFilter + 1);
   const immediateUse =
-    ts.isAwaitExpression(end.parent) || ts.isExpressionStatement(end.parent) || directChain.at(-1)?.name === 'exec';
+    ts.isAwaitExpression(end.parent) ||
+    ts.isExpressionStatement(end.parent) ||
+    directChain.at(-1)?.name === 'exec' ||
+    directChain.at(-1)?.name === 'then';
+  const hookOperation = operation === 'exists' ? 'findOne' : operation;
   const hook =
-    model.compilation && (operation === 'find' || operation === 'findOne')
-      ? scopeHookEvidence(model.compilation, operation, scope, context.checker)
-      : undefined;
+    model.compilation && hasFilter ? cachedScopeHook(model.compilation, hookOperation, scope, context) : undefined;
   const provenHook =
+    (operation === 'find' || operation === 'findOne') &&
     hook === 'trusted' &&
     // The third argument is query options, which can disable middleware.
     call.arguments.length <= 2 &&
@@ -538,7 +629,11 @@ function check(call: CallExpression, context: SecurityRuleContext) {
       (step) =>
         scopePreservingReads.has(step.name) &&
         (step.name !== 'exec' || step.call.arguments.length === 0) &&
-        declaredQueryMethod(step.call, context.checker),
+        (declaredQueryMethod(step.call, context.checker) ||
+          (step.name === 'then' &&
+            typeFromPackage(context.checker.getTypeAtLocation(receiverOf(step.call) ?? step.call), packages, [
+              'Query',
+            ]))),
     ) &&
     !hasGlobalPlugin(context);
   const evidence = provenHook
@@ -553,6 +648,22 @@ function check(call: CallExpression, context: SecurityRuleContext) {
     context.report(site, ruleId, scopeMessage(model.name, evidence.detail), contextualReason);
     return;
   }
+  if (
+    operation === 'aggregate' &&
+    chain.some(
+      (step) =>
+        ['lookup', 'graphLookup', 'unionWith', 'append', 'facet'].includes(step.name) &&
+        declaredQueryMethod(step.call, context.checker),
+    )
+  ) {
+    context.report(
+      site,
+      ruleId,
+      scopeMessage(model.name, 'Verify scope in fluent aggregation stages.'),
+      'Fluent foreign or composed stages need separate scope review.',
+    );
+    return;
+  }
   if (hook === 'replaced') {
     context.report(
       site,
@@ -563,7 +674,15 @@ function check(call: CallExpression, context: SecurityRuleContext) {
     return;
   }
   if (hasFilter && !provenHook) {
+    const parent = end.parent;
+    const escapedContainer =
+      ts.isPropertyAssignment(parent) ||
+      ts.isPropertyDeclaration(parent) ||
+      ts.isArrayLiteralExpression(parent) ||
+      ts.isSpreadElement(parent) ||
+      (ts.isBinaryExpression(parent) && parent.right === end && !ts.isIdentifier(parent.left));
     const escapedInline =
+      escapedContainer ||
       (ts.isReturnStatement(end.parent) && !asyncReturn(end.parent)) ||
       (ts.isCallExpression(end.parent) && end.parent.arguments.some((argument) => argument === end));
     if (stored.opaque || escapedInline || directChain.some((step) => step.name === '')) {
@@ -577,9 +696,16 @@ function check(call: CallExpression, context: SecurityRuleContext) {
     }
     let activePath: string | undefined;
     const changed = laterSteps
-      .map((step) => {
+      .map((step, index) => {
         if (step.name === 'where') activePath = stringValue(step.call.arguments[0]) ?? activePath;
-        return scopeChange(step, filterArguments[filterIndex], activePath, scope, context.checker);
+        return scopeChange(
+          step,
+          filterArguments[filterIndex],
+          activePath,
+          scope,
+          context.checker,
+          laterSteps[index - 1],
+        );
       })
       .findLast((state) => state !== undefined);
     if (changed && changed !== 'trusted') {
