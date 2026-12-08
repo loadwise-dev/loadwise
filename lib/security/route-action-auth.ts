@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { ts } from '../performance/engine/compiler.js';
 import {
+  effectiveProperty,
   isUnshadowedGlobal,
   neverEvaluatesRight,
   outermostExpression,
@@ -17,18 +18,21 @@ import {
 } from '../shared/analysis/ast-semantics.js';
 import { identifierReceiver } from '../performance/query-loops/library-transactions.js';
 import { containsMatchingNode } from '../performance/request/phase5-ast.js';
-import { actionFunction, resolveRouteValue } from './route-action-values.js';
+import {
+  actionFunction,
+  forwardedExport,
+  resolveRouteValue,
+  routeExports,
+  routeLocalsArgument,
+} from './route-action-values.js';
 import type {
+  BindingElement,
   CallExpression,
-  ExportDeclaration,
   Expression,
-  FunctionDeclaration,
   Node,
   ParameterDeclaration,
   SourceFile,
   SwitchStatement,
-  VariableDeclaration,
-  VariableStatement,
 } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext } from '../shared/types.js';
 
@@ -64,7 +68,7 @@ const SPLIT_SIGN_IN_UP = /sign[-_.](?:in|up)(?![a-z0-9])/i;
 // A call or receiver with one of these names is taken as an auth, session or signature check.
 const AUTH_NAME = /auth|session|user|login|permission|guard|protect|verify|signature|constructEvent|^require|^ensure/i;
 const LOCAL_AUTH_GUARD =
-  /^(?:require|ensure|assert|check|verify|authenticate)(?:Current)?(?:User|UserId|Session|Auth|Authorization|Permission|Permissions|Signature)$/i;
+  /^(?:auth|authenticate|(?:require|ensure|assert|check|verify|authenticate)(?:Current)?(?:User|UserId|Session|Auth|Authorization|Permission|Permissions|Signature))$/i;
 const LOCALS_AUTH_NAME = /user|session|auth/i;
 // Middleware exported by a React Router route runs before its action.
 const ROUTE_MIDDLEWARE_EXPORTS = new Set(['middleware', 'unstable_middleware']);
@@ -89,6 +93,16 @@ const WHERE_WRITE_METHODS = new Set(['update', 'delete', 'upsert', 'destroy']);
 const CHAINED_WRITE_METHODS = new Set(['update', 'delete', 'del']);
 const DRIZZLE_CHAIN_NEXT = new Set(['set', 'where', 'returning']);
 const KNEX_FILTERS = new Set(['where', 'whereIn', 'andWhere']);
+const KNEX_FILTER_CHAIN = new Set([
+  ...KNEX_FILTERS,
+  'whereRaw',
+  'whereNull',
+  'whereNotNull',
+  'orWhere',
+  'orWhereRaw',
+  'orWhereNull',
+  'orWhereIn',
+]);
 const MESSAGE =
   'Route action updates or deletes data without an authentication or session check. A parent loader does not protect an action: check the session (for example `requireUser(request)` or `locals.user`) in the action itself.';
 const MIDDLEWARE_REASON =
@@ -133,7 +147,7 @@ function isKnexDelete(receiver: CallExpression, checker: CheckerAdapter): boolea
     if (ts.isCallExpression(initializer) && isKnexFactory(unwrapExpression(initializer.expression), checker))
       return true;
     if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
-    if (!KNEX_FILTERS.has(staticMemberName(callee) ?? '')) return false;
+    if (!KNEX_FILTER_CHAIN.has(staticMemberName(callee) ?? '')) return false;
     builder = resolveRouteValue(callee.expression, checker, false);
   }
   return false;
@@ -169,25 +183,31 @@ function isDataWrite(call: CallExpression, checker: CheckerAdapter): boolean {
   return isChainedWrite(call, method, checker);
 }
 
-function chainMentionsLocals(expression: Expression): boolean {
+type LocalParameters = ReadonlySet<ParameterDeclaration> | undefined;
+
+function chainMentionsLocals(expression: Expression, checker: CheckerAdapter, trusted: LocalParameters): boolean {
   let current: Expression = ts.skipOuterExpressions(expression);
   while (
     ts.isPropertyAccessExpression(current) ||
     ts.isElementAccessExpression(current) ||
     ts.isCallExpression(current)
   ) {
-    if (!ts.isCallExpression(current) && staticMemberName(current) === 'locals') return true;
+    if (!trusted && !ts.isCallExpression(current) && staticMemberName(current) === 'locals') return true;
     current = ts.skipOuterExpressions(current.expression);
   }
-  return ts.isIdentifier(current) && current.text === 'locals';
+  if (!ts.isIdentifier(current)) return false;
+  if (!trusted) return current.text === 'locals';
+  const declaration = checker.getSymbolAtLocation(current)?.valueDeclaration;
+  return Boolean(declaration && ts.isParameter(declaration) && trusted.has(declaration));
 }
 
-// The pattern destructures `locals`: `{ locals: { user } }` in parameters, or `const { user } = locals`
-// / `= event.locals`.
-function destructuresLocals(holder: Node): boolean {
-  if (ts.isBindingElement(holder)) return (holder.propertyName ?? holder.name).getText() === 'locals';
+function destructuresLocals(holder: Node, checker: CheckerAdapter, trusted: LocalParameters): boolean {
+  if (ts.isBindingElement(holder)) return !trusted && (holder.propertyName ?? holder.name).getText() === 'locals';
+  if (ts.isParameter(holder)) return trusted?.has(holder) ?? false;
   return (
-    ts.isVariableDeclaration(holder) && holder.initializer !== undefined && chainMentionsLocals(holder.initializer)
+    ts.isVariableDeclaration(holder) &&
+    holder.initializer !== undefined &&
+    chainMentionsLocals(holder.initializer, checker, trusted)
   );
 }
 
@@ -204,17 +224,20 @@ function isMemberWriteTarget(node: Node): boolean {
 
 // `locals.user`, `locals['user']`, `event.locals.session`, `locals.pb.authStore`, or a destructured
 // `user` from `locals`.
-function isLocalsAuthRead(node: Node): boolean {
+function isLocalsAuthRead(node: Node, checker: CheckerAdapter, trusted: LocalParameters): boolean {
   if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
     const member = staticMemberName(node);
     return Boolean(
-      member && LOCALS_AUTH_NAME.test(member) && chainMentionsLocals(node.expression) && !isMemberWriteTarget(node),
+      member &&
+      LOCALS_AUTH_NAME.test(member) &&
+      chainMentionsLocals(node.expression, checker, trusted) &&
+      !isMemberWriteTarget(node),
     );
   }
   if (!ts.isBindingElement(node) || !ts.isObjectBindingPattern(node.parent)) return false;
   const ownName = node.propertyName ?? node.name;
   return (
-    destructuresLocals(node.parent.parent) &&
+    destructuresLocals(node.parent.parent, checker, trusted) &&
     !ts.isObjectBindingPattern(ownName) &&
     !ts.isArrayBindingPattern(ownName) &&
     LOCALS_AUTH_NAME.test(ownName.getText())
@@ -246,12 +269,16 @@ function declaresFailureBranch(handler: ActionFunction, checker: CheckerAdapter)
   const body = handler.body;
   const first = body && ts.isBlock(body) ? body.statements[0] : undefined;
   if (!first || !ts.isIfStatement(first) || staticFalsy(first.expression, checker)) return false;
+  if (!containsMatchingNode(first.expression, (node) => ts.isIdentifier(node) && LOCALS_AUTH_NAME.test(node.text)))
+    return false;
   const failure = first.thenStatement;
   return (
     ts.isThrowStatement(failure) ||
     (ts.isBlock(failure) && failure.statements.length === 1 && ts.isThrowStatement(failure.statements[0]))
   );
 }
+
+type KnownArgument = Expression | 'unknown' | undefined;
 
 // Walk the executed expressions in order. Auth found solely on an optional path must not
 // carry forward to unrelated writes. A resolved helper is visited where it is called.
@@ -261,21 +288,66 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   let returnedWithoutAuth = false;
   const active = new Set<ActionFunction>();
   let helperVisits = 0;
+  let trustedLocals: LocalParameters;
 
-  function inspectParameter(parameter: ParameterDeclaration, call: CallExpression | undefined, index: number): void {
-    if (ts.isIdentifier(parameter.name) && parameter.name.text === 'this') return;
-    const initializer = parameter.initializer;
-    if (initializer) {
-      const args = call?.arguments;
-      const actual = unwrapExpression(args?.[index]);
-      const spreadBefore = args?.slice(0, index + 1).some(ts.isSpreadElement);
-      if (!args || spreadBefore) visitBranch(initializer);
-      else if (!actual || ts.isVoidExpression(actual) || isUnshadowedGlobal(actual, 'undefined', checker))
-        visit(initializer);
-      else if (!staticTruthy(actual, checker) && !staticFalsy(actual, checker) && !staticNullish(actual, checker))
-        visitBranch(initializer);
+  function argumentAt(call: CallExpression | undefined, index: number): KnownArgument {
+    if (!call || index < 0 || call.arguments.slice(0, index + 1).some(ts.isSpreadElement)) return 'unknown';
+    return unwrapExpression(call.arguments[index]);
+  }
+
+  function visitDefault(initializer: Expression | undefined, actual: KnownArgument): void {
+    if (!initializer) return;
+    if (
+      actual === undefined ||
+      (actual !== 'unknown' && (ts.isVoidExpression(actual) || isUnshadowedGlobal(actual, 'undefined', checker)))
+    ) {
+      visit(initializer);
+    } else if (
+      actual === 'unknown' ||
+      (!staticTruthy(actual, checker) && !staticFalsy(actual, checker) && !staticNullish(actual, checker))
+    ) {
+      visitBranch(initializer);
     }
-    visit(parameter.name);
+  }
+
+  function visitBinding(element: BindingElement, actual: KnownArgument): boolean {
+    if (isLocalsAuthRead(element, checker, trustedLocals)) authSeen = true;
+    if (element.propertyName) visit(element.propertyName);
+    visitDefault(element.initializer, actual);
+    return visit(element.name);
+  }
+
+  function inspectParameter(parameter: ParameterDeclaration, actual: KnownArgument): void {
+    if (ts.isIdentifier(parameter.name) && parameter.name.text === 'this') return;
+    visitDefault(parameter.initializer, actual);
+    const binding = parameter.name;
+    if (
+      !ts.isObjectBindingPattern(binding) ||
+      !actual ||
+      actual === 'unknown' ||
+      !ts.isObjectLiteralExpression(actual) ||
+      actual.properties.some(
+        (property) =>
+          ts.isSpreadAssignment(property) ||
+          ts.isGetAccessorDeclaration(property) ||
+          (ts.isPropertyAssignment(property) && staticPropertyName(property.name) === '__proto__'),
+      )
+    ) {
+      visit(binding);
+      return;
+    }
+    for (const element of binding.elements) {
+      const name = element.propertyName ?? (ts.isIdentifier(element.name) ? element.name : undefined);
+      const key = staticPropertyName(name);
+      const property = key === undefined ? 'unknown' : effectiveProperty(actual, key);
+      let provided: KnownArgument = 'unknown';
+      if (property === undefined && key !== undefined && !Object.hasOwn(Object.prototype, key)) provided = undefined;
+      else if (property && property !== 'unknown') {
+        if (ts.isPropertyAssignment(property)) provided = unwrapExpression(property.initializer);
+        else if (ts.isShorthandPropertyAssignment(property)) provided = property.name;
+      }
+      visitBinding(element, provided);
+    }
   }
 
   function inspectFunction(handler: ActionFunction, propagate: boolean, call?: CallExpression): void {
@@ -285,12 +357,26 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     const previousReturn = returnedWithoutAuth;
     returnedWithoutAuth = false;
     active.add(handler);
+    const previousLocals = trustedLocals;
     const typeOnlyReceiver = handler.parameters[0]?.name.getText() === 'this';
-    handler.parameters.forEach((parameter, index) =>
-      inspectParameter(parameter, call, index - Number(typeOnlyReceiver)),
+    const argumentsByParameter = handler.parameters.map((parameter, index) =>
+      parameter.dotDotDotToken ? 'unknown' : argumentAt(call, index - Number(typeOnlyReceiver)),
     );
+    trustedLocals = call
+      ? new Set(
+          handler.parameters.filter((_parameter, index) => {
+            const actual = argumentsByParameter[index];
+            if (!actual || actual === 'unknown') return false;
+            return previousLocals
+              ? ts.isIdentifier(actual) && chainMentionsLocals(actual, checker, previousLocals)
+              : routeLocalsArgument(actual, action, checker);
+          }),
+        )
+      : undefined;
+    handler.parameters.forEach((parameter, index) => inspectParameter(parameter, argumentsByParameter[index]));
     if (handler.body) visit(handler.body);
     active.delete(handler);
+    trustedLocals = previousLocals;
     authSeen = propagate && !returnedWithoutAuth ? authSeen : before;
     returnedWithoutAuth = previousReturn;
   }
@@ -312,7 +398,10 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       inspectFunction(helper, required, call);
       authSeen ||= required && LOCAL_AUTH_GUARD.test(callName(call) ?? '') && declaresFailureBranch(helper, checker);
     } else {
-      authSeen ||= isAuthCall(call);
+      if (!isAuthCall(call)) return;
+      const result = checker.getTypeAtLocation(call);
+      const cases = result.isUnion() ? (result.types ?? []) : [result];
+      authSeen ||= isAwaited(call) || !cases.some((type) => type.getProperty('then') !== undefined);
     }
   }
 
@@ -439,16 +528,13 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
 
   function visit(node: Node): boolean {
     if (unguarded || ts.isFunctionLike(node)) return false;
-    if (isLocalsAuthRead(node)) authSeen = true;
+    if (ts.isBindingElement(node)) return visitBinding(node, 'unknown');
+    if (isLocalsAuthRead(node, checker, trustedLocals)) authSeen = true;
     if (ts.isCallExpression(node)) {
       visitCall(node);
       return false;
     }
-    if (ts.isBindingElement(node)) {
-      if (node.propertyName) visit(node.propertyName);
-      if (node.initializer) visitBranch(node.initializer);
-      return visit(node.name);
-    }
+
     if (ts.isBlock(node)) return node.statements.some(visit);
     if (ts.isCatchClause(node)) {
       visitBranch(node.variableDeclaration);
@@ -469,41 +555,6 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
 
   inspectFunction(action, true);
   return unguarded;
-}
-
-function isExported(declaration: FunctionDeclaration | VariableDeclaration): boolean {
-  return (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) !== 0;
-}
-
-// Exported values by name. An export specifier stays anchored at the route, even when the
-// checker resolves it to an implementation in a different project file.
-function recordVariableExports(statement: VariableStatement, exports: Map<string, Node>): void {
-  for (const declaration of statement.declarationList.declarations) {
-    if (ts.isIdentifier(declaration.name) && declaration.initializer && isExported(declaration))
-      exports.set(declaration.name.text, unwrapExpression(declaration.initializer));
-  }
-}
-
-function recordNamedExports(statement: ExportDeclaration, exports: Map<string, Node>): void {
-  const clause = statement.exportClause;
-  if (statement.isTypeOnly || !clause || !ts.isNamedExports(clause)) return;
-  for (const element of clause.elements) {
-    if (!element.isTypeOnly) exports.set(element.name.text, element.name);
-  }
-}
-
-function routeExports(sourceFile: SourceFile): Map<string, Node> {
-  const exports = new Map<string, Node>();
-  for (const statement of sourceFile.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name && isExported(statement)) {
-      exports.set(statement.name.text, statement.name);
-    } else if (ts.isVariableStatement(statement)) {
-      recordVariableExports(statement, exports);
-    } else if (ts.isExportDeclaration(statement)) {
-      recordNamedExports(statement, exports);
-    }
-  }
-  return exports;
 }
 
 function importsModule(sourceFile: SourceFile, pattern: RegExp): boolean {
@@ -540,17 +591,19 @@ function report(action: ActionFunction, anchor: Node, context: SecurityRuleConte
 }
 
 function checkRemixAction(sourceFile: SourceFile, exports: Map<string, Node>, context: SecurityRuleContext): void {
-  const published = exports.get('action');
-  if (!published) return;
   const isRemixRoute =
     importsModule(sourceFile, REMIX_MODULE) ||
     importsModule(sourceFile, /^\.\/\+types\//) ||
     REMIX_ROUTE_PATH.test(sourceFile.fileName);
   if (!isRemixRoute) return;
-  const action = resolveRouteValue(published, context.checker);
+  const published = exports.get('action');
+  const forwarded = published ? undefined : forwardedExport(sourceFile, 'action', context.checker);
+  const value = published ?? forwarded?.value;
+  if (!value) return;
+  const action = resolveRouteValue(value, context.checker);
   if (!actionFunction(action)) return;
   const reason = [...ROUTE_MIDDLEWARE_EXPORTS].some((name) => exports.has(name)) ? MIDDLEWARE_REASON : undefined;
-  report(action, published, context, reason);
+  report(action, forwarded?.anchor ?? value, context, reason);
 }
 
 // The TypeScript 7 program lists its project sources only through getToolingSourceFiles.
@@ -571,9 +624,12 @@ function hooksMayGateRoutes(program: ProgramAdapter): boolean {
 }
 
 function checkSvelteKitActions(sourceFile: SourceFile, exports: Map<string, Node>, context: SecurityRuleContext): void {
+  if (!SVELTEKIT_PAGE_SERVER.test(path.basename(sourceFile.fileName))) return;
   const published = exports.get('actions');
-  if (!published || !SVELTEKIT_PAGE_SERVER.test(path.basename(sourceFile.fileName))) return;
-  const actions = resolveRouteValue(published, context.checker);
+  const forwarded = published ? undefined : forwardedExport(sourceFile, 'actions', context.checker);
+  const value = published ?? forwarded?.value;
+  if (!value) return;
+  const actions = resolveRouteValue(value, context.checker);
   if (!ts.isObjectLiteralExpression(actions)) return;
   const reason = hooksMayGateRoutes(context.program) ? HOOKS_REASON : undefined;
   for (const property of actions.properties) {
@@ -583,12 +639,12 @@ function checkSvelteKitActions(sourceFile: SourceFile, exports: Map<string, Node
         ? property.name
         : property;
     const action = resolveRouteValue(written, context.checker);
-    if (actionFunction(action)) report(action, published, context, reason);
+    if (actionFunction(action)) report(action, forwarded?.anchor ?? value, context, reason);
   }
 }
 
 function checkRouteActions(sourceFile: SourceFile, context: SecurityRuleContext): void {
-  if (!/\baction/.test(sourceFile.text) || isPublicRoute(sourceFile.fileName)) return;
+  if (!/\baction|\bexport\s*\*/.test(sourceFile.text) || isPublicRoute(sourceFile.fileName)) return;
   const exports = routeExports(sourceFile);
   checkRemixAction(sourceFile, exports, context);
   checkSvelteKitActions(sourceFile, exports, context);

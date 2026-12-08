@@ -10,11 +10,16 @@ import { identifiersByName } from '../performance/request/phase5-ast.js';
 import type { CheckerAdapter } from '../shared/types.js';
 import type {
   ArrowFunction,
+  ExportDeclaration,
+  Expression,
   FunctionDeclaration,
   FunctionExpression,
   Identifier,
   MethodDeclaration,
   Node,
+  SourceFile,
+  VariableDeclaration,
+  VariableStatement,
 } from 'typescript';
 
 type ActionFunction = FunctionDeclaration | FunctionExpression | ArrowFunction | MethodDeclaration;
@@ -35,15 +40,19 @@ function readsDuringModuleInitialization(reference: Identifier, file: Node): boo
   return declaration?.parent === file;
 }
 
-function moduleFunctionValue(
-  declaration: FunctionDeclaration,
+function moduleBindingValue(
+  declaration: FunctionDeclaration | VariableDeclaration,
+  initial: Node | undefined,
   reference: Identifier,
   checker: CheckerAdapter,
 ): Node | undefined {
-  const file = declaration.parent;
-  if (!declaration.name || !ts.isSourceFile(file)) return declaration;
-  const before = readsDuringModuleInitialization(reference, file) ? reference.getStart() : Number.POSITIVE_INFINITY;
-  let value: Node = declaration;
+  const isFunction = ts.isFunctionDeclaration(declaration);
+  const file = isFunction ? declaration.parent : declaration.parent.parent.parent;
+  if (!declaration.name || !ts.isIdentifier(declaration.name) || !ts.isSourceFile(file))
+    return isFunction ? initial : undefined;
+  const snapshot = reference !== declaration.name && readsDuringModuleInitialization(reference, file);
+  const before = snapshot ? reference.getStart() : Number.POSITIVE_INFINITY;
+  let value = initial;
   const matching = identifiersByName(file).get(declaration.name.text) ?? [];
   for (const occurrence of matching) {
     if (occurrence.getStart() >= before || symbolOf(occurrence, checker)?.valueDeclaration !== declaration) continue;
@@ -72,10 +81,14 @@ function declaredValue(identifier: Identifier, checker: CheckerAdapter): Node | 
   const file = declaration.getSourceFile();
   if (file.isDeclarationFile || /(?:^|[\\/])node_modules[\\/]/.test(file.fileName)) return;
   if (actionFunction(declaration) && declaration.body) {
-    return ts.isFunctionDeclaration(declaration) ? moduleFunctionValue(declaration, identifier, checker) : declaration;
+    return ts.isFunctionDeclaration(declaration)
+      ? moduleBindingValue(declaration, declaration, identifier, checker)
+      : declaration;
   }
-  if (ts.isVariableDeclaration(declaration) && declaration.parent.flags & ts.NodeFlags.Const)
-    return declaration.initializer;
+  if (ts.isVariableDeclaration(declaration)) {
+    if (declaration.parent.flags & ts.NodeFlags.Const) return declaration.initializer;
+    return moduleBindingValue(declaration, declaration.initializer, identifier, checker);
+  }
 }
 
 function singleUseObject(receiver: Node, checker: CheckerAdapter) {
@@ -171,5 +184,85 @@ function resolveRouteValue(input: Node, checker: CheckerAdapter, followWrappers 
   return value;
 }
 
-export { actionFunction, resolveRouteValue };
+function isExported(declaration: FunctionDeclaration | VariableDeclaration): boolean {
+  return (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) !== 0;
+}
+
+// Exported values by name. An export specifier stays anchored at the route, even when the
+// checker resolves it to an implementation in a different project file.
+function recordVariableExports(statement: VariableStatement, exports: Map<string, Node>): void {
+  for (const declaration of statement.declarationList.declarations) {
+    if (ts.isIdentifier(declaration.name) && isExported(declaration))
+      exports.set(declaration.name.text, declaration.name);
+  }
+}
+
+function recordNamedExports(statement: ExportDeclaration, exports: Map<string, Node>): void {
+  const clause = statement.exportClause;
+  if (statement.isTypeOnly || !clause || !ts.isNamedExports(clause)) return;
+  for (const element of clause.elements) {
+    if (!element.isTypeOnly) exports.set(element.name.text, element.name);
+  }
+}
+
+function routeExports(sourceFile: SourceFile): Map<string, Node> {
+  const exports = new Map<string, Node>();
+  for (const statement of sourceFile.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name && isExported(statement)) {
+      exports.set(statement.name.text, statement.name);
+    } else if (ts.isVariableStatement(statement)) {
+      recordVariableExports(statement, exports);
+    } else if (ts.isExportDeclaration(statement)) {
+      recordNamedExports(statement, exports);
+    }
+  }
+  return exports;
+}
+
+function forwardedExport(
+  sourceFile: SourceFile,
+  name: string,
+  checker: CheckerAdapter,
+  active = new Set<SourceFile>(),
+): { value: Node; anchor: Node } | undefined {
+  if (active.has(sourceFile) || active.size >= MAX_VALUE_HOPS) return;
+  active.add(sourceFile);
+  try {
+    let result: { value: Node; anchor: Node } | undefined;
+    for (const statement of sourceFile.statements) {
+      if (
+        !ts.isExportDeclaration(statement) ||
+        statement.isTypeOnly ||
+        statement.exportClause ||
+        !statement.moduleSpecifier
+      )
+        continue;
+      const project = checker.getSymbolAtLocation(statement.moduleSpecifier)?.declarations?.find(ts.isSourceFile);
+      if (!project || project.isDeclarationFile || /(?:^|[\\/])node_modules[\\/]/.test(project.fileName)) continue;
+      const value = routeExports(project).get(name) ?? forwardedExport(project, name, checker, active)?.value;
+      if (!value) continue;
+      if (result && result.value !== value) return;
+      result = { value, anchor: statement };
+    }
+    return result;
+  } finally {
+    active.delete(sourceFile);
+  }
+}
+
+function routeLocalsArgument(argument: Expression, handler: ActionFunction, checker: CheckerAdapter): boolean {
+  let root = argument;
+  if (ts.isPropertyAccessExpression(argument) || ts.isElementAccessExpression(argument)) {
+    if (staticMemberName(argument) !== 'locals') return false;
+    root = unwrapExpression(argument.expression);
+  } else if (!ts.isIdentifier(argument) || argument.text !== 'locals') {
+    return false;
+  }
+  if (!ts.isIdentifier(root)) return false;
+  let declaration = checker.getSymbolAtLocation(root)?.valueDeclaration;
+  while (declaration && ts.isBindingElement(declaration)) declaration = declaration.parent.parent;
+  return Boolean(declaration && ts.isParameter(declaration) && declaration.parent === handler);
+}
+
+export { actionFunction, forwardedExport, resolveRouteValue, routeExports, routeLocalsArgument };
 export type { ActionFunction };
