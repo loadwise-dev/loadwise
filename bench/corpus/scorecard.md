@@ -19,7 +19,7 @@ Manifest repositories: 17
 
 ## perf
 
-115 rules: 23 measured, 22 thin, 70 unmeasured
+116 rules: 23 measured, 22 thin, 71 unmeasured
 
 | Rule                                 | Impact   |  TP |  FP | Missed | Labels | Precision (n) | Precision 95% lower | Recall (n) | Recall 95% lower | Fix | Status     |
 | ------------------------------------ | -------- | --: | --: | -----: | -----: | ------------: | ------------------: | ---------: | ---------------: | --- | ---------- |
@@ -142,7 +142,7 @@ Manifest repositories: 17
 
 ## rel
 
-98 rules: 14 measured, 3 thin, 81 unmeasured
+100 rules: 14 measured, 3 thin, 83 unmeasured
 
 | Rule                                  | Impact   |  TP |  FP | Missed | Labels | Precision (n) | Precision 95% lower | Recall (n) | Recall 95% lower | Fix | Status     |
 | ------------------------------------- | -------- | --: | --: | -----: | -----: | ------------: | ------------------: | ---------: | ---------------: | --- | ---------- |
