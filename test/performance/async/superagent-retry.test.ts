@@ -38,7 +38,7 @@ test('stays quiet for .retry(0), an unknown count and retry methods of other cli
 test('reports .retry() on superagent agent requests and counts written with separators', () => {
   const source = [
     "import superagent from 'superagent';",
-    'const agent = superagent.agent();',
+    'export const agent = superagent.agent();',
     'export async function load(url: string) {',
     '  await agent.get(url).retry(3);',
     '  await superagent.agent().post(url).retry(1_000);',

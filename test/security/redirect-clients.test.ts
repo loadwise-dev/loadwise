@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { withProgram } from '../performance/helpers.js';
 import { collectPhase5SecurityFindings } from '../../lib/security/phase5-rules.js';
-import type { SourceFile } from 'typescript';
+import { ts } from '../../lib/performance/engine/compiler.js';
+import { agentRedirectClient } from '../../lib/security/redirect-clients.js';
+import type { Node, SourceFile } from 'typescript';
 import type { ProgramAdapter } from '../../lib/shared/types.js';
 
 function redirectLines(source: string) {
@@ -113,4 +115,40 @@ test('ssrf-redirect-bypass reports requests on superagent agents unless the agen
     '});',
   ].join('\n');
   assert.deepEqual(redirectLines(source), [4, 6]);
+});
+
+test('superagent redirect targets exclude agents with external or plugin defaults', () => {
+  const source = [
+    "import superagent from 'superagent';",
+    'export const shared = superagent.agent();',
+    "const plugin = (request) => request.set('User-Agent', 'preview');",
+    'async function preview() {',
+    '  const local = superagent.agent();',
+    "  await local.get('https://example.test/status');",
+    '  const configured = superagent.agent().use(plugin);',
+    "  await configured.get('https://example.test/status');",
+    '  const configuredLater = superagent.agent();',
+    '  configuredLater.use(plugin);',
+    "  await configuredLater.get('https://example.test/status');",
+    "  await shared.get('https://example.test/status');",
+    '}',
+  ].join('\n');
+  const actual = withProgram(source, {}, (program, sourceFile) => {
+    const lines: number[] = [];
+    const context = { checker: program.getTypeChecker() };
+    const visit = (node: Node): void => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === 'get' &&
+        agentRedirectClient(node, context)
+      ) {
+        lines.push(sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+    return lines;
+  });
+  assert.deepEqual(actual, [6]);
 });

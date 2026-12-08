@@ -17,7 +17,7 @@ It covers:
 - multer and the Nest `FileInterceptor`, `FilesInterceptor`, `FileFieldsInterceptor` and `AnyFilesInterceptor` helpers without `limits.fileSize`.
 - busboy (`busboy({ headers })`) without `limits.fileSize`; busboy accepts files of any size by default. The inline fix adds the same limit.
 - express-fileupload (`fileUpload()`) without `limits.fileSize`; it accepts files of any size by default and holds each one in memory unless `useTempFiles` is set. The inline fix adds the same limit.
-- h3 `readMultipartFormData(event)`, imported by name or called as `h3.readMultipartFormData(event)`, which reads the whole body into memory and takes no size option. It stays quiet when an earlier statement of the handler rejects large requests before parsing: an `if` on the `content-length` header (read in the condition or through a `const`) that throws or returns, or h3 2.x `assertBodySize(event, limit)`. It needs an explicit `h3` import (Nuxt auto-imports are not resolved). This finding has no inline fix.
+- h3 `readMultipartFormData(event)`, imported by name or called as `h3.readMultipartFormData(event)`, which reads the whole body into memory and takes no size option. It stays quiet when an earlier statement of the handler rejects large requests before parsing: an `if` that compares the `content-length` header to an upper limit and throws or returns when the request is too large, or h3 2.x `assertBodySize(event, limit)`. The header can pass through a short chain of `const` declarations. The parser can run after the guard or in its `else` branch. It needs an explicit `h3` import (Nuxt auto-imports are not resolved). This finding has no inline fix.
 
 Left out:
 

@@ -79,8 +79,10 @@ export function otherRedirectClient(call: CallExpression, context: SecurityRuleC
 }
 
 // A request made on a superagent agent whose own defaults leave redirects on.
-export function agentRedirectClient(call: CallExpression, context: SecurityRuleContext) {
+export function agentRedirectClient(call: CallExpression, context: Pick<SecurityRuleContext, 'checker'>) {
   const defaults = superagentAgentDefaults(call, context.checker);
-  if (!defaults || defaults.includes('redirects')) return;
+  // Plugins or other modules can set defaults that are invisible at this request.
+  if (!defaults || defaults.exported || defaults.methods.includes('use') || defaults.methods.includes('redirects'))
+    return;
   if (superagentFollowsRedirects(call, context.checker)) return fetchLike;
 }

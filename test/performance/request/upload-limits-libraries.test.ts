@@ -119,3 +119,42 @@ export async function mentionsOnly(event: unknown) {
     [4, 16, 19, 25],
   );
 });
+
+test('h3 multipart guards recognize const chains and reject only the oversized branch', (context) => {
+  const findings = scan(
+    context,
+    `import { readMultipartFormData, getRequestHeader } from 'h3';
+const MAX = 1024;
+export async function aliases(event: unknown) {
+  const declaredSize = getRequestHeader(event, 'content-length');
+  const size = Number(declaredSize);
+  if (size > MAX) throw new Error('too large');
+  return readMultipartFormData(event);
+}
+export async function safeElse(event: unknown) {
+  if (MAX < Number(getRequestHeader(event, 'content-length'))) {
+    return [];
+  } else {
+    return readMultipartFormData(event);
+  }
+}
+export async function wrongDirection(event: unknown) {
+  if (Number(getRequestHeader(event, 'content-length')) < MAX) {
+    return [];
+  } else {
+    return readMultipartFormData(event);
+  }
+}
+export async function checkedOtherBranch(event: unknown, preview: boolean) {
+  if (preview) {
+    if (Number(getRequestHeader(event, 'content-length')) > MAX) return [];
+  }
+  return readMultipartFormData(event);
+}
+`,
+  );
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [20, 27],
+  );
+});

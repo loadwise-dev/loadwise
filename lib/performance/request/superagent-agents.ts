@@ -51,15 +51,23 @@ function calledMember(use: Node): string | undefined {
   return ts.isCallExpression(call) && call.expression === access ? access.name.text : undefined;
 }
 
+interface AgentDefaults {
+  methods: string[];
+  exported: boolean;
+}
+
 // The defaults set on the agent a request is made on, for `superagent.agent().get(url)` or `agent.get(url)`
 // with `const agent = superagent.agent()`. Undefined when the call is no agent request, or when the
 // agent is used in a way that could set defaults the rule cannot see.
-function superagentAgentDefaults(call: CallExpression, checker: CheckerAdapter): string[] | undefined {
+function superagentAgentDefaults(call: CallExpression, checker: CheckerAdapter): AgentDefaults | undefined {
   const callee = unwrapExpression(call.expression);
   if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return;
   if (!requestMethods.has(staticMemberName(callee) ?? '')) return;
   const receiver = unwrapExpression(callee.expression);
-  if (!ts.isIdentifier(receiver)) return chainedDefaults(receiver, checker);
+  if (!ts.isIdentifier(receiver)) {
+    const methods = chainedDefaults(receiver, checker);
+    return methods && { methods, exported: false };
+  }
   const initializer = constInitializer(receiver, checker);
   const defaults = initializer && chainedDefaults(initializer, checker);
   const declaration = checker.getSymbolAtLocation(receiver)?.valueDeclaration;
@@ -69,7 +77,8 @@ function superagentAgentDefaults(call: CallExpression, checker: CheckerAdapter):
     if (member === undefined) return;
     if (!requestMethods.has(member)) defaults.push(member);
   }
-  return defaults;
+  const exported = (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) !== 0;
+  return { methods: defaults, exported };
 }
 
 // The value of a numeric literal count, read directly or through a `const`.
