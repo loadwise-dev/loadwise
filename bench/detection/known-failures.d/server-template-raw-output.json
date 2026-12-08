@@ -1,0 +1,41 @@
+{
+  "failures": [],
+  "inventory": {
+    "template-raw-html-binding": {
+      "expect": [
+        "detection-server-templates/views/profile.ejs:10",
+        "detection-server-templates/views/profile.ejs:4",
+        "detection-server-templates/views/profile.eta:2",
+        "detection-server-templates/views/profile.hbs:2",
+        "detection-server-templates/views/profile.hbs:9",
+        "detection-server-templates/views/profile.mustache:2",
+        "detection-server-templates/views/profile.mustache:6",
+        "detection-server-templates/views/profile.njk:10",
+        "detection-server-templates/views/profile.njk:2",
+        "detection-server-templates/views/profile.pug:10",
+        "detection-server-templates/views/profile.pug:14",
+        "detection-server-templates/views/profile.pug:24",
+        "detection-server-templates/views/profile.pug:4"
+      ],
+      "clean": [
+        "detection-server-templates/views/profile.ejs:2",
+        "detection-server-templates/views/profile.ejs:6",
+        "detection-server-templates/views/profile.ejs:8",
+        "detection-server-templates/views/profile.eta:4",
+        "detection-server-templates/views/profile.eta:6",
+        "detection-server-templates/views/profile.eta:8",
+        "detection-server-templates/views/profile.hbs:11",
+        "detection-server-templates/views/profile.hbs:4",
+        "detection-server-templates/views/profile.hbs:6",
+        "detection-server-templates/views/profile.mustache:4",
+        "detection-server-templates/views/profile.mustache:8",
+        "detection-server-templates/views/profile.njk:4",
+        "detection-server-templates/views/profile.njk:6",
+        "detection-server-templates/views/profile.njk:8",
+        "detection-server-templates/views/profile.pug:17",
+        "detection-server-templates/views/profile.pug:21",
+        "detection-server-templates/views/profile.pug:7"
+      ]
+    }
+  }
+}
