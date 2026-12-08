@@ -38,6 +38,7 @@ test('eta reports the raw prefix, not the whitespace-trim marker', () => {
     '<%~ include("./header", it) %>',
     '<%~ await includeAsync("./footer", it) %>',
     '<%_~ it.notes _%>',
+    '<%/* <%~ it.bio %> */%>',
   ];
   assert.deepEqual(reportedLines('views/profile.eta', lines), [1, 7]);
 });
@@ -54,18 +55,26 @@ test('Handlebars and Mustache triple-stash and ampersand tags are reported outsi
     '<p>{{{~ markdown post.text ~}}}</p>',
     '<p>{{& user.bio}}</p>',
     '{{{sanitize user.bio}}}',
+    '\\{{= not a delimiter change in Handlebars',
+    '<p>{{{user.notes}}}</p>',
   ];
-  assert.deepEqual(reportedLines('views/profile.hbs', handlebars), [1, 8, 9]);
-  assert.deepEqual(reportedLines('views/profile.handlebars', handlebars), [1, 8, 9]);
+  assert.deepEqual(reportedLines('views/profile.hbs', handlebars), [1, 8, 9, 12]);
+  assert.deepEqual(reportedLines('views/profile.handlebars', handlebars), [1, 8, 9, 12]);
+  // Mustache has no helpers, raw blocks or backslash escapes, so these are plain raw lookups there.
   const mustache = [
     '<p>{{{bio}}}</p>',
     '<p>{{& bio}}</p>',
     '<p>{{bio}}</p>',
     '{{! {{{bio}}} }}',
+    '{{{body}}}',
+    '{{{sanitize}}}',
+    '{{{_sections.head}}}',
+    '\\{{{bio}}}',
+    '{{{{bio}}}}',
     '{{=<% %>=}}',
     '<%{bio}%>',
   ];
-  assert.deepEqual(reportedLines('templates/profile.mustache', mustache), [1, 2]);
+  assert.deepEqual(reportedLines('templates/profile.mustache', mustache), [1, 2, 6, 7, 8, 9]);
 });
 
 test('Nunjucks reports the safe filter, but not layout content, sanitizing filters or raw blocks', () => {
@@ -78,6 +87,9 @@ test('Nunjucks reports the safe filter, but not layout content, sanitizing filte
     '{% raw %}{{ user.bio | safe }}{% endraw %}',
     '<p>{{- post.html | safe | truncate(200) -}}</p>',
     '{{ user.safeName }}',
+    '{{ "use | safe in templates" }}',
+    '{{ user.bio | sanitize | striptags(true) | safe }}',
+    '{{ content | trim | safe }}',
   ];
   assert.deepEqual(reportedLines('views/profile.njk', lines), [1, 7]);
 });
@@ -99,9 +111,12 @@ test('Pug reports unescaped code and interpolation, not escaped forms, code line
     '  != body',
     "  != partial('footer')",
     '  div.card(class="x")!= card.html',
+    '  a(href=linkFor(user), title="(x")!= user.bio',
+    '  a(href=linkFor(user)) Hello !{user.name}',
+    '  a(href=link,',
   ];
-  assert.deepEqual(reportedLines('views/profile.pug', lines), [2, 4, 15]);
-  assert.deepEqual(reportedLines('views/profile.jade', lines), [2, 4, 15]);
+  assert.deepEqual(reportedLines('views/profile.pug', lines), [2, 4, 15, 16, 17]);
+  assert.deepEqual(reportedLines('views/profile.jade', lines), [2, 4, 15, 16, 17]);
 });
 
 test('server templates are scanned as project files with reported positions', (context) => {

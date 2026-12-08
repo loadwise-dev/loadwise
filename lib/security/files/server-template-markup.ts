@@ -21,7 +21,8 @@ const layoutValues = new Set(['body', 'content', 'it.body', 'locals.body']);
 const layoutHelpers = new Set(['block', 'defineContent', 'include', 'includeAsync', 'includeFile', 'partial']);
 const sanitizerNames = new Set(['filterXSS', 'sanitize', 'sanitizeHtml', 'xss']);
 const quotedLiteral = /^(['"])[^'"]*\1$/;
-const pugTagPrefix = /^(?:[A-Za-z][\w:-]*)?(?:[.#][\w-]+)*(?:\((?:[^()'"]|'[^']*'|"[^"]*")*\))?/;
+const pugTagName = /^(?:[A-Za-z][\w:-]*)?(?:[.#][\w-]+)*/;
+const quotedString = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g;
 
 // Replaces comments and literal blocks with spaces so offsets and line numbers stay the same.
 function blank(text: string, pattern: RegExp): string {
@@ -39,27 +40,38 @@ function readEjs(text: string): RawOutput[] {
   return collect(blank(text, /<%#[\s\S]*?%>/g), /<%-([\s\S]*?)[-_]?%>/g);
 }
 
-// In eta `<%-` only trims whitespace; `~` is the raw output prefix.
+// In eta `<%-` only trims whitespace; `~` is the raw output prefix. `<%/* ... */%>` is a comment.
 function readEta(text: string): RawOutput[] {
-  return collect(text, /<%[-_]?\s*~([\s\S]*?)[-_]?%>/g);
+  return collect(blank(text, /<%[-_]?\s*\/\*[\s\S]*?\*\/\s*[-_]?%>/g), /<%[-_]?\s*~([\s\S]*?)[-_]?%>/g);
 }
 
-function readCurly(text: string): RawOutput[] {
+// Handlebars alone has `{{{{raw}}}}` blocks, `\{{` escapes and `~` whitespace control.
+function readHandlebars(text: string): RawOutput[] {
   const visible = blank(
     text,
     /\{\{\{\{[^}]*\}\}\}\}[\s\S]*?\{\{\{\{\/[^}]*\}\}\}\}|\{\{~?!--[\s\S]*?--~?\}\}|\{\{~?![\s\S]*?\}\}/g,
   );
-  // A Mustache set-delimiter tag changes the markers for the rest of the file.
+  return collect(visible, /(?<![\\{])\{\{\{~?([^{}]*?)~?\}\}\}(?!\})|(?<!\\)\{\{~?&([^{}]*?)~?\}\}/g);
+}
+
+function readMustache(text: string): RawOutput[] {
+  const visible = blank(text, /\{\{![\s\S]*?\}\}/g);
+  // A set-delimiter tag changes the markers for the rest of the file.
   const delimiterChange = visible.indexOf('{{=');
   const scanned = delimiterChange < 0 ? visible : visible.slice(0, delimiterChange);
-  return collect(scanned, /(?<![\\{])\{\{\{~?([^{}]*?)~?\}\}\}(?!\})|(?<!\\)\{\{~?&([^{}]*?)~?\}\}/g);
+  return collect(scanned, /\{\{\{([^{}]*?)\}\}\}|\{\{&([^{}]*?)\}\}/g);
+}
+
+// String literals are blanked so a `|` inside quotes is not read as a filter.
+function withoutStrings(expression: string): string {
+  return expression.replaceAll(quotedString, (literal) => ' '.repeat(literal.length));
 }
 
 function readNunjucks(text: string): RawOutput[] {
   const visible = blank(text, /\{#[\s\S]*?#\}|\{%-?\s*(raw|verbatim)\s*-?%\}[\s\S]*?\{%-?\s*end\1\s*-?%\}/g);
   const outputs: RawOutput[] = [];
   for (const match of visible.matchAll(/\{\{-?([\s\S]*?)-?\}\}/g)) {
-    const safeFilter = /\|\s*safe\b/.exec(match[1]);
+    const safeFilter = /\|\s*safe\b/.exec(withoutStrings(match[1]));
     if (safeFilter) outputs.push({ offset: match.index, expression: match[1].slice(0, safeFilter.index).trim() });
   }
   return outputs;
@@ -74,9 +86,23 @@ function bracedExpression(line: string, start: number): string | undefined {
   return undefined;
 }
 
+// The tag name, classes and a balanced `(...)` attribute list; undefined when the list does not close on this line.
+function pugTagPrefix(content: string): string | undefined {
+  const name = pugTagName.exec(content)?.[0] ?? '';
+  if (content[name.length] !== '(') return name;
+  const attributes = withoutStrings(content.slice(name.length));
+  let depth = 0;
+  for (let index = 0; index < attributes.length; index++) {
+    if (attributes[index] === '(') depth++;
+    if (attributes[index] === ')' && --depth === 0) return content.slice(0, name.length + index + 1);
+  }
+  return undefined;
+}
+
 // Pug text after a tag (and its attributes) can carry `!{...}`; `= ...` and `- ...` lines are code.
 function pugLineOutputs(content: string, contentStart: number): RawOutput[] {
-  const prefix = pugTagPrefix.exec(content)?.[0] ?? '';
+  const prefix = pugTagPrefix(content);
+  if (prefix === undefined) return [];
   const rest = content.slice(prefix.length);
   const bufferedCode = /^!=[ \t]*(\S.*)$/.exec(rest);
   if (bufferedCode) return [{ offset: contentStart + prefix.length, expression: bufferedCode[1].trim() }];
@@ -143,31 +169,42 @@ function isExemptScript(expression: string): boolean {
   return (ts.isIdentifier(value.expression) && layoutHelpers.has(name)) || sanitizerNames.has(name);
 }
 
-// A sanitizing filter before `| safe` (`html | sanitize | safe`) makes the output reviewed.
+// A sanitizing filter anywhere before `| safe` (`html | sanitize | safe`) makes the output reviewed.
 function isExemptNunjucks(expression: string): boolean {
-  const [value, ...filters] = expression.split('|').map((part) => part.trim());
-  const lastFilter = /^\w+/.exec(filters.at(-1) ?? '')?.[0];
-  return (lastFilter !== undefined && sanitizerNames.has(lastFilter)) || isExemptScript(value);
+  const firstFilter = withoutStrings(expression).indexOf('|');
+  if (firstFilter < 0) return isExemptScript(expression);
+  const filters = withoutStrings(expression)
+    .slice(firstFilter + 1)
+    .split('|');
+  return (
+    filters.some((filter) => sanitizerNames.has(/^\s*(\w+)/.exec(filter)?.[1] ?? '')) ||
+    isExemptScript(expression.slice(0, firstFilter).trim())
+  );
 }
 
-// Handlebars and Mustache tags start with a value path or a helper name.
-function isExemptCurly(expression: string): boolean {
+// Handlebars tags start with a value path or a helper name.
+function isExemptHandlebars(expression: string): boolean {
   if (quotedLiteral.test(expression)) return true;
   const head = expression.split(/\s+/)[0];
   return layoutValues.has(head) || head.startsWith('_sections.') || sanitizerNames.has(head);
 }
 
+// Mustache has no helpers: a tag is a context lookup, so only the layout body name is exempt.
+function isExemptMustache(expression: string): boolean {
+  return expression === 'body';
+}
+
 const javascriptEngine = (read: Engine['read']): Engine => ({ read, isExempt: isExemptScript });
-const curlyEngine: Engine = { read: readCurly, isExempt: isExemptCurly };
+const handlebarsEngine: Engine = { read: readHandlebars, isExempt: isExemptHandlebars };
 const nunjucksEngine: Engine = { read: readNunjucks, isExempt: isExemptNunjucks };
 const pugEngine = javascriptEngine(readPug);
 const engines: Record<string, Engine> = {
   '.ejs': javascriptEngine(readEjs),
   '.eta': javascriptEngine(readEta),
-  '.handlebars': curlyEngine,
-  '.hbs': curlyEngine,
+  '.handlebars': handlebarsEngine,
+  '.hbs': handlebarsEngine,
   '.jade': pugEngine,
-  '.mustache': curlyEngine,
+  '.mustache': { read: readMustache, isExempt: isExemptMustache },
   '.njk': nunjucksEngine,
   '.nunjucks': nunjucksEngine,
   '.pug': pugEngine,
@@ -182,21 +219,31 @@ function isServerTemplateFile(file: string): boolean {
   return engineFor(file) !== undefined;
 }
 
-function positionAt(text: string, offset: number): { line: number; column: number } {
-  const before = text.slice(0, offset);
-  const lineStart = before.lastIndexOf('\n') + 1;
-  return { line: before.split('\n').length, column: offset - lineStart + 1 };
+// Readers return outputs in text order, so one forward pass gives every position in linear time.
+function positionFinder(text: string): (offset: number) => { line: number; column: number } {
+  let line = 1;
+  let lineStart = 0;
+  let scanned = 0;
+  return (offset) => {
+    for (; scanned < offset; scanned++) {
+      if (text[scanned] !== '\n') continue;
+      line++;
+      lineStart = scanned + 1;
+    }
+    return { line, column: offset - lineStart + 1 };
+  };
 }
 
 function checkServerTemplateMarkup(ruleId: string, file: string, text: string): FileFinding[] {
   const engine = engineFor(file);
   if (!engine) return [];
+  const positionAt = positionFinder(text);
   return engine
     .read(text)
     .filter(({ expression }) => expression && !engine.isExempt(expression))
     .map(({ offset }) => ({
       ruleId,
-      ...positionAt(text, offset),
+      ...positionAt(offset),
       message: 'This template outputs a value without HTML escaping. Review the value source and sanitization.',
       contextualReason: 'The trust or sanitization of the value could not be established from this template.',
     }));

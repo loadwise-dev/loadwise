@@ -23,7 +23,7 @@ Server-side templates are checked by file extension for each engine's unescaped 
 | Nunjucks                                 | `.njk`, `.nunjucks`   | `{{ value \| safe }}`                 |
 | Pug                                      | `.pug`, `.jade`       | `tag!= value`, `!= value`, `!{value}` |
 
-These findings are contextual too. Layout and partial output stays quiet: `body`, `content`, `it.body` and `locals.body`, `include`, `includeAsync`, `includeFile`, `partial`, `block` and `defineContent` calls, and express-handlebars `_sections.*`. So do string literals, calls to `sanitize`, `sanitizeHtml`, `xss` or `filterXSS` (including `DOMPurify.sanitize`), a Nunjucks `sanitize` filter before `safe`, comments, and Handlebars and Nunjucks raw blocks.
+These findings are contextual too. Layout and partial output stays quiet: `body`, `content`, `it.body` and `locals.body`, `include`, `includeAsync`, `includeFile`, `partial`, `block` and `defineContent` calls, and express-handlebars `_sections.*`. So do string literals, calls to `sanitize`, `sanitizeHtml`, `xss` or `filterXSS` (including `DOMPurify.sanitize`), a Nunjucks `sanitize` filter anywhere before `safe`, comments, and Handlebars and Nunjucks raw blocks. Mustache has no helpers, so in `.mustache` files only `{{{body}}}` stays quiet and every other raw tag is reported.
 
 Left out: templates with a plain `.html` extension (the engine can't be told from the file), ejs custom delimiters, Mustache text after a set-delimiter tag, Pug unescaped attributes (`attr!=value`) and inline `#[tag!= value]` tags, and Nunjucks `{% autoescape false %}` blocks, which [`template-autoescape-disabled`](/rules/security/template-autoescape-disabled) covers when set in code.
 
