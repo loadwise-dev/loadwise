@@ -2,6 +2,7 @@
 // driver. Each needs type evidence that the call belongs to the library.
 import { ts } from '../engine/compiler.js';
 import { declaredInPackage, stringValue } from '../schema/ts-helpers.js';
+import { awaitedPromiseGroupInput, outerParentheses } from '../analysis/call-syntax.js';
 import { isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { RuleContext } from '../../shared/types.js';
@@ -20,11 +21,13 @@ interface CountSite {
   slots?: ResultSlot[];
   // The same call or handler already proves that the endpoint pages rows.
   listsRows?: boolean;
+  // Which package must own a separate list call when the count does not include rows.
+  pagePackages?: readonly string[] | 'prisma' | 'mikro-orm';
 }
 
 const MONGODB = ['mongodb'];
 const OBJECTION = ['objection'];
-const KNEX_BUILDERS = ['knex', 'objection'];
+const KNEX = ['knex'];
 const KYSELY = ['kysely'];
 const MYSQL2 = ['mysql2'];
 const KNEX_COUNTS = new Set(['count', 'countDistinct']);
@@ -89,7 +92,7 @@ function mikroOrmCount(call: CallExpression, method: string, context: RuleContex
   if (!isMikroOrmQueryMethod(call.expression, context.checker)) return;
   const first = argument(call, 0);
   const filter = first && ts.isObjectLiteralExpression(first) ? first : argument(call, 1);
-  return method === 'count' ? { filter } : { filter, slots: [TOTAL_INDEX], listsRows: true };
+  return method === 'count' ? { filter, pagePackages: 'mikro-orm' } : { filter, slots: [TOTAL_INDEX], listsRows: true };
 }
 
 // `Person.query().resultSize()`, and `page()` or `range()` with its `{ results, total }`.
@@ -97,12 +100,14 @@ function objectionCount(call: CallExpression, method: string, context: RuleConte
   const isPage = OBJECTION_PAGES.has(method) && call.arguments.length > 0;
   if (method !== 'resultSize' && !isPage) return;
   if (!declaredInPackage(call.expression, context.checker, OBJECTION)) return;
-  return isPage ? { slots: [TOTAL_FIELD], listsRows: true } : {};
+  return isPage ? { slots: [TOTAL_FIELD], listsRows: true } : { pagePackages: OBJECTION };
 }
 
 // `knex('users').count('* as total')`, whose rows hold the total; a grouped count is not a total.
 function knexCount(call: CallExpression, method: string, context: RuleContext): CountSite | undefined {
-  if (!KNEX_COUNTS.has(method) || !declaredInPackage(call.expression, context.checker, KNEX_BUILDERS)) return;
+  if (!KNEX_COUNTS.has(method)) return;
+  const pagePackages = declaredInPackage(call.expression, context.checker, KNEX) ? KNEX : OBJECTION;
+  if (pagePackages === OBJECTION && !declaredInPackage(call.expression, context.checker, OBJECTION)) return;
   const end = chainEnd(call);
   const methods = chainMethods(end);
   if (isGrouped(end) || methods.some((name) => KNEX_COLUMN_METHODS.has(name))) return;
@@ -113,7 +118,7 @@ function knexCount(call: CallExpression, method: string, context: RuleContext): 
   if (methods.includes('first') && (!firstRow || end.arguments.length)) return;
   const slots: ResultSlot[] = firstRow ? [] : [FIRST_ROW];
   if (alias) slots.push(alias);
-  return { resultCall: end, slots };
+  return { resultCall: end, slots, pagePackages };
 }
 
 // `select((eb) => eb.fn.countAll().as('total'))`: the count is the only selected expression.
@@ -161,7 +166,7 @@ function kyselyCount(call: CallExpression, method: string, context: RuleContext)
       : undefined;
   const slots: ResultSlot[] = callee.name.text === 'execute' ? [FIRST_ROW] : [];
   if (alias) slots.push(alias);
-  return { resultCall: end, slots };
+  return { resultCall: end, slots, pagePackages: KYSELY };
 }
 
 function sqlText(call: CallExpression): string | undefined {
@@ -185,9 +190,13 @@ function pagesWithSql(handler: FunctionWithBody, countText: string, context: Rul
   return handlerRunsCall(handler, (call) => {
     const method = call.expression;
     if (!ts.isPropertyAccessExpression(method) || !SQL_METHODS.has(method.name.text)) return false;
-    let result: Node = call;
-    while (ts.isParenthesizedExpression(result.parent)) result = result.parent;
-    if (!ts.isAwaitExpression(result.parent) && !ts.isReturnStatement(result.parent)) return false;
+    const consumer = outerParentheses(call).parent;
+    if (
+      !ts.isAwaitExpression(consumer) &&
+      !ts.isReturnStatement(consumer) &&
+      !awaitedPromiseGroupInput(call, context.checker)
+    )
+      return false;
     const text = sqlText(call);
     return Boolean(
       text &&

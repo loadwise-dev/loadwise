@@ -196,3 +196,45 @@ export const query = () => em.find(User, {}, { populate: { posts: true, tags: tr
     [],
   );
 });
+
+test('MikroORM relation strategy aliases and spread overrides remain conservative', () => {
+  const found = findings(`
+const separate = { strategy: 'select-in' };
+class Overrides {
+  @OneToMany(() => Post, 'author') posts = new Collection<Post>(this);
+  @OneToMany(() => Comment, 'author', separate) comments = new Collection<Comment>(this);
+  @OneToMany({ entity: () => Tag, mappedBy: 'author', ...separate }) tags = new Collection<Tag>(this);
+  @OneToMany({ entity: () => Tag, ...{ mappedBy: 'author' } }) known = new Collection<Tag>(this);
+}
+export const alias = () => em.find(Overrides, {}, { populate: ['posts', 'comments'], strategy: 'joined' });
+export const spread = () => em.find(Overrides, {}, { populate: ['posts', 'tags'], strategy: 'joined' });
+export const known = () => em.find(Overrides, {}, { populate: ['posts', 'known'], strategy: 'joined' });`);
+  assert.equal(found.length, 1);
+});
+
+test('MikroORM resolves inherited and aliased relations and respects subclass overrides', () => {
+  const found = findings(`
+import { OneToMany as HasMany } from '@mikro-orm/core';
+import * as orm from '@mikro-orm/core';
+class Base {
+  @HasMany(() => Post, 'author') posts = new Collection<Post>(this);
+  @orm.ManyToMany(() => Tag) tags = new Collection<Tag>(this);
+}
+class Inherited extends Base {}
+class Override extends Base {
+  @ManyToOne(() => Tag) override tags = new Collection<Tag>(this);
+}
+export const inherited = () => em.find(Inherited, {}, { populate: ['posts', 'tags'], strategy: 'joined' });
+export const overridden = () => em.find(Override, {}, { populate: ['posts', 'tags'], strategy: 'joined' });`);
+  assert.equal(found.length, 1);
+});
+
+test('MikroORM relies on static populate paths and leaves opaque elements alone', () => {
+  const found = findings(`
+const tags = 'tags';
+declare const unknown: string;
+export const aliases = () => em.find(User, {}, { populate: ['posts', tags], strategy: 'joined' });
+export const dynamic = () => em.find(User, {}, { populate: ['posts', unknown], strategy: 'joined' });
+export const unsafe = () => em.find(User, {}, { populate: ['posts', 'tags', '__proto__'], strategy: 'joined' });`);
+  assert.equal(found.length, 1);
+});

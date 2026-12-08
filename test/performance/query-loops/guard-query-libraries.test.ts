@@ -23,10 +23,12 @@ const files = {
   'node_modules/knex/index.d.ts': `export interface QueryBuilder extends PromiseLike<any[]> {
       where(filter: object): QueryBuilder;
       first(): QueryBuilder;
+      countDistinct(column: string): QueryBuilder;
     }
     export interface Knex { (table: string): QueryBuilder; }`,
   'node_modules/objection/index.d.ts': `export declare class QueryBuilder<M> extends Promise<M | undefined> {
       findById(id: unknown): this;
+      page(index: number, size: number): Promise<M[]>;
     }
     export declare class Model { static query<M>(this: new () => M): QueryBuilder<M>; }`,
 };
@@ -114,4 +116,52 @@ export class DeferredGuard implements CanActivate {
   const found = findings(source, 'DeferredGuard');
   assert.equal(found.length, 1);
   assert.equal(found[0].line, 19);
+});
+
+test('an object-stored guard callback counts only when called', () => {
+  const source = `
+export class ObjectCallbackGuard implements CanActivate {
+  async canActivate() {
+    const deferred = { run: () => knex('sessions').where({ id: userId }) };
+    const active = { run: () => Person.query().findById(userId) };
+    return Boolean(deferred) && Boolean(await active.run());
+  }
+}`;
+  assert.deepEqual(
+    findings(source, 'ObjectCallbackGuard').map(({ line }) => line),
+    [16],
+  );
+});
+
+test('bare and parallel builders plus explicit then calls are reported once in a guard', () => {
+  const source = `
+export class BuilderGuard implements CanActivate {
+  async canActivate() {
+    const bareKnex = await knex('sessions');
+    const bareObjection = await Person.query();
+    const [count, page] = await Promise.all([knex('sessions').countDistinct('id'), Person.query().page(0, 20)]);
+    const explicit = await knex('sessions').where({ id: userId }).then((rows) => rows);
+    const promiseCallback = await Promise.resolve().then(() => Person.query().findById(userId));
+    return Boolean(bareKnex && bareObjection && count && page && explicit && promiseCallback);
+  }
+}`;
+  assert.deepEqual(
+    findings(source, 'BuilderGuard').map(({ line }) => line),
+    [15, 16, 17, 17, 18, 19],
+  );
+});
+
+test('a named builder callback executes when passed to Promise.resolve().then', () => {
+  const source = `
+export class PromiseCallbackGuard implements CanActivate {
+  async canActivate() {
+    const load = () => knex('sessions').where({ id: userId });
+    const rows = await Promise.resolve().then(load);
+    return Boolean(rows);
+  }
+}`;
+  assert.deepEqual(
+    findings(source, 'PromiseCallbackGuard').map(({ line }) => line),
+    [15],
+  );
 });

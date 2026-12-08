@@ -3,18 +3,17 @@ import type { Dirent } from 'node:fs';
 import path from 'node:path';
 import { ts } from '../engine/compiler.js';
 import { findProjectRoot } from '../schema/context.js';
+import { effectiveProperty, staticMemberName, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { noteUnreadable } from '../../shared/reporting/coverage-notes.js';
 import { prismaModelName } from '../orm/prisma.js';
-import { LIBRARY_QUERY_NAMES, isLibraryQuery } from './guard-query-libraries.js';
+import { LIBRARY_QUERY_NAMES, invokesPromiseCallback, isLibraryQuery } from './guard-query-libraries.js';
 import type {
   Block,
   CallExpression,
   ClassLikeDeclaration,
   Expression,
-  Identifier,
   MethodDeclaration,
   Node,
-  PropertyAccessExpression,
   SourceFile,
 } from 'typescript';
 import type { PerformanceRuleContext, ProgramAdapter, SymbolAdapter } from '../../shared/types.js';
@@ -213,13 +212,15 @@ function declaredFiles(symbol: SymbolAdapter | undefined): string[] | undefined 
   return symbol?.declarations?.map((declaration: Node) => normalizeSlashes(declaration.getSourceFile().fileName));
 }
 
-function isDatabaseQuery(access: PropertyAccessExpression, context: PerformanceRuleContext): boolean {
+function isDatabaseQuery(call: CallExpression, context: PerformanceRuleContext): boolean {
+  const access = ts.skipOuterExpressions(call.expression);
+  if (!ts.isPropertyAccessExpression(access)) return isLibraryQuery(call, context);
   const name = access.name;
   if (PRISMA_OPERATIONS.has(name.text) && prismaModelName(name, context.checker)) return true;
   const files = declaredFiles(context.checker.getSymbolAtLocation(name));
   if (ORM_READS.has(name.text) && files?.length && files.every((file) => ORM_PACKAGE.test(file))) return true;
   if (name.text === 'query' && context.isPackageType(access.expression, PG_PACKAGES, PG_RECEIVERS)) return true;
-  if (isLibraryQuery(access, context)) return true;
+  if (isLibraryQuery(call, context)) return true;
   return DRIZZLE_ROOTS.has(name.text) && Boolean(files?.some((file) => DRIZZLE_PACKAGE.test(file)));
 }
 
@@ -388,34 +389,64 @@ function uncachedEntry(
   return site?.entry;
 }
 
+function localCallbackTarget(
+  node: Node,
+  checker: PerformanceRuleContext['checker'],
+): ((callee: Expression) => boolean) | undefined {
+  if (ts.isFunctionDeclaration(node)) {
+    const symbol = node.name && checker.getSymbolAtLocation(node.name);
+    return symbol && ((callee) => ts.isIdentifier(callee) && checker.getSymbolAtLocation(callee) === symbol);
+  }
+  if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return;
+  let initializer: Node = node;
+  while (ts.isParenthesizedExpression(initializer.parent)) initializer = initializer.parent;
+  const declaration = initializer.parent;
+  if (
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer === initializer &&
+    ts.isIdentifier(declaration.name)
+  ) {
+    const symbol = checker.getSymbolAtLocation(declaration.name);
+    return symbol && ((callee) => ts.isIdentifier(callee) && checker.getSymbolAtLocation(callee) === symbol);
+  }
+  if (!ts.isPropertyAssignment(declaration) || declaration.initializer !== initializer) return;
+  const object = declaration.parent;
+  const name = staticPropertyName(declaration.name);
+  if (!name || !ts.isObjectLiteralExpression(object)) return;
+  if (effectiveProperty(object, name, { guardSpreadGetters: true }) !== declaration) return () => false;
+  let objectValue: Node = object;
+  while (ts.isParenthesizedExpression(objectValue.parent)) objectValue = objectValue.parent;
+  const binding = objectValue.parent;
+  const owner =
+    ts.isVariableDeclaration(binding) &&
+    binding.initializer === objectValue &&
+    ts.isIdentifier(binding.name) &&
+    checker.getSymbolAtLocation(binding.name);
+  return (callee) => {
+    if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
+    if (staticMemberName(callee) !== name) return false;
+    const receiver = ts.skipOuterExpressions(callee.expression);
+    return receiver === object || Boolean(owner && checker.getSymbolAtLocation(receiver) === owner);
+  };
+}
+
 function insideUnusedLocalFunction(
   call: CallExpression,
   method: MethodWithBody,
   context: PerformanceRuleContext,
 ): boolean {
-  const { checker } = context;
   for (let node: Node = call.parent; node !== method; node = node.parent) {
-    let name: Identifier | undefined;
-    if (ts.isFunctionDeclaration(node)) {
-      name = node.name;
-    } else if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
-      let initializer: Node = node;
-      while (ts.isParenthesizedExpression(initializer.parent)) initializer = initializer.parent;
-      const declaration = initializer.parent;
-      if (
-        ts.isVariableDeclaration(declaration) &&
-        declaration.initializer === initializer &&
-        ts.isIdentifier(declaration.name)
-      )
-        name = declaration.name;
-    }
-    if (!name) continue;
-    const symbol = checker.getSymbolAtLocation(name);
-    if (!symbol) continue;
+    const targets = localCallbackTarget(node, context.checker);
+    if (!targets) continue;
     const used = (candidate: Node): true | undefined => {
       if (ts.isCallExpression(candidate)) {
-        const callee = ts.skipOuterExpressions(candidate.expression);
-        if (ts.isIdentifier(callee) && callee.text === name.text && checker.getSymbolAtLocation(callee) === symbol)
+        if (targets(ts.skipOuterExpressions(candidate.expression))) return true;
+        const callback = candidate.arguments[0];
+        if (
+          callback &&
+          invokesPromiseCallback(candidate, context.checker) &&
+          targets(ts.skipOuterExpressions(callback))
+        )
           return true;
       }
       return ts.forEachChild(candidate, used);
@@ -426,9 +457,13 @@ function insideUnusedLocalFunction(
 }
 
 function check(call: CallExpression, context: PerformanceRuleContext): void {
-  const access = call.expression;
-  if (!ts.isPropertyAccessExpression(access)) return;
-  if (!QUERY_NAMES.has(access.name.text) && !LIBRARY_QUERY_NAMES.has(access.name.text)) return;
+  const access = ts.skipOuterExpressions(call.expression);
+  const location = ts.isPropertyAccessExpression(access) ? access.name : access;
+  if (ts.isPropertyAccessExpression(access)) {
+    if (!QUERY_NAMES.has(access.name.text) && !LIBRARY_QUERY_NAMES.has(access.name.text)) return;
+  } else {
+    if (!ts.isIdentifier(access) || call.arguments.length !== 1 || !ts.isStringLiteralLike(call.arguments[0])) return;
+  }
   const method = ts.findAncestor(call.parent, (node: Node) => ts.isMethodDeclaration(node) || ts.isClassLike(node));
   if (!method || !ts.isMethodDeclaration(method) || !hasBody(method) || !ts.isClassLike(method.parent)) return;
   const classNode = method.parent;
@@ -442,11 +477,11 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (!entry) return;
   const className = classNode.name.text;
   const scope = registrationScope(className, call.getSourceFile(), context.program);
-  if (!scope || !isDatabaseQuery(access, context)) return;
+  if (!scope || !isDatabaseQuery(call, context)) return;
   const registration =
     scope === 'global' ? 'is registered globally' : 'is applied to a controller class through a decorator';
   context.report(
-    access.name,
+    location,
     RULE_ID,
     `This query runs in \`${className}.${entry.name.getText()}()\` before every handler, and \`${className}\` ${registration}, so each request pays a database round trip and row hydration. Cache the lookup (in-memory LRU or Redis) keyed by id with a short TTL and explicit invalidation on change (for example a tokenVersion bump), or carry the needed claims in the token; without invalidation, revocation waits for the TTL.`,
   );

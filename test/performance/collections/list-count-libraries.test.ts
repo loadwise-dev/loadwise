@@ -267,3 +267,28 @@ export async function limitedCount(req: Request, res: typeof response) {
     [],
   );
 });
+
+test('unrelated array searches and application limits are not library paging evidence', () => {
+  assert.deepEqual(
+    findings(`
+declare const cache: { limit(size: number): number[] };
+export async function stats(req: Request, res: typeof response) {
+  const [{ total }] = await knex('users').count('* as total');
+  const selected = [1, 2].find((item) => item > 1);
+  res.json({ total, selected, sample: cache.limit(20) });
+}`),
+    [],
+  );
+});
+
+test('pairs mysql2 page and count calls inside native Promise.all', () => {
+  const found = findings(`
+export async function parallel(req: Request, res: typeof response) {
+  const [[rows], [[{ total }]]] = await Promise.all([
+    pool.query('SELECT id FROM users LIMIT 20'),
+    pool.query('SELECT COUNT(*) AS total FROM users'),
+  ]);
+  res.json({ rows, total });
+}`);
+  assert.equal(found.length, 1);
+});

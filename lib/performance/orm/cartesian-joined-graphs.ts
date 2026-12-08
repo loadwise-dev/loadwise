@@ -5,9 +5,16 @@
 // cardinality comes from the entity metadata: MikroORM relation decorators and Objection
 // `relationMappings`.
 import { ts } from '../engine/compiler.js';
-import { declaredInPackage, decoratorsOf, objectProperty, propertyName } from '../schema/ts-helpers.js';
 import {
-  classProperties,
+  declaredInPackage,
+  decoratorsOf,
+  initializerOf,
+  objectProperty,
+  propertyName,
+  resolvedSymbol,
+} from '../schema/ts-helpers.js';
+import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import {
   classSymbolOf,
   isMethodCall,
   relationTree,
@@ -83,8 +90,29 @@ function joinsSiblingCollections(
   return { hasCollection: branches > 0, multiplies: multiplies || branches >= MIN_SIBLING_COLLECTIONS };
 }
 
-function memberNamed(classSymbol: SymbolAdapter | undefined, name: string): PropertyDeclaration | undefined {
-  return classProperties(classSymbol).find((member) => propertyName(member) === name);
+function memberNamed(
+  classSymbol: SymbolAdapter | undefined,
+  name: string,
+  checker: CheckerAdapter,
+): PropertyDeclaration | undefined {
+  const visited = new Set<SymbolAdapter>();
+  let current = classSymbol;
+  while (current && !visited.has(current)) {
+    visited.add(current);
+    const declaration = current.declarations?.find(ts.isClassLike);
+    if (!declaration) return;
+    const member = declaration.members.find(
+      (candidate) =>
+        propertyName(candidate) === name &&
+        !(
+          ts.canHaveModifiers(candidate) &&
+          ts.getModifiers(candidate)?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword)
+        ),
+    );
+    if (member) return ts.isPropertyDeclaration(member) ? member : undefined;
+    const base = declaration.heritageClauses?.find((clause) => clause.token === ts.SyntaxKind.ExtendsKeyword)?.types[0];
+    current = base && classSymbolOf(base.expression, checker);
+  }
 }
 
 // Keep traversal bounded and skip names reserved by plain-object relation trees.
@@ -94,13 +122,17 @@ function unsafeRelationKey(name: string): boolean {
 }
 
 // Reject unsupported paths before the shared tree builder runs.
-function unsupportedPopulatePath(populate: Expression | undefined, depth = 0): boolean {
+function unsupportedPopulatePath(
+  populate: Expression | undefined,
+  pathText: typeof stringLiteralValue,
+  depth = 0,
+): boolean {
   const value = populate && ts.skipOuterExpressions(populate);
   if (!value) return false;
   if (ts.isArrayLiteralExpression(value)) {
     return value.elements.some((element) => {
-      const path = stringLiteralValue(element);
-      if (!path) return false;
+      const path = pathText(element);
+      if (path === undefined) return true;
       const segments = path.split('.');
       return depth + segments.length > MAX_RELATION_DEPTH || segments.some(unsafeRelationKey);
     });
@@ -113,7 +145,7 @@ function unsupportedPopulatePath(populate: Expression | undefined, depth = 0): b
       name &&
       (depth >= MAX_RELATION_DEPTH ||
         unsafeRelationKey(name) ||
-        unsupportedPopulatePath(property.initializer, depth + 1)),
+        unsupportedPopulatePath(property.initializer, pathText, depth + 1)),
     );
   });
 }
@@ -129,18 +161,25 @@ function arrowTarget(factory: Expression | undefined, checker: CheckerAdapter): 
 }
 
 // A relation declared with `@OneToMany(() => Post, ...)` or `@OneToMany({ entity: () => Post })`.
-// A relation that sets its own `strategy` is left alone, since that can override the query's.
+// Explicit or opaque options may give the relation a different load strategy.
 function mikroOrmRelation(classSymbol: SymbolAdapter | undefined, name: string, checker: CheckerAdapter) {
-  const member = memberNamed(classSymbol, name);
+  const member = memberNamed(classSymbol, name, checker);
   for (const decorator of member ? decoratorsOf(member) : []) {
     const expression = decorator.expression;
-    if (!ts.isCallExpression(expression) || !ts.isIdentifier(expression.expression)) continue;
-    const kind = expression.expression.text;
-    if (!MIKRO_ORM_RELATIONS.has(kind) || !declaredInPackage(expression.expression, checker, MIKRO_ORM)) continue;
-    const options = expression.arguments.find((argument) => ts.isObjectLiteralExpression(argument));
-    if (objectProperty(options, 'strategy')) return;
-    const targetSymbol =
-      arrowTarget(expression.arguments[0], checker) ?? arrowTarget(objectProperty(options, 'entity'), checker);
+    if (!ts.isCallExpression(expression) || !declaredInPackage(expression.expression, checker, MIKRO_ORM)) continue;
+    const kind = resolvedSymbol(expression.expression, checker)?.name;
+    if (!kind || !MIKRO_ORM_RELATIONS.has(kind)) continue;
+    let targetSymbol: SymbolAdapter | undefined;
+    for (const argument of expression.arguments) {
+      const value = ts.skipOuterExpressions(argument);
+      if (ts.isArrowFunction(value) || ts.isFunctionExpression(value) || ts.isStringLiteralLike(value)) continue;
+      if (!ts.isObjectLiteralExpression(value) || effectiveProperty(value, 'strategy', { guardSpreadGetters: true }))
+        return;
+      const entity = effectiveProperty(value, 'entity', { guardSpreadGetters: true });
+      if (entity && entity !== 'unknown' && ts.isPropertyAssignment(entity))
+        targetSymbol ??= arrowTarget(entity.initializer, checker);
+    }
+    targetSymbol ??= arrowTarget(expression.arguments[0], checker);
     return { isCollection: MIKRO_ORM_COLLECTIONS.has(kind), targetSymbol };
   }
 }
@@ -175,8 +214,13 @@ function checkMikroOrmPopulate(call: MethodCall, context: PerformanceRuleContext
   )
     return;
   const populate = objectProperty(options, 'populate');
-  if (unsupportedPopulatePath(populate)) return;
-  const tree = relationTree(populate);
+  const pathText: typeof stringLiteralValue = (node) => {
+    const value = node && ts.skipOuterExpressions(node);
+    const initializer = value && ts.isIdentifier(value) ? initializerOf(value, context.checker) : undefined;
+    return stringLiteralValue(initializer ?? value);
+  };
+  if (unsupportedPopulatePath(populate, pathText)) return;
+  const tree = relationTree(populate, pathText);
   const lookup: RelationLookup = (classSymbol, name) => mikroOrmRelation(classSymbol, name, context.checker);
   if (!joinsSiblingCollections(entityClass, tree, lookup).multiplies) return;
   context.report(call.expression.name, RULE_ID, MIKRO_ORM_MESSAGE);

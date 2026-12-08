@@ -2,6 +2,7 @@
 // puts the total in the response. A serial count then page pair is already reported by
 // count-then-page-serial, which wins.
 import { ts } from '../engine/compiler.js';
+import { isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
 import { prismaModelName } from '../orm/prisma.js';
 import { createPairMatcher } from '../orm/page-counts.js';
 import { declaredInPackage, initializerOf, propertyName } from '../schema/ts-helpers.js';
@@ -90,7 +91,7 @@ function pgCounts(call: CallExpression, access: PropertyAccessExpression, contex
   if (access.name.text !== 'query' || !context.isPackageType(access.expression, PG_PACKAGES, PG_RECEIVERS)) return;
   const text = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
   if (!text || !ts.isStringLiteralLike(text)) return;
-  if (SQL_COUNT_ALL.test(text.text) && !SQL_GROUP_BY.test(text.text)) return {};
+  if (SQL_COUNT_ALL.test(text.text) && !SQL_GROUP_BY.test(text.text)) return { pagePackages: PG_PACKAGES };
 }
 
 // Which count API the call is, with the filter object the count runs over; undefined for any other
@@ -98,24 +99,30 @@ function pgCounts(call: CallExpression, access: PropertyAccessExpression, contex
 function countSite(call: CallExpression, context: RuleContext): CountSite | undefined {
   const callee = ts.skipOuterExpressions(call.expression);
   if (ts.isIdentifier(callee)) {
-    return callee.text === COUNT_FIELD && declaredInPackage(callee, context.checker, ['drizzle-orm']) ? {} : undefined;
+    return callee.text === COUNT_FIELD && declaredInPackage(callee, context.checker, ['drizzle-orm'])
+      ? { pagePackages: ['drizzle-orm'] }
+      : undefined;
   }
   if (!ts.isPropertyAccessExpression(callee)) return;
   const method = callee.name.text;
   const where = () => optionValue(call.arguments[0], 'where');
   if (method === 'query') return pgCounts(call, callee, context);
-  if (method === COUNT_FIELD && prismaModelName(callee.name, context.checker)) return { filter: where() };
+  if (method === COUNT_FIELD && prismaModelName(callee.name, context.checker))
+    return { filter: where(), pagePackages: 'prisma' };
   if (TYPEORM_COUNTS.has(method) && declaredInPackage(callee, context.checker, ['typeorm'])) {
-    return { filter: where() ?? (call.arguments[0] && ts.skipOuterExpressions(call.arguments[0])) };
+    return {
+      filter: where() ?? (call.arguments[0] && ts.skipOuterExpressions(call.arguments[0])),
+      pagePackages: ['typeorm'],
+    };
   }
   if (
     SEQUELIZE_COUNTS.has(method) &&
     declaredInPackage(callee, context.checker, ['sequelize', 'sequelize-typescript'])
   ) {
-    return { filter: where() };
+    return { filter: where(), pagePackages: ['sequelize', 'sequelize-typescript'] };
   }
   if (method === 'countDocuments' && declaredInPackage(callee, context.checker, ['mongoose'])) {
-    return { filter: call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]) };
+    return { filter: call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]), pagePackages: ['mongoose'] };
   }
 }
 
@@ -162,17 +169,29 @@ function hasPagedListWithSameWhere(handler: FunctionWithBody, countFilter: Expre
   return matched;
 }
 
-// The handler pages rows too: a handler that only counts is a statistics endpoint, not a list.
-function pagesRows(handler: FunctionWithBody, count: CallExpression): boolean {
-  let pages = false;
-  (function visit(node: Node): void {
-    if (pages || node === count) return;
+function pageOwnedBy(
+  access: PropertyAccessExpression,
+  packages: NonNullable<CountSite['pagePackages']>,
+  context: RuleContext,
+): boolean {
+  if (packages === 'prisma') return Boolean(prismaModelName(access.name, context.checker));
+  if (packages === 'mikro-orm') return isMikroOrmQueryMethod(access, context.checker);
+  return declaredInPackage(access, context.checker, packages);
+}
+
+// The handler must run a separate library-backed row query. A method name alone could be array work.
+function pagesRows(handler: FunctionWithBody, count: CallExpression, site: CountSite, context: RuleContext): boolean {
+  const packages = site.pagePackages;
+  if (!packages) return false;
+  const visit = (node: Node): true | undefined => {
+    if (node === count || ts.isFunctionLike(node)) return;
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-      if (PAGE_QUERY_METHODS.has(node.expression.name.text)) pages = true;
+      const access = node.expression;
+      if (PAGE_QUERY_METHODS.has(access.name.text) && pageOwnedBy(access, packages, context)) return true;
     }
-    ts.forEachChild(node, visit);
-  })(handler.body);
-  return pages;
+    return ts.forEachChild(node, visit);
+  };
+  return Boolean(visit(handler.body));
 }
 
 function statementsOf(node: Node | undefined): readonly Statement[] | undefined {
@@ -358,7 +377,9 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const method = ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : COUNT_FIELD;
   const listsRows =
     site.listsRows ??
-    (TUPLE_COUNTS.has(method) || OBJECT_COUNTS.has(method) || pagesRows(handler, site.resultCall ?? call));
+    (TUPLE_COUNTS.has(method) ||
+      OBJECT_COUNTS.has(method) ||
+      pagesRows(handler, site.resultCall ?? call, site, context));
   if (!listsRows) return;
   if (isReportedAsSerialPair(call) || !totalReachesResponse(call, method, handler, site)) return;
   const guard = guardOf(call, handler);

@@ -1,9 +1,11 @@
 // guard-query-per-request queries for MikroORM, Knex, Kysely, Objection, mysql2 and the MongoDB
 // driver, recognized by where the called method is declared.
 import { ts } from '../engine/compiler.js';
+import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
+import { awaitedPromiseGroupInput, outerParentheses } from '../analysis/call-syntax.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
-import type { Node, PropertyAccessExpression } from 'typescript';
+import type { CallExpression, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 /** When a matched call actually reaches the database. */
@@ -18,6 +20,9 @@ interface LibraryQueries {
   // A stricter ownership test than the package, when the package also declares in-memory methods.
   owns?: (access: PropertyAccessExpression, checker: CheckerAdapter) => boolean;
 }
+
+const KNEX = ['knex'];
+const AWAITABLE_BUILDERS = [...KNEX, 'objection'];
 
 // Cursor methods that fetch documents.
 const CURSOR_READS = new Set(['toArray', 'next', 'tryNext', 'hasNext', 'forEach']);
@@ -55,16 +60,25 @@ const LIBRARIES: readonly LibraryQueries[] = [
     execution: 'call',
   },
   {
-    packages: ['knex', 'objection'],
+    packages: AWAITABLE_BUILDERS,
     methods: new Set([
+      'query',
+      'table',
       'first',
       'select',
       'where',
       'andWhere',
       'whereIn',
+      'whereRaw',
+      'whereNull',
+      'whereNotNull',
       'pluck',
       'count',
+      'countDistinct',
+      'page',
+      'range',
       'limit',
+      'offset',
       'orderBy',
       'findById',
       'findByIds',
@@ -77,21 +91,36 @@ const LIBRARIES: readonly LibraryQueries[] = [
   },
 ];
 
-const LIBRARY_QUERY_NAMES: ReadonlySet<string> = new Set(LIBRARIES.flatMap((library) => [...library.methods]));
+const LIBRARY_QUERY_NAMES: ReadonlySet<string> = new Set([
+  'then',
+  ...LIBRARIES.flatMap((library) => [...library.methods]),
+]);
+
+function invokesPromiseCallback(consumer: CallExpression, checker: CheckerAdapter): boolean {
+  const then = ts.skipOuterExpressions(consumer.expression);
+  if (!ts.isPropertyAccessExpression(then) || then.name.text !== 'then') return false;
+  const receiver = ts.skipOuterExpressions(then.expression);
+  if (!ts.isCallExpression(receiver) || receiver.arguments.length !== 0) return false;
+  const resolve = ts.skipOuterExpressions(receiver.expression);
+  return (
+    ts.isPropertyAccessExpression(resolve) &&
+    resolve.name.text === 'resolve' &&
+    isUnshadowedGlobal(resolve.expression, 'Promise', checker)
+  );
+}
 
 // A builder runs when the whole chain is awaited or returned, so `knex('users').where(...)` stays
 // quiet when `.first()` follows or when the builder is only stored.
-function runsChain(access: PropertyAccessExpression): boolean {
-  let value: Node = access.parent;
-  while (ts.isParenthesizedExpression(value.parent)) value = value.parent;
+function runsChain(call: CallExpression, checker: CheckerAdapter): boolean {
+  const value = outerParentheses(call);
   const user = value.parent;
-  if (ts.isAwaitExpression(user) || ts.isReturnStatement(user)) return true;
+  if (ts.isAwaitExpression(user) || ts.isReturnStatement(user) || awaitedPromiseGroupInput(call, checker)) return true;
   if (!ts.isArrowFunction(user) || user.body !== value) return false;
-  let callback: Node = user;
-  while (ts.isParenthesizedExpression(callback.parent)) callback = callback.parent;
+  const callback = outerParentheses(user);
   const consumer = callback.parent;
-  // A helper may keep the callback for later rather than consume the returned builder here.
-  return !ts.isCallExpression(consumer) || !consumer.arguments.some((argument) => argument === callback);
+  // A helper may store that callback or ignore its returned builder.
+  if (!ts.isCallExpression(consumer) || !consumer.arguments.some((argument) => argument === callback)) return true;
+  return consumer.arguments[0] === callback && invokesPromiseCallback(consumer, checker);
 }
 
 // A MongoDB cursor runs its query only when read, as in `collection.find(filter).limit(1).toArray()`.
@@ -105,21 +134,30 @@ function readsCursor(access: PropertyAccessExpression): boolean {
   return false;
 }
 
-function executes(access: PropertyAccessExpression, execution: Execution): boolean {
-  if (execution === 'awaited-chain') return runsChain(access);
+function executes(
+  call: CallExpression,
+  access: PropertyAccessExpression,
+  execution: Execution,
+  checker: CheckerAdapter,
+): boolean {
+  if (execution === 'awaited-chain') return runsChain(call, checker);
   return execution === 'read-cursor' ? readsCursor(access) : true;
 }
 
-function isLibraryQuery(access: PropertyAccessExpression, context: PerformanceRuleContext): boolean {
+function isLibraryQuery(call: CallExpression, context: PerformanceRuleContext): boolean {
+  const access = ts.skipOuterExpressions(call.expression);
+  if (ts.isIdentifier(access)) return runsChain(call, context.checker) && context.isPackageType(access, KNEX, ['Knex']);
+  if (!ts.isPropertyAccessExpression(access)) return false;
   const name = access.name.text;
+  if (name === 'then') return context.isPackageType(access.expression, AWAITABLE_BUILDERS, ['QueryBuilder']);
   return LIBRARIES.some(
     (library) =>
       library.methods.has(name) &&
-      executes(access, library.execution) &&
+      executes(call, access, library.execution, context.checker) &&
       (library.owns
         ? library.owns(access, context.checker)
         : declaredInPackage(access, context.checker, library.packages)),
   );
 }
 
-export { LIBRARY_QUERY_NAMES, isLibraryQuery };
+export { LIBRARY_QUERY_NAMES, invokesPromiseCallback, isLibraryQuery };
