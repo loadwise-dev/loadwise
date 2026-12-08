@@ -50,8 +50,8 @@ jobs:
   rotate:
     needs: current-head
     if: needs.current-head.outputs.current == 'true'
-    runs-on: ubuntu-slim
-    # Up to three reviewers at 15m each plus setup; keeps polling off the ubuntu-latest pool used by check and merge_group.
+    runs-on: ubuntu-latest
+    # Up to three reviewers at 15m each plus setup.
     timeout-minutes: 50
     # One rotation per PR at a time: a newer push cancels the run for the older commit. Other PRs stay independent.
     concurrency:
