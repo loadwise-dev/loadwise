@@ -92,6 +92,48 @@ test('nuxt-missing-route-metadata accepts a site-wide title and ignores projects
   assert.deepEqual(findings(context, '{"dependencies":{"vue":"*"}}', page, 'nuxt-missing-route-metadata'), []);
 });
 
+test('nuxt-missing-route-metadata counts only active SEO modules and server-rendered plugins', (context) => {
+  const page = { 'pages/index.vue': vuePage("const greeting = 'Hello';") };
+  const inactive = {
+    ...page,
+    'nuxt.config.ts': "// modules: ['@nuxtjs/seo']\nexport default defineNuxtConfig({ modules: [] });\n",
+    'plugins/title.client.ts': "useHead({ title: 'Browser title' });\n",
+  };
+  const inactiveOnly = {
+    ...inactive,
+    'nuxt.config.ts': "export default defineNuxtConfig({ runtimeConfig: { label: '@nuxtjs/seo' } });\n",
+  };
+  const configured = {
+    ...page,
+    'nuxt.config.ts': "export default defineNuxtConfig({ modules: [['@nuxtjs/seo', {}]] });\n",
+  };
+  const rule = 'nuxt-missing-route-metadata';
+  assert.deepEqual(findings(context, nuxtPackage, inactive, rule), [['pages/index.vue', 2]]);
+  assert.deepEqual(findings(context, nuxtPackage, inactiveOnly, rule), [['pages/index.vue', 2]]);
+  assert.deepEqual(findings(context, nuxtPackage, configured, rule), []);
+});
+
+test('Nuxt SEO rules recognize pages and shells in a declared source directory', (context) => {
+  const project = {
+    'nuxt.config.ts': "export default defineNuxtConfig({ srcDir: 'src/' });\n",
+    'src/pages/shop.vue': vuePage(
+      "const products = ref([]);\nonMounted(async () => {\n  products.value = await $fetch('/api/products');\n});",
+      '<p>{{ products }}</p>',
+    ),
+    'pages/unused.vue': vuePage("const unused = 'Not in the source directory';"),
+  };
+  const metadata = 'nuxt-missing-route-metadata';
+  assert.deepEqual(findings(context, nuxtPackage, project, metadata), [['src/pages/shop.vue', 2]]);
+  assert.deepEqual(findings(context, nuxtPackage, project, 'nuxt-client-fetched-page-content'), [
+    ['src/pages/shop.vue', 4],
+  ]);
+  const titled = {
+    ...project,
+    'src/app.vue': vuePage("useHead({ title: 'Shop' });", '<NuxtPage />'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, titled, metadata), []);
+});
+
 test('nuxt-client-fetched-page-content reports rendered refs filled in onMounted', (context) => {
   const files = {
     'pages/products.vue': vuePage(
@@ -183,6 +225,27 @@ test('Vue and Svelte events do not make fetched state render in the document', (
   assert.deepEqual(findings(context, kitPackage, svelte, 'svelte-client-fetched-page-content'), [
     ['src/routes/content/+page.svelte', 5],
   ]);
+});
+
+test('nuxt client-fetched page content reads only the actual top-level SSR option', (context) => {
+  const page = {
+    'pages/shop.vue': vuePage(
+      "const products = ref([]);\nonMounted(async () => {\n  products.value = await $fetch('/api/products');\n});",
+      '<p>{{ products }}</p>',
+    ),
+  };
+  const defaultSsr = {
+    ...page,
+    'nuxt.config.ts':
+      'export default defineNuxtConfig({ runtimeConfig: { public: { ssr: false } } });\n// ssr: false\n',
+  };
+  const disabledSsr = {
+    ...page,
+    'nuxt.config.ts': 'export default defineNuxtConfig({ ssr: (false as const) });\n',
+  };
+  const rule = 'nuxt-client-fetched-page-content';
+  assert.deepEqual(findings(context, nuxtPackage, defaultSsr, rule), [['pages/shop.vue', 4]]);
+  assert.deepEqual(findings(context, nuxtPackage, disabledSsr, rule), []);
 });
 
 test('nuxt-fetch-waterfall reports independent awaited data calls in a row', (context) => {
@@ -321,6 +384,26 @@ test('svelte-client-fetched-page-content reports rendered state filled in onMoun
   assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), [
     ['src/routes/loaded/+page.svelte', 6],
     ['src/routes/posts/+page.svelte', 5],
+  ]);
+});
+
+test('svelte client-fetched page content respects exported SSR booleans from the nearest route', (context) => {
+  const page = sveltePage(
+    "import { onMount } from 'svelte';\nlet posts = [];\nonMount(async () => {\n  posts = await (await fetch('/api/posts')).json();\n});",
+    '<p>{posts}</p>',
+  );
+  const files = {
+    'src/routes/default/+page.svelte': page,
+    'src/routes/default/+page.ts': "// export const ssr = false;\nexport const label = 'export const ssr = false';\n",
+    'src/routes/spa/+layout.ts': 'export const ssr: boolean = (false);\n',
+    'src/routes/spa/+page.svelte': page,
+    'src/routes/spa/restored/+page.svelte': page,
+    'src/routes/spa/restored/+page.server.ts': 'export const ssr = false;\n',
+    'src/routes/spa/restored/+page.ts': 'export const ssr = true;\n',
+  };
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), [
+    ['src/routes/default/+page.svelte', 5],
+    ['src/routes/spa/restored/+page.svelte', 5],
   ]);
 });
 

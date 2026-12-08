@@ -7,10 +7,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as bundled from 'typescript';
 import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
+import { normalizeSlashes } from '../../../shared/system/posix-path.js';
 import { ts, withSyntax } from '../../engine/compiler.js';
-import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import {
+  effectiveProperty,
+  isUnshadowedGlobal,
+  staticPropertyName,
+  unwrapExpression,
+} from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../../shared/types.js';
-import type { Expression, Node, SourceFile } from 'typescript';
+import type { Expression, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
 import { importedName, isVueImport, walkAll } from '../frontend-helpers.js';
 import { CLIENT_FETCH_REASON, contentFetch, isCredentialName } from './client-fetched-content.js';
 import {
@@ -33,6 +39,8 @@ import { configObject } from './nuxt-sitewide-noindex.js';
 import { propertyValue } from './sitewide-noindex.js';
 
 const PAGE = /^(?:app\/)?pages\/(.+)\.vue$/i;
+const SOURCE_PAGE = /^pages\/(.+)\.vue$/i;
+const PAGES_DIRECTORY = /(?:^|\/)pages\//i;
 const HEAD_CALL = /\buse(?:Server)?(?:Head|SeoMeta)(?:Safe)?\s*\(|\buseContentHead\s*\(/;
 const HEAD_CALLS = new Set([
   'useHead',
@@ -45,18 +53,15 @@ const HEAD_CALLS = new Set([
 ]);
 const TITLE_COMPONENT = /<(?:Title|Head)[\s>/]/;
 // Modules that give every route a title from the site config.
-const SEO_MODULE = /['"](?:@nuxtjs\/seo|nuxt-seo-utils|nuxt-seo-kit|@nuxtjs\/seo-kit)['"]/;
-const SSR_DISABLED = /\bssr\s*:\s*false\b/;
+const SEO_MODULES = new Set(['@nuxtjs/seo', 'nuxt-seo-utils', 'nuxt-seo-kit', '@nuxtjs/seo-kit']);
 const CONFIG_NAMES = ['nuxt.config.ts', 'nuxt.config.js', 'nuxt.config.mjs', 'nuxt.config.mts'];
-// Files that wrap every page: the root component, layouts and plugins, in a Nuxt 3 or Nuxt 4 (`app/`) layout.
-const SITE_WIDE_FILES = ['app.vue', 'app/app.vue'];
-const SITE_WIDE_FOLDERS = ['plugins', 'app/plugins'];
-const LAYOUT_FOLDERS = ['layouts', 'app/layouts'];
+const CLIENT_PLUGIN = /\.client\.[cm]?[jt]sx?$/i;
 const sourcesByProgram = new WeakMap<ProgramAdapter, Map<string, SourceFile>>();
 
 interface NuxtPage {
   component: string;
   root: string;
+  sourceDirectory?: string;
   // The `pages` directory and the page's path segments under it.
   pagesDirectory: string;
   segments: string[];
@@ -64,18 +69,18 @@ interface NuxtPage {
 
 function nuxtPage(sourceFile: SourceFile): NuxtPage | undefined {
   const page = scriptComponent(sourceFile, '.vue');
-  const match = page && PAGE.exec(page.scoped);
-  if (!page || !match) return undefined;
-  const segments = match[1].split('/');
-  if (hasPrivateSegment(segments) || inPrivatePackage(page.component)) return undefined;
+  if (!page || !PAGES_DIRECTORY.test(page.scoped)) return undefined;
   const root = packageRootOf(page.component);
   if (!root || !packageDependsOn(page.component, 'nuxt')) return undefined;
+  const sourceDirectory = configuredSourceDirectory(root);
+  const match = sourceDirectory
+    ? SOURCE_PAGE.exec(normalizeSlashes(path.relative(sourceDirectory, page.component)))
+    : PAGE.exec(page.scoped);
+  if (!match) return undefined;
+  const segments = match[1].split('/');
+  if (hasPrivateSegment(segments) || inPrivatePackage(page.component)) return undefined;
   const pagesDirectory = page.component.slice(0, page.component.length - match[1].length - '.vue'.length - 1);
-  return { component: page.component, root, pagesDirectory, segments };
-}
-
-function nuxtConfigText(root: string): string {
-  return CONFIG_NAMES.map((name) => readText(path.join(root, name)) ?? '').join('\n');
+  return { component: page.component, root, sourceDirectory, pagesDirectory, segments };
 }
 
 function folderFiles(folder: string): string[] {
@@ -86,19 +91,68 @@ function folderFiles(folder: string): string[] {
   }
 }
 
-// A component, layout or plugin that writes the head for every page.
-function configWritesTitle(root: string): boolean {
-  return CONFIG_NAMES.some((name) => {
+function findNuxtConfigValue<Result>(
+  root: string,
+  read: (config: ObjectLiteralExpression) => Result | undefined,
+): Result | undefined {
+  for (const name of CONFIG_NAMES) {
     const file = path.join(root, name);
     const text = readText(file);
-    if (!text) return false;
-    if (SEO_MODULE.test(text)) return true;
-    return withSyntax(bundled, () => {
+    if (!text) continue;
+    const value = withSyntax(bundled, () => {
       const config = configObject(bundled.createSourceFile(file, text, bundled.ScriptTarget.Latest, true));
-      const app = config && propertyValue(config, 'app');
-      const head = app && propertyValue(app, 'head');
-      return head !== undefined && canWriteTitle(head);
+      return config && read(config);
     });
+    if (value !== undefined) return value;
+  }
+}
+
+function someNuxtConfig(root: string, matches: (config: ObjectLiteralExpression) => boolean): boolean {
+  return findNuxtConfigValue(root, (config) => (matches(config) ? true : undefined)) === true;
+}
+
+function configuredSourceDirectory(root: string): string | undefined {
+  const name = findNuxtConfigValue(root, (config) => {
+    const option = effectiveProperty(config, 'srcDir', { guardSpreadGetters: true });
+    if (!option || option === 'unknown' || !ts.isPropertyAssignment(option)) return;
+    const value = unwrapExpression(option.initializer);
+    if (ts.isStringLiteralLike(value)) return value.text;
+  });
+  if (name === undefined) return;
+  const directory = path.resolve(root, name);
+  const relative = path.relative(root, directory);
+  if (!path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..') return directory;
+}
+
+function configuredSeoModule(config: ObjectLiteralExpression): boolean {
+  const property = effectiveProperty(config, 'modules', { guardSpreadGetters: true });
+  if (!property || property === 'unknown' || !ts.isPropertyAssignment(property)) return false;
+  const modules = unwrapExpression(property.initializer);
+  if (!ts.isArrayLiteralExpression(modules)) return false;
+  return modules.elements.some((entry) => {
+    const value = unwrapExpression(entry);
+    const name = ts.isArrayLiteralExpression(value) ? unwrapExpression(value.elements[0]) : value;
+    return name !== undefined && ts.isStringLiteralLike(name) && SEO_MODULES.has(name.text);
+  });
+}
+
+function configWritesTitle(root: string): boolean {
+  return someNuxtConfig(root, (config) => {
+    const app = propertyValue(config, 'app');
+    const head = app && propertyValue(app, 'head');
+    return (head !== undefined && canWriteTitle(head)) || configuredSeoModule(config);
+  });
+}
+
+function configDisablesServerRendering(root: string): boolean {
+  return someNuxtConfig(root, (config) => {
+    const option = effectiveProperty(config, 'ssr', { guardSpreadGetters: true });
+    return (
+      option !== undefined &&
+      option !== 'unknown' &&
+      ts.isPropertyAssignment(option) &&
+      unwrapExpression(option.initializer).kind === ts.SyntaxKind.FalseKeyword
+    );
   });
 }
 
@@ -116,13 +170,18 @@ function selectedLayout(sourceFile: SourceFile, checker: CheckerAdapter): string
 }
 
 // The app shell and plugins apply globally. Layouts contribute only when the page selects them.
-function setsHeadSiteWide(root: string, layout: string | undefined, context: PerformanceRuleContext): boolean {
+function setsHeadSiteWide(
+  { root, sourceDirectory }: NuxtPage,
+  layout: string | undefined,
+  context: PerformanceRuleContext,
+): boolean {
   if (configWritesTitle(root)) return true;
-  const files = [
-    ...SITE_WIDE_FILES.map((name) => path.join(root, name)),
-    ...SITE_WIDE_FOLDERS.flatMap((folder) => folderFiles(path.join(root, folder))),
-    ...(layout ? LAYOUT_FOLDERS.map((folder) => path.join(root, folder, `${layout}.vue`)) : []),
-  ];
+  const roots = sourceDirectory ? [sourceDirectory] : [root, path.join(root, 'app')];
+  const files = roots.flatMap((directory) => [
+    path.join(directory, 'app.vue'),
+    ...folderFiles(path.join(directory, 'plugins')).filter((file) => !CLIENT_PLUGIN.test(file)),
+    ...(layout ? [path.join(directory, 'layouts', `${layout}.vue`)] : []),
+  ]);
   return files.some((file) => writesHead(file, context));
 }
 
@@ -187,7 +246,7 @@ function checkNuxtRouteMetadata(sourceFile: SourceFile, page: NuxtPage, context:
   if (
     setsPageTitle(sourceFile, context.checker) ||
     parentPageWritesHead(page, context) ||
-    setsHeadSiteWide(page.root, selectedLayout(sourceFile, context.checker), context)
+    setsHeadSiteWide(page, selectedLayout(sourceFile, context.checker), context)
   )
     return;
   const node = firstScriptStatement(sourceFile);
@@ -234,7 +293,7 @@ function onMountedBody(node: Node, checker: CheckerAdapter) {
 
 function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker, report }: PerformanceRuleContext) {
   const refs = refNames(sourceFile, checker);
-  if (!refs.size || SSR_DISABLED.test(nuxtConfigText(page.root))) return;
+  if (!refs.size || configDisablesServerRendering(page.root)) return;
   const markup = renderedComponentMarkup(page.component, 'vue');
   if (!markup) return;
   // `items.value = ...` on a top-level ref.
