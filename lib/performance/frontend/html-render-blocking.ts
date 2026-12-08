@@ -70,7 +70,7 @@ function* headScripts(
 function renderBlockingScriptFindings(document: MarkupDocument): Finding[] {
   const starts = path.extname(document.file).toLowerCase() === '.svelte' ? lineStartOffsets(document.text) : undefined;
   // The normalized value marks a Svelte expression as dynamic. Inspect its raw value for literal omission only.
-  const omitted = /\s*=\s*(["']?)\{\s*(?:null|undefined)\s*\}\1(?=[\s/>]|$)/y;
+  const omitted = /\s*=\s*(["']?)\{\s*(?:null|undefined|""|''|``)\s*\}\1(?=[\s/>]|$)/y;
   const omittedUrl: OmittedUrl = ({ line, column }) => {
     if (!starts) return false;
     omitted.lastIndex = starts[line - 1] + column - 1 + 'src'.length;

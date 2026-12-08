@@ -98,7 +98,23 @@ function eachBlocks(tags: readonly { content: string; start: number; end: number
   return blocks;
 }
 
-// Reads the attribute names of the opening tag at `start`, skipping quoted and braced values.
+function attributeValueEnd(text: string, from: number): number {
+  let index = from;
+  while (index < text.length && /\s/.test(text[index])) index++;
+  const quote = text[index] === '"' || text[index] === "'" ? text[index++] : undefined;
+  for (; index < text.length; index++) {
+    const character = text[index];
+    if (quote ? character === quote : /[\s>]/.test(character) || text.startsWith('/>', index))
+      return quote ? index + 1 : index;
+    if (character !== '{') continue;
+    const end = closingBracket(text, index);
+    if (end === -1) return -1;
+    index = end - 1;
+  }
+  return -1;
+}
+
+// Reads the attribute names of the opening tag at `start`, skipping complete values and shorthand bindings.
 function rawAttributeNames(text: string, start: number): string[] {
   const names: string[] = [];
   let index = start + 1;
@@ -107,12 +123,11 @@ function rawAttributeNames(text: string, start: number): string[] {
     const character = text[index];
     if (character === '>') break;
     if (/[\s/]/.test(character)) index++;
-    else if ('{"\''.includes(character)) {
-      const end = character === '{' ? closingBracket(text, index) : text.indexOf(character, index + 1) + 1;
-      if (end <= 0) break;
+    else if (character === '{' || character === '=') {
+      const end = character === '{' ? closingBracket(text, index) : attributeValueEnd(text, index + 1);
+      if (end === -1) break;
       index = end;
-    } else if (character === '=') index++;
-    else {
+    } else {
       const name = /[^\s=/>"'{]+/y;
       name.lastIndex = index;
       names.push(name.exec(text)?.[0] ?? '');

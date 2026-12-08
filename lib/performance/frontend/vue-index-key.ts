@@ -56,6 +56,18 @@ function readVueNumericConstants(file: string, text: string): Set<string> {
   return numeric;
 }
 
+function isObjectLiteralSource(source: string): boolean {
+  if (!source.startsWith('{') && !source.startsWith('(')) return false;
+  const parsed = ts.createSourceFile('v-for.js', `(${source})`, ts.ScriptTarget.Latest);
+  const statement = parsed.statements[0];
+  return (
+    !parsed.parseDiagnostics?.length &&
+    statement !== undefined &&
+    ts.isExpressionStatement(statement) &&
+    ts.isObjectLiteralExpression(ts.skipOuterExpressions(statement.expression))
+  );
+}
+
 function indexAlias(
   loop: string | undefined,
   numeric: ReadonlySet<string>,
@@ -68,7 +80,7 @@ function indexAlias(
   if (numeric.has(source) && ancestors && !ancestors.some((scope) => scope.has(source) || scope.has(unknownVueBinding)))
     return;
   if (aliases.length === 3 && IDENTIFIER.test(aliases[2])) return aliases[2];
-  if (aliases.length === 2 && INDEX_NAME.test(aliases[1])) return aliases[1];
+  if (aliases.length === 2 && INDEX_NAME.test(aliases[1]) && !isObjectLiteralSource(source)) return aliases[1];
 }
 
 // A `v-model` on state indexed by the position, such as `v-model="open[index]"`, follows the index on purpose.
@@ -81,8 +93,8 @@ function bindsItemState(attribute: Attribute, index: string): boolean {
 }
 
 function holdsRowState(element: MarkupElement, readAttributes: ReadAttributes, index: string): boolean {
-  if (STATEFUL_BUILT_INS.has(element.tagName)) return true;
-  const attributes = readAttributes(element);
+  if (!element.vuePre && STATEFUL_BUILT_INS.has(element.tagName)) return true;
+  const attributes = element.vuePre ? [] : readAttributes(element);
   if (isFormControl(element.tagName) && !attributes.some((attribute) => bindsPositionState(attribute, index)))
     return true;
   if (attributes.some((attribute) => bindsItemState(attribute, index))) return true;

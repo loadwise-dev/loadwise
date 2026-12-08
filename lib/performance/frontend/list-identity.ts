@@ -24,7 +24,7 @@ function isUnusedAlias(name: string): boolean {
 }
 
 function isFormControl(tagName: string): boolean {
-  return FORM_CONTROLS.has(tagName.toLowerCase());
+  return FORM_CONTROLS.has(tagName);
 }
 
 /**

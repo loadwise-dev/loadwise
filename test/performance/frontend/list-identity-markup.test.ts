@@ -68,6 +68,16 @@ test('svelte-index-as-key reports a block keyed by its own index only', () => {
   assert.deepEqual(ruleFindings('List.svelte', text, 'svelte-each-missing-key'), []);
 });
 
+test('Svelte list rows count native controls and actual directives', () => {
+  const text = [
+    '{#each rows as row}<Input label={row.name} />{/each}',
+    '{#each rows as row}<p title=transition:fade>{row.name}</p>{/each}',
+    '{#each rows as row}<p title=prefix-{row.name} transition:fade>{row.name}</p>{/each}',
+    '{#each rows as row}<input value={row.name} />{/each}',
+  ].join('\n');
+  assert.deepEqual(lines('List.svelte', text, 'svelte-each-missing-key'), [3, 4]);
+});
+
 test('vue-index-as-key reports an index key on a row holding form input, a model binding or a transition', () => {
   const text = [
     '<template>',
@@ -118,6 +128,23 @@ test('vue-index-as-key exempts numeric setup constants only where template bindi
   assert.deepEqual(lines('List.vue', text, 'vue-index-as-key'), [8, 11, 13]);
 });
 
+test('Vue object keys, presentational components and literal directives do not imply stateful position keys', () => {
+  const text = [
+    '<template>',
+    '  <input v-for="(row, index) in { first, second }" :key="index" />',
+    '  <input v-for="(row, index) in ({ first, second })" :key="index" />',
+    '  <input v-for="(row, key, index) in { first, second }" :key="index" />',
+    '  <input v-for="(row, index) in [first, second]" :key="index" />',
+    '  <Input v-for="(row, index) in rows" :key="index" />',
+    '  <div v-for="(row, index) in rows" :key="index"><span v-pre v-model="row.title" /></div>',
+    '  <div v-for="(row, index) in rows" :key="index"><div v-pre><transition /></div></div>',
+    '  <div v-for="(row, index) in rows" :key="index"><input v-pre v-model="positions[index]" /></div>',
+    '  <div v-for="(row, index) in rows" :key="index"><Field v-model="row.title" /></div>',
+    '</template>',
+  ].join('\n');
+  assert.deepEqual(lines('List.vue', text, 'vue-index-as-key'), [4, 5, 9, 10]);
+});
+
 test('frontend-render-blocking-script reads HTML shells and svelte:head', () => {
   const shell = [
     '<!doctype html>',
@@ -147,10 +174,14 @@ test('frontend-render-blocking-script reads HTML shells and svelte:head', () => 
     '  <script src={null}></script>',
     '  <script src="{ undefined }"></script>',
     '  <script src={widgetUrl}></script>',
+    '  <script src={""}></script>',
+    "  <script src={''}></script>",
+    '  <script src={``}></script>',
+    '  <script src={newUrl}></script>',
     '</svelte:head>',
     '<script src="/not-head.js"></script>',
   ].join('\n');
-  assert.deepEqual(lines('Page.svelte', svelte, 'frontend-render-blocking-script'), [2, 7]);
+  assert.deepEqual(lines('Page.svelte', svelte, 'frontend-render-blocking-script'), [2, 7, 11]);
 });
 
 test('the perf markup pass reads Vue and Svelte components and HTML app shells only', () => {
@@ -213,6 +244,14 @@ test('angular-track-by-index ignores stable tracking, fixed lists, presentationa
     '<!-- @for (todo of todos; track $index) { <input> } -->',
     '@for (_ of slots(); track $index) { <input> }',
     '@for (todo of todos; track $index) { <ng-container>{{ todo.title }}</ng-container> }',
+    '@for (todo of todos; track $index) { <input-preview [todo]="todo" /> }',
+    "@if (show) { @for (todo of todos; track $index) { {{ '{' }} } <input> }",
+    '@if (show) { @for (todo of todos; track $index) { <span [title]="\'{\'" /> } <input> }',
   ])
     assert.deepEqual(angularFindings(template), [], template);
+});
+
+test('angular-track-by-index keeps native controls inside a block with quoted delimiters', () => {
+  const template = "@for (todo of todos; track $index) { <span [title]=\"'}'\">Don't</span>{{ '}' }}<input/> }";
+  assert.equal(angularFindings(template).length, 1);
 });

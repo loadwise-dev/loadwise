@@ -14,6 +14,8 @@ An Angular `@for` block that tracks by `$index` (or a `let` alias of it), such a
 
 Not reported: loops over a literal array such as `@for (tab of ['a', 'b']; track $index)`, rows with only plain elements, text and components without form bindings (most components rendered in lists are presentational), and commented-out blocks. A `*ngFor` `trackBy` function that returns the index is not checked yet.
 
+Native control tags match their full name. Braces inside interpolation strings and quoted tag attributes do not close the loop.
+
 ## How to review or fix
 
 Track a stable identifier from the item: `track todo.id`. `track $index` stays a fine choice for lists that never change order or length.

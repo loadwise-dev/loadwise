@@ -1,6 +1,7 @@
 // angular-track-by-index: `@for (item of items; track $index) { <input [(ngModel)]="item.name"> }`. Tracking by
 // position makes Angular reuse each row's view for whatever item now sits there, so form input, bound values and leave
 // animations stay with the position. Reported only when the rows hold such state and the list is not fixed.
+import { openingTagEnd } from '../../accessibility/template-file.js';
 import { HTML_COMMENT, metadataProperty, stringValueOf } from './frontend-render-perf.js';
 import type { ExternalTemplate } from './frontend-render-perf.js';
 import { closingBracket, isFixedList, isUnusedAlias, splitTopLevel } from './list-identity.js';
@@ -14,7 +15,7 @@ const LET_ALIAS = /^([$A-Z_a-z][$\w]*)\s*=\s*\$index$/;
 // Native form controls, `[(ngModel)]` or reactive-form bindings on any element or component, and `[@fade]` or `@fade`
 // animation triggers.
 const STATEFUL_ROW =
-  /<(?:input|select|textarea)\b|\[\(ngModel\)\]|\bformControlName\b|\[formControl\]|<[a-z][^>]*\s\[?@[A-Za-z]/i;
+  /<(?:input|select|textarea)(?=[\s/>])|\[\(ngModel\)\]|\bformControlName\b|\[formControl\]|<[a-z][^>]*\s\[?@[A-Za-z]/i;
 
 // The `track $index` loops of a template, as the header text written between the parentheses.
 function indexTrackedLoops(template: string): string[] {
@@ -33,10 +34,16 @@ function indexTrackedLoops(template: string): string[] {
   return loops;
 }
 
-// Block bodies hold markup, whose text may contain apostrophes, so only braces are counted.
+// Quotes in markup text are ordinary characters. Interpolations and tag attributes own their delimiters.
 function closingBlockBrace(text: string, open: number): number {
-  let depth = 0;
-  for (let index = open; index < text.length; index++) {
+  let depth = 1;
+  for (let index = open + 1; index < text.length; index++) {
+    if (text.startsWith('{{', index) || (text[index] === '<' && /^<\/?[a-z]/i.test(text.slice(index, index + 3)))) {
+      const end = text[index] === '{' ? closingBracket(text, index) : openingTagEnd(text, index);
+      if (end === -1) return -1;
+      index = end - 1;
+      continue;
+    }
     if (text[index] === '{') depth++;
     else if (text[index] === '}' && --depth === 0) return index + 1;
   }
