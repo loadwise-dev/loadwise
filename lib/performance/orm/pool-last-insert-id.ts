@@ -5,8 +5,8 @@
 import { ts } from '../engine/compiler.js';
 import { declaredInPackage, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
 import { constInitializer } from '../../shared/analysis/ast-semantics.js';
-import type { CallExpression, Expression, Node, Statement, TypeNode } from 'typescript';
-import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import type { CallExpression, Expression, Node, Statement } from 'typescript';
+import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 
 const RULE = 'mysql-last-insert-id-on-pool';
 const idQuery = /^\s*select\s+last_insert_id\s*\(\s*\)(?:\s+(?:as\s+)?[`'"]?\w+[`'"]?)?\s*;?\s*$/i;
@@ -140,10 +140,15 @@ function isParameter(receiver: Expression, checker: CheckerAdapter): boolean {
   return false;
 }
 
-function isCallbackType(type: TypeNode): boolean {
-  if (ts.isParenthesizedTypeNode(type)) return isCallbackType(type.type);
-  if (ts.isUnionTypeNode(type)) return type.types.some(isCallbackType);
-  return ts.isFunctionTypeNode(type);
+function isCallbackType(type: TypeAdapter): boolean {
+  if (type.isUnion()) return type.types?.some(isCallbackType) ?? false;
+  return type.getCallSignatures().length > 0;
+}
+
+function isConstBinding(binding: Node): boolean {
+  let declaration = binding;
+  while (ts.isBindingElement(declaration)) declaration = declaration.parent.parent;
+  return ts.isVariableDeclaration(declaration) && Boolean(declaration.parent.flags & ts.NodeFlags.Const);
 }
 
 // A callback overload binds execution to the INSERT's completion, but using the pool again
@@ -158,12 +163,12 @@ function insideMysqlInsertCallback(call: CallExpression, receiver: Expression, c
   if (!ts.isCallExpression(insert) || insert.arguments.at(-1) !== argument) return false;
   if (!ts.isPropertyAccessExpression(insert.expression) || !mysql2Insert(insert, receiver.text)) return false;
   const binding = resolvedSymbol(receiver, checker)?.valueDeclaration;
-  if (!binding || !ts.isVariableDeclaration(binding) || !(binding.parent.flags & ts.NodeFlags.Const)) return false;
+  if (!binding || !isConstBinding(binding)) return false;
   if (resolvedSymbol(insert.expression.expression, checker)?.valueDeclaration !== binding) return false;
   const overload = checker.getResolvedSignature(insert)?.declaration;
   if (!overload || (!ts.isMethodSignature(overload) && !ts.isMethodDeclaration(overload))) return false;
   const callbackType = overload.parameters[insert.arguments.length - 1]?.type;
-  return callbackType !== undefined && isCallbackType(callbackType);
+  return callbackType !== undefined && isCallbackType(checker.getTypeAtLocation(callbackType));
 }
 
 function check(call: CallExpression, context: PerformanceRuleContext): void {

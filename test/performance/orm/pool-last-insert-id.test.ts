@@ -5,8 +5,9 @@ import type { Finding } from '../../../lib/shared/types.js';
 
 const files = {
   'node_modules/mysql2/index.d.ts': `
+    type QueryCallback = (error: unknown, result: unknown) => void;
     export interface Connection {
-      query(sql: string, callback: (error: unknown, result: unknown) => void): void;
+      query(sql: string, callback?: QueryCallback): void;
       execute(sql: string, values: unknown, callback: (error: unknown, result: unknown) => void): void;
     }
     export interface Pool extends Connection { getConnection(): void }
@@ -134,7 +135,7 @@ test('stays quiet on const aliases of connection-scoped parameters', () => {
 });
 
 test('reports a pool lookup inside a callback from the same mysql2 pool INSERT', () => {
-  const found = reported(`import { createPool as callbackPool, createConnection as callbackConnection } from 'mysql2';
+  const source = `import { createPool as callbackPool, createConnection as callbackConnection } from 'mysql2';
 const writer = callbackPool('mysql://localhost/app');
 const other = callbackPool('mysql://localhost/other');
 const single = callbackConnection('mysql://localhost/app');
@@ -148,7 +149,33 @@ export function insertAndLookup(done: (error: unknown, result: unknown) => void)
   single.query("INSERT INTO orders (name) VALUES ('draft')", () => {
     single.query('SELECT LAST_INSERT_ID() AS id', done);
   });
-}`);
-  assert.equal(found.length, 1);
+}`;
+  const found = reported(source);
+  const lines = (header + source).split('\n');
+  const expected =
+    lines.findIndex((line) => line.trim() === "writer.query('SELECT LAST_INSERT_ID() AS id', done);") + 1;
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [expected],
+  );
   assert.match(found[0].message, /callback result/);
+});
+
+test('recognizes a mysql2 overload that uses a callback type alias', () => {
+  const found = reported(`import { createPool as callbackPool } from 'mysql2';
+const writer = callbackPool('mysql://localhost/app');
+writer.query("INSERT INTO orders (name) VALUES ('draft')", () => {
+  writer.query('SELECT LAST_INSERT_ID() AS id', () => {});
+});`);
+  assert.equal(found.length, 1);
+});
+
+test('recognizes a local const pool from destructuring and leaves mutable bindings quiet', () => {
+  const source = `import { createPool as callbackPool } from 'mysql2';
+CONST { primary: { writer } } = { primary: { writer: callbackPool('mysql://localhost/app') } };
+writer.execute('INSERT INTO orders (name) VALUES (?)', ['draft'], () => {
+  writer.query('SELECT LAST_INSERT_ID() AS id', () => {});
+});`;
+  assert.equal(reported(source.replace('CONST', 'const')).length, 1);
+  assert.deepEqual(reported(source.replace('CONST', 'let')), []);
 });
