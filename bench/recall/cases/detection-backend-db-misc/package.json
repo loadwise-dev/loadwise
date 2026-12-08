@@ -1,0 +1,13 @@
+{
+  "name": "detection-backend-db-misc",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "knex": "^3.3.0",
+    "kysely": "^0.29.9",
+    "mongodb": "^7.10.0",
+    "mongoose": "^9.13.2",
+    "mysql2": "^3.26.1",
+    "sequelize": "^6.37.8"
+  }
+}

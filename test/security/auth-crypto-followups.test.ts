@@ -165,6 +165,16 @@ test('a fixed-IV check needs the global or node:buffer Buffer', () => {
     ].join('\n'),
   );
   assert.deepEqual(lines(findings, 'insecure-cipher'), [10]);
+  const shadowed = lint(
+    [
+      "import crypto from 'node:crypto';",
+      'export function seal(key: crypto.CipherKey) {',
+      '  const Buffer = { alloc: (size: number) => crypto.randomBytes(size) };',
+      "  return crypto.createCipheriv('aes-256-cbc', key, Buffer.alloc(16));",
+      '}',
+    ].join('\n'),
+  );
+  assert.deepEqual(lines(shadowed, 'insecure-cipher'), []);
 });
 
 test('a WebCrypto IV changed only after the call, or kept in another object, is judged by order', () => {
