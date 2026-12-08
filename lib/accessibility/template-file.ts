@@ -167,8 +167,8 @@ function htmlDialect(file: string): TemplateDialect {
   return isAngularTemplate(file) ? 'angular' : 'html';
 }
 
-function readVueTemplate(file: string, text: string): MarkupDocument | undefined {
-  const start = vueTemplateStart(text);
+function readVueTemplate(file: string, text: string, reportUnterminatedTag = false): MarkupDocument | undefined {
+  const start = vueTemplateStart(text, reportUnterminatedTag);
   return start === undefined ? undefined : vueBlockDocument(file, text, start);
 }
 

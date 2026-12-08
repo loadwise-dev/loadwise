@@ -2,8 +2,8 @@
 // source decides its scheme, so a `javascript:` URL runs script. Neither framework rewrites these
 // URLs. The markup parser finds the elements; their opening tags are re-read here for the raw values.
 import ts from 'typescript';
-import { markupDocument } from '../../accessibility/template-file.js';
-import { decodeVueExpression } from '../../accessibility/template-binding-scope.js';
+import { markupDocument, readVueTemplate } from '../../accessibility/template-file.js';
+import { decodeSvelteAttributePrefix, decodeVueExpression } from '../../accessibility/template-binding-scope.js';
 import { TemplateBraceBudgetError, TemplateNestingLimitError } from '../../accessibility/template-elements.js';
 import { findLineIndex } from '../../performance/sql/locations.js';
 import { lineStartsOf } from '../../shared/fix/fix-hunks.js';
@@ -241,9 +241,7 @@ function svelteSource(value: string, evidence: ComponentEvidence): Source | unde
   let prefix = '';
   let start = 0;
   for (let open = text.indexOf('{'); open !== -1; open = text.indexOf('{', start)) {
-    const chunk = decodeVueExpression(text.slice(start, open));
-    if (chunk === undefined) return undefined;
-    prefix += chunk;
+    prefix += decodeSvelteAttributePrefix(text.slice(start, open));
     if (!prefixLeavesSchemeOpen(prefix)) return 'safe';
     const close = matchingBrace(text, open);
     const expression = close === -1 ? undefined : parseExpression(text.slice(open + 1, close));
@@ -318,7 +316,7 @@ function finding(starts: readonly number[], attribute: RawAttribute, name: strin
 
 function readDocument(file: string, text: string, noteSkip?: (reason: string) => void) {
   try {
-    return markupDocument(file, text);
+    return file.toLowerCase().endsWith('.vue') ? readVueTemplate(file, text, true) : markupDocument(file, text);
   } catch (error) {
     const unreadable =
       error instanceof TemplateBraceBudgetError ||

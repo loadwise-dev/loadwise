@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
+import { decodeSvelteAttributePrefix } from '../../lib/accessibility/template-binding-scope.js';
 import { scanProjectFiles } from '../../lib/security/files/index.js';
 import { checkTemplateUrlBindings } from '../../lib/security/files/template-url-bindings.js';
 import { tempProject } from '../shared/temp-project.js';
@@ -165,10 +166,16 @@ test('Svelte decodes literal attribute text before deciding whether it fixes the
     reported('Links.svelte', [
       '<a href="&#9;{profile.website}">Profile</a>',
       '<a href="&#47;{profile.website}">Profile</a>',
-      '<a href="prefix &lbrace;profile.website&rbrace;">Profile</a>',
+      '<a href="&lbrace;profile.website&rbrace;">Profile</a>',
+      '<a href="&lbrace;literal&rbrace;{profile.website}">Profile</a>',
     ]),
     [{ line: 1, contextual: true }],
   );
+});
+
+test('Svelte literal URL text decodes the characters that affect scheme classification', () => {
+  assert.equal(decodeSvelteAttributePrefix('https&colon;&sol;&sol;example.com'), 'https://example.com');
+  assert.equal(decodeSvelteAttributePrefix('&Unknown;&Tab;&NewLine;'), '&Unknown;\t\n');
 });
 
 test('the URL binding rule accounts for skipped components even when raw HTML analysis is off', (context) => {
@@ -178,6 +185,8 @@ test('the URL binding rule accounts for skipped components even when raw HTML an
     {
       'Large.vue': largeText,
       'Large.html': largeText,
+      'Malformed.vue': '<template :href="profile.website"',
+      'NoTemplate.vue': '<script>const href = "/help";</script>',
       'Links.html': '<a href={profile.website}>Profile</a>',
       'Preprocessed.vue': '<template lang="pug">a(:href="profile.website") Profile</template>',
     },
@@ -188,10 +197,11 @@ test('the URL binding rule accounts for skipped components even when raw HTML an
     enabled.findings.filter(({ ruleId }) => ruleId === 'template-javascript-url'),
     [],
   );
-  assert.deepEqual(enabled.skippedFiles?.map(({ file }) => path.basename(file)).sort(), [
-    'Large.vue',
-    'Preprocessed.vue',
-  ]);
+  const skippedByName = new Map(enabled.skippedFiles?.map(({ file, reason }) => [path.basename(file), reason]));
+  assert.deepEqual([...skippedByName.keys()].sort(), ['Large.vue', 'Malformed.vue', 'Preprocessed.vue']);
+  assert.match(skippedByName.get('Large.vue') ?? '', /exceeds the 1 MiB analysis limit/);
+  assert.match(skippedByName.get('Malformed.vue') ?? '', /unterminated opening tag/);
+  assert.match(skippedByName.get('Preprocessed.vue') ?? '', /unsupported preprocessor lang="pug"/);
 
   const disabled = scanProjectFiles([root], {
     shouldCheckMarkup: () => false,
