@@ -4,6 +4,7 @@ import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage, packageOf, stringValue } from '../../performance/schema/ts-helpers.js';
 import { methodName, mongoSyntax, receiverOf, resolvedDeclaration, scopedFilter } from './object-filter.js';
 import type { chainedCalls } from './object-filter.js';
+import { pipelineExposed, storedPipelineUse } from './mongoose-aggregation-scope.js';
 import type {
   Block,
   CallExpression,
@@ -82,12 +83,17 @@ function storedQueryUse(statement: Statement, declaration: VariableDeclaration, 
   if (ts.isIdentifier(receiver) && resolvedDeclaration(receiver, checker) === declaration) return { steps, awaited };
 }
 
+interface StoredQueryOptions {
+  assigned: boolean;
+  aggregate: boolean;
+}
+
 function inspectStoredQuery(
   declaration: VariableDeclaration,
   statement: Statement,
   block: Block | SourceFile,
-  assigned: boolean,
   checker: CheckerAdapter,
+  { assigned, aggregate }: StoredQueryOptions,
 ) {
   const changes: QueryStep[] = [];
   const refersToQuery = (node: Node): true | undefined => {
@@ -102,6 +108,11 @@ function inspectStoredQuery(
     return { steps: changes, opaque: true };
   for (const next of block.statements.slice(block.statements.indexOf(statement) + 1)) {
     if (!refersToQuery(next)) continue;
+    const pipeline = aggregate ? storedPipelineUse(next, declaration, checker) : undefined;
+    if (pipeline && declaredQueryMethod(pipeline, checker)) {
+      if (pipelineExposed(pipeline, checker)) return { steps: changes, opaque: true };
+      continue;
+    }
     const use = storedQueryUse(next, declaration, checker);
     if (!use) return { steps: changes, opaque: true };
     changes.push(...use.steps);
@@ -113,7 +124,7 @@ function inspectStoredQuery(
 }
 
 // Inspect direct query uses in this block. An escape leaves the effective filter uncertain.
-function storedQuerySteps(end: Expression, checker: CheckerAdapter) {
+function storedQuerySteps(end: Expression, checker: CheckerAdapter, aggregate = false) {
   const use = end.parent;
   const assigned =
     ts.isBinaryExpression(use) &&
@@ -132,7 +143,7 @@ function storedQuerySteps(end: Expression, checker: CheckerAdapter) {
     declarationStatement.parent !== block
   )
     return { steps: [], opaque: true };
-  return inspectStoredQuery(declaration, statement, block, assigned, checker);
+  return inspectStoredQuery(declaration, statement, block, checker, { assigned, aggregate });
 }
 
 type ScopeChange = 'trusted' | 'unscoped' | 'opaque' | undefined;
