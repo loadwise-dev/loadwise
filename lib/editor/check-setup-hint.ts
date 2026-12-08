@@ -13,7 +13,6 @@ async function configuredDirectory(directory: string, includeTasks: boolean): Pr
 export async function editorSetupHint(
   directory: string,
   env: NodeJS.ProcessEnv = process.env,
-  terminalDirectory = process.cwd(),
 ): Promise<string | undefined> {
   const editor = editorFromTerminal(env);
   if (editor && isProduct(editor)) {
@@ -21,11 +20,7 @@ export async function editorSetupHint(
     if (configured) return;
     return 'Show findings in Problems with no extension: npx loadwise editor setup --no-extension';
   }
-  if (
-    (await configuredDirectory(directory, false)) ||
-    (directory !== terminalDirectory && (await configuredDirectory(terminalDirectory, false)))
-  )
-    return;
+  if (await configuredDirectory(directory, false)) return;
   if (editor === 'nvim' || editor === 'helix' || editor === 'emacs')
     return `Enable Loadwise diagnostics with your built-in language client: npx loadwise editor setup --no-extension --editor ${editor}`;
   if (editor) return `Set up diagnostics for this editor: npx loadwise editor setup --editor ${editor}`;

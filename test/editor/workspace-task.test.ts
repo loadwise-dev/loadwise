@@ -17,7 +17,7 @@ const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 test('interactive editor hints offer one command and stop once the task is configured', async (context) => {
   const directory = tempDirectory(context, 'loadwise-editor-hint-');
   const code = { TERM_PROGRAM: 'vscode' };
-  const hint = (env: NodeJS.ProcessEnv) => editorSetupHint(directory, env, directory);
+  const hint = (env: NodeJS.ProcessEnv) => editorSetupHint(directory, env);
   assert.match((await hint(code)) ?? '', /editor setup --no-extension$/);
   assert.match((await hint({ NVIM: 'running' })) ?? '', /--no-extension --editor nvim$/);
   assert.match((await hint({ TERMINAL_EMULATOR: 'JetBrains-JediTerm' })) ?? '', /--editor jetbrains$/);
@@ -72,15 +72,14 @@ test('a valid ancestor task covers nested terminals while a task with only the l
   const file = path.join(directory, '.vscode', 'tasks.json');
   const env = { TERM_PROGRAM: 'vscode' };
   assert.equal(hasWorkspaceTask(directory), false);
-  assert.match((await editorSetupHint(nested, env, nested)) ?? '', /editor setup/);
+  assert.match((await editorSetupHint(nested, env)) ?? '', /editor setup/);
   fs.writeFileSync(file, '{}');
   setupWorkspaceTask(directory);
-  assert.equal(await editorSetupHint(nested, env, directory), undefined);
-  assert.doesNotMatch((await editorSetupHint(nested, env, nested)) ?? '', /editor setup/);
+  assert.equal(await editorSetupHint(nested, env), undefined);
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   config.tasks[0].problemMatcher.pattern.file = 100;
   fs.writeFileSync(file, JSON.stringify(config));
-  assert.match((await editorSetupHint(nested, env, nested)) ?? '', /editor setup/);
+  assert.match((await editorSetupHint(nested, env)) ?? '', /editor setup/);
 });
 
 test('setup recognizes the checked-in contributor task with an editor-assigned owner', () => {
@@ -139,7 +138,7 @@ test('an empty private signal directory does not hide setup help', async (contex
   const signal = signalDirectory(directory);
   fs.mkdirSync(signal, { mode: 0o700 });
   context.after(() => fs.rmdirSync(signal));
-  assert.match((await editorSetupHint(directory, { TERM_PROGRAM: 'vscode' }, directory)) ?? '', /editor setup/);
+  assert.match((await editorSetupHint(directory, { TERM_PROGRAM: 'vscode' })) ?? '', /editor setup/);
 });
 
 test('editor hints distinguish live workspace listeners from stale registrations', async (context) => {
@@ -151,7 +150,7 @@ test('editor hints distinguish live workspace listeners from stale registrations
   fs.writeFileSync(registration, process.pid + '\n');
   context.after(() => fs.rmdirSync(signal));
   const env = { TERM_PROGRAM: 'vscode' };
-  assert.match((await editorSetupHint(directory, env, directory)) ?? '', /editor setup/);
+  assert.match((await editorSetupHint(directory, env)) ?? '', /editor setup/);
   assert.equal(fs.existsSync(registration), false);
   let refreshCount = 0;
   const listener = listenForEditorRefresh(directory, () => refreshCount++);
@@ -160,11 +159,10 @@ test('editor hints distinguish live workspace listeners from stale registrations
     const live = fs.readdirSync(signal);
     assert.equal(live.length, 1);
     assert.equal(fs.readFileSync(path.join(signal, live[0]), 'utf8'), '');
-    assert.equal(await editorSetupHint(directory, env, directory), undefined);
-    assert.equal(await editorSetupHint(nested, env, directory), undefined);
-    assert.doesNotMatch((await editorSetupHint(nested, env, nested)) ?? '', /editor setup/);
-    assert.equal(await editorSetupHint(nested, { NVIM: 'running' }, nested), undefined);
-    assert.equal(refreshCount, 4);
+    assert.equal(await editorSetupHint(directory, env), undefined);
+    assert.equal(await editorSetupHint(nested, env), undefined);
+    assert.equal(await editorSetupHint(nested, { NVIM: 'running' }), undefined);
+    assert.equal(refreshCount, 3);
   } finally {
     listener.close();
   }
@@ -180,11 +178,27 @@ test('setup hint waits for an editor acknowledging an in-flight refresh', async 
   });
   const reply = setTimeout(() => fs.writeFileSync(registration, ''), 450);
   try {
-    assert.equal(await editorSetupHint(directory, { TERM_PROGRAM: 'vscode' }, directory), undefined);
+    assert.equal(await editorSetupHint(directory, { TERM_PROGRAM: 'vscode' }), undefined);
   } finally {
     clearTimeout(reply);
     watcher.close();
     fs.rmSync(registration, { force: true });
+    fs.rmdirSync(signal);
+  }
+});
+
+test('a listener in the terminal workspace does not cover a different scan root', async (context) => {
+  const workspace = tempDirectory(context, 'loadwise-editor-workspace-');
+  const other = tempDirectory(context, 'loadwise-editor-unrelated-');
+  const signal = signalDirectory(workspace);
+  const listener = listenForEditorRefresh(workspace, () => {});
+  const previous = process.cwd();
+  try {
+    process.chdir(workspace);
+    assert.match((await editorSetupHint(other, { NVIM: 'running' })) ?? '', /--editor nvim/);
+  } finally {
+    process.chdir(previous);
+    listener.close();
     fs.rmdirSync(signal);
   }
 });
