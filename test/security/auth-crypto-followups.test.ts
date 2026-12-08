@@ -354,6 +354,13 @@ test('MongoDB URI precedence requires a proven client and stable options', () =>
     "createMongooseConnection('mongodb://fixture.invalid/?tlsInsecure=true', { tlsInsecure: false });",
     "new Server.MongoClient('mongodb://fixture.invalid/?tlsInsecure=true', { tlsInsecure: false });",
     "mongoose.models.connect('mongodb://fixture.invalid/?tlsInsecure=true', { tlsInsecure: false });",
+    'const LocalClient = Client;',
+    'const AliasedClient = LocalClient;',
+    'const NamespaceClient = mongodb.MongoClient;',
+    "new AliasedClient('mongodb://fixture.invalid/?tlsInsecure=true', { tlsInsecure: false });",
+    "new NamespaceClient('mongodb://fixture.invalid/?tlsInsecure=true', { tlsInsecure: false });",
+    'let mutable = Client;',
+    "new mutable('mongodb://fixture.invalid/?tlsInsecure=true', { tlsInsecure: false });",
   ].join('\n');
-  assertBothWays(source, 'tls-verification-disabled', [11, 12, 15, 16]);
+  assertBothWays(source, 'tls-verification-disabled', [11, 12, 15, 16, 23]);
 });

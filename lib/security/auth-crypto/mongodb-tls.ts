@@ -146,7 +146,23 @@ function checkMongoTlsUri(
     reportTlsOverride(literal, context, message(option, true));
 }
 
+function isMongoClientConstructor(call: NewExpression, context: SecurityRuleContext) {
+  const { checker } = context;
+  const constructor = resolveConstant(call.expression, checker);
+  if (ts.isPropertyAccessExpression(constructor) || ts.isElementAccessExpression(constructor)) {
+    const owner = moduleBinding(resolveConstant(constructor.expression, checker), checker);
+    return (
+      owner?.module === 'mongodb' &&
+      (owner.exported === '*' || owner.exported === 'default') &&
+      staticMemberName(constructor) === 'MongoClient'
+    );
+  }
+  const binding = moduleBinding(constructor, checker);
+  return binding?.module === 'mongodb' && binding.exported === 'MongoClient';
+}
+
 function isMongoClientCall(call: CallExpression | NewExpression, context: SecurityRuleContext) {
+  if (ts.isNewExpression(call)) return isMongoClientConstructor(call, context);
   const callee = ts.skipOuterExpressions(call.expression);
   const target = ts.isPropertyAccessExpression(callee) ? ts.skipOuterExpressions(callee.expression) : callee;
   const binding = moduleBinding(target, context.checker);
@@ -154,8 +170,6 @@ function isMongoClientCall(call: CallExpression | NewExpression, context: Securi
   if (ts.isPropertyAccessExpression(callee) && binding.exported !== '*' && binding.exported !== 'default') return false;
   const library = context.libraryCall(call);
   if (library?.tier !== 'import' || library.module !== binding.module) return false;
-  if (ts.isNewExpression(call))
-    return library.module === 'mongodb' && (library.method ?? library.exported) === 'MongoClient';
   const method = library.method ?? library.exported;
   return library.module === 'mongoose' && (method === 'connect' || method === 'createConnection');
 }
