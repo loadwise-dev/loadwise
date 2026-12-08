@@ -74,6 +74,23 @@ function asyncIterationQuery(node: Node): Expression | undefined {
 
 const promiseHandlers = new Set(['then', 'catch', 'finally']);
 
+function isMongooseQueryReceiver(call: CallExpression, checker: CheckerAdapter): boolean {
+  const receiver = receiverOf(call);
+  return (
+    !!receiver &&
+    typeFromPackage(checker.getTypeAtLocation(ts.skipOuterExpressions(receiver)), mongoosePackages, ['Query'])
+  );
+}
+
+function isQueryPromiseMethod(call: CallExpression, checker: CheckerAdapter): boolean {
+  const name = methodName(call);
+  return (
+    !!name &&
+    promiseHandlers.has(name) &&
+    (declaredQueryMethod(call, checker) || isMongooseQueryReceiver(call, checker))
+  );
+}
+
 function afterQueryExec(name: string, owner: Expression, checker: CheckerAdapter): boolean {
   if (!promiseHandlers.has(name)) return false;
   let call: Expression | undefined = unwrapExpression(owner);
@@ -81,7 +98,7 @@ function afterQueryExec(name: string, owner: Expression, checker: CheckerAdapter
     const method = methodName(call);
     if (method === 'exec') return declaredQueryMethod(call, checker);
     if (!method || !promiseHandlers.has(method)) return false;
-    if (declaredQueryMethod(call, checker)) return true;
+    if (declaredQueryMethod(call, checker) || isMongooseQueryReceiver(call, checker)) return true;
     call = unwrapExpression(receiverOf(call));
   }
   return false;
@@ -120,15 +137,19 @@ interface StoredQueryTrace {
 }
 
 const queryExecutors = new Set(['exec', 'then', 'catch', 'finally']);
-const cursorConsumers = new Set(['next', 'eachAsync']);
+const cursorConsumers = new Set(['next', 'eachAsync', 'forEach', 'resume', 'pipe', 'on', 'once', 'addListener']);
 
 function executesQuery(steps: readonly QueryStep[], checker: CheckerAdapter): boolean {
-  if (steps.some((step) => queryExecutors.has(step.name) && declaredQueryMethod(step.call, checker))) return true;
+  if (
+    steps.some(
+      (step) =>
+        queryExecutors.has(step.name) &&
+        (declaredQueryMethod(step.call, checker) || isQueryPromiseMethod(step.call, checker)),
+    )
+  )
+    return true;
   const cursor = steps.findIndex((step) => step.name === 'cursor' && declaredQueryMethod(step.call, checker));
-  return (
-    cursor >= 0 &&
-    steps.slice(cursor + 1).some((step) => cursorConsumers.has(step.name) && declaredQueryMethod(step.call, checker))
-  );
+  return cursor >= 0 && steps.slice(cursor + 1).some((step) => cursorConsumers.has(step.name));
 }
 
 interface StoredQueryOptions {
@@ -340,6 +361,7 @@ function reportsEscapedQuery(end: Expression): boolean {
 
 function hasOpaqueQueryMethod(step: QueryStep, checker: CheckerAdapter): boolean {
   if (!step.name) return true;
+  if (isQueryPromiseMethod(step.call, checker)) return false;
   const receiver = receiverOf(step.call);
   return (
     !!receiver &&
@@ -360,20 +382,42 @@ function cloneFilterChange(
   const steps = [...chain, ...stored.steps];
   const executes = cloneExecutes(end, stored, steps, checker);
   const escaped = !executes && (stored.opaque || reportsEscapedQuery(end));
-  if (!executes && !escaped) return;
+  if (!executes && !escaped) return undefined;
   const index = steps.findLastIndex((step) => step.name === 'setQuery' && declaredQueryMethod(step.call, checker));
   const replacement = steps[index]?.call;
   const filter = replacement ? replacement.arguments[0] : sourceFilter;
   const change = lastScopeChange(steps.slice(index + 1), filter, scope, checker);
-  if (stored.opaque)
-    return { site: change?.step.call.expression ?? replacement?.expression ?? call.expression, opaque: true };
-  const opaqueStep = steps.slice(index + 1).find((step) => hasOpaqueQueryMethod(step, checker));
-  if (opaqueStep) return { site: opaqueStep.call.expression, opaque: true };
-  if (change?.state === 'trusted') return;
-  if (change) return { site: change.step.call.expression, opaque: change.state === 'opaque' || escaped };
-  if (replacement && !scopedFilter(filter, scope, checker, mongoSyntax(scope.field))) {
-    return { site: replacement.expression, opaque: escaped };
+  const effectiveFilter = change?.state === 'trusted' ? undefined : filter;
+  if (stored.opaque) {
+    return {
+      site: change?.step.call.expression ?? replacement?.expression ?? call.expression,
+      opaque: true,
+      effectiveFilter,
+      end,
+    };
   }
+  const opaqueStep = steps.slice(index + 1).find((step) => hasOpaqueQueryMethod(step, checker));
+  if (opaqueStep) return { site: opaqueStep.call.expression, opaque: true, effectiveFilter, end };
+  if (change?.state === 'trusted') return { effectiveFilter: undefined, opaque: false, end };
+  if (change) {
+    const definitelyUnscoped =
+      replacement &&
+      !scopedFilter(filter, scope, checker, mongoSyntax(scope.field)) &&
+      change.state === 'opaque' &&
+      pathOperators.has(change.step.name) &&
+      change.step.name !== 'in';
+    return {
+      site: definitelyUnscoped ? replacement.expression : change.step.call.expression,
+      opaque: definitelyUnscoped ? escaped : change.state === 'opaque' || escaped,
+      effectiveFilter,
+      end,
+    };
+  }
+  if (replacement && !scopedFilter(filter, scope, checker, mongoSyntax(scope.field))) {
+    return { site: replacement.expression, opaque: escaped, effectiveFilter, end };
+  }
+  if (escaped && !replacement) return { site: call.expression, opaque: true, effectiveFilter, end };
+  return { effectiveFilter, opaque: false, end };
 }
 
 function cloneExecutes(
@@ -388,8 +432,35 @@ function cloneExecutes(
     ts.isAwaitExpression(parent) ||
     asyncIterationQuery(parent) === end ||
     (ts.isReturnStatement(parent) && asyncReturn(parent)) ||
+    (ts.isArrowFunction(parent) &&
+      parent.body === end &&
+      ts.isCallExpression(parent.parent) &&
+      isQueryPromiseMethod(parent.parent, checker)) ||
     executesQuery(steps, checker)
   );
+}
+
+function isReassignedIn(declaration: VariableDeclaration, scope: Node, checker: CheckerAdapter): boolean {
+  if (!ts.isVariableDeclarationList(declaration.parent)) return true;
+  if (declaration.parent.flags & ts.NodeFlags.Const) return false;
+  let reassigned = false;
+  const visit = (node: Node): void => {
+    if (reassigned) return;
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    ) {
+      const left = unwrapExpression(node.left);
+      if (left && ts.isIdentifier(left) && resolvedDeclaration(left, checker) === declaration) {
+        reassigned = true;
+        return;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(scope);
+  return reassigned;
 }
 
 function laterCloneFilterChanges(
@@ -400,27 +471,59 @@ function laterCloneFilterChanges(
   checker: CheckerAdapter,
 ) {
   const declaration = source.parent;
-  const block = execution?.parent;
-  if (!execution || !block || (!ts.isBlock(block) && !ts.isSourceFile(block))) return [];
-  if (
-    !ts.isVariableDeclaration(declaration) ||
-    !ts.isVariableDeclarationList(declaration.parent) ||
-    !(declaration.parent.flags & ts.NodeFlags.Const)
-  )
-    return [];
-  const changes: NonNullable<ReturnType<typeof cloneFilterChange>>[] = [];
-  const visit = (node: Node): void => {
-    if (ts.isFunctionLike(node)) return;
-    if (ts.isCallExpression(node) && methodName(node) === 'clone' && declaredQueryMethod(node, checker)) {
-      const receiver = unwrapExpression(receiverOf(node));
-      if (receiver && ts.isIdentifier(receiver) && resolvedDeclaration(receiver, checker) === declaration) {
-        const change = cloneFilterChange(node, sourceFilter, scope, checker);
-        if (change) changes.push(change);
+  if (!ts.isVariableDeclaration(declaration)) return [];
+  const block = execution?.parent ?? declaration.parent.parent?.parent;
+  if (!block || (!ts.isBlock(block) && !ts.isSourceFile(block))) return [];
+  if (isReassignedIn(declaration, block, checker)) return [];
+  const declStatement = ts.findAncestor(
+    declaration,
+    (node): node is Statement => node.parent === block && ts.isStatement(node),
+  );
+  if (!declStatement) return [];
+  const startIndex = block.statements.indexOf(declStatement);
+  const statements = block.statements.slice(Math.max(0, startIndex));
+
+  const changes: { site: Expression; opaque: boolean }[] = [];
+  const visited = new Set<VariableDeclaration>([declaration]);
+  const queue: { decl: VariableDeclaration; filter: Expression | undefined; afterPos: number }[] = [
+    { decl: declaration, filter: sourceFilter, afterPos: declaration.end },
+  ];
+
+  for (const current of queue) {
+    const visit = (node: Node): void => {
+      if (node.end <= current.afterPos) return;
+      if (ts.isFunctionLike(node)) {
+        const owner = node.parent;
+        if (
+          !ts.isCallExpression(owner) ||
+          !promiseHandlers.has(methodName(owner) ?? '') ||
+          !isQueryPromiseMethod(owner, checker)
+        )
+          return;
       }
-    }
-    ts.forEachChild(node, visit);
-  };
-  block.statements.slice(block.statements.indexOf(execution) + 1).forEach(visit);
+      if (ts.isCallExpression(node) && methodName(node) === 'clone' && declaredQueryMethod(node, checker)) {
+        const receiver = unwrapExpression(receiverOf(node));
+        if (receiver && ts.isIdentifier(receiver) && resolvedDeclaration(receiver, checker) === current.decl) {
+          const result = cloneFilterChange(node, current.filter, scope, checker);
+          if (result && 'site' in result && result.site) {
+            changes.push({ site: result.site, opaque: result.opaque });
+          }
+          const nextDecl = result?.end.parent;
+          if (
+            nextDecl &&
+            ts.isVariableDeclaration(nextDecl) &&
+            !visited.has(nextDecl) &&
+            !isReassignedIn(nextDecl, block, checker)
+          ) {
+            visited.add(nextDecl);
+            queue.push({ decl: nextDecl, filter: result.effectiveFilter, afterPos: nextDecl.end });
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    statements.forEach(visit);
+  }
   return changes;
 }
 

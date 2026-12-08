@@ -17,6 +17,7 @@ test('Mongoose models must pin the configured path unless query middleware prove
         where(path: string, value?: unknown): Query<R>;
         equals(value: unknown): Query<R>;
         in(values: unknown[]): Query<R>;
+        ne(value: unknown): Query<R>;
         mod(values: number[]): Query<R>;
         then(callback: (rows: R) => void): Promise<void>;
         exec(): Promise<R>;
@@ -40,7 +41,7 @@ test('Mongoose models must pin the configured path unless query middleware prove
         pipeline(): object[];
         exec(): Promise<object[]>;
       }
-      export interface QueryCursor<R> { next(): Promise<R | null> }
+      export interface QueryCursor<R> { next(): Promise<R | null>; on(event: string, cb: () => void): this; }
       export interface Model<T> {
         find(filter?: object, projection?: object, options?: object): Query<T[]>;
         findOne(filter?: object, projection?: object): Query<T | null>;
@@ -325,8 +326,27 @@ async function runFirstClone() {
   const source = Invoice.find({ organizationId: requireOrg() }); // contextual
   await source.clone();
   const secondClone = source.clone();
-  secondClone.setQuery({});
+  secondClone.setQuery({}); // report
   await secondClone;
+}
+async function cloneFollowUps() {
+  let mutable = Invoice.find({ organizationId: requireOrg() });
+  await mutable;
+  await mutable.clone().setQuery({}); // report
+  const earlyClone = mutable.clone();
+  await mutable.exec();
+  earlyClone.setQuery({}); // report
+  await earlyClone;
+  const sib = Invoice.find({ organizationId: requireOrg() }), sibRes = await sib.exec(); // contextual
+  void sibRes;
+  await sib.clone().setQuery({}); // report
+  await mutable.then(() => mutable.clone().setQuery({})); // report
+  const firstGen = mutable.clone();
+  await firstGen;
+  await firstGen.clone().setQuery({}); // report
+  await mutable.clone().setQuery({}).where('organizationId').ne(requireOrg()); // report
+  mutable.clone().setQuery({}).cursor().on('data', () => undefined); // report
+  handleQuery(mutable.clone()); // contextual
 }
 Invoice.find({}).setQuery({ organizationId: requireOrg() }).where({ organizationId: 'other' }); // report
 Invoice.find({ _id: '1' }); // report
