@@ -826,8 +826,12 @@
       ]
     },
     "sequential-http-in-loop": {
-      "expect": ["detection-backend-http/catalog.ts:14"],
-      "clean": ["detection-backend-http/catalog.ts:24", "detection-backend-http/catalog.ts:34"]
+      "expect": ["detection-backend-http/catalog.ts:14", "detection-backend-http/clients.ts:50"],
+      "clean": [
+        "detection-backend-http/catalog.ts:24",
+        "detection-backend-http/catalog.ts:34",
+        "detection-backend-http/clients.ts:60"
+      ]
     },
     "sqlite-dynamic-query-text": {
       "expect": ["detection-sec-sql-libraries/routes.ts:24"],
@@ -1036,6 +1040,16 @@
         "detection-sec-webhooks/webhooks.ts:54",
         "detection-sec-webhooks/webhooks.ts:67",
         "detection-sec-webhooks/webhooks.ts:82"
+      ]
+    },
+    "webhook-missing-idempotency-check": {
+      "expect": [
+        "detection-rel-webhooks/app/api/webhooks/stripe/route.ts:7",
+        "detection-rel-webhooks/src/payments.controller.ts:9"
+      ],
+      "clean": [
+        "detection-rel-webhooks/app/api/webhooks/stripe/route.ts:13",
+        "detection-rel-webhooks/src/payments.controller.ts:14"
       ]
     }
   }

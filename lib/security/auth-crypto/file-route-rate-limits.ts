@@ -185,4 +185,13 @@ function checkFileRoutes(source: Node, context: SecurityRuleContext) {
   }
 }
 
-export { checkFileRoutes };
+export {
+  checkFileRoutes,
+  defaultExport,
+  namedExports,
+  nextPagesApi,
+  nextRoute,
+  nuxtRoute,
+  remixRoute,
+  svelteKitEndpoint,
+};

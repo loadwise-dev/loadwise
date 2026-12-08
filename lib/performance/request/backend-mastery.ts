@@ -9,6 +9,7 @@ import { isTestSource } from '../analysis/review-context.js';
 import { effectiveProperty, isEffectivelySet } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { enclosingRequestHandler } from './request-handlers.js';
+import { controllerAction, enclosingWebhookHandler } from './webhook-frameworks.js';
 import { findRepeatOwner } from '../collections/repeated.js';
 import { describeCall, isDefaultAxios, isGlobalFetch } from './http-timeouts.js';
 import { isSequentialByDesign, iteratesArrayLiteral, loopReviewReason } from '../query-loops/sequential-loops.js';
@@ -64,7 +65,7 @@ const SQL_QUERY_PACKAGES = [
 const SQL_QUERY_METHODS = new Set(['query', 'execute', 'raw', '$queryRawUnsafe']);
 const SINGLE_ROW_RE = /\bwhere\b[\s\S]*\bid\s*=|\blimit\s+1\b/i;
 
-const HTTP_MODULES = new Set(['got', 'ky', 'undici', 'node-fetch', 'axios']);
+const HTTP_MODULES = new Set(['got', 'ky', 'undici', 'node-fetch', 'axios', 'superagent']);
 const HTTP_CLIENT_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'request', 'head']);
 const AXIOS_TYPES = ['AxiosInstance', 'AxiosStatic'];
 const JSX_FILE_RE = /\.[jt]sx$/i;
@@ -91,8 +92,17 @@ const ROUTER_PACKAGES = [
   'koa-router',
   '@types/koa-router',
   '@types/koa__router',
+  '@adonisjs/http-server',
 ];
-const DATABASE_PACKAGES = [...SQL_QUERY_PACKAGES, 'mongoose', 'sequelize', 'typeorm', 'drizzle-orm', 'mongodb'];
+const DATABASE_PACKAGES = [
+  ...SQL_QUERY_PACKAGES,
+  'mongoose',
+  'sequelize',
+  'typeorm',
+  'drizzle-orm',
+  'mongodb',
+  '@adonisjs/lucid',
+];
 const WEBHOOK_PATH_RE = /webhook/i;
 const INSERT_METHODS = new Set(['create', 'createMany', 'insert', 'insertOne', 'insertMany', 'bulkCreate']);
 const INSERT_SQL_RE = /^\s*insert\b/i;
@@ -585,10 +595,19 @@ function unguardedInsert(handler: FunctionWithBody, context: PerformanceRuleCont
   return visit(handler.body);
 }
 
-function webhookHandler(call: CallExpression): FunctionWithBody | undefined {
+function webhookHandler(call: CallExpression, checker: CheckerAdapter): FunctionWithBody | undefined {
   const handler =
     call.arguments.length > 1 ? ts.skipOuterExpressions(call.arguments[call.arguments.length - 1]) : undefined;
-  return isFunctionWithBody(handler) ? handler : undefined;
+  return isFunctionWithBody(handler) ? handler : controllerAction(handler, checker);
+}
+
+function reportWebhookInsert(node: Node, route: string, context: PerformanceRuleContext): void {
+  context.report(
+    node,
+    'webhook-missing-idempotency-check',
+    `Webhook route \`${route}\` inserts a row without a visible atomic event-id guard. Concurrent deliveries can both pass a lookup. Enforce a unique event ID and handle duplicate events before applying the effect.`,
+    'The check may live in middleware or the insert may be keyed by the event id through a unique index; confirm before changing.',
+  );
 }
 
 function checkWebhookIdempotency(call: CallExpression, context: PerformanceRuleContext): void {
@@ -597,15 +616,19 @@ function checkWebhookIdempotency(call: CallExpression, context: PerformanceRuleC
   const route = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
   if (!route || !ts.isStringLiteralLike(route) || !WEBHOOK_PATH_RE.test(route.text)) return;
   if (!declaredInPackage(callee, context.checker, ROUTER_PACKAGES)) return;
-  const handler = webhookHandler(call);
+  const handler = webhookHandler(call, context.checker);
   const insert = handler && unguardedInsert(handler, context);
-  if (!insert) return;
-  context.report(
-    insert,
-    'webhook-missing-idempotency-check',
-    `Webhook route \`${route.text}\` inserts a row without a visible atomic event-id guard. Concurrent deliveries can both pass a lookup. Enforce a unique event ID and handle duplicate events before applying the effect.`,
-    'The check may live in middleware or the insert may be keyed by the event id through a unique index; confirm before changing.',
-  );
+  // A controller action in another file is reported at the route that names it.
+  if (insert) reportWebhookInsert(insert.getSourceFile() === call.getSourceFile() ? insert : call, route.text, context);
+}
+
+// Nest controllers and file-routed handlers take their route from a decorator or the file path, so
+// the check starts at the insert.
+function checkFrameworkWebhookInsert(call: CallExpression, context: PerformanceRuleContext): void {
+  const callee = propertyAccessCallee(call);
+  if (!callee || !(INSERT_METHODS.has(callee.name.text) || SQL_QUERY_METHODS.has(callee.name.text))) return;
+  const webhook = enclosingWebhookHandler(call, context.checker);
+  if (webhook && unguardedInsert(webhook.handler, context) === call) reportWebhookInsert(call, webhook.route, context);
 }
 
 function checkBackendMasteryCall(call: CallExpression, context: PerformanceRuleContext): void {
@@ -615,6 +638,7 @@ function checkBackendMasteryCall(call: CallExpression, context: PerformanceRuleC
   checkCheckThenUpdateRace(call, context);
   checkPaymentIdempotency(call, context);
   checkWebhookIdempotency(call, context);
+  checkFrameworkWebhookInsert(call, context);
 }
 
 export { checkBackendMasteryCall as check };
