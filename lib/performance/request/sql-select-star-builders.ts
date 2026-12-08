@@ -4,9 +4,11 @@
 import { ts } from '../engine/compiler.js';
 import { importedClient } from '../models/client-imports.js';
 import { knexDatabaseTypes } from '../orm/knex-loop-operations.js';
+import { symbolDeclarations } from '../schema/ts-helpers.js';
 import { outermostExpression } from '../../shared/analysis/ast-semantics.js';
-import type { CallExpression, Expression } from 'typescript';
-import type { PerformanceRuleContext } from '../../shared/types.js';
+import { bindingUses } from './http-options-writes.js';
+import type { CallExpression, Expression, Node } from 'typescript';
+import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 interface ChainStep {
   call: CallExpression;
@@ -18,6 +20,7 @@ interface BuilderChain {
   // Innermost first; a chain that starts by calling the client (`knex('users')`) has `tableCall` set.
   steps: ChainStep[];
   tableCall: boolean;
+  fromBuilderType: boolean;
 }
 
 const RULE_ID = 'sql-select-star-in-query';
@@ -120,17 +123,55 @@ function chainTop(call: CallExpression): CallExpression {
   }
 }
 
+function isKnexBuilderType(expression: Expression, context: PerformanceRuleContext): boolean {
+  return context.isPackageType(expression, KNEX_PACKAGES, ['QueryBuilder']);
+}
+
+function isKyselyBuilderType(expression: Expression, context: PerformanceRuleContext): boolean {
+  return context.isPackageType(expression, KYSELY_PACKAGES, ['SelectQueryBuilder']);
+}
+
+function localBuilderInitializer(expression: Expression, checker: CheckerAdapter): Expression | undefined {
+  if (!ts.isIdentifier(expression)) return;
+  for (const declaration of symbolDeclarations(expression, checker)) {
+    if (
+      ts.isVariableDeclaration(declaration) &&
+      declaration.initializer &&
+      declaration.getSourceFile() === expression.getSourceFile()
+    ) {
+      return ts.skipOuterExpressions(declaration.initializer);
+    }
+  }
+}
+
 // The steps from a client to the chain's outermost call, or undefined when the chain does not start at
-// a client `isClient` recognises.
-function builderChain(call: CallExpression, isClient: (expression: Expression) => boolean): BuilderChain | undefined {
+// a client `isClient` recognises (or a typed/local builder variable).
+function builderChain(
+  call: CallExpression,
+  isClient: (expression: Expression) => boolean,
+  isBuilderType: (expression: Expression) => boolean,
+  checker: CheckerAdapter,
+): BuilderChain | undefined {
   const top = chainTop(call);
   const steps: ChainStep[] = [];
+  const visited = new Set<Node>();
   let current: Expression = top;
   for (;;) {
-    if (!ts.isCallExpression(current))
-      return steps.length && isClient(current) ? { top, steps, tableCall: false } : undefined;
+    if (!ts.isCallExpression(current)) {
+      if (steps.length && isClient(current)) return { top, steps, tableCall: false, fromBuilderType: false };
+      if (ts.isIdentifier(current) && !visited.has(current)) {
+        visited.add(current);
+        const initializer = localBuilderInitializer(current, checker);
+        if (initializer) {
+          current = initializer;
+          continue;
+        }
+      }
+      if (steps.length && isBuilderType(current)) return { top, steps, tableCall: false, fromBuilderType: true };
+      return;
+    }
     const callee = ts.skipOuterExpressions(current.expression);
-    if (isClient(callee)) return { top, steps, tableCall: true };
+    if (isClient(callee)) return { top, steps, tableCall: true, fromBuilderType: false };
     if (!ts.isPropertyAccessExpression(callee)) return;
     steps.unshift({ call: current, name: callee.name.text });
     current = ts.skipOuterExpressions(callee.expression);
@@ -174,7 +215,12 @@ function knexStarProjection(call: CallExpression, steps: readonly ChainStep[]): 
 function checkKnexStarProjection(call: CallExpression, context: PerformanceRuleContext): boolean {
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || !KNEX_COLUMN_STEPS.has(callee.name.text)) return false;
-  const chain = builderChain(call, (expression) => isKnexClient(expression, context));
+  const chain = builderChain(
+    call,
+    (expression) => isKnexClient(expression, context),
+    (expression) => isKnexBuilderType(expression, context),
+    context.checker,
+  );
   if (!chain || isNestedQuery(chain.top) || chain.steps.some((step) => KNEX_NON_ROW_STEPS.has(step.name))) return false;
   const form = knexStarProjection(call, chain.steps);
   if (!form) return false;
@@ -187,8 +233,37 @@ function checkKnexStarProjection(call: CallExpression, context: PerformanceRuleC
   return true;
 }
 
-function isAwaited(top: CallExpression): boolean {
-  return ts.isAwaitExpression(outermostExpression(top).parent);
+function isAwaited(node: Expression): boolean {
+  return ts.isAwaitExpression(outermostExpression(node).parent);
+}
+
+function isDeferredKnexExecution(call: CallExpression, checker: CheckerAdapter): boolean {
+  const outer = outermostExpression(call);
+  const declaration = outer.parent;
+  if (
+    !ts.isVariableDeclaration(declaration) ||
+    declaration.initializer !== outer ||
+    !ts.isIdentifier(declaration.name)
+  ) {
+    return false;
+  }
+  let executed = false;
+  for (const reference of bindingUses(declaration, checker)) {
+    const use = outermostExpression(reference);
+    const parent = use.parent;
+    if (ts.isAssignmentTarget(use)) return false;
+    if (ts.isPropertyAccessExpression(parent) && parent.expression === use) {
+      // `q.then(...)` is a CallExpression visited by `checkKnexImplicitStar` directly via `builderChain`.
+      if (!PROMISE_STEPS.has(parent.name.text)) return false;
+      continue;
+    }
+    if (isAwaited(use)) {
+      executed = true;
+      continue;
+    }
+    return false;
+  }
+  return executed;
 }
 
 // `await knex('users').where(...)` or `knex.from('users').then(...)`: a read that never names columns,
@@ -197,15 +272,21 @@ function checkKnexImplicitStar(call: CallExpression, context: PerformanceRuleCon
   if (chainTop(call) !== call) return;
   const callee = ts.skipOuterExpressions(call.expression);
   const endsInPromiseStep = ts.isPropertyAccessExpression(callee) && PROMISE_STEPS.has(callee.name.text);
-  if (!endsInPromiseStep && !isAwaited(call)) return;
-  const chain = builderChain(call, (expression) => isKnexClient(expression, context));
+  if (!endsInPromiseStep && !isAwaited(call) && !isDeferredKnexExecution(call, context.checker)) return;
+  const chain = builderChain(
+    call,
+    (expression) => isKnexClient(expression, context),
+    (expression) => isKnexBuilderType(expression, context),
+    context.checker,
+  );
   if (!chain || isNestedQuery(chain.top)) return;
   const promiseIndex = chain.steps.findIndex((step) => PROMISE_STEPS.has(step.name));
   const querySteps = promiseIndex === -1 ? chain.steps : chain.steps.slice(0, promiseIndex);
   const first = querySteps[0];
   const tableIndex = first?.name === 'queryBuilder' && first.call.arguments.length === 0 ? 1 : 0;
-  if (!chain.tableCall && !KNEX_TABLE_ENTRY_STEPS.has(querySteps[tableIndex]?.name ?? '')) return;
-  const filterSteps = chain.tableCall ? querySteps : querySteps.slice(tableIndex + 1);
+  if (!chain.tableCall && !chain.fromBuilderType && !KNEX_TABLE_ENTRY_STEPS.has(querySteps[tableIndex]?.name ?? ''))
+    return;
+  const filterSteps = chain.tableCall || chain.fromBuilderType ? querySteps : querySteps.slice(tableIndex + 1);
   if (filterSteps.some((step) => !KNEX_ROW_READ_STEPS.has(step.name) || picksColumns(step))) return;
   context.report(
     chain.top,
@@ -219,8 +300,19 @@ function checkKnexImplicitStar(call: CallExpression, context: PerformanceRuleCon
 function checkKyselySelectAll(call: CallExpression, context: PerformanceRuleContext): void {
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'selectAll') return;
-  const chain = builderChain(call, (expression) => isKyselyClient(expression, context));
-  if (!chain || chain.tableCall || chain.steps[0].name !== 'selectFrom' || isNestedQuery(chain.top)) return;
+  const chain = builderChain(
+    call,
+    (expression) => isKyselyClient(expression, context),
+    (expression) => isKyselyBuilderType(expression, context),
+    context.checker,
+  );
+  if (
+    !chain ||
+    chain.tableCall ||
+    (!chain.fromBuilderType && chain.steps[0].name !== 'selectFrom') ||
+    isNestedQuery(chain.top)
+  )
+    return;
   if (chain.steps.some((step) => KYSELY_NON_ROW_STEPS.has(step.name))) return;
   context.report(
     callee.name,

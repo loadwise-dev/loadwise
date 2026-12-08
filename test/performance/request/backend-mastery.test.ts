@@ -303,6 +303,36 @@ export async function run() {
   );
 });
 
+test('deferred Knex reads, async returns, and stored Knex/Kysely builders are reported', () => {
+  const source = `import type { Knex } from 'knex';
+import { Kysely } from 'kysely';
+declare const db: Knex;
+declare const kdb: Kysely;
+export async function deferred() {
+  const q = db('orders').where('status', 'open');
+  return await q;
+}
+export async function deferredThen() {
+  const q = db('orders').where('status', 'open');
+  return q.then((rows) => rows);
+}
+export async function storedBuilders() {
+  const kq = db('orders').where('status', 'open');
+  await kq.select('*');
+  const ky = kdb.selectFrom('orders').where('id', '=', 1);
+  await ky.selectAll().execute();
+}
+export async function narrowedStored() {
+  const q = db('orders').where('status', 'open');
+  q.select('id');
+  return await q;
+}`;
+  assert.deepEqual(
+    findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map((f: Finding) => f.line),
+    [6, 11, 15, 17],
+  );
+});
+
 const axiosFiles = {
   'node_modules/axios/index.d.ts': `
     export interface AxiosInstance { get(url: string): Promise<{ data: unknown }>; post(url: string, body?: unknown): Promise<unknown> }

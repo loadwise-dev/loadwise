@@ -242,3 +242,23 @@ test('nested entity calls and callback writes keep tracking while field reads st
     [7],
   );
 });
+
+test('chained responses, mapped results, destructured findAndCount, and unrelated persistence names still report', () => {
+  assert.deepEqual(
+    warnings(`declare const cache: { flush(): Promise<void> };
+app.get('/chained', async (req, res) => {
+  await cache.flush();
+  res.status(200).json(await em.find(Order, {}));
+});
+app.get('/mapped', async (req, res) => {
+  const orders = await em.find(Order, {});
+  const dtos = orders.map((order) => ({ id: order.id }));
+  res.json(dtos);
+});
+app.get('/destructured', async (req, res) => {
+  const [orders] = await em.findAndCount(Order, {});
+  res.status(200).json(orders);
+});`),
+    [9, 12, 17],
+  );
+});

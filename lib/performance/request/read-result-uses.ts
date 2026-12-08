@@ -45,6 +45,14 @@ function initializedVariable(initializer: Node) {
   return parent && ts.isVariableDeclaration(parent) && parent.initializer === initializer ? parent : undefined;
 }
 
+function responseRootIdentifier(expression: Expression): string | undefined {
+  let current = ts.skipOuterExpressions(expression);
+  while (ts.isCallExpression(current) || ts.isPropertyAccessExpression(current)) {
+    current = ts.skipOuterExpressions(current.expression);
+  }
+  return ts.isIdentifier(current) ? current.text : undefined;
+}
+
 function isJsonSerializationCall(node: Node, argNode: Node): boolean {
   if (!ts.isCallExpression(node) || !node.arguments.some((arg) => arg === argNode)) return false;
   const callee = ts.skipOuterExpressions(node.expression);
@@ -52,11 +60,8 @@ function isJsonSerializationCall(node: Node, argNode: Node): boolean {
   if (ts.isIdentifier(callee.expression) && callee.expression.text === 'JSON' && callee.name.text === 'stringify') {
     return true;
   }
-  return (
-    SERIALIZATION_METHODS.has(callee.name.text) &&
-    ts.isIdentifier(callee.expression) &&
-    RESPONSE_RECEIVERS.test(callee.expression.text)
-  );
+  const root = responseRootIdentifier(callee.expression);
+  return SERIALIZATION_METHODS.has(callee.name.text) && root !== undefined && RESPONSE_RECEIVERS.test(root);
 }
 
 function isDirectReadReturnOrSerialize(outer: Node): boolean {
@@ -141,7 +146,7 @@ function callbackUsesSafeElementReads(callback: Expression, checker: CheckerAdap
   return true;
 }
 
-function isUnsafeArrayCallResult(call: CallExpression): boolean {
+function isUnsafeArrayCallResult(call: CallExpression, allowStoredResult = false): boolean {
   const callResult = outsideWrappers(call);
   const callParent = callResult.parent;
   const isMemberChain =
@@ -149,7 +154,7 @@ function isUnsafeArrayCallResult(call: CallExpression): boolean {
     callParent.expression === callResult;
   if (!isMemberChain) {
     return (
-      ts.isVariableDeclaration(callParent) ||
+      (!allowStoredResult && ts.isVariableDeclaration(callParent)) ||
       ts.isAssignmentTarget(callResult) ||
       (ts.isCallExpression(callParent) && !isJsonSerializationCall(callParent, callResult))
     );
@@ -174,6 +179,7 @@ function isSafeMemberUse(
   memberAccess: PropertyAccessExpression | ElementAccessExpression,
   isArrayRead: boolean,
   checker: CheckerAdapter,
+  allowStoredResult = false,
 ): boolean {
   const member = outsideWrappers(memberAccess);
   const consumer = member.parent;
@@ -181,13 +187,13 @@ function isSafeMemberUse(
   if (ts.isAssignmentTarget(member) || ts.isDeleteExpression(consumer)) return false;
   if (isArrayRead && ts.isElementAccessExpression(memberAccess) && isMemberAccessOn(consumer, member)) {
     // An indexed element is a Document, so follow its member uses (e.g. users[0]?.validate()).
-    return isSafeMemberUse(consumer, false, checker);
+    return isSafeMemberUse(consumer, false, checker, allowStoredResult);
   }
   if (!ts.isCallExpression(consumer) || consumer.expression !== member) return true;
   if (!isArrayRead || method === undefined || !SAFE_ARRAY_METHODS.has(method)) return false;
   const [callback] = consumer.arguments;
   if (callback && !callbackUsesSafeElementReads(callback, checker)) return false;
-  return !isUnsafeArrayCallResult(consumer);
+  return !isUnsafeArrayCallResult(consumer, allowStoredResult);
 }
 
 // How a read result binding is used: `output` when it is returned or serialized and every other use is

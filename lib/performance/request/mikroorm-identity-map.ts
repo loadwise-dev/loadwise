@@ -13,7 +13,7 @@ import {
   isSafeMemberUse,
   isSafeTruthinessCheck,
 } from './read-result-uses.js';
-import type { CallExpression, Expression, Node } from 'typescript';
+import type { BindingElement, CallExpression, Expression, Node, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 const RULE_ID = 'mikroorm-missing-identity-map-bypass';
@@ -112,18 +112,32 @@ function assignsOnlyFreshObjects(call: CallExpression, checker: CheckerAdapter):
   );
 }
 
+function isPersistenceCall(node: CallExpression, context: PerformanceRuleContext): boolean {
+  const name = calledName(node);
+  if (!name || !PERSISTENCE_CALLS.has(name)) return false;
+  if (name === 'assign' && assignsOnlyFreshObjects(node, context.checker)) return false;
+  const callee = ts.skipOuterExpressions(node.expression);
+  if (name === 'wrap') {
+    return context.isPackageType(node, MIKRO_ORM_PACKAGES, ['WrappedEntity']);
+  }
+  if (!ts.isPropertyAccessExpression(callee)) return false;
+  if (isEntityManager(callee.expression, context)) return true;
+  if (name === 'assign') {
+    return (
+      isUnshadowedGlobal(callee.expression, 'Object', context.checker) ||
+      context.isPackageType(callee.expression, MIKRO_ORM_PACKAGES, ['WrappedEntity'])
+    );
+  }
+  return false;
+}
+
 // The function holding the read flushes, persists, assigns or wraps something; the read may feed it.
-function persistsNearby(call: CallExpression, checker: CheckerAdapter): boolean {
+function persistsNearby(call: CallExpression, context: PerformanceRuleContext): boolean {
   // A read in a callback still feeds a flush elsewhere in its request handler.
   const scope =
     enclosingRequestHandler(call) ?? ts.findAncestor(call.parent, ts.isFunctionLike) ?? call.getSourceFile();
   function visit(node: Node): boolean {
-    if (
-      ts.isCallExpression(node) &&
-      PERSISTENCE_CALLS.has(calledName(node) ?? '') &&
-      !assignsOnlyFreshObjects(node, checker)
-    )
-      return true;
+    if (ts.isCallExpression(node) && isPersistenceCall(node, context)) return true;
     return ts.forEachChild(node, visit) ?? false;
   }
   return visit(scope);
@@ -170,15 +184,29 @@ function exposesEntity(access: Node): boolean {
   );
 }
 
+function transformedResultUse(
+  call: CallExpression,
+  context: PerformanceRuleContext,
+  visited: Set<Node>,
+): ReadOnlyUse | undefined {
+  const mappedOuter = outsideWrappers(call);
+  const direct = directUse(mappedOuter);
+  if (direct === 'return') return returnsFromHandler(mappedOuter) ? 'return' : undefined;
+  if (direct === 'serialize') return 'serialize';
+  const nextDeclaration = initializedVariable(mappedOuter);
+  if (!nextDeclaration || visited.has(nextDeclaration)) return;
+  visited.add(nextDeclaration);
+  return variableUseForDeclaration(nextDeclaration, true, context, visited);
+}
+
 // How a variable holding the result is used: only read, checked, returned or serialized, never
 // assigned, passed on, or asked to run an entity method.
-function variableUse(
-  outer: Expression,
+function variableUseForDeclaration(
+  declaration: VariableDeclaration | BindingElement,
   isArrayRead: boolean,
   context: PerformanceRuleContext,
+  visited: Set<Node>,
 ): ReadOnlyUse | undefined {
-  const declaration = initializedVariable(outer);
-  if (!declaration) return;
   let use: ReadOnlyUse | undefined;
   for (const reference of bindingUses(declaration, context.checker)) {
     const result = outsideWrappers(reference);
@@ -188,7 +216,16 @@ function variableUse(
       (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
       parent.expression === result
     ) {
-      if (exposesEntity(parent) || !isSafeMemberUse(parent, isArrayRead, context.checker)) return;
+      if (exposesEntity(parent) || !isSafeMemberUse(parent, isArrayRead, context.checker, true)) return;
+      if (
+        ts.isPropertyAccessExpression(parent) &&
+        ts.isCallExpression(parent.parent) &&
+        parent.parent.expression === parent
+      ) {
+        const mapped = transformedResultUse(parent.parent, context, visited);
+        if (ts.isVariableDeclaration(outsideWrappers(parent.parent).parent) && !mapped) return;
+        if (mapped) use ??= mapped;
+      }
       continue;
     }
     if (ts.isReturnStatement(parent) && parent.expression === result) {
@@ -203,6 +240,31 @@ function variableUse(
     if (!isSafeTruthinessCheck(result, parent)) return;
   }
   return use;
+}
+
+function variableUse(
+  outer: Expression,
+  isArrayRead: boolean,
+  context: PerformanceRuleContext,
+): ReadOnlyUse | undefined {
+  const declaration = initializedVariable(outer);
+  if (!declaration) return;
+  return variableUseForDeclaration(declaration, isArrayRead, context, new Set([declaration]));
+}
+
+function destructuredFindAndCountRows(outer: Expression): BindingElement | undefined {
+  const declaration = outer.parent;
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    declaration.initializer !== outer ||
+    !ts.isArrayBindingPattern(declaration.name)
+  ) {
+    return;
+  }
+  const first = declaration.name.elements[0];
+  if (!first || !ts.isBindingElement(first) || first.dotDotDotToken || !ts.isIdentifier(first.name)) return;
+  return first;
 }
 
 function awaitedResult(call: CallExpression): Expression {
@@ -222,10 +284,18 @@ function checkMikroOrmIdentityMap(call: CallExpression, context: PerformanceRule
   const outer = awaitedResult(call);
   const direct = directUse(outer);
   if (direct === 'return' && !returnsFromHandler(outer)) return;
-  // A stored findAndCount tuple hides its entities one index deep, where mutations go unseen, so only
-  // a direct return or serialization of it counts.
-  const use = direct ?? (method === 'findAndCount' ? undefined : variableUse(outer, true, context));
-  if (!use || persistsNearby(call, context.checker)) return;
+  let use = direct;
+  if (!use) {
+    if (method === 'findAndCount') {
+      const rowsBinding = destructuredFindAndCountRows(outer);
+      if (rowsBinding) {
+        use = variableUseForDeclaration(rowsBinding, true, context, new Set([rowsBinding]));
+      }
+    } else {
+      use = variableUse(outer, true, context);
+    }
+  }
+  if (!use || persistsNearby(call, context)) return;
   context.report(
     call,
     RULE_ID,
