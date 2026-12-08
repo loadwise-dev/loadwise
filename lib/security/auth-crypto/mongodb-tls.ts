@@ -73,7 +73,19 @@ function checkMongoTlsUri(
     ? [literal.text, ...template.templateSpans.map((span) => span.literal.text)].join(substitution)
     : literal.text;
   const option = insecureUriOption(uri);
-  if (option) reportTlsOverride(literal, context, message(option));
+  if (option && !isSetByClientOptions(template ?? literal, option))
+    reportTlsOverride(literal, context, message(option));
+}
+
+// `new MongoClient(uri, { tlsInsecure: false })`: the driver lets the options object override
+// the connection string.
+function isSetByClientOptions(uri: Node, option: string) {
+  let value: Node = uri;
+  while (ts.isOuterExpression(value.parent)) value = value.parent;
+  const client = value.parent;
+  if (!(ts.isNewExpression(client) || ts.isCallExpression(client)) || client.arguments?.[0] !== value) return false;
+  const options = client.arguments[1] && ts.skipOuterExpressions(client.arguments[1]);
+  return !!options && ts.isObjectLiteralExpression(options) && effectiveProperty(options, option) !== undefined;
 }
 
 export { checkMongoTlsOption, checkMongoTlsUri };

@@ -261,3 +261,14 @@ test('mutated crypto-js options and MongoDB bases overridden at every use stay q
   assert.deepEqual(lines(findings, 'insecure-cipher'), []);
   assert.deepEqual(lines(findings, 'tls-verification-disabled'), [11]);
 });
+
+test('a MongoDB connection-string option overridden by the client options stays quiet', () => {
+  const findings = lint(
+    [
+      "import { MongoClient } from 'mongodb';",
+      "export const safe = new MongoClient('mongodb://db/app?tlsInsecure=true', { tlsInsecure: false });",
+      "export const unsafe = new MongoClient('mongodb://db/app?tlsInsecure=true', { appName: 'worker' });",
+    ].join('\n'),
+  );
+  assert.deepEqual(lines(findings, 'tls-verification-disabled'), [3]);
+});
