@@ -9,6 +9,7 @@ import type {
   CallExpression,
   ClassDeclaration,
   Expression,
+  FunctionDeclaration,
   Identifier,
   Node,
   ObjectLiteralExpression,
@@ -396,6 +397,25 @@ function unchangedExpressCallback(
   return isFunctionWithBody(handler) ? handler : undefined;
 }
 
+function isUnchangedCrossFileFunction(
+  value: Identifier,
+  handler: FunctionDeclaration,
+  checker: CheckerAdapter,
+): boolean {
+  const source = handler.getSourceFile();
+  if (handler.parent !== source) return false;
+  if (!handler.name) return true;
+  const symbol = resolvedSymbol(value, checker);
+  if (!symbol) return false;
+  const name = handler.name.text;
+  const references = (node: Node): true | undefined => {
+    if (ts.isExportDeclaration(node)) return undefined;
+    if (ts.isIdentifier(node) && node.text === name && checker.getSymbolAtLocation(node) === symbol) return true;
+    return ts.forEachChild(node, references);
+  };
+  return !source.statements.some((statement) => statement !== handler && references(statement));
+}
+
 function expressCallbacks(call: CallExpression, checker: CheckerAdapter): FunctionWithBody[] {
   const callbacks: FunctionWithBody[] = [];
   for (const value of literalItems(call.arguments.slice(1))) {
@@ -413,8 +433,9 @@ function expressCallbacks(call: CallExpression, checker: CheckerAdapter): Functi
     if (isFunctionWithBody(handler)) {
       if (
         ts.isFunctionDeclaration(handler) &&
-        handler.getSourceFile() === value.getSourceFile() &&
-        !unchangedBindingBefore(value, handler, value, checker)
+        (handler.getSourceFile() === value.getSourceFile()
+          ? !unchangedBindingBefore(value, handler, value, checker)
+          : !isUnchangedCrossFileFunction(value, handler, checker))
       )
         continue;
       callbacks.push(handler);

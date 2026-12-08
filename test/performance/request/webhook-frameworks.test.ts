@@ -643,3 +643,27 @@ app.use('/webhooks', mutable);`,
   );
   assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': changedBeforeDeclaration }), []);
 });
+
+test('Express imported named callbacks ignore handlers reassigned in their exporting module', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'handlers.ts': `import { Payment } from './models';
+export async function stableHandler() { await Payment.create({}); }
+export async function mutableHandler() { await Payment.create({}); }
+mutableHandler = async () => {};`,
+    'main.ts': `import express, { Router } from 'express';
+import { mutableHandler, stableHandler } from './handlers';
+const app = express();
+const stable = Router(), mutable = Router();
+stable.post('/stripe', stableHandler);
+mutable.post('/stripe', mutableHandler);
+app.use('/webhooks', stable);
+app.use('/webhooks', mutable);`,
+  };
+  assert.deepEqual(webhookLines('main.ts', files), [7]);
+});
