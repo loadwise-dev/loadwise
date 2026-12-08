@@ -1,0 +1,35 @@
+---
+id: knex-scope-unverified
+title: knex-scope-unverified
+description: "A Knex query lacks the row scope required by the declared policy."
+checker: security
+group: "Rules"
+impact: high
+fixable: none
+---
+
+## What it flags
+
+An awaited, returned or `then`-chained Knex query on a table named in `knexScopes` (from `db('invoice')`, `db('invoice as i')` or `.from`/`.table`/`.into`) must pin the configured column to the scalar returned by the trusted helper.
+
+- `where`/`andWhere` with `{ organization_id: value }`, `('organization_id', value)` or `('organization_id', '=', value)` proves the scope; the column may be qualified by the table or its alias. Other `where*` steps are ANDed and do not break it.
+- `update` may not move the row to another scope, each `insert` row must set the column from the helper, and `truncate` always reports.
+- `orWhere*`, unions, joins, `clear*`, `modify` and `with` make the finding contextual.
+
+A builder stored in a variable and run later is not checked, and neither is `knex.raw` SQL.
+
+Contextual findings are excluded from the default security exit status. Use `--include-contextual` to include them in the report and apply the configured failure threshold.
+
+## Configuration
+
+```json
+{
+  "performance": {
+    "knexScopes": {
+      "invoice": { "field": "organization_id", "from": "@app/auth", "export": "requireOrg" }
+    }
+  }
+}
+```
+
+With this policy, `await db('invoice').where({ organization_id: requireOrg() })` verifies the row scope when types are available and strict null checks are enabled. The check assumes the helper authenticates the caller.

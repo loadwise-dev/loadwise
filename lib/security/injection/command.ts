@@ -5,13 +5,13 @@
 // command-template.ts.
 import { ts } from '../../performance/engine/compiler.js';
 import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
-import { importedFrom } from '../bindings.js';
+import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
 import { analyzeFragment } from '../../performance/datastores/pg-fragments.js';
 import { operandsOf } from '../pg-identifier-guards.js';
 import { reportTraced, calledExport, initializerOf, fieldWritesOf, positionalArguments } from './shared.js';
 import { isGuardedOutputToken } from './shell-output-guard.js';
 import type { CallExpression, Expression, Node, ObjectLiteralExpression } from 'typescript';
-import type { SecurityRuleContext } from '../../shared/types.js';
+import type { LibraryCall, SecurityRuleContext } from '../../shared/types.js';
 
 const ruleId = 'command-injection';
 const untracedReason =
@@ -24,9 +24,23 @@ const execaSpawns = new Set(['execa', 'execaSync', 'default', 'sync']);
 // exports `spawn` and `spawnSync`.
 const crossSpawns = new Set(['default', '*', 'spawn', 'sync', 'spawnSync']);
 const allCommandMethods = new Set([...shellCommands, ...spawnCommands, ...execaCommands, ...execaSpawns]);
-const shellPrograms =
-  /^(?:(?:\/usr)?\/bin\/)?(?:sh|bash|zsh|dash|ksh)$|^(?:cmd|cmd\.exe|powershell|powershell\.exe|pwsh)$/i;
-const commandFlags = new Set(['-c', '/c', '/C', '-Command', '-command']);
+const posixShells = /^(?:(?:\/usr)?\/bin\/)?(?:sh|bash|zsh|dash|ksh)$/i;
+const cmdShells = /^cmd(?:\.exe)?$/i;
+const powerShells = /^(?:powershell|pwsh)(?:\.exe)?$/i;
+const cmdFlag = /^\/c$/i;
+// PowerShell matches its switches case-insensitively and by prefix: `-c`, `-Com`, `-COMMAND`.
+const powerShellFlag = /^(?:--?|\/)c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?$/i;
+
+// How `program` takes a script: the flag before it, and whether the script is only the next
+// argument (POSIX shells pass the rest as `$0`, `$1`, ...) or the rest of the command line (cmd and
+// PowerShell join every later argument into the command).
+type ShellProgram = { isFlag: (text: string) => boolean; takesRest: boolean };
+
+function shellProgram(program: string): ShellProgram | undefined {
+  if (posixShells.test(program)) return { isFlag: (text) => text === '-c', takesRest: false };
+  if (cmdShells.test(program)) return { isFlag: (text) => cmdFlag.test(text), takesRest: true };
+  if (powerShells.test(program)) return { isFlag: (text) => powerShellFlag.test(text), takesRest: true };
+}
 
 function message(label: string) {
   return `\`${label}\` reaches a shell command line, so shell metacharacters in it run as commands. Call \`execFile\`/\`spawn\` without \`shell\` and pass the value as an array element.`;
@@ -163,14 +177,30 @@ function argumentList(args: readonly Expression[]) {
   return list && ts.isArrayLiteralExpression(list) ? list : undefined;
 }
 
-// The script of `spawn('sh', ['-c', script])`.
-function shellScript(args: readonly Expression[]) {
+// The script of `spawn('sh', ['-c', script])`, or every argument after `cmd /c`.
+function shellScript(args: readonly Expression[]): (Expression | undefined)[] {
   const program = args[0] && ts.skipOuterExpressions(args[0]);
-  if (!program || !ts.isStringLiteralLike(program) || !shellPrograms.test(program.text)) return;
-  const list = argumentList(args);
-  if (!list) return;
-  const flag = list.elements.findIndex((element) => ts.isStringLiteralLike(element) && commandFlags.has(element.text));
-  return flag >= 0 ? list.elements[flag + 1] : undefined;
+  const shell = program && ts.isStringLiteralLike(program) ? shellProgram(program.text) : undefined;
+  const list = shell && argumentList(args);
+  if (!shell || !list) return [];
+  const flag = list.elements.findIndex((element) => ts.isStringLiteralLike(element) && shell.isFlag(element.text));
+  if (flag < 0) return [];
+  return shell.takesRest ? list.elements.slice(flag + 1) : [list.elements[flag + 1]];
+}
+
+// `const spawn = require('cross-spawn').spawn`, which the import tier does not follow.
+function requiredMember(call: CallExpression, context: SecurityRuleContext): LibraryCall | undefined {
+  const callee = ts.skipOuterExpressions(call.expression);
+  const initializer = ts.isIdentifier(callee) ? initializerOf(callee, context.checker) : undefined;
+  if (!initializer || !ts.isPropertyAccessExpression(initializer)) return;
+  const owner = ts.skipOuterExpressions(initializer.expression);
+  if (!isRequireCall(owner)) return;
+  return {
+    module: moduleName(owner.arguments[0].text),
+    exported: initializer.name.text,
+    method: undefined,
+    tier: 'import',
+  };
 }
 
 // The expressions a shell parses for this call.
@@ -179,7 +209,7 @@ function shellInputs(call: CallExpression, context: SecurityRuleContext): (Expre
   const callee = ts.skipOuterExpressions(call.expression);
   if (ts.isPropertyAccessExpression(callee) && !allCommandMethods.has(callee.name.text)) return [];
   const exported = childProcessExport(call, context);
-  const library = exported ? undefined : context.libraryCall(call);
+  const library = exported ? undefined : (context.libraryCall(call) ?? requiredMember(call, context));
   const name = exported ?? calledExport(library);
   const module = exported ? 'child_process' : library?.module;
   // `exec(...['echo fixed', options])` runs only the first element.
@@ -197,7 +227,7 @@ function shellInputs(call: CallExpression, context: SecurityRuleContext): (Expre
     const list = argumentList(args);
     return [args[0], ...(list ? list.elements : [args[1]])];
   }
-  return [shellScript(args)];
+  return shellScript(args);
 }
 
 // An interpolated part that is a parameter no traced caller reaches.
@@ -288,4 +318,4 @@ function checkExecutable(call: CallExpression, context: SecurityRuleContext) {
   );
 }
 
-export { check, checkExecutable, commandFlags, reportShellInput, shellEnabled, shellPrograms };
+export { check, checkExecutable, reportShellInput, shellEnabled, shellProgram };

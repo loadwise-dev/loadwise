@@ -3,11 +3,16 @@
 import path from 'node:path';
 import ts from 'typescript';
 import type { FileFinding } from '../types/file-finding.js';
-
-interface RawOutput {
-  offset: number;
-  expression: string;
-}
+import { readHandlebars } from './server-template-handlebars.js';
+import { readPug } from './server-template-pug.js';
+import {
+  blank,
+  closingQuote,
+  delimited,
+  type RawOutput,
+  unquotedIndexOf,
+  withoutStrings,
+} from './server-template-text.js';
 
 interface Engine {
   read: (text: string) => RawOutput[];
@@ -17,57 +22,16 @@ interface Engine {
 // Layouts insert the already rendered page under these names: express-ejs-layouts and
 // express-handlebars `body`, eta `it.body`, Eleventy `content`.
 const layoutValues = new Set(['body', 'content', 'it.body', 'locals.body']);
+// Pug has no layout local; Eleventy still passes `content` to Pug layouts. Express 2 Jade layouts used `body`.
+const pugLayoutValues = new Set(['content']);
 // Partial and layout helpers return markup rendered by the engine itself, already escaped.
 const layoutHelpers = new Set(['block', 'defineContent', 'include', 'includeAsync', 'includeFile', 'partial']);
 const sanitizerNames = new Set(['filterXSS', 'sanitize', 'sanitizeHtml', 'xss']);
 const quotedLiteral = /^(?:'[^']*'|"[^"]*")$/;
 // Nunjucks' built-in `escape` (alias `e`) HTML-escapes the value before `safe` marks it.
 const nunjucksSanitizingFilters = new Set([...sanitizerNames, 'e', 'escape']);
-// Control-flow and structure lines hold JavaScript or names, not template text.
-const pugCodeKeyword =
-  /^(?:append|block|case|default|doctype|each|else|extends|for|if|include|mixin|prepend|unless|when|while)\b/;
-const pugTagName = /^(?:[A-Za-z][\w:-]*)?(?:[.#][\w-]+)*/;
-const quotedString = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g;
 
-interface Delimited {
-  offset: number;
-  body: string;
-  end: number;
-}
-
-type Closer = RegExp | ((open: RegExpExecArray) => RegExp);
-
-// Finds each opener and the first closer after it in one forward pass. Lazy `[\s\S]*?` regexes rescan
-// the rest of the file for every unclosed opener, which is quadratic on malformed templates; here a
-// missing closer ends the scan, since no later opener of the same kind can be closed either.
-function delimited(text: string, opener: RegExp, closer: Closer): Delimited[] {
-  const found: Delimited[] = [];
-  opener.lastIndex = 0;
-  for (let open = opener.exec(text); open; open = opener.exec(text)) {
-    const close = typeof closer === 'function' ? closer(open) : closer;
-    const bodyStart = open.index + open[0].length;
-    close.lastIndex = bodyStart;
-    const match = close.exec(text);
-    if (!match) break;
-    const end = match.index + match[0].length;
-    found.push({ offset: open.index, body: text.slice(bodyStart, match.index), end });
-    opener.lastIndex = end;
-  }
-  return found;
-}
-
-// Replaces comments and literal blocks with spaces so offsets and line numbers stay the same.
-function blank(text: string, opener: RegExp, closer: Closer): string {
-  let visible = '';
-  let copied = 0;
-  for (const { offset, end } of delimited(text, opener, closer)) {
-    visible += text.slice(copied, offset) + text.slice(offset, end).replaceAll(/[^\n]/g, ' ');
-    copied = end;
-  }
-  return visible + text.slice(copied);
-}
-
-function tagOutputs(text: string, opener: RegExp, closer: Closer): RawOutput[] {
+function tagOutputs(text: string, opener: RegExp, closer: RegExp): RawOutput[] {
   return delimited(text, opener, closer).map(({ offset, body }) => ({ offset, expression: body.trim() }));
 }
 
@@ -116,14 +80,6 @@ function readEta(text: string): RawOutput[] {
   return outputs;
 }
 
-// Handlebars alone has `{{{{raw}}}}` blocks, `\{{` escapes and `~` whitespace control.
-function readHandlebars(text: string): RawOutput[] {
-  const withoutRawBlocks = blank(text, /\{\{\{\{(?!\/)[^{}]*\}\}\}\}/g, /\{\{\{\{\/[^{}]*\}\}\}\}/g);
-  const withoutLongComments = blank(withoutRawBlocks, /\{\{~?!--/g, /--~?\}\}/g);
-  const visible = blank(withoutLongComments, /\{\{~?!/g, /\}\}/g);
-  return collect(visible, /(?<![\\{])\{\{\{~?([^{}]*?)~?\}\}\}(?!\})|(?<!\\)\{\{~?&([^{}]*?)~?\}\}/g);
-}
-
 function readMustache(text: string): RawOutput[] {
   const visible = blank(text, /\{\{!/g, /\}\}/g);
   // A set-delimiter tag changes the markers for the rest of the file.
@@ -132,101 +88,42 @@ function readMustache(text: string): RawOutput[] {
   return collect(scanned, /\{\{\{([^{}]*?)\}\}\}|\{\{&([^{}]*?)\}\}/g);
 }
 
-// String literals are blanked so a `|` inside quotes is not read as a filter.
-function withoutStrings(expression: string): string {
-  return expression.replaceAll(quotedString, (literal) => ' '.repeat(literal.length));
+const nunjucksTagStart = /\{[{%#]/g;
+const nunjucksLiteralBlock = /^-?\s*(raw|verbatim)\s*-?$/;
+
+// The end of a `{% %}` statement, or of the `{% raw %}`/`{% verbatim %}` block it opens; -1 when it never closes.
+function nunjucksStatementEnd(text: string, bodyStart: number): number {
+  const close = unquotedIndexOf(text, '%}', bodyStart);
+  if (close < 0) return -1;
+  const literalBlock = nunjucksLiteralBlock.exec(text.slice(bodyStart, close))?.[1];
+  if (!literalBlock) return close + 2;
+  const endTag = new RegExp(String.raw`\{%-?\s*end${literalBlock}\s*-?%\}`, 'g');
+  endTag.lastIndex = close + 2;
+  const end = endTag.exec(text);
+  return end ? end.index + end[0].length : -1;
 }
 
+// One forward pass over `{{ }}` output, `{% %}` statements and `{# #}` comments, as Nunjucks' lexer reads
+// them: a tag-shaped string inside a statement or comment is not output, and `}}` in a quoted string does
+// not end a tag.
 function readNunjucks(text: string): RawOutput[] {
-  const withoutComments = blank(text, /\{#/g, /#\}/g);
-  const visible = blank(
-    withoutComments,
-    /\{%-?\s*(raw|verbatim)\s*-?%\}/g,
-    (open) => new RegExp(String.raw`\{%-?\s*end${open[1]}\s*-?%\}`, 'g'),
-  );
   const outputs: RawOutput[] = [];
-  for (const { offset, body } of delimited(visible, /\{\{-?/g, /-?\}\}/g)) {
+  nunjucksTagStart.lastIndex = 0;
+  for (let open = nunjucksTagStart.exec(text); open; open = nunjucksTagStart.exec(text)) {
+    const bodyStart = open.index + 2;
+    if (open[0] !== '{{') {
+      const end = open[0] === '{%' ? nunjucksStatementEnd(text, bodyStart) : text.indexOf('#}', bodyStart);
+      if (end < 0) break;
+      // A statement end is past its `%}`; a comment end is its `#}`, which cannot start another tag.
+      nunjucksTagStart.lastIndex = end;
+      continue;
+    }
+    const close = unquotedIndexOf(text, '}}', bodyStart);
+    if (close < 0) break;
+    nunjucksTagStart.lastIndex = close + 2;
+    const body = text.slice(bodyStart, close).replace(/^-/, '').replace(/-$/, '');
     const safeFilter = /\|\s*safe\b/.exec(withoutStrings(body));
-    if (safeFilter) outputs.push({ offset, expression: body.slice(0, safeFilter.index).trim() });
-  }
-  return outputs;
-}
-
-// The index of the `}` that closes a `!{` whose expression starts at `start`, skipping quoted strings.
-function closingBrace(line: string, start: number): number | undefined {
-  let depth = 1;
-  for (let index = start; index < line.length; index++) {
-    const character = line[index];
-    if (character === '"' || character === "'" || character === '`') {
-      index = closingQuote(line, index);
-      if (index < 0) return undefined;
-    } else if (character === '{') depth++;
-    else if (character === '}' && --depth === 0) return index;
-  }
-  return undefined;
-}
-
-function closingQuote(line: string, start: number): number {
-  for (let index = start + 1; index < line.length; index++) {
-    if (line[index] === '\\') index++;
-    else if (line[index] === line[start]) return index;
-  }
-  return -1;
-}
-
-// The tag name, classes and a balanced `(...)` attribute list; undefined when the list does not close on this line.
-function pugTagPrefix(content: string): string | undefined {
-  const name = pugTagName.exec(content)?.[0] ?? '';
-  if (content[name.length] !== '(') return name;
-  const attributes = withoutStrings(content.slice(name.length));
-  let depth = 0;
-  for (let index = 0; index < attributes.length; index++) {
-    if (attributes[index] === '(') depth++;
-    if (attributes[index] === ')' && --depth === 0) return content.slice(0, name.length + index + 1);
-  }
-  return undefined;
-}
-
-// Each `!{` is read once, from after the previous interpolation; an unclosed one ends the line, as Pug
-// itself rejects it.
-function pugInterpolations(rest: string, restStart: number): RawOutput[] {
-  const outputs: RawOutput[] = [];
-  for (let marker = rest.indexOf('!{'); marker >= 0; marker = rest.indexOf('!{', marker + 2)) {
-    if (rest[marker - 1] === '\\') continue;
-    const close = closingBrace(rest, marker + 2);
-    if (close === undefined) break;
-    outputs.push({ offset: restStart + marker, expression: rest.slice(marker + 2, close).trim() });
-    marker = close - 1;
-  }
-  return outputs;
-}
-
-// Pug text after a tag (and its attributes) can carry `!{...}`; `= ...` and `- ...` lines are code.
-function pugLineOutputs(content: string, contentStart: number): RawOutput[] {
-  const prefix = pugTagPrefix(content);
-  if (prefix === undefined) return [];
-  const rest = content.slice(prefix.length);
-  const bufferedCode = /^!=[ \t]*(\S.*)$/.exec(rest);
-  if (bufferedCode) return [{ offset: contentStart + prefix.length, expression: bufferedCode[1].trim() }];
-  if (/^!?=/.test(rest)) return [];
-  return pugInterpolations(rest, contentStart + prefix.length);
-}
-
-function readPug(text: string): RawOutput[] {
-  const outputs: RawOutput[] = [];
-  let lineStart = 0;
-  // Comments, bare `-` code blocks and `:filter` blocks own their more indented lines.
-  let ownerIndent: number | undefined;
-  for (const line of text.split('\n')) {
-    const content = line.trimStart();
-    const indent = line.length - content.length;
-    const contentStart = lineStart + indent;
-    lineStart += line.length + 1;
-    if (!content.trim()) continue;
-    if (ownerIndent !== undefined && indent > ownerIndent) continue;
-    ownerIndent = /^(\/\/|-\s*$|:)/.test(content) ? indent : undefined;
-    if (ownerIndent !== undefined || content.startsWith('-') || pugCodeKeyword.test(content)) continue;
-    outputs.push(...pugLineOutputs(content, contentStart));
+    if (safeFilter) outputs.push({ offset: open.index, expression: body.slice(0, safeFilter.index).trim() });
   }
   return outputs;
 }
@@ -255,8 +152,9 @@ function scriptValue(expression: string): ts.Expression | undefined {
   return value;
 }
 
-function isExemptScript(expression: string): boolean {
-  if (layoutValues.has(expression)) return true;
+// ejs and eta (and Pug, with its own layout names) output JavaScript expressions.
+function isExemptScript(expression: string, layouts: ReadonlySet<string> = layoutValues): boolean {
+  if (layouts.has(expression)) return true;
   const value = scriptValue(expression);
   if (!value) return false;
   if (ts.isStringLiteralLike(value)) return true;
@@ -291,20 +189,22 @@ function isExemptMustache(expression: string): boolean {
   return expression === 'body';
 }
 
-const javascriptEngine = (read: Engine['read']): Engine => ({ read, isExempt: isExemptScript });
+const javascriptEngine = (read: Engine['read']): Engine => ({
+  read,
+  isExempt: (expression) => isExemptScript(expression),
+});
 const handlebarsEngine: Engine = { read: readHandlebars, isExempt: isExemptHandlebars };
 const nunjucksEngine: Engine = { read: readNunjucks, isExempt: isExemptNunjucks };
-const pugEngine = javascriptEngine(readPug);
 const engines: Record<string, Engine> = {
   '.ejs': javascriptEngine(readEjs),
   '.eta': javascriptEngine(readEta),
   '.handlebars': handlebarsEngine,
   '.hbs': handlebarsEngine,
-  '.jade': pugEngine,
+  '.jade': javascriptEngine(readPug),
   '.mustache': { read: readMustache, isExempt: isExemptMustache },
   '.njk': nunjucksEngine,
   '.nunjucks': nunjucksEngine,
-  '.pug': pugEngine,
+  '.pug': { read: readPug, isExempt: (expression) => isExemptScript(expression, pugLayoutValues) },
 };
 
 function engineFor(file: string): Engine | undefined {
