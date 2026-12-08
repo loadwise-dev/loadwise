@@ -20,7 +20,8 @@ function superagentFollowsRedirects(call: CallExpression): boolean {
   const sent =
     calls.some((chained) => superagentConsumers.has(chainedName(chained))) || ts.isAwaitExpression(outer.parent);
   if (!sent) return false;
-  const budget = calls.find((chained) => chainedName(chained) === 'redirects');
+  // A later `.redirects()` overrides an earlier one.
+  const budget = calls.findLast((chained) => chainedName(chained) === 'redirects');
   if (!budget) return staticMemberName(unwrapExpression(call.expression)) !== 'head';
   const count = budget.arguments[0] && unwrapExpression(budget.arguments[0]);
   return !!count && ts.isNumericLiteral(count) && Number(count.text) > 0;
