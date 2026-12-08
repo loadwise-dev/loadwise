@@ -100,6 +100,11 @@ function readQuotedValue(text: string, start: number, backslashEscapes: boolean)
     quoted += text.slice(next + 1, closing - 1);
     end = closing;
   }
+  // Only escapes that could produce the enum letters matter. Keep every other pair intact.
+  if (backslashEscapes)
+    quoted = quoted.replaceAll(/\\([\s\S])/g, (pair: string, escaped: string) =>
+      /^[oOfFN]$/.test(escaped) ? escaped : pair,
+    );
   // MySQL accepts the string enum values OFF and ON for this boolean system variable.
   return { end, keyword: /^(?:off|on)$/i.test(quoted) ? quoted : '?' };
 }
