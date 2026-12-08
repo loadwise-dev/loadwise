@@ -155,6 +155,46 @@ function configDisablesServerRendering(root: string): boolean {
   });
 }
 
+function leafPageRoute(page: NuxtPage, sourceFile: SourceFile, checker: CheckerAdapter): string | undefined {
+  // A parent page can also render on its child routes. A rule for the parent's URL does not cover those routes.
+  if (fs.existsSync(path.join(page.pagesDirectory, ...page.segments))) return;
+  if (!page.segments.every((segment) => /^[\w-]+$/.test(segment))) return;
+  for (const statement of sourceFile.statements) {
+    if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) continue;
+    const call = statement.expression;
+    if (isNuxtGlobal(call.expression, checker, 'defineRouteRules')) return;
+    if (!isNuxtGlobal(call.expression, checker, 'definePageMeta')) continue;
+    const options = unwrapExpression(call.arguments[0]);
+    if (!options || !ts.isObjectLiteralExpression(options)) return;
+    if (['alias', 'path'].some((key) => effectiveProperty(options, key, { guardSpreadGetters: true }) !== undefined))
+      return;
+  }
+  const segments = page.segments.at(-1) === 'index' ? page.segments.slice(0, -1) : page.segments;
+  return '/' + segments.join('/');
+}
+
+function staticConfigValue(object: ObjectLiteralExpression, key: string): Expression | undefined {
+  const property = effectiveProperty(object, key, { guardSpreadGetters: true });
+  if (property && property !== 'unknown' && ts.isPropertyAssignment(property))
+    return unwrapExpression(property.initializer);
+}
+
+function routeDisablesServerRendering(root: string, route: string): boolean {
+  return someNuxtConfig(root, (config) => {
+    // These options can change the effective route, its rule or the renderer during loading.
+    const overrides = ['$env', '$production', 'extends', 'hooks', 'nitro', 'router'];
+    if (overrides.some((key) => effectiveProperty(config, key, { guardSpreadGetters: true }) !== undefined))
+      return false;
+    const rules = staticConfigValue(config, 'routeRules');
+    const rule = rules && ts.isObjectLiteralExpression(rules) ? staticConfigValue(rules, route) : undefined;
+    return (
+      rule !== undefined &&
+      ts.isObjectLiteralExpression(rule) &&
+      staticConfigValue(rule, 'ssr')?.kind === ts.SyntaxKind.FalseKeyword
+    );
+  });
+}
+
 function selectedLayout(sourceFile: SourceFile, checker: CheckerAdapter): string | undefined {
   for (const statement of sourceFile.statements) {
     if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) continue;
@@ -293,6 +333,8 @@ function onMountedBody(node: Node, checker: CheckerAdapter) {
 function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker, report }: PerformanceRuleContext) {
   const refs = refNames(sourceFile, checker);
   if (!refs.size || configDisablesServerRendering(page.root)) return;
+  const route = leafPageRoute(page, sourceFile, checker);
+  if (route !== undefined && routeDisablesServerRendering(page.root, route)) return;
   const markup = componentMarkup(page.component);
   if (!markup) return;
   // `items.value = ...` on a top-level ref.

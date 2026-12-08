@@ -218,6 +218,44 @@ test('nuxt client-fetched page content reads only the actual top-level SSR optio
   assert.deepEqual(findings(context, nuxtPackage, disabledSsr, rule), []);
 });
 
+test('Nuxt route-level SSR applies only to the statically matched leaf page', (context) => {
+  const content =
+    "const products = ref([]); onMounted(async () => { products.value = await $fetch('/api/products'); });";
+  const files = {
+    'nuxt.config.ts': `export default defineNuxtConfig({
+      routeRules: {
+        '/preview': { ssr: false },
+        '/docs': { ssr: false },
+        '/shared': { ssr: false },
+        '/renamed': { ssr: false },
+      },
+    });`,
+    'pages/preview.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/products.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/docs/index.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/shared.vue': vuePage(content, '<p>{{ products }}</p><NuxtPage />'),
+    'pages/shared/child.vue': vuePage('const heading = "Shared";', '<p>{{ heading }}</p>'),
+    'pages/renamed.vue': vuePage("definePageMeta({ path: '/other' }); " + content, '<p>{{ products }}</p>'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
+    ['pages/products.vue', 2],
+    ['pages/renamed.vue', 2],
+    ['pages/shared.vue', 2],
+  ]);
+  const overridden = {
+    ...files,
+    'nuxt.config.ts': `export default defineNuxtConfig({
+      routeRules: { '/preview': { ssr: false } },
+      $production: { routeRules: { '/preview': { ssr: true } } },
+    });`,
+  };
+  assert.ok(
+    findings(context, nuxtPackage, overridden, 'nuxt-client-fetched-page-content').some(
+      ([file]) => file === 'pages/preview.vue',
+    ),
+  );
+});
+
 test('nuxt-fetch-waterfall reports independent awaited data calls in a row', (context) => {
   const files = {
     'pages/home.vue': vuePage(
