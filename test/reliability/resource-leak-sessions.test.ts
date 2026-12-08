@@ -144,3 +144,25 @@ test('a Kysely commit or rollback that is never executed does not end the transa
     [2],
   );
 });
+
+test('options on ownership helpers still hand the database resource off', () => {
+  assert.deepEqual(
+    leakLines(
+      "import type { Transaction } from 'sequelize';",
+      "import type { ClientSession } from 'mongodb';",
+      'const owner = {',
+      '  async commit({ transaction }: { transaction: Transaction }) { await transaction.commit(); },',
+      '  async end({ session }: { session: ClientSession }) { await session.endSession(); },',
+      '};',
+      'export async function saveOrder() {',
+      '  const transaction = await sequelize.transaction();',
+      '  await owner.commit({ transaction });',
+      '}',
+      'export async function closeSession() {',
+      '  const session = client.startSession();',
+      '  await owner.end({ session });',
+      '}',
+    ),
+    [],
+  );
+});

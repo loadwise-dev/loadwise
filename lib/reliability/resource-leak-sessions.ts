@@ -66,7 +66,13 @@ function queriesThrough(reference: Identifier): boolean {
 }
 
 // `{ transaction: t }` or `{ session }` in a call's options, or `.transacting(trx)` / `.session(session)`.
-function passedAsOption(reference: Identifier, optionNames: ReadonlySet<string>, methods: ReadonlySet<string>) {
+function passedAsOption(
+  reference: Identifier,
+  optionNames: ReadonlySet<string>,
+  methods: ReadonlySet<string>,
+  checker: CheckerAdapter,
+  packages: readonly string[],
+) {
   const node = outerReference(reference);
   const parent = node.parent;
   if (ts.isCallExpression(parent) && parent.arguments.some((argument) => argument === node)) {
@@ -83,7 +89,8 @@ function passedAsOption(reference: Identifier, optionNames: ReadonlySet<string>,
   return (
     ts.isCallExpression(call) &&
     call.arguments.includes(options) &&
-    ts.isPropertyAccessExpression(ts.skipOuterExpressions(call.expression))
+    ts.isPropertyAccessExpression(ts.skipOuterExpressions(call.expression)) &&
+    declaredIn(call, checker, packages)
   );
 }
 
@@ -108,6 +115,9 @@ function borrowing(isBorrow: (reference: Identifier) => boolean, ownCallbacks: R
     runsInPlace(reference, container, ownCallbacks) && isBorrow(reference);
 }
 
+const knexPackages = ['knex'];
+const sequelizePackages = ['sequelize', '@sequelize/core'];
+const mongoPackages = ['mongodb', 'mongoose'];
 const noOptions: ReadonlySet<string> = new Set();
 const knexMethods: ReadonlySet<string> = new Set(['transacting']);
 const sequelizeOptions: ReadonlySet<string> = new Set(['transaction']);
@@ -117,20 +127,25 @@ const sessionCallbacks: ReadonlySet<string> = new Set(['withTransaction']);
 const noMethods: ReadonlySet<string> = new Set();
 
 function knexTransaction(call: CallExpression, checker: CheckerAdapter): SessionCheckout | undefined {
-  if (!startsUnmanagedTransaction(call) || !declaredIn(call, checker, ['knex'])) return;
+  if (!startsUnmanagedTransaction(call) || !declaredIn(call, checker, knexPackages)) return;
   return {
     ...transactionMessage,
     what: 'an unmanaged Knex transaction',
-    borrows: borrowing((reference) => queriesThrough(reference) || passedAsOption(reference, noOptions, knexMethods)),
+    borrows: borrowing(
+      (reference) =>
+        queriesThrough(reference) || passedAsOption(reference, noOptions, knexMethods, checker, knexPackages),
+    ),
   };
 }
 
 function sequelizeTransaction(call: CallExpression, checker: CheckerAdapter): SessionCheckout | undefined {
-  if (!startsUnmanagedTransaction(call) || !declaredIn(call, checker, ['sequelize', '@sequelize/core'])) return;
+  if (!startsUnmanagedTransaction(call) || !declaredIn(call, checker, sequelizePackages)) return;
   return {
     ...transactionMessage,
     what: 'an unmanaged Sequelize transaction',
-    borrows: borrowing((reference) => passedAsOption(reference, sequelizeOptions, noMethods)),
+    borrows: borrowing((reference) =>
+      passedAsOption(reference, sequelizeOptions, noMethods, checker, sequelizePackages),
+    ),
   };
 }
 
@@ -175,14 +190,17 @@ function reservedConnection(call: CallExpression, checker: CheckerAdapter): Sess
 }
 
 function mongoSession(call: CallExpression, checker: CheckerAdapter): SessionCheckout | undefined {
-  if (calleeName(call) !== 'startSession' || !declaredIn(call, checker, ['mongodb', 'mongoose'])) return;
+  if (calleeName(call) !== 'startSession' || !declaredIn(call, checker, mongoPackages)) return;
   return {
     releaseMethods: new Set(['endSession']),
     what: 'a MongoDB session',
     consequence: 'the server session stays open, holding any open transaction until it times out',
     remedy: 'Call `endSession()` in a finally block.',
     bypassRemedy: 'Call `endSession()` in a finally block that covers the whole session.',
-    borrows: borrowing((reference) => passedAsOption(reference, sessionOptions, sessionMethods), sessionCallbacks),
+    borrows: borrowing(
+      (reference) => passedAsOption(reference, sessionOptions, sessionMethods, checker, mongoPackages),
+      sessionCallbacks,
+    ),
   };
 }
 
