@@ -330,21 +330,20 @@ function clearsClientWatch(callee: PropertyAccessExpression, client: Expression,
   return sameExpression(receiver, client, checker);
 }
 
-function clearsWatch(
-  node: Node,
-  client: Expression,
-  checker: CheckerAdapter,
-  execution: CallExpression,
-  followed: Set<Node>,
-  alternatives: readonly CallExpression[],
-): boolean {
+interface WatchScan {
+  client: Expression;
+  checker: CheckerAdapter;
+  execution: CallExpression;
+  followed: Set<Node>;
+  alternatives: readonly CallExpression[];
+}
+
+function clearsWatch(node: Node, scan: WatchScan): boolean {
+  const { client, checker, execution, followed, alternatives } = scan;
   if (ts.isFunctionLike(node) || (followed.size === 0 && node.pos >= execution.end)) return false;
   if (ts.isIfStatement(node) && node.pos <= execution.pos && execution.end <= node.end) {
     const branch = execution.end <= node.thenStatement.end ? node.thenStatement : node.elseStatement;
-    return (
-      clearsWatch(node.expression, client, checker, execution, followed, alternatives) ||
-      (!!branch && clearsWatch(branch, client, checker, execution, followed, alternatives))
-    );
+    return clearsWatch(node.expression, scan) || (!!branch && clearsWatch(branch, scan));
   }
   // The same write reaches an alternative EXEC only on a separate branch.
   if (ts.isCallExpression(node) && !alternatives.includes(node)) {
@@ -353,15 +352,12 @@ function clearsWatch(
     const helper = localFunction(node, checker);
     if (helper?.body && !followed.has(helper)) {
       followed.add(helper);
-      const clears = clearsWatch(helper.body, client, checker, execution, followed, alternatives);
+      const clears = clearsWatch(helper.body, scan);
       followed.delete(helper);
       if (clears) return true;
     }
   }
-  return !!ts.forEachChild(
-    node,
-    (child) => clearsWatch(child, client, checker, execution, followed, alternatives) || undefined,
-  );
+  return !!ts.forEachChild(node, (child) => clearsWatch(child, scan) || undefined);
 }
 
 // A directly awaited WATCH has to cover the read on the same client before MULTI/EXEC.
@@ -381,10 +377,9 @@ function watchesKeys(
   );
   if (!executionStatement) return false;
   let protectedRead = false;
-  const followed = new Set<Node>();
+  const scan = { client, checker, execution, followed: new Set<Node>(), alternatives };
   for (const statement of block.statements) {
-    if (protectedRead && clearsWatch(statement, client, checker, execution, followed, alternatives))
-      protectedRead = false;
+    if (protectedRead && clearsWatch(statement, scan)) protectedRead = false;
     if (statement === executionStatement) return protectedRead;
     if (statement.pos >= readStatement.pos || !ts.isExpressionStatement(statement)) continue;
     const awaited = ts.skipOuterExpressions(statement.expression);
