@@ -2,6 +2,7 @@
 // Objection `page(n, size)`, MikroORM `limit(n, offset)` and its `offset` option, the MongoDB
 // driver's `skip` option, and the `?` placeholders of mysql2 and better-sqlite3 SQL text.
 import { ts } from '../engine/compiler.js';
+import { sqlCode } from './sql-statement-text.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage, initializerOf, symbolDeclarations } from '../schema/ts-helpers.js';
 import type { CallExpression, Expression, PropertyAccessExpression } from 'typescript';
@@ -31,8 +32,8 @@ const MIKRO_ORM_FIRST_ARGUMENT: ReadonlyMap<string, number> = new Map([
 
 // The position of the value the offset's placeholder binds: `?3` names it; a plain `?` is counted
 // among the placeholders before it, unless a numbered one there makes the count unreliable.
-function offsetPlaceholderIndex(sql: string): number | undefined {
-  const text = sql.replaceAll(SQL_NOT_CODE, (skipped) => ' '.repeat(skipped.length));
+function offsetPlaceholderIndex(sql: string, mysql = false): number | undefined {
+  const text = mysql ? sqlCode(sql, true) : sql.replaceAll(SQL_NOT_CODE, (skipped) => ' '.repeat(skipped.length));
   const match = OFFSET_PLACEHOLDER.exec(text) ?? LIMIT_PAIR.exec(text);
   if (!match) return;
   const placeholder = match[1];
@@ -52,7 +53,7 @@ function mysql2Offset(call: CallExpression, access: PropertyAccessExpression, co
   if (!declaredInPackage(access, context.checker, MYSQL2_PACKAGES)) return;
   const [text, values] = call.arguments;
   const sql = stringText(text);
-  const index = sql === undefined ? undefined : offsetPlaceholderIndex(sql);
+  const index = sql === undefined ? undefined : offsetPlaceholderIndex(sql, true);
   const list = unwrap(values);
   if (index === undefined || !list || !ts.isArrayLiteralExpression(list)) return;
   // A spread moves the later bindings to positions that the text cannot tell.
@@ -68,7 +69,7 @@ function sqliteOffset(call: CallExpression, access: PropertyAccessExpression, co
   if (!ts.isCallExpression(prepare) || !ts.isPropertyAccessExpression(prepare.expression)) return;
   if (prepare.expression.name.text !== 'prepare') return;
   const sql = stringText(prepare.arguments[0]);
-  const index = sql === undefined ? undefined : offsetPlaceholderIndex(sql);
+  const index = sql === undefined ? undefined : offsetPlaceholderIndex(sql, true);
   if (index === undefined || call.arguments.some(ts.isSpreadElement)) return;
   return call.arguments[index];
 }

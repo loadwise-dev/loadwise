@@ -46,6 +46,9 @@ test('reports request offsets bound to mysql2, better-sqlite3 and postgres.js pl
   const body = `
 export async function mysqlHit(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM users LIMIT ? OFFSET ?', [20, Number(req.query.offset)])); }
 export async function mysqlPairHit(req: Request, res: typeof response) { res.json(await mysql.execute('SELECT * FROM users LIMIT ?, ?', [Number(req.query.offset), 20])); }
+export async function mysqlHashComment(req: Request, res: typeof response) { res.json(await mysql.execute('SELECT * FROM users # offset ? ignored\\nLIMIT ? OFFSET ?', [20, Number(req.query.offset)])); }
+export async function mysqlHashQuery(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM users # offset ? ignored\\nLIMIT ? OFFSET ?', [20, Number(req.query.offset)])); }
+export async function mysqlQuotedHash(req: Request, res: typeof response) { res.json(await mysql.execute("SELECT 'hash # ?', id FROM users LIMIT ? OFFSET ?", [20, Number(req.query.offset)])); }
 export async function mysqlQuotedOffset(req: Request, res: typeof response) { res.json(await mysql.execute("SELECT 'offset ?' AS label FROM users LIMIT ?", [Number(req.query.limit)])); }
 export async function mysqlSpread(req: Request, res: typeof response) { res.json(await mysql.execute('SELECT * FROM users LIMIT ? OFFSET ?', [...[], Number(req.query.limit), 0])); }
 export async function mysqlLimitOnly(req: Request, res: typeof response) { res.json(await mysql.execute('SELECT * FROM users LIMIT ?, ?', [0, Number(req.query.limit)])); }
@@ -54,7 +57,15 @@ export function sqliteCapped(req: Request, res: typeof response) { res.json(sqli
 export async function postgresHit(req: Request, res: typeof response) { res.json(await sql\`select * from users limit 20 offset \${Number(req.query.offset)}\`); }
 export async function postgresCapped(req: Request, res: typeof response) { res.json(await sql\`select * from users limit 20 offset \${Math.min(Number(req.query.offset), 1000)}\`); }
 `;
-  assert.deepEqual(reportedHandlers(body), ['mysqlHit', 'mysqlPairHit', 'sqliteHit', 'postgresHit']);
+  assert.deepEqual(reportedHandlers(body), [
+    'mysqlHit',
+    'mysqlPairHit',
+    'mysqlHashComment',
+    'mysqlHashQuery',
+    'mysqlQuotedHash',
+    'sqliteHit',
+    'postgresHit',
+  ]);
 });
 
 test('reads mysql2 identifier and SQLite numbered placeholders, prepared statements in a const and literal Objection pages', () => {
