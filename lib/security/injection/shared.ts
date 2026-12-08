@@ -178,6 +178,15 @@ function createdBy(
   return false;
 }
 
+// The object literal an expression is, or that a local `const` holds.
+function localLiteral(node: Expression, context: SecurityRuleContext) {
+  const value = ts.skipOuterExpressions(node);
+  if (ts.isObjectLiteralExpression(value)) return value;
+  const initializer = ts.isIdentifier(value) ? initializerOf(value, context.checker) : undefined;
+  const local = initializer && ts.skipOuterExpressions(initializer);
+  return local && ts.isObjectLiteralExpression(local) ? local : undefined;
+}
+
 export {
   sourceSuffix,
   reportTraced,
@@ -185,6 +194,7 @@ export {
   isGlobalName,
   calledExport,
   initializerOf,
+  localLiteral,
   fieldWritesOf,
   positionalArguments,
   createdBy,

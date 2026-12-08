@@ -74,6 +74,7 @@ const sourceRules = [
   'prisma-query-in-loop',
   'prisma-relation-count-in-list',
   'prisma-top-k-materialization',
+  'prisma-wide-projection',
   'promise-combinator-serial-await',
   'queue-add-in-loop',
   'react-component-defined-in-component',
@@ -271,6 +272,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'prisma-query-in-loop': 'high',
   'prisma-relation-count-in-list': 'medium',
   'prisma-top-k-materialization': 'medium',
+  'prisma-wide-projection': 'low',
   'promise-combinator-serial-await': 'medium',
   'python-blocking-sleep-in-async': 'high',
   'python-copy-growing-list': 'medium',
@@ -363,7 +365,8 @@ const descriptionByRule = {
   'drizzle-last-insert-id': 'A MySQL insert is followed by an extra query for its generated ID.',
   'drizzle-query-in-loop': 'A Drizzle statement executes once per loop iteration.',
   'duplicate-key-read': 'A trace repeats the same key or row read under one parent span.',
-  'express-missing-compression': 'An Express server registers no response compression middleware.',
+  'express-missing-compression':
+    'A Node server (Express, NestJS, Fastify, Koa or Hono) registers no response compression middleware.',
   'external-call-in-transaction':
     'An external call is awaited inside a database transaction, holding its connection and locks.',
   'filter-for-existence': 'filter(...).length is used only to test whether any element matches.',
@@ -463,6 +466,7 @@ const descriptionByRule = {
     'A paged Prisma findMany selects a relation _count computed over the whole related table.',
   'prisma-top-k-materialization':
     'A Prisma query loads an unbounded result that JavaScript sorts to keep the top rows.',
+  'prisma-wide-projection': 'A Prisma read loads large columns that the code never reads.',
   'promise-combinator-serial-await': 'Promise.all receives calls that were already awaited one by one.',
   'python-blocking-sleep-in-async': 'A blocking time.sleep call runs inside a Python async def function.',
   'python-copy-growing-list': 'A Python loop rebuilds a growing list with items = items + [value].',

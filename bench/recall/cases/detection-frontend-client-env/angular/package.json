@@ -1,0 +1,10 @@
+{
+  "name": "client-env-angular",
+  "private": true,
+  "dependencies": {
+    "@angular/core": "^20.0.0"
+  },
+  "devDependencies": {
+    "@ngx-env/builder": "^20.0.0"
+  }
+}
