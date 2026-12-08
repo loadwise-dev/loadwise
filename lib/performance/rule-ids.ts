@@ -69,6 +69,7 @@ const sourceRules = [
   'prisma-query-in-loop',
   'prisma-relation-count-in-list',
   'prisma-top-k-materialization',
+  'prisma-wide-projection',
   'promise-combinator-serial-await',
   'queue-add-in-loop',
   'react-component-defined-in-component',
@@ -259,6 +260,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'prisma-query-in-loop': 'high',
   'prisma-relation-count-in-list': 'medium',
   'prisma-top-k-materialization': 'medium',
+  'prisma-wide-projection': 'low',
   'promise-combinator-serial-await': 'medium',
   'python-blocking-sleep-in-async': 'high',
   'python-copy-growing-list': 'medium',
@@ -440,6 +442,7 @@ const descriptionByRule = {
     'A paged Prisma findMany selects a relation _count computed over the whole related table.',
   'prisma-top-k-materialization':
     'A Prisma query loads an unbounded result that JavaScript sorts to keep the top rows.',
+  'prisma-wide-projection': 'A Prisma read loads large columns that the code never reads.',
   'promise-combinator-serial-await': 'Promise.all receives calls that were already awaited one by one.',
   'python-blocking-sleep-in-async': 'A blocking time.sleep call runs inside a Python async def function.',
   'python-copy-growing-list': 'A Python loop rebuilds a growing list with items = items + [value].',
