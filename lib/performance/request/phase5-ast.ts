@@ -99,6 +99,15 @@ function valueSymbol(identifier: Identifier, checker: CheckerAdapter) {
     : checker.getSymbolAtLocation(identifier);
 }
 
+function referenceSymbol(reference: Identifier, checker: CheckerAdapter) {
+  const specifier = reference.parent;
+  if (!ts.isExportSpecifier(specifier)) return valueSymbol(reference, checker);
+  const statement = specifier.parent.parent;
+  if (specifier.isTypeOnly || statement.isTypeOnly || statement.moduleSpecifier) return;
+  const exported = checker.getSymbolAtLocation(specifier.name);
+  return exported && exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
+}
+
 // A local const object or array can still change through another reference or a module export.
 function singleUseConstValue(expression: Expression, checker: CheckerAdapter, depth = 0): Expression | undefined {
   const value = unwrapExpression(expression);
@@ -114,9 +123,7 @@ function singleUseConstValue(expression: Expression, checker: CheckerAdapter, de
   if (
     references.some(
       (reference) =>
-        reference !== value &&
-        reference !== declaration.name &&
-        (ts.isExportSpecifier(reference.parent) || valueSymbol(reference, checker) === symbol),
+        reference !== value && reference !== declaration.name && referenceSymbol(reference, checker) === symbol,
     )
   )
     return;

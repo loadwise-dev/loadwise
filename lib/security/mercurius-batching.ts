@@ -10,14 +10,16 @@ import {
   staticFalsy,
   staticNullish,
   staticPropertyName,
+  staticTruthy,
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
-import type { CallExpression, Expression, Node, ObjectLiteralExpression } from 'typescript';
-import type { SecurityRuleContext } from '../shared/types.js';
+import type { BinaryExpression, CallExpression, Expression, Node, ObjectLiteralExpression } from 'typescript';
+import type { CheckerAdapter, SecurityRuleContext } from '../shared/types.js';
 
 const RULE_ID = 'graphql-batching-unbounded';
 const MERCURIUS = 'mercurius';
 const LIMIT_TEXT = /(?:depth|complexity|cost)/i;
+const MAX_FLAG_DEPTH = 8;
 const MESSAGE =
   'Mercurius accepts batched queries without a `queryDepth`, a depth or cost validation rule, or a persisted-query allowlist, so one request can carry any number of expensive queries.';
 
@@ -28,13 +30,46 @@ function propertyValue(options: ObjectLiteralExpression, name: string): Expressi
   return ts.isShorthandPropertyAssignment(property) ? property.name : 'unknown';
 }
 
+function logicalValue(expression: BinaryExpression, checker: CheckerAdapter, depth: number): boolean | undefined {
+  const operator = expression.operatorToken.kind;
+  if (operator !== ts.SyntaxKind.AmpersandAmpersandToken && operator !== ts.SyntaxKind.BarBarToken) return;
+  const shortCircuit = operator === ts.SyntaxKind.BarBarToken;
+  const left = flagValue(expression.left, checker, depth);
+  if (left === shortCircuit) return shortCircuit;
+  const right = flagValue(expression.right, checker, depth);
+  return left === undefined && right !== shortCircuit ? undefined : right;
+}
+
+function flagValue(expression: Expression, checker: CheckerAdapter, depth = 0): boolean | undefined {
+  const current = unwrapExpression(expression);
+  if (staticFalsy(current, checker)) return false;
+  if (staticTruthy(current, checker)) return true;
+  if (depth >= MAX_FLAG_DEPTH) return;
+  const nextDepth = depth + 1;
+  if (ts.isIdentifier(current)) {
+    const initializer = constInitializer(current, checker);
+    if (initializer) return flagValue(initializer, checker, nextDepth);
+  } else if (ts.isPrefixUnaryExpression(current) && current.operator === ts.SyntaxKind.ExclamationToken) {
+    const operand = flagValue(current.operand, checker, nextDepth);
+    return operand === undefined ? undefined : !operand;
+  } else if (ts.isBinaryExpression(current)) {
+    return logicalValue(current, checker, nextDepth);
+  } else if (ts.isConditionalExpression(current)) {
+    const condition = flagValue(current.condition, checker, nextDepth);
+    if (condition !== undefined) return flagValue(condition ? current.whenTrue : current.whenFalse, checker, nextDepth);
+    const yes = flagValue(current.whenTrue, checker, nextDepth);
+    if (yes === flagValue(current.whenFalse, checker, nextDepth)) return yes;
+  }
+}
+
 // A depth limit, persisted queries only, or validation rules that name a depth, complexity or cost
 // rule. Leave unreadable limits and rules alone.
 function hasLimit(options: ObjectLiteralExpression, context: SecurityRuleContext): boolean {
   const depth = propertyValue(options, 'queryDepth');
   if (depth === 'unknown' || (depth !== undefined && !staticNullish(depth, context.checker))) return true;
   const persisted = propertyValue(options, 'onlyPersisted');
-  if (persisted === 'unknown' || (persisted !== undefined && !staticFalsy(persisted, context.checker))) return true;
+  if (persisted === 'unknown' || (persisted !== undefined && flagValue(persisted, context.checker) !== false))
+    return true;
   const rules = propertyValue(options, 'validationRules');
   if (rules === 'unknown') return true;
   if (rules === undefined || staticNullish(rules, context.checker)) return false;

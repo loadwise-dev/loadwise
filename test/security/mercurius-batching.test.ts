@@ -70,3 +70,35 @@ app.register(mercurius, { allowBatchedQueries: true, validationRules: externalRu
     [4, 6],
   );
 });
+
+test('recognizes statically disabled persisted-only mode and preserves opaque options', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+const disabled = !true;
+const alias = disabled;
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: alias });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: true && false });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: flag ? false : disabled });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: !disabled });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: getFlag() });`),
+    [4, 5, 6],
+  );
+});
+
+test('ignores unrelated public names while retaining genuinely exported options', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+const marker = true;
+export { marker as options };
+const options = { allowBatchedQueries: true };
+app.register(mercurius, options);
+const escaped = { allowBatchedQueries: true };
+export { escaped as shared };
+app.register(mercurius, escaped);
+function configure() {
+  const escaped = { allowBatchedQueries: true };
+  app.register(mercurius, escaped);
+}`),
+    [5, 11],
+  );
+});

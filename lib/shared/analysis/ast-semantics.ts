@@ -557,6 +557,7 @@ export {
   staticFalsy,
   staticMemberName,
   staticNullish,
+  staticTruthy,
   staticPropertyName,
   symbolOf,
   unwrapExpression,

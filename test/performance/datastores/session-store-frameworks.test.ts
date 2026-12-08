@@ -119,3 +119,18 @@ export const escapedConfig = configure(escaped);`;
     [5, 6],
   );
 });
+
+test('reads Adonis options when an unrelated export reuses the options name', () => {
+  const source = `import { defineConfig } from '@adonisjs/session';
+const marker = true;
+export { marker as options };
+const options = { store: 'memory' };
+defineConfig(options);
+const escaped = { store: 'memory' };
+export { escaped };
+defineConfig(escaped);`;
+  assert.deepEqual(
+    check(source).map(({ line }) => line),
+    [4],
+  );
+});
