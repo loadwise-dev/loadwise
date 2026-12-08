@@ -325,6 +325,10 @@ const stripeFiles = {
     declare class Stripe {
       paymentIntents: { create(params: object, options?: { idempotencyKey?: string }): Promise<unknown> };
       customers: { create(params: object, options?: { idempotencyKey?: string }): Promise<unknown> };
+      subscriptions: { create(params: object, options?: { idempotencyKey?: string }): Promise<unknown> };
+      transfers: {
+        createReversal(id: string, params?: object, options?: { idempotencyKey?: string }): Promise<unknown>;
+      };
     }
     export default Stripe;`,
 };
@@ -368,6 +372,157 @@ test('Stripe idempotency evidence follows the last effective option', () => {
     findings(source, stripeFiles, paymentRule).map(({ line }) => line),
     [4, 6, 7],
   );
+});
+
+test('Stripe subscriptions and transfer reversals without a key are reported, a key in any options slot is quiet', () => {
+  const source = [
+    "import Stripe from 'stripe'; const stripe = new Stripe();",
+    'declare const options: object;',
+    'stripe.subscriptions.create({ customer: "c" });',
+    'stripe.transfers.createReversal("tr_1", { amount: 5 });',
+    'stripe.subscriptions.create({ customer: "c" }, { idempotencyKey: "k" });',
+    'stripe.transfers.createReversal("tr_1", { amount: 5 }, { idempotencyKey: "k" });',
+    'stripe.transfers.createReversal("tr_1", options);',
+    'declare const args: [object, { idempotencyKey: string }];',
+    'stripe.subscriptions.create(...args);',
+  ].join('\n');
+  assert.deepEqual(
+    findings(source, stripeFiles, paymentRule).map(({ line }) => line),
+    [3, 4],
+  );
+});
+
+const adyenFiles = {
+  'node_modules/@adyen/api-library/index.d.ts': `
+    interface RequestOptions { idempotencyKey?: string }
+    declare class PaymentsApi { payments(request: object, options?: RequestOptions): Promise<unknown> }
+    declare class ModificationsApi {
+      captureAuthorisedPayment(psp: string, request: object, options?: RequestOptions): Promise<unknown>;
+      refundCapturedPayment(psp: string, request: object, options?: RequestOptions): Promise<unknown>;
+      cancelAuthorisedPaymentByPspReference(psp: string, request: object, options?: RequestOptions): Promise<unknown>;
+    }
+    export declare class CheckoutAPI { PaymentsApi: PaymentsApi; ModificationsApi: ModificationsApi }`,
+};
+
+test('Adyen payments, captures and refunds without an idempotencyKey are reported', () => {
+  const source = [
+    "import { CheckoutAPI } from '@adyen/api-library'; declare const checkout: CheckoutAPI;",
+    'checkout.PaymentsApi.payments({ amount: 5 });',
+    'checkout.ModificationsApi.captureAuthorisedPayment("psp", { amount: 5 });',
+    'checkout.ModificationsApi.refundCapturedPayment("psp", { amount: 5 }, { other: 1 });',
+  ].join('\n');
+  assert.deepEqual(
+    findings(source, adyenFiles, paymentRule).map(({ line }) => line),
+    [2, 3, 4],
+  );
+});
+
+test('Adyen calls with a key, reused options, a cancel or a look-alike client are quiet', () => {
+  const source = [
+    "import { CheckoutAPI } from '@adyen/api-library'; declare const checkout: CheckoutAPI;",
+    'declare const requestOptions: { idempotencyKey: string };',
+    'const local = { PaymentsApi: { payments(request: object) { return request; } } };',
+    'checkout.PaymentsApi.payments({ amount: 5 }, { idempotencyKey: "k" });',
+    'checkout.ModificationsApi.refundCapturedPayment("psp", { amount: 5 }, requestOptions);',
+    'checkout.ModificationsApi.cancelAuthorisedPaymentByPspReference("psp", {});',
+    'local.PaymentsApi.payments({ amount: 5 });',
+    'declare const args: [object, { idempotencyKey: string }];',
+    'checkout.PaymentsApi.payments(...args);',
+  ].join('\n');
+  assert.deepEqual(findings(source, adyenFiles, paymentRule), []);
+});
+
+const payPalFiles = {
+  'node_modules/@paypal/paypal-server-sdk/index.d.ts': `
+    interface Request { paypalRequestId?: string; [key: string]: unknown }
+    export declare class PaymentsController {
+      captureAuthorizedPayment(request: Request): Promise<unknown>;
+      refundCapturedPayment(request: Request): Promise<unknown>;
+    }
+    export declare class OrdersController { captureOrder(request: Request): Promise<unknown> }`,
+};
+
+test('PayPal captures and refunds without a paypalRequestId are reported; with one, or an order capture, are quiet', () => {
+  const source = [
+    "import { OrdersController, PaymentsController } from '@paypal/paypal-server-sdk';",
+    'declare const payments: PaymentsController; declare const orders: OrdersController; declare const request: object;',
+    'payments.refundCapturedPayment({ captureId: "c", body: {} });',
+    'payments.captureAuthorizedPayment({ authorizationId: "a" });',
+    'payments.refundCapturedPayment({ captureId: "c", paypalRequestId: "k" });',
+    'payments.refundCapturedPayment(request);',
+    'orders.captureOrder({ id: "o" });',
+  ].join('\n');
+  assert.deepEqual(
+    findings(source, payPalFiles, paymentRule).map(({ line }) => line),
+    [3, 4],
+  );
+});
+
+const payPalLegacyFiles = {
+  'node_modules/@paypal/checkout-server-sdk/index.d.ts': `
+    declare class Request { requestBody(body: object): void; payPalRequestId(id: string): void; headers: Record<string, string> }
+    declare const sdk: {
+      core: { PayPalHttpClient: new (environment: object) => { execute(request: Request): Promise<unknown> } };
+      payments: { CapturesRefundRequest: new (id: string) => Request; CapturesGetRequest: new (id: string) => Request };
+    };
+    export default sdk;`,
+};
+
+test('a legacy PayPal refund request executed without PayPal-Request-Id is reported', () => {
+  const source = `import paypal from '@paypal/checkout-server-sdk';
+const client = new paypal.core.PayPalHttpClient({});
+export async function refund(captureId: string) {
+  const request = new paypal.payments.CapturesRefundRequest(captureId);
+  request.requestBody({ amount: { value: '5', currency_code: 'USD' } });
+  return client.execute(request);
+}`;
+  assert.deepEqual(
+    findings(source, payPalLegacyFiles, paymentRule).map(({ line }) => line),
+    [6],
+  );
+});
+
+test('a legacy PayPal request sent through a project client interface is quiet', () => {
+  const source = `import paypal from '@paypal/checkout-server-sdk';
+interface KeyedClient { execute(request: object): Promise<unknown> }
+declare const keyedClient: KeyedClient;
+export async function refund(captureId: string) {
+  const request = new paypal.payments.CapturesRefundRequest(captureId);
+  return keyedClient.execute(request);
+}`;
+  assert.deepEqual(findings(source, payPalLegacyFiles, paymentRule), []);
+});
+
+test('a legacy PayPal request with the header set, passed to a helper, or a read request is quiet', () => {
+  const source = `import paypal from '@paypal/checkout-server-sdk';
+const client = new paypal.core.PayPalHttpClient({});
+declare function withRequestId(request: object): void;
+declare function configure(options: { viaShorthand: object }): void;
+const keyedClient = {
+  async execute(request: { payPalRequestId(id: string): void }) {
+    request.payPalRequestId('stable-id');
+    return client.execute(request);
+  },
+};
+export async function run(captureId: string, key: string) {
+  const viaMethod = new paypal.payments.CapturesRefundRequest(captureId);
+  viaMethod.payPalRequestId(key);
+  await client.execute(viaMethod);
+  const viaHeader = new paypal.payments.CapturesRefundRequest(captureId);
+  viaHeader.headers['PayPal-Request-Id'] = key;
+  await client.execute(viaHeader);
+  const viaHelper = new paypal.payments.CapturesRefundRequest(captureId);
+  withRequestId(viaHelper);
+  await client.execute(viaHelper);
+  const read = new paypal.payments.CapturesGetRequest(captureId);
+  await client.execute(read);
+  const viaShorthand = new paypal.payments.CapturesRefundRequest(captureId);
+  configure({ viaShorthand });
+  await client.execute(viaShorthand);
+  const viaWrapper = new paypal.payments.CapturesRefundRequest(captureId);
+  await keyedClient.execute(viaWrapper);
+}`;
+  assert.deepEqual(findings(source, payPalLegacyFiles, paymentRule), []);
 });
 
 const expressFiles = {

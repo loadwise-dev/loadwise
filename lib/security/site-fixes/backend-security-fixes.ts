@@ -2,6 +2,7 @@
 // lib/performance/site-fix.cjs. jwt-fallback-weak-secret has no builder: that rule was folded into
 // hardcoded-secret.
 import { requireReview, ts, calleeCall, nameTaken, indentationAt } from '../../performance/site-fixes/helpers.js';
+import { importsModule } from '../../performance/request/server-app-start.js';
 import type { Expression, Node, SourceFile, Statement, VariableDeclaration } from 'typescript';
 import type { FixResult, SiteFixBuilder, SiteFixInput, TextEdit } from '../../shared/types.js';
 
@@ -72,6 +73,8 @@ function expressHelmetFix({ node, sourceFile, text }: SiteFixInput): FixResult |
   const call = calleeCall(node);
   const receiver = call && ts.isPropertyAccessExpression(call.expression) && call.expression.expression;
   if (!receiver || !ts.isIdentifier(receiver) || nameTaken(sourceFile, HELMET_NAME)) return;
+  // NestJS on Fastify registers @fastify/helmet instead of `app.use(helmet())`.
+  if (importsModule(sourceFile, '@nestjs/platform-fastify')) return;
   const statement = appStatement(sourceFile, receiver.text);
   const newline = text.includes('\r\n') ? '\r\n' : '\n';
   const importInsertion = importEdit(sourceFile, newline);

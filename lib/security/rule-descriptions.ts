@@ -52,7 +52,7 @@ const descriptionByRule = {
   'express-cookie-auth-missing-csrf':
     'Cookie-based session or auth is paired with state-changing routes without CSRF protection or `sameSite: "strict"`.',
   'express-missing-helmet':
-    'The Express or NestJS server starts without helmet security headers middleware (contextual: a proxy may set them).',
+    'A Node server (Express, NestJS, Fastify, Koa or Hono) starts without security headers middleware (contextual: a proxy may set them).',
   'frontend-storage-secret-token':
     'A token, JWT, password or API key is stored in web storage or React Native AsyncStorage, where scripts or device backups can read it.',
   'github-actions-pull-request-target-checkout':
