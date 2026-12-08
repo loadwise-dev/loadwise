@@ -30,6 +30,7 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`drizzle-write-preflight`](/rules/reliability/drizzle-write-preflight) (medium): A separate existence check before a Drizzle write can race with another request.
 - [`error-logged-without-stack`](/rules/reliability/error-logged-without-stack) (low): A catch block logs only error.message, or passes the error after a pino message, so the stack trace is lost.
 - [`error-rethrown-without-cause`](/rules/reliability/error-rethrown-without-cause) (low): A catch block throws a new error without the caught one, so the original message and stack are lost.
+- [`expo-env-missing-prefix`](/rules/reliability/expo-env-missing-prefix) (high): Expo app code reads a process.env variable without the EXPO_PUBLIC\_ prefix, so it is undefined in the app.
 - [`file-handle-not-closed`](/rules/reliability/file-handle-not-closed) (high): A FileHandle from fs/promises open() is not closed on every path, leaking a file descriptor.
 - [`find-then-create-race`](/rules/reliability/find-then-create-race) (high): A lookup by key is followed by an insert with that key, with no unique constraint to stop duplicates.
 - [`floating-promise`](/rules/reliability/floating-promise) (high): A promise-returning call is neither awaited, returned nor handled, so its failure goes unseen.
@@ -52,8 +53,9 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`nan-comparison`](/rules/reliability/nan-comparison) (high): A value is compared to NaN with an equality operator, which is never true.
 - [`next-server-env-in-client`](/rules/reliability/next-server-env-in-client) (high): A 'use client' file reads a process.env variable without the NEXT_PUBLIC\_ prefix, so it is unavailable in the browser by default.
 - [`numeric-array-default-sort`](/rules/reliability/numeric-array-default-sort) (medium): An array of numbers is sorted without a comparator.
+- [`orm-unfiltered-write`](/rules/reliability/orm-unfiltered-write) (critical): An ORM, query builder or SQL driver update or delete runs without any filter, so it changes every row.
 - [`parse-failure-resets-file`](/rules/reliability/parse-failure-resets-file) (high): A write after a read or parse failure can replace unreadable contents at the same path.
-- [`payment-missing-idempotency-key`](/rules/reliability/payment-missing-idempotency-key) (high): A Stripe call that moves money has no idempotency key, so a retry can charge or pay out twice.
+- [`payment-missing-idempotency-key`](/rules/reliability/payment-missing-idempotency-key) (high): A Stripe, Adyen or PayPal call that moves money has no idempotency key, so a retry can charge, refund or pay out twice.
 - [`pg-advisory-lock-session`](/rules/reliability/pg-advisory-lock-session) (high): A PostgreSQL session can return to the pool while it holds an advisory lock.
 - [`pg-listen-session`](/rules/reliability/pg-listen-session) (high): A PostgreSQL listener connection can return to the pool while it is still subscribed.
 - [`pg-transaction-on-pool`](/rules/reliability/pg-transaction-on-pool) (critical): A transaction statement is sent to a pool, so its statements can run on different connections.
@@ -94,6 +96,7 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`unguarded-boundary-access`](/rules/reliability/unguarded-boundary-access) (medium): A nested property is read from outside input or a lookup that can be missing, so absent data throws a TypeError.
 - [`unreachable-code`](/rules/reliability/unreachable-code) (medium): Statements follow a return, throw, break or continue in the same block and never run.
 - [`upload-without-size-limit`](/rules/reliability/upload-without-size-limit) (high): A multer or Nest upload interceptor has no file size limit.
+- [`vite-env-missing-prefix`](/rules/reliability/vite-env-missing-prefix) (high): Code reads an import.meta.env variable without the VITE\_ prefix, so Vite leaves it undefined.
 - [`webhook-missing-idempotency-check`](/rules/reliability/webhook-missing-idempotency-check) (medium): A webhook route inserts rows without visible atomic deduplication by event ID.
 
 {/* loadwise:rules:end */}

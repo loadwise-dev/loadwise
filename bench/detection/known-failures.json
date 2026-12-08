@@ -584,6 +584,10 @@
         "detection-sec-injection/db.ts:34"
       ]
     },
+    "mysql-object-placeholder-injection": {
+      "expect": ["detection-sec-injection/operators.ts:21"],
+      "clean": ["detection-sec-injection/operators.ts:26"]
+    },
     "next-client-fetched-page-content": {
       "expect": ["detection-seo-app/app/products/page.tsx:17", "detection-seo-pages/pages/recipes/index.tsx:9"],
       "clean": [
@@ -677,6 +681,10 @@
         "detection-backend-db-loops/accounts.ts:49"
       ]
     },
+    "orm-unfiltered-write": {
+      "expect": ["detection-backend-prisma/maintenance.ts:10", "detection-backend-prisma/maintenance.ts:17"],
+      "clean": ["detection-backend-prisma/maintenance.ts:11", "detection-backend-prisma/maintenance.ts:18"]
+    },
     "parse-failure-resets-file": {
       "expect": [
         "detection-rel-files/store.ts:14",
@@ -736,6 +744,10 @@
         "detection-rel-resources/db.ts:11",
         "detection-rel-resources/db.ts:8"
       ]
+    },
+    "prisma-operator-injection": {
+      "expect": ["detection-sec-injection/operators.ts:11"],
+      "clean": ["detection-sec-injection/operators.ts:16"]
     },
     "prisma-query-in-loop": {
       "expect": ["detection-backend-prisma/invoices.ts:12", "detection-backend-prisma/invoices.ts:21"],

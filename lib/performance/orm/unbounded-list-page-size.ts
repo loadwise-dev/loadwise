@@ -84,7 +84,20 @@ const LIMIT_OPTION_SITES: readonly LimitOptionSite[] = [
 ];
 const LIMIT_CHAIN_SITES = [
   { method: 'take', packages: ['typeorm'] },
-  { method: 'limit', packages: ['typeorm', 'mongoose', 'knex', 'drizzle-orm'] },
+  {
+    method: 'limit',
+    packages: [
+      'typeorm',
+      'mongoose',
+      'knex',
+      'drizzle-orm',
+      'kysely',
+      'objection',
+      'mongodb',
+      '@mikro-orm/knex',
+      '@mikro-orm/sql',
+    ],
+  },
 ];
 
 function optionValue(options: Expression | undefined, name: string): Expression | 'unknown' | undefined {

@@ -1,18 +1,30 @@
-// express-missing-compression: Express server app without compression middleware registered in the
-// project. heavy-media-in-request-handler: CPU-heavy image (sharp) or PDF rendering inside an HTTP
+// express-missing-compression: Express, NestJS, Fastify, Koa or Hono (on Node) server app without
+// compression middleware registered in the project. heavy-media-in-request-handler: CPU-heavy image (sharp) or PDF rendering inside an HTTP
 // request handler.
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import { testRelativePath } from './node-fs-context.js';
 import { ts } from '../engine/compiler.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { enclosingRequestHandler } from './request-handlers.js';
-import type { CallExpression, Expression, Identifier, PropertyAccessExpression, SourceFile } from 'typescript';
+import { importsModule, startedServerFramework } from './server-app-start.js';
+import type { ServerFramework } from './server-app-start.js';
+import type { CallExpression, Expression, Identifier, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../shared/types.js';
 
 const COMPRESSION_RULE = 'express-missing-compression';
 const HEAVY_MEDIA_RULE = 'heavy-media-in-request-handler';
-const COMPRESSION_PATTERN = /['"](?:compression|shrink-ray-current|@fastify\/compress)['"]/;
-const EXPRESS_PACKAGES = ['express', '@types/express', '@types/express-serve-static-core'];
+const COMPRESSION_PATTERN = /['"](?:compression|shrink-ray-current|@fastify\/compress|koa-compress|hono\/compress)['"]/;
+const PAYLOAD_SAVING = 'to reduce JSON and HTML payload sizes';
+const EXPRESS_COMPRESSION = `This Express server has no response compression middleware (\`compression\`). Enable \`app.use(compression())\` (or handle gzip/brotli at your reverse proxy) ${PAYLOAD_SAVING}.`;
+const FASTIFY_COMPRESSION = `This Fastify server has no response compression plugin. Register \`@fastify/compress\` (or handle gzip/brotli at your reverse proxy) ${PAYLOAD_SAVING}.`;
+const COMPRESSION_MESSAGES: Record<ServerFramework, string> = {
+  express: EXPRESS_COMPRESSION,
+  nest: `This NestJS server has no response compression middleware (\`compression\`). Enable \`app.use(compression())\` (or handle gzip/brotli at your reverse proxy) ${PAYLOAD_SAVING}.`,
+  'nest-fastify': FASTIFY_COMPRESSION,
+  fastify: FASTIFY_COMPRESSION,
+  koa: `This Koa server has no response compression middleware. Enable \`app.use(compress())\` from \`koa-compress\` (or handle gzip/brotli at your reverse proxy) ${PAYLOAD_SAVING}.`,
+  hono: `This Hono server has no response compression middleware. Enable \`app.use(compress())\` from \`hono/compress\` (or handle gzip/brotli at your reverse proxy) ${PAYLOAD_SAVING}.`,
+};
 const SHARP_PACKAGES = ['sharp'];
 // Only calls that do the rendering: pdf-lib's PDFDocument.create() builds an empty document
 // cheaply.
@@ -44,49 +56,9 @@ function programUsesCompression(program: ProgramAdapter): boolean {
   return compressionByProgram.get(program) === true;
 }
 
-const moduleImportPatterns = new Map<string, RegExp>();
-const moduleImportCache = new WeakMap<SourceFile, Map<string, boolean>>();
-
-function importsModule(sourceFile: SourceFile, moduleName: string): boolean {
-  let byModule = moduleImportCache.get(sourceFile);
-  if (byModule) {
-    const cached = byModule.get(moduleName);
-    if (cached !== undefined) return cached;
-  } else {
-    byModule = new Map();
-    moduleImportCache.set(sourceFile, byModule);
-  }
-  let pattern = moduleImportPatterns.get(moduleName);
-  if (!pattern) {
-    const escaped = moduleName.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    pattern = new RegExp(`['"]${escaped}(?:/[^'"]*)?['"]`);
-    moduleImportPatterns.set(moduleName, pattern);
-  }
-  const imported = pattern.test(sourceFile.text);
-  byModule.set(moduleName, imported);
-  return imported;
-}
-
-// `const app = express()` when express has no types: the receiver itself must be the app, so
-// `io.listen()` or a second server in the same file is not mistaken for it.
-function initializedByExpressCall(receiver: Expression, checker: CheckerAdapter) {
-  if (!ts.isIdentifier(receiver)) return false;
-  const declaration = checker.getSymbolAtLocation(receiver)?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return false;
-  const value = ts.skipOuterExpressions(declaration.initializer);
-  return ts.isCallExpression(value) && ts.isIdentifier(value.expression) && value.expression.text === 'express';
-}
-
-function isExpressAppListen(call: CallExpression, context: PerformanceRuleContext): boolean {
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'listen') return false;
-  const sourceFile = call.getSourceFile();
-  if (!importsModule(sourceFile, 'express') || testPathKindInProject(sourceFile.fileName, testRelativePath))
-    return false;
-  return (
-    declaredInPackage(callee, context.checker, EXPRESS_PACKAGES) ||
-    initializedByExpressCall(ts.skipOuterExpressions(callee.expression), context.checker)
-  );
+function isServerStart(call: CallExpression, context: PerformanceRuleContext): ServerFramework | undefined {
+  if (testPathKindInProject(call.getSourceFile().fileName, testRelativePath)) return;
+  return startedServerFramework(call, context.checker);
 }
 
 // `import sharp from 'sharp'` or `const sharp = require('sharp')` when sharp has no types; a
@@ -142,14 +114,10 @@ function heavyMediaKind(call: CallExpression, context: PerformanceRuleContext): 
 }
 
 function check(call: CallExpression, context: PerformanceRuleContext): void {
-  if (isExpressAppListen(call, context)) {
-    if (programUsesCompression(context.program)) return;
-    context.report(
-      call,
-      COMPRESSION_RULE,
-      'This Express server has no response compression middleware (`compression`). Enable `app.use(compression())` (or handle gzip/brotli at your reverse proxy) to reduce JSON and HTML payload sizes.',
-      COMPRESSION_REASON,
-    );
+  const framework = isServerStart(call, context);
+  if (framework) {
+    if (!programUsesCompression(context.program))
+      context.report(call, COMPRESSION_RULE, COMPRESSION_MESSAGES[framework], COMPRESSION_REASON);
     return;
   }
   if (!enclosingRequestHandler(call)) return;

@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@prisma/client": "^6.0.0",
     "cross-spawn": "^7.0.6",
     "escape-string-regexp": "^5.0.0",
     "execa": "^9.5.0",

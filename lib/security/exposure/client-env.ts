@@ -5,6 +5,7 @@
 import { ts } from '../../performance/engine/compiler.js';
 import { isUnshadowedGlobal, staticMemberName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { projectDeclares } from './package-manifest.js';
+import { ngxEnvEmbeds } from './ngx-env-prefix.js';
 import type { ElementAccessExpression, Expression, ImportSpecifier, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 
@@ -27,11 +28,17 @@ const astroPrefix = 'PUBLIC_';
 const importMetaEnvPrefixes = [vitePrefix, astroPrefix];
 const svelteKitPublicModules = new Set(['$env/static/public', '$env/dynamic/public']);
 const svelteKitPublicPrefix = 'PUBLIC_';
-const allPublicPrefixes = [...processEnvPrefixes, ...importMetaEnvPrefixes, svelteKitPublicPrefix];
+// @ngx-env/builder inlines its default `NG_APP_` prefix on both `process.env` and `import.meta.env`.
+const ngxEnvPrefix = 'NG_APP_';
+const allPublicPrefixes = [...processEnvPrefixes, ...importMetaEnvPrefixes, svelteKitPublicPrefix, ngxEnvPrefix];
 // The secret word must end the name: `..._DISABLE_PASSWORD_LOGIN` is a flag, `..._PASSWORD` a value.
 // Publishable, anon, public, site keys, DSNs and client ids end in other words and stay clean.
 const secretNameEnding =
   /(?:^|_)(?:SECRET(?:_KEY|_TOKEN|_ACCESS_KEY|_ACCESS_TOKEN)?|PASSWORD|PASSWD|PRIVATE_KEY|SERVICE_ROLE(?:_KEY)?|SERVICE_ACCOUNT_KEY|DATABASE_URL)$/;
+
+function isSecretEnvName(name: string) {
+  return secretNameEnding.test(name);
+}
 
 function exposedPrefix(name: string, prefixes: readonly string[]) {
   return prefixes.find((prefix) => name.startsWith(prefix) && secretNameEnding.test(name.slice(prefix.length)));
@@ -100,6 +107,13 @@ function checkEnvRead(node: PropertyAccessExpression | ElementAccessExpression, 
   const name = staticMemberName(node);
   if (name === undefined || !exposedPrefix(name, allPublicPrefixes)) return;
   const receiver = unwrapExpression(node.expression);
+  if (name.startsWith(ngxEnvPrefix)) {
+    const isEnv = isProcessEnv(receiver, context.checker) || isImportMetaEnv(receiver);
+    const fileName = context.sourceFile.fileName;
+    if (isEnv && projectDeclares(fileName, '@ngx-env/builder') && ngxEnvEmbeds(fileName, name))
+      report(node, name, ngxEnvPrefix, context);
+    return;
+  }
   const prefixes = prefixesFor(receiver, context);
   const prefix = prefixes && exposedPrefix(name, prefixes);
   if (!prefix) return;
@@ -132,4 +146,4 @@ function checkImportSpecifier(specifier: ImportSpecifier, context: SecurityRuleC
   if (prefix) report(specifier, name, prefix, context);
 }
 
-export { checkEnvRead, checkImportSpecifier };
+export { checkEnvRead, checkImportSpecifier, isImportMetaEnv, isProcessEnv, isSecretEnvName };
