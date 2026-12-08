@@ -338,10 +338,10 @@ function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker,
   const refKinds = refNames(sourceFile, checker);
   const refs = new Set(refKinds.keys());
   if (!refs.size || configDisablesServerRendering(page.root)) return;
-  const route = leafPageRoute(page, sourceFile, checker);
-  if (route !== undefined && routeDisablesServerRendering(page.root, route)) return;
   const markup = componentMarkup(page.component);
   if (!markup) return;
+  const route = leafPageRoute(page, sourceFile, checker);
+  if (route !== undefined && routeDisablesServerRendering(page.root, route)) return;
   const refWrite = (node: Node) => {
     const write = componentWrite(node);
     if (!write) return;
