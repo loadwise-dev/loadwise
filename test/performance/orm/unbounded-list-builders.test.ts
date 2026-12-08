@@ -121,6 +121,40 @@ export async function mongoCheckedIds(req: Request, res: typeof response) { if (
   ]);
 });
 
+test('intersecting builder ID lists require all request lists to be uncapped', () => {
+  const body = `
+export async function knexTwo(req: Request, res: typeof response) { res.json(await db('users').whereIn('id', req.query.ids).whereIn('id', req.query.otherIds)); }
+export async function kyselyTwo(req: Request, res: typeof response) { res.json(await kysely.selectFrom('users').selectAll().where('id', 'in', req.query.ids).where('id', 'in', req.query.otherIds).execute()); }
+export async function objectionTwo(req: Request, res: typeof response) { res.json(await Person.query().whereIn('id', req.query.ids).whereIn('id', req.query.otherIds)); }
+export async function oneGuarded(req: Request, res: typeof response) { if (req.query.ids.length > 100) return; res.json(await db('users').whereIn('id', req.query.ids).whereIn('id', req.query.otherIds)); }
+export async function oneLiteral(req: Request, res: typeof response) { res.json(await db('users').whereIn('id', req.query.ids).whereIn('id', ['a'])); }
+export async function ambiguousOr(req: Request, res: typeof response) { res.json(await db('users').whereIn('id', req.query.ids).orWhere('name', 'admin').whereIn('id', req.query.otherIds)); }
+`;
+  assert.deepEqual(reportedHandlers(body), ['knexTwo', 'kyselyTwo', 'objectionTwo']);
+});
+
+test('MongoDB reads request ID lists through shorthand and spreads and treats a possible zero as unlimited', () => {
+  const body = `
+const unlimited = 0;
+export async function shorthandIds(req: Request, res: typeof response) { const $in = req.query.ids; res.json(await users.find({ _id: { $in } }).toArray()); }
+export async function spreadIds(req: Request, res: typeof response) { res.json(await users.find({ _id: { $in: ['a', ...req.query.ids] } }).toArray()); }
+export async function boundedSpread(req: Request, res: typeof response) { if (req.query.ids.length > 100) return; res.json(await users.find({ _id: { $in: ['a', ...req.query.ids] } }).toArray()); }
+export async function zeroAlias(req: Request, res: typeof response) { res.json(await users.find({}).limit(unlimited).toArray()); }
+export async function zeroOptionAlias(req: Request, res: typeof response) { const limit = unlimited; res.json(await users.find({}, { limit }).toArray()); }
+export async function zeroBranch(req: Request, res: typeof response) { res.json(await users.find({}).limit(req.query.all ? 0 : 20).toArray()); }
+export async function overridesCap(req: Request, res: typeof response) { res.json(await users.find({}).limit(20).limit(unlimited).toArray()); }
+export async function overridesZero(req: Request, res: typeof response) { res.json(await users.find({}).limit(unlimited).limit(20).toArray()); }
+`;
+  assert.deepEqual(reportedHandlers(body), [
+    'shorthandIds',
+    'spreadIds',
+    'zeroAlias',
+    'zeroOptionAlias',
+    'zeroBranch',
+    'overridesCap',
+  ]);
+});
+
 test('reads SQL code without comments and quoted text, and WITH ... SELECT lists', () => {
   const body = `
 export async function sqlCommentLimit(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM users -- limit 10')); }

@@ -2,12 +2,12 @@
 // Kysely, the MongoDB driver, mysql2 and better-sqlite3. Without a schema a filter on a unique
 // column cannot be told apart from a list filter, so these findings are contextual.
 import { ts } from '../engine/compiler.js';
-import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage, initializerOf, propertyName } from '../schema/ts-helpers.js';
 import { identifiersNamed, reachesResponse } from '../request/request-handlers.js';
 import { mainStatement, sqlCode } from './sql-statement-text.js';
 import type { CallExpression, Expression, Identifier, Node, PropertyAccessExpression } from 'typescript';
-import type { PerformanceRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { RequestHandlerFunction } from '../types/request-handler.js';
 
 /** A list query with no row limit, shaped like the list queries of unbounded-list-queries.ts. */
@@ -18,6 +18,7 @@ interface BuilderListQuery {
   reason: string;
   /** The id list a MongoDB `_id: { $in }` filter matches, which caps the rows at its length. */
   idList?: Expression;
+  intersectingIdLists?: readonly Expression[];
   /** Set when the rows reach the response through a binding rather than through `top` itself. */
   reaches?: (handler: RequestHandlerFunction) => boolean;
 }
@@ -225,9 +226,11 @@ function builderQuery(
   steps: readonly ChainStep[],
 ): BuilderListQuery | undefined {
   const idLists = steps.map(builderIdList).filter((value) => value !== undefined);
-  // Intersecting multiple ID lists can bound the result through either list.
-  if (idLists.length > 1) return;
-  return { ...listQuery(label, top, reportNode), idList: idLists[0] };
+  const query = listQuery(label, top, reportNode);
+  if (idLists.length <= 1) return { ...query, idList: idLists[0] };
+  // A disjunction does not have the same bound as intersecting lists.
+  if (steps.some((step) => step.name === 'orWhere')) return;
+  return { ...query, intersectingIdLists: idLists };
 }
 
 // `await knex('users')`: a bare table read with no step at all selects every row.
@@ -288,37 +291,43 @@ function filtersById(filter: Expression | undefined): boolean {
   return !keys.some((key) => key?.startsWith('$'));
 }
 
-// `{ _id: { $in: ids } }`: the list the documents are matched against, unless it is a literal array.
+// A known fixed-size array bounds the rows, even when its individual IDs come from a request.
 function mongoIdList(filter: Expression | undefined): Expression | undefined {
   const literal = unwrap(filter);
-  if (!literal || !ts.isObjectLiteralExpression(literal)) return;
-  const id = literal.properties.find((property) => propertyName(property) === '_id');
+  if (!literal || !ts.isObjectLiteralExpression(literal) || literal.properties.some(ts.isSpreadAssignment)) return;
+  const id = literal.properties.findLast((property) => propertyName(property) === '_id');
   const value = id && ts.isPropertyAssignment(id) ? unwrap(id.initializer) : undefined;
-  if (!value || !ts.isObjectLiteralExpression(value)) return;
+  if (!value || !ts.isObjectLiteralExpression(value) || value.properties.some(ts.isSpreadAssignment)) return;
   if (value.properties.some((property) => propertyName(property) === '$eq')) return;
-  const operator = value.properties.find((property) => propertyName(property) === '$in');
-  if (!operator || !ts.isPropertyAssignment(operator)) return;
-  return ts.isArrayLiteralExpression(unwrap(operator.initializer)) ? undefined : operator.initializer;
+  const operator = value.properties.findLast((property) => propertyName(property) === '$in');
+  if (!operator) return;
+  if (ts.isShorthandPropertyAssignment(operator)) return operator.name;
+  if (!ts.isPropertyAssignment(operator)) return;
+  const array = unwrap(operator.initializer);
+  if (!ts.isArrayLiteralExpression(array) || array.elements.some(ts.isSpreadElement)) return operator.initializer;
 }
 
-// MongoDB reads a limit of 0 as no limit at all.
-function isZero(expression: Expression | undefined): boolean {
+// MongoDB reads a limit of 0 as no limit at all, including const aliases and typed alternatives.
+function includesZero(type: TypeAdapter): boolean {
+  if (type.isUnion()) return type.types?.some(includesZero) ?? false;
+  return type.isNumberLiteral() && type.value === 0;
+}
+
+function isZero(expression: Expression | undefined, checker: CheckerAdapter): boolean {
   const value = unwrap(expression);
-  return !!value && ts.isNumericLiteral(value) && Number(value.text) === 0;
+  if (!value) return false;
+  const initializer = ts.isIdentifier(value) ? constInitializer(value, checker) : undefined;
+  return includesZero(checker.getTypeAtLocation(initializer ?? value));
 }
 
-function lacksMongoLimit(options: Expression | undefined): boolean {
+function lacksMongoLimit(options: Expression | undefined, checker: CheckerAdapter): boolean {
   const literal = unwrap(options);
   if (!literal) return true;
   if (!ts.isObjectLiteralExpression(literal) || literal.properties.some(ts.isSpreadAssignment)) return false;
-  return !literal.properties.some(
-    (property) =>
-      propertyName(property) === 'limit' && !(ts.isPropertyAssignment(property) && isZero(property.initializer)),
-  );
-}
-
-function isMongoListStep(step: ChainStep): boolean {
-  return MONGODB_CURSOR_STEPS.has(step.name) || (step.name === 'limit' && isZero(step.call.arguments[0]));
+  const limit = literal.properties.findLast((property) => propertyName(property) === 'limit');
+  if (!limit) return true;
+  if (ts.isShorthandPropertyAssignment(limit)) return isZero(limit.name, checker);
+  return ts.isPropertyAssignment(limit) && isZero(limit.initializer, checker);
 }
 
 // `collection.find(filter).sort(...).toArray()`.
@@ -326,11 +335,15 @@ const mongodbList: BuilderListRecogniser = (call, access, context) => {
   if (access.name.text !== 'toArray' || !declaredInPackage(access, context.checker, MONGODB_PACKAGES)) return;
   const { steps } = builderChain(call);
   const find = steps.at(-1);
-  if (!find || find.name !== 'find' || !steps.slice(1, -1).every(isMongoListStep)) return;
+  if (!find || find.name !== 'find') return;
+  const modifiers = steps.slice(1, -1);
+  if (!modifiers.every((step) => step.name === 'limit' || MONGODB_CURSOR_STEPS.has(step.name))) return;
   if (!declaredInPackage(find.access, context.checker, MONGODB_PACKAGES)) return;
   const [filter, options] = find.call.arguments;
   const idList = mongoIdList(filter);
-  if ((filter && !idList && filtersById(filter)) || !lacksMongoLimit(options)) return;
+  const limit = modifiers.find((step) => step.name === 'limit');
+  if (limit ? !isZero(limit.call.arguments[0], context.checker) : !lacksMongoLimit(options, context.checker)) return;
+  if (filter && !idList && filtersById(filter)) return;
   return { ...listQuery('find().toArray()', call, access.name), idList };
 };
 

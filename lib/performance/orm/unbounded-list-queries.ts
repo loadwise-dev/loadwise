@@ -1,7 +1,7 @@
 // A list query with no row limit whose rows are returned from a request handler: the response grows
 // with the table.
 import { ts } from '../engine/compiler.js';
-import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { prismaModelName } from './prisma.js';
 import { MONGOOSE_CHAIN_STEPS, isIdListOperator } from './unbounded-list-chain.js';
 import { supabaseRead } from '../datastores/supabase.js';
@@ -54,6 +54,7 @@ interface ListQuery {
   top: CallExpression;
   reportNode: Node;
   idList?: Expression;
+  intersectingIdLists?: readonly Expression[];
   reason?: string;
   reaches?: (handler: RequestHandlerFunction) => boolean;
 }
@@ -479,7 +480,6 @@ function reportServiceQuery({ node, list, call, handler, context }: ServiceQuery
 }
 
 interface ServiceIdListCheck {
-  list: ListQuery;
   call: CallExpression;
   method: FunctionWithBody;
   handler: RequestHandlerFunction;
@@ -489,24 +489,31 @@ interface ServiceIdListCheck {
 // An id list a service method reads from its parameters is as long as the argument the handler
 // passes, so the cap is looked for on the request input and in the method. The finding sits on the
 // handler's call, where the input arrives.
-function checkServiceIdList({ list, call, method, handler, context }: ServiceIdListCheck): void {
-  const { idList } = list;
-  if (!idList) return;
+function idListsOf(list: ListQuery): readonly Expression[] {
+  return list.intersectingIdLists ?? (list.idList ? [list.idList] : []);
+}
+
+// A literal's non-spread elements add a fixed number of IDs.
+function listInputs(expression: Expression, checker: CheckerAdapter): readonly Expression[] {
+  const value = unwrap(expression);
+  const array = ts.isIdentifier(value) ? unwrap(constInitializer(value, checker) ?? value) : value;
+  return ts.isArrayLiteralExpression(array)
+    ? array.elements.filter(ts.isSpreadElement).map((element) => element.expression)
+    : [expression];
+}
+
+function serviceListIsUncapped({ call, method, handler, context }: ServiceIdListCheck, idList: Expression): boolean {
   const parameterInput = (parameter: ParameterDeclaration): ParameterPosition => ({
     parameterIndex: method.parameters.indexOf(parameter),
   });
   const listName = leafName(idList);
-  for (const source of traceInputs(idList, method, parameterInput)) {
+  const sources = listInputs(idList, context.checker).flatMap((value) => traceInputs(value, method, parameterInput));
+  for (const source of sources) {
     const argument = call.arguments[source.parameterIndex];
     if (!argument || hasLengthCheck(definedNames([source.name, listName]), method)) continue;
-    const argumentName = leafName(argument);
-    const uncapped = traceInputs(argument, handler, requestInputOf(handler)).some(
-      (input) =>
-        boundOf(input, handler, context) === 'unbounded' &&
-        !hasLengthCheck(definedNames([input.name, argumentName]), handler),
-    );
-    if (uncapped) return context.report(call, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
+    if (requestListIsUncapped(argument, handler, context)) return true;
   }
+  return false;
 }
 
 function checkOneHop(call: CallExpression, handler: RequestHandlerFunction, context: PerformanceRuleContext): void {
@@ -516,8 +523,10 @@ function checkOneHop(call: CallExpression, handler: RequestHandlerFunction, cont
     if (ts.isCallExpression(node) && !reportedServiceQueries.has(node)) {
       const list = recognised(node, context);
       if (list && reachesResponse(list.top, method)) {
-        if (list.idList) checkServiceIdList({ list, call, method, handler, context });
-        else reportServiceQuery({ node, list, call, handler, context });
+        const idLists = idListsOf(list);
+        if (!idLists.length) reportServiceQuery({ node, list, call, handler, context });
+        else if (idLists.every((idList) => serviceListIsUncapped({ call, method, handler, context }, idList)))
+          context.report(call, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
       }
     }
     // Callbacks inside the method do not return to the handler.
@@ -540,20 +549,20 @@ function hasLengthCheck(names: readonly string[], handler: FunctionWithBody): bo
   });
 }
 
-function checkIdList(
-  list: ListQuery,
+function requestListIsUncapped(
   idList: Expression,
   handler: RequestHandlerFunction,
   context: PerformanceRuleContext,
-): void {
+): boolean {
   const listName = leafName(idList);
-  const sources = traceInputs(idList, handler, requestInputOf(handler));
-  const uncapped = sources.some(
-    (source) =>
-      boundOf(source, handler, context) === 'unbounded' &&
-      !hasLengthCheck(definedNames([source.name, listName]), handler),
+  const requestInput = requestInputOf(handler);
+  return listInputs(idList, context.checker).some((value) =>
+    traceInputs(value, handler, requestInput).some(
+      (source) =>
+        boundOf(source, handler, context) === 'unbounded' &&
+        !hasLengthCheck(definedNames([source.name, listName]), handler),
+    ),
   );
-  if (uncapped) context.report(list.reportNode, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
 }
 
 function check(call: CallExpression, context: PerformanceRuleContext): void {
@@ -586,7 +595,12 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const list = recognised(call, context);
   if (!list) return checkOneHop(call, handler, context);
   if (!(list.reaches ? list.reaches(handler) : reachesResponse(list.top, handler))) return;
-  if (list.idList) return checkIdList(list, list.idList, handler, context);
+  const idLists = idListsOf(list);
+  if (idLists.length) {
+    if (idLists.every((idList) => requestListIsUncapped(idList, handler, context)))
+      context.report(list.reportNode, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
+    return;
+  }
   context.report(
     list.reportNode,
     RULE_ID,
