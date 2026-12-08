@@ -1,24 +1,29 @@
-import { constInitializer, importedMember, resolveImportedBinding } from '../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  effectiveProperty,
+  importedMember,
+  resolveImportedBinding,
+} from '../../shared/analysis/ast-semantics.js';
 import { ts } from '../engine/compiler.js';
-import { propertyKey } from './transaction-flow.js';
 import type { Expression, Node, SourceFile } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../shared/types.js';
 
 const MONGOOSE_SETTING = 'transactionAsyncLocalStorage';
-// Cheap text filters before a file's syntax is walked.
-const SETTING_TEXT: Readonly<Record<string, string>> = { Sequelize: 'useCLS', Mongoose: MONGOOSE_SETTING };
 
 const routedPrograms = new WeakMap<ProgramAdapter, Map<string, boolean>>();
 
-function isFalse(node: Expression | undefined, checker: CheckerAdapter): boolean {
+type MongooseSetting = 'enabled' | 'disabled' | 'unknown';
+
+function booleanSetting(node: Expression | undefined, checker: CheckerAdapter): MongooseSetting {
   let value = node && ts.skipOuterExpressions(node);
   const seen = new Set<Expression>();
   while (value && ts.isIdentifier(value)) {
-    if (seen.has(value)) return false;
+    if (seen.has(value)) return 'unknown';
     seen.add(value);
     value = constInitializer(value, checker);
   }
-  return value?.kind === ts.SyntaxKind.FalseKeyword;
+  if (value?.kind === ts.SyntaxKind.TrueKeyword) return 'enabled';
+  return value?.kind === ts.SyntaxKind.FalseKeyword ? 'disabled' : 'unknown';
 }
 
 // `Sequelize.useCLS(namespace)`.
@@ -34,58 +39,75 @@ function enablesSequelizeCls(node: Node, checker: CheckerAdapter): boolean {
   );
 }
 
-function enablesMongooseOption(node: Node, checker: CheckerAdapter): boolean {
-  if (ts.isShorthandPropertyAssignment(node)) {
-    return node.name.text === MONGOOSE_SETTING && !isFalse(node.name, checker);
-  }
-  return (
-    ts.isPropertyAssignment(node) && propertyKey(node.name) === MONGOOSE_SETTING && !isFalse(node.initializer, checker)
-  );
-}
-
-// Mongoose's singleton setter accepts a setting name or an object of settings.
-function enablesMongooseStorage(node: Node, checker: CheckerAdapter): boolean {
-  if (!ts.isCallExpression(node) || !node.arguments.length) return false;
+// The singleton setter accepts a setting name or an object of settings.
+function mongooseSetting(node: Node, checker: CheckerAdapter): MongooseSetting | undefined {
+  if (!ts.isCallExpression(node)) return;
   const [setting, value] = node.arguments;
+  if (!setting) return;
   const key = ts.skipOuterExpressions(setting);
-  const enablesSetting = ts.isObjectLiteralExpression(key)
-    ? key.properties.some((option) => enablesMongooseOption(option, checker))
-    : ts.isStringLiteralLike(key) && key.text === MONGOOSE_SETTING && !!value && !isFalse(value, checker);
-  if (!enablesSetting) return false;
+  let state: MongooseSetting;
+  if (ts.isObjectLiteralExpression(key)) {
+    const option = effectiveProperty(key, MONGOOSE_SETTING, { guardSpreadGetters: true });
+    if (!option) return;
+    state =
+      option !== 'unknown' && ts.isShorthandPropertyAssignment(option)
+        ? booleanSetting(option.name, checker)
+        : booleanSetting(
+            option !== 'unknown' && ts.isPropertyAssignment(option) ? option.initializer : undefined,
+            checker,
+          );
+  } else {
+    if (!ts.isStringLiteralLike(key) || key.text !== MONGOOSE_SETTING || !value) return;
+    state = booleanSetting(value, checker);
+  }
   const setter = importedMember(node.expression, checker);
-  return setter?.module === 'mongoose' && setter.exported === 'set';
+  if (setter?.module === 'mongoose' && setter.exported === 'set') return state;
 }
 
-const ENABLERS: Readonly<Record<string, (node: Node, checker: CheckerAdapter) => boolean>> = {
-  Sequelize: enablesSequelizeCls,
-  Mongoose: enablesMongooseStorage,
-};
+function fileMongooseSetting(file: SourceFile, checker: CheckerAdapter): MongooseSetting | undefined {
+  if (file.isDeclarationFile || !file.text.includes(MONGOOSE_SETTING)) return;
+  let effective: MongooseSetting | undefined;
+  let mayDisable = false;
+  (function visit(node: Node): void {
+    const state = mongooseSetting(node, checker);
+    if (state !== undefined) {
+      const parent = node.parent;
+      if (ts.isExpressionStatement(parent) && parent.parent === file) effective = state;
+      else if (state !== 'enabled') mayDisable = true;
+    }
+    ts.forEachChild(node, visit);
+  })(file);
+  return mayDisable ? 'unknown' : effective;
+}
 
-function enablesRouting(file: SourceFile, library: string, checker: CheckerAdapter): boolean {
-  const enables = ENABLERS[library];
-  if (file.isDeclarationFile || !file.text.includes(SETTING_TEXT[library])) return false;
+function enablesSequelizeRouting(file: SourceFile, checker: CheckerAdapter): boolean {
+  if (file.isDeclarationFile || !file.text.includes('useCLS')) return false;
   return !!(function visit(node: Node): true | undefined {
-    return enables(node, checker) || ts.forEachChild(node, visit);
+    return enablesSequelizeCls(node, checker) || ts.forEachChild(node, visit);
   })(file);
 }
 
-/**
- * Whether the project turns on a setting that binds a library's queries to the running transaction
- * without passing it: Sequelize CLS (`useCLS`) or Mongoose `transactionAsyncLocalStorage`. Comments,
- * strings, and settings that resolve to a literal `false` do not count.
- */
+/** Whether the project's observable settings establish automatic transaction binding. */
 function isContextRouted(library: string, context: PerformanceRuleContext, sourceFile: SourceFile): boolean {
-  if (!ENABLERS[library]) return false;
+  if (library !== 'Mongoose' && library !== 'Sequelize') return false;
   let cache = routedPrograms.get(context.program);
   if (!cache) routedPrograms.set(context.program, (cache = new Map()));
-  let routed = cache.get(library);
-  if (routed === undefined) {
-    // The native engine lists project sources through getToolingSourceFiles only.
-    const files = context.program.getToolingSourceFiles?.() ?? context.program.getSourceFiles?.() ?? [];
-    routed = files.some((file) => enablesRouting(file, library, context.checker));
-    cache.set(library, routed);
+  const cached = cache.get(library);
+  if (cached !== undefined) return cached;
+
+  // The native engine lists project sources through getToolingSourceFiles only.
+  const programFiles = context.program.getToolingSourceFiles?.() ?? context.program.getSourceFiles?.() ?? [];
+  const files = programFiles.includes(sourceFile) ? programFiles : [...programFiles, sourceFile];
+  let routed: boolean;
+  if (library === 'Mongoose') {
+    const settings = files.map((file) => fileMongooseSetting(file, context.checker));
+    // Module startup order is unknown when separate files set different values.
+    routed = settings.includes('enabled') && !settings.some((state) => state === 'disabled' || state === 'unknown');
+  } else {
+    routed = files.some((file) => enablesSequelizeRouting(file, context.checker));
   }
-  return routed || enablesRouting(sourceFile, library, context.checker);
+  cache.set(library, routed);
+  return routed;
 }
 
 export { isContextRouted };

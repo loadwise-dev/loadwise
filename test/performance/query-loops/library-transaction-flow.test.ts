@@ -420,3 +420,57 @@ test('follows external work spread into an awaited promise aggregate', () => {
       });
     }`);
 });
+
+test('distinguishes shadowed payloads from the transaction bindings', () => {
+  assertEscapes(`import { knex as connect } from 'knex';
+    const knex = connect({});
+    export async function run(row: object) {
+      await knex.transaction(async (trx) => {
+        async function saveAudit(trx: object) {
+          await knex('audit').insert({ trx }); // report
+        }
+        await saveAudit(row);
+        await trx.transaction(async (savepoint) => {
+          const trx = row;
+          await knex('audit').insert(trx); // report
+          await savepoint('orders').insert(trx);
+        });
+      });
+    }`);
+});
+
+test('keeps external work in a nested handler inside the outer rollback range', () => {
+  assertExternalCalls(`import got from 'got';
+    import { Pool } from 'mysql2/promise';
+    declare const pool: Pool;
+    export async function run() {
+      const conn = await pool.getConnection();
+      await conn.beginTransaction();
+      try {
+        await conn.commit();
+      } catch {
+        try {
+          await conn.query('select 1');
+        } catch {
+          await got.post('https://before-rollback.test'); // report
+        }
+        await conn.rollback();
+        await got.post('https://after-rollback.test');
+      }
+    }`);
+});
+
+test('reports a local helper awaited inside the transaction even when its function is returned', () => {
+  assertExternalCalls(`import got from 'got';
+    import postgres from 'postgres';
+    const sql = postgres();
+    export async function run() {
+      await sql.begin(async () => {
+        const helper = async () => {
+          await got.post('https://awaited-helper.test');
+        };
+        await helper(); // report
+        return helper;
+      });
+    }`);
+});

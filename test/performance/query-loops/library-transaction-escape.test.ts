@@ -339,3 +339,30 @@ test('ignores a write through a local that rebinds the outer handle name to the 
       });
     }`);
 });
+
+test('requires a proven effective Mongoose routing setting', () => {
+  const run = (setting: string) => `import { connection, model, set } from 'mongoose';
+    declare const enabled: boolean;
+    ${setting}
+    const Order = model('Order');
+    export async function run(row: object) {
+      await connection.transaction(async () => {
+        await Order.create(row); // report
+      });
+    }`;
+  assertReports(run("set('transactionAsyncLocalStorage', true); set('transactionAsyncLocalStorage', false);"));
+  assertReports(run("if (enabled) set('transactionAsyncLocalStorage', true);"));
+  assertReports(run("set('transactionAsyncLocalStorage', enabled);"));
+  assertReports(run("set('transactionAsyncLocalStorage', true);"), {
+    'override.ts': "import { set } from 'mongoose'; set('transactionAsyncLocalStorage', false);",
+  });
+  assertReports(
+    run("set('transactionAsyncLocalStorage', false); set('transactionAsyncLocalStorage', true);").replace(
+      ' // report',
+      '',
+    ),
+  );
+  assertReports(
+    run("set('transactionAsyncLocalStorage', true); if (enabled) set('transactionAsyncLocalStorage', false);"),
+  );
+});

@@ -1,12 +1,13 @@
+import { symbolOf } from '../../shared/analysis/ast-semantics.js';
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import { ts } from '../engine/compiler.js';
 import { testRelativePath } from '../request/node-fs-context.js';
 import { awaitedTransaction, enclosingTransaction, isSharedReceiver, mentions } from './transaction-io.js';
-import { handleTexts, libraryOf, methodName, transactionOpener } from './library-transactions.js';
+import { handleTexts, libraryOf, methodName } from './library-transactions.js';
 import { isContextRouted } from './transaction-context-routing.js';
 import { isWriteSql, propertyKey } from './transaction-flow.js';
 import type { CallExpression, Expression, Node, TaggedTemplateExpression } from 'typescript';
-import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
 import type { TransactionLibrary } from './library-transactions.js';
 
 type EnclosingTransaction = NonNullable<ReturnType<typeof enclosingTransaction>>;
@@ -218,15 +219,22 @@ function isClassReference(expression: Expression, checker: CheckerAdapter): bool
   return !!declaration && ts.isClassDeclaration(declaration);
 }
 
-// The names the transaction is reachable under inside the scope: every callback parameter, the
-// session a `withTransaction` runs on, or the client of an unmanaged transaction.
-function boundNames(opener: CallExpression, client: string | undefined, checker: CheckerAdapter): string[] {
-  const names = client ? [client] : [];
-  const callback = transactionOpener(opener, checker)?.callback;
-  for (const parameter of callback?.parameters ?? [])
-    if (ts.isIdentifier(parameter.name)) names.push(parameter.name.text);
-  if (methodName(opener) === 'withTransaction') names.push(...handleTexts(opener).slice(1));
-  return names;
+// A transaction is bound to its callback parameters, its unmanaged client, or its session.
+function transactionBindings(chain: readonly EnclosingTransaction[], checker: CheckerAdapter): Set<SymbolAdapter> {
+  const bindings = new Set<SymbolAdapter>();
+  for (const { opener, callback, clientBinding } of chain) {
+    if (clientBinding) bindings.add(clientBinding);
+    for (const parameter of callback?.parameters ?? []) {
+      const binding = ts.isIdentifier(parameter.name) && symbolOf(parameter.name, checker);
+      if (binding) bindings.add(binding);
+    }
+    const callee = ts.skipOuterExpressions(opener.expression);
+    if (methodName(opener) !== 'withTransaction' || !ts.isPropertyAccessExpression(callee)) continue;
+    const session = ts.skipOuterExpressions(callee.expression);
+    const binding = ts.isIdentifier(session) && symbolOf(session, checker);
+    if (binding) bindings.add(binding);
+  }
+  return bindings;
 }
 
 function message(write: LibraryWrite, transactionLibrary: TransactionLibrary, client: string | undefined): string {
@@ -276,8 +284,8 @@ function checkLibraryTransactionEscape(
   const chain = transactionChain(transaction, checker).filter(
     (enclosing) => libraryOf(enclosing.opener, checker)?.family === write.library.family,
   );
-  const names = chain.flatMap(({ opener, client }) => boundNames(opener, client, checker));
-  if (names.some((name) => mentions(node, name))) return;
+  const bindings = transactionBindings(chain, checker);
+  if (bindings.size > 0 && mentions(node, bindings, checker)) return;
   if (write.sameHandle) {
     if (!runsOnOpenerHandle(node, chain, checker)) return;
   } else if (!isSharedReceiver(node, checker) && !isClassReference(node, checker)) return;

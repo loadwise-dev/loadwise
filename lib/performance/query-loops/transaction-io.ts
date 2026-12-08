@@ -1,3 +1,4 @@
+import { symbolOf } from '../../shared/analysis/ast-semantics.js';
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import { ts } from '../engine/compiler.js';
 import { modulePathOf } from '../analysis/call-syntax.js';
@@ -63,6 +64,7 @@ type WorkClassifier = (call: CallExpression, checker: CheckerAdapter) => Classif
  */
 interface EnclosingTransaction {
   client: string | undefined;
+  clientBinding: SymbolAdapter | undefined;
   manager: string | undefined;
   // The call that opened the transaction: the callback's `transaction(...)` or the span's start.
   opener: CallExpression;
@@ -75,6 +77,7 @@ interface EnclosingTransaction {
 /** The source range between `startTransaction()` and `commitTransaction()` on one client. */
 interface TransactionSpan {
   client: string;
+  clientBinding: SymbolAdapter;
   opener: CallExpression;
   start: number;
   end: number;
@@ -416,6 +419,7 @@ function transactionSpans(owner: FunctionWithBody, checker: CheckerAdapter): Tra
     if (ended && open) {
       spans.push({
         client: open.client,
+        clientBinding: open.binding,
         opener: open.opener,
         start: open.start,
         end: node.getStart(),
@@ -442,15 +446,17 @@ function branchEnd(commit: Node): number | undefined {
   }
 }
 
-// The innermost catch clause or finally block between a node and its function.
-function catchOrFinally(node: Node, owner: Node): Node | undefined {
+// Every enclosing catch or finally can contain the end of a transaction opened outside the handlers.
+function enclosingHandlers(node: Node, owner: Node): Node[] {
+  const handlers: Node[] = [];
   for (
     let child: Node = node, parent: Node | undefined = node.parent;
     parent && parent !== owner;
     child = parent, parent = parent.parent
   ) {
-    if (ts.isCatchClause(parent) || (ts.isTryStatement(parent) && parent.finallyBlock === child)) return child;
+    if (ts.isCatchClause(parent) || (ts.isTryStatement(parent) && parent.finallyBlock === child)) handlers.push(child);
   }
+  return handlers;
 }
 
 const DEFERRING_SCHEDULERS = new Set(['setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask']);
@@ -487,48 +493,55 @@ function enclosingTransaction(node: Node, checker: CheckerAdapter): EnclosingTra
     if (isDeferredCallback(parent, checker) || isReturnedFunction(parent, checker)) return;
     const opener = callbackOpener(parent, checker);
     if (!opener) continue;
-    const [client] = parent.parameters;
-    const name = client && ts.isIdentifier(client.name) ? client.name.text : undefined;
-    return { client: name, manager: name, opener, callback: parent, beforeHandlerRollback: false };
+    const [parameter] = parent.parameters;
+    const client = parameter && ts.isIdentifier(parameter.name) ? parameter.name : undefined;
+    return {
+      client: client?.text,
+      clientBinding: client && symbolOf(client, checker),
+      manager: client?.text,
+      opener,
+      callback: parent,
+      beforeHandlerRollback: false,
+    };
   }
   const owner = enclosingFunction(node);
   if (!owner || !hasBody(owner)) return;
   // In a catch or finally block, the transaction is still open only until a rollback or commit there.
-  const handler = catchOrFinally(node, owner);
+  const handlers = enclosingHandlers(node, owner);
   const position = node.getStart();
   const span = transactionSpans(owner, checker).find(
     ({ start, end, committed }) =>
       start <= position &&
       node.end <= end &&
-      (!handler || (handler.pos <= end && end <= handler.end)) &&
+      (!handlers.length || handlers.some((handler) => handler.pos <= end && end <= handler.end)) &&
       !committed.some(({ from, to }) => from <= position && node.end <= to),
   );
   if (span)
     return {
       client: span.client,
+      clientBinding: span.clientBinding,
       manager: `${span.client}.manager`,
       opener: span.opener,
       callback: undefined,
-      beforeHandlerRollback: handler !== undefined && span.rollback,
+      beforeHandlerRollback: handlers.length > 0 && span.rollback,
     };
 }
 
-// Whether a node refers to a name; a property name (`.session(...)`, `{ session: value }`) does not.
-function mentions(node: Node, name: string): boolean {
-  if (ts.isIdentifier(node) && node.text === name) return true;
+// Property keys do not refer to transaction bindings. Shorthand values do.
+function mentions(node: Node, bindings: ReadonlySet<SymbolAdapter>, checker: CheckerAdapter): boolean {
+  if (ts.isIdentifier(node)) {
+    const binding = symbolOf(node, checker);
+    return binding !== undefined && bindings.has(binding);
+  }
   return !!ts.forEachChild(node, (child) => {
     const isPropertyName =
       (ts.isPropertyAccessExpression(node) && child === node.name) ||
       (ts.isPropertyAssignment(node) && child === node.name);
-    return (!isPropertyName && mentions(child, name)) || undefined;
+    return (!isPropertyName && mentions(child, bindings, checker)) || undefined;
   });
 }
 
 // A call handed the transaction client is DB work on that transaction, not an external call.
-function receivesClient(call: CallExpression, clientName: string | undefined): boolean {
-  return !!clientName && call.arguments.some((argument) => mentions(argument, clientName));
-}
-
 function describeTarget(io: FoundWork, call: CallExpression): string {
   if (io.via.length === 0) return `\`${io.label}\``;
   const written = ts.skipOuterExpressions(call.expression).getText();
@@ -565,7 +578,11 @@ function awaitedTransaction(node: Node, checker: CheckerAdapter): EnclosingTrans
 function check(node: CallExpression, context: PerformanceRuleContext): void {
   if (testPathKindInProject(node.getSourceFile().fileName, testRelativePath)) return;
   const transaction = awaitedTransaction(node, context.checker);
-  if (!transaction || receivesClient(node, transaction.client)) return;
+  if (!transaction) return;
+  if (transaction.clientBinding) {
+    const bindings = new Set([transaction.clientBinding]);
+    if (node.arguments.some((argument) => mentions(argument, bindings, context.checker))) return;
+  }
   const work =
     workOf(node, slowWork, context.checker, PROJECT_RESOLUTION_DEPTH, new Set()) ??
     (transaction.beforeHandlerRollback
