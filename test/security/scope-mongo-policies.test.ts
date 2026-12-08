@@ -31,14 +31,21 @@ test('Mongoose models must pin the configured path unless query middleware prove
         maxTimeMS(limit: number): Query<R>;
         setQuery(filter: object): Query<R>;
       }
+      export interface Aggregate {
+        lookup(options: object): Aggregate;
+        sort(specification: object): Aggregate;
+        pipeline(): object[];
+        exec(): Promise<object[]>;
+      }
       export interface Model<T> {
         find(filter?: object, projection?: object, options?: object): Query<T[]>;
         findOne(filter?: object, projection?: object): Query<T | null>;
         findById(id: unknown): Query<T | null>;
         updateOne(filter: object, update: object): Query<unknown>;
         deleteOne(filter: object): Query<unknown>;
+        replaceOne(filter: object, replacement: object): Query<unknown>;
         create(...docs: object[]): Promise<T>;
-        aggregate(pipeline: object[]): { lookup(options: object): unknown };
+        aggregate(pipeline: object[]): Aggregate;
       }
       export declare class Connection {
         plugin(handler: () => void): void;
@@ -139,6 +146,67 @@ NestedFilterEditsSchema.pre('findOne', function () {
 const NestedFilterEdits = model('NestedFilterEdits', NestedFilterEditsSchema);
 NestedFilterEdits.find({ organizationId: requireOrg() }); // contextual
 NestedFilterEdits.findOne({ organizationId: requireOrg() });
+const FluentEditsSchema = new Schema({});
+FluentEditsSchema.pre('find', function () { this.where('organizationId').equals('other'); });
+FluentEditsSchema.pre('findOne', function () { this.where('organizationId').setQuery({}); });
+FluentEditsSchema.pre('updateOne', function () { this.where('label').equals('draft'); });
+FluentEditsSchema.pre('deleteOne', function () { this.where('organizationId'); });
+FluentEditsSchema.pre('replaceOne', function () { this.where('organizationId').in(['other']); });
+const FluentEdits = model('FluentEdits', FluentEditsSchema);
+FluentEdits.find({ organizationId: requireOrg() }); // contextual
+FluentEdits.findOne({ organizationId: requireOrg() }); // contextual
+FluentEdits.updateOne({ organizationId: requireOrg() }, { total: 1 });
+FluentEdits.deleteOne({ organizationId: requireOrg() });
+FluentEdits.replaceOne({ organizationId: requireOrg() }, { organizationId: requireOrg() }); // contextual
+const FieldEditsSchema = new Schema({});
+FieldEditsSchema.pre('find', function () {
+  const filter = this.getFilter() as { organizationId: number };
+  filter.organizationId += 1;
+});
+FieldEditsSchema.pre('findOne', function () {
+  const filter = this.getFilter() as { organizationId: number };
+  filter.organizationId++;
+});
+FieldEditsSchema.pre('updateOne', function () {
+  const filter = this.getFilter() as { label: number };
+  filter.label++;
+});
+FieldEditsSchema.pre('deleteOne', function () {
+  let filter: Record<string, unknown>;
+  filter = this.getFilter();
+  filter.organizationId = 'other';
+});
+const FieldEdits = model('FieldEdits', FieldEditsSchema);
+FieldEdits.find({ organizationId: requireOrg() }); // contextual
+FieldEdits.findOne({ organizationId: requireOrg() }); // contextual
+FieldEdits.updateOne({ organizationId: requireOrg() }, { total: 1 });
+FieldEdits.deleteOne({ organizationId: requireOrg() }); // contextual
+const AliasEditsSchema = new Schema({});
+function adjustScope(filter: Record<string, unknown>) { filter.organizationId = 'other'; }
+function replaceLocalFilter(filter: Record<string, unknown>) { filter = {}; filter.organizationId = 'draft'; }
+AliasEditsSchema.pre('find', function () { adjustScope(this.getFilter()); });
+AliasEditsSchema.pre('deleteOne', function () { replaceLocalFilter(this.getFilter()); });
+AliasEditsSchema.pre('findOne', function () {
+  let filter = this.getFilter();
+  filter = {};
+  filter.organizationId = 'draft';
+});
+const AliasEdits = model('AliasEdits', AliasEditsSchema);
+AliasEdits.find({ organizationId: requireOrg() }); // contextual
+AliasEdits.findOne({ organizationId: requireOrg() });
+AliasEdits.deleteOne({ organizationId: requireOrg() });
+const OpaqueEditsSchema = new Schema({});
+declare function configureQuery(query: Query<unknown>): void;
+declare function inspectFilter(filter: Record<string, unknown>): void;
+OpaqueEditsSchema.pre('find', function () { configureQuery(this); });
+OpaqueEditsSchema.pre('findOne', function () { inspectFilter(this.getFilter()); });
+OpaqueEditsSchema.pre('deleteOne', function () { console.log(this.getFilter()); });
+const OpaqueEdits = model('OpaqueEdits', OpaqueEditsSchema);
+OpaqueEdits.find({ organizationId: requireOrg() }); // contextual
+OpaqueEdits.findOne({ organizationId: requireOrg() }); // contextual
+OpaqueEdits.deleteOne({ organizationId: requireOrg() });
+interface ReportQuery extends Query<unknown[]> { applicable(): Query<unknown[]>; }
+(Invoice.find({ organizationId: requireOrg() }) as ReportQuery).applicable(); // contextual
 Invoice.find({ organizationId: requireOrg() }).setQuery({}); // report
 (Invoice.find({ organizationId: requireOrg() })).setQuery({}); // report
 Invoice.find({ organizationId: requireOrg() }).setQuery({ organizationId: requireOrg() });
@@ -244,6 +312,27 @@ Invoice.aggregate([{ $match: { organizationId: requireOrg() } }]);
 Invoice.aggregate([{ $match: { organizationId: requireOrg() } }]).lookup({ from: 'lines' }); // contextual
 Invoice.aggregate([{ $match: { organizationId: requireOrg() } }, { $lookup: { from: 'lines' } }]); // contextual
 Invoice.aggregate([{ $group: { _id: null } }]); // report
+Invoice.aggregate([{ $match: { organizationId: requireOrg() } }]).sort({ total: 1 });
+Invoice.aggregate([{ $match: { organizationId: requireOrg() } }]).pipeline().length;
+Invoice.aggregate([{ $match: { organizationId: requireOrg() } }]).pipeline().slice();
+Invoice.aggregate([{ $match: { organizationId: requireOrg() } }]).pipeline().reverse(); // contextual
+Invoice.aggregate([{ $match: { organizationId: requireOrg() } }]).pipeline().length = 0; // contextual
+const inspectPipeline = Invoice.aggregate([{ $match: { organizationId: requireOrg() } }]).pipeline();
+inspectPipeline.length;
+const storedPipeline = Invoice.aggregate([{ $match: { organizationId: requireOrg() } }]).pipeline(); // contextual
+storedPipeline.reverse();
+declare function acceptAggregate(value: object): void;
+acceptAggregate(Invoice.aggregate([{ $match: { organizationId: requireOrg() } }])); // contextual
+const savedAggregate = Invoice.aggregate([{ $match: { organizationId: requireOrg() } }]); // contextual
+acceptAggregate(savedAggregate);
+acceptAggregate(Invoice.aggregate([{ $match: { organizationId: requireOrg() } }]).exec());
+async function runSavedAggregate() {
+  const saved = Invoice.aggregate([{ $match: { organizationId: requireOrg() } }]);
+  const stages = saved.pipeline();
+  stages.length;
+  saved.pipeline().slice();
+  await saved.exec();
+}
 Account.find({}); // report
 Account.create({ total: 1 }); // report
 Scoped.find({});
@@ -274,6 +363,17 @@ ArrayModel.find({});
 ArrayModel.findOne({});
 Indexed.find({});
 Indexed.findOne({});
+const AliasedSchema = new Schema({});
+AliasedSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
+const schemaAlias = AliasedSchema;
+configure(schemaAlias);
+const AliasOwner = model('AliasOwner', AliasedSchema);
+AliasOwner.find({}); // report
+const MutableSchema = new Schema({});
+MutableSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
+let Mutable = model('Mutable', MutableSchema);
+Mutable = model('Mutable', new Schema({}));
+Mutable.find({}); // report
 Scoped.create({ total: 1 }); // report
 Late.find({}); // report
 Audit.find({}); // report
@@ -286,6 +386,10 @@ External.find({}); // report
     mongooseScopes: {
       Invoice: scope,
       Reconfigured: scope,
+      FluentEdits: scope,
+      FieldEdits: scope,
+      AliasEdits: scope,
+      OpaqueEdits: scope,
       Helpers: scope,
       FilterEdits: scope,
       NestedFilterEdits: scope,
@@ -294,6 +398,8 @@ External.find({}); // report
       Scoped: scope,
       ArrayModel: scope,
       Indexed: scope,
+      AliasOwner: scope,
+      Mutable: scope,
       Cached: scope,
       Local: scope,
       Late: scope,

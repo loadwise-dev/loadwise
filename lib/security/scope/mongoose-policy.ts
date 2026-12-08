@@ -6,6 +6,7 @@ import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { declaredInPackage, decoratorCall, decoratorsOf, stringValue } from '../../performance/schema/ts-helpers.js';
 import { chainedCalls, methodName, receiverOf, scopeMessage, resolvedDeclaration } from './object-filter.js';
 import { mongoEvidence, mongoOperations } from './mongo-operations.js';
+import { pipelineExposed } from './mongoose-aggregation-scope.js';
 import { cachedScopeHook, hasGlobalPlugin } from './mongoose-scope-middleware.js';
 import type { HookEvidence } from './mongoose-scope-middleware.js';
 import {
@@ -23,6 +24,7 @@ import type { SecurityCheckModule } from '../types/security-check.js';
 
 const { plain } = scopeEvidence();
 const ruleId = 'mongoose-scope-unverified';
+const aggregateExecutors = new Set(['catch', 'cursor', 'exec', 'explain', 'finally', 'then']);
 const primaryKeyCalls = new Set(['findById', 'findByIdAndUpdate', 'findByIdAndDelete']);
 // Query methods that add filter conditions after the model call.
 const chainedConditions = new Set(['where', 'and', 'or', 'nor', 'merge', 'setQuery', 'find', 'findOne', 'equals']);
@@ -113,7 +115,7 @@ function scopedModelQuery(call: CallExpression, context: SecurityRuleContext): S
 function queryShape(call: CallExpression, operation: string, checker: CheckerAdapter) {
   const directChain = chainedCalls(call, true);
   const end = outermostExpression(directChain.at(-1)?.call ?? call);
-  const stored = storedQuerySteps(end, checker);
+  const stored = storedQuerySteps(end, checker, operation === 'aggregate');
   const chain = [...directChain, ...stored.steps];
   const hasFilter = !['create', 'insertMany', 'insertOne', 'aggregate', 'estimatedDocumentCount'].includes(operation);
   const replacedFilter = hasFilter
@@ -181,6 +183,16 @@ function reportScope(
   else context.report(target.site, ruleId, message, contextualReason);
 }
 
+function hasOpaqueQueryMethod(step: QueryStep, checker: CheckerAdapter): boolean {
+  if (!step.name) return true;
+  const receiver = receiverOf(step.call);
+  return (
+    !!receiver &&
+    !declaredQueryMethod(step.call, checker) &&
+    typeFromPackage(checker.getTypeAtLocation(ts.skipOuterExpressions(receiver)), packages, ['Query'])
+  );
+}
+
 function reportQueryChanges(target: ScopedModelQuery, query: QueryShape, context: SecurityRuleContext): boolean {
   const clones = laterCloneFilterChanges(
     query.end,
@@ -197,7 +209,11 @@ function reportQueryChanges(target: ScopedModelQuery, query: QueryShape, context
       clone.opaque ? 'Verify the scope after the clone is reconfigured.' : undefined,
     );
   }
-  if (query.stored.opaque || reportsEscapedQuery(query.end) || query.directChain.some((step) => step.name === '')) {
+  if (
+    query.stored.opaque ||
+    reportsEscapedQuery(query.end) ||
+    query.directChain.some((step) => hasOpaqueQueryMethod(step, context.checker))
+  ) {
     reportScope(
       target,
       context,
@@ -230,6 +246,16 @@ function hasFluentForeignStages(chain: QueryStep[], checker: CheckerAdapter): bo
   );
 }
 
+function aggregateScopeUncertain(query: QueryShape, checker: CheckerAdapter): boolean {
+  const accessor = query.directChain.find(
+    (step) => step.name === 'pipeline' && declaredQueryMethod(step.call, checker),
+  );
+  if (accessor) return pipelineExposed(accessor.call, checker);
+  if (query.directChain.some((step) => aggregateExecutors.has(step.name) && declaredQueryMethod(step.call, checker)))
+    return false;
+  return query.stored.opaque || reportsEscapedQuery(query.end);
+}
+
 function reportRemainingQueryEvidence(
   target: ScopedModelQuery,
   query: QueryShape,
@@ -246,12 +272,23 @@ function reportRemainingQueryEvidence(
     );
     return;
   }
-  if (hook === 'replaced') {
+  if (target.operation === 'aggregate' && aggregateScopeUncertain(query, context.checker)) {
+    reportScope(
+      target,
+      context,
+      'Verify the pipeline before the aggregate executes.',
+      'The aggregate or its mutable pipeline is passed to an unsupported use.',
+    );
+    return;
+  }
+  if (hook === 'replaced' || hook === 'opaque') {
     reportScope(
       target,
       context,
       'Verify the filter applied by query middleware.',
-      'A visible query hook replaces the caller filter without proving the configured scope.',
+      hook === 'replaced'
+        ? 'A visible query hook replaces the caller filter without proving the configured scope.'
+        : 'A query hook passes the query or its filter to code whose effect on scope cannot be verified.',
     );
     return;
   }
