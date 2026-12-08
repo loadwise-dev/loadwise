@@ -94,8 +94,6 @@ const BINDING_STEPS = new Set(['transacting', 'session', 'bindKnex', 'bindTransa
 // Final steps that only render the statement, so nothing runs on the connection.
 const RENDERING_STEPS = new Set(['compile', 'toSQL', 'toQuery', 'toString']);
 const BINDING_OPTIONS = new Set(['transaction', 'session']);
-// Savepoints nest a few levels at most; the walk out to the root transaction stops here.
-const MAX_NESTED_TRANSACTIONS = 4;
 const FIXES: Readonly<Record<string, string>> = {
   Knex: 'Run it on the transaction instead (`trx(table)` or `.transacting(trx)`).',
   Objection: 'Pass the transaction to the query: `Model.query(trx)`.',
@@ -119,17 +117,17 @@ function chainCalls(node: Expression): CallExpression[] {
 }
 
 // `undefined`, `null` or `void 0`: a binding that binds nothing.
-function isEmptyValue(node: Expression | undefined): boolean {
+function isEmptyValue(node: Expression | undefined, checker: CheckerAdapter): boolean {
   if (!node) return true;
   const value = ts.skipOuterExpressions(node);
   return (
     value.kind === ts.SyntaxKind.NullKeyword ||
     ts.isVoidExpression(value) ||
-    (ts.isIdentifier(value) && value.text === 'undefined')
+    (ts.isIdentifier(value) && value.text === 'undefined' && !checker.getSymbolAtLocation(value)?.declarations?.length)
   );
 }
 
-function hasOptionsBinding(call: CallExpression, optionsIndex: number): boolean {
+function hasOptionsBinding(call: CallExpression, optionsIndex: number, checker: CheckerAdapter): boolean {
   const options = call.arguments[optionsIndex];
   if (!options) return false;
   const literal = ts.skipOuterExpressions(options);
@@ -141,7 +139,7 @@ function hasOptionsBinding(call: CallExpression, optionsIndex: number): boolean 
     // A key computed from a value can name the binding option.
     if (key === undefined) return property.name !== undefined;
     if (!BINDING_OPTIONS.has(key)) return false;
-    return !ts.isPropertyAssignment(property) || !isEmptyValue(property.initializer);
+    return !ts.isPropertyAssignment(property) || !isEmptyValue(property.initializer, checker);
   });
 }
 
@@ -168,7 +166,8 @@ function templateWrite(node: TaggedTemplateExpression, checker: CheckerAdapter):
 function chainWrite(node: CallExpression, checker: CheckerAdapter): LibraryWrite | undefined {
   const calls = chainCalls(node);
   if (RENDERING_STEPS.has(methodName(node) ?? '')) return;
-  if (calls.some((call) => BINDING_STEPS.has(methodName(call) ?? '') && !isEmptyValue(call.arguments[0]))) return;
+  if (calls.some((call) => BINDING_STEPS.has(methodName(call) ?? '') && !isEmptyValue(call.arguments[0], checker)))
+    return;
   for (const call of calls) {
     const name = methodName(call);
     const library = name === undefined ? undefined : libraryOf(call, checker);
@@ -176,12 +175,12 @@ function chainWrite(node: CallExpression, checker: CheckerAdapter): LibraryWrite
     const sqlMethods = SQL_METHODS[library.name];
     if (sqlMethods) {
       const sql = sqlText(call.arguments[0]);
-      if (!sqlMethods.has(name) || sql === undefined || !isWriteSql(sql)) return;
+      if (!sqlMethods.has(name) || sql === undefined || !isWriteSql(sql, library.name === 'mysql2')) return;
       return { library, sameHandle: false, label: `${ts.skipOuterExpressions(call.expression).getText()}()` };
     }
     const optionsIndex = WRITE_METHODS[library.name]?.[name];
     if (optionsIndex === undefined) continue;
-    if (optionsIndex >= 0 && hasOptionsBinding(call, optionsIndex)) return;
+    if (optionsIndex >= 0 && hasOptionsBinding(call, optionsIndex, checker)) return;
     // An Objection query is bound by the transaction passed to `Model.query(trx)`.
     if (library.name === 'Objection' && !calls.some((step) => methodName(step) === 'query' && !step.arguments.length))
       return;
@@ -237,13 +236,17 @@ function message(write: LibraryWrite, transactionLibrary: TransactionLibrary, cl
 
 // The transaction around a node and the ones it nests in as savepoints, innermost first.
 function transactionChain(innermost: EnclosingTransaction, checker: CheckerAdapter): EnclosingTransaction[] {
-  const chain = [innermost];
+  const chain: EnclosingTransaction[] = [];
+  // A named callback can pass itself into a nested transaction.
+  const visited = new Set<CallExpression>();
   for (
-    let outer = enclosingTransaction(innermost.opener, checker);
-    outer && chain.length < MAX_NESTED_TRANSACTIONS;
-    outer = enclosingTransaction(outer.opener, checker)
-  )
-    chain.push(outer);
+    let current: EnclosingTransaction | undefined = innermost;
+    current && !visited.has(current.opener);
+    current = enclosingTransaction(current.opener, checker)
+  ) {
+    visited.add(current.opener);
+    chain.push(current);
+  }
   return chain;
 }
 
@@ -265,7 +268,8 @@ function checkLibraryTransactionEscape(
   // Most awaited calls run outside a transaction, so that is ruled out before resolving the chain.
   // A write in a catch or finally block before the rollback is often meant to outlive it.
   const transaction = awaitedTransaction(node, checker);
-  const transactionLibrary = transaction && !transaction.inHandler && libraryOf(transaction.opener, checker);
+  const transactionLibrary =
+    transaction && !transaction.beforeHandlerRollback && libraryOf(transaction.opener, checker);
   if (!transaction || !transactionLibrary) return;
   const write = ts.isTaggedTemplateExpression(node) ? templateWrite(node, checker) : chainWrite(node, checker);
   if (write?.library.family !== transactionLibrary.family) return;

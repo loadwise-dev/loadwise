@@ -3,7 +3,12 @@ import { ts } from '../engine/compiler.js';
 import { modulePathOf } from '../analysis/call-syntax.js';
 import { testRelativePath } from '../request/node-fs-context.js';
 import { isFunctionLikeDeclaration } from '../request/request-handlers.js';
-import { isLibraryTransactionCall, libraryTransactionEnd, libraryTransactionStart } from './library-transactions.js';
+import {
+  isLibraryTransactionCall,
+  libraryTransactionEnd,
+  libraryTransactionStart,
+  methodName,
+} from './library-transactions.js';
 import {
   callsPassingFunction,
   isAmbient,
@@ -12,6 +17,7 @@ import {
   isReturned,
   isReturnedFunction,
   isWriteSql,
+  maskSql,
   outermostWrapper,
 } from './transaction-flow.js';
 import type {
@@ -62,8 +68,8 @@ interface EnclosingTransaction {
   opener: CallExpression;
   // The callback the transaction runs, when it was opened with one.
   callback: FunctionLikeDeclaration | undefined;
-  // The node sits in a catch or finally block that ends the transaction after it.
-  inHandler: boolean;
+  // The node sits in a catch or finally block that rolls back the transaction after it.
+  beforeHandlerRollback: boolean;
 }
 
 /** The source range between `startTransaction()` and `commitTransaction()` on one client. */
@@ -72,6 +78,7 @@ interface TransactionSpan {
   opener: CallExpression;
   start: number;
   end: number;
+  rollback: boolean;
   // Ranges after an earlier commit of the same start on another branch, up to the end of its block.
   committed: readonly { from: number; to: number }[];
 }
@@ -88,9 +95,11 @@ const HTTP_CLIENT_PACKAGES = [
   '@types/superagent/',
 ];
 const POSTGRES_PACKAGES = ['pg/', '@types/pg/'];
+const SQL_COMMENT_START = /\/\*|--/;
 const BEGIN_SQL = /^\s*(?:begin|start\s+transaction)\b/i;
 // COMMIT, END, ROLLBACK or ABORT ends the transaction; ROLLBACK TO a savepoint does not.
-const END_SQL = /^\s*(?:commit|end|abort|rollback(?!\s+(?:work\s+|transaction\s+)?to\b))\b/i;
+const COMMIT_SQL = /^\s*(?:commit|end)\b/i;
+const ROLLBACK_SQL = /^\s*(?:abort|rollback(?!\s+(?:work\s+|transaction\s+)?to\b))\b/i;
 // Callback-style transactions whose receiver type comes from the ORM or driver package.
 const MANAGED_TRANSACTION_METHODS: Readonly<Record<string, readonly string[]>> = {
   transaction: ['typeorm/', 'sequelize/', 'sequelize-typescript/', 'knex/', 'drizzle-orm/'],
@@ -357,7 +366,8 @@ function postgresControlCall(node: Node, checker: CheckerAdapter, statement: Reg
   if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'query') return;
   const receiver = ts.skipOuterExpressions(callee.expression);
   const [sql] = node.arguments;
-  if (!ts.isIdentifier(receiver) || !sql || !ts.isStringLiteralLike(sql) || !statement.test(sql.text)) return;
+  if (!ts.isIdentifier(receiver) || !sql || !ts.isStringLiteralLike(sql)) return;
+  if (!statement.test(SQL_COMMENT_START.test(sql.text) ? maskSql(sql.text) : sql.text)) return;
   if (!isInPackages(declarationOf(node, checker), POSTGRES_PACKAGES)) return;
   return receiver.text;
 }
@@ -370,12 +380,15 @@ function transactionStart(node: Node, checker: CheckerAdapter): string | undefin
   );
 }
 
-function transactionEnd(node: Node, checker: CheckerAdapter): string | undefined {
-  return (
-    queryRunnerCall(node, checker, 'commitTransaction') ??
-    postgresControlCall(node, checker, END_SQL) ??
-    libraryTransactionEnd(node, checker)
-  );
+function transactionEnd(node: Node, checker: CheckerAdapter): { client: string; rollback: boolean } | undefined {
+  if (!ts.isCallExpression(node)) return;
+  const libraryClient = libraryTransactionEnd(node, checker);
+  if (libraryClient) return { client: libraryClient, rollback: methodName(node) === 'rollback' };
+  const committed =
+    queryRunnerCall(node, checker, 'commitTransaction') ?? postgresControlCall(node, checker, COMMIT_SQL);
+  if (committed) return { client: committed, rollback: false };
+  const rolledBack = postgresControlCall(node, checker, ROLLBACK_SQL);
+  if (rolledBack) return { client: rolledBack, rollback: true };
 }
 
 // Source ranges between the start and the commit of a transaction in one function body.
@@ -390,10 +403,10 @@ function transactionSpans(owner: FunctionWithBody, checker: CheckerAdapter): Tra
     const started = transactionStart(node, checker);
     if (started && ts.isCallExpression(node))
       starts.push({ client: started, opener: node, start: node.end, committed: [] });
-    const committed = transactionEnd(node, checker);
-    const open = committed === undefined ? undefined : starts.findLast((span) => span.client === committed);
-    if (open) {
-      spans.push({ ...open, end: node.getStart(), committed: [...open.committed] });
+    const ended = transactionEnd(node, checker);
+    const open = ended && starts.findLast((span) => span.client === ended.client);
+    if (ended && open) {
+      spans.push({ ...open, end: node.getStart(), rollback: ended.rollback, committed: [...open.committed] });
       // A later commit of the same start sits on another branch; the rest of this commit's block runs
       // after the transaction ended.
       const to = branchEnd(node);
@@ -456,12 +469,12 @@ function callbackOpener(callback: FunctionLikeDeclaration, checker: CheckerAdapt
 function enclosingTransaction(node: Node, checker: CheckerAdapter): EnclosingTransaction | undefined {
   for (let parent = node.parent; parent; parent = parent.parent) {
     if (!isFunctionLikeDeclaration(parent)) continue;
-    if (isDeferredCallback(parent, checker) || isReturnedFunction(parent)) return;
+    if (isDeferredCallback(parent, checker) || isReturnedFunction(parent, checker)) return;
     const opener = callbackOpener(parent, checker);
     if (!opener) continue;
     const [client] = parent.parameters;
     const name = client && ts.isIdentifier(client.name) ? client.name.text : undefined;
-    return { client: name, manager: name, opener, callback: parent, inHandler: false };
+    return { client: name, manager: name, opener, callback: parent, beforeHandlerRollback: false };
   }
   const owner = enclosingFunction(node);
   if (!owner || !hasBody(owner)) return;
@@ -481,7 +494,7 @@ function enclosingTransaction(node: Node, checker: CheckerAdapter): EnclosingTra
       manager: `${span.client}.manager`,
       opener: span.opener,
       callback: undefined,
-      inHandler: handler !== undefined,
+      beforeHandlerRollback: handler !== undefined && span.rollback,
     };
 }
 
@@ -521,15 +534,17 @@ function message(work: FoundWork, call: CallExpression, manager: string | undefi
 }
 
 /**
- * The transaction a call runs in when the transaction waits for it: awaited, joined into an awaited
- * `Promise.all`, awaited through a const, or returned from the transaction callback.
+ * The transaction a call runs in when the transaction waits for it, including calls joined into
+ * an aggregate that the transaction callback awaits or returns.
  */
 function awaitedTransaction(node: Node, checker: CheckerAdapter): EnclosingTransaction | undefined {
-  const awaited = isAwaitedWork(node, checker);
-  if (!awaited && !isReturned(node)) return;
-  const transaction = enclosingTransaction(node, checker);
-  if (!transaction || awaited) return transaction;
-  return transaction.callback && transaction.callback === enclosingFunction(node) ? transaction : undefined;
+  let transaction: EnclosingTransaction | undefined;
+  const isReturnedFromTransaction = (work: Node) => {
+    transaction = enclosingTransaction(node, checker);
+    return !!transaction?.callback && transaction.callback === enclosingFunction(work);
+  };
+  if (isAwaitedWork(node, checker, isReturnedFromTransaction))
+    return transaction ?? enclosingTransaction(node, checker);
 }
 
 function check(node: CallExpression, context: PerformanceRuleContext): void {
@@ -538,7 +553,7 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
   if (!transaction || receivesClient(node, transaction.client)) return;
   const work =
     workOf(node, slowWork, context.checker, PROJECT_RESOLUTION_DEPTH, new Set()) ??
-    (transaction.inHandler
+    (transaction.beforeHandlerRollback
       ? undefined
       : workOf(node, escapedWrite, context.checker, PROJECT_RESOLUTION_DEPTH, new Set()));
   if (!work) return;

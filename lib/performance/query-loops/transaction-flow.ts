@@ -1,24 +1,38 @@
 import { ts } from '../engine/compiler.js';
+import { stripSqlCommentsAndLiterals } from '../request/sql-select-star.js';
 import type { CallExpression, Expression, FunctionLikeDeclaration, Identifier, Node } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 // Aggregates that wait for every promise they are given.
 const JOINING_AGGREGATES = new Set(['all', 'allSettled']);
-const LEADING_SQL_COMMENTS = /^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/;
+const WRITE_PREFIX = /^\s*(?:insert\b|update\b|delete\b|merge\b|replace\b|with\b|\/\*|--|#)/i;
 const WRITE_STATEMENT = /^(?:insert|update|delete|merge|replace)\b/i;
 // A data-modifying statement after a `WITH` list; quoted text is blanked out before matching.
 const CTE_WRITE =
   /\b(?:insert\s+into|delete\s+from|merge\s+into|replace\s+into|update\s+[\w."`]+(?:\s+(?:as\s+)?\w+)?\s+set)\b/i;
-const QUOTED_SQL = /'(?:[^']|'')*'/g;
+const MYSQL_SQL_NOISE =
+  /--(?=\s)[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:""|\\[\s\S]|[^"\\])*"|`(?:``|[^`])*`/g;
+
+function maskSql(sql: string, mysql = false): string {
+  if (!mysql) return stripSqlCommentsAndLiterals(sql);
+  return sql.replaceAll(MYSQL_SQL_NOISE, (token) => {
+    if (token.startsWith('"')) return '""';
+    if (token.startsWith('`')) return '``';
+    if (token.startsWith("'")) return "''";
+    return ' ';
+  });
+}
 
 /**
  * Whether SQL text writes: an INSERT, UPDATE, DELETE, MERGE or MySQL REPLACE statement after any
  * leading comments, or a `WITH` query whose statement or CTE modifies data.
  */
-function isWriteSql(sql: string): boolean {
-  const statement = sql.replace(LEADING_SQL_COMMENTS, '');
+function isWriteSql(sql: string, mysql = false): boolean {
+  if (!WRITE_PREFIX.test(sql)) return false;
+  if (WRITE_STATEMENT.test(sql.trimStart())) return true;
+  const statement = maskSql(sql, mysql).trimStart();
   if (WRITE_STATEMENT.test(statement)) return true;
-  return /^with\b/i.test(statement) && CTE_WRITE.test(statement.replaceAll(QUOTED_SQL, "''"));
+  return /^with\b/i.test(statement) && CTE_WRITE.test(statement);
 }
 
 function isAmbient(name: Node, checker: CheckerAdapter): boolean {
@@ -83,7 +97,11 @@ function joiningAggregate(node: Node, checker: CheckerAdapter): CallExpression |
 }
 
 // `const pending = write(); ... await pending`: the local is awaited later in the same function.
-function isAwaitedThroughLocal(node: Node, checker: CheckerAdapter): boolean {
+function isAwaitedThroughLocal(
+  node: Node,
+  checker: CheckerAdapter,
+  isReturnedFromTransaction: (node: Node) => boolean,
+): boolean {
   const current = outermostWrapper(node);
   const declaration = current.parent;
   if (!ts.isVariableDeclaration(declaration) || declaration.initializer !== current) return false;
@@ -99,24 +117,37 @@ function isAwaitedThroughLocal(node: Node, checker: CheckerAdapter): boolean {
       child.text === name &&
       child !== declaration.name &&
       checker.getSymbolAtLocation(child) === symbol &&
-      (isAwaited(child) || joinedAndAwaited(child, checker))
+      (isAwaited(child) || joinedAndAwaited(child, checker, isReturnedFromTransaction))
     )
       return true;
     return ts.forEachChild(child, visit);
   })(scope);
 }
 
-function joinedAndAwaited(node: Node, checker: CheckerAdapter): boolean {
+function joinedAndAwaited(
+  node: Node,
+  checker: CheckerAdapter,
+  isReturnedFromTransaction: (node: Node) => boolean,
+): boolean {
   const aggregate = joiningAggregate(node, checker);
-  return !!aggregate && isAwaitedWork(aggregate, checker);
+  return !!aggregate && isAwaitedWork(aggregate, checker, isReturnedFromTransaction);
 }
 
 /**
- * Whether the enclosing function waits for a promise: it is awaited directly, joined into an awaited
- * `Promise.all`, or stored in a const that is awaited later.
+ * Whether a transaction waits for a promise: it is awaited, returned by the transaction callback,
+ * joined into an aggregate the transaction waits for, or stored in a const that is awaited later.
  */
-function isAwaitedWork(node: Node, checker: CheckerAdapter): boolean {
-  return isAwaited(node) || joinedAndAwaited(node, checker) || isAwaitedThroughLocal(node, checker);
+function isAwaitedWork(
+  node: Node,
+  checker: CheckerAdapter,
+  isReturnedFromTransaction: (node: Node) => boolean,
+): boolean {
+  return (
+    isAwaited(node) ||
+    (isReturned(node) && isReturnedFromTransaction(node)) ||
+    joinedAndAwaited(node, checker, isReturnedFromTransaction) ||
+    isAwaitedThroughLocal(node, checker, isReturnedFromTransaction)
+  );
 }
 
 function isReturned(node: Node): boolean {
@@ -126,14 +157,22 @@ function isReturned(node: Node): boolean {
 }
 
 // A function the enclosing function returns, directly or through a local it returns, runs after it.
-function isReturnedFunction(fn: Node): boolean {
+function isReturnedFunction(fn: Node, checker: CheckerAdapter): boolean {
   if (isReturned(fn)) return true;
   const name = functionName(fn);
   const scope = name && ts.findAncestor(outermostWrapper(fn).parent, (ancestor) => ts.isFunctionLike(ancestor));
-  if (!name || !scope) return false;
+  const symbol = name && checker.getSymbolAtLocation(name);
+  if (!name || !scope || !symbol) return false;
   return !!(function visit(child: Node): true | undefined {
     if (child !== scope && ts.isFunctionLike(child)) return;
-    if (ts.isIdentifier(child) && child.text === name.text && child !== name && isReturned(child)) return true;
+    if (
+      ts.isIdentifier(child) &&
+      child.text === name.text &&
+      child !== name &&
+      isReturned(child) &&
+      checker.getSymbolAtLocation(child) === symbol
+    )
+      return true;
     return ts.forEachChild(child, visit);
   })(scope);
 }
@@ -162,8 +201,13 @@ function namedFunction(argument: Expression, checker: CheckerAdapter): FunctionL
     const fn = ts.isVariableDeclaration(declaration)
       ? declaration.initializer && ts.skipOuterExpressions(declaration.initializer)
       : declaration;
-    if (fn && (ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)))
-      return functionName(fn) && fn.body ? fn : undefined;
+    if (
+      fn &&
+      (ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) &&
+      fn.body &&
+      functionName(fn)
+    )
+      return fn;
   }
 }
 
@@ -202,6 +246,7 @@ export {
   isReturned,
   isReturnedFunction,
   isWriteSql,
+  maskSql,
   namedFunction,
   outermostWrapper,
   propertyKey,

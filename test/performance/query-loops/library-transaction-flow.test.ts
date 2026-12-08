@@ -95,7 +95,10 @@ test('follows writes joined into Promise.all, returned from the callback or awai
     const knex = connect({});
     export async function run(row: object, rows: object[]) {
       await knex.transaction(async (trx) => {
-        await Promise.all([trx('orders').insert(row), knex('audit').insert(row)]); // report
+        await Promise.all([
+          trx('orders').insert(row),
+          knex('audit').insert(row), // report
+        ]);
         await Promise.all(rows.map((item) => knex('audit').insert(item))); // report
         const pending = knex('audit').insert(row); // report
         await pending;
@@ -221,5 +224,126 @@ test('follows external calls joined, returned or in a named callback, not a func
         return later;
       });
       await send();
+    }`);
+});
+
+test('does not classify SQL comments and quoted CTE text as writes', () => {
+  assertEscapes(`import { Pool } from 'pg';
+    const pool = new Pool();
+    export async function run() {
+      const client = await pool.connect();
+      await client.query('BEGIN');
+      await pool.query('WITH notes AS (SELECT /* DELETE FROM audit */ 1) SELECT * FROM notes');
+      await pool.query('WITH "delete from" AS (SELECT 1) SELECT * FROM "delete from"');
+      await pool.query('WITH notes AS (SELECT $tag$ DELETE FROM audit $tag$) SELECT * FROM notes');
+      await pool.query('WITH notes AS (SELECT 1) UPDATE "audit log" SET seen = true'); // report
+      await client.query('ROLLBACK /* keep outer transaction */ TO SAVEPOINT before_audit');
+      await pool.query('INSERT INTO audit VALUES (1)'); // report
+      await client.query('COMMIT');
+    }`);
+});
+
+test('recognizes MySQL writes after a hash comment', () => {
+  assertEscapes(`import { Pool } from 'mysql2/promise';
+    declare const pool: Pool;
+    export async function run() {
+      const conn = await pool.getConnection();
+      await conn.beginTransaction();
+      await pool.query('# record audit\\nINSERT INTO audit VALUES (1)'); // report
+      await conn.commit();
+    }`);
+});
+
+test('disambiguates returned closure bindings and finds named overload implementations', () => {
+  assertExternalCalls(`import got from 'got';
+    import postgres from 'postgres';
+    const sql = postgres();
+    function work(tx: postgres.TransactionSql): Promise<void>;
+    async function work(tx: postgres.TransactionSql) {
+      await got.post('https://overload.test'); // report
+    }
+    export async function run() {
+      await sql.begin(work);
+      return sql.begin(async () => {
+        const notify = async () => {
+          await got.post('https://inside.test'); // report
+        };
+        await notify(); // report
+        {
+          const notify = async () => {
+            await got.post('https://deferred.test');
+          };
+          return notify;
+        }
+      });
+    }`);
+});
+
+test('reports returned aggregates and identifies the escaped write among bound writes', () => {
+  assertEscapes(`import { knex as connect } from 'knex';
+    const knex = connect({});
+    export async function run(row: object) {
+      return knex.transaction(async (trx) => Promise.all([
+        trx('orders').insert(row),
+        knex('audit').insert(row), // report
+      ]));
+    }`);
+  assertExternalCalls(`import got from 'got';
+    import postgres from 'postgres';
+    const sql = postgres();
+    export async function run() {
+      return sql.begin(async () => Promise.allSettled([
+        got.post('https://aggregate.test'), // report
+      ]));
+    }`);
+});
+
+test('a local undefined binding still supplies a transaction', () => {
+  assertEscapes(
+    `import { Sequelize } from 'sequelize';
+    import { Order } from './models';
+    declare const sequelize: Sequelize;
+    export async function run(row: object) {
+      await sequelize.transaction(async (t) => {
+        const undefined = t;
+        await Order.create(row, { transaction: undefined });
+      });
+    }`,
+    { 'models.ts': `import { Model } from 'sequelize'; export class Order extends Model {}` },
+  );
+});
+
+test('reports a pg pool write before a handler commits the transaction', () => {
+  assertEscapes(`import { Pool } from 'pg';
+    const pool = new Pool();
+    export async function run() {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+      } finally {
+        await pool.query('INSERT INTO audit VALUES (1)'); // report
+        await client.query('COMMIT');
+      }
+    }`);
+});
+
+test('finds the root handle beyond four nested savepoints', () => {
+  assertEscapes(`import { knex as connect } from 'knex';
+    const knex = connect({});
+    export async function run(row: object) {
+      await knex.transaction(async (root) => {
+        await root.transaction(async (first) => {
+          await first.transaction(async (second) => {
+            await second.transaction(async (third) => {
+              await third.transaction(async (fourth) => {
+                await fourth.transaction(async (fifth) => {
+                  await fifth('orders').insert(row);
+                  await knex('audit').insert(row); // report
+                });
+              });
+            });
+          });
+        });
+      });
     }`);
 });

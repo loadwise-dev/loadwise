@@ -41,7 +41,7 @@ function endOfBlockComment(sql: string, start: number): number {
 
 // Comments become a space; string literals, dollar-quoted bodies and quoted identifiers become empty
 // quotes so their commas, stars and keywords are never read as SQL.
-function stripSqlCommentsAndLiterals(sql: string): string {
+export function stripSqlCommentsAndLiterals(sql: string): string {
   let output = '';
   let index = 0;
   while (index < sql.length) {
