@@ -253,6 +253,18 @@ test('vite-env-missing-prefix ignores unrelated shorthand define keys', (context
   ]);
 });
 
+test('vite-env-missing-prefix reads the final define on a known exported object', (context) => {
+  const config = `export default {
+    define: { 'import.meta.env.OLD_VALUE': '"old"' },
+    define: { 'import.meta.env.CURRENT_VALUE': '"current"' }
+  };`;
+  const files = { 'vite.config.js': config };
+  assert.deepEqual(viteRead(context, 'export const value = import.meta.env.OLD_VALUE;', files), [
+    'vite-env-missing-prefix',
+  ]);
+  assert.deepEqual(viteRead(context, 'export const value = import.meta.env.CURRENT_VALUE;', files), []);
+});
+
 test('vite-env-missing-prefix treats a later opaque config spread as a possible override', (context) => {
   const config = (settings: string) => `const extra = options(); export default { ${settings} };`;
   const read = 'export const url = import.meta.env.OTHER_URL;';

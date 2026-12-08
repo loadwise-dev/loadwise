@@ -72,8 +72,9 @@ function configuredPrefixes(source: Node): string[] | undefined {
 function definedEnvNames(source: Node): Set<string> | undefined {
   const settings = settingsNamed(source, 'define').filter((setting) => isViteSetting(setting, source));
   if (hasLaterSpread(source, settings.at(-1))) return;
+  const effectiveSettings = bundled.isObjectLiteralExpression(source) ? settings.slice(-1) : settings;
   const names = new Set<string>();
-  for (const setting of settings) {
+  for (const setting of effectiveSettings) {
     if (!bundled.isPropertyAssignment(setting)) return;
     const value = bundled.skipOuterExpressions(setting.initializer);
     if (!bundled.isObjectLiteralExpression(value)) return;

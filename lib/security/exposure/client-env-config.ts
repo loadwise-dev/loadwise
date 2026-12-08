@@ -170,7 +170,7 @@ function holdsValue(initializer: Expression, emptyIsPlaceholder: boolean, checke
 }
 
 // The value an unrenamed const binding copies from an object literal, including its default.
-function destructuredValue(binding: BindingElement, checker: CheckerAdapter): Expression | undefined {
+function destructuredValue(binding: BindingElement, checker: CheckerAdapter): Expression | null | undefined {
   const pattern = binding.parent;
   if (
     !ts.isObjectBindingPattern(pattern) ||
@@ -187,7 +187,7 @@ function destructuredValue(binding: BindingElement, checker: CheckerAdapter): Ex
   if (source.properties.some((property) => ts.isPropertyAssignment(property) && keyName(property.name) === '__proto__'))
     return;
   const property = effectiveProperty(source, binding.name.text, { guardSpreadGetters: true });
-  if (property === undefined) return binding.initializer;
+  if (property === undefined) return binding.initializer ?? null;
   if (property === 'unknown') return;
   const initializer = ts.isPropertyAssignment(property)
     ? property.initializer
@@ -239,6 +239,16 @@ function mayBeWrittenBeforeCapture(
   });
 }
 
+function isUnresolvedWithoutInitializer(declaration: VariableDeclaration): boolean {
+  const source = declaration.getSourceFile();
+  if (source.isDeclarationFile || !ts.isExternalModule(source)) return true;
+  const statement = declaration.parent.parent;
+  return (
+    ts.isVariableStatement(statement) &&
+    (ts.getModifiers(statement) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.DeclareKeyword)
+  );
+}
+
 // An import, parameter or other unresolved value still ships whatever it holds.
 function shorthandHoldsValue(node: ShorthandPropertyAssignment, config: ShippedConfig, checker: CheckerAdapter) {
   const declarations = checker.getShorthandAssignmentValueSymbol(node)?.declarations ?? [];
@@ -246,7 +256,7 @@ function shorthandHoldsValue(node: ShorthandPropertyAssignment, config: ShippedC
   if (!declaration) return true;
   if (ts.isVariableDeclaration(declaration)) {
     const initializedWithValue =
-      !declaration.initializer ||
+      (!declaration.initializer && isUnresolvedWithoutInitializer(declaration)) ||
       declarations.some(
         (candidate) =>
           ts.isVariableDeclaration(candidate) &&
@@ -257,7 +267,8 @@ function shorthandHoldsValue(node: ShorthandPropertyAssignment, config: ShippedC
     return initializedWithValue || mayBeWrittenBeforeCapture(declaration, node, config, checker);
   }
   const initializer = ts.isBindingElement(declaration) ? destructuredValue(declaration, checker) : undefined;
-  return !initializer || holdsValue(initializer, config.emptyIsPlaceholder, checker);
+  if (initializer === null) return false;
+  return initializer === undefined || holdsValue(initializer, config.emptyIsPlaceholder, checker);
 }
 
 function checkConfigProperty(node: ConfigProperty, context: SecurityRuleContext) {

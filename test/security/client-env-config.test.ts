@@ -173,6 +173,23 @@ test('client-env-secret-exposed: a mutable shorthand captures earlier writes to 
   assert.deepEqual(exposedKeys(context, angular, file, shadowed), []);
 });
 
+test('client-env-secret-exposed: distinguishes known undefined captures from unknown bindings', (context) => {
+  const file = 'src/environments/environment.ts';
+  const config = 'export const environment = { stripeSecretKey };';
+  assert.deepEqual(exposedKeys(context, angular, file, `let stripeSecretKey: string | undefined; ${config}`), []);
+  assert.deepEqual(
+    exposedKeys(context, angular, file, `const { stripeSecretKey } = { appName: 'Example' }; ${config}`),
+    [],
+  );
+  assert.deepEqual(
+    exposedKeys(context, angular, file, `let stripeSecretKey: string; stripeSecretKey = 'configured'; ${config}`),
+    ['stripeSecretKey'],
+  );
+  assert.deepEqual(exposedKeys(context, angular, file, `declare const stripeSecretKey: string; ${config}`), [
+    'stripeSecretKey',
+  ]);
+});
+
 test('client-env-secret-exposed: a shorthand includes an earlier same-binding var initializer', (context) => {
   const file = 'src/environments/environment.ts';
   const start = "var stripeSecretKey = '';";
