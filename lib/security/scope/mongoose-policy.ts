@@ -14,6 +14,8 @@ const { plain } = scopeEvidence();
 const ruleId = 'mongoose-scope-unverified';
 const packages = ['mongoose'];
 const primaryKeyCalls = new Set(['findById', 'findByIdAndUpdate', 'findByIdAndDelete']);
+// Query methods that add filter conditions after the model call.
+const chainedConditions = new Set(['where', 'and', 'or', 'nor', 'merge', 'setQuery', 'find', 'findOne']);
 
 interface ModelTarget {
   name: string;
@@ -118,7 +120,12 @@ function check(call: CallExpression, context: SecurityRuleContext) {
     true,
   );
   if (evidence) {
-    context.report(site, ruleId, scopeMessage(model.name, evidence.detail), evidence.contextualReason);
+    // `Invoice.find().where({ organizationId })` adds its conditions after the call this check reads.
+    const chainedFilter = chainedCalls(call).some((step) => chainedConditions.has(step.name));
+    const contextualReason =
+      evidence.contextualReason ??
+      (chainedFilter ? 'Chained query conditions need a separate scope review.' : undefined);
+    context.report(site, ruleId, scopeMessage(model.name, evidence.detail), contextualReason);
     return;
   }
   if (chainedCalls(call).some((step) => step.name === 'populate'))

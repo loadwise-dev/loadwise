@@ -15,7 +15,7 @@ A Mongoose model call on a model named in `mongooseScopes` must pin the configur
 - `find`, `findOne`, `countDocuments`, `exists`, `distinct`, `deleteOne`, `deleteMany`, `findOneAndDelete`, `updateOne`, `updateMany`, `findOneAndUpdate`, `replaceOne` and `findOneAndReplace` need a filter whose top-level `organizationId` (or `{ $eq: value }`) is the helper's value, inside `$and`, or in every `$or` branch.
 - Updates may not set, unset or rename the path to another value, including bare fields, which Mongoose casts into `$set`. `create` and `insertMany` documents must set the path from the helper.
 - `findById`, `findByIdAndUpdate` and `findByIdAndDelete` report: an `_id` lookup does not prove the scope. `estimatedDocumentCount` counts every document.
-- `aggregate` needs a first `$match` stage with the scope; `$lookup`, `$graphLookup` and `$unionWith` stages and `populate()` make the finding contextual.
+- `aggregate` needs a first `$match` stage with the scope; `$lookup`, `$graphLookup` and `$unionWith` stages, `populate()` and filter conditions chained after the call, such as `.where(...)`, make the finding contextual.
 
 A schema with `pre(...)` query middleware or a `plugin(...)` in its file is trusted to apply the scope. The helper must return a scalar such as a string, so an `ObjectId` scope value is not verified.
 

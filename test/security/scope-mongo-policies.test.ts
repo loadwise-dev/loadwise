@@ -9,6 +9,7 @@ test('Mongoose models must pin the configured path unless schema middleware appl
         pre(hook: string, fn: () => void): this;
       }
       export interface Query<R> {
+        where(filter: object): Query<R>;
         populate(path: string): Query<R>;
         lean(): Query<R>;
       }
@@ -31,6 +32,7 @@ AccountSchema.pre('find', () => undefined);
 const Account = model('Account', AccountSchema);
 Invoice.find({ organizationId: requireOrg() }).lean();
 Invoice.find({ _id: '1' }); // report
+Invoice.find().where({ organizationId: requireOrg() }); // contextual
 Invoice.find({ $or: [{ organizationId: requireOrg() }, { public: true }] }); // report
 Invoice.find({ organizationId: { $eq: requireOrg() } });
 Invoice.findById('1'); // report
