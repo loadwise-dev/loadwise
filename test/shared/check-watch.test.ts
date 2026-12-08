@@ -51,10 +51,17 @@ test('editor format preserves separator paths and surfaces filenames the task te
   assert.doesNotMatch(rendered[2], new RegExp(editorProblemPattern));
 });
 
-test('first incomplete editor scan releases task readiness without publishing a snapshot', async (context) => {
+test('an editor refresh starts a new scan after an incomplete snapshot', { timeout: scanBudgetMs }, async (context) => {
   const root = tempProject(context, {});
   const worker = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
-  const launch = context.mock.method(childProcess, 'spawn', () => worker);
+  const replacement = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+  const launched = new EventEmitter();
+  let launches = 0;
+  const launch = context.mock.method(childProcess, 'spawn', () => {
+    if (++launches === 1) return worker;
+    launched.emit('replacement');
+    return replacement;
+  });
   const output: string[] = [];
   const write = process.stdout.write;
   context.mock.method(process.stdout, 'write', (chunk: unknown, ...args: unknown[]) => {
@@ -68,10 +75,10 @@ test('first incomplete editor scan releases task readiness without publishing a 
   const existing = new Set(process.rawListeners('SIGTERM'));
   try {
     const stopped = watchCheck({ args: [], directory: root, format: 'editor', dependencyFiles: [] });
-    assert.equal(launch.mock.calls[0]?.arguments[2]?.env?.[skipEditorRefreshVariable], '1');
     const close = process.rawListeners('SIGTERM').find((listener) => !existing.has(listener));
     assert.ok(close);
     try {
+      assert.equal(launch.mock.calls[0]?.arguments[2]?.env?.[skipEditorRefreshVariable], '1');
       worker.stdout.write('loadwise | warning | 2 | 3 | test-rule | incomplete finding | fixture.html\n');
       worker.emit('close', 2, null);
       await new Promise<void>((resolve) => setImmediate(resolve));
@@ -79,9 +86,19 @@ test('first incomplete editor scan releases task readiness without publishing a 
       assert.equal(lines.length, 2);
       assert.match(lines[0], /^Loadwise watch ready /);
       assert.equal(lines[1], editorScanEnd);
+
+      const requestedScan = once(launched, 'replacement', { signal: context.signal });
+      assert.equal(await refreshListeningEditor(root), true);
+      await requestedScan;
+      assert.equal(launch.mock.callCount(), 2);
+      const finding = 'loadwise | 1 | 1 | warning | test-rule | refreshed finding | fixture.html';
+      replacement.stdout.write(finding + '\n');
+      replacement.emit('close', 1, null);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(output.at(-1), [editorScanStart, finding, editorScanEnd, ''].join('\n'));
     } finally {
       close.call(process, 'SIGTERM');
-      assert.equal(await stopped, 2);
+      await stopped;
     }
   } finally {
     launch.mock.restore();

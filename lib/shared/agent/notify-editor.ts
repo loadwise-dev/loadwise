@@ -61,8 +61,8 @@ async function refreshListeningEditor(root: string, checkStartedAt?: number): Pr
       if (touched === undefined || Date.now() - touched > refreshWaitMilliseconds || !isPrivateDirectory(directory))
         return false;
     }
-    // A live watch re-arms the exact signal it consumed. An orphaned file cannot acknowledge it,
-    // and this also works with older editor integrations that use an empty registration file.
+    // A live watch re-arms the signal it accepted, without making the terminal wait for its scan to finish.
+    // An orphan cannot acknowledge a request, and older integrations with empty signal files still work.
     const deadline = performance.now() + refreshWaitMilliseconds;
     do {
       if (requested.some((file) => fs.lstatSync(file, { throwIfNoEntry: false })?.isFile())) return true;
