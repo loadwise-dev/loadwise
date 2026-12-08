@@ -12,11 +12,56 @@ import { watchCheckInputs } from '../../lib/shared/check-watch-inputs.js';
 import { stopWatchWorker, verifyClosedWatchWorker } from '../../lib/shared/check-watch-process.js';
 import { watchCheck } from '../../lib/shared/check-watch.js';
 import { tempDirectory, tempProject } from './temp-project.js';
+import { editorProblemPattern, editorScanEnd, editorScanStart } from '../../lib/shared/formats/editor.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 // Each watch report is a fresh check that spawns the CLI and its checker processes. Under the weekly stress load one
 // check took longer than 20 s on macOS, so a test's deadline grows with the number of reports it waits for.
 const scanBudgetMs = 30_000;
+
+test(
+  'editor watch publishes a matchable finding and an empty snapshot after a saved fix',
+  { timeout: 3 * scanBudgetMs },
+  async (context) => {
+    const sourceFile = 'photo gallery.html';
+    const cleanups: (() => void)[] = [];
+    const root = tempProject({ after: (cleanup) => cleanups.push(cleanup) }, { [sourceFile]: '<img src="photo.png">' });
+    const child = spawn(process.execPath, [cli, 'check', '--watch', '--only', 'a11y', '--format', 'editor'], {
+      cwd: root,
+      env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_NO_CACHE: '1' },
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      windowsHide: true,
+    });
+    const exited = once(child, 'exit');
+    context.after(async () => {
+      if (child.connected) child.disconnect();
+      await exited;
+      for (const cleanup of cleanups) cleanup();
+    });
+    assert.ok(child.stdout && child.stderr);
+    let errors = '';
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => (errors += chunk));
+    const lines = readline.createInterface({ input: child.stdout });
+    const stream = lines[Symbol.asyncIterator]();
+    async function line() {
+      const result = await stream.next();
+      assert.equal(result.done, false, errors);
+      return result.value;
+    }
+    assert.equal(await line(), editorScanStart);
+    const finding = new RegExp(editorProblemPattern).exec(await line());
+    assert.ok(finding);
+    assert.equal(finding[1], path.join(root, sourceFile));
+    assert.equal(finding[2], '1');
+    assert.equal(finding[4], 'warning');
+    assert.match(finding[5], /alt/);
+    assert.equal(await line(), editorScanEnd);
+    fs.writeFileSync(path.join(root, sourceFile), '<img src="photo.png" alt="Gallery">');
+    assert.equal(await line(), editorScanStart);
+    assert.equal(await line(), editorScanEnd);
+    lines.close();
+  },
+);
 
 test('watch rejects Git change filters before checking for a Git repository', (context) => {
   const directory = tempDirectory(context, 'loadwise-watch-scope-');

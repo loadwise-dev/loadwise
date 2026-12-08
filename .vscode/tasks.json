@@ -1,0 +1,48 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Loadwise: watch",
+      "type": "process",
+      "command": "node",
+      "args": [
+        "./dist/bin/loadwise.js",
+        "check",
+        "--watch",
+        "--format",
+        "editor",
+        "--config",
+        "./scripts/self-scan/loadwise.config.json"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true,
+      "runOptions": {
+        "runOn": "folderOpen"
+      },
+      "presentation": {
+        "revealProblems": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": {
+        "owner": "loadwise-c3af6069-fd6d-40bd-9980-0db73e07daed",
+        "source": "Loadwise",
+        "fileLocation": "absolute",
+        "pattern": {
+          "regexp": "^loadwise \\| (.+?) \\| (\\d+) \\| (\\d+) \\| (error|warning|info) \\| (.+?) \\| (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "code": 5,
+          "message": 6
+        },
+        "background": {
+          "beginsPattern": "^Loadwise scan started$",
+          "endsPattern": "^Loadwise scan finished$"
+        }
+      }
+    }
+  ]
+}

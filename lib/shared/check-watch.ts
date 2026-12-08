@@ -5,11 +5,12 @@ import { stopWatchWorker, verifyClosedWatchWorker } from './check-watch-process.
 import { cliEntryPath } from './package-root.js';
 import { terminalSafe } from './system/terminal-safe.js';
 import { nextEnvAncestorDependencies } from './analysis/next-env-config.js';
+import { editorScanEnd, editorScanStart } from './formats/editor.js';
 
 interface WatchInput {
   args: readonly string[];
   directory: string;
-  format: 'text' | 'json';
+  format: 'text' | 'json' | 'editor';
   dependencyFiles: readonly string[];
   inheritedConfigFiles?: () => readonly string[];
 }
@@ -104,7 +105,11 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
           if (closing) return finish();
           exitCode = code === 0 || code === 1 ? code : 2;
           if (errorMessage) printWatchError(errorMessage);
-          else if (format === 'json') {
+          else if (format === 'editor') {
+            // Publish complete snapshots only. An interrupted or incomplete scan must not clear previous findings.
+            if (exitCode === 2) printWatchError('Loadwise scan did not complete. See the task output for details.');
+            else process.stdout.write(editorScanStart + '\n' + stdout + editorScanEnd + '\n');
+          } else if (format === 'json') {
             try {
               console.log(JSON.stringify(JSON.parse(stdout)));
             } catch {

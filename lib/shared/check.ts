@@ -29,6 +29,8 @@ import { optionArguments, quoteArgument } from './system/shell-argument.js';
 import { styleSectionHeader, styleTerminalText } from './system/terminal-style.js';
 import { formatCheckText } from './reporting/check-text.js';
 import { relativePosix } from './system/posix-path.js';
+import { isAgentSession } from './agent/agent-session.js';
+import { isEditorScan } from './system/environment.js';
 
 /** The values `loadwise check` reads from its command line. */
 interface CheckValues {
@@ -96,7 +98,8 @@ function parseCheckArgs(args: readonly string[]) {
       baselineOptions.writeBaseline
     )
       throw new Error('--watch cannot be combined with --review, --write-baseline, or Git change filters.');
-    if (format !== 'text' && format !== 'json') throw new Error('--watch supports text and JSON output.');
+    if (format !== 'text' && format !== 'json' && format !== 'editor')
+      throw new Error('--watch supports text, JSON, and editor output.');
   }
   const directory = path.resolve(positionals[0] ?? '.');
   if (!fs.statSync(directory, { throwIfNoEntry: false })?.isDirectory())
@@ -478,7 +481,7 @@ async function runCheck(
     return watchCheck({
       args: scanArgs,
       directory,
-      format: format === 'json' ? 'json' : 'text',
+      format: format === 'json' || format === 'editor' ? format : 'text',
       dependencyFiles: inputFiles.filter((item): item is string => typeof item === 'string'),
       inheritedConfigFiles: () => {
         const attempted: string[] = [];
@@ -516,6 +519,18 @@ async function runCheck(
   const report = Object.keys(coverage).length ? { ...reports, _coverage: coverage } : reports;
   if (format === 'text') {
     printCheckTextReport(options, runs, exitCode);
+    if (
+      exitCode !== invalidInputCode &&
+      process.stdout.isTTY &&
+      process.stderr.isTTY &&
+      !process.env.CI &&
+      !isAgentSession() &&
+      !isEditorScan()
+    ) {
+      const { editorSetupHint } = await import('../editor/check-setup-hint.js');
+      const hint = editorSetupHint(directory);
+      if (hint) console.error(hint);
+    }
   } else {
     for (const run of runs) process.stderr.write(terminalSafe(run?.stderr ?? ''));
     noteMissingResults(selected, runs, format);

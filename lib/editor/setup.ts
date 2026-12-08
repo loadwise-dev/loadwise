@@ -15,12 +15,13 @@ import {
   canonicalEditor,
   detectEditor,
   editorEnvironment,
+  editorFromTerminal,
   editorLauncher,
   isProduct,
   type EditorLauncher,
 } from './editor-launcher.js';
 
-const usage = `Usage: loadwise editor setup [--editor <name>] [--vsix <file>]
+const usage = `Usage: loadwise editor setup [--editor <name>] [--vsix <file> | --no-extension]
        loadwise editor doctor [directory] [--workspace <name|path>] [--editor <name>] [--json]
 
 Choose the integration for your editor:
@@ -75,11 +76,31 @@ export async function runEditor(args: readonly string[]): Promise<number> {
     options: {
       editor: { type: 'string' },
       vsix: { type: 'string' },
+      'no-extension': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help) {
     console.log(usage);
+    return 0;
+  }
+  if (values['no-extension']) {
+    if (values.vsix !== undefined) throw new Error('--no-extension cannot be combined with --vsix.');
+    const editor = canonicalEditor(values.editor ?? editorFromTerminal() ?? 'code');
+    if (isProduct(editor)) {
+      const { setupWorkspaceTask } = await import('./workspace-task.js');
+      console.log(`Configured ${setupWorkspaceTask(process.cwd())}.`);
+      console.log(
+        'Open the trusted workspace and allow automatic tasks. The task uses the project’s local Loadwise CLI.',
+      );
+      console.log('You can also start "Loadwise: watch" from Terminal > Run Task.');
+    } else if (editor === 'nvim' || editor === 'helix' || editor === 'emacs' || editor === 'stdio') {
+      await configureLanguageClient(editor);
+    } else {
+      throw new Error(
+        `${editor} has no Loadwise setup using built-in diagnostics. Run loadwise check --watch in its terminal.`,
+      );
+    }
     return 0;
   }
   const editor = canonicalEditor(values.editor ?? (await detectEditor(values.vsix !== undefined)));
