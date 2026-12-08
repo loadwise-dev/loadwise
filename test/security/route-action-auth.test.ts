@@ -659,3 +659,81 @@ test('route action auth follows equivalent star exports and star-exported middle
   assert.equal(findings.length, 1);
   assert.match(findings[0].contextualReason ?? '', /middleware/);
 });
+
+test('route action auth preserves captured SvelteKit locals across nested no-arg helpers', () => {
+  const target = 'src/routes/notes/+page.server.ts';
+  const captured = [
+    'export const actions = {',
+    '  save({ locals }) {',
+    "    function check() { if (!locals.user) throw new Error('Unauthorized'); }",
+    '    check();',
+    '    records.updateOne({});',
+    '  },',
+    '};',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, captured), []);
+  const shadowed = captured
+    .replace('function check()', 'function check(locals)')
+    .replace('check();', 'check(payload);');
+  assert.equal(scanRoute(target, shadowed).length, 1);
+});
+
+test('route action auth ignores non-invoking project $transaction methods', () => {
+  const target = 'app/routes/notes.ts';
+  const nonInvoking = [
+    'const store = { $transaction(fn) { return fn; } };',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action() { store.$transaction(callback); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, nonInvoking), []);
+});
+
+test('route action auth carries loop-body guards into for incrementors without leaking past the loop', () => {
+  const target = 'app/routes/notes.ts';
+  const route = (body: string) =>
+    'function step() { records.updateOne({}); return 1; } export function action() { ' + body + ' }';
+  assert.deepEqual(scanRoute(target, route('for (let i = 0; i < 1; i += step()) { requireUser(); }')), []);
+  assert.deepEqual(
+    scanRoute(target, route('for (let i = 0; i < 1; i += step()) { requireUser(); if (flag) continue; }')),
+    [],
+  );
+  assert.equal(
+    scanRoute(target, route('for (let i = 0; i < 1; i += step()) { if (flag) continue; requireUser(); }')).length,
+    1,
+  );
+  assert.equal(scanRoute(target, route('for (let i = 0; i < 1; i++) { requireUser(); } step();')).length, 1);
+});
+
+test('route action auth preserves case-expression guards on direct entry only', () => {
+  const target = 'app/routes/notes.ts';
+  const route = (body: string) => 'export function action() { ' + body + ' }';
+  assert.deepEqual(scanRoute(target, route('switch (kind) { case requireUser(): records.updateOne({}); }')), []);
+  assert.equal(
+    scanRoute(target, route('switch (kind) { case 1: noop(); case requireUser(): records.updateOne({}); }')).length,
+    1,
+  );
+});
+
+test('route action auth evaluates helper returns after finally runs', () => {
+  const target = 'app/routes/notes.ts';
+  const guarded =
+    'function guard() { try { return; } finally { requireUser(); } } export function action() { guard(); records.updateOne({}); }';
+  assert.deepEqual(scanRoute(target, guarded), []);
+  assert.equal(scanRoute(target, guarded.replace('finally { requireUser(); }', 'finally {}')).length, 1);
+});
+
+test('route action auth snapshots assignment RHS values and ignores named default exports', () => {
+  const target = 'app/routes/notes.ts';
+  const assigned = [
+    'const guarded = () => { requireUser(); records.updateOne({}); };',
+    'const unguarded = () => { records.updateOne({}); };',
+    'let current = guarded;',
+    'let handler;',
+    'handler = current;',
+    'current = unguarded;',
+    'export { handler as action };',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, assigned), []);
+  const files = { 'app/routes/default-only.ts': 'export default function action() { records.updateOne({}); }' };
+  assert.deepEqual(scanRoute(target, "export * from './default-only';", files), []);
+});

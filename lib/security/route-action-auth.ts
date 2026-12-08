@@ -12,6 +12,7 @@ import {
   staticNullish,
   staticPropertyName,
   staticTruthy,
+  symbolOf,
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
 import { identifierReceiver, transactionOpener } from '../performance/query-loops/library-transactions.js';
@@ -29,6 +30,7 @@ import type {
   BindingElement,
   CallExpression,
   Expression,
+  Identifier,
   Node,
   ParameterDeclaration,
   SourceFile,
@@ -153,29 +155,65 @@ function isDataWrite(call: CallExpression, checker: CheckerAdapter): boolean {
 
 type LocalParameters = ReadonlySet<ParameterDeclaration> | undefined;
 
-function chainMentionsLocals(expression: Expression, checker: CheckerAdapter, trusted: LocalParameters): boolean {
+function isActionLocalsBinding(declaration: Node | undefined, action: ActionFunction): boolean {
+  let current = declaration;
+  while (current && ts.isBindingElement(current)) current = current.parent.parent;
+  return Boolean(current && ts.isParameter(current) && current.parent === action);
+}
+
+function isLocalsRootIdentifier(
+  identifier: Identifier,
+  declaration: Node | undefined,
+  action: ActionFunction,
+): boolean {
+  if (identifier.text === 'locals') return true;
+  return Boolean(
+    declaration &&
+    ts.isBindingElement(declaration) &&
+    isActionLocalsBinding(declaration, action) &&
+    (declaration.propertyName ?? declaration.name).getText() === 'locals',
+  );
+}
+
+function chainMentionsLocals(
+  expression: Expression,
+  checker: CheckerAdapter,
+  trusted: LocalParameters,
+  action: ActionFunction,
+): boolean {
   let current: Expression = ts.skipOuterExpressions(expression);
+  let sawLocalsMember = false;
   while (
     ts.isPropertyAccessExpression(current) ||
     ts.isElementAccessExpression(current) ||
     ts.isCallExpression(current)
   ) {
-    if (!trusted && !ts.isCallExpression(current) && staticMemberName(current) === 'locals') return true;
+    if (!ts.isCallExpression(current) && staticMemberName(current) === 'locals') sawLocalsMember = true;
     current = ts.skipOuterExpressions(current.expression);
   }
   if (!ts.isIdentifier(current)) return false;
-  if (!trusted) return current.text === 'locals';
+  if (!trusted) return sawLocalsMember || current.text === 'locals';
   const declaration = checker.getSymbolAtLocation(current)?.valueDeclaration;
-  return Boolean(declaration && ts.isParameter(declaration) && trusted.has(declaration));
+  if (declaration && ts.isParameter(declaration) && trusted.has(declaration)) return true;
+  if (!isActionLocalsBinding(declaration, action)) return false;
+  return sawLocalsMember || isLocalsRootIdentifier(current, declaration, action);
 }
 
-function destructuresLocals(holder: Node, checker: CheckerAdapter, trusted: LocalParameters): boolean {
-  if (ts.isBindingElement(holder)) return !trusted && (holder.propertyName ?? holder.name).getText() === 'locals';
+function destructuresLocals(
+  holder: Node,
+  checker: CheckerAdapter,
+  trusted: LocalParameters,
+  action: ActionFunction,
+): boolean {
+  if (ts.isBindingElement(holder)) {
+    if ((holder.propertyName ?? holder.name).getText() !== 'locals') return false;
+    return !trusted || isActionLocalsBinding(holder, action);
+  }
   if (ts.isParameter(holder)) return trusted?.has(holder) ?? false;
   return (
     ts.isVariableDeclaration(holder) &&
     holder.initializer !== undefined &&
-    chainMentionsLocals(holder.initializer, checker, trusted)
+    chainMentionsLocals(holder.initializer, checker, trusted, action)
   );
 }
 
@@ -192,20 +230,25 @@ function isMemberWriteTarget(node: Node): boolean {
 
 // `locals.user`, `locals['user']`, `event.locals.session`, `locals.pb.authStore`, or a destructured
 // `user` from `locals`.
-function isLocalsAuthRead(node: Node, checker: CheckerAdapter, trusted: LocalParameters): boolean {
+function isLocalsAuthRead(
+  node: Node,
+  checker: CheckerAdapter,
+  trusted: LocalParameters,
+  action: ActionFunction,
+): boolean {
   if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
     const member = staticMemberName(node);
     return Boolean(
       member &&
       LOCALS_AUTH_NAME.test(member) &&
-      chainMentionsLocals(node.expression, checker, trusted) &&
+      chainMentionsLocals(node.expression, checker, trusted, action) &&
       !isMemberWriteTarget(node),
     );
   }
   if (!ts.isBindingElement(node) || !ts.isObjectBindingPattern(node.parent)) return false;
   const ownName = node.propertyName ?? node.name;
   return (
-    destructuresLocals(node.parent.parent, checker, trusted) &&
+    destructuresLocals(node.parent.parent, checker, trusted, action) &&
     !ts.isObjectBindingPattern(ownName) &&
     !ts.isArrayBindingPattern(ownName) &&
     LOCALS_AUTH_NAME.test(ownName.getText())
@@ -289,12 +332,38 @@ function declaresFailureBranch(handler: ActionFunction, checker: CheckerAdapter)
 
 type KnownArgument = Expression | 'unknown' | undefined;
 
+function transactionCallbackArgument(call: CallExpression, checker: CheckerAdapter): ActionFunction | undefined {
+  const opener = transactionOpener(call, checker);
+  if (opener) return opener.callback;
+  if (callName(call) !== '$transaction') return;
+  const index = call.arguments.findIndex((argument) => actionFunction(resolveRouteValue(argument, checker, false)));
+  if (index < 0) return;
+  const resolved =
+    checker.getResolvedSignature(call)?.declaration ?? resolveRouteValue(call.expression, checker, false);
+  if (resolved && actionFunction(resolved) && resolved.body) {
+    const parameter = resolved.parameters[index];
+    if (!parameter || !ts.isIdentifier(parameter.name)) return;
+    const paramSymbol = symbolOf(parameter.name, checker);
+    const invoked = containsMatchingNode(
+      resolved.body,
+      (node) =>
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        symbolOf(node.expression, checker) === paramSymbol,
+    );
+    if (!invoked) return;
+  }
+  const callback = resolveRouteValue(call.arguments[index], checker, false);
+  return actionFunction(callback) ? callback : undefined;
+}
+
 // Walk the executed expressions in order. Auth found solely on an optional path must not
 // carry forward to unrelated writes. A resolved helper is visited where it is called.
 function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boolean {
   let authSeen = false;
   let unguarded = false;
   let returnedWithoutAuth = false;
+  let continueWithoutAuth = false;
   const active = new Set<ActionFunction>();
   let helperVisits = 0;
   let trustedLocals: LocalParameters;
@@ -320,7 +389,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   }
 
   function visitBinding(element: BindingElement, actual: KnownArgument): boolean {
-    if (isLocalsAuthRead(element, checker, trustedLocals)) authSeen = true;
+    if (isLocalsAuthRead(element, checker, trustedLocals, action)) authSeen = true;
     if (element.propertyName) visit(element.propertyName);
     visitDefault(element.initializer, actual);
     return visit(element.name);
@@ -383,7 +452,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
               const actual = argumentsByParameter[index];
               if (!actual || actual === 'unknown') return false;
               return previousLocals
-                ? ts.isIdentifier(actual) && chainMentionsLocals(actual, checker, previousLocals)
+                ? ts.isIdentifier(actual) && chainMentionsLocals(actual, checker, previousLocals, action)
                 : routeLocalsArgument(actual, action, checker);
             }),
           )
@@ -404,11 +473,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       unguarded ||= !authSeen;
       return;
     }
-    const transactionCallback =
-      transactionOpener(call, checker)?.callback ??
-      (callName(call) === '$transaction'
-        ? call.arguments.map((argument) => resolveRouteValue(argument, checker, false)).find(actionFunction)
-        : undefined);
+    const transactionCallback = transactionCallbackArgument(call, checker);
     if (transactionCallback) {
       inspectFunction(transactionCallback, isAwaited(call), undefined, true);
       return;
@@ -441,49 +506,67 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   }
 
   function visitLoop(node: Node): boolean {
-    if (ts.isForStatement(node)) {
-      if (node.initializer) visit(node.initializer);
-      if (node.condition) visit(node.condition);
-      visitBranch(node.statement);
-      visitBranch(node.incrementor);
-      return true;
-    }
-    if (ts.isWhileStatement(node)) {
-      visit(node.expression);
-      visitBranch(node.statement);
-      return true;
-    }
-    if (ts.isForInStatement(node) || ts.isForOfStatement(node)) {
-      visit(node.expression);
-      visitBranch(node.initializer);
-      visitBranch(node.statement);
-      return true;
-    }
-    if (ts.isDoStatement(node)) {
-      if (
-        containsMatchingNode(node.statement, (child) => ts.isBreakStatement(child) || ts.isContinueStatement(child))
-      ) {
-        visitBranch(node.statement);
-        visitBranch(node.expression);
-      } else if (!visit(node.statement)) {
-        visit(node.expression);
+    const previousContinue = continueWithoutAuth;
+    continueWithoutAuth = false;
+    try {
+      if (ts.isForStatement(node)) {
+        if (node.initializer) visit(node.initializer);
+        if (node.condition) visit(node.condition);
+        const beforeBody = authSeen;
+        const body = visitBranch(node.statement);
+        const incrementorGuarded = !continueWithoutAuth && (body.exits || body.checked);
+        if (node.incrementor) {
+          if (incrementorGuarded) authSeen = true;
+          visitBranch(node.incrementor);
+          authSeen = beforeBody;
+        }
+        return true;
       }
-      return true;
+      if (ts.isWhileStatement(node)) {
+        visit(node.expression);
+        visitBranch(node.statement);
+        return true;
+      }
+      if (ts.isForInStatement(node) || ts.isForOfStatement(node)) {
+        visit(node.expression);
+        visitBranch(node.initializer);
+        visitBranch(node.statement);
+        return true;
+      }
+      if (ts.isDoStatement(node)) {
+        if (
+          containsMatchingNode(node.statement, (child) => ts.isBreakStatement(child) || ts.isContinueStatement(child))
+        ) {
+          visitBranch(node.statement);
+          visitBranch(node.expression);
+        } else if (!visit(node.statement)) {
+          visit(node.expression);
+        }
+        return true;
+      }
+      return false;
+    } finally {
+      continueWithoutAuth = previousContinue;
     }
-    return false;
   }
 
   function visitSwitch(node: SwitchStatement): void {
     visit(node.expression);
     const before = authSeen;
     let allPathsChecked = node.caseBlock.clauses.some(ts.isDefaultClause);
+    let canFallThrough = false;
+    let fallThroughChecked = false;
     for (const clause of node.caseBlock.clauses) {
-      // A fall-through path can enter the statements without evaluating this case expression.
-      if (ts.isCaseClause(clause)) visitBranch(clause.expression);
+      const direct = ts.isCaseClause(clause) ? visitBranch(clause.expression) : { exits: false, checked: before };
+      authSeen = canFallThrough ? direct.checked && fallThroughChecked : direct.checked;
       let exits = false;
+      let breaksOut = false;
       let canJumpUnchecked = false;
       for (const statement of clause.statements) {
-        if (ts.isBreakStatement(statement) || ts.isContinueStatement(statement)) break;
+        if (ts.isBreakStatement(statement) || ts.isContinueStatement(statement)) {
+          breaksOut = true;
+          break;
+        }
         if (
           !authSeen &&
           containsMatchingNode(statement, (jump) => ts.isBreakStatement(jump) || ts.isContinueStatement(jump))
@@ -492,6 +575,8 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
         exits = visit(statement);
         if (exits) break;
       }
+      canFallThrough = !exits && !breaksOut;
+      fallThroughChecked = authSeen;
       allPathsChecked &&= !canJumpUnchecked && (exits || authSeen);
       authSeen = before;
     }
@@ -543,11 +628,16 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       return false;
     }
     if (ts.isTryStatement(node)) {
+      const previousReturned = returnedWithoutAuth;
+      if (node.finallyBlock) returnedWithoutAuth = false;
       const attempt = visitBranch(node.tryBlock);
       const recovered = node.catchClause ? visitBranch(node.catchClause) : undefined;
       const checked = (attempt.exits || attempt.checked) && (!recovered || recovered.exits || recovered.checked);
+      const tryOrCatchReturnedWithoutAuth = returnedWithoutAuth;
+      if (node.finallyBlock) returnedWithoutAuth = previousReturned;
       // A finally block can also run after an exception before a guard in the try block.
       const finallyExits = node.finallyBlock ? visit(node.finallyBlock) : false;
+      if (node.finallyBlock && tryOrCatchReturnedWithoutAuth && !authSeen) returnedWithoutAuth = true;
       authSeen ||= checked;
       return finallyExits || (attempt.exits && (!recovered || recovered.exits));
     }
@@ -556,7 +646,11 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   function visit(node: Node): boolean {
     if (unguarded || ts.isFunctionLike(node)) return false;
     if (ts.isBindingElement(node)) return visitBinding(node, 'unknown');
-    if (isLocalsAuthRead(node, checker, trustedLocals)) authSeen = true;
+    if (isLocalsAuthRead(node, checker, trustedLocals, action)) authSeen = true;
+    if (ts.isContinueStatement(node)) {
+      if (!authSeen) continueWithoutAuth = true;
+      return true;
+    }
     if (ts.isCallExpression(node)) {
       visitCall(node);
       return false;

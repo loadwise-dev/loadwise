@@ -88,8 +88,11 @@ function actionFunction(node: Node): node is ActionFunction {
 
 function readsDuringModuleInitialization(reference: Identifier, file: Node): boolean {
   if (reference.getSourceFile() !== file || ts.findAncestor(reference.parent, ts.isFunctionLike)) return false;
-  const declaration = ts.findAncestor(reference.parent, ts.isVariableStatement);
-  return declaration?.parent === file;
+  const statement = ts.findAncestor(
+    reference.parent,
+    (node) => ts.isVariableStatement(node) || ts.isExpressionStatement(node),
+  );
+  return statement?.parent === file;
 }
 
 function moduleBindingValue(
@@ -261,7 +264,9 @@ function routeExports(sourceFile: SourceFile): Map<string, Node> {
   const exports = new Map<string, Node>();
   for (const statement of sourceFile.statements) {
     if (ts.isFunctionDeclaration(statement) && statement.name && isExported(statement)) {
-      exports.set(statement.name.text, statement.name);
+      const exportName =
+        (ts.getCombinedModifierFlags(statement) & ts.ModifierFlags.Default) !== 0 ? 'default' : statement.name.text;
+      exports.set(exportName, statement.name);
     } else if (ts.isVariableStatement(statement)) {
       recordVariableExports(statement, exports);
     } else if (ts.isExportDeclaration(statement)) {
