@@ -1,5 +1,6 @@
 import { ts } from '../performance/engine/compiler.js';
-import { symbolOf, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import { effectiveProperty, staticMemberName, symbolOf, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import { identifiersByName } from '../performance/request/phase5-ast.js';
 import type { CheckerAdapter } from '../shared/types.js';
 import type {
   ArrowFunction,
@@ -34,6 +35,45 @@ function declaredValue(identifier: Identifier, checker: CheckerAdapter): Node | 
   if (actionFunction(declaration) && declaration.body) return declaration;
   if (ts.isVariableDeclaration(declaration) && declaration.parent.flags & ts.NodeFlags.Const)
     return declaration.initializer;
+}
+
+function singleUseObject(receiver: Node, checker: CheckerAdapter) {
+  const value = unwrapExpression(receiver);
+  if (ts.isObjectLiteralExpression(value)) return value;
+  if (!ts.isIdentifier(value)) return;
+  const symbol = symbolOf(value, checker);
+  const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    !(declaration.parent.flags & ts.NodeFlags.Const) ||
+    declaration.getSourceFile() !== value.getSourceFile() ||
+    ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export
+  )
+    return;
+  const object = unwrapExpression(declaration.initializer);
+  if (!object || !ts.isObjectLiteralExpression(object)) return;
+  // A const holds the same object, but aliases, exports and other calls can replace its methods.
+  const references = identifiersByName(value.getSourceFile()).get(value.text) ?? [];
+  if (
+    references.some(
+      (reference) => reference !== value && reference !== declaration.name && symbolOf(reference, checker) === symbol,
+    )
+  )
+    return;
+  return object;
+}
+
+function stableMember(access: Node, checker: CheckerAdapter): Node | undefined {
+  if (!ts.isPropertyAccessExpression(access) && !ts.isElementAccessExpression(access)) return;
+  const key = staticMemberName(access);
+  const object = singleUseObject(access.expression, checker);
+  if (!object || key === undefined) return;
+  const property = effectiveProperty(object, key);
+  if (!property || property === 'unknown') return;
+  if (ts.isPropertyAssignment(property)) return property.initializer;
+  if (ts.isShorthandPropertyAssignment(property)) return property.name;
+  return actionFunction(property) ? property : undefined;
 }
 
 // A local identity wrapper is provably transparent. Leave other wrappers unresolved because
@@ -78,6 +118,8 @@ function resolveRouteValue(input: Node, checker: CheckerAdapter, followWrappers 
     let next: Node | undefined;
     if (ts.isIdentifier(value)) {
       next = declaredValue(value, checker);
+    } else if (ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value)) {
+      next = stableMember(value, checker);
     } else if (followWrappers && ts.isCallExpression(value)) {
       const position = transparentArgument(value.expression, checker);
       if (position !== undefined && !value.arguments.some(ts.isSpreadElement)) next = value.arguments[position];

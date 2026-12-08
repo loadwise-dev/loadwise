@@ -230,6 +230,7 @@ test('route action auth retains checks on all paths that reach a write', () => {
   );
   assert.deepEqual(scanRoute(target, route('if (option) return; else getSession(); records.updateOne({});')), []);
   assert.deepEqual(scanRoute(target, route('switch (option) { case 1: requireUser(); records.updateOne({}); }')), []);
+  assert.equal(scanRoute(target, route('switch (option) { case 1: records.updateOne({}); }')).length, 1);
   assert.equal(scanRoute(target, route('option && requireUser(); records.updateOne({});')).length, 1);
 });
 
@@ -247,8 +248,13 @@ test('route action auth follows aliases without trusting conditional or asynchro
   const target = 'app/routes/notes.ts';
   const call = 'guard(); records.updateOne({});';
   assert.equal(scanRoute(target, route(call + 'function guard() { if (option) return; requireUser(); }')).length, 1);
+  assert.equal(
+    scanRoute(target, route('persist(); function persist() { if (option) return; records.updateOne({}); }')).length,
+    1,
+  );
   const helper = 'async function guard() { await initialize(); requireUser(); }';
   assert.equal(scanRoute(target, route(call + helper)).length, 1);
+  assert.equal(scanRoute(target, route(call + 'async function guard() { requireUser(); }')).length, 1);
   assert.deepEqual(scanRoute(target, route('await (guard()); records.updateOne({});' + helper)), []);
   assert.deepEqual(
     scanRoute(
@@ -307,6 +313,9 @@ test('route action auth follows project helpers and re-exports at the route loca
 test('route action auth exempts the public leaf without exempting a protected child', () => {
   const source = 'export function action() { records.updateOne({}); }';
   assert.deepEqual(scanRoute('app/routes/account/reset.ts', source), []);
+  assert.deepEqual(scanRoute('app/routes/reset/route.tsx', source), []);
+  assert.deepEqual(scanRoute('app/routes/reset/route.jsx', source), []);
+  assert.equal(scanRoute('app/routes/reset/admin/route.tsx', source).length, 1);
   assert.equal(scanRoute('app/routes/login/admin.ts', source).length, 1);
   assert.equal(scanRoute('app/routes/login.admin.ts', source).length, 1);
   assert.equal(scanRoute('app/routes/admin/auth-settings.ts', source).length, 1);
@@ -361,4 +370,74 @@ test('graphql-batching-unbounded: allows Mercurius batching with a limit, or wit
   assert.deepEqual(scanMercurius(withOptions('allowBatchedQueries: false')), []);
   // Another plugin with the same option name is not Mercurius.
   assert.deepEqual(scanMercurius('app.register(otherPlugin, { allowBatchedQueries: true });'), []);
+});
+
+test('route action auth ignores compound and nested locals assignment targets', () => {
+  const route = (body: string) => 'export function action() { ' + body + ' records.updateOne({}); }';
+  const target = 'app/routes/notes.ts';
+  assert.equal(scanRoute(target, route('locals.user ||= profile;')).length, 1);
+  assert.equal(scanRoute(target, route('event.locals.session.id = next;')).length, 1);
+  assert.equal(scanRoute(target, route('event["locals"]["session"].id++;')).length, 1);
+  assert.deepEqual(scanRoute(target, route('cache[locals.session.id] = next;')), []);
+});
+
+test('route action auth checks a default only when the helper call uses it', () => {
+  const helper = 'function beforeWrite(current = requireUser()) {}';
+  const route = (argument: string) =>
+    helper + `export function action() { beforeWrite(${argument}); records.updateOne({}); }`;
+  const target = 'app/routes/notes.ts';
+  assert.equal(scanRoute(target, route('profile')).length, 1);
+  assert.equal(scanRoute(target, route('null')).length, 1);
+  assert.deepEqual(scanRoute(target, route('')), []);
+  assert.deepEqual(scanRoute(target, route('undefined')), []);
+});
+
+test('route action auth follows stable object helpers without assuming mutable methods', () => {
+  const target = 'app/routes/notes.ts';
+  const stable = 'const helpers = { persist() { records.updateOne({}); } };';
+  const call = 'export function action() { helpers.persist(); }';
+  assert.equal(scanRoute(target, stable + call).length, 1);
+  assert.equal(scanRoute(target, stable + call.replace('.persist', '["persist"]')).length, 1);
+  assert.deepEqual(scanRoute(target, stable + 'helpers.persist = readOnly;' + call), []);
+  assert.deepEqual(scanRoute(target, stable + 'register(helpers);' + call), []);
+});
+
+test('route action auth recognizes Knex delete aliases on proven builders', () => {
+  const imported = "import createKnex from 'knex'; const db = createKnex({});";
+  const route = (body: string) => imported + 'export function action() { ' + body + ' }';
+  const target = 'app/routes/notes.ts';
+  assert.equal(scanRoute(target, route("db('notes').delete();")).length, 1);
+  assert.equal(scanRoute(target, route("const query = db('notes'); query.del();")).length, 1);
+  assert.equal(scanRoute(target, route("const query = db('notes'); query['delete']();")).length, 1);
+  assert.deepEqual(scanRoute(target, route('const cache = new Map(); cache.delete(key);')), []);
+});
+
+test('route action auth recognizes local guard names only when the call can enforce the check', () => {
+  const target = 'app/routes/notes.ts';
+  const guard = 'function requireUser() { if (!operator()) throw new Error(); }';
+  const action = 'export async function action() { requireUser(); records.updateOne({}); }';
+  assert.deepEqual(scanRoute(target, guard + action), []);
+  assert.equal(scanRoute(target, 'async ' + guard + action).length, 1);
+  assert.deepEqual(
+    scanRoute(target, 'async ' + guard + action.replace(' requireUser();', ' await requireUser();')),
+    [],
+  );
+});
+
+test('route action auth retains checks executed on the way to the next statement', () => {
+  const route = (body: string) => 'export function action() { ' + body + ' records.updateOne({}); }';
+  const target = 'app/routes/notes.ts';
+  assert.deepEqual(scanRoute(target, route('do { requireUser(); } while (flag);')), []);
+  assert.equal(scanRoute(target, route('do { if (flag) break; requireUser(); } while (flag);')).length, 1);
+  assert.deepEqual(scanRoute(target, route('true && requireUser();')), []);
+  assert.equal(scanRoute(target, route('false && requireUser();')).length, 1);
+  assert.deepEqual(scanRoute(target, route('null ?? requireUser();')), []);
+  assert.deepEqual(scanRoute(target, route('try { requireUser(); } catch (error) { throw error; }')), []);
+  assert.equal(scanRoute(target, route('try { requireUser(); } catch {}')).length, 1);
+  assert.equal(scanRoute(target, route('try { requireUser(); } finally { records.deleteOne({}); }')).length, 1);
+  assert.deepEqual(
+    scanRoute(target, route('switch (flag) { case 1: requireUser(); break; default: getSession(); }')),
+    [],
+  );
+  assert.equal(scanRoute(target, route('switch (flag) { case 1: requireUser(); break; }')).length, 1);
 });
