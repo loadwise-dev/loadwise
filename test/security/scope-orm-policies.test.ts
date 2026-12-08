@@ -166,7 +166,8 @@ test('Knex queries must pin the configured column before they run', () => {
           table(table: string | Record<string, string>): QueryBuilder;
           into(table: string | Record<string, string>): QueryBuilder;
           fromRaw(statement: string): QueryBuilder;
-          leftJoin(table: string, first: string | (() => void), second?: string): QueryBuilder;
+          as(alias: string): QueryBuilder;
+          leftJoin(table: string | QueryBuilder, first: string | (() => void), second?: string): QueryBuilder;
           joinRaw(statement: string): QueryBuilder;
           withSchema(schema: string): QueryBuilder;
           update(data: object): QueryBuilder;
@@ -250,6 +251,9 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw('JOIN ONLY billing.invoice AS i ON i.note_id = note.id'); // contextual
   await db('note').joinRaw('STRAIGHT_JOIN invoice ON invoice.note_id = note.id'); // contextual
   await db('note').joinRaw("join catalog on catalog.caption = $text$it's not join invoice$text$ join billing.invoice on billing.invoice.note_id = note.id"); // contextual
+  await db('note').leftJoin(db('invoice').select('id').as('i'), 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin(db('invoice').where('organization_id', requireOrg()).select('id').as('i'), 'i.id', 'note.invoice_id');
+  await db('note').leftJoin(db('invoice').from('note').select('id').as('i'), 'i.id', 'note.invoice_id');
   const pending = db('invoice').where({ id: 1 });
   return pending;
 }

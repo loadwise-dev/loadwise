@@ -278,6 +278,34 @@ function opaqueJoin(step: Step, scope: ScopePolicy): boolean {
   );
 }
 
+function checkJoinedQuery(
+  argument: Expression | undefined,
+  scopes: Readonly<Record<string, ScopePolicy>>,
+  context: SecurityRuleContext,
+): void {
+  const value = argument && ts.skipOuterExpressions(argument);
+  if (!value || !ts.isCallExpression(value)) return;
+  const query = readQuery(value, context.checker);
+  if (!query) return;
+  const schema = selectedSchema(
+    query.steps.findLast((step) => step.name === 'withSchema'),
+    context.checker,
+  );
+  for (const target of query.tables) {
+    for (const name of policyNames(scopes, target.table, schema)) {
+      const evidence = missingEvidence(query, target, scopes[name], context);
+      if (evidence) {
+        context.report(
+          query.site,
+          ruleId,
+          scopeMessage(name, evidence.detail),
+          'The outer join can restrict the result of this subquery. Verify the scope of its returned rows.',
+        );
+      }
+    }
+  }
+}
+
 function uncertainTable(target: TableTarget, name: string, schema: SelectedSchema): boolean {
   return (
     target.maybeOverridden === true || (typeof schema !== 'string' && !target.table.includes('.') && name.includes('.'))
@@ -309,6 +337,7 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   for (const join of query.steps) {
     if (join.name === 'withSchema') joinSchema = selectedSchema(join, checker);
     if (!joins.test(join.name)) continue;
+    if (join.name !== 'joinRaw') checkJoinedQuery(join.call.arguments[0], scopes, context);
     for (const target of directlyJoinedTables(join)) {
       const schemaForJoin = join.name === 'joinRaw' ? undefined : joinSchema;
       for (const name of policyNames(scopes, target.table, schemaForJoin)) {
