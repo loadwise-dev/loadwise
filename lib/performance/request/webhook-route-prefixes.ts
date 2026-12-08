@@ -348,6 +348,21 @@ function nestModuleImportsArray(
   return resolved && ts.isArrayLiteralExpression(resolved) ? resolved : undefined;
 }
 
+function enqueueNestModuleMetadata(
+  imported: ClassDeclaration,
+  checker: CheckerAdapter,
+  visitedMetadata: Set<ObjectLiteralExpression>,
+  pending: ObjectLiteralExpression[],
+): void {
+  for (const modifier of imported.modifiers ?? []) {
+    if (!ts.isDecorator(modifier)) continue;
+    const childMeta = nestModuleMetadata(modifier.expression, checker);
+    if (!childMeta || visitedMetadata.has(childMeta)) continue;
+    visitedMetadata.add(childMeta);
+    pending.push(childMeta);
+  }
+}
+
 function nestLoadedModules(metadata: ObjectLiteralExpression, checker: CheckerAdapter): Set<ClassDeclaration> {
   const loaded = new Set<ClassDeclaration>();
   const pending: ObjectLiteralExpression[] = [metadata];
@@ -360,14 +375,7 @@ function nestLoadedModules(metadata: ObjectLiteralExpression, checker: CheckerAd
       const imported = initializerOf(element, checker);
       if (!imported || !ts.isClassDeclaration(imported) || loaded.has(imported)) continue;
       loaded.add(imported);
-      for (const modifier of imported.modifiers ?? []) {
-        if (!ts.isDecorator(modifier)) continue;
-        const childMeta = nestModuleMetadata(modifier.expression, checker);
-        if (childMeta && !visitedMetadata.has(childMeta)) {
-          visitedMetadata.add(childMeta);
-          pending.push(childMeta);
-        }
-      }
+      enqueueNestModuleMetadata(imported, checker, visitedMetadata, pending);
     }
   }
   return loaded;
