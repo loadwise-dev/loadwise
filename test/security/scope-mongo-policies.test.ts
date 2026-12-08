@@ -25,7 +25,7 @@ test('Mongoose models must pin the configured path unless query middleware prove
         findOne(filter?: object, projection?: object): Query<T | null>;
         findById(id: unknown): Query<T | null>;
         updateOne(filter: object, update: object): Query<unknown>;
-        create(doc: object): Promise<T>;
+        create(...docs: object[]): Promise<T>;
         aggregate(pipeline: object[]): Promise<unknown[]>;
       }
       export declare class Connection { plugin(handler: () => void): void }
@@ -82,15 +82,23 @@ Invoice.find({ organizationId: requireOrg() }).lean();
 Invoice.find({ organizationId: requireOrg() }).setQuery({}); // report
 (Invoice.find({ organizationId: requireOrg() })).setQuery({}); // report
 Invoice.find({ organizationId: requireOrg() }).setQuery({ organizationId: requireOrg() });
+Invoice.find({ organizationId: requireOrg() }).where({ organizationId: 'other' }); // report
+Invoice.find({ organizationId: requireOrg() }).where({ total: 1 });
+Invoice.find({}).setQuery({ organizationId: requireOrg() }).where({ organizationId: 'other' }); // report
 Invoice.find({ _id: '1' }); // report
 Invoice.find().where({ organizationId: requireOrg() }); // contextual
 Invoice.find({ $or: [{ organizationId: requireOrg() }, { public: true }] }); // report
 Invoice.find({ organizationId: { $eq: requireOrg() } });
 Invoice.findById('1'); // report
 Invoice.updateOne({ organizationId: requireOrg() }, { total: 1 });
+Invoice.updateOne({ organizationId: requireOrg() }, { total: 1 }).setQuery({}); // report
+Invoice.updateOne({ organizationId: requireOrg() }, { organizationId: 'other' }).setQuery({ organizationId: requireOrg() }); // report
 Invoice.updateOne({ organizationId: requireOrg() }, { $set: { organizationId: 'other' } }); // report
 Invoice.updateOne({ organizationId: requireOrg() }, { organizationId: 'other' }); // report
 Invoice.create({ organizationId: requireOrg() });
+Invoice.create({ organizationId: requireOrg() }, { total: 1 }); // report
+Invoice.create({ organizationId: requireOrg() }, { organizationId: requireOrg() });
+Invoice.create([{ organizationId: requireOrg() }], { session: options });
 Invoice.create({ total: 1 }); // report
 Invoice.find({ organizationId: requireOrg() }).populate('lines'); // contextual
 Invoice.aggregate([{ $match: { organizationId: requireOrg() } }]);
@@ -158,8 +166,24 @@ const Global = model('Global', GlobalSchema);
 Global.find({}); // report
 `;
   assertScopeFindings('mongoose-scope-unverified', globalPlugin, files, { mongooseScopes: { Global: scope } });
+  const appliedPlugin = globalPlugin
+    .replace('installPlugin(() => undefined);', 'plugin.call(undefined, () => undefined);')
+    .replace('let installPlugin = plugin;', '');
+  assertScopeFindings('mongoose-scope-unverified', appliedPlugin, files, { mongooseScopes: { Global: scope } });
+  const assignedPlugin = globalPlugin.replace(
+    'let installPlugin = plugin;',
+    'let first; first = plugin; let installPlugin = first;',
+  );
+  assertScopeFindings('mongoose-scope-unverified', assignedPlugin, files, { mongooseScopes: { Global: scope } });
   const unusedPlugin = globalPlugin.replace('installPlugin(() => undefined);', '').replace(' // report', '');
   assertScopeFindings('mongoose-scope-unverified', unusedPlugin, files, { mongooseScopes: { Global: scope } });
+  const boundPlugin = globalPlugin.replace(
+    'let installPlugin = plugin;',
+    'let installPlugin = plugin.bind(undefined);',
+  );
+  assertScopeFindings('mongoose-scope-unverified', boundPlugin, files, { mongooseScopes: { Global: scope } });
+  const unusedBoundPlugin = boundPlugin.replace('installPlugin(() => undefined);', '').replace(' // report', '');
+  assertScopeFindings('mongoose-scope-unverified', unusedBoundPlugin, files, { mongooseScopes: { Global: scope } });
   const connectionPlugin = globalPlugin
     .replace('{ model, plugin, Schema }', '{ model, Connection, Schema }')
     .replace(
