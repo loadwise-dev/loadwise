@@ -117,6 +117,7 @@
                   "rules/performance/redis-command-in-loop",
                   "rules/performance/redis-keys-command",
                   "rules/performance/reduce-copy-accumulator",
+                  "rules/performance/sequelize-missing-raw",
                   "rules/performance/sequential-http-in-loop",
                   "rules/performance/serial-awaits-in-literal",
                   "rules/performance/service-query-in-loop",
@@ -259,6 +260,7 @@
                   "rules/reliability/drizzle-write-preflight",
                   "rules/reliability/error-logged-without-stack",
                   "rules/reliability/error-rethrown-without-cause",
+                  "rules/reliability/expo-env-missing-prefix",
                   "rules/reliability/file-handle-not-closed",
                   "rules/reliability/find-then-create-race",
                   "rules/reliability/floating-promise",
@@ -324,6 +326,7 @@
                   "rules/reliability/unguarded-boundary-access",
                   "rules/reliability/unreachable-code",
                   "rules/reliability/upload-without-size-limit",
+                  "rules/reliability/vite-env-missing-prefix",
                   "rules/reliability/webhook-missing-idempotency-check"
                 ]
               },
@@ -1075,6 +1078,10 @@
     {
       "source": "/rules/explicit-any",
       "destination": "/rules/maintainability/explicit-any"
+    },
+    {
+      "source": "/rules/expo-env-missing-prefix",
+      "destination": "/rules/reliability/expo-env-missing-prefix"
     },
     {
       "source": "/rules/express-cookie-auth-missing-csrf",
@@ -2101,6 +2108,10 @@
       "destination": "/rules/security/sequelize-dynamic-query-text"
     },
     {
+      "source": "/rules/sequelize-missing-raw",
+      "destination": "/rules/performance/sequelize-missing-raw"
+    },
+    {
       "source": "/rules/sequential-http-in-loop",
       "destination": "/rules/performance/sequential-http-in-loop"
     },
@@ -2323,6 +2334,10 @@
     {
       "source": "/rules/var-declaration",
       "destination": "/rules/maintainability/var-declaration"
+    },
+    {
+      "source": "/rules/vite-env-missing-prefix",
+      "destination": "/rules/reliability/vite-env-missing-prefix"
     },
     {
       "source": "/rules/vm-sandbox-escape",

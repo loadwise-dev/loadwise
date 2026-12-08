@@ -22,6 +22,7 @@ import { checkAssignment as checkCacheAssignment, check as checkMemoryGrowth } f
 import { check as checkListOverfetch } from './collections/list-overfetch.js';
 import { check as checkPrismaWideProjection } from './orm/prisma-wide-projection.js';
 import { check as checkOffsetPagination } from './orm/offset-pagination.js';
+import { check as checkPostgresJsPaging } from './orm/postgres-js-paging.js';
 import { check as checkListCounts } from './collections/list-counts.js';
 import { check as checkNotificationLoops } from './query-loops/notification-loops.js';
 import { check as checkSessionStore } from './datastores/session-store.js';
@@ -249,6 +250,7 @@ function scanFile(
     } else if (ts.isTaggedTemplateExpression(node)) {
       checkPrismaRawTemplate(node, context);
       checkOrmTaggedQuery(node, context);
+      checkPostgresJsPaging(node, context);
       checkUnfilteredWriteTemplate(node, context);
     } else if (ts.isReturnStatement(node)) {
       checkPromiseReturnEscapesCatch(node, context);
