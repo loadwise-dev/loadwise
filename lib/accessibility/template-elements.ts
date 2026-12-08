@@ -2,6 +2,7 @@
 // throws, ignores end tags that match nothing and closes elements left open at the end of the region.
 import { intrinsicTagPattern } from './markup.js';
 import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';
+import { TemplateBraceBudgetError, svelteBraceEnd } from './template-braces.js';
 import { normalizeAttribute } from './template-attributes.js';
 import type { TemplateDialect } from './template-attributes.js';
 import { bindingNames, decodeVueExpression, svelteScopeNames, vueScopeNames } from './template-binding-scope.js';
@@ -31,12 +32,6 @@ const maxOpenElements = 500;
 const textTrackedTags: ReadonlySet<string> = new Set(['button', 'i', 'span']);
 const maxBracePasses = 4;
 
-class TemplateBraceBudgetError extends Error {
-  constructor() {
-    super('Svelte template analysis exceeded its processing budget.');
-  }
-}
-
 class TemplateNestingLimitError extends Error {
   constructor() {
     super('Raw HTML template analysis exceeded its element nesting limit.');
@@ -54,6 +49,7 @@ interface OpenElement {
   vuePre?: boolean;
   vueLiteral: boolean;
   scopedNames: Set<string>;
+  templateScopes?: ReadonlySet<string>;
   staticText?: string;
   hasPossibleDirectText?: true;
   children: MarkupElement[];
@@ -309,7 +305,7 @@ class TemplateParser {
     if (this.dialect === 'svelte') {
       const end = this.closingBrace(at);
       if (end !== -1) this.trackSvelteConditional(this.text.slice(at + 1, end - 1));
-      if (end !== -1 && this.observers?.rawHtml) this.observeSvelteBrace(at, this.text.slice(at + 1, end - 1));
+      if (end !== -1) this.observeSvelteBrace(at, this.text.slice(at + 1, end - 1));
       return end;
     }
     if (this.text[at + 1] === '#' && this.dialect === 'html') return this.skipUntil('#}', at + 2);
@@ -358,22 +354,15 @@ class TemplateParser {
     }
   }
 
-  /** The offset just after the `}` closing the `{` at `open`, skipping nested braces and string literals; -1 if none. */
+  /** The offset just after a Svelte interpolation, or -1 if its closing brace is missing. */
   private closingBrace(open: number): number {
     if (this.indexWithin('}', open) === -1) return -1;
-    let depth = 0;
-    let quote = '';
-    for (let index = open; index < this.end; index++) {
-      if (this.observers?.rawHtml && --this.braceWorkLeft < 0) throw new TemplateBraceBudgetError();
-      const character = this.text[index];
-      if (quote) {
-        if (character === '\\') index++;
-        else if (character === quote) quote = '';
-      } else if (character === '"' || character === "'" || character === '`') quote = character;
-      else if (character === '{') depth++;
-      else if (character === '}' && --depth === 0) return index + 1;
-    }
-    return -1;
+    const consume = (work: number) => {
+      this.braceWorkLeft -= work;
+      if (this.braceWorkLeft < 0) throw new TemplateBraceBudgetError();
+    };
+    const close = svelteBraceEnd(this.text, open, this.end, consume);
+    return close === -1 ? -1 : close + 1;
   }
 
   private readEndTag(at: number): number {
@@ -406,6 +395,7 @@ class TemplateParser {
       ...(textTrackedTags.has(frame.tagName) && !frame.hasPossibleDirectText && { hasOnlyElementChildren: true }),
       ...(frame.isConditional ? { isConditional: true } : {}),
       ...(frame.vuePre ? { vuePre: true } : {}),
+      ...(frame.templateScopes?.size ? { scopedNames: frame.templateScopes } : {}),
       children: frame.children,
       line: frame.line,
       column: frame.column,
@@ -451,6 +441,16 @@ class TemplateParser {
     // Rendered template wrappers disappear from the output, so carry v-pre into their children.
     // The SFC block itself is outside the compiled content.
     if (this.top().vuePre || (!sfcWrapper && parsed.vuePre)) frame.vuePre = true;
+    const inheritedScopes = new Set<string>();
+    for (const name of this.svelteRootNames) inheritedScopes.add(name);
+    for (const ancestor of this.stack) {
+      for (const name of ancestor.scopedNames) inheritedScopes.add(name);
+    }
+    for (const name of frame.scopedNames) inheritedScopes.add(name);
+    for (const scope of this.svelteScopes) {
+      for (const name of scope.names) inheritedScopes.add(name);
+    }
+    if (inheritedScopes.size > 0) frame.templateScopes = inheritedScopes;
     const isIntrinsicLower = intrinsicTagPattern.test(tagName);
     const selfCloses = selfClosesTag(this.dialect, this.stack, tagName, parsed.isSelfClosing);
     const hasNoChildren = selfCloses || (isIntrinsicLower && voidElements.has(tagName));

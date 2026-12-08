@@ -67,6 +67,8 @@ export interface MarkupElement {
   passesChildrenThrough?: true;
   /** The subtree can render a label whose target is not statically known. */
   mayContainLabels?: boolean;
+  /** Template-local variable names in scope on this element (e.g. `{#each}`, `{@const}`, `v-for`). */
+  scopedNames?: ReadonlySet<string>;
   /** The direct and nested children, in source order. */
   children: readonly MarkupElement[];
   /** 1-based position of the opening `<`. */

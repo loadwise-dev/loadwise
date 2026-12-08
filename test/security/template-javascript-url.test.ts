@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { decodeSvelteAttributePrefix } from '../../lib/accessibility/template-binding-scope.js';
+import { analyzeTemplateFile } from '../../lib/accessibility/template-file.js';
 import { scanProjectFiles } from '../../lib/security/files/index.js';
 import { checkTemplateUrlBindings } from '../../lib/security/files/template-url-bindings.js';
 import { tempProject } from '../shared/temp-project.js';
@@ -187,6 +189,8 @@ test('the URL binding rule accounts for skipped components even when raw HTML an
       'Large.html': largeText,
       'Malformed.vue': '<template :href="profile.website"',
       'NoTemplate.vue': '<script>const href = "/help";</script>',
+      'UnclosedComment.vue': '<!-- <a :href="profile.website">Profile</a>',
+      'UnclosedScript.vue': '<script>const href = "/help";',
       'Links.html': '<a href={profile.website}>Profile</a>',
       'Preprocessed.vue': '<template lang="pug">a(:href="profile.website") Profile</template>',
     },
@@ -198,16 +202,47 @@ test('the URL binding rule accounts for skipped components even when raw HTML an
     [],
   );
   const skippedByName = new Map(enabled.skippedFiles?.map(({ file, reason }) => [path.basename(file), reason]));
-  assert.deepEqual([...skippedByName.keys()].sort(), ['Large.vue', 'Malformed.vue', 'Preprocessed.vue']);
+  assert.deepEqual([...skippedByName.keys()].sort(), [
+    'Large.vue',
+    'Malformed.vue',
+    'Preprocessed.vue',
+    'UnclosedComment.vue',
+    'UnclosedScript.vue',
+  ]);
   assert.match(skippedByName.get('Large.vue') ?? '', /exceeds the 1 MiB analysis limit/);
   assert.match(skippedByName.get('Malformed.vue') ?? '', /unterminated opening tag/);
   assert.match(skippedByName.get('Preprocessed.vue') ?? '', /unsupported preprocessor lang="pug"/);
+  assert.match(skippedByName.get('UnclosedComment.vue') ?? '', /unterminated comment/);
+  assert.match(skippedByName.get('UnclosedScript.vue') ?? '', /unterminated top-level block/);
 
   const disabled = scanProjectFiles([root], {
     shouldCheckMarkup: () => false,
     shouldCheckUrlBindings: () => false,
   });
   assert.deepEqual(disabled.skippedFiles ?? [], []);
+});
+
+test('unreadable components name each enabled template check in their skip reason', (context) => {
+  const root = tempProject(context, {
+    'Locked.vue': '<template><a :href="profile.website">Profile</a></template>',
+  });
+  const component = path.join(root, 'Locked.vue');
+  const read = fs.readFileSync;
+  context.mock.method(fs, 'readFileSync', (...args: Parameters<typeof read>) => {
+    if (args[0] === component) throw new Error('Component is unreadable.');
+    return read(...args);
+  });
+
+  const reasons = (shouldCheckMarkup: boolean, shouldCheckUrlBindings: boolean) =>
+    scanProjectFiles([root], {
+      shouldCheckMarkup: () => shouldCheckMarkup,
+      shouldCheckUrlBindings: () => shouldCheckUrlBindings,
+    }).skippedFiles?.map(({ reason }) => reason);
+  assert.deepEqual(reasons(true, true), [
+    'Component could not be read during raw HTML template analysis and template URL binding analysis.',
+  ]);
+  assert.deepEqual(reasons(true, false), ['Component could not be read during raw HTML template analysis.']);
+  assert.deepEqual(reasons(false, true), ['Component could not be read during template URL binding analysis.']);
 });
 
 test('Svelte URL bindings look past empty literal expressions to the first dynamic expression', () => {
@@ -217,6 +252,40 @@ test('Svelte URL bindings look past empty literal expressions to the first dynam
       '<a href="{\'/\'}{profile.website}">Profile</a>',
     ]),
     [{ line: 1, contextual: true }],
+  );
+});
+
+test('Svelte interpolation braces ignore comments and regular expression literals', () => {
+  assert.deepEqual(
+    reported('Links.svelte', [
+      '<a href={profile.website /* note } */}>Profile</a>',
+      '<a href={profile.website // note }',
+      '}>Profile</a>',
+      '<a href={/[}/*]/.test(label) ? preferred : fallback}>Profile</a>',
+      '<a href={count / 2 > 1 ? preferred : fallback}>Profile</a>',
+    ]),
+    [
+      { line: 1, contextual: true },
+      { line: 2, contextual: true },
+      { line: 4, contextual: true },
+      { line: 5, contextual: true },
+    ],
+  );
+});
+
+test('an unreadable Svelte URL expression records incomplete coverage and retains other findings', (context) => {
+  const root = tempProject(context, {
+    'Malformed.svelte': '<a href={profile.}>Profile</a>\n<a href={profile.website}>Website</a>',
+    'Static.svelte': '<a href="/static">Static</a>',
+  });
+  const result = scanProjectFiles([root]);
+  assert.deepEqual(
+    result.findings.map(({ ruleId, line }) => [ruleId, line]),
+    [['template-javascript-url', 2]],
+  );
+  assert.deepEqual(
+    result.skippedFiles?.map(({ file, reason }) => [path.basename(file), reason]),
+    [['Malformed.svelte', 'Svelte URL binding contains an unreadable expression.']],
   );
 });
 
@@ -327,11 +396,140 @@ test('an imported SvelteKit base may be empty before a dynamic URL value', () =>
       "<a href={appBase + '/help'}>Path</a>",
       "<a href={`${appBase}/${page.url.searchParams.get('next')}`}>Template path</a>",
       '<a href="{appBase}/{page.url.searchParams.get(\'next\')}">Attribute path</a>',
+      "<a href={appBase + 'javascript:' + page.url.searchParams.get('next')}>Prefix plus suffix</a>",
+      "<a href={appBase + '/help' + page.url.searchParams.get('next')}>Safe prefix plus suffix</a>",
     ]),
     [
       { line: 5, contextual: false },
       { line: 6, contextual: false },
       { line: 7, contextual: false },
+      { line: 12, contextual: false },
     ],
   );
+});
+
+test('shadowed SvelteKit path helpers and dynamic asset calls do not bypass URL checks', () => {
+  assert.deepEqual(
+    reported('Links.svelte', [
+      '<script>',
+      "  import { asset, base, resolve } from '$app/paths';",
+      '</script>',
+      '<a href={asset(profile.website)}>Dynamic asset</a>',
+      "<a href={asset('/logo.png')}>Static asset</a>",
+      '{#each items as resolve}',
+      '  <a href={resolve(profile.website)}>Shadowed resolve</a>',
+      '{/each}',
+      '{#each items as base}',
+      '  <a href={base + profile.website}>Shadowed base</a>',
+      '{/each}',
+      '<a href={((resolve) => resolve(profile.website))(untrusted)}>Inline shadowed resolve</a>',
+      '{@const asset = customAsset}',
+      '<a href={asset("/logo.png")}>Const shadowed asset</a>',
+    ]),
+    [
+      { line: 4, contextual: true },
+      { line: 7, contextual: true },
+      { line: 10, contextual: true },
+      { line: 12, contextual: true },
+      { line: 14, contextual: true },
+    ],
+  );
+});
+
+test('literal spreads handle uppercase URL keys and ignore non-URL concise methods', () => {
+  assert.deepEqual(
+    reported('Links.vue', [
+      '<template>',
+      '  <a v-bind="{ HREF: profile.website }">Uppercase</a>',
+      '  <a v-bind="{ href: profile.website, onClick() {} }">With method</a>',
+      '  <a v-bind="{ href: \'/help\', HREF: profile.website }">Competing cases</a>',
+      '  <a v-bind="{ href() {} }">URL method</a>',
+      '</template>',
+    ]),
+    [
+      { line: 2, contextual: true },
+      { line: 3, contextual: true },
+    ],
+  );
+  assert.deepEqual(
+    reported('Links.svelte', ['<a {...{ Href: profile.website, onClick() {} }}>Mixed case and method</a>']),
+    [{ line: 1, contextual: true }],
+  );
+});
+
+test('conditional literal prefixes preserve only open URL branches', () => {
+  assert.deepEqual(
+    reported('Links.vue', [
+      '<template>',
+      "  <a :href=\"`${shown ? '' : '/'}${profile.website}`\">Profile</a>",
+      "  <a :href=\"`${shown ? '/' : '#'}${profile.website}`\">Profile</a>",
+      "  <a :href=\"`${shown ? '' : '/'}/${profile.website}`\">Profile</a>",
+      "  <a :href=\"`${shown ? (dense ? '' : '/') : '#'}${profile.website}`\">Profile</a>",
+      '</template>',
+    ]),
+    [
+      { line: 2, contextual: true },
+      { line: 5, contextual: true },
+    ],
+  );
+  assert.deepEqual(
+    reported('Links.svelte', [
+      "<a href=\"{shown ? '' : '/'}{profile.website}\">Profile</a>",
+      "<a href=\"{shown ? '/' : '#'}{profile.website}\">Profile</a>",
+      "<a href=\"{shown ? '' : '/'}/{profile.website}\">Profile</a>",
+    ]),
+    [{ line: 1, contextual: true }],
+  );
+});
+
+test('unclosed Svelte attributes record incomplete URL binding coverage', (context) => {
+  const root = tempProject(context, {
+    'Unclosed.svelte': '<a href={profile.website}>Website</a>\n<a href={profile.website',
+    'UnclosedShorthand.svelte': '<a {href',
+  });
+  const result = scanProjectFiles([root]);
+  assert.deepEqual(
+    result.findings.map(({ ruleId, line }) => [ruleId, line]),
+    [['template-javascript-url', 1]],
+  );
+  assert.deepEqual(result.skippedFiles?.map(({ file }) => path.basename(file)).sort(), [
+    'Unclosed.svelte',
+    'UnclosedShorthand.svelte',
+  ]);
+  for (const skipped of result.skippedFiles ?? [])
+    assert.match(skipped.reason, /unclosed Svelte attribute expression/i);
+});
+
+test('Svelte interpolation braces recognize regex literals at expression and statement starts', () => {
+  assert.deepEqual(
+    reported('Links.svelte', [
+      '<a href={shown ? /[}]/.test(label) ? preferred : fallback : fallback}>Profile</a>',
+      '<a href={(() => { if (shown) /[}]/.test(label); return profile.website; })()}>Profile</a>',
+      '<a href={(() => { if (shown) inspect(label); else /[}]/.test(label); return profile.website; })()}>Profile</a>',
+      '<a href={mapper.if(count) / divisor / scale > 1 ? preferred : fallback}>Profile</a>',
+    ]),
+    [1, 2, 3, 4].map((line) => ({ line, contextual: true })),
+  );
+});
+
+test('repeated failed regex rescans in Svelte braces exhaust the budget and skip analysis', (context) => {
+  const pathological = `<a href={${'(/['.repeat(16000)}}>Profile</a>`;
+  const skipped: string[] = [];
+  assert.deepEqual(
+    checkTemplateUrlBindings('Pathological.svelte', pathological, (reason) => skipped.push(reason)),
+    [],
+  );
+  assert.equal(skipped.length, 1);
+  assert.match(skipped[0], /processing budget/i);
+
+  const multiLinePathological = Array.from({ length: 10 }, () => `<img src={${'(/['.repeat(1500)}} />`).join('\n');
+  const a11y = analyzeTemplateFile('Pathological.svelte', multiLinePathological);
+  assert.deepEqual(a11y.findings, []);
+  assert.match(a11y.skipReason ?? '', /processing budget/i);
+
+  const root = tempProject(context, { 'Pathological.svelte': pathological });
+  const result = scanProjectFiles([root]);
+  assert.deepEqual(result.findings, []);
+  assert.equal(result.skippedFiles?.length, 1);
+  assert.match(result.skippedFiles?.[0].reason ?? '', /processing budget/i);
 });

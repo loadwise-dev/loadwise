@@ -144,10 +144,16 @@ function includesMarkupCheck(file: string, shouldCheckMarkup: PathPredicate | un
   return isMarkupFile(file) && shouldCheckMarkup?.(file) !== false;
 }
 
+const templateAnalysisNames = {
+  raw: 'raw HTML template analysis',
+  url: 'template URL binding analysis',
+  both: 'raw HTML template analysis and template URL binding analysis',
+};
+
 function templateChecksFor(file: string, shouldCheckMarkup?: PathPredicate, shouldCheckUrlBindings?: PathPredicate) {
   const raw = includesMarkupCheck(file, shouldCheckMarkup);
   const urls = componentFile.test(file) && shouldCheckUrlBindings?.(file) !== false;
-  return { raw, urls, readCheck: raw ? 'raw' : urls ? 'url' : undefined } as const;
+  return { raw, urls, readCheck: raw && urls ? 'both' : raw ? 'raw' : urls ? 'url' : undefined } as const;
 }
 
 interface ProjectFileScan {
@@ -228,12 +234,17 @@ function recordFileSkip(skippedFiles: Map<string, SkippedFile>, file: string, re
   console.error(terminalSafe(`Note: ${file}: ${reason}`));
 }
 
-function readScannedFile(absolute: string, noteSkip: (reason: string) => void, componentCheck?: 'raw' | 'url') {
+function readScannedFile(
+  absolute: string,
+  noteSkip: (reason: string) => void,
+  templateCheck?: keyof typeof templateAnalysisNames,
+) {
+  const markupKind = isServerTemplateFile(absolute) ? 'Template' : 'Component';
   try {
     const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
     if (!stat?.isFile()) return undefined;
     if (stat.size > maxFileBytes) {
-      if (componentCheck) noteSkip('Component exceeds the 1 MiB analysis limit.');
+      if (templateCheck) noteSkip(`${markupKind} exceeds the 1 MiB analysis limit.`);
       return undefined;
     }
     const buffer = fs.readFileSync(absolute);
@@ -241,11 +252,9 @@ function readScannedFile(absolute: string, noteSkip: (reason: string) => void, c
   } catch {
     // One locked or unreadable file is reported as skipped instead of stopping the whole scan.
     noteSkip(
-      componentCheck === 'raw'
-        ? 'Component could not be read during raw HTML template analysis.'
-        : componentCheck === 'url'
-          ? 'Component could not be read during template URL binding analysis.'
-          : 'File could not be read during security file analysis.',
+      templateCheck
+        ? `${markupKind} could not be read during ${templateAnalysisNames[templateCheck]}.`
+        : 'File could not be read during security file analysis.',
     );
     return undefined;
   }

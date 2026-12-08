@@ -2,8 +2,13 @@
 // source decides its scheme, so a `javascript:` URL runs script. Neither framework rewrites these
 // URLs. The markup parser finds the elements; their opening tags are re-read here for the raw values.
 import ts from 'typescript';
+import { svelteBraceEnd } from '../../accessibility/template-braces.js';
 import { markupDocument, readVueTemplate } from '../../accessibility/template-file.js';
-import { decodeSvelteAttributePrefix, decodeVueExpression } from '../../accessibility/template-binding-scope.js';
+import {
+  decodeSvelteAttributePrefix,
+  decodeVueExpression,
+  unknownVueBinding,
+} from '../../accessibility/template-binding-scope.js';
 import { TemplateBraceBudgetError, TemplateNestingLimitError } from '../../accessibility/template-elements.js';
 import { findLineIndex } from '../../performance/sql/locations.js';
 import { extractComponentScript } from '../../shared/analysis/component-scripts.js';
@@ -25,7 +30,7 @@ const svelteSpreadStart = /^\{\s*\.\.\./;
 const vueObjectBinding = /^v-bind(?:\.[\w-]+)*$/;
 const vueDynamicBinding = /^(?::|v-bind:)\[/;
 // The parser errors that mean "this template cannot be read", not a bug: stay silent on them.
-const unreadableTemplateErrors = new Set(['UnsupportedVuePreprocessorError', 'UnterminatedVueTagError']);
+const unreadableTemplateErrors = new Set(['UnsupportedVuePreprocessorError', 'UnterminatedVueComponentError']);
 // URL starts that run script: `javascript:`, legacy `vbscript:`, and an HTML document as a data URL
 // (a frame runs its scripts). Other data URLs, such as `data:text/csv,` downloads, do not.
 const scriptUrlStarts = ['javascript:', 'vbscript:', 'data:text/html'];
@@ -54,23 +59,9 @@ interface ComponentEvidence {
   isSvelte: boolean;
   routeNames: ReadonlySet<string>;
   pathHelpers: ReadonlySet<string>;
+  svelteAssetNames: ReadonlySet<string>;
   sveltePageNames: ReadonlySet<string>;
   svelteBaseNames: ReadonlySet<string>;
-}
-
-function matchingBrace(text: string, open: number): number {
-  let depth = 0;
-  let quote = '';
-  for (let index = open; index < text.length; index++) {
-    const character = text[index];
-    if (quote) {
-      if (character === '\\') index++;
-      else if (character === quote) quote = '';
-    } else if (character === '"' || character === "'" || character === '`') quote = character;
-    else if (character === '{') depth++;
-    else if (character === '}' && --depth === 0) return index;
-  }
-  return -1;
 }
 
 // Where a sticky pattern's match at `index` ends, or -1 when it does not match there.
@@ -84,7 +75,7 @@ function stickyMatchEnd(pattern: RegExp, text: string, index: number): number {
 function attributeValueEnd(text: string, start: number): number {
   const opener = text[start];
   if (opener === '{') {
-    const close = matchingBrace(text, start);
+    const close = svelteBraceEnd(text, start);
     return close === -1 ? -1 : close + 1;
   }
   if (opener === '"' || opener === "'") {
@@ -94,9 +85,8 @@ function attributeValueEnd(text: string, start: number): number {
   return stickyMatchEnd(/[^\s>]*/y, text, start);
 }
 
-// The attributes of the opening tag at `start`, with Svelte `{...}` values kept whole. Empty when the
-// tag cannot be read to its end, so an odd tag stays silent.
-function openingAttributes(text: string, start: number): RawAttribute[] {
+// The attributes of the opening tag at `start`, with Svelte `{...}` values kept whole.
+function openingAttributes(text: string, start: number): RawAttribute[] | 'unclosed-brace' {
   const attributes: RawAttribute[] = [];
   let index = stickyMatchEnd(/<[\w:.-]+/y, text, start);
   while (index !== -1) {
@@ -105,8 +95,8 @@ function openingAttributes(text: string, start: number): RawAttribute[] {
     if (nameEnd === -1) return [];
     const offset = text.slice(index, nameEnd).search(/\S/) + index;
     if (text[offset] === '{') {
-      const close = matchingBrace(text, offset);
-      if (close === -1) return [];
+      const close = svelteBraceEnd(text, offset);
+      if (close === -1) return 'unclosed-brace';
       attributes.push({ name: text.slice(offset, close + 1), value: undefined, offset });
       index = close + 1;
       continue;
@@ -114,7 +104,7 @@ function openingAttributes(text: string, start: number): RawAttribute[] {
     const name = text.slice(offset, nameEnd);
     const valueStart = stickyMatchEnd(/\s*=\s*/y, text, nameEnd);
     const valueEnd = valueStart === -1 ? -1 : attributeValueEnd(text, valueStart);
-    if (valueStart !== -1 && valueEnd === -1) return [];
+    if (valueStart !== -1 && valueEnd === -1) return text[valueStart] === '{' ? 'unclosed-brace' : [];
     const value = valueStart === -1 ? undefined : text.slice(valueStart, valueEnd);
     attributes.push({ name, value, offset });
     index = valueStart === -1 ? nameEnd : valueEnd;
@@ -128,14 +118,16 @@ function unquoted(value: string): string {
 
 // Whether a constant start leaves the URL open to what follows: `'java'` can still become
 // `javascript:`, and after `javascript:` or `data:text/html` the rest is script. `/`, `#`, `?` or `https://` settle it.
-function prefixLeavesSchemeOpen(prefix: string): boolean {
+function openSchemePrefix(prefix: string): string | undefined {
   let first = 0;
   while (first < prefix.length && prefix.charCodeAt(first) <= urlStrippedCodePointLimit) first++;
   const start = prefix
     .slice(first)
     .replaceAll(/[\t\n\r]/g, '')
     .toLowerCase();
-  return scriptUrlStarts.some((scriptStart) => scriptStart.startsWith(start) || start.startsWith(scriptStart));
+  const complete = scriptUrlStarts.find((scriptStart) => start.startsWith(scriptStart));
+  if (complete) return complete;
+  if (scriptUrlStarts.some((scriptStart) => scriptStart.startsWith(start))) return start;
 }
 
 function parseExpression(expression: string): ts.Expression | undefined {
@@ -145,7 +137,7 @@ function parseExpression(expression: string): ts.Expression | undefined {
   return ts.isExpressionStatement(statement) ? statement.expression : undefined;
 }
 
-function rootAndPath(node: ts.Expression): { root: string; path: string[] } | undefined {
+function rootAndPath(node: ts.Expression): { root: ts.Identifier; path: string[] } | undefined {
   const path: string[] = [];
   let current = ts.skipOuterExpressions(node);
   while (ts.isPropertyAccessExpression(current) || ts.isCallExpression(current)) {
@@ -156,18 +148,61 @@ function rootAndPath(node: ts.Expression): { root: string; path: string[] } | un
     path.unshift(current.name.text);
     current = ts.skipOuterExpressions(current.expression);
   }
-  return ts.isIdentifier(current) ? { root: current.text, path } : undefined;
+  return ts.isIdentifier(current) ? { root: current, path } : undefined;
+}
+
+function bindingNameContains(binding: ts.BindingName, target: string): boolean {
+  if (ts.isIdentifier(binding)) return binding.text === target;
+  if (ts.isObjectBindingPattern(binding)) {
+    return binding.elements.some((element) => bindingNameContains(element.name, target));
+  }
+  return binding.elements.some(
+    (element) => !ts.isOmittedExpression(element) && bindingNameContains(element.name, target),
+  );
+}
+
+function isShadowedInExpression(identifier: ts.Identifier): boolean {
+  const target = identifier.text;
+  for (let current: ts.Node | undefined = identifier.parent; current; current = current.parent) {
+    if (ts.isFunctionLike(current)) {
+      if (current.parameters.some((parameter) => bindingNameContains(parameter.name, target))) return true;
+      if ((ts.isFunctionExpression(current) || ts.isFunctionDeclaration(current)) && current.name?.text === target) {
+        return true;
+      }
+    } else if (ts.isBlock(current)) {
+      for (const statement of current.statements) {
+        if (ts.isVariableStatement(statement)) {
+          if (statement.declarationList.declarations.some((decl) => bindingNameContains(decl.name, target)))
+            return true;
+        } else if (ts.isFunctionDeclaration(statement) && statement.name?.text === target) {
+          return true;
+        }
+      }
+    } else if (ts.isCatchClause(current) && current.variableDeclaration) {
+      if (bindingNameContains(current.variableDeclaration.name, target)) return true;
+    }
+  }
+  return false;
+}
+
+function isShadowed(identifier: ts.Identifier, shadowed?: ReadonlySet<string>): boolean {
+  return (
+    Boolean(shadowed && (shadowed.has(identifier.text) || shadowed.has(unknownVueBinding))) ||
+    isShadowedInExpression(identifier)
+  );
 }
 
 // `$route.query.next`, `route.query.next` after `const route = useRoute()`, and SvelteKit
 // `$page.url.searchParams.get('next')` / `page.url.searchParams.get('next')`.
-function readsQuery(node: ts.Expression, evidence: ComponentEvidence): boolean {
+function readsQuery(node: ts.Expression, evidence: ComponentEvidence, shadowed?: ReadonlySet<string>): boolean {
   const chain = rootAndPath(node);
-  if (!chain) return false;
+  if (!chain || isShadowed(chain.root, shadowed)) return false;
   if (evidence.isSvelte) {
-    return evidence.sveltePageNames.has(chain.root) && /^url\.searchParams\.get(?:All)?$/.test(chain.path.join('.'));
+    return (
+      evidence.sveltePageNames.has(chain.root.text) && /^url\.searchParams\.get(?:All)?$/.test(chain.path.join('.'))
+    );
   }
-  const isRoute = chain.root === '$route' || evidence.routeNames.has(chain.root);
+  const isRoute = chain.root.text === '$route' || evidence.routeNames.has(chain.root.text);
   return isRoute && chain.path[0] === 'query';
 }
 
@@ -182,48 +217,122 @@ function combine(sources: Source[]): Source {
   return sources.every((source) => source === 'safe') ? 'safe' : 'unknown';
 }
 
-function prefixSource(prefix: string, rest: () => Source): Source {
-  if (!prefix) return rest();
-  return prefixLeavesSchemeOpen(prefix) ? combine(['unknown', rest()]) : 'safe';
+function literalAlternatives(
+  expression: ts.Expression,
+  evidence: ComponentEvidence,
+  shadowed?: ReadonlySet<string>,
+): string[] | undefined {
+  const alternatives: string[] = [];
+  const pending = [expression];
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    const value = ts.skipOuterExpressions(next);
+    const piece = literalPrefixPiece(value, evidence, shadowed);
+    if (piece !== undefined) alternatives.push(piece);
+    else if (ts.isConditionalExpression(value)) pending.push(value.whenTrue, value.whenFalse);
+    else return;
+  }
+  return alternatives;
+}
+
+function openPrefixes(prefixes: readonly string[], literals: readonly string[]): string[] {
+  const open = new Set<string>();
+  // Keep only canonical prefixes of the recognized schemes. This bounds the number of live branches.
+  for (const literal of literals) {
+    for (const prefix of prefixes) {
+      const next = openSchemePrefix(prefix + literal);
+      if (next !== undefined) open.add(next);
+    }
+  }
+  return [...open];
+}
+
+function sourceAfterPrefixes(
+  prefixes: readonly string[],
+  value: ts.Expression,
+  evidence: ComponentEvidence,
+  shadowed?: ReadonlySet<string>,
+): Source {
+  const source = leadingSource(value, evidence, shadowed);
+  return prefixes.some(Boolean) ? combine(['unknown', source]) : source;
 }
 
 // A configured base starts with a slash, but the default base can be empty.
-function literalPrefixPiece(value: ts.Expression, evidence: ComponentEvidence): string | undefined {
+function literalPrefixPiece(
+  value: ts.Expression,
+  evidence: ComponentEvidence,
+  shadowed?: ReadonlySet<string>,
+): string | undefined {
   if (ts.isStringLiteralLike(value)) return value.text;
-  if (ts.isIdentifier(value) && evidence.svelteBaseNames.has(value.text)) return '';
+  if (ts.isIdentifier(value) && evidence.svelteBaseNames.has(value.text) && !isShadowed(value, shadowed)) return '';
   return undefined;
 }
 
-function templateSource(node: ts.TemplateExpression, evidence: ComponentEvidence): Source {
-  let prefix = node.head.text;
+function templateSource(
+  node: ts.TemplateExpression,
+  evidence: ComponentEvidence,
+  shadowed?: ReadonlySet<string>,
+): Source {
+  let prefixes = openPrefixes([''], [node.head.text]);
   for (const span of node.templateSpans) {
-    if (!prefixLeavesSchemeOpen(prefix)) return 'safe';
-    const value = ts.skipOuterExpressions(span.expression);
-    const piece = literalPrefixPiece(value, evidence);
-    if (piece === undefined) return prefixSource(prefix, () => leadingSource(value, evidence));
-    prefix += piece + span.literal.text;
+    if (!prefixes.length) return 'safe';
+    const literals = literalAlternatives(span.expression, evidence, shadowed);
+    if (!literals) return sourceAfterPrefixes(prefixes, span.expression, evidence, shadowed);
+    prefixes = openPrefixes(openPrefixes(prefixes, literals), [span.literal.text]);
+  }
+  return 'safe';
+}
+
+function concatenationSource(
+  node: ts.BinaryExpression,
+  evidence: ComponentEvidence,
+  shadowed?: ReadonlySet<string>,
+): Source {
+  const parts: ts.Expression[] = [];
+  const collect = (expr: ts.Expression): void => {
+    const inner = ts.skipOuterExpressions(expr);
+    if (ts.isBinaryExpression(inner) && inner.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      collect(inner.left);
+      collect(inner.right);
+    } else {
+      parts.push(inner);
+    }
+  };
+  collect(node);
+  let prefixes = [''];
+  for (const part of parts) {
+    if (!prefixes.length) return 'safe';
+    const literals = literalAlternatives(part, evidence, shadowed);
+    if (!literals) return sourceAfterPrefixes(prefixes, part, evidence, shadowed);
+    prefixes = openPrefixes(prefixes, literals);
   }
   return 'safe';
 }
 
 // What decides the start of the bound value: a constant start, a route query read, or something unknown.
-function leadingSource(node: ts.Expression, evidence: ComponentEvidence): Source {
+function leadingSource(node: ts.Expression, evidence: ComponentEvidence, shadowed?: ReadonlySet<string>): Source {
   const value = ts.skipOuterExpressions(node);
   if (ts.isStringLiteralLike(value)) return 'safe';
-  if (ts.isTemplateExpression(value)) return templateSource(value, evidence);
+  if (ts.isTemplateExpression(value)) return templateSource(value, evidence, shadowed);
   if (ts.isConditionalExpression(value)) {
-    return combine([leadingSource(value.whenTrue, evidence), leadingSource(value.whenFalse, evidence)]);
+    return combine([
+      leadingSource(value.whenTrue, evidence, shadowed),
+      leadingSource(value.whenFalse, evidence, shadowed),
+    ]);
   }
   if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-    const left = ts.skipOuterExpressions(value.left);
-    const piece = literalPrefixPiece(left, evidence);
-    if (piece !== undefined) return prefixSource(piece, () => leadingSource(value.right, evidence));
-    return leadingSource(value.left, evidence);
+    return concatenationSource(value, evidence, shadowed);
   }
-  if (ts.isBinaryExpression(value)) return combine([leadingSource(value.left, evidence), 'unknown']);
-  if (readsQuery(value, evidence)) return 'query';
-  if (ts.isCallExpression(value)) return callSource(value, evidence);
-  if (ts.isIdentifier(value) && evidence.pathHelpers.has(value.text)) return 'safe';
+  if (ts.isBinaryExpression(value)) return combine([leadingSource(value.left, evidence, shadowed), 'unknown']);
+  if (readsQuery(value, evidence, shadowed)) return 'query';
+  if (ts.isCallExpression(value)) return callSource(value, evidence, shadowed);
+  if (
+    ts.isIdentifier(value) &&
+    evidence.pathHelpers.has(value.text) &&
+    !evidence.svelteAssetNames.has(value.text) &&
+    !isShadowed(value, shadowed)
+  ) {
+    return 'safe';
+  }
   return isConstantOrRouterLink(value) ? 'safe' : 'unknown';
 }
 
@@ -236,42 +345,51 @@ function isConstantOrRouterLink(value: ts.Expression): boolean {
   return ts.isCallExpression(receiver) && calleeName(receiver) === 'resolve';
 }
 
-function callSource(call: ts.CallExpression, evidence: ComponentEvidence): Source {
+function callSource(call: ts.CallExpression, evidence: ComponentEvidence, shadowed?: ReadonlySet<string>): Source {
   const name = calleeName(call);
   if (name === undefined) return 'unknown';
   if (safeCallPattern.test(name)) return 'safe';
-  if (evidence.pathHelpers.has(name) && ts.isIdentifier(ts.skipOuterExpressions(call.expression))) return 'safe';
+  const callee = ts.skipOuterExpressions(call.expression);
   const [firstArgument] = call.arguments;
-  if (translationCalls.has(name)) return firstArgument ? leadingSource(firstArgument, evidence) : 'unknown';
+  if (ts.isIdentifier(callee) && evidence.pathHelpers.has(callee.text) && !isShadowed(callee, shadowed)) {
+    if (evidence.svelteAssetNames.has(callee.text)) {
+      return firstArgument ? leadingSource(firstArgument, evidence, shadowed) : 'unknown';
+    }
+    return 'safe';
+  }
+  if (translationCalls.has(name)) return firstArgument ? leadingSource(firstArgument, evidence, shadowed) : 'unknown';
   const receiver = ts.isPropertyAccessExpression(call.expression) ? call.expression.expression : firstArgument;
-  return prefixKeepingCalls.has(name) && receiver ? leadingSource(receiver, evidence) : 'unknown';
+  return prefixKeepingCalls.has(name) && receiver ? leadingSource(receiver, evidence, shadowed) : 'unknown';
 }
 
 // Svelte decodes literal text chunks independently from their interpolations.
-function svelteSource(value: string, evidence: ComponentEvidence): Source | undefined {
+function svelteSource(
+  value: string,
+  evidence: ComponentEvidence,
+  shadowed?: ReadonlySet<string>,
+): Source | 'unreadable' | undefined {
   const text = unquoted(value);
   if (!text.includes('{')) return undefined;
-  let prefix = '';
+  let prefixes = [''];
   let start = 0;
   for (let open = text.indexOf('{'); open !== -1; open = text.indexOf('{', start)) {
-    prefix += decodeSvelteAttributePrefix(text.slice(start, open));
-    if (!prefixLeavesSchemeOpen(prefix)) return 'safe';
-    const close = matchingBrace(text, open);
+    prefixes = openPrefixes(prefixes, [decodeSvelteAttributePrefix(text.slice(start, open))]);
+    if (!prefixes.length) return 'safe';
+    const close = svelteBraceEnd(text, open);
     const expression = close === -1 ? undefined : parseExpression(text.slice(open + 1, close));
-    if (!expression) return undefined;
-    const value = ts.skipOuterExpressions(expression);
-    const piece = literalPrefixPiece(value, evidence);
-    if (piece === undefined) return prefixSource(prefix, () => leadingSource(value, evidence));
-    prefix += piece;
+    if (!expression) return 'unreadable';
+    const literals = literalAlternatives(expression, evidence, shadowed);
+    if (!literals) return sourceAfterPrefixes(prefixes, expression, evidence, shadowed);
+    prefixes = openPrefixes(prefixes, literals);
     start = close + 1;
   }
   return 'safe';
 }
 
-function vueSource(value: string, evidence: ComponentEvidence): Source | undefined {
+function vueSource(value: string, evidence: ComponentEvidence, shadowed?: ReadonlySet<string>): Source | undefined {
   const source = decodeVueExpression(unquoted(value));
   const expression = source === undefined ? undefined : parseExpression(source);
-  return expression && leadingSource(expression, evidence);
+  return expression && leadingSource(expression, evidence, shadowed);
 }
 
 function urlBinding(attribute: RawAttribute, isSvelte: boolean): { name: string; value: string } | undefined {
@@ -288,14 +406,24 @@ function literalSpreadProperties(expression: ts.Expression): ReadonlyMap<string,
   const object = ts.skipOuterExpressions(expression);
   if (!ts.isObjectLiteralExpression(object)) return;
   const properties = new Map<string, ts.Expression>();
+  const rawKeyByNormalized = new Map<string, string>();
   for (const property of object.properties) {
+    if (ts.isMethodDeclaration(property)) {
+      const key = property.name;
+      if (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)) return;
+      if (urlAttributeTags.has(key.text.toLowerCase())) return;
+      continue;
+    }
     if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return;
     const key = property.name;
     if (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)) return;
-    if (!urlAttributeTags.has(key.text.toLowerCase())) continue;
+    const normalized = key.text.toLowerCase();
+    if (!urlAttributeTags.has(normalized)) continue;
     // Different spellings of the same attribute can have framework-specific precedence.
-    if (key.text !== key.text.toLowerCase()) return;
-    properties.set(key.text, ts.isPropertyAssignment(property) ? property.initializer : key);
+    const previousRawKey = rawKeyByNormalized.get(normalized);
+    if (previousRawKey !== undefined && previousRawKey !== key.text) return;
+    rawKeyByNormalized.set(normalized, key.text);
+    properties.set(normalized, ts.isPropertyAssignment(property) ? property.initializer : key);
   }
   return properties;
 }
@@ -333,6 +461,7 @@ function spreadUrlFindings(
   tagName: string,
   evidence: ComponentEvidence,
   starts: readonly number[],
+  shadowed?: ReadonlySet<string>,
 ): FileFinding[] {
   const spread = literalSpread(attributes, evidence.isSvelte);
   if (!spread) return [];
@@ -340,7 +469,7 @@ function spreadUrlFindings(
   for (const [name, expression] of spread.properties) {
     if (!urlAttributeTags.get(name)?.has(tagName)) continue;
     if (spreadCanBeOverridden(attributes, spread.attribute, name, evidence.isSvelte)) continue;
-    const source = leadingSource(expression, evidence);
+    const source = leadingSource(expression, evidence, shadowed);
     if (source !== 'safe') findings.push(finding(starts, spread.attribute, name, source));
   }
   return findings;
@@ -377,12 +506,14 @@ function* svelteNamedImports(file: string, text: string) {
 function componentEvidence(file: string, text: string): ComponentEvidence {
   const isSvelte = file.toLowerCase().endsWith('.svelte');
   const pathHelpers = new Set<string>();
+  const svelteAssetNames = new Set<string>();
   const sveltePageNames = new Set<string>();
   const svelteBaseNames = new Set<string>();
   if (isSvelte) {
     for (const imported of svelteNamedImports(file, text)) {
       const { module, exported, local } = imported;
       if (module === '$app/paths' && sveltePathExports.has(exported)) pathHelpers.add(local);
+      if (module === '$app/paths' && exported === 'asset') svelteAssetNames.add(local);
       if (module === '$app/paths' && exported === 'base') svelteBaseNames.add(local);
       if (exported === 'page' && module === '$app/state') sveltePageNames.add(local);
       if (exported === 'page' && module === '$app/stores') sveltePageNames.add(`$${local}`);
@@ -392,6 +523,7 @@ function componentEvidence(file: string, text: string): ComponentEvidence {
     isSvelte,
     routeNames: isSvelte ? new Set() : new Set(Array.from(text.matchAll(vueRouteDeclaration), (match) => match[1])),
     pathHelpers,
+    svelteAssetNames,
     sveltePageNames,
     svelteBaseNames,
   };
@@ -445,15 +577,33 @@ function checkTemplateUrlBindings(file: string, text: string, noteSkip?: (reason
   const evidence = componentEvidence(file, text);
   const starts = lineStartsOf(text);
   const findings: FileFinding[] = [];
-  for (const element of urlElements(document.roots)) {
-    const attributes = openingAttributes(text, starts[element.line - 1] + element.column - 1);
-    for (const attribute of attributes) {
-      const binding = urlBinding(attribute, evidence.isSvelte);
-      if (!binding || !urlAttributeTags.get(binding.name)?.has(element.tagName)) continue;
-      const source = evidence.isSvelte ? svelteSource(binding.value, evidence) : vueSource(binding.value, evidence);
-      if (source && source !== 'safe') findings.push(finding(starts, attribute, binding.name, source));
+  try {
+    for (const element of urlElements(document.roots)) {
+      const attributes = openingAttributes(text, starts[element.line - 1] + element.column - 1);
+      if (attributes === 'unclosed-brace') {
+        if (evidence.isSvelte) noteSkip?.('Unclosed Svelte attribute expression prevents URL binding analysis.');
+        continue;
+      }
+      for (const attribute of attributes) {
+        const binding = urlBinding(attribute, evidence.isSvelte);
+        if (!binding || !urlAttributeTags.get(binding.name)?.has(element.tagName)) continue;
+        const source = evidence.isSvelte
+          ? svelteSource(binding.value, evidence, element.scopedNames)
+          : vueSource(binding.value, evidence, element.scopedNames);
+        if (source === 'unreadable') {
+          noteSkip?.('Svelte URL binding contains an unreadable expression.');
+          continue;
+        }
+        if (source && source !== 'safe') findings.push(finding(starts, attribute, binding.name, source));
+      }
+      findings.push(...spreadUrlFindings(attributes, element.tagName, evidence, starts, element.scopedNames));
     }
-    findings.push(...spreadUrlFindings(attributes, element.tagName, evidence, starts));
+  } catch (error) {
+    if (error instanceof TemplateBraceBudgetError) {
+      noteSkip?.(error.message);
+      return [];
+    }
+    throw error;
   }
   return findings;
 }
