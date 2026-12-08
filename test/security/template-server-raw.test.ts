@@ -39,6 +39,8 @@ test('eta reports the raw prefix, not the whitespace-trim marker', () => {
     '<%~ await includeAsync("./footer", it) %>',
     '<%_~ it.notes _%>',
     '<%/* <%~ it.bio %> */%>',
+    '<%= "<%~ it.bio %>" %>',
+    '<% const marker = `<%~ ${it.bio} %>` %>',
   ];
   assert.deepEqual(reportedLines('views/profile.eta', lines), [1, 7]);
 });
@@ -55,11 +57,12 @@ test('Handlebars and Mustache triple-stash and ampersand tags are reported outsi
     '<p>{{{~ markdown post.text ~}}}</p>',
     '<p>{{& user.bio}}</p>',
     '{{{sanitize user.bio}}}',
+    '{{{(sanitize user.bio)}}}',
     '\\{{= not a delimiter change in Handlebars',
     '<p>{{{user.notes}}}</p>',
   ];
-  assert.deepEqual(reportedLines('views/profile.hbs', handlebars), [1, 8, 9, 12]);
-  assert.deepEqual(reportedLines('views/profile.handlebars', handlebars), [1, 8, 9, 12]);
+  assert.deepEqual(reportedLines('views/profile.hbs', handlebars), [1, 8, 9, 13]);
+  assert.deepEqual(reportedLines('views/profile.handlebars', handlebars), [1, 8, 9, 13]);
   // Mustache has no helpers, raw blocks or backslash escapes, so these are plain raw lookups there.
   const mustache = [
     '<p>{{{bio}}}</p>',
@@ -116,6 +119,8 @@ test('Pug reports unescaped code and interpolation, not escaped forms, code line
     '  a(href=linkFor(user)) Hello !{user.name}',
     '  a(href=link,',
     '  p !{sanitize("}")} and !{user.name}',
+    '  if label == "!{user.name}"',
+    '  each item in ["!{x}"]',
   ];
   assert.deepEqual(reportedLines('views/profile.pug', lines), [2, 4, 15, 16, 17, 19]);
   assert.deepEqual(reportedLines('views/profile.jade', lines), [2, 4, 15, 16, 17, 19]);

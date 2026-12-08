@@ -21,6 +21,9 @@ const layoutValues = new Set(['body', 'content', 'it.body', 'locals.body']);
 const layoutHelpers = new Set(['block', 'defineContent', 'include', 'includeAsync', 'includeFile', 'partial']);
 const sanitizerNames = new Set(['filterXSS', 'sanitize', 'sanitizeHtml', 'xss']);
 const quotedLiteral = /^(['"])[^'"]*\1$/;
+// Control-flow and structure lines hold JavaScript or names, not template text.
+const pugCodeKeyword =
+  /^(?:append|block|case|default|doctype|each|else|extends|for|if|include|mixin|prepend|unless|when|while)\b/;
 const pugTagName = /^(?:[A-Za-z][\w:-]*)?(?:[.#][\w-]+)*/;
 const quotedString = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g;
 
@@ -77,9 +80,38 @@ function readEjs(text: string): RawOutput[] {
   return tagOutputs(blank(text, /<%#/g, /%>/g), /<%-/g, /[-_]?%>/g);
 }
 
+const etaTagHeader = /<%[-_]?\s*(~)?/y;
+
+// Eta ends a tag at the first `%>` outside strings and `/* */` comments, so a marker inside another
+// tag's string or comment is not a tag. An unclosed tag or string ends the scan, as Eta rejects it.
+function etaTagEnd(text: string, start: number): number {
+  for (let index = start; index < text.length; index++) {
+    const character = text[index];
+    if (character === '%' && text[index + 1] === '>') return index;
+    if (character === '"' || character === "'" || character === '`') index = closingQuote(text, index);
+    else if (character === '/' && text[index + 1] === '*') {
+      const commentEnd = text.indexOf('*/', index + 2);
+      index = commentEnd < 0 ? -1 : commentEnd + 1;
+    }
+    if (index < 0) return -1;
+  }
+  return -1;
+}
+
 // In eta `<%-` only trims whitespace; `~` is the raw output prefix. `<%/* ... */%>` is a comment.
 function readEta(text: string): RawOutput[] {
-  return tagOutputs(blank(text, /<%[-_]?\s*\/\*/g, /\*\/\s*[-_]?%>/g), /<%[-_]?\s*~/g, /[-_]?%>/g);
+  const outputs: RawOutput[] = [];
+  for (let open = text.indexOf('<%'); open >= 0;) {
+    etaTagHeader.lastIndex = open;
+    const header = etaTagHeader.exec(text);
+    const bodyStart = open + (header?.[0].length ?? 2);
+    const close = etaTagEnd(text, bodyStart);
+    if (close < 0) break;
+    if (header?.[1])
+      outputs.push({ offset: open, expression: text.slice(bodyStart, close).replace(/[-_]$/, '').trim() });
+    open = text.indexOf('<%', close + 2);
+  }
+  return outputs;
 }
 
 // Handlebars alone has `{{{{raw}}}}` blocks, `\{{` escapes and `~` whitespace control.
@@ -191,7 +223,7 @@ function readPug(text: string): RawOutput[] {
     if (!content.trim()) continue;
     if (ownerIndent !== undefined && indent > ownerIndent) continue;
     ownerIndent = /^(\/\/|-\s*$|:)/.test(content) ? indent : undefined;
-    if (ownerIndent !== undefined || content.startsWith('-')) continue;
+    if (ownerIndent !== undefined || content.startsWith('-') || pugCodeKeyword.test(content)) continue;
     outputs.push(...pugLineOutputs(content, contentStart));
   }
   return outputs;
@@ -247,7 +279,8 @@ function isExemptNunjucks(expression: string): boolean {
 // Handlebars tags start with a value path or a helper name.
 function isExemptHandlebars(expression: string): boolean {
   if (quotedLiteral.test(expression)) return true;
-  const head = expression.split(/\s+/)[0];
+  // A root subexpression `(sanitize value)` calls the helper like a plain `sanitize value`.
+  const head = expression.replace(/^\(\s*/, '').split(/\s+/)[0];
   return layoutValues.has(head) || head.startsWith('_sections.') || sanitizerNames.has(head);
 }
 
