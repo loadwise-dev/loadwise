@@ -616,6 +616,8 @@ test('requires a changed-value predicate for timestamped Sequelize updates', () 
   assert.match(finding.message, /changed-value predicate/);
   assert.match(finding.message, /retain the lookup and save/);
   assert.doesNotMatch(finding.message, /User\.update\(/);
+  const [mixed] = reported(timestamped + sequelizeWrite('user.name = inputName;\n  user.logins += amount;'));
+  assert.match(mixed.message, /retain the lookup and save/);
 });
 
 test('preserves queried Mongoose document behavior for shards, setters, and timestamps', () => {
@@ -665,6 +667,66 @@ test('finds a Sequelize init in the consuming module and rejects unrelated initi
   assert.match(finding?.message ?? '', /User\.update\(/);
   assert.deepEqual(reported(lookup + write, { 'user.ts': model, 'unused-setup.ts': lookup + types + init }), []);
   assert.deepEqual(reported(lookup + types + init + init + write, { 'user.ts': model }), []);
+});
+
+test('retains selected record identity with unknown and mutable finder keys', () => {
+  for (const kind of ['any', 'unknown']) {
+    const [finding] = reported(
+      mongooseHeader +
+        `
+export async function rename(id: ${kind}, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`,
+    );
+    assert.match(finding.message, /keep the lookup/);
+    assert.match(finding.message, /_id: account\._id/);
+  }
+  const dateKey = sequelizeWrite('user.name = inputName;').replace('id: number', 'id: Date');
+  const [finding] = reported(sequelizeHeader + dateKey);
+  assert.match(finding.message, /retain the lookup/);
+  assert.doesNotMatch(finding.message, /User\.update\(/);
+});
+
+test('keeps validation of unchanged schema and model attributes', () => {
+  const mongoose = mongooseHeader.replace('logins: Number', 'logins: { type: Number, min: 0 }');
+  const write = `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`;
+  assert.deepEqual(reported(mongoose + write), []);
+  const sequelize = sequelizeHeader.replace('allowNull: false', 'allowNull: false, validate: { min: 0 }');
+  assert.deepEqual(reported(sequelize + sequelizeWrite('user.name = inputName;')), []);
+});
+
+test('honors global Sequelize model defaults on the known owning instance', () => {
+  const header = sequelizeHeader
+    .replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize }')
+    .replace('class User', 'const database = new Sequelize({ define: { paranoid: true } });\nclass User')
+    .replace('timestamps: false', 'timestamps: false, sequelize: database');
+  assert.deepEqual(reported(header + sequelizeWrite('user.name = inputName;')), []);
+});
+
+test('does not bypass custom prototype methods installed through Object or Reflect', () => {
+  const inherited = sequelizeHeader.replace(
+    'class User extends Model',
+    'class BaseUser extends Model {}\nclass User extends BaseUser',
+  );
+  const statement = sequelizeWrite('user.name = inputName;');
+  assert.deepEqual(reported(inherited + 'Object.assign(BaseUser.prototype, { async save() {} });\n' + statement), []);
+  assert.deepEqual(
+    reported(
+      inherited +
+        "Reflect.defineProperty(BaseUser.prototype, 'validate', { value: async function () {} });\n" +
+        statement,
+    ),
+    [],
+  );
 });
 
 test('recognizes qualified Sequelize column data types through imported package identities', () => {
