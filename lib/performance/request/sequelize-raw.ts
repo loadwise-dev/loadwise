@@ -17,7 +17,6 @@ import type {
   Expression,
   Node,
   ObjectLiteralExpression,
-  PropertyAccessExpression,
   SourceFile,
   VariableDeclaration,
 } from 'typescript';
@@ -335,11 +334,62 @@ function modelDefinition(receiver: Expression, checker: CheckerAdapter): Node[] 
   if (ts.isVariableDeclaration(declaration)) return defineDefinition(declaration, checker);
 }
 
+// Plain Sequelize definitions gain a default id when no custom primary key is declared.
+function hasDefaultId(attributes: ObjectLiteralExpression, options: Expression | undefined, checker: CheckerAdapter) {
+  const config = options && inspectableObject(options, checker);
+  if (config?.properties.some((property) => staticPropertyName(property.name) === 'noPrimaryKey')) return false;
+  return attributes.properties.every((property) => {
+    if (!ts.isPropertyAssignment(property)) return false;
+    const value = unwrapExpression(property.initializer);
+    if (ts.isObjectLiteralExpression(value)) {
+      return value.properties.every((option) => staticPropertyName(option.name) !== 'primaryKey');
+    }
+    return ts.isLiteralExpression(value) || isSequelizeRooted(value, checker);
+  });
+}
+
+function isDeclaredAttribute(call: CallExpression, index: number, field: string, checker: CheckerAdapter): boolean {
+  const [argument, options] = call.arguments.slice(index);
+  const attributes = argument && inspectableObject(argument, checker);
+  if (!attributes) return false;
+  if (
+    attributes.properties.some(
+      (property) =>
+        (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
+        staticPropertyName(property.name) === field,
+    )
+  )
+    return true;
+  return field === 'id' && hasDefaultId(attributes, options, checker);
+}
+
+function isModelAttribute(definition: readonly Node[], field: string, checker: CheckerAdapter): boolean {
+  const [model, ...initializers] = definition;
+  if (ts.isVariableDeclaration(model)) {
+    const call = model.initializer && unwrapExpression(model.initializer);
+    return !!call && ts.isCallExpression(call) && isDeclaredAttribute(call, DEFINE_ATTRIBUTES_INDEX, field, checker);
+  }
+  if (
+    ts.isClassDeclaration(model) &&
+    model.members.some(
+      (member) =>
+        !!member.name &&
+        staticPropertyName(member.name) === field &&
+        (ts.isMethodDeclaration(member) || (ts.isPropertyDeclaration(member) && !!member.initializer)),
+    )
+  )
+    return false;
+  return (
+    initializers.length > 0 &&
+    initializers.every(
+      (initializer) => ts.isCallExpression(initializer) && isDeclaredAttribute(initializer, 0, field, checker),
+    )
+  );
+}
+
 // Scans the read's file and the project files that define its model, following identifiers in the
 // model's init or define arguments to the attribute definitions.
-function modelCustomizesOutput(callee: PropertyAccessExpression, sourceFile: SourceFile, checker: CheckerAdapter) {
-  const definition = modelDefinition(callee.expression, checker);
-  if (!definition) return true;
+function modelCustomizesOutput(definition: readonly Node[], sourceFile: SourceFile, checker: CheckerAdapter) {
   const [model] = definition;
   if (customizesInstanceOutput(sourceFile, model, checker)) return true;
   // Every referenced declaration is followed, even in a file already scanned, so a same-file
@@ -389,8 +439,14 @@ function checkSequelizeMissingRaw(call: CallExpression, sourceFile: SourceFile, 
   while (outer.parent && (ts.isAwaitExpression(outer.parent) || isExpressionWrapper(outer.parent))) {
     outer = outer.parent;
   }
-  if (!readReachesOutput(outer, method, checker)) return;
-  if (modelCustomizesOutput(callee, sourceFile, checker)) return;
+  let definition: Node[] | undefined;
+  const isAttribute = (field: string) => {
+    definition ??= modelDefinition(callee.expression, checker);
+    return !!definition && isModelAttribute(definition, field, checker);
+  };
+  if (!readReachesOutput(outer, method, { checker, isAttribute })) return;
+  definition ??= modelDefinition(callee.expression, checker);
+  if (!definition || modelCustomizesOutput(definition, sourceFile, checker)) return;
   context.report(
     call,
     RULE_ID,

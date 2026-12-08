@@ -228,3 +228,17 @@ export const DataTypes: { STRING: unknown };`,
     [],
   );
 });
+
+test('sequelize-missing-raw requires model-field evidence for an untyped projection', () => {
+  const custom = MODEL.replace(
+    'class User extends Model {}',
+    'class User extends Model { formatLabel: any = () => "display name"; }',
+  );
+  assert.deepEqual(
+    rawWarnings(`${custom}export async function project() {
+  const users = await User.findAll();
+  return users.map((user) => ({ format: user.formatLabel }));
+}`),
+    [],
+  );
+});
