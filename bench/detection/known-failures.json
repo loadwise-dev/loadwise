@@ -133,15 +133,21 @@
         "detection-a11y-controls/toolbar.tsx:211"
       ]
     },
-    "angular-async-effect-callback": {
-      "expect": ["detection-rel-signals/cart.component.ts:12"],
-      "clean": ["detection-rel-signals/cart.component.ts:17"]
-    },
     "angular-default-change-detection": {
       "expect": ["detection-frontend-angular/orders.component.ts:15"],
       "clean": [
         "detection-frontend-angular/orders.component.ts:29",
         "detection-frontend-angular/orders.component.ts:53"
+      ]
+    },
+    "angular-missing-cleanup": {
+      "expect": [
+        "detection-frontend-lifecycle/clock.component.ts:12",
+        "detection-frontend-lifecycle/clock.component.ts:16"
+      ],
+      "clean": [
+        "detection-frontend-lifecycle/clock.component.ts:25",
+        "detection-frontend-lifecycle/clock.component.ts:30"
       ]
     },
     "angular-ngfor-missing-trackby": {
@@ -150,10 +156,6 @@
         "detection-frontend-angular/orders.component.ts:32",
         "detection-frontend-angular/orders.component.ts:56"
       ]
-    },
-    "angular-signal-mutated-in-place": {
-      "expect": ["detection-rel-signals/cart.component.ts:22"],
-      "clean": ["detection-rel-signals/cart.component.ts:27"]
     },
     "angular-subscribe-without-cleanup": {
       "expect": ["detection-frontend-angular/orders.component.ts:24"],
@@ -209,6 +211,22 @@
     "auth-route-without-rate-limit": {
       "expect": ["detection-sec-rate-limit/app/api/auth/login/route.ts:9"],
       "clean": ["detection-sec-rate-limit/app/api/auth/signup/route.ts:10"]
+    },
+    "check-then-update-race": {
+      "expect": [
+        "detection-rel-races/counters.ts:17",
+        "detection-rel-races/counters.ts:27",
+        "detection-rel-races/wallets.ts:17",
+        "detection-rel-races/wallets.ts:33"
+      ],
+      "clean": [
+        "detection-rel-races/counters.ts:21",
+        "detection-rel-races/counters.ts:31",
+        "detection-rel-races/counters.ts:38",
+        "detection-rel-races/wallets.ts:23",
+        "detection-rel-races/wallets.ts:27",
+        "detection-rel-races/wallets.ts:39"
+      ]
     },
     "child-process-without-error-listener": {
       "expect": ["detection-rel-resources/processes.ts:10", "detection-rel-resources/processes.ts:5"],
@@ -342,6 +360,10 @@
     "duplicate-implementation": {
       "expect": ["detection-maint-quality/src/admin/exports.ts:8", "detection-maint-quality/src/admin/normalize.ts:2"],
       "clean": ["detection-maint-quality/src/admin/normalize.ts:12"]
+    },
+    "error-logged-without-stack": {
+      "expect": ["detection-rel-async/logging.ts:16", "detection-rel-async/logging.ts:26"],
+      "clean": ["detection-rel-async/logging.ts:36"]
     },
     "explicit-any": {
       "expect": [
@@ -509,9 +531,9 @@
         "detection-backend-sequelize-mongoose/uploads.ts:13"
       ]
     },
-    "lit-state-mutated-in-place": {
-      "expect": ["detection-rel-signals/todo-list.ts:10"],
-      "clean": ["detection-rel-signals/todo-list.ts:14"]
+    "lit-missing-cleanup": {
+      "expect": ["detection-frontend-lifecycle/live-panel.ts:10"],
+      "clean": ["detection-frontend-lifecycle/live-panel.ts:19"]
     },
     "llm-call-without-max-tokens": {
       "expect": [
@@ -561,6 +583,10 @@
         "detection-sec-injection/db.ts:23",
         "detection-sec-injection/db.ts:34"
       ]
+    },
+    "mysql-object-placeholder-injection": {
+      "expect": ["detection-sec-injection/operators.ts:21"],
+      "clean": ["detection-sec-injection/operators.ts:26"]
     },
     "next-client-fetched-page-content": {
       "expect": ["detection-seo-app/app/products/page.tsx:17", "detection-seo-pages/pages/recipes/index.tsx:9"],
@@ -641,6 +667,24 @@
         "detection-sec-requests/files.ts:77"
       ]
     },
+    "orm-query-in-loop": {
+      "expect": [
+        "detection-backend-db-loops/accounts.ts:15",
+        "detection-backend-db-loops/accounts.ts:27",
+        "detection-backend-db-loops/accounts.ts:37",
+        "detection-backend-db-loops/accounts.ts:45"
+      ],
+      "clean": [
+        "detection-backend-db-loops/accounts.ts:22",
+        "detection-backend-db-loops/accounts.ts:32",
+        "detection-backend-db-loops/accounts.ts:41",
+        "detection-backend-db-loops/accounts.ts:49"
+      ]
+    },
+    "orm-unfiltered-write": {
+      "expect": ["detection-backend-prisma/maintenance.ts:10", "detection-backend-prisma/maintenance.ts:17"],
+      "clean": ["detection-backend-prisma/maintenance.ts:11", "detection-backend-prisma/maintenance.ts:18"]
+    },
     "parse-failure-resets-file": {
       "expect": [
         "detection-rel-files/store.ts:14",
@@ -701,9 +745,23 @@
         "detection-rel-resources/db.ts:8"
       ]
     },
+    "prisma-operator-injection": {
+      "expect": ["detection-sec-injection/operators.ts:11"],
+      "clean": ["detection-sec-injection/operators.ts:16"]
+    },
     "prisma-query-in-loop": {
       "expect": ["detection-backend-prisma/invoices.ts:12", "detection-backend-prisma/invoices.ts:21"],
       "clean": ["detection-backend-prisma/invoices.ts:28"]
+    },
+    "prisma-wide-projection": {
+      "expect": [
+        "detection-backend-prisma-projection/profiles.ts:15",
+        "detection-backend-prisma-projection/profiles.ts:9"
+      ],
+      "clean": [
+        "detection-backend-prisma-projection/profiles.ts:20",
+        "detection-backend-prisma-projection/profiles.ts:25"
+      ]
     },
     "prototype-pollution": {
       "expect": [
@@ -823,6 +881,10 @@
       "expect": ["detection-sec-web/settings.ts:46"],
       "clean": ["detection-sec-web/settings.ts:50", "detection-sec-web/settings.ts:54"]
     },
+    "regex-from-input": {
+      "expect": ["detection-sec-injection/search.ts:10"],
+      "clean": ["detection-sec-injection/search.ts:15", "detection-sec-injection/search.ts:20"]
+    },
     "retry-without-backoff": {
       "expect": [
         "detection-backend-queues/retries.ts:12",
@@ -837,21 +899,17 @@
         "detection-backend-queues/retries.ts:25"
       ]
     },
+    "secret-in-log": {
+      "expect": ["detection-sec-auth/logging.ts:11", "detection-sec-auth/logging.ts:16"],
+      "clean": ["detection-sec-auth/logging.ts:12", "detection-sec-auth/logging.ts:17"]
+    },
     "sequential-http-in-loop": {
       "expect": ["detection-backend-http/catalog.ts:14"],
       "clean": ["detection-backend-http/catalog.ts:24", "detection-backend-http/catalog.ts:34"]
     },
-    "solid-async-effect-callback": {
-      "expect": ["detection-rel-signals/todo-store.ts:25"],
-      "clean": ["detection-rel-signals/todo-store.ts:31"]
-    },
-    "solid-effect-writes-read-signal": {
-      "expect": ["detection-rel-signals/todo-store.ts:36"],
-      "clean": ["detection-rel-signals/todo-store.ts:40"]
-    },
-    "solid-signal-mutated-in-place": {
-      "expect": ["detection-rel-signals/todo-store.ts:13"],
-      "clean": ["detection-rel-signals/todo-store.ts:18"]
+    "solid-missing-cleanup": {
+      "expect": ["detection-frontend-lifecycle/clock.ts:34"],
+      "clean": ["detection-frontend-lifecycle/clock.ts:38"]
     },
     "sqlite-dynamic-query-text": {
       "expect": ["detection-sec-sql-libraries/routes.ts:24"],
@@ -884,9 +942,9 @@
         "detection-sec-storage/buckets.ts:39"
       ]
     },
-    "svelte-async-effect-callback": {
-      "expect": ["detection-rel-signals/SearchBox.svelte:11"],
-      "clean": ["detection-rel-signals/SearchBox.svelte:18"]
+    "svelte-missing-cleanup": {
+      "expect": ["detection-frontend-lifecycle/clock.ts:13", "detection-frontend-lifecycle/clock.ts:17"],
+      "clean": ["detection-frontend-lifecycle/clock.ts:21", "detection-frontend-lifecycle/clock.ts:26"]
     },
     "swallowed-error": {
       "expect": [
@@ -1004,10 +1062,6 @@
       "expect": ["detection-modern-syntax/store.ts:22", "detection-modern-syntax/store.ts:26"],
       "clean": ["detection-modern-syntax/store.ts:41", "detection-modern-syntax/store.ts:46"]
     },
-    "vue-async-effect-callback": {
-      "expect": ["detection-rel-signals/use-search.ts:11"],
-      "clean": ["detection-rel-signals/use-search.ts:18"]
-    },
     "vue-v-for-missing-key": {
       "expect": ["detection-frontend-vue/live-board.ts:82"],
       "clean": ["detection-frontend-vue/live-board.ts:89", "detection-frontend-vue/live-board.ts:97"]
@@ -1069,6 +1123,10 @@
         "detection-sec-webhooks/webhooks.ts:67",
         "detection-sec-webhooks/webhooks.ts:82"
       ]
+    },
+    "zip-slip-extraction": {
+      "expect": ["detection-sec-requests/archives.ts:13", "detection-sec-requests/archives.ts:28"],
+      "clean": ["detection-sec-requests/archives.ts:22", "detection-sec-requests/archives.ts:33"]
     }
   }
 }

@@ -37,6 +37,7 @@ const sourceRules = [
   'nan-comparison',
   'next-server-env-in-client',
   'numeric-array-default-sort',
+  'orm-unfiltered-write',
   'parse-failure-resets-file',
   'payment-missing-idempotency-key',
   'pg-advisory-lock-session',
@@ -214,6 +215,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'nan-comparison': 'high',
   'next-server-env-in-client': 'high',
   'numeric-array-default-sort': 'medium',
+  'orm-unfiltered-write': 'critical',
   'parse-failure-resets-file': 'high',
   'payment-missing-idempotency-key': 'high',
   'pg-advisory-lock-session': 'high',
@@ -289,7 +291,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'browser-not-closed':
     'A Playwright or Puppeteer browser is not closed in a finally block, so an error leaves the process running.',
   'check-then-update-race':
-    "A Mongoose or Sequelize document's numeric field is read, changed in JavaScript and saved without a transaction, losing concurrent updates.",
+    'A numeric field or Redis value is read, changed in JavaScript and written back without a lock, losing concurrent updates.',
   'child-process-without-error-listener':
     'A child process can fail to start before emitting exit. Handle its failure through an error listener or an exec callback.',
   'crlf-unsafe-line-split':
@@ -304,7 +306,8 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'discarded-file-write-count': 'A chunk-writing loop discards the byte count returned by a low-level Node write.',
   'drizzle-unfiltered-write': 'A Drizzle update or delete executes without an effective where clause.',
   'drizzle-write-preflight': 'A separate existence check before a Drizzle write can race with another request.',
-  'error-logged-without-stack': 'A catch block logs only error.message and carries on, so the stack trace is lost.',
+  'error-logged-without-stack':
+    'A catch block logs only error.message, or passes the error after a pino message, so the stack trace is lost.',
   'error-rethrown-without-cause':
     'A catch block throws a new error without the caught one, so the original message and stack are lost.',
   'file-handle-not-closed':
@@ -360,6 +363,8 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'next-server-env-in-client':
     "A 'use client' file reads a process.env variable without the NEXT_PUBLIC_ prefix, so it is unavailable in the browser by default.",
   'numeric-array-default-sort': 'An array of numbers is sorted without a comparator.',
+  'orm-unfiltered-write':
+    'An ORM, query builder or SQL driver update or delete runs without any filter, so it changes every row.',
   'parse-failure-resets-file':
     'A write after a read or parse failure can replace unreadable contents at the same path.',
   'payment-missing-idempotency-key':
