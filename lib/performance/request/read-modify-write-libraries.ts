@@ -390,4 +390,4 @@ export {
   writtenProperties,
   writtenValue,
 };
-export type { ReadModifyWriteLibrary, WrittenProperty };
+export type { ReadModifyWriteLibrary };

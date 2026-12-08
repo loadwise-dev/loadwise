@@ -34,7 +34,6 @@ import {
   writtenProperties,
   writtenValue,
   type ReadModifyWriteLibrary,
-  type WrittenProperty,
 } from './read-modify-write-libraries.js';
 import { isRedisReadModifyWrite } from './read-modify-write-redis.js';
 import type {
@@ -44,7 +43,9 @@ import type {
   Node,
   ObjectLiteralExpression,
   PropertyAccessExpression,
+  PropertyAssignment,
   VariableDeclaration,
+  ShorthandPropertyAssignment,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
@@ -435,7 +436,11 @@ function checkSavedAfterNumericEdit(
 // `{ balance: row.balance - amount }` writes back arithmetic on the same numeric field it read; a
 // value derived into another column (`{ previousBalance: row.balance - amount }`) loses nothing. An
 // untyped row (plain Knex) counts when the other operand is a number.
-function writesArithmeticOnRead(property: WrittenProperty, write: CallExpression, checker: CheckerAdapter): boolean {
+function writesArithmeticOnRead(
+  property: PropertyAssignment | ShorthandPropertyAssignment,
+  write: CallExpression,
+  checker: CheckerAdapter,
+): boolean {
   const value = writtenValue(property, checker);
   if (!ts.isBinaryExpression(value) || !arithmetic().has(value.operatorToken.kind)) return false;
   return [
