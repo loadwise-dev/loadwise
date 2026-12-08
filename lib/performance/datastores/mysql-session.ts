@@ -15,7 +15,7 @@ const transactionControl =
 const autocommit =
   /^set (?:(?:session|local) |@@(?:(?:session|local)\.)?)?autocommit\s*:?=\s*(?:[01]|off|on|false|true)$/i;
 const tableLock = /^lock tables? /i;
-const namedLock = /\bget_lock\s*\(/i;
+const namedLock = /(?<![\w$.])get_lock\s*\(/gi;
 
 // The statement a query sends, when it is a fixed string: `pool.query('BEGIN')` or `pool.query({ sql: 'BEGIN' })`.
 function statementText(argument: Expression | undefined): string | undefined {
@@ -90,7 +90,8 @@ function standaloneExecutableStatement(text: string): string | undefined {
 function readQuotedValue(text: string, start: number, backslashEscapes: boolean) {
   let end = quotedEnd(text, start, backslashEscapes);
   if (end === undefined) return;
-  if (text[start] === '\x60') return { end, keyword: '?' };
+  if (text[start] === '\x60')
+    return { end, keyword: /^get_lock$/i.test(text.slice(start + 1, end - 1)) ? 'get_lock' : '?' };
   let quoted = text.slice(start + 1, end - 1);
   while (end < text.length) {
     const next = skipSqlTrivia(text, end);
@@ -141,12 +142,19 @@ function singleStatement(
   return statement.includes(';') ? statementBatch : statement;
 }
 
+function hasUnqualifiedNamedLock(statement: string): boolean {
+  for (const match of statement.matchAll(namedLock)) {
+    if (!statement.slice(0, match.index).trimEnd().endsWith('.')) return true;
+  }
+  return false;
+}
+
 function sessionProblem(statement: string): string | undefined {
   if (transactionControl.test(statement) || autocommit.test(statement))
     return 'Each pool query can run on a different connection, so this statement does not share a transaction with the queries around it.';
   if (tableLock.test(statement))
     return 'LOCK TABLES holds its locks on the connection this query borrowed, and the pool hands that connection to the next caller with the tables still locked.';
-  if (/^select /i.test(statement) && namedLock.test(statement))
+  if (/^select /i.test(statement) && hasUnqualifiedNamedLock(statement))
     return 'GET_LOCK takes a lock owned by the connection this query borrowed, so the pool hands the lock to the next caller and RELEASE_LOCK can run on another connection.';
 }
 

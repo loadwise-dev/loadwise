@@ -152,3 +152,17 @@ test('recognizes standalone executable comments and adjacent autocommit strings'
     [1, 2, 5, 6, 8, 9, 11, 12],
   );
 });
+
+test('recognizes an unqualified quoted lock call and keeps identifier references quiet', () => {
+  const query = (sql: string) => 'pool.query(' + JSON.stringify(sql) + ');';
+  assert.deepEqual(
+    sessionLines(
+      query("SELECT `GET_LOCK`('report', 10)"),
+      query('SELECT `GET_LOCK` FROM lock_labels'),
+      query("SELECT custom.`GET_LOCK`('report', 10)"),
+      query("SELECT custom . GET_LOCK('report', 10)"),
+      query("SET autocommit = 'O' _utf8mb4'FF'"),
+    ),
+    [1],
+  );
+});
