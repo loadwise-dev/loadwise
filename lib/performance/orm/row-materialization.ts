@@ -25,15 +25,14 @@ const aggregatingBuilders = new Set<RowLibrary>(['Knex', 'Kysely', 'Drizzle', 'O
 
 const firstAdvice: Record<RowLibrary, string> = {
   TypeORM:
-    'Use `findOne({ where, order })` with the same options, which adds LIMIT 1; it returns null, not undefined, when nothing matches.',
+    'Use `findOne()` and keep the existing filter, order, selected columns and relations. It adds LIMIT 1 and returns null for an empty result.',
   Sequelize:
-    'Use `findOne({ where, order })`, which adds LIMIT 1; it returns null, not undefined, when nothing matches.',
+    'Use `findOne()` with the existing where, order, attributes and include options. It adds LIMIT 1 and returns null for an empty result.',
   Mongoose:
-    'Use `findOne(filter)` with the same sort, which reads one document; it returns null, not undefined, when nothing matches.',
-  MikroORM:
-    'Add `limit: 1` to the find options, or use `findOne()` with the same non-empty filter and orderBy, which adds LIMIT 1 unless it joins a to-many relation and returns null, not undefined, when nothing matches.',
+    'Use `findOne()` with the same filter, sort, projection and population. Keep query modifiers such as `lean()`. The query returns null for an empty result.',
+  MikroORM: 'Set `limit: 1` on the existing `find()` options, keeping the filter, orderBy, fields and populate.',
   MongoDB:
-    'Use `findOne(filter, { sort })`, which reads one document; it returns null, not undefined, when nothing matches.',
+    'Use `findOne()` with the same filter, sort and projection. It reads one document and returns null for an empty result.',
   Knex: 'Use `.first()`, which adds LIMIT 1 and keeps undefined for an empty result.',
   Kysely: 'Add `.limit(1)` and use `executeTakeFirst()`; `executeTakeFirst()` alone adds no LIMIT.',
   Drizzle: 'Add `.limit(1)`, and keep a deterministic `orderBy` when the chosen row matters.',
@@ -56,7 +55,7 @@ const countAdvice: Partial<Record<RowLibrary, string>> = {
 function filterAdvice(library: RowLibrary, field: string): string {
   switch (library) {
     case 'TypeORM':
-      return `\`where: { ...where, ${field}: value }\` (combine with \`And()\` if the filter already constrains \`${field}\`)`;
+      return `add \`${field}: value\` to every OR alternative when \`where\` is an array, and combine it with \`And()\` wherever the filter already constrains that field`;
     case 'Sequelize':
       return `\`where: { [Op.and]: [where, { ${field}: value }] }\``;
     case 'Drizzle':

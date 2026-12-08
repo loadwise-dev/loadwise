@@ -36,9 +36,9 @@ Not covered: mysql2, whose `[rows, fields]` result reaches the read through a de
 
 Ask the database for one row:
 
-- TypeORM: `findOne({ where, order })` for `find()`, or `findOneBy(where)` for `findBy()`, which takes no order. Both return `null`, not `undefined`, when nothing matches.
-- Sequelize, Mongoose and MongoDB: `findOne` with the same filter and order. It returns `null` when nothing matches.
-- MikroORM: `limit: 1` in the find options, or `findOne` with the same filter and `orderBy`; `findOne` rejects an empty filter.
+- For TypeORM `find()`, use `findOne()` and retain the existing filter, ordering, projection and relations. Use `findOneBy(where)` for `findBy()`. Both return `null` for an empty result.
+- For Sequelize, Mongoose and MongoDB, use `findOne()` and keep the existing filter, ordering and projection. Retain Sequelize `include` and Mongoose `populate()` or `lean()` where present. The query returns `null` for an empty result.
+- For MikroORM, set `limit: 1` on the existing `find()` options. Preserve the filter, ordering, selected fields and population.
 - Knex: `.first()`, which adds `LIMIT 1`.
 - Kysely: `.limit(1).executeTakeFirst()`; `executeTakeFirst()` alone adds no `LIMIT`.
 - Drizzle: `.limit(1)`.

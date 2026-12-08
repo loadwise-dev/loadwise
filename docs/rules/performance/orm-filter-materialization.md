@@ -21,7 +21,7 @@ A Mongoose virtual declared on the document interface looks like a stored field 
 
 ## How to review or fix
 
-Add the equality to the query's filter as a conjunction, so a filter that already constrains the field keeps its condition: Sequelize `{ [Op.and]: [where, { field: value }] }`, Mongo and MikroORM `{ $and: [filter, { field: value }] }`, TypeORM `And()` when the field is already filtered, `.where(column, value)` on a builder, or Drizzle `and(where, eq(...))`. Check NULL handling, collation and type coercion: the database compares with its own rules, JavaScript's `===` with its own.
+Add the equality to the query's filter as a conjunction, so a filter that already constrains the field keeps its condition: Sequelize `{ [Op.and]: [where, { field: value }] }`, Mongo and MikroORM `{ $and: [filter, { field: value }] }`, TypeORM `And()` when the field is already filtered, `.where(column, value)` on a builder, or Drizzle `and(where, eq(...))`. Check NULL handling, collation and type coercion: the database compares with its own rules, `===` follows JavaScript comparison rules. When a TypeORM `where` is an array, apply the added equality to each OR alternative and keep the existing conditions.
 
 ## Configuration
 

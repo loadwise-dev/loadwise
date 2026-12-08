@@ -14,7 +14,7 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
     }
     declare const users: Repository<User>, where: object;
     export async function reads(status: string) {
-      const first = (await users.find({ where: { status: 'active' }, order: { score: 'DESC' } }))[0]; // first
+      const first = (await users.find({ where: { status: 'active' }, order: { score: 'DESC' }, select: { status: true }, relations: { profile: true } }))[0]; // first
       const [newest] = await users.findBy({ status }); // first
       const byKey = (await users.find({ where: { key: 1 } }))[0];
       const byId = (await users.findBy({ id: 1 }))[0];
@@ -22,7 +22,7 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
       const unreadable = (await users.find({ where }))[0];
       const paged = (await users.find({ take: 5 }))[0];
       const [one, two] = await users.findBy({ status });
-      const active = (await users.find()).filter((user) => user.status === 'active'); // filter
+      const active = (await users.find({ where: [{ score: 10 }, { score: 20 }] })).filter((user) => user.status === 'active'); // filter
       const again = (await users.find({ where: { status: 'active' } })).filter((user) => user.status === 'active');
       const top = (await users.find()).sort((a, b) => b.score - a.score).slice(0, 3); // top-k
       const lowest = (await users.find()).sort((a, b) => a.score - b.score)[0]; // top-k
@@ -36,10 +36,12 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
       if ((await users.count({ where: { status }, take: 1 })) > 0) return;
       return (await users.count()) > 5;
     }`);
-  assert.match(findings[0].message, /findOne\(\{ where, order \}\)/);
+  assert.match(findings[0].message, /findOne\(\).*existing filter, order, selected columns and relations/);
   assert.match(findings[1].message, /findOneBy\(where\)/);
   assert.doesNotMatch(findings[1].message, /order/);
+  assert.match(findings[2].message, /every OR alternative/);
   assert.match(findings[2].message, /And\(\)/);
+  assert.doesNotMatch(findings[2].message, /\.\.\.where/);
   assert.match(findings[3].message, /score: 'DESC'/);
   assert.match(findings[4].message, /score: 'ASC'/);
   assert.match(findings[5].message, /Repository\.exists\(\)/);
@@ -78,6 +80,8 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
       if ((await books.count({ title })) !== 0) return; // exists
     }`);
   const messages = findings.map((finding) => finding.message);
+  assert.match(messages[0], /attributes and include/);
+  assert.match(messages[3], /projection and population/);
   assert.match(messages[1], /\[Op\.and\]: \[where, \{ status: value \}\]/);
   assert.match(messages[4], /\$and: \[filter, \{ status: value \}\]/);
   assert.match(messages[6], /limit: 1/);
