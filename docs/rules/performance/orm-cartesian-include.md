@@ -1,7 +1,7 @@
 ---
 id: orm-cartesian-include
 title: orm-cartesian-include
-description: "One query joins two or more one-to-many relations, so the returned rows multiply."
+description: "One query joins multiple collection relations, so the returned rows multiply."
 checker: performance
 group: "Source checks"
 impact: high

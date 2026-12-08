@@ -419,7 +419,7 @@ const descriptionByRule = {
   'notification-send-in-loop':
     'A push, email or Firebase message is sent once per loop iteration instead of in one batch.',
   'numeric-sort-for-extreme': 'A numeric sort is used only to read the smallest or largest value.',
-  'orm-cartesian-include': 'One query joins two or more one-to-many relations, so the returned rows multiply.',
+  'orm-cartesian-include': 'One query joins multiple collection relations, so the returned rows multiply.',
   'orm-count-materialization': 'A TypeORM, Sequelize, Mongoose, Knex or Kysely query loads rows only to count them.',
   'orm-deep-offset':
     'A list query pages with a large or unbounded offset, so the database reads and discards every skipped row.',

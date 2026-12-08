@@ -1,7 +1,7 @@
 // list-count-per-request count sites for MikroORM, Knex, Kysely, Objection, mysql2 and the MongoDB
 // driver. Each needs type evidence that the call belongs to the library.
 import { ts } from '../engine/compiler.js';
-import { declaredInPackage } from '../schema/ts-helpers.js';
+import { declaredInPackage, stringValue } from '../schema/ts-helpers.js';
 import { isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { RuleContext } from '../../shared/types.js';
@@ -18,8 +18,6 @@ interface CountSite {
   resultCall?: CallExpression;
   // The steps from that value to the total, when the method name alone does not tell.
   slots?: ResultSlot[];
-  // The total is a field of the first returned row (`[{ total }]`).
-  readsFirstRow?: boolean;
   // The same call or handler already proves that the endpoint pages rows.
   listsRows?: boolean;
 }
@@ -35,7 +33,7 @@ const KYSELY_EXECUTES = new Set(['execute', 'executeTakeFirst', 'executeTakeFirs
 const OBJECTION_PAGES = new Set(['page', 'range']);
 const SQL_METHODS = new Set(['query', 'execute']);
 // Only the count is selected, so the first row's one field is the total.
-const SQL_COUNT_ONLY = /^\s*select\s+count\s*\([^)]*\)(?:\s+(?:as\s+)?[\w`"]+)?\s+from\b/i;
+const SQL_COUNT_ONLY = /^\s*select\s+count\s*\([^)]*\)(?:\s+(?:as\s+)?([\w`"]+))?\s+from\b/i;
 const SQL_GROUP_BY = /\bgroup\s+by\b/i;
 const SQL_LIMIT = /\blimit\b/i;
 // Grouping turns the total into per-group counts, and a promise callback replaces the result.
@@ -45,6 +43,8 @@ const KNEX_COLUMN_METHODS = new Set(['select', 'column', 'columns', 'distinct'])
 const TOTAL_FIELD = 'total';
 const TOTAL_INDEX = 1;
 const ROWS_INDEX = 0;
+const FIRST_ROW = 0;
+const KNEX_COUNT_ALIAS = /^(?:[\w.]+|\*)\s+as\s+(\w+)$/i;
 
 function argument(call: CallExpression, index: number): Expression | undefined {
   const value = call.arguments[index];
@@ -102,8 +102,12 @@ function objectionCount(call: CallExpression, method: string, context: RuleConte
 function knexCount(call: CallExpression, method: string, context: RuleContext): CountSite | undefined {
   if (!KNEX_COUNTS.has(method) || !declaredInPackage(call.expression, context.checker, KNEX_BUILDERS)) return;
   const end = chainEnd(call);
-  if (isGrouped(end) || chainMethods(end).some((name) => KNEX_COLUMN_METHODS.has(name))) return;
-  return { resultCall: end, readsFirstRow: true };
+  const methods = chainMethods(end);
+  if (isGrouped(end) || methods.some((name) => KNEX_COLUMN_METHODS.has(name))) return;
+  if (methods.filter((name) => KNEX_COUNTS.has(name)).length !== 1) return;
+  const alias =
+    call.arguments.length === 1 ? KNEX_COUNT_ALIAS.exec(stringValue(call.arguments[0]) ?? '')?.[1] : undefined;
+  return { resultCall: end, slots: alias ? [FIRST_ROW, alias] : [FIRST_ROW] };
 }
 
 // `select((eb) => eb.fn.countAll().as('total'))`: the count is the only selected expression.
@@ -126,12 +130,27 @@ function kyselyCount(call: CallExpression, method: string, context: RuleContext)
   if (!select || !ts.isCallExpression(select)) return;
   if (!selectsOnlyCount(select, call)) return;
   const end = chainEnd(select);
+  const methods = chainMethods(end);
+  if (methods.at(-1) !== 'selectFrom' || methods.filter((name) => name === 'select').length !== 1) return;
+  if (methods.some((name) => name === 'selectAll' || name === 'clearSelect' || name === '$if' || name === '$call'))
+    return;
   const callee = end.expression;
   const executes =
     ts.isPropertyAccessExpression(callee) &&
     KYSELY_EXECUTES.has(callee.name.text) &&
     declaredInPackage(callee, context.checker, KYSELY);
-  return executes && !isGrouped(end) ? { resultCall: end, readsFirstRow: true } : undefined;
+  if (!executes || isGrouped(end)) return;
+  const aliasCall = call.parent.parent;
+  const alias =
+    ts.isCallExpression(aliasCall) &&
+    ts.isPropertyAccessExpression(aliasCall.expression) &&
+    aliasCall.expression.expression === call &&
+    aliasCall.expression.name.text === 'as'
+      ? stringValue(aliasCall.arguments[0])
+      : undefined;
+  const slots: ResultSlot[] = callee.name.text === 'execute' ? [FIRST_ROW] : [];
+  if (alias) slots.push(alias);
+  return { resultCall: end, slots };
 }
 
 function sqlText(call: CallExpression): string | undefined {
@@ -166,9 +185,13 @@ function mysqlCount(
   context: RuleContext,
 ): CountSite | undefined {
   const text = SQL_METHODS.has(method) ? sqlText(call) : undefined;
-  if (!text || !SQL_COUNT_ONLY.test(text) || SQL_GROUP_BY.test(text)) return;
+  const count = text && SQL_COUNT_ONLY.exec(text);
+  if (!text || !count || SQL_GROUP_BY.test(text)) return;
   if (!declaredInPackage(call.expression, context.checker, MYSQL2)) return;
-  return { slots: [ROWS_INDEX], readsFirstRow: true, listsRows: pagesWithSql(handler, context) };
+  const alias = count[1]?.replaceAll(/^[\x60"]|[\x60"]$/g, '');
+  const slots: ResultSlot[] = [ROWS_INDEX, FIRST_ROW];
+  if (alias) slots.push(alias);
+  return { slots, listsRows: pagesWithSql(handler, context) };
 }
 
 // A count call of one of these libraries, or undefined for any other call.

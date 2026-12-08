@@ -180,3 +180,40 @@ export async function mysqlLimitedCount(req: Request, res: typeof response) {
     [],
   );
 });
+
+test('only follows the actual selected count alias through a result row', () => {
+  const find = (knexField: string, sqlField: string, kyselyField: string) =>
+    findings(`
+export async function knexAlias(req: Request, res: typeof response) {
+  const [{ ${knexField}: result }] = await knex('users').count('* as total');
+  const rows = await knex('users').limit(20);
+  res.json({ rows, result });
+}
+export async function kyselyAlias(req: Request, res: typeof response) {
+  const { ${kyselyField}: result } = await db.selectFrom('users').select((eb) => eb.fn.countAll().as('total')).executeTakeFirstOrThrow();
+  const rows = await db.selectFrom('users').selectAll().limit(20).execute();
+  res.json({ rows, result });
+}
+export async function sqlAlias(req: Request, res: typeof response) {
+  const [rows] = await pool.query('SELECT id FROM users LIMIT 20');
+  const [[{ ${sqlField}: result }]] = await pool.query('SELECT COUNT(*) AS total FROM users');
+  res.json({ rows, result });
+}`);
+  assert.deepEqual(find('other', 'other', 'other'), []);
+  assert.equal(find('total', 'total', 'total').length, 3);
+});
+
+test('does not classify Kysely counts with an additional accumulated projection as count-only', () => {
+  const found = findings(`
+export async function after(req: Request, res: typeof response) {
+  const { total } = await db.selectFrom('users').select((eb) => eb.fn.countAll().as('total')).selectAll().executeTakeFirstOrThrow();
+  const rows = await db.selectFrom('users').selectAll().limit(20).execute();
+  res.json({ rows, total });
+}
+export async function before(req: Request, res: typeof response) {
+  const { total } = await db.selectFrom('users').selectAll().select((eb) => eb.fn.countAll().as('total')).executeTakeFirstOrThrow();
+  const rows = await db.selectFrom('users').selectAll().limit(20).execute();
+  res.json({ rows, total });
+}`);
+  assert.deepEqual(found, []);
+});

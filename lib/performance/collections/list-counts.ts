@@ -251,21 +251,11 @@ function elementNamed(
   });
 }
 
-function declaredCountName(
-  declaration: VariableDeclaration,
-  slots: readonly ResultSlot[],
-  readsFirstRow: boolean | undefined,
-): Identifier | undefined {
+function declaredCountName(declaration: VariableDeclaration, slots: readonly ResultSlot[]): Identifier | undefined {
   let name = declaration.name;
   for (const slot of slots) {
     if (ts.isIdentifier(name)) return name;
     const element = elementNamed(name, slot);
-    if (!element || ts.isOmittedExpression(element)) return;
-    name = element.name;
-  }
-  // `[{ total }]`: the first row of a count query holds only the total.
-  while (readsFirstRow && !ts.isIdentifier(name)) {
-    const element = ts.isArrayBindingPattern(name) ? name.elements[0] : name.elements.length === 1 && name.elements[0];
     if (!element || ts.isOmittedExpression(element) || element.dotDotDotToken) return;
     name = element.name;
   }
@@ -313,7 +303,7 @@ function totalReachesResponse(
   if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.initializer !== value) {
     return reachesResponse(value, handler);
   }
-  const name = declaredCountName(declaration, slots, site.readsFirstRow);
+  const name = declaredCountName(declaration, slots);
   return !!name && usesOf(handler, name).some((use) => flowsToResponse(use, handler, 0));
 }
 

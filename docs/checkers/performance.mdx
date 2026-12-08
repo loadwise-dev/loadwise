@@ -83,7 +83,7 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`node-sync-fs-in-async`](/rules/performance/node-sync-fs-in-async) (medium): A synchronous fs call blocks the event loop inside an async function.
 - [`node-sync-process-in-async`](/rules/performance/node-sync-process-in-async) (high): A synchronous child_process call blocks the event loop inside an async function.
 - [`notification-send-in-loop`](/rules/performance/notification-send-in-loop) (high): A push, email or Firebase message is sent once per loop iteration instead of in one batch.
-- [`orm-cartesian-include`](/rules/performance/orm-cartesian-include) (high): One query joins two or more one-to-many relations, so the returned rows multiply.
+- [`orm-cartesian-include`](/rules/performance/orm-cartesian-include) (high): One query joins multiple collection relations, so the returned rows multiply.
 - [`orm-deep-offset`](/rules/performance/orm-deep-offset) (high): A list query pages with a large or unbounded offset, so the database reads and discards every skipped row.
 - [`password-hash-pure-js`](/rules/performance/password-hash-pure-js) (medium): bcryptjs hashes passwords in pure JavaScript on the main thread.
 - [`password-hash-sync-in-async`](/rules/performance/password-hash-sync-in-async) (high): A synchronous bcrypt or argon2 call blocks the event loop inside an async function.
