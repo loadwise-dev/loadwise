@@ -14,7 +14,7 @@ import { checkWebhookIdempotency } from './webhook-route-prefixes.js';
 import { findRepeatOwner } from '../collections/repeated.js';
 import { describeCall, isDefaultAxios, isGlobalFetch } from './http-timeouts.js';
 import { isSequentialByDesign, iteratesArrayLiteral, loopReviewReason } from '../query-loops/sequential-loops.js';
-import { declaredInPackage } from '../schema/ts-helpers.js';
+import { declaredInPackage, initializerOf } from '../schema/ts-helpers.js';
 import { importedFrom } from '../../security/bindings.js';
 import { calleeName } from '../analysis/call-syntax.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
@@ -203,12 +203,32 @@ function isIndependentRequestLoop(call: CallExpression, loop: RepeatOwner | unde
   return !leavesLoopEarly(loop.statement) && !readsLoopCarriedValue(call, loop);
 }
 
+function sharesSuperAgentSession(
+  call: CallExpression,
+  loop: RepeatOwner | undefined,
+  context: PerformanceRuleContext,
+): boolean {
+  const receiver = propertyAccessCallee(call)?.expression;
+  if (!receiver || !context.isPackageType(receiver, SUPERAGENT_PACKAGES, SUPERAGENT_AGENT_TYPES)) return false;
+  const expression = ts.skipOuterExpressions(receiver);
+  const creation = ts.isIdentifier(expression) ? initializerOf(expression, context.checker) : expression;
+  if (!creation || !ts.isCallExpression(creation)) return true;
+  const factory = propertyAccessCallee(creation);
+  const module = factory && importedFrom(factory.expression, context.checker)?.module;
+  const isFreshAgent =
+    factory?.name.text === 'agent' &&
+    module === 'superagent' &&
+    loop !== undefined &&
+    findRepeatOwner(creation, context.checker) === loop;
+  return !isFreshAgent;
+}
+
 function checkSequentialHttp(call: CallExpression, context: PerformanceRuleContext): void {
   const sourceFile = call.getSourceFile();
   if (JSX_FILE_RE.test(sourceFile.fileName)) return;
   if (!isAwaitedRequest(call) || !isHttpRequest(call, context)) return;
   const loop = findRepeatOwner(call, context.checker);
-  if (!isIndependentRequestLoop(call, loop)) return;
+  if (!isIndependentRequestLoop(call, loop) || sharesSuperAgentSession(call, loop, context)) return;
   const testReason =
     isTestSource(sourceFile.fileName) || classifyExecutionContext(sourceFile).runtime === 'test-fixture'
       ? 'Runs in a test or evaluation source rather than a request path.'

@@ -62,9 +62,11 @@ function chainedPrefix(group: CallExpression, checker: CheckerAdapter): string |
     const outer = memberCall(member.parent);
     if (!outer || outer.callee !== member) return prefix;
     if (member.name.text === 'prefix') {
-      if (prefix !== undefined || !declaredInPackage(member, checker, adonisPackages)) return;
-      prefix = stringValue(outer.call.arguments[0]);
-      if (prefix === undefined) return;
+      if (!declaredInPackage(member, checker, adonisPackages)) return;
+      const next = stringValue(outer.call.arguments[0]);
+      if (next === undefined) return;
+      // Adonis prepends each subsequent prefix to the path already built by the group.
+      prefix = joinPaths(next, prefix ?? '');
     }
     current = outer.call;
   }
@@ -202,14 +204,22 @@ function isNestRouterImport(call: CallExpression, checker: CheckerAdapter): bool
   return metadata !== undefined && metadata === property.parent && literalProperty(metadata, 'imports') === imports;
 }
 
+function isNestRouterModule(expression: Expression, checker: CheckerAdapter): boolean {
+  const receiver = ts.skipOuterExpressions(expression);
+  if (ts.isPropertyAccessExpression(receiver) && receiver.name.text === 'RouterModule') {
+    const namespace = importedFrom(receiver.expression, checker);
+    return namespace?.module === nestCore && namespace.exported === '*';
+  }
+  const binding = importedFrom(receiver, checker);
+  return binding?.module === nestCore && binding.exported === 'RouterModule';
+}
+
 // Follow literal routes from RouterModule.register inside effective Nest @Module imports.
 // Controller declarations stay reachable from the reporting file's imports.
 function nestMountedControllers(call: CallExpression, checker: CheckerAdapter): MountedController[] {
   const register = memberCall(call);
   if (!register || register.callee.name.text !== 'register') return [];
-  const binding = importedFrom(register.callee.expression, checker);
-  if (binding?.module !== nestCore || binding.exported !== 'RouterModule' || !isNestRouterImport(call, checker))
-    return [];
+  if (!isNestRouterModule(register.callee.expression, checker) || !isNestRouterImport(call, checker)) return [];
   const routes = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
   if (!routes || !ts.isArrayLiteralExpression(routes)) return [];
   const pending: Array<{ routes: ArrayLiteralExpression; prefix: string }> = [{ routes, prefix: '' }];
@@ -260,12 +270,36 @@ function directWebhook(call: CallExpression, checker: CheckerAdapter): WebhookRe
   return handler && { handler, route };
 }
 
+function expressCallbacks(call: CallExpression, checker: CheckerAdapter): FunctionWithBody[] {
+  const pending = call.arguments.slice(1).reverse();
+  const callbacks: FunctionWithBody[] = [];
+  for (let element = pending.pop(); element; element = pending.pop()) {
+    const value = ts.skipOuterExpressions(element);
+    if (ts.isArrayLiteralExpression(value)) {
+      for (const callback of value.elements.toReversed()) pending.push(callback);
+      continue;
+    }
+    if (isFunctionWithBody(value)) {
+      callbacks.push(value);
+      continue;
+    }
+    if (!ts.isIdentifier(value)) continue;
+    const handler = referenceDeclaration(value, checker);
+    if (isFunctionWithBody(handler)) {
+      callbacks.push(handler);
+      continue;
+    }
+    const initializer = initializerOf(value, checker);
+    if (isFunctionWithBody(initializer)) callbacks.push(initializer);
+  }
+  return callbacks;
+}
+
 function mountedWebhooks(call: CallExpression, method: string, checker: CheckerAdapter): WebhookRegistration[] {
   if (method === 'use') {
-    return expressMountedRoutes(call, checker).flatMap(({ call, path }) => {
-      const handler = webhookHandler(call, checker);
-      return handler ? [{ handler, route: path }] : [];
-    });
+    return expressMountedRoutes(call, checker).flatMap(({ call, path }) =>
+      expressCallbacks(call, checker).map((handler) => ({ handler, route: path })),
+    );
   }
   if (method === 'register') {
     return nestMountedControllers(call, checker).flatMap(({ controller, prefix }) =>
@@ -291,8 +325,12 @@ function checkWebhookIdempotency(
     reportWebhookInsert(location, registration.route, context);
     return;
   }
+  if (method !== 'use' && method !== 'register') return;
+  const reportedRoutes = new Set<string>();
   for (const webhook of mountedWebhooks(call, method, context.checker)) {
-    if (findUnguardedInsert(webhook.handler)) reportWebhookInsert(call, webhook.route, context);
+    if (reportedRoutes.has(webhook.route) || !findUnguardedInsert(webhook.handler)) continue;
+    reportedRoutes.add(webhook.route);
+    reportWebhookInsert(call, webhook.route, context);
   }
 }
 

@@ -24,9 +24,9 @@ A route is a webhook when its path contains `webhook`. The rule looks at the han
 
 A literal prefix can also make the effective route a webhook:
 
-- **Express** follows direct `app.use('/webhooks', router)` mounts of a known `express.Router()` instance and its top-level POST registrations, including an imported router. The finding points to the mount.
-- **NestJS** follows literal `RouterModule.register([...])` entries inside `@Module` imports, including nested child entries. Only controllers listed by the registered module qualify. The finding points to the registration.
-- **AdonisJS** follows chained literal `.prefix()` calls on groups that directly enclose a POST registration on the same router, including nested groups.
+- **Express** follows direct `app.use('/webhooks', router)` mounts of a known `express.Router()` instance and its top-level POST registrations, including an imported router. It checks earlier middleware and literal arrays of callbacks. The finding points to the mount.
+- **NestJS** follows literal `RouterModule.register([...])` entries inside `@Module` imports, including namespace imports and nested child entries. Only controllers listed by the registered module qualify. The finding points to the registration.
+- **AdonisJS** follows chained literal `.prefix()` calls on groups that directly enclose a POST registration on the same router, including nested groups and repeated prefixes applied in reverse call order.
 
 Left out:
 

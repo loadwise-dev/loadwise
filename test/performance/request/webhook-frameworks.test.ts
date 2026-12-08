@@ -405,3 +405,65 @@ class Root {}`,
   );
   assert.match(findings[0].message, /webhooks\/incoming\/billing\/stripe/);
 });
+
+test('multiple Adonis prefixes prepend in reverse call order', () => {
+  const source = `import router from '@adonisjs/core/services/router';
+import { Payment } from './models';
+router.group(() => {
+  router.post('/stripe', async () => { await Payment.create({}); });
+}).prefix('/webhooks').prefix('/v1');`;
+  const findings = webhookFindings('routes.ts', { 'routes.ts': source });
+  assert.equal(findings.length, 1);
+  assert.match(findings[0].message, /v1\/webhooks\/stripe/);
+});
+
+test('Express mounted webhook routes include earlier middleware and literal callback arrays', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'main.ts': `import express, { Router } from 'express';
+import { Payment } from './models';
+const app = express();
+const early = Router(), grouped = Router();
+early.post('/stripe', async () => { await Payment.create({}); }, () => {});
+grouped.post('/paddle', [() => {}, [async () => { await Payment.create({}); }]]);
+app.use('/webhooks', early);
+app.use('/webhooks', grouped);`,
+  };
+  const findings = webhookFindings('main.ts', files);
+  assert.deepEqual(
+    findings.map((finding) => finding.line),
+    [7, 8],
+  );
+});
+
+test('Nest recognizes a namespace import for RouterModule in module metadata', () => {
+  const files = {
+    'node_modules/@nestjs/core/index.d.ts':
+      'export declare class RouterModule { static register(routes: unknown[]): unknown; }',
+    'main.ts': `import { Controller, Module, Post } from '@nestjs/common';
+import * as NestCore from '@nestjs/core';
+import { Payment } from './models';
+@Controller('billing')
+class Billing {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+}
+@Module({ controllers: [Billing] })
+class BillingModule {}
+@Module({ imports: [NestCore.RouterModule.register([{ path: 'webhooks', module: BillingModule }])] })
+class Root {}
+const fake = { RouterModule: { register: (term: unknown) => term } };
+@Module({ imports: [fake.RouterModule.register([{ path: 'webhooks', module: BillingModule }])] })
+class Lookalike {}`,
+  };
+  const findings = webhookFindings('main.ts', files);
+  assert.deepEqual(
+    findings.map((finding) => finding.line),
+    [11],
+  );
+});

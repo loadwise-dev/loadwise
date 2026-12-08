@@ -55,15 +55,19 @@ export async function run(urls: string[]) {
   assert.deepEqual(httpLines(source), []);
 });
 
-test('awaited requests through SuperAgent instances are reported', () => {
+test('fresh SuperAgent agents report while a shared cookie jar keeps the loop quiet', () => {
   const source = `import superagent from 'superagent';
 export async function run(urls: string[]) {
   const client = superagent.agent();
   for (const url of urls) { await client.get(url); }
   for (const url of urls) { await superagent.agent().post(url); }
+  for (const url of urls) {
+    const perItem = superagent.agent();
+    await perItem.get(url);
+  }
   await Promise.all(urls.map(url => client.get(url)));
   const lookalike = { agent: () => ({ get: async (url: string) => url }) };
   for (const url of urls) { await lookalike.agent().get(url); }
 }`;
-  assert.deepEqual(httpLines(source), [4, 5]);
+  assert.deepEqual(httpLines(source), [5, 8]);
 });
