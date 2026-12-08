@@ -53,6 +53,8 @@ const retryRisk = 'so a retried request after a timeout can';
 
 // The number of arguments a spread passes: the length of a tuple without rest elements.
 function spreadLength(spread: Expression, checker: CheckerAdapter): number | undefined {
+  const literal = ts.skipOuterExpressions(spread);
+  if (ts.isArrayLiteralExpression(literal) && literal.elements.length === 0) return 0;
   const type = checker.getTypeAtLocation(spread);
   if (!checker.isTupleType?.(type)) return;
   const elements = checker.getTypeArguments(type);
@@ -194,11 +196,13 @@ function isBoundSdkExecute(callee: Expression, checker: CheckerAdapter): boolean
   if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return false;
   if (!(declaration.parent.flags & ts.NodeFlags.Const)) return false;
   const bound = ts.skipOuterExpressions(declaration.initializer);
-  if (!ts.isCallExpression(bound) || bound.arguments.length !== 1) return false;
+  if (!ts.isCallExpression(bound)) return false;
+  const argumentsPassed = expandedArguments(bound, checker);
+  if (argumentsPassed?.length !== 1 || argumentsPassed[0] === 'unknown') return false;
   const bind = ts.skipOuterExpressions(bound.expression);
   if (!ts.isPropertyAccessExpression(bind) || bind.name.text !== 'bind') return false;
   const member = ts.skipOuterExpressions(bind.expression);
-  const thisArgument = ts.skipOuterExpressions(bound.arguments[0]);
+  const thisArgument = ts.skipOuterExpressions(argumentsPassed[0]);
   return (
     ts.isPropertyAccessExpression(member) &&
     thisArgument.getText() === ts.skipOuterExpressions(member.expression).getText() &&

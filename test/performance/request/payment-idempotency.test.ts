@@ -161,3 +161,13 @@ test('legacy PayPal bound execute recognizes formatting and requires a request s
     [],
   );
 });
+
+test('legacy PayPal bound execute accepts only provably empty additional spreads', () => {
+  for (const emptySpread of ['...[]', '...([] as const)']) {
+    const body = 'const execute = client.execute.bind(client, ' + emptySpread + ');\n  await execute(request);';
+    assert.deepEqual(paymentLines(legacyRefund(body), payPalLegacyFiles), [6], emptySpread);
+  }
+  const boundRequest =
+    'const execute = client.execute.bind(client, ...([{} as any] as const));\n  await execute(request);';
+  assert.deepEqual(paymentLines(legacyRefund(boundRequest), payPalLegacyFiles), []);
+});
