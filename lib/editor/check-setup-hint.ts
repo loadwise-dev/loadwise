@@ -3,9 +3,9 @@ import { refreshListeningEditor } from '../shared/agent/notify-editor.js';
 import { editorFromTerminal, isProduct } from './editor-launcher.js';
 import { hasWorkspaceTask } from './workspace-task.js';
 
-async function configuredDirectory(directory: string): Promise<string | undefined> {
+async function configuredDirectory(directory: string, includeTasks: boolean): Promise<string | undefined> {
   for (let folder = directory; ; folder = path.dirname(folder)) {
-    if (hasWorkspaceTask(folder) || (await refreshListeningEditor(folder))) return folder;
+    if ((includeTasks && hasWorkspaceTask(folder)) || (await refreshListeningEditor(folder))) return folder;
     if (folder === path.dirname(folder)) return;
   }
 }
@@ -17,15 +17,15 @@ export async function editorSetupHint(
 ): Promise<string | undefined> {
   const editor = editorFromTerminal(env);
   if (editor && isProduct(editor)) {
-    const configured = await configuredDirectory(directory);
+    const configured = await configuredDirectory(directory, true);
     if (configured === directory || configured === terminalDirectory) return;
     if (configured)
       return 'A parent folder has Loadwise diagnostics. If this folder is open on its own, run npx loadwise editor setup --no-extension';
     return 'Show findings in Problems with no extension: npx loadwise editor setup --no-extension';
   }
   if (
-    (await refreshListeningEditor(directory)) ||
-    (directory !== terminalDirectory && (await refreshListeningEditor(terminalDirectory)))
+    (await configuredDirectory(directory, false)) ||
+    (directory !== terminalDirectory && (await configuredDirectory(terminalDirectory, false)))
   )
     return;
   if (editor === 'nvim' || editor === 'helix' || editor === 'emacs')

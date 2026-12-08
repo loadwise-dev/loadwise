@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -34,12 +34,18 @@ function workspaceCli(directory: string): string {
 }
 
 // VS Code clears diagnostics by owner, so tasks from different project folders need distinct owners.
-const workspaceTask = (directory: string, owner: string) => ({
+function workspaceOwner(directory: string): string {
+  const physicalPath = fs.realpathSync.native(directory);
+  const canonical = process.platform === 'win32' ? physicalPath.toLowerCase() : physicalPath;
+  return ownerPrefix + createHash('sha256').update(canonical).digest('hex');
+}
+
+const workspaceTask = (directory: string, owner: string, cli = workspaceCli(directory)) => ({
   label,
   type: 'process',
   command: 'node',
   args: [
-    workspaceCli(directory),
+    cli,
     'check',
     '--watch',
     '--format',
@@ -59,15 +65,34 @@ const workspaceTask = (directory: string, owner: string) => ({
   },
 });
 
-function matchesWorkspaceTask(directory: string, entry: unknown): boolean {
-  if (!isRecord(entry) || !isRecord(entry.problemMatcher)) return false;
+function generatedWorkspaceCli(directory: string, entry: unknown): string | undefined {
+  if (!isRecord(entry) || !isRecord(entry.problemMatcher) || !Array.isArray(entry.args)) return;
   const owner = entry.problemMatcher.owner;
-  if (typeof owner !== 'string' || !owner.startsWith(ownerPrefix)) return false;
-  const expected = workspaceTask(directory, owner);
+  const cli = entry.args[0];
+  if (typeof owner !== 'string' || !owner.startsWith(ownerPrefix) || typeof cli !== 'string') return;
+  if (isDeepStrictEqual(entry, workspaceTask(directory, owner, cli))) return cli;
+}
+
+function matchesWorkspaceTask(directory: string, entry: unknown): boolean {
+  const cli = generatedWorkspaceCli(directory, entry);
   return (
-    isDeepStrictEqual(entry, expected) &&
-    fs.statSync(path.resolve(directory, expected.args[0]), { throwIfNoEntry: false })?.isFile() === true
+    cli !== undefined &&
+    cli === workspaceCli(directory) &&
+    fs.statSync(path.resolve(directory, cli), { throwIfNoEntry: false })?.isFile() === true
   );
+}
+
+function cliArgument(task: ts.Expression | undefined): ts.StringLiteral | undefined {
+  if (!task || !ts.isObjectLiteralExpression(task)) return;
+  const argumentsProperties = task.properties.filter(
+    (property) =>
+      ts.isPropertyAssignment(property) && ts.isStringLiteral(property.name) && property.name.text === 'args',
+  );
+  if (argumentsProperties.length !== 1) return;
+  const [args] = argumentsProperties;
+  if (!args || !ts.isPropertyAssignment(args) || !ts.isArrayLiteralExpression(args.initializer)) return;
+  const first = args.initializer.elements[0];
+  return first && ts.isStringLiteral(first) ? first : undefined;
 }
 
 function insertFirst(source: string, opening: number, item: string, indent: string, populated: boolean): string {
@@ -81,7 +106,7 @@ function insertFirst(source: string, opening: number, item: string, indent: stri
 }
 
 function patchTaskFile(directory: string, file: string, source: string): string {
-  const task = workspaceTask(directory, ownerPrefix + randomUUID());
+  const task = workspaceTask(directory, workspaceOwner(directory));
   if (!source.trim()) return JSON.stringify({ version, tasks: [task] }, null, 2) + '\n';
   const parsed = ts.parseConfigFileTextToJson(file, source);
   if (parsed.error || !isRecord(parsed.config)) throw new Error(`Expected a JSONC object in ${file}.`);
@@ -97,11 +122,6 @@ function patchTaskFile(directory: string, file: string, source: string): string 
     config.version === undefined
       ? insertFirst(text, root.getStart(syntax), `  "version": "${version}"`, '', true)
       : text;
-  const existing = tasks?.filter((entry: unknown) => isRecord(entry) && entry.label === label) ?? [];
-  if (existing.length === 1 && matchesWorkspaceTask(directory, existing[0])) return withVersion(source);
-  if (existing.length)
-    throw new Error(`The task "${label}" already exists in ${file}. Keep it or rename it before running setup.`);
-
   const taskProperties = root.properties.filter(
     (property) =>
       ts.isPropertyAssignment(property) && ts.isStringLiteral(property.name) && property.name.text === 'tasks',
@@ -112,6 +132,25 @@ function patchTaskFile(directory: string, file: string, source: string): string 
     if (!ts.isPropertyAssignment(property) || !ts.isArrayLiteralExpression(property.initializer))
       throw new Error(`Expected a tasks array in ${file}.`);
     const array = property.initializer;
+    const existing =
+      tasks
+        ?.map((entry: unknown, index: number) =>
+          isRecord(entry) && entry.label === label ? { entry, index } : undefined,
+        )
+        .filter((item) => item !== undefined) ?? [];
+    if (existing.length === 1) {
+      const [{ entry, index }] = existing;
+      const oldCli = generatedWorkspaceCli(directory, entry);
+      if (oldCli === task.args[0]) return withVersion(source);
+      const original = cliArgument(array.elements[index]);
+      if (oldCli !== undefined && original?.text === oldCli) {
+        return withVersion(
+          source.slice(0, original.getStart(syntax)) + JSON.stringify(task.args[0]) + source.slice(original.end),
+        );
+      }
+    }
+    if (existing.length)
+      throw new Error(`The task "${label}" already exists in ${file}. Keep it or rename it before running setup.`);
     return withVersion(
       insertFirst(source, array.getStart(syntax), JSON.stringify(task, null, 2), '    ', array.elements.length > 0),
     );

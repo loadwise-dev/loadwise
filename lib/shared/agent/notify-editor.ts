@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isEditorScan } from '../system/environment.js';
 
-const refreshWaitMilliseconds = 400;
+const refreshWaitMilliseconds = 1000;
 const refreshPollMilliseconds = 25;
 
 // Both standalone CLIs refresh the editor by deleting a registered signal file.
@@ -31,9 +31,9 @@ function registeredSignals(directory: string): string[] {
     );
 }
 
-function requestRefresh(root: string): string[] {
+function requestRefresh(directory: string): string[] {
   const requested: string[] = [];
-  for (const registration of registeredSignals(signalDirectory(root))) {
+  for (const registration of registeredSignals(directory)) {
     try {
       fs.unlinkSync(registration);
       requested.push(registration);
@@ -46,14 +46,21 @@ function requestRefresh(root: string): string[] {
 
 async function refreshListeningEditor(root: string): Promise<boolean> {
   try {
-    const requested = requestRefresh(root);
-    if (!requested.length) return false;
+    const directory = signalDirectory(root);
+    let requested = requestRefresh(directory);
+    if (!requested.length) {
+      const touched = fs.lstatSync(directory, { throwIfNoEntry: false })?.mtimeMs;
+      if (touched === undefined || Date.now() - touched > refreshWaitMilliseconds || !isPrivateDirectory(directory))
+        return false;
+    }
     // A live watch re-arms the exact signal it consumed. An orphaned file cannot acknowledge it,
     // and this also works with older editor integrations that use an empty registration file.
     const deadline = performance.now() + refreshWaitMilliseconds;
     do {
       if (requested.some((file) => fs.lstatSync(file, { throwIfNoEntry: false })?.isFile())) return true;
       await delay(refreshPollMilliseconds);
+      // A different check may have deleted the registration just before this one arrived.
+      if (!requested.length) requested = requestRefresh(directory);
     } while (performance.now() < deadline);
   } catch {
     // A missing editor or unavailable signal directory must not affect command results.
@@ -66,12 +73,12 @@ function notifyEditor(input: string) {
   try {
     const canonical = fs.realpathSync.native(input);
     const root = fs.statSync(canonical).isDirectory() ? canonical : path.dirname(canonical);
-    requestRefresh(root);
+    requestRefresh(signalDirectory(root));
     // Running a nested config from a workspace root should also refresh that workspace.
     const cwd = fs.realpathSync.native(process.cwd());
     const relative = path.relative(cwd, root);
     if (relative && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))
-      requestRefresh(cwd);
+      requestRefresh(signalDirectory(cwd));
   } catch {
     // Temp storage and editor availability must never affect a terminal or CI result.
   }

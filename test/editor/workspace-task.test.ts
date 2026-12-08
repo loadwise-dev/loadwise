@@ -82,6 +82,39 @@ test('a valid ancestor task covers nested terminals while a task with only the l
   assert.match((await editorSetupHint(nested, env, nested)) ?? '', /editor setup/);
 });
 
+test('regenerating a task keeps its matcher owner local to the workspace', (context) => {
+  const home = tempProject(context, { 'one/package.json': '{}', 'two/package.json': '{}' });
+  const first = path.join(home, 'one');
+  const second = path.join(home, 'two');
+  const ownerOf = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0].problemMatcher.owner;
+  const original = setupWorkspaceTask(first);
+  const owner = ownerOf(original);
+  fs.unlinkSync(original);
+  assert.equal(ownerOf(setupWorkspaceTask(first)), owner);
+  assert.notEqual(ownerOf(setupWorkspaceTask(second)), owner);
+});
+
+test('setup repairs a moved generated CLI without rewriting the other task text', (context) => {
+  const home = tempProject(context, {
+    'node_modules/loadwise/dist/bin/loadwise.js': '',
+    'packages/example/package.json': '{}',
+    'packages/example/node_modules/loadwise/dist/bin/loadwise.js': '',
+    'packages/example/.vscode/tasks.json': '{ "tasks": [{"label":"Build"}] }',
+  });
+  const directory = path.join(home, 'packages', 'example');
+  const file = setupWorkspaceTask(directory);
+  const getTask = () => JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0];
+  const original = getTask();
+  assert.equal(original.args[0], './node_modules/loadwise/dist/bin/loadwise.js');
+  fs.unlinkSync(path.join(directory, original.args[0]));
+  assert.equal(hasWorkspaceTask(directory), false);
+  assert.equal(setupWorkspaceTask(directory), file);
+  const repaired = getTask();
+  assert.equal(repaired.args[0], '../../node_modules/loadwise/dist/bin/loadwise.js');
+  assert.equal(repaired.problemMatcher.owner, original.problemMatcher.owner);
+  assert.match(fs.readFileSync(file, 'utf8'), /\{"label":"Build"\}/);
+});
+
 test('a hoisted CLI outside the repository uses a machine-specific path', (context) => {
   const root = tempProject(context, {
     'node_modules/loadwise/dist/bin/loadwise.js': 'console.log("outside checkout")',
@@ -125,9 +158,29 @@ test('editor hints distinguish live workspace listeners from stale registrations
     assert.equal(await editorSetupHint(directory, env, directory), undefined);
     assert.equal(await editorSetupHint(nested, env, directory), undefined);
     assert.match((await editorSetupHint(nested, env, nested)) ?? '', /if this folder is open on its own/i);
-    assert.equal(refreshCount, 3);
+    assert.equal(await editorSetupHint(nested, { NVIM: 'running' }, nested), undefined);
+    assert.equal(refreshCount, 4);
   } finally {
     listener.close();
+  }
+});
+
+test('setup hint waits for an editor acknowledging an in-flight refresh', async (context) => {
+  const directory = tempDirectory(context, 'loadwise-editor-in-flight-');
+  const signal = signalDirectory(directory);
+  fs.mkdirSync(signal, { mode: 0o700 });
+  const registration = path.join(signal, 'watch-' + 'c'.repeat(32));
+  const watcher = fs.watch(signal, () => {
+    if (!fs.existsSync(registration)) fs.writeFileSync(registration, '');
+  });
+  const reply = setTimeout(() => fs.writeFileSync(registration, ''), 450);
+  try {
+    assert.equal(await editorSetupHint(directory, { TERM_PROGRAM: 'vscode' }, directory), undefined);
+  } finally {
+    clearTimeout(reply);
+    watcher.close();
+    fs.rmSync(registration, { force: true });
+    fs.rmdirSync(signal);
   }
 });
 
