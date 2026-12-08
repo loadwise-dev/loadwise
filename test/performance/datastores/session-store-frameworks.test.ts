@@ -134,3 +134,13 @@ defineConfig(escaped);`;
     [4],
   );
 });
+
+test('leaves Adonis session configs with getter effects opaque', () => {
+  const source = `import { defineConfig } from '@adonisjs/session';
+defineConfig({ store: 'memory', get enabled() { this.store = 'cookie'; return true; } });
+defineConfig({ store: 'memory', enabled: true });`;
+  assert.deepEqual(
+    check(source).map(({ line }) => line),
+    [3],
+  );
+});

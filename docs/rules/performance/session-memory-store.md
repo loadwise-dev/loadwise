@@ -22,7 +22,7 @@ Options that may be mutated after creation or may inherit a store through `__pro
 It also flags framework session storage that keeps sessions in memory:
 
 - **Remix and React Router**: `createMemorySessionStorage()` imported from `@remix-run/node`, `@remix-run/cloudflare`, `@remix-run/deno` or `react-router`, including calls through a `const` alias.
-- **AdonisJS**: `defineConfig({ store: 'memory' })` from `@adonisjs/session`, including factory aliases and local `const` options used only by this call. The check reads quoted keys and respects object property order, including overrides through spreads. It skips unknown stores and options that can be changed elsewhere.
+- **AdonisJS**: `defineConfig({ store: 'memory' })` from `@adonisjs/session`, including factory aliases and local `const` options used only by this call. The check reads quoted keys and respects object property order, including overrides through spreads. It skips unknown stores and options that can be changed elsewhere. Option objects with getters stay quiet because reading a getter can change the active store.
 
 ```ts
 export const storage = createMemorySessionStorage({ cookie: { name: '__session' } });

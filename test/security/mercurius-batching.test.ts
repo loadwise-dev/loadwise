@@ -102,3 +102,40 @@ function configure() {
     [5, 11],
   );
 });
+
+test('treats const aliases of primitive nullish options as unset', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+const noDepth = null;
+const aliasedDepth = noDepth;
+const noRules = undefined;
+app.register(mercurius, { allowBatchedQueries: true, queryDepth: aliasedDepth, validationRules: noRules });
+const absent = void unused();
+app.register(mercurius, { allowBatchedQueries: true, queryDepth: absent });
+let mutableDepth = null;
+app.register(mercurius, { allowBatchedQueries: true, queryDepth: mutableDepth });
+function configure(undefined: unknown) {
+  const alias = undefined;
+  app.register(mercurius, { allowBatchedQueries: true, validationRules: alias });
+}`),
+    [5, 7],
+  );
+});
+
+test('evaluates literal comparisons and keeps unresolved logical flags unknown', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+const one = 1;
+const two = 2;
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: one === two });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: true !== true });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: one >= two });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: one < two });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: opaque === two });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: !(flag && true) });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: flag || false });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: flag && false });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: !(flag || true) });`),
+    [4, 5, 6, 11, 12],
+  );
+});
