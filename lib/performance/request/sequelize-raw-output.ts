@@ -50,7 +50,16 @@ const RESULT_CALLBACK_METHODS = new Set([
 // response for chaining.
 const CHAINED_RESPONSE_SETTERS = new Set(['status', 'code', 'type', 'header', 'set']);
 // Instance members that raw rows lack, so a projection reading them would change its output.
-const INSTANCE_ONLY_MEMBERS = new Set(['dataValues', 'isNewRecord', 'sequelize', 'constructor']);
+const INSTANCE_ONLY_MEMBERS = new Set([
+  'dataValues',
+  'isNewRecord',
+  'sequelize',
+  'constructor',
+  'save',
+  'destroy',
+  'reload',
+  'update',
+]);
 const MAX_FOLLOW_DEPTH = 8;
 
 // `res.status(200).json(value)`: the response receiver reached through chained setters.
@@ -109,14 +118,26 @@ function settledValue(call: CallExpression): Node {
   return outer;
 }
 
+function resultScope(node: Node): Node {
+  return ts.findAncestor(node.parent, ts.isFunctionLike) ?? node.getSourceFile();
+}
+
 // A result returned from a `.then` or `.catch` callback becomes the chain's value, which is followed;
 // one returned from an array callback, `.finally` or `forEach` goes back to code this rule does not
-// follow. Route handler callbacks keep their returns, since the framework serializes them.
-function containerVerdict(container: Node, method: string, checker: CheckerAdapter, depth: number): ResultUseVerdict {
-  const callback = isReturnPosition(container) ? resultCallbackCall(container) : undefined;
-  if (!callback) return 'output';
+// follow. Scoped returns retain the original read's function boundary through aliases and callbacks.
+function containerVerdict(
+  container: Node,
+  method: string,
+  checker: CheckerAdapter,
+  depth: number,
+  scope: Node,
+): ResultUseVerdict {
+  if (!isReturnPosition(container)) return 'output';
+  const callback = resultCallbackCall(container);
+  if (!callback) return resultScope(container) === scope ? 'output' : 'unsafe';
   if (!CHAINED_RESULT_METHODS.has(callback.method)) return 'unsafe';
-  return readReachesOutput(settledValue(callback.call), method, checker, depth + 1) ? 'output' : 'unsafe';
+  const chainScope = resultScope(container) === scope ? resultScope(callback.call) : scope;
+  return readReachesOutput(settledValue(callback.call), method, checker, depth + 1, chainScope) ? 'output' : 'unsafe';
 }
 
 // `const copy = users`: a const alias of the whole result or of one element.
@@ -129,11 +150,16 @@ function constAlias(value: Node): VariableDeclaration | undefined {
 
 // `const first = users[0]` that is itself output, `res.json(users[0])`, or an element handed to another
 // binding or call, where instance methods may be used on it.
-function elementVerdict(element: Node, checker: CheckerAdapter, depth: number): ResultUseVerdict | undefined {
+function elementVerdict(
+  element: Node,
+  checker: CheckerAdapter,
+  depth: number,
+  scope: Node,
+): ResultUseVerdict | undefined {
   const container = outputContainer(element);
-  if (container) return containerVerdict(container, SINGLE_READ, checker, depth);
+  if (container) return containerVerdict(container, SINGLE_READ, checker, depth, scope);
   const alias = constAlias(element);
-  if (alias) return bindingReachesOutput(alias, SINGLE_READ, checker, depth + 1) ? 'output' : 'unsafe';
+  if (alias) return bindingReachesOutput(alias, SINGLE_READ, checker, depth + 1, scope) ? 'output' : 'unsafe';
   const consumer = element.parent;
   const handedOn =
     ts.isVariableDeclaration(consumer) ||
@@ -156,6 +182,12 @@ function readsOnlyRowFields(callback: Expression, checker: CheckerAdapter): bool
     if (!ts.isPropertyAccessExpression(access) || access.expression !== reference) return false;
     const field = access.name.text;
     if (INSTANCE_ONLY_MEMBERS.has(field) || field.startsWith('_')) return false;
+    const type = checker.getTypeAtLocation(access);
+    if (
+      type.getCallSignatures().length ||
+      (type.isUnion() && type.types?.some((member) => member.getCallSignatures().length))
+    )
+      return false;
     const member = outsideWrappers(access);
     const consumer = member.parent;
     return (
@@ -172,22 +204,23 @@ function projectionVerdict(
   method: string,
   checker: CheckerAdapter,
   depth: number,
+  scope: Node,
 ): ResultUseVerdict | undefined {
   const [callback] = call.arguments;
   if (call.arguments.length !== 1 || !callback || !readsOnlyRowFields(callback, checker)) return;
   const container = outputContainer(outsideWrappers(call));
-  return container && containerVerdict(container, method, checker, depth);
+  return container && containerVerdict(container, method, checker, depth, scope);
 }
 
-function classifyUse(result: Node, method: string, checker: CheckerAdapter, depth: number) {
+function classifyUse(result: Node, method: string, checker: CheckerAdapter, depth: number, scope: Node) {
   const container = outputContainer(result);
-  if (container) return containerVerdict(container, method, checker, depth);
+  if (container) return containerVerdict(container, method, checker, depth, scope);
   const alias = constAlias(result);
-  if (alias) return bindingReachesOutput(alias, method, checker, depth + 1) ? 'output' : 'unsafe';
+  if (alias) return bindingReachesOutput(alias, method, checker, depth + 1, scope) ? 'output' : 'unsafe';
   if (method !== ARRAY_READ) return;
   const access = result.parent;
   if (ts.isElementAccessExpression(access) && access.expression === result) {
-    return elementVerdict(outsideWrappers(access), checker, depth);
+    return elementVerdict(outsideWrappers(access), checker, depth, scope);
   }
   const call = access.parent;
   if (
@@ -197,7 +230,7 @@ function classifyUse(result: Node, method: string, checker: CheckerAdapter, dept
     ts.isCallExpression(call) &&
     call.expression === access
   ) {
-    return projectionVerdict(call, method, checker, depth);
+    return projectionVerdict(call, method, checker, depth, scope);
   }
 }
 
@@ -232,17 +265,23 @@ function readsCountedResultMembers(binding: ResultBinding, checker: CheckerAdapt
   });
 }
 
-function bindingReachesOutput(binding: ResultBinding, method: string, checker: CheckerAdapter, depth: number) {
+function bindingReachesOutput(
+  binding: ResultBinding,
+  method: string,
+  checker: CheckerAdapter,
+  depth: number,
+  scope: Node,
+) {
   if (depth > MAX_FOLLOW_DEPTH) return false;
   if (method === COUNTED_READ && readsCountedResultMembers(binding, checker)) return false;
   let output = false;
   for (const shorthand of shorthandUses(binding, checker)) {
     const container = outputContainer(shorthand.name);
-    if (!container || containerVerdict(container, method, checker, depth) !== 'output') return false;
+    if (!container || containerVerdict(container, method, checker, depth, scope) !== 'output') return false;
     output = true;
   }
   const verdict = resultUseVerdict(binding, checker, method === ARRAY_READ, (result) =>
-    classifyUse(result, method, checker, depth),
+    classifyUse(result, method, checker, depth, scope),
   );
   return verdict === 'output' || (verdict === 'safe' && output);
 }
@@ -261,12 +300,18 @@ function thenParameter(outer: Node): ParameterDeclaration | undefined {
 
 // True when the read's value (outside `await` and type wrappers) is returned or serialized, and nothing
 // on the way could need a model instance.
-function readReachesOutput(outer: Node, method: string, checker: CheckerAdapter, depth = 0): boolean {
+function readReachesOutput(
+  outer: Node,
+  method: string,
+  checker: CheckerAdapter,
+  depth = 0,
+  scope = resultScope(outer),
+): boolean {
   if (depth > MAX_FOLLOW_DEPTH) return false;
   const container = outputContainer(outer);
-  if (container) return containerVerdict(container, method, checker, depth) === 'output';
+  if (container) return containerVerdict(container, method, checker, depth, scope) === 'output';
   const binding = initializedVariable(outer) ?? thenParameter(outer);
-  return !!binding && bindingReachesOutput(binding, method, checker, depth);
+  return !!binding && bindingReachesOutput(binding, method, checker, depth, scope);
 }
 
 export { readReachesOutput };

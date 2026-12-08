@@ -381,3 +381,14 @@ test('reads SQLite and MongoDB schemas', () => {
     assert.match(found[0].message, /profile \(Json\)/);
   }
 });
+
+test('counts unread destructuring defaults as reads of their loaded values', () => {
+  assert.deepEqual(
+    findings(`declare function fallback(): string;
+export async function titles() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  return posts.map(({ id, body = fallback() }) => id);
+}`),
+    [],
+  );
+});

@@ -185,3 +185,46 @@ export class Team extends Model {
 }`;
   assert.deepEqual(rawWarnings(HANDLER, { 'user.ts': patched }), []);
 });
+
+test('sequelize-missing-raw stays quiet for rows returned from captured closures', () => {
+  assert.deepEqual(
+    rawWarnings(`${MODEL}export async function arrow() {
+  const users = await User.findAll();
+  return () => users;
+}
+export async function fn() {
+  const users = await User.findAll();
+  return function closure() {
+    return { users };
+  };
+}`),
+    [],
+  );
+});
+
+test('sequelize-missing-raw stays quiet when a projection holds an instance method', () => {
+  const typedMethods = {
+    'node_modules/sequelize/index.d.ts': `export class Model {
+  static init(attributes: unknown, options: unknown): void;
+  renderLabel(): string;
+}
+export const DataTypes: { STRING: unknown };`,
+  };
+  assert.deepEqual(
+    rawWarnings(`${MODEL}export async function project() {
+  const users = await User.findAll();
+  return users.map((user) => ({ persist: user.save }));
+}`),
+    [],
+  );
+  assert.deepEqual(
+    rawWarnings(
+      `${MODEL}export async function project() {
+  const users: User[] = await User.findAll();
+  return users.map((user) => ({ label: user.renderLabel }));
+}`,
+      typedMethods,
+    ),
+    [],
+  );
+});

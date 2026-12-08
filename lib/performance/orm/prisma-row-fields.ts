@@ -61,14 +61,14 @@ function followRowReference(use: Identifier, fields: Set<string>): boolean {
   return isPresenceCheck(use);
 }
 
-// A destructured field counts as read only when its binding is; a nested pattern or a key the rule
-// cannot name stops the analysis, and `...rest` keeps every field.
+// A default can run if the selected field is omitted. Nested patterns may use the field,
+// and `...rest` keeps every field.
 function destructuredFieldsRead(name: BindingName, body: Node, fields: Set<string>, checker: CheckerAdapter): boolean {
   if (!ts.isObjectBindingPattern(name)) return false;
   for (const element of name.elements) {
     const key = element.propertyName ?? element.name;
     if (element.dotDotDotToken || !(ts.isIdentifier(key) || ts.isStringLiteral(key))) return false;
-    if (!ts.isIdentifier(element.name)) {
+    if (element.initializer || !ts.isIdentifier(element.name)) {
       fields.add(key.text);
       continue;
     }
