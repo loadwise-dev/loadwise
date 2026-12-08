@@ -1,5 +1,6 @@
 import { ts } from '../engine/compiler.js';
 import { constInitializer } from '../../shared/analysis/ast-semantics.js';
+import { sqliteSelectMayReadMultipleRows } from '../sql/sqlite-tokens.js';
 import { executedQuery } from './drizzle.js';
 import { knexDatabaseTypes } from './knex-loop-operations.js';
 import { declaredMikroOrmOwner, declaredTypeormOwner, methodOwner } from './orm-owners.js';
@@ -17,8 +18,6 @@ const mongooseSteps = new Set(['lean', 'exec', 'sort', 'select', 'populate']);
 const drizzleSteps = new Set(['from', 'where', 'orderBy', 'execute', 'all', ...builderJoins]);
 const kyselySteps = new Set(['selectAll', 'select', 'where', 'orderBy', ...builderJoins]);
 const objectionSteps = new Set(['where', 'andWhere', 'whereIn', 'orderBy', 'select', 'withGraphFetched']);
-// A LIMIT, or an equality on a key, already keeps the statement to one row.
-const singleRowSql = /\blimit\b|\b(?:where|and)\s+(?:\w+\.)?id\s*=/i;
 
 interface ChainState {
   filters: FilterTerm[];
@@ -299,7 +298,7 @@ function sqliteSource(call: CallExpression, access: PropertyAccessExpression, co
     statement && ts.isCallExpression(statement) && ts.isPropertyAccessExpression(statement.expression)
       ? literalText(statement.arguments[0])
       : undefined;
-  if (sql === undefined || singleRowSql.test(sql)) return;
+  if (sql === undefined || !sqliteSelectMayReadMultipleRows(sql)) return;
   return source('better-sqlite3', access.name);
 }
 

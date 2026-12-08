@@ -175,6 +175,13 @@ test('MongoDB driver and better-sqlite3 reads', () => {
       if ((await orders.countDocuments({ status: 'paid' }, { limit: 1 })) > 0) return;
       const user = sqlite.prepare('select * from users where status = ?').all('a')[0]; // first
       const byKey = sqlite.prepare('select * from users where id = ?').all(1)[0];
+      const commented = sqlite.prepare('select * from users /* limit 1 */ order by id').all()[0]; // first
+      const nestedLimit = sqlite.prepare('select * from users where team in (select id from teams limit 1)').all()[0]; // first
+      const quoted = sqlite.prepare("select 'limit' as note, id from users order by id").all()[0]; // first
+      const either = sqlite.prepare('select * from users where id = ? or status = ?').all(1, 'active')[0]; // first
+      const nestedKey = sqlite.prepare('select * from users where exists (select id from teams where id = ?)').all(1)[0]; // first
+      const pinned = sqlite.prepare('select * from users where id = ? and (status = ? or status is null)').all(1, 'active')[0];
+      const outerLimit = sqlite.prepare('select * from users where team in (select id from teams) limit 1').all()[0];
       const [first] = unbounded.all('a'); // first
       const [one] = limitedStatement.all('a');
       const [unseen] = statement.all();
