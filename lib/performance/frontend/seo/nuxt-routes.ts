@@ -9,19 +9,20 @@ import * as bundled from 'typescript';
 import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
 import { ts, withSyntax } from '../../engine/compiler.js';
 import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
-import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../../shared/types.js';
-import type { Expression, Node, SourceFile } from 'typescript';
+import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter, SymbolAdapter } from '../../../shared/types.js';
+import type { Expression, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
 import { importedName, isVueImport, walkAll } from '../frontend-helpers.js';
 import { CLIENT_FETCH_REASON, componentWrite, contentFetch, isCredentialName } from './client-fetched-content.js';
 import {
   componentMarkup,
+  componentMarkupOutcome,
   excludeSetupPopulated,
   firstScriptStatement,
   hookCallbackBody,
   markupReads,
   packageDependsOn,
   packageRootOf,
-  readText,
+  readTextOutcome,
   rendersHeadComponent,
   scriptComponent,
   startsEmpty,
@@ -32,7 +33,6 @@ import { configObject } from './nuxt-sitewide-noindex.js';
 import { propertyValue } from './sitewide-noindex.js';
 
 const PAGE = /^(?:app\/)?pages\/(.+)\.vue$/i;
-const HEAD_CALL = /\buse(?:Server)?(?:Head|SeoMeta)(?:Safe)?\s*\(|\buseContentHead\s*\(/;
 const HEAD_CALLS = new Set([
   'useHead',
   'useHeadSafe',
@@ -44,12 +44,12 @@ const HEAD_CALLS = new Set([
 ]);
 const TITLE_COMPONENT = /<(?:Title|Head)[\s>/]/;
 // Modules that give every route a title from the site config.
-const SEO_MODULE = /['"](?:@nuxtjs\/seo|nuxt-seo-utils|nuxt-seo-kit|@nuxtjs\/seo-kit)['"]/;
-const SSR_DISABLED = /\bssr\s*:\s*false\b/;
+const SEO_MODULES = new Set(['@nuxtjs/seo', 'nuxt-seo-utils', 'nuxt-seo-kit', '@nuxtjs/seo-kit']);
 const CONFIG_NAMES = ['nuxt.config.ts', 'nuxt.config.js', 'nuxt.config.mjs', 'nuxt.config.mts'];
 // Files that wrap every page: the root component, layouts and plugins, in a Nuxt 3 or Nuxt 4 (`app/`) layout.
 const SITE_WIDE_FILES = ['app.vue', 'app/app.vue'];
 const SITE_WIDE_FOLDERS = ['plugins', 'app/plugins'];
+const CLIENT_PLUGIN = /\.client\.[cm]?[jt]s$/i;
 const LAYOUT_FOLDERS = ['layouts', 'app/layouts'];
 const sourcesByProgram = new WeakMap<ProgramAdapter, Map<string, SourceFile>>();
 
@@ -73,28 +73,71 @@ function nuxtPage(sourceFile: SourceFile): NuxtPage | undefined {
   return { component: page.component, root, pagesDirectory, segments };
 }
 
-function nuxtConfigText(root: string): string {
-  return CONFIG_NAMES.map((name) => readText(path.join(root, name)) ?? '').join('\n');
+function pageRoutePath(segments: readonly string[]): string {
+  const parts = segments.map((segment) => (segment.startsWith('[') ? '*' : segment));
+  if (parts.at(-1) === 'index') parts.pop();
+  return `/${parts.join('/')}`;
 }
 
-function folderFiles(folder: string): string[] {
-  try {
-    return fs.readdirSync(folder).map((name) => path.join(folder, name));
-  } catch {
-    return [];
+function routeRuleMatches(pattern: string, routePath: string): boolean {
+  if (pattern === '/**' || pattern === '/*' || pattern === routePath) return true;
+  if (pattern.endsWith('/**')) {
+    const prefix = pattern.slice(0, -3);
+    return routePath === prefix || routePath.startsWith(`${prefix}/`);
   }
+  return false;
+}
+
+function configDisablesSsr(page: NuxtPage): boolean {
+  return CONFIG_NAMES.some((name) => {
+    const file = path.join(page.root, name);
+    const outcome = readTextOutcome(file);
+    if (outcome.status !== 'ok') return false;
+    return withSyntax(bundled, () => {
+      const config = configObject(bundled.createSourceFile(file, outcome.text, bundled.ScriptTarget.Latest, true));
+      if (!config) return false;
+      const ssr = propertyValue(config, 'ssr');
+      if (ssr?.kind === bundled.SyntaxKind.FalseKeyword) return true;
+      const routeRules = propertyValue(config, 'routeRules');
+      if (!routeRules || !bundled.isObjectLiteralExpression(routeRules)) return false;
+      const routePath = pageRoutePath(page.segments);
+      return routeRules.properties.some((property) => {
+        if (!bundled.isPropertyAssignment(property)) return false;
+        const key = staticPropertyName(property.name);
+        if (!key || !routeRuleMatches(key, routePath)) return false;
+        const ruleConfig = unwrapExpression(property.initializer);
+        return ruleConfig && propertyValue(ruleConfig, 'ssr')?.kind === bundled.SyntaxKind.FalseKeyword;
+      });
+    });
+  });
+}
+
+function hasSeoModule(config: ObjectLiteralExpression): boolean {
+  const modules = propertyValue(config, 'modules');
+  if (!modules || !bundled.isArrayLiteralExpression(modules)) return false;
+  return modules.elements.some((element) => {
+    const value = unwrapExpression(element);
+    if (value && bundled.isStringLiteralLike(value) && SEO_MODULES.has(value.text)) return true;
+    if (value && bundled.isArrayLiteralExpression(value)) {
+      const first = unwrapExpression(value.elements[0]);
+      return Boolean(first && bundled.isStringLiteralLike(first) && SEO_MODULES.has(first.text));
+    }
+    return false;
+  });
 }
 
 // A component, layout or plugin that writes the head for every page.
 function configWritesTitle(root: string): boolean {
   return CONFIG_NAMES.some((name) => {
     const file = path.join(root, name);
-    const text = readText(file);
-    if (!text) return false;
-    if (SEO_MODULE.test(text)) return true;
+    const outcome = readTextOutcome(file);
+    if (outcome.status !== 'ok') return outcome.status === 'unreadable';
+    const configText = outcome.text;
     return withSyntax(bundled, () => {
-      const config = configObject(bundled.createSourceFile(file, text, bundled.ScriptTarget.Latest, true));
-      const app = config && propertyValue(config, 'app');
+      const config = configObject(bundled.createSourceFile(file, configText, bundled.ScriptTarget.Latest, true));
+      if (!config) return false;
+      if (hasSeoModule(config)) return true;
+      const app = propertyValue(config, 'app');
       const head = app && propertyValue(app, 'head');
       return head !== undefined && canWriteTitle(head);
     });
@@ -114,12 +157,22 @@ function selectedLayout(sourceFile: SourceFile, checker: CheckerAdapter): string
   return 'default';
 }
 
-// The app shell and plugins apply globally. Layouts contribute only when the page selects them.
+function folderFiles(folder: string): string[] {
+  try {
+    return fs.readdirSync(folder).map((name) => path.join(folder, name));
+  } catch {
+    return [];
+  }
+}
+
+// The app shell and server/shared plugins apply globally. Layouts contribute only when the page selects them.
 function setsHeadSiteWide(root: string, layout: string | undefined, context: PerformanceRuleContext): boolean {
   if (configWritesTitle(root)) return true;
   const files = [
     ...SITE_WIDE_FILES.map((name) => path.join(root, name)),
-    ...SITE_WIDE_FOLDERS.flatMap((folder) => folderFiles(path.join(root, folder))),
+    ...SITE_WIDE_FOLDERS.flatMap((folder) => folderFiles(path.join(root, folder))).filter(
+      (file) => !CLIENT_PLUGIN.test(file),
+    ),
     ...(layout ? LAYOUT_FOLDERS.map((folder) => path.join(root, folder, `${layout}.vue`)) : []),
   ];
   return files.some((file) => writesHead(file, context));
@@ -139,11 +192,25 @@ function programSource(file: string, program: ProgramAdapter): SourceFile | unde
 
 function writesHead(file: string, { checker, program }: PerformanceRuleContext): boolean {
   const vue = file.endsWith('.vue');
-  if (vue && TITLE_COMPONENT.test(componentMarkup(file) ?? '')) return true;
+  if (vue) {
+    const markupOutcome = componentMarkupOutcome(file);
+    if (markupOutcome.status === 'unreadable') return true;
+    if (
+      markupOutcome.status === 'ok' &&
+      (TITLE_COMPONENT.test(markupOutcome.markup) || rendersHeadComponent(markupOutcome.markup))
+    )
+      return true;
+  }
   const source = programSource(file, program);
   if (source) return setsPageTitle(source, checker);
-  // A targeted scan may omit the shell's script. Preserve the existing conservative fallback.
-  return HEAD_CALL.test(readText(file) ?? '');
+  // A targeted scan may omit the shell's script. Parse syntax to avoid matching comments or titleless calls.
+  const outcome = readTextOutcome(file);
+  if (outcome.status !== 'ok') return outcome.status === 'unreadable';
+  const sourceText = outcome.text;
+  return withSyntax(bundled, () => {
+    const parsed = bundled.createSourceFile(file, sourceText, bundled.ScriptTarget.Latest, true);
+    return setsPageTitleSyntax(parsed);
+  });
 }
 
 // `pages/shop.vue` renders `pages/shop/item.vue` inside its `<NuxtPage>`, so a title it sets covers the child.
@@ -153,29 +220,93 @@ function parentPageWritesHead({ pagesDirectory, segments }: NuxtPage, context: P
     .some((_, index) => writesHead(`${path.join(pagesDirectory, ...segments.slice(0, index + 1))}.vue`, context));
 }
 
-function canWriteTitle(options: Expression | undefined): boolean {
+function isNonEmptyTitleValue(value: Expression | undefined, checker?: CheckerAdapter): boolean {
+  const unwrapped = unwrapExpression(value);
+  if (!unwrapped || ts.isVoidExpression(unwrapped) || unwrapped.kind === ts.SyntaxKind.NullKeyword) return false;
+  if (checker && isUnshadowedGlobal(unwrapped, 'undefined', checker)) return false;
+  if (!checker && ts.isIdentifier(unwrapped) && unwrapped.text === 'undefined') return false;
+  if (ts.isStringLiteralLike(unwrapped) && unwrapped.text.trim() === '') return false;
+  return true;
+}
+
+function canWriteTitle(options: Expression | undefined, checker?: CheckerAdapter): boolean {
   const value = unwrapExpression(options);
   if (!value) return false;
-  if (!ts.isObjectLiteralExpression(value)) return true;
+  if (!ts.isObjectLiteralExpression(value)) return isNonEmptyTitleValue(value, checker);
   return value.properties.some((property) => {
     const name = property.name && staticPropertyName(property.name);
-    return name === undefined || name === 'title' || name === 'titleTemplate';
+    if (name === undefined) return true;
+    if (name !== 'title' && name !== 'titleTemplate') return false;
+    return ts.isPropertyAssignment(property) ? isNonEmptyTitleValue(property.initializer, checker) : true;
+  });
+}
+
+function executableTitleCalls(sourceFile: SourceFile, matchesHeadCall: (node: Node) => boolean): boolean {
+  const localFunctions = new Map<string, Node>();
+  for (const statement of sourceFile.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
+      localFunctions.set(statement.name.text, statement.body);
+      continue;
+    }
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      const init = unwrapExpression(declaration.initializer);
+      if (
+        ts.isIdentifier(declaration.name) &&
+        init &&
+        (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) &&
+        init.body
+      ) {
+        localFunctions.set(declaration.name.text, init.body);
+      }
+    }
+  }
+  const visitedFunctions = new Set<string>();
+  const visit = (node: Node): boolean => {
+    if (ts.isFunctionDeclaration(node)) return false;
+    if ((ts.isArrowFunction(node) || ts.isFunctionExpression(node)) && ts.isVariableDeclaration(node.parent)) {
+      return false;
+    }
+    if (ts.isIfStatement(node) && unwrapExpression(node.expression)?.kind === ts.SyntaxKind.FalseKeyword) {
+      return Boolean(node.elseStatement && visit(node.elseStatement));
+    }
+    if (ts.isCallExpression(node)) {
+      if (matchesHeadCall(node)) return true;
+      const callee = unwrapExpression(node.expression);
+      const body = callee && ts.isIdentifier(callee) ? localFunctions.get(callee.text) : undefined;
+      if (callee && ts.isIdentifier(callee) && body && !visitedFunctions.has(callee.text)) {
+        visitedFunctions.add(callee.text);
+        if (visit(body)) return true;
+      }
+    }
+    return ts.forEachChild(node, visit) ?? false;
+  };
+  return sourceFile.statements.some(visit);
+}
+
+function setsPageTitleSyntax(sourceFile: SourceFile): boolean {
+  return executableTitleCalls(sourceFile, (node) => {
+    if (!ts.isCallExpression(node)) return false;
+    const callee = unwrapExpression(node.expression);
+    return Boolean(
+      callee && ts.isIdentifier(callee) && HEAD_CALLS.has(callee.text) && canWriteTitle(node.arguments[0]),
+    );
   });
 }
 
 // `definePageMeta({ title })` is route data. It only affects the document once a shell renders it.
 function setsPageTitle(sourceFile: SourceFile, checker: CheckerAdapter): boolean {
-  let found = false;
-  walkAll(sourceFile, (node) => {
-    if (found || !ts.isCallExpression(node)) return;
+  return executableTitleCalls(sourceFile, (node) => {
+    if (!ts.isCallExpression(node)) return false;
     const callee = unwrapExpression(node.expression);
-    if (!ts.isIdentifier(callee)) return;
-    const name = callee.text;
-    const headCall = importedName(node.expression, checker, NUXT_MODULES) ?? name;
-    if (HEAD_CALLS.has(headCall) && isNuxtGlobal(node.expression, checker, headCall))
-      found = headCall === 'useContentHead' || canWriteTitle(node.arguments[0]);
+    if (!ts.isIdentifier(callee)) return false;
+    const headCall = importedName(node.expression, checker, NUXT_MODULES) ?? callee.text;
+    return (
+      HEAD_CALLS.has(headCall) &&
+      isNuxtGlobal(node.expression, checker, headCall) &&
+      canWriteTitle(node.arguments[0], checker)
+    );
   });
-  return found;
 }
 
 function checkNuxtRouteMetadata(sourceFile: SourceFile, page: NuxtPage, context: PerformanceRuleContext) {
@@ -217,15 +348,19 @@ function emptyRefKind(expression: Expression | undefined, checker: CheckerAdapte
 // Top-level `const items = ref([])` names of the page script.
 function refNames(sourceFile: SourceFile, checker: CheckerAdapter) {
   const refs = new Map<string, 'value' | 'array'>();
+  const symbols = new Map<string, SymbolAdapter | undefined>();
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement)) continue;
     for (const declaration of statement.declarationList.declarations) {
       if (!ts.isIdentifier(declaration.name) || isCredentialName(declaration.name.text)) continue;
       const kind = emptyRefKind(declaration.initializer, checker);
-      if (kind) refs.set(declaration.name.text, kind);
+      if (kind) {
+        refs.set(declaration.name.text, kind);
+        symbols.set(declaration.name.text, checker.getSymbolAtLocation(declaration.name));
+      }
     }
   }
-  return refs;
+  return { refs, symbols };
 }
 
 function onMountedBody(node: Node, checker: CheckerAdapter) {
@@ -236,9 +371,9 @@ function onMountedBody(node: Node, checker: CheckerAdapter) {
 }
 
 function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker, report }: PerformanceRuleContext) {
-  const refKinds = refNames(sourceFile, checker);
+  const { refs: refKinds, symbols } = refNames(sourceFile, checker);
   const refs = new Set(refKinds.keys());
-  if (!refs.size || SSR_DISABLED.test(nuxtConfigText(page.root))) return;
+  if (!refs.size || configDisablesSsr(page)) return;
   const markup = componentMarkup(page.component);
   if (!markup) return;
   const refWrite = (node: Node) => {
@@ -247,7 +382,12 @@ function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker,
     const { target, value, append } = write;
     if (!ts.isPropertyAccessExpression(target) || target.name.text !== 'value') return;
     const owner = unwrapExpression(target.expression);
-    if (ts.isIdentifier(owner) && refs.has(owner.text) && (!append || refKinds.get(owner.text) === 'array'))
+    if (
+      ts.isIdentifier(owner) &&
+      refs.has(owner.text) &&
+      symbols.get(owner.text) === checker.getSymbolAtLocation(owner) &&
+      (!append || refKinds.get(owner.text) === 'array')
+    )
       return { state: owner.text, value };
   };
   const isFetch = (callee: Node) =>

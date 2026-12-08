@@ -8,18 +8,20 @@ import path from 'node:path';
 import * as bundled from 'typescript';
 import { ts, withSyntax } from '../../engine/compiler.js';
 import { isUnshadowedGlobal, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
-import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../../shared/types.js';
 import type { Expression, Node, SourceFile } from 'typescript';
 import { importedName, walkAll } from '../frontend-helpers.js';
 import { CLIENT_FETCH_REASON, componentWrite, contentFetch, isCredentialName } from './client-fetched-content.js';
 import {
   componentMarkup,
+  componentMarkupOutcome,
   excludeSetupPopulated,
   firstScriptStatement,
   hookCallbackBody,
   markupReads,
   packageDependsOn,
   readText,
+  readTextOutcome,
   rendersHeadComponent,
   scriptComponent,
   startsEmpty,
@@ -30,10 +32,9 @@ import { exportedLoadName } from './sveltekit-load.js';
 const PAGE = /^(src\/routes)\/(?:(.*)\/)?\+page\.svelte$/i;
 const HEAD_TAGS = /<(\/?svelte:head|title)(?=[\s/>])/gi;
 const SCRIPT_EXTENSIONS = ['ts', 'js'];
-// `export const ssr = false` in a page or layout module renders the route only in the browser.
-const SSR_DISABLED = /export\s+const\s+ssr\s*(?::[^=]+)?=\s*false\b/;
 const SVELTE_MODULES = ['svelte'];
 const TEMPLATE_TITLE = /<title\b[^>]*>\s*[^<\s]/i;
+const HTML_COMMENTS = /<!--[\s\S]*?-->/g;
 
 interface SvelteKitPage {
   component: string;
@@ -90,9 +91,15 @@ function checkSvelteRouteMetadata(sourceFile: SourceFile, page: SvelteKitPage, {
   const markup = componentMarkup(page.component);
   if (!markup?.trim() || writesTitle(markup)) return;
   const layouts = routeDirectories(page).map((directory) => path.join(directory, '+layout.svelte'));
-  if (layouts.some((layout) => fs.existsSync(layout) && writesTitle(componentMarkup(layout)))) return;
+  for (const layout of layouts) {
+    if (!fs.existsSync(layout)) continue;
+    const outcome = componentMarkupOutcome(layout);
+    if (outcome.status === 'unreadable' || (outcome.status === 'ok' && writesTitle(outcome.markup))) return;
+  }
   // `src/app.html` is the template of every response, so a title there reaches each page.
-  if (TEMPLATE_TITLE.test(readText(path.join(path.dirname(page.routesDirectory), 'app.html')) ?? '')) return;
+  const appHtml = readTextOutcome(path.join(path.dirname(page.routesDirectory), 'app.html'));
+  if (appHtml.status === 'unreadable') return;
+  if (appHtml.status === 'ok' && TEMPLATE_TITLE.test(appHtml.text.replaceAll(HTML_COMMENTS, ''))) return;
   const node = firstScriptStatement(sourceFile);
   if (node)
     report(
@@ -100,6 +107,29 @@ function checkSvelteRouteMetadata(sourceFile: SourceFile, page: SvelteKitPage, {
       'svelte-missing-route-metadata',
       'This SvelteKit page and every `+layout.svelte` above it write no <title> in `<svelte:head>`, so the route is served without one and search results fall back to text the search engine picks. Add `<svelte:head><title>…</title><meta name="description" content="…" /></svelte:head>` here, or a title in a layout built from `page.data`.',
     );
+}
+
+function moduleDisablesSsr(file: string): boolean {
+  const source = readText(file);
+  if (source === undefined) return false;
+  return withSyntax(bundled, () => {
+    const module = bundled.createSourceFile(file, source, bundled.ScriptTarget.Latest, true);
+    return module.statements.some((statement) => {
+      if (
+        !bundled.isVariableStatement(statement) ||
+        !statement.modifiers?.some((modifier) => modifier.kind === bundled.SyntaxKind.ExportKeyword) ||
+        !(statement.declarationList.flags & bundled.NodeFlags.Const)
+      )
+        return false;
+      return statement.declarationList.declarations.some(
+        (declaration) =>
+          bundled.isIdentifier(declaration.name) &&
+          declaration.name.text === 'ssr' &&
+          declaration.initializer !== undefined &&
+          bundled.skipOuterExpressions(declaration.initializer).kind === bundled.SyntaxKind.FalseKeyword,
+      );
+    });
+  });
 }
 
 // A page or layout module can turn server rendering off. A sibling load can serve other data while this state
@@ -110,9 +140,7 @@ function skipsServer(page: SvelteKitPage): boolean {
       ? ['+page', '+page.server', '+layout', '+layout.server']
       : ['+layout', '+layout.server']
     ).some((name) =>
-      SCRIPT_EXTENSIONS.some((extension) =>
-        SSR_DISABLED.test(readText(path.join(directory, `${name}.${extension}`)) ?? ''),
-      ),
+      SCRIPT_EXTENSIONS.some((extension) => moduleDisablesSsr(path.join(directory, `${name}.${extension}`))),
     ),
   );
 }
@@ -129,6 +157,7 @@ function stateRune(initializer: Expression | undefined, checker: CheckerAdapter)
 function stateNames(sourceFile: SourceFile, checker: CheckerAdapter) {
   const names = new Set<string>();
   const arrays = new Set<string>();
+  const symbols = new Map<string, SymbolAdapter | undefined>();
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Let)) continue;
     for (const declaration of statement.declarationList.declarations) {
@@ -137,10 +166,11 @@ function stateNames(sourceFile: SourceFile, checker: CheckerAdapter) {
       const initial = rune ? rune.arguments[0] : declaration.initializer;
       if (!startsEmpty(initial)) continue;
       names.add(declaration.name.text);
+      symbols.set(declaration.name.text, checker.getSymbolAtLocation(declaration.name));
       if (rune && initial && ts.isArrayLiteralExpression(unwrapExpression(initial))) arrays.add(declaration.name.text);
     }
   }
-  return { names, arrays };
+  return { names, arrays, symbols };
 }
 
 function onMountBody(node: Node, checker: CheckerAdapter) {
@@ -200,7 +230,7 @@ function checkSvelteClientFetch(
   page: SvelteKitPage,
   { checker, report }: PerformanceRuleContext,
 ) {
-  const { names: states, arrays } = stateNames(sourceFile, checker);
+  const { names: states, arrays, symbols } = stateNames(sourceFile, checker);
   if (!states.size || skipsServer(page)) return;
   const markup = componentMarkup(page.component);
   if (!markup) return;
@@ -211,7 +241,12 @@ function checkSvelteClientFetch(
     const write = componentWrite(node);
     if (!write) return;
     const { target, value, append } = write;
-    if (ts.isIdentifier(target) && states.has(target.text) && (!append || arrays.has(target.text)))
+    if (
+      ts.isIdentifier(target) &&
+      states.has(target.text) &&
+      symbols.get(target.text) === checker.getSymbolAtLocation(target) &&
+      (!append || arrays.has(target.text))
+    )
       return { state: target.text, value };
   };
   const isFetch = (callee: Node) => isUnshadowedGlobal(callee, 'fetch', checker);

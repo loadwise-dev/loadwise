@@ -539,3 +539,78 @@ export const redirectRoutes: Routes = [
     ['src/app/app.routes.ts', 10],
   ]);
 });
+
+test('nuxt-sitewide-noindex keeps reporting on non-robots or dynamic production overrides', (context) => {
+  const files = {
+    'nuxt.config.ts': `export default defineNuxtConfig({
+  app: { head: { meta: [{ name: 'robots', content: 'noindex' }] } },
+  $production: { app: { head: { meta: [{ name: 'description', content: 'Prod' }] } } },
+});`,
+    'apps/dyn/package.json': JSON.stringify({ dependencies: { nuxt: '^3.13.0', '@nuxtjs/robots': '^4.0.0' } }),
+    'apps/dyn/nuxt.config.ts': `declare const prodSite: any;
+export default defineNuxtConfig({
+  site: { indexable: false },
+  $production: { site: prodSite },
+});`,
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-sitewide-noindex'), [
+    ['apps/dyn/nuxt.config.ts', 3],
+    ['nuxt.config.ts', 2],
+  ]);
+});
+
+test('nuxt metadata rejects titleless useContentHead, comments, client plugins, and uncalled helpers', (context) => {
+  const files = {
+    'nuxt.config.ts': `// modules: ['@nuxtjs/seo']
+export default defineNuxtConfig({});`,
+    'plugins/title.client.ts': `export default () => { useHead({ title: 'Client only' }); };`,
+    'pages/content-head.vue': vuePage("useContentHead({ description: 'Only desc' });", '<p>hi</p>'),
+    'pages/uncalled.vue': vuePage("function unused() { useHead({ title: 'Never' }); }", '<p>hi</p>'),
+    'pages/empty.vue': vuePage("useHead({ title: '' });", '<p>hi</p>'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [
+    ['pages/content-head.vue', 2],
+    ['pages/empty.vue', 2],
+    ['pages/uncalled.vue', 2],
+  ]);
+});
+
+test('nuxt client fetch scopes routeRules SSR, supports expression hooks, and ignores shadowed locals and opaque awaits', (context) => {
+  const files = {
+    'nuxt.config.ts': `export default defineNuxtConfig({
+  routeRules: { '/admin/**': { ssr: false } },
+});`,
+    'pages/about.vue': vuePage(
+      "const items = ref([]); onMounted(() => fetch('/api/items').then((r) => r.json()).then((d) => (items.value = d)));",
+      '<p>{{ items }}</p>',
+    ),
+    'pages/shadowed.vue': vuePage(
+      "const items = ref([]); onMounted(async () => { const items = { value: [] as unknown[] }; items.value = await $fetch('/api/items'); });",
+      '<p>{{ items }}</p>',
+    ),
+    'pages/opaque.vue': vuePage(
+      "declare function track(p: Promise<unknown>): Promise<unknown>; const items = ref([]); onMounted(async () => { items.value = await track(fetch('/api/items')); });",
+      '<p>{{ items }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [['pages/about.vue', 2]]);
+});
+
+test('sveltekit ignores commented app.html title and follows re-exported load functions', (context) => {
+  const files = {
+    'src/app.html': '<html><head><!-- <title>Commented</title> --></head><body>%sveltekit.body%</body></html>',
+    'src/routes/about/+page.svelte': sveltePage('export const title = "About";', '<h1>About</h1>'),
+    'src/routes/blog/helper.ts': `export async function load({ fetch }: any) {
+  const a = await fetch('/api/a');
+  const b = await fetch('/api/b');
+  return { a, b };
+}`,
+    'src/routes/blog/+page.ts': `export { load } from './helper';`,
+  };
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-missing-route-metadata'), [
+    ['src/routes/about/+page.svelte', 2],
+  ]);
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-load-fetch-waterfall'), [
+    ['src/routes/blog/+page.ts', 1],
+  ]);
+});

@@ -86,8 +86,11 @@ function routeProperties(entry: ObjectLiteralExpression): Map<string, Expression
 
 function setsTitle(title: Expression | undefined, checker: CheckerAdapter): boolean {
   if (!title) return false;
-  const value = (ts.isIdentifier(title) && constInitializer(title, checker)) || title;
-  return !ts.isVoidExpression(value) && !isUnshadowedGlobal(value, 'undefined', checker);
+  const value = unwrapExpression((ts.isIdentifier(title) && constInitializer(title, checker)) || title);
+  if (!value || ts.isVoidExpression(value) || value.kind === ts.SyntaxKind.NullKeyword) return false;
+  if (isUnshadowedGlobal(value, 'undefined', checker)) return false;
+  if (ts.isStringLiteralLike(value) && value.text.trim() === '') return false;
+  return true;
 }
 
 function pathSegments(properties: Map<string, Expression>): string[] | undefined {
