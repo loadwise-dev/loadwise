@@ -753,3 +753,65 @@ test('does not recommend an application-defined static write method', () => {
   );
   assert.deepEqual(reported(hook + sequelizeWrite('user.name = inputName;')), []);
 });
+
+test('preserves runtime finder, write, and computed hook behavior for the owning model', () => {
+  const write = sequelizeWrite('user.name = inputName;');
+  for (const setup of [
+    'User.findByPk = async () => null;',
+    'const loadedModel = User; loadedModel.update = async () => [0];',
+    "Reflect.set(User, 'update', async () => [0]);",
+    "User['addHook'](configuredHook, () => {});",
+  ])
+    assert.deepEqual(reported(sequelizeHeader + 'declare const configuredHook: string;\n' + setup + write), []);
+  assert.equal(
+    reported(sequelizeHeader + 'class OtherUser extends Model {} OtherUser.findByPk = async () => null;' + write)
+      .length,
+    1,
+  );
+});
+
+test('preserves missing-row errors when the first write precedes the guard', () => {
+  const write = sequelizeWrite('user.name = inputName;', { load: 'User.findByPk(id)', guard: '!user' });
+  assert.deepEqual(
+    reported(
+      sequelizeHeader +
+        write.replace(
+          '  if (!user) return;\n  user.name = inputName;',
+          '  user.name = inputName;\n  if (!user) return;',
+        ),
+    ),
+    [],
+  );
+});
+
+test('preserves shorthand global hooks on a known Sequelize owner', () => {
+  const source = sequelizeHeader
+    .replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize }')
+    .replace(
+      'class User',
+      'declare function configureHooks(): object; const hooks = configureHooks(); const database = new Sequelize({ hooks });\nclass User',
+    )
+    .replace('timestamps: false', 'timestamps: false, sequelize: database');
+  assert.deepEqual(reported(source + sequelizeWrite('user.name = inputName;')), []);
+});
+
+test('looks through literal attribute spreads for unchanged ORM validation', () => {
+  const sequelizeWriteBody = sequelizeWrite('user.name = inputName;');
+  const sequelizeAttributes =
+    'const extraAttributes = { other: { type: DataTypes.INTEGER, validate: { minimum: 0 } } }; User.init({ ...extraAttributes, ';
+  assert.deepEqual(reported(sequelizeHeader.replace('User.init({', sequelizeAttributes) + sequelizeWriteBody), []);
+  const mongooseWriteBody = `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`;
+  const mongoose = mongooseHeader
+    .replace('const Account', 'const extraPaths = { rating: { type: Number, min: 0 } }; const Account')
+    .replace(
+      '{ name: String, logins: Number, tags: [String] }',
+      '{ ...extraPaths, name: String, logins: Number, tags: [String] }',
+    );
+  assert.deepEqual(reported(mongoose + mongooseWriteBody), []);
+});

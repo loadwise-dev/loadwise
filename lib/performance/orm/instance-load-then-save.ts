@@ -14,7 +14,7 @@ import {
   isPlainMongooseAttribute,
   isScalarAttribute,
   mongooseDefinition,
-  mutatesModelPrototype,
+  hasRuntimeModelOverrides,
   sequelizeDefinition,
   sequelizePackages,
 } from './instance-save-model.js';
@@ -125,19 +125,24 @@ function loadThenSave(call: CallExpression, checker: CheckerAdapter) {
   const statements = saveStatement.parent.statements;
   const steps: UpdateStep[] = [];
   let guards = 0;
+  let guardedBeforeFirstWrite = false;
   for (let index = statements.indexOf(saveStatement) - 1; index >= 0; index--) {
     const statement = statements[index];
     const load = loadOf(statement, record.text, checker);
     if (load) {
       const used = steps.length + guards + 2;
-      if (mentions(containerOf(statement), record.text) !== used) return;
+      if ((guards > 0 && !guardedBeforeFirstWrite) || mentions(containerOf(statement), record.text) !== used) return;
       return { ...load, record: record.text, recordNode: record, steps: steps.reverse(), saveName: callee.name };
     }
     const step = stepOf(statement, record.text);
     if (mentions(statement, record.text) !== 1) return;
-    if (step) steps.push(step);
-    else if (isRecordGuard(statement, record.text)) guards++;
-    else return;
+    if (step) {
+      steps.push(step);
+      guardedBeforeFirstWrite = false;
+    } else if (isRecordGuard(statement, record.text)) {
+      guards++;
+      guardedBeforeFirstWrite = true;
+    } else return;
   }
 }
 
@@ -341,7 +346,10 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
     )
   )
     return;
-  if (mutatesModelPrototype(model, checker, program, flavor.packages)) return;
+  const involvedMethods = new Set([shape.method, ...staticWrites]);
+  if (shape.method === 'findByPk' || shape.method === 'findById') involvedMethods.add('findOne');
+  if (flavor === sequelize) involvedMethods.add('findAll');
+  if (hasRuntimeModelOverrides(model, checker, program, flavor.packages, involvedMethods)) return;
   let singlePrimaryKey = false;
   let timestampsDisabled = false;
   if (flavor === sequelize) {
@@ -371,7 +379,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
       unwrapExpression(timestamps.initializer)?.kind === ts.SyntaxKind.FalseKeyword;
     singlePrimaryKey = definition.knownOwner && hasSinglePrimaryKey(attributes, checker);
     if (
-      hasOpaqueSequelizeValidation(attributes) ||
+      hasOpaqueSequelizeValidation(attributes, checker) ||
       !steps.every((step) => stepAllowed(step, flavor, attributes, undefined, context))
     )
       return;

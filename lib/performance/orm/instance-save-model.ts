@@ -55,6 +55,7 @@ function hasGlobalModelDefaults(receiver: Expression, checker: CheckerAdapter): 
   const options = unwrapExpression(args.at(-1));
   if (!options || stringValue(options) !== undefined) return false;
   if (!ts.isObjectLiteralExpression(options)) return true;
+  if (effectiveProperty(options, 'hooks')) return true;
   const defaults = effectiveProperty(options, 'define');
   if (!defaults) return false;
   if (defaults === 'unknown' || !ts.isPropertyAssignment(defaults)) return true;
@@ -67,12 +68,30 @@ function hasGlobalModelDefaults(receiver: Expression, checker: CheckerAdapter): 
   );
 }
 
-function hasOpaqueSequelizeValidation(attributes: ObjectLiteralExpression): boolean {
-  return attributes.properties.some((property) => {
+function spreadAttributes(expression: Expression, checker: CheckerAdapter) {
+  const value = unwrapExpression(expression);
+  const spread = ts.isIdentifier(value) ? initializerOf(value, checker) : value;
+  return spread && ts.isObjectLiteralExpression(spread) ? spread : undefined;
+}
+
+function hasOpaqueSequelizeValidation(
+  attributes: ObjectLiteralExpression,
+  checker: CheckerAdapter,
+  visited = new Set<Node>(),
+): boolean {
+  if (visited.has(attributes)) return true;
+  visited.add(attributes);
+  const found = attributes.properties.some((property) => {
+    if (ts.isSpreadAssignment(property)) {
+      const spread = spreadAttributes(property.expression, checker);
+      return !spread || hasOpaqueSequelizeValidation(spread, checker, visited);
+    }
     if (!ts.isPropertyAssignment(property)) return false;
     const value = unwrapExpression(property.initializer);
     return ts.isObjectLiteralExpression(value) && Boolean(effectiveProperty(value, 'validate'));
   });
+  visited.delete(attributes);
+  return found;
 }
 
 function sourcesWithSetup(roots: readonly SourceFile[], checker: CheckerAdapter): Set<SourceFile> {
@@ -202,19 +221,23 @@ function hasSinglePrimaryKey(attributes: ObjectLiteralExpression, checker: Check
   return primaryKeys === 1;
 }
 
-const prototypeOverrides = new WeakMap<ProgramAdapter, WeakMap<Node, boolean>>();
+const modelOverrides = new WeakMap<ProgramAdapter, WeakMap<Node, Map<string, boolean>>>();
 
-function mutatesModelPrototype(
+function hasRuntimeModelOverrides(
   model: Expression,
   checker: CheckerAdapter,
   program: ProgramAdapter,
   packages: readonly string[],
+  methods: ReadonlySet<string>,
 ): boolean {
   const definition = initializerOf(model, checker);
   if (!definition) return false;
-  const cache = prototypeOverrides.get(program) ?? new WeakMap<Node, boolean>();
-  prototypeOverrides.set(program, cache);
-  const prior = cache.get(definition);
+  const cache = modelOverrides.get(program) ?? new WeakMap<Node, Map<string, boolean>>();
+  modelOverrides.set(program, cache);
+  const byMethod = cache.get(definition) ?? new Map<string, boolean>();
+  cache.set(definition, byMethod);
+  const key = [...methods].sort().join(',');
+  const prior = byMethod.get(key);
   if (prior !== undefined) return prior;
   const declarations = new Set<Node>([definition]);
   let declared = definition;
@@ -225,6 +248,10 @@ function mutatesModelPrototype(
     declarations.add(ancestor);
     declared = ancestor;
   }
+  const targetsModel = (expression: Expression): boolean => {
+    const target = initializerOf(expression, checker);
+    return Boolean(target && declarations.has(target)) || declaredInPackage(expression, checker, packages);
+  };
   const targetsPrototype = (owner: Expression): boolean => {
     const expression = unwrapExpression(owner);
     const prototype = (ts.isIdentifier(expression) && constInitializer(expression, checker)) || expression;
@@ -233,36 +260,53 @@ function mutatesModelPrototype(
       staticMemberName(prototype) !== 'prototype'
     )
       return false;
-    const target = initializerOf(prototype.expression, checker);
-    return Boolean(target && declarations.has(target)) || declaredInPackage(prototype.expression, checker, packages);
+    return targetsModel(prototype.expression);
   };
+  const overridesStatic = (owner: Expression, method: string | undefined) =>
+    targetsModel(owner) && (method === undefined || methods.has(method));
   const overrides = (node: Node): true | undefined => {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const member = unwrapExpression(node.left);
       if (
         (ts.isPropertyAccessExpression(member) || ts.isElementAccessExpression(member)) &&
-        targetsPrototype(member.expression)
+        (targetsPrototype(member.expression) || overridesStatic(member.expression, staticMemberName(member)))
       )
         return true;
     }
-    if (ts.isCallExpression(node) && node.arguments.length >= 2) {
+    if (ts.isCallExpression(node)) {
       const callee = unwrapExpression(node.expression);
-      if (
-        (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) &&
-        targetsPrototype(node.arguments[0])
-      ) {
+      if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
         const method = staticMemberName(callee);
-        const object = isUnshadowedGlobal(callee.expression, 'Object', checker);
-        const reflect = isUnshadowedGlobal(callee.expression, 'Reflect', checker);
-        if ((method === 'defineProperty' && (object || reflect)) || (method === 'set' && reflect)) return true;
-        if (method === 'assign' && object) return true;
+        if ((method === 'addHook' || method === 'addScope') && targetsModel(callee.expression)) return true;
+        const [target, value] = node.arguments;
+        if (target && value) {
+          const object = isUnshadowedGlobal(callee.expression, 'Object', checker);
+          const reflect = isUnshadowedGlobal(callee.expression, 'Reflect', checker);
+          if ((method === 'defineProperty' && (object || reflect)) || (method === 'set' && reflect)) {
+            if (targetsPrototype(target) || overridesStatic(target, stringValue(value))) return true;
+          }
+          if (method === 'assign' && object) {
+            if (targetsPrototype(target)) return true;
+            if (
+              targetsModel(target) &&
+              node.arguments.slice(1).some((source) => {
+                const properties = unwrapExpression(source);
+                return (
+                  !ts.isObjectLiteralExpression(properties) ||
+                  [...methods].some((name) => effectiveProperty(properties, name))
+                );
+              })
+            )
+              return true;
+          }
+        }
       }
     }
     return ts.forEachChild(node, overrides);
   };
   const sources = program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? [];
-  const found = sources.some((file) => !file.isDeclarationFile && file.text.includes('prototype') && overrides(file));
-  cache.set(definition, found);
+  const found = sources.some((file) => !file.isDeclarationFile && overrides(file));
+  byMethod.set(key, found);
   return found;
 }
 
@@ -317,8 +361,17 @@ const mongooseValidators = [
   'validate',
 ];
 
-function hasDocumentValidation(fields: ObjectLiteralExpression): boolean {
+function hasDocumentValidation(fields: ObjectLiteralExpression, checker: CheckerAdapter): boolean {
+  const visited = new Set<Node>();
   const findRequired = (node: Node): true | undefined => {
+    if (ts.isSpreadAssignment(node)) {
+      const spread = spreadAttributes(node.expression, checker);
+      if (!spread || visited.has(spread)) return true;
+      visited.add(spread);
+      const found = ts.forEachChild(spread, findRequired);
+      visited.delete(spread);
+      return found;
+    }
     if (
       node !== fields &&
       ts.isObjectLiteralExpression(node) &&
@@ -363,7 +416,7 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
   schemaVirtuals.set(program, cached);
   const previous = cached.get(schema);
   if (previous !== undefined) return previous ? { fields, virtuals: previous, timestampsEnabled } : undefined;
-  if (hasDocumentValidation(fields)) {
+  if (hasDocumentValidation(fields, checker)) {
     cached.set(schema, false);
     return;
   }
@@ -435,7 +488,7 @@ export {
   isPlainMongooseAttribute,
   isScalarAttribute,
   mongooseDefinition,
-  mutatesModelPrototype,
+  hasRuntimeModelOverrides,
   sequelizeDefinition,
   sequelizePackages,
 };
