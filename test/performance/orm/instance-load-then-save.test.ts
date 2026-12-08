@@ -328,7 +328,7 @@ export async function rename(selectId: () => string, name: string) {
 }
 `;
   const [findOne] = reported(mongooseHeader + body);
-  assert.match(findOne.message, /_id: account\._id/);
+  assert.match(findOne.message, /original finder predicates, including authorization conditions/);
   assert.doesNotMatch(findOne.message, /updateOne\(\{ name \}/);
   const [dynamicId] = reported(mongooseHeader + body.replace('findOne({ name })', 'findById(selectId())'));
   assert.match(dynamicId.message, /_id: account\._id/);
@@ -440,6 +440,8 @@ const Account = model<Account>('Account', new Schema({ name: String }, { optimis
 test('preserves not-found handling in recommended writes', () => {
   const [sequelize] = reported(untypedSequelize + sequelizeWrite('user.name = inputName;'));
   assert.match(sequelize.message, /matched-row count/);
+  const [guarded] = reported(sequelizeHeader + sequelizeWrite('user.name = inputName;'));
+  assert.match(guarded.message, /Zero matched rows can mean either missing or unchanged/);
   const [mongoose] = reported(
     mongooseHeader +
       `
@@ -1123,6 +1125,11 @@ test('retains save behavior when a configuration call receives a literal wrapper
     )
     .replace('timestamps: false', 'timestamps: false, sequelize: database');
   assert.deepEqual(reported(owner + sequelizeWrite('user.name = inputName;')), []);
+  const setup = owner.replace(
+    'declare function configure(options: object): void;\nconfigure({ db: database });',
+    'function configure() { database.options.define.version = true; }\nconfigure();',
+  );
+  assert.deepEqual(reported(setup + sequelizeWrite('user.name = inputName;')), []);
   const mongoose = mongooseHeader
     .replace('{ model }', '{ model, Schema }')
     .replace(
@@ -1140,6 +1147,30 @@ export async function rename(id: string, name: string) {
   await account.save();
 }`,
     ),
+    [],
+  );
+});
+
+test('keeps application Mongoose factories and runtime Sequelize model options out of bulk-write advice', () => {
+  const mongoose = mongooseHeader.replace(
+    'const Account = model<Account>',
+    'function configureAccount(name: string, fields: object) { return model<Account>(name, fields); }\nconst Account = configureAccount',
+  );
+  assert.deepEqual(
+    reported(
+      mongoose +
+        `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    reported(sequelizeHeader + 'User.options.version = true;\n' + sequelizeWrite('user.name = inputName;')),
     [],
   );
 });

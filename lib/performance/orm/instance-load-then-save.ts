@@ -293,6 +293,9 @@ function reusableKey(type: TypeAdapter): boolean {
 const writeConditions =
   'Use a changed-value predicate only when no-op behavior may be decided at write time. Retain the lookup and save when a no-op must preserve concurrent changes after the row was loaded';
 
+const preserveFinderPredicates =
+  'If replacing the save, scope the write to the complete primary key of the selected row and retain its original finder predicates, including authorization conditions.';
+
 function rewrite(
   load: RecordLoad & { record: string },
   entries: NonNullable<ReturnType<typeof updateEntries>>,
@@ -311,7 +314,8 @@ function rewrite(
     const missingRow =
       'Check matchedCount when the document is missing. Retain the lookup and save if a no-op must preserve a concurrent change from the loaded value. ' +
       writeConditions;
-    const keepLookup = load.method === 'findOne' || !input || !exactValues;
+    if (load.method === 'findOne') return 'retain the lookup and save. ' + preserveFinderPredicates;
+    const keepLookup = !input || !exactValues;
     const id = keepLookup ? `${load.record}._id` : input;
     if (!exactValues)
       return `retain the lookup and use updateOne scoped to ${id} with the existing assignment values and runValidators enabled. ${missingRow}`;
@@ -331,7 +335,8 @@ function sequelizeRewrite(
   input: string | undefined,
   { singlePrimaryKey, timestampsDisabled }: { singlePrimaryKey: boolean; timestampsDisabled: boolean },
 ): string {
-  if (method === 'findOne' || !input || !singlePrimaryKey) {
+  if (method === 'findOne') return 'retain the lookup and save. ' + preserveFinderPredicates;
+  if (!input || !singlePrimaryKey) {
     return 'retain the lookup and scope any replacement write to the primary key of the selected row. Use its complete primary key';
   }
   const missingRow = 'Check missing rows using a reliable matched-row count';
@@ -351,7 +356,7 @@ function sequelizeRewrite(
     );
   if (counters.length) return sequelizeCounterAdvice(sets, counters, model, where) + ' ' + missingRow;
   const guardedWhere = `{ where: { [Op.and]: [{ [${model}.primaryKeyAttribute]: ${input} }, changedValuePredicate] } }`;
-  return `\`${model}.update({ ${sets.join(', ')} }, ${guardedWhere})\` writes without the read when you import Op and supply a changed-value predicate. ${missingRow}. ${writeConditions}`;
+  return `\`${model}.update({ ${sets.join(', ')} }, ${guardedWhere})\` writes without the read when you import Op and supply a changed-value predicate. Zero matched rows can mean either missing or unchanged. Retain the lookup and save when you must distinguish these cases. ${writeConditions}`;
 }
 
 function sequelizeCounterAdvice(sets: string[], counters: string[], model: string, where: string): string {

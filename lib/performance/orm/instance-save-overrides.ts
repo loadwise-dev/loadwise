@@ -99,12 +99,24 @@ export function hasRuntimeModelOverrides(
   };
   const overridesStatic = (owner: Expression, method: string | undefined) =>
     targetsModel(owner) && (method === undefined || methods.has(method));
+  const targetsModelOptions = (expression: Expression): boolean => {
+    const options = constAliasRoot(expression, checker);
+    return (
+      !!options &&
+      (ts.isPropertyAccessExpression(options) || ts.isElementAccessExpression(options)) &&
+      staticMemberName(options) === 'options' &&
+      targetsModel(options.expression)
+    );
+  };
   const overrides = (node: Node): true | undefined => {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const member = unwrapExpression(node.left);
       if (
         (ts.isPropertyAccessExpression(member) || ts.isElementAccessExpression(member)) &&
-        (targetsPrototype(member.expression) || overridesStatic(member.expression, staticMemberName(member)))
+        (targetsPrototype(member.expression) ||
+          targetsModelOptions(member.expression) ||
+          (staticMemberName(member) === 'options' && targetsModel(member.expression)) ||
+          overridesStatic(member.expression, staticMemberName(member)))
       )
         return true;
     }

@@ -18,6 +18,7 @@ import type {
   Node,
   ObjectLiteralExpression,
   SourceFile,
+  Statement,
   SyntaxKind,
 } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter } from '../../shared/types.js';
@@ -99,19 +100,34 @@ function writesGlobalDefaults(creation: Node, initialization: CallExpression, ch
     (source) => source !== initializationSource,
   );
   const earlierStatements = block.statements.slice(0, block.statements.indexOf(statement));
-  for (const earlier of [...earlierStatements, ...otherSources.flatMap((source) => source.statements)]) {
-    if (!ts.isExpressionStatement(earlier)) continue;
-    const assignment = unwrapExpression(earlier.expression);
-    if (ts.isCallExpression(assignment) && passesSequelizeOwner(assignment, creation, checker)) return true;
-    if (
-      ts.isBinaryExpression(assignment) &&
-      assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      isGlobalDefaultsPath(assignment.left, creation, checker)
-    )
-      return true;
-    if (ts.isCallExpression(assignment) && reflectivelyWritesDefaults(assignment, creation, checker)) return true;
+  return [...earlierStatements, ...otherSources.flatMap((source) => source.statements)].some((earlier) => {
+    if (writesSequelizeSetup(earlier, creation, checker)) return true;
+    if (!ts.isExpressionStatement(earlier)) return false;
+    const call = unwrapExpression(earlier.expression);
+    if (!ts.isCallExpression(call) || !ts.isIdentifier(call.expression)) return false;
+    const definition = resolvedSymbol(call.expression, checker)?.valueDeclaration;
+    return (
+      !!definition &&
+      ts.isFunctionDeclaration(definition) &&
+      definition.getSourceFile() === earlier.getSourceFile() &&
+      definition.body?.statements.some((member) => writesSequelizeSetup(member, creation, checker)) === true
+    );
+  });
+}
+
+function writesSequelizeSetup(statement: Statement, creation: Node, checker: CheckerAdapter): boolean {
+  if (!ts.isExpressionStatement(statement)) return false;
+  const expression = unwrapExpression(statement.expression);
+  if (ts.isCallExpression(expression)) {
+    return (
+      passesSequelizeOwner(expression, creation, checker) || reflectivelyWritesDefaults(expression, creation, checker)
+    );
   }
-  return false;
+  return (
+    ts.isBinaryExpression(expression) &&
+    expression.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    isGlobalDefaultsPath(expression.left, creation, checker)
+  );
 }
 
 function passesSequelizeOwner(call: CallExpression, creation: Node, checker: CheckerAdapter): boolean {
@@ -529,7 +545,13 @@ function changesModelSchema(
 
 function mongooseDefinition(model: Expression, checker: CheckerAdapter, program: ProgramAdapter) {
   const declaration = initializerOf(model, checker);
-  if (!declaration || !ts.isCallExpression(declaration) || hasGlobalMongoosePlugins(program, checker)) return;
+  if (
+    !declaration ||
+    !ts.isCallExpression(declaration) ||
+    !declaredInPackage(declaration.expression, checker, ['mongoose']) ||
+    hasGlobalMongoosePlugins(program, checker)
+  )
+    return;
   const argument = unwrapExpression(declaration.arguments[1]);
   const schema = argument && (ts.isIdentifier(argument) ? initializerOf(argument, checker) : argument);
   if (!schema) return;
