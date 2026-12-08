@@ -397,3 +397,32 @@ export async function run(id: number) {
 }`;
   assert.deepEqual(reportedLines(source, driverFiles), [7, 11]);
 });
+
+test('A stored postgres.js fragment in a SET slot and a bare .then read stay quiet', () => {
+  const source = `import postgres from 'postgres';
+import type { Knex } from 'knex';
+const sql = postgres();
+declare const knex: Knex;
+export async function run(id: number, active: boolean) {
+  const condition = sql\`false WHERE id = \${id}\`;
+  await sql\`UPDATE users SET active = \${condition}\`;
+  const pending = knex('users').del().then;
+  await sql\`UPDATE users SET active = \${active}\`;
+  await knex('users').del().then(() => undefined);
+}`;
+  const files = {
+    ...driverFiles,
+    'node_modules/knex/index.d.ts': knexFiles['node_modules/knex/index.d.ts'],
+  };
+  assert.deepEqual(reportedLines(source, files), [9, 10]);
+});
+
+test('SQL with a backslash-escaped quote stays quiet', () => {
+  const source = `import type { Connection } from 'mysql2/promise';
+declare const connection: Connection;
+export async function run(id: number) {
+  await connection.query("UPDATE users SET note = 'it\\\\'s' WHERE id = ?", [id]);
+  await connection.query('UPDATE users SET note = NULL');
+}`;
+  assert.deepEqual(reportedLines(source, driverFiles), [5]);
+});

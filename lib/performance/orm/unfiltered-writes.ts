@@ -128,6 +128,7 @@ const POSTGRES_JS_VALUE_SLOT = /(?:=|\bset)\s*$/i;
 // Quoted text and comments may hold a semicolon or a keyword that is not SQL syntax.
 const SQL_QUOTED_OR_COMMENT = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\/\*[\s\S]*?\*\/|--[^\n]*/g;
 const SQL_DOLLAR_QUOTE = /\$\w*\$/;
+const SQL_BACKSLASH_QUOTE = /\\['"]/;
 const SEED_OR_MIGRATION_PATH =
   /\/(?:seeds?|seeders?|seeding|migrations?)\/|\/[^/]*(?:seed|migration)[^/]*\.[cm]?[jt]sx?$/i;
 
@@ -187,7 +188,13 @@ function stepsBelow(access: PropertyAccessExpression): StepsBelow {
 // Awaited, returned from an async function, handed to a promise combinator, or followed by `.then`.
 function runsChain(outer: Expression, context: PerformanceRuleContext): boolean {
   const next = outer.parent;
-  if (ts.isPropertyAccessExpression(next) && next.expression === outer && PROMISE_METHODS.has(next.name.text))
+  if (
+    ts.isPropertyAccessExpression(next) &&
+    next.expression === outer &&
+    PROMISE_METHODS.has(next.name.text) &&
+    ts.isCallExpression(next.parent) &&
+    next.parent.expression === next
+  )
     return true;
   return consumesLazyQuery(outer, context.checker);
 }
@@ -312,7 +319,8 @@ function typeormWrite(call: CallExpression, access: PropertyAccessExpression, co
 
 // Every statement of a literal script; a statement that is not a plain DELETE or UPDATE is skipped.
 function unfilteredSqlOperation(text: string): UnfilteredWrite['operation'] | undefined {
-  if (SQL_DOLLAR_QUOTE.test(text)) return;
+  // A backslash before a quote is an escape in MySQL but not in standard SQL, so string bounds are unsure.
+  if (SQL_DOLLAR_QUOTE.test(text) || SQL_BACKSLASH_QUOTE.test(text)) return;
   for (const statement of text.replaceAll(SQL_QUOTED_OR_COMMENT, "''").split(';')) {
     const trimmed = statement.trim();
     if (SQL_FILTER.test(trimmed)) continue;
@@ -379,6 +387,19 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (write) report(access.name, write, context);
 }
 
+// A nested sql`...` fragment, written inline, held in a variable or typed as a postgres.js query, is
+// inlined into the statement, so it may carry the WHERE.
+function isPostgresFragment(expression: Expression, context: PerformanceRuleContext): boolean {
+  const value = ts.skipOuterExpressions(expression);
+  if (ts.isTaggedTemplateExpression(value)) return true;
+  if (ts.isIdentifier(value)) {
+    const declaration = context.checker.getSymbolAtLocation(value)?.valueDeclaration;
+    const initializer = declaration && ts.isVariableDeclaration(declaration) ? declaration.initializer : undefined;
+    if (initializer && ts.isTaggedTemplateExpression(ts.skipOuterExpressions(initializer))) return true;
+  }
+  return context.isPackageType(value, POSTGRES_JS_PACKAGES);
+}
+
 // postgres.js: sql`DELETE FROM sessions`, executed when awaited.
 function checkTemplate(node: TaggedTemplateExpression, context: PerformanceRuleContext): void {
   const template = node.template;
@@ -388,9 +409,7 @@ function checkTemplate(node: TaggedTemplateExpression, context: PerformanceRuleC
   } else {
     text = template.head.text;
     for (const span of template.templateSpans) {
-      // A nested sql`...` fragment is inlined, so it may carry the WHERE.
-      if (!POSTGRES_JS_VALUE_SLOT.test(text) || ts.isTaggedTemplateExpression(ts.skipOuterExpressions(span.expression)))
-        return;
+      if (!POSTGRES_JS_VALUE_SLOT.test(text) || isPostgresFragment(span.expression, context)) return;
       text += '$1' + span.literal.text;
     }
   }

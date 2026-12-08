@@ -12,13 +12,13 @@ fixable: manual
 
 An update or delete that is written in one expression and has no filter at all, so it rewrites or removes every row or document:
 
-- Prisma: `updateMany({ data })`, `deleteMany()` or `deleteMany({})` without `where`, or with `where: {}`.
+- Prisma: `updateMany({ data })`, `updateManyAndReturn({ data })`, `deleteMany()` or `deleteMany({})` without `where`, or with `where: {}`.
 - Mongoose and the MongoDB driver: `updateMany({}, update)`, `deleteMany({})` or `deleteMany()`.
 - MikroORM: `em.nativeDelete(Entity, {})`, `em.nativeUpdate(Entity, {}, data)` and the repository forms.
 - Knex: an awaited `knex('table').update(...)` or `.del()` chain with no `where*` call.
 - Objection: an awaited `Model.query().patch(...)`, `.update(...)` or `.delete()` chain with no `where*` call.
 - Kysely: `updateTable(...).set(...)` or `deleteFrom(...)` executed with no `.where`.
-- TypeORM query builder: `createQueryBuilder().update(...).set(...)` or `.delete().from(...)` executed with no `.where`.
+- TypeORM query builder: `createQueryBuilder().update(...).set(...)`, `.delete().from(...)` or `.softDelete().from(...)` executed with no `.where`.
 - pg, mysql2, better-sqlite3 and postgres.js: a literal `DELETE FROM table` or `UPDATE table SET ...` with no `WHERE`.
 
 Each library needs evidence from its types: the called method must be declared by the library's package. Prisma needs its generated client or a client built from a verified `@prisma/client` import; a variable named `prisma` alone is not enough. A Knex chain must start from a Knex instance, an Objection chain from `query()` as Objection declares it, and a TypeORM chain from TypeORM's `createQueryBuilder()`, so a project factory or a model that overrides `query()` stays quiet. Drizzle has its own rule, [`drizzle-unfiltered-write`](drizzle-unfiltered-write.md).
