@@ -15,6 +15,9 @@ test('row-scope policies accept the new ORM sections and reject malformed entrie
     assert.deepEqual(validateQueryPolicy({ [section]: { Invoice: scope } }), { [section]: { Invoice: scope } });
     assert.throws(() => validateQueryPolicy({ [section]: { Invoice: { field: 'organizationId' } } }), /Invalid/);
   }
+  const qualifiedKnex = { knexScopes: { 'billing.invoice': scope } };
+  assert.deepEqual(validateQueryPolicy(qualifiedKnex), qualifiedKnex);
+  assert.throws(() => validateQueryPolicy({ knexScopes: { 'billing.invoice.invalid': scope } }), /Invalid/);
 });
 
 test('TypeORM repositories, managers and select builders must pin the configured property', () => {
@@ -163,7 +166,9 @@ test('Knex queries must pin the configured column before they run', () => {
           table(table: string | Record<string, string>): QueryBuilder;
           into(table: string | Record<string, string>): QueryBuilder;
           fromRaw(statement: string): QueryBuilder;
-          leftJoin(table: string, first: string, second: string): QueryBuilder;
+          leftJoin(table: string, first: string | (() => void), second?: string): QueryBuilder;
+          joinRaw(statement: string): QueryBuilder;
+          withSchema(schema: string): QueryBuilder;
           update(data: object): QueryBuilder;
           del(): QueryBuilder;
           insert(data: object | object[]): QueryBuilder;
@@ -181,7 +186,7 @@ test('Knex queries must pin the configured column before they run', () => {
   const source = `import { Knex } from 'knex';
 import { requireOrg } from '@app/auth';
 declare const db: Knex;
-async function run(dynamicTable: string) {
+async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('invoice').where({ organization_id: requireOrg() });
   await db('invoice').where('organization_id', requireOrg());
   await db('invoice as i').where('i.organization_id', '=', requireOrg()).select('id');
@@ -211,13 +216,27 @@ async function run(dynamicTable: string) {
   await db({ i: 'invoice', n: 'note' }).where({ id: 1 }); // report
   await db({ i: 'invoice', n: 'note' }).where('i.organization_id', requireOrg());
   await db({ i: 'invoice', n: 'note' }).where('organization_id', requireOrg()); // report
-  await db('invoice').from('note').leftJoin('invoice as i', 'i.note_id', 'note.id'); // contextual
+  await db('invoice').from('note').leftJoin('invoice as i', 'i.note_id', 'note.id'); // report
   await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg());
+  await db({ ...aliases, i: 'invoice' }).where({ id: 1 }); // report
+  await db({ i: 'invoice', n: dynamicTable }).where({ id: 1 }); // report
+  await db({ i: 'invoice', ...aliases }).where({ id: 1 });
+  await db({ i: 'billing.invoice' }).where({ id: 1 }); // report
+  await db({ i: 'billing.invoice' }).where('i.billing_org', requireOrg());
+  await db('invoice').withSchema('billing').where({ id: 1 }); // report
+  await db('invoice').withSchema('billing').where('billing_org', requireOrg());
+  await db('note').leftJoin('invoice as i', () => {}); // contextual
+  await db('note').leftJoin('invoice as i', 'i.organization_id', 'note.organization_id'); // contextual
+  await db('note').joinRaw('left join billing.invoice as i on i.note_id = note.id'); // contextual
+  await db('note').joinRaw('left join billing.invoices_archive as i on i.note_id = note.id');
   const pending = db('invoice').where({ id: 1 });
   return pending;
 }
 `;
   assertScopeFindings('knex-scope-unverified', source, files, {
-    knexScopes: { invoice: { ...scope, field: 'organization_id' } },
+    knexScopes: {
+      invoice: { ...scope, field: 'organization_id' },
+      'billing.invoice': { ...scope, field: 'billing_org' },
+    },
   });
 });
