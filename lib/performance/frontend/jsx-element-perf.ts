@@ -19,6 +19,8 @@ const NEXT_HEAD_EXPORTS = new Map([
 // pickers change once per deliberate action.
 const TYPED_INPUT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', 'number', 'password']);
 const TYPED_CHANGE_EVENTS = new Set(['onChange', 'onInput']);
+// React Native's `TextInput` fires both on every keystroke; `onEndEditing` and `onSubmitEditing` fire once.
+const NATIVE_TEXT_CHANGE_EVENTS = new Set(['onChange', 'onChangeText']);
 
 function attributeNamed(element: JsxOpeningLikeElement, name: string): JsxAttribute | undefined {
   return element.attributes.properties.find(
@@ -141,11 +143,24 @@ function isTypedField(element: JsxOpeningLikeElement): boolean {
   return type === undefined || (type !== null && TYPED_INPUT_TYPES.has(type.trim().toLowerCase()));
 }
 
+function isNativeTextInput(element: JsxOpeningLikeElement, checker: CheckerAdapter): boolean {
+  const tag = element.tagName;
+  if (hasSpread(element) || !(ts.isIdentifier(tag) || ts.isPropertyAccessExpression(tag))) return false;
+  return importedName(tag, checker, ['react-native']) === 'TextInput';
+}
+
+// The per-keystroke change events of the element, or undefined when it is not a text field.
+function textChangeEvents(element: JsxOpeningLikeElement, checker: CheckerAdapter): Set<string> | undefined {
+  if (isTypedField(element)) return TYPED_CHANGE_EVENTS;
+  if (isNativeTextInput(element, checker)) return NATIVE_TEXT_CHANGE_EVENTS;
+}
+
 function checkInputFetch(element: JsxOpeningLikeElement, context: PerformanceRuleContext) {
-  if (!isTypedField(element)) return;
+  const changeEvents = textChangeEvents(element, context.checker);
+  if (!changeEvents) return;
   for (const attribute of element.attributes.properties) {
     if (!ts.isJsxAttribute(attribute) || !ts.isIdentifier(attribute.name)) continue;
-    if (!TYPED_CHANGE_EVENTS.has(attribute.name.text)) continue;
+    if (!changeEvents.has(attribute.name.text)) continue;
     const value = attribute.initializer;
     const expression = value && ts.isJsxExpression(value) ? value.expression : undefined;
     const handler = expression && handlerFunction(expression, context.checker);

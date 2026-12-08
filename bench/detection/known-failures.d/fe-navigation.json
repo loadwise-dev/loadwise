@@ -1,0 +1,31 @@
+{
+  "failures": [],
+  "inventory": {
+    "frontend-navigation-without-link": {
+      "expect": [
+        "detection-seo-preact/site-nav.tsx:13",
+        "detection-seo-preact/site-nav.tsx:14",
+        "detection-seo-preact/site-nav.tsx:24",
+        "detection-seo-solid/site-nav.tsx:11"
+      ],
+      "clean": [
+        "detection-seo-preact/site-nav.tsx:15",
+        "detection-seo-preact/site-nav.tsx:16",
+        "detection-seo-preact/site-nav.tsx:26",
+        "detection-seo-solid/site-nav.tsx:13",
+        "detection-seo-solid/site-nav.tsx:16",
+        "detection-seo-solid/site-nav.tsx:23"
+      ]
+    },
+    "react-unthrottled-input-fetch": {
+      "expect": [
+        "detection-frontend-react-native-input/search-screen.tsx:15",
+        "detection-frontend-react-native-input/search-screen.tsx:18"
+      ],
+      "clean": [
+        "detection-frontend-react-native-input/search-screen.tsx:21",
+        "detection-frontend-react-native-input/search-screen.tsx:26"
+      ]
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "detection-frontend-react-native-input",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-native": "^0.88.2"
+  }
+}

@@ -120,6 +120,30 @@ function Field(props: { onChange: () => void }) { return <input onChange={props.
   assert.deepEqual(found, ['search.tsx:10', 'search.tsx:11', 'search.tsx:9']);
 });
 
+test('react-unthrottled-input-fetch reports React Native TextInput change handlers', (context) => {
+  const found = linesOf(context, 'react-unthrottled-input-fetch', {
+    'search.tsx': `import { TextInput } from 'react-native';
+import * as RN from 'react-native';
+declare const props: object;
+export function Search() {
+  return (
+    <>
+      <TextInput onChangeText={(text) => fetch('/api/q?' + text)} />
+      <RN.TextInput onChange={() => fetch('/api/q')} />
+      <TextInput onSubmitEditing={() => fetch('/api/q')} />
+      <TextInput onChangeText={(text) => setTimeout(() => fetch('/api/q?' + text), 300)} />
+      <TextInput {...props} onChangeText={(text) => fetch('/api/q?' + text)} />
+    </>
+  );
+}`,
+    'local.tsx': `function TextInput(props: { onChangeText: (text: string) => void }) { return null; }
+export function Search() {
+  return <TextInput onChangeText={(text) => fetch('/api/q?' + text)} />;
+}`,
+  });
+  assert.deepEqual(found, ['search.tsx:7', 'search.tsx:8']);
+});
+
 test('react-unthrottled-input-fetch ignores a shadowed fetch', (context) => {
   const found = linesOf(context, 'react-unthrottled-input-fetch', {
     'search.tsx': `export function Search({ fetch }: { fetch: (query: string) => void }) {
