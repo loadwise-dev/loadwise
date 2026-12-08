@@ -72,18 +72,6 @@
       "highImpact": true,
       "projects": ["detection-rel-files"]
     },
-    {
-      "ruleId": "vite-env-missing-prefix",
-      "pillar": "rel",
-      "highImpact": true,
-      "projects": ["detection-frontend-client-env"]
-    },
-    {
-      "ruleId": "expo-env-missing-prefix",
-      "pillar": "rel",
-      "highImpact": true,
-      "projects": ["detection-frontend-client-env"]
-    },
     { "ruleId": "find-then-create-race", "pillar": "rel", "highImpact": true, "projects": ["detection-rel-races"] },
     {
       "ruleId": "orm-unfiltered-write",

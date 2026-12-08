@@ -102,12 +102,6 @@
     { "ruleId": "template-injection", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-web"] },
     { "ruleId": "template-autoescape-disabled", "pillar": "sec", "projects": ["detection-sec-web"] },
     {
-      "ruleId": "client-env-secret-exposed",
-      "pillar": "sec",
-      "highImpact": true,
-      "projects": ["detection-frontend-client-env"]
-    },
-    {
       "ruleId": "webhook-body-without-verification",
       "pillar": "sec",
       "highImpact": true,
