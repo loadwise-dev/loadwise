@@ -101,6 +101,7 @@ test('an h3 handler that sets a header or returns an object stays quiet', () => 
   for (const handler of [
     "(event) => { setResponseHeader(event, 'Content-Type', 'text/plain'); return `<p>${getQuery(event).name}</p>`; }",
     '(event) => ({ html: `<p>${getQuery(event).name}</p>` })',
+    "(event) => { setResponseHeader(event, 'Content-Type', 'text/x-display~test'); return `<p>${getQuery(event).name}</p>`; }",
   ]) {
     const source = [
       "import { defineEventHandler, getQuery, setResponseHeader } from 'h3';",

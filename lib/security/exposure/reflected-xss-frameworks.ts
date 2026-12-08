@@ -57,7 +57,8 @@ function mediaTypeOf(value: Expression | undefined): MediaType | undefined {
   const literal = value && unwrap(value);
   if (!literal || !ts.isStringLiteralLike(literal)) return;
   const media = literal.text.split(';', 1)[0].trim().toLowerCase();
-  if (!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(media)) return;
+  // HTTP media types use the RFC 9110 token grammar for both names.
+  if (!/^[a-z0-9!#$%&'*+.^_`|~-]+\/[a-z0-9!#$%&'*+.^_`|~-]+$/.test(media)) return;
   return media === 'text/html' ? 'html' : 'other';
 }
 

@@ -299,7 +299,7 @@ function createTaint(program: ProgramAdapter): TaintApi {
         hops: state.hops,
         steps: [step(parameter)],
       };
-    const found = state.sinkKind === 'archive-path' ? undefined : parameterSource(parameter, checker);
+    const found = state.sinkKind === 'archive-path' ? undefined : parameterSource(parameter, checker, state.sinkKind);
     if (found === null) return;
     if (found?.container)
       return { container: found.container, label: found.label, hops: state.hops, steps: [step(parameter)] };
@@ -500,6 +500,7 @@ function createTaint(program: ProgramAdapter): TaintApi {
         return partOf(receiver);
     }
     const h3 = h3SourceCall(call, checker);
+    if (h3?.container) return { container: h3.container, label: h3.label, hops: state.hops, steps: [step(call)] };
     if (h3) return { ...source(h3.taint, h3.label, call, state.hops), steps: [step(call)] };
     const validated = schemaCall(call, checker);
     if (validated) return resolveValidated(call, validated, state);
