@@ -213,7 +213,11 @@ async function inspect(sql: string) {
 }`,
     pgFiles,
   );
-  assert.deepEqual(findings, []);
+  // The RETURNING delete has no WHERE, so only the unfiltered-write rule reports it.
+  assert.deepEqual(
+    findings.map(({ line, ruleId }) => [line, ruleId]),
+    [[7, 'orm-unfiltered-write']],
+  );
 });
 
 test('pg keeps quoted SQL, shadowed clients, custom submissions and destructuring writes out of row counts', () => {

@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { lint } from '../helpers.js';
+import { paginationHeader, paginationStubs } from '../fixtures/schema/pagination-stubs.js';
+import type { Finding } from '../../../lib/shared/types.js';
+
+const RULE_ID = 'orm-deep-offset';
+
+function reportedHandlers(body: string): string[] {
+  const source = paginationHeader + body;
+  const lines = source.split('\n');
+  return lint(source, paginationStubs)
+    .filter((finding: Finding) => finding.ruleId === RULE_ID)
+    .map((finding) => /function (\w+)/.exec(lines[(finding.line ?? 0) - 1])?.[1] ?? '?');
+}
+
+test('reports request offsets in Kysely, Objection, MongoDB and MikroORM, and stays quiet when capped', () => {
+  const body = `
+export async function kyselyHit(req: Request, res: typeof response) { res.json(await kysely.selectFrom('users').selectAll().limit(20).offset(Number(req.query.offset)).execute()); }
+export async function kyselyCapped(req: Request, res: typeof response) { res.json(await kysely.selectFrom('users').selectAll().limit(20).offset(Math.min(Number(req.query.offset), 1000)).execute()); }
+export async function objectionOffsetHit(req: Request, res: typeof response) { res.json(await Person.query().limit(20).offset(Number(req.query.offset))); }
+export async function objectionPageHit(req: Request, res: typeof response) { res.json(await Person.query().page(Number(req.query.page), 20)); }
+export async function objectionPageCapped(req: Request, res: typeof response) { res.json(await Person.query().page(Math.min(Number(req.query.page), 50), 20)); }
+export async function mongoSkipHit(req: Request, res: typeof response) { res.json(await users.find({}).skip(Number(req.query.offset)).limit(20).toArray()); }
+export async function mongoOptionHit(req: Request, res: typeof response) { res.json(await users.find({}, { skip: Number(req.query.offset), limit: 20 }).toArray()); }
+export async function mongoOptionSpread(req: Request, res: typeof response) { res.json(await users.find({}, { skip: Number(req.query.offset), ...{ skip: 0, limit: 20 } }).toArray()); }
+export async function mongoOptionCapped(req: Request, res: typeof response) { res.json(await users.find({}, { skip: Math.min(Number(req.query.offset), 1000), limit: 20 }).toArray()); }
+export async function mikroManagerHit(req: Request, res: typeof response) { res.json(await em.find('User', {}, { limit: 20, offset: Number(req.query.offset) })); }
+export async function mikroRepositoryHit(req: Request, res: typeof response) { res.json(await repo.findAll({ limit: 20, offset: Number(req.query.offset) })); }
+export async function mikroWhereOnly(req: Request, res: typeof response) { res.json(await repo.find({ offset: Number(req.query.offset) })); }
+export async function mikroBuilderHit(req: Request, res: typeof response) { res.json(await mikroQb.limit(20, Number(req.query.offset)).getResultList()); }
+`;
+  assert.deepEqual(reportedHandlers(body), [
+    'kyselyHit',
+    'objectionOffsetHit',
+    'objectionPageHit',
+    'mongoSkipHit',
+    'mongoOptionHit',
+    'mikroManagerHit',
+    'mikroRepositoryHit',
+    'mikroBuilderHit',
+  ]);
+});
+
+test('reports request offsets bound to mysql2, better-sqlite3 and postgres.js placeholders', () => {
+  const body = `
+export async function mysqlHit(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM users LIMIT ? OFFSET ?', [20, Number(req.query.offset)])); }
+export async function mysqlPairHit(req: Request, res: typeof response) { res.json(await mysql.execute('SELECT * FROM users LIMIT ?, ?', [Number(req.query.offset), 20])); }
+export async function mysqlQuotedOffset(req: Request, res: typeof response) { res.json(await mysql.execute("SELECT 'offset ?' AS label FROM users LIMIT ?", [Number(req.query.limit)])); }
+export async function mysqlSpread(req: Request, res: typeof response) { res.json(await mysql.execute('SELECT * FROM users LIMIT ? OFFSET ?', [...[], Number(req.query.limit), 0])); }
+export async function mysqlLimitOnly(req: Request, res: typeof response) { res.json(await mysql.execute('SELECT * FROM users LIMIT ?, ?', [0, Number(req.query.limit)])); }
+export function sqliteHit(req: Request, res: typeof response) { res.json(sqlite.prepare('SELECT * FROM users LIMIT ? OFFSET ?').all(20, Number(req.query.offset))); }
+export function sqliteCapped(req: Request, res: typeof response) { res.json(sqlite.prepare('SELECT * FROM users LIMIT ? OFFSET ?').all(20, Math.min(Number(req.query.offset), 1000))); }
+export async function postgresHit(req: Request, res: typeof response) { res.json(await sql\`select * from users limit 20 offset \${Number(req.query.offset)}\`); }
+export async function postgresCapped(req: Request, res: typeof response) { res.json(await sql\`select * from users limit 20 offset \${Math.min(Number(req.query.offset), 1000)}\`); }
+`;
+  assert.deepEqual(reportedHandlers(body), ['mysqlHit', 'mysqlPairHit', 'sqliteHit', 'postgresHit']);
+});

@@ -92,6 +92,10 @@ const examples: Record<string, ExampleEntry> = {
     'values.sort((left, right) => left - right);',
     'This sorts numbers in ascending order. Keep toSorted if the original leaves the array unchanged, and define how to order NaN when it can occur.',
   ],
+  'orm-unfiltered-write': [
+    'await prisma.order.updateMany({ where: { customerId }, data: { archived: true } });',
+    'Use the intended filter for this operation. Confirm explicitly if a whole-table mutation is intentional.',
+  ],
   'orm-unused-count': [
     'const orders = await Order.findAll({ where, order, offset, limit });',
     'When only the rows are used, keep the original filters, ordering and pagination and choose the equivalent method that returns rows alone.',

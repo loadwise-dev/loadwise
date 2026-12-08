@@ -21,7 +21,9 @@ import { check as checkFindThenCreate } from './orm/find-then-create.js';
 import { check as checkUnboundedListQueries } from './orm/unbounded-list-queries.js';
 import { checkAssignment as checkCacheAssignment, check as checkMemoryGrowth } from './collections/memory-growth.js';
 import { check as checkListOverfetch } from './collections/list-overfetch.js';
+import { check as checkPrismaWideProjection } from './orm/prisma-wide-projection.js';
 import { check as checkOffsetPagination } from './orm/offset-pagination.js';
+import { check as checkPostgresJsPaging } from './orm/postgres-js-paging.js';
 import { check as checkListCounts } from './collections/list-counts.js';
 import { check as checkNotificationLoops } from './query-loops/notification-loops.js';
 import { check as checkSessionStore } from './datastores/session-store.js';
@@ -33,6 +35,10 @@ import { check as checkAsyncErrors } from './async/async-errors.js';
 import { check as checkMongoosePatterns } from './orm/mongoose-patterns.js';
 import { check as checkRequestHeavyWork } from './request/request-heavy-work.js';
 import { check as checkBackendMastery } from './request/backend-mastery.js';
+import {
+  check as checkUnfilteredWrites,
+  checkTemplate as checkUnfilteredWriteTemplate,
+} from './orm/unfiltered-writes.js';
 import { checkParallelReads as runParallelReads } from './query-loops/parallel-reads.js';
 import { checkPrismaCall, checkPrismaRawTemplate } from './orm/prisma.js';
 import { checkPostgresCall } from './datastores/postgres.js';
@@ -43,7 +49,7 @@ import { checkPrismaIntegrity } from './orm/prisma-integrity.js';
 import { checkDependentWrites } from './query-loops/dependent-writes.js';
 import { checkDrizzleCall } from './orm/drizzle.js';
 import { checkWritePreflight } from './orm/drizzle-write-preflight.js';
-import { checkOrmQuery } from './orm/orm-queries.js';
+import { checkOrmQuery, checkOrmTaggedQuery } from './orm/orm-queries.js';
 import { createTransactionLoopCheck } from './orm/typeorm-transaction-loops.js';
 import { checkPromiseAwait } from './async/awaits.js';
 import { checkSortExtreme } from './collections/sort-extreme.js';
@@ -109,6 +115,7 @@ const callRules: CallRule[] = [
   checkUnboundedListQueries,
   checkMemoryGrowth,
   checkListOverfetch,
+  checkPrismaWideProjection,
   checkOffsetPagination,
   checkListCounts,
   checkNotificationLoops,
@@ -123,6 +130,7 @@ const callRules: CallRule[] = [
   checkMongoosePatterns,
   checkRequestHeavyWork,
   checkBackendMastery,
+  checkUnfilteredWrites,
 ];
 
 const drizzlePrograms = new WeakMap<ProgramAdapter, boolean>();
@@ -245,6 +253,9 @@ function scanFile(
       checkStreamErrors(node, context);
     } else if (ts.isTaggedTemplateExpression(node)) {
       checkPrismaRawTemplate(node, context);
+      checkOrmTaggedQuery(node, context);
+      checkPostgresJsPaging(node, context);
+      checkUnfilteredWriteTemplate(node, context);
     } else if (ts.isReturnStatement(node)) {
       checkPromiseReturnEscapesCatch(node, context);
       checkReturnInFinally(node, context);

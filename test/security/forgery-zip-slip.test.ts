@@ -123,3 +123,48 @@ test('JSZip filename callbacks and tar entry headers feed the same archive trace
   ]);
   assert.equal(tar.length, 1);
 });
+
+test('node-tar extraction with preservePaths is reported, a fixed archive path only in context', () => {
+  const reported = findings([
+    "import * as tar from 'tar';",
+    "import tarDefault from 'tar';",
+    "import { x } from 'tar';",
+    'declare const upload: string, destination: string, input: NodeJS.ReadableStream;',
+    'tar.x({ file: upload, cwd: destination, preservePaths: true });',
+    "tarDefault.extract({ f: upload, C: destination, P: true }, ['data']);",
+    'input.pipe(x({ cwd: destination, preservePaths: true }));',
+    'new tar.Unpack({ cwd: destination, preservePaths: true });',
+    "tar.x({ file: upload, ['preservePaths']: true });",
+  ]);
+  assert.deepEqual(
+    reported.map((finding) => [finding.line, Boolean(finding.contextualReason)]),
+    [
+      [5, false],
+      [6, false],
+      [7, false],
+      [8, false],
+      [9, false],
+    ],
+  );
+  assert.match(reported[0].message, /preservePaths: true/);
+  const literalArchive = findings([
+    "import * as tar from 'tar';",
+    "tar.x({ file: 'vendor/assets.tgz', cwd: 'public', preservePaths: true });",
+  ]);
+  assert.equal(literalArchive.length, 1);
+  assert.match(literalArchive[0].contextualReason ?? '', /fixed path/);
+  const silent = findings([
+    "import * as tar from 'tar';",
+    'declare const upload: string, destination: string, options: object;',
+    'declare const other: { x(options: object): void };',
+    'tar.x({ file: upload, cwd: destination });',
+    'tar.x({ file: upload, cwd: destination, preservePaths: false });',
+    'tar.x({ ...options, file: upload });',
+    'tar.c({ file: upload, preservePaths: true }, ["dist"]);',
+    'other.x({ file: upload, preservePaths: true });',
+    'new tar.Unpack({ cwd: destination, P: true });',
+    'tar.x({ file: upload, preservePaths: true, preservePaths: false });',
+    'tar.x({ file: upload, preservePaths: true, ...options });',
+  ]);
+  assert.equal(silent.length, 0);
+});

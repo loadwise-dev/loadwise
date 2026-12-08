@@ -20,6 +20,7 @@ import { checkLossyTextRewrite } from './lossy-text-rewrite.js';
 import { checkCrlfLineSplit } from './crlf-line-split.js';
 import { checkPromiseUsage } from './promise-usage.js';
 import { checkDefaultNumericSorts } from './default-numeric-sort.js';
+import { checkClientEnvUnavailable } from './client-env-unavailable.js';
 import { ts } from '../performance/engine/compiler.js';
 import { reviewFixesRequested } from '../shared/fix/review-fix-mode.js';
 import { isVendoredMinified } from '../shared/analysis/execution-context.js';
@@ -93,6 +94,7 @@ function analyzeFile(program: ProgramAdapter, sourceFile: SourceFile, policy?: P
     ...checkCrlfLineSplit(sourceFile, file, checker),
     ...checkPromiseUsage(sourceFile, file, checker, strictNullChecks),
     ...checkDefaultNumericSorts(sourceFile, file, checker),
+    ...checkClientEnvUnavailable(sourceFile, file, checker),
   ];
   const hasReviewComments = reviewMarkers.some((marker) => sourceFile.text.includes(marker));
   return findings.map((finding) => {

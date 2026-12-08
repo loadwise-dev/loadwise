@@ -145,7 +145,7 @@ test('body and query values used as filter values, whole filters and $match stag
   assert.ok(first);
   assert.equal(
     first.message,
-    '`req.body.email` is used as a MongoDB filter value and can be an object such as `{ "$ne": null }`, changing what the query matches. Pass `String(value)` or wrap it as `{ $eq: value }`, or validate the body with a schema.',
+    '`req.body.email` is used as a query filter value and can be an object such as `{ "$ne": null }`, changing what the query matches. Pass `String(value)` or wrap it as `{ $eq: value }`, or validate the body with a schema.',
   );
 });
 
