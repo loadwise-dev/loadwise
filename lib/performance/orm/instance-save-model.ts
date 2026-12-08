@@ -459,14 +459,20 @@ function hasDocumentValidation(fields: ObjectLiteralExpression, checker: Checker
   return Boolean(findRequired(fields));
 }
 
-const schemaVirtuals = new WeakMap<ProgramAdapter, WeakMap<Node, ReadonlySet<string> | false>>();
+const modelVirtuals = new WeakMap<ProgramAdapter, WeakMap<Node, ReadonlySet<string> | false>>();
 
 function mongooseFields(schema: Node, checker: CheckerAdapter) {
   let fields = schema;
   let timestampsEnabled = false;
   if (ts.isNewExpression(schema)) {
     const binding = resolveImportedBinding(schema.expression, checker);
-    if (binding?.module !== 'mongoose' || binding.exported !== 'Schema') return;
+    const constructor = schema.expression;
+    const importedSchema = binding?.module === 'mongoose' && binding.exported === 'Schema';
+    const memberSchema =
+      (ts.isPropertyAccessExpression(constructor) || ts.isElementAccessExpression(constructor)) &&
+      staticMemberName(constructor) === 'Schema' &&
+      declaredInPackage(constructor, checker, ['mongoose']);
+    if (!importedSchema && !memberSchema) return;
     const options = unwrapExpression(schema.arguments?.[1]);
     if (
       changesOption(options, 'optimisticConcurrency', ts.SyntaxKind.FalseKeyword) ||
@@ -531,12 +537,12 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
   const definition = mongooseFields(schema, checker);
   if (!definition) return;
   const { fields, timestampsEnabled } = definition;
-  const cached = schemaVirtuals.get(program) ?? new WeakMap<Node, ReadonlySet<string> | false>();
-  schemaVirtuals.set(program, cached);
-  const previous = cached.get(schema);
+  const cached = modelVirtuals.get(program) ?? new WeakMap<Node, ReadonlySet<string> | false>();
+  modelVirtuals.set(program, cached);
+  const previous = cached.get(declaration);
   if (previous !== undefined) return previous ? { fields, virtuals: previous, timestampsEnabled } : undefined;
   if (hasDocumentValidation(fields, checker)) {
-    cached.set(schema, false);
+    cached.set(declaration, false);
     return;
   }
   const virtuals = new Set<string>();
@@ -570,11 +576,11 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
     )
       continue;
     if (opaqueSchemaUse(file)) {
-      cached.set(schema, false);
+      cached.set(declaration, false);
       return;
     }
   }
-  cached.set(schema, virtuals);
+  cached.set(declaration, virtuals);
   return { fields, virtuals, timestampsEnabled };
 }
 
