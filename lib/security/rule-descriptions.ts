@@ -159,7 +159,8 @@ const descriptionByRule = {
   'ssrf-redirect-bypass':
     'An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.',
   'ssrf-request-url': 'Request data controls the destination of a server-side network request.',
-  'storage-object-public-acl': 'A storage upload makes the object publicly readable.',
+  'storage-object-public-acl':
+    'A storage call makes a bucket or its objects publicly readable, or turns off a public-access guardrail.',
   'template-autoescape-disabled': 'A template engine is configured to render values without HTML escaping.',
   'template-injection': 'Request data is interpreted as template source rather than a template value.',
   'template-raw-html-binding': 'A Vue or Svelte template inserts a dynamic value as raw HTML.',
@@ -183,7 +184,7 @@ const descriptionByRule = {
   'web-server-legacy-tls': 'An Nginx or Apache config enables SSLv3, TLSv1 or TLSv1.1.',
   'web-server-version-exposed': 'An Nginx or Apache config explicitly adds the server version to response headers.',
   'webhook-body-without-verification':
-    'A Stripe webhook writes request-body data before visible signature verification.',
+    'A signed webhook (Stripe, PayPal, GitHub and others) writes request-body data before visible verification.',
   'xml-external-entities': 'An XML parser allows processing of external entities.',
   'xpath-injection': 'Request data is concatenated into an XPath expression.',
   'zip-slip-extraction': 'An archive entry controls an extraction path without a recognized containment check.',

@@ -29,6 +29,11 @@ const ruleOptionSchemas: Record<string, RuleOptionsSchema> = {
   'upload-without-size-limit': { maxBytes: { type: 'integer', min: 1 } },
   'pool-without-connection-timeout': { connectionTimeoutMillis: { type: 'integer', min: 1, max: 2 ** 31 - 1 } },
   'llm-call-without-max-tokens': { maxOutputTokens: { type: 'integer', min: 1, max: Number.MAX_SAFE_INTEGER } },
+  'weak-password-hash': {
+    minArgon2MemoryCost: { type: 'integer', min: 8, max: 2 ** 32 - 1 },
+    minPbkdf2Iterations: { type: 'integer', min: 1, max: 2 ** 32 - 1 },
+    minScryptCost: { type: 'integer', min: 2, max: 2 ** 32 - 1 },
+  },
 };
 
 function stringList(value: unknown, label: string, problems: string[]): value is string[] {
