@@ -1,0 +1,11 @@
+{
+  "name": "detection-backend-db-loops",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "mongodb": "^6.10.0",
+    "mysql2": "^3.11.0",
+    "postgres": "^3.4.0",
+    "sequelize": "^6.37.0"
+  }
+}

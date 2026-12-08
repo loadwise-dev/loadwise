@@ -153,3 +153,81 @@ test('secret-in-log still inspects raw logger arguments that define toJSON or un
     [3, 4],
   );
 });
+
+const loggerPackages = {
+  'node_modules/pino/package.json': '{"name":"pino","types":"index.d.ts"}',
+  'node_modules/pino/index.d.ts': [
+    'interface LogFn { (object: object, message?: string, ...args: unknown[]): void; (message: string, ...args: unknown[]): void; }',
+    'export interface BaseLogger { info: LogFn; warn: LogFn; error: LogFn; fatal: LogFn; }',
+    'export type Logger = BaseLogger & { child(bindings: object, options?: object): Logger };',
+    'declare function pino(options?: object): Logger;',
+    'export default pino;',
+  ].join('\n'),
+  'node_modules/winston/package.json': '{"name":"winston","types":"index.d.ts"}',
+  'node_modules/winston/index.d.ts': [
+    'export interface Logger { info(message: unknown, ...meta: unknown[]): Logger; error(message: unknown, ...meta: unknown[]): Logger; }',
+    'export declare function info(message: unknown, ...meta: unknown[]): Logger;',
+  ].join('\n'),
+  'node_modules/@types/bunyan/package.json': '{"name":"@types/bunyan","types":"index.d.ts"}',
+  'node_modules/@types/bunyan/index.d.ts':
+    'declare class Logger { warn(...params: unknown[]): void; child(options: object): Logger; }\nexport = Logger;',
+  'node_modules/@nestjs/common/package.json': '{"name":"@nestjs/common","types":"index.d.ts"}',
+  'node_modules/@nestjs/common/index.d.ts': [
+    'export declare class Logger { log(message: unknown, ...rest: unknown[]): void; }',
+    'export declare class Notifier { log(message: unknown): void; }',
+  ].join('\n'),
+};
+
+const libraryLoggerSource = (statement: string) =>
+  [
+    "import pino from 'pino';",
+    "import * as winston from 'winston';",
+    "import Bunyan = require('bunyan');",
+    "import { Logger, Notifier } from '@nestjs/common';",
+    'declare const mask: (value: string) => string;',
+    'const appLog = pino();',
+    "const redacted = pino({ redact: ['token'] });",
+    'let reassigned = pino();',
+    "reassigned = pino({ redact: ['token'] });",
+    'const aliased = redacted;',
+    "const billing = redacted.child({ service: 'billing' });",
+    "const plainChild = appLog.child({ service: 'billing' });",
+    'export class Service {',
+    "  private readonly scrubbed = pino({ redact: ['token'] });",
+    '  constructor(private readonly audit: winston.Logger, private readonly trail: Bunyan, private readonly events: Logger, private readonly notifier: Notifier) {}',
+    `  run(apiKey: string, password: string, token: string, passwordLength: number) { ${statement} }`,
+    '}',
+  ].join('\n');
+
+test('secret-in-log recognises pino, winston, bunyan and Nest loggers by their declarations', () => {
+  const reported = [
+    'appLog.info({ apiKey });',
+    'appLog.child({ token });',
+    'plainChild.child({ token });',
+    "appLog.child({ service: 'billing' }).child({ token });",
+    'this.audit.error({ token });',
+    'winston.info(password);',
+    'this.trail.warn({ password });',
+    'this.trail.child({ token });',
+    'this.events.log(token);',
+  ];
+  for (const statement of reported)
+    assert.equal(defaultFindingsOf(ruleId, libraryLoggerSource(statement), loggerPackages).length, 1, statement);
+  const clean = [
+    'appLog.info({ apiKey: mask(apiKey) });',
+    "appLog.child({ token }, { redact: ['token'] });",
+    'winston.info(mask(password));',
+    'this.trail.warn({ passwordLength });',
+    'this.notifier.log(token);',
+    'redacted.child({ token });',
+    'reassigned.child({ token });',
+    'aliased.child({ token });',
+    'billing.child({ token });',
+    "redacted.child({ service: 'billing' }).child({ token });",
+    "pino({ redact: ['token'] }).child({ token });",
+    "pino({ ['re' + 'dact']: ['token'] }).child({ token });",
+    'this.scrubbed.child({ token });',
+  ];
+  for (const statement of clean)
+    assert.equal(findingsOf(ruleId, libraryLoggerSource(statement), loggerPackages).length, 0, statement);
+});
