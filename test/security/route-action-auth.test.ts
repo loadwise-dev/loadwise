@@ -7,16 +7,26 @@ import type { ProgramAdapter } from '../../lib/shared/types.js';
 type FileMap = Record<string, string>;
 
 // Scans `target` in a program made of `files`, keeping only `ruleId` findings.
-function scanFile(target: string, files: FileMap, ruleId: string) {
+function scanFile(target: string, files: FileMap, ruleId: string, adapt = (program: ProgramAdapter) => program) {
   return withProgram('', files, (program: ProgramAdapter) => {
     const sourceFile = program.getSourceFiles?.().find((file) => file.fileName.endsWith(target));
     assert.ok(sourceFile, `${target} is in the program`);
-    return collectPhase5SecurityFindings(program, sourceFile).filter((finding) => finding.ruleId === ruleId);
+    return collectPhase5SecurityFindings(adapt(program), sourceFile).filter((finding) => finding.ruleId === ruleId);
   });
 }
 
-function scanRoute(target: string, source: string, extra: FileMap = {}) {
-  return scanFile(target, { [target]: source, ...extra }, 'server-action-missing-auth');
+function scanRoute(
+  target: string,
+  source: string,
+  extra: FileMap = {},
+  adapt?: (program: ProgramAdapter) => ProgramAdapter,
+) {
+  return scanFile(target, { [target]: source, ...extra }, 'server-action-missing-auth', adapt);
+}
+
+// The TypeScript 7 program lists project sources only through getToolingSourceFiles.
+function toolingOnly(program: ProgramAdapter): ProgramAdapter {
+  return { ...program, getSourceFiles: undefined, getToolingSourceFiles: () => program.getSourceFiles?.() ?? [] };
 }
 
 const remixDelete = [
@@ -167,6 +177,13 @@ test('server-action-missing-auth: a SvelteKit hooks.server gate makes the findin
   const findings = scanRoute(svelteKitPage, svelteKitActions.replace(', ARGS', '').replace('CHECK', ''), hooks);
   assert.equal(findings.length, 1);
   assert.match(findings[0].contextualReason ?? '', /hooks\.server/);
+  const native = scanRoute(
+    svelteKitPage,
+    svelteKitActions.replace(', ARGS', '').replace('CHECK', ''),
+    hooks,
+    toolingOnly,
+  );
+  assert.match(native[0]?.contextualReason ?? '', /hooks\.server/);
 });
 
 function scanMercurius(source: string) {

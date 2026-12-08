@@ -290,8 +290,9 @@ function checkRemixAction(sourceFile: SourceFile, { exports }: RouteValues, cont
   if (isRemixRoute) report(action, context);
 }
 
+// The TypeScript 7 program lists its project sources only through getToolingSourceFiles.
 function sourceFilesOf(program: ProgramAdapter): readonly SourceFile[] {
-  return program.getSourceFiles?.() ?? [];
+  return program.getToolingSourceFiles?.() ?? program.getSourceFiles?.() ?? [];
 }
 
 // Any `hooks.server` file that reads a session or redirects may gate every route.
