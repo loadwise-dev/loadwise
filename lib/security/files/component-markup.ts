@@ -3,6 +3,7 @@ import { readComponentBindings } from '../../accessibility/template-file.js';
 import type { RawHtmlBinding } from '../../accessibility/template-elements.js';
 import { unknownVueBinding } from '../../accessibility/template-binding-scope.js';
 import type { FileFinding } from '../types/file-finding.js';
+import { checkServerTemplateMarkup, isServerTemplateFile } from './server-template-markup.js';
 
 const ruleId = 'template-raw-html-binding';
 
@@ -46,6 +47,7 @@ function isVisibleSanitizer(name: string, sanitizers: ReadonlySet<string>, scope
 }
 
 function checkComponentMarkup(file: string, text: string): { findings: FileFinding[]; skipReason?: string } {
+  if (isServerTemplateFile(file)) return { findings: checkServerTemplateMarkup(ruleId, file, text) };
   // A component without a raw HTML token has nothing to review, so an unsupported template
   // preprocessor in it is not a coverage gap.
   const rawHtmlToken = file.toLowerCase().endsWith('.svelte') ? '{@html' : 'v-html';

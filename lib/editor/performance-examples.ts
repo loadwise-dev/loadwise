@@ -108,6 +108,10 @@ const examples: Record<string, ExampleEntry> = {
     "const top = await orders.find({ where, order: { total: 'DESC', id: 'ASC' }, take: limit });",
     'TypeORM example. Keep NULL ordering, and add a tie-break column because the database order of ties is unspecified.',
   ],
+  'orm-unfiltered-write': [
+    'await prisma.order.updateMany({ where: { customerId }, data: { archived: true } });',
+    'Use the intended filter for this operation. Confirm explicitly if a whole-table mutation is intentional.',
+  ],
   'pg-count-materialization': [
     "const { rows } = await client.query(\n  'SELECT count(*) AS total FROM orders WHERE status = $1', [status]\n);\nconst total = BigInt(rows[0].total);",
     'PostgreSQL COUNT returns bigint. If your API returns a JavaScript number, convert only within its safe integer range.',
