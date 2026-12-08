@@ -8,7 +8,7 @@ import { createPairMatcher } from '../orm/page-counts.js';
 import { declaredInPackage, initializerOf, propertyName } from '../schema/ts-helpers.js';
 import { enclosingRequestHandler, reachesResponse } from '../request/request-handlers.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
-import { libraryCountSite } from './list-count-libraries.js';
+import { libraryCountSite, literalBuilderTable } from './list-count-libraries.js';
 import type { CountSite, ResultSlot } from './list-count-libraries.js';
 import type {
   ArrayBindingElement,
@@ -187,7 +187,12 @@ function pagesRows(handler: FunctionWithBody, count: CallExpression, site: Count
     if (node === count || ts.isFunctionLike(node)) return;
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
       const access = node.expression;
-      if (PAGE_QUERY_METHODS.has(access.name.text) && pageOwnedBy(access, packages, context)) return true;
+      if (
+        PAGE_QUERY_METHODS.has(access.name.text) &&
+        pageOwnedBy(access, packages, context) &&
+        (site.pageTable === undefined || site.pageTable === literalBuilderTable(node))
+      )
+        return true;
     }
     return ts.forEachChild(node, visit);
   };

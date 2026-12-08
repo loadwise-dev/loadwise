@@ -389,6 +389,27 @@ function uncachedEntry(
   return site?.entry;
 }
 
+function containerCallbackTarget(
+  container: Expression,
+  name: string,
+  checker: PerformanceRuleContext['checker'],
+): (callee: Expression) => boolean {
+  let value: Node = container;
+  while (ts.isParenthesizedExpression(value.parent)) value = value.parent;
+  const binding = value.parent;
+  const owner =
+    ts.isVariableDeclaration(binding) &&
+    binding.initializer === value &&
+    ts.isIdentifier(binding.name) &&
+    checker.getSymbolAtLocation(binding.name);
+  return (callee) => {
+    if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
+    if (staticMemberName(callee) !== name) return false;
+    const receiver = ts.skipOuterExpressions(callee.expression);
+    return receiver === container || Boolean(owner && checker.getSymbolAtLocation(receiver) === owner);
+  };
+}
+
 function localCallbackTarget(
   node: Node,
   checker: PerformanceRuleContext['checker'],
@@ -409,25 +430,17 @@ function localCallbackTarget(
     const symbol = checker.getSymbolAtLocation(declaration.name);
     return symbol && ((callee) => ts.isIdentifier(callee) && checker.getSymbolAtLocation(callee) === symbol);
   }
+  if (ts.isArrayLiteralExpression(declaration)) {
+    const index = declaration.elements.findIndex((element) => element === initializer);
+    if (index < 0 || declaration.elements.slice(0, index).some(ts.isSpreadElement)) return () => false;
+    return containerCallbackTarget(declaration, String(index), checker);
+  }
   if (!ts.isPropertyAssignment(declaration) || declaration.initializer !== initializer) return;
   const object = declaration.parent;
   const name = staticPropertyName(declaration.name);
   if (!name || !ts.isObjectLiteralExpression(object)) return;
   if (effectiveProperty(object, name, { guardSpreadGetters: true }) !== declaration) return () => false;
-  let objectValue: Node = object;
-  while (ts.isParenthesizedExpression(objectValue.parent)) objectValue = objectValue.parent;
-  const binding = objectValue.parent;
-  const owner =
-    ts.isVariableDeclaration(binding) &&
-    binding.initializer === objectValue &&
-    ts.isIdentifier(binding.name) &&
-    checker.getSymbolAtLocation(binding.name);
-  return (callee) => {
-    if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
-    if (staticMemberName(callee) !== name) return false;
-    const receiver = ts.skipOuterExpressions(callee.expression);
-    return receiver === object || Boolean(owner && checker.getSymbolAtLocation(receiver) === owner);
-  };
+  return containerCallbackTarget(object, name, checker);
 }
 
 function insideUnusedLocalFunction(

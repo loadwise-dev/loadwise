@@ -165,3 +165,20 @@ export class PromiseCallbackGuard implements CanActivate {
     [15],
   );
 });
+
+test('an array-held guard callback counts only when its known index is called', () => {
+  const source = `
+export class ArrayCallbackGuard implements CanActivate {
+  async canActivate() {
+    const saved = [
+      () => knex('sessions').where({ id: userId }),
+      () => { return Person.query().findById(userId); },
+    ];
+    return Boolean(await saved[1]());
+  }
+}`;
+  assert.deepEqual(
+    findings(source, 'ArrayCallbackGuard').map(({ line }) => line),
+    [17],
+  );
+});

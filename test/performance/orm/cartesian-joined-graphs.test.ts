@@ -19,6 +19,8 @@ const files = {
       findOne<T extends object>(entity: new () => T, where: object, options?: object): Promise<T | null>;
       findAll<T extends object>(entity: new () => T, options?: object): Promise<T[]>;
     }`,
+  'node_modules/@mikro-orm/mongodb/index.d.ts': `import { EntityManager } from '@mikro-orm/core';
+    export declare class MongoEntityManager extends EntityManager { mongoDriver: true }`,
   'node_modules/objection/index.d.ts': `export declare class QueryBuilder<M> {
       withGraphJoined(expression: unknown): this;
       withGraphFetched(expression: unknown): this;
@@ -237,4 +239,22 @@ export const aliases = () => em.find(User, {}, { populate: ['posts', tags], stra
 export const dynamic = () => em.find(User, {}, { populate: ['posts', unknown], strategy: 'joined' });
 export const unsafe = () => em.find(User, {}, { populate: ['posts', 'tags', '__proto__'], strategy: 'joined' });`);
   assert.equal(found.length, 1);
+});
+
+test('MongoDB entity managers and computed strategy overrides do not imply SQL joins', () => {
+  const found = findings(`
+import { MongoEntityManager } from '@mikro-orm/mongodb';
+declare const mongoManager: MongoEntityManager;
+declare const optionName: string;
+export const mongo = () => mongoManager.find(User, {}, { populate: ['posts', 'tags'], strategy: 'joined' });
+export const option = () => em.find(User, {}, { populate: ['posts', 'tags'], strategy: 'joined', [optionName]: 'select-in' });`);
+  assert.deepEqual(found, []);
+});
+
+test('a literal computed MikroORM strategy and Objection string constant are still analyzed', () => {
+  const found = findings(`
+export const known = () => em.find(User, {}, { populate: ['posts', 'tags'], ['strategy']: 'joined' });
+const graph = '[pets, movies]';
+export const stored = () => Person.query().withGraphJoined(graph);`);
+  assert.equal(found.length, 2);
 });

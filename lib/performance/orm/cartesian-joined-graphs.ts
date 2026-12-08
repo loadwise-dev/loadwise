@@ -13,7 +13,7 @@ import {
   propertyName,
   resolvedSymbol,
 } from '../schema/ts-helpers.js';
-import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import { effectiveProperty, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import {
   classSymbolOf,
   isMethodCall,
@@ -38,6 +38,7 @@ import type { MethodCall } from '../types/method-call.js';
 const RULE_ID = 'orm-cartesian-include';
 const MIN_SIBLING_COLLECTIONS = 2;
 const OBJECTION = ['objection'];
+const MIKRO_ORM_MONGODB = ['@mikro-orm/mongodb'];
 const MAX_OBJECTION_RELATION_TEXT_LENGTH = 4096;
 // Where the options object sits for `em.<method>(Entity, ...)`; a repository call takes one
 // argument fewer because the entity is the repository's.
@@ -186,10 +187,11 @@ function mikroOrmRelation(classSymbol: SymbolAdapter | undefined, name: string, 
 
 // A spread or a repeated key could override the strategy, so only one plain `strategy` counts.
 function usesJoinedStrategy(options: ObjectLiteralExpression, checker: CheckerAdapter): boolean {
-  const strategies = options.properties.filter((property) => propertyName(property) === 'strategy');
+  const strategies = options.properties.filter((property) => staticPropertyName(property.name) === 'strategy');
   if (options.properties.some(ts.isSpreadAssignment) || strategies.length !== 1) return false;
-  const strategy = objectProperty(options, 'strategy');
-  if (!strategy) return false;
+  const property = effectiveProperty(options, 'strategy', { guardSpreadGetters: true });
+  if (!property || property === 'unknown' || !ts.isPropertyAssignment(property)) return false;
+  const strategy = ts.skipOuterExpressions(property.initializer);
   if (stringLiteralValue(strategy) === JOINED_STRATEGY) return true;
   return (
     ts.isPropertyAccessExpression(strategy) &&
@@ -201,6 +203,7 @@ function usesJoinedStrategy(options: ObjectLiteralExpression, checker: CheckerAd
 function checkMikroOrmPopulate(call: MethodCall, context: PerformanceRuleContext): void {
   const index = MIKRO_ORM_OPTIONS_INDEX.get(call.expression.name.text);
   if (index === undefined || !declaredInPackage(call.expression, context.checker, MIKRO_ORM)) return;
+  if (context.isPackageType(call.expression.expression, MIKRO_ORM_MONGODB)) return;
   const firstArgument = call.arguments[0];
   const entityArgument = firstArgument && classSymbolOf(firstArgument, context.checker);
   const entityClass = entityArgument ?? repositoryEntity(call.expression.expression, context.checker);
@@ -343,7 +346,8 @@ function queryRootModel(receiver: Expression, checker: CheckerAdapter): SymbolAd
 function checkObjectionGraph(call: MethodCall, context: PerformanceRuleContext): void {
   const expression = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
   if (!expression || !declaredInPackage(call.expression, context.checker, OBJECTION)) return;
-  const text = stringLiteralValue(expression);
+  const initializer = ts.isIdentifier(expression) ? initializerOf(expression, context.checker) : undefined;
+  const text = stringLiteralValue(initializer ?? expression);
   const tree = text === undefined ? objectRelationTree(expression) : parseRelationExpression(text);
   const model = tree && queryRootModel(call.expression.expression, context.checker);
   if (!tree || !model) return;

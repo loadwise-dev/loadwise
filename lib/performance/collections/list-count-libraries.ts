@@ -23,6 +23,7 @@ interface CountSite {
   listsRows?: boolean;
   // Which package must own a separate list call when the count does not include rows.
   pagePackages?: readonly string[] | 'prisma' | 'mikro-orm';
+  pageTable?: string;
 }
 
 const MONGODB = ['mongodb'];
@@ -82,6 +83,17 @@ function chainMethods(end: CallExpression): string[] {
   return names;
 }
 
+function literalBuilderTable(call: CallExpression): string | undefined {
+  for (let current: Expression = call; ts.isCallExpression(current);) {
+    const callee = ts.skipOuterExpressions(current.expression);
+    if (ts.isIdentifier(callee)) return stringValue(current.arguments[0]);
+    if (!ts.isPropertyAccessExpression(callee)) return;
+    if (callee.name.text === 'selectFrom' || callee.name.text === 'table' || callee.name.text === 'from')
+      return stringValue(current.arguments[0]);
+    current = ts.skipOuterExpressions(callee.expression);
+  }
+}
+
 function isGrouped(end: CallExpression): boolean {
   return chainMethods(end).some((name) => GROUPING_METHODS.has(name));
 }
@@ -118,7 +130,12 @@ function knexCount(call: CallExpression, method: string, context: RuleContext): 
   if (methods.includes('first') && (!firstRow || end.arguments.length)) return;
   const slots: ResultSlot[] = firstRow ? [] : [FIRST_ROW];
   if (alias) slots.push(alias);
-  return { resultCall: end, slots, pagePackages };
+  return {
+    resultCall: end,
+    slots,
+    pagePackages,
+    pageTable: pagePackages === KNEX ? literalBuilderTable(end) : undefined,
+  };
 }
 
 // `select((eb) => eb.fn.countAll().as('total'))`: the count is the only selected expression.
@@ -166,7 +183,7 @@ function kyselyCount(call: CallExpression, method: string, context: RuleContext)
       : undefined;
   const slots: ResultSlot[] = callee.name.text === 'execute' ? [FIRST_ROW] : [];
   if (alias) slots.push(alias);
-  return { resultCall: end, slots, pagePackages: KYSELY };
+  return { resultCall: end, slots, pagePackages: KYSELY, pageTable: literalBuilderTable(end) };
 }
 
 function sqlText(call: CallExpression): string | undefined {
@@ -265,5 +282,5 @@ function libraryCountSite(
   );
 }
 
-export { libraryCountSite };
+export { libraryCountSite, literalBuilderTable };
 export type { CountSite, ResultSlot };

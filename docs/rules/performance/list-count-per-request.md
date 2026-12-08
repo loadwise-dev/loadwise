@@ -22,6 +22,8 @@ Counts recognized, each only when its type comes from the library:
 - Kysely `fn.count`/`fn.countAll` selected alone (`select((eb) => eb.fn.countAll().as('total'))`) by a query that ends in `execute`, `executeTakeFirst` or `executeTakeFirstOrThrow`; a count in a subquery is skipped;
 - mysql2 `query`/`execute` whose SQL selects only `COUNT(...)` and has no `GROUP BY`. A separate `SELECT` with `LIMIT` on the same table counts as paging when awaited or returned directly or in a built-in `Promise.all` or `Promise.allSettled`.
 
+When a Knex or Kysely count names a literal table, its separate list query must name the same table. The rule also covers an unbounded returned list paired with a separate total.
+
 For Knex and Kysely the total can be followed when the first row is destructured, as in `const [{ total }] = await knex('users').count('* as total')`. mysql2 resolves to `[rows, fields]`, so use `const [[{ total }]] = await pool.query(...)` to reach the first row’s total.
 
 Not checked: postgres.js, whose queries are tagged templates rather than calls; better-sqlite3, which runs in process with no network round trip; and Redis, which is the cache this rule recommends.

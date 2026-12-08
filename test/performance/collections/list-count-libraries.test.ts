@@ -292,3 +292,15 @@ export async function parallel(req: Request, res: typeof response) {
 }`);
   assert.equal(found.length, 1);
 });
+
+test('a Knex list from another known table does not establish list evidence for a count', () => {
+  assert.deepEqual(
+    findings(`
+export async function audit(req: Request, res: typeof response) {
+  const [{ total }] = await knex('users').count('* as total');
+  const rows = await knex('audit_log').limit(20);
+  res.json({ rows, total });
+}`),
+    [],
+  );
+});
