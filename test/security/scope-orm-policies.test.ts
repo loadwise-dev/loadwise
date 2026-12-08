@@ -250,6 +250,10 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('invoice').leftJoin('note', 'invoice.note_id', 'note.id'); // report
   await db('note').leftJoin('invoice', 'invoice.note_id', 'note.id').joinRaw('join catalog on catalog.id = note.id'); // report
   await db({ [dynamicTable]: 'invoice' }).where({ id: 1 }); // report
+  await db({ ...{ [dynamicTable]: 'invoice' } }).where({ id: 1 }); // report
+  await db({ ...{ [dynamicTable]: 'invoice' } }).where('organization_id', requireOrg());
+  await db({ ...{ [dynamicTable]: 'invoice' }, i: 'note' }).where({ id: 1 }); // contextual
+  await db('note').joinRaw('join \`billing\`.\`invoice\` as i on i.note_id = note.id'); // contextual
   await db({ [dynamicTable]: 'invoice' }).where('organization_id', requireOrg());
   await db({ 'i$': 'invoice' }).where({ id: 1 }); // report
   await db('charge').where({ id: 1 }); // contextual

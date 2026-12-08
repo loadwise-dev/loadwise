@@ -99,18 +99,20 @@ function readTableReferences(argument: Expression | undefined): TableTarget[] {
     const table = tableOfAlias(property);
     if (table) targets.push({ table, alias, requireQualifier });
   }
-  for (const property of value.properties) {
-    if (!ts.isPropertyAssignment(property) || staticPropertyName(property.name) !== undefined) continue;
-    const table = tableOfAlias(property);
-    if (table)
-      targets.push({
-        table,
-        alias: undefined,
-        unknownAlias: true,
-        requireQualifier,
-        maybeOverridden: property !== value.properties.at(-1),
-      });
-  }
+  const collectDynamic = (object: ObjectLiteralExpression, laterMayOverride = false): void => {
+    for (const property of object.properties) {
+      const maybeOverridden = laterMayOverride || property !== object.properties.at(-1);
+      if (ts.isSpreadAssignment(property)) {
+        const spread = ts.skipOuterExpressions(property.expression);
+        if (ts.isObjectLiteralExpression(spread)) collectDynamic(spread, maybeOverridden);
+        continue;
+      }
+      if (!ts.isPropertyAssignment(property) || staticPropertyName(property.name) !== undefined) continue;
+      const table = tableOfAlias(property);
+      if (table) targets.push({ table, alias: undefined, unknownAlias: true, requireQualifier, maybeOverridden });
+    }
+  };
+  collectDynamic(value);
   return targets;
 }
 
