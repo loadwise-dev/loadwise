@@ -165,6 +165,8 @@ const descriptionByRule = {
     'A storage call makes a bucket or its objects publicly readable, or turns off a public-access guardrail.',
   'template-autoescape-disabled': 'A template engine is configured to render values without HTML escaping.',
   'template-injection': 'Request data is interpreted as template source rather than a template value.',
+  'template-javascript-url':
+    'A Vue or Svelte template binds a value at the start of a link, form action or iframe src (javascript: XSS).',
   'template-raw-html-binding': 'A Vue, Svelte or server-side template inserts a dynamic value as raw HTML.',
   'terraform-admin-port-open-to-world':
     'A Terraform firewall rule opens an SSH, RDP or database port to every internet address.',
