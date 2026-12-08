@@ -72,3 +72,97 @@ test('recognizes session autocommit assignments with either operator', () => {
     [1, 2],
   );
 });
+
+test('recognizes one session statement with quotes and comments', () => {
+  assert.deepEqual(
+    sessionLines(
+      'pool.query("SELECT GET_LOCK(\'report; archive\', 10)");',
+      "pool.query(\"SELECT 'label -- note', GET_LOCK('report', 10);\");",
+      "pool.query(\"SELECT 'label # note', GET_LOCK('report', 10)\");",
+      "pool.query(\"SELECT GET_LOCK('report''s archive; old', 10) /* note */;\");",
+      "pool.query('LOCK TABLES `audit; archive` WRITE');",
+      "pool.query('/* start */ START TRANSACTION; # trailing');",
+      'pool.query("SELECT \'GET_LOCK(\' AS label");',
+      'pool.query("SELECT \'label; archive\'; SELECT 1");',
+    ),
+    [1, 2, 3, 4, 5, 6],
+  );
+});
+
+test('allows a fixed statement that closes only with MySQL no-backslash escapes', () => {
+  const query = (sql: string) => 'pool.query(' + JSON.stringify(sql) + ');';
+  assert.deepEqual(
+    sessionLines(
+      query("SELECT GET_LOCK('report" + String.fromCharCode(92) + "', 10)"),
+      query("SELECT GET_LOCK('report" + String.fromCharCode(92) + "', 10); SELECT 1"),
+      query("SELECT GET_LOCK('report" + String.fromCharCode(92) + "'s archive', 10)"),
+      query("SELECT 'label" + String.fromCharCode(92) + "', GET_LOCK('x" + String.fromCharCode(92) + "', 10)"),
+    ),
+    [1, 3, 4],
+  );
+});
+
+test('recognizes quoted ON and OFF session autocommit values', () => {
+  assert.deepEqual(
+    sessionLines(
+      'pool.query("SET SESSION autocommit = \'OFF\'");',
+      'pool.query("SET @@local.autocommit := \'on\'");',
+      'pool.query("SET autocommit = \'0\'");',
+      'pool.query("SET GLOBAL autocommit = \'off\'");',
+    ),
+    [1, 2],
+  );
+});
+
+test('distinguishes adjacent literals, quoted enums and quote-mode-dependent batches', () => {
+  const query = (sql: string) => 'pool.query(' + JSON.stringify(sql) + ');';
+  assert.deepEqual(
+    sessionLines(
+      query("SELECT'row', GET_LOCK('report', 10)"),
+      query('SET autocommit = "OFF"'),
+      query('SET autocommit = "0"'),
+      query("SET autocommit = _utf8mb4'OFF'"),
+      query("SET autocommit = N'ON'"),
+      query("SET autocommit = _utf8mb4'0'"),
+      query("SELECT GET_LOCK('report" + String.fromCharCode(92) + "', 10); SELECT 1 -- ', 10)"),
+    ),
+    [1, 2, 4, 5],
+  );
+});
+
+test('recognizes standalone executable comments and adjacent autocommit strings', () => {
+  const query = (sql: string) => 'pool.query(' + JSON.stringify(sql) + ');';
+  assert.deepEqual(
+    sessionLines(
+      query('/*! START TRANSACTION */'),
+      query('/*M!100100 LOCK TABLES invoice WRITE */;'),
+      query('/* START TRANSACTION */'),
+      query('/*! START TRANSACTION */; SELECT 1'),
+      query("SET autocommit = 'O' 'FF'"),
+      query("SET autocommit = 'O' 'N'"),
+      query("SET autocommit = 'OFF' 'unexpected'"),
+      query("SET autocommit = 'O' /* between fragments */ 'FF'"),
+      query('/* before */ /*! START TRANSACTION */; /* after */'),
+      query('/* before */ /*! START TRANSACTION */; SELECT 1'),
+      query("SET autocommit = 'O\\F\\F'"),
+      query("SET autocommit = 'O\\N'"),
+      query("SET autocommit = 'O\\n'"),
+      query("SET autocommit = 'O\\\\N'"),
+    ),
+    [1, 2, 5, 6, 8, 9, 11, 12],
+  );
+});
+
+test('recognizes an unqualified quoted lock call and keeps identifier references quiet', () => {
+  const query = (sql: string) => 'pool.query(' + JSON.stringify(sql) + ');';
+  assert.deepEqual(
+    sessionLines(
+      query("SELECT `GET_LOCK`('report', 10)"),
+      query('SELECT `GET_LOCK` FROM lock_labels'),
+      query("SELECT custom.`GET_LOCK`('report', 10)"),
+      query("SELECT custom . GET_LOCK('report', 10)"),
+      query("SET autocommit = 'O' _utf8mb4'FF'"),
+    ),
+    [1],
+  );
+});
