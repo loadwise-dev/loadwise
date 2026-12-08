@@ -1,4 +1,5 @@
 import * as cors from './cors.js';
+import * as corsFrameworks from './cors-frameworks.js';
 import * as contentDisposition from './content-disposition.js';
 import * as cookies from './cookies.js';
 import * as errorResponses from './error-responses.js';
@@ -20,6 +21,7 @@ import * as urlSecrets from './url-secrets.js';
 import * as frontend from './frontend-security.js';
 import * as jsxUrl from './jsx-url.js';
 import * as clientEnv from './client-env.js';
+import * as clientEnvConfig from './client-env-config.js';
 import * as nextImageConfig from './next-image-config.js';
 import * as backend from './backend-security-mastery.js';
 import * as trustBoundary from './trust-boundary.js';
@@ -38,6 +40,7 @@ export const checks = {
   CallExpression: [
     cookies.checkCall,
     cors.checkCall,
+    corsFrameworks.checkCall,
     contentDisposition.check,
     errorResponses.checkCall,
     logging.check,
@@ -63,6 +66,7 @@ export const checks = {
     templateAutoescape.check,
     validationPipe.check,
     graphql.checkServer,
+    corsFrameworks.checkResponseConstruction,
     storageAclLibraries.check,
     reflectedXssFrameworks.checkNew,
   ],
@@ -77,5 +81,6 @@ export const checks = {
     storageAcl.checkProperty,
     frontend.checkProperty,
     nextImageConfig.checkProperty,
+    clientEnvConfig.checkConfigProperty,
   ],
 };

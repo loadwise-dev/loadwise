@@ -1,0 +1,27 @@
+---
+id: svelte-missing-cleanup
+title: svelte-missing-cleanup
+description: "A Svelte onMount or $effect starts a timer, socket, observer or store subscription that no returned cleanup or onDestroy releases."
+checker: performance
+group: "Source checks"
+impact: medium
+fixable: manual
+---
+
+## What it flags
+
+An `onMount` callback imported from `svelte`, or a `$effect` or `$effect.pre` rune in a `.svelte.ts` or `.svelte.js` module, starts a resource that nothing releases. The resources are `setInterval` timers, `WebSocket` and `EventSource` connections, observers, RxJS subscriptions and Svelte store subscriptions (`store.subscribe(...)`) whose unsubscriber is dropped.
+
+A handle kept in a variable or field counts as released as soon as anything reads it other than one of its own non-releasing methods (such as `socket.send()` or `observer.observe(el)`), so a cleanup in another hook, a helper or a returned function keeps the rule quiet. A handle that is passed elsewhere, stored in a collection or chained (`new ResizeObserver(cb).observe(el)`) is not followed and is not reported. Return a cleanup function from `onMount` or `$effect`, or release the resource in `onDestroy`. Observers and subscriptions to a source that may complete appear with `--include-contextual`. Event listeners in these hooks are reported by `node-event-listener-leak`, and timers outside them by `interval-not-cleared`. The runes are matched only in rune modules, where they are compiler globals, and a local function named `$effect` is not the rune.
+
+Code inside `.svelte` component files is not read yet, because the analysis does not extract component `<script>` blocks; hooks in `.ts` and `.js` modules, such as shared helpers and stores, are.
+
+## Configuration
+
+Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
+
+```json
+{
+  "rules": { "svelte-missing-cleanup": "off" }
+}
+```

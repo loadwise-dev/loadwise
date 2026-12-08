@@ -55,7 +55,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`error-stack-in-response`](/rules/security/error-stack-in-response) (medium): An HTTP response includes an internal error stack.
 - [`escape-replace-incomplete`](/rules/security/escape-replace-incomplete) (medium): A hand-written string escape replaces only the first match, or escapes a delimiter without escaping backslashes first.
 - [`express-cookie-auth-missing-csrf`](/rules/security/express-cookie-auth-missing-csrf) (high): Cookie-based session or auth is paired with state-changing routes without CSRF protection or `sameSite: "strict"`.
-- [`express-missing-helmet`](/rules/security/express-missing-helmet) (low): The Express or NestJS server starts without helmet security headers middleware (contextual: a proxy may set them).
+- [`express-missing-helmet`](/rules/security/express-missing-helmet) (low): A Node server (Express, NestJS, Fastify, Koa or Hono) starts without security headers middleware (contextual: a proxy may set them).
 - [`frontend-storage-secret-token`](/rules/security/frontend-storage-secret-token) (medium): A token, JWT, password or API key is stored in web storage or React Native AsyncStorage, where scripts or device backups can read it.
 - [`github-actions-pull-request-target-checkout`](/rules/security/github-actions-pull-request-target-checkout) (high): A pull_request_target or workflow_run workflow checks out the pull request code with the base repository secrets.
 - [`github-actions-script-injection`](/rules/security/github-actions-script-injection) (high): A workflow script expands attacker-controlled event text such as an issue title or branch name.
@@ -88,6 +88,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`mass-assignment`](/rules/security/mass-assignment) (high): An unfiltered request body reaches a persistence operation.
 - [`mikro-orm-dynamic-query-text`](/rules/security/mikro-orm-dynamic-query-text) (critical): Dynamic SQL text reaches MikroORM without parameter binding.
 - [`mysql-dynamic-query-text`](/rules/security/mysql-dynamic-query-text) (critical): Dynamic SQL text reaches a MySQL client without parameter binding.
+- [`mysql-object-placeholder-injection`](/rules/security/mysql-object-placeholder-injection) (high): Request data that can be an object is bound to a MySQL `?` placeholder.
 - [`nest-validation-without-whitelist`](/rules/security/nest-validation-without-whitelist) (medium): A NestJS ValidationPipe permits properties outside the validated DTO.
 - [`next-image-any-remote-host`](/rules/security/next-image-any-remote-host) (medium): A Next.js images.remotePatterns entry sets hostname '\*\*', so the image optimizer fetches and serves any host (open proxy).
 - [`nginx-proxy-pass-request-host`](/rules/security/nginx-proxy-pass-request-host) (high): An Nginx proxy_pass takes its upstream host from a client-sent value such as $http_host or a query argument.
@@ -100,6 +101,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`pg-dynamic-query-text`](/rules/security/pg-dynamic-query-text) (medium): Dynamic SQL text reaches the PostgreSQL client without parameter binding.
 - [`plaintext-password-storage`](/rules/security/plaintext-password-storage) (critical): A password is stored or written without being hashed.
 - [`postmessage-missing-origin-check`](/rules/security/postmessage-missing-origin-check) (medium): postMessage targets '\*', or a window message listener reads event.data without checking origin or source.
+- [`prisma-operator-injection`](/rules/security/prisma-operator-injection) (high): Request data can introduce filter operators into a Prisma `where`.
 - [`prisma-raw-unsafe-dynamic`](/rules/security/prisma-raw-unsafe-dynamic) (critical): Dynamic SQL text reaches an unsafe Prisma raw-query method.
 - [`prisma-scope-unverified`](/rules/security/prisma-scope-unverified) (high): A Prisma operation lacks the row scope required by the declared policy.
 - [`prototype-pollution`](/rules/security/prototype-pollution) (high): Request data can supply keys to a write or merge that can modify an object prototype.
@@ -120,7 +122,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`storage-object-public-acl`](/rules/security/storage-object-public-acl) (high): A storage call makes a bucket or its objects publicly readable, or turns off a public-access guardrail.
 - [`template-autoescape-disabled`](/rules/security/template-autoescape-disabled) (medium): A template engine is configured to render values without HTML escaping.
 - [`template-injection`](/rules/security/template-injection) (critical): Request data is interpreted as template source rather than a template value.
-- [`template-raw-html-binding`](/rules/security/template-raw-html-binding) (medium): A Vue or Svelte template inserts a dynamic value as raw HTML.
+- [`template-raw-html-binding`](/rules/security/template-raw-html-binding) (medium): A Vue, Svelte or server-side template inserts a dynamic value as raw HTML.
 - [`terraform-admin-port-open-to-world`](/rules/security/terraform-admin-port-open-to-world) (high): A Terraform firewall rule opens an SSH, RDP or database port to every internet address.
 - [`terraform-database-publicly-accessible`](/rules/security/terraform-database-publicly-accessible) (high): A Terraform database is reachable from the public internet.
 - [`terraform-hardcoded-credential`](/rules/security/terraform-hardcoded-credential) (high): A Terraform provider, resource or module sets a credential to a literal value.
@@ -137,7 +139,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`web-server-directory-listing`](/rules/security/web-server-directory-listing) (medium): An Nginx or Apache config turns on directory listing (autoindex on or Options Indexes).
 - [`web-server-legacy-tls`](/rules/security/web-server-legacy-tls) (medium): An Nginx or Apache config enables SSLv3, TLSv1 or TLSv1.1.
 - [`web-server-version-exposed`](/rules/security/web-server-version-exposed) (low): An Nginx or Apache config explicitly adds the server version to response headers.
-- [`webhook-body-without-verification`](/rules/security/webhook-body-without-verification) (high): A Stripe webhook writes request-body data before visible signature verification.
+- [`webhook-body-without-verification`](/rules/security/webhook-body-without-verification) (high): A signed webhook (Stripe, PayPal, GitHub and others) writes request-body data before visible verification.
 - [`xml-external-entities`](/rules/security/xml-external-entities) (medium): An XML parser allows processing of external entities.
 - [`xpath-injection`](/rules/security/xpath-injection) (high): Request data is concatenated into an XPath expression.
 - [`zip-slip-extraction`](/rules/security/zip-slip-extraction) (high): An archive entry controls an extraction path without a recognized containment check.
