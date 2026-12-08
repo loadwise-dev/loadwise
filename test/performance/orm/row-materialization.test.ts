@@ -116,6 +116,28 @@ test('MikroORM source-only manager counts retain the entity and filter in the ad
   assert.match(findings[3].message, /use the count's filter as `where`/);
 });
 
+test('MikroORM manager existence advice reads only inline fixed tuple spreads', () => {
+  const findings = assertRowFindings(`import type { EntityManager, EntityRepository } from '@mikro-orm/core';
+    class Book {}
+    declare const em: EntityManager, books: EntityRepository<Book>;
+    export async function reads(where: { title: string } | undefined, filters: [{ title: string }]) {
+      const knownAlias = [Book, where] as const;
+      if ((await em.count(...[Book] as const)) === 0) return; // exists
+      if ((await em.count(...([Book, where] as const))) > 0) return; // exists
+      if ((await em.count(Book, ...[undefined] as const)) > 0) return; // exists
+      if ((await em.count(...[Book, where, { schema: 'catalog' }] as const)) > 0) return;
+      if ((await em.count(Book, ...[where] as const, { schema: 'catalog' })) > 0) return;
+      if ((await em.count(...knownAlias)) > 0) return;
+      if ((await em.count(Book, ...filters)) > 0) return;
+      if ((await em.count(...[Book, ...filters] as const)) > 0) return;
+      if ((await em.count(...[] as const)) > 0) return;
+      if ((await books.count(...[{ title: 'Example' }] as const)) > 0) return;
+    }`);
+  assert.match(findings[0].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[1].message, /find\(Entity, where \?\? \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[2].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+});
+
 test('first-row advice preserves Sequelize raw output and top-k requires a subtraction comparator', () => {
   const findings = assertRowFindings(`import { Model } from 'sequelize';
     class Post extends Model { declare score: number; }
