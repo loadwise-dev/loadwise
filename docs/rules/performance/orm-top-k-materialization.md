@@ -19,7 +19,7 @@ Known text fields are skipped because subtraction coerces strings to numbers, wh
 
 ## How to review or fix
 
-Sort and limit in the query (`order`/`take`, `order`/`limit`, `orderBy`/`limit`, or `.sort().limit()`) in the comparator's direction: `a.field - b.field` is ascending, `b.field - a.field` descending. Keep NULL ordering and the tie-break: JavaScript's stable sort kept the query's order for ties, the database needs an explicit second key.
+Sort and limit in the query (`order`/`take`, `order`/`limit`, `orderBy`/`limit`, or `.sort().limit()`) in the comparator's direction. Use ascending order for `a.field - b.field` and descending order for `b.field - a.field`. Retain the original query's ordering columns and directions as tie-break keys so equal values keep their order at the cutoff. Preserve NULL ordering.
 
 ## Configuration
 

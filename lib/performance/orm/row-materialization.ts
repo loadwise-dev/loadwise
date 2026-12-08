@@ -217,7 +217,7 @@ function reportClientSide(
   context.report(
     clientSide.method,
     'orm-top-k-materialization',
-    `This ${library} query loads all rows that JavaScript then sorts and truncates. Sort and limit in the query, for example ${topKAdvice(library, clientSide.field, direction === 'ASC')}; keep NULL ordering and tie behavior.`,
+    `This ${library} query loads all rows that JavaScript then sorts and truncates. Sort and limit in the query, for example ${topKAdvice(library, clientSide.field, direction === 'ASC')}. Retain the existing query order as tie-break keys and preserve NULL ordering.`,
   );
 }
 
