@@ -296,6 +296,24 @@ test('TypeORM Mongo accepts order option or scalar alternatives without hiding o
   ]);
 });
 
+test('TypeORM Mongo distinguishes general object options from the where filter', () => {
+  const source = route(
+    ["import { MongoRepository } from 'typeorm';", 'declare const inventory: MongoRepository<unknown>;'],
+    'const select = req.body.select as Record<string, unknown> | string;',
+    'await inventory.find({ select });',
+    'await inventory.find({',
+    '  select,',
+    '  category: req.body.category,',
+    '});',
+    'const where = req.body.criteria as Record<string, unknown> | string;',
+    'await inventory.find({ where });',
+  );
+  assert.deepEqual(lines(source), [
+    [10, 'nosql-operator-injection'],
+    [13, 'nosql-operator-injection'],
+  ]);
+});
+
 test('mysql2 uses the effective stringifyObjects flag when an options object is updated', () => {
   const source = route(
     [

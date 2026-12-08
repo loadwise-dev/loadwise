@@ -58,6 +58,8 @@ const typeormOptionShapes = new Map<string, number>([
   ['relationLoadStrategy', ts.TypeFlags.StringLike],
 ]);
 const typeormPaginationOption = ts.TypeFlags.NumberLike | ts.TypeFlags.StringLike;
+const typeormScalarCondition =
+  ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.BigIntLike;
 const typeormSingleResultMethods = new Set(['findOne', 'findOneOrFail']);
 const typeormMongoTypes = new Set(['MongoRepository', 'MongoEntityManager']);
 
@@ -132,11 +134,13 @@ function typeormOptionShape(property: ObjectLiteralElementLike, method: string, 
   const defined = parts?.filter((part) => !(part.flags & ts.TypeFlags.Undefined));
   if (defined?.length && defined.length !== parts?.length && defined.every((part) => matchesOptionShape(part, flags)))
     return 'optional';
-  // An object-valued order is an option. If it is a string instead, it is a scalar field value.
+  // An object-valued option such as select or order is outside the filter. If the same field is
+  // a scalar instead, it supplies an ordinary value. Where is special because it holds the filter.
   if (
-    key === 'order' &&
+    key !== 'where' &&
+    flags & typeormObjectOption &&
     defined?.some((part) => matchesOptionShape(part, flags)) &&
-    defined.every((part) => matchesOptionShape(part, flags) || !!(part.flags & ts.TypeFlags.StringLike))
+    defined.every((part) => matchesOptionShape(part, flags) || !!(part.flags & typeormScalarCondition))
   )
     return 'scalar-or-option';
 }
