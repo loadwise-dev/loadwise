@@ -89,3 +89,33 @@ test('allows an Adonis session store read from the environment or set to cookie'
   assert.deepEqual(check(adonisConfig("env.get('SESSION_DRIVER')")), []);
   assert.deepEqual(check(adonisConfig("'cookie'")), []);
 });
+
+test('reads Adonis store keys and respects the last effective property', () => {
+  const config = (options: string) =>
+    check(`import { defineConfig } from '@adonisjs/session'; defineConfig(${options});`);
+  assert.equal(config("{ 'store': 'memory' }").length, 1);
+  assert.equal(config("{ store: 'cookie', ...{ ['store']: 'memory' } }").length, 1);
+  assert.deepEqual(config("{ store: 'memory', store: 'cookie' }"), []);
+  assert.deepEqual(config("{ store: 'memory', ...{ store: 'redis' } }"), []);
+  assert.deepEqual(config("{ store: 'memory', ...unknownOptions }"), []);
+  assert.equal(config("{ ...unknownOptions, store: 'memory' }").length, 1);
+});
+
+test('resolves factory aliases and only trusts session options which cannot be changed', () => {
+  const source = `import * as remix from '@remix-run/node';
+import { defineConfig } from '@adonisjs/session';
+const createStorage = remix.createMemorySessionStorage;
+const configure = defineConfig;
+const options = { store: 'memory' };
+export const storage = createStorage();
+export const config = configure(options);
+const changed = { store: 'memory' };
+changed.store = 'redis';
+export const changedConfig = configure(changed);
+export const escaped = { store: 'memory' };
+export const escapedConfig = configure(escaped);`;
+  assert.deepEqual(
+    check(source).map(({ line }) => line),
+    [5, 6],
+  );
+});

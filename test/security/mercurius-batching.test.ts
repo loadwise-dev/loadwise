@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { collectPhase5SecurityFindings } from '../../lib/security/phase5-rules.js';
+import type { ProgramAdapter } from '../../lib/shared/types.js';
+import { withProgram } from '../performance/helpers.js';
+import { sourceFileEndingWith } from '../types/program-files.js';
+
+const nativeFixture =
+  process.env.PERF_CHECK_TEST_NATIVE === '1' ? await import('../performance/native-fixture.js') : undefined;
+
+function findingLines(source: string): number[] {
+  const filename = 'server.ts';
+  const files = { [filename]: source };
+  const lines = (program: ProgramAdapter, file: Parameters<typeof collectPhase5SecurityFindings>[1]) =>
+    collectPhase5SecurityFindings(program, file)
+      .filter(({ ruleId }) => ruleId === 'graphql-batching-unbounded')
+      .map(({ line }) => line ?? 0);
+  if (nativeFixture) return nativeFixture.withNativeFixture(filename, files, lines);
+  return withProgram('', files, (program) => lines(program, sourceFileEndingWith(program, filename)));
+}
+
+test('reads quoted options and treats a nullish depth and undefined validation as unset', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+app.register(mercurius, { 'allowBatchedQueries': true, 'queryDepth': undefined });
+app.register(mercurius, { allowBatchedQueries: true, queryDepth: null, validationRules: undefined });
+app.register(mercurius, { 'allowBatchedQueries': true, ['queryDepth']: 7 });
+app.register(mercurius, { 'allowBatchedQueries': true, 'onlyPersisted': true, persistedQueries });
+function configure(undefined: number) {
+  app.register(mercurius, { allowBatchedQueries: true, queryDepth: undefined });
+}`),
+    [2, 3],
+  );
+});
+
+test('reads constant Mercurius plugin and options aliases when the options cannot escape', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+const plugin = mercurius;
+const options = { allowBatchedQueries: true };
+app.register(plugin, options);
+const changed = { allowBatchedQueries: true, queryDepth: 0 };
+changed.queryDepth = 7;
+app.register(plugin, changed);
+const closed = { allowBatchedQueries: true, ...{ allowBatchedQueries: false } };
+app.register(plugin, closed);
+app.register(plugin, { allowBatchedQueries: true, ...unknownOptions });`),
+    [4],
+  );
+});
+
+test('reads fixed validation arrays and follows imported limit rules stored in local variables', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+import rule from 'graphql-depth-limit';
+const empty = [];
+app.register(mercurius, { allowBatchedQueries: true, validationRules: empty });
+const validationRules = [() => ({})];
+app.register(mercurius, { allowBatchedQueries: true, validationRules });
+const guard = rule(7);
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [guard] });
+const checks = [guard];
+app.register(mercurius, { allowBatchedQueries: true, validationRules: checks });
+const configured = [];
+configured.push(guard);
+app.register(mercurius, { allowBatchedQueries: true, validationRules: configured });
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [...externalChecks] });
+const externalRules = [getRule()];
+app.register(mercurius, { allowBatchedQueries: true, validationRules: externalRules });`),
+    [4, 6],
+  );
+});

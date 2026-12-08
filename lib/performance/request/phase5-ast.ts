@@ -1,6 +1,7 @@
 import { ts } from '../engine/compiler.js';
 import { standardInterface } from '../collections/repeated.js';
 import {
+  constInitializer,
   effectiveProperty,
   isUnshadowedGlobal,
   staticMemberName,
@@ -98,6 +99,30 @@ function valueSymbol(identifier: Identifier, checker: CheckerAdapter) {
     : checker.getSymbolAtLocation(identifier);
 }
 
+// A local const object or array can still change through another reference or a module export.
+function singleUseConstValue(expression: Expression, checker: CheckerAdapter, depth = 0): Expression | undefined {
+  const value = unwrapExpression(expression);
+  if (!ts.isIdentifier(value)) return value;
+  if (depth >= MAX_SOURCE_DEPTH) return;
+  const symbol = valueSymbol(value, checker);
+  const declaration = symbol?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.getSourceFile() !== value.getSourceFile())
+    return;
+  const initializer = constInitializer(value, checker);
+  if (!initializer || (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) !== 0) return;
+  const references = identifiersByName(value.getSourceFile()).get(value.text) ?? [];
+  if (
+    references.some(
+      (reference) =>
+        reference !== value &&
+        reference !== declaration.name &&
+        (ts.isExportSpecifier(reference.parent) || valueSymbol(reference, checker) === symbol),
+    )
+  )
+    return;
+  return singleUseConstValue(initializer, checker, depth + 1);
+}
+
 function isDirectSerializationOutput(statement: Node, serialize: CallExpression, checker: CheckerAdapter): boolean {
   if (ts.isReturnStatement(statement)) return unwrapExpression(statement.expression) === serialize;
   if (!ts.isExpressionStatement(statement)) return false;
@@ -147,5 +172,6 @@ export {
   enclosingLoop,
   identifiersByName,
   isGlobalMethodCall,
+  singleUseConstValue,
   valueSymbol,
 };

@@ -13,7 +13,7 @@ fixable: manual
 GraphQL query batching is enabled without a batch size, query depth, or cost/complexity limit.
 
 - **Apollo Server** (`allowBatchedHttpRequests: true`), **GraphQL Yoga** (`batching: true`), `express-graphql` and NestJS `GraphQLModule.forRoot`: quiet when `batching.limit`, `maxBatchSize`, `batchLimit`, or a depth, complexity or cost rule in `validationRules` or `plugins` is set.
-- **Mercurius**: `app.register(mercurius, { allowBatchedQueries: true })`, with `mercurius` imported or required. Quiet when `queryDepth` or `onlyPersisted: true` is set, `validationRules` names a depth, complexity or cost rule or uses one imported from such a package under any name (for example `depthLimit(5)` from `graphql-depth-limit`), or `validationRules` is a variable or function that cannot be read. Mercurius has no batch size option.
+- **Mercurius**: `app.register(mercurius, { allowBatchedQueries: true })`, including imported or required plugins held in a `const`. The rule reads the effective options in object literals and local `const` objects that are used only by this call. An unset, `null`, or `undefined` `queryDepth` provides no limit. The check stays quiet when options may enforce a depth limit, restrict queries with `onlyPersisted: true`, or pass a depth, complexity, or cost validation rule. It reads empty local `validationRules` arrays and those containing inline functions. It can also recognize a rule created by an imported limit package and stored in a local `const`. Unreadable options or validation rules stay quiet. Mercurius has no batch size option.
 
 ```ts
 app.register(mercurius, { schema, resolvers, allowBatchedQueries: true });
