@@ -1,0 +1,19 @@
+{
+  "failures": [],
+  "inventory": {
+    "sequential-http-in-loop": {
+      "expect": ["detection-backend-http/clients.ts:50"],
+      "clean": ["detection-backend-http/clients.ts:60"]
+    },
+    "webhook-missing-idempotency-check": {
+      "expect": [
+        "detection-rel-webhooks/app/api/webhooks/stripe/route.ts:7",
+        "detection-rel-webhooks/src/payments.controller.ts:9"
+      ],
+      "clean": [
+        "detection-rel-webhooks/app/api/webhooks/stripe/route.ts:13",
+        "detection-rel-webhooks/src/payments.controller.ts:14"
+      ]
+    }
+  }
+}
