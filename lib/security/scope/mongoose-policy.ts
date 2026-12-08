@@ -2,7 +2,13 @@
 // pin the configured path to the trusted authorization helper. Needs resolved mongoose types.
 import { ts } from '../../performance/engine/compiler.js';
 import { typeFromPackage } from '../../performance/analysis/package-types.js';
-import { outermostExpression, resolveImportedBinding, staticMemberName } from '../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  outermostExpression,
+  resolveImportedBinding,
+  staticMemberName,
+  staticPropertyName,
+} from '../../shared/analysis/ast-semantics.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { declaredInPackage, decoratorCall, decoratorsOf, stringValue } from '../../performance/schema/ts-helpers.js';
 import {
@@ -25,7 +31,17 @@ const packages = ['mongoose'];
 const primaryKeyCalls = new Set(['findById', 'findByIdAndUpdate', 'findByIdAndDelete']);
 // Query methods that add filter conditions after the model call.
 const chainedConditions = new Set(['where', 'and', 'or', 'nor', 'merge', 'setQuery', 'find', 'findOne']);
-const scopePreservingReads = new Set(['exec', 'lean', 'limit', 'populate', 'select', 'session', 'skip', 'sort']);
+const scopePreservingReads = new Set([
+  'exec',
+  'lean',
+  'limit',
+  'maxTimeMS',
+  'populate',
+  'select',
+  'session',
+  'skip',
+  'sort',
+]);
 
 interface ModelTarget {
   name: string;
@@ -34,29 +50,70 @@ interface ModelTarget {
 
 const globalPluginEvidence = new WeakMap<ProgramAdapter, boolean>();
 
-// Package-level or connection-level plugin references may register additional hooks at compilation.
+function pluginReceiver(receiver: Expression, checker: CheckerAdapter): boolean {
+  const binding = resolveImportedBinding(receiver, checker);
+  return (
+    (binding?.module === 'mongoose' && ['*', 'default', 'mongoose', 'connection'].includes(binding.exported ?? '')) ||
+    typeFromPackage(checker.getTypeAtLocation(receiver), packages, ['Connection', 'Mongoose'])
+  );
+}
+
+function pluginTarget(target: Expression, checker: CheckerAdapter): boolean {
+  const binding = resolveImportedBinding(target, checker);
+  if (binding?.module === 'mongoose' && binding.exported === 'plugin') return true;
+  if (ts.isPropertyAccessExpression(target))
+    return target.name.text === 'plugin' && pluginReceiver(target.expression, checker);
+  if (ts.isElementAccessExpression(target) && pluginReceiver(target.expression, checker)) {
+    const key = plain(target.argumentExpression);
+    const method =
+      staticMemberName(target) ?? (ts.isIdentifier(key) ? stringValue(constInitializer(key, checker)) : undefined);
+    return method === undefined || method === 'plugin';
+  }
+  return false;
+}
+
+function registersPlugin(call: CallExpression, checker: CheckerAdapter): boolean {
+  const callee = plain(call.expression);
+  if (pluginTarget(callee, checker)) return true;
+  if (!ts.isIdentifier(callee)) return false;
+  const declaration = resolvedDeclaration(callee, checker);
+  if (!declaration) return false;
+  if (ts.isVariableDeclaration(declaration) && declaration.initializer) {
+    const alias = plain(declaration.initializer);
+    if (pluginTarget(alias, checker)) return true;
+    if (!ts.isCallExpression(alias)) return false;
+    const bind = plain(alias.expression);
+    return (
+      (ts.isPropertyAccessExpression(bind) || ts.isElementAccessExpression(bind)) &&
+      staticMemberName(bind) === 'bind' &&
+      pluginTarget(plain(bind.expression), checker)
+    );
+  }
+  if (!ts.isBindingElement(declaration) || !ts.isObjectBindingPattern(declaration.parent)) return false;
+  const variable = declaration.parent.parent;
+  const name = declaration.propertyName
+    ? staticPropertyName(declaration.propertyName)
+    : ts.isIdentifier(declaration.name)
+      ? declaration.name.text
+      : undefined;
+  return (
+    name === 'plugin' &&
+    ts.isVariableDeclaration(variable) &&
+    !!variable.initializer &&
+    pluginReceiver(plain(variable.initializer), checker)
+  );
+}
+
 function hasGlobalPlugin(context: SecurityRuleContext): boolean {
   const { checker, program } = context;
   const cached = globalPluginEvidence.get(program);
   if (cached !== undefined) return cached;
   const visit = (node: Node): true | undefined => {
-    if (
-      (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
-      staticMemberName(node) === 'plugin' &&
-      (resolveImportedBinding(node.expression, checker)?.module === 'mongoose' ||
-        typeFromPackage(checker.getTypeAtLocation(node.expression), packages, ['Connection', 'Mongoose']))
-    )
-      return true;
-    if (ts.isIdentifier(node) && !ts.isImportSpecifier(node.parent)) {
-      const binding = resolveImportedBinding(node, checker);
-      if (binding?.module === 'mongoose' && binding.exported === 'plugin') return true;
-    }
+    if (ts.isCallExpression(node) && registersPlugin(node, checker)) return true;
     return ts.forEachChild(node, visit);
   };
   const sources = program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? [];
-  const hasPlugin = sources.some(
-    (source) => !source.isDeclarationFile && source.text.includes('plugin') && visit(source),
-  );
+  const hasPlugin = sources.some((source) => !source.isDeclarationFile && visit(source));
   globalPluginEvidence.set(program, hasPlugin);
   return hasPlugin;
 }
@@ -127,7 +184,7 @@ function hasScopeHook(
           const events = hookEvents(candidate.arguments[0]);
           if (!events) opaque = true;
           if (events?.includes(operation)) {
-            if (!direct || candidate.arguments.length !== 2) opaque = true;
+            if (!direct || ts.isOptionalChain(candidate) || candidate.arguments.length !== 2) opaque = true;
             else hooks.push(candidate);
           }
         } else if (method !== 'index') {
@@ -224,7 +281,14 @@ function check(call: CallExpression, context: SecurityRuleContext) {
     );
     return;
   }
-  const chain = chainedCalls(call);
+  const chain = chainedCalls(call, true);
+  const replacedFilter =
+    operation === 'find' || operation === 'findOne'
+      ? chain.findLastIndex(
+          (step) => step.name === 'setQuery' && declaredInPackage(step.call.expression, context.checker, packages),
+        )
+      : -1;
+  const filterArguments = replacedFilter >= 0 ? chain[replacedFilter].call.arguments : call.arguments;
   const end = outermostExpression(chain.at(-1)?.call ?? call);
   const immediateUse =
     ts.isAwaitExpression(end.parent) || ts.isExpressionStatement(end.parent) || chain.at(-1)?.name === 'exec';
@@ -245,10 +309,10 @@ function check(call: CallExpression, context: SecurityRuleContext) {
     hasScopeHook(model.compilation, operation, scope, context.checker);
   const evidence = provenHook
     ? undefined
-    : mongoEvidence(operation === 'exists' ? 'findOne' : operation, call.arguments, scope, context.checker, true);
+    : mongoEvidence(operation === 'exists' ? 'findOne' : operation, filterArguments, scope, context.checker, true);
   if (evidence) {
     // `Invoice.find().where({ organizationId })` adds its conditions after the call this check reads.
-    const chainedFilter = chain.some((step) => chainedConditions.has(step.name));
+    const chainedFilter = chain.slice(replacedFilter + 1).some((step) => chainedConditions.has(step.name));
     const contextualReason =
       evidence.contextualReason ??
       (chainedFilter ? 'Chained query conditions need a separate scope review.' : undefined);

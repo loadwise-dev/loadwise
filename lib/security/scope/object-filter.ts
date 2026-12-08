@@ -3,6 +3,7 @@
 // configured field to the trusted helper, because every one of those libraries ANDs top-level keys.
 import { ts } from '../../performance/engine/compiler.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
+import { outermostExpression } from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { CheckerAdapter, ScopePolicy } from '../../shared/types.js';
 
@@ -165,14 +166,14 @@ function receiverOf(call: CallExpression): Expression | undefined {
 }
 
 // The calls chained after `call`, such as `.populate().lean()` after `Model.find()`.
-function chainedCalls(call: CallExpression): { name: string; call: CallExpression }[] {
+function chainedCalls(call: CallExpression, throughWrappers = false): { name: string; call: CallExpression }[] {
   const chained: { name: string; call: CallExpression }[] = [];
-  let current: Node = call;
+  let current: Node = throughWrappers ? outermostExpression(call) : call;
   while (ts.isPropertyAccessExpression(current.parent) && current.parent.expression === current) {
     const access = current.parent;
     if (!ts.isCallExpression(access.parent) || access.parent.expression !== access) break;
     chained.push({ name: access.name.text, call: access.parent });
-    current = access.parent;
+    current = throughWrappers ? outermostExpression(access.parent) : access.parent;
   }
   return chained;
 }
