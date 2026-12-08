@@ -354,9 +354,14 @@ function isRawXor(token: MysqlToken, previous?: MysqlToken, next?: MysqlToken, f
     previous.type === 'punct'
       ? previous.value === ')' || previous.value === '?'
       : !/^(?:AND|NOT|IS|IN|LIKE)$/.test(previous.upper);
-  const binding = next.value === ':' && following?.type === 'word';
-  const hasRight = next.type !== 'punct' || binding || /^[?(+!~-]$/.test(next.value);
-  return hasLeft && hasRight;
+  return hasLeft && startsRawOperand(next, following);
+}
+
+function startsRawOperand(token: MysqlToken, following: MysqlToken | undefined): boolean {
+  if (token.type !== 'punct') return true;
+  if (token.value === ':') return following?.type === 'word';
+  if (token.value === '.') return !!following && token.end === following.start && /^[0-9]/.test(following.value);
+  return /^[?(+!~-]$/.test(token.value);
 }
 
 function directlyJoinedTables(step: Step): TableTarget[] {
