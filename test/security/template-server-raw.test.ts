@@ -241,8 +241,10 @@ test('server templates are scanned as project files with reported positions', (c
 
 test('an oversized server template is skipped with a template note', (context) => {
   const root = tempProject(context, { 'views/big.ejs': `<p><%- user.bio %></p>${' '.repeat(1 << 20)}` });
+  const scan = scanProjectFiles([root]);
   assert.deepEqual(
-    scanProjectFiles([root]).skippedFiles?.map(({ reason }) => reason),
+    scan.skippedFiles?.map(({ reason }) => reason),
     ['Template exceeds the 1 MiB analysis limit.'],
   );
+  assert.deepEqual(scan.findings, []);
 });
