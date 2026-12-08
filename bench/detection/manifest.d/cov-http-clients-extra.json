@@ -1,0 +1,12 @@
+{
+  "rules": [
+    {
+      "ruleId": "whole-payload-in-memory",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-backend-http"]
+    },
+    { "ruleId": "retry-without-backoff", "pillar": "rel", "projects": ["detection-backend-http"] },
+    { "ruleId": "ssrf-redirect-bypass", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-redirects"] }
+  ]
+}

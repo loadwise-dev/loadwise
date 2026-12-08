@@ -82,6 +82,7 @@ Manifest repositories: 17
 | redis-command-in-loop                | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | redis-keys-command                   | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | repeated-workbook-decode             | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
+| sequelize-missing-raw                | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | solid-missing-cleanup                | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | sql-select-star-in-query             | low      |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | svelte-missing-cleanup               | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
