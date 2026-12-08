@@ -421,7 +421,7 @@ test('route action auth recognizes Knex delete aliases on proven builders', () =
 
 test('route action auth recognizes local guard names only when the call can enforce the check', () => {
   const target = 'app/routes/notes.ts';
-  const guard = 'function requireUser() { if (!operator()) throw new Error(); }';
+  const guard = 'function requireUser() { if (!sessionAvailable) throw new Error(); }';
   const action = 'export async function action() { requireUser(); records.updateOne({}); }';
   assert.deepEqual(scanRoute(target, guard + action), []);
   assert.equal(scanRoute(target, 'async ' + guard + action).length, 1);
@@ -492,6 +492,78 @@ test('route action auth traces stored Knex chains and CommonJS client factories'
   assert.equal(scanRoute(target, factory + remove.replace('.del()', '.delete()')).length, 1);
   assert.equal(scanRoute(target, cjs + "export function action() { db('notes').del(); }").length, 1);
   assert.deepEqual(scanRoute(target, "const db = require('cache')({});" + remove), []);
+});
+
+test('route action auth recognizes additional filters on a proven Knex builder', () => {
+  const target = 'app/routes/notes.ts';
+  const imported = "import createKnex from 'knex'; const db = createKnex({});";
+  const route = (filter: string) =>
+    imported + 'export function action() { const builder = db("notes").' + filter + '; builder.del(); }';
+  assert.equal(scanRoute(target, route('whereRaw(condition)')).length, 1);
+  assert.equal(scanRoute(target, route('whereNull("deletedAt").orWhere("active", true)')).length, 1);
+  assert.deepEqual(scanRoute(target, route('whereNull("deletedAt")').replace("from 'knex'", "from 'cache'")), []);
+});
+
+test('route action auth follows project star exports and proven mutable module handlers', () => {
+  const target = 'app/routes/notes.ts';
+  const module = 'export function action() { records.updateOne({}); }';
+  const files = { 'app/routes/handlers.ts': module };
+  const findings = scanRoute(target, "export * from './handlers';", files);
+  assert.equal(findings.length, 1);
+  assert.ok(findings[0].file.endsWith(target));
+  assert.equal(findings[0].line, 1);
+  const mutable = 'export let action = () => requireUser(); action = () => records.updateOne({});';
+  assert.equal(scanRoute(target, mutable).length, 1);
+  assert.deepEqual(
+    scanRoute(target, mutable.replace('action = () => records', 'if (flag) action = () => records')),
+    [],
+  );
+});
+
+test('route action auth carries destructuring defaults only when a supplied literal omits the field', () => {
+  const target = 'app/routes/notes.ts';
+  const helper = 'function prepare({ current = requireUser() }) {}';
+  const route = (argument: string) =>
+    helper + 'export function action() { prepare(' + argument + '); records.updateOne({}); }';
+  assert.deepEqual(scanRoute(target, route('{}')), []);
+  assert.deepEqual(scanRoute(target, route('{ current: undefined }')), []);
+  assert.equal(scanRoute(target, route('{ current: profile }')).length, 1);
+  assert.equal(scanRoute(target, route('{ ...options }')).length, 1);
+});
+
+test('route action auth waits for typed asynchronous dependency guards', () => {
+  const target = 'app/routes/notes.ts';
+  const files = { 'node_modules/route-auth-sdk/index.d.ts': 'export function requireUser(): Promise<void>;' };
+  const source =
+    "import { requireUser } from 'route-auth-sdk'; export async function action() { requireUser(); records.updateOne({}); }";
+  assert.equal(scanRoute(target, source, files).length, 1);
+  assert.deepEqual(scanRoute(target, source.replace('{ requireUser();', '{ await requireUser();'), files), []);
+});
+
+test('route action auth distinguishes credential predicates from unrelated failures', () => {
+  const target = 'app/routes/notes.ts';
+  const local = 'function requireUser() { if (maintenanceMode) throw new Error(); }';
+  const route = 'export function action() { requireUser(); records.updateOne({}); }';
+  assert.equal(scanRoute(target, local + route).length, 1);
+  assert.deepEqual(
+    scanRoute(
+      target,
+      local.replace('maintenanceMode', '!sessionAvailable').replace('requireUser', 'auth') +
+        route.replace('requireUser', 'auth'),
+    ),
+    [],
+  );
+});
+
+test('route action auth only trusts locals evidence in helpers given route locals', () => {
+  const target = 'src/routes/notes/+page.server.ts';
+  const helper = 'function inspect(locals) { const user = locals.user; }';
+  const route = (argument: string) =>
+    helper + 'export const actions = { save({ locals }) { inspect(' + argument + '); records.updateOne({}); } };';
+  assert.equal(scanRoute(target, route('incomingData')).length, 1);
+  assert.equal(scanRoute(target, route('locals.payload')).length, 1);
+  assert.deepEqual(scanRoute(target, route('locals')), []);
+  assert.deepEqual(scanRoute(target, route('event.locals').replace('save({ locals })', 'save(event)')), []);
 });
 
 test('route action auth retains do-loop condition checks after local continue paths', () => {
