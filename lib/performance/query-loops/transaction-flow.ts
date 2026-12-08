@@ -1,3 +1,4 @@
+import { referencesOf } from '../../security/auth-crypto/shared.js';
 import { ts } from '../engine/compiler.js';
 import { stripSqlCommentsAndLiterals } from '../request/sql-select-star.js';
 import type { CallExpression, Expression, FunctionLikeDeclaration, Identifier, Node } from 'typescript';
@@ -211,6 +212,28 @@ function namedFunction(argument: Expression, checker: CheckerAdapter): FunctionL
   }
 }
 
+const unusedLocalFunctions = new WeakMap<Node, boolean>();
+
+function isInUnusedLocalFunction(call: CallExpression, checker: CheckerAdapter): boolean {
+  const owner = ts.findAncestor(call.parent, ts.isFunctionLike);
+  if (!owner) return false;
+  const known = unusedLocalFunctions.get(owner);
+  if (known !== undefined) return known;
+
+  const name = functionName(owner);
+  const scope = name && ts.findAncestor(outermostWrapper(owner).parent, ts.isBlock);
+  // Module-level functions may be invoked by consumers. A local function can only be reached through
+  // a reference to its binding, and a self-reference does not supply that initial entry.
+  const unused = !!(
+    name &&
+    scope &&
+    checker.getSymbolAtLocation(name) &&
+    referencesOf(name, scope, checker).every((reference) => reference.pos >= owner.pos && reference.end <= owner.end)
+  );
+  unusedLocalFunctions.set(owner, unused);
+  return unused;
+}
+
 const passingCalls = new WeakMap<Node, CallExpression[]>();
 
 /** The calls in a named function's scope that pass it as an argument by name. */
@@ -229,7 +252,8 @@ function callsPassingFunction(fn: FunctionLikeDeclaration, checker: CheckerAdapt
         node.arguments.some(
           (argument) =>
             ts.isIdentifier(argument) && argument.text === name.text && namedFunction(argument, checker) === fn,
-        )
+        ) &&
+        !isInUnusedLocalFunction(node, checker)
       )
         calls.push(node);
       ts.forEachChild(node, visit);

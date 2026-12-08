@@ -227,6 +227,20 @@ test('follows external calls joined, returned or in a named callback, not a func
     }`);
 });
 
+test('ignores named transactions inside unused local functions and keeps called helpers', () => {
+  assertExternalCalls(`import got from 'got';
+    import postgres from 'postgres';
+    const sql = postgres();
+    export async function run() {
+      const work = async () => { await got.post('https://outside.test'); };
+      const inside = async () => { await got.post('https://inside.test'); }; // report
+      async function unused() { return sql.begin(work); }
+      const used = async () => sql.begin(inside);
+      await work();
+      await used();
+    }`);
+});
+
 test('does not classify SQL comments and quoted CTE text as writes', () => {
   assertEscapes(`import { Pool } from 'pg';
     const pool = new Pool();

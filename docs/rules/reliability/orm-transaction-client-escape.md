@@ -29,6 +29,8 @@ Each library needs evidence from its types: the transaction and the write must b
 
 Prisma and TypeORM have their own rules, [`prisma-transaction-client-escape`](prisma-transaction-client-escape.md) and [`typeorm-transaction-client-escape`](typeorm-transaction-client-escape.md). Not covered: MikroORM, whose `em.transactional()` routes the global `em` to the transaction through its context; better-sqlite3, which has one connection and a synchronous `db.transaction(fn)`; and Mongoose `doc.save()`, since a document loaded with a session saves with it.
 
+A named local helper needs a reference outside its own body to supply a transaction context for the callback it passes.
+
 ## How to review or fix
 
 Run the write through the transaction: `trx(table)` or `.transacting(trx)` in Knex, `Model.query(trx)` in Objection, the callback's `tx` or `trx` in Drizzle, Kysely and postgres.js, `{ transaction: t }` in Sequelize, `{ session }` in Mongoose and the MongoDB driver, and the client or connection that began the transaction in pg and mysql2. If the write must survive a rollback (an audit row, for example), move it after the transaction commits.
