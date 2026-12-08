@@ -176,12 +176,15 @@ test('frontend-render-blocking-script reads HTML shells and svelte:head', () => 
     '    <script>window.theme = localStorage.theme;</script>',
     '    <noscript><script src="/never.js"></script></noscript>',
     '    <script src="/old.js" type="text/ecmascript"></script>',
+    '    <script src="/empty.js" type=""></script>',
+    '    <script src="/blank.js" type="   "></script>',
+    '    <script src="/padded.js" type=" text/javascript "></script>',
     '    <script src="/data.js" type="text/javascript; charset=utf-8"></script>',
     '  </head>',
     '  <body><script src="/tail.js"></script></body>',
     '</html>',
   ].join('\n');
-  assert.deepEqual(lines('index.html', shell, 'frontend-render-blocking-script'), [4, 5, 13]);
+  assert.deepEqual(lines('index.html', shell, 'frontend-render-blocking-script'), [4, 5, 13, 14, 16]);
   const svelte = [
     '<svelte:head>',
     '  <script src="https://widgets.example.test/w.js"></script>',

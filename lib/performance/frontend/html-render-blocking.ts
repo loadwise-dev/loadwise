@@ -9,7 +9,6 @@ import type { Finding } from '../../shared/types.js';
 // `type` values that still run as a classic script (the HTML standard's JavaScript MIME type essences); modules are
 // deferred and data blocks never run.
 const CLASSIC_SCRIPT_TYPES: ReadonlySet<string> = new Set([
-  '',
   'application/ecmascript',
   'application/javascript',
   'application/x-ecmascript',
@@ -63,7 +62,10 @@ function isBlockingScript(element: MarkupElement, omittedAttribute: OmittedAttri
   )
     return false;
   const type = attributeNamed(element, 'type')?.value;
-  return type === undefined || (type.kind === 'static' && CLASSIC_SCRIPT_TYPES.has(type.text.trim().toLowerCase()));
+  return (
+    type === undefined ||
+    (type.kind === 'static' && (type.text === '' || CLASSIC_SCRIPT_TYPES.has(type.text.trim().toLowerCase())))
+  );
 }
 
 function* headScripts(
