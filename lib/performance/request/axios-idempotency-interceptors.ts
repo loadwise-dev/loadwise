@@ -1,4 +1,5 @@
 import { ts } from '../engine/compiler.js';
+import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { stringValue } from '../schema/ts-helpers.js';
 import type { CallExpression, Expression, Node, Statement } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
@@ -29,19 +30,41 @@ function isInertStatement(statement: Statement): boolean {
   });
 }
 
-function precedingRegistration(call: CallExpression): CallExpression | undefined {
-  const expression = ts.isAwaitExpression(call.parent) ? call.parent : call;
-  const statement = expression.parent;
-  if (!ts.isExpressionStatement(statement)) return;
+function requestStatement(call: CallExpression): Statement | undefined {
+  let value: Node = call;
+  while (ts.isAwaitExpression(value.parent) || ts.isParenthesizedExpression(value.parent)) value = value.parent;
+  const parent = value.parent;
+  if (ts.isReturnStatement(parent)) return parent;
+  if (ts.isExpressionStatement(parent)) return parent;
+  if (
+    ts.isBinaryExpression(parent) &&
+    parent.right === value &&
+    parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    ts.isIdentifier(parent.left) &&
+    ts.isExpressionStatement(parent.parent)
+  )
+    return parent.parent;
+  if (!ts.isVariableDeclaration(parent) || parent.initializer !== value) return;
+  const list = parent.parent;
+  if (ts.isVariableDeclarationList(list) && list.declarations[0] === parent && ts.isVariableStatement(list.parent))
+    return list.parent;
+}
+
+function precedingExpression(call: CallExpression): Expression | undefined {
+  const statement = requestStatement(call);
+  if (!statement) return;
   const owner = statement.parent;
   if (!ts.isSourceFile(owner) && !ts.isBlock(owner)) return;
   for (let index = owner.statements.indexOf(statement) - 1; index >= 0; index--) {
     const previous = owner.statements[index];
     if (isInertStatement(previous)) continue;
-    if (!ts.isExpressionStatement(previous)) return;
-    const registration = ts.skipOuterExpressions(previous.expression);
-    return ts.isCallExpression(registration) && !registration.questionDotToken ? registration : undefined;
+    return ts.isExpressionStatement(previous) ? ts.skipOuterExpressions(previous.expression) : undefined;
   }
+}
+
+function requestReceiver(call: CallExpression): Expression {
+  const callee = ts.skipOuterExpressions(call.expression);
+  return ts.isPropertyAccessExpression(callee) ? ts.skipOuterExpressions(callee.expression) : callee;
 }
 
 function sameIdentifier(left: Node, right: Node, checker: CheckerAdapter): boolean {
@@ -94,19 +117,37 @@ function precedingAxiosInterceptorRemovesKey(
   checker: CheckerAdapter,
   headerName: string | undefined,
 ): boolean {
-  const registration = precedingRegistration(call);
-  if (!registration || registration.arguments.length === 0 || registration.arguments.length > 2) return false;
+  const registration = precedingExpression(call);
+  if (!registration || !ts.isCallExpression(registration) || registration.questionDotToken) return false;
+  if (registration.arguments.length === 0 || registration.arguments.length > 2) return false;
   if (registration.arguments.some(ts.isSpreadElement)) return false;
   const request = memberReceiver(registration.expression, 'use');
   const interceptors = request && memberReceiver(request, 'request');
   const registered = interceptors && memberReceiver(interceptors, 'interceptors');
-  const callee = ts.skipOuterExpressions(call.expression);
-  const axios = ts.isPropertyAccessExpression(callee) ? ts.skipOuterExpressions(callee.expression) : callee;
   return (
     registered !== undefined &&
-    sameIdentifier(registered, axios, checker) &&
+    sameIdentifier(registered, requestReceiver(call), checker) &&
     deletesKeyAndReturnsConfig(registration.arguments[0], checker, headerName)
   );
 }
 
-export { idempotencyKeyHeader, precedingAxiosInterceptorRemovesKey };
+// A POST header default is more specific than the common bucket. Require a literal value on the
+// same instance and leave broader headers, defaults replacement, and interceptor order unknown.
+function precedingAxiosPostDefaultProvidesKey(call: CallExpression, checker: CheckerAdapter): boolean {
+  const assignment = precedingExpression(call);
+  if (!assignment || !ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken)
+    return false;
+  const target = ts.skipOuterExpressions(assignment.left);
+  if (!ts.isElementAccessExpression(target) || staticMemberName(target)?.toLowerCase() !== idempotencyKeyHeader)
+    return false;
+  const headers = memberReceiver(target.expression, 'post');
+  const defaults = headers && memberReceiver(headers, 'headers');
+  const axios = defaults && memberReceiver(defaults, 'defaults');
+  return (
+    axios !== undefined &&
+    sameIdentifier(axios, requestReceiver(call), checker) &&
+    Boolean(stringValue(assignment.right))
+  );
+}
+
+export { idempotencyKeyHeader, precedingAxiosInterceptorRemovesKey, precedingAxiosPostDefaultProvidesKey };

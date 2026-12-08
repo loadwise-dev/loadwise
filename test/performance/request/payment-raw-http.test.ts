@@ -9,6 +9,9 @@ const native = process.env.PERF_CHECK_TEST_NATIVE === '1' ? await import('../nat
 const paymentRule = 'payment-missing-idempotency-key';
 
 const project = {
+  'globals-node.d.ts': "declare module 'node:crypto' { export function randomUUID(): string; }",
+  'node_modules/p-retry/index.d.ts':
+    'export default function retry<T>(task: () => Promise<T>, options?: object): Promise<T>;',
   'globals.d.ts': 'declare function fetch(input: string, init?: object): Promise<unknown>;',
   'node_modules/axios/index.d.ts': `
     export interface AxiosRequestConfig { url?: string; method?: string; headers?: object; data?: unknown }
@@ -17,6 +20,7 @@ const project = {
       request(config: AxiosRequestConfig): Promise<unknown>;
     }
     export interface AxiosStatic extends AxiosInstance {
+      defaults: { headers: { common: Record<string, unknown>; post: Record<string, unknown> } };
       interceptors: { request: { use(callback: (config: { headers: { delete(name: string): boolean } }) => unknown, rejected?: unknown, options?: unknown): number } };
       (config: AxiosRequestConfig): Promise<unknown>;
     }
@@ -165,4 +169,63 @@ export async function unknownEffect(data: string, reset: () => void) {
   await axios.post('https://api.stripe.com/v1/refunds', data, { headers: { 'Idempotency-Key': key } });
 }`;
   assert.deepEqual(paymentLines(source), [6]);
+});
+
+test('Fetch reports omitted headers and follows direct namespace URL constants', () => {
+  const source = `import * as urls from './urls';
+const omitted = undefined;
+export async function pay() {
+  await fetch(urls.refunds, { method: 'POST', headers: undefined });
+  await fetch(urls.refunds, { method: 'POST', headers: omitted });
+  await fetch(urls.refunds, { method: 'POST' });
+  await fetch(urls.refunds, { method: 'POST', headers: null });
+}`;
+  const urls = `export const refunds = 'https://api.stripe.com/v1/refunds';`;
+  assert.deepEqual(paymentLines(source, { 'urls.ts': urls }), [4, 5, 6]);
+});
+
+test('Axios reads preceding key changes for awaited assignments and returned calls', () => {
+  const source = `import axios from 'axios';
+const refund = 'https://api.stripe.com/v1/refunds';
+export async function assigned(data: string) {
+  axios.interceptors.request.use((config) => { config.headers.delete('idempotency-key'); return config; });
+  const result = await axios.post(refund, data, { headers: { 'Idempotency-Key': 'order-1' } });
+  return result;
+}
+export async function returned(data: string) {
+  axios.interceptors.request.use((config) => { config.headers.delete('idempotency-key'); return config; });
+  return axios.post(refund, data, { headers: { 'Idempotency-Key': 'order-2' } });
+}
+export async function defaulted(data: string) {
+  axios.defaults.headers.post['Idempotency-Key'] = 'order-3';
+  return axios.post(refund, data);
+}
+export async function explicitOmission(data: string) {
+  axios.defaults.headers.common['Idempotency-Key'] = 'order-4';
+  return axios.post(refund, data, { headers: { 'Idempotency-Key': false } });
+}`;
+  assert.deepEqual(paymentLines(source), [5, 10, 18]);
+});
+
+test('reports a fresh UUID generated in a known retry callback and keeps a stable key quiet', () => {
+  const source = `import retry from 'p-retry';
+import { randomUUID as createKey } from 'node:crypto';
+const endpoint = 'https://api.stripe.com/v1/refunds';
+export function fresh() {
+  return retry(() => fetch(endpoint, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() } }));
+}
+export function stable() {
+  const key = crypto.randomUUID();
+  return retry(() => fetch(endpoint, { method: 'POST', headers: { 'Idempotency-Key': key } }));
+}
+export function disabled() {
+  return retry(() => fetch(endpoint, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() } }), { retries: 0 });
+}
+export function local(crypto: { randomUUID(): string }) {
+  return retry(() => fetch(endpoint, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() } }));
+}
+export function fromNode() {
+  return retry(() => fetch(endpoint, { method: 'POST', headers: { 'Idempotency-Key': createKey() } }));
+}`;
+  assert.deepEqual(paymentLines(source), [5, 18]);
 });
