@@ -136,6 +136,19 @@ test('client-env-secret-exposed: leaves proven shorthand placeholders quiet', (c
     ),
     ['stripeSecretKey'],
   );
+  assert.deepEqual(
+    exposedKeys(context, angular, environment, `const { stripeSecretKey } = { stripeSecretKey: '' }; ${config}`),
+    [],
+  );
+  assert.deepEqual(
+    exposedKeys(
+      context,
+      angular,
+      environment,
+      `const { stripeSecretKey = 'configured' } = { stripeSecretKey: void 0 }; ${config}`,
+    ),
+    ['stripeSecretKey'],
+  );
   const unknown = `declare const settings: { stripeSecretKey?: string };
     const { stripeSecretKey = '' } = settings; ${config}`;
   assert.deepEqual(exposedKeys(context, angular, environment, unknown), ['stripeSecretKey']);
@@ -153,8 +166,20 @@ test('client-env-secret-exposed: a mutable shorthand captures earlier writes to 
   );
   assert.deepEqual(exposedKeys(context, angular, file, `${declaration} ${config} ${set}`), []);
   assert.deepEqual(exposedKeys(context, angular, file, `${declaration} stripeSecretKey = ' '; ${config}`), []);
+  const writer = `function refresh() { ${set} }`;
+  assert.deepEqual(exposedKeys(context, angular, file, `${declaration} ${writer} ${config}`), []);
+  assert.deepEqual(exposedKeys(context, angular, file, `${declaration} ${writer} ${config} refresh();`), []);
   const shadowed = `${declaration} function refresh() { ${declaration} ${set} } refresh(); ${config}`;
   assert.deepEqual(exposedKeys(context, angular, file, shadowed), []);
+});
+
+test('client-env-secret-exposed: a shorthand includes an earlier same-binding var initializer', (context) => {
+  const file = 'src/environments/environment.ts';
+  const start = "var stripeSecretKey = '';";
+  const later = "var stripeSecretKey = 'configured';";
+  const config = 'export const environment = { stripeSecretKey };';
+  assert.deepEqual(exposedKeys(context, angular, file, `${start} ${later} ${config}`), ['stripeSecretKey']);
+  assert.deepEqual(exposedKeys(context, angular, file, `${start} ${config} ${later}`), []);
 });
 
 test('client-env-secret-exposed: a local undefined binding is resolved before treating it as valueless', (context) => {

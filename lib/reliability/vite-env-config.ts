@@ -43,11 +43,22 @@ function isViteSetting(setting: ObjectLiteralElementLike, scope: Node): boolean 
   return !bundled.findAncestor(setting.parent, (node) => isSettingNamed(node, 'plugins'));
 }
 
+// A spread after a known setting can replace it. A spread before an explicit setting cannot.
+function hasLaterSpread(source: Node, setting: ObjectLiteralElementLike | undefined): boolean {
+  return (
+    bundled.isObjectLiteralExpression(source) &&
+    source.properties.some(
+      (property) => bundled.isSpreadAssignment(property) && (!setting || property.pos > setting.pos),
+    )
+  );
+}
+
 // The `envPrefix` the config sets: undefined when it is computed or set more than once.
 function configuredPrefixes(source: Node): string[] | undefined {
   const settings = settingsNamed(source, 'envPrefix').filter((setting) => isViteSetting(setting, source));
-  if (settings.length === 0) return [defaultVitePrefix];
   const [setting] = settings;
+  if (hasLaterSpread(source, setting)) return;
+  if (!setting) return [defaultVitePrefix];
   if (settings.length > 1 || !bundled.isPropertyAssignment(setting)) return;
   const value = bundled.skipOuterExpressions(setting.initializer);
   const items = bundled.isArrayLiteralExpression(value) ? [...value.elements] : [value];
@@ -59,9 +70,10 @@ function configuredPrefixes(source: Node): string[] | undefined {
 // The `import.meta.env.NAME` keys of every `define` object: undefined when one is computed, spread or
 // defines the whole `import.meta.env`, so any name may be published.
 function definedEnvNames(source: Node): Set<string> | undefined {
+  const settings = settingsNamed(source, 'define').filter((setting) => isViteSetting(setting, source));
+  if (hasLaterSpread(source, settings.at(-1))) return;
   const names = new Set<string>();
-  for (const setting of settingsNamed(source, 'define')) {
-    if (!isViteSetting(setting, source)) continue;
+  for (const setting of settings) {
     if (!bundled.isPropertyAssignment(setting)) return;
     const value = bundled.skipOuterExpressions(setting.initializer);
     if (!bundled.isObjectLiteralExpression(value)) return;

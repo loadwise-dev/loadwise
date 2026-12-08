@@ -169,8 +169,8 @@ function holdsValue(initializer: Expression, emptyIsPlaceholder: boolean, checke
   return emptyIsPlaceholder || !ts.isStringLiteralLike(value) || value.text.trim() !== '';
 }
 
-// An unrenamed const binding uses its default when an object literal cannot supply that key.
-function absentPropertyDefault(binding: BindingElement): Expression | undefined {
+// The value an unrenamed const binding copies from an object literal, including its default.
+function destructuredValue(binding: BindingElement, checker: CheckerAdapter): Expression | undefined {
   const pattern = binding.parent;
   if (
     !ts.isObjectBindingPattern(pattern) ||
@@ -186,8 +186,38 @@ function absentPropertyDefault(binding: BindingElement): Expression | undefined 
   // Setting a literal's prototype can make an apparently absent own property available through inheritance.
   if (source.properties.some((property) => ts.isPropertyAssignment(property) && keyName(property.name) === '__proto__'))
     return;
-  if (effectiveProperty(source, binding.name.text, { guardSpreadGetters: true }) === undefined)
-    return binding.initializer;
+  const property = effectiveProperty(source, binding.name.text, { guardSpreadGetters: true });
+  if (property === undefined) return binding.initializer;
+  if (property === 'unknown') return;
+  const initializer = ts.isPropertyAssignment(property)
+    ? property.initializer
+    : ts.isShorthandPropertyAssignment(property)
+      ? property.name
+      : undefined;
+  if (!initializer) return;
+  const value = unwrapExpression(initializer);
+  const usesDefault = ts.isVoidExpression(value) || isUnshadowedGlobal(value, 'undefined', checker);
+  return usesDefault ? (binding.initializer ?? value) : value;
+}
+
+function couldRunBeforeCapture(node: Node, capture: ShorthandPropertyAssignment, checker: CheckerAdapter): boolean {
+  const file = capture.getSourceFile();
+  if (node.getSourceFile() !== file || ts.findAncestor(capture, ts.isFunctionLike)) return true;
+  const position = capture.getStart();
+  const writer = ts.findAncestor(node, ts.isFunctionLike);
+  if (!writer) return node.getStart() < position;
+  if (
+    !ts.isFunctionDeclaration(writer) ||
+    !writer.name ||
+    (ts.getCombinedModifierFlags(writer) & (ts.ModifierFlags.Export | ts.ModifierFlags.Default)) !== 0 ||
+    isListedExport(file, writer.name.text)
+  )
+    return true;
+  // A private named function needs a pre-capture use or a referrer whose execution order is unknown.
+  return referencesOf(writer.name, file, checker).some((use) => {
+    if (writer.pos <= use.pos && use.end <= writer.end) return false;
+    return use.getStart() < position || ts.findAncestor(use, ts.isFunctionLike) !== undefined;
+  });
 }
 
 function mayBeWrittenBeforeCapture(
@@ -197,13 +227,8 @@ function mayBeWrittenBeforeCapture(
   checker: CheckerAdapter,
 ): boolean {
   if (!ts.isIdentifier(declaration.name) || isConstDeclaration(declaration)) return false;
-  const captureInFunction = ts.findAncestor(capture, ts.isFunctionLike);
-  const capturePosition = capture.getStart();
   return referencesOf(declaration.name, capture.getSourceFile(), checker).some((reference) => {
-    if (!ts.isAssignmentTarget(reference)) return false;
-    if (!captureInFunction && reference.getStart() > capturePosition && !ts.findAncestor(reference, ts.isFunctionLike))
-      return false;
-    // A function declared later can still run before a module-level capture.
+    if (!ts.isAssignmentTarget(reference) || !couldRunBeforeCapture(reference, capture, checker)) return false;
     const assignment = reference.parent;
     return (
       !ts.isBinaryExpression(assignment) ||
@@ -216,16 +241,22 @@ function mayBeWrittenBeforeCapture(
 
 // An import, parameter or other unresolved value still ships whatever it holds.
 function shorthandHoldsValue(node: ShorthandPropertyAssignment, config: ShippedConfig, checker: CheckerAdapter) {
-  const declaration = checker.getShorthandAssignmentValueSymbol(node)?.declarations?.[0];
+  const declarations = checker.getShorthandAssignmentValueSymbol(node)?.declarations ?? [];
+  const [declaration] = declarations;
   if (!declaration) return true;
   if (ts.isVariableDeclaration(declaration)) {
-    return (
+    const initializedWithValue =
       !declaration.initializer ||
-      holdsValue(declaration.initializer, config.emptyIsPlaceholder, checker) ||
-      mayBeWrittenBeforeCapture(declaration, node, config, checker)
-    );
+      declarations.some(
+        (candidate) =>
+          ts.isVariableDeclaration(candidate) &&
+          candidate.initializer &&
+          couldRunBeforeCapture(candidate, node, checker) &&
+          holdsValue(candidate.initializer, config.emptyIsPlaceholder, checker),
+      );
+    return initializedWithValue || mayBeWrittenBeforeCapture(declaration, node, config, checker);
   }
-  const initializer = ts.isBindingElement(declaration) ? absentPropertyDefault(declaration) : undefined;
+  const initializer = ts.isBindingElement(declaration) ? destructuredValue(declaration, checker) : undefined;
   return !initializer || holdsValue(initializer, config.emptyIsPlaceholder, checker);
 }
 

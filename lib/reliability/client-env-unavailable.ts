@@ -255,6 +255,8 @@ function hasDefiniteFallback(initializer: Expression | undefined): boolean {
 // A public name is inlined when read as a member; a destructured one is filled only by the dev server.
 // A template key (`process.env[`EXPO_PUBLIC_X`]`) is left alone: whether it is inlined is unverified.
 function isUninlinedExpoRead({ name, at }: EnvRead): boolean {
+  if (ts.isElementAccessExpression(at) && ts.isNoSubstitutionTemplateLiteral(unwrapExpression(at.argumentExpression)))
+    return false;
   const destructured = ts.isBindingElement(at);
   if (destructured && hasDefiniteFallback(at.initializer)) return false;
   if (name.startsWith(expoPublicPrefix)) return destructured;

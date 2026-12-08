@@ -253,6 +253,22 @@ test('vite-env-missing-prefix ignores unrelated shorthand define keys', (context
   ]);
 });
 
+test('vite-env-missing-prefix treats a later opaque config spread as a possible override', (context) => {
+  const config = (settings: string) => `const extra = options(); export default { ${settings} };`;
+  const read = 'export const url = import.meta.env.OTHER_URL;';
+  assert.deepEqual(
+    viteRead(context, read, { 'vite.config.ts': config("envPrefix: 'APP_', ...extra, define: {}") }),
+    [],
+  );
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': config("...extra, envPrefix: 'APP_', define: {}") }), [
+    'vite-env-missing-prefix',
+  ]);
+});
+
+test('expo-env-missing-prefix leaves custom template-key reads quiet', (context) => {
+  assert.deepEqual(expoRead(context, 'export const flag = process.env[`EXPO_FEATURE_FLAG`];'), []);
+});
+
 test('expo-env-missing-prefix reports custom EXPO_ names and destructured public names', (context) => {
   assert.deepEqual(expoRead(context, 'export const flag = process.env.EXPO_FEATURE_FLAG;'), [
     'expo-env-missing-prefix',
