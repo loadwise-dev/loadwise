@@ -18,6 +18,7 @@ const files = {
   'node_modules/mongoose/index.d.ts': `
     export declare class Schema { constructor(definition: object, options?: object); virtual(path: string): void }
     export declare class Connection { plugin(handler: () => void): this }
+    export declare class Mongoose { plugin(handler: () => void): this }
     export interface Query<T> extends PromiseLike<T> { select(fields: string): Query<T> }
     export type HydratedDocument<T> = T & { save(): Promise<unknown> };
     export interface Model<T> {
@@ -243,15 +244,15 @@ test('does not recommend regrouping an assignment and a counter on one field', (
 });
 
 test('does not replace reads or saves with different hooks, validators or version checks', () => {
-  const sequelize = sequelizeHeader + sequelizeWrite('user.logins += amount;');
-  for (const declaration of [
-    "User.init({}, { version: 'revision' });",
-    "User.init({}, { 'version': 'revision' });",
-    'User.beforeFind(() => {});',
-    'User.beforeBulkUpdate(() => {});',
-    'User.init({ logins: { type: DataTypes.INTEGER, validate: { min: 1 } } }, {});',
+  const sequelize = sequelizeWrite('user.logins += amount;');
+  for (const header of [
+    sequelizeHeader.replace('}, {});', "}, { version: 'revision' });"),
+    sequelizeHeader.replace('}, {});', "}, { 'version': 'revision' });"),
+    sequelizeHeader + 'User.beforeFind(() => {});',
+    sequelizeHeader + 'User.beforeBulkUpdate(() => {});',
+    sequelizeHeader.replace('allowNull: false', 'allowNull: false, validate: { min: 1 }'),
   ])
-    assert.deepEqual(reported(sequelize + declaration), [], declaration);
+    assert.deepEqual(reported(header + sequelize), [], header);
   const mongoose =
     mongooseHeader +
     `export async function rename(id: string, name: string) {
@@ -449,6 +450,7 @@ export async function rename(id: string, name: string) {
 }`,
   );
   assert.match(mongoose.message, /matchedCount/);
+  assert.match(mongoose.message, /unchanged values/);
 });
 
 test('keeps missing or nullable keys out of direct writes', () => {
@@ -509,12 +511,12 @@ test('requires a declared key for direct Sequelize advice and preserves unchange
 
 test('retains required document validation and opaque schema configuration', () => {
   const schema = mongooseHeader
-    .replace('{ model }', '{ model, Schema, Connection }')
+    .replace('{ model }', '{ model, Schema, Connection, Mongoose }')
     .replace(
       "model<Account>('Account', { name: String, logins: Number, tags: [String] })",
       "model<Account>('Account', schema)",
     )
-    .replace('const Account', 'const schema = new Schema({ name: String });\\nconst Account');
+    .replace('const Account', 'const schema = new Schema({ name: String });\nconst Account');
   const body = `
 export async function rename(id: string, name: string) {
   const account = await Account.findById(id);
@@ -522,13 +524,44 @@ export async function rename(id: string, name: string) {
   account.name = name;
   await account.save();
 }`;
+  assert.equal(reported(schema + body).length, 1);
   const required = schema.replace('name: String', 'name: String, accountStatus: { type: String, required: true }');
   assert.deepEqual(reported(required + body), []);
   for (const setup of [
     'schema.options.optimisticConcurrency = true;',
     'declare const connection: Connection; connection.plugin(() => {});',
+    'const separate = new Mongoose(); separate.plugin(() => {});',
     'declare function configure(schema: object): void; configure(Account.schema);',
     'schema.loadClass(class { get name() { return "fixed"; } });',
   ])
     assert.deepEqual(reported(schema + setup + body), [], setup);
+});
+
+test('keeps model-specific save overrides and paranoid filtering intact', () => {
+  const override = sequelizeHeader.replace('declare id: number;', 'declare id: number; async save() { return this; }');
+  assert.deepEqual(reported(override + sequelizeWrite('user.name = inputName;')), []);
+  const paranoid = sequelizeHeader.replace('}, {});', '}, { paranoid: true });');
+  assert.deepEqual(reported(paranoid + sequelizeWrite('user.name = inputName;')), []);
+});
+
+test('does not reuse a finder parameter captured by a nested callback', () => {
+  const body = sequelizeWrite('user.name = inputName;').replace(
+    '  const user =',
+    '  queueMicrotask(() => { id = 2; });\n  const user =',
+  );
+  const [finding] = reported(sequelizeHeader + body);
+  assert.match(finding.message, /retain the lookup/);
+});
+
+test('keeps an opaque Mongoose path type out of direct advice', () => {
+  const schema = mongooseHeader.replace('name: String', 'name: CustomText');
+  const body = `
+declare const CustomText: object;
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`;
+  assert.deepEqual(reported(schema + body), []);
 });

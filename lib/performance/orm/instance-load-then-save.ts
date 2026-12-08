@@ -10,6 +10,7 @@ import { enclosingIteration } from '../site-fixes/helpers.js';
 import {
   changesOption,
   hasSinglePrimaryKey,
+  isPlainMongooseAttribute,
   isScalarAttribute,
   mongooseDefinition,
   sequelizeDefinition,
@@ -17,7 +18,14 @@ import {
 } from './instance-save-model.js';
 import { programSourceMatches } from './mongoose-patterns.js';
 import { containerOf, isNumeric, isScalarValue, mentions, nullGuardOf, stepOf } from './typeorm-updates.js';
-import type { CallExpression, Expression, ObjectLiteralExpression, Statement } from 'typescript';
+import type {
+  CallExpression,
+  Expression,
+  Node,
+  ObjectLiteralExpression,
+  ParameterDeclaration,
+  Statement,
+} from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { UpdateStep } from '../types/typeorm-save-shape.js';
 
@@ -157,7 +165,7 @@ function stepAllowed(
     if (['get', 'set', 'validate'].some((key) => effectiveProperty(attribute, key))) return false;
   }
   if (flavor === mongoose) {
-    if (!typed || counter || virtuals?.has(step.field)) return false;
+    if (!typed || counter || virtuals?.has(step.field) || !isPlainMongooseAttribute(attribute, checker)) return false;
     if (
       attribute &&
       ts.isObjectLiteralExpression(attribute) &&
@@ -197,6 +205,23 @@ function stepAllowed(
   );
 }
 
+function parameterIsStable(parameter: ParameterDeclaration, checker: CheckerAdapter): boolean {
+  const name = parameter.name;
+  if (!ts.isIdentifier(name)) return false;
+  const symbol = resolvedSymbol(name, checker);
+  if (!symbol) return false;
+  const writes = (node: Node): true | undefined => {
+    if (ts.isIdentifier(node) && node !== name && node.text === name.text && ts.isAssignmentTarget(node)) {
+      const target = ts.isShorthandPropertyAssignment(node.parent)
+        ? checker.getShorthandAssignmentValueSymbol(node.parent)
+        : resolvedSymbol(node, checker);
+      if (target === symbol) return true;
+    }
+    return ts.forEachChild(node, writes);
+  };
+  return !writes(parameter.parent);
+}
+
 // Keep snippets on one line and omit literals other than ordinary unit counter steps.
 function displayValue(expression: Expression, checker: CheckerAdapter, numeric = false): string | undefined {
   const value = ts.skipOuterExpressions(expression);
@@ -204,7 +229,8 @@ function displayValue(expression: Expression, checker: CheckerAdapter, numeric =
     const declaration = resolvedSymbol(value, checker)?.valueDeclaration;
     if (
       declaration &&
-      (ts.isParameter(declaration) || (ts.isVariableDeclaration(declaration) && isConstDeclaration(declaration)))
+      ((ts.isParameter(declaration) && parameterIsStable(declaration, checker)) ||
+        (ts.isVariableDeclaration(declaration) && isConstDeclaration(declaration)))
     )
       return value.text;
   }
@@ -277,6 +303,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const shape = loadThenSave(call, context.checker);
   if (!shape?.steps.length || enclosingIteration(call)) return;
   const { flavor, model, steps } = shape;
+  if (!declaredInPackage(call.expression, context.checker, flavor.packages)) return;
   if (programSourceMatches(context.program, flavor.saveExtras)) return;
   const { checker, program } = context;
   let singlePrimaryKey = false;
@@ -284,7 +311,11 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
     const definition = sequelizeDefinition(model, checker);
     if (!definition) return;
     const { attributes, options } = definition;
-    if (changesOption(options, 'version', ts.SyntaxKind.FalseKeyword)) return;
+    if (
+      changesOption(options, 'version', ts.SyntaxKind.FalseKeyword) ||
+      changesOption(options, 'paranoid', ts.SyntaxKind.FalseKeyword)
+    )
+      return;
     if (options && ts.isObjectLiteralExpression(options) && effectiveProperty(options, 'validate')) return;
     singlePrimaryKey = hasSinglePrimaryKey(attributes, checker);
     if (!steps.every((step) => stepAllowed(step, flavor, attributes, undefined, context))) return;
@@ -303,11 +334,10 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const raceNote = entries?.counters.length
     ? ' The counter change on a loaded value can also lose concurrent updates.'
     : '';
-  const noChangeNote = flavor === sequelize ? ' Preserve no-op saves and timestamps for unchanged values.' : '';
   context.report(
     shape.saveName,
     RULE,
-    `This record is loaded only to change ${fields.join(', ')} and saved, which costs a read and a write; ${replacement}. ${flavor.skipped}${noChangeNote}${raceNote}`,
+    `This record is loaded only to change ${fields.join(', ')} and saved, which costs a read and a write; ${replacement}. ${flavor.skipped} Preserve no-op saves and timestamps for unchanged values.${raceNote}`,
   );
 }
 

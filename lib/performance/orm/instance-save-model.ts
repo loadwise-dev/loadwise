@@ -1,7 +1,12 @@
 import { ts } from '../engine/compiler.js';
 import { typeFromPackage } from '../analysis/package-types.js';
 import { declaredInPackage, decoratorsOf, initializerOf, stringValue } from '../schema/ts-helpers.js';
-import { effectiveProperty, resolveImportedBinding, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import {
+  effectiveProperty,
+  isUnshadowedGlobal,
+  resolveImportedBinding,
+  unwrapExpression,
+} from '../../shared/analysis/ast-semantics.js';
 import type { Expression, Node, ObjectLiteralExpression, SyntaxKind } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter } from '../../shared/types.js';
 
@@ -85,6 +90,19 @@ function isScalarAttribute(attribute: Expression | undefined, numeric: boolean, 
   return kind !== undefined && (numeric ? numericAttributes : scalarAttributes).has(kind);
 }
 
+const mongooseScalarTypes = new Set(['String', 'Number', 'Boolean', 'Date']);
+function isPlainMongooseAttribute(attribute: Expression | undefined, checker: CheckerAdapter): boolean {
+  const type = attribute && ts.isObjectLiteralExpression(attribute) ? effectiveProperty(attribute, 'type') : undefined;
+  if (type && (type === 'unknown' || !ts.isPropertyAssignment(type))) return false;
+  const value = type ? unwrapExpression(type.initializer) : attribute;
+  return Boolean(
+    value &&
+    ts.isIdentifier(value) &&
+    mongooseScalarTypes.has(value.text) &&
+    isUnshadowedGlobal(value, value.text, checker),
+  );
+}
+
 function hasSinglePrimaryKey(attributes: ObjectLiteralExpression, checker: CheckerAdapter): boolean {
   let primaryKeys = 0;
   for (const property of attributes.properties) {
@@ -116,7 +134,7 @@ function hasGlobalMongoosePlugins(program: ProgramAdapter, checker: CheckerAdapt
         if (
           callee.name.text === 'plugin' &&
           (resolveImportedBinding(callee.expression, checker)?.module === 'mongoose' ||
-            typeFromPackage(checker.getTypeAtLocation(callee.expression), ['mongoose'], ['Connection']))
+            typeFromPackage(checker.getTypeAtLocation(callee.expression), ['mongoose'], ['Connection', 'Mongoose']))
         )
           return true;
       } else {
@@ -230,6 +248,7 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
 export {
   changesOption,
   hasSinglePrimaryKey,
+  isPlainMongooseAttribute,
   isScalarAttribute,
   mongooseDefinition,
   sequelizeDefinition,
