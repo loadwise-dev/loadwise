@@ -309,7 +309,13 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
     ['const status = { statusCode: 503 }; throw createError({ ...status, data: { error: err.message } });', 1],
     ['const body = { data: { error: err.message } }; throw createError({ ...body, statusCode: 409 });', 0],
     ['const body = { data: { error: err.message } }; throw createError({ ...body, statusCode: 503 });', 1],
+    ['const statusCode = 503; throw createError({ statusCode, get data() { return { error: err.message }; } });', 1],
+    ['const status = 422; throw createError({ status, data: { error: err.message } });', 0],
     ['const body = { data: { error: err.message } }; throw createError({ ...body });', 1],
+    [
+      'const options = { statusCode: 503, data: { error: err.message } }; options.statusCode = 422; throw createError(options);',
+      0,
+    ],
     [
       'const body = { data: { error: err.message } }; throw createError({ ...body, statusCode: 409, ...{ statusCode: 503 } });',
       1,
@@ -321,4 +327,28 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
   ] as const;
   for (const [body, count] of cases)
     assert.equal(defaultFindingsOf(databaseRule, h3(inCatch('prisma.user.create({})', body))).length, count, body);
+  const opaque = 'declare const laterOptions: object;';
+  const replaced = 'throw createError({ data: { stack: err.stack }, ...laterOptions });';
+  const retained = 'throw createError({ ...laterOptions, data: { stack: err.stack } });';
+  assert.equal(defaultFindingsOf(stackRule, opaque + h3(inCatch('load()', replaced))).length, 0);
+  assert.equal(defaultFindingsOf(stackRule, opaque + h3(inCatch('load()', retained))).length, 1);
+});
+
+test('conflicting h3 status aliases follow the resolved h3 error class', () => {
+  const source = `import { defineEventHandler, createError } from 'h3';
+${declarations}export default defineEventHandler(async () => {
+  ${inCatch('prisma.user.findMany()', 'throw createError({ statusCode: 503, status: 422, data: { error: err.message } });')}
+});`;
+  for (const [errorClass, count] of [
+    ['H3Error', 1],
+    ['HTTPError', 0],
+  ] as const) {
+    const packages = {
+      'node_modules/h3/package.json': '{"name":"h3","types":"index.d.ts"}',
+      'node_modules/h3/index.d.ts': `export declare class ${errorClass} extends Error {}
+export declare function createError(options: object): ${errorClass};
+export declare function defineEventHandler(handler: () => Promise<unknown>): unknown;`,
+    };
+    assert.equal(defaultFindingsOf(databaseRule, source, packages).length, count);
+  }
 });

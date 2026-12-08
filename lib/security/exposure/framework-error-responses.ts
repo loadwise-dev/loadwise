@@ -3,7 +3,14 @@
 // handler results, and values returned from Next server actions.
 import { ts } from '../../performance/engine/compiler.js';
 import { isHonoHandler, isServerAction } from '../../performance/request/request-handlers.js';
-import { constInitializer, staticFalsy, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  directGetterValue,
+  staticFalsy,
+  staticPropertyName,
+} from '../../shared/analysis/ast-semantics.js';
+import { declaringPackage } from '../../shared/analysis/logger-libraries.js';
+import { optionObject } from '../../shared/analysis/logger-options.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { importedFrom } from '../bindings.js';
 import { checkBody, checkDatabaseBody, checkStackReads } from './error-responses.js';
@@ -20,7 +27,7 @@ import type {
   ObjectLiteralExpression,
   ReturnStatement,
 } from 'typescript';
-import type { ModuleBinding, SecurityRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, ModuleBinding, SecurityRuleContext } from '../../shared/types.js';
 
 const serverErrorStatusMinimum = 500;
 const honoWriters = new Set(['json', 'text', 'html', 'body']);
@@ -92,15 +99,19 @@ function h3HelperName(callee: Expression, context: SecurityRuleContext) {
 }
 
 // Follow the bounded local aliases of an object or array passed to a response helper.
-function localPayload(value: Expression, context: SecurityRuleContext): Expression {
-  const original = unwrap(value);
-  let node = original;
+function localConst(value: Expression, context: SecurityRuleContext): Expression {
+  let node = unwrap(value);
   for (let depth = 0; depth < maxPayloadDepth && ts.isIdentifier(node); depth++) {
     const initializer = constInitializer(node, context.checker);
     if (!initializer) break;
     node = initializer;
   }
-  return ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node) ? node : original;
+  return node;
+}
+
+function localPayload(value: Expression, context: SecurityRuleContext): Expression {
+  const node = localConst(value, context);
+  return ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node) ? node : unwrap(value);
 }
 
 function* createErrorProperties(
@@ -113,8 +124,8 @@ function* createErrorProperties(
   visited.add(options);
   for (const property of options.properties.toReversed()) {
     if (ts.isSpreadAssignment(property) && depth < maxPayloadDepth) {
-      const spread = localPayload(property.expression, context);
-      if (ts.isObjectLiteralExpression(spread) && !spread.properties.some(ts.isGetAccessorDeclaration)) {
+      const spread = optionObject(property.expression, context.checker);
+      if (spread && ts.isObjectLiteralExpression(spread) && !spread.properties.some(ts.isGetAccessorDeclaration)) {
         yield* createErrorProperties(spread, context, depth + 1, visited);
         continue;
       }
@@ -126,19 +137,31 @@ function* createErrorProperties(
 function optionValue(property: ObjectLiteralElementLike): Expression | undefined {
   if (ts.isPropertyAssignment(property)) return property.initializer;
   if (ts.isShorthandPropertyAssignment(property)) return property.name;
+  return directGetterValue(property);
 }
 
-function checkCreateErrorOptions(options: ObjectLiteralExpression, context: SecurityRuleContext) {
+function primaryH3Status(call: CallExpression, checker: CheckerAdapter): string | undefined {
+  const signature = checker.getResolvedSignature(call)?.declaration;
+  if (!signature || declaringPackage(signature) !== 'h3') return;
+  const result = checker.getTypeAtLocation(call).getSymbol();
+  const declaration = result?.valueDeclaration;
+  if (!declaration || declaringPackage(declaration) !== 'h3') return;
+  if (result.name === 'H3Error') return 'statusCode';
+  if (result.name === 'HTTPError') return 'status';
+}
+
+function checkCreateErrorOptions(call: CallExpression, options: ObjectLiteralExpression, context: SecurityRuleContext) {
   const writtenKeys = new Set<string>();
   const statuses = new Map<string, Expression | 'unknown'>();
   let data: Expression | undefined;
   for (const property of createErrorProperties(options, context)) {
     const key = staticPropertyName(property.name);
-    // An unreadable spread or computed key can override either status alias.
+    // An unreadable spread or computed key can override data and either status alias.
     if (
       ts.isSpreadAssignment(property) ||
       (key === undefined && property.name && ts.isComputedPropertyName(property.name))
     ) {
+      writtenKeys.add(h3DataProperty);
       for (const name of h3StatusProperties.filter((name) => !writtenKeys.has(name))) {
         statuses.set(name, 'unknown');
         writtenKeys.add(name);
@@ -151,7 +174,8 @@ function checkCreateErrorOptions(options: ObjectLiteralExpression, context: Secu
     const value = optionValue(property);
     if (key === h3DataProperty) data = value;
     else if (key !== undefined && h3StatusProperties.includes(key)) {
-      if (!value || !staticFalsy(value, context.checker)) statuses.set(key, value ?? 'unknown');
+      const status = value && localConst(value, context);
+      if (!status || !staticFalsy(status, context.checker)) statuses.set(key, status ?? 'unknown');
     } else if (key !== h3ServerOnlyProperty && ts.isPropertyAssignment(property) && value) {
       checkStackReads(value, context);
     }
@@ -160,18 +184,21 @@ function checkCreateErrorOptions(options: ObjectLiteralExpression, context: Secu
   const body = localPayload(data, context);
   const response = localResponseContext(body, data, context);
   checkBody(body, response);
-  // h3 defaults to 500. The precedence of the two aliases differs by version, so only
-  // classify an error as server-side when every visible status agrees.
-  if ([...statuses.values()].every((status) => status !== 'unknown' && isServerErrorOrUnset(status)))
+  // The default is 500. The preferred alias differs between h3's two error implementations.
+  const primary = statuses.size > 1 ? primaryH3Status(call, context.checker) : undefined;
+  const effective = primary ? statuses.get(primary) : undefined;
+  const candidates = effective === undefined ? statuses.values() : [effective];
+  if ([...candidates].every((status) => status !== 'unknown' && isServerErrorOrUnset(status)))
     checkDatabaseBody(body, response);
 }
 
 // `createError({ statusMessage, data })`: the stack anywhere, and a whole error or, unless the status
 // is a literal 4xx, a database error only in `data`.
-function checkCreateError(input: Expression | undefined, context: SecurityRuleContext) {
+function checkCreateError(call: CallExpression, input: Expression | undefined, context: SecurityRuleContext) {
   if (!input) return;
-  const node = localPayload(input, context);
-  if (ts.isObjectLiteralExpression(node)) return checkCreateErrorOptions(node, context);
+  const node = optionObject(input, context.checker);
+  if (!node) return;
+  if (ts.isObjectLiteralExpression(node)) return checkCreateErrorOptions(call, node, context);
   if (!ts.isIdentifier(node)) checkStackReads(node, context);
 }
 
@@ -186,7 +213,7 @@ function checkImportedHelper(call: CallExpression, context: SecurityRuleContext)
   }
   if (binding && remixModule.test(binding.module) && remixResponders.has(binding.exported ?? ''))
     return checkResponse(first, second, context);
-  if (h3HelperName(callee, context) === 'createError') checkCreateError(first, context);
+  if (h3HelperName(callee, context) === 'createError') checkCreateError(call, first, context);
 }
 
 function checkCall(call: CallExpression, context: SecurityRuleContext) {

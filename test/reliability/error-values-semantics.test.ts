@@ -846,6 +846,7 @@ test('error-logged-without-stack reads pino options through destinations, childr
     "plainChild.error('payment failed', err);",
     "plainLog.error('payment failed', err);",
     "destructuredPlain.error('payment failed', err);",
+    "const plainOptions = { level: 'info' }; pino({ ...plainOptions }).error('payment failed', err);",
   ])
     assert.deepEqual(pinoShapeRules(body), logged, body);
   for (const body of [
@@ -854,6 +855,7 @@ test('error-logged-without-stack reads pino options through destinations, childr
     "hookedDefault.error('payment failed', err);",
     "destructured.error('payment failed', err);",
     "opaque.error('payment failed', err);",
+    "const hookOptions = { hooks }; pino({ ...hookOptions }).error('payment failed', err);",
   ])
     assert.deepEqual(pinoShapeRules(body), [], body);
   // A class logger property written with `hooks` after its initializer is followed to the write.

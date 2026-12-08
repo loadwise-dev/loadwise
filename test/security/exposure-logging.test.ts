@@ -299,6 +299,7 @@ test('secret-in-log reports an aliased child binding at the reference in the cal
 });
 
 test('secret-in-log uses complete paths for Pino child bindings', () => {
+  const quotedPath = JSON.stringify('["settings\\"label"]');
   const cases = [
     ["pino({ redact: ['auth.token'] }).child({ token });", 1],
     ["pino({ redact: ['token'] }).child({ auth: { token } });", 1],
@@ -310,6 +311,11 @@ test('secret-in-log uses complete paths for Pino child bindings', () => {
     [`pino({ redact: ['["a.b"].token'] }).child({ 'a.b': { token } });`, 0],
     [`pino({ redact: ['a.b.token'] }).child({ 'a.b': { token } });`, 1],
     ["pino({ redact: ['users[*].token'] }).child({ users: [{ token }] });", 0],
+    ["declare const field: string; pino({ redact: ['other'] }).child({ [field]: token });", 1],
+    ["declare const field: string; pino({ redact: ['*'] }).child({ [field]: token });", 0],
+    ['const entries = [{ token }]; appLog.child({ entries: [...entries] });', 1],
+    ['appLog.child({ get metadata() { return { token }; } });', 1],
+    [`pino({ redact: [${quotedPath}] }).child({ token });`, 1],
   ] as const;
   for (const [statement, count] of cases)
     assert.equal(defaultFindingsOf(ruleId, childSource(statement), loggerPackages).length, count, statement);
@@ -327,6 +333,9 @@ test('secret-in-log checks each readable Pino option branch and honors child ove
     ['tokenRedacted.child({ token }, { redact: undefined });', 0],
     ["const plainOptions = { level: 'info' }; appLog.child({ token }, plainOptions);", 1],
     ["const parentOptions = { redact: ['token'] }; pino(parentOptions).child({ token });", 0],
+    ["const parentOptions = { level: 'info' }; pino({ ...parentOptions }).child({ token });", 1],
+    ["const parentOptions = { redact: ['token'] }; pino({ ...parentOptions }).child({ token });", 0],
+    ["const settings = { redact: ['elsewhere'] }; settings.redact = ['token']; pino(settings).child({ token });", 0],
     ['pino({ redact: { paths } }).child({ token });', 1],
     ['pino({ redact: { paths } }).child({ password });', 0],
     [

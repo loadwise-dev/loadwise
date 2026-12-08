@@ -1,30 +1,21 @@
 // Pino redacts paths on the child bindings using the effective settings of each possible logger.
 import { ts } from '../../performance/engine/compiler.js';
-import { constInitializer, effectiveProperty, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
-import { loggerOptionValues } from '../../shared/analysis/logger-options.js';
+import { effectiveProperty, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { loggerOptionValues, optionObject } from '../../shared/analysis/logger-options.js';
 import type { CallExpression, Expression } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
-const maxAliasDepth = 6;
-
-function resolved(expression: Expression, checker: CheckerAdapter): Expression {
-  let value = unwrapExpression(expression);
-  for (let depth = 0; depth < maxAliasDepth && ts.isIdentifier(value); depth++) {
-    const initializer = constInitializer(value, checker);
-    if (!initializer) break;
-    value = initializer;
-  }
-  return value;
-}
-
 // The `paths` of `redact: { paths, censor }`, or the redact value itself.
 function redactPaths(value: Expression, checker: CheckerAdapter): Expression | undefined {
-  const redact = resolved(value, checker);
-  if (!ts.isObjectLiteralExpression(redact)) return redact;
-  const property = effectiveProperty(redact, 'paths', { guardSpreadGetters: true });
+  const redact = optionObject(value, checker);
+  if (!redact || !ts.isObjectLiteralExpression(redact)) return redact;
+  const property = effectiveProperty(redact, 'paths', {
+    guardSpreadGetters: true,
+    resolveSpread: (expression) => optionObject(expression, checker),
+  });
   if (!property || property === 'unknown') return;
-  if (ts.isPropertyAssignment(property)) return resolved(property.initializer, checker);
-  if (ts.isShorthandPropertyAssignment(property)) return resolved(property.name, checker);
+  if (ts.isPropertyAssignment(property)) return optionObject(property.initializer, checker);
+  if (ts.isShorthandPropertyAssignment(property)) return optionObject(property.name, checker);
 }
 
 function pathSegments(text: string): string[] | undefined {
@@ -52,17 +43,18 @@ function pathSegments(text: string): string[] | undefined {
 }
 
 // A redacted property also hides its descendants. Wildcards match a segment at their own depth.
-function coversPath(value: Expression, binding: readonly string[], checker: CheckerAdapter): boolean {
+function coversPath(value: Expression, binding: readonly string[] | undefined, checker: CheckerAdapter): boolean {
   const paths = redactPaths(value, checker);
   if (!paths || !ts.isArrayLiteralExpression(paths)) return true;
   return paths.elements.some((element) => {
     const path = unwrapExpression(element);
     if (!ts.isStringLiteralLike(path)) return true;
     const segments = pathSegments(path.text);
+    if (!segments) return false;
+    if (!binding) return segments.length === 1 && segments[0] === '*';
     return (
-      !segments ||
-      (segments.length <= binding.length &&
-        segments.every((segment, index) => segment === '*' || segment === binding[index]))
+      segments.length <= binding.length &&
+      segments.every((segment, index) => segment === '*' || segment === binding[index])
     );
   });
 }
@@ -73,7 +65,7 @@ function redactionCovers(call: CallExpression, path: readonly string[] | undefin
   // A known unredacted branch is enough to retain the finding, even if another branch is opaque.
   return (
     values.length > 0 &&
-    values.every((value) => value === 'unknown' || (value !== undefined && (!path || coversPath(value, path, checker))))
+    values.every((value) => value === 'unknown' || (value !== undefined && coversPath(value, path, checker)))
   );
 }
 

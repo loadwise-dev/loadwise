@@ -24,19 +24,42 @@ function isUndefinedValue(value: Expression, checker: CheckerAdapter): boolean {
   return ts.isIdentifier(value) && isUnshadowedGlobal(value, 'undefined', checker);
 }
 
+function readsLoggerValue(reference: Node, checker: CheckerAdapter): boolean {
+  let node = reference;
+  // A spread copies fields into a different object. A direct logger option or binding is read by the logger.
+  if (ts.isSpreadAssignment(node.parent) || ts.isSpreadElement(node.parent)) return true;
+  while (
+    ts.isPropertyAssignment(node.parent) ||
+    ts.isShorthandPropertyAssignment(node.parent) ||
+    ts.isObjectLiteralExpression(node.parent) ||
+    ts.isArrayLiteralExpression(node.parent)
+  )
+    node = node.parent;
+  const call = node.parent;
+  if (!ts.isCallExpression(call) || !call.arguments.some((argument) => argument === node)) return false;
+  const declaration = checker.getResolvedSignature(call)?.declaration;
+  const packageName = declaration && declaringPackage(declaration);
+  return packageName === 'pino' || packageName === 'bunyan';
+}
+
 function optionObject(argument: Expression, checker: CheckerAdapter): Expression | undefined {
   let value = unwrapExpression(argument);
   for (let depth = 0; depth < maxCreationDepth && ts.isIdentifier(value); depth++) {
     if (isUndefinedValue(value, checker)) break;
     const initializer = constInitializer(value, checker);
-    const declaration = checker.getSymbolAtLocation(value)?.valueDeclaration;
+    const symbol = ts.isShorthandPropertyAssignment(value.parent)
+      ? checker.getShorthandAssignmentValueSymbol(value.parent)
+      : checker.getSymbolAtLocation(value);
+    const declaration = symbol?.valueDeclaration;
     // The binding is constant, but other references could change the object it holds.
     if (
       !initializer ||
       !declaration ||
       !ts.isVariableDeclaration(declaration) ||
       !ts.isIdentifier(declaration.name) ||
-      referencesOf(declaration.name, value.getSourceFile(), checker).some((reference) => reference !== value)
+      referencesOf(declaration.name, value.getSourceFile(), checker).some(
+        (reference) => reference !== value && !readsLoggerValue(reference, checker),
+      )
     )
       return;
     value = initializer;
@@ -49,7 +72,10 @@ function readOption(argument: Expression, option: string, checker: CheckerAdapte
   if (!options) return 'unknown';
   if (isUndefinedValue(options, checker) || options.kind === ts.SyntaxKind.NullKeyword) return;
   if (!ts.isObjectLiteralExpression(options)) return 'unknown';
-  const property = effectiveProperty(options, option, { guardSpreadGetters: true });
+  const property = effectiveProperty(options, option, {
+    guardSpreadGetters: true,
+    resolveSpread: (expression) => optionObject(expression, checker),
+  });
   if (!property) return;
   if (property === 'unknown') return property;
   let value: Expression;
@@ -230,4 +256,4 @@ function createdWithOption(receiver: Expression, option: string, checker: Checke
   return loggerOptionValues(receiver, option, checker).some((value) => value !== undefined);
 }
 
-export { createdWithOption, loggerOptionValues };
+export { createdWithOption, loggerOptionValues, optionObject };

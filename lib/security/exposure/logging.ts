@@ -1,8 +1,9 @@
 // secret-in-log: a credential-like value passed to a logger call.
 import { ts } from '../../performance/engine/compiler.js';
-import { constInitializer, isUnshadowedGlobal, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import { directGetterValue, isUnshadowedGlobal, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { loggerLibraryOf } from '../../shared/analysis/logger-libraries.js';
+import { optionObject } from '../../shared/analysis/logger-options.js';
 import { unwrap, nameText, chainRootName } from './literals.js';
 import { redactionCovers } from './pino-redaction.js';
 import type {
@@ -220,8 +221,7 @@ function collectBindingSecrets(argument: Expression, secrets: SecretSite[], chec
     writtenKeys = new Set<string>(),
   ): void {
     const bindings = unwrap(value);
-    const aliased =
-      ts.isIdentifier(bindings) && depth < maxBindingDepth ? constInitializer(bindings, checker) : undefined;
+    const aliased = ts.isIdentifier(bindings) && depth < maxBindingDepth ? optionObject(bindings, checker) : undefined;
     if (
       aliased &&
       (ts.isObjectLiteralExpression(aliased) || ts.isArrayLiteralExpression(aliased) || ts.isIdentifier(aliased))
@@ -233,7 +233,8 @@ function collectBindingSecrets(argument: Expression, secrets: SecretSite[], chec
       for (let index = bindings.elements.length - 1; index >= 0; index--) {
         const element = bindings.elements[index];
         const key = firstSpread === -1 || index < firstSpread ? String(index) : undefined;
-        collect(element, childBindingPath(path, key), at, depth);
+        if (ts.isSpreadElement(element)) collect(element.expression, undefined, at ?? element, depth + 1);
+        else collect(element, childBindingPath(path, key), at, depth);
       }
       return;
     }
@@ -263,9 +264,19 @@ function collectBindingSecrets(argument: Expression, secrets: SecretSite[], chec
       }
       const key = staticPropertyName(property.name);
       if (key !== undefined && writtenKeys.has(key)) continue;
-      if (key !== undefined && (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)))
+      if (
+        key !== undefined &&
+        (ts.isPropertyAssignment(property) ||
+          ts.isShorthandPropertyAssignment(property) ||
+          ts.isGetAccessorDeclaration(property))
+      )
         writtenKeys.add(key);
       const nestedPath = childBindingPath(path, key);
+      if (ts.isGetAccessorDeclaration(property)) {
+        const value = directGetterValue(property);
+        if (value) collect(value, nestedPath, at, depth);
+        continue;
+      }
       const initializer = ts.isPropertyAssignment(property) ? unwrap(property.initializer) : undefined;
       if (initializer && (ts.isObjectLiteralExpression(initializer) || ts.isArrayLiteralExpression(initializer))) {
         collect(initializer, nestedPath, at, depth);
@@ -274,7 +285,7 @@ function collectBindingSecrets(argument: Expression, secrets: SecretSite[], chec
       const found: SecretSite[] = [];
       collectProperty(property, found, checker, false);
       if (!found.length && initializer && ts.isIdentifier(initializer)) {
-        const literal = depth < maxBindingDepth ? constInitializer(initializer, checker) : undefined;
+        const literal = depth < maxBindingDepth ? optionObject(initializer, checker) : undefined;
         if (literal && (ts.isObjectLiteralExpression(literal) || ts.isArrayLiteralExpression(literal)))
           collect(literal, nestedPath, at ?? initializer, depth + 1);
       }
