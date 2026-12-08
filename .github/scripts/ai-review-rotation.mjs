@@ -36,7 +36,8 @@ const OUTCOME_REASONS = {
 
 /**
  * Fields: `trigger` is a label (the reviewer's own auto review is gated on it) or a comment.
- * `reviewCountsAsSuccess`: a submitted PR review by one of `botLogins` is a completed review.
+ * `reviewCountsAsSuccess`: a submitted PR review by one of `botLogins` counts when it has a summary, an
+ * explicit verdict, or a new top-level inline comment.
  * `successComment` / `failureComment`: matched against bot issue comments (failure only against the first 800
  * characters). A success comment counts only when it links the reviewed commit (`commit/<sha>`), because a comment
  * carries no commit of its own and a review of an earlier push can land during this one's rotation. `checkRun`: a check run whose name matches; a conclusion in `failure` means the review did not happen.
@@ -164,20 +165,30 @@ function laterThan(timestamp, sinceMs) {
   return Boolean(timestamp) && Date.parse(timestamp) >= sinceMs;
 }
 
+function reviewsSince(reviewer, evidence, sinceMs) {
+  return evidence.reviews.filter(
+    (review) =>
+      reviewer.botLogins.includes(review.user?.login) &&
+      review.state !== 'PENDING' &&
+      laterThan(review.submitted_at, sinceMs),
+  );
+}
+
+function hasReviewSummaryOrVerdict(review) {
+  return Boolean(review.body?.trim()) || review.state === 'APPROVED' || review.state === 'CHANGES_REQUESTED';
+}
+
 /**
  * What one reviewer has done for commit `headSha` since `sinceMs`: 'success', 'failed' or 'pending'.
  * `evidence` is { issueComments, reviews, checkRuns } as returned by the GitHub REST API.
  */
 export function evaluateReviewer(reviewer, evidence, sinceMs, headSha) {
-  const isBot = (login) => reviewer.botLogins.includes(login);
-
-  const reviews = evidence.reviews.filter(
-    (review) => isBot(review.user?.login) && review.state !== 'PENDING' && laterThan(review.submitted_at, sinceMs),
-  );
-  if (reviewer.reviewCountsAsSuccess && reviews.length > 0) return 'success';
+  if (reviewer.reviewCountsAsSuccess && reviewsSince(reviewer, evidence, sinceMs).some(hasReviewSummaryOrVerdict))
+    return 'success';
 
   const comments = evidence.issueComments.filter(
-    (comment) => isBot(comment.user?.login) && laterThan(comment.updated_at ?? comment.created_at, sinceMs),
+    (comment) =>
+      reviewer.botLogins.includes(comment.user?.login) && laterThan(comment.updated_at ?? comment.created_at, sinceMs),
   );
   const reviewsHead = (body) => reviewer.successComment.test(body) && body.includes(`commit/${headSha}`);
   if (reviewer.successComment && comments.some((comment) => reviewsHead(comment.body ?? ''))) {
@@ -283,6 +294,7 @@ export function createClient({ token, repository, fetchImplementation = fetch })
     getPull: (number) => request('GET', `/pulls/${number}`),
     listIssueComments: (number) => paginate(`/issues/${number}/comments`),
     listReviews: (number) => paginate(`/pulls/${number}/reviews`),
+    listReviewComments: (number, reviewId) => paginate(`/pulls/${number}/reviews/${reviewId}/comments`),
     listCheckRuns: (sha) => paginate(`/commits/${sha}/check-runs`, (page) => page.check_runs),
     createComment: (number, body) => request('POST', `/issues/${number}/comments`, { body }),
     updateComment: (commentId, body) => request('PATCH', `/issues/comments/${commentId}`, { body }),
@@ -349,6 +361,25 @@ export async function runRotation({
   const enabled = enabledReviewers(reviewers);
   if (enabled.length === 0) throw new Error('No AI reviewer is enabled in REVIEWERS.');
   const reviewerOf = (attempt) => attempt && reviewers.find((candidate) => candidate.id === attempt.id);
+
+  // Submitted reviews' inline comment classifications are shared by all polls in this rotation.
+  const newInlineComments = new Map();
+  async function verdictFor(reviewer, evidence, sinceMs) {
+    const verdict = evaluateReviewer(reviewer, evidence, sinceMs, headSha);
+    if (verdict === 'success' || !reviewer.reviewCountsAsSuccess) return verdict;
+    for (const review of reviewsSince(reviewer, evidence, sinceMs)) {
+      if (review.state !== 'COMMENTED' || !Number.isSafeInteger(review.id)) continue;
+      if (!newInlineComments.has(review.id)) {
+        const comments = await client.listReviewComments(prNumber, review.id);
+        newInlineComments.set(
+          review.id,
+          comments.some((comment) => comment.in_reply_to_id === undefined || comment.in_reply_to_id === null),
+        );
+      }
+      if (newInlineComments.get(review.id)) return 'success';
+    }
+    return verdict;
+  }
 
   // Every write first confirms this run's commit is still the PR head, so a superseded run never posts.
   async function headPull() {
@@ -467,23 +498,21 @@ export async function runRotation({
       const rotationStartMs = Date.parse(state.evidenceSince ?? state.startedAt) - CLOCK_SLACK_MS;
 
       // Never two: a completed review from any reviewer, including a manual request, ends the rotation.
-      const finished = enabled.find(
-        (reviewer) =>
-          reviewer.id !== current?.id && evaluateReviewer(reviewer, evidence, rotationStartMs, headSha) === 'success',
-      );
-      if (finished) {
+      for (const reviewer of enabled) {
+        if (reviewer.id === current?.id || (await verdictFor(reviewer, evidence, rotationStartMs)) !== 'success')
+          continue;
         if (current) {
           current.outcome = 'superseded';
           await releaseAttempt(current);
         }
-        return finish('reviewed', finished.id);
+        return finish('reviewed', reviewer.id);
       }
 
       // An attempt resumed without `triggered` comes from a run cancelled around its trigger call, so the request may
       // have gone out. It is waited out like a sent one: asking the next reviewer at once could post two reviews.
       if (current) {
         const reviewer = currentReviewer;
-        const verdict = evaluateReviewer(reviewer, evidence, Date.parse(current.since), headSha);
+        const verdict = await verdictFor(reviewer, evidence, Date.parse(current.since));
         const timedOut = now() >= Date.parse(current.since) + CLOCK_SLACK_MS + reviewer.timeoutMinutes * 60_000;
         if (verdict === 'success') {
           current.outcome = 'success';
