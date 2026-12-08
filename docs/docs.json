@@ -7,6 +7,11 @@
     "light": "#55D799",
     "dark": "#0D9373"
   },
+  "logo": {
+    "light": "/assets/brand/loadwise-wordmark.svg",
+    "dark": "/assets/brand/loadwise-wordmark-dark.svg"
+  },
+  "favicon": "/assets/brand/loadwise-favicon.svg",
   "navigation": {
     "tabs": [
       {
