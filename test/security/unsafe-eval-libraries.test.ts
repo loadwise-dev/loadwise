@@ -75,3 +75,38 @@ test('vm-sandbox-escape: ignores a local function named like the packages', () =
     [],
   );
 });
+
+test('vm-sandbox-escape: reports notevil.eval on an inline require', () => {
+  assert.equal(sandboxFindings('export const run = (code) => require("notevil").eval(code);').length, 1);
+});
+
+test('vm-sandbox-escape: allows safe-eval on joined literals and templates', () => {
+  assert.deepEqual(sandboxFindings('import safeEval from "safe-eval";\nsafeEval("1 + " + "2");'), []);
+  assert.deepEqual(
+    sandboxFindings(
+      'import notevil from "notevil";\nconst BASE = `price`;\nconst EXPR = BASE + " * 2";\nnotevil(EXPR);',
+    ),
+    [],
+  );
+});
+
+test('vm-sandbox-escape: static-eval follows const aliases to the parser and ignores request values in vars', () => {
+  const imports = 'import evaluate from "static-eval";\nimport { parse } from "esprima";';
+  const viaConsts = [
+    imports,
+    'import express from "express";',
+    'const app = express();',
+    'app.post("/run", (req, res) => {',
+    '  const program = parse(req.body.expr);',
+    '  const statement = program.body[0];',
+    '  res.json(evaluate(statement.expression));',
+    '});',
+  ].join('\n');
+  assert.equal(sandboxFindings(viaConsts).length, 1);
+  assert.deepEqual(
+    sandboxFindings(
+      expressRoute(imports, 'evaluate(parse("price * 2").body[0].expression, { price: req.body.price })'),
+    ),
+    [],
+  );
+});
