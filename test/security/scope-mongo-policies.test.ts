@@ -13,6 +13,8 @@ test('Mongoose models must pin the configured path unless query middleware prove
       }
       export interface Query<R> {
         where(filter: object): Query<R>;
+        where(path: string, value: unknown): Query<R>;
+        equals(value: unknown): Query<R>;
         populate(path: string): Query<R>;
         lean(): Query<R>;
         limit(count: number): Query<R>;
@@ -80,16 +82,27 @@ const ExternalSchema = new Schema({});
 configure(ExternalSchema);
 ExternalSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
 const External = model('External', ExternalSchema);
+const ReconfiguredSchema = new Schema({});
+ReconfiguredSchema.pre('find', function () { this.setQuery({}); });
+const Reconfigured = model('Reconfigured', ReconfiguredSchema);
+Reconfigured.find({ organizationId: requireOrg() }); // contextual
 Invoice.find({ organizationId: requireOrg() }).lean();
 Invoice.find({ organizationId: requireOrg() }).setQuery({}); // report
 (Invoice.find({ organizationId: requireOrg() })).setQuery({}); // report
 Invoice.find({ organizationId: requireOrg() }).setQuery({ organizationId: requireOrg() });
 Invoice.find({ organizationId: requireOrg() }).where({ organizationId: 'other' }); // report
 Invoice.find({ organizationId: requireOrg() }).where({ total: 1 });
+Invoice.find({ organizationId: requireOrg() }).where('organizationId', requireOrg()).equals('other'); // report
+Invoice.find({ organizationId: requireOrg() }).where('total', 1).equals(2);
+Invoice.find({ $or: [{ organizationId: requireOrg() }] }).where({ $or: [{ total: 1 }] }); // contextual
+Invoice.find({ organizationId: requireOrg() }).where({ $or: [{ total: 1 }] });
 async function storedQuery() {
   const unsafe = Invoice.find({ organizationId: requireOrg() }); // report
   unsafe.setQuery({});
   await unsafe;
+  let escaped = Invoice.find({ organizationId: requireOrg() }); // contextual
+  if (Math.random() > 0.5) escaped.setQuery({});
+  await escaped;
   const safe = Invoice.find({ organizationId: requireOrg() });
   safe.where({ total: 1 });
   await safe;
@@ -157,6 +170,7 @@ External.find({}); // report
   assertScopeFindings('mongoose-scope-unverified', source, files, {
     mongooseScopes: {
       Invoice: scope,
+      Reconfigured: scope,
       Account: scope,
       Scoped: scope,
       ArrayModel: scope,
@@ -204,6 +218,19 @@ Global.find({}); // report
     )
     .replace('installPlugin(() => undefined);', 'receiver.plugin(() => undefined);');
   assertScopeFindings('mongoose-scope-unverified', mutableReceiver, files, { mongooseScopes: { Global: scope } });
+  const requiredPlugin = globalPlugin.replace(
+    'let installPlugin = plugin;',
+    "const { plugin: installPlugin } = require('mongoose');",
+  );
+  assertScopeFindings('mongoose-scope-unverified', requiredPlugin, files, { mongooseScopes: { Global: scope } });
+  const wrappedPlugin = globalPlugin
+    .replace('{ model, plugin, Schema }', '{ model, Connection, Schema }')
+    .replace(
+      'let installPlugin = plugin;',
+      'declare const connection: Connection; function installPlugin(owner: any) { owner.plugin(() => undefined); }',
+    )
+    .replace('installPlugin(() => undefined);', 'installPlugin(connection);');
+  assertScopeFindings('mongoose-scope-unverified', wrappedPlugin, files, { mongooseScopes: { Global: scope } });
   const unusedPlugin = globalPlugin.replace('installPlugin(() => undefined);', '').replace(' // report', '');
   assertScopeFindings('mongoose-scope-unverified', unusedPlugin, files, { mongooseScopes: { Global: scope } });
   const boundPlugin = globalPlugin.replace(

@@ -8,6 +8,7 @@ import {
   isUnshadowedGlobal,
   outermostExpression,
   resolveImportedBinding,
+  resolveRequiredModule,
   staticMemberName,
   staticPropertyName,
 } from '../../shared/analysis/ast-semantics.js';
@@ -32,7 +33,7 @@ const ruleId = 'mongoose-scope-unverified';
 const packages = ['mongoose'];
 const primaryKeyCalls = new Set(['findById', 'findByIdAndUpdate', 'findByIdAndDelete']);
 // Query methods that add filter conditions after the model call.
-const chainedConditions = new Set(['where', 'and', 'or', 'nor', 'merge', 'setQuery', 'find', 'findOne']);
+const chainedConditions = new Set(['where', 'and', 'or', 'nor', 'merge', 'setQuery', 'find', 'findOne', 'equals']);
 const scopePreservingReads = new Set([
   'exec',
   'lean',
@@ -61,7 +62,7 @@ function pluginReceiver(
   seen = new Set<Node>(),
 ): boolean {
   const expression = plain(receiver);
-  const binding = resolveImportedBinding(expression, checker);
+  const binding = resolveImportedBinding(expression, checker) ?? resolveRequiredModule(expression, checker);
   if (
     (binding?.module === 'mongoose' && ['*', 'default', 'mongoose', 'connection'].includes(binding.exported ?? '')) ||
     typeFromPackage(checker.getTypeAtLocation(expression), packages, ['Connection', 'Mongoose'])
@@ -69,7 +70,8 @@ function pluginReceiver(
     return true;
   if (!ts.isIdentifier(expression)) return false;
   const declaration = resolvedDeclaration(expression, checker);
-  if (!declaration || !ts.isVariableDeclaration(declaration) || seen.has(declaration)) return false;
+  if (!declaration || (!ts.isVariableDeclaration(declaration) && !ts.isParameter(declaration)) || seen.has(declaration))
+    return false;
   seen.add(declaration);
   if (declaration.initializer && pluginReceiver(declaration.initializer, checker, assignments, seen)) return true;
   return assignments.get(declaration)?.some((value) => pluginReceiver(value, checker, assignments, seen)) ?? false;
@@ -149,6 +151,18 @@ function hasGlobalPlugin(context: SecurityRuleContext): boolean {
         else assignments.set(declaration, [node.right]);
       }
     }
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const declaration = resolvedDeclaration(node.expression, checker);
+      if (declaration && ts.isFunctionDeclaration(declaration)) {
+        for (const [index, parameter] of declaration.parameters.entries()) {
+          const argument = node.arguments[index];
+          if (!argument || parameter.dotDotDotToken || !ts.isIdentifier(parameter.name)) continue;
+          const values = assignments.get(parameter);
+          if (values) values.push(argument);
+          else assignments.set(parameter, [argument]);
+        }
+      }
+    }
     ts.forEachChild(node, collect);
   };
   for (const source of sources) collect(source);
@@ -184,12 +198,12 @@ function addsUnrelatedScalarPaths(call: CallExpression, scope: ScopePolicy, chec
 }
 
 // Only unconditional hooks in the same statement block and registered before compilation can prove scope.
-function hasScopeHook(
+function scopeHookEvidence(
   compilation: CallExpression,
   operation: string,
   scope: ScopePolicy,
   checker: CheckerAdapter,
-): boolean {
+): 'trusted' | 'replaced' | undefined {
   const schema = compilation.arguments[1] && plain(compilation.arguments[1]);
   const declaration = schema && ts.isIdentifier(schema) ? resolvedDeclaration(schema, checker) : undefined;
   const source = compilation.getSourceFile();
@@ -207,7 +221,7 @@ function hasScopeHook(
     (!ts.isSourceFile(block) && !ts.isBlock(block)) ||
     ts.findAncestor(declaration, ts.isVariableStatement)?.parent !== block
   )
-    return false;
+    return;
   const hooks: CallExpression[] = [];
   let opaque = false;
   const visit = (candidate: Node): void => {
@@ -253,21 +267,39 @@ function hasScopeHook(
     ts.forEachChild(candidate, visit);
   };
   ts.forEachChild(source, visit);
-  if (opaque || hooks.length !== 1) return false;
+  for (const hook of hooks) {
+    const callback = plain(hook.arguments[1]);
+    if (!ts.isFunctionExpression(callback)) continue;
+    const replacement = callback.body.statements.findLast((statement) => {
+      if (!ts.isExpressionStatement(statement)) return false;
+      const expression = plain(statement.expression);
+      return (
+        ts.isCallExpression(expression) &&
+        methodName(expression) === 'setQuery' &&
+        receiverOf(expression)?.kind === ts.SyntaxKind.ThisKeyword &&
+        declaredInPackage(expression.expression, checker, packages)
+      );
+    });
+    if (replacement && ts.isExpressionStatement(replacement)) {
+      const call = plain(replacement.expression);
+      if (ts.isCallExpression(call) && !scopedFilter(call.arguments[0], scope, checker, mongoSyntax(scope.field)))
+        return 'replaced';
+    }
+  }
+  if (opaque || hooks.length !== 1) return;
   const callback = plain(hooks[0].arguments[1]);
-  if (!ts.isFunctionExpression(callback) || callback.asteriskToken || callback.body.statements.length !== 1)
-    return false;
+  if (!ts.isFunctionExpression(callback) || callback.asteriskToken || callback.body.statements.length !== 1) return;
   const statement = callback.body.statements[0];
-  if (!ts.isExpressionStatement(statement)) return false;
+  if (!ts.isExpressionStatement(statement)) return;
   const predicate = plain(statement.expression);
-  return (
+  const trusted =
     ts.isCallExpression(predicate) &&
     methodName(predicate) === 'where' &&
     receiverOf(predicate)?.kind === ts.SyntaxKind.ThisKeyword &&
     predicate.arguments.length === 1 &&
     declaredInPackage(predicate.expression, checker, packages) &&
-    scopedFilter(predicate.arguments[0], scope, checker, mongoSyntax(scope.field))
-  );
+    scopedFilter(predicate.arguments[0], scope, checker, mongoSyntax(scope.field));
+  return trusted ? 'trusted' : undefined;
 }
 
 // `model('Invoice', schema)` or `mongoose.model(...)`, also behind `models.Invoice ?? ...`.
@@ -316,18 +348,24 @@ function modelTarget(receiver: Expression, checker: CheckerAdapter): ModelTarget
 
 type QueryStep = ReturnType<typeof chainedCalls>[number];
 
-// Collects linear mutations on a directly declared query before its first direct execution.
-function storedQuerySteps(end: Expression, checker: CheckerAdapter): QueryStep[] {
+// Inspect direct query uses in this block. An escape leaves the effective filter uncertain.
+function storedQuerySteps(end: Expression, checker: CheckerAdapter) {
   const declaration = end.parent;
-  if (!ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return [];
+  const empty = { steps: [], opaque: false };
+  if (!ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return empty;
   const statement = declaration.parent.parent;
-  if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) return [];
+  if (!ts.isVariableStatement(statement)) return empty;
   const block = statement.parent;
-  if (!ts.isBlock(block) && !ts.isSourceFile(block)) return [];
+  if (!ts.isBlock(block) && !ts.isSourceFile(block)) return empty;
   const changes: QueryStep[] = [];
+  const refersToQuery = (node: Node): true | undefined => {
+    if (ts.isIdentifier(node) && resolvedDeclaration(node, checker) === declaration) return true;
+    return ts.forEachChild(node, refersToQuery);
+  };
   for (const next of block.statements.slice(block.statements.indexOf(statement) + 1)) {
-    if (!ts.isExpressionStatement(next) && !ts.isReturnStatement(next)) return [];
-    if (!next.expression) return [];
+    if (!refersToQuery(next)) continue;
+    if ((!ts.isExpressionStatement(next) && !ts.isReturnStatement(next)) || !next.expression)
+      return { steps: changes, opaque: true };
     const value = plain(next.expression);
     const awaited = ts.isAwaitExpression(value);
     let receiver = awaited ? plain(value.expression) : value;
@@ -341,26 +379,35 @@ function storedQuerySteps(end: Expression, checker: CheckerAdapter): QueryStep[]
         ts.isOptionalChain(receiver) ||
         !declaredInPackage(receiver.expression, checker, packages)
       )
-        return [];
+        return { steps: changes, opaque: true };
       steps.unshift({ name: called, call: receiver });
       receiver = plain(owner);
     }
-    if (!ts.isIdentifier(receiver) || resolvedDeclaration(receiver, checker) !== declaration) return [];
+    if (!ts.isIdentifier(receiver) || resolvedDeclaration(receiver, checker) !== declaration)
+      return { steps: changes, opaque: true };
     changes.push(...steps);
-    if (awaited || ts.isReturnStatement(next) || steps.some((step) => step.name === 'exec')) return changes;
-    if (!steps.length) return [];
+    if (awaited || ts.isReturnStatement(next) || steps.some((step) => step.name === 'exec'))
+      return { steps: changes, opaque: false };
+    if (!steps.length) return { steps: changes, opaque: true };
   }
-  return [];
+  return { steps: changes, opaque: false };
 }
 
 function scopeChange(
   step: QueryStep,
   queryFilter: Expression | undefined,
+  activePath: string | undefined,
   scope: ScopePolicy,
   checker: CheckerAdapter,
 ): 'trusted' | 'unscoped' | 'opaque' | undefined {
   const first = step.call.arguments[0];
   if (!first) return;
+  if (step.name === 'equals') {
+    if (activePath !== scope.field) return;
+    return scalar(checker.getTypeAtLocation(first), false) && trustedValue(first, scope, checker)
+      ? 'trusted'
+      : 'unscoped';
+  }
   if (step.name === 'or') {
     const filter = queryFilter && plain(queryFilter);
     if (
@@ -378,7 +425,11 @@ function scopeChange(
     const field = effectiveProperty(value, scope.field);
     if (field === 'unknown') return 'opaque';
     if (field) return scopedFilter(value, scope, checker, mongoSyntax(scope.field)) ? 'trusted' : 'unscoped';
-    if (step.name !== 'where' && effectiveProperty(value, '$or')) return 'opaque';
+    if (effectiveProperty(value, '$or')) {
+      const priorFilter = queryFilter && plain(queryFilter);
+      if (!priorFilter || !ts.isObjectLiteralExpression(priorFilter) || !effectiveProperty(priorFilter, scope.field))
+        return 'opaque';
+    }
     return;
   }
   const path = stringValue(value);
@@ -417,7 +468,8 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   }
   const directChain = chainedCalls(call, true);
   const end = outermostExpression(directChain.at(-1)?.call ?? call);
-  const chain = [...directChain, ...storedQuerySteps(end, context.checker)];
+  const stored = storedQuerySteps(end, context.checker);
+  const chain = [...directChain, ...stored.steps];
   const hasFilter = !['create', 'insertMany', 'insertOne', 'aggregate', 'estimatedDocumentCount'].includes(operation);
   const replacedFilter = hasFilter
     ? chain.findLastIndex(
@@ -430,9 +482,12 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   const laterSteps = chain.slice(replacedFilter + 1);
   const immediateUse =
     ts.isAwaitExpression(end.parent) || ts.isExpressionStatement(end.parent) || directChain.at(-1)?.name === 'exec';
+  const hook =
+    model.compilation && (operation === 'find' || operation === 'findOne')
+      ? scopeHookEvidence(model.compilation, operation, scope, context.checker)
+      : undefined;
   const provenHook =
-    model.compilation &&
-    (operation === 'find' || operation === 'findOne') &&
+    hook === 'trusted' &&
     // The third argument is query options, which can disable middleware.
     call.arguments.length <= 2 &&
     !call.arguments.some(ts.isSpreadElement) &&
@@ -443,8 +498,7 @@ function check(call: CallExpression, context: SecurityRuleContext) {
         (step.name !== 'exec' || step.call.arguments.length === 0) &&
         declaredInPackage(step.call.expression, context.checker, packages),
     ) &&
-    !hasGlobalPlugin(context) &&
-    hasScopeHook(model.compilation, operation, scope, context.checker);
+    !hasGlobalPlugin(context);
   const evidence = provenHook
     ? undefined
     : mongoEvidence(operation === 'exists' ? 'findOne' : operation, filterArguments, scope, context.checker, true);
@@ -457,9 +511,31 @@ function check(call: CallExpression, context: SecurityRuleContext) {
     context.report(site, ruleId, scopeMessage(model.name, evidence.detail), contextualReason);
     return;
   }
+  if (hook === 'replaced') {
+    context.report(
+      site,
+      ruleId,
+      scopeMessage(model.name, 'Verify the filter applied by query middleware.'),
+      'A visible query hook replaces the caller filter without proving the configured scope.',
+    );
+    return;
+  }
   if (hasFilter && !provenHook) {
+    if (stored.opaque) {
+      context.report(
+        site,
+        ruleId,
+        scopeMessage(model.name, 'Verify the filter when the stored query executes.'),
+        'The stored query passes through control flow or an unsupported use.',
+      );
+      return;
+    }
+    let activePath: string | undefined;
     const changed = laterSteps
-      .map((step) => scopeChange(step, filterArguments[filterIndex], scope, context.checker))
+      .map((step) => {
+        if (step.name === 'where') activePath = stringValue(step.call.arguments[0]) ?? activePath;
+        return scopeChange(step, filterArguments[filterIndex], activePath, scope, context.checker);
+      })
       .findLast((state) => state !== undefined);
     if (changed && changed !== 'trusted') {
       context.report(
