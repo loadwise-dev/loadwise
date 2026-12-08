@@ -1,0 +1,17 @@
+{
+  "rules": [
+    { "ruleId": "insecure-cipher", "pillar": "sec", "projects": ["detection-sec-crypto"] },
+    {
+      "ruleId": "tls-verification-disabled",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-crypto"]
+    },
+    {
+      "ruleId": "insecure-random-for-secret",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-crypto"]
+    }
+  ]
+}
