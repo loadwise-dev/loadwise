@@ -203,7 +203,8 @@ function localPathCopySource(argument: Expression, sink: CallExpression, checker
   return source;
 }
 
-function checkFilePath(call: CallExpression, context: SecurityRuleContext) {
+// The first path argument of a file call that request data reaches with no containment check.
+function uncontainedPathTrace(call: CallExpression, context: SecurityRuleContext) {
   for (const argument of pathArguments(call, context)) {
     const trace = context.taint.trace(argument, 'path');
     if (!trace) continue;
@@ -214,14 +215,19 @@ function checkFilePath(call: CallExpression, context: SecurityRuleContext) {
       isProjectValidated(call, argument, validatedKinds, context)
     )
       continue;
-    const runtime = classifyExecutionContext(context.sourceFile).runtime;
-    const reason =
-      (runtime === 'cli-tooling' ? 'Runs in CLI or developer tooling rather than a server request path.' : undefined) ??
-      hopReason(trace) ??
-      (uploadNameLabel.test(trace.label) ? uploadNameReason : undefined);
-    context.report(call, ruleId, message(trace.label), reason, { taint: trace });
-    return;
+    return trace;
   }
 }
 
-export { checkFilePath };
+function checkFilePath(call: CallExpression, context: SecurityRuleContext) {
+  const trace = uncontainedPathTrace(call, context);
+  if (!trace) return;
+  const runtime = classifyExecutionContext(context.sourceFile).runtime;
+  const reason =
+    (runtime === 'cli-tooling' ? 'Runs in CLI or developer tooling rather than a server request path.' : undefined) ??
+    hopReason(trace) ??
+    (uploadNameLabel.test(trace.label) ? uploadNameReason : undefined);
+  context.report(call, ruleId, message(trace.label), reason, { taint: trace });
+}
+
+export { checkFilePath, uncontainedPathTrace };
