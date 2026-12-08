@@ -490,3 +490,31 @@ router.post('/webhooks/read', async () => {
 });`;
   assert.deepEqual(webhookLines('start/routes.ts', { 'start/routes.ts': routes }), [6, 9, 12, 19]);
 });
+test('Nest decorator options accept quoted and const shorthand paths', () => {
+  const source = `import { Controller, Post } from '@nestjs/common';
+import { Payment } from './models';
+const path = ['outbound', 'webhooks'];
+@Controller({ path })
+class BatchReceiver {
+  @Post('receive')
+  async receive() { await Payment.create({}); }
+}
+@Controller({ 'path': 'webhooks' })
+class QuotedReceiver {
+  @Post('receive')
+  async receive() { await Payment.create({}); }
+}`;
+  assert.deepEqual(webhookLines('controllers.ts', { 'controllers.ts': source }), [7, 12]);
+});
+
+test('Nuxt quoted handlers are followed and a local runtime factory with the same name is ignored', () => {
+  const filename = 'server/api/webhooks/record.post.ts';
+  const imported = `import { defineEventHandler } from 'h3';
+import { Payment } from '../../../models';
+export default defineEventHandler({ 'handler': async () => { await Payment.create({}); } });`;
+  const local = `import { Payment } from '../../../models';
+function defineEventHandler(handler: () => unknown) { return { handler }; }
+export default defineEventHandler(async () => { await Payment.create({}); });`;
+  assert.deepEqual(webhookLines(filename, { [filename]: local }), []);
+  assert.deepEqual(webhookLines(filename, { [filename]: imported }), [3]);
+});

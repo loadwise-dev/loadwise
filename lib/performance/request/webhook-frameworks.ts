@@ -2,7 +2,7 @@
 // call: NestJS controller methods, file-routed handlers (Next.js, Remix and React Router, SvelteKit,
 // Nuxt) and AdonisJS controller actions named in `router.post('/webhooks/...', [Controller, 'method'])`.
 import { ts } from '../engine/compiler.js';
-import { constInitializer } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { isFunctionWithBody } from '../analysis/call-syntax.js';
 import { importedFrom } from '../../security/bindings.js';
 import { scopedPath } from '../../security/auth-crypto/rate-limits.js';
@@ -107,11 +107,12 @@ function nestDecoratorPaths(
     if (binding?.module !== nestModule || binding.exported !== decoratorName) continue;
     const argument = decorator.arguments[0] && ts.skipOuterExpressions(decorator.arguments[0]);
     if (!argument || !ts.isObjectLiteralExpression(argument)) return nestPaths(argument, checker);
-    const path = argument.properties.find(
-      (property) =>
-        ts.isPropertyAssignment(property) && ts.isIdentifier(property.name) && property.name.text === 'path',
-    );
-    return nestPaths(path && ts.isPropertyAssignment(path) ? path.initializer : undefined, checker);
+    const path = effectiveProperty(argument, 'path', { guardSpreadGetters: true });
+    if (path && path !== 'unknown') {
+      if (ts.isPropertyAssignment(path)) return nestPaths(path.initializer, checker);
+      if (ts.isShorthandPropertyAssignment(path)) return nestPaths(path.name, checker);
+    }
+    return [''];
   }
 }
 
@@ -137,7 +138,16 @@ function declarationOf(symbol: SymbolAdapter | undefined, checker: CheckerAdapte
 function isEventHandlerFactory(callee: Expression, checker: CheckerAdapter): boolean {
   if (!ts.isIdentifier(callee)) return false;
   const binding = importedFrom(callee, checker);
-  if (!binding) return eventHandlerFactories.has(callee.text);
+  if (!binding) {
+    const declarations = checker.getSymbolAtLocation(callee)?.declarations ?? [];
+    return (
+      eventHandlerFactories.has(callee.text) &&
+      declarations.every(
+        (declaration) =>
+          declaration.getSourceFile().isDeclarationFile || (ts.isFunctionDeclaration(declaration) && !declaration.body),
+      )
+    );
+  }
   return (
     binding.exported !== undefined &&
     eventHandlerModules.has(binding.module) &&
@@ -161,10 +171,8 @@ function handlerFunction(node: Node | undefined, checker: CheckerAdapter, hops =
   if (ts.isIdentifier(value))
     return handlerFunction(declarationOf(checker.getSymbolAtLocation(value), checker), checker, hops + 1);
   if (ts.isObjectLiteralExpression(value)) {
-    const handler = value.properties.find(
-      (property) => !!property.name && ts.isIdentifier(property.name) && property.name.text === 'handler',
-    );
-    return handlerFunction(handler, checker, hops + 1);
+    const handler = effectiveProperty(value, 'handler', { guardSpreadGetters: true });
+    return handler !== 'unknown' ? handlerFunction(handler, checker, hops + 1) : undefined;
   }
   if (!ts.isCallExpression(value) || !isEventHandlerFactory(value.expression, checker)) return;
   return handlerFunction(value.arguments[0], checker, hops + 1);

@@ -17,6 +17,7 @@ const project = {
       request(config: AxiosRequestConfig): Promise<unknown>;
     }
     export interface AxiosStatic extends AxiosInstance {
+      interceptors: { request: { use(callback: (config: { headers: { delete(name: string): boolean } }) => unknown, rejected?: unknown, options?: unknown): number } };
       (config: AxiosRequestConfig): Promise<unknown>;
     }
     declare const axios: AxiosStatic;
@@ -77,4 +78,49 @@ export async function pay(body: string) {
   await fetch('https://api.stripe.com/v1/charges', { method: 'POST', body });
 }`;
   assert.deepEqual(paymentLines(source), []);
+});
+test('Axios omitted keys report while serialized header values stay quiet', () => {
+  const source = `import axios from 'axios';
+const disabled = false;
+export async function pay(data: string) {
+  await axios.post('https://api.stripe.com/v1/refunds', data, { headers: { 'Idempotency-Key': undefined } });
+  await axios.post('https://api.stripe.com/v1/refunds', data, { headers: { 'Idempotency-Key': null } });
+  await axios.post('https://api.stripe.com/v1/refunds', data, { headers: { 'Idempotency-Key': disabled } });
+  await axios.post('https://api.stripe.com/v1/refunds', data, { headers: { 'Idempotency-Key': 0 } });
+  await axios.post('https://api.stripe.com/v1/refunds', data, { headers: { 'Idempotency-Key': 'order-1' } });
+}`;
+  assert.deepEqual(paymentLines(source), [4, 5, 6]);
+});
+
+test('Fetch checks static header tuples and resolves const URL alias chains', () => {
+  const source = `const endpoint = 'https://api.stripe.com/v1/refunds';
+const alias = endpoint;
+declare const dynamicName: string;
+declare const shared: [string, string][];
+export async function pay(data: string) {
+  await fetch(alias, { method: 'POST', body: data });
+  await fetch(endpoint, { method: 'POST', headers: [['Accept', 'application/json']] });
+  await fetch(endpoint, { method: 'POST', headers: [] });
+  await fetch(endpoint, { method: 'POST', headers: [['idempotency-key', 'order-1']] });
+  await fetch(endpoint, { method: 'POST', headers: [[dynamicName, 'value']] });
+  await fetch(endpoint, { method: 'POST', headers: [...shared] });
+}`;
+  assert.deepEqual(paymentLines(source), [6, 7, 8]);
+});
+
+test('an adjacent unconditional Axios interceptor that deletes the key keeps the request reviewable', () => {
+  const source = `import axios from 'axios';
+export async function pay(data: string) {
+  axios.interceptors.request.use((config) => { config.headers.delete('idempotency-key'); return config; });
+  await axios.post('https://api.stripe.com/v1/refunds', data, { headers: { 'Idempotency-Key': 'order-1' } });
+}
+export async function other(data: string) {
+  axios.interceptors.request.use((config) => { config.headers.delete('accept'); return config; });
+  await axios.post('https://api.stripe.com/v1/refunds', data, { headers: { 'Idempotency-Key': 'order-1' } });
+}
+export async function maybe(data: string) {
+  axios.interceptors.request.use((config) => { config.headers.delete('Idempotency-Key'); return config; }, undefined, { runWhen: () => false });
+  await axios.post('https://api.stripe.com/v1/refunds', data, { headers: { 'Idempotency-Key': 'order-1' } });
+}`;
+  assert.deepEqual(paymentLines(source), [4]);
 });
