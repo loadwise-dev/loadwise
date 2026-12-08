@@ -55,7 +55,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`error-stack-in-response`](/rules/security/error-stack-in-response) (medium): An HTTP response includes an internal error stack.
 - [`escape-replace-incomplete`](/rules/security/escape-replace-incomplete) (medium): A hand-written string escape replaces only the first match, or escapes a delimiter without escaping backslashes first.
 - [`express-cookie-auth-missing-csrf`](/rules/security/express-cookie-auth-missing-csrf) (high): Cookie-based session or auth is paired with state-changing routes without CSRF protection or `sameSite: "strict"`.
-- [`express-missing-helmet`](/rules/security/express-missing-helmet) (low): The Express or NestJS server starts without helmet security headers middleware (contextual: a proxy may set them).
+- [`express-missing-helmet`](/rules/security/express-missing-helmet) (low): A Node server (Express, NestJS, Fastify, Koa or Hono) starts without security headers middleware (contextual: a proxy may set them).
 - [`frontend-storage-secret-token`](/rules/security/frontend-storage-secret-token) (medium): A token, JWT, password or API key is stored in web storage or React Native AsyncStorage, where scripts or device backups can read it.
 - [`github-actions-pull-request-target-checkout`](/rules/security/github-actions-pull-request-target-checkout) (high): A pull_request_target or workflow_run workflow checks out the pull request code with the base repository secrets.
 - [`github-actions-script-injection`](/rules/security/github-actions-script-injection) (high): A workflow script expands attacker-controlled event text such as an issue title or branch name.
