@@ -81,7 +81,8 @@ export const REVIEWERS = [
   {
     id: 'cubic',
     name: 'cubic',
-    enabled: true,
+    // Disabled while the repository's cubic trial review limit is exhausted.
+    enabled: false,
     trigger: { kind: 'comment', body: '@cubic-dev-ai review this PR' },
     timeoutMinutes: DEFAULT_TIMEOUT_MINUTES,
     botLogins: ['cubic-dev-ai[bot]'],
