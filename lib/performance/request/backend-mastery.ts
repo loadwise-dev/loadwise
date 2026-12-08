@@ -26,7 +26,7 @@ import {
   hasVersionColumn,
   isAnyType,
   isEntityWrite,
-  isRedisReadModifyWrite,
+  propertyAccessCallee,
   writtenValueIndex,
   readLibrary,
   sameManager,
@@ -37,6 +37,7 @@ import {
   type ReadModifyWriteLibrary,
   type WrittenProperty,
 } from './read-modify-write-libraries.js';
+import { isRedisReadModifyWrite } from './read-modify-write-redis.js';
 import type {
   CallExpression,
   Expression,
@@ -112,11 +113,6 @@ const INSERT_SQL_RE = /^\s*insert\b/i;
 const IDEMPOTENT_INSERT_SQL_RE = /\bon\s+conflict\s*\(\s*"?event_?id"?\s*\)\s+do\s+nothing\b/i;
 const eventIdFields = new Set(['eventId', 'event_id']);
 const drizzlePackages = ['drizzle-orm'];
-
-function propertyAccessCallee(call: CallExpression): PropertyAccessExpression | undefined {
-  const callee = ts.skipOuterExpressions(call.expression);
-  return ts.isPropertyAccessExpression(callee) ? callee : undefined;
-}
 
 function staticSqlText(node: Node | undefined): string | undefined {
   if (!node) return;
