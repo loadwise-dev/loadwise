@@ -9,6 +9,7 @@ import { importedFrom } from '../bindings.js';
 import { checkBody, checkDatabaseBody, checkStackReads } from './error-responses.js';
 import { isHonoErrorHandler } from './hono-apps.js';
 import { unwrap, unwrapAwaited, findProperty, isFullyLiteral, nameText } from './literals.js';
+import { localResponseContext } from './local-response-payload.js';
 import type {
   ArrowFunction,
   CallExpression,
@@ -135,8 +136,7 @@ function checkCreateErrorOptions(
     }
     if (name === h3DataProperty) {
       const data = localPayload(value, context);
-      checkBody(data, context);
-      if (isServerErrorOrUnset(status)) checkDatabaseBody(data, context);
+      checkResponse(data, status, localResponseContext(data, value, context));
     } else if (name !== h3ServerOnlyProperty && ts.isPropertyAssignment(property)) checkStackReads(value, context);
   }
 }
@@ -188,8 +188,8 @@ function checkReturnedValue(value: Expression | undefined, handler: Node, contex
   const returned = unwrapAwaited(value);
   if (!returned || ts.isCallExpression(returned) || ts.isNewExpression(returned)) return;
   const body = localPayload(returned, context);
-  if (isServerAction(handler)) return checkResponse(body, undefined, context);
-  if (!ts.isIdentifier(body) && isH3Handler(handler, context)) checkResponse(body, undefined, context);
+  if (!isServerAction(handler) && (ts.isIdentifier(body) || !isH3Handler(handler, context))) return;
+  checkResponse(body, undefined, localResponseContext(body, returned, context));
 }
 
 function checkReturn(node: ReturnStatement, context: SecurityRuleContext) {

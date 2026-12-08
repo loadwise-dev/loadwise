@@ -204,6 +204,32 @@ ${declarations}export async function save() { ${body} }`;
   assert.equal(findingsOf(stackRule, h3(inCatch('load()', 'const failure = err; return failure;'))).length, 0);
 });
 
+test('a definite local payload overwrite leaves its untouched error fields visible', () => {
+  const action = (body: string) => `'use server';
+${declarations}export async function save() { ${body} }`;
+  const h3 = (body: string) => `import { defineEventHandler, createError } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  const clean = "const payload = { stack: err.stack }; payload.stack = 'Hidden';";
+  assert.equal(findingsOf(stackRule, action(inCatch('load()', clean + 'return payload;'))).length, 0);
+  assert.equal(
+    findingsOf(stackRule, h3(inCatch('load()', clean + 'throw createError({ statusCode: 500, data: payload });')))
+      .length,
+    0,
+  );
+
+  const sibling =
+    "const payload = { stack: err.stack, detail: err.stack }; payload['stack'] = 'Hidden'; return payload;";
+  assert.equal(defaultFindingsOf(stackRule, action(inCatch('load()', sibling))).length, 1);
+  const database =
+    "const payload = { message: err.message, detail: err.message }; payload.message = 'Failed'; return payload;";
+  assert.equal(defaultFindingsOf(databaseRule, action(inCatch('prisma.user.create({})', database))).length, 1);
+  const conditional =
+    "const payload = { stack: err.stack }; if (Math.random() > 0.5) payload.stack = 'Hidden'; return payload;";
+  assert.equal(defaultFindingsOf(stackRule, action(inCatch('load()', conditional))).length, 1);
+  const later = "const payload = { stack: err.stack }; return payload; payload.stack = 'Hidden';";
+  assert.equal(defaultFindingsOf(stackRule, action(inCatch('load()', later))).length, 1);
+});
+
 test('namespace imports of SvelteKit and h3 helpers are checked', () => {
   const kit = `import * as kit from '@sveltejs/kit';
 ${declarations}export async function GET() { ${inCatch('load()', 'return kit.json({ stack: err.stack });')} }`;
