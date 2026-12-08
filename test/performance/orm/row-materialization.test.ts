@@ -94,7 +94,7 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
   assert.match(messages[6], /limit: 1/);
   assert.match(messages.at(-3) ?? '', /find\(Entity, where, \{ limit: 1, fields: \[primaryKey\] \}\)/);
   assert.match(messages.at(-2) ?? '', /find\(\)` with the same filter, `limit: 1`/);
-  assert.match(messages.at(-1) ?? '', /find\(Entity, \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(messages.at(-1) ?? '', /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
 });
 
 test('MikroORM source-only manager counts retain the entity and filter in the advice', () => {
@@ -102,17 +102,18 @@ test('MikroORM source-only manager counts retain the entity and filter in the ad
     class Book {}
     type LocalManager = Manager;
     declare const em: LocalManager;
-    export async function reads(title: string, where?: { title: string }) {
+    export async function reads(title: string, optionalFilter?: { title: string }) {
       if ((await em.count(Book, { title })) > 0) return;
       if ((await em.count(Book)) === 0) return;
       if ((await em.count(Book, undefined)) === 0) return;
-      if ((await em.count(Book, where)) === 0) return;
+      if ((await em.count(Book, optionalFilter)) === 0) return;
     }`).filter((finding) => finding.ruleId === 'orm-count-for-existence');
   assert.equal(findings.length, 4);
   assert.match(findings[0].message, /find\(Entity, where, \{ limit: 1, fields: \[primaryKey\] \}\)/);
-  assert.match(findings[1].message, /find\(Entity, \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
-  assert.match(findings[2].message, /find\(Entity, \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[1].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[2].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
   assert.match(findings[3].message, /find\(Entity, where \?\? \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[3].message, /use the count's filter as `where`/);
 });
 
 test('first-row advice preserves Sequelize raw output and top-k requires a subtraction comparator', () => {

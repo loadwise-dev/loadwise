@@ -62,10 +62,13 @@ function receiverHas(access: PropertyAccessExpression, member: string, context: 
   return !!context.checker.getTypeAtLocation(access.expression).getProperty(member);
 }
 
-function mikroCountFilter(where: Expression | undefined, checker: PerformanceRuleContext['checker']): string {
-  if (!where) return '{}';
+function mikroCountFilter(
+  where: Expression | undefined,
+  checker: PerformanceRuleContext['checker'],
+): string | undefined {
+  if (!where) return;
   const filterType = checker.getTypeAtLocation(where);
-  if (filterType.flags & ts.TypeFlags.Undefined) return '{}';
+  if (filterType.flags & ts.TypeFlags.Undefined) return;
   if (filterType.isUnion() && filterType.types?.some((member) => member.flags & ts.TypeFlags.Undefined))
     return 'where ?? {}';
   return 'where';
@@ -79,7 +82,9 @@ function mikroCountAdvice(call: CallExpression, access: PropertyAccessExpression
   if (receiver?.endsWith('EntityManager')) {
     if (!args.length || args.length > 2) return;
     const filter = mikroCountFilter(args[1], checker);
-    return `Use \`em.find(Entity, ${filter}, { limit: 1, fields: [primaryKey] })\` with the same entity, then test for an empty result.`;
+    if (!filter)
+      return 'Use `em.findAll(Entity, { limit: 1, fields: [primaryKey] })` with the same entity, then test for an empty result.';
+    return `Use \`em.find(Entity, ${filter}, { limit: 1, fields: [primaryKey] })\` with the same entity and use the count's filter as \`where\`, then test for an empty result.`;
   }
   if (args.length > 1) return;
   return 'Use `find()` with the same filter, `limit: 1` and `fields` set to the primary key, then test for an empty result; it stops at the first match.';
