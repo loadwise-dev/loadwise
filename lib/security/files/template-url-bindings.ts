@@ -5,6 +5,7 @@ import ts from 'typescript';
 import { markupDocument } from '../../accessibility/template-file.js';
 import { decodeVueExpression } from '../../accessibility/template-binding-scope.js';
 import { TemplateBraceBudgetError, TemplateNestingLimitError } from '../../accessibility/template-elements.js';
+import { findLineIndex } from '../../performance/sql/locations.js';
 import { lineStartsOf } from '../../shared/fix/fix-hunks.js';
 import type { MarkupElement } from '../../accessibility/markup.js';
 import type { FileFinding } from '../types/file-finding.js';
@@ -184,7 +185,14 @@ function prefixSource(prefix: string, rest: () => Source): Source {
 }
 
 function templateSource(node: ts.TemplateExpression, evidence: ComponentEvidence): Source {
-  return prefixSource(node.head.text, () => leadingSource(node.templateSpans[0].expression, evidence));
+  let prefix = node.head.text;
+  for (const span of node.templateSpans) {
+    if (!prefixLeavesSchemeOpen(prefix)) return 'safe';
+    const value = ts.skipOuterExpressions(span.expression);
+    if (!ts.isStringLiteralLike(value)) return prefixSource(prefix, () => leadingSource(value, evidence));
+    prefix += value.text + span.literal.text;
+  }
+  return 'safe';
 }
 
 // What decides the start of the bound value: a constant start, a route query read, or something unknown.
@@ -226,16 +234,26 @@ function callSource(call: ts.CallExpression, evidence: ComponentEvidence): Sourc
   return prefixKeepingCalls.has(name) && receiver ? leadingSource(receiver, evidence) : 'unknown';
 }
 
-// A Svelte value is an expression in braces, or text that may hold `{...}` parts: its constant
-// start, if any, settles the scheme.
+// Svelte decodes literal text chunks independently from their interpolations.
 function svelteSource(value: string, evidence: ComponentEvidence): Source | undefined {
   const text = unquoted(value);
-  const open = text.indexOf('{');
-  if (open === -1) return undefined;
-  if (open > 0) return prefixSource(text.slice(0, open), () => 'unknown');
-  const close = matchingBrace(text, 0);
-  const expression = close === -1 ? undefined : parseExpression(text.slice(1, close));
-  return expression && leadingSource(expression, evidence);
+  if (!text.includes('{')) return undefined;
+  let prefix = '';
+  let start = 0;
+  for (let open = text.indexOf('{'); open !== -1; open = text.indexOf('{', start)) {
+    const chunk = decodeVueExpression(text.slice(start, open));
+    if (chunk === undefined) return undefined;
+    prefix += chunk;
+    if (!prefixLeavesSchemeOpen(prefix)) return 'safe';
+    const close = matchingBrace(text, open);
+    const expression = close === -1 ? undefined : parseExpression(text.slice(open + 1, close));
+    if (!expression) return undefined;
+    const value = ts.skipOuterExpressions(expression);
+    if (!ts.isStringLiteralLike(value)) return prefixSource(prefix, () => leadingSource(value, evidence));
+    prefix += value.text;
+    start = close + 1;
+  }
+  return 'safe';
 }
 
 function vueSource(value: string, evidence: ComponentEvidence): Source | undefined {
@@ -274,8 +292,8 @@ function componentEvidence(file: string, text: string): ComponentEvidence {
 }
 
 function lineAndColumn(starts: readonly number[], offset: number) {
-  const line = starts.findLastIndex((start) => start <= offset) + 1;
-  return { line, column: offset - starts[line - 1] + 1 };
+  const lineIndex = findLineIndex(starts, offset);
+  return { line: lineIndex + 1, column: offset - starts[lineIndex] + 1 };
 }
 
 function* urlElements(elements: readonly MarkupElement[]): Generator<MarkupElement> {
@@ -298,7 +316,7 @@ function finding(starts: readonly number[], attribute: RawAttribute, name: strin
   };
 }
 
-function readDocument(file: string, text: string) {
+function readDocument(file: string, text: string, noteSkip?: (reason: string) => void) {
   try {
     return markupDocument(file, text);
   } catch (error) {
@@ -306,14 +324,17 @@ function readDocument(file: string, text: string) {
       error instanceof TemplateBraceBudgetError ||
       error instanceof TemplateNestingLimitError ||
       (error instanceof Error && unreadableTemplateErrors.has(error.name));
-    if (unreadable) return undefined;
+    if (unreadable) {
+      noteSkip?.(error.message);
+      return undefined;
+    }
     throw error;
   }
 }
 
-function checkTemplateUrlBindings(file: string, text: string): FileFinding[] {
+function checkTemplateUrlBindings(file: string, text: string, noteSkip?: (reason: string) => void): FileFinding[] {
   if (!/\b(?:href|src|action|formaction)\b/i.test(text)) return [];
-  const document = readDocument(file, text);
+  const document = readDocument(file, text, noteSkip);
   if (!document) return [];
   const evidence = componentEvidence(file, text);
   const starts = lineStartsOf(text);

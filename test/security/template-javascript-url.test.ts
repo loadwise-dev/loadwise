@@ -159,3 +159,65 @@ test('tracked components are checked for URL bindings even when the raw HTML rul
     ['template-javascript-url:2'],
   );
 });
+
+test('Svelte decodes literal attribute text before deciding whether it fixes the URL scheme', () => {
+  assert.deepEqual(
+    reported('Links.svelte', [
+      '<a href="&#9;{profile.website}">Profile</a>',
+      '<a href="&#47;{profile.website}">Profile</a>',
+      '<a href="prefix &lbrace;profile.website&rbrace;">Profile</a>',
+    ]),
+    [{ line: 1, contextual: true }],
+  );
+});
+
+test('the URL binding rule accounts for skipped components even when raw HTML analysis is off', (context) => {
+  const largeText = ' '.repeat((1 << 20) + 1);
+  const root = tempProject(
+    context,
+    {
+      'Large.vue': largeText,
+      'Large.html': largeText,
+      'Links.html': '<a href={profile.website}>Profile</a>',
+      'Preprocessed.vue': '<template lang="pug">a(:href="profile.website") Profile</template>',
+    },
+    { isolate: false },
+  );
+  const enabled = scanProjectFiles([root], { shouldCheckMarkup: () => false });
+  assert.deepEqual(
+    enabled.findings.filter(({ ruleId }) => ruleId === 'template-javascript-url'),
+    [],
+  );
+  assert.deepEqual(enabled.skippedFiles?.map(({ file }) => path.basename(file)).sort(), [
+    'Large.vue',
+    'Preprocessed.vue',
+  ]);
+
+  const disabled = scanProjectFiles([root], {
+    shouldCheckMarkup: () => false,
+    shouldCheckUrlBindings: () => false,
+  });
+  assert.deepEqual(disabled.skippedFiles ?? [], []);
+});
+
+test('Svelte URL bindings look past empty literal expressions to the first dynamic expression', () => {
+  assert.deepEqual(
+    reported('Links.svelte', [
+      '<a href="{\'\'}{profile.website}">Profile</a>',
+      '<a href="{\'/\'}{profile.website}">Profile</a>',
+    ]),
+    [{ line: 1, contextual: true }],
+  );
+});
+
+test('Vue template literal bindings look past empty literal expressions', () => {
+  assert.deepEqual(
+    reported('Links.vue', [
+      '<template>',
+      '  <a :href="`${\'\'}${profile.website}`">Profile</a>',
+      '  <a :href="`${\'/\'}${profile.website}`">Profile</a>',
+      '</template>',
+    ]),
+    [{ line: 2, contextual: true }],
+  );
+});
