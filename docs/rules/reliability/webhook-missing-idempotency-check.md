@@ -22,9 +22,15 @@ A route is a webhook when its path contains `webhook`. The rule looks at the han
 - **Nuxt and Nitro**: the `defineEventHandler` default export of a `server/api` or `server/routes` webhook file with no method suffix or a `.post` suffix.
 - **AdonisJS**: `router.post('/webhooks/...', handler)`, inline or as a `[Controller, 'method']` tuple (a direct class or the lazy `() => import(...)` form). A controller action in another file is reported at the route line.
 
+A literal prefix can also make the effective route a webhook:
+
+- **Express** follows direct `app.use('/webhooks', router)` mounts of a known `express.Router()` instance and its top-level POST registrations, including an imported router. The finding points to the mount.
+- **NestJS** follows literal `RouterModule.register([...])` entries inside `@Module` imports, including nested child entries. Only controllers listed by the registered module qualify. The finding points to the registration.
+- **AdonisJS** follows chained literal `.prefix()` calls on groups that directly enclose a POST registration on the same router, including nested groups.
+
 Left out:
 
-- Routes whose webhook path comes from a prefix (`router.group(...).prefix('/webhooks')`, Nest `RouterModule` paths, Express `app.use('/webhooks', router)`): the path is not on the handler.
+- Prefixes supplied at runtime, indirect router factories, and chained Express mounts.
 - Inserts made by a helper the handler calls: the rule reads the handler's own body only.
 
 ## Configuration

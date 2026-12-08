@@ -75,14 +75,26 @@ function nestDecoratorPath(
   }
 }
 
-function nestWebhook(fn: FunctionWithBody, checker: CheckerAdapter): WebhookHandler | undefined {
+function nestWebhook(fn: FunctionWithBody, checker: CheckerAdapter, prefix = ''): WebhookHandler | undefined {
   if (!ts.isMethodDeclaration(fn) || !ts.isClassDeclaration(fn.parent)) return;
   const methodPath = nestDecoratorPath(fn, 'Post', checker);
   if (methodPath === undefined) return;
   const controllerPath = nestDecoratorPath(fn.parent, 'Controller', checker);
   if (controllerPath === undefined) return;
-  const route = joinRoute(controllerPath, methodPath);
+  const route = joinRoute(prefix, controllerPath, methodPath);
   return webhookPath.test(route) ? { handler: fn, route } : undefined;
+}
+
+export function mountedNestWebhooks(
+  controller: ClassDeclaration,
+  prefix: string,
+  checker: CheckerAdapter,
+): WebhookHandler[] {
+  return controller.members.flatMap((member) => {
+    if (!isFunctionWithBody(member) || nestWebhook(member, checker)) return [];
+    const mounted = nestWebhook(member, checker, prefix);
+    return mounted ? [mounted] : [];
+  });
 }
 
 // The function behind an exported route: the declaration itself, `export const POST = async () =>

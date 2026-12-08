@@ -9,13 +9,14 @@ import { isTestSource } from '../analysis/review-context.js';
 import { effectiveProperty, isEffectivelySet } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { enclosingRequestHandler } from './request-handlers.js';
-import { controllerAction, enclosingWebhookHandler, reportWebhookInsert } from './webhook-frameworks.js';
+import { enclosingWebhookHandler, reportWebhookInsert } from './webhook-frameworks.js';
+import { checkWebhookIdempotency } from './webhook-route-prefixes.js';
 import { findRepeatOwner } from '../collections/repeated.js';
 import { describeCall, isDefaultAxios, isGlobalFetch } from './http-timeouts.js';
 import { isSequentialByDesign, iteratesArrayLiteral, loopReviewReason } from '../query-loops/sequential-loops.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { importedFrom } from '../../security/bindings.js';
-import { calleeName, isFunctionWithBody } from '../analysis/call-syntax.js';
+import { calleeName } from '../analysis/call-syntax.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
 import { topLevelSelectStar } from './sql-select-star.js';
 import { checkPaymentIdempotency } from './payment-idempotency.js';
@@ -74,6 +75,8 @@ const SINGLE_ROW_RE = /\bwhere\b[\s\S]*\bid\s*=|\blimit\s+1\b/i;
 const HTTP_MODULES = new Set(['got', 'ky', 'undici', 'node-fetch', 'axios', 'superagent']);
 const HTTP_CLIENT_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'del', 'request', 'head', 'options']);
 const AXIOS_TYPES = ['AxiosInstance', 'AxiosStatic'];
+const SUPERAGENT_PACKAGES = ['superagent', '@types/superagent'];
+const SUPERAGENT_AGENT_TYPES = ['Agent', 'SAgent'];
 const JSX_FILE_RE = /\.[jt]sx$/i;
 
 const TRANSACTION_CALLBACK_METHODS = new Set(['transaction', 'transactional', 'withTransaction']);
@@ -82,18 +85,6 @@ const QUERY_CHAIN_PROXIES = new Set(['session', 'lean', 'select', 'exec', 'popul
 const compoundArithmetic = () => new Set([ts.SyntaxKind.PlusEqualsToken, ts.SyntaxKind.MinusEqualsToken]);
 const arithmetic = () => new Set([ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken]);
 
-const ROUTER_PACKAGES = [
-  'express',
-  '@types/express',
-  '@types/express-serve-static-core',
-  'fastify',
-  'hono',
-  '@koa/router',
-  'koa-router',
-  '@types/koa-router',
-  '@types/koa__router',
-  '@adonisjs/http-server',
-];
 const DATABASE_PACKAGES = [
   ...SQL_QUERY_PACKAGES,
   'mongoose',
@@ -103,7 +94,6 @@ const DATABASE_PACKAGES = [
   'mongodb',
   '@adonisjs/lucid',
 ];
-const WEBHOOK_PATH_RE = /webhook/i;
 const INSERT_METHODS = new Set(['create', 'createMany', 'insert', 'insertOne', 'insertMany', 'bulkCreate']);
 const INSERT_SQL_RE = /^\s*insert\b/i;
 const IDEMPOTENT_INSERT_SQL_RE = /\bon\s+conflict\s*\(\s*"?event_?id"?\s*\)\s+do\s+nothing\b/i;
@@ -160,7 +150,8 @@ function isHttpRequest(call: CallExpression, context: PerformanceRuleContext): b
   if (!ts.isPropertyAccessExpression(callee) || !HTTP_CLIENT_METHODS.has(callee.name.text)) return false;
   return (
     context.isPackageType(callee.expression, ['axios'], AXIOS_TYPES) ||
-    importedHttpModule(callee.expression, context.checker)
+    importedHttpModule(callee.expression, context.checker) ||
+    context.isPackageType(callee.expression, SUPERAGENT_PACKAGES, SUPERAGENT_AGENT_TYPES)
   );
 }
 
@@ -654,24 +645,6 @@ function unguardedInsert(handler: FunctionWithBody, context: PerformanceRuleCont
   return visit(handler.body);
 }
 
-function webhookHandler(call: CallExpression, checker: CheckerAdapter): FunctionWithBody | undefined {
-  const handler =
-    call.arguments.length > 1 ? ts.skipOuterExpressions(call.arguments[call.arguments.length - 1]) : undefined;
-  return isFunctionWithBody(handler) ? handler : controllerAction(handler, checker);
-}
-
-function checkWebhookIdempotency(call: CallExpression, context: PerformanceRuleContext): void {
-  const callee = propertyAccessCallee(call);
-  if (!callee || callee.name.text !== 'post') return;
-  const route = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
-  if (!route || !ts.isStringLiteralLike(route) || !WEBHOOK_PATH_RE.test(route.text)) return;
-  if (!declaredInPackage(callee, context.checker, ROUTER_PACKAGES)) return;
-  const handler = webhookHandler(call, context.checker);
-  const insert = handler && unguardedInsert(handler, context);
-  // A controller action in another file is reported at the route that names it.
-  if (insert) reportWebhookInsert(insert.getSourceFile() === call.getSourceFile() ? insert : call, route.text, context);
-}
-
 // Nest controllers and file-routed handlers take their route from a decorator or the file path, so
 // the check starts at the insert.
 function checkFrameworkWebhookInsert(call: CallExpression, context: PerformanceRuleContext): void {
@@ -687,7 +660,7 @@ function checkBackendMasteryCall(call: CallExpression, context: PerformanceRuleC
   checkSelectStar(call, context);
   checkCheckThenUpdateRace(call, context);
   checkPaymentIdempotency(call, context);
-  checkWebhookIdempotency(call, context);
+  checkWebhookIdempotency(call, context, (handler) => unguardedInsert(handler, context));
   checkFrameworkWebhookInsert(call, context);
 }
 

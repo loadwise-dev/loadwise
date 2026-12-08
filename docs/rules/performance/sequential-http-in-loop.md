@@ -14,7 +14,7 @@ Independent HTTP requests are awaited one at a time inside a loop.
 
 It recognizes the global `fetch`, axios (the default export and `axios.create()` instances), and calls on a binding imported from got, ky, undici, node-fetch or superagent (`await superagent.get(url)`, `await request.post(url).set(...)`). A loop that pages with a cursor, retries, or leaves after the first response is a deliberate sequence and stays quiet.
 
-Left out: a superagent `agent()` instance, since the rule follows imported bindings only.
+It also recognizes requests through typed SuperAgent `agent()` instances. An agent can share cookies between requests, so verify that later requests do not depend on session state established by earlier responses before parallelizing the loop.
 
 ## Configuration
 

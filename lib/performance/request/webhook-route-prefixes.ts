@@ -1,0 +1,299 @@
+import { ts } from '../engine/compiler.js';
+import { isFunctionWithBody } from '../analysis/call-syntax.js';
+import { controllerAction, mountedNestWebhooks, reportWebhookInsert } from './webhook-frameworks.js';
+import { declaredInPackage, initializerOf, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
+import { effectiveProperty, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import { importedFrom } from '../../security/bindings.js';
+import type {
+  ArrayLiteralExpression,
+  CallExpression,
+  ClassDeclaration,
+  Expression,
+  Node,
+  ObjectLiteralExpression,
+  SourceFile,
+} from 'typescript';
+import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
+
+const expressPackages = ['express', '@types/express', '@types/express-serve-static-core'];
+const adonisPackages = ['@adonisjs/http-server'];
+const routePackages = [
+  ...expressPackages,
+  ...adonisPackages,
+  'fastify',
+  'hono',
+  '@koa/router',
+  'koa-router',
+  '@types/koa-router',
+  '@types/koa__router',
+];
+const webhookSegment = /webhook/i;
+const nestCore = '@nestjs/core';
+const nestCommon = '@nestjs/common';
+
+function joinPaths(prefix: string, path: string): string {
+  return (
+    '/' +
+    [prefix, path]
+      .map((segment) => segment.replaceAll(/^\/+|\/+$/g, ''))
+      .filter(Boolean)
+      .join('/')
+  );
+}
+
+function memberCall(node: Node) {
+  if (!ts.isCallExpression(node)) return;
+  const callee = ts.skipOuterExpressions(node.expression);
+  if (ts.isPropertyAccessExpression(callee)) return { call: node, callee };
+}
+
+function referenceDeclaration(node: Expression, checker: CheckerAdapter): Node | undefined {
+  const symbol = resolvedSymbol(ts.skipOuterExpressions(node), checker);
+  return symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+}
+
+function chainedPrefix(group: CallExpression, checker: CheckerAdapter): string | undefined {
+  let current = group;
+  let prefix: string | undefined;
+  for (;;) {
+    const member = current.parent;
+    if (!member || !ts.isPropertyAccessExpression(member) || member.expression !== current) return prefix;
+    const outer = memberCall(member.parent);
+    if (!outer || outer.callee !== member) return prefix;
+    if (member.name.text === 'prefix') {
+      if (prefix !== undefined || !declaredInPackage(member, checker, adonisPackages)) return;
+      prefix = stringValue(outer.call.arguments[0]);
+      if (prefix === undefined) return;
+    }
+    current = outer.call;
+  }
+}
+
+// Only direct group callbacks on the same Adonis router contribute URL prefixes. An ordinary
+// callback can run after group registration, so its body does not inherit the group.
+function adonisGroupedPath(call: CallExpression, receiver: Expression, path: string, checker: CheckerAdapter): string {
+  const router = referenceDeclaration(receiver, checker);
+  if (!router) return path;
+  for (let node: Node | undefined = call.parent; node; node = node.parent) {
+    if (!ts.isFunctionLike(node)) continue;
+    const group = memberCall(node.parent);
+    if (
+      !group ||
+      group.call.arguments[0] !== node ||
+      group.callee.name.text !== 'group' ||
+      !declaredInPackage(group.callee, checker, adonisPackages) ||
+      referenceDeclaration(group.callee.expression, checker) !== router
+    )
+      break;
+    const prefix = chainedPrefix(group.call, checker);
+    if (prefix !== undefined) path = joinPaths(prefix, path);
+  }
+  return path;
+}
+
+function expressRouter(expression: Expression, checker: CheckerAdapter): CallExpression | undefined {
+  const initializer = initializerOf(ts.skipOuterExpressions(expression), checker);
+  if (!initializer || !ts.isCallExpression(initializer)) return;
+  const callee = ts.skipOuterExpressions(initializer.expression);
+  const direct = importedFrom(callee, checker);
+  if (direct?.module === 'express' && direct.exported === 'Router') return initializer;
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'Router') return;
+  const receiver = importedFrom(callee.expression, checker);
+  if (receiver?.module === 'express' && (receiver.exported === 'default' || receiver.exported === '*'))
+    return initializer;
+}
+
+interface MountedRoute {
+  call: CallExpression;
+  path: string;
+}
+
+const expressRoutesBySource = new WeakMap<SourceFile, WeakMap<CheckerAdapter, Map<CallExpression, MountedRoute[]>>>();
+
+function expressRoutes(source: SourceFile, checker: CheckerAdapter): Map<CallExpression, MountedRoute[]> {
+  let byChecker = expressRoutesBySource.get(source);
+  if (!byChecker) expressRoutesBySource.set(source, (byChecker = new WeakMap()));
+  const cached = byChecker.get(checker);
+  if (cached) return cached;
+  const routes = new Map<CallExpression, MountedRoute[]>();
+  for (const statement of source.statements) {
+    if (!ts.isExpressionStatement(statement)) continue;
+    const registration = memberCall(statement.expression);
+    if (!registration || registration.callee.name.text !== 'post') continue;
+    if (!declaredInPackage(registration.callee, checker, expressPackages)) continue;
+    const path = stringValue(registration.call.arguments[0]);
+    const router = expressRouter(registration.callee.expression, checker);
+    if (path === undefined || !router) continue;
+    const previous = routes.get(router) ?? [];
+    previous.push({ call: registration.call, path });
+    routes.set(router, previous);
+  }
+  byChecker.set(checker, routes);
+  return routes;
+}
+
+// Report at the mount. This keeps a cross-file finding with the source that supplies the prefix
+// and depends on the imported router, so removing the prefix invalidates the right scan entry.
+function expressMountedRoutes(call: CallExpression, checker: CheckerAdapter): MountedRoute[] {
+  const mount = memberCall(call);
+  if (!mount || mount.callee.name.text !== 'use' || call.arguments.length < 2) return [];
+  const prefix = stringValue(call.arguments[0]);
+  if (
+    prefix === undefined ||
+    !webhookSegment.test(prefix) ||
+    !declaredInPackage(mount.callee, checker, expressPackages)
+  )
+    return [];
+  const routes: MountedRoute[] = [];
+  for (const argument of call.arguments.slice(1)) {
+    if (ts.isSpreadElement(argument)) continue;
+    const router = expressRouter(argument, checker);
+    if (!router) continue;
+    for (const route of expressRoutes(router.getSourceFile(), checker).get(router) ?? []) {
+      if (!webhookSegment.test(route.path)) routes.push({ call: route.call, path: joinPaths(prefix, route.path) });
+    }
+  }
+  return routes;
+}
+
+interface MountedController {
+  controller: ClassDeclaration;
+  prefix: string;
+}
+
+function literalProperty(object: ObjectLiteralExpression, name: string): Expression | undefined {
+  const property = effectiveProperty(object, name, { guardSpreadGetters: true });
+  if (!property || property === 'unknown') return;
+  if (ts.isPropertyAssignment(property)) return ts.skipOuterExpressions(property.initializer);
+  if (ts.isShorthandPropertyAssignment(property)) return property.name;
+}
+
+function nestModuleMetadata(node: Node, checker: CheckerAdapter): ObjectLiteralExpression | undefined {
+  if (!ts.isCallExpression(node) || !ts.isDecorator(node.parent)) return;
+  const binding = importedFrom(node.expression, checker);
+  if (binding?.module !== nestCommon || binding.exported !== 'Module') return;
+  const metadata = node.arguments[0] && ts.skipOuterExpressions(node.arguments[0]);
+  return metadata && ts.isObjectLiteralExpression(metadata) ? metadata : undefined;
+}
+
+function nestModuleControllers(module: Expression, checker: CheckerAdapter): ClassDeclaration[] {
+  const declaration = initializerOf(module, checker);
+  if (!declaration || !ts.isClassDeclaration(declaration)) return [];
+  for (const modifier of declaration.modifiers ?? []) {
+    if (!ts.isDecorator(modifier)) continue;
+    const metadata = nestModuleMetadata(modifier.expression, checker);
+    const controllers = metadata && literalProperty(metadata, 'controllers');
+    if (!controllers || !ts.isArrayLiteralExpression(controllers)) continue;
+    return controllers.elements.flatMap((element) => {
+      const controller = !ts.isSpreadElement(element) && initializerOf(element, checker);
+      return controller && ts.isClassDeclaration(controller) ? [controller] : [];
+    });
+  }
+  return [];
+}
+
+function isNestRouterImport(call: CallExpression, checker: CheckerAdapter): boolean {
+  const imports = call.parent;
+  if (!ts.isArrayLiteralExpression(imports) || !ts.isPropertyAssignment(imports.parent)) return false;
+  const property = imports.parent;
+  if (staticPropertyName(property.name) !== 'imports') return false;
+  const metadata = nestModuleMetadata(property.parent.parent, checker);
+  return metadata !== undefined && metadata === property.parent && literalProperty(metadata, 'imports') === imports;
+}
+
+// Follow literal routes from RouterModule.register inside effective Nest @Module imports.
+// Controller declarations stay reachable from the reporting file's imports.
+function nestMountedControllers(call: CallExpression, checker: CheckerAdapter): MountedController[] {
+  const register = memberCall(call);
+  if (!register || register.callee.name.text !== 'register') return [];
+  const binding = importedFrom(register.callee.expression, checker);
+  if (binding?.module !== nestCore || binding.exported !== 'RouterModule' || !isNestRouterImport(call, checker))
+    return [];
+  const routes = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
+  if (!routes || !ts.isArrayLiteralExpression(routes)) return [];
+  const pending: Array<{ routes: ArrayLiteralExpression; prefix: string }> = [{ routes, prefix: '' }];
+  const controllers: MountedController[] = [];
+  for (let index = 0; index < pending.length; index++) {
+    const { routes, prefix } = pending[index];
+    for (const element of routes.elements) {
+      if (!ts.isObjectLiteralExpression(element)) continue;
+      const pathNode = literalProperty(element, 'path');
+      const constant = pathNode && ts.isIdentifier(pathNode) ? initializerOf(pathNode, checker) : undefined;
+      const path = stringValue(constant ?? pathNode);
+      if (path === undefined) continue;
+      const fullPath = joinPaths(prefix, path);
+      const module = literalProperty(element, 'module');
+      if (module && webhookSegment.test(fullPath)) {
+        controllers.push(
+          ...nestModuleControllers(module, checker).map((controller) => ({ controller, prefix: fullPath })),
+        );
+      }
+      const children = literalProperty(element, 'children');
+      if (children && ts.isArrayLiteralExpression(children)) pending.push({ routes: children, prefix: fullPath });
+    }
+  }
+  return controllers;
+}
+
+interface WebhookRegistration {
+  handler: FunctionWithBody;
+  route: string;
+}
+
+function webhookHandler(call: CallExpression, checker: CheckerAdapter): FunctionWithBody | undefined {
+  const handler =
+    call.arguments.length > 1 ? ts.skipOuterExpressions(call.arguments[call.arguments.length - 1]) : undefined;
+  return isFunctionWithBody(handler) ? handler : controllerAction(handler, checker);
+}
+
+function directWebhook(call: CallExpression, checker: CheckerAdapter): WebhookRegistration | undefined {
+  const registration = memberCall(call);
+  if (!registration || !declaredInPackage(registration.callee, checker, routePackages)) return;
+  const path = stringValue(call.arguments[0]);
+  if (path === undefined) return;
+  const route = webhookSegment.test(path)
+    ? path
+    : adonisGroupedPath(call, registration.callee.expression, path, checker);
+  if (!webhookSegment.test(route)) return;
+  const handler = webhookHandler(call, checker);
+  return handler && { handler, route };
+}
+
+function mountedWebhooks(call: CallExpression, method: string, checker: CheckerAdapter): WebhookRegistration[] {
+  if (method === 'use') {
+    return expressMountedRoutes(call, checker).flatMap(({ call, path }) => {
+      const handler = webhookHandler(call, checker);
+      return handler ? [{ handler, route: path }] : [];
+    });
+  }
+  if (method === 'register') {
+    return nestMountedControllers(call, checker).flatMap(({ controller, prefix }) =>
+      mountedNestWebhooks(controller, prefix, checker),
+    );
+  }
+  return [];
+}
+
+function checkWebhookIdempotency(
+  call: CallExpression,
+  context: PerformanceRuleContext,
+  findUnguardedInsert: (handler: FunctionWithBody) => CallExpression | undefined,
+): void {
+  const method = memberCall(call)?.callee.name.text;
+  if (!method) return;
+  if (method === 'post') {
+    const registration = directWebhook(call, context.checker);
+    const insert = registration && findUnguardedInsert(registration.handler);
+    if (!registration || !insert) return;
+    // A controller action in another file is reported at the route that names it.
+    const location = insert.getSourceFile() === call.getSourceFile() ? insert : call;
+    reportWebhookInsert(location, registration.route, context);
+    return;
+  }
+  for (const webhook of mountedWebhooks(call, method, context.checker)) {
+    if (findUnguardedInsert(webhook.handler)) reportWebhookInsert(call, webhook.route, context);
+  }
+}
+
+export { checkWebhookIdempotency };

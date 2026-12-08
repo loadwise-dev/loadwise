@@ -18,6 +18,7 @@ const packages = {
     }`,
   'models.ts': "import { Model } from 'mongoose';\nexport class Payment extends Model<unknown> {}",
   'node_modules/@nestjs/common/index.d.ts': `
+    export declare function Module(metadata: object): ClassDecorator;
     export declare function Controller(path?: string | { path?: string }): ClassDecorator;
     export declare function Post(path?: string): MethodDecorator;
     export declare function Get(path?: string): MethodDecorator;`,
@@ -25,6 +26,11 @@ const packages = {
     export declare class Router {
       post(pattern: string, handler: unknown): unknown;
       get(pattern: string, handler: unknown): unknown;
+      group(register: () => void): RouteGroup;
+    }
+    interface RouteGroup {
+      as(name: string): RouteGroup;
+      prefix(pattern: string): RouteGroup;
     }`,
   // Subpath exports as the published packages declare them, so ESM projects resolve them too.
   'node_modules/@adonisjs/http-server/package.json': JSON.stringify({
@@ -55,15 +61,16 @@ const packages = {
     export declare const BaseModel: LucidModel;`,
 };
 
-// Lines of webhook findings in `fileName`, analyzed with the other files of the project around it.
-function webhookLines(fileName: string, files: FileMap): number[] {
+function webhookFindings(fileName: string, files: FileMap) {
   const project = { ...packages, ...files };
-  const lines = (program: ProgramAdapter, file: Parameters<typeof analyzeFile>[1]) =>
-    analyzeFile(program, file)
-      .filter((finding) => finding.ruleId === webhookRule)
-      .map((finding) => finding.line ?? 0);
-  if (native) return native.withNativeFixture(fileName, project, lines);
-  return withProgram('', project, (program) => lines(program, sourceFileEndingWith(program, fileName)));
+  const findings = (program: ProgramAdapter, file: Parameters<typeof analyzeFile>[1]) =>
+    analyzeFile(program, file).filter((finding) => finding.ruleId === webhookRule);
+  if (native) return native.withNativeFixture(fileName, project, findings);
+  return withProgram('', project, (program) => findings(program, sourceFileEndingWith(program, fileName)));
+}
+
+function webhookLines(fileName: string, files: FileMap): number[] {
+  return webhookFindings(fileName, files).map((finding) => finding.line ?? 0);
 }
 
 test('a Nest @Post webhook method that inserts is reported; GET methods and other controllers stay quiet', () => {
@@ -302,4 +309,99 @@ export default handler;`;
     webhookLines('server/api/webhooks/stripe.post.ts', { 'server/api/webhooks/stripe.post.ts': source }),
     [4],
   );
+});
+
+test('Adonis group paths include literal prefixes on the same router', () => {
+  const source = `import router from '@adonisjs/core/services/router';
+import { Router } from '@adonisjs/http-server';
+import { Payment } from './models';
+const otherRouter = new Router();
+router.group(() => {
+  router.group(() => {
+    router.post('/stripe', async () => { await Payment.create({}); });
+    otherRouter.post('/stripe', async () => { await Payment.create({}); });
+  }).as('incoming').prefix('/webhooks');
+}).prefix('/billing');
+router.group(() => { router.post('/stripe', async () => { await Payment.create({}); }); }).prefix('/orders');
+router.post('/stripe', async () => { await Payment.create({}); });`;
+  const findings = webhookFindings('routes.ts', { 'routes.ts': source });
+  assert.deepEqual(
+    findings.map((finding) => finding.line),
+    [7],
+  );
+  assert.match(findings[0].message, /billing\/webhooks\/stripe/);
+});
+
+test('Express router registration follows a literal mount in the mounting file', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, handler: () => void): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'incoming.ts': `import { Router } from 'express';
+import { Payment } from './models';
+export const incoming = Router();
+export const orders = Router();
+incoming.post('/stripe', async () => { await Payment.create({}); });
+orders.post('/stripe', async () => { await Payment.create({}); });`,
+    'main.ts': `import express from 'express';
+import { incoming, orders } from './incoming';
+const app = express();
+app.use('/billing/webhooks', incoming);
+app.use('/orders', orders);
+const local = { use: (..._arguments: unknown[]) => {} };
+local.use('/webhooks', orders);`,
+  };
+  const findings = webhookFindings('main.ts', files);
+  assert.deepEqual(
+    findings.map((finding) => finding.line),
+    [4],
+  );
+  assert.match(findings[0].message, /billing\/webhooks\/stripe/);
+});
+
+test('Nest RouterModule prefixes belong to controllers of the registered module and its children', () => {
+  const files = {
+    'node_modules/@nestjs/core/index.d.ts':
+      'export declare class RouterModule { static register(routes: unknown[]): unknown; }',
+    'billing.module.ts': `import { Controller, Get, Module, Post } from '@nestjs/common';
+import { Payment } from './models';
+@Controller('billing')
+class Billing {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+  @Get('stripe')
+  async list() { await Payment.create({}); }
+}
+@Controller('orders')
+class Unregistered {
+  @Post()
+  async receive() { await Payment.create({}); }
+}
+@Module({ controllers: [Billing] })
+export class BillingModule {}`,
+    'main.ts': `import { Module } from '@nestjs/common';
+import { RouterModule as Routes } from '@nestjs/core';
+import { BillingModule } from './billing.module';
+@Module({})
+class EventModule {}
+const prefix = 'webhooks';
+Routes.register([{ path: prefix, module: BillingModule }]);
+@Module({
+  imports: [
+    EventModule,
+    BillingModule,
+    Routes.register([{ path: prefix, module: EventModule, children: [{ path: 'incoming', module: BillingModule }] }]),
+  ],
+})
+class Root {}`,
+  };
+  const findings = webhookFindings('main.ts', files);
+  assert.deepEqual(
+    findings.map((finding) => finding.line),
+    [12],
+  );
+  assert.match(findings[0].message, /webhooks\/incoming\/billing\/stripe/);
 });

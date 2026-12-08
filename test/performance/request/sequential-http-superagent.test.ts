@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lint } from '../helpers.js';
 
+const native = process.env.PERF_CHECK_TEST_NATIVE === '1' ? await import('../native-fixture.js') : undefined;
 const httpRule = 'sequential-http-in-loop';
 
 // superagent's request builder is thenable, so `await superagent.get(url)` waits for the response.
@@ -10,7 +11,12 @@ const superagentFiles = {
     declare namespace request {
       interface Request extends Promise<{ body: unknown }> { set(field: string, value: string): Request }
     }
+    interface Agent {
+      get(url: string): request.Request;
+      post(url: string): request.Request;
+    }
     declare const request: {
+      agent(): Agent;
       (method: string, url: string): request.Request;
       get(url: string): request.Request;
       post(url: string): request.Request;
@@ -20,7 +26,7 @@ const superagentFiles = {
 };
 
 function httpLines(source: string): number[] {
-  return lint(source, superagentFiles)
+  return (native?.lint ?? lint)(source, superagentFiles)
     .filter((finding) => finding.ruleId === httpRule)
     .map((finding) => finding.line ?? 0);
 }
@@ -47,4 +53,17 @@ export async function run(urls: string[]) {
   for (const url of urls) { await client.get(url); }
 }`;
   assert.deepEqual(httpLines(source), []);
+});
+
+test('awaited requests through SuperAgent instances are reported', () => {
+  const source = `import superagent from 'superagent';
+export async function run(urls: string[]) {
+  const client = superagent.agent();
+  for (const url of urls) { await client.get(url); }
+  for (const url of urls) { await superagent.agent().post(url); }
+  await Promise.all(urls.map(url => client.get(url)));
+  const lookalike = { agent: () => ({ get: async (url: string) => url }) };
+  for (const url of urls) { await lookalike.agent().get(url); }
+}`;
+  assert.deepEqual(httpLines(source), [4, 5]);
 });
