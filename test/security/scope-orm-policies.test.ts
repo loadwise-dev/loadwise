@@ -279,6 +279,11 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw("join catalog on catalog.details #>> '{name}' = $tag$ ignore $TAG$ JOIN billing.invoice $tag$");
   await db('invoice').where('organization_id', requireOrg()).whereRaw('archived = true || flagged = true'); // contextual
   await db('invoice').where('organization_id', requireOrg()).whereRaw('(archived = true || flagged = true)');
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('archived = true XOR flagged = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('archived = true /*!50000 XOR flagged = true */'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('(archived = true XOR flagged = true)');
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('xor = true AND invoice.xor = true');
+  await db('invoice').where('organization_id', requireOrg()).whereRaw("caption = 'XOR'");
   await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw("i.details #>> '{name}' = ? OR i.id = 2"); // contextual
   await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw("i.details #- '{name}' = ? OR i.id = 2"); // contextual
   await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw("(i.details #>> '{name}' = ? OR i.id = 2)");

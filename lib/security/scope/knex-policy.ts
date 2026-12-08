@@ -303,23 +303,34 @@ function widensScope(step: Step): boolean {
   if (step.name !== 'whereRaw' && step.name !== 'andWhereRaw') return false;
   const sql = stringValue(step.call.arguments[0]);
   if (sql === undefined) return true;
-  const variants = rawTokenizations(sql).map(topLevelRawOr);
+  const variants = rawTokenizations(sql).map(topLevelRawDisjunction);
   return variants.includes(true) || variants.every((value) => value === undefined);
 }
 
-function topLevelRawOr(tokens: readonly MysqlToken[]): boolean | undefined {
+function topLevelRawDisjunction(tokens: readonly MysqlToken[]): boolean | undefined {
   let depth = 0;
-  let hasOr = false;
+  let hasDisjunction = false;
   for (const [index, token] of tokens.entries()) {
     if (token.type === 'punct' && token.value === '(') depth++;
     if (token.type === 'punct' && token.value === ')') depth--;
-    if (depth < 0) return hasOr || undefined;
+    if (depth < 0) return hasDisjunction || undefined;
     if (depth !== 0) continue;
     const next = tokens[index + 1];
-    if (token.type === 'word' && token.upper === 'OR') hasOr = true;
-    if (token.type === 'punct' && token.value === '|' && next?.value === '|' && token.end === next.start) hasOr = true;
+    if (token.type === 'word' && token.upper === 'OR') hasDisjunction = true;
+    // A non-MySQL client can use XOR as a column name.
+    if (
+      token.type === 'word' &&
+      token.upper === 'XOR' &&
+      index > 0 &&
+      tokens[index - 1]?.value !== '.' &&
+      next &&
+      (next.type !== 'punct' || /^[?(+!~-]$/.test(next.value))
+    )
+      hasDisjunction = true;
+    if (token.type === 'punct' && token.value === '|' && next?.value === '|' && token.end === next.start)
+      hasDisjunction = true;
   }
-  return hasOr || (depth === 0 ? false : undefined);
+  return hasDisjunction || (depth === 0 ? false : undefined);
 }
 
 function directlyJoinedTables(step: Step): TableTarget[] {
