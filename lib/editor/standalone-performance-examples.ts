@@ -486,7 +486,7 @@ const standaloneExamples: Record<string, FixExample> = {
     before:
       'const user = await User.findByPk(id);\nif (!user) return;\nuser.lastLoginAt = loggedInAt;\nawait user.save();',
     code: 'await User.update({ lastLoginAt: loggedInAt }, { where: { [User.primaryKeyAttribute]: id, [Op.or]: [{ lastLoginAt: { [Op.ne]: loggedInAt } }, { lastLoginAt: { [Op.is]: null } }] } });',
-    note: 'For a non-null login time, the changed-value predicate preserves no-op saves. Import Op from Sequelize, and keep the lookup if you need to distinguish a missing row from an unchanged row.',
+    note: 'Import Op from Sequelize. For a non-null login time, this predicate compares the value at write time. Keep the lookup and save if timestamps depend on the loaded value or you need to distinguish missing rows from unchanged rows.',
   },
   'password-hash-pure-js': {
     language: 'javascript',

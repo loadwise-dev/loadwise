@@ -44,7 +44,7 @@ const sequelize: OrmFlavor = {
   packages: sequelizePackages,
   loads: new Set(['findByPk', 'findOne']),
   saveExtras:
-    /\b(?:before|after)(?:Save|Update|BulkUpdate|Upsert|Validate|Find(?:AfterExpandIncludeAll|AfterOptions)?)\b|\b(?:addHook|addScope)\s*\(|\bhooks\s*:|\bversion['"]?\s*:\s*(?:true\b|['"])/i,
+    /\b(?:before|after)(?:Save|Update|BulkUpdate|Upsert|Validate|Find(?:AfterExpandIncludeAll|AfterOptions)?)\b|\b(?:addHook|addScope)\s*\(|\bhooks['"]?\s*:|\bversion['"]?\s*:\s*(?:true\b|['"])/i,
   skipped: 'Instance hooks such as beforeUpdate and beforeSave will not run.',
 };
 
@@ -273,6 +273,8 @@ function rewrite(
     : displayValue(load.argument, checker);
   const { sets, counters, exactValues } = entries;
   if (load.flavor === mongoose) {
+    if (!timestampsDisabled)
+      return 'retain the lookup and save to preserve the timestamp behavior of unchanged and concurrently modified documents';
     const missingRow = 'Check matchedCount and preserve the original handling when the document is missing';
     const keepLookup = load.method === 'findOne' || !input || !exactValues;
     const id = keepLookup ? `${load.record}._id` : input;
@@ -300,7 +302,7 @@ function rewrite(
     return (
       'consider a write using ' +
       where +
-      ' with a changed-value predicate that preserves no-op saves and timestamps. ' +
+      ' with a changed-value predicate only if write-time comparison is appropriate. To preserve load-time timestamp behavior, retain the lookup and save. ' +
       missingRow
     );
   const update = sets.length ? `\`${model}.update({ ${sets.join(', ')} }, ${where})\`` : undefined;
@@ -330,7 +332,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
     if (
       options &&
       ts.isObjectLiteralExpression(options) &&
-      (effectiveProperty(options, 'validate') || effectiveProperty(options, 'defaultScope'))
+      ['validate', 'defaultScope', 'hooks'].some((key) => effectiveProperty(options, key))
     )
       return;
     const validate = checker.getTypeAtLocation(shape.recordNode).getProperty('validate');
@@ -352,6 +354,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
       !steps.every((step) => stepAllowed(step, flavor, definition.fields, definition.virtuals, context))
     )
       return;
+    timestampsDisabled = !definition.timestampsEnabled;
   }
   const entries = updateEntries(steps, checker);
   const replacement = entries && rewrite(shape, entries, checker, singlePrimaryKey, timestampsDisabled);
