@@ -163,6 +163,23 @@ test('MongoDB driver and better-sqlite3 reads', () => {
     }`);
 });
 
+test('MongoDB first-row advice distinguishes key equality from multi-result operators', () => {
+  assertRowFindings(`import type { Collection } from 'mongodb';
+    import type { Model } from 'mongoose';
+    declare const raw: Collection<{ status: string }>, documents: Model<{ status: string }>;
+    const ids = ['a', 'b'];
+    export async function reads(id: string) {
+      const several = (await raw.find({_id: {$in: ids}}).toArray())[0]; // first
+      const larger = (await documents.find({_id: {$gte: id}}))[0]; // first
+      const byPattern = (await raw.find({_id: /^archive/}).toArray())[0]; // first
+      const ordinaryField = (await raw.find({id}).toArray())[0]; // first
+      const one = (await raw.find({_id: id}).toArray())[0];
+      const explicit = (await documents.find({_id: {$eq: id}}))[0];
+      const singleton = (await raw.find({_id: {$in: [id]}}).toArray())[0];
+      const compoundValue = (await raw.find({_id: {tenant: 'local', record: id}}).toArray())[0];
+    }`);
+});
+
 test('unknown receivers and look-alike methods stay quiet', () => {
   assertRowFindings(`declare const other: {
       find(options?: object): Promise<{ status: string }[]>;

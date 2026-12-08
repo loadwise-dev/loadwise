@@ -138,13 +138,39 @@ function objectKeys(filter: ObjectLiteralExpression): string[] | undefined {
   return keys;
 }
 
+function selectsMongoIdentity(filter: ObjectLiteralExpression): boolean | undefined {
+  const keys = objectKeys(filter);
+  if (!keys) return;
+  if (!keys.includes('_id')) return false;
+  const identity = filter.properties.findLast(
+    (property) => property.name && !ts.isComputedPropertyName(property.name) && property.name.text === '_id',
+  );
+  if (!identity || !ts.isPropertyAssignment(identity)) return true;
+  const value = ts.skipOuterExpressions(identity.initializer);
+  if (ts.isRegularExpressionLiteral(value)) return false;
+  if (!ts.isObjectLiteralExpression(value)) return true;
+  const operators = objectKeys(value);
+  if (!operators) return;
+  if (operators.includes('$eq') || operators.every((key) => !key.startsWith('$'))) return true;
+  const membership = value.properties.length === 1 && value.properties[0];
+  if (!membership || operators[0] !== '$in' || !ts.isPropertyAssignment(membership)) return false;
+  const values = ts.skipOuterExpressions(membership.initializer);
+  return (
+    ts.isArrayLiteralExpression(values) &&
+    values.elements.length <= 1 &&
+    values.elements.every((entry) => !ts.isSpreadElement(entry) && !ts.isRegularExpressionLiteral(entry))
+  );
+}
+
 // True when the filter fixes a key column, false when it visibly does not, and undefined when the
 // filter cannot be read.
 function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker: CheckerAdapter) {
   const unique = (key: string) =>
     keyNames.has(key) || !!(row && checker.getPropertyOfType(row, key)?.declarations?.some(declaresUniqueColumn));
+  const mongo = source.library === 'MongoDB' || source.library === 'Mongoose';
   for (const term of source.filters) {
     if (term.kind === 'opaque') return undefined;
+    if (mongo && term.kind === 'object') return selectsMongoIdentity(term.node);
     const keys = term.kind === 'object' ? objectKeys(term.node) : term.equality ? [term.name] : [];
     if (!keys) return undefined;
     if (keys.some(unique)) return true;
