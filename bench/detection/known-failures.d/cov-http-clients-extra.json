@@ -1,0 +1,17 @@
+{
+  "failures": [],
+  "inventory": {
+    "retry-without-backoff": {
+      "expect": ["detection-backend-http/downloads.ts:28"],
+      "clean": ["detection-backend-http/downloads.ts:32"]
+    },
+    "ssrf-redirect-bypass": {
+      "expect": ["detection-sec-redirects/redirects.ts:10", "detection-sec-redirects/redirects.ts:18"],
+      "clean": ["detection-sec-redirects/redirects.ts:14", "detection-sec-redirects/redirects.ts:23"]
+    },
+    "whole-payload-in-memory": {
+      "expect": ["detection-backend-http/downloads.ts:19", "detection-backend-http/downloads.ts:9"],
+      "clean": ["detection-backend-http/downloads.ts:14", "detection-backend-http/downloads.ts:23"]
+    }
+  }
+}

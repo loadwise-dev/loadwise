@@ -2,6 +2,8 @@
 import { ts } from '../engine/compiler.js';
 import { prismaModelName } from './prisma.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
+import { createLibraryPairs } from './page-count-libraries.js';
+import { declaredInPackage } from '../schema/ts-helpers.js';
 import type { CallExpression, Expression, Node, Statement } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 import type { CountedCall, PageCountKind, PageCountMatch, PageCountPair } from '../types/page-count-pair.js';
@@ -14,6 +16,7 @@ interface PaginatedPairOptions {
   kind: PageCountKind;
   rowsMethod: string;
   filterOptions: readonly string[];
+  pageOptions: readonly string[];
   extraRejected: ReadonlySet<string>;
 }
 
@@ -24,6 +27,14 @@ const REPOSITORY_FILTER_OPTIONS = ['where', 'withDeleted'];
 const PRISMA_FILTER_OPTIONS = ['where'];
 // Options that change which rows the page holds, so a count without them would differ.
 const PRISMA_ROW_SET_OPTIONS = new Set(['distinct', 'cursor']);
+const SKIP_TAKE = ['skip', 'take'];
+const SEQUELIZE_FILTER_OPTIONS = ['where', 'include', 'paranoid'];
+const SEQUELIZE_PAGE_OPTIONS = ['offset', 'limit'];
+// `group` turns the count into one count per group.
+const SEQUELIZE_ROW_SET_OPTIONS = new Set(['group']);
+const SEQUELIZE_PACKAGES = ['sequelize', 'sequelize-typescript'];
+const MONGO_PACKAGES = ['mongoose', 'mongodb'];
+const MIKRO_ORM_PACKAGES = ['@mikro-orm/core'];
 
 // The syntax module is a parameter because site fixes parse with TypeScript while the checker may
 // run on the native compiler, and the two disagree on node kinds.
@@ -33,6 +44,7 @@ function createPairMatcher(ts: Syntax) {
   }
 
   const { isPlainReference, mentionsIdentifier } = createReferenceChecks(ts);
+  const { mongoPair, mikroOrmPair } = createLibraryPairs(ts, isPlainReference);
 
   // `const name = await receiver.method(args)` as { name, call, method, receiver }.
   function awaitedConstCall(statement: Statement): CountedCall | undefined {
@@ -115,7 +127,7 @@ function createPairMatcher(ts: Syntax) {
   function paginatedPair(
     first: CountedCall,
     second: CountedCall,
-    { kind, rowsMethod, filterOptions, extraRejected }: PaginatedPairOptions,
+    { kind, rowsMethod, filterOptions, pageOptions, extraRejected }: PaginatedPairOptions,
   ): PageCountMatch | undefined {
     const found = byMethods(first, second, 'count', rowsMethod);
     if (!found) return;
@@ -123,7 +135,7 @@ function createPairMatcher(ts: Syntax) {
     if (!isPlainReference(count.receiver) || textOf(count.receiver) !== textOf(rows.receiver)) return;
     const countEntries = countOptions(count.call, filterOptions);
     const rowEntries = optionsOf(rows.call);
-    if (!countEntries || !rowEntries || !(rowEntries.has('skip') || rowEntries.has('take'))) return;
+    if (!countEntries || !rowEntries || !pageOptions.some((name) => rowEntries.has(name))) return;
     if ([...rowEntries.keys()].some((name) => extraRejected.has(name))) return;
     if (!sameFilter(countEntries, rowEntries, filterOptions)) return;
     return { kind, count, rows, receiver: count.receiver };
@@ -182,14 +194,25 @@ function createPairMatcher(ts: Syntax) {
             kind: 'repository',
             rowsMethod: 'find',
             filterOptions: REPOSITORY_FILTER_OPTIONS,
+            pageOptions: SKIP_TAKE,
             extraRejected: new Set<string>(),
           }) ||
           paginatedPair(first, second, {
             kind: 'prisma',
             rowsMethod: 'findMany',
             filterOptions: PRISMA_FILTER_OPTIONS,
+            pageOptions: SKIP_TAKE,
             extraRejected: PRISMA_ROW_SET_OPTIONS,
-          })
+          }) ||
+          paginatedPair(first, second, {
+            kind: 'sequelize',
+            rowsMethod: 'findAll',
+            filterOptions: SEQUELIZE_FILTER_OPTIONS,
+            pageOptions: SEQUELIZE_PAGE_OPTIONS,
+            extraRejected: SEQUELIZE_ROW_SET_OPTIONS,
+          }) ||
+          mongoPair(first, second) ||
+          mikroOrmPair(first, second)
         : undefined);
     return pair && { ...pair, first, second, statements };
   }
@@ -274,6 +297,19 @@ const MESSAGES: Record<PageCountKind, string> = {
     'count() and find() with the same `where` run one after the other, so the page waits for the count. `const [rows, total] = await repo.findAndCount({ where, skip, take })` skips the count when the page comes back partly filled; a full page still runs it serially after the rows. Ignore if the count needs a different filter than the page.',
   prisma:
     'count() and findMany() with the same `where` run one after the other, so the page waits for the count and costs two round trips. Start both together with `const [total, rows] = await Promise.all([model.count({ where }), model.findMany({ where, skip, take })])`. Ignore inside an interactive transaction, where both share one connection.',
+  sequelize:
+    'count() and findAll() with the same `where` run one after the other, so the page waits for the count and costs two round trips. Start both together with `Promise.all([Model.count({ where }), Model.findAll({ where, offset, limit })])`, or `Model.findAndCountAll({ where, offset, limit })`, which does the same. Ignore inside a transaction, where both share one connection.',
+  mongo:
+    'countDocuments() and find() with the same filter run one after the other, so the page waits for the count and costs two round trips. Start both together with `const [total, rows] = await Promise.all([Model.countDocuments(filter), Model.find(filter).skip(skip).limit(limit)])`. Ignore inside a transaction session, where both share one connection.',
+  'mikro-orm':
+    'count() and find() with the same filter run one after the other, so the page waits for the count and costs two round trips. `const [rows, total] = await em.findAndCount(Entity, where, { limit, offset })` starts both together. Ignore inside a transaction, where both share one connection.',
+};
+
+// The packages whose count and list methods each kind is made of.
+const LIBRARY_PACKAGES: Partial<Record<PageCountKind, readonly string[]>> = {
+  sequelize: SEQUELIZE_PACKAGES,
+  mongo: MONGO_PACKAGES,
+  'mikro-orm': MIKRO_ORM_PACKAGES,
 };
 
 function isExpectedReceiver(pair: PageCountPair, context: PerformanceRuleContext) {
@@ -282,6 +318,13 @@ function isExpectedReceiver(pair: PageCountPair, context: PerformanceRuleContext
       !!prismaModelName(pair.count.method, context.checker) &&
       !!prismaModelName(pair.rows.method, context.checker) &&
       !isInsideTransactionCallback(pair.first.call)
+    );
+  }
+  const packages = LIBRARY_PACKAGES[pair.kind];
+  if (packages) {
+    const { checker } = context;
+    return (
+      declaredInPackage(pair.count.method, checker, packages) && declaredInPackage(pair.rows.method, checker, packages)
     );
   }
   const typeName = pair.kind === 'query-builder' ? 'SelectQueryBuilder' : 'Repository';

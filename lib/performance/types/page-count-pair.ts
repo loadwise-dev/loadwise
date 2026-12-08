@@ -1,10 +1,11 @@
 import type { CallExpression, Expression, MemberName, Statement } from 'typescript';
 
 /**
- * How the page and its total are read: a TypeORM query builder, a TypeORM repository or a Prisma
- * delegate.
+ * How the page and its total are read: a TypeORM query builder, a TypeORM repository, a Prisma
+ * delegate, a Sequelize model, a Mongoose model or MongoDB collection, or a MikroORM entity manager
+ * or repository.
  */
-export type PageCountKind = 'query-builder' | 'repository' | 'prisma';
+export type PageCountKind = 'query-builder' | 'repository' | 'prisma' | 'sequelize' | 'mongo' | 'mikro-orm';
 
 /** An awaited `const name = receiver.method(...)` statement. */
 export interface CountedCall {
