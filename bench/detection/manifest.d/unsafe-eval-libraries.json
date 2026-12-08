@@ -1,0 +1,5 @@
+{
+  "rules": [
+    { "ruleId": "vm-sandbox-escape", "pillar": "sec", "highImpact": true, "projects": ["detection-sec-sandbox"] }
+  ]
+}
