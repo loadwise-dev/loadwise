@@ -29,8 +29,8 @@ const CLASSIC_SCRIPT_TYPES: ReadonlySet<string> = new Set([
 ]);
 // Browsers that run modules skip a `nomodule` script entirely, so it blocks only legacy browsers.
 const NON_BLOCKING_FLAGS = ['async', 'defer', 'nomodule'];
-// Content that never runs as the page's own head: fallback markup and inert templates.
-const INERT_CONTAINERS: ReadonlySet<string> = new Set(['noscript', 'template']);
+// The body can appear inside the parsed head when the closing head tag was omitted.
+const OUTSIDE_HEAD_CONTAINERS: ReadonlySet<string> = new Set(['body', 'noscript', 'template']);
 const HEAD_TAGS: ReadonlySet<string> = new Set(['head', 'svelte:head']);
 
 type OmittedAttribute = (source: MarkupAttribute) => boolean;
@@ -61,7 +61,7 @@ function* headScripts(
   omittedAttribute: OmittedAttribute,
 ): Generator<MarkupElement> {
   for (const element of elements) {
-    if (INERT_CONTAINERS.has(element.tagName)) continue;
+    if (OUTSIDE_HEAD_CONTAINERS.has(element.tagName)) continue;
     if (inHead && isBlockingScript(element, omittedAttribute)) yield element;
     yield* headScripts(element.children, inHead || HEAD_TAGS.has(element.tagName), omittedAttribute);
   }

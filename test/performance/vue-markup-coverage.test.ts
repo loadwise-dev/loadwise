@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { mayHavePerfMarkup } from '../../lib/accessibility/frontend-detect.js';
 import { scanMarkupFiles } from '../../lib/accessibility/markup-files.js';
 import { checkCode } from '../../lib/performance/cli/cli-scan.js';
 import {
@@ -236,6 +237,27 @@ test('standalone and unified perf scan Svelte and HTML without a source config',
         [ruleId],
       );
     }
+  }
+});
+
+test('SvelteKit HTML shell detection and scanning resolve candidates under the project root', async (context) => {
+  const script = '<html><head><script src="/fixture.js"></script></head></html>';
+  const unrelated = tempProject(context, { 'src/README.md': '# Unrelated source folder' });
+  const unrelatedSource = path.join(unrelated, 'src');
+  const root = tempProject(context, { 'app.html': script, 'src/app.html': script });
+  const bare = tempProject(context, { 'app.html': script });
+  const cwd = process.cwd();
+  const print = context.mock.method(console, 'log', () => undefined);
+  try {
+    process.chdir(unrelatedSource);
+    assert.equal(await checkCode(['-p', root, '--json']), 1);
+    const report = JSON.parse(String(print.mock.calls.at(-1)?.arguments[0]));
+    assert.equal(report.scannedFiles, 1);
+    assert.equal(report.findings[0].ruleId, 'frontend-render-blocking-script');
+    assert.match(report.findings[0].file, /\/src\/app\.html$/);
+    assert.equal(mayHavePerfMarkup(bare), false);
+  } finally {
+    process.chdir(cwd);
   }
 });
 

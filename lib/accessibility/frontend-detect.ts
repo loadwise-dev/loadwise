@@ -85,7 +85,7 @@ function isPerfMarkupFile(file: string): boolean {
 
 function mayHavePerfMarkup(root: string): boolean {
   try {
-    return listFrontendCandidateFiles(root).some(isPerfMarkupFile);
+    return listFrontendCandidateFiles(root).some((file) => isPerfMarkupFile(path.resolve(root, file)));
   } catch {
     // The markup pass reports incomplete inventory coverage if listing still fails.
     return true;

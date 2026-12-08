@@ -196,6 +196,17 @@ test('frontend-render-blocking-script reads HTML shells and svelte:head', () => 
   assert.deepEqual(lines('Page.svelte', svelte, 'frontend-render-blocking-script'), [2, 4, 7, 11]);
 });
 
+test('frontend-render-blocking-script stops at the body after an omitted head closing tag', () => {
+  const source = [
+    '<html>',
+    '<head><title>Example</title>',
+    '<script src="/head.js"></script><body>',
+    '<script src="/body.js"></script>',
+    '</body></html>',
+  ].join('\n');
+  assert.deepEqual(lines('index.html', source, 'frontend-render-blocking-script'), [3]);
+});
+
 test('the perf markup pass reads Vue and Svelte components and HTML app shells only', () => {
   assert.equal(isPerfMarkupFile('src/App.vue'), true);
   assert.equal(isPerfMarkupFile('src/routes/+page.svelte'), true);

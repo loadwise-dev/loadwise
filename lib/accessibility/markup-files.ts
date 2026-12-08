@@ -25,7 +25,7 @@ interface MarkupScanInput {
   explicitFiles: readonly string[];
   /** Whether a listed file is scanned: the config's ignore paths and the changed files. */
   isScanned?: (absoluteFile: string) => boolean;
-  acceptsFile?: (file: string) => boolean;
+  acceptsFile?: (absoluteFile: string) => boolean;
   analyze?: typeof analyzeTemplateFile;
   checker?: string;
 }
@@ -45,9 +45,9 @@ function listedMarkupFiles(
     return [];
   }
   return files
-    .filter((file) => acceptsFile(file) && !isVendoredMinified(file))
+    .filter((file) => !isVendoredMinified(file))
     .map((file) => path.resolve(root, file))
-    .filter((absolute) => isScanned?.(absolute) ?? true);
+    .filter((absolute) => acceptsFile(absolute) && (isScanned?.(absolute) ?? true));
 }
 
 /** The findings of one markup file; a file that cannot be read or analyzed is recorded as skipped instead. */
