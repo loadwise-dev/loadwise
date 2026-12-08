@@ -111,7 +111,7 @@ test('server template markers count only inside the engine comments', () => {
   assert.deepEqual(locations('demo', 'views/a.njk', `{# clean-next: ${rule} #}\n{{ a }} expect: ${rule}`), [
     `clean ${rule}:2`,
   ]);
-  assert.deepEqual(locations('demo', 'views/a.pug', `//- expect-next: ${rule}\np!= a\np // clean: ${rule}`), [
+  assert.deepEqual(locations('demo', 'views/a.pug', `//- expect-next: ${rule}\np!= a\np //- clean: ${rule}`), [
     `expect ${rule}:2`,
   ]);
 });

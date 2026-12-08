@@ -76,13 +76,17 @@ function tagPrefixEnd(text: string, start: number): number {
 
 // One tag line: `tag!= code`, `tag text !{...}`, `tag: nested` block expansion or a `tag.` text block.
 function pugTagLine(text: string, start: number): TagLine | undefined {
-  const prefixEnd = tagPrefixEnd(text, start);
-  if (prefixEnd < 0) return undefined;
+  let segmentStart = start;
+  let prefixEnd: number;
+  for (;;) {
+    prefixEnd = tagPrefixEnd(text, segmentStart);
+    if (prefixEnd < 0) return undefined;
+    blockExpansion.lastIndex = prefixEnd;
+    if (prefixEnd === segmentStart || !blockExpansion.test(text)) break;
+    segmentStart = blockExpansion.lastIndex;
+  }
   const end = lineEnd(text, prefixEnd);
   const rest = text.slice(prefixEnd, end).replace(/\r$/, '');
-  blockExpansion.lastIndex = prefixEnd;
-  const expansion = prefixEnd > start ? blockExpansion.exec(text) : null;
-  if (expansion) return pugTagLine(text, prefixEnd + expansion[0].length);
   const line = { end, ownsTextBlock: false };
   if (/^\.\s*$/.test(rest)) return { ...line, outputs: [], ownsTextBlock: true };
   const bufferedCode = /^!=[ \t]*(\S.*)$/.exec(rest);

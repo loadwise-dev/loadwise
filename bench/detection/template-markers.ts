@@ -8,7 +8,7 @@ interface TextRange {
 }
 
 const handlebarsComment = /\{\{~?!--[\s\S]*?--~?\}\}|\{\{~?![\s\S]*?\}\}/g;
-const pugComment = /\/\/-.*/g;
+const pugComment = /^[ \t]*\/\/-.*/gm;
 const templateComments: Record<string, RegExp> = {
   '.ejs': /<%#[\s\S]*?%>/g,
   '.eta': /<%\/\*[\s\S]*?\*\/%>/g,

@@ -147,6 +147,18 @@ test('Handlebars reads tags in order, so comments, raw blocks and quoted helper 
   assert.deepEqual(reportedLines('views/page.hbs', lines), [2, 6, 7, 8, 9, 10]);
 });
 
+test('Handlebars keeps nested raw text literal and stops at a mismatched outer close', () => {
+  const nested = [
+    '{{{{outer}}}}',
+    '  {{{{inner}}}} sample text {{{{/inner}}}}',
+    '  {{{literalLabel}}}',
+    '{{{{/outer}}}}',
+    '{{{label}}}',
+  ];
+  assert.deepEqual(reportedLines('views/page.hbs', nested), [5]);
+  assert.deepEqual(reportedLines('views/page.hbs', ['{{{{outer}}}} sample text {{{{/other}}}}', '{{{label}}}']), []);
+});
+
 test('Nunjucks skips statement and comment bodies and reads quoted closers as strings', () => {
   const lines = [
     '{% set note = "{{ user.bio | safe }}" %}',
@@ -168,11 +180,11 @@ test('Pug follows attribute lists over lines, block expansion, text blocks and b
     '    title="x"',
     '  )!= user.bio',
     '  div(class=`a ${b ? "(" : ""}`)!= user.html',
-    '  li: a(href=url)!= item.label',
+    '  li: span: a(href=url)!= item.label',
     '  script.',
     '    p!= user.bio',
     '    var data = !{ json };',
-    '  //',
+    '  // !{literalLabel}',
     '    p!= user.bio',
     '    !{ user.bio }',
     '  //- hidden',

@@ -4,7 +4,8 @@ import { type RawOutput, unquotedIndexOf } from './server-template-text.js';
 // What follows `{{` (after optional `~` whitespace control): a comment, a triple-stash or an ampersand tag.
 const tagHeader = /\{\{~?([!{&]?)/y;
 const longCommentEnd = /--~?\}\}/g;
-const rawBlockEnd = /\{\{\{\{\/[^{}]*\}\}\}\}/g;
+const rawBlockMarker = /\{\{\{\{(?:\/([^{}\s]+)\}\}\}\}|(?!\/))/g;
+const simpleRawBlockName = /^\s*([\w$-]+)(?=\s|$)/;
 const tripleStashEnd = /\}~?\}\}/y;
 
 function isEscaped(text: string, open: number): boolean {
@@ -27,7 +28,19 @@ function endAfter(text: string, closer: string, from: number): number {
 // The end of a `{{{{name}}}}` raw block, whose content Handlebars copies verbatim up to `{{{{/name}}}}`.
 function rawBlockTagEnd(text: string, open: number): number {
   const header = unquotedIndexOf(text, '}}}}', open + 4);
-  return header < 0 ? -1 : regexEnd(rawBlockEnd, text, header + 4);
+  if (header < 0) return -1;
+
+  const name = simpleRawBlockName.exec(text.slice(open + 4, header))?.[1];
+  rawBlockMarker.lastIndex = header + 4;
+  let depth = 1;
+  for (const marker of text.matchAll(rawBlockMarker)) {
+    if (marker[1] === undefined) depth++;
+    else if (--depth === 0) {
+      // Handlebars checks the outer name and treats inner raw delimiters as literal content.
+      return name === undefined || name === marker[1] ? marker.index + marker[0].length : -1;
+    }
+  }
+  return -1;
 }
 
 // The `}` that starts a `}}}` (or `}~}}`) closer outside quoted helper arguments.
