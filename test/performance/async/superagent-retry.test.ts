@@ -34,3 +34,28 @@ test('stays quiet for .retry(0), an unknown count and retry methods of other cli
   ].join('\n');
   assert.deepEqual(retryLines(source), []);
 });
+
+test('reports .retry() on superagent agent requests and counts written with separators', () => {
+  const source = [
+    "import superagent from 'superagent';",
+    'export const agent = superagent.agent();',
+    'export async function load(url: string) {',
+    '  await agent.get(url).retry(3);',
+    '  await superagent.agent().post(url).retry(1_000);',
+    '  await superagent.get(url).retry(0_0);',
+    '}',
+  ].join('\n');
+  assert.deepEqual(retryLines(source), [4, 5]);
+});
+
+test('reports ky requests called with static brackets and retried in a loop without a wait', () => {
+  const source = [
+    "import ky from 'ky';",
+    'export async function load(url: string) {',
+    '  for (let attempt = 0; attempt < 3; attempt++) {',
+    "    try { return await ky['get'](url); } catch {}",
+    '  }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(retryLines(source), [4]);
+});

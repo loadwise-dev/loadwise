@@ -228,12 +228,13 @@ function recordFileSkip(skippedFiles: Map<string, SkippedFile>, file: string, re
   console.error(terminalSafe(`Note: ${file}: ${reason}`));
 }
 
-function readScannedFile(absolute: string, noteSkip: (reason: string) => void, componentCheck?: 'raw' | 'url') {
+function readScannedFile(absolute: string, noteSkip: (reason: string) => void, templateCheck?: 'raw' | 'url') {
+  const markupKind = isServerTemplateFile(absolute) ? 'Template' : 'Component';
   try {
     const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
     if (!stat?.isFile()) return undefined;
     if (stat.size > maxFileBytes) {
-      if (componentCheck) noteSkip('Component exceeds the 1 MiB analysis limit.');
+      if (templateCheck) noteSkip(`${markupKind} exceeds the 1 MiB analysis limit.`);
       return undefined;
     }
     const buffer = fs.readFileSync(absolute);
@@ -241,9 +242,9 @@ function readScannedFile(absolute: string, noteSkip: (reason: string) => void, c
   } catch {
     // One locked or unreadable file is reported as skipped instead of stopping the whole scan.
     noteSkip(
-      componentCheck === 'raw'
-        ? 'Component could not be read during raw HTML template analysis.'
-        : componentCheck === 'url'
+      templateCheck === 'raw'
+        ? `${markupKind} could not be read during raw HTML template analysis.`
+        : templateCheck === 'url'
           ? 'Component could not be read during template URL binding analysis.'
           : 'File could not be read during security file analysis.',
     );

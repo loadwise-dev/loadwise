@@ -168,3 +168,23 @@ test('node-tar extraction with preservePaths is reported, a fixed archive path o
   ]);
   assert.equal(silent.length, 0);
 });
+
+test('node-tar with both `P` and `preservePaths` is reported only when tar 7 and tar 8.1 both keep paths', () => {
+  const reported = findings([
+    "import * as tar from 'tar';",
+    'declare const upload: string, options: object, key: string;',
+    'tar.x({ file: upload, P: true, preservePaths: true });',
+    'tar.x({ file: upload, P: false, preservePaths: true });',
+    'tar.x({ file: upload, preservePaths: false, P: true });',
+    'tar.x({ file: upload, preservePaths: true, P: false });',
+    'tar.x({ file: upload, P: true, preservePaths: false });',
+    'tar.x({ ...options, P: false, preservePaths: true });',
+    'tar.x({ file: upload, preservePaths: true, [key]: false });',
+    'tar.x({ file: upload, P: true, [key]: false });',
+    'tar.x({ [key]: false, P: true, ["preservePaths"]: true });',
+  ]);
+  assert.deepEqual(
+    reported.map((finding) => finding.line),
+    [3, 4, 11],
+  );
+});

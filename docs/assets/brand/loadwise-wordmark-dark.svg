@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 256" width="900" height="256">
+  <rect x="56" y="36" width="48" height="184" rx="24" fill="#0D9373"/>
+  <rect x="56" y="172" width="72" height="48" rx="24" fill="#0D9373"/>
+  <rect x="140" y="172" width="34" height="48" rx="17" fill="#55D799" opacity="0.5"/>
+  <rect x="186" y="172" width="34" height="48" rx="17" fill="#55D799"/>
+  <path d="M132 108 L158 134 L206 86" fill="none" stroke="#55D799" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="290" y="166" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="120" font-weight="700" letter-spacing="-3" fill="#FFFFFF">load<tspan fill="#55D799">wise</tspan></text>
+</svg>
