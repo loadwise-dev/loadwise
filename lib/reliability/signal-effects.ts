@@ -74,6 +74,8 @@ function runsUnconditionally(node: Node, root: Node): boolean {
     if (ts.isConditionalExpression(parent) && child !== parent.condition) return false;
     if (ts.isCaseClause(parent) || ts.isDefaultClause(parent) || ts.isCatchClause(parent)) return false;
     if (isLoopStatement(parent) && child === parent.statement) return false;
+    // The incrementor runs only after a pass of the body, so not at all when the loop runs zero times.
+    if (ts.isForStatement(parent) && child === parent.incrementor) return false;
     if (ts.isBinaryExpression(parent) && child === parent.right && isShortCircuit(parent.operatorToken.kind))
       return false;
   }

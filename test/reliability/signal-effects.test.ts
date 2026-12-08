@@ -195,3 +195,12 @@ test('signal rules ignore deep writes, type queries and signals with custom equa
     createEffect(() => setCount(count() + 1));`;
   assert.deepEqual(ruleIds(solid), []);
 });
+
+test('async effect rules ignore an await in a for-loop incrementor', () => {
+  const source = `${vueImport}const query = ref('');
+    watchEffect(async () => {
+      for (let page = 0; page < 0; page = await Promise.resolve(page + 1)) console.log(page);
+      console.log(query.value);
+    });`;
+  assert.deepEqual(ruleIds(source, 'use-search.ts'), []);
+});
