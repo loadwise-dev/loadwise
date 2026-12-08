@@ -26,6 +26,22 @@ const packages = {
       post(pattern: string, handler: unknown): unknown;
       get(pattern: string, handler: unknown): unknown;
     }`,
+  // Subpath exports as the published packages declare them, so ESM projects resolve them too.
+  'node_modules/@adonisjs/http-server/package.json': JSON.stringify({
+    name: '@adonisjs/http-server',
+    type: 'module',
+    types: './index.d.ts',
+  }),
+  'node_modules/@adonisjs/core/package.json': JSON.stringify({
+    name: '@adonisjs/core',
+    type: 'module',
+    exports: { './services/router': { types: './services/router.d.ts' } },
+  }),
+  'node_modules/@adonisjs/lucid/package.json': JSON.stringify({
+    name: '@adonisjs/lucid',
+    type: 'module',
+    exports: { './orm': { types: './orm.d.ts' } },
+  }),
   'node_modules/@adonisjs/core/services/router.d.ts': `
     import type { Router } from '@adonisjs/http-server';
     declare let router: Router;
@@ -234,4 +250,25 @@ const router = { post(pattern: string, handler: unknown) { return [pattern, hand
 router.post('/webhooks/stripe', [WebhooksController, 'stripe']);`;
   const files = { 'app/controllers/webhooks_controller.ts': controller, 'start/routes.ts': routes };
   assert.deepEqual(webhookLines('start/routes.ts', files), []);
+});
+
+test('an AdonisJS lazy controller loaded through the #controllers import map is reported at the route', () => {
+  const controller = `import { BaseModel } from '@adonisjs/lucid/orm';
+class Payment extends BaseModel {}
+export default class StripeWebhooksController {
+  async handle({ request }: { request: { body(): { id: string } } }) {
+    await Payment.create({ eventId: request.body().id });
+  }
+}`;
+  const routes = `import router from '@adonisjs/core/services/router';
+const StripeWebhooksController = () => import('#controllers/stripe_webhooks_controller');
+router.post('/webhooks/stripe', [StripeWebhooksController]);
+router.post('/payments', [StripeWebhooksController]);`;
+  const files = {
+    // The `imports` map an AdonisJS app ships in package.json.
+    'package.json': JSON.stringify({ type: 'module', imports: { '#controllers/*': './app/controllers/*.js' } }),
+    'app/controllers/stripe_webhooks_controller.ts': controller,
+    'start/routes.ts': routes,
+  };
+  assert.deepEqual(webhookLines('start/routes.ts', files), [3]);
 });
