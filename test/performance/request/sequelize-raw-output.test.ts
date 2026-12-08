@@ -88,6 +88,10 @@ export async function wholeRow(res: any) {
   const users = await User.findAll();
   res.json(users.map((user, index, all) => all[index]));
 }
+export async function shorthand(res: any) {
+  const users = await User.findAll();
+  res.json(users.map((user) => ({ name: user.name, user })));
+}
 export async function aliasSaved() {
   const users = await User.findAll();
   const rows = users;

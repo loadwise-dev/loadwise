@@ -302,6 +302,27 @@ export async function shadowed() {
   assert.match(found[1].message, /select: \{ id: true \}/);
 });
 
+test('ignores plain writes to destructured fields but counts compound assignments as reads', () => {
+  const found = findings(`export async function writeBody() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  return posts.map(({ id, body }) => {
+    body = '';
+    return id;
+  });
+}
+export async function appendToBody() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  return posts.map(({ id, body }) => {
+    body += '!';
+    return id;
+  });
+}`);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].line, 4);
+  assert.match(found[0].message, /body \(Text\)/);
+  assert.match(found[0].message, /select: \{ id: true \}/);
+});
+
 test('stays silent for function expressions that reach the array and for read destructured fields', () => {
   assert.deepEqual(
     findings(`export async function withThis() {

@@ -74,7 +74,7 @@ function destructuredFieldsRead(name: BindingName, body: Node, fields: Set<strin
     }
     const references = bindingReferences(element.name, body, checker);
     if (!references) return false;
-    if (references.length) fields.add(key.text);
+    if (references.some((reference) => !isPlainWrite(reference))) fields.add(key.text);
   }
   return true;
 }

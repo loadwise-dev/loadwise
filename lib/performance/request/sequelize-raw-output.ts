@@ -149,7 +149,7 @@ function readsOnlyRowFields(callback: Expression, checker: CheckerAdapter): bool
   const fn = unwrapExpression(callback);
   if (!ts.isArrowFunction(fn) || fn.parameters.length !== 1) return false;
   const [row] = fn.parameters;
-  if (!ts.isIdentifier(row.name)) return false;
+  if (!ts.isIdentifier(row.name) || shorthandUses(row, checker).length > 0) return false;
   return bindingUses(row, checker).every((use) => {
     const reference = outsideWrappers(use);
     const access = reference.parent;
