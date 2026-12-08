@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import * as ts from 'typescript';
 import { hasWorkspaceTask, setupWorkspaceTask } from '../../lib/editor/workspace-task.js';
 import { editorSetupHint } from '../../lib/editor/check-setup-hint.js';
-import { listenForEditorRefresh } from '../../lib/performance/cli/editor-signal.js';
+import { listenForEditorRefresh } from '../../lib/shared/agent/editor-signal.js';
 import { signalDirectory } from '../../lib/shared/agent/notify-editor.js';
 import { temporarySibling } from '../../lib/shared/system/atomic-write.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
@@ -231,33 +232,38 @@ test('a task plus an active listener refreshes once when the check has not notif
   }
 });
 
-test('setup hint waits for an editor acknowledging an in-flight refresh', async (context) => {
+test('setup hint waits for an editor acknowledging an in-flight refresh', { timeout: 10_000 }, async (context) => {
   const directory = tempDirectory(context, 'loadwise-editor-in-flight-');
   const signal = signalDirectory(directory);
   fs.mkdirSync(signal, { mode: 0o700 });
   const registration = path.join(signal, 'watch-' + 'c'.repeat(32));
+  const events = new EventEmitter();
   let requests = 0;
-  let acknowledged = false;
-  let pendingAcknowledgment: ReturnType<typeof setTimeout> | undefined;
+  let elapsed = 0;
+  context.mock.method(performance, 'now', () => elapsed);
   const unlink = fs.unlinkSync;
   context.mock.method(fs, 'unlinkSync', (file: fs.PathLike) => {
     unlink(file);
     if (file !== registration) return;
     requests++;
-    pendingAcknowledgment = setTimeout(() => {
-      fs.writeFileSync(registration, '');
-      acknowledged = true;
-    }, 75);
+    events.emit('request');
   });
-  const reply = setTimeout(() => fs.writeFileSync(registration, ''), 450);
+  const requested = once(events, 'request', { signal: context.signal });
+  const hint = editorSetupHint(directory, { TERM_PROGRAM: 'vscode' });
   try {
-    assert.equal(await editorSetupHint(directory, { TERM_PROGRAM: 'vscode' }), undefined);
+    // Re-arm the previous request. The CLI can then make its own request.
+    fs.writeFileSync(registration, '');
+    await requested;
     assert.equal(requests, 1);
-    assert.equal(acknowledged, true);
+    assert.equal(fs.existsSync(registration), false);
+
+    fs.writeFileSync(registration, '');
+    assert.equal(await hint, undefined);
+    assert.equal(requests, 1);
     assert.ok(fs.existsSync(registration));
   } finally {
-    clearTimeout(reply);
-    clearTimeout(pendingAcknowledgment);
+    elapsed = 10_000;
+    await hint;
     fs.rmSync(registration, { force: true });
     fs.rmdirSync(signal);
   }

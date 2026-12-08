@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
-import { listenForEditorRefresh } from '../performance/cli/editor-signal.js';
+import { listenForEditorRefresh } from './agent/editor-signal.js';
 import { skipEditorRefreshVariable } from './agent/notify-editor.js';
 import { watchCheckInputs } from './check-watch-inputs.js';
 import { stopWatchWorker, verifyClosedWatchWorker } from './check-watch-process.js';

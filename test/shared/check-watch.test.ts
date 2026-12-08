@@ -50,6 +50,7 @@ test('editor format preserves separator paths and surfaces filenames the task te
   ]).split('\n');
   const finding = new RegExp(editorProblemPattern).exec(rendered[0]);
   assert.equal(finding?.[6], path.join(root, separatorFile));
+  assert.equal(finding?.[4], 'img |\u2009missing-alt');
   assert.match(finding?.[5] ?? '', /Description.*with a separator/);
   assert.equal(rendered.join('').includes(formatControl), false);
   assert.match(rendered[1], /cannot link.*part\\tsecond\.html.*img \| missing-alt/i);
