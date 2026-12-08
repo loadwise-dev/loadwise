@@ -162,10 +162,14 @@ function instanceofErrorTest(condition: Expression) {
   return { name: value.text, negated };
 }
 
-function checkBody(body: Expression, context: SecurityRuleContext) {
-  if (underNonProductionGuard(body)) return;
+function checkStackReads(body: Node, context: SecurityRuleContext) {
   for (const read of findStackReads(body))
     if (!underNonProductionGuard(read)) context.report(read, ruleId, stackMessage);
+}
+
+function checkBody(body: Expression, context: SecurityRuleContext) {
+  if (underNonProductionGuard(body)) return;
+  checkStackReads(body, context);
   for (const error of findWholeErrors(body, context.checker))
     if (!underNonProductionGuard(error)) context.report(error, ruleId, stackMessage, wholeErrorReason);
 }
@@ -370,12 +374,15 @@ function databaseErrorConfidence(use: Identifier, context: SecurityRuleContext) 
     return awaitsDatabaseCall(declaration.parent.parent.tryBlock, context) ? 'default' : undefined;
   }
   if (!isErrorHandlerParameter(declaration)) return;
-  // Workspace packages can use a driver declared at the root even when their own manifest omits it.
-  const usesDatabase = projectOrWorkspaceDeclares(
+  return projectUsesDatabase(context) ? 'contextual' : undefined;
+}
+
+// Workspace packages can use a driver declared at the root even when their own manifest omits it.
+function projectUsesDatabase(context: SecurityRuleContext) {
+  return projectOrWorkspaceDeclares(
     context.sourceFile.fileName,
     (name) => databaseModulePattern.test(name) || otherDatabaseDependencies.has(name),
   );
-  return usesDatabase ? 'contextual' : undefined;
 }
 
 // The identifier whose `.message` a node reads, if it reads one.
@@ -479,4 +486,4 @@ function checkAssignment(node: BinaryExpression, context: SecurityRuleContext) {
   if (isBody) checkBody(node.right, context);
 }
 
-export { checkCall, checkNew, checkAssignment };
+export { checkCall, checkNew, checkAssignment, checkBody, checkStackReads, checkDatabaseBody, projectUsesDatabase };

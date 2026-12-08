@@ -155,4 +155,4 @@ function checkCall(call: CallExpression, context: SecurityRuleContext) {
   if (isMercuriusRegistration(call, context)) checkDepthLimit(call, call.arguments[1], context);
 }
 
-export { checkProperty, checkServer, checkCall };
+export { checkProperty, checkServer, checkCall, isServerOptions };
