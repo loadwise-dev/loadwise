@@ -417,11 +417,7 @@
         "detection-seo-app/app/blog/page.tsx:24",
         "detection-seo-app/app/products/page.tsx:32",
         "detection-seo-app/app/products/page.tsx:36",
-        "detection-seo-pages/components/site-nav.tsx:10",
-        "detection-seo-preact/site-nav.tsx:13",
-        "detection-seo-preact/site-nav.tsx:14",
-        "detection-seo-preact/site-nav.tsx:24",
-        "detection-seo-solid/site-nav.tsx:11"
+        "detection-seo-pages/components/site-nav.tsx:10"
       ],
       "clean": [
         "detection-seo-app/app/blog/page.tsx:16",
@@ -430,13 +426,7 @@
         "detection-seo-app/app/products/page.tsx:39",
         "detection-seo-app/app/products/page.tsx:45",
         "detection-seo-pages/components/site-nav.tsx:12",
-        "detection-seo-pages/components/site-nav.tsx:14",
-        "detection-seo-preact/site-nav.tsx:15",
-        "detection-seo-preact/site-nav.tsx:16",
-        "detection-seo-preact/site-nav.tsx:26",
-        "detection-seo-solid/site-nav.tsx:13",
-        "detection-seo-solid/site-nav.tsx:16",
-        "detection-seo-solid/site-nav.tsx:23"
+        "detection-seo-pages/components/site-nav.tsx:14"
       ]
     },
     "frontend-render-blocking-script": {
@@ -864,9 +854,7 @@
       "expect": [
         "detection-frontend-react-input/search.tsx:25",
         "detection-frontend-react-input/search.tsx:26",
-        "detection-frontend-react-input/search.tsx:27",
-        "detection-frontend-react-native-input/search-screen.tsx:15",
-        "detection-frontend-react-native-input/search-screen.tsx:18"
+        "detection-frontend-react-input/search.tsx:27"
       ],
       "clean": [
         "detection-frontend-react-input/search.tsx:54",
@@ -874,9 +862,7 @@
         "detection-frontend-react-input/search.tsx:57",
         "detection-frontend-react-input/search.tsx:59",
         "detection-frontend-react-input/search.tsx:63",
-        "detection-frontend-react-input/search.tsx:66",
-        "detection-frontend-react-native-input/search-screen.tsx:21",
-        "detection-frontend-react-native-input/search-screen.tsx:26"
+        "detection-frontend-react-input/search.tsx:66"
       ]
     },
     "redis-command-in-loop": {
