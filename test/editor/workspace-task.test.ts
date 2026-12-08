@@ -231,15 +231,21 @@ test('setup hint waits for an editor acknowledging an in-flight refresh', async 
   const signal = signalDirectory(directory);
   fs.mkdirSync(signal, { mode: 0o700 });
   const registration = path.join(signal, 'watch-' + 'c'.repeat(32));
-  const watcher = fs.watch(signal, () => {
-    if (!fs.existsSync(registration)) fs.writeFileSync(registration, '');
+  let requests = 0;
+  const unlink = fs.unlinkSync;
+  context.mock.method(fs, 'unlinkSync', (file: fs.PathLike) => {
+    unlink(file);
+    if (file !== registration) return;
+    requests++;
+    fs.writeFileSync(registration, '');
   });
   const reply = setTimeout(() => fs.writeFileSync(registration, ''), 450);
   try {
     assert.equal(await editorSetupHint(directory, { TERM_PROGRAM: 'vscode' }), undefined);
+    assert.equal(requests, 1);
+    assert.ok(fs.existsSync(registration));
   } finally {
     clearTimeout(reply);
-    watcher.close();
     fs.rmSync(registration, { force: true });
     fs.rmdirSync(signal);
   }
