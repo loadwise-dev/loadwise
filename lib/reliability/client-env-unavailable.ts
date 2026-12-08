@@ -236,7 +236,12 @@ function checkExpoReads(sourceFile: SourceFile, file: string, checker: CheckerAd
 function hasDefiniteFallback(initializer: Expression | undefined): boolean {
   if (!initializer) return false;
   const value = unwrapExpression(initializer);
+  const signedNumber =
+    ts.isPrefixUnaryExpression(value) &&
+    (value.operator === ts.SyntaxKind.PlusToken || value.operator === ts.SyntaxKind.MinusToken) &&
+    ts.isNumericLiteral(unwrapExpression(value.operand));
   return (
+    signedNumber ||
     ts.isStringLiteralLike(value) ||
     ts.isNumericLiteral(value) ||
     ts.isObjectLiteralExpression(value) ||
@@ -250,7 +255,9 @@ function hasDefiniteFallback(initializer: Expression | undefined): boolean {
 // A public name is inlined when read as a member; a destructured one is filled only by the dev server.
 // A template key (`process.env[`EXPO_PUBLIC_X`]`) is left alone: whether it is inlined is unverified.
 function isUninlinedExpoRead({ name, at }: EnvRead): boolean {
-  if (name.startsWith(expoPublicPrefix)) return ts.isBindingElement(at) && !hasDefiniteFallback(at.initializer);
+  const destructured = ts.isBindingElement(at);
+  if (destructured && hasDefiniteFallback(at.initializer)) return false;
+  if (name.startsWith(expoPublicPrefix)) return destructured;
   return !expoBuiltInName.test(name);
 }
 

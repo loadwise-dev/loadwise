@@ -140,14 +140,27 @@ test('vite-env-missing-prefix reads quoted envPrefix keys and stays quiet when t
   ]);
 });
 
-test('expo-env-missing-prefix leaves definite public fallbacks quiet', (context) => {
-  const binding = (fallback: string) =>
-    `const { EXPO_PUBLIC_API_URL: url = ${fallback} } = process.env; export { url };`;
-  for (const fallback of [`'https://example.test'`, '0', 'false', '""', 'null', '({})']) {
-    assert.deepEqual(expoRead(context, binding(fallback)), [], fallback);
+test('expo-env-missing-prefix leaves definite public and custom fallbacks quiet', (context) => {
+  const binding = (name: string, fallback: string) =>
+    `const { ${name}: value = ${fallback} } = process.env; export { value };`;
+  for (const name of ['EXPO_PUBLIC_API_URL', 'EXPO_FEATURE_FLAG']) {
+    for (const fallback of [`'https://example.test'`, '0', 'false', '""', 'null', '({})']) {
+      assert.deepEqual(expoRead(context, binding(name, fallback)), [], `${name} with ${fallback}`);
+    }
+    for (const fallback of ['undefined', 'void 0', 'readFallback()']) {
+      assert.deepEqual(
+        expoRead(context, binding(name, fallback)),
+        ['expo-env-missing-prefix'],
+        `${name} with ${fallback}`,
+      );
+    }
   }
-  for (const fallback of ['undefined', 'void 0', 'readFallback()']) {
-    assert.deepEqual(expoRead(context, binding(fallback)), ['expo-env-missing-prefix'], fallback);
+});
+
+test('expo-env-missing-prefix recognizes signed numeric fallbacks', (context) => {
+  for (const fallback of ['-1', '+1', '-(1)']) {
+    const binding = `const { EXPO_PUBLIC_PORT = ${fallback} } = process.env; export { EXPO_PUBLIC_PORT };`;
+    assert.deepEqual(expoRead(context, binding), [], fallback);
   }
 });
 
