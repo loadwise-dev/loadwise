@@ -155,6 +155,36 @@ test('nuxt client-fetched page content ignores a discarded fetch result', (conte
   assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), []);
 });
 
+test('Vue and Svelte events do not make fetched state render in the document', (context) => {
+  const vueScript = "const items = ref([]);\nonMounted(async () => {\n  items.value = await $fetch('/api/items');\n});";
+  const svelteScript =
+    "import { onMount } from 'svelte';\nlet items = [];\nonMount(async () => {\n  items = await (await fetch('/api/items')).json();\n});";
+  const nuxt = {
+    'pages/events.vue': vuePage(vueScript, '<button v-on:click="inspect(items)">Inspect</button>'),
+    'pages/content.vue': vuePage(vueScript, '<button v-on:click="inspect(items)">{{ items.length }}</button>'),
+  };
+  const svelte = {
+    'src/routes/events/+page.svelte': sveltePage(
+      svelteScript,
+      '<button on:click={() => inspect(items)}>Inspect</button>',
+    ),
+    'src/routes/modern/+page.svelte': sveltePage(
+      svelteScript,
+      '<button onclick={() => { if (items.length > 1) inspect(items); }}>Inspect</button>',
+    ),
+    'src/routes/content/+page.svelte': sveltePage(
+      svelteScript,
+      '<button onclick={() => inspect(items)}>{items.length}</button>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, nuxt, 'nuxt-client-fetched-page-content'), [
+    ['pages/content.vue', 4],
+  ]);
+  assert.deepEqual(findings(context, kitPackage, svelte, 'svelte-client-fetched-page-content'), [
+    ['src/routes/content/+page.svelte', 5],
+  ]);
+});
+
 test('nuxt-fetch-waterfall reports independent awaited data calls in a row', (context) => {
   const files = {
     'pages/home.vue': vuePage(

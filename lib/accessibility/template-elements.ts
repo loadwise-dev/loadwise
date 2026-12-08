@@ -94,6 +94,7 @@ export interface RawHtmlBinding {
 interface TemplateObservers {
   rawHtml?: (binding: RawHtmlBinding) => void;
   script?: (source: string, attributes: readonly MarkupAttribute[]) => void;
+  attribute?: (name: string, start: number, end: number) => void;
 }
 
 function lineStartOffsets(text: string): number[] {
@@ -561,6 +562,7 @@ class TemplateParser {
     const rawName = this.text.slice(index, nameEnd);
     if (this.dialect === 'vue' && rawName === 'v-pre') parsed.vuePre = true;
     const { value, isBraced, next } = this.readAttributeValue(nameEnd);
+    this.observers?.attribute?.(rawName, index, next);
     if (this.dialect === 'vue' && this.observers?.rawHtml) {
       if (rawName === 'v-html' && value) {
         (parsed.rawHtml ??= []).push({ expression: decodeVueExpression(value), offset: index });

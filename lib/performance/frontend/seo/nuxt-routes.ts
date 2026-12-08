@@ -22,6 +22,7 @@ import {
   packageDependsOn,
   packageRootOf,
   readText,
+  renderedComponentMarkup,
   rendersHeadComponent,
   scriptComponent,
   startsEmpty,
@@ -234,7 +235,7 @@ function onMountedBody(node: Node, checker: CheckerAdapter) {
 function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker, report }: PerformanceRuleContext) {
   const refs = refNames(sourceFile, checker);
   if (!refs.size || SSR_DISABLED.test(nuxtConfigText(page.root))) return;
-  const markup = componentMarkup(page.component);
+  const markup = renderedComponentMarkup(page.component, 'vue');
   if (!markup) return;
   // `items.value = ...` on a top-level ref.
   const refWrite = (node: Node) => {

@@ -19,6 +19,7 @@ import {
   markupReads,
   packageDependsOn,
   readText,
+  renderedComponentMarkup,
   rendersHeadComponent,
   scriptComponent,
   startsEmpty,
@@ -152,7 +153,7 @@ function checkSvelteClientFetch(
 ) {
   const states = stateNames(sourceFile);
   if (!states.size || skipsServer(page)) return;
-  const markup = componentMarkup(page.component);
+  const markup = renderedComponentMarkup(page.component, 'svelte');
   if (!markup) return;
   // A page that renders server data can also show a live count without serving that count in its document.
   const hasServerData = markupReads(markup, 'svelte', 'data');

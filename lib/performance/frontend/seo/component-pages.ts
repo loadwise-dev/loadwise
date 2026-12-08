@@ -1,6 +1,7 @@
 // Shared by the Nuxt and SvelteKit route rules: where a component sits in its package, what its package depends on,
 // and the markup around its script blocks, which the virtual script blanks out.
 import path from 'node:path';
+import { templateDocument } from '../../../accessibility/template-elements.js';
 import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
 import { readBoundedSource } from '../../../shared/system/component-source.js';
 import { ts } from '../../engine/compiler.js';
@@ -112,6 +113,36 @@ function componentMarkup(fileName: string): string | undefined {
   return markup.join('');
 }
 
+function isEventAttribute(name: string, dialect: 'svelte' | 'vue'): boolean {
+  return dialect === 'svelte'
+    ? name.length > 2 && name.toLowerCase().startsWith('on')
+    : name.startsWith('@') || name === 'v-on' || name.startsWith('v-on:');
+}
+
+// Event callback expressions never contribute to the document's rendered content.
+function renderedComponentMarkup(fileName: string, dialect: 'svelte' | 'vue'): string | undefined {
+  const markup = componentMarkup(fileName);
+  if (markup === undefined) return undefined;
+  const parts: string[] = [];
+  let cursor = 0;
+  try {
+    templateDocument(fileName, markup, dialect, {
+      observers: {
+        attribute(name, start, end) {
+          if (!isEventAttribute(name, dialect)) return;
+          parts.push(markup.slice(cursor, start), ' ');
+          cursor = end;
+        },
+      },
+    });
+  } catch {
+    // An incomplete template view cannot establish whether a state reference renders.
+    return undefined;
+  }
+  parts.push(markup.slice(cursor));
+  return parts.join('');
+}
+
 function rendersHeadComponent(markup: string): boolean {
   for (const [, name] of markup.matchAll(HEAD_COMPONENT)) {
     const words = name.toLowerCase() === 'metatags' ? ['meta'] : name.split(COMPONENT_WORD_BOUNDARY);
@@ -188,6 +219,7 @@ export {
   packageDependsOn,
   packageRootOf,
   readText,
+  renderedComponentMarkup,
   rendersHeadComponent,
   scriptComponent,
   startsEmpty,
