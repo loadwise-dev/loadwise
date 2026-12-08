@@ -14,7 +14,7 @@ An awaited, returned or `then`-chained Knex query on a table named in `knexScope
 
 - `where`/`andWhere` with `{ organization_id: value }`, `('organization_id', value)` or `('organization_id', '=', value)` proves the scope; the column may be qualified by the table or its alias. Other `where*` steps are ANDed and do not break it.
 - `update` may not move the row to another scope, each `insert` row must set the column from the helper, and `truncate` always reports.
-- `orWhere*`, unions, joins, `clear*`, `modify` and `with` make the finding contextual.
+- When an otherwise verified scope is combined with `orWhere*`, a union, a join, `clear*`, `modify` or a composed builder, the finding is contextual. Known static join targets without a verified scope produce ordinary findings unless the join condition or selected schema needs contextual review.
 
 A builder stored in a variable and run later is not checked, and neither is `knex.raw` SQL.
 
