@@ -92,6 +92,27 @@ test('nuxt-missing-route-metadata accepts a site-wide title and ignores projects
   assert.deepEqual(findings(context, '{"dependencies":{"vue":"*"}}', page, 'nuxt-missing-route-metadata'), []);
 });
 
+test('nuxt-missing-route-metadata counts only active SEO modules and server-rendered plugins', (context) => {
+  const page = { 'pages/index.vue': vuePage("const greeting = 'Hello';") };
+  const inactive = {
+    ...page,
+    'nuxt.config.ts': "// modules: ['@nuxtjs/seo']\nexport default defineNuxtConfig({ modules: [] });\n",
+    'plugins/title.client.ts': "useHead({ title: 'Browser title' });\n",
+  };
+  const inactiveOnly = {
+    ...inactive,
+    'nuxt.config.ts': "export default defineNuxtConfig({ runtimeConfig: { label: '@nuxtjs/seo' } });\n",
+  };
+  const configured = {
+    ...page,
+    'nuxt.config.ts': "export default defineNuxtConfig({ modules: [['@nuxtjs/seo', {}]] });\n",
+  };
+  const rule = 'nuxt-missing-route-metadata';
+  assert.deepEqual(findings(context, nuxtPackage, inactive, rule), [['pages/index.vue', 2]]);
+  assert.deepEqual(findings(context, nuxtPackage, inactiveOnly, rule), [['pages/index.vue', 2]]);
+  assert.deepEqual(findings(context, nuxtPackage, configured, rule), []);
+});
+
 test('nuxt-client-fetched-page-content reports rendered refs filled in onMounted', (context) => {
   const files = {
     'pages/products.vue': vuePage(

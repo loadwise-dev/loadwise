@@ -49,12 +49,13 @@ const HEAD_CALLS = new Set([
 ]);
 const TITLE_COMPONENT = /<(?:Title|Head)[\s>/]/;
 // Modules that give every route a title from the site config.
-const SEO_MODULE = /['"](?:@nuxtjs\/seo|nuxt-seo-utils|nuxt-seo-kit|@nuxtjs\/seo-kit)['"]/;
+const SEO_MODULES = new Set(['@nuxtjs/seo', 'nuxt-seo-utils', 'nuxt-seo-kit', '@nuxtjs/seo-kit']);
 const CONFIG_NAMES = ['nuxt.config.ts', 'nuxt.config.js', 'nuxt.config.mjs', 'nuxt.config.mts'];
 // Files that wrap every page: the root component, layouts and plugins, in a Nuxt 3 or Nuxt 4 (`app/`) layout.
 const SITE_WIDE_FILES = ['app.vue', 'app/app.vue'];
 const SITE_WIDE_FOLDERS = ['plugins', 'app/plugins'];
 const LAYOUT_FOLDERS = ['layouts', 'app/layouts'];
+const CLIENT_PLUGIN = /\.client\.[cm]?[jt]sx?$/i;
 const sourcesByProgram = new WeakMap<ProgramAdapter, Map<string, SourceFile>>();
 
 interface NuxtPage {
@@ -86,16 +87,11 @@ function folderFiles(folder: string): string[] {
 }
 
 // A component, layout or plugin that writes the head for every page.
-function someNuxtConfig(
-  root: string,
-  matches: (config: ObjectLiteralExpression) => boolean,
-  textMatches?: (text: string) => boolean,
-): boolean {
+function someNuxtConfig(root: string, matches: (config: ObjectLiteralExpression) => boolean): boolean {
   return CONFIG_NAMES.some((name) => {
     const file = path.join(root, name);
     const text = readText(file);
     if (!text) return false;
-    if (textMatches?.(text)) return true;
     return withSyntax(bundled, () => {
       const config = configObject(bundled.createSourceFile(file, text, bundled.ScriptTarget.Latest, true));
       return config !== undefined && matches(config);
@@ -103,16 +99,24 @@ function someNuxtConfig(
   });
 }
 
+function configuredSeoModule(config: ObjectLiteralExpression): boolean {
+  const property = effectiveProperty(config, 'modules', { guardSpreadGetters: true });
+  if (!property || property === 'unknown' || !ts.isPropertyAssignment(property)) return false;
+  const modules = unwrapExpression(property.initializer);
+  if (!ts.isArrayLiteralExpression(modules)) return false;
+  return modules.elements.some((entry) => {
+    const value = unwrapExpression(entry);
+    const name = ts.isArrayLiteralExpression(value) ? unwrapExpression(value.elements[0]) : value;
+    return name !== undefined && ts.isStringLiteralLike(name) && SEO_MODULES.has(name.text);
+  });
+}
+
 function configWritesTitle(root: string): boolean {
-  return someNuxtConfig(
-    root,
-    (config) => {
-      const app = propertyValue(config, 'app');
-      const head = app && propertyValue(app, 'head');
-      return head !== undefined && canWriteTitle(head);
-    },
-    (text) => SEO_MODULE.test(text),
-  );
+  return someNuxtConfig(root, (config) => {
+    const app = propertyValue(config, 'app');
+    const head = app && propertyValue(app, 'head');
+    return (head !== undefined && canWriteTitle(head)) || configuredSeoModule(config);
+  });
 }
 
 function configDisablesServerRendering(root: string): boolean {
@@ -145,7 +149,9 @@ function setsHeadSiteWide(root: string, layout: string | undefined, context: Per
   if (configWritesTitle(root)) return true;
   const files = [
     ...SITE_WIDE_FILES.map((name) => path.join(root, name)),
-    ...SITE_WIDE_FOLDERS.flatMap((folder) => folderFiles(path.join(root, folder))),
+    ...SITE_WIDE_FOLDERS.flatMap((folder) => folderFiles(path.join(root, folder))).filter(
+      (file) => !CLIENT_PLUGIN.test(file),
+    ),
     ...(layout ? LAYOUT_FOLDERS.map((folder) => path.join(root, folder, `${layout}.vue`)) : []),
   ];
   return files.some((file) => writesHead(file, context));
