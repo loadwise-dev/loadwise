@@ -323,4 +323,4 @@ function checkTemplateUrlBindings(file: string, text: string): FileFinding[] {
   return findings;
 }
 
-export { checkTemplateUrlBindings, ruleId as templateJavaScriptUrlRule };
+export { checkTemplateUrlBindings };
