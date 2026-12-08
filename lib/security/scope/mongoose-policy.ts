@@ -30,7 +30,7 @@ import {
   scopedFilter,
 } from './object-filter.js';
 import { mongoEvidence, mongoOperations } from './mongo-operations.js';
-import type { CallExpression, Expression, FunctionDeclaration, FunctionExpression, Node } from 'typescript';
+import type { CallExpression, Expression, FunctionDeclaration, FunctionExpression, Node, Statement } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter, ScopePolicy, SecurityRuleContext } from '../../shared/types.js';
 import type { SecurityCheckModule } from '../types/security-check.js';
 
@@ -490,8 +490,14 @@ function asyncReturn(statement: Node): boolean {
   );
 }
 
+interface StoredQueryTrace {
+  steps: QueryStep[];
+  opaque: boolean;
+  execution?: Statement;
+}
+
 // Inspect direct query uses in this block. An escape leaves the effective filter uncertain.
-function storedQuerySteps(end: Expression, checker: CheckerAdapter) {
+function storedQuerySteps(end: Expression, checker: CheckerAdapter): StoredQueryTrace {
   const use = end.parent;
   const assigned =
     ts.isBinaryExpression(use) &&
@@ -545,7 +551,8 @@ function storedQuerySteps(end: Expression, checker: CheckerAdapter) {
     if (!ts.isIdentifier(receiver) || resolvedDeclaration(receiver, checker) !== declaration)
       return { steps: changes, opaque: true };
     changes.push(...steps);
-    if (awaited || steps.some((step) => step.name === 'exec')) return { steps: changes, opaque: false };
+    if (awaited || steps.some((step) => step.name === 'exec' || step.name === 'then'))
+      return { steps: changes, opaque: false, execution: next };
     if (ts.isReturnStatement(next)) return { steps: changes, opaque: !asyncReturn(next) };
     if (ts.isVariableStatement(next)) return { steps: changes, opaque: true };
     if (!steps.length) return { steps: changes, opaque: true };
@@ -622,6 +629,67 @@ function scopeChange(
   if (!predicate) return 'opaque';
   if (trustedValue(predicate, scope, checker) && scalar(checker.getTypeAtLocation(predicate), false)) return 'trusted';
   return 'unscoped';
+}
+
+function checkLaterClones(
+  declaration: Expression,
+  execution: Statement | undefined,
+  model: ModelTarget,
+  scope: ScopePolicy,
+  context: SecurityRuleContext,
+): void {
+  const local = declaration.parent;
+  const block = execution?.parent;
+  if (
+    !execution ||
+    !block ||
+    (!ts.isBlock(block) && !ts.isSourceFile(block)) ||
+    !ts.isVariableDeclaration(local) ||
+    !ts.isVariableDeclarationList(local.parent) ||
+    !(local.parent.flags & ts.NodeFlags.Const)
+  )
+    return;
+  const { checker } = context;
+  const visit = (node: Node): void => {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isCallExpression(node) && methodName(node) === 'clone' && declaredQueryMethod(node, checker)) {
+      const receiver = receiverOf(node);
+      if (receiver && ts.isIdentifier(receiver) && resolvedDeclaration(receiver, checker) === local) {
+        const chain = chainedCalls(node, true);
+        const end = outermostExpression(chain.at(-1)?.call ?? node);
+        const stored = storedQuerySteps(end, checker);
+        const steps = [...chain, ...stored.steps];
+        const ran =
+          stored.execution ||
+          ts.isAwaitExpression(end.parent) ||
+          steps.some(
+            (step) => (step.name === 'exec' || step.name === 'then') && declaredQueryMethod(step.call, checker),
+          );
+        const finalReplacement = steps.findLastIndex(
+          (step) => step.name === 'setQuery' && declaredQueryMethod(step.call, checker),
+        );
+        if (ran && finalReplacement >= 0) {
+          const replacement = steps[finalReplacement].call;
+          const filter = replacement.arguments[0];
+          const lastCondition = steps
+            .slice(finalReplacement + 1)
+            .map((step) => scopeChange(step, filter, undefined, scope, checker))
+            .findLast((state) => state !== undefined);
+          const scoped = scopedFilter(filter, scope, checker, mongoSyntax(scope.field));
+          if (lastCondition === 'unscoped' || (lastCondition !== 'trusted' && !scoped)) {
+            context.report(
+              replacement.expression,
+              ruleId,
+              scopeMessage(model.name, 'The cloned query replaces the configured scope filter before it executes.'),
+              lastCondition === 'opaque' ? 'Verify the scope after the clone is reconfigured.' : undefined,
+            );
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  block.statements.slice(block.statements.indexOf(execution) + 1).forEach(visit);
 }
 
 function check(call: CallExpression, context: SecurityRuleContext) {
@@ -730,6 +798,7 @@ function check(call: CallExpression, context: SecurityRuleContext) {
     return;
   }
   if (hasFilter && !provenHook) {
+    checkLaterClones(end, stored.execution, model, scope, context);
     const parent = end.parent;
     const escapedContainer =
       ts.isPropertyAssignment(parent) ||

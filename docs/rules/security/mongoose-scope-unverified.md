@@ -19,6 +19,8 @@ A Mongoose model call on a model named in `mongooseScopes` must pin the configur
 
 For a direct `find` or `findOne`, the checker accepts a single unconditional `pre` hook registered in the same statement block before compiling the model into a `const` binding when its body is a single `this.where(...)` expression statement that applies the configured scope. The hook may name the operation directly or in a literal array. Hook-based proof requires immediate query use, such as awaiting, calling then, or calling exec without arguments. Returned or stored queries need explicit filter evidence. The checker follows direct local query mutations before the first observed execution in the same block. A stored query passed into unsupported control flow or an opaque call is contextual. A visible filter-replacing query hook on a scoped read or write also requires contextual review. Fluent aggregation stages that add foreign or opaque data require separate review. A projection and query steps such as `.lean()`, `.sort()` and `.limit()` preserve this proof. Populated paths still need separate review. Other middleware and plugins do not establish scope. Creates still need an explicit scoped document. The helper must return a scalar such as a string, so an `ObjectId` scope value is not verified.
 
+A clone of a previously executed local query also needs a scoped filter. For a directly observed clone execution in the same block, the checker reports a replacement filter that removes the configured scope.
+
 Contextual findings are excluded from the default security exit status. Use `--include-contextual` to include them in the report and apply the configured failure threshold.
 
 ## Configuration
