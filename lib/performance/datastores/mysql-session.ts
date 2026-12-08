@@ -60,6 +60,7 @@ function singleStatement(
       const quoted = text.slice(index + 1, end - 1);
       // MySQL accepts the string enum values OFF and ON for this boolean system variable.
       const keyword = character !== '\x60' && /^(?:off|on)$/i.test(quoted) ? quoted : '?';
+      if (keyword !== '?' && character === "'") code = code.replace(/(?<![\w$])(?:n|_[a-z0-9_]+)$/i, '');
       code += ' ' + keyword + ' ';
       index = end;
       continue;
