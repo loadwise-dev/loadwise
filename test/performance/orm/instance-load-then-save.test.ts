@@ -7,7 +7,7 @@ import type { FileMap } from '../../types/project-files.js';
 const files = {
   'node_modules/sequelize/index.d.ts': `
     interface IntegerType { (length: number): IntegerType; readonly UNSIGNED: IntegerType; readonly ZEROFILL: IntegerType }
-    export declare class Sequelize { static readonly DataTypes: typeof DataTypes; define(name: string, attributes: object): typeof Model }
+    export declare class Sequelize { static readonly DataTypes: typeof DataTypes; static readonly STRING: unknown; define(name: string, attributes: object): typeof Model }
     export declare const DataTypes: { STRING: unknown; INTEGER: IntegerType; DECIMAL: IntegerType; VIRTUAL: unknown };
     export declare class Model {
       static init(attributes: object, options: object): void;
@@ -15,7 +15,9 @@ const files = {
       static findOne<M extends Model>(this: new () => M, options: object): Promise<M | null>;
       static update(values: object, options: object): Promise<[number]>;
       save(): Promise<this>;
-    }`,
+    }
+    export default Sequelize;`,
+  'node_modules/sequelize-typescript/index.d.ts': "export { Sequelize } from 'sequelize';",
   'node_modules/mongoose/index.d.ts': `
     export declare class Schema { constructor(definition: object, options?: object); virtual(path: string): void }
     export declare class Connection { plugin(handler: () => void): this }
@@ -52,8 +54,13 @@ function reported(source: string, extraFiles: FileMap = {}) {
 test('recognizes qualified Sequelize column data types through imported package identities', () => {
   const named = sequelizeHeader.replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize as ORM }');
   const namespace = "import * as orm from 'sequelize';\n" + named;
+  const defaultConstructor = "import ORM from 'sequelize';\n" + sequelizeHeader;
+  const subclassConstructor = "import { Sequelize as ORM } from 'sequelize-typescript';\n" + sequelizeHeader;
   for (const [header, type] of [
     [named, 'ORM.DataTypes.STRING'],
+    [named, 'ORM.STRING'],
+    [defaultConstructor, 'ORM.DataTypes.STRING'],
+    [subclassConstructor, 'ORM.DataTypes.STRING'],
     [namespace, 'orm.DataTypes.STRING'],
     [namespace, "orm['DataTypes']['STRING']"],
     [namespace, 'orm.Sequelize.DataTypes.STRING'],
@@ -86,6 +93,8 @@ test('recognizes documented numeric Sequelize type modifiers only on real data t
     'type: DataTypes.INTEGER.unproven, allowNull: false',
   );
   assert.deepEqual(reported(unknown + write), []);
+  const calledModifier = source.replace('INTEGER(10).UNSIGNED.ZEROFILL', 'INTEGER.UNSIGNED()');
+  assert.deepEqual(reported(calledModifier + write), []);
 });
 
 test('accepts unsigned decimal for assignment while declining decimal counter advice', () => {

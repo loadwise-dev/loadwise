@@ -149,12 +149,20 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
   return definition;
 }
 
+function legacyTypeConstructor(binding: ReturnType<typeof resolveImportedBinding>): boolean {
+  return (
+    (binding?.module === 'sequelize' && (binding.exported === 'Sequelize' || binding.exported === 'default')) ||
+    (binding?.module === 'sequelize-typescript' && binding.exported === 'Sequelize')
+  );
+}
+
 function hasSequelizeDataTypes(owner: Expression, checker: CheckerAdapter): boolean {
   const binding = resolveImportedBinding(owner, checker) ?? importedMember(owner, checker);
+  if (legacyTypeConstructor(binding)) return true;
   if (
     binding?.module &&
     sequelizePackages.includes(binding.module) &&
-    (binding.exported === 'DataTypes' || binding.exported === 'DataType' || binding.exported === 'Sequelize')
+    (binding.exported === 'DataTypes' || binding.exported === 'DataType')
   )
     return true;
   if (
@@ -164,7 +172,7 @@ function hasSequelizeDataTypes(owner: Expression, checker: CheckerAdapter): bool
     return false;
   const constructor = unwrapExpression(owner.expression);
   const origin = resolveImportedBinding(constructor, checker) ?? importedMember(constructor, checker);
-  return origin?.module === 'sequelize' && origin.exported === 'Sequelize';
+  return legacyTypeConstructor(origin);
 }
 
 function sequelizeDataType(type: Expression, checker: CheckerAdapter): string | undefined {
@@ -177,6 +185,7 @@ function sequelizeDataType(type: Expression, checker: CheckerAdapter): string | 
     if (!name) return;
     const owner = unwrapExpression(member.expression);
     if (name === 'UNSIGNED' || name === 'ZEROFILL') {
+      if (ts.isCallExpression(current)) return;
       hasNumericModifier = true;
       current = owner;
       continue;
