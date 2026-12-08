@@ -174,15 +174,16 @@ test('MongoDB driver and better-sqlite3 reads', () => {
       if ((await orders.countDocuments({ status: 'paid' })) > 0) return; // exists
       if ((await orders.countDocuments({ status: 'paid' }, { limit: 1 })) > 0) return;
       const user = sqlite.prepare('select * from users where status = ?').all('a')[0]; // first
-      const byKey = sqlite.prepare('select * from users where id = ?').all(1)[0];
+      const byKey = sqlite.prepare('select * from users where id = ?').all(1)[0]; // first
       const commented = sqlite.prepare('select * from users /* limit 1 */ order by id').all()[0]; // first
+      const trailingComment = sqlite.prepare('select * from users /* limit 1').all()[0]; // first
       const nestedLimit = sqlite.prepare('select * from users where team in (select id from teams limit 1)').all()[0]; // first
       const quoted = sqlite.prepare("select 'limit' as note, id from users order by id").all()[0]; // first
       const either = sqlite.prepare('select * from users where id = ? or status = ?').all(1, 'active')[0]; // first
       const nestedKey = sqlite.prepare('select * from users where exists (select id from teams where id = ?)').all(1)[0]; // first
-      const pinned = sqlite.prepare('select * from users where id = ? and (status = ? or status is null)').all(1, 'active')[0];
-      const groupedKey = sqlite.prepare('select * from users where (status = ? and id = ?)').all('active', 1)[0];
-      const caseFilter = sqlite.prepare('select * from users where id = ? and case when status = ? or status is null then 1 else 0 end').all(1, 'active')[0];
+      const pinned = sqlite.prepare('select * from users where id = ? and (status = ? or status is null)').all(1, 'active')[0]; // first
+      const groupedKey = sqlite.prepare('select * from users where (status = ? and id = ?)').all('active', 1)[0]; // first
+      const caseFilter = sqlite.prepare('select * from users where id = ? and case when status = ? or status is null then 1 else 0 end').all(1, 'active')[0]; // first
       const groupedEither = sqlite.prepare('select * from users where ((id = ?) or status = ?)').all(1, 'active')[0]; // first
       const negatedKey = sqlite.prepare('select * from users where not (id = ?)').all(1)[0]; // first
       const nestedBetween = sqlite.prepare('select * from users where score between 0 and id = id').all()[0]; // first
@@ -193,12 +194,20 @@ test('MongoDB driver and better-sqlite3 reads', () => {
       const unboundedOffset = sqlite.prepare('select * from users limit 10, -1').all()[0]; // first
       const limitedOffset = sqlite.prepare('select * from users limit 10, 5').all()[0];
       const cappedOffset = sqlite.prepare('select * from users limit 6 offset ?').all(10)[0];
-      const keyedNegative = sqlite.prepare('select * from users where id = ? limit -1').all(1)[0];
-      const keyedDouble = sqlite.prepare('select * from users where id == ?').all(1)[0];
-      const keyedFraction = sqlite.prepare('select * from users where id = 1.5').all()[0];
+      const keyedNegative = sqlite.prepare('select * from users where id = ? limit -1').all(1)[0]; // first
+      const keyedDouble = sqlite.prepare('select * from users where id == ?').all(1)[0]; // first
+      const keyedFraction = sqlite.prepare('select * from users where id = 1.5').all()[0]; // first
+      const quotedKey = sqlite.prepare('select * from users where "id" = ?').all(1)[0]; // first
+      const blobKey = sqlite.prepare("select * from users where id = X'AB'").all()[0]; // first
       const hexLimited = sqlite.prepare('select * from users limit 0x10').all()[0];
       const hexUnlimited = sqlite.prepare('select * from users limit 0xffffffffffffffff').all()[0]; // first
       const parenthesizedLimit = sqlite.prepare('select * from users limit (2.0)').all()[0];
+      const unaryLimit = sqlite.prepare('select * from users limit +(2)').all()[0];
+      const disabledLimit = sqlite.prepare('select * from users limit -(2)').all()[0]; // first
+      const trueLimit = sqlite.prepare('select * from users limit TRUE').all()[0];
+      const falseLimit = sqlite.prepare('select * from users limit FALSE').all()[0];
+      const textLimit = sqlite.prepare("select * from users limit ' 1 '").all()[0];
+      const negativeTextLimit = sqlite.prepare("select * from users limit '-1'").all()[0]; // first
       const negativeExpression = sqlite.prepare('select * from users limit 2 - 4').all()[0]; // first
       const queryPlan = sqlite.prepare('explain query plan select * from users').all()[0];
       const instructions = sqlite.prepare('explain select * from users').all()[0];
