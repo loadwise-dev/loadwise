@@ -387,6 +387,40 @@ function uncachedEntry(
   return site?.entry;
 }
 
+function insideUnusedLocalFunction(
+  call: CallExpression,
+  method: MethodWithBody,
+  context: PerformanceRuleContext,
+): boolean {
+  const { checker } = context;
+  for (let node: Node = call.parent; node !== method; node = node.parent) {
+    if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) continue;
+    let initializer: Node = node;
+    while (ts.isParenthesizedExpression(initializer.parent)) initializer = initializer.parent;
+    const declaration = initializer.parent;
+    if (
+      !ts.isVariableDeclaration(declaration) ||
+      declaration.initializer !== initializer ||
+      !ts.isIdentifier(declaration.name)
+    )
+      continue;
+    const name = declaration.name;
+    const symbol = checker.getSymbolAtLocation(name);
+    if (!symbol) continue;
+    const used = (candidate: Node): true | undefined => {
+      if (ts.isIdentifier(candidate) && candidate !== name && candidate.text === name.text) {
+        const referenced = ts.isShorthandPropertyAssignment(candidate.parent)
+          ? checker.getShorthandAssignmentValueSymbol(candidate.parent)
+          : checker.getSymbolAtLocation(candidate);
+        if (referenced === symbol) return true;
+      }
+      return ts.forEachChild(candidate, used);
+    };
+    if (!used(method.body)) return true;
+  }
+  return false;
+}
+
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access)) return;
@@ -399,7 +433,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
     !classNode.members.some((member) => ts.isMethodDeclaration(member) && ENTRY_INTERFACES.has(member.name.getText()))
   )
     return;
-  if (insideCacheWrapper(call)) return;
+  if (insideCacheWrapper(call) || insideUnusedLocalFunction(call, method, context)) return;
   const entry = uncachedEntry(call, method, classNode);
   if (!entry) return;
   const className = classNode.name.text;

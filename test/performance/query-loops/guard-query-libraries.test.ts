@@ -98,3 +98,17 @@ export class RoleGuard implements CanActivate {
   assert.equal(found.length, 1);
   assert.match(found[0].message, /RoleGuard/);
 });
+
+test('does not count a builder in an unused local callback as a guard query', () => {
+  const source = `
+export class DeferredGuard implements CanActivate {
+  async canActivate() {
+    const deferred = () => knex('sessions').where({ id: userId });
+    const active = () => Person.query().findById(userId);
+    return Boolean(await active());
+  }
+}`;
+  const found = findings(source, 'DeferredGuard');
+  assert.equal(found.length, 1);
+  assert.equal(found[0].line, 16);
+});
