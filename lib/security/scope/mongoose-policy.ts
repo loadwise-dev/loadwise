@@ -11,9 +11,9 @@ import type { HookEvidence } from './mongoose-scope-middleware.js';
 import {
   asyncReturn,
   declaredQueryMethod,
+  lastScopeChange,
   laterCloneFilterChanges,
   mongoosePackages as packages,
-  scopeChange,
   storedQuerySteps,
 } from './mongoose-query-scope.js';
 import type { CallExpression, Expression, Node } from 'typescript';
@@ -183,21 +183,6 @@ function reportsEscapedQuery(end: Expression): boolean {
   );
 }
 
-function lastScopeChange(query: QueryShape, scope: ScopePolicy, checker: CheckerAdapter) {
-  let activePath: string | undefined;
-  return query.laterSteps
-    .map((step, index) => {
-      if (step.name === 'where') activePath = stringValue(step.call.arguments[0]) ?? activePath;
-      return scopeChange(step, scope, checker, {
-        queryFilter: query.filterArguments[query.filterIndex],
-        activePath,
-        priorStep: query.laterSteps[index - 1],
-        priorStepIsFirst: index === 1,
-      });
-    })
-    .findLast((state) => state !== undefined);
-}
-
 function reportScope(
   target: ScopedModelQuery,
   context: SecurityRuleContext,
@@ -210,7 +195,13 @@ function reportScope(
 }
 
 function reportQueryChanges(target: ScopedModelQuery, query: QueryShape, context: SecurityRuleContext): boolean {
-  const clones = laterCloneFilterChanges(query.end, query.stored.execution, target.scope, context.checker);
+  const clones = laterCloneFilterChanges(
+    query.end,
+    query.stored.execution,
+    query.filterArguments[query.filterIndex],
+    target.scope,
+    context.checker,
+  );
   for (const clone of clones) {
     reportScope(
       { ...target, site: clone.site },
@@ -228,7 +219,12 @@ function reportQueryChanges(target: ScopedModelQuery, query: QueryShape, context
     );
     return true;
   }
-  const changed = lastScopeChange(query, target.scope, context.checker);
+  const changed = lastScopeChange(
+    query.laterSteps,
+    query.filterArguments[query.filterIndex],
+    target.scope,
+    context.checker,
+  )?.state;
   if (!changed || changed === 'trusted') return false;
   reportScope(
     target,

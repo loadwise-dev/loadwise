@@ -199,6 +199,23 @@ async function repeatScopedRead() {
   rechecked.setQuery({});
   rechecked.where({ organizationId: requireOrg() });
   await rechecked;
+  const linked = (original!).clone();
+  linked.setQuery({}); // report
+  await linked;
+  const checkedAgain = original.clone();
+  checkedAgain.setQuery({});
+  checkedAgain.where('organizationId').equals(requireOrg());
+  await checkedAgain;
+  const narrowed = original.clone();
+  narrowed.where('organizationId').equals('other'); // report
+  await narrowed;
+  const unverified = original.clone();
+  unverified.setQuery({ organizationId: requireOrg() });
+  unverified.merge(inputFilter); // contextual
+  await unverified;
+  const returning = original.clone();
+  returning.setQuery({}); // report
+  return returning;
 }
 Invoice.find({}).setQuery({ organizationId: requireOrg() }).where({ organizationId: 'other' }); // report
 Invoice.find({ _id: '1' }); // report

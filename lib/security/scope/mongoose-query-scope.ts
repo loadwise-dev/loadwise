@@ -1,6 +1,6 @@
 import { ts } from '../../performance/engine/compiler.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
-import { effectiveProperty, outermostExpression } from '../../shared/analysis/ast-semantics.js';
+import { effectiveProperty, outermostExpression, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage, packageOf, stringValue } from '../../performance/schema/ts-helpers.js';
 import {
   chainedCalls,
@@ -124,7 +124,9 @@ function inspectStoredQuery(
     if (!use) return { steps: changes, opaque: true };
     changes.push(...use.steps);
     if (use.awaited || executesQuery(use.steps, checker)) return { steps: changes, opaque: false, execution: next };
-    if (ts.isReturnStatement(next)) return { steps: changes, opaque: !asyncReturn(next) };
+    if (ts.isReturnStatement(next)) {
+      return asyncReturn(next) ? { steps: changes, opaque: false, execution: next } : { steps: changes, opaque: true };
+    }
     if (ts.isVariableStatement(next) || !use.steps.length) return { steps: changes, opaque: true };
   }
   return { steps: changes, opaque: false };
@@ -261,29 +263,68 @@ function scopeChange(
     : whereChangesScope(step, value, scope, checker);
 }
 
-function replacedCloneFilter(call: CallExpression, scope: ScopePolicy, checker: CheckerAdapter) {
+function lastScopeChange(
+  steps: readonly QueryStep[],
+  filter: Expression | undefined,
+  scope: ScopePolicy,
+  checker: CheckerAdapter,
+) {
+  let activePath: string | undefined;
+  return steps
+    .map((step, index) => {
+      if (step.name === 'where') activePath = stringValue(step.call.arguments[0]) ?? activePath;
+      const state = scopeChange(step, scope, checker, {
+        queryFilter: filter,
+        activePath,
+        priorStep: steps[index - 1],
+        priorStepIsFirst: index === 1,
+      });
+      return state && { step, state };
+    })
+    .findLast((change) => change !== undefined);
+}
+
+function cloneFilterChange(
+  call: CallExpression,
+  sourceFilter: Expression | undefined,
+  scope: ScopePolicy,
+  checker: CheckerAdapter,
+) {
   const chain = chainedCalls(call, true);
   const end = outermostExpression(chain.at(-1)?.call ?? call);
   const stored = storedQuerySteps(end, checker);
   const steps = [...chain, ...stored.steps];
-  if (!stored.execution && !ts.isAwaitExpression(end.parent) && !executesQuery(steps, checker)) return;
+  if (!cloneExecutes(end, stored, steps, checker)) return;
   const index = steps.findLastIndex((step) => step.name === 'setQuery' && declaredQueryMethod(step.call, checker));
-  if (index < 0) return;
-  const replacement = steps[index].call;
-  const filter = replacement.arguments[0];
-  const change = steps
-    .slice(index + 1)
-    .map((step) => scopeChange(step, scope, checker, { queryFilter: filter }))
-    .findLast((state) => state !== undefined);
-  if (change === 'trusted') return;
-  if (change === 'unscoped' || !scopedFilter(filter, scope, checker, mongoSyntax(scope.field))) {
-    return { site: replacement.expression, opaque: change === 'opaque' };
+  const replacement = steps[index]?.call;
+  const filter = replacement ? replacement.arguments[0] : sourceFilter;
+  const change = lastScopeChange(steps.slice(index + 1), filter, scope, checker);
+  if (change?.state === 'trusted') return;
+  if (change) return { site: change.step.call.expression, opaque: change.state === 'opaque' };
+  if (replacement && !scopedFilter(filter, scope, checker, mongoSyntax(scope.field))) {
+    return { site: replacement.expression, opaque: false };
   }
+}
+
+function cloneExecutes(
+  end: Expression,
+  stored: StoredQueryTrace,
+  steps: QueryStep[],
+  checker: CheckerAdapter,
+): boolean {
+  const parent = end.parent;
+  return (
+    !!stored.execution ||
+    ts.isAwaitExpression(parent) ||
+    (ts.isReturnStatement(parent) && asyncReturn(parent)) ||
+    executesQuery(steps, checker)
+  );
 }
 
 function laterCloneFilterChanges(
   source: Expression,
   execution: Statement | undefined,
+  sourceFilter: Expression | undefined,
   scope: ScopePolicy,
   checker: CheckerAdapter,
 ) {
@@ -296,13 +337,13 @@ function laterCloneFilterChanges(
     !(declaration.parent.flags & ts.NodeFlags.Const)
   )
     return [];
-  const changes: NonNullable<ReturnType<typeof replacedCloneFilter>>[] = [];
+  const changes: NonNullable<ReturnType<typeof cloneFilterChange>>[] = [];
   const visit = (node: Node): void => {
     if (ts.isFunctionLike(node)) return;
     if (ts.isCallExpression(node) && methodName(node) === 'clone' && declaredQueryMethod(node, checker)) {
-      const receiver = receiverOf(node);
+      const receiver = unwrapExpression(receiverOf(node));
       if (receiver && ts.isIdentifier(receiver) && resolvedDeclaration(receiver, checker) === declaration) {
-        const change = replacedCloneFilter(node, scope, checker);
+        const change = cloneFilterChange(node, sourceFilter, scope, checker);
         if (change) changes.push(change);
       }
     }
@@ -312,5 +353,13 @@ function laterCloneFilterChanges(
   return changes;
 }
 
-export { asyncReturn, declaredQueryMethod, laterCloneFilterChanges, mongoosePackages, scopeChange, storedQuerySteps };
+export {
+  asyncReturn,
+  declaredQueryMethod,
+  lastScopeChange,
+  laterCloneFilterChanges,
+  mongoosePackages,
+  scopeChange,
+  storedQuerySteps,
+};
 export type { QueryStep };
