@@ -30,7 +30,7 @@ function isExported(node: Declaration): boolean {
 }
 
 // SvelteKit calls only the module's exported `load`; a top-level helper of the same name never runs as one.
-function exportedLoadName(sourceFile: SourceFile): string | undefined {
+function exportedLoadName(sourceFile: SourceFile, includeReexports = false): string | undefined {
   for (const statement of sourceFile.statements) {
     if (ts.isFunctionDeclaration(statement) && statement.name?.text === 'load' && isExported(statement)) return 'load';
     if (
@@ -44,7 +44,7 @@ function exportedLoadName(sourceFile: SourceFile): string | undefined {
     if (
       ts.isExportDeclaration(statement) &&
       !statement.isTypeOnly &&
-      !statement.moduleSpecifier &&
+      (includeReexports || !statement.moduleSpecifier) &&
       statement.exportClause !== undefined &&
       ts.isNamedExports(statement.exportClause)
     ) {
@@ -70,4 +70,4 @@ function checkSvelteLoadWaterfall(sourceFile: SourceFile, context: PerformanceRu
   });
 }
 
-export { checkSvelteLoadWaterfall };
+export { checkSvelteLoadWaterfall, exportedLoadName };

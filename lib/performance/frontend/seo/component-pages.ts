@@ -156,8 +156,10 @@ function excludeSetupPopulated(
 ): void {
   const prefilled = new Set<string>();
   for (const statement of sourceFile.statements) {
-    if (!ts.isExpressionStatement(statement)) continue;
-    const write = stateWrite(unwrapExpression(statement.expression));
+    // A Svelte legacy reactive assignment at script scope also runs on the server.
+    const setup = ts.isLabeledStatement(statement) && statement.label.text === '$' ? statement.statement : statement;
+    if (!ts.isExpressionStatement(setup)) continue;
+    const write = stateWrite(unwrapExpression(setup.expression));
     if (!write) continue;
     if (startsEmpty(write.value)) prefilled.delete(write.state);
     else prefilled.add(write.state);

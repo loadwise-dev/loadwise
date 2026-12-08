@@ -6,12 +6,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as bundled from 'typescript';
-import { ts } from '../../engine/compiler.js';
+import { ts, withSyntax } from '../../engine/compiler.js';
 import { isUnshadowedGlobal, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
 import type { Expression, Node, SourceFile } from 'typescript';
 import { importedName, walkAll } from '../frontend-helpers.js';
-import { CLIENT_FETCH_REASON, contentFetch, isCredentialName } from './client-fetched-content.js';
+import { CLIENT_FETCH_REASON, componentWrite, contentFetch, isCredentialName } from './client-fetched-content.js';
 import {
   componentMarkup,
   excludeSetupPopulated,
@@ -25,6 +25,7 @@ import {
   startsEmpty,
 } from './component-pages.js';
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
+import { exportedLoadName } from './sveltekit-load.js';
 
 const PAGE = /^(src\/routes)\/(?:(.*)\/)?\+page\.svelte$/i;
 const HEAD_TAGS = /<(\/?svelte:head|title)(?=[\s/>])/gi;
@@ -149,28 +150,29 @@ function skipsServer(page: SvelteKitPage): boolean {
 }
 
 // The initial value of a `let`, inside Svelte 5's `$state(...)` when present.
-function initialValue(initializer: Expression | undefined): Expression | undefined {
+function stateRune(initializer: Expression | undefined, checker: CheckerAdapter) {
   const value = unwrapExpression(initializer);
-  if (!value || !ts.isCallExpression(value)) return value;
-  const callee = unwrapExpression(value.expression);
-  return ts.isIdentifier(callee) && callee.text === '$state' ? value.arguments[0] : value;
+  if (value && ts.isCallExpression(value) && isUnshadowedGlobal(unwrapExpression(value.expression), '$state', checker))
+    return value;
 }
 
 // Top-level `let` names of the page script that start without content: Svelte's component state. State initialized
 // from `data` or another value already renders its content on the server.
-function stateNames(sourceFile: SourceFile): Set<string> {
+function stateNames(sourceFile: SourceFile, checker: CheckerAdapter) {
   const names = new Set<string>();
+  const arrays = new Set<string>();
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Let)) continue;
-    for (const declaration of statement.declarationList.declarations)
-      if (
-        ts.isIdentifier(declaration.name) &&
-        !isCredentialName(declaration.name.text) &&
-        startsEmpty(initialValue(declaration.initializer))
-      )
-        names.add(declaration.name.text);
+    for (const declaration of statement.declarationList.declarations) {
+      if (!ts.isIdentifier(declaration.name) || isCredentialName(declaration.name.text)) continue;
+      const rune = stateRune(declaration.initializer, checker);
+      const initial = rune ? rune.arguments[0] : declaration.initializer;
+      if (!startsEmpty(initial)) continue;
+      names.add(declaration.name.text);
+      if (rune && initial && ts.isArrayLiteralExpression(unwrapExpression(initial))) arrays.add(declaration.name.text);
+    }
   }
-  return names;
+  return { names, arrays };
 }
 
 function onMountBody(node: Node, checker: CheckerAdapter) {
@@ -178,21 +180,71 @@ function onMountBody(node: Node, checker: CheckerAdapter) {
   return hookCallbackBody(node);
 }
 
+// SvelteKit passes its load result through a legacy export or a Svelte 5 props binding.
+function receivesPageData(sourceFile: SourceFile, checker: CheckerAdapter): boolean {
+  return sourceFile.statements.some((statement) => {
+    if (!ts.isVariableStatement(statement)) return false;
+    return statement.declarationList.declarations.some((declaration) => {
+      const { name, initializer } = declaration;
+      if (ts.isIdentifier(name))
+        return (
+          name.text === 'data' &&
+          !!(statement.declarationList.flags & ts.NodeFlags.Let) &&
+          !!(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export)
+        );
+      const value = unwrapExpression(initializer);
+      return (
+        ts.isObjectBindingPattern(name) &&
+        name.elements.some(
+          (element) => !element.propertyName && ts.isIdentifier(element.name) && element.name.text === 'data',
+        ) &&
+        value !== undefined &&
+        ts.isCallExpression(value) &&
+        isUnshadowedGlobal(unwrapExpression(value.expression), '$props', checker)
+      );
+    });
+  });
+}
+
+function routeModuleExportsLoad(file: string): boolean {
+  const source = readText(file);
+  if (source === undefined) return false;
+  return withSyntax(bundled, () => {
+    const module = bundled.createSourceFile(file, source, bundled.ScriptTarget.Latest, true);
+    return exportedLoadName(module, true) !== undefined;
+  });
+}
+
+function hasRouteLoad(page: SvelteKitPage): boolean {
+  return routeDirectories(page).some((directory) => {
+    const modules =
+      directory === page.directory
+        ? ['+page', '+page.server', '+layout', '+layout.server']
+        : ['+layout', '+layout.server'];
+    return modules.some((name) =>
+      SCRIPT_EXTENSIONS.some((extension) => routeModuleExportsLoad(path.join(directory, `${name}.${extension}`))),
+    );
+  });
+}
+
 function checkSvelteClientFetch(
   sourceFile: SourceFile,
   page: SvelteKitPage,
   { checker, report }: PerformanceRuleContext,
 ) {
-  const states = stateNames(sourceFile);
+  const { names: states, arrays } = stateNames(sourceFile, checker);
   if (!states.size || skipsServer(page)) return;
   const markup = componentMarkup(page.component);
   if (!markup) return;
   // A page that renders server data can also show a live count without serving that count in its document.
-  const hasServerData = markupReads(markup, 'svelte', 'data');
+  const hasServerData =
+    markupReads(markup, 'svelte', 'data') && receivesPageData(sourceFile, checker) && hasRouteLoad(page);
   const stateWrite = (node: Node) => {
-    if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
-    const target = unwrapExpression(node.left);
-    return ts.isIdentifier(target) && states.has(target.text) ? { state: target.text, value: node.right } : undefined;
+    const write = componentWrite(node);
+    if (!write) return;
+    const { target, value, append } = write;
+    if (ts.isIdentifier(target) && states.has(target.text) && (!append || arrays.has(target.text)))
+      return { state: target.text, value };
   };
   const isFetch = (callee: Node) => isUnshadowedGlobal(callee, 'fetch', checker);
   excludeSetupPopulated(states, sourceFile, stateWrite);
