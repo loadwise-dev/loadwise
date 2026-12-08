@@ -55,6 +55,12 @@ test('polyglot examples are shared by editor hovers and explain in the finding l
   assert.match(explainRule('csharp-ef-from-sql-raw'), /Review before changing/);
 });
 
+test('the ORM save example uses the declared Sequelize key', () => {
+  const example = performanceExample('orm-load-then-save', 'javascript', '');
+  assert.match(example?.code ?? '', /\[User\.primaryKeyAttribute\]/);
+  assert.match(explainRule('orm-load-then-save'), /\[User\.primaryKeyAttribute\]/);
+});
+
 test('explain renders the HTML example for accessibility rules', () => {
   const output = run('explain', 'a11y-img-missing-alt');
   assert.equal(output.status, 0);

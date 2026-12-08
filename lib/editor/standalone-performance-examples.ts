@@ -483,9 +483,10 @@ const standaloneExamples: Record<string, FixExample> = {
   },
   'orm-load-then-save': {
     language: 'javascript',
-    before: 'const user = await User.findByPk(id);\nuser.lastLoginAt = new Date();\nawait user.save();',
-    code: 'await User.update({ lastLoginAt: new Date() }, { where: { id } });',
-    note: 'One UPDATE instead of a read and a write. Instance hooks and save middleware do not run.',
+    before:
+      'const user = await User.findByPk(id);\nif (!user) return;\nuser.lastLoginAt = loggedInAt;\nawait user.save();',
+    code: 'await User.update({ lastLoginAt: loggedInAt }, { where: { [User.primaryKeyAttribute]: id, [Op.or]: [{ lastLoginAt: { [Op.ne]: loggedInAt } }, { lastLoginAt: { [Op.is]: null } }] } });',
+    note: 'For a non-null login time, the changed-value predicate preserves no-op saves. Import Op from Sequelize, and keep the lookup if you need to distinguish a missing row from an unchanged row.',
   },
   'password-hash-pure-js': {
     language: 'javascript',

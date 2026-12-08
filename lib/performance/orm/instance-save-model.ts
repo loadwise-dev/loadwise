@@ -2,9 +2,11 @@ import { ts } from '../engine/compiler.js';
 import { typeFromPackage } from '../analysis/package-types.js';
 import { declaredInPackage, decoratorsOf, initializerOf, stringValue } from '../schema/ts-helpers.js';
 import {
+  constInitializer,
   effectiveProperty,
   isUnshadowedGlobal,
   resolveImportedBinding,
+  staticMemberName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
 import type { Expression, Node, ObjectLiteralExpression, SyntaxKind } from 'typescript';
@@ -123,6 +125,61 @@ function hasSinglePrimaryKey(attributes: ObjectLiteralExpression, checker: Check
   return primaryKeys === 1;
 }
 
+const prototypeOverrides = new WeakMap<ProgramAdapter, WeakMap<Node, boolean>>();
+
+function overridesInstanceMethods(
+  model: Expression,
+  checker: CheckerAdapter,
+  program: ProgramAdapter,
+  packages: readonly string[],
+): boolean {
+  const definition = initializerOf(model, checker);
+  if (!definition) return false;
+  const cache = prototypeOverrides.get(program) ?? new WeakMap<Node, boolean>();
+  prototypeOverrides.set(program, cache);
+  const prior = cache.get(definition);
+  if (prior !== undefined) return prior;
+  const overrides = (node: Node): true | undefined => {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      const member = unwrapExpression(node.left);
+      if (ts.isPropertyAccessExpression(member) || ts.isElementAccessExpression(member)) {
+        const name = staticMemberName(member);
+        const owner = unwrapExpression(member.expression);
+        if (
+          (name === 'save' || name === 'validate') &&
+          (ts.isPropertyAccessExpression(owner) || ts.isElementAccessExpression(owner)) &&
+          staticMemberName(owner) === 'prototype' &&
+          (initializerOf(owner.expression, checker) === definition ||
+            declaredInPackage(owner.expression, checker, packages))
+        )
+          return true;
+      }
+    }
+    return ts.forEachChild(node, overrides);
+  };
+  const sources = program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? [];
+  const found = sources.some(
+    (file) =>
+      !file.isDeclarationFile &&
+      file.text.includes('prototype') &&
+      /\b(?:save|validate)\b/.test(file.text) &&
+      overrides(file),
+  );
+  cache.set(definition, found);
+  return found;
+}
+
+function mongoosePlugin(callee: Expression, checker: CheckerAdapter): boolean {
+  if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee))
+    return (
+      staticMemberName(callee) === 'plugin' &&
+      (resolveImportedBinding(callee.expression, checker)?.module === 'mongoose' ||
+        typeFromPackage(checker.getTypeAtLocation(callee.expression), ['mongoose'], ['Connection', 'Mongoose']))
+    );
+  const binding = resolveImportedBinding(callee, checker);
+  return binding?.module === 'mongoose' && binding.exported === 'plugin';
+}
+
 const globalPlugins = new WeakMap<ProgramAdapter, boolean>();
 function hasGlobalMongoosePlugins(program: ProgramAdapter, checker: CheckerAdapter): boolean {
   const cached = globalPlugins.get(program);
@@ -130,16 +187,17 @@ function hasGlobalMongoosePlugins(program: ProgramAdapter, checker: CheckerAdapt
   const register = (node: Node): true | undefined => {
     if (ts.isCallExpression(node)) {
       const callee = unwrapExpression(node.expression);
-      if (ts.isPropertyAccessExpression(callee)) {
+      if (mongoosePlugin(callee, checker)) return true;
+      const alias = ts.isIdentifier(callee) ? constInitializer(callee, checker) : undefined;
+      if (alias && mongoosePlugin(alias, checker)) return true;
+      if (alias && ts.isCallExpression(alias)) {
+        const bind = unwrapExpression(alias.expression);
         if (
-          callee.name.text === 'plugin' &&
-          (resolveImportedBinding(callee.expression, checker)?.module === 'mongoose' ||
-            typeFromPackage(checker.getTypeAtLocation(callee.expression), ['mongoose'], ['Connection', 'Mongoose']))
+          (ts.isPropertyAccessExpression(bind) || ts.isElementAccessExpression(bind)) &&
+          staticMemberName(bind) === 'bind' &&
+          mongoosePlugin(unwrapExpression(bind.expression), checker)
         )
           return true;
-      } else {
-        const binding = resolveImportedBinding(callee, checker);
-        if (binding?.module === 'mongoose' && binding.exported === 'plugin') return true;
       }
     }
     return ts.forEachChild(node, register);
@@ -203,22 +261,32 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
     (ts.isPropertyAccessExpression(expression) && expression.name.text === 'schema' && isModel(expression.expression));
   // A plugin or helper can register paths the literal schema does not describe.
   const opaqueSchemaUse = (node: Node): true | undefined => {
-    if (ts.isPropertyAccessExpression(node) && node.name.text === 'options' && isSchema(node.expression)) return true;
+    if (
+      (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+      ['options', 'methods'].includes(staticMemberName(node) ?? '') &&
+      isSchema(node.expression)
+    )
+      return true;
     if (ts.isCallExpression(node) && node !== declaration) {
-      if (ts.isPropertyAccessExpression(node.expression)) {
-        const { name, expression } = node.expression;
-        if (name.text === 'virtual' && isSchema(expression)) {
+      if (ts.isPropertyAccessExpression(node.expression) || ts.isElementAccessExpression(node.expression)) {
+        const { expression } = node.expression;
+        const name = staticMemberName(node.expression) ?? '';
+        if (name === 'virtual' && isSchema(expression)) {
           const field = stringValue(node.arguments[0]);
           if (field === undefined) return true;
           virtuals.add(field);
         }
-        if (['plugin', 'add', 'remove', 'set', 'pre', 'post', 'loadClass'].includes(name.text) && isSchema(expression))
+        if (
+          ['plugin', 'add', 'remove', 'set', 'pre', 'post', 'loadClass', 'method'].includes(name) &&
+          isSchema(expression)
+        )
           return true;
         if (
-          ['set', 'get', 'validate', 'required'].includes(name.text) &&
+          ['set', 'get', 'validate', 'required'].includes(name) &&
           ts.isCallExpression(expression) &&
-          ts.isPropertyAccessExpression(expression.expression) &&
-          expression.expression.name.text === 'path' &&
+          (ts.isPropertyAccessExpression(expression.expression) ||
+            ts.isElementAccessExpression(expression.expression)) &&
+          staticMemberName(expression.expression) === 'path' &&
           isSchema(expression.expression.expression)
         )
           return true;
@@ -233,7 +301,7 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
       (schemaName && file.text.includes(schemaName)) || (modelName && file.text.includes(modelName));
     if (
       !refersToSchema &&
-      !/\.\s*(?:schema|virtual|plugin|add|remove|set|pre|post|loadClass|options)\b/.test(file.text)
+      !/\b(?:schema|virtual|plugin|add|remove|set|pre|post|loadClass|options|methods?)\b/.test(file.text)
     )
       continue;
     if (opaqueSchemaUse(file)) {
@@ -251,6 +319,7 @@ export {
   isPlainMongooseAttribute,
   isScalarAttribute,
   mongooseDefinition,
+  overridesInstanceMethods,
   sequelizeDefinition,
   sequelizePackages,
 };

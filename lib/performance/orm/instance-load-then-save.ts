@@ -4,7 +4,7 @@
 // the write, so any of them in the project keeps the rule quiet.
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
 import { ts } from '../engine/compiler.js';
-import { declaredInPackage, decoratorsOf, propertyName, resolvedSymbol } from '../schema/ts-helpers.js';
+import { declaredInPackage, decoratorsOf, packageOf, propertyName, resolvedSymbol } from '../schema/ts-helpers.js';
 import { effectiveProperty, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { enclosingIteration } from '../site-fixes/helpers.js';
 import {
@@ -13,6 +13,7 @@ import {
   isPlainMongooseAttribute,
   isScalarAttribute,
   mongooseDefinition,
+  overridesInstanceMethods,
   sequelizeDefinition,
   sequelizePackages,
 } from './instance-save-model.js';
@@ -43,7 +44,7 @@ const sequelize: OrmFlavor = {
   packages: sequelizePackages,
   loads: new Set(['findByPk', 'findOne']),
   saveExtras:
-    /\b(?:before|after)(?:Save|Update|BulkUpdate|Upsert|Validate|Find(?:AfterExpandIncludeAll|AfterOptions)?)\b|\baddHook\s*\(|\bhooks\s*:|\bversion['"]?\s*:\s*(?:true\b|['"])/i,
+    /\b(?:before|after)(?:Save|Update|BulkUpdate|Upsert|Validate|Find(?:AfterExpandIncludeAll|AfterOptions)?)\b|\b(?:addHook|addScope)\s*\(|\bhooks\s*:|\bversion['"]?\s*:\s*(?:true\b|['"])/i,
   skipped: 'Instance hooks such as beforeUpdate and beforeSave will not run.',
 };
 
@@ -129,7 +130,7 @@ function loadThenSave(call: CallExpression, checker: CheckerAdapter) {
     if (load) {
       const used = steps.length + guards + 2;
       if (mentions(containerOf(statement), record.text) !== used) return;
-      return { ...load, record: record.text, steps: steps.reverse(), saveName: callee.name };
+      return { ...load, record: record.text, recordNode: record, steps: steps.reverse(), saveName: callee.name };
     }
     const step = stepOf(statement, record.text);
     if (mentions(statement, record.text) !== 1) return;
@@ -263,6 +264,7 @@ function rewrite(
   entries: NonNullable<ReturnType<typeof updateEntries>>,
   checker: CheckerAdapter,
   singlePrimaryKey: boolean,
+  timestampsDisabled: boolean,
 ): string | undefined {
   const model = load.model.getText();
   const argumentType = checker.getTypeAtLocation(load.argument);
@@ -294,6 +296,13 @@ function rewrite(
   const where = `{ where: { [${model}.primaryKeyAttribute]: ${input} } }`;
   if (sets.length && counters.length)
     return `review one database update with the assignments { ${sets.join(', ')} } and signed adjustments { ${counters.join(', ')} } using ${where}. ${missingRow}`;
+  if (!timestampsDisabled)
+    return (
+      'consider a write using ' +
+      where +
+      ' with a changed-value predicate that preserves no-op saves and timestamps. ' +
+      missingRow
+    );
   const update = sets.length ? `\`${model}.update({ ${sets.join(', ')} }, ${where})\`` : undefined;
   const increment = counters.length ? `\`${model}.increment({ ${counters.join(', ')} }, ${where})\`` : undefined;
   return `${update ?? increment} writes without the read. ${missingRow}`;
@@ -306,7 +315,9 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (!declaredInPackage(call.expression, context.checker, flavor.packages)) return;
   if (programSourceMatches(context.program, flavor.saveExtras)) return;
   const { checker, program } = context;
+  if (overridesInstanceMethods(model, checker, program, flavor.packages)) return;
   let singlePrimaryKey = false;
+  let timestampsDisabled = false;
   if (flavor === sequelize) {
     const definition = sequelizeDefinition(model, checker);
     if (!definition) return;
@@ -316,7 +327,22 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
       changesOption(options, 'paranoid', ts.SyntaxKind.FalseKeyword)
     )
       return;
-    if (options && ts.isObjectLiteralExpression(options) && effectiveProperty(options, 'validate')) return;
+    if (
+      options &&
+      ts.isObjectLiteralExpression(options) &&
+      (effectiveProperty(options, 'validate') || effectiveProperty(options, 'defaultScope'))
+    )
+      return;
+    const validate = checker.getTypeAtLocation(shape.recordNode).getProperty('validate');
+    if (validate?.declarations?.some((declaration) => !sequelizePackages.includes(packageOf(declaration) ?? '')))
+      return;
+    const timestamps =
+      options && ts.isObjectLiteralExpression(options) ? effectiveProperty(options, 'timestamps') : undefined;
+    timestampsDisabled =
+      !!timestamps &&
+      timestamps !== 'unknown' &&
+      ts.isPropertyAssignment(timestamps) &&
+      unwrapExpression(timestamps.initializer)?.kind === ts.SyntaxKind.FalseKeyword;
     singlePrimaryKey = hasSinglePrimaryKey(attributes, checker);
     if (!steps.every((step) => stepAllowed(step, flavor, attributes, undefined, context))) return;
   } else {
@@ -328,7 +354,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
       return;
   }
   const entries = updateEntries(steps, checker);
-  const replacement = entries && rewrite(shape, entries, checker, singlePrimaryKey);
+  const replacement = entries && rewrite(shape, entries, checker, singlePrimaryKey, timestampsDisabled);
   if (!replacement) return;
   const fields = [...new Set(steps.map((step) => step.field))];
   const raceNote = entries?.counters.length

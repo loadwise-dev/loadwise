@@ -35,7 +35,7 @@ class User extends Model {
   declare logins: number;
   get label(): string { return this.name; }
 }
-User.init({ id: { type: DataTypes.INTEGER, primaryKey: true }, name: DataTypes.STRING, logins: { type: DataTypes.INTEGER, allowNull: false } }, {});
+User.init({ id: { type: DataTypes.INTEGER, primaryKey: true }, name: DataTypes.STRING, logins: { type: DataTypes.INTEGER, allowNull: false } }, { timestamps: false });
 `;
 const mongooseHeader = `import { model } from 'mongoose';
 interface Account { name: string; logins: number; tags: string[] }
@@ -200,7 +200,8 @@ function sequelizeWrite(writes: string, options = { load: 'User.findByPk(id)', g
 
 test('reports known scalar init attributes behind a nullish guard', () => {
   const [finding] = reported(
-    untypedSequelize + sequelizeWrite('user.name = inputName;', { load: 'User.findByPk(id)', guard: 'user == null' }),
+    untypedSequelize.replace('}, {});', '}, { timestamps: false });') +
+      sequelizeWrite('user.name = inputName;', { load: 'User.findByPk(id)', guard: 'user == null' }),
   );
   assert.match(finding?.message ?? '', /name: inputName/);
   const unsupported = reported(untypedSequelize + sequelizeWrite('user.missing = inputName;'));
@@ -246,8 +247,8 @@ test('does not recommend regrouping an assignment and a counter on one field', (
 test('does not replace reads or saves with different hooks, validators or version checks', () => {
   const sequelize = sequelizeWrite('user.logins += amount;');
   for (const header of [
-    sequelizeHeader.replace('}, {});', "}, { version: 'revision' });"),
-    sequelizeHeader.replace('}, {});', "}, { 'version': 'revision' });"),
+    sequelizeHeader.replace('}, { timestamps: false });', "}, { version: 'revision' });"),
+    sequelizeHeader.replace('}, { timestamps: false });', "}, { 'version': 'revision' });"),
     sequelizeHeader + 'User.beforeFind(() => {});',
     sequelizeHeader + 'User.beforeBulkUpdate(() => {});',
     sequelizeHeader.replace('allowNull: false', 'allowNull: false, validate: { min: 1 }'),
@@ -360,7 +361,7 @@ test('does not bypass attribute or model validators, or accessor declarations', 
 
 test('does not treat a declared field as stored when its runtime definition is opaque', () => {
   const sequelize = sequelizeHeader.replace(
-    'User.init({ id: { type: DataTypes.INTEGER, primaryKey: true }, name: DataTypes.STRING, logins: { type: DataTypes.INTEGER, allowNull: false } }, {});',
+    'User.init({ id: { type: DataTypes.INTEGER, primaryKey: true }, name: DataTypes.STRING, logins: { type: DataTypes.INTEGER, allowNull: false } }, { timestamps: false });',
     'declare const attributes: object; User.init(attributes, {});',
   );
   assert.deepEqual(reported(sequelize + sequelizeWrite('user.name = inputName;')), []);
@@ -540,7 +541,7 @@ export async function rename(id: string, name: string) {
 test('keeps model-specific save overrides and paranoid filtering intact', () => {
   const override = sequelizeHeader.replace('declare id: number;', 'declare id: number; async save() { return this; }');
   assert.deepEqual(reported(override + sequelizeWrite('user.name = inputName;')), []);
-  const paranoid = sequelizeHeader.replace('}, {});', '}, { paranoid: true });');
+  const paranoid = sequelizeHeader.replace('}, { timestamps: false });', '}, { paranoid: true });');
   assert.deepEqual(reported(paranoid + sequelizeWrite('user.name = inputName;')), []);
 });
 
@@ -564,4 +565,51 @@ export async function rename(id: string, name: string) {
   await account.save();
 }`;
   assert.deepEqual(reported(schema + body), []);
+});
+
+test('keeps runtime ORM overrides and Sequelize default scopes out of bulk-write advice', () => {
+  const body = sequelizeWrite('user.name = inputName;');
+  for (const setup of [
+    'User.prototype.save = async function () { return this; };',
+    "User['prototype']['validate'] = async function () {};",
+  ])
+    assert.deepEqual(reported(sequelizeHeader + setup + body), [], setup);
+  const customValidate = sequelizeHeader.replace('declare id: number;', 'declare id: number; async validate() {}');
+  assert.deepEqual(reported(customValidate + body), []);
+  const defaultScope = sequelizeHeader.replace(
+    '}, { timestamps: false });',
+    '}, { defaultScope: { where: { active: true } } });',
+  );
+  assert.deepEqual(reported(defaultScope + body), []);
+});
+
+test('keeps bound global plugins and computed Mongoose middleware out of bulk-write advice', () => {
+  const schema = mongooseHeader
+    .replace('{ model }', 'mongoose, { model, Schema }')
+    .replace(
+      "model<Account>('Account', { name: String, logins: Number, tags: [String] })",
+      "model<Account>('Account', schema)",
+    )
+    .replace('const Account', 'const schema = new Schema({ name: String });\nconst Account');
+  const body = `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`;
+  for (const setup of [
+    "mongoose['plugin'](() => {});",
+    'const loadPlugin = mongoose.plugin.bind(mongoose); loadPlugin(() => {});',
+    "schema['pre']('save', () => {});",
+    'schema.methods.save = async function () {};',
+  ])
+    assert.deepEqual(reported(schema + setup + body), [], setup);
+});
+
+test('requires a changed-value predicate for timestamped Sequelize updates', () => {
+  const timestamped = sequelizeHeader.replace('}, { timestamps: false });', '}, {});');
+  const [finding] = reported(timestamped + sequelizeWrite('user.name = inputName;'));
+  assert.match(finding.message, /changed-value predicate/);
+  assert.doesNotMatch(finding.message, /User\.update\(/);
 });
