@@ -144,10 +144,16 @@ function includesMarkupCheck(file: string, shouldCheckMarkup: PathPredicate | un
   return isMarkupFile(file) && shouldCheckMarkup?.(file) !== false;
 }
 
+const templateAnalysisNames = {
+  raw: 'raw HTML template analysis',
+  url: 'template URL binding analysis',
+  both: 'raw HTML template analysis and template URL binding analysis',
+};
+
 function templateChecksFor(file: string, shouldCheckMarkup?: PathPredicate, shouldCheckUrlBindings?: PathPredicate) {
   const raw = includesMarkupCheck(file, shouldCheckMarkup);
   const urls = componentFile.test(file) && shouldCheckUrlBindings?.(file) !== false;
-  return { raw, urls, readCheck: raw ? 'raw' : urls ? 'url' : undefined } as const;
+  return { raw, urls, readCheck: raw && urls ? 'both' : raw ? 'raw' : urls ? 'url' : undefined } as const;
 }
 
 interface ProjectFileScan {
@@ -228,7 +234,11 @@ function recordFileSkip(skippedFiles: Map<string, SkippedFile>, file: string, re
   console.error(terminalSafe(`Note: ${file}: ${reason}`));
 }
 
-function readScannedFile(absolute: string, noteSkip: (reason: string) => void, templateCheck?: 'raw' | 'url') {
+function readScannedFile(
+  absolute: string,
+  noteSkip: (reason: string) => void,
+  templateCheck?: keyof typeof templateAnalysisNames,
+) {
   const markupKind = isServerTemplateFile(absolute) ? 'Template' : 'Component';
   try {
     const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
@@ -242,11 +252,9 @@ function readScannedFile(absolute: string, noteSkip: (reason: string) => void, t
   } catch {
     // One locked or unreadable file is reported as skipped instead of stopping the whole scan.
     noteSkip(
-      templateCheck === 'raw'
-        ? `${markupKind} could not be read during raw HTML template analysis.`
-        : templateCheck === 'url'
-          ? 'Component could not be read during template URL binding analysis.'
-          : 'File could not be read during security file analysis.',
+      templateCheck
+        ? `${markupKind} could not be read during ${templateAnalysisNames[templateCheck]}.`
+        : 'File could not be read during security file analysis.',
     );
     return undefined;
   }

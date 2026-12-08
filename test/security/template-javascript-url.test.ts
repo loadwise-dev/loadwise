@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { decodeSvelteAttributePrefix } from '../../lib/accessibility/template-binding-scope.js';
@@ -187,6 +188,8 @@ test('the URL binding rule accounts for skipped components even when raw HTML an
       'Large.html': largeText,
       'Malformed.vue': '<template :href="profile.website"',
       'NoTemplate.vue': '<script>const href = "/help";</script>',
+      'UnclosedComment.vue': '<!-- <a :href="profile.website">Profile</a>',
+      'UnclosedScript.vue': '<script>const href = "/help";',
       'Links.html': '<a href={profile.website}>Profile</a>',
       'Preprocessed.vue': '<template lang="pug">a(:href="profile.website") Profile</template>',
     },
@@ -198,16 +201,47 @@ test('the URL binding rule accounts for skipped components even when raw HTML an
     [],
   );
   const skippedByName = new Map(enabled.skippedFiles?.map(({ file, reason }) => [path.basename(file), reason]));
-  assert.deepEqual([...skippedByName.keys()].sort(), ['Large.vue', 'Malformed.vue', 'Preprocessed.vue']);
+  assert.deepEqual([...skippedByName.keys()].sort(), [
+    'Large.vue',
+    'Malformed.vue',
+    'Preprocessed.vue',
+    'UnclosedComment.vue',
+    'UnclosedScript.vue',
+  ]);
   assert.match(skippedByName.get('Large.vue') ?? '', /exceeds the 1 MiB analysis limit/);
   assert.match(skippedByName.get('Malformed.vue') ?? '', /unterminated opening tag/);
   assert.match(skippedByName.get('Preprocessed.vue') ?? '', /unsupported preprocessor lang="pug"/);
+  assert.match(skippedByName.get('UnclosedComment.vue') ?? '', /unterminated comment/);
+  assert.match(skippedByName.get('UnclosedScript.vue') ?? '', /unterminated top-level block/);
 
   const disabled = scanProjectFiles([root], {
     shouldCheckMarkup: () => false,
     shouldCheckUrlBindings: () => false,
   });
   assert.deepEqual(disabled.skippedFiles ?? [], []);
+});
+
+test('unreadable components name each enabled template check in their skip reason', (context) => {
+  const root = tempProject(context, {
+    'Locked.vue': '<template><a :href="profile.website">Profile</a></template>',
+  });
+  const component = path.join(root, 'Locked.vue');
+  const read = fs.readFileSync;
+  context.mock.method(fs, 'readFileSync', (...args: Parameters<typeof read>) => {
+    if (args[0] === component) throw new Error('Component is unreadable.');
+    return read(...args);
+  });
+
+  const reasons = (shouldCheckMarkup: boolean, shouldCheckUrlBindings: boolean) =>
+    scanProjectFiles([root], {
+      shouldCheckMarkup: () => shouldCheckMarkup,
+      shouldCheckUrlBindings: () => shouldCheckUrlBindings,
+    }).skippedFiles?.map(({ reason }) => reason);
+  assert.deepEqual(reasons(true, true), [
+    'Component could not be read during raw HTML template analysis and template URL binding analysis.',
+  ]);
+  assert.deepEqual(reasons(true, false), ['Component could not be read during raw HTML template analysis.']);
+  assert.deepEqual(reasons(false, true), ['Component could not be read during template URL binding analysis.']);
 });
 
 test('Svelte URL bindings look past empty literal expressions to the first dynamic expression', () => {

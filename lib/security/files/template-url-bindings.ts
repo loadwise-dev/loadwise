@@ -21,7 +21,7 @@ const urlAttributeTags = new Map([
 ]);
 const vueBindingPattern = /^(?::|v-bind:)([\w:-]+?)(?:\.[\w-]+)*$/i;
 // The parser errors that mean "this template cannot be read", not a bug: stay silent on them.
-const unreadableTemplateErrors = new Set(['UnsupportedVuePreprocessorError', 'UnterminatedVueTagError']);
+const unreadableTemplateErrors = new Set(['UnsupportedVuePreprocessorError', 'UnterminatedVueComponentError']);
 // URL starts that run script: `javascript:`, legacy `vbscript:`, and an HTML document as a data URL
 // (a frame runs its scripts). Other data URLs, such as `data:text/csv,` downloads, do not.
 const scriptUrlStarts = ['javascript:', 'vbscript:', 'data:text/html'];
