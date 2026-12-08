@@ -61,17 +61,28 @@ function constValue(expression: Expression, context: SecurityRuleContext): Expre
   return ts.isIdentifier(expression) ? constInitializer(expression, context.checker) : undefined;
 }
 
+function variableDeclaration(binding: Node | undefined) {
+  let declaration = binding;
+  while (declaration && ts.isBindingElement(declaration) && !declaration.dotDotDotToken)
+    declaration = declaration.parent.parent;
+  return declaration && ts.isVariableDeclaration(declaration) ? declaration : undefined;
+}
+
 // The value a local holds: a `const`, a `let` or `var` never assigned again, or the object a
 // destructured name reads from (`const { body } = parse(source)`).
 function localValue(identifier: Identifier, context: SecurityRuleContext): Expression | undefined {
   const symbol = context.checker.getSymbolAtLocation(identifier);
-  let declaration: Node | undefined = symbol?.valueDeclaration;
-  while (declaration && ts.isBindingElement(declaration) && !declaration.dotDotDotToken)
-    declaration = declaration.parent.parent;
-  if (!symbol || !declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return;
+  const declaration = variableDeclaration(symbol?.valueDeclaration);
+  if (!symbol || !declaration?.initializer) return;
   const constant = (declaration.parent.flags & ts.NodeFlags.Const) !== 0;
-  const scope = ts.findAncestor(declaration, (node: Node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
-  if (!constant && (!scope || isReassigned(scope, symbol, context.checker))) return;
+  if (!constant) {
+    const hasOtherInitializer = symbol.declarations?.some((binding) => {
+      const other = variableDeclaration(binding);
+      return other !== declaration && !!other?.initializer;
+    });
+    const scope = ts.findAncestor(declaration, (node: Node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
+    if (hasOtherInitializer || !scope || isReassigned(scope, symbol, context.checker)) return;
+  }
   return unwrapExpression(declaration.initializer);
 }
 

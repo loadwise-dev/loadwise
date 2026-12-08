@@ -192,6 +192,16 @@ test('vm-sandbox-escape: static-eval follows `let` locals and destructured parse
     ),
     [],
   );
+  assert.deepEqual(
+    sandboxFindings(
+      route(
+        '  var program = parse(req.body.expr);',
+        '  var program = parse("price * 2");',
+        '  res.json(evaluate(program.body[0].expression));',
+      ),
+    ),
+    [],
+  );
 });
 
 test('vm-sandbox-escape: request data as the scope of fixed safe-eval code stays reported, like the vm branch', () => {
