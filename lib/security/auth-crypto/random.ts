@@ -151,9 +151,35 @@ function landingNames(start: Node, context: SecurityRuleContext, depth = 0): (st
   return [];
 }
 
+// `Math.random() < 0.5 ? 'alpha' : 'beta'`: the test picks one of two literals, so the result is
+// one of two values anyone can read in the source.
+function literalChoice(call: CallExpression) {
+  let current: Node = call;
+  while (ts.isOuterExpression(current.parent) || ts.isBinaryExpression(current.parent)) current = current.parent;
+  const choice = current.parent;
+  if (!ts.isConditionalExpression(choice) || choice.condition !== current) return;
+  const isLiteral = (branch: Expression) => {
+    const value = ts.skipOuterExpressions(branch);
+    return ts.isStringLiteralLike(value) || ts.isNumericLiteral(value);
+  };
+  return isLiteral(choice.whenTrue) && isLiteral(choice.whenFalse) ? choice : undefined;
+}
+
+function checkLiteralChoice(call: CallExpression, context: SecurityRuleContext) {
+  const choice = literalChoice(call);
+  if (choice && landingNames(choice, context).map(classifyName).includes('secret'))
+    context.report(
+      call,
+      'insecure-random-for-secret',
+      message,
+      'The value only picks between fixed literals; confirm neither one is used as a secret.',
+    );
+}
+
 function checkMathRandom(call: CallExpression, context: SecurityRuleContext) {
   if (!isMathRandom(call.expression, context.checker)) return;
   const names = landingNames(call, context);
+  if (names.length === 0) return checkLiteralChoice(call, context);
   if (names[0] && /(?:MessageId|CorrelationId)$/i.test(names[0])) {
     return context.report(
       call,

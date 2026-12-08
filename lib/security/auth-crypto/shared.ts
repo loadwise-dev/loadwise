@@ -11,6 +11,7 @@ import type {
   ShorthandPropertyAssignment,
   SignatureDeclaration,
   SourceFile,
+  VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, LibraryCall, SecurityRuleContext } from '../../shared/types.js';
 
@@ -30,12 +31,15 @@ function fileMentions(sourceFile: SourceFile, fragments: readonly string[]) {
   return cached.get(key);
 }
 
-const callInfoCache = new WeakMap<CallExpression, LibraryCall | undefined>();
+// Keyed by checker first: the typed and untyped passes over one tree must not share answers.
+const callInfoCache = new WeakMap<CheckerAdapter, WeakMap<CallExpression, LibraryCall | undefined>>();
 
 // context.libraryCall resolves types, so each call is resolved once for every rule that asks.
 function libraryInfo(call: CallExpression, context: SecurityRuleContext) {
-  if (!callInfoCache.has(call)) callInfoCache.set(call, context.libraryCall(call));
-  return callInfoCache.get(call);
+  let calls = callInfoCache.get(context.checker);
+  if (!calls) callInfoCache.set(context.checker, (calls = new WeakMap()));
+  if (!calls.has(call)) calls.set(call, context.libraryCall(call));
+  return calls.get(call);
 }
 
 // The name of the library function a call reaches (`verify` for `jwt.verify()` and for `verify()`
@@ -48,14 +52,43 @@ function libraryFunction(call: CallExpression, context: SecurityRuleContext, mod
 }
 
 // Follows `const x = <expression>` chains in the same program to the expression that defines the
-// value.
+// value, also from the name of a shorthand `{ x }` property.
 function resolveConstant(expression: Expression, checker: CheckerAdapter, depth = 0): Expression {
   const node = ts.skipOuterExpressions(expression);
   if (!ts.isIdentifier(node) || depth > constantDepthLimit) return node;
-  const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
-  const isConstant =
-    declaration && ts.isVariableDeclaration(declaration) && declaration.parent.flags & ts.NodeFlags.Const;
+  const declaration = variableDeclarationOf(node, checker);
+  const isConstant = declaration && declaration.parent.flags & ts.NodeFlags.Const;
   return isConstant && declaration.initializer ? resolveConstant(declaration.initializer, checker, depth + 1) : node;
+}
+
+// The variable an identifier names, also from the name of a shorthand `{ x }` property.
+function variableDeclarationOf(identifier: Identifier, checker: CheckerAdapter): VariableDeclaration | undefined {
+  const symbol = ts.isShorthandPropertyAssignment(identifier.parent)
+    ? checker.getShorthandAssignmentValueSymbol(identifier.parent)
+    : checker.getSymbolAtLocation(identifier);
+  const declaration = symbol?.valueDeclaration;
+  return declaration && ts.isVariableDeclaration(declaration) ? declaration : undefined;
+}
+
+// A `const`, or a `let` that this file never assigns again, so its initializer is the value.
+function isNeverReassigned(declaration: VariableDeclaration, context: SecurityRuleContext) {
+  if (declaration.parent.flags & ts.NodeFlags.Const) return true;
+  if (!(declaration.parent.flags & ts.NodeFlags.Let) || !ts.isIdentifier(declaration.name)) return false;
+  return !referencesOf(declaration.name, context.sourceFile, context.checker).some((reference) => {
+    let use: Node = reference;
+    while (ts.isOuterExpression(use.parent)) use = use.parent;
+    return ts.isAssignmentTarget(use);
+  });
+}
+
+// resolveConstant that also follows `let` variables never reassigned.
+function resolveStable(expression: Expression, context: SecurityRuleContext, depth = 0): Expression {
+  const node = ts.skipOuterExpressions(expression);
+  if (!ts.isIdentifier(node) || depth > constantDepthLimit) return node;
+  const declaration = variableDeclarationOf(node, context.checker);
+  return declaration?.initializer && isNeverReassigned(declaration, context)
+    ? resolveStable(declaration.initializer, context, depth + 1)
+    : node;
 }
 
 function propertyKeyName(nameNode: Node | undefined): string | undefined {
@@ -132,6 +165,8 @@ export {
   libraryInfo,
   libraryFunction,
   resolveConstant,
+  resolveStable,
+  variableDeclarationOf,
   propertyKeyName,
   lastSegment,
   findProperty,

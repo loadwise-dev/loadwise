@@ -14,6 +14,7 @@ import {
 } from './shared.js';
 import { enclosingBranches } from '../exposure/literals.js';
 import { bodyOf } from '../declarations.js';
+import { importedFrom } from '../bindings.js';
 import type {
   ArrowFunction,
   BinaryExpression,
@@ -544,13 +545,20 @@ function checkTlsAssignment(assignment: BinaryExpression, context: SecurityRuleC
     reportTlsOverride(assignment, context);
 }
 
+// Node's `Buffer`: the global or the export of node:buffer, not a local class of that name.
+function isNodeBuffer(receiver: Expression, checker: CheckerAdapter) {
+  if (isUnshadowedGlobal(receiver, 'Buffer', checker)) return true;
+  const binding = importedFrom(receiver, checker);
+  return binding?.module === 'buffer' && binding.exported === 'Buffer';
+}
+
 // A fixed IV: a string literal, `Buffer.alloc(...)`, or `Buffer.from(<literal>, ...)`.
 function isStaticInitializationVector(node: Expression, context: SecurityRuleContext) {
   const value = resolveConstant(node, context.checker);
   if (ts.isStringLiteralLike(value)) return true;
   if (!ts.isCallExpression(value) || !ts.isPropertyAccessExpression(value.expression)) return false;
   const { expression: receiver, name } = value.expression;
-  if (!ts.isIdentifier(receiver) || receiver.text !== 'Buffer') return false;
+  if (!isNodeBuffer(receiver, context.checker)) return false;
   if (name.text === 'alloc') return true;
   const source = value.arguments[0] && ts.skipOuterExpressions(value.arguments[0]);
   return (
