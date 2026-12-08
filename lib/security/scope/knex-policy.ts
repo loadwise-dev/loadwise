@@ -15,7 +15,7 @@ const ruleId = 'knex-scope-unverified';
 const packages = ['knex'];
 // `'invoice'` or `'invoice as i'`: the table and its optional alias.
 const tableReference = /^([a-z_]\w*)(?:\s+as\s+([a-z_]\w*))?$/i;
-const tableSteps = new Set(['from', 'table', 'into']);
+const tableSteps = new Set(['from', 'table', 'into', 'fromRaw']);
 const scopingSteps = new Set(['where', 'andWhere']);
 // Steps that replace or widen the WHERE, or hand the builder to other code.
 const widening = /^(?:or[A-Z]|union|clear|modify$|with)/;
@@ -52,8 +52,13 @@ function readQuery(top: CallExpression, checker: CheckerAdapter): KnexQuery | un
     if (!ts.isPropertyAccessExpression(callee) || !declaredInPackage(callee.name, checker, packages)) return;
     const name = callee.name.text;
     steps.unshift({ name, call: current });
-    if (tableSteps.has(name)) reference = stringValue(current.arguments[0]);
     current = plain(callee.expression);
+  }
+  // The last table setter replaces earlier selections, including a callable Knex root.
+  const tableSelection = steps.findLast((step) => tableSteps.has(step.name));
+  if (tableSelection) {
+    if (tableSelection.name === 'fromRaw') return;
+    reference = stringValue(tableSelection.call.arguments[0]);
   }
   const match = reference !== undefined ? tableReference.exec(reference) : null;
   const site = ts.isPropertyAccessExpression(top.expression) ? top.expression.name : top.expression;

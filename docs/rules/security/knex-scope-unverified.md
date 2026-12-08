@@ -10,7 +10,7 @@ fixable: none
 
 ## What it flags
 
-An awaited, returned or `then`-chained Knex query on a table named in `knexScopes` (from `db('invoice')`, `db('invoice as i')` or `.from`/`.table`/`.into`) must pin the configured column to the scalar returned by the trusted helper.
+An awaited, returned or `then`-chained Knex query on a table named in `knexScopes` (from `db('invoice')`, `db('invoice as i')` or `.from`/`.table`/`.into`) must pin the configured column to the scalar returned by the trusted helper. The final table selection determines which policy applies. Dynamic and raw table selections are skipped.
 
 - `where`/`andWhere` with `{ organization_id: value }`, `('organization_id', value)` or `('organization_id', '=', value)` proves the scope; the column may be qualified by the table or its alias. Other `where*` steps are ANDed and do not break it.
 - `update` may not move the row to another scope, each `insert` row must set the column from the helper, and `truncate` always reports.
