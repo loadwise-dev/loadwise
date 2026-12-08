@@ -139,7 +139,11 @@ function containerVerdict(
 ): ResultUseVerdict {
   if (!isReturnPosition(container)) return 'output';
   const callback = resultCallbackCall(container);
-  if (!callback) return resultScope(container) === scope ? 'output' : 'unsafe';
+  if (!callback) {
+    const returnedClosure =
+      (ts.isArrowFunction(scope) || ts.isFunctionExpression(scope)) && isReturnPosition(outsideWrappers(scope));
+    return resultScope(container) === scope && !returnedClosure ? 'output' : 'unsafe';
+  }
   if (!CHAINED_RESULT_METHODS.has(callback.method)) return 'unsafe';
   const chainScope = resultScope(container) === scope ? resultScope(callback.call) : scope;
   return readReachesOutput(settledValue(callback.call), method, evidence, depth + 1, chainScope) ? 'output' : 'unsafe';
@@ -161,8 +165,16 @@ function elementVerdict(
   depth: number,
   scope: Node,
 ): ResultUseVerdict | undefined {
-  const container = outputContainer(element);
+  let value = element;
+  while (
+    ts.isBinaryExpression(value.parent) &&
+    value.parent.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken &&
+    value.parent.left === value
+  )
+    value = outsideWrappers(value.parent);
+  const container = outputContainer(value);
   if (container) return containerVerdict(container, SINGLE_READ, evidence, depth, scope);
+  if (value !== element) return 'unsafe';
   const alias = constAlias(element);
   if (alias) return bindingReachesOutput(alias, SINGLE_READ, evidence, depth + 1, scope) ? 'output' : 'unsafe';
   const consumer = element.parent;
@@ -321,4 +333,4 @@ function readReachesOutput(
   return !!binding && bindingReachesOutput(binding, method, evidence, depth, scope);
 }
 
-export { readReachesOutput };
+export { readReachesOutput, shorthandUses };

@@ -9,9 +9,9 @@ import {
   staticPropertyName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
-import { mayWriteLimit } from './http-options-writes.js';
+import { bindingUses, mayWriteLimit } from './http-options-writes.js';
 import { queueReferencedDeclarations } from './read-result-uses.js';
-import { readReachesOutput } from './sequelize-raw-output.js';
+import { readReachesOutput, shorthandUses } from './sequelize-raw-output.js';
 import type {
   CallExpression,
   ClassDeclaration,
@@ -130,6 +130,51 @@ function definedVariable(call: CallExpression): Node | undefined {
   return ts.isVariableDeclaration(declaration) && declaration.initializer === value ? declaration : undefined;
 }
 
+function isLocalConstant(declaration: VariableDeclaration): boolean {
+  const statement = declaration.parent.parent;
+  if (!(declaration.parent.flags & ts.NodeFlags.Const) || !ts.isVariableStatement(statement)) return false;
+  if (!ts.isIdentifier(declaration.name)) return false;
+  if (ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) return false;
+  const scope = statement.parent;
+  if (!ts.isSourceFile(scope)) return true;
+  const name = declaration.name.text;
+  return (
+    ts.isExternalModule(scope) &&
+    !scope.statements.some(
+      (entry) =>
+        ts.isExportDeclaration(entry) &&
+        !entry.moduleSpecifier &&
+        entry.exportClause &&
+        ts.isNamedExports(entry.exportClause) &&
+        entry.exportClause.elements.some((specifier) => (specifier.propertyName ?? specifier.name).text === name),
+    )
+  );
+}
+
+// A local const used only as a model-definition argument gives the customization one owner.
+function usedByOtherModel(declaration: VariableDeclaration, model: Node, checker: CheckerAdapter): boolean {
+  if (!isLocalConstant(declaration)) return false;
+  const references = bindingUses(declaration, checker);
+  if (references.length !== 1) return false;
+  let argument: Node = references[0];
+  while (isExpressionWrapper(argument.parent)) argument = argument.parent;
+  const call = argument.parent;
+  if (!ts.isCallExpression(call) || !call.arguments.some((value) => value === argument)) return false;
+  if (shorthandUses(declaration, checker).length) return false;
+  const owner = initializedClass(call, checker);
+  if (owner && ts.isClassDeclaration(owner)) {
+    return (
+      owner !== model &&
+      extendsSequelizeModel(owner, checker) &&
+      !owner.members.some((member) => member.name && staticPropertyName(member.name) === INIT_METHOD)
+    );
+  }
+  const defined = definedVariable(call);
+  return (
+    !!defined && defined !== model && declaredInPackage(unwrapExpression(call.expression), checker, SEQUELIZE_PACKAGES)
+  );
+}
+
 // A customization that belongs to another model leaves the queried one alone: a member of another class,
 // or part of another model's `init` or `define` arguments. Code inside a function body could patch any
 // model, so it always counts.
@@ -138,6 +183,8 @@ function belongsToOtherModel(customization: Node, model: Node, checker: CheckerA
   for (let parent = child.parent; parent; child = parent, parent = parent.parent) {
     if (ts.isFunctionLike(parent) && 'body' in parent && parent.body === child) return false;
     if (ts.isClassLike(parent)) return parent !== model;
+    if (ts.isVariableDeclaration(parent) && parent.initializer === child)
+      return usedByOtherModel(parent, model, checker);
     if (ts.isCallExpression(parent) && parent.arguments.some((argument) => argument === child)) {
       const owner = initializedClass(parent, checker) ?? definedVariable(parent);
       if (owner) return owner !== model;

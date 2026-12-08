@@ -202,6 +202,64 @@ export async function fn() {
   );
 });
 
+test('returning a closure does not make a read inside it final output', () => {
+  assert.deepEqual(
+    rawWarnings(`${MODEL}export function factory() {
+  return () => User.findAll();
+}
+export const nested = () => () => User.findAll();
+export function namedFactory() {
+  return function closure() { return User.findAll(); };
+}
+export const endpoint = () => User.findAll();`),
+    [11],
+  );
+});
+
+test('a returned or serialized nullish fallback still outputs the indexed row', () => {
+  assert.deepEqual(
+    rawWarnings(`${MODEL}export async function result() {
+  const users = await User.findAll();
+  return users[0] ?? null;
+}
+export async function send(res: any) {
+  const users = await User.findAll();
+  res.json((users[0]) ?? null);
+}
+export async function instanceMethod() {
+  const users = await User.findAll();
+  return (users[0] ?? null)?.save();
+}
+export async function consumedThenReturned() {
+  const users = await User.findAll();
+  await (users[0] ?? null)?.save();
+  return users;
+}`),
+    [5, 9],
+  );
+});
+
+test('const-backed customizations apply to their proven model without hiding unrelated reads', () => {
+  const source = `${MODEL}class Other extends Model {}
+const attributes = { label: { type: DataTypes.VIRTUAL } };
+Other.init(attributes, { modelName: 'other' });
+export async function endpoint() { return await User.findAll(); }`;
+  assert.deepEqual(rawWarnings(source), [7]);
+  assert.deepEqual(rawWarnings(source.replace('Other.init(attributes', 'User.init(attributes')), []);
+  assert.deepEqual(rawWarnings(source + '\nexport const shared = { attributes };'), []);
+  assert.deepEqual(rawWarnings(source.replace('const attributes', 'export const attributes')), []);
+  assert.deepEqual(rawWarnings(source + '\nexport { attributes };'), []);
+  assert.deepEqual(
+    rawWarnings(
+      source.replace(
+        'class Other extends Model {}',
+        'class Other extends Model { static init(...args: any[]) { return User.init(...args); } }',
+      ),
+    ),
+    [],
+  );
+});
+
 test('sequelize-missing-raw stays quiet when a projection holds an instance method', () => {
   const typedMethods = {
     'node_modules/sequelize/index.d.ts': `export class Model {
