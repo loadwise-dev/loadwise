@@ -137,7 +137,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`web-server-directory-listing`](/rules/security/web-server-directory-listing) (medium): An Nginx or Apache config turns on directory listing (autoindex on or Options Indexes).
 - [`web-server-legacy-tls`](/rules/security/web-server-legacy-tls) (medium): An Nginx or Apache config enables SSLv3, TLSv1 or TLSv1.1.
 - [`web-server-version-exposed`](/rules/security/web-server-version-exposed) (low): An Nginx or Apache config explicitly adds the server version to response headers.
-- [`webhook-body-without-verification`](/rules/security/webhook-body-without-verification) (high): A Stripe webhook writes request-body data before visible signature verification.
+- [`webhook-body-without-verification`](/rules/security/webhook-body-without-verification) (high): A signed webhook (Stripe, PayPal, GitHub and others) writes request-body data before visible verification.
 - [`xml-external-entities`](/rules/security/xml-external-entities) (medium): An XML parser allows processing of external entities.
 - [`xpath-injection`](/rules/security/xpath-injection) (high): Request data is concatenated into an XPath expression.
 - [`zip-slip-extraction`](/rules/security/zip-slip-extraction) (high): An archive entry controls an extraction path without a recognized containment check.

@@ -58,6 +58,12 @@
       "projects": ["detection-backend-sequelize-mongoose", "detection-backend-drizzle", "detection-backend-mikroorm"]
     },
     {
+      "ruleId": "queue-add-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-backend-queues"]
+    },
+    {
       "ruleId": "session-memory-store",
       "pillar": "perf",
       "highImpact": true,
