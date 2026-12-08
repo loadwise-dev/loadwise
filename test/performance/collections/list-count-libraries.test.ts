@@ -304,3 +304,35 @@ export async function audit(req: Request, res: typeof response) {
     [],
   );
 });
+
+test('pairs a separate total only with an executed list builder for that model', () => {
+  const found = findings(`
+class Receipt { id!: number; }
+class Record extends Model { id!: number; }
+export async function unusedKnex(req: Request, res: typeof response) {
+  const [{ total }] = await knex('users').count('* as total');
+  const unused = knex('users').limit(20);
+  res.json({ total });
+}
+export async function unusedKysely(req: Request, res: typeof response) {
+  const { total } = await db.selectFrom('users').select((builder) => builder.fn.countAll().as('total')).executeTakeFirstOrThrow();
+  await db.selectFrom('users').selectAll().limit(20);
+  res.json({ total });
+}
+export async function otherEntity(req: Request, res: typeof response) {
+  const [rows, total] = await Promise.all([em.find(Receipt, {}, { limit: 20 }), em.count(Invoice, {})]);
+  res.json({ rows, total });
+}
+export async function otherModel(req: Request, res: typeof response) {
+  const [rows, total] = await Promise.all([Record.query().limit(20), Person.query().resultSize()]);
+  res.json({ rows, total });
+}
+export async function served(req: Request, res: typeof response) {
+  const [rows, total] = await Promise.all([Person.query().limit(20), Person.query().resultSize()]);
+  res.json({ rows, total });
+}`);
+  assert.deepEqual(
+    found.map(({ line }) => line),
+    [34],
+  );
+});

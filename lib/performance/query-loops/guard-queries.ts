@@ -77,6 +77,7 @@ const QUERY_NAMES = new Set([...PRISMA_OPERATIONS, ...ORM_READS, ...DRIZZLE_ROOT
 const SKIPPED_DIRECTORIES = new Set(['node_modules', 'dist', 'build', 'coverage', 'out']);
 const SOURCE_FILE = /\.[cm]?[jt]s$/;
 const MAX_SCANNED_FILES = 20000;
+const MAX_LOCAL_CALLBACK_HOPS = 6;
 const IDENTIFIER = /[A-Za-z_$][\w$]*/g;
 const REGISTRATION_HINT = /APP_(?:GUARD|INTERCEPTOR)|useGlobal|forRoutes|@Use(?:Guards|Interceptors)/;
 const GLOBAL_PROVIDER_ORDERS = [
@@ -448,23 +449,39 @@ function insideUnusedLocalFunction(
   method: MethodWithBody,
   context: PerformanceRuleContext,
 ): boolean {
-  for (let node: Node = call.parent; node !== method; node = node.parent) {
-    const targets = localCallbackTarget(node, context.checker);
-    if (!targets) continue;
+  const active = new Set<Node>();
+  const reached = new Set<Node>();
+  const checker = context.checker;
+  function callerRuns(invocation: Node): boolean {
+    const caller = ts.findAncestor(invocation.parent, ts.isFunctionLike);
+    return caller === method || Boolean(caller && callbackRuns(caller));
+  }
+  function callbackRuns(callback: Node): boolean {
+    if (reached.has(callback)) return true;
+    if (active.has(callback) || active.size >= MAX_LOCAL_CALLBACK_HOPS) return false;
+    active.add(callback);
+    const targets = localCallbackTarget(callback, checker);
     const used = (candidate: Node): true | undefined => {
       if (ts.isCallExpression(candidate)) {
-        if (targets(ts.skipOuterExpressions(candidate.expression))) return true;
-        const callback = candidate.arguments[0];
-        if (
-          callback &&
-          invokesPromiseCallback(candidate, context.checker) &&
-          targets(ts.skipOuterExpressions(callback))
-        )
-          return true;
+        const invokes = (expression: Expression) => {
+          const value = ts.skipOuterExpressions(expression);
+          return targets ? targets(value) : value === callback;
+        };
+        const callbackInput = candidate.arguments[0];
+        const invokesCallback =
+          invokes(candidate.expression) ||
+          (callbackInput && invokes(callbackInput) && invokesPromiseCallback(candidate, checker));
+        if (invokesCallback && callerRuns(candidate)) return true;
       }
       return ts.forEachChild(candidate, used);
     };
-    if (!used(method.body)) return true;
+    const runs = Boolean(used(method.body));
+    if (runs) reached.add(callback);
+    active.delete(callback);
+    return runs;
+  }
+  for (let node: Node = call.parent; node !== method; node = node.parent) {
+    if (localCallbackTarget(node, checker) && !callbackRuns(node)) return true;
   }
   return false;
 }

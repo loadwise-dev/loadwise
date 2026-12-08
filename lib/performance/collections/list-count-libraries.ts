@@ -1,7 +1,7 @@
 // list-count-per-request count sites for MikroORM, Knex, Kysely, Objection, mysql2 and the MongoDB
 // driver. Each needs type evidence that the call belongs to the library.
 import { ts } from '../engine/compiler.js';
-import { declaredInPackage, stringValue } from '../schema/ts-helpers.js';
+import { declaredInPackage, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
 import { awaitedPromiseGroupInput, outerParentheses } from '../analysis/call-syntax.js';
 import { isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
 import type { CallExpression, Expression, Node } from 'typescript';
@@ -92,6 +92,74 @@ function literalBuilderTable(call: CallExpression): string | undefined {
       return stringValue(current.arguments[0]);
     current = ts.skipOuterExpressions(callee.expression);
   }
+}
+
+function pageQueryExecutes(
+  call: CallExpression,
+  packages: NonNullable<CountSite['pagePackages']>,
+  context: RuleContext,
+): boolean {
+  const end = chainEnd(call);
+  if (Array.isArray(packages) && packages.includes('kysely')) {
+    const executes = end.expression;
+    if (!ts.isPropertyAccessExpression(executes) || !KYSELY_EXECUTES.has(executes.name.text)) return false;
+    if (!declaredInPackage(executes, context.checker, KYSELY)) return false;
+  }
+  const consumer = outerParentheses(end).parent;
+  return (
+    ts.isAwaitExpression(consumer) || ts.isReturnStatement(consumer) || awaitedPromiseGroupInput(end, context.checker)
+  );
+}
+
+function mikroPageTarget(call: CallExpression, context: RuleContext): Expression | undefined {
+  const method = call.expression;
+  if (!ts.isPropertyAccessExpression(method)) return;
+  const fromEntityManager = resolvedSymbol(method, context.checker)?.declarations?.some((declaration) => {
+    const owner = declaration.parent;
+    return (
+      (ts.isClassDeclaration(owner) || ts.isInterfaceDeclaration(owner)) && owner.name?.text.endsWith('EntityManager')
+    );
+  });
+  return fromEntityManager ? argument(call, 0) : ts.skipOuterExpressions(method.expression);
+}
+
+function objectionPageTarget(call: CallExpression, context: RuleContext): Expression | undefined {
+  for (let current: Expression = call; ts.isCallExpression(current);) {
+    const method = ts.skipOuterExpressions(current.expression);
+    if (!ts.isPropertyAccessExpression(method)) return;
+    if (method.name.text === 'query' && declaredInPackage(method, context.checker, OBJECTION))
+      return ts.skipOuterExpressions(method.expression);
+    current = ts.skipOuterExpressions(method.expression);
+  }
+}
+
+function samePageTarget(left: Expression, right: Expression, context: RuleContext): boolean {
+  if (ts.isStringLiteralLike(left) && ts.isStringLiteralLike(right)) return left.text === right.text;
+  if (ts.isIdentifier(left) && ts.isIdentifier(right)) {
+    const symbol = resolvedSymbol(left, context.checker);
+    return Boolean(symbol && symbol === resolvedSymbol(right, context.checker));
+  }
+  if (ts.isPropertyAccessExpression(left) && ts.isPropertyAccessExpression(right))
+    return left.name.text === right.name.text && samePageTarget(left.expression, right.expression, context);
+  return left.kind === ts.SyntaxKind.ThisKeyword && right.kind === ts.SyntaxKind.ThisKeyword;
+}
+
+function pagesSameLibraryModel(
+  count: CallExpression,
+  rows: CallExpression,
+  packages: NonNullable<CountSite['pagePackages']>,
+  context: RuleContext,
+): boolean {
+  const target =
+    packages === 'mikro-orm'
+      ? mikroPageTarget
+      : Array.isArray(packages) && packages.includes('objection')
+        ? objectionPageTarget
+        : undefined;
+  if (!target) return true;
+  const countTarget = target(count, context);
+  const rowsTarget = target(rows, context);
+  return Boolean(countTarget && rowsTarget && samePageTarget(countTarget, rowsTarget, context));
 }
 
 function isGrouped(end: CallExpression): boolean {
@@ -282,5 +350,5 @@ function libraryCountSite(
   );
 }
 
-export { libraryCountSite, literalBuilderTable };
+export { libraryCountSite, literalBuilderTable, pageQueryExecutes, pagesSameLibraryModel };
 export type { CountSite, ResultSlot };

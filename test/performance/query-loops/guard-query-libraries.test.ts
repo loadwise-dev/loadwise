@@ -182,3 +182,24 @@ export class ArrayCallbackGuard implements CanActivate {
     [17],
   );
 });
+
+test('guard helpers need a call path from the active method', () => {
+  const source = `
+export class ReachabilityGuard implements CanActivate {
+  async canActivate() {
+    async function recursive(remaining: number): Promise<unknown> {
+      if (remaining > 0) return recursive(remaining - 1);
+      return em.findOne(Session, { id: userId });
+    }
+    const fetchLater = () => em.findOne(Session, { id: userId });
+    const otherDeferred = () => fetchLater();
+    const active = () => em.findOne(Session, { id: userId });
+    const forward = () => active();
+    return Boolean(recursive && otherDeferred && await forward());
+  }
+}`;
+  assert.deepEqual(
+    findings(source, 'ReachabilityGuard').map(({ line }) => line),
+    [21],
+  );
+});
