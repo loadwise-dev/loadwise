@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { ts } from '../performance/engine/compiler.js';
 import { staticMemberName } from '../shared/analysis/ast-semantics.js';
+import { identifierReceiver } from '../performance/query-loops/library-transactions.js';
 import type {
   ArrowFunction,
   CallExpression,
@@ -122,13 +123,6 @@ function isDataWrite(call: CallExpression): boolean {
   return isChainedWrite(call, method);
 }
 
-function receiverName(call: CallExpression): string | undefined {
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isPropertyAccessExpression(callee)) return;
-  const receiver = ts.skipOuterExpressions(callee.expression);
-  return ts.isIdentifier(receiver) ? receiver.text : undefined;
-}
-
 function chainMentionsLocals(expression: Expression): boolean {
   let current: Expression = ts.skipOuterExpressions(expression);
   while (ts.isPropertyAccessExpression(current) || ts.isCallExpression(current)) {
@@ -171,7 +165,7 @@ function isAuthEvidence(node: Node): boolean {
   if (isLocalsAuthRead(node)) return true;
   if (!ts.isCallExpression(node)) return false;
   const name = callName(node);
-  const receiver = receiverName(node);
+  const receiver = identifierReceiver(node);
   return Boolean((name && AUTH_NAME.test(name)) || (receiver && AUTH_NAME.test(receiver)));
 }
 
