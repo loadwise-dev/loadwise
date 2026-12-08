@@ -170,6 +170,7 @@ function handleTexts(expression: Expression): string[] {
 export type { TransactionLibrary };
 export {
   handleTexts,
+  identifierReceiver,
   isLibraryTransactionCall,
   libraryOf,
   libraryTransactionEnd,

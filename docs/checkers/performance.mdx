@@ -116,7 +116,7 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`sequential-http-in-loop`](/rules/performance/sequential-http-in-loop) (high): Independent HTTP requests are awaited one at a time inside a loop.
 - [`serial-awaits-in-literal`](/rules/performance/serial-awaits-in-literal) (medium): An array or object literal awaits two or more independent values one after another.
 - [`service-query-in-loop`](/rules/performance/service-query-in-loop) (high): A loop calls a project function that runs several database operations per item.
-- [`session-memory-store`](/rules/performance/session-memory-store) (high): An express-session middleware has no store, so sessions live in process memory.
+- [`session-memory-store`](/rules/performance/session-memory-store) (high): Session middleware or session storage keeps sessions in process memory instead of a shared store.
 - [`solid-missing-cleanup`](/rules/performance/solid-missing-cleanup) (medium): A Solid onMount or effect starts a timer, socket, observer or subscription with no onCleanup that releases it.
 - [`sql-select-star-in-query`](/rules/performance/sql-select-star-in-query) (low): A raw SQL query selects every column with SELECT \* instead of the columns it needs.
 - [`svelte-missing-cleanup`](/rules/performance/svelte-missing-cleanup) (medium): A Svelte onMount or $effect starts a timer, socket, observer or store subscription that no returned cleanup or onDestroy releases.
@@ -138,9 +138,10 @@ Covered libraries: Prisma, Drizzle ORM (PostgreSQL, MySQL and SQLite core APIs),
 - [`drizzle-query-in-loop`](/rules/performance/drizzle-query-in-loop) (high): A Drizzle statement executes once per loop iteration.
 - [`guard-query-per-request`](/rules/performance/guard-query-per-request) (medium): A guard or per-request hook runs a database query before every handler.
 - [`orm-count-for-existence`](/rules/performance/orm-count-for-existence) (medium): An ORM or MongoDB query counts all matches only to check whether any row exists.
-- [`orm-count-materialization`](/rules/performance/orm-count-materialization) (medium): An ORM, query builder or MongoDB query loads rows only to count them.
+- [`orm-count-materialization`](/rules/performance/orm-count-materialization) (medium): A TypeORM, Sequelize, Mongoose, Knex or Kysely query loads rows only to count them.
 - [`orm-filter-materialization`](/rules/performance/orm-filter-materialization) (medium): An ORM, query builder or MongoDB query loads rows that JavaScript then filters by one field.
 - [`orm-first-materialization`](/rules/performance/orm-first-materialization) (medium): An ORM, query builder or driver query loads an unbounded result to read only its first row.
+- [`orm-load-then-save`](/rules/performance/orm-load-then-save) (medium): A Sequelize or Mongoose record is loaded only to change a few fields and save it back.
 - [`orm-query-in-loop`](/rules/performance/orm-query-in-loop) (high): An ORM, query builder or driver call (TypeORM, Sequelize, Mongoose, Knex, mysql2, MongoDB and more) runs once per loop item.
 - [`orm-top-k-materialization`](/rules/performance/orm-top-k-materialization) (medium): An ORM, query builder or MongoDB query loads all rows that JavaScript then sorts and truncates.
 - [`orm-transaction-in-loop`](/rules/performance/orm-transaction-in-loop) (high): A loop calls a helper that opens one database transaction per item.

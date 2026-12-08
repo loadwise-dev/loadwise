@@ -54,6 +54,7 @@ const sourceRules = [
   'orm-deep-offset',
   'orm-filter-materialization',
   'orm-first-materialization',
+  'orm-load-then-save',
   'orm-query-in-loop',
   'orm-top-k-materialization',
   'orm-transaction-in-loop',
@@ -246,6 +247,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'orm-deep-offset': 'high',
   'orm-filter-materialization': 'medium',
   'orm-first-materialization': 'medium',
+  'orm-load-then-save': 'medium',
   'orm-query-in-loop': 'high',
   'orm-top-k-materialization': 'medium',
   'orm-transaction-in-loop': 'high',
@@ -432,6 +434,7 @@ const descriptionByRule = {
     'An ORM, query builder or MongoDB query loads rows that JavaScript then filters by one field.',
   'orm-first-materialization':
     'An ORM, query builder or driver query loads an unbounded result to read only its first row.',
+  'orm-load-then-save': 'A Sequelize or Mongoose record is loaded only to change a few fields and save it back.',
   'orm-query-in-loop':
     'An ORM, query builder or driver call (TypeORM, Sequelize, Mongoose, Knex, mysql2, MongoDB and more) runs once per loop item.',
   'orm-top-k-materialization':
@@ -502,7 +505,8 @@ const descriptionByRule = {
   'sequential-http-in-loop': 'Independent HTTP requests are awaited one at a time inside a loop.',
   'serial-awaits-in-literal': 'An array or object literal awaits two or more independent values one after another.',
   'service-query-in-loop': 'A loop calls a project function that runs several database operations per item.',
-  'session-memory-store': 'An express-session middleware has no store, so sessions live in process memory.',
+  'session-memory-store':
+    'Session middleware or session storage keeps sessions in process memory instead of a shared store.',
   'solid-missing-cleanup':
     'A Solid onMount or effect starts a timer, socket, observer or subscription with no onCleanup that releases it.',
   'sql-select-star-in-query': 'A raw SQL query selects every column with SELECT * instead of the columns it needs.',

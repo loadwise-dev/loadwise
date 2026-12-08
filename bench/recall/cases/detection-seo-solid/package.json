@@ -1,0 +1,9 @@
+{
+  "name": "detection-seo-solid",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@solidjs/router": "^2.0.1",
+    "solid-js": "^2.0.5"
+  }
+}

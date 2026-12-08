@@ -7,6 +7,8 @@ import { staticMemberName, unwrapExpression } from '../shared/analysis/ast-seman
 import { nextPublishedEnvKeys } from '../shared/analysis/next-env-config.js';
 import { reactEffectCall, stableEffectCallback } from './react-effect-bindings.js';
 import { checkStateMutations } from './react-state.js';
+import { checkSignalEffects } from './signal-effects.js';
+import { checkSignalMutations } from './signal-mutation.js';
 import { stateSetterCalledBy } from './react-state-setter.js';
 import { walkNodes } from './walk.js';
 import { findingAt, isIgnoredSource, withoutParentheses } from './source-helpers.js';
@@ -498,6 +500,7 @@ function checkReactBugs(
   if (isIgnoredSource(sourceFile, file)) return [];
   const findings: Finding[] = [];
   checkClientEnvironment(sourceFile, file, checker, findings);
+  findings.push(...checkSignalEffects(sourceFile, file, checker), ...checkSignalMutations(sourceFile, file, checker));
   const isScript = /\.[cm]?js$/.test(file) && sourceFile.text.includes('.map(');
   const mentionsReact = sourceFile.text.includes('react') || /\.[jt]sx$/.test(file) || isScript;
   if (!mentionsReact) return findings;

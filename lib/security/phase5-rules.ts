@@ -18,7 +18,10 @@ import {
 } from '../shared/analysis/ast-semantics.js';
 import { constantDeclaration } from './request-forgery/shared.js';
 import { findLexicalDeclaration } from './lexical-declaration.js';
+import { checkMercuriusBatching } from './mercurius-batching.js';
+import { checkRouteActions } from './route-action-auth.js';
 import { hasVmMemberReplacement } from './vm-module-members.js';
+import { checkUnsafeEvalLibraryCall } from './unsafe-eval-libraries.js';
 import { passportJwtOptions } from './auth-crypto/jwt-libraries.js';
 import type {
   ArrowFunction,
@@ -427,6 +430,7 @@ export const checks: Readonly<Record<string, readonly SecurityCheck[]>> = {
     (node, context) => {
       if (!ts.isSourceFile(node)) return;
       checkServerActions(node, context);
+      checkRouteActions(node, context);
       checkExpressCookieAuthCsrf(node, context);
       checkFrameworkCookieAuthCsrf(node, context);
     },
@@ -436,9 +440,11 @@ export const checks: Readonly<Record<string, readonly SecurityCheck[]>> = {
       if (!ts.isCallExpression(node)) return;
       checkSsrfRedirectCall(node, context);
       checkVmCall(node, context);
+      checkUnsafeEvalLibraryCall(node, context);
       checkJwtWeakSecret(node, context);
       checkPassportJwtSecret(node, context);
       checkGraphqlBatching(node, context);
+      checkMercuriusBatching(node, context);
     },
   ],
   NewExpression: [

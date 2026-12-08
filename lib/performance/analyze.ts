@@ -76,6 +76,9 @@ import { checkReturnNewline } from './async/return-newline.js';
 import { checkFrontendFile, checkFrontendNode } from './frontend/frontend-perf.js';
 import { checkPhase5PerfNode, collectPhase5PerfFindings, phase5CliReason } from './request/phase5-rules.js';
 import { checkLastInsertId } from './orm/last-insert-id.js';
+import { check as checkPoolLastInsertId } from './orm/pool-last-insert-id.js';
+import { check as checkMongodbUncastId } from './orm/mongodb-uncast-id.js';
+import { check as checkInstanceLoadThenSave } from './orm/instance-load-then-save.js';
 import { checkWorkbookDecodes } from './collections/workbook-decodes.js';
 import { isVendoredMinified } from '../shared/analysis/execution-context.js';
 import { hotPathOf } from '../shared/analysis/hot-path-graph.js';
@@ -127,6 +130,9 @@ const callRules: CallRule[] = [
   checkAsyncErrors,
   checkStreamErrors,
   checkMongoosePatterns,
+  checkMongodbUncastId,
+  checkPoolLastInsertId,
+  checkInstanceLoadThenSave,
   checkRequestHeavyWork,
   checkBackendMastery,
   checkRowReads,

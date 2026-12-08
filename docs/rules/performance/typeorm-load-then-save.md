@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-A repository entity is loaded only to change a few fields and then `save()`d, costing a SELECT, an UPDATE and a transaction.
+A repository entity is loaded only to change a few fields and then `save()`d, costing a SELECT, an UPDATE and a transaction. Sequelize and Mongoose records saved with `x.save()` are covered by [`orm-load-then-save`](orm-load-then-save.md).
 
 ## How to review or fix
 

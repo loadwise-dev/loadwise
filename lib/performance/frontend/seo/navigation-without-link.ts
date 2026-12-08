@@ -4,16 +4,30 @@
 import { ts } from '../../engine/compiler.js';
 import { constInitializer, isUnshadowedGlobal, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
-import type { Expression, JsxAttribute, JsxOpeningLikeElement } from 'typescript';
+import type { Expression, Identifier, JsxAttribute, JsxOpeningLikeElement } from 'typescript';
 import { importedName } from '../frontend-helpers.js';
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
 
 const RULE_ID = 'frontend-navigation-without-link';
-const ROUTER_HOOKS: ReadonlyArray<{ hook: string; modules: readonly string[]; method?: string }> = [
-  { hook: 'useRouter', modules: ['next/navigation', 'next/router'], method: 'push' },
-  { hook: 'useNavigate', modules: ['react-router', 'react-router-dom'] },
+/** The fix sentence for the message, naming the link component of the router in use. */
+type LinkAdvice = (target: string) => string;
+const REACT_LINK: LinkAdvice = (target) =>
+  `Render a <Link href={${target}}> (next/link or react-router) or an <a href> styled as needed instead.`;
+const SOLID_LINK: LinkAdvice = (target) =>
+  `Render an <A href={${target}}> from @solidjs/router (a plain <a href> on Router 2) styled as needed instead.`;
+// preact-iso and preact-router both intercept clicks on plain anchors, so an <a href> stays a client-side navigation.
+const PREACT_LINK: LinkAdvice = (target) =>
+  `Render an <a href={${target}}> styled as needed instead; the router handles its clicks without a page reload.`;
+// A hook whose result navigates: called directly (`navigate(path)`) or through `method` (`router.push(path)`).
+const ROUTER_HOOKS: ReadonlyArray<{ hook: string; modules: readonly string[]; method?: string; advice: LinkAdvice }> = [
+  { hook: 'useRouter', modules: ['next/navigation', 'next/router'], method: 'push', advice: REACT_LINK },
+  { hook: 'useNavigate', modules: ['react-router', 'react-router-dom'], advice: REACT_LINK },
+  { hook: 'useNavigate', modules: ['@solidjs/router'], advice: SOLID_LINK },
+  { hook: 'useLocation', modules: ['preact-iso'], method: 'route', advice: PREACT_LINK },
 ];
-const LINK_TAGS = new Set(['a', 'Link', 'NavLink']);
+type RouterHook = (typeof ROUTER_HOOKS)[number];
+// `A` is the @solidjs/router link (Router 0.x and 1.x).
+const LINK_TAGS = new Set(['a', 'A', 'Link', 'NavLink']);
 const JSX_FILE = /\.[jt]sx$/i;
 const API_PATH = /^\/api(?:[/?#]|$)/i;
 const PRIVATE_TARGET_REASON =
@@ -26,11 +40,12 @@ interface NavigationTarget {
   source: string;
   /** The literal path, or the static start of a template. */
   path: string;
+  advice: LinkAdvice;
 }
 
 // `'/pricing'` or `` `/products/${id}` ``: a same-site page a link could point at. `/api/` targets are
 // actions or downloads, not pages.
-function internalPath(expression: Expression | undefined): NavigationTarget | undefined {
+function internalPath(expression: Expression | undefined, advice: LinkAdvice): NavigationTarget | undefined {
   const value = unwrapExpression(expression);
   if (!value) return;
   const text = ts.isStringLiteralLike(value)
@@ -39,7 +54,7 @@ function internalPath(expression: Expression | undefined): NavigationTarget | un
       ? value.head.text
       : undefined;
   if (!text?.startsWith('/') || text.startsWith('//') || API_PATH.test(text)) return;
-  return { source: value.getText(), path: text };
+  return { source: value.getText(), path: text, advice };
 }
 
 // `/account/settings` or `/dashboard?tab=1`: a signed-in area crawlers never reach.
@@ -52,14 +67,40 @@ function contextualReason(target: NavigationTarget, fileName: string): string | 
   if (inPrivatePackage(fileName)) return PRIVATE_APP_REASON;
 }
 
-function routerHookCall(identifier: Expression, checker: CheckerAdapter, wantMethod: boolean): boolean {
-  if (!ts.isIdentifier(identifier)) return false;
-  const initializer = constInitializer(identifier, checker);
-  if (!initializer || !ts.isCallExpression(initializer)) return false;
-  return ROUTER_HOOKS.some(
-    ({ hook, modules, method }) =>
-      Boolean(method) === wantMethod && importedName(initializer.expression, checker, modules) === hook,
-  );
+// `useRouter()` itself, or a const holding its result.
+function routerHook(expression: Expression, checker: CheckerAdapter): RouterHook | undefined {
+  const call = ts.isIdentifier(expression) ? constInitializer(expression, checker) : expression;
+  if (!call || !ts.isCallExpression(call)) return;
+  return ROUTER_HOOKS.find(({ hook, modules }) => importedName(call.expression, checker, modules) === hook);
+}
+
+// `const { route } = useLocation()`: the identifier is the hook's navigating method, destructured.
+function destructuredHookMethod(identifier: Identifier, checker: CheckerAdapter): RouterHook | undefined {
+  const element = checker.getSymbolAtLocation(identifier)?.declarations?.[0];
+  if (!element || !ts.isBindingElement(element) || element.dotDotDotToken) return;
+  const declaration = element.parent.parent;
+  if (!ts.isObjectBindingPattern(element.parent) || !ts.isVariableDeclaration(declaration)) return;
+  if (!(declaration.parent.flags & ts.NodeFlags.Const) || !declaration.initializer) return;
+  const property = element.propertyName ?? element.name;
+  const router = routerHook(unwrapExpression(declaration.initializer), checker);
+  return ts.isIdentifier(property) && router?.method === property.text ? router : undefined;
+}
+
+// The router call a navigation goes through, as the advice for its link component.
+function routerCallAdvice(callee: Expression, checker: CheckerAdapter): LinkAdvice | undefined {
+  if (ts.isPropertyAccessExpression(callee)) {
+    const owner = unwrapExpression(callee.expression);
+    if (callee.name.text === 'assign' && isWindowLocation(owner, checker)) return REACT_LINK;
+    const router = routerHook(owner, checker);
+    return router?.method === callee.name.text ? router.advice : undefined;
+  }
+  if (!ts.isIdentifier(callee)) return;
+  const router = routerHook(callee, checker);
+  if (router && !router.method) return router.advice;
+  const destructured = destructuredHookMethod(callee, checker);
+  if (destructured) return destructured.advice;
+  // preact-router exports `route(path)` as a plain function, not a hook.
+  if (importedName(callee, checker, ['preact-router']) === 'route') return PREACT_LINK;
 }
 
 function isWindowLocation(expression: Expression, checker: CheckerAdapter): boolean {
@@ -72,19 +113,13 @@ function isWindowLocation(expression: Expression, checker: CheckerAdapter): bool
   );
 }
 
-// The path a single navigation statement goes to: router.push(path), navigate(path),
+// The path a single navigation statement goes to: router.push(path), navigate(path), route(path),
 // location.assign(path) or location.href = path.
 function navigationTarget(expression: Expression, checker: CheckerAdapter): NavigationTarget | undefined {
   const node = unwrapExpression(expression);
   if (ts.isCallExpression(node) && node.arguments.length === 1) {
-    const callee = unwrapExpression(node.expression);
-    if (ts.isPropertyAccessExpression(callee)) {
-      const owner = unwrapExpression(callee.expression);
-      const isRouterPush = callee.name.text === 'push' && routerHookCall(owner, checker, true);
-      const isLocationAssign = callee.name.text === 'assign' && isWindowLocation(owner, checker);
-      if (isRouterPush || isLocationAssign) return internalPath(node.arguments[0]);
-    } else if (routerHookCall(callee, checker, false)) return internalPath(node.arguments[0]);
-    return;
+    const advice = routerCallAdvice(unwrapExpression(node.expression), checker);
+    return advice && internalPath(node.arguments[0], advice);
   }
   if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
   const assigned = unwrapExpression(node.left);
@@ -92,7 +127,7 @@ function navigationTarget(expression: Expression, checker: CheckerAdapter): Navi
     ts.isPropertyAccessExpression(assigned) &&
     assigned.name.text === 'href' &&
     isWindowLocation(assigned.expression, checker);
-  if (isHref || isWindowLocation(assigned, checker)) return internalPath(node.right);
+  if (isHref || isWindowLocation(assigned, checker)) return internalPath(node.right, REACT_LINK);
 }
 
 function handlerNavigation(attribute: JsxAttribute, checker: CheckerAdapter): NavigationTarget | undefined {
@@ -122,7 +157,7 @@ function checkNavigationWithoutLink(element: JsxOpeningLikeElement, { checker, r
     report(
       attribute,
       RULE_ID,
-      `This <${tag}> navigates to ${target.source} only from onClick, so it has no href: crawlers never discover the target page and users cannot open it in a new tab. Render a <Link href={${target.source}}> (next/link or react-router) or an <a href> styled as needed instead.`,
+      `This <${tag}> navigates to ${target.source} only from onClick, so it has no href: crawlers never discover the target page and users cannot open it in a new tab. ${target.advice(target.source)}`,
       contextualReason(target, element.getSourceFile().fileName),
     );
   }

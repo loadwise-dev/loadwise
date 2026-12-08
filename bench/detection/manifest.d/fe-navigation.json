@@ -1,0 +1,14 @@
+{
+  "rules": [
+    {
+      "ruleId": "frontend-navigation-without-link",
+      "pillar": "perf",
+      "projects": ["detection-seo-preact", "detection-seo-solid"]
+    },
+    {
+      "ruleId": "react-unthrottled-input-fetch",
+      "pillar": "perf",
+      "projects": ["detection-frontend-react-native-input"]
+    }
+  ]
+}
