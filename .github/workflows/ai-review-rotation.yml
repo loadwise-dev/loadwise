@@ -5,7 +5,7 @@ run-name: >-
   AI review from ${{ github.event.workflow_run.event }}
   | PR ${{ github.event.workflow_run.pull_requests[0].number || 'none' }}
   | head ${{ github.event.workflow_run.head_sha }}
-  | check run ${{ github.event.workflow_run.id }}
+  | source workflow run ${{ github.event.workflow_run.id }}
 
 # Each pushed head commit of a ready pull request gets one automatic AI review. The reviewers' own auto reviews are
 # off; this workflow asks one at a time (see .github/scripts/ai-review-rotation.mjs) and falls through to the next on
