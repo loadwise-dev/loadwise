@@ -244,3 +244,25 @@ test('stays quiet on aliases of nested destructured connection parameters', () =
   );
   assert.deepEqual(found, []);
 });
+
+test('only checks class initializers that run within the mysql2 callback', () => {
+  const source = [
+    "import { createPool as callbackPool } from 'mysql2';",
+    "const writer = callbackPool('mysql://localhost/app');",
+    "writer.query('INSERT INTO orders VALUES (?)', () => {",
+    '  class Deferred {',
+    "    value = writer.query('SELECT LAST_INSERT_ID() AS deferredId', () => {});",
+    "    static immediate = writer.query('SELECT LAST_INSERT_ID() AS staticId', () => {});",
+    "    static { writer.query('SELECT LAST_INSERT_ID() AS staticBlockId', () => {}); }",
+    '  }',
+    '  new (class {',
+    "    value = writer.query('SELECT LAST_INSERT_ID() AS constructedId', () => {});",
+    '  })();',
+    '});',
+  ].join('\n');
+  const lines = (header + source).split('\n');
+  assert.deepEqual(
+    reported(source).map((finding) => finding.line),
+    ['staticId', 'staticBlockId', 'constructedId'].map((alias) => lines.findIndex((line) => line.includes(alias)) + 1),
+  );
+});

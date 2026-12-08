@@ -167,6 +167,19 @@ function mysqlCallbackQuery(callback: Node, binding: Node, checker: CheckerAdapt
   if (callbackType && isCallbackType(checker.getTypeAtLocation(callbackType))) return query;
 }
 
+function enclosingExecutedFunction(location: Node): Node | undefined {
+  for (let child = location, parent = child.parent; parent; child = parent, parent = child.parent) {
+    if (ts.isFunctionLike(parent)) return parent;
+    if (
+      ts.isPropertyDeclaration(parent) &&
+      parent.initializer === child &&
+      !(ts.getCombinedModifierFlags(parent) & ts.ModifierFlags.Static) &&
+      !immediateInvocation(parent.parent)
+    )
+      return;
+  }
+}
+
 // Cross only immediately invoked functions or proven callbacks on the same pool. An ordinary
 // nested function or a callback passed to opaque code might never run.
 function insideMysqlInsertCallback(call: CallExpression, receiver: Expression, checker: CheckerAdapter): boolean {
@@ -176,20 +189,20 @@ function insideMysqlInsertCallback(call: CallExpression, receiver: Expression, c
   const declaration = enclosingBinding(binding);
   if (!ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const)) return false;
 
-  let ancestor = call.parent;
+  let current: Node = call;
   for (;;) {
-    const callback = ts.findAncestor(ancestor, ts.isFunctionLike);
+    const callback = enclosingExecutedFunction(current);
     if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) || callback.asteriskToken)
       return false;
     const invoked = immediateInvocation(callback);
     if (invoked) {
-      ancestor = invoked.parent;
+      current = invoked;
       continue;
     }
     const query = mysqlCallbackQuery(callback, binding, checker);
     if (!query) return false;
     if (mysql2Insert(query, receiver.text)) return true;
-    ancestor = query.parent;
+    current = query;
   }
 }
 
