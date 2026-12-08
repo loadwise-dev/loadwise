@@ -3,9 +3,15 @@
 // `` `key` = 'value' `` pairs, so `WHERE password = ?` given `{ "password": 1 }` compares a column
 // with itself and matches every row.
 import { ts } from '../../performance/engine/compiler.js';
-import { reportTraced, methodName, createdBy, initializerOf, localLiteral } from './shared.js';
-import { objectValueTrace, valueLeaves } from './nosql.js';
-import type { CallExpression, Expression, NewExpression, ObjectLiteralExpression } from 'typescript';
+import { reportTraced, methodName, createdBy, initializerOf, localLiteral, fieldWritesOf } from './shared.js';
+import { objectValueTrace, valueLeaves, wholeObjectTrace } from './nosql.js';
+import type {
+  ArrayLiteralExpression,
+  CallExpression,
+  Expression,
+  NewExpression,
+  ObjectLiteralExpression,
+} from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
 
 const ruleId = 'mysql-object-placeholder-injection';
@@ -13,7 +19,9 @@ const placeholderPattern = /\?\??/g;
 const valuePlaceholder = '?';
 // `SET ?` takes an object of columns on purpose; whether its keys are allowed is `mass-assignment`.
 const objectPlaceholderContext = /\bSET\s*$/i;
-const blockComment = /\/\*[\s\S]*?\*\//g;
+// The driver fills placeholders inside quotes and comments too, so comments are only skipped when
+// reading whether a placeholder follows `SET`.
+const sqlComment = /\/\*[\s\S]*?\*\/|(?:--|#)[^\n]*/g;
 
 function message(label: string) {
   return `\`${label}\` is bound to a \`?\` placeholder and can be an object such as \`{ "password": 1 }\`, which the MySQL client expands into a \`password = 1\` comparison that changes what the query matches. Pass \`String(value)\`, or validate the body with a schema.`;
@@ -38,12 +46,20 @@ function isMysqlFactory(created: CallExpression | NewExpression, context: Securi
   return ts.isCallExpression(created) && isMysqlModule(context.libraryCall(created)?.module);
 }
 
-// `createConnection({ stringifyObjects: true })` turns an object into a string instead of pairs.
+// `createConnection({ stringifyObjects: true })` turns an object into a string instead of pairs. A
+// spread after the flag or a later write to it can turn it off again, so neither is trusted.
 function stringifiesObjects(created: CallExpression | NewExpression, context: SecurityRuleContext) {
   if (!isMysqlFactory(created, context)) return false;
-  const options = created.arguments?.[0] && localLiteral(created.arguments[0], context);
+  const argument = created.arguments?.[0];
+  const options = argument && localLiteral(argument, context);
   const flag = options && propertyValue(options, 'stringifyObjects');
-  return !!flag && flag.kind === ts.SyntaxKind.TrueKeyword;
+  if (!options || !flag || flag.kind !== ts.SyntaxKind.TrueKeyword) return false;
+  const overridden = options.properties.some((property) => ts.isSpreadAssignment(property) && property.pos > flag.end);
+  if (overridden) return false;
+  const named = ts.skipOuterExpressions(argument);
+  return !(
+    ts.isIdentifier(named) && fieldWritesOf(named, context.checker).some(({ name }) => name === 'stringifyObjects')
+  );
 }
 
 // `execute()` sends a prepared statement, which binds an object as one value, so only `query()`
@@ -75,11 +91,12 @@ function isCallback(node: Expression, context: SecurityRuleContext) {
 }
 
 // `query(sql, values)`, `query({ sql, values })`, or `query({ sql }, values)`, where the positional
-// values replace `options.values` unless the second argument is the callback.
+// values replace `options.values` unless the second argument is the callback. The SQL text and the
+// options may be held in local `const`s.
 function sqlAndValues(call: CallExpression, context: SecurityRuleContext) {
   const [first, second] = call.arguments;
-  const options = first && ts.skipOuterExpressions(first);
-  if (!options || !ts.isObjectLiteralExpression(options)) return { sql: literalText(first, context), values: second };
+  const options = first && localLiteral(first, context);
+  if (!options) return { sql: literalText(first, context), values: second };
   const positional = second && !isCallback(second, context) ? second : undefined;
   return {
     sql: literalText(propertyValue(options, 'sql'), context),
@@ -87,20 +104,62 @@ function sqlAndValues(call: CallExpression, context: SecurityRuleContext) {
   };
 }
 
+// The array literal the values are, or that a local `const` holds.
+function boundList(values: Expression, context: SecurityRuleContext): ArrayLiteralExpression | undefined {
+  const value = ts.skipOuterExpressions(values);
+  if (ts.isArrayLiteralExpression(value)) return value;
+  const initializer = ts.isIdentifier(value) ? initializerOf(value, context.checker) : undefined;
+  const local = initializer && ts.skipOuterExpressions(initializer);
+  return local && ts.isArrayLiteralExpression(local) ? local : undefined;
+}
+
+// The element bound to each of `placeholderCount` placeholders. The elements before a spread fill
+// the first placeholders; with a single spread, the elements after it fill the last ones.
+function listBindings(list: ArrayLiteralExpression, placeholderCount: number): (Expression | undefined)[] {
+  const bound: (Expression | undefined)[] = Array.from({ length: placeholderCount });
+  const spreadIndexes = list.elements.flatMap((element, index) => (ts.isSpreadElement(element) ? [index] : []));
+  const head = spreadIndexes.length ? list.elements.slice(0, spreadIndexes[0]) : list.elements;
+  head.forEach((element, index) => (bound[index] = element));
+  if (spreadIndexes.length !== 1) return bound;
+  const tail = list.elements.slice(spreadIndexes[0] + 1);
+  tail.forEach((element, index) => {
+    const position = placeholderCount - tail.length + index;
+    if (position >= head.length) bound[position] = element;
+  });
+  return bound;
+}
+
 // The values bound to each placeholder, in order. A single non-array value fills the only
 // placeholder.
 function boundValues(values: Expression, placeholderCount: number, context: SecurityRuleContext) {
-  const value = ts.skipOuterExpressions(values);
-  const initializer = ts.isIdentifier(value) ? initializerOf(value, context.checker) : undefined;
-  const local = initializer && ts.skipOuterExpressions(initializer);
-  const list = ts.isArrayLiteralExpression(value)
-    ? value
-    : local && ts.isArrayLiteralExpression(local)
-      ? local
-      : undefined;
+  const list = boundList(values, context);
   if (!list) return placeholderCount === 1 ? [values] : [];
-  const spread = list.elements.findIndex((element) => ts.isSpreadElement(element));
-  return spread < 0 ? [...list.elements] : list.elements.slice(0, spread);
+  return listBindings(list, placeholderCount);
+}
+
+// An object built here is a value the code chose, unless request keys are spread into it.
+function reportBuiltObject(value: Expression, built: ObjectLiteralExpression, context: SecurityRuleContext) {
+  for (const property of built.properties) {
+    const trace = ts.isSpreadAssignment(property) ? wholeObjectTrace(property.expression, context) : undefined;
+    if (trace) return reportTraced(context, value, ruleId, message(trace.label), trace);
+  }
+}
+
+function reportBound(value: Expression, context: SecurityRuleContext) {
+  for (const leaf of valueLeaves(value, context.checker)) {
+    if (ts.isObjectLiteralExpression(leaf)) return reportBuiltObject(value, leaf, context);
+    // An array built here is a value the code chose.
+    if (ts.isArrayLiteralExpression(leaf)) continue;
+    const trace = objectValueTrace(leaf, context);
+    if (trace) return reportTraced(context, value, ruleId, message(trace.label), trace);
+  }
+}
+
+// `query('… = ? AND … = ?', req.body.values)`: the request supplies every bound value.
+function reportRequestList(values: Expression, context: SecurityRuleContext) {
+  if (boundList(values, context)) return;
+  const trace = objectValueTrace(values, context);
+  if (trace) reportTraced(context, values, ruleId, message(trace.label), trace);
 }
 
 function check(call: CallExpression, context: SecurityRuleContext) {
@@ -108,18 +167,18 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   const { sql, values } = sqlAndValues(call, context);
   if (sql === undefined || !values) return;
   const placeholders = [...sql.matchAll(placeholderPattern)];
+  const comparisons = placeholders.flatMap((placeholder, index) =>
+    placeholder[0] === valuePlaceholder &&
+    !objectPlaceholderContext.test(sql.slice(0, placeholder.index).replaceAll(sqlComment, ''))
+      ? [index]
+      : [],
+  );
+  if (placeholders.length > 1 && comparisons.length) reportRequestList(values, context);
   const bound = boundValues(values, placeholders.length, context);
-  placeholders.forEach((placeholder, index) => {
+  for (const index of comparisons) {
     const value = bound[index];
-    if (!value || placeholder[0] !== valuePlaceholder) return;
-    if (objectPlaceholderContext.test(sql.slice(0, placeholder.index).replaceAll(blockComment, ''))) return;
-    for (const leaf of valueLeaves(value, context.checker)) {
-      // An object or array built here is a value the code chose.
-      if (ts.isObjectLiteralExpression(leaf) || ts.isArrayLiteralExpression(leaf)) continue;
-      const trace = objectValueTrace(leaf, context);
-      if (trace) return reportTraced(context, value, ruleId, message(trace.label), trace);
-    }
-  });
+    if (value) reportBound(value, context);
+  }
 }
 
-export { check };
+export { check, sqlAndValues, boundList, listBindings };

@@ -6,7 +6,7 @@ import { ts } from '../../performance/engine/compiler.js';
 import { reportTraced, methodName, createdBy, calledExport, initializerOf, fieldWritesOf } from './shared.js';
 import { isProjectSource, returnedExpressions } from '../taint/summaries.js';
 import { validatesOriginalString } from '../taint/original-string-validation.js';
-import { isGuardedByCondition } from '../taint/guards.js';
+import { assignmentsTo, isGuardedByCondition } from '../taint/guards.js';
 import { ormFilterArguments } from './nosql-orms.js';
 import type {
   ArrayLiteralExpression,
@@ -258,8 +258,23 @@ function sameReference(left: Expression, right: Expression, checker: CheckerAdap
   return false;
 }
 
+// `value = req.body.other` between the `typeof` check and the use replaces the value it checked.
+function reassignedBetween(condition: Node, leaf: Expression, checker: CheckerAdapter): boolean {
+  let root = ts.skipOuterExpressions(leaf);
+  while (ts.isPropertyAccessExpression(root)) root = ts.skipOuterExpressions(root.expression);
+  if (!ts.isIdentifier(root)) return false;
+  const symbol = checker.getSymbolAtLocation(root);
+  const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+  const scope =
+    declaration && ts.findAncestor(declaration, (node: Node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
+  if (!declaration || !scope) return false;
+  return assignmentsTo(declaration, scope, checker).some(
+    (write) => write.pos >= condition.end && write.end <= leaf.pos,
+  );
+}
+
 // `typeof value === 'string'` holds where the value is used (inside the `if`, or after an early
-// exit on `!==`), so it cannot be an object there.
+// exit on `!==`), so it cannot be an object there, unless the value is assigned again in between.
 function isStringChecked(leaf: Expression, checker: CheckerAdapter): boolean {
   return isGuardedByCondition(leaf, (condition, truth) => {
     const comparison = ts.skipOuterExpressions(condition);
@@ -280,7 +295,8 @@ function isStringChecked(leaf: Expression, checker: CheckerAdapter): boolean {
         ts.isStringLiteralLike(result) &&
         result.text === 'string' &&
         sameReference(typeOf.expression, leaf, checker) &&
-        truth === equal
+        truth === equal &&
+        !reassignedBetween(comparison, leaf, checker)
       );
     });
   });

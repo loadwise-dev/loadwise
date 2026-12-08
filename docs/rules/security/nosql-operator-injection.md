@@ -14,7 +14,7 @@ Request data that can arrive as an object is a filter or a filter value for the 
 
 - a Mongoose model or MongoDB driver collection;
 - a MikroORM `EntityManager` (`em.find(User, filter)`) or `EntityRepository` (`repo.find(filter)`) with any driver, SQL included, since MikroORM reads `$ne`, `$gt` and `$or` keys as operators everywhere: `find`, `findOne`, `findOneOrFail`, `findAndCount`, `findByCursor`, `count`, `nativeUpdate` and `nativeDelete`;
-- a TypeORM `MongoRepository` or `MongoEntityManager`, including the `where` of find options.
+- a TypeORM `MongoRepository` or `MongoEntityManager`, including the `where` of find options (also written `{ where }` or `{ 'where': ... }`, and each filter of a `where` array).
 
 A MikroORM or TypeORM receiver is recognized only by its declared type or import (`EntityManager`, `EntityRepository`, `MongoRepository`, `MongoEntityManager`); a receiver without that evidence stays quiet.
 
@@ -22,7 +22,7 @@ Contextual when applicable Express sanitizer registration is visible. TypeORM SQ
 
 A filter value can be cleared by a completed Joi or Zod string validation immediately before the query. The check must validate the original constant binding in a literal input object against a plain string field and stop execution on failure. Unchecked validation results and request-derived strings used in `$where` remain reportable.
 
-A `typeof value === 'string'` check that the query runs under (inside the `if`, or after an early exit on `!==`) clears the value too.
+A `typeof value === 'string'` check that the query runs under (inside the `if`, or after an early exit on `!==`) clears the value too, unless the variable is assigned again between the check and the query.
 
 ## How to review or fix
 

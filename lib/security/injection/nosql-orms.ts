@@ -87,7 +87,14 @@ function mikroOrmFilters(call: CallExpression, method: string, context: Security
 }
 
 function optionKey(property: ObjectLiteralElementLike): string | undefined {
-  return property.name && ts.isIdentifier(property.name) ? property.name.text : undefined;
+  const name = property.name;
+  return name && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) ? name.text : undefined;
+}
+
+// `where: [a, b]` matches either filter, so each element is one.
+function whereFilters(where: Expression): Expression[] {
+  const value = ts.skipOuterExpressions(where);
+  return ts.isArrayLiteralExpression(value) ? [...value.elements] : [where];
 }
 
 // `find({ where: { email } })` filters with `where` only, so `order` or `take` from the request is
@@ -98,7 +105,8 @@ function whereOrFilter(argument: Expression, context: SecurityRuleContext): Expr
   const isOptions = value.properties.some((property) => typeormFindOptionKeys.has(optionKey(property) ?? ''));
   if (!isOptions) return [argument];
   const where = value.properties.find((property) => optionKey(property) === 'where');
-  return where && ts.isPropertyAssignment(where) ? [where.initializer] : [];
+  if (where && ts.isPropertyAssignment(where)) return whereFilters(where.initializer);
+  return where && ts.isShorthandPropertyAssignment(where) ? whereFilters(where.name) : [];
 }
 
 function typeormMongoFilters(call: CallExpression, method: string, context: SecurityRuleContext) {
