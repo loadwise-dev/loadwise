@@ -187,6 +187,38 @@ test('MongoDB driver and better-sqlite3 reads', () => {
     }`);
 });
 
+test('MongoDB counts skip operators unsupported by countDocuments', () => {
+  assertRowFindings(`import type { Collection } from 'mongodb';
+    declare const orders: Collection<{ status: string; total: number }>;
+    declare const filter: object;
+    export async function reads() {
+      const near = (await orders.find({ place: { $near: [1, 2] } }).project({ status: 1 }).toArray()).length;
+      const nested = (await orders.find({ $or: [{ place: { ['$nearSphere']: [1, 2] } }] }).project({ status: 1 }).toArray()).length;
+      const scripted = (await orders.find({ $where: 'true' }).project({ status: 1 }).toArray()).length;
+      const unprojected = (await orders.find({ place: { $near: [1, 2] } }).toArray()).length;
+      const unknown = (await orders.find(filter).project({ status: 1 }).toArray()).length;
+      const spread = (await orders.find({ ...filter }).project({ status: 1 }).toArray()).length;
+      const word = (await orders.find({ status: '$near' }).toArray()).length; // count
+    }`);
+});
+
+test('MongoDB find options support only projections for row counts', () => {
+  assertRowFindings(`import type { Collection } from 'mongodb';
+    declare const orders: Collection<{ status: string; total: number }>;
+    export async function reads() {
+      const included = (await orders.find({ status: 'paid' }, { projection: { status: 1, _id: 0 } }).toArray()).length; // count
+      const excluded = (await orders.find({}, { projection: { total: 0 } }).toArray()).length; // count
+      const appended = (await orders.find({}, { projection: { total: 0 } }).limit(1).toArray()).length;
+      const unsupported = (await orders.find({ place: { $near: [1, 2] } }, { projection: { status: 1 } }).toArray()).length;
+      const paged = (await orders.find({}, { projection: { status: 1 }, skip: 2 }).toArray()).length;
+      const collated = (await orders.find({}, { projection: { status: 1 }, collation: { locale: 'fr' } }).toArray()).length;
+      const mixed = (await orders.find({}, { projection: { status: 1, total: 0 } }).toArray()).length;
+      const first = (await orders.find({}, { projection: { status: 1 } }).toArray())[0];
+      const filtered = (await orders.find({}, { projection: { status: 1 } }).toArray()).filter((row) => row.status === 'paid');
+      const top = (await orders.find({}, { projection: { total: 1 } }).toArray()).sort((left, right) => right.total - left.total).slice(0, 3);
+    }`);
+});
+
 test('unknown receivers and look-alike methods stay quiet', () => {
   assertRowFindings(`declare const other: {
       find(options?: object): Promise<{ status: string }[]>;

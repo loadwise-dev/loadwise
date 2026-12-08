@@ -1,5 +1,6 @@
 import { ts } from '../engine/compiler.js';
-import { constInitializer } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import { containsMatchingNode } from '../request/phase5-ast.js';
 import { executedQuery } from './drizzle.js';
 import { knexDatabaseTypes } from './knex-loop-operations.js';
 import { declaredMikroOrmOwner, declaredTypeormOwner, methodOwner } from './orm-owners.js';
@@ -10,6 +11,7 @@ import type { FilterTerm, RowLibrary, RowSource } from '../types/row-source.js';
 const KNEX_PACKAGES = ['knex'];
 const OBJECTION_PACKAGES = ['objection'];
 const MONGODB_PACKAGES = ['mongodb'];
+const mongoCountUnsupportedOperators = new Set(['$where', '$near', '$nearSphere']);
 const SQLITE_PACKAGES = ['better-sqlite3', '@types/better-sqlite3'];
 const builderFilters = new Set(['where', 'andWhere', 'whereIn', 'whereNull', 'whereNotNull']);
 const builderJoins = new Set(['join', 'innerJoin', 'leftJoin']);
@@ -271,16 +273,49 @@ function objectionSource(call: CallExpression, context: PerformanceRuleContext) 
 }
 
 // `collection.find(filter).sort(...).toArray()`.
-function mongodbSource(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+function mongoCountProjection(options: Expression): boolean {
+  const projection = optionsOf(options, ['projection'])?.get('projection');
+  if (!projection) return false;
+  const literal = ts.skipOuterExpressions(projection);
+  if (!ts.isObjectLiteralExpression(literal) || literal.properties.length === 0) return false;
+  const modes = new Set<string>();
+  for (const property of literal.properties) {
+    if (!ts.isPropertyAssignment(property) || ts.isComputedPropertyName(property.name)) return false;
+    const flag = ts.skipOuterExpressions(property.initializer);
+    if (!ts.isNumericLiteral(flag) || (flag.text !== '0' && flag.text !== '1')) return false;
+    if (property.name.text !== '_id') modes.add(flag.text);
+  }
+  return modes.size <= 1;
+}
+
+function mongoCountFilter(filter: Expression, projected: boolean): boolean {
+  const value = ts.skipOuterExpressions(filter);
+  if (!ts.isObjectLiteralExpression(value)) return !projected;
+  return !containsMatchingNode(value, (node) => {
+    if (ts.isSpreadAssignment(node) || ts.isSpreadElement(node)) return projected;
+    if (!ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node)) return false;
+    const name = staticPropertyName(node.name);
+    return name === undefined ? projected : mongoCountUnsupportedOperators.has(name);
+  });
+}
+
+function mongodbSource(
+  call: CallExpression,
+  access: PropertyAccessExpression,
+  context: PerformanceRuleContext,
+  countOnly: boolean,
+) {
   if (access.name.text !== 'toArray' || call.arguments.length) return;
   let projected = false;
   let current = ts.skipOuterExpressions(access.expression);
   while (ts.isCallExpression(current) && ts.isPropertyAccessExpression(current.expression)) {
     const step = current.expression;
     if (step.name.text === 'find') {
-      if (current.arguments.length > 1 || !context.isPackageType(step.expression, MONGODB_PACKAGES, ['Collection']))
-        return;
-      const [filter] = current.arguments;
+      if (!context.isPackageType(step.expression, MONGODB_PACKAGES, ['Collection'])) return;
+      const [filter, options] = current.arguments;
+      if (current.arguments.length > 2 || (options && (!countOnly || !mongoCountProjection(options)))) return;
+      projected ||= options !== undefined;
+      if (countOnly && filter && !mongoCountFilter(filter, projected)) return;
       return source('MongoDB', step.name, { filters: filter ? [filterTerm(filter)] : [], projected });
     }
     if (step.name.text === 'project') projected = true;
@@ -303,7 +338,7 @@ function sqliteSource(call: CallExpression, access: PropertyAccessExpression, co
   return source('better-sqlite3', access.name);
 }
 
-function rowSource(call: CallExpression, context: PerformanceRuleContext): RowSource | undefined {
+function rowSource(call: CallExpression, context: PerformanceRuleContext, countOnly: boolean): RowSource | undefined {
   const { checker } = context;
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access)) return ts.isIdentifier(access) ? knexSource(call, context) : undefined;
@@ -313,7 +348,7 @@ function rowSource(call: CallExpression, context: PerformanceRuleContext): RowSo
     mikroOrmSource(call, access, checker) ??
     mongooseSource(call, checker) ??
     kyselySource(call, access, checker) ??
-    mongodbSource(call, access, context) ??
+    mongodbSource(call, access, context, countOnly) ??
     sqliteSource(call, access, context) ??
     drizzleSource(call, checker) ??
     knexSource(call, context) ??
