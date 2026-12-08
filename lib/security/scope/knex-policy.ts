@@ -443,6 +443,17 @@ function escapedClosingBracket(token: MysqlToken, next: MysqlToken | undefined):
   return next?.type === 'punct' && next.value === ']' && next.start === token.end;
 }
 
+function bracketAliasEnd(tokens: readonly MysqlToken[], start: number): number | undefined {
+  const previous = tokens[start - 1];
+  if (tokens[start]?.value !== '[' || previous?.type !== 'word' || previous.upper !== 'AS') return;
+  for (let index = start + 1; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (token.type !== 'punct' || token.value !== ']') continue;
+    if (!escapedClosingBracket(token, tokens[index + 1])) return index;
+    index++;
+  }
+}
+
 function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
   const tables: string[] = [];
   const groups = new Map<number, RelationGroup>();
@@ -450,6 +461,11 @@ function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
   let brackets = 0;
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
+    const aliasEnd = brackets === 0 ? bracketAliasEnd(tokens, index) : undefined;
+    if (aliasEnd !== undefined) {
+      index = aliasEnd;
+      continue;
+    }
     if (token.type === 'punct' && token.value === '[') brackets++;
     if (brackets && token.type === 'punct' && token.value === ']') {
       if (brackets === 1 && escapedClosingBracket(token, tokens[index + 1])) index++;
