@@ -2,7 +2,12 @@
 // same table set one. The Router's title strategy only writes the document title for routes that define one, so
 // navigating to this route keeps the previous page's title, and a server-rendered response carries none of its own.
 import { ts } from '../../engine/compiler.js';
-import { constInitializer, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  isUnshadowedGlobal,
+  staticPropertyName,
+  unwrapExpression,
+} from '../../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../../../security/bindings.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
 import type {
@@ -79,9 +84,10 @@ function routeProperties(entry: ObjectLiteralExpression): Map<string, Expression
   return properties;
 }
 
-// `title`, or `data` that a custom title strategy may read a title from under any key.
-function setsTitle(properties: Map<string, Expression>): boolean {
-  return properties.has('title') || properties.has('data');
+function setsTitle(title: Expression | undefined, checker: CheckerAdapter): boolean {
+  if (!title) return false;
+  const value = (ts.isIdentifier(title) && constInitializer(title, checker)) || title;
+  return !ts.isVoidExpression(value) && !isUnshadowedGlobal(value, 'undefined', checker);
 }
 
 function pathSegments(properties: Map<string, Expression>): string[] | undefined {
@@ -124,12 +130,13 @@ function collectRoutes(array: ArrayLiteralExpression, tree: RouteTree, checker: 
     const properties = routeProperties(entry);
     const segments = properties && pathSegments(properties);
     if (!properties || !segments) continue;
-    const titled = setsTitle(properties);
+    const titled = setsTitle(properties.get('title'), checker);
     const privateRoute = branch.inheritedPrivate || hasPrivateSegment(segments);
     const children = properties.get('children');
     const nested = childArray(children, checker);
     if (nested) {
-      const inheritedTitle = branch.inheritedTitle || titled;
+      // A custom title strategy may read a title from a key under `data`.
+      const inheritedTitle = branch.inheritedTitle || titled || properties.has('data');
       const conditions = `${inheritedTitle}:${privateRoute}`;
       const priorVisits = visited.get(nested) ?? new Set<string>();
       if (!priorVisits.has(conditions)) {
@@ -141,8 +148,8 @@ function collectRoutes(array: ArrayLiteralExpression, tree: RouteTree, checker: 
     const publicRoute =
       !privateRoute && !NON_PAGE_PROPERTIES.some((name) => properties.has(name)) && !segments.includes('**');
     const isPage = publicRoute && !children && PAGE_PROPERTIES.some((name) => properties.has(name));
-    if (publicRoute && (isPage || nested) && properties.has('title')) tree.titled++;
-    if (isPage && !branch.inheritedTitle && !titled) tree.untitled.add(entry);
+    if (publicRoute && (isPage || nested) && titled) tree.titled++;
+    if (isPage && !branch.inheritedTitle && !titled && !properties.has('data')) tree.untitled.add(entry);
   }
 }
 
