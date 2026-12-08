@@ -2,7 +2,7 @@
 // borrows any idle connection and returns it at once, so a transaction, a named lock or a table lock started that way
 // lives on a connection the next caller gets, and the statement that should end it may run somewhere else.
 import { ts } from '../engine/compiler.js';
-import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
+import { effectiveProperty, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression } from 'typescript';
 import type { RuleContext } from '../../shared/types.js';
 
@@ -11,7 +11,9 @@ const poolTypes = ['Pool'];
 const queryMethods: ReadonlySet<string> = new Set(['query', 'execute']);
 
 const transactionControl =
-  /^(?:begin(?: work)?|start transaction(?: (?:with consistent snapshot|read only|read write)(?:,\s*(?:with consistent snapshot|read only|read write))*)?|commit(?: work)?|rollback(?: work)?|set (?:(?:session|@@session\.|@@)\s*)?autocommit\s*=\s*(?:0|off|false))$/i;
+  /^(?:begin(?: work)?|start transaction(?: (?:with consistent snapshot|read only|read write)(?:,\s*(?:with consistent snapshot|read only|read write))*)?|commit(?: work)?|rollback(?: work)?)$/i;
+const autocommit =
+  /^set (?:(?:session|local) |@@(?:(?:session|local)\.)?)?autocommit\s*:?=\s*(?:[01]|off|on|false|true)$/i;
 const tableLock = /^lock tables? /i;
 const namedLock = /\bget_lock\s*\(/i;
 
@@ -21,13 +23,10 @@ function statementText(argument: Expression | undefined): string | undefined {
   if (!value) return;
   if (ts.isStringLiteralLike(value)) return value.text;
   if (!ts.isObjectLiteralExpression(value)) return;
-  for (const property of value.properties) {
-    if (ts.isSpreadAssignment(property)) return;
-    if (ts.isPropertyAssignment(property) && ts.isIdentifier(property.name) && property.name.text === 'sql') {
-      const sql = ts.skipOuterExpressions(property.initializer);
-      return ts.isStringLiteralLike(sql) ? sql.text : undefined;
-    }
-  }
+  const property = effectiveProperty(value, 'sql', { guardSpreadGetters: true });
+  if (!property || property === 'unknown' || !ts.isPropertyAssignment(property)) return;
+  const sql = ts.skipOuterExpressions(property.initializer);
+  return ts.isStringLiteralLike(sql) ? sql.text : undefined;
 }
 
 // One statement with comments and a trailing semicolon removed; a batch keeps its own connection, so it is skipped.
@@ -42,7 +41,7 @@ function singleStatement(text: string): string | undefined {
 }
 
 function sessionProblem(statement: string): string | undefined {
-  if (transactionControl.test(statement))
+  if (transactionControl.test(statement) || autocommit.test(statement))
     return 'Each pool query can run on a different connection, so this statement does not share a transaction with the queries around it.';
   if (tableLock.test(statement))
     return 'LOCK TABLES holds its locks on the connection this query borrowed, and the pool hands that connection to the next caller with the tables still locked.';

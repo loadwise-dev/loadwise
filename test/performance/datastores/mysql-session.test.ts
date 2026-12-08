@@ -47,3 +47,28 @@ test('a checked-out connection, a whole batch or ordinary statements stay quiet'
     [],
   );
 });
+
+test('recognizes the effective static sql option', () => {
+  assert.deepEqual(
+    sessionLines(
+      "pool.query({ 'sql': 'START TRANSACTION' });",
+      "pool.query({ sql: 'START TRANSACTION', ...{ sql: 'SELECT 1' } });",
+      "pool.query({ sql: 'START TRANSACTION', ...{ timeout: 1000 } });",
+      "pool.query({ sql: 'SELECT 1', ...{ sql: 'START TRANSACTION' } });",
+      "pool.query({ sql: 'START TRANSACTION', ...JSON.parse('{}') });",
+      "pool.query({ ...JSON.parse('{}'), sql: 'START TRANSACTION' });",
+    ),
+    [1, 3, 4, 6],
+  );
+});
+test('recognizes session autocommit assignments with either operator', () => {
+  assert.deepEqual(
+    sessionLines(
+      "pool.execute('SET SESSION autocommit := 0');",
+      "pool.execute('SET @@local.autocommit = ON');",
+      "pool.execute('SET GLOBAL autocommit = 0');",
+      "pool.execute('SET @autocommit = 0');",
+    ),
+    [1, 2],
+  );
+});
