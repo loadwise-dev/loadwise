@@ -4,16 +4,26 @@ import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { ts } from '../engine/compiler.js';
 import { identifiersByName } from '../request/phase5-ast.js';
-import { declaredTypeOf, packageOf, propertyName, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
-import { isObjectIdExpression } from './mongoose-patterns.js';
-import type { CallExpression, Expression, Identifier, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
+import { declaredTypeOf, packageOf, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
+import type {
+  ArrayLiteralExpression,
+  CallExpression,
+  Expression,
+  Identifier,
+  Node,
+  ObjectLiteralExpression,
+  SourceFile,
+  VariableDeclaration,
+} from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 const RULE = 'mongodb-uncast-id';
 const MONGODB_PACKAGES = ['mongodb'];
 const OBJECT_ID_PACKAGES = new Set(['mongodb', 'bson']);
 const LOGICAL_OPERATORS = ['$and', '$or', '$nor'];
-const MAX_COLLECTION_ALIAS_DEPTH = 8;
+const COMPARISON_OPERATORS = ['$eq', '$ne', '$in', '$nin'] as const;
+const collectionOrigins = new WeakMap<VariableDeclaration, CollectionOrigin>();
+const stableDatabaseBindings = new WeakMap<Node, boolean>();
 // Collection methods whose first argument is a filter.
 const FILTER_METHODS = new Set([
   'countDocuments',
@@ -87,16 +97,31 @@ function filterObject(
   return ts.isObjectLiteralExpression(value) ? value : undefined;
 }
 
+function* expandedElements(array: ArrayLiteralExpression, checker: CheckerAdapter): Iterable<Expression> {
+  const elements = [...array.elements].reverse();
+  for (let element = elements.pop(); element; element = elements.pop()) {
+    if (!ts.isSpreadElement(element)) {
+      yield element;
+      continue;
+    }
+    const source = filterLiteral(element.expression, checker);
+    if (!ts.isArrayLiteralExpression(source)) continue;
+    for (let index = source.elements.length - 1; index >= 0; index--) elements.push(source.elements[index]);
+  }
+}
+
 // The objects an `_id` can sit in: the filter argument, or each `$match` of an aggregate pipeline.
 function filtersOf(call: CallExpression, method: string, checker: CheckerAdapter): ObjectLiteralExpression[] {
-  if (method !== 'aggregate' && method !== 'insertOne' && !FILTER_METHODS.has(method)) return [];
-  const first = call.arguments[0] && filterLiteral(call.arguments[0], checker);
+  if (method !== 'aggregate' && method !== 'insertOne' && method !== 'distinct' && !FILTER_METHODS.has(method))
+    return [];
+  const filter = call.arguments[method === 'distinct' ? 1 : 0];
+  const first = filter && filterLiteral(filter, checker);
   if (!first) return [];
   if (method !== 'aggregate') return ts.isObjectLiteralExpression(first) ? [first] : [];
   if (!ts.isArrayLiteralExpression(first)) return [];
 
   const filters: ObjectLiteralExpression[] = [];
-  for (const element of first.elements) {
+  for (const element of expandedElements(first, checker)) {
     const stage = filterObject(element, checker);
     const match = stage && filterObject(effectiveFilterValue(stage, '$match'), checker);
     if (match) filters.push(match);
@@ -108,7 +133,12 @@ function logicalFilters(expression: Expression | undefined, checker: CheckerAdap
   if (!expression) return [];
   const branches = filterLiteral(expression, checker);
   if (!ts.isArrayLiteralExpression(branches)) return [];
-  return branches.elements.map((branch) => filterObject(branch, checker)).filter((branch) => branch !== undefined);
+  const filters: ObjectLiteralExpression[] = [];
+  for (const branch of expandedElements(branches, checker)) {
+    const filter = filterObject(branch, checker);
+    if (filter) filters.push(filter);
+  }
+  return filters;
 }
 
 function idValues(call: CallExpression, method: string, checker: CheckerAdapter): Expression[] {
@@ -127,46 +157,105 @@ function idValues(call: CallExpression, method: string, checker: CheckerAdapter)
   return values;
 }
 
-// A name stands for its declaration, so same-named bindings in other scopes stay apart; any other
-// expression is keyed by its text.
-function bindingKey(expression: Expression, checker: CheckerAdapter): string {
+function bindingDeclaration(expression: Expression, checker: CheckerAdapter): Node | undefined {
   const symbol = ts.isIdentifier(expression) ? resolvedSymbol(expression, checker) : undefined;
-  const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+  return symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+}
+
+// A name stands for its declaration, so same-named bindings in other scopes stay apart.
+function bindingKey(expression: Expression, checker: CheckerAdapter): string {
+  const declaration = bindingDeclaration(expression, checker);
   if (declaration) return `binding:${declaration.getSourceFile().fileName}:${declaration.pos}`;
   return 'text:' + expression.getText();
 }
 
-function constOrigin(expression: Expression, checker: CheckerAdapter) {
-  let value = ts.skipOuterExpressions(expression);
-  let binding = value;
-  for (let depth = 0; depth < MAX_COLLECTION_ALIAS_DEPTH && ts.isIdentifier(value); depth++) {
-    const declaration = localConstDeclaration(value, checker);
-    if (!declaration) break;
-    binding = value;
-    if (!declaration.initializer) break;
-    value = ts.skipOuterExpressions(declaration.initializer);
-  }
-  return { binding, value };
+interface CollectionOrigin {
+  binding: Expression;
+  value: Expression;
 }
 
-// A direct collection factory is identified by its database binding and collection name.
-// For other factories, use the original const binding so two independent calls stay distinct.
+// Follow immutable aliases once per declaration. A cycle provides no source identity.
+function constOrigin(expression: Expression, checker: CheckerAdapter): CollectionOrigin {
+  let value = ts.skipOuterExpressions(expression);
+  let binding = value;
+  const seen = new Set<VariableDeclaration>();
+  while (ts.isIdentifier(value)) {
+    const declaration = localConstDeclaration(value, checker);
+    if (!declaration?.initializer || !ts.isIdentifier(declaration.name)) break;
+    if (seen.has(declaration)) return { binding: expression, value: expression };
+    const known = collectionOrigins.get(declaration);
+    if (known) {
+      for (const alias of seen) collectionOrigins.set(alias, known);
+      return known;
+    }
+    seen.add(declaration);
+    binding = declaration.name;
+    value = ts.skipOuterExpressions(declaration.initializer);
+  }
+  const origin = { binding, value };
+  for (const alias of seen) collectionOrigins.set(alias, origin);
+  return origin;
+}
+
+function stableDatabaseBinding(database: Expression, checker: CheckerAdapter): boolean {
+  if (!ts.isIdentifier(database)) return false;
+  const declaration = bindingDeclaration(database, checker);
+  if (!declaration) return false;
+  if (ts.isVariableDeclaration(declaration) && isConstDeclaration(declaration)) return true;
+  if (!ts.isVariableDeclaration(declaration) && !ts.isParameter(declaration)) return false;
+  const file = database.getSourceFile();
+  if (declaration.getSourceFile() !== file) return false;
+  const known = stableDatabaseBindings.get(declaration);
+  if (known !== undefined) return known;
+  const stable = !(identifiersByName(file).get(database.text) ?? []).some(
+    (reference) => ts.isAssignmentTarget(reference) && bindingDeclaration(reference, checker) === declaration,
+  );
+  stableDatabaseBindings.set(declaration, stable);
+  return stable;
+}
+
+// Share evidence across collection calls only when their database handle is stable. A const
+// collection that captured a mutable database still has an identity of its own.
 function collectionKey(receiver: Expression, checker: CheckerAdapter): string {
   const { binding, value } = constOrigin(receiver, checker);
   if (ts.isCallExpression(value) && ts.isPropertyAccessExpression(value.expression)) {
     const name = value.expression.name.text === 'collection' ? stringValue(value.arguments[0]) : undefined;
     if (name !== undefined) {
-      const database = constOrigin(value.expression.expression, checker).binding;
-      return `collection:${bindingKey(database, checker)}:${name}`;
+      const database = constOrigin(value.expression.expression, checker);
+      const stable = stableDatabaseBinding(database.value, checker)
+        ? database.value
+        : stableDatabaseBinding(database.binding, checker)
+          ? database.binding
+          : undefined;
+      if (stable) return `collection:${bindingKey(stable, checker)}:${name}`;
+      if (!ts.isIdentifier(binding)) return `collection-call:${value.getStart()}`;
     }
   }
   return bindingKey(binding, checker);
 }
 
-function containsObjectId(node: Node): boolean {
+function isObjectIdType(node: Node, checker: CheckerAdapter): boolean {
+  const symbol = checker.getTypeAtLocation(node).getSymbol();
   return (
-    isObjectIdExpression(node) || (ts.forEachChild(node, (child) => containsObjectId(child) || undefined) ?? false)
+    symbol?.name === 'ObjectId' &&
+    (symbol.declarations?.some((declaration) => OBJECT_ID_PACKAGES.has(packageOf(declaration) ?? '')) ?? false)
   );
+}
+
+function containsObjectId(node: Node, checker: CheckerAdapter): boolean {
+  return (
+    ((ts.isCallExpression(node) || ts.isNewExpression(node)) && isObjectIdType(node, checker)) ||
+    (ts.forEachChild(node, (child) => containsObjectId(child, checker) || undefined) ?? false)
+  );
+}
+
+function idHasObjectIdEvidence(expression: Expression, checker: CheckerAdapter): boolean {
+  const value = ts.skipOuterExpressions(expression);
+  if (!ts.isObjectLiteralExpression(value)) return containsObjectId(value, checker);
+  return COMPARISON_OPERATORS.some((operator) => {
+    const operand = effectiveFilterValue(value, operator);
+    return !!operand && containsObjectId(operand, checker);
+  });
 }
 
 // The collections that some `_id` filter or inserted document in the file builds with ObjectId.
@@ -177,7 +266,8 @@ function collectionsWithObjectIds(sourceFile: SourceFile, checker: CheckerAdapte
   (function visit(node: Node): void {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
       const ids = idValues(node, node.expression.name.text, checker);
-      if (ids.some(containsObjectId)) keys.add(collectionKey(node.expression.expression, checker));
+      if (ids.some((value) => idHasObjectIdEvidence(value, checker)))
+        keys.add(collectionKey(node.expression.expression, checker));
     }
     ts.forEachChild(node, visit);
   })(sourceFile);
@@ -190,19 +280,14 @@ function schemaDeclaresObjectId(receiver: Expression, checker: CheckerAdapter): 
   const [schema] = checker.getTypeArguments(checker.getTypeAtLocation(receiver));
   const declaration = schema && checker.getPropertyOfType(schema, '_id')?.valueDeclaration;
   const typeNode = declaration && declaredTypeOf(declaration);
-  if (!typeNode) return false;
-  const symbol = checker.getTypeAtLocation(typeNode).getSymbol();
-  return (
-    symbol?.name === 'ObjectId' &&
-    (symbol.declarations?.some((declaration) => OBJECT_ID_PACKAGES.has(packageOf(declaration) ?? '')) ?? false)
-  );
+  return !!typeNode && isObjectIdType(typeNode, checker);
 }
 
 // A string-typed variable or expression; literals are left alone since a collection can hold a few
 // documents with fixed string ids.
 function isStringVariable(value: Expression, checker: CheckerAdapter): boolean {
   const inner = ts.skipOuterExpressions(value);
-  if (ts.isStringLiteralLike(inner) || ts.isTemplateExpression(inner) || isObjectIdExpression(inner)) return false;
+  if (ts.isStringLiteralLike(inner) || ts.isTemplateExpression(inner)) return false;
   return Boolean(checker.getTypeAtLocation(inner).flags & ts.TypeFlags.String);
 }
 
@@ -219,6 +304,7 @@ function isStringArrayVariable(value: Expression, checker: CheckerAdapter): bool
 interface UncastOperand {
   value: Expression;
   exclusion?: '$ne' | '$nin';
+  array?: boolean;
 }
 
 // The string operands an `_id` value compares against: the value itself, `$eq`/`$ne` operands, and
@@ -226,30 +312,30 @@ interface UncastOperand {
 function uncastOperands(value: Expression, checker: CheckerAdapter): UncastOperand[] {
   const inner = ts.skipOuterExpressions(value);
   if (!ts.isObjectLiteralExpression(inner)) return isStringVariable(value, checker) ? [{ value }] : [];
-  return inner.properties.flatMap((property): UncastOperand[] => {
-    const operator = propertyName(property);
-    if (!ts.isPropertyAssignment(property)) return [];
-    const operand = property.initializer;
+  return COMPARISON_OPERATORS.flatMap((operator): UncastOperand[] => {
+    const operand = effectiveFilterValue(inner, operator);
+    if (!operand) return [];
     if (operator === '$eq' || operator === '$ne')
       return isStringVariable(operand, checker)
         ? [{ value: operand, exclusion: operator === '$ne' ? operator : undefined }]
         : [];
-    if (operator !== '$in' && operator !== '$nin') return [];
+    const exclusion = operator === '$nin' ? operator : undefined;
     const list = ts.skipOuterExpressions(operand);
-    const values = ts.isArrayLiteralExpression(list)
-      ? list.elements.filter((element) => isStringVariable(element, checker))
-      : isStringArrayVariable(operand, checker)
-        ? [operand]
-        : [];
-    return values.map((value) => ({ value, exclusion: operator === '$nin' ? operator : undefined }));
+    if (ts.isArrayLiteralExpression(list))
+      return [...expandedElements(list, checker)]
+        .filter((element) => isStringVariable(element, checker))
+        .map((value) => ({ value, exclusion }));
+    return isStringArrayVariable(operand, checker) ? [{ value: operand, exclusion, array: true }] : [];
   });
 }
 
-function comparisonMessage(exclusion: UncastOperand['exclusion']): string {
+function comparisonMessage({ exclusion, array }: UncastOperand): string {
   if (exclusion === '$ne')
     return 'The MongoDB driver does not cast strings to ObjectId. The string operand of `$ne` does not exclude the corresponding ObjectId `_id`. Convert it with `new ObjectId(id)`.';
   if (exclusion === '$nin')
-    return 'The MongoDB driver does not cast strings to ObjectId. String operands of `$nin` do not exclude the corresponding ObjectId `_id` values. Convert each string with `new ObjectId(id)`.';
+    return 'The MongoDB driver does not cast strings to ObjectId. String operands of `$nin` do not exclude the corresponding ObjectId `_id` values. Convert each string element with `new ObjectId(id)`.';
+  if (array)
+    return 'The MongoDB driver does not cast strings to ObjectId. String elements of this array cannot match ObjectId `_id` values. Convert each string element with `new ObjectId(id)`.';
   return 'The MongoDB driver does not cast strings to ObjectId. This string operand cannot match an ObjectId `_id` in the comparison. Convert the string with `new ObjectId(id)`.';
 }
 
@@ -257,7 +343,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const callee = call.expression;
   if (!ts.isPropertyAccessExpression(callee)) return;
   const method = callee.name.text;
-  if (method !== 'aggregate' && !FILTER_METHODS.has(method)) return;
+  if (method !== 'aggregate' && method !== 'distinct' && !FILTER_METHODS.has(method)) return;
   const { checker } = context;
   const values = idValues(call, method, checker).flatMap((value) => uncastOperands(value, checker));
   if (!values.length) return;
@@ -267,7 +353,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
     schemaDeclaresObjectId(receiver, checker) ||
     collectionsWithObjectIds(call.getSourceFile(), checker).has(collectionKey(receiver, checker));
   if (!objectIds) return;
-  for (const { value, exclusion } of values) context.report(value, RULE, comparisonMessage(exclusion));
+  for (const operand of values) context.report(operand.value, RULE, comparisonMessage(operand));
 }
 
 export { check };

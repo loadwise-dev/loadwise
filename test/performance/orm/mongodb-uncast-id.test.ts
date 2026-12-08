@@ -9,6 +9,7 @@ const mongodbTypes = `
   export declare class Collection<TSchema extends Document = Document> {
     find(filter?: object): { toArray(): Promise<TSchema[]> };
     findOne(filter?: object): Promise<TSchema | null>;
+    distinct(field: string, filter?: object): Promise<unknown[]>;
     updateOne(filter: object, update: object): Promise<object>;
     deleteOne(filter?: object): Promise<object>;
     insertOne(doc: object): Promise<object>;
@@ -269,4 +270,95 @@ test('resolves single-use const stages, match values and logical branch objects'
     found.map((finding) => finding.line),
     [6, 8, 10],
   );
+});
+
+test('keeps evidence from a captured collection off a subsequent mutable database handle', () => {
+  const found = reported(`declare const archive: Db;
+export async function scan(id: string) {
+  let active = db;
+  const accounts = active.collection('accounts');
+  const alias = accounts;
+  const captured = alias;
+  const proof = { _id: new ObjectId(id) };
+  await captured.findOne(proof);
+  active = archive;
+  await active.collection('accounts').findOne({ _id: id });
+}`);
+  assert.deepEqual(found, []);
+});
+
+test('unrelated constructors named ObjectId do not change MongoDB collection evidence', () => {
+  const found = reported(`export async function load(id: string) {
+  class ObjectId { constructor(readonly value: string) {} }
+  await users.findOne({ _id: new ObjectId(id) });
+  return users.findOne({ _id: id });
+}`);
+  assert.deepEqual(found, []);
+});
+
+test('uses final operator operands when a literal spread replaces earlier values', () => {
+  const found = reported(`export async function load(id: string) {
+  await users.findOne({ _id: new ObjectId(id) });
+  await users.findOne({ _id: { $eq: id, ...{ $eq: new ObjectId(id) } } });
+  await users.findOne({ _id: { $in: [id], ...{ $in: [new ObjectId(id)] } } });
+  await users.findOne({ _id: { $eq: new ObjectId(id), ...{ $eq: id } } });
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [8],
+  );
+});
+
+test('shares evidence between database aliases and follows longer immutable collection alias chains', () => {
+  const aliases = Array.from(
+    { length: 12 },
+    (_, index) => `const alias${index} = ${index ? 'alias' + (index - 1) : 'users'};`,
+  );
+  const found = reported(`export async function load(id: string) {
+  const aliasDb = db;
+  await aliasDb.collection('users').findOne({ _id: new ObjectId(id) });
+  ${aliases.join('\n  ')}
+  return alias11.findOne({ _id: id });
+}`);
+  assert.equal(found.length, 1);
+});
+
+test('finds MongoDB comparisons in literal pipeline and logical-filter spreads', () => {
+  const found = reported(`export async function load(id: string) {
+  await users.findOne({ _id: new ObjectId(id) });
+  const nextFilters = [{ _id: id }];
+  await users.findOne({ $or: [...nextFilters] });
+  await users.aggregate([...([{ $match: { _id: id } }])]).toArray();
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [6, 8],
+  );
+});
+
+test('uses the optional filter argument of distinct and describes array conversions', () => {
+  const found = reported(`export async function load(id: string, ids: readonly string[]) {
+  await users.findOne({ _id: new ObjectId(id) });
+  await users.distinct('name', { _id: id });
+  await users.distinct('name');
+  await users.findOne({ _id: { $in: ids } });
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [6, 8],
+  );
+  assert.match(found[1].message, /each string element/);
+});
+
+test('retains ObjectId evidence on the captured collection after database reassignment', () => {
+  const found = reported(`declare const archive: Db;
+export async function scan(id: string) {
+  let active = db;
+  const captured = active.collection('accounts');
+  await captured.findOne({ _id: new ObjectId(id) });
+  active = archive;
+  await captured.findOne({ _id: id });
+}`);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].line, 10);
 });

@@ -10,14 +10,14 @@ fixable: manual
 
 ## What it flags
 
-A filter passed to a MongoDB driver (`mongodb`) collection method (`find`, `findOne`, `updateOne`, `updateMany`, `deleteOne`, `deleteMany`, `replaceOne`, `countDocuments`, the `findOneAnd*` methods, or an `aggregate()` `$match` stage) compares `_id` to a string variable, directly or through `$eq`, `$ne`, `$in` or `$nin`. The rule checks mutable and readonly string arrays, nested `$and`, `$or` and `$nor` clauses, and single-use `const` filter, pipeline or logical-branch literals declared inside a function or kept private to the current module.
+A filter passed to a MongoDB driver (`mongodb`) collection method (`find`, `findOne`, `updateOne`, `updateMany`, `deleteOne`, `deleteMany`, `replaceOne`, `countDocuments`, `distinct`, the `findOneAnd*` methods, or an `aggregate()` `$match` stage) compares `_id` to a string variable, directly or through `$eq`, `$ne`, `$in` or `$nin`. The rule checks mutable and readonly string arrays, nested `$and`, `$or` and `$nor` clauses, and single-use `const` filter, pipeline or logical-branch literals declared inside a function or kept private to the current module.
 
-The rule follows proven single-use stage and match objects and checks the effective filter properties after spreads. The driver does not cast strings to ObjectId. String operands of equality and inclusion comparisons cannot match ObjectId IDs. String operands of `$ne` or `$nin` fail to exclude the corresponding ObjectId IDs. Other operands and predicates can still constrain the query.
+The rule follows proven single-use stage and match objects, expands known pipeline and logical-filter array spreads, and checks the effective filter and comparison properties after object spreads. The driver does not cast strings to ObjectId. String operands of equality and inclusion comparisons cannot match ObjectId IDs. String operands of `$ne` or `$nin` fail to exclude the corresponding ObjectId IDs. Other operands and predicates can still constrain the query.
 
 The driver has no schema, so the rule reports only when the collection is known to store ObjectIds:
 
 - the collection is typed `Collection<{ _id: ObjectId }>` or uses an alias for that ObjectId type, or
-- another `_id` filter or `insertOne` document on the same collection in the same file builds an ObjectId (`new ObjectId(id)`, `ObjectId.createFromHexString(id)`). The same collection means the same name on the same database handle (`db.collection('name')`) or the same variable binding. Local `const` aliases of both handles and collections share that identity.
+- another `_id` filter or `insertOne` document on the same collection in the same file builds a MongoDB or BSON ObjectId (`new ObjectId(id)`, `ObjectId.createFromHexString(id)`). The same collection means the same name on the same database handle (`db.collection('name')`) or the same variable binding. Local `const` aliases share that identity when they preserve a stable handle. Reassigning a database variable cannot move evidence from a previously captured collection to the replacement handle.
 
 String literals are left alone, since a collection can hold a few documents with fixed string ids.
 
