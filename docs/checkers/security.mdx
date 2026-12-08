@@ -120,13 +120,14 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`secret-in-url-query`](/rules/security/secret-in-url-query) (medium): A password, token or API key is passed in a URL query string.
 - [`sequelize-dynamic-query-text`](/rules/security/sequelize-dynamic-query-text) (critical): Dynamic SQL text reaches Sequelize without parameter binding.
 - [`sequelize-scope-unverified`](/rules/security/sequelize-scope-unverified) (high): A Sequelize model call lacks the row scope required by the declared policy.
-- [`server-action-missing-auth`](/rules/security/server-action-missing-auth) (high): An exported Next.js Server Action performs work without verifying authentication or session state.
+- [`server-action-missing-auth`](/rules/security/server-action-missing-auth) (high): A Next.js Server Action or a Remix or SvelteKit form action changes data without verifying authentication.
 - [`sqlite-dynamic-query-text`](/rules/security/sqlite-dynamic-query-text) (critical): Dynamic SQL text reaches a SQLite client without parameter binding.
 - [`ssrf-redirect-bypass`](/rules/security/ssrf-redirect-bypass) (high): An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.
 - [`ssrf-request-url`](/rules/security/ssrf-request-url) (high): Request data controls the destination of a server-side network request.
 - [`storage-object-public-acl`](/rules/security/storage-object-public-acl) (high): A storage call makes a bucket or its objects publicly readable, or turns off a public-access guardrail.
 - [`template-autoescape-disabled`](/rules/security/template-autoescape-disabled) (medium): A template engine is configured to render values without HTML escaping.
 - [`template-injection`](/rules/security/template-injection) (critical): Request data is interpreted as template source rather than a template value.
+- [`template-javascript-url`](/rules/security/template-javascript-url) (high): A Vue or Svelte template binds a value at the start of a link, form action or iframe src (javascript: XSS).
 - [`template-raw-html-binding`](/rules/security/template-raw-html-binding) (medium): A Vue, Svelte or server-side template inserts a dynamic value as raw HTML.
 - [`terraform-admin-port-open-to-world`](/rules/security/terraform-admin-port-open-to-world) (high): A Terraform firewall rule opens an SSH, RDP or database port to every internet address.
 - [`terraform-database-publicly-accessible`](/rules/security/terraform-database-publicly-accessible) (high): A Terraform database is reachable from the public internet.
@@ -138,7 +139,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`typeorm-dynamic-query-text`](/rules/security/typeorm-dynamic-query-text) (critical): A dynamic SQL fragment reaches TypeORM without parameter binding.
 - [`typeorm-scope-unverified`](/rules/security/typeorm-scope-unverified) (high): A TypeORM operation lacks the row scope required by the declared policy.
 - [`upload-client-filename`](/rules/security/upload-client-filename) (medium): A file upload is stored under the original name supplied by the client.
-- [`vm-sandbox-escape`](/rules/security/vm-sandbox-escape) (critical): Node `vm` or `vm2` executes dynamic code or an untrusted context, risking sandbox escape and host RCE.
+- [`vm-sandbox-escape`](/rules/security/vm-sandbox-escape) (critical): Node `vm`, `vm2` or a safe-eval-style package runs dynamic code or an untrusted context, risking host RCE.
 - [`vue-v-html-unsanitized`](/rules/security/vue-v-html-unsanitized) (high): A Vue render function binds unsanitized dynamic HTML to innerHTML.
 - [`weak-hash`](/rules/security/weak-hash) (medium): A request credential is hashed with MD5 or SHA-1.
 - [`weak-password-hash`](/rules/security/weak-password-hash) (high): A password is hashed with an algorithm unsuitable for password storage.

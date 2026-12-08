@@ -11,6 +11,8 @@ Some rules moved here from the performance and maintainability checkers and kept
 
 {/* loadwise:rules:start checker=reliability group=source-rules */}
 
+- [`angular-async-effect-callback`](/rules/reliability/angular-async-effect-callback) (medium): An async Angular effect() reads a signal after its first await, so the effect never re-runs when it changes.
+- [`angular-signal-mutated-in-place`](/rules/reliability/angular-signal-mutated-in-place) (high): The value of an Angular signal is mutated in place, so the signal sees the same reference and notifies no reader.
 - [`assignment-in-condition`](/rules/reliability/assignment-in-condition) (high): A condition assigns with = where a comparison was probably meant.
 - [`async-array-predicate`](/rules/reliability/async-array-predicate) (high): A native synchronous array predicate definitely returns a promise.
 - [`async-callback-unhandled-rejection`](/rules/reliability/async-callback-unhandled-rejection) (high): An async callback given to an event emitter, timer or scheduler has no error handling, so a rejection is unhandled.
@@ -47,12 +49,16 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`java-shared-date-format`](/rules/reliability/java-shared-date-format) (medium): A shared Java SimpleDateFormat is used without visible synchronization.
 - [`json-parse-unguarded`](/rules/reliability/json-parse-unguarded) (medium): JSON.parse reads outside input without a local catch. Malformed input throws unless a caller handles the error.
 - [`kotlin-run-blocking-in-suspend`](/rules/reliability/kotlin-run-blocking-in-suspend) (low): A direct coroutine runBlocking call blocks the thread of a suspend function.
+- [`lit-state-mutated-in-place`](/rules/reliability/lit-state-mutated-in-place) (high): A Lit reactive property is mutated in place with no reassignment or requestUpdate(), so the element does not re-render.
 - [`loop-index-past-length`](/rules/reliability/loop-index-past-length) (high): A loop runs its index up to and including length, so the last pass reads past the end.
 - [`lossy-same-file-text-rewrite`](/rules/reliability/lossy-same-file-text-rewrite) (high): A caller-selected file is decoded permissively as UTF-8 and overwritten after a text edit.
+- [`mongodb-uncast-id`](/rules/reliability/mongodb-uncast-id) (high): A MongoDB driver filter compares an ObjectId \_id to an uncast string.
 - [`mongoose-aggregate-uncast-id`](/rules/reliability/mongoose-aggregate-uncast-id) (high): A Mongoose aggregate $match compares \_id to an uncast string instead of an ObjectId.
+- [`mysql-last-insert-id-on-pool`](/rules/reliability/mysql-last-insert-id-on-pool) (high): SELECT LAST_INSERT_ID() runs on a pool, so it can read the ID from another connection than the INSERT.
 - [`nan-comparison`](/rules/reliability/nan-comparison) (high): A value is compared to NaN with an equality operator, which is never true.
 - [`next-server-env-in-client`](/rules/reliability/next-server-env-in-client) (high): A 'use client' file reads a process.env variable without the NEXT_PUBLIC\_ prefix, so it is unavailable in the browser by default.
 - [`numeric-array-default-sort`](/rules/reliability/numeric-array-default-sort) (medium): An array of numbers is sorted without a comparator.
+- [`orm-transaction-client-escape`](/rules/reliability/orm-transaction-client-escape) (critical): A write inside a database transaction runs on the outer handle instead of the transaction.
 - [`orm-unfiltered-write`](/rules/reliability/orm-unfiltered-write) (critical): An ORM, query builder or SQL driver update or delete runs without any filter, so it changes every row.
 - [`parse-failure-resets-file`](/rules/reliability/parse-failure-resets-file) (high): A write after a read or parse failure can replace unreadable contents at the same path.
 - [`payment-missing-idempotency-key`](/rules/reliability/payment-missing-idempotency-key) (high): A Stripe, Adyen or PayPal call that moves money has no idempotency key, so a retry can charge, refund or pay out twice.
@@ -83,8 +89,12 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`rust-mutex-guard-across-await`](/rules/reliability/rust-mutex-guard-across-await) (medium): A standard Rust MutexGuard remains live across an await.
 - [`rust-unwrap-in-production`](/rules/reliability/rust-unwrap-in-production) (medium): Rust code outside tests calls unwrap(), turning an Err or None into a panic.
 - [`same-file-stream-truncation`](/rules/reliability/same-file-stream-truncation) (high): Connected Node read and write streams use the same file with truncating flags.
+- [`solid-async-effect-callback`](/rules/reliability/solid-async-effect-callback) (medium): An async Solid createEffect reads a signal after its first await, so the effect never re-runs when it changes.
+- [`solid-effect-writes-read-signal`](/rules/reliability/solid-effect-writes-read-signal) (high): A Solid effect sets a signal it also reads to a new value on every run, so it schedules itself forever.
+- [`solid-signal-mutated-in-place`](/rules/reliability/solid-signal-mutated-in-place) (high): The value of a Solid signal is mutated in place, so the signal sees the same reference and nothing updates.
 - [`sql-insert-truncated-at-semicolon`](/rules/reliability/sql-insert-truncated-at-semicolon) (high): A SQL dump parser ends INSERT values at a semicolon inside quoted text.
 - [`stream-pipe-unhandled-error`](/rules/reliability/stream-pipe-unhandled-error) (high): A stream is piped with .pipe() and no error handling, so a stream error can crash the process or leak the file.
+- [`svelte-async-effect-callback`](/rules/reliability/svelte-async-effect-callback) (medium): An async Svelte $effect reads state after its first await, so the effect never re-runs when that state changes.
 - [`swallowed-error`](/rules/reliability/swallowed-error) (medium): A catch block drops the error and the code after the try carries on as if it succeeded.
 - [`switch-not-exhaustive`](/rules/reliability/switch-not-exhaustive) (medium): A switch over a union or enum has no default and misses members, so the missing value leaves the result undefined.
 - [`test-cleanup-after-await`](/rules/reliability/test-cleanup-after-await) (medium): A test waits before cleaning up a local resource, so a rejection can leave it running.
@@ -95,8 +105,9 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`unchecked-json-cast`](/rules/reliability/unchecked-json-cast) (medium): Parsed JSON, a response body or a request body is cast to a type without a schema check or type guard.
 - [`unguarded-boundary-access`](/rules/reliability/unguarded-boundary-access) (medium): A nested property is read from outside input or a lookup that can be missing, so absent data throws a TypeError.
 - [`unreachable-code`](/rules/reliability/unreachable-code) (medium): Statements follow a return, throw, break or continue in the same block and never run.
-- [`upload-without-size-limit`](/rules/reliability/upload-without-size-limit) (high): A multer or Nest upload interceptor has no file size limit.
+- [`upload-without-size-limit`](/rules/reliability/upload-without-size-limit) (high): A multer, Nest, busboy or h3 upload parser has no file size limit.
 - [`vite-env-missing-prefix`](/rules/reliability/vite-env-missing-prefix) (high): Code reads an import.meta.env variable without the VITE\_ prefix, so Vite leaves it undefined.
+- [`vue-async-effect-callback`](/rules/reliability/vue-async-effect-callback) (medium): An async Vue watchEffect reads a ref after its first await, so the watcher never re-runs when it changes.
 - [`webhook-missing-idempotency-check`](/rules/reliability/webhook-missing-idempotency-check) (medium): A webhook route inserts rows without visible atomic deduplication by event ID.
 
 {/* loadwise:rules:end */}

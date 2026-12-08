@@ -1,0 +1,37 @@
+{
+  "failures": [],
+  "inventory": {
+    "angular-async-effect-callback": {
+      "expect": ["detection-rel-signals/cart.component.ts:12"],
+      "clean": ["detection-rel-signals/cart.component.ts:17"]
+    },
+    "angular-signal-mutated-in-place": {
+      "expect": ["detection-rel-signals/cart.component.ts:22"],
+      "clean": ["detection-rel-signals/cart.component.ts:27"]
+    },
+    "lit-state-mutated-in-place": {
+      "expect": ["detection-rel-signals/todo-list.ts:10"],
+      "clean": ["detection-rel-signals/todo-list.ts:14"]
+    },
+    "solid-async-effect-callback": {
+      "expect": ["detection-rel-signals/todo-store.ts:25"],
+      "clean": ["detection-rel-signals/todo-store.ts:31"]
+    },
+    "solid-effect-writes-read-signal": {
+      "expect": ["detection-rel-signals/todo-store.ts:36"],
+      "clean": ["detection-rel-signals/todo-store.ts:40"]
+    },
+    "solid-signal-mutated-in-place": {
+      "expect": ["detection-rel-signals/todo-store.ts:13"],
+      "clean": ["detection-rel-signals/todo-store.ts:18"]
+    },
+    "svelte-async-effect-callback": {
+      "expect": ["detection-rel-signals/SearchBox.svelte:11"],
+      "clean": ["detection-rel-signals/SearchBox.svelte:18"]
+    },
+    "vue-async-effect-callback": {
+      "expect": ["detection-rel-signals/use-search.ts:11"],
+      "clean": ["detection-rel-signals/use-search.ts:18"]
+    }
+  }
+}

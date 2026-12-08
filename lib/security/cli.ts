@@ -41,6 +41,7 @@ import { scanDependencies, incompleteDependencyCoverage } from './deps/scan.js';
 import { analyzeFile as analyzeSecurityFile } from './analyze.js';
 import { kubernetesScanFilter, scanDockerfiles, scanProjectFiles } from './files/index.js';
 import { templateRawHtmlRule } from './files/component-markup.js';
+import { templateJavaScriptUrlRule } from './files/template-url-bindings.js';
 import { analyzeSources, preReadSources } from '../performance/projects.js';
 import * as report from '../shared/reporting/source-report.js';
 import { sourceHistoryProject } from '../shared/fix/fix-history.js';
@@ -232,6 +233,9 @@ function scanFiles(
     includeUntracked: values['changed-since'] !== undefined,
     shouldCheckMarkup: (file) =>
       !templateIgnored && values.settings?.isRuleEnabled(templateRawHtmlRule, base, file) !== false,
+    shouldCheckUrlBindings: (file) =>
+      !values.ignore.includes(templateJavaScriptUrlRule) &&
+      values.settings?.isRuleEnabled(templateJavaScriptUrlRule, base, file) !== false,
     shouldCheckKubernetes: kubernetesScanFilter(values.settings, values.ignore),
   });
 }

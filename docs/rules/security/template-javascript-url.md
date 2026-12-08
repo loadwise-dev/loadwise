@@ -1,0 +1,39 @@
+---
+id: template-javascript-url
+title: template-javascript-url
+description: "A Vue or Svelte template binds a value at the start of a link, form action or iframe src (javascript: XSS)."
+checker: security
+group: "Rules"
+impact: high
+fixable: manual
+---
+
+## What it flags
+
+A bound value starts the URL of a link, form action or frame in a Vue or Svelte component, so a `javascript:` URL runs script when the link or form is used. Neither framework rewrites these URLs.
+
+- Vue: `:href` / `v-bind:href` on `a` and `area`, `:xlink:href` on SVG `a`, `:action` on `form`, `:formaction` on `button` and `input`, and `:src` on `iframe`, `frame` and `embed`.
+- Svelte: the same attributes written as `href={url}`, `href="{url}/path"` or the `{href}` shorthand.
+
+A value read from the route query (`$route.query.next`, `route.query.next` after `const route = useRoute()`, SvelteKit `page.url.searchParams.get('next')` from `$app/state` or `$app/stores`) is reported. Any other value is reported as contextual, because a template does not show where it comes from: review it, or mark it reviewed. A constant `javascript:` start followed by a bound value (`'javascript:open(' + id + ')'`) is reported the same way, as is a constant `vbscript:` or `data:text/html` start; other data URLs such as `data:text/csv,` downloads are not.
+
+Not reported: literals; a constant start that settles the scheme (`/`, `#`, `?`, `./`, `https://`, `mailto:`) in a template string, a `+` concatenation or Svelte attribute text; values from SvelteKit `$app/paths` (`base`, `resolve()`); calls whose name starts with `sanitize` (`sanitizeUrl(link)`), nuxt-i18n `localePath()` and translation lookups with a literal key (`$t('links.docs')`); constant names such as `DOCS_URL`; `router.resolve(to).href`; static attributes; elements under `v-pre`.
+
+Left out:
+
+- Components such as `<RouterLink :to>` and `<NuxtLink :to>`: Vue Router resolves `to` as an in-app route, and whether a component forwards a URL to an anchor cannot be seen from the template.
+- Angular templates: Angular sanitizes bound URLs and replaces a `javascript:` URL with `unsafe:`.
+- JSX in `.tsx`/`.jsx` files is covered by [`jsx-javascript-url`](/rules/security/jsx-javascript-url).
+- Component `<script>` code that assigns `location.href` or calls `window.open`.
+
+[Vue security guide: URL injection](https://vuejs.org/guide/best-practices/security#potential-dangers)
+
+## Configuration
+
+Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
+
+```json
+{
+  "rules": { "template-javascript-url": "off" }
+}
+```
