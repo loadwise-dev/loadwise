@@ -21,7 +21,7 @@ type ActionFunction = FunctionDeclaration | FunctionExpression | ArrowFunction |
 
 const RULE_ID = 'server-action-missing-auth';
 const REMIX_MODULE = /^(?:@remix-run\/.+|react-router|@react-router\/.+)$/;
-const REMIX_ROUTE_PATH = /[/\\]app[/\\]routes[/\\]/;
+const REMIX_ROUTE_PATH = /(?:^|[/\\])app[/\\]routes[/\\]/;
 const ROUTES_SEGMENT = '/routes/';
 const SVELTEKIT_PAGE_SERVER = /^\+page\.server\.[cm]?[jt]s$/;
 const SVELTEKIT_HOOKS = /^hooks\.server\.[cm]?[jt]s$/;
@@ -36,8 +36,6 @@ const PUBLIC_ROUTE_WORDS = new Set([
   'confirm',
   'callback',
   'login',
-  'logout',
-  'sign',
   'signin',
   'signup',
   'register',
@@ -47,6 +45,8 @@ const PUBLIC_ROUTE_WORDS = new Set([
   'oauth',
   'auth',
 ]);
+// `sign-in`, `sign_up` and the like; a bare `sign` segment (document signing) is not public.
+const SPLIT_SIGN_IN_UP = /sign[-_.](?:in|up)(?![a-z0-9])/i;
 // A call or receiver with one of these names is taken as an auth, session or signature check.
 const AUTH_NAME = /auth|session|user|login|permission|guard|protect|verify|signature|constructEvent|^require|^ensure/i;
 const LOCALS_AUTH_NAME = /user|session|auth/i;
@@ -164,20 +164,35 @@ function isAuthEvidence(node: Node): boolean {
   return Boolean((name && AUTH_NAME.test(name)) || (receiver && AUTH_NAME.test(receiver)));
 }
 
-// An action that updates or deletes data and shows no sign of an auth check anywhere in it.
-function hasUnguardedWrite(action: ActionFunction): boolean {
-  let writes = false;
-  let guarded = false;
+function containsAuthEvidence(root: Node): boolean {
+  let found = false;
   (function visit(node: Node): void {
-    if (guarded) return;
+    found ||= isAuthEvidence(node);
+    if (!found) ts.forEachChild(node, visit);
+  })(root);
+  return found;
+}
+
+// The first update or delete in source order runs with no auth check before it (or inside its own
+// arguments). Whether that check really controls the write is not proven: any earlier check counts.
+function hasUnguardedWrite(action: ActionFunction): boolean {
+  let authSeen = false;
+  let decided = false;
+  let unguarded = false;
+  (function visit(node: Node): void {
+    if (decided) return;
     if (isAuthEvidence(node)) {
-      guarded = true;
+      authSeen = true;
       return;
     }
-    writes ||= ts.isCallExpression(node) && isDataWrite(node);
+    if (ts.isCallExpression(node) && isDataWrite(node)) {
+      decided = true;
+      unguarded = !authSeen && !containsAuthEvidence(node);
+      return;
+    }
     ts.forEachChild(node, visit);
   })(action);
-  return writes && !guarded;
+  return unguarded;
 }
 
 function isFunctionValue(node: Node | undefined): node is FunctionExpression | ArrowFunction {
@@ -188,21 +203,45 @@ function isExported(declaration: FunctionDeclaration | VariableDeclaration): boo
   return (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) !== 0;
 }
 
-// Exported top-level bindings by name: `export function action`, `export const action = ...`.
-function exportedValues(sourceFile: SourceFile): Map<string, Node> {
-  const values = new Map<string, Node>();
+interface RouteValues {
+  // Top-level functions and initialized variables by name, exported or not.
+  locals: Map<string, Node>;
+  // Exported values by exported name, including `export { handler as action }`.
+  exports: Map<string, Node>;
+}
+
+function routeValues(sourceFile: SourceFile): RouteValues {
+  const locals = new Map<string, Node>();
+  const exports = new Map<string, Node>();
+  const add = (name: string, value: Node, exported: boolean) => {
+    locals.set(name, value);
+    if (exported) exports.set(name, value);
+  };
   for (const statement of sourceFile.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name && isExported(statement)) {
-      values.set(statement.name.text, statement);
-    }
+    if (ts.isFunctionDeclaration(statement) && statement.name)
+      add(statement.name.text, statement, isExported(statement));
     if (!ts.isVariableStatement(statement)) continue;
     for (const declaration of statement.declarationList.declarations) {
-      if (ts.isIdentifier(declaration.name) && declaration.initializer && isExported(declaration)) {
-        values.set(declaration.name.text, ts.skipOuterExpressions(declaration.initializer));
+      if (ts.isIdentifier(declaration.name) && declaration.initializer) {
+        add(declaration.name.text, ts.skipOuterExpressions(declaration.initializer), isExported(declaration));
       }
     }
   }
-  return values;
+  for (const statement of sourceFile.statements) {
+    if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier || statement.isTypeOnly) continue;
+    const clause = statement.exportClause;
+    if (!clause || !ts.isNamedExports(clause)) continue;
+    for (const element of clause.elements) {
+      const value = locals.get((element.propertyName ?? element.name).text);
+      if (value) exports.set(element.name.text, value);
+    }
+  }
+  return { locals, exports };
+}
+
+// A handler written inline, or a reference (`remove: removeNote`, `{ remove }`) to a top-level one.
+function resolveHandler(value: Node, locals: Map<string, Node>): Node {
+  return ts.isIdentifier(value) ? (locals.get(value.text) ?? value) : value;
 }
 
 function importsModule(sourceFile: SourceFile, pattern: RegExp): boolean {
@@ -219,14 +258,17 @@ function isPublicRoute(fileName: string): boolean {
   const normalized = fileName.replaceAll('\\', '/');
   const routesIndex = normalized.lastIndexOf(ROUTES_SEGMENT);
   const route = routesIndex >= 0 ? normalized.slice(routesIndex + ROUTES_SEGMENT.length) : path.basename(fileName);
-  return route.split(/[^a-z0-9]+/i).some((word) => PUBLIC_ROUTE_WORDS.has(word.toLowerCase()));
+  return (
+    SPLIT_SIGN_IN_UP.test(route) ||
+    route.split(/[^a-z0-9]+/i).some((word) => PUBLIC_ROUTE_WORDS.has(word.toLowerCase()))
+  );
 }
 
 function report(action: ActionFunction, context: SecurityRuleContext, reason?: string): void {
   if (hasUnguardedWrite(action)) context.report(action, RULE_ID, MESSAGE, reason);
 }
 
-function checkRemixAction(sourceFile: SourceFile, exports: Map<string, Node>, context: SecurityRuleContext): void {
+function checkRemixAction(sourceFile: SourceFile, { exports }: RouteValues, context: SecurityRuleContext): void {
   const action = exports.get('action');
   if (!action || !(ts.isFunctionDeclaration(action) || isFunctionValue(action))) return;
   if ([...ROUTE_MIDDLEWARE_EXPORTS].some((name) => exports.has(name))) return;
@@ -258,21 +300,28 @@ function actionsObject(exports: Map<string, Node>): ObjectLiteralExpression | un
   return value && ts.isObjectLiteralExpression(value) ? value : undefined;
 }
 
-function checkSvelteKitActions(sourceFile: SourceFile, exports: Map<string, Node>, context: SecurityRuleContext): void {
-  const actions = actionsObject(exports);
+function checkSvelteKitActions(sourceFile: SourceFile, values: RouteValues, context: SecurityRuleContext): void {
+  const actions = actionsObject(values.exports);
   if (!actions || !SVELTEKIT_PAGE_SERVER.test(path.basename(sourceFile.fileName))) return;
   const reason = hooksMayGateRoutes(context.program) ? HOOKS_REASON : undefined;
   for (const property of actions.properties) {
-    const action = ts.isPropertyAssignment(property) ? ts.skipOuterExpressions(property.initializer) : property;
-    if (ts.isMethodDeclaration(action) || isFunctionValue(action)) report(action, context, reason);
+    const written = ts.isPropertyAssignment(property)
+      ? ts.skipOuterExpressions(property.initializer)
+      : ts.isShorthandPropertyAssignment(property)
+        ? property.name
+        : property;
+    const action = resolveHandler(written, values.locals);
+    if (ts.isMethodDeclaration(action) || ts.isFunctionDeclaration(action) || isFunctionValue(action)) {
+      report(action, context, reason);
+    }
   }
 }
 
 function checkRouteActions(sourceFile: SourceFile, context: SecurityRuleContext): void {
   if (!/\baction/.test(sourceFile.text) || isPublicRoute(sourceFile.fileName)) return;
-  const exports = exportedValues(sourceFile);
-  checkRemixAction(sourceFile, exports, context);
-  checkSvelteKitActions(sourceFile, exports, context);
+  const values = routeValues(sourceFile);
+  checkRemixAction(sourceFile, values, context);
+  checkSvelteKitActions(sourceFile, values, context);
 }
 
 export { checkRouteActions };

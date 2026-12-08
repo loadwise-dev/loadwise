@@ -61,6 +61,34 @@ test('server-action-missing-auth: allows Remix actions with a session check, pub
   assert.deepEqual(scanRoute('lib/jobs/cleanup.ts', plain), []);
 });
 
+test('server-action-missing-auth: an auth check after the write does not protect it', () => {
+  const late = [
+    "import type { ActionFunctionArgs } from '@remix-run/node';",
+    'export async function action({ request, params }: ActionFunctionArgs) {',
+    '  await prisma.note.delete({ where: { id: params.noteId } });',
+    '  await requireUserId(request);',
+    '}',
+  ].join('\n');
+  assert.equal(scanRoute('app/routes/notes.$noteId.ts', late).length, 1);
+});
+
+test('server-action-missing-auth: reports an action exported through an export list', () => {
+  const listed = [
+    "import type { ActionFunctionArgs } from '@remix-run/node';",
+    'async function removeNote({ params }: ActionFunctionArgs) {',
+    '  await prisma.note.delete({ where: { id: params.noteId } });',
+    '}',
+    'export { removeNote as action };',
+  ].join('\n');
+  assert.equal(scanRoute('app/routes/notes.$noteId.ts', listed).length, 1);
+});
+
+test('server-action-missing-auth: a bare sign segment is not a public route, sign-up is', () => {
+  const source = remixDelete.replace('AUTH', '');
+  assert.equal(scanRoute('app/routes/documents.$id.sign.ts', source).length, 1);
+  assert.deepEqual(scanRoute('app/routes/sign-up.ts', source), []);
+});
+
 const reactRouterUpdate = [
   "import type { Route } from './+types/todo';",
   'MIDDLEWARE',
@@ -106,6 +134,19 @@ test('server-action-missing-auth: allows SvelteKit form actions that read the se
   assert.deepEqual(scanRoute(svelteKitPage, destructured), []);
 });
 
+test('server-action-missing-auth: reports SvelteKit actions that reference a top-level handler', () => {
+  const referenced = [
+    'const remove = async ({ params }) => {',
+    '  await prisma.note.delete({ where: { id: params.id } });',
+    '};',
+    'async function archiveNote({ params }) {',
+    '  await prisma.note.update({ where: { id: params.id }, data: { archived: true } });',
+    '}',
+    'export const actions = { remove, archive: archiveNote };',
+  ].join('\n');
+  assert.equal(scanRoute(svelteKitPage, referenced).length, 2);
+});
+
 test('server-action-missing-auth: a SvelteKit hooks.server gate makes the finding contextual', () => {
   const hooks = {
     'src/hooks.server.ts': [
@@ -133,6 +174,15 @@ test('graphql-batching-unbounded: reports Mercurius batching without a depth or 
   assert.equal(scanMercurius("app.register(require('mercurius'), { schema, allowBatchedQueries: true });").length, 1);
 });
 
+test('graphql-batching-unbounded: an unused depth-limit import does not bound Mercurius', () => {
+  const unused = [
+    "import depthLimit from 'graphql-depth-limit';",
+    "import mercurius from 'mercurius';",
+    'app.register(mercurius, { schema, allowBatchedQueries: true });',
+  ].join('\n');
+  assert.equal(scanMercurius(unused).length, 1);
+});
+
 test('graphql-batching-unbounded: allows Mercurius batching with a limit, or without batching', () => {
   const withOptions = (options: string) =>
     ["import mercurius from 'mercurius';", `app.register(mercurius, { schema, ${options} });`].join('\n');
@@ -147,6 +197,7 @@ test('graphql-batching-unbounded: allows Mercurius batching with a limit, or wit
     ),
     [],
   );
+  assert.deepEqual(scanMercurius(withOptions('allowBatchedQueries: true, validationRules: rules')), []);
   assert.deepEqual(scanMercurius(withOptions('allowBatchedQueries: false')), []);
   // Another plugin with the same option name is not Mercurius.
   assert.deepEqual(scanMercurius('app.register(otherPlugin, { allowBatchedQueries: true });'), []);

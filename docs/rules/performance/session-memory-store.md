@@ -28,7 +28,7 @@ It also flags framework session storage that keeps sessions in memory:
 export const storage = createMemorySessionStorage({ cookie: { name: '__session' } });
 ```
 
-Test files and calls behind an environment check (`NODE_ENV`, `import.meta.env`, `isDev`) are skipped, since demos and test setups pick the memory store on purpose. AdonisJS 5 (`@ioc:Adonis/Addons/Session`) is not covered: it is end-of-life.
+Test files are skipped, and so are calls on the non-production branch of an environment check (the `NODE_ENV === 'test'` side, the else side of `NODE_ENV === 'production'`, `isDev && ...`, `import.meta.env.DEV`), since demos and test setups pick the memory store on purpose. A memory store on the production side is still reported. AdonisJS 5 (`@ioc:Adonis/Addons/Session`) is not covered: it is end-of-life.
 
 ## How to review or fix
 

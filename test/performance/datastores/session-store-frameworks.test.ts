@@ -36,6 +36,29 @@ test('allows environment-switched memory storage and cookie storage', () => {
   assert.deepEqual(check('const createMemorySessionStorage = () => ({}); createMemorySessionStorage();'), []);
 });
 
+test('reports memory storage on the production side of an environment check', () => {
+  const production = [
+    "import { createCookieSessionStorage, createMemorySessionStorage } from '@remix-run/node';",
+    'export const storage =',
+    "  process.env.NODE_ENV === 'production' ? createMemorySessionStorage() : createCookieSessionStorage({ cookie });",
+  ].join('\n');
+  assert.equal(check(production).length, 1);
+  const developmentOnly = [
+    "import { createCookieSessionStorage, createMemorySessionStorage } from '@remix-run/node';",
+    'export const storage =',
+    "  process.env.NODE_ENV === 'production' ? createCookieSessionStorage({ cookie }) : createMemorySessionStorage();",
+  ].join('\n');
+  assert.deepEqual(check(developmentOnly), []);
+});
+
+test('reports memory storage called through a namespace import', () => {
+  const namespace = [
+    "import * as remix from '@remix-run/node';",
+    'export const storage = remix.createMemorySessionStorage();',
+  ].join('\n');
+  assert.equal(check(namespace).length, 1);
+});
+
 const adonisConfig = (store: string) =>
   [
     "import env from '#start/env';",

@@ -3,33 +3,73 @@
 import { ts } from '../engine/compiler.js';
 import { importedFrom } from '../../security/bindings.js';
 import { createFileContext } from '../../security/file-context.js';
-import type { CallExpression, Node } from 'typescript';
+import type { CallExpression, Expression, Node } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 
 const RULE_ID = 'session-memory-store';
 const REMIX_SESSION_MODULES = new Set(['@remix-run/node', '@remix-run/cloudflare', '@remix-run/deno', 'react-router']);
 const ADONIS_SESSION = '@adonisjs/session';
-// Demos and test setups pick the memory store behind an environment switch.
-const ENVIRONMENT_SWITCH = /NODE_ENV|import\.meta\.env|\bis(?:Dev|Development|Test|Prod|Production)\b/;
+// Flags whose truth says the process is not production, or is production.
+const NON_PRODUCTION_FLAGS = /^(?:isDev|isDevelopment|isTest|isLocal|DEV)$/;
+const PRODUCTION_FLAGS = /^(?:isProd|isProduction|PROD)$/;
+const ENVIRONMENT_NAME = /(?:NODE_ENV|MODE)$/;
 const REMIX_MESSAGE =
   '`createMemorySessionStorage()` keeps sessions in process memory: they grow without bound, are lost on restart and are not shared across instances. Use cookie, file or database-backed session storage.';
 const ADONIS_MESSAGE =
   "The active Adonis session store is `'memory'`, so sessions live in process memory: they are lost on restart and not shared across instances. Use the cookie, redis or database store.";
 
+// `createMemorySessionStorage()` or `remix.createMemorySessionStorage()` on a namespace import.
 function importedCallee(call: CallExpression, context: PerformanceRuleContext) {
-  return importedFrom(ts.skipOuterExpressions(call.expression), context.checker);
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (!ts.isPropertyAccessExpression(callee)) return importedFrom(callee, context.checker);
+  const namespace = importedFrom(ts.skipOuterExpressions(callee.expression), context.checker);
+  return namespace?.exported === '*' ? { module: namespace.module, exported: callee.name.text } : undefined;
 }
 
-function isEnvironmentSwitched(node: Node): boolean {
-  for (let parent = node.parent; parent; parent = parent.parent) {
-    const condition = ts.isIfStatement(parent)
-      ? parent.expression
-      : ts.isConditionalExpression(parent)
-        ? parent.condition
-        : ts.isBinaryExpression(parent)
-          ? parent.left
-          : undefined;
-    if (condition && ENVIRONMENT_SWITCH.test(condition.getText())) return true;
+// True when the condition holding means a non-production process, false when it means production,
+// undefined when it says neither.
+function meansNonProduction(condition: Expression): boolean | undefined {
+  const expression = ts.skipOuterExpressions(condition);
+  if (ts.isPrefixUnaryExpression(expression) && expression.operator === ts.SyntaxKind.ExclamationToken) {
+    const inner = meansNonProduction(expression.operand);
+    return inner === undefined ? undefined : !inner;
+  }
+  if (ts.isIdentifier(expression) || ts.isPropertyAccessExpression(expression)) {
+    const name = ts.isIdentifier(expression) ? expression.text : expression.name.text;
+    if (NON_PRODUCTION_FLAGS.test(name)) return true;
+    return PRODUCTION_FLAGS.test(name) ? false : undefined;
+  }
+  if (!ts.isBinaryExpression(expression)) return;
+  const operator = expression.operatorToken.kind;
+  const equality = operator === ts.SyntaxKind.EqualsEqualsEqualsToken || operator === ts.SyntaxKind.EqualsEqualsToken;
+  const inequality =
+    operator === ts.SyntaxKind.ExclamationEqualsEqualsToken || operator === ts.SyntaxKind.ExclamationEqualsToken;
+  if (!equality && !inequality) return;
+  const [environment, literal] = ts.isStringLiteralLike(expression.right)
+    ? [expression.left, expression.right]
+    : [expression.right, expression.left];
+  if (!ts.isStringLiteralLike(literal) || !ENVIRONMENT_NAME.test(environment.getText())) return;
+  const equalsNonProduction = literal.text !== 'production';
+  return equality ? equalsNonProduction : !equalsNonProduction;
+}
+
+// Only on the non-production branch of an environment check: the then-branch of `NODE_ENV ===
+// 'test'`, the else-branch of `NODE_ENV === 'production'`, or the right side of `isDev && ...`.
+function isNonProductionBranch(node: Node): boolean {
+  for (let child = node, parent = node.parent; parent; child = parent, parent = parent.parent) {
+    if (ts.isIfStatement(parent) || ts.isConditionalExpression(parent)) {
+      const [condition, whenTrue, whenFalse] = ts.isIfStatement(parent)
+        ? [parent.expression, parent.thenStatement, parent.elseStatement]
+        : [parent.condition, parent.whenTrue, parent.whenFalse];
+      const nonProduction = meansNonProduction(condition);
+      if ((child === whenTrue && nonProduction === true) || (child === whenFalse && nonProduction === false))
+        return true;
+    } else if (ts.isBinaryExpression(parent) && child === parent.right) {
+      const operator = parent.operatorToken.kind;
+      const nonProduction = meansNonProduction(parent.left);
+      if (operator === ts.SyntaxKind.AmpersandAmpersandToken && nonProduction === true) return true;
+      if (operator === ts.SyntaxKind.BarBarToken && nonProduction === false) return true;
+    }
   }
   return false;
 }
@@ -51,7 +91,7 @@ function checkFrameworkSessionStore(call: CallExpression, context: PerformanceRu
   const adonisStore =
     binding.module === ADONIS_SESSION && binding.exported === 'defineConfig' ? adonisMemoryStore(call) : undefined;
   if (!isRemix && !adonisStore) return;
-  if (createFileContext(call.getSourceFile()).isTestSource || isEnvironmentSwitched(call)) return;
+  if (createFileContext(call.getSourceFile()).isTestSource || isNonProductionBranch(call)) return;
   if (isRemix) context.report(call.expression, RULE_ID, REMIX_MESSAGE);
   else if (adonisStore) context.report(adonisStore, RULE_ID, ADONIS_MESSAGE);
 }

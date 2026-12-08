@@ -1,8 +1,8 @@
 // graphql-batching-unbounded for Mercurius: `app.register(mercurius, { allowBatchedQueries: true })`
-// with no query depth, validation-rule limit, persisted-query allowlist or cost plugin.
+// with no query depth, depth or cost validation rule, or persisted-query allowlist.
 import { ts } from '../performance/engine/compiler.js';
 import { importedFrom } from './bindings.js';
-import type { CallExpression, Expression, ObjectLiteralExpression, SourceFile } from 'typescript';
+import type { CallExpression, Expression, ObjectLiteralExpression } from 'typescript';
 import type { SecurityRuleContext } from '../shared/types.js';
 
 const RULE_ID = 'graphql-batching-unbounded';
@@ -22,18 +22,12 @@ function isTrue(options: ObjectLiteralExpression, name: string): boolean {
   return propertyValue(options, name)?.kind === ts.SyntaxKind.TrueKeyword;
 }
 
-// A depth or cost limit set on the options, or any import that names one (graphql-depth-limit,
-// graphql-query-complexity, a cost plugin registered next to Mercurius).
-function hasLimit(options: ObjectLiteralExpression, sourceFile: SourceFile): boolean {
+// A depth limit, persisted queries only, or validation rules that name a depth, complexity or cost
+// rule. Rules held in a variable or built by a function cannot be read, so they count as a limit.
+function hasLimit(options: ObjectLiteralExpression): boolean {
   if (propertyValue(options, 'queryDepth') || isTrue(options, 'onlyPersisted')) return true;
   const rules = propertyValue(options, 'validationRules');
-  if (rules && LIMIT_TEXT.test(rules.getText())) return true;
-  return sourceFile.statements.some(
-    (statement) =>
-      ts.isImportDeclaration(statement) &&
-      ts.isStringLiteral(statement.moduleSpecifier) &&
-      LIMIT_TEXT.test(statement.moduleSpecifier.text),
-  );
+  return rules !== undefined && (!ts.isArrayLiteralExpression(rules) || LIMIT_TEXT.test(rules.getText()));
 }
 
 // `mercurius` imported or required, or `require('mercurius')` inline.
@@ -53,7 +47,7 @@ function checkMercuriusBatching(call: CallExpression, context: SecurityRuleConte
   if (!plugin || !optionsArgument || !isMercurius(plugin, context)) return;
   const options = ts.skipOuterExpressions(optionsArgument);
   if (!ts.isObjectLiteralExpression(options) || options.properties.some(ts.isSpreadAssignment)) return;
-  if (!isTrue(options, 'allowBatchedQueries') || hasLimit(options, context.sourceFile)) return;
+  if (!isTrue(options, 'allowBatchedQueries') || hasLimit(options)) return;
   context.report(call, RULE_ID, MESSAGE);
 }
 
