@@ -7,6 +7,7 @@ import { checkSecrets, tokenSearchPattern } from './secrets.js';
 import { checkDockerfile, hasLockfileBeside, isDockerfile } from './dockerfile.js';
 import { checkCompose, isComposeFile } from './compose.js';
 import { checkComponentMarkup } from './component-markup.js';
+import { isServerTemplateFile } from './server-template-markup.js';
 import { checkGithubActions, isGithubActionsFile } from './github-actions.js';
 import { checkCiPlatforms, isCiPlatformFile } from './ci-platforms.js';
 import { checkKubernetes, isKubernetesCandidate, kubernetesRule } from './kubernetes.js';
@@ -70,6 +71,7 @@ const exampleLanguages: Record<string, string> = {
   'web-server-version-exposed': 'nginx',
 };
 const componentFile = /\.(vue|svelte)$/i;
+const isMarkupFile = (file: string) => componentFile.test(file) || isServerTemplateFile(file);
 const yamlFile = /\.ya?ml$/i;
 
 function kubernetesScanFilter(settings?: LoadwiseSettings, ignoredRules: readonly string[] = []): PathPredicate {
@@ -137,7 +139,7 @@ function isSkippedFile(absolute: string) {
 }
 
 function includesMarkupCheck(file: string, shouldCheckMarkup: PathPredicate | undefined): boolean {
-  return componentFile.test(file) && shouldCheckMarkup?.(file) !== false;
+  return isMarkupFile(file) && shouldCheckMarkup?.(file) !== false;
 }
 
 interface ProjectFileScan {
@@ -250,7 +252,7 @@ function hasInfrastructureFiles(root: string) {
     (file) =>
       !isSkippedFile(file) &&
       (isNamedConfigFile(file) ||
-        componentFile.test(file) ||
+        isMarkupFile(file) ||
         (yamlFile.test(file) && isKubernetesCandidate(readScannedFile(file, ignoreUnreadable) ?? ''))),
   );
 }

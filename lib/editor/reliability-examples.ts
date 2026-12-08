@@ -66,6 +66,11 @@ const examples: Record<string, { before: string; code: string; note: string }> =
     code: "try {\n  await saveOrder(order);\n} catch (error) {\n  throw new Error('Order not saved', { cause: error });\n}",
     note: 'The cause keeps the original message and stack reachable.',
   },
+  'expo-env-missing-prefix': {
+    before: "import { Text } from 'react-native';\nconst apiUrl = process.env.API_URL;",
+    code: "import { Text } from 'react-native';\nconst apiUrl = process.env.EXPO_PUBLIC_API_URL;",
+    note: 'Expo inlines only EXPO_PUBLIC_ variables into the app; never give that prefix to a secret.',
+  },
   'file-handle-not-closed': {
     before: 'const handle = await open(path);\nawait handle.stat();\nawait handle.close();',
     code: 'const handle = await open(path);\ntry {\n  await handle.stat();\n} finally {\n  await handle.close();\n}',
@@ -222,6 +227,11 @@ const examples: Record<string, { before: string; code: string; note: string }> =
     before: 'function total(items) {\n  return sum(items);\n  cleanup();\n}',
     code: 'function total(items) {\n  return sum(items);\n}',
     note: 'The statements after the exit are deleted; review that nothing there was needed.',
+  },
+  'vite-env-missing-prefix': {
+    before: 'const apiUrl = import.meta.env.API_URL;',
+    code: 'const apiUrl = import.meta.env.VITE_API_URL;',
+    note: 'Vite exposes only VITE_ variables on import.meta.env; never give that prefix to a secret.',
   },
   'vue-async-effect-callback': {
     before: 'watchEffect(async () => {\n  await ready();\n  load(userId.value);\n});',

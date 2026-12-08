@@ -52,7 +52,7 @@ const descriptionByRule = {
   'express-cookie-auth-missing-csrf':
     'Cookie-based session or auth is paired with state-changing routes without CSRF protection or `sameSite: "strict"`.',
   'express-missing-helmet':
-    'The Express or NestJS server starts without helmet security headers middleware (contextual: a proxy may set them).',
+    'A Node server (Express, NestJS, Fastify, Koa or Hono) starts without security headers middleware (contextual: a proxy may set them).',
   'frontend-storage-secret-token':
     'A token, JWT, password or API key is stored in web storage or React Native AsyncStorage, where scripts or device backups can read it.',
   'github-actions-pull-request-target-checkout':
@@ -165,7 +165,7 @@ const descriptionByRule = {
     'A storage call makes a bucket or its objects publicly readable, or turns off a public-access guardrail.',
   'template-autoescape-disabled': 'A template engine is configured to render values without HTML escaping.',
   'template-injection': 'Request data is interpreted as template source rather than a template value.',
-  'template-raw-html-binding': 'A Vue or Svelte template inserts a dynamic value as raw HTML.',
+  'template-raw-html-binding': 'A Vue, Svelte or server-side template inserts a dynamic value as raw HTML.',
   'terraform-admin-port-open-to-world':
     'A Terraform firewall rule opens an SSH, RDP or database port to every internet address.',
   'terraform-database-publicly-accessible': 'A Terraform database is reachable from the public internet.',

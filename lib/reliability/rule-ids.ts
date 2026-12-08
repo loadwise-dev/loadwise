@@ -23,6 +23,7 @@ const sourceRules = [
   'drizzle-write-preflight',
   'error-logged-without-stack',
   'error-rethrown-without-cause',
+  'expo-env-missing-prefix',
   'file-handle-not-closed',
   'find-then-create-race',
   'floating-promise',
@@ -76,6 +77,7 @@ const sourceRules = [
   'unguarded-boundary-access',
   'unreachable-code',
   'upload-without-size-limit',
+  'vite-env-missing-prefix',
   'vue-async-effect-callback',
   'webhook-missing-idempotency-check',
 ];
@@ -175,6 +177,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'drizzle-write-preflight': 'medium',
   'error-logged-without-stack': 'low',
   'error-rethrown-without-cause': 'low',
+  'expo-env-missing-prefix': 'high',
   'file-handle-not-closed': 'high',
   'find-then-create-race': 'high',
   'floating-promise': 'high',
@@ -262,6 +265,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'unguarded-boundary-access': 'medium',
   'unreachable-code': 'medium',
   'upload-without-size-limit': 'high',
+  'vite-env-missing-prefix': 'high',
   'vue-async-effect-callback': 'medium',
   'webhook-missing-idempotency-check': 'medium',
 };
@@ -310,6 +314,8 @@ const descriptionByRule: Readonly<Record<string, string>> = {
     'A catch block logs only error.message, or passes the error after a pino message, so the stack trace is lost.',
   'error-rethrown-without-cause':
     'A catch block throws a new error without the caught one, so the original message and stack are lost.',
+  'expo-env-missing-prefix':
+    'Expo app code reads a process.env variable without the EXPO_PUBLIC_ prefix, so it is undefined in the app.',
   'file-handle-not-closed':
     'A FileHandle from fs/promises open() is not closed on every path, leaking a file descriptor.',
   'find-then-create-race':
@@ -368,7 +374,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'parse-failure-resets-file':
     'A write after a read or parse failure can replace unreadable contents at the same path.',
   'payment-missing-idempotency-key':
-    'A Stripe call that moves money has no idempotency key, so a retry can charge or pay out twice.',
+    'A Stripe, Adyen or PayPal call that moves money has no idempotency key, so a retry can charge, refund or pay out twice.',
   'pg-advisory-lock-session': 'A PostgreSQL session can return to the pool while it holds an advisory lock.',
   'pg-listen-session': 'A PostgreSQL listener connection can return to the pool while it is still subscribed.',
   'pg-transaction-on-pool':
@@ -436,6 +442,8 @@ const descriptionByRule: Readonly<Record<string, string>> = {
     'A nested property is read from outside input or a lookup that can be missing, so absent data throws a TypeError.',
   'unreachable-code': 'Statements follow a return, throw, break or continue in the same block and never run.',
   'upload-without-size-limit': 'A multer or Nest upload interceptor has no file size limit.',
+  'vite-env-missing-prefix':
+    'Code reads an import.meta.env variable without the VITE_ prefix, so Vite leaves it undefined.',
   'vue-async-effect-callback':
     'An async Vue watchEffect reads a ref after its first await, so the watcher never re-runs when it changes.',
   'webhook-missing-idempotency-check': 'A webhook route inserts rows without visible atomic deduplication by event ID.',

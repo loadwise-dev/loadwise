@@ -1,0 +1,20 @@
+{
+  "rules": [
+    {
+      "ruleId": "express-cookie-auth-missing-csrf",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-sec-servers"]
+    },
+    {
+      "ruleId": "express-missing-helmet",
+      "pillar": "sec",
+      "projects": ["detection-sec-servers"]
+    },
+    {
+      "ruleId": "express-missing-compression",
+      "pillar": "perf",
+      "projects": ["detection-sec-servers"]
+    }
+  ]
+}
