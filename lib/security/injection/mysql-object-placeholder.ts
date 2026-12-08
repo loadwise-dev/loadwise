@@ -3,15 +3,18 @@
 // `` `key` = 'value' `` pairs, so `WHERE password = ?` given `{ "password": 1 }` compares a column
 // with itself and matches every row.
 import { ts } from '../../performance/engine/compiler.js';
-import { mayWriteLimit } from '../../performance/request/http-options-writes.js';
-import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import { bindingUses, mayWriteLimit, orderBeforeRequest } from '../../performance/request/http-options-writes.js';
+import { outsideWrappers } from '../../performance/query-loops/query-results.js';
+import { effectiveProperty, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { reportTraced, methodName, createdBy, initializerOf, localLiteral } from './shared.js';
+import { referencesOf } from '../auth-crypto/shared.js';
 import { objectValueTrace, valueLeaves, wholeObjectTrace } from './nosql.js';
 import type {
   ArrayLiteralExpression,
   CallExpression,
   Expression,
   NewExpression,
+  Node,
   ObjectLiteralExpression,
 } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
@@ -19,6 +22,7 @@ import type { SecurityRuleContext } from '../../shared/types.js';
 const ruleId = 'mysql-object-placeholder-injection';
 const placeholderPattern = /\?\??/g;
 const valuePlaceholder = '?';
+const listMutators = new Set(['copyWithin', 'fill', 'pop', 'push', 'reverse', 'shift', 'sort', 'splice', 'unshift']);
 // `SET ?` takes an object of columns on purpose; whether its keys are allowed is `mass-assignment`.
 const objectPlaceholderContext = /\bSET\s*$/i;
 // The driver fills placeholders inside quotes and comments too, so comments are only skipped when
@@ -33,8 +37,12 @@ function isMysqlModule(module: string | undefined) {
   return module === 'mysql' || module === 'mysql2' || !!module?.startsWith('mysql2/');
 }
 
-function propertyValue(literal: ObjectLiteralExpression, name: string): Expression | undefined {
-  const property = effectiveProperty(literal, name);
+function propertyValue(
+  literal: ObjectLiteralExpression,
+  name: string,
+  options?: Parameters<typeof effectiveProperty>[2],
+): Expression | undefined {
+  const property = effectiveProperty(literal, name, options);
   if (!property || property === 'unknown') return;
   if (ts.isPropertyAssignment(property)) return property.initializer;
   if (ts.isShorthandPropertyAssignment(property)) return property.name;
@@ -85,17 +93,101 @@ function isCallback(node: Expression, context: SecurityRuleContext) {
   return context.checker.getTypeAtLocation(value).getCallSignatures().length > 0;
 }
 
+function localDeclaration(value: Expression, context: SecurityRuleContext) {
+  if (!ts.isIdentifier(value)) return;
+  const symbol = ts.isShorthandPropertyAssignment(value.parent)
+    ? context.checker.getShorthandAssignmentValueSymbol(value.parent)
+    : context.checker.getSymbolAtLocation(value);
+  const declaration = symbol?.valueDeclaration;
+  return declaration && ts.isVariableDeclaration(declaration) ? declaration : undefined;
+}
+
+function stableSpread(value: Expression, context: SecurityRuleContext): ObjectLiteralExpression | undefined {
+  const literal = localLiteral(value, context);
+  const declaration = literal && localDeclaration(value, context);
+  if (!literal || !declaration || !ts.isIdentifier(declaration.name)) return;
+  const precedesSpread = orderBeforeRequest(literal, value);
+  const reads = referencesOf(declaration.name, declaration.getSourceFile(), context.checker);
+  if (reads.some((use) => use !== value && precedesSpread(use))) return;
+  return literal;
+}
+
+function selectedValues(use: Node, property: string | undefined): Node | undefined {
+  if (!property) return use;
+  const access = use.parent;
+  if ((!ts.isPropertyAccessExpression(access) && !ts.isElementAccessExpression(access)) || access.expression !== use)
+    return;
+  const name = staticMemberName(access);
+  if (name === undefined || name === property) return outsideWrappers(access);
+}
+
+function mayChangeList(use: Node): boolean {
+  const parent = use.parent;
+  if ((ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) && parent.expression === use) {
+    const target = outsideWrappers(parent);
+    if (ts.isAssignmentTarget(target) || ts.isDeleteExpression(target.parent)) return true;
+    const name = staticMemberName(parent);
+    return (
+      ts.isCallExpression(target.parent) &&
+      target.parent.expression === target &&
+      (name === undefined || listMutators.has(name))
+    );
+  }
+  return (
+    ts.isAssignmentTarget(use) ||
+    ts.isVariableDeclaration(parent) ||
+    ts.isPropertyAssignment(parent) ||
+    (ts.isCallExpression(parent) && parent.expression !== use)
+  );
+}
+
+function listMayChange(
+  value: Expression | undefined,
+  call: CallExpression,
+  context: SecurityRuleContext,
+  property?: string,
+): boolean {
+  if (!value) return false;
+  const reference = ts.skipOuterExpressions(value);
+  const declaration = localDeclaration(reference, context);
+  const initializer = declaration?.initializer && ts.skipOuterExpressions(declaration.initializer);
+  if (!declaration || !initializer) return false;
+  if (!property && !ts.isArrayLiteralExpression(initializer)) return false;
+  const precedesCall = orderBeforeRequest(initializer, call);
+  return bindingUses(declaration, context.checker).some((use) => {
+    if (use === reference || !precedesCall(use)) return false;
+    const selected = selectedValues(outsideWrappers(use), property);
+    return selected !== undefined && mayChangeList(selected);
+  });
+}
+
 // `query(sql, values)`, `query({ sql, values })`, or `query({ sql }, values)`, where the positional
 // values replace `options.values` unless the second argument is the callback. The SQL text and the
 // options may be held in local `const`s.
 function sqlAndValues(call: CallExpression, context: SecurityRuleContext) {
   const [first, second] = call.arguments;
   const options = first && localLiteral(first, context);
-  if (!options) return { sql: literalText(first, context), values: second };
+  if (!options) {
+    return {
+      sql: literalText(first, context),
+      values: listMayChange(second, call, context) ? undefined : second,
+    };
+  }
   const positional = second && !isCallback(second, context) ? second : undefined;
+  const reference = ts.skipOuterExpressions(first);
+  const keys = positional ? ['sql'] : ['sql', 'values'];
+  if (ts.isIdentifier(reference) && mayWriteLimit(options, reference, keys, keys, context.checker))
+    return { sql: undefined, values: undefined };
+  const spreadOptions = {
+    guardSpreadGetters: true,
+    resolveSpread: (value: Expression) => stableSpread(value, context),
+  };
+  const values = positional ?? propertyValue(options, 'values', spreadOptions);
+  const changed =
+    listMayChange(values, call, context) || (!positional && listMayChange(first, call, context, 'values'));
   return {
-    sql: literalText(propertyValue(options, 'sql'), context),
-    values: positional ?? propertyValue(options, 'values'),
+    sql: literalText(propertyValue(options, 'sql', spreadOptions), context),
+    values: changed ? undefined : values,
   };
 }
 

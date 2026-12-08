@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ts } from '../../lib/performance/engine/compiler.js';
+import { sqlAndValues } from '../../lib/security/injection/mysql-object-placeholder.js';
+import { ormFilterArguments } from '../../lib/security/injection/nosql-orms.js';
+import { sinkArgument, withContext } from './helpers.js';
+
+function readOptions(statements: string) {
+  return withContext(
+    `declare function inspect(options: unknown, values?: unknown): void; ${statements}`,
+    {},
+    (context, sourceFile) => {
+      const call = sinkArgument(sourceFile, 'inspect').parent;
+      if (!ts.isCallExpression(call)) throw new Error('Missing options call');
+      const { sql, values } = sqlAndValues(call, context);
+      return { sql, values: values?.getText() };
+    },
+  );
+}
+
+test('only a stable, readable named spread replaces the effective options', () => {
+  assert.deepEqual(
+    readOptions("const patch = { sql: 'second', values: [2] }; inspect({ sql: 'first', values: [1], ...patch });"),
+    { sql: 'second', values: '[2]' },
+  );
+  assert.deepEqual(readOptions("declare const patch: object; inspect({ sql: 'first', values: [1], ...patch });"), {
+    sql: undefined,
+    values: undefined,
+  });
+  assert.deepEqual(
+    readOptions("const patch = { sql: 'second' }; patch.sql = 'third'; inspect({ sql: 'first', ...patch });"),
+    { sql: undefined, values: undefined },
+  );
+});
+
+test('query option inspection stops trusting local values changed before the call', () => {
+  assert.deepEqual(
+    readOptions("const config = { sql: 'first', values: [1] }; config.other = 'label'; inspect(config);"),
+    { sql: 'first', values: '[1]' },
+  );
+  assert.deepEqual(readOptions("const config = { sql: 'first', values: [1] }; config.values = [2]; inspect(config);"), {
+    sql: undefined,
+    values: undefined,
+  });
+  assert.deepEqual(
+    readOptions("const config = { sql: 'first', values: [1] }; config.values.push(2); inspect(config);"),
+    { sql: 'first', values: undefined },
+  );
+  assert.deepEqual(readOptions("const values = [1]; values[0] = 2; inspect('first', values);"), {
+    sql: 'first',
+    values: undefined,
+  });
+  assert.deepEqual(readOptions("const values = [1]; inspect('first', values); values.push(2);"), {
+    sql: 'first',
+    values: 'values',
+  });
+});
+
+test('a TypeORM Mongo field with a non-option value stays in the filter', () => {
+  const filters = (options: string) =>
+    withContext(
+      `import { MongoRepository } from 'typeorm';
+       declare const repo: MongoRepository;
+       declare function inspect(value: unknown): void;
+       inspect(repo.find(${options}));`,
+      { 'node_modules/typeorm/index.d.ts': 'export declare class MongoRepository { find(options: unknown): unknown }' },
+      (context, sourceFile) => {
+        const call = sinkArgument(sourceFile, 'inspect');
+        if (!ts.isCallExpression(call)) throw new Error('Missing find call');
+        return ormFilterArguments(call, 'find', context)?.map((argument) => argument.getText());
+      },
+    );
+  assert.deepEqual(filters("{ 'take': { label: 'north' } }"), ["{ 'take': { label: 'north' } }"]);
+  assert.deepEqual(filters("{ 'take': 5 }"), []);
+  assert.deepEqual(filters("{ 'order': { label: 'ASC' } }"), []);
+  assert.deepEqual(filters("{ where: { label: 'north' }, 'take': 5 }"), ["{ label: 'north' }"]);
+});
