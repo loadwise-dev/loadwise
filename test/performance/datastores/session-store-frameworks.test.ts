@@ -159,3 +159,14 @@ defineConfig({ ...getter });`;
     [2],
   );
 });
+
+test('ignores type-only references to local Adonis session options', () => {
+  const source = `import { defineConfig } from '@adonisjs/session';
+const options = { store: 'memory' };
+type SessionOptions = typeof options;
+defineConfig(options);`;
+  assert.deepEqual(
+    check(source).map(({ line }) => line),
+    [2],
+  );
+});

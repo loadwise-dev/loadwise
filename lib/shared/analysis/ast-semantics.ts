@@ -5,6 +5,7 @@ import { ts } from '../../performance/engine/compiler.js';
 import { importedFrom, moduleName } from '../../security/bindings.js';
 import type {
   BinaryExpression,
+  Block,
   CallExpression,
   Expression,
   FunctionLikeDeclaration,
@@ -15,12 +16,14 @@ import type {
   ObjectLiteralExpression,
   ParameterDeclaration,
   PropertyName,
+  SourceFile,
   VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, ModuleBinding } from '../types.js';
 
 const maxAliasDepth = 8;
 const maxMemberDepth = 8;
+const maxSingleUseDepth = 3;
 const maxSpreadDepth = 8;
 
 // Parentheses, `as`, `satisfies`, `!` and `<T>x`. `await` stays: it changes the value.
@@ -543,10 +546,78 @@ function importedMember(target: Expression, checker: CheckerAdapter): ModuleBind
   return { module: owner.module, exported: member };
 }
 
+// Cache syntax only so a watch build that reuses the tree with a new checker sees current symbols.
+const scopeIdentifiers = new WeakMap<Block | SourceFile, Map<string, Identifier[]>>();
+
+function identifiersByName(scope: Block | SourceFile): Map<string, Identifier[]> {
+  const known = scopeIdentifiers.get(scope);
+  if (known) return known;
+  const byName = new Map<string, Identifier[]>();
+  function visit(node: Node): void {
+    if (ts.isIdentifier(node)) {
+      const sameName = byName.get(node.text);
+      if (sameName) sameName.push(node);
+      else byName.set(node.text, [node]);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(scope);
+  scopeIdentifiers.set(scope, byName);
+  return byName;
+}
+
+function isTypeOnlyReference(reference: Identifier): boolean {
+  for (let node: Node | undefined = reference.parent; node; node = node.parent) {
+    if (ts.isTypeQueryNode(node)) return true;
+    if (ts.isTypeNode(node)) {
+      return (
+        !ts.isExpressionWithTypeArguments(node) ||
+        !ts.isHeritageClause(node.parent) ||
+        !ts.isClassLike(node.parent.parent)
+      );
+    }
+    if (ts.isBlock(node) || ts.isSourceFile(node)) return false;
+  }
+  return false;
+}
+
+function referenceSymbol(reference: Identifier, checker: CheckerAdapter) {
+  if (isTypeOnlyReference(reference)) return;
+  const specifier = reference.parent;
+  if (!ts.isExportSpecifier(specifier)) return symbolOf(reference, checker);
+  const statement = specifier.parent.parent;
+  if (specifier.isTypeOnly || statement.isTypeOnly || statement.moduleSpecifier) return;
+  const exported = checker.getSymbolAtLocation(specifier.name);
+  return exported && exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
+}
+
+// A local const object or array can still change through another reference or a module export.
+function singleUseConstValue(expression: Expression, checker: CheckerAdapter, depth = 0): Expression | undefined {
+  const value = unwrapExpression(expression);
+  if (!ts.isIdentifier(value)) return value;
+  if (depth >= maxSingleUseDepth) return;
+  const symbol = symbolOf(value, checker);
+  const declaration = symbol?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.getSourceFile() !== value.getSourceFile())
+    return;
+  const initializer = constInitializer(value, checker);
+  if (!initializer || (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) !== 0) return;
+  const references = identifiersByName(value.getSourceFile()).get(value.text) ?? [];
+  if (
+    references.some(
+      (reference) =>
+        reference !== value && reference !== declaration.name && referenceSymbol(reference, checker) === symbol,
+    )
+  )
+    return;
+  return singleUseConstValue(initializer, checker, depth + 1);
+}
+
 export {
   constInitializer,
   effectiveProperty,
   forEachExecutedNode,
+  identifiersByName,
   immediateInvocation,
   importedMember,
   isEffectivelySet,
@@ -556,6 +627,7 @@ export {
   outermostExpression,
   resolveImportedBinding,
   resolveRequiredModule,
+  singleUseConstValue,
   staticFalsy,
   staticMemberName,
   staticNullish,

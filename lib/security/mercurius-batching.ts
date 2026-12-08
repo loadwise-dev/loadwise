@@ -1,15 +1,16 @@
 // graphql-batching-unbounded for Mercurius: `app.register(mercurius, { allowBatchedQueries: true })`
 // with no query depth, depth or cost validation rule, or persisted-query allowlist.
 import { ts } from '../performance/engine/compiler.js';
-import { identifiersByName, singleUseConstValue } from '../performance/request/phase5-ast.js';
 import {
   constInitializer,
   effectiveProperty,
+  identifiersByName,
   isUnshadowedGlobal,
   literalKey,
   outermostExpression,
   resolveImportedBinding,
   resolveRequiredModule,
+  singleUseConstValue,
   staticFalsy,
   staticNullish,
   staticPropertyName,
@@ -35,18 +36,40 @@ type LiteralValue = string | number | bigint | boolean | null | undefined | type
 const MESSAGE =
   'Mercurius accepts batched queries without a `queryDepth`, a depth or cost validation rule, or a persisted-query allowlist, so one request can carry any number of expensive queries.';
 
+function prototypeExpression(options: ObjectLiteralExpression): Expression | undefined {
+  for (const property of options.properties.toReversed()) {
+    if (
+      ts.isPropertyAssignment(property) &&
+      !ts.isComputedPropertyName(property.name) &&
+      staticPropertyName(property.name) === '__proto__'
+    ) {
+      return property.initializer;
+    }
+  }
+}
+
 function propertyValue(
   options: ObjectLiteralExpression,
   name: string,
   checker: CheckerAdapter,
+  depth = 0,
 ): Expression | 'unknown' | undefined {
   const property = effectiveProperty(options, name, {
     guardSpreadGetters: true,
     resolveSpread: (expression) => singleUseConstValue(expression, checker),
   });
-  if (!property || property === 'unknown') return property;
-  if (ts.isPropertyAssignment(property)) return unwrapExpression(property.initializer);
-  return ts.isShorthandPropertyAssignment(property) ? property.name : 'unknown';
+  if (property === 'unknown') return 'unknown';
+  if (property !== undefined) {
+    if (ts.isSetAccessorDeclaration(property)) return undefined;
+    if (ts.isPropertyAssignment(property)) return unwrapExpression(property.initializer);
+    return ts.isShorthandPropertyAssignment(property) ? property.name : 'unknown';
+  }
+  const protoExpression = prototypeExpression(options);
+  if (!protoExpression) return undefined;
+  if (resolveConstExpression(protoExpression, checker).kind === ts.SyntaxKind.NullKeyword) return undefined;
+  const proto = depth < MAX_RESOLUTION_DEPTH ? singleUseConstValue(protoExpression, checker) : undefined;
+  if (!proto || !ts.isObjectLiteralExpression(proto)) return 'unknown';
+  return propertyValue(proto, name, checker, depth + 1);
 }
 
 function resolveConstExpression(expression: Expression, checker: CheckerAdapter): Expression {
@@ -240,17 +263,7 @@ function checkMercuriusBatching(call: CallExpression, context: SecurityRuleConte
   if (!plugin || !optionsArgument || !isMercurius(plugin, context)) return;
   const options = singleUseConstValue(optionsArgument, context.checker);
   if (!options || !ts.isObjectLiteralExpression(options)) return;
-  if (
-    options.properties.some(
-      (property) =>
-        ts.isGetAccessorDeclaration(property) ||
-        (ts.isPropertyAssignment(property) &&
-          !ts.isComputedPropertyName(property.name) &&
-          staticPropertyName(property.name) === '__proto__' &&
-          resolveConstExpression(property.initializer, context.checker).kind !== ts.SyntaxKind.NullKeyword),
-    )
-  )
-    return;
+  if (options.properties.some(ts.isGetAccessorDeclaration)) return;
   const batching = propertyValue(options, 'allowBatchedQueries', context.checker);
   if (
     !batching ||

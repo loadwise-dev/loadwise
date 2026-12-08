@@ -223,3 +223,23 @@ app.register(mercurius, { allowBatchedQueries: true, validationRules: changed })
     [4],
   );
 });
+
+test('resolves prototype options, ignores setter-only limits, and ignores type-only option references', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+app.register(mercurius, { __proto__: { allowBatchedQueries: true } });
+app.register(mercurius, { __proto__: { allowBatchedQueries: true, queryDepth: 5 } });
+app.register(mercurius, { __proto__: { allowBatchedQueries: true }, allowBatchedQueries: false });
+app.register(mercurius, { __proto__: { queryDepth: 5 }, queryDepth: undefined, allowBatchedQueries: true });
+app.register(mercurius, { __proto__: externalProto, allowBatchedQueries: true });
+app.register(mercurius, { allowBatchedQueries: true, set queryDepth(_v: number) {} });
+app.register(mercurius, { allowBatchedQueries: true, set onlyPersisted(_v: boolean) {} });
+app.register(mercurius, { allowBatchedQueries: true, set validationRules(_v: unknown[]) {} });
+app.register(mercurius, { allowBatchedQueries: true, get queryDepth() { return 5; } });
+const options = { allowBatchedQueries: true };
+type Options = typeof options;
+type BatchFlag = typeof options.allowBatchedQueries;
+app.register(mercurius, options);`),
+    [2, 5, 7, 8, 9, 14],
+  );
+});

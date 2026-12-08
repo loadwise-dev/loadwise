@@ -1,13 +1,14 @@
 import { ts } from '../engine/compiler.js';
 import { standardInterface } from '../collections/repeated.js';
 import {
-  constInitializer,
   effectiveProperty,
+  identifiersByName,
   isUnshadowedGlobal,
+  singleUseConstValue,
   staticMemberName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
-import type { Block, CallExpression, Expression, Identifier, Node, SourceFile } from 'typescript';
+import type { CallExpression, Expression, Identifier, Node } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import { isLoopStatement } from '../../shared/analysis/ast-helpers.js';
 
@@ -72,62 +73,11 @@ function constSource(identifier: Identifier, checker: CheckerAdapter): Expressio
   return initializer && !ts.isFunctionLike(initializer) ? initializer : undefined;
 }
 
-// Cache syntax only so a watch build that reuses the tree with a new checker sees current symbols.
-const scopeIdentifiers = new WeakMap<Block | SourceFile, Map<string, Identifier[]>>();
-
-function identifiersByName(scope: Block | SourceFile): Map<string, Identifier[]> {
-  const known = scopeIdentifiers.get(scope);
-  if (known) return known;
-  const byName = new Map<string, Identifier[]>();
-  function visit(node: Node): void {
-    if (ts.isIdentifier(node)) {
-      const sameName = byName.get(node.text);
-      if (sameName) sameName.push(node);
-      else byName.set(node.text, [node]);
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(scope);
-  scopeIdentifiers.set(scope, byName);
-  return byName;
-}
-
 function valueSymbol(identifier: Identifier, checker: CheckerAdapter) {
   const parent = identifier.parent;
   return ts.isShorthandPropertyAssignment(parent) && parent.name === identifier
     ? checker.getShorthandAssignmentValueSymbol(parent)
     : checker.getSymbolAtLocation(identifier);
-}
-
-function referenceSymbol(reference: Identifier, checker: CheckerAdapter) {
-  const specifier = reference.parent;
-  if (!ts.isExportSpecifier(specifier)) return valueSymbol(reference, checker);
-  const statement = specifier.parent.parent;
-  if (specifier.isTypeOnly || statement.isTypeOnly || statement.moduleSpecifier) return;
-  const exported = checker.getSymbolAtLocation(specifier.name);
-  return exported && exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
-}
-
-// A local const object or array can still change through another reference or a module export.
-function singleUseConstValue(expression: Expression, checker: CheckerAdapter, depth = 0): Expression | undefined {
-  const value = unwrapExpression(expression);
-  if (!ts.isIdentifier(value)) return value;
-  if (depth >= MAX_SOURCE_DEPTH) return;
-  const symbol = valueSymbol(value, checker);
-  const declaration = symbol?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.getSourceFile() !== value.getSourceFile())
-    return;
-  const initializer = constInitializer(value, checker);
-  if (!initializer || (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) !== 0) return;
-  const references = identifiersByName(value.getSourceFile()).get(value.text) ?? [];
-  if (
-    references.some(
-      (reference) =>
-        reference !== value && reference !== declaration.name && referenceSymbol(reference, checker) === symbol,
-    )
-  )
-    return;
-  return singleUseConstValue(initializer, checker, depth + 1);
 }
 
 function isDirectSerializationOutput(statement: Node, serialize: CallExpression, checker: CheckerAdapter): boolean {

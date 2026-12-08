@@ -2,8 +2,12 @@
 // `createMemorySessionStorage()` and AdonisJS `defineConfig({ store: 'memory' })`.
 import { ts } from '../engine/compiler.js';
 import { createFileContext } from '../../security/file-context.js';
-import { effectiveProperty, importedMember, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
-import { singleUseConstValue } from '../request/phase5-ast.js';
+import {
+  effectiveProperty,
+  importedMember,
+  singleUseConstValue,
+  unwrapExpression,
+} from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 
