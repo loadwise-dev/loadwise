@@ -20,6 +20,7 @@ import { check as checkFindThenCreate } from './orm/find-then-create.js';
 import { check as checkUnboundedListQueries } from './orm/unbounded-list-queries.js';
 import { checkAssignment as checkCacheAssignment, check as checkMemoryGrowth } from './collections/memory-growth.js';
 import { check as checkListOverfetch } from './collections/list-overfetch.js';
+import { check as checkPrismaWideProjection } from './orm/prisma-wide-projection.js';
 import { check as checkOffsetPagination } from './orm/offset-pagination.js';
 import { check as checkListCounts } from './collections/list-counts.js';
 import { check as checkNotificationLoops } from './query-loops/notification-loops.js';
@@ -106,6 +107,7 @@ const callRules: CallRule[] = [
   checkUnboundedListQueries,
   checkMemoryGrowth,
   checkListOverfetch,
+  checkPrismaWideProjection,
   checkOffsetPagination,
   checkListCounts,
   checkNotificationLoops,

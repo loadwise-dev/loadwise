@@ -212,6 +212,22 @@
       "expect": ["detection-sec-rate-limit/app/api/auth/login/route.ts:9"],
       "clean": ["detection-sec-rate-limit/app/api/auth/signup/route.ts:10"]
     },
+    "check-then-update-race": {
+      "expect": [
+        "detection-rel-races/counters.ts:17",
+        "detection-rel-races/counters.ts:27",
+        "detection-rel-races/wallets.ts:17",
+        "detection-rel-races/wallets.ts:33"
+      ],
+      "clean": [
+        "detection-rel-races/counters.ts:21",
+        "detection-rel-races/counters.ts:31",
+        "detection-rel-races/counters.ts:38",
+        "detection-rel-races/wallets.ts:23",
+        "detection-rel-races/wallets.ts:27",
+        "detection-rel-races/wallets.ts:39"
+      ]
+    },
     "child-process-without-error-listener": {
       "expect": ["detection-rel-resources/processes.ts:10", "detection-rel-resources/processes.ts:5"],
       "clean": ["detection-rel-resources/processes.ts:14", "detection-rel-resources/processes.ts:19"]
@@ -344,6 +360,10 @@
     "duplicate-implementation": {
       "expect": ["detection-maint-quality/src/admin/exports.ts:8", "detection-maint-quality/src/admin/normalize.ts:2"],
       "clean": ["detection-maint-quality/src/admin/normalize.ts:12"]
+    },
+    "error-logged-without-stack": {
+      "expect": ["detection-rel-async/logging.ts:16", "detection-rel-async/logging.ts:26"],
+      "clean": ["detection-rel-async/logging.ts:36"]
     },
     "explicit-any": {
       "expect": [
@@ -564,6 +584,10 @@
         "detection-sec-injection/db.ts:34"
       ]
     },
+    "mysql-object-placeholder-injection": {
+      "expect": ["detection-sec-injection/operators.ts:21"],
+      "clean": ["detection-sec-injection/operators.ts:26"]
+    },
     "next-client-fetched-page-content": {
       "expect": ["detection-seo-app/app/products/page.tsx:17", "detection-seo-pages/pages/recipes/index.tsx:9"],
       "clean": [
@@ -717,9 +741,23 @@
         "detection-rel-resources/db.ts:8"
       ]
     },
+    "prisma-operator-injection": {
+      "expect": ["detection-sec-injection/operators.ts:11"],
+      "clean": ["detection-sec-injection/operators.ts:16"]
+    },
     "prisma-query-in-loop": {
       "expect": ["detection-backend-prisma/invoices.ts:12", "detection-backend-prisma/invoices.ts:21"],
       "clean": ["detection-backend-prisma/invoices.ts:28"]
+    },
+    "prisma-wide-projection": {
+      "expect": [
+        "detection-backend-prisma-projection/profiles.ts:15",
+        "detection-backend-prisma-projection/profiles.ts:9"
+      ],
+      "clean": [
+        "detection-backend-prisma-projection/profiles.ts:20",
+        "detection-backend-prisma-projection/profiles.ts:25"
+      ]
     },
     "prototype-pollution": {
       "expect": [
@@ -839,6 +877,10 @@
       "expect": ["detection-sec-web/settings.ts:46"],
       "clean": ["detection-sec-web/settings.ts:50", "detection-sec-web/settings.ts:54"]
     },
+    "regex-from-input": {
+      "expect": ["detection-sec-injection/search.ts:10"],
+      "clean": ["detection-sec-injection/search.ts:15", "detection-sec-injection/search.ts:20"]
+    },
     "retry-without-backoff": {
       "expect": [
         "detection-backend-queues/retries.ts:12",
@@ -852,6 +894,10 @@
         "detection-backend-queues/retries.ts:20",
         "detection-backend-queues/retries.ts:25"
       ]
+    },
+    "secret-in-log": {
+      "expect": ["detection-sec-auth/logging.ts:11", "detection-sec-auth/logging.ts:16"],
+      "clean": ["detection-sec-auth/logging.ts:12", "detection-sec-auth/logging.ts:17"]
     },
     "sequential-http-in-loop": {
       "expect": ["detection-backend-http/catalog.ts:14"],
@@ -1073,6 +1119,10 @@
         "detection-sec-webhooks/webhooks.ts:67",
         "detection-sec-webhooks/webhooks.ts:82"
       ]
+    },
+    "zip-slip-extraction": {
+      "expect": ["detection-sec-requests/archives.ts:13", "detection-sec-requests/archives.ts:28"],
+      "clean": ["detection-sec-requests/archives.ts:22", "detection-sec-requests/archives.ts:33"]
     }
   }
 }
