@@ -35,7 +35,13 @@ function legacyTypeConstructor(binding: ReturnType<typeof resolveImportedBinding
 }
 
 function isRequiredSequelizeConstructor(owner: Expression, checker: CheckerAdapter): boolean {
-  const initializer = ts.isIdentifier(owner) ? constInitializer(owner, checker) : owner;
+  let initializer: Expression | undefined = owner;
+  const visited = new Set<Expression>();
+  while (initializer && ts.isIdentifier(initializer)) {
+    if (visited.has(initializer)) return false;
+    visited.add(initializer);
+    initializer = constInitializer(initializer, checker);
+  }
   return !!initializer && resolveRequiredModule(initializer, checker)?.module === 'sequelize';
 }
 
