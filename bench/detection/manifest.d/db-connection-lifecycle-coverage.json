@@ -1,0 +1,20 @@
+{
+  "rules": [
+    {
+      "ruleId": "db-pool-client-not-released",
+      "pillar": "rel",
+      "projects": ["detection-rel-db-sessions"]
+    },
+    {
+      "ruleId": "pool-without-connection-timeout",
+      "pillar": "rel",
+      "projects": ["detection-rel-db-sessions"]
+    },
+    {
+      "ruleId": "mysql-session-on-pool",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-db-sessions"]
+    }
+  ]
+}
