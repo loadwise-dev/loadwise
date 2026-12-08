@@ -6,7 +6,6 @@ import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.
 import { declaredInPackage, initializerOf, propertyName } from '../schema/ts-helpers.js';
 import { identifiersNamed, reachesResponse } from '../request/request-handlers.js';
 import { mainStatement, sqlCode } from './sql-statement-text.js';
-import { isIdListOperator } from './unbounded-list-chain.js';
 import type { CallExpression, Expression, Identifier, Node, PropertyAccessExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 import type { RequestHandlerFunction } from '../types/request-handler.js';
@@ -105,13 +104,13 @@ const SQL_AGGREGATE = /\b(?:count|sum|avg|min|max)\s*\(|\bgroup\s+by\b|\bdistinc
 const SQL_PINNED_ROW = /\bwhere\s+(?:\w+\.)?id\s*=\s*(?:\$\d+|\?|[:@$]\w+)/i;
 
 // A SELECT, or a `WITH ... SELECT`, whose code has no limit, no aggregate and no `where id = ?`.
-// Comments and quoted text are dropped first, so a `-- limit 10` note does not count. A limit or
-// aggregate inside a CTE body still keeps the query quiet.
-function isUnboundedSelect(text: string): boolean {
-  const code = sqlCode(text);
-  const main = SQL_WITH.test(code) ? mainStatement(code) : code;
-  if (main === undefined || !SQL_SELECT.test(main) || !SQL_FROM.test(code)) return false;
-  return !SQL_LIMIT.test(code) && !SQL_AGGREGATE.test(code) && !SQL_PINNED_ROW.test(code);
+// Comments and quoted text are dropped first. A limit or
+// aggregate inside a CTE body does not bound the outer query.
+function isUnboundedSelect(text: string, mysql = false): boolean {
+  const code = sqlCode(text, mysql);
+  const main = SQL_WITH.test(code) ? mainStatement(code, true) : code;
+  if (main === undefined || !SQL_SELECT.test(main) || !SQL_FROM.test(main)) return false;
+  return !SQL_LIMIT.test(main) && !SQL_AGGREGATE.test(main) && !SQL_PINNED_ROW.test(main);
 }
 
 // The call is the last one of its chain, so its result is what the code awaits or returns.
@@ -223,7 +222,15 @@ function filtersById(filter: Expression | undefined): boolean {
   const literal = unwrap(filter);
   if (!literal) return false;
   if (!ts.isObjectLiteralExpression(literal)) return true;
-  return literal.properties.some((property) => ts.isSpreadAssignment(property) || propertyName(property) === '_id');
+  if (literal.properties.some(ts.isSpreadAssignment)) return true;
+  const id = literal.properties.find((property) => propertyName(property) === '_id');
+  if (!id) return false;
+  if (!ts.isPropertyAssignment(id)) return true;
+  const value = unwrap(id.initializer);
+  if (!ts.isObjectLiteralExpression(value)) return true;
+  const keys = value.properties.map(propertyName);
+  if (keys.includes('$eq') || keys.includes('$in')) return true;
+  return !keys.some((key) => key?.startsWith('$'));
 }
 
 // `{ _id: { $in: ids } }`: the list the documents are matched against, unless it is a literal array.
@@ -232,9 +239,10 @@ function mongoIdList(filter: Expression | undefined): Expression | undefined {
   if (!literal || !ts.isObjectLiteralExpression(literal)) return;
   const id = literal.properties.find((property) => propertyName(property) === '_id');
   const value = id && ts.isPropertyAssignment(id) ? unwrap(id.initializer) : undefined;
-  if (!value || !ts.isObjectLiteralExpression(value) || value.properties.length !== 1) return;
-  const [operator] = value.properties;
-  if (!isIdListOperator(operator) || !ts.isPropertyAssignment(operator)) return;
+  if (!value || !ts.isObjectLiteralExpression(value)) return;
+  if (value.properties.some((property) => propertyName(property) === '$eq')) return;
+  const operator = value.properties.find((property) => propertyName(property) === '$in');
+  if (!operator || !ts.isPropertyAssignment(operator)) return;
   return ts.isArrayLiteralExpression(unwrap(operator.initializer)) ? undefined : operator.initializer;
 }
 
@@ -298,7 +306,7 @@ const mysql2List: BuilderListRecogniser = (call, access, context) => {
   if ((method !== 'query' && method !== 'execute') || !declaredInPackage(access, context.checker, MYSQL2_PACKAGES))
     return;
   const text = unwrap(call.arguments[0]);
-  if (!text || !ts.isStringLiteralLike(text) || !isUnboundedSelect(text.text)) return;
+  if (!text || !ts.isStringLiteralLike(text) || !isUnboundedSelect(text.text, true)) return;
   const list = listQuery('SELECT without LIMIT', call, access.name);
   const rows = destructuredRows(call);
   if (!rows) return list;

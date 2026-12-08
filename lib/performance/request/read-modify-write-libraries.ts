@@ -517,40 +517,103 @@ function isRedisCommand(callee: PropertyAccessExpression, checker: CheckerAdapte
 // `const value = await redis.get(key)`, the read the write parsed.
 function redisReadOf(variable: Identifier, checker: CheckerAdapter): CallExpression | undefined {
   // A `let` reassigned after the GET may no longer hold what was read.
-  if (!isStableBinding(variable, checker)) return;
-  const declaration = checker.getSymbolAtLocation(variable)?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return;
+  const symbol = checker.getSymbolAtLocation(variable);
+  const declaration = symbol?.valueDeclaration;
+  if (!symbol || !declaration || !ts.isVariableDeclaration(declaration)) return;
+  if (!isStableBinding(variable, checker)) {
+    const block = ts.findAncestor(declaration, ts.isBlock);
+    if (!block || declaration.end >= variable.pos || variable.end > block.end) return;
+    const reassigned = (node: Node): boolean => {
+      if (node.end <= declaration.end || node.pos >= variable.pos) return false;
+      return (
+        isAssignmentTo(node, symbol, checker) || !!ts.forEachChild(node, (child) => reassigned(child) || undefined)
+      );
+    };
+    if (reassigned(block)) return;
+  }
+  if (!declaration.initializer) return;
   const initializer = ts.skipOuterExpressions(declaration.initializer);
   if (!ts.isAwaitExpression(initializer)) return;
   const read = ts.skipOuterExpressions(initializer.expression);
   return ts.isCallExpression(read) ? read : undefined;
 }
 
-// WATCH makes the later EXEC fail when the key changed after the read.
-function watchesKeys(write: CallExpression, checker: CheckerAdapter): boolean {
-  const scope = ts.findAncestor(write, ts.isFunctionLike);
-  return (
-    !!scope &&
-    !!(function visit(node: Node): boolean | undefined {
-      if (ts.isCallExpression(node)) {
-        const callee = propertyAccessCallee(node);
-        if (callee && callee.name.text.toLowerCase() === 'watch' && isRedisCommand(callee, checker)) return true;
-      }
-      return ts.forEachChild(node, visit);
-    })(scope)
-  );
-}
-
-// `redis.multi().set(...)` queues the write on `redis`, the client the read may have used.
-function queueingClient(receiver: Expression): Expression {
+// Find the Redis client and whether the write is queued by MULTI or a non-transactional pipeline.
+function redisQueue(receiver: Expression): PropertyAccessExpression | undefined {
   let current = ts.skipOuterExpressions(receiver);
   while (ts.isCallExpression(current)) {
     const callee = propertyAccessCallee(current);
-    if (!callee) break;
-    if (REDIS_QUEUES.has(callee.name.text.toLowerCase())) return ts.skipOuterExpressions(callee.expression);
+    if (!callee) return;
+    if (REDIS_QUEUES.has(callee.name.text.toLowerCase())) return callee;
     current = ts.skipOuterExpressions(callee.expression);
   }
-  return receiver;
+}
+
+function executesQueuedWrite(write: CallExpression, checker: CheckerAdapter): boolean {
+  let current = write;
+  while (ts.isPropertyAccessExpression(current.parent)) {
+    const callee = current.parent;
+    const next = callee.parent;
+    if (
+      callee.expression !== current ||
+      !ts.isCallExpression(next) ||
+      next.expression !== callee ||
+      callee.questionDotToken
+    )
+      break;
+    if (callee.name.text.toLowerCase() === 'exec' && isRedisCommand(callee, checker)) return true;
+    current = next;
+  }
+  return false;
+}
+
+function clearsWatch(node: Node, client: Expression, checker: CheckerAdapter): boolean {
+  if (ts.isFunctionLike(node)) return false;
+  if (ts.isCallExpression(node)) {
+    const callee = propertyAccessCallee(node);
+    if (callee && isRedisCommand(callee, checker)) {
+      const name = callee.name.text.toLowerCase();
+      const receiver = redisQueue(callee.expression)?.expression ?? callee.expression;
+      if ((name === 'unwatch' || name === 'discard' || name === 'exec') && sameExpression(receiver, client, checker))
+        return true;
+    }
+  }
+  return !!ts.forEachChild(node, (child) => clearsWatch(child, client, checker) || undefined);
+}
+
+// A directly awaited WATCH has to cover the read on the same client before MULTI/EXEC.
+function watchesKeys(
+  read: CallExpression,
+  write: CallExpression,
+  client: Expression,
+  checker: CheckerAdapter,
+): boolean {
+  const readStatement = ts.findAncestor(read, ts.isStatement);
+  const writeStatement = ts.findAncestor(write, ts.isStatement);
+  const block = readStatement?.parent;
+  if (!readStatement || !writeStatement || !block || !ts.isBlock(block) || block !== writeStatement.parent)
+    return false;
+  let protectedRead = false;
+  for (const statement of block.statements) {
+    if (statement === writeStatement) return protectedRead;
+    if (clearsWatch(statement, client, checker)) protectedRead = false;
+    if (statement.pos >= readStatement.pos || !ts.isExpressionStatement(statement)) continue;
+    const awaited = ts.skipOuterExpressions(statement.expression);
+    if (!ts.isAwaitExpression(awaited)) continue;
+    const command = ts.skipOuterExpressions(awaited.expression);
+    const callee = ts.isCallExpression(command) && propertyAccessCallee(command);
+    if (
+      callee &&
+      ts.isCallExpression(command) &&
+      callee.name.text.toLowerCase() === 'watch' &&
+      isRedisCommand(callee, checker) &&
+      sameExpression(callee.expression, client, checker) &&
+      command.arguments.some((key) => sameKeys([key], read.arguments, 1, checker))
+    ) {
+      protectedRead = true;
+    }
+  }
+  return false;
 }
 
 /** `redis.set(key, Number(await redis.get(key)) + amount)`: the new value is computed from the read. */
@@ -563,19 +626,26 @@ function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): 
   if (!value || !ts.isBinaryExpression(value)) return false;
   const operator = value.operatorToken.kind;
   if (operator !== ts.SyntaxKind.PlusToken && operator !== ts.SyntaxKind.MinusToken) return false;
-  const matched = [value.left, value.right].some((operand) => {
+  const queue = redisQueue(callee.expression);
+  const client = queue?.expression ?? callee.expression;
+  return [value.left, value.right].some((operand) => {
     const variable = parsedVariable(operand);
     const read = variable && redisReadOf(variable, checker);
     const readCallee = read && propertyAccessCallee(read);
     return (
+      !!read &&
       !!readCallee &&
       readCallee.name.text.toLowerCase() === command.read &&
       isRedisCommand(readCallee, checker) &&
-      sameExpression(readCallee.expression, queueingClient(callee.expression), checker) &&
-      sameKeys(read.arguments, call.arguments, command.keyCount, checker)
+      sameExpression(readCallee.expression, client, checker) &&
+      sameKeys(read.arguments, call.arguments, command.keyCount, checker) &&
+      !(
+        queue?.name.text.toLowerCase() === 'multi' &&
+        executesQueuedWrite(call, checker) &&
+        watchesKeys(read, call, client, checker)
+      )
     );
   });
-  return matched && !watchesKeys(call, checker);
 }
 
 export {

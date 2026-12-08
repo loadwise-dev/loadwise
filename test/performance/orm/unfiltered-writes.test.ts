@@ -441,12 +441,15 @@ export async function run(id: number, active: boolean) {
   await pool.query('UPDATE users SET score = (SELECT max(score) FROM scores WHERE scores.user_id = users.id)');
   await pool.query({ text: 'DELETE FROM sessions' });
   sqlite.prepare('UPDATE users SET active = ?').run(active);
+  await pool.query('WITH "Old sessions" AS (SELECT id FROM sessions WHERE archived) DELETE FROM sessions');
+  const text = 'DELETE FROM sessions';
+  await pool.query({ text });
   await pool.query('WITH stale AS (SELECT id FROM users) DELETE FROM sessions WHERE user_id IN (SELECT id FROM stale)');
   await pool.query('UPDATE users SET score = (SELECT 1) WHERE id = $1', [id]);
   await pool.query({ text: 'DELETE FROM sessions WHERE id = $1', values: [id] });
   sqlite.prepare('UPDATE OR IGNORE users SET active = 0 WHERE id = ?').run(id);
 }`;
-  assert.deepEqual(reportedLines(source, driverFiles), [6, 7, 8, 9, 10, 11]);
+  assert.deepEqual(reportedLines(source, driverFiles), [6, 7, 8, 9, 10, 11, 12, 14]);
 });
 
 test('Prisma and MongoDB delete filters given as a literal undefined are reported', () => {
@@ -461,6 +464,10 @@ export async function run(id: number) {
   await db.collection('users').deleteMany(undefined);
   await db.collection('users').updateMany(undefined as never, { $set: { active: false } });
   await prisma.user.deleteMany({ where: { id } });
+}
+export async function filtered(undefined: { id: number }) {
+  await db.collection('users').deleteMany(undefined);
+  await prisma.user.deleteMany({ where: undefined });
 }`;
   assert.deepEqual(reportedLines(source, { ...prismaFiles, ...mongoFiles }), [6, 7, 8, 9]);
 });

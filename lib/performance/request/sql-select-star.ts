@@ -41,7 +41,7 @@ function endOfBlockComment(sql: string, start: number): number {
 
 // Comments become a space; string literals, dollar-quoted bodies and quoted identifiers become empty
 // quotes so their commas, stars and keywords are never read as SQL.
-export function stripSqlCommentsAndLiterals(sql: string): string {
+export function stripSqlCommentsAndLiterals(sql: string, mysql = false): string {
   let output = '';
   let index = 0;
   while (index < sql.length) {
@@ -55,7 +55,7 @@ export function stripSqlCommentsAndLiterals(sql: string): string {
       index = lineEnd === -1 ? sql.length : index + lineEnd;
       output += ' ';
     } else if (rest[0] === "'" || rest[0] === '"') {
-      index = endOfQuoted(sql, index, rest[0], rest[0] === "'" && isEscapeStringPrefix(sql, index));
+      index = endOfQuoted(sql, index, rest[0], mysql || (rest[0] === "'" && isEscapeStringPrefix(sql, index)));
       output += rest[0] + rest[0];
     } else if (dollarTag) {
       const closeIndex = sql.indexOf(dollarTag, index + dollarTag.length);

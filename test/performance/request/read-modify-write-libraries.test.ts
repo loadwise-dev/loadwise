@@ -365,7 +365,7 @@ export async function addVisit(page: string) {
   assert.deepEqual(raceLines(source, redisFiles), [8, 12, 16]);
 });
 
-test('Redis: another key or client, a shadowed or call-built key, or a WATCH-guarded write is quiet', () => {
+test('Redis: another key or client, or a shadowed or call-built key stays quiet', () => {
   const source = `import Redis from 'ioredis';
 const redis = new Redis();
 export async function copyPoints(from: string, to: string, points: number) {
@@ -400,7 +400,7 @@ export async function guarded(key: string, points: number) {
   const current = await redis.get(key);
   await redis.set(key, Number(current) + points);
 }`;
-  assert.deepEqual(raceLines(source, redisFiles), []);
+  assert.deepEqual(raceLines(source, redisFiles), [33]);
 });
 
 test('TypeORM: entity arrays, computed locals and an optimistic lock are reported', () => {
@@ -539,6 +539,32 @@ export async function guarded(key: string, points: number) {
   await redis.watch(key);
   const current = await redis.get(key);
   await redis.multi().set(key, Number(current) + points).exec();
+}
+export async function stableLet(key: string, points: number) {
+  let current = await redis.get(key);
+  await redis.set(key, Number(current) + points);
+  current = null;
+}
+export async function wrongKey(key: string, points: number) {
+  await redis.watch('other');
+  const current = await redis.get(key);
+  await redis.multi().set(key, Number(current) + points).exec();
+}
+export async function wrongClient(key: string, points: number) {
+  await new Redis().watch(key);
+  const current = await redis.get(key);
+  await redis.multi().set(key, Number(current) + points).exec();
+}
+export async function lateWatch(key: string, points: number) {
+  const current = await redis.get(key);
+  await redis.watch(key);
+  await redis.multi().set(key, Number(current) + points).exec();
+}
+export async function cancelledWatch(key: string, points: number) {
+  await redis.watch(key);
+  const current = await redis.get(key);
+  await redis.unwatch();
+  await redis.multi().set(key, Number(current) + points).exec();
 }`;
   const files = {
     'node_modules/ioredis/index.d.ts': `
@@ -550,11 +576,12 @@ export async function guarded(key: string, points: number) {
         get(key: string): Promise<string | null>;
         set(key: string, value: string | number): Promise<'OK'>;
         watch(...keys: string[]): Promise<'OK'>;
+        unwatch(): Promise<'OK'>;
         multi(): Pipeline;
       }
       export default Redis;`,
   };
-  assert.deepEqual(raceLines(source, files), [5]);
+  assert.deepEqual(raceLines(source, files), [5, 19, 25, 30, 35, 41]);
 });
 
 test('TypeORM: a lock passed through a variable must apply before the read', () => {
@@ -592,6 +619,25 @@ export async function viaOptimisticLet(id: string, amount: number) {
   let options = { where: { id }, lock: { mode: 'optimistic', version: 1 } };
   const wallet = await wallets.findOne(options);
   await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function clearedLock(id: string, amount: number) {
+  const options: { where: object; lock?: object } = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  options.lock = undefined;
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function replacedOptions(id: string, amount: number) {
+  let options: { where: object; lock?: object } = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  options = { where: { id } };
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function overwrittenLock(id: string, amount: number) {
+  const options: { where: object; lock?: object } = { where: { id } };
+  options.lock = { mode: 'pessimistic_write' };
+  Object.assign(options, { lock: undefined });
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
 }`;
-  assert.deepEqual(raceLines(source, typeormFiles), [23, 29, 34]);
+  assert.deepEqual(raceLines(source, typeormFiles), [11, 23, 29, 34, 40, 46, 53]);
 });

@@ -44,8 +44,10 @@ export async function mongoLimit(req: Request, res: typeof response) { res.json(
 export async function mongoOption(req: Request, res: typeof response) { res.json(await users.find({}, { limit: 20 }).toArray()); }
 export async function mongoShorthand(req: Request, res: typeof response) { const limit = 20; res.json(await users.find({}, { limit }).toArray()); }
 export async function mongoById(req: Request, res: typeof response) { res.json(await users.find({ _id: req.query.id }).toArray()); }
+export async function mongoNegativeId(req: Request, res: typeof response) { res.json(await users.find({ _id: { $ne: req.query.id } }).toArray()); }
+export async function mongoEqualId(req: Request, res: typeof response) { res.json(await users.find({ _id: { $eq: req.query.id } }).toArray()); }
 `;
-  assert.deepEqual(reportedHandlers(body), ['mongoHit']);
+  assert.deepEqual(reportedHandlers(body), ['mongoHit', 'mongoNegativeId']);
 });
 
 test('reports a mysql2 and a better-sqlite3 SELECT without LIMIT, and stays quiet on LIMIT, counts and id lookups', () => {
@@ -104,6 +106,8 @@ export async function mongoSkipLimit(req: Request, res: typeof response) { res.j
 export async function mongoRequestLimit(req: Request, res: typeof response) { res.json(await users.find({}, { limit: Number(req.query.limit) }).toArray()); }
 export async function mongoCappedLimit(req: Request, res: typeof response) { res.json(await users.find({}, { limit: Math.min(Number(req.query.limit), 100) }).toArray()); }
 export async function mongoRequestIds(req: Request, res: typeof response) { res.json(await users.find({ _id: { $in: req.query.ids } }).toArray()); }
+export async function mongoMixedRequestIds(req: Request, res: typeof response) { res.json(await users.find({ _id: { $in: req.query.ids, $ne: req.query.id } }).toArray()); }
+export async function mongoMixedLiteralIds(req: Request, res: typeof response) { res.json(await users.find({ _id: { $in: ['a', 'b'], $ne: req.query.id } }).toArray()); }
 export async function mongoLiteralIds(req: Request, res: typeof response) { res.json(await users.find({ _id: { $in: ['a', 'b'] } }).toArray()); }
 export async function mongoCheckedIds(req: Request, res: typeof response) { if (req.query.ids.length > 100) return; res.json(await users.find({ _id: { $in: req.query.ids } }).toArray()); }
 `;
@@ -113,6 +117,7 @@ export async function mongoCheckedIds(req: Request, res: typeof response) { if (
     'mongoZeroOption',
     'mongoRequestLimit',
     'mongoRequestIds',
+    'mongoMixedRequestIds',
   ]);
 });
 
@@ -128,4 +133,16 @@ export async function postgresRequestLimit(req: Request, res: typeof response) {
 export async function postgresCappedLimit(req: Request, res: typeof response) { res.json(await sql\`select * from users limit \${Math.min(Number(req.query.limit), 100)}\`); }
 `;
   assert.deepEqual(reportedHandlers(body), ['sqlCommentLimit', 'sqlQuotedCount', 'sqlCte', 'postgresRequestLimit']);
+});
+
+test('reads only the outer SELECT of a CTE and its actual limit', () => {
+  const body = `
+export async function limitedCte(req: Request, res: typeof response) { res.json(await mysql.query('WITH snapshot AS (SELECT * FROM users LIMIT 20) SELECT * FROM users')); }
+export async function cteScalar(req: Request, res: typeof response) { res.json(await mysql.query('WITH snapshot AS (SELECT * FROM users) SELECT 1')); }
+export async function cteCount(req: Request, res: typeof response) { res.json(await mysql.query('WITH snapshot AS (SELECT * FROM users) SELECT COUNT(*) FROM snapshot')); }
+export async function mysqlEscape(req: Request, res: typeof response) { res.json(await mysql.query("SELECT * FROM users WHERE note = 'can\\\\'t LIMIT this string'")); }
+export async function postgresCommentLimit(req: Request, res: typeof response) { res.json(await sql\`select * from users limit /* page size */ \${Number(req.query.limit)}\`); }
+export async function postgresDecoyLimit(req: Request, res: typeof response) { res.json(await sql\`select * from users where id = /* limit */ \${Number(req.query.id)}\`); }
+`;
+  assert.deepEqual(reportedHandlers(body), ['limitedCte', 'mysqlEscape', 'postgresCommentLimit']);
 });

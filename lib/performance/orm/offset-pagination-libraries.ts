@@ -115,12 +115,14 @@ function libraryOffset(
   return options && optionsOffset(options, 'offset');
 }
 
-// Objection's `page(page, pageSize)` skips page * pageSize rows: the factor a literal page number is
-// multiplied by. An unknown size counts as 1, so the page number alone is a lower bound.
-function pageSizeFactor(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
-  if (access.name.text !== 'page' || !declaredInPackage(access, context.checker, ['objection'])) return 1;
-  const size = unwrap(call.arguments[1]);
-  return size && ts.isNumericLiteral(size) ? Number(size.text) : 1;
+// An Objection page number is multiplied by the page size to get the offset.
+function objectionPageSize(
+  call: CallExpression,
+  access: PropertyAccessExpression,
+  context: PerformanceRuleContext,
+): Expression | undefined {
+  if (access.name.text === 'page' && declaredInPackage(access, context.checker, ['objection']))
+    return call.arguments[1];
 }
 
-export { libraryOffset, pageSizeFactor };
+export { libraryOffset, objectionPageSize };

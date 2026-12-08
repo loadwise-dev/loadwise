@@ -7,7 +7,7 @@ import { declaredInPackage, propertyName } from '../schema/ts-helpers.js';
 import { enclosingRequestHandler, isRequestHandler } from '../request/request-handlers.js';
 import { traceInputs, boundOf, requestInputOf } from '../request/request-inputs.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
-import { libraryOffset, pageSizeFactor } from './offset-pagination-libraries.js';
+import { libraryOffset, objectionPageSize } from './offset-pagination-libraries.js';
 import type { CallExpression, Expression, Node, ParameterDeclaration, PropertyAccessExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
@@ -113,8 +113,8 @@ function inputMessage(label: string): string {
   return `${label} comes from request input with no upper bound, so ${SKIPPED_ROWS}`;
 }
 
-function literalMessage(label: string, offset: number, maxOffset: number): string {
-  return `${label} is ${offset}, above ${maxOffset}, so ${SKIPPED_ROWS}`;
+function literalMessage(label: string, offset: number, maxOffset: number, minimum = false): string {
+  return `${label} is ${minimum ? 'at least ' : ''}${offset}, above ${maxOffset}, so ${SKIPPED_ROWS}`;
 }
 
 function offsetLabel(access: PropertyAccessExpression): string {
@@ -194,11 +194,21 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (!value || !ts.isPropertyAccessExpression(access)) return handler && checkOneHop(call, handler, context);
   const literal = literalOffset(value);
   if (literal !== undefined) {
-    const offset = literal * pageSizeFactor(call, access, context);
+    const size = objectionPageSize(call, access, context);
+    const literalSize = size && literalOffset(size);
+    const offset = literal * (literalSize ?? 1);
     const configuredMax = context.ruleOptions?.(RULE_ID)?.maxOffset;
     const maxOffset = typeof configuredMax === 'number' ? configuredMax : MAX_LITERAL_OFFSET;
-    if (offset > maxOffset)
-      context.report(access.name, RULE_ID, literalMessage(offsetLabel(access), offset, maxOffset));
+    if (offset > maxOffset) {
+      return context.report(
+        access.name,
+        RULE_ID,
+        literalMessage(offsetLabel(access), offset, maxOffset, !!size && literalSize === undefined),
+      );
+    }
+    if (handler && size && literal > 0 && literalSize === undefined) {
+      checkHandlerOffset(access.name, offsetLabel(access), size, handler, context);
+    }
     return;
   }
   if (handler) checkHandlerOffset(access.name, offsetLabel(access), value, handler, context);

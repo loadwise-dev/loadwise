@@ -155,6 +155,11 @@ export async function sequelizeEffectfulFilter() {
   const rows = await User.findAll({ where: nextFilter(), offset, limit });
   return { rows, total };
 }
+export async function sequelizeEffectfulRowsOnly() {
+  const total = await User.count({ where });
+  const rows = await User.findAll({ where: nextFilter(), offset, limit });
+  return { rows, total };
+}
 export async function sequelizePair() {
   const total = await User.count({ where });
   const rows = await User.findAll({ where, offset, limit });

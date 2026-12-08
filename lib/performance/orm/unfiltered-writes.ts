@@ -2,6 +2,7 @@
 // statement written in one expression is read: a builder kept in a variable may gain its filter
 // later, so it stays quiet.
 import { ts } from '../engine/compiler.js';
+import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { consumesLazyQuery } from '../query-loops/query-results.js';
 import { prismaModelName } from './prisma.js';
@@ -10,7 +11,7 @@ import { knexDatabaseTypes } from './knex-loop-operations.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { mainStatement, sqlCode } from './sql-statement-text.js';
 import type { CallExpression, Expression, Node, PropertyAccessExpression, TaggedTemplateExpression } from 'typescript';
-import type { PerformanceRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 /** What an unfiltered statement is reported as: the library, the operation and what it changes. */
 interface UnfilteredWrite {
@@ -140,9 +141,9 @@ function isEmptyObject(node: Node | undefined): boolean {
 }
 
 // A literal `undefined`, which Prisma and the MongoDB delete calls read as no filter at all.
-function isUndefinedLiteral(node: Node | undefined): boolean {
+function isUndefinedLiteral(node: Node | undefined, checker: CheckerAdapter): boolean {
   const value = node && ts.skipOuterExpressions(node);
-  return !!value && ts.isIdentifier(value) && value.text === 'undefined';
+  return !!value && isUnshadowedGlobal(value, 'undefined', checker);
 }
 
 // A property written as `name: value` or `name`, with a plain identifier or string name.
@@ -153,14 +154,17 @@ function plainPropertyName(property: Node): string | undefined {
 
 // Prisma options without `where`, or with `where: {}`. A spread, method or computed name may carry
 // the filter.
-function lacksPrismaWhere(options: Expression | undefined): boolean {
-  if (!options || isUndefinedLiteral(options)) return true;
+function lacksPrismaWhere(options: Expression | undefined, checker: CheckerAdapter): boolean {
+  if (!options || isUndefinedLiteral(options, checker)) return true;
   const value = ts.skipOuterExpressions(options);
   if (!ts.isObjectLiteralExpression(value)) return false;
   if (value.properties.some((property) => plainPropertyName(property) === undefined)) return false;
   const where = value.properties.find((property) => plainPropertyName(property) === 'where');
   if (!where) return true;
-  return ts.isPropertyAssignment(where) && (isEmptyObject(where.initializer) || isUndefinedLiteral(where.initializer));
+  return (
+    ts.isPropertyAssignment(where) &&
+    (isEmptyObject(where.initializer) || isUndefinedLiteral(where.initializer, checker))
+  );
 }
 
 function stepsAbove(call: CallExpression): StepsAbove {
@@ -234,9 +238,9 @@ function isPrismaDelegateCall(access: PropertyAccessExpression, context: Perform
 function prismaWrite(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   const operation = PRISMA_WRITES.get(access.name.text);
   if (!operation || !isPrismaDelegateCall(access, context)) return;
-  if (!lacksPrismaWhere(call.arguments[0])) return;
+  if (!lacksPrismaWhere(call.arguments[0], context.checker)) return;
   // `updateMany()` without data does not compile, so only `deleteMany()` may omit its options.
-  if (operation === 'update' && (!call.arguments[0] || isUndefinedLiteral(call.arguments[0]))) return;
+  if (operation === 'update' && (!call.arguments[0] || isUndefinedLiteral(call.arguments[0], context.checker))) return;
   return { library: 'Prisma', operation, unit: 'row' } satisfies UnfilteredWrite;
 }
 
@@ -245,7 +249,7 @@ function mongoWrite(call: CallExpression, access: PropertyAccessExpression, cont
   if (!operation) return;
   // `deleteMany(undefined)` deletes everything; `updateMany(undefined, ...)` is rejected by the driver.
   const filter = call.arguments[0];
-  const noFilter = !filter || isUndefinedLiteral(filter);
+  const noFilter = !filter || isUndefinedLiteral(filter, context.checker);
   if (noFilter ? operation === 'update' : !isEmptyObject(filter)) return;
   if (declaredInPackage(access, context.checker, ['mongodb'])) {
     return { library: 'MongoDB', operation, unit: 'document' } satisfies UnfilteredWrite;
@@ -346,19 +350,27 @@ function literalText(node: Node | undefined): string | undefined {
 }
 
 // pg's query config `{ text: 'DELETE FROM t', values }`; a spread or computed name may replace the text.
-function queryConfigText(node: Node | undefined): string | undefined {
+function queryConfigText(node: Node | undefined, checker: CheckerAdapter): string | undefined {
   const value = node && ts.skipOuterExpressions(node);
   if (!value || !ts.isObjectLiteralExpression(value)) return;
   if (value.properties.some((property) => plainPropertyName(property) === undefined)) return;
   const text = value.properties.find((property) => plainPropertyName(property) === 'text');
-  return text && ts.isPropertyAssignment(text) ? literalText(text.initializer) : undefined;
+  if (!text) return;
+  if (ts.isPropertyAssignment(text)) return literalText(text.initializer);
+  if (!ts.isShorthandPropertyAssignment(text)) return;
+  const declaration = checker.getShorthandAssignmentValueSymbol(text)?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
+    return;
+  return literalText(declaration.initializer);
 }
 
 function driverWrite(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   const method = access.name.text;
   let text: string | undefined;
   if (DRIVER_RUNNERS.has(method)) {
-    text = literalText(call.arguments[0]) ?? (method === 'query' ? queryConfigText(call.arguments[0]) : undefined);
+    text =
+      literalText(call.arguments[0]) ??
+      (method === 'query' ? queryConfigText(call.arguments[0], context.checker) : undefined);
     if (text === undefined || !declaredInPackage(access, context.checker, DRIVER_PACKAGES)) return;
   } else if (method === 'run') {
     // better-sqlite3: `db.prepare('DELETE FROM t').run()`, or `.run(values)` for SET placeholders.
