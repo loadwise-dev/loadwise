@@ -277,6 +277,8 @@ export interface PerformanceRuleContext extends RuleContext {
   ruleOptions?(ruleId: string): Readonly<RuleOptions> | undefined;
   isRepeated(node: ts.Node): boolean;
   ruleOption?: (ruleId: string, option: string) => RuleOptionValue | undefined;
+  /** False when the scan turns `ruleId` off for this file. */
+  isRuleEnabled?(ruleId: string): boolean;
 }
 
 /** What the security analyzer hands each rule. */

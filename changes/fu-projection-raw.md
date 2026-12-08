@@ -1,0 +1,5 @@
+---
+section: Changed
+---
+
+`prisma-wide-projection` and `sequelize-missing-raw` follow more result uses. `prisma-wide-projection` treats `user && user.name` as a presence check, ignores plain field writes, counts a destructured field only when its binding is read, matches row references by symbol, follows one-parameter function expression `map` callbacks, accepts `omit` entries set to `false` and an empty `omit`, reads SQLite and MongoDB schemas, skips `take: 0`, and reports a `findMany` itself when `list-query-overfetch` is off. `sequelize-missing-raw` follows results through `const` aliases, returned or serialized object and array literals, chained responses such as `res.status(200).json(...)`, indexed elements, plain-field `.map` projections and `.then`/`.catch` chains; it ignores getters, `toJSON` and `VIRTUAL` definitions that belong to other models, and stays quiet for getters added with `attribute['get'] = fn` and for attribute values held in parameters, project object members or conditionals it cannot read.

@@ -8,25 +8,30 @@ import { awaitedResult } from '../query-loops/query-results.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
 import {
   SMALL_JSON_REASON,
-  bodyUsesOnlyFields,
   columnLabel,
-  identifierUses,
   isSmallPage,
   isWidePrismaColumn,
   looksLikeSmallJson,
 } from '../collections/list-overfetch.js';
-import type { CallExpression, Identifier, NewExpression, Node, ObjectLiteralExpression } from 'typescript';
+import { bindingReferences, followRowReference, readsArguments, rowFieldsRead } from './prisma-row-fields.js';
+import type {
+  ArrowFunction,
+  CallExpression,
+  FunctionExpression,
+  Identifier,
+  NewExpression,
+  Node,
+  ObjectLiteralExpression,
+} from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../shared/types.js';
 
 const RULE_ID = 'prisma-wide-projection';
+const LIST_RULE_ID = 'list-query-overfetch';
 const LIST_READ = 'findMany';
 const READ_METHODS = new Set(['findUnique', 'findUniqueOrThrow', 'findFirst', 'findFirstOrThrow', LIST_READ]);
-const EQUALITY_OPERATORS = new Set([
-  ts.SyntaxKind.EqualsEqualsToken,
-  ts.SyntaxKind.EqualsEqualsEqualsToken,
-  ts.SyntaxKind.ExclamationEqualsToken,
-  ts.SyntaxKind.ExclamationEqualsEqualsToken,
-]);
+// Providers without a SQL dialect whose schemas still declare Json and Bytes columns.
+const PROVIDERS_WITHOUT_DIALECT = new Set(['sqlite', 'mongodb']);
+const TAKE_KEY = 'take';
 
 const CLIENT_CLASS = 'PrismaClient';
 const OMIT_KEY = 'omit';
@@ -42,15 +47,16 @@ function literalKey(name: Node): string | undefined {
   return ts.isIdentifier(name) || ts.isStringLiteral(name) ? name.text : undefined;
 }
 
-// `omit: { body: true }` as written, or undefined when any entry is not a literal `true`.
+// `omit: { body: true }` as written, or undefined when any entry is not a literal `true` or `false`.
 function omittedColumns(omit: Node): Set<string> | undefined {
   if (!ts.isObjectLiteralExpression(omit)) return;
   const names = new Set<string>();
   for (const property of omit.properties) {
     if (!ts.isPropertyAssignment(property)) return;
     const name = literalKey(property.name);
-    if (!name || unwrap(property.initializer).kind !== ts.SyntaxKind.TrueKeyword) return;
-    names.add(name);
+    const value = unwrap(property.initializer).kind;
+    if (!name || (value !== ts.SyntaxKind.TrueKeyword && value !== ts.SyntaxKind.FalseKeyword)) return;
+    if (value === ts.SyntaxKind.TrueKeyword) names.add(name);
   }
   return names;
 }
@@ -72,54 +78,32 @@ function readOptions(call: CallExpression): ReadOptions | undefined {
   return omitted && { options, omitted };
 }
 
-// `!user`, `user == null` and `if (user)` test whether the row exists without reading it.
-function isPresenceCheck(use: Identifier): boolean {
-  const parent = use.parent;
-  if (ts.isPrefixUnaryExpression(parent)) return parent.operator === ts.SyntaxKind.ExclamationToken;
-  if (ts.isIfStatement(parent)) return parent.expression === use;
-  if (ts.isConditionalExpression(parent)) return parent.condition === use;
-  if (!ts.isBinaryExpression(parent) || !EQUALITY_OPERATORS.has(parent.operatorToken.kind)) return false;
-  const other = parent.left === use ? parent.right : parent.left;
-  return other.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(other) && other.text === 'undefined');
-}
-
-function followSingleRowUse(use: Identifier, fields: Set<string>): boolean {
-  const parent = use.parent;
-  if (ts.isPropertyAccessExpression(parent) && parent.expression === use) {
-    fields.add(parent.name.text);
-    return true;
-  }
-  return isPresenceCheck(use);
+// The array parameter, a function's `arguments` or a `thisArg` would hand whole rows on, so only a
+// one-parameter arrow, or a function expression that does neither, is followed.
+function isFollowedMapCallback(call: CallExpression, callback: Node | undefined): callback is ArrowFunction | FunctionExpression {
+  if (!callback || !(ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) return false;
+  if (callback.parameters.length !== 1) return false;
+  return ts.isArrowFunction(callback) || (call.arguments.length === 1 && !readsArguments(callback.body));
 }
 
 // Only `.length`, `for…of` and `map` keep every row local; `filter` or `find` hand rows on whole.
-function followListUse(use: Identifier, fields: Set<string>): boolean {
+function followListUse(use: Identifier, fields: Set<string>, checker: CheckerAdapter): boolean {
   const parent = use.parent;
   if (ts.isForOfStatement(parent) && parent.expression === use) {
     const list = parent.initializer;
     // A `var` row outlives the loop, so reads after it would not be followed.
     if (!ts.isVariableDeclarationList(list) || !(list.flags & ts.NodeFlags.BlockScoped)) return false;
     const [declaration] = list.declarations;
-    return !!declaration && bodyUsesOnlyFields(declaration.name, parent.statement, fields);
+    return !!declaration && rowFieldsRead(declaration.name, parent.statement, fields, checker);
   }
   if (!ts.isPropertyAccessExpression(parent) || parent.expression !== use) return false;
   if (parent.name.text === 'length') return true;
   const call = parent.parent;
   if (parent.name.text !== 'map' || !ts.isCallExpression(call) || call.expression !== parent) return false;
   const callback = unwrap(call.arguments[0]);
-  // The array parameter or a function's `arguments` would hand whole rows on, so only a one-parameter
-  // arrow is followed.
-  if (!callback || !ts.isArrowFunction(callback) || callback.parameters.length !== 1) return false;
+  if (!isFollowedMapCallback(call, callback)) return false;
   const [row] = callback.parameters;
-  return bodyUsesOnlyFields(row.name, callback.body, fields);
-}
-
-// A shorthand `{ user }` names the property symbol; its value is the binding it references.
-function referencedSymbol(use: Identifier, checker: CheckerAdapter) {
-  const parent = use.parent;
-  return ts.isShorthandPropertyAssignment(parent) && parent.name === use
-    ? checker.getShorthandAssignmentValueSymbol(parent)
-    : checker.getSymbolAtLocation(use);
+  return rowFieldsRead(row.name, callback.body, fields, checker);
 }
 
 // The fields read from a `const` result, or undefined when the result is used in a way that cannot
@@ -134,14 +118,12 @@ function fieldsRead(call: CallExpression, isList: boolean, checker: CheckerAdapt
   const scope = ts.findAncestor(call, hasFunctionBody)?.body;
   if (!scope) return;
   const fields = new Set<string>();
-  const follow = isList ? followListUse : followSingleRowUse;
-  const result = checker.getSymbolAtLocation(declaration.name);
-  if (!result) return;
   // A delegate such as `prisma.user` shares the result's name, so only references to its symbol count.
-  const uses = identifierUses(scope, declaration.name.text, declaration.name).filter(
-    (use) => referencedSymbol(use, checker) === result,
+  const uses = bindingReferences(declaration.name, scope, checker);
+  const followed = uses?.every((use) =>
+    isList ? followListUse(use, fields, checker) : followRowReference(use, fields),
   );
-  return uses.every((use) => follow(use, fields)) ? fields : undefined;
+  return followed ? fields : undefined;
 }
 
 // Options that set `omit`, or spread in options that might carry one when spreads count.
@@ -210,15 +192,31 @@ function projectSetsClientOmit(program: ProgramAdapter): boolean {
   return found;
 }
 
+// list-query-overfetch reports a findMany with inline options, no `omit` and a large page itself, unless
+// it is turned off for the file.
+function leftToListRule(method: string, options: ObjectLiteralExpression | undefined, context: PerformanceRuleContext) {
+  return (
+    method === LIST_READ &&
+    !!options &&
+    !objectProperty(options, OMIT_KEY) &&
+    !isSmallPage(options) &&
+    context.isRuleEnabled?.(LIST_RULE_ID) !== false
+  );
+}
+
+// `take: 0` loads no rows at all.
+function takesNoRows(options: ObjectLiteralExpression | undefined): boolean {
+  const take = options && objectProperty(options, TAKE_KEY);
+  return !!take && ts.isNumericLiteral(take) && Number(take.text) === 0;
+}
+
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access) || !READ_METHODS.has(access.name.text)) return;
   const method = access.name.text;
   const read = readOptions(call);
-  if (!read) return;
-  // list-query-overfetch already reports a findMany with options, no projection and a large page.
-  if (method === LIST_READ && read.options && !read.omitted.size && !isSmallPage(read.options)) return;
-  const table = prismaTableFor(access, context.checker);
+  if (!read || takesNoRows(read.options) || leftToListRule(method, read.options, context)) return;
+  const table = prismaTableFor(access, context.checker, PROVIDERS_WITHOUT_DIALECT);
   if (!table || projectSetsClientOmit(context.program)) return;
   const loaded = [...table.columns.values()].filter(
     (column) => isWidePrismaColumn(column) && !read.omitted.has(column.name),
