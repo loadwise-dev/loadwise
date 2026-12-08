@@ -15,7 +15,8 @@ const MYSQL_SQL_NOISE =
   /--(?=\s)[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:""|\\[\s\S]|[^"\\])*"|`(?:``|[^`])*`/g;
 
 function maskSql(sql: string, mysql = false): string {
-  if (!mysql) return stripSqlCommentsAndLiterals(sql);
+  // Raw SQL may use MySQL identifiers even when the TypeORM driver is unknown.
+  if (!mysql) return stripSqlCommentsAndLiterals(sql, true);
   return sql.replaceAll(MYSQL_SQL_NOISE, (token) => {
     if (token.startsWith('"')) return '""';
     if (token.startsWith('`')) return '``';

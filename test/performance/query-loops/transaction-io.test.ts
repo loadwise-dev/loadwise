@@ -418,6 +418,28 @@ test('reports TypeORM writes through injected repositories inside a transaction'
   assert.match(findings[1].message, /which reaches `this\.usage\.increment\(\)` through `bump\(\)`/);
 });
 
+test('leaves backtick-quoted CTE identifiers quiet in raw TypeORM reads', () => {
+  const findings = findingsFor(
+    [
+      ...escapeHeader,
+      'class Service {',
+      '  constructor(private readonly dataSource: DataSource, private readonly usage: Repository<Usage>) {}',
+      '  async run() {',
+      '    await this.dataSource.transaction(async () => {',
+      "      await this.usage.query('WITH `insert into` AS (SELECT 1) SELECT * FROM `insert into`');",
+      "      await this.usage.query('WITH filtered AS (SELECT 1) UPDATE `usage log` SET count = 1');",
+      '    });',
+      '  }',
+      '}',
+    ].join('\n'),
+    'typeorm-transaction-client-escape',
+  );
+  assert.deepEqual(
+    findings.map((finding: Finding) => finding.line),
+    [16],
+  );
+});
+
 test('reports injected repository writes between QueryRunner startTransaction and commitTransaction', () => {
   const findings = findingsFor(
     [

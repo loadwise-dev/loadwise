@@ -163,6 +163,32 @@ test('stays quiet for Mongoose models but not driver writes when transactionAsyn
     }`);
 });
 
+test('Mongoose routing requires a call to the package setting API', () => {
+  const run = (marker: string) => `import { connection, model } from 'mongoose';
+    const Order = model('Order');
+    export async function run(row: object) {
+      await connection.transaction(async () => {
+        await Order.create(row);${marker}
+      });
+    }`;
+  assertReports(run(' // report'), {
+    'settings.ts': `const settings = new Map<string, unknown>();
+      settings.set('transactionAsyncLocalStorage', true);
+      export { settings };`,
+  });
+  assertReports(run(' // report'), {
+    'settings.ts': `export const settings = { transactionAsyncLocalStorage: true };`,
+  });
+  assertReports(run(''), {
+    'settings.ts': `import * as mongoose from 'mongoose';
+      mongoose.set({ transactionAsyncLocalStorage: true });`,
+  });
+  assertReports(run(' // report'), {
+    'settings.ts': `import * as mongoose from 'mongoose';
+      mongoose.set({ transactionAsyncLocalStorage: false });`,
+  });
+});
+
 test('reports a write in an unmanaged Knex transaction opened with options', () => {
   assertReports(`import { knex as connect } from 'knex';
     const knex = connect({});
