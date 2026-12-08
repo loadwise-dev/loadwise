@@ -19,7 +19,7 @@ Manifest repositories: 17
 
 ## perf
 
-117 rules: 23 measured, 22 thin, 72 unmeasured
+118 rules: 23 measured, 22 thin, 73 unmeasured
 
 | Rule                                 | Impact   |  TP |  FP | Missed | Labels | Precision (n) | Precision 95% lower | Recall (n) | Recall 95% lower | Fix | Status     |
 | ------------------------------------ | -------- | --: | --: | -----: | -----: | ------------: | ------------------: | ---------: | ---------------: | --- | ---------- |
@@ -106,6 +106,7 @@ Manifest repositories: 17
 | array-repeated-membership            | medium   |   5 |   3 |      0 |     10 |       63% (8) |                 29% |   100% (5) |              55% | yes | measured   |
 | reduce-copy-accumulator              | medium   |   6 |   3 |      1 |     29 |       67% (9) |                 34% |    86% (7) |              48% | yes | measured   |
 | loop-copy-accumulator                | medium   |   5 |   2 |      0 |     10 |       71% (7) |                 34% |   100% (5) |              55% | yes | measured   |
+| orm-load-then-save                   | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | orm-query-in-loop                    | high     |   5 |   2 |      3 |     10 |       71% (7) |                 34% |    63% (8) |              29% | yes | measured   |
 | service-query-in-loop                | high     |   3 |   1 |      7 |     14 |       75% (4) |                 25% |   30% (10) |               9% | yes | measured   |
 | prisma-query-in-loop                 | high     |   9 |   2 |      1 |     12 |      82% (11) |                 53% |   90% (10) |              61% | yes | measured   |
@@ -143,7 +144,7 @@ Manifest repositories: 17
 
 ## rel
 
-98 rules: 14 measured, 3 thin, 81 unmeasured
+102 rules: 14 measured, 3 thin, 85 unmeasured
 
 | Rule                                  | Impact   |  TP |  FP | Missed | Labels | Precision (n) | Precision 95% lower | Recall (n) | Recall 95% lower | Fix | Status     |
 | ------------------------------------- | -------- | --: | --: | -----: | -----: | ------------: | ------------------: | ---------: | ---------------: | --- | ---------- |
@@ -191,7 +192,9 @@ Manifest repositories: 17
 | migration-table-rewrite-command       | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | migration-unparsed                    | low      |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | migration-volatile-default            | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
+| mongodb-uncast-id                     | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | mongoose-aggregate-uncast-id          | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
+| mysql-last-insert-id-on-pool          | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | nan-comparison                        | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | next-server-env-in-client             | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | numeric-array-default-sort            | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
@@ -288,7 +291,7 @@ Manifest repositories: 17
 
 ## sec
 
-121 rules: 17 measured, 26 thin, 78 unmeasured
+122 rules: 17 measured, 26 thin, 79 unmeasured
 
 | Rule                                        | Impact   |  TP |  FP | Missed | Labels | Precision (n) | Precision 95% lower | Recall (n) | Recall 95% lower | Fix | Status     |
 | ------------------------------------------- | -------- | --: | --: | -----: | -----: | ------------: | ------------------: | ---------: | ---------------: | --- | ---------- |
@@ -353,6 +356,7 @@ Manifest repositories: 17
 | request-selected-executable                 | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | sqlite-dynamic-query-text                   | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | template-injection                          | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
+| template-javascript-url                     | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | template-raw-html-binding                   | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | terraform-admin-port-open-to-world          | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | terraform-database-publicly-accessible      | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |

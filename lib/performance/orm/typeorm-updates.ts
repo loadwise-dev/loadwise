@@ -265,4 +265,4 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
   );
 }
 
-export { check, loadThenSaveShape, mentions };
+export { check, containerOf, isNumeric, isScalarValue, loadThenSaveShape, mentions, nullGuardOf, stepOf };
