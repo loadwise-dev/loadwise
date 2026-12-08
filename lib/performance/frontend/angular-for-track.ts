@@ -4,50 +4,100 @@
 import { openingTagEnd } from '../../accessibility/template-file.js';
 import { HTML_COMMENT, metadataProperty, stringValueOf } from './frontend-render-perf.js';
 import type { ExternalTemplate } from './frontend-render-perf.js';
-import { closingBracket, isFixedList, isUnusedAlias, splitTopLevel } from './list-identity.js';
+import { closingBracket, isFixedList, isFormControl, isUnusedAlias, splitTopLevel } from './list-identity.js';
 import type { ObjectLiteralExpression, PropertyAssignment } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 
-const FOR_BLOCK = /(?<![\w$@.])@for\s*\(/g;
+const BLOCK_HEADER = /(?<![\w$@.])@(for|if|else\s+if|switch|case|defer|placeholder|loading)\s*\(/y;
+const BLOCK_BRACE = /\s*\{/y;
+const TAG_NAME = /<(\/?)([a-z][^\s/>]*)/iy;
+const ATTRIBUTE = /\s+([^\s=/>]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/y;
 const LOOP_SOURCE = /^\s*([$A-Z_a-z][$\w]*)\s+of\s+([\s\S]+)$/;
 const TRACK_CLAUSE = /^track\s+([\s\S]+)$/;
 const LET_ALIAS = /^([$A-Z_a-z][$\w]*)\s*=\s*\$index$/;
-// Native form controls, `[(ngModel)]` or reactive-form bindings on any element or component, and `[@fade]` or `@fade`
-// animation triggers.
-const STATEFUL_ROW =
-  /<(?:input|select|textarea)(?=[\s/>])|\[\(ngModel\)\]|\bformControlName\b|\[formControl\]|<[a-z][^>]*\s\[?@[A-Za-z]/i;
+const STATEFUL_ATTRIBUTE =
+  /^(?:\[\(ngModel\)\]|formControlName|\[formControl(?:Name)?\]|@[a-z][\w$-]*|\[@[a-z][\w$-]*\])$/i;
+const CONTROL_CHARACTERS = /\p{Cc}/gu;
+
+function hasStatefulAttribute(text: string, start: number, end: number): boolean {
+  ATTRIBUTE.lastIndex = start;
+  while (ATTRIBUTE.lastIndex < end) {
+    const name = ATTRIBUTE.exec(text)?.[1];
+    if (!name) return false;
+    if (STATEFUL_ATTRIBUTE.test(name)) return true;
+  }
+  return false;
+}
+
+function statefulTag(text: string, tag: RegExpExecArray, start: number, end: number): boolean {
+  return !tag[1] && (isFormControl(tag[2].toLowerCase()) || hasStatefulAttribute(text, start, end));
+}
+
+function blockAt(text: string, index: number): { end: number; opensBody: boolean; trackedHeader?: string } | undefined {
+  BLOCK_HEADER.lastIndex = index;
+  const block = BLOCK_HEADER.exec(text)?.[1];
+  if (!block) return;
+  const open = BLOCK_HEADER.lastIndex - 1;
+  const headerEnd = closingBracket(text, open);
+  if (headerEnd === -1) return { end: -1, opensBody: false };
+  BLOCK_BRACE.lastIndex = headerEnd;
+  if (!BLOCK_BRACE.test(text)) return { end: headerEnd, opensBody: false };
+  const end = BLOCK_BRACE.lastIndex;
+  if (block !== 'for') return { end, opensBody: true };
+  const header = text.slice(open + 1, headerEnd - 1);
+  return { end, opensBody: true, trackedHeader: tracksIndex(header) ? header.trim() : undefined };
+}
 
 // The `track $index` loops of a template, as the header text written between the parentheses.
 function indexTrackedLoops(template: string): string[] {
   const text = template.replaceAll(HTML_COMMENT, '');
-  const loops: string[] = [];
-  for (const match of text.matchAll(FOR_BLOCK)) {
-    const open = match.index + match[0].length - 1;
-    const headerEnd = closingBracket(text, open);
-    const bodyOpen = headerEnd === -1 ? -1 : text.slice(headerEnd).search(/\S/) + headerEnd;
-    if (bodyOpen < headerEnd || text[bodyOpen] !== '{') continue;
-    const bodyEnd = closingBlockBrace(text, bodyOpen);
-    const header = text.slice(open + 1, headerEnd - 1);
-    if (bodyEnd !== -1 && tracksIndex(header) && STATEFUL_ROW.test(text.slice(bodyOpen + 1, bodyEnd - 1)))
-      loops.push(header.trim());
-  }
-  return loops;
-}
-
-// Quotes in markup text are ordinary characters. Interpolations and tag attributes own their delimiters.
-function closingBlockBrace(text: string, open: number): number {
-  let depth = 1;
-  for (let index = open + 1; index < text.length; index++) {
-    if (text.startsWith('{{', index) || (text[index] === '<' && /^<\/?[a-z]/i.test(text.slice(index, index + 3)))) {
-      const end = text[index] === '{' ? closingBracket(text, index) : openingTagEnd(text, index);
-      if (end === -1) return -1;
+  const loops: { header: string; stateful: boolean }[] = [];
+  const openLoops = new Map<number, { loop: (typeof loops)[number]; statefulTags: number }>();
+  let depth = 0;
+  let statefulTags = 0;
+  // Count actual opening tags in one pass, including within nested loop bodies, without interpreting attribute values
+  // or interpolations as markup.
+  for (let index = 0; index < text.length; index++) {
+    const character = text[index];
+    if (text.startsWith('{{', index)) {
+      const end = closingBracket(text, index);
+      if (end === -1) break;
       index = end - 1;
       continue;
     }
-    if (text[index] === '{') depth++;
-    else if (text[index] === '}' && --depth === 0) return index + 1;
+    if (character === '<') {
+      TAG_NAME.lastIndex = index;
+      const tag = TAG_NAME.exec(text);
+      if (!tag) continue;
+      const end = openingTagEnd(text, TAG_NAME.lastIndex);
+      if (end === -1) break;
+      statefulTags += Number(statefulTag(text, tag, TAG_NAME.lastIndex, end));
+      index = end - 1;
+      continue;
+    }
+    if (character === '@') {
+      const block = blockAt(text, index);
+      if (!block) continue;
+      if (block.end === -1) break;
+      index = block.end - 1;
+      depth += Number(block.opensBody);
+      if (!block.trackedHeader) continue;
+      const loop = { header: block.trackedHeader, stateful: false };
+      loops.push(loop);
+      openLoops.set(depth, { loop, statefulTags });
+      continue;
+    }
+    if (character === '{') depth++;
+    else if (character === '}' && depth > 0) {
+      const entry = openLoops.get(depth);
+      if (entry) {
+        entry.loop.stateful = statefulTags > entry.statefulTags;
+        openLoops.delete(depth);
+      }
+      depth--;
+    }
   }
-  return -1;
+  return loops.filter(({ stateful }) => stateful).map(({ header }) => header);
 }
 
 function tracksIndex(header: string): boolean {
@@ -67,8 +117,8 @@ function tracksIndex(header: string): boolean {
 
 function reportIndexTracking(property: PropertyAssignment, loops: string[], context: PerformanceRuleContext, url = '') {
   const more = loops.length > 1 ? ` (and ${loops.length - 1} more in this template)` : '';
-  const location = url ? ` in \`${url}\`` : '';
-  const loop = loops[0].replaceAll(/\p{Cc}/gu, ' ');
+  const location = url ? ` in \`${url.replaceAll(CONTROL_CHARACTERS, ' ')}\`` : '';
+  const loop = loops[0].replaceAll(CONTROL_CHARACTERS, ' ');
   context.report(
     property,
     'angular-track-by-index',

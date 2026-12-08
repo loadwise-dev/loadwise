@@ -18,6 +18,8 @@ Not reported: rows with only plain elements, text and components without `v-mode
 
 The number-range exemption also covers a local `<script setup>` constant initialized with an integer literal. An enclosing loop or slot binding with the same name prevents that exemption.
 
+A binding rooted in the row item, such as `v-model="todo.fields[index]"`, still follows the item.
+
 Only native controls supply form state by tag name. In a `v-pre` subtree, native controls still qualify, while directives and Vue built-in components are treated as literal markup.
 
 ## How to review or fix

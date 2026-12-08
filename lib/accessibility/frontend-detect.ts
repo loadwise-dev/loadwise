@@ -75,9 +75,17 @@ function listFrontendCandidateFiles(root: string): readonly string[] {
   return files;
 }
 
-function mayHaveVueTemplates(root: string): boolean {
+/** Vue and Svelte components, any index.html and SvelteKit's src/app.html. */
+function isPerfMarkupFile(file: string): boolean {
+  const extension = path.extname(file).toLowerCase();
+  if (extension === '.vue' || extension === '.svelte') return true;
+  const name = path.basename(file).toLowerCase();
+  return name === 'index.html' || (name === 'app.html' && path.basename(path.dirname(path.resolve(file))) === 'src');
+}
+
+function mayHavePerfMarkup(root: string): boolean {
   try {
-    return listFrontendCandidateFiles(root).some((file) => /\.vue$/i.test(file));
+    return listFrontendCandidateFiles(root).some(isPerfMarkupFile);
   } catch {
     // The markup pass reports incomplete inventory coverage if listing still fails.
     return true;
@@ -113,4 +121,10 @@ function hasFrontendSourcesInWorkspaces(directory: string, selectors: readonly s
   }
 }
 
-export { hasFrontendSources, hasFrontendSourcesInWorkspaces, mayHaveVueTemplates, listFrontendCandidateFiles };
+export {
+  hasFrontendSources,
+  hasFrontendSourcesInWorkspaces,
+  isPerfMarkupFile,
+  mayHavePerfMarkup,
+  listFrontendCandidateFiles,
+};

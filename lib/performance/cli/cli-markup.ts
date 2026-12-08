@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isMarkupFile, scanMarkupFiles } from '../../accessibility/markup-files.js';
+import { isPerfMarkupFile } from '../../accessibility/frontend-detect.js';
 import type { ScanResult } from '../../shared/types.js';
-import { isPerfMarkupFile, scanPerfMarkup } from '../frontend/perf-markup.js';
+import { scanPerfMarkup } from '../frontend/perf-markup.js';
 import type { ChangedScope } from '../types/source-scan-values.js';
 import type { SourceCommand } from '../types/source-command.js';
 import { scanFilter } from './cli-output.js';

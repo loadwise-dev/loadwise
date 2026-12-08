@@ -4,7 +4,7 @@
 // alone do not count, since most rendered in lists are presentational.
 
 const OPENERS: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '}' };
-const LITERAL_ITEM = String.raw`(?:'[^']*'|"[^"]*"|-?\d+(?:\.\d+)?)`;
+const LITERAL_ITEM = String.raw`(?:'[^']*'|"[^"]*"|-?\d+(?:\.\d+)?|true|false)`;
 // `['a', 'b']` or `[1, 2, 3]`: rows that never change, so their identity does not matter.
 const LITERAL_ARRAY = new RegExp(String.raw`^\[\s*(?:${LITERAL_ITEM}\s*(?:,\s*${LITERAL_ITEM}\s*)*,?)?\s*\]$`);
 // `{ length: n }`, `Array(n)`, `Array.from({ length: n })` or `5`: a range of positions, whose index is the identity.

@@ -149,15 +149,9 @@ function holdsRowState(element: MarkupElement, offset: number, text: string): bo
   );
 }
 
-function position(starts: readonly number[], offset: number) {
-  const line = starts.findLastIndex((start) => start <= offset) + 1;
-  return { line, column: offset - starts[line - 1] + 1 };
-}
-
-function blockFinding(file: string, block: EachBlock, starts: readonly number[]): Finding | undefined {
+function blockFinding(block: EachBlock, at: Pick<Finding, 'file' | 'line' | 'column'>): Finding | undefined {
   const { header } = block;
   if (!header || isFixedList(header.list) || isUnusedAlias(header.item)) return;
-  const at = { file, ...position(starts, block.start) };
   if (header.key === undefined) {
     return {
       ...at,
@@ -186,11 +180,18 @@ function svelteEachFindings(file: string, text: string): Finding[] {
     offset: starts[element.line - 1] + element.column - 1,
   }))
     .filter(({ element, offset }) => holdsRowState(element, offset, text))
-    .map(({ offset }) => offset);
+    .map(({ offset }) => offset)
+    .sort((left, right) => left - right);
+  let statefulIndex = 0;
+  let lineIndex = 0;
   return blocks.flatMap((block) => {
     const bodyEnd = block.bodyEnd ?? text.length;
-    const stateful = statefulOffsets.some((offset) => offset >= block.bodyStart && offset < bodyEnd);
-    const finding = stateful && blockFinding(file, block, starts);
+    // Blocks are in opening order. A control before this body cannot qualify for any later block.
+    while (statefulIndex < statefulOffsets.length && statefulOffsets[statefulIndex] < block.bodyStart) statefulIndex++;
+    const nextStatefulOffset = statefulOffsets[statefulIndex];
+    if (nextStatefulOffset === undefined || nextStatefulOffset >= bodyEnd) return [];
+    while (lineIndex < starts.length - 1 && starts[lineIndex + 1] <= block.start) lineIndex++;
+    const finding = blockFinding(block, { file, line: lineIndex + 1, column: block.start - starts[lineIndex] + 1 });
     return finding ? [finding] : [];
   });
 }

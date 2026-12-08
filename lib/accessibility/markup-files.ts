@@ -67,9 +67,11 @@ function findingsOfFile(
         ? 'Astro'
         : extension === '.vue'
           ? 'Vue'
-          : jinjaHtmlFile.test(absolute)
-            ? 'Jinja'
-            : undefined;
+          : extension === '.svelte'
+            ? 'Svelte'
+            : jinjaHtmlFile.test(absolute)
+              ? 'Jinja'
+              : undefined;
     const source = framework ? readComponentSource(absolute, framework) : fs.readFileSync(absolute, 'utf8');
     const result = analyze(absolute, source);
     if (result.skipReason) {

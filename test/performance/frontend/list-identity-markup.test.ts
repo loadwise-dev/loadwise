@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import ts from 'typescript';
 import { createRuleContext, withProgram } from '../helpers.js';
 import { checkFrontendFile } from '../../../lib/performance/frontend/frontend-perf.js';
-import { isPerfMarkupFile, scanPerfMarkup } from '../../../lib/performance/frontend/perf-markup.js';
+import { isPerfMarkupFile } from '../../../lib/accessibility/frontend-detect.js';
+import { scanPerfMarkup } from '../../../lib/performance/frontend/perf-markup.js';
 import type { Node } from 'typescript';
 import type { ProgramAdapter } from '../../../lib/shared/types.js';
 
@@ -107,6 +108,17 @@ test('vue-index-as-key ignores object keys, presentational rows, stable keys, ra
   assert.deepEqual(ruleFindings('List.vue', text, 'vue-index-as-key'), []);
 });
 
+test('Vue models rooted in the row retain item state when a child property uses the index', () => {
+  const text = [
+    '<template>',
+    '<Editor v-for="(todo, index) in todos" :key="index" v-model="todo.fields[index]" />',
+    '<input v-for="(todo, index) in todos" :key="index" v-model="(todo).fields[index]" />',
+    '<input v-for="(todo, index) in todos" :key="index" v-model="open[index]" />',
+    '</template>',
+  ].join('\n');
+  assert.deepEqual(lines('List.vue', text, 'vue-index-as-key'), [2, 3]);
+});
+
 test('vue-index-as-key exempts numeric setup constants only where template bindings do not shadow them', () => {
   const text = [
     '<script setup lang="ts">',
@@ -181,7 +193,7 @@ test('frontend-render-blocking-script reads HTML shells and svelte:head', () => 
     '</svelte:head>',
     '<script src="/not-head.js"></script>',
   ].join('\n');
-  assert.deepEqual(lines('Page.svelte', svelte, 'frontend-render-blocking-script'), [2, 7, 11]);
+  assert.deepEqual(lines('Page.svelte', svelte, 'frontend-render-blocking-script'), [2, 4, 7, 11]);
 });
 
 test('the perf markup pass reads Vue and Svelte components and HTML app shells only', () => {
@@ -245,6 +257,11 @@ test('angular-track-by-index ignores stable tracking, fixed lists, presentationa
     '@for (_ of slots(); track $index) { <input> }',
     '@for (todo of todos; track $index) { <ng-container>{{ todo.title }}</ng-container> }',
     '@for (todo of todos; track $index) { <input-preview [todo]="todo" /> }',
+    '@for (todo of todos; track $index) { <p>Read about formControlName</p> }',
+    '@for (todo of todos; track $index) { <p title="formControlName">{{ todo.title }}</p> }',
+    "@for (todo of todos; track $index) { {{ '<input>' }} }",
+    '<p title="@for (todo of todos; track $index) { <input> }">Example</p>',
+    "{{ '@for (todo of todos; track $index) { <input> }' }}",
     "@if (show) { @for (todo of todos; track $index) { {{ '{' }} } <input> }",
     '@if (show) { @for (todo of todos; track $index) { <span [title]="\'{\'" /> } <input> }',
   ])
@@ -254,4 +271,53 @@ test('angular-track-by-index ignores stable tracking, fixed lists, presentationa
 test('angular-track-by-index keeps native controls inside a block with quoted delimiters', () => {
   const template = "@for (todo of todos; track $index) { <span [title]=\"'}'\">Don't</span>{{ '}' }}<input/> }";
   assert.equal(angularFindings(template).length, 1);
+});
+
+test('angular-track-by-index associates nested stateful controls with the containing loops', () => {
+  const template =
+    '@for (group of groups; track $index) { @if (group.open) { @for (row of group.rows; track $index) { <app-field [formControl]="row.control" /> } } }';
+  const found = angularFindings(template);
+  assert.equal(found.length, 1);
+  assert.match(found[0], /@for \(group of groups; track \$index\).*and 1 more/);
+});
+
+test('fixed boolean arrays have stable positional rows', () => {
+  const rule = 'svelte-each-missing-key';
+  assert.equal(
+    ruleFindings('Flags.svelte', '{#each [true, false] as flag}<input checked={flag} />{/each}', rule).length,
+    0,
+  );
+  assert.equal(ruleFindings('Flags.svelte', '{#each flags as flag}<input checked={flag} />{/each}', rule).length, 1);
+});
+
+test('Svelte nested list state reaches its ancestor loops without crossing a sibling boundary', () => {
+  const source = [
+    '{#each groups as group}',
+    '{#each group.rows as row}<input value={row.name} />{/each}',
+    '{#each group.labels as label}<p>{label}</p>{/each}',
+    '{/each}',
+    '{#each tags as tag}<p>{tag}</p>{/each}',
+  ].join('\n');
+  assert.deepEqual(lines('Page.svelte', source, 'svelte-each-missing-key'), [1, 2]);
+});
+
+test('Svelte false script flags are absent from rendered head tags', () => {
+  const source = [
+    '<svelte:head>',
+    '<script src="/reader-a.js" async={false}></script>',
+    '<script src="/reader-b.js" defer={false}></script>',
+    '<script src="/reader-c.js" nomodule={false}></script>',
+    '<script src="/reader-d.js" async={true}></script>',
+    '<script src="/reader-e.js" defer></script>',
+    '</svelte:head>',
+  ].join('\n');
+  assert.deepEqual(lines('Flags.svelte', source, 'frontend-render-blocking-script'), [2, 3, 4]);
+  assert.deepEqual(
+    lines(
+      'index.html',
+      '<head><script src="/reader.js" async="false"></script></head>',
+      'frontend-render-blocking-script',
+    ),
+    [],
+  );
 });

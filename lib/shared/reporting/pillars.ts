@@ -21,7 +21,7 @@ import { collectRulePackFingerprint, readRulePackFingerprint } from './rule-pack
 import { isOutsideSourceSignal, sourceWatchSpawn, type SourceWatch } from '../analysis/scan-cache-sources.js';
 import { rulesByPillar } from '../rule-registry.js';
 import { hasInfrastructureFiles } from '../../security/files/index.js';
-import { hasFrontendSourcesInWorkspaces, mayHaveVueTemplates } from '../../accessibility/frontend-detect.js';
+import { hasFrontendSourcesInWorkspaces, mayHavePerfMarkup } from '../../accessibility/frontend-detect.js';
 
 /** The reports of the source checkers when one child ran them together. */
 interface SharedRun {
@@ -231,7 +231,7 @@ function runSourceChecker(
     hasConventionalSources(directory, flags) ||
     configlessSources(directory) ||
     coveringConfig(directory) ||
-    (command === 'perf' && mayHaveVueTemplates(directory))
+    (command === 'perf' && mayHavePerfMarkup(directory))
   ) {
     return runChecker([command, '-p', relative(directory), ...workspaceFlags, ...flags]);
   }
@@ -419,9 +419,9 @@ async function runWithoutSourceConfig(
 ): Promise<SharedRun> {
   const security = shared.find(({ name }) => name === 'sec');
   const fileSecurity = security && runFileSecurity(options(security));
-  const vuePerformance = shared.some(({ name }) => name === 'perf') && mayHaveVueTemplates(directory);
+  const markupPerformance = shared.some(({ name }) => name === 'perf') && mayHavePerfMarkup(directory);
   const needsConfig = shared
-    .filter(({ name }) => name !== 'a11y' && !(name === 'perf' && vuePerformance))
+    .filter(({ name }) => name !== 'a11y' && !(name === 'perf' && markupPerformance))
     .map(({ name }) => name);
   const skipped = fileSecurity ? 'the source checks' : `the ${titleList(needsConfig)} checkers`;
   if (needsConfig.length)
@@ -433,7 +433,7 @@ async function runWithoutSourceConfig(
       if (pillar.name === 'sec') return fileSecurity;
       if (pillar.name === 'rel') return runContractChecks(options(pillar));
       if (pillar.name === 'a11y') return runAccessibilityChecker(options(pillar));
-      if (pillar.name === 'perf' && vuePerformance) return runSourceChecker('perf', options(pillar));
+      if (pillar.name === 'perf' && markupPerformance) return runSourceChecker('perf', options(pillar));
       return undefined;
     }),
   );

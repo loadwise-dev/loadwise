@@ -12,6 +12,7 @@ type Attribute = { name: string; value?: string; start: number; end: number };
 type VueLoopScopes = WeakMap<MarkupElement, readonly ReadonlySet<string>[]>;
 type ReadAttributes = (element: MarkupElement) => Attribute[];
 type Position = (element: MarkupElement, attribute: Attribute) => { line: number; column: number };
+type LoopAliases = { item: string; index: string };
 
 const LOOP = /^\s*\(([\s\S]*)\)\s+(?:in|of)\s+([\s\S]+)$/;
 const IDENTIFIER = /^[$A-Z_a-z][$\w]*$/;
@@ -68,37 +69,50 @@ function isObjectLiteralSource(source: string): boolean {
   );
 }
 
-function indexAlias(
+function loopAliases(
   loop: string | undefined,
   numeric: ReadonlySet<string>,
   ancestors: readonly ReadonlySet<string>[] | undefined,
-): string | undefined {
+): LoopAliases | undefined {
   const match = loop && LOOP.exec(loop);
   const aliases = match ? splitTopLevel(match[1]) : undefined;
   if (!match || !aliases || isFixedList(match[2]) || isUnusedAlias(aliases[0])) return;
   const source = match[2].trim();
   if (numeric.has(source) && ancestors && !ancestors.some((scope) => scope.has(source) || scope.has(unknownVueBinding)))
     return;
-  if (aliases.length === 3 && IDENTIFIER.test(aliases[2])) return aliases[2];
-  if (aliases.length === 2 && INDEX_NAME.test(aliases[1]) && !isObjectLiteralSource(source)) return aliases[1];
+  if (aliases.length === 3 && IDENTIFIER.test(aliases[2])) return { item: aliases[0], index: aliases[2] };
+  if (aliases.length === 2 && INDEX_NAME.test(aliases[1]) && !isObjectLiteralSource(source))
+    return { item: aliases[0], index: aliases[1] };
 }
 
 // A `v-model` on state indexed by the position, such as `v-model="open[index]"`, follows the index on purpose.
-function bindsPositionState({ name, value }: Attribute, index: string): boolean {
-  return MODEL_BINDING.test(name) && Boolean(value?.replaceAll(/\s/g, '').includes(`[${index}]`));
+function bindsPositionState(value: string | undefined, { index, item }: LoopAliases): boolean {
+  if (!value?.replaceAll(/\s/g, '').includes(`[${index}]`)) return false;
+  const parsed = ts.createSourceFile('v-model.js', `(${value})`, ts.ScriptTarget.Latest);
+  const statement = parsed.statements[0];
+  if (parsed.parseDiagnostics?.length || !statement || !ts.isExpressionStatement(statement)) return false;
+  let receiver = ts.skipOuterExpressions(statement.expression);
+  let indexed = false;
+  while (ts.isPropertyAccessExpression(receiver) || ts.isElementAccessExpression(receiver)) {
+    if (ts.isElementAccessExpression(receiver)) {
+      const key = ts.skipOuterExpressions(receiver.argumentExpression);
+      if (ts.isIdentifier(key) && key.text === index) indexed = true;
+    }
+    receiver = ts.skipOuterExpressions(receiver.expression);
+  }
+  return indexed && !(ts.isIdentifier(receiver) && receiver.text === item);
 }
 
-function bindsItemState(attribute: Attribute, index: string): boolean {
-  return MODEL_BINDING.test(attribute.name) && !bindsPositionState(attribute, index);
-}
-
-function holdsRowState(element: MarkupElement, readAttributes: ReadAttributes, index: string): boolean {
+function holdsRowState(element: MarkupElement, readAttributes: ReadAttributes, aliases: LoopAliases): boolean {
   if (!element.vuePre && STATEFUL_BUILT_INS.has(element.tagName)) return true;
-  const attributes = element.vuePre ? [] : readAttributes(element);
-  if (isFormControl(element.tagName) && !attributes.some((attribute) => bindsPositionState(attribute, index)))
+  const models = element.vuePre ? [] : readAttributes(element).filter(({ name }) => MODEL_BINDING.test(name));
+  if (
+    models.length === 0
+      ? isFormControl(element.tagName)
+      : models.some(({ value }) => !bindsPositionState(value, aliases))
+  )
     return true;
-  if (attributes.some((attribute) => bindsItemState(attribute, index))) return true;
-  return element.children.some((child) => holdsRowState(child, readAttributes, index));
+  return element.children.some((child) => holdsRowState(child, readAttributes, aliases));
 }
 
 function* indexKeys(
@@ -113,14 +127,14 @@ function* indexKeys(
     const attributes = readAttributes(element);
     const loops = attributes.filter(({ name }) => name === 'v-for');
     const keys = attributes.filter(({ name }) => KEY_BINDINGS.has(name));
-    const index =
-      loops.length === 1 && keys.length === 1 ? indexAlias(loops[0].value, numeric, scopes.get(element)) : undefined;
+    const aliases =
+      loops.length === 1 && keys.length === 1 ? loopAliases(loops[0].value, numeric, scopes.get(element)) : undefined;
     if (
-      index &&
-      keys[0].value?.trim() === index &&
-      (inTransitionGroup || holdsRowState(element, readAttributes, index))
+      aliases &&
+      keys[0].value?.trim() === aliases.index &&
+      (inTransitionGroup || holdsRowState(element, readAttributes, aliases))
     )
-      yield { element, key: keys[0], index };
+      yield { element, key: keys[0], index: aliases.index };
     yield* indexKeys(element.children, readAttributes, TRANSITION_GROUPS.has(element.tagName), numeric, scopes);
   }
 }

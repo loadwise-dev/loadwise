@@ -33,23 +33,24 @@ const NON_BLOCKING_FLAGS = ['async', 'defer', 'nomodule'];
 const INERT_CONTAINERS: ReadonlySet<string> = new Set(['noscript', 'template']);
 const HEAD_TAGS: ReadonlySet<string> = new Set(['head', 'svelte:head']);
 
-/** `index.html` anywhere, and SvelteKit's `src/app.html`: the shells a single-page or SvelteKit app is served in. */
-function isHtmlShell(file: string): boolean {
-  const name = path.basename(file).toLowerCase();
-  return name === 'index.html' || (name === 'app.html' && path.basename(path.dirname(path.resolve(file))) === 'src');
-}
+type OmittedAttribute = (source: MarkupAttribute) => boolean;
 
-type OmittedUrl = (source: MarkupAttribute) => boolean;
-
-function hasScriptUrl(element: MarkupElement, omittedUrl: OmittedUrl): boolean {
+function hasScriptUrl(element: MarkupElement, omittedAttribute: OmittedAttribute): boolean {
   const source = attributeNamed(element, 'src');
   if (!source) return false;
-  return source.value.kind === 'static' ? source.value.text.trim() !== '' : !omittedUrl(source);
+  return source.value.kind === 'static' ? source.value.text.trim() !== '' : !omittedAttribute(source);
 }
 
-function isBlockingScript(element: MarkupElement, omittedUrl: OmittedUrl): boolean {
-  if (element.tagName !== 'script' || element.hasSpreadAttributes || !hasScriptUrl(element, omittedUrl)) return false;
-  if (NON_BLOCKING_FLAGS.some((flag) => attributeNamed(element, flag))) return false;
+function isBlockingScript(element: MarkupElement, omittedAttribute: OmittedAttribute): boolean {
+  if (element.tagName !== 'script' || element.hasSpreadAttributes || !hasScriptUrl(element, omittedAttribute))
+    return false;
+  if (
+    NON_BLOCKING_FLAGS.some((flag) => {
+      const attribute = attributeNamed(element, flag);
+      return attribute !== undefined && !omittedAttribute(attribute);
+    })
+  )
+    return false;
   const type = attributeNamed(element, 'type')?.value;
   return type === undefined || (type.kind === 'static' && CLASSIC_SCRIPT_TYPES.has(type.text.trim().toLowerCase()));
 }
@@ -57,12 +58,12 @@ function isBlockingScript(element: MarkupElement, omittedUrl: OmittedUrl): boole
 function* headScripts(
   elements: readonly MarkupElement[],
   inHead: boolean,
-  omittedUrl: OmittedUrl,
+  omittedAttribute: OmittedAttribute,
 ): Generator<MarkupElement> {
   for (const element of elements) {
     if (INERT_CONTAINERS.has(element.tagName)) continue;
-    if (inHead && isBlockingScript(element, omittedUrl)) yield element;
-    yield* headScripts(element.children, inHead || HEAD_TAGS.has(element.tagName), omittedUrl);
+    if (inHead && isBlockingScript(element, omittedAttribute)) yield element;
+    yield* headScripts(element.children, inHead || HEAD_TAGS.has(element.tagName), omittedAttribute);
   }
 }
 
@@ -70,13 +71,15 @@ function* headScripts(
 function renderBlockingScriptFindings(document: MarkupDocument): Finding[] {
   const starts = path.extname(document.file).toLowerCase() === '.svelte' ? lineStartOffsets(document.text) : undefined;
   // The normalized value marks a Svelte expression as dynamic. Inspect its raw value for literal omission only.
-  const omitted = /\s*=\s*(["']?)\{\s*(?:null|undefined|""|''|``)\s*\}\1(?=[\s/>]|$)/y;
-  const omittedUrl: OmittedUrl = ({ line, column }) => {
-    if (!starts) return false;
-    omitted.lastIndex = starts[line - 1] + column - 1 + 'src'.length;
+  const omittedUrl = /\s*=\s*(["']?)\{\s*(?:null|undefined|""|''|``)\s*\}\1(?=[\s/>]|$)/y;
+  const omittedFlag = /\s*=\s*(["']?)\{\s*false\s*\}\1(?=[\s/>]|$)/y;
+  const omittedAttribute: OmittedAttribute = ({ name, line, column, value }) => {
+    if (!starts || value.kind !== 'dynamic') return false;
+    const omitted = name === 'src' ? omittedUrl : omittedFlag;
+    omitted.lastIndex = starts[line - 1] + column - 1 + name.length;
     return omitted.test(document.text);
   };
-  return Array.from(headScripts(document.roots, false, omittedUrl), (script) => ({
+  return Array.from(headScripts(document.roots, false, omittedAttribute), (script) => ({
     file: document.file,
     line: script.line,
     column: script.column,
@@ -86,4 +89,4 @@ function renderBlockingScriptFindings(document: MarkupDocument): Finding[] {
   }));
 }
 
-export { isHtmlShell, renderBlockingScriptFindings };
+export { renderBlockingScriptFindings };
