@@ -38,6 +38,7 @@ const OUTCOME_REASONS = {
  * Fields: `trigger` is a label (the reviewer's own auto review is gated on it) or a comment.
  * `reviewCountsAsSuccess`: a submitted PR review by one of `botLogins` counts when it has a summary, an
  * explicit verdict, or a new top-level inline comment.
+ * `failureReview`: matches a submitted review that reports a refusal.
  * `successComment` / `failureComment`: matched against bot issue comments (failure only against the first 800
  * characters). A success comment counts only when it links the reviewed commit (`commit/<sha>`), because a comment
  * carries no commit of its own and a review of an earlier push can land during this one's rotation. `checkRun`: a check run whose name matches; a conclusion in `failure` means the review did not happen.
@@ -105,6 +106,19 @@ export const REVIEWERS = [
       success: ['success', 'failure'],
       failure: ['skipped', 'cancelled', 'timed_out'],
     },
+  },
+  {
+    id: 'revix',
+    name: 'Revix',
+    enabled: true,
+    trigger: { kind: 'comment', body: '@revix-ai-review review' },
+    timeoutMinutes: DEFAULT_TIMEOUT_MINUTES,
+    botLogins: ['revix-ai-review[bot]'],
+    reviewCountsAsSuccess: true,
+    // Revix can submit a summary with a quota notice in place of a full review.
+    failureReview: /\/badges\/free-quota-reached\.svg|free open-source reviews are in cooldown/i,
+    // Both findings and skipped reviews can produce a neutral check.
+    checkRun: { name: /^Revix Review$/, success: ['success'], failure: ['failure', 'cancelled', 'timed_out'] },
   },
   {
     id: 'greptile',
@@ -183,8 +197,11 @@ function hasReviewSummaryOrVerdict(review) {
  * `evidence` is { issueComments, reviews, checkRuns } as returned by the GitHub REST API.
  */
 export function evaluateReviewer(reviewer, evidence, sinceMs, headSha) {
-  if (reviewer.reviewCountsAsSuccess && reviewsSince(reviewer, evidence, sinceMs).some(hasReviewSummaryOrVerdict))
-    return 'success';
+  if (reviewer.reviewCountsAsSuccess) {
+    const reviews = reviewsSince(reviewer, evidence, sinceMs).filter(hasReviewSummaryOrVerdict);
+    if (reviews.some((review) => !reviewer.failureReview?.test(review.body ?? ''))) return 'success';
+    if (reviews.length > 0) return 'failed';
+  }
 
   const comments = evidence.issueComments.filter(
     (comment) =>
@@ -368,7 +385,7 @@ export async function runRotation({
     const verdict = evaluateReviewer(reviewer, evidence, sinceMs, headSha);
     if (verdict === 'success' || !reviewer.reviewCountsAsSuccess) return verdict;
     for (const review of reviewsSince(reviewer, evidence, sinceMs)) {
-      if (review.state !== 'COMMENTED' || !Number.isSafeInteger(review.id)) continue;
+      if (review.state !== 'COMMENTED' || review.body?.trim() || !Number.isSafeInteger(review.id)) continue;
       if (!newInlineComments.has(review.id)) {
         const comments = await client.listReviewComments(prNumber, review.id);
         newInlineComments.set(
