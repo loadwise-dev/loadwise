@@ -86,15 +86,19 @@ function memberNamed(classSymbol: SymbolAdapter | undefined, name: string): Prop
   return classProperties(classSymbol).find((member) => propertyName(member) === name);
 }
 
-// Names such as `__proto__` would reach Object.prototype through a plain object tree.
-const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+// Keep traversal bounded and skip names reserved by plain-object relation trees.
+const MAX_RELATION_DEPTH = 32;
+function unsafeRelationKey(name: string): boolean {
+  return name === 'prototype' || Object.hasOwn(Object.prototype, name);
+}
 
-// True when a `populate` path has an unsafe segment.
-function namesUnsafeKey(populate: Expression | undefined): boolean {
+// Reject unsupported paths before the shared tree builder runs.
+function unsupportedPopulatePath(populate: Expression | undefined): boolean {
   if (!populate || !ts.isArrayLiteralExpression(populate)) return false;
-  return populate.elements.some((element) =>
-    (stringLiteralValue(element) ?? '').split('.').some((segment) => UNSAFE_KEYS.has(segment)),
-  );
+  return populate.elements.some((element) => {
+    const segments = (stringLiteralValue(element) ?? '').split('.');
+    return segments.length > MAX_RELATION_DEPTH || segments.some(unsafeRelationKey);
+  });
 }
 
 // --- MikroORM
@@ -144,7 +148,7 @@ function checkMikroOrmPopulate(call: MethodCall, context: PerformanceRuleContext
   const options = optionsArgument && ts.skipOuterExpressions(optionsArgument);
   if (!entityClass || !options || !ts.isObjectLiteralExpression(options) || !usesJoinedStrategy(options)) return;
   const populate = objectProperty(options, 'populate');
-  if (namesUnsafeKey(populate)) return;
+  if (unsupportedPopulatePath(populate)) return;
   const tree = relationTree(populate);
   const lookup: RelationLookup = (classSymbol, name) => mikroOrmRelation(classSymbol, name, context.checker);
   if (!joinsSiblingCollections(entityClass, tree, lookup).multiplies) return;
@@ -167,38 +171,39 @@ function parseRelationExpression(text: string): RelationTree | undefined {
   }
   let position = 0;
   // A comma-separated list of paths, each `name`, `name.path` or `name.[list]`.
-  function list(into: RelationTree, closing: string | undefined): boolean {
+  function list(into: RelationTree, closing: string | undefined, depth: number): boolean {
     for (;;) {
-      if (!path(into)) return false;
+      if (!path(into, depth)) return false;
       const token = tokens[position++];
       if (token === closing) return true;
       if (token !== ',') return false;
     }
   }
-  function path(into: RelationTree): boolean {
+  function path(into: RelationTree, depth: number): boolean {
+    if (depth >= MAX_RELATION_DEPTH) return false;
     const token = tokens[position++];
-    if (token === '[') return list(into, ']');
-    if (!token || !/^[\w$]+$/.test(token) || UNSAFE_KEYS.has(token)) return false;
+    if (token === '[') return list(into, ']', depth + 1);
+    if (!token || !/^[\w$]+$/.test(token) || unsafeRelationKey(token)) return false;
     const subtree = (into[token] ??= {});
     if (tokens[position] !== '.') return true;
     position += 1;
-    return path(subtree);
+    return path(subtree, depth + 1);
   }
   const tree: RelationTree = {};
-  return list(tree, undefined) && position === tokens.length + 1 ? tree : undefined;
+  return list(tree, undefined, 0) && position === tokens.length + 1 ? tree : undefined;
 }
 
 // `{ pets: true, children: { pets: true } }` -> the same tree.
-function objectRelationTree(value: Expression): RelationTree | undefined {
-  if (!ts.isObjectLiteralExpression(value)) return;
+function objectRelationTree(value: Expression, depth = 0): RelationTree | undefined {
+  if (depth >= MAX_RELATION_DEPTH || !ts.isObjectLiteralExpression(value)) return;
   const tree: RelationTree = {};
   for (const property of value.properties) {
     const name = ts.isPropertyAssignment(property) ? propertyName(property) : undefined;
-    if (!name || UNSAFE_KEYS.has(name) || !ts.isPropertyAssignment(property)) return;
+    if (!name || unsafeRelationKey(name) || !ts.isPropertyAssignment(property)) return;
     const nested = ts.skipOuterExpressions(property.initializer);
     if (nested.kind === ts.SyntaxKind.TrueKeyword) tree[name] = {};
     else {
-      const subtree = objectRelationTree(nested);
+      const subtree = objectRelationTree(nested, depth + 1);
       if (!subtree) return;
       tree[name] = subtree;
     }

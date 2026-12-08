@@ -15,6 +15,8 @@ One TypeORM, Sequelize, MikroORM or Objection query joins two or more collection
 - MikroORM: `find`, `findOne`, `findOneOrFail`, `findAll` or `findAndCount` whose `populate` names two sibling `@OneToMany` or `@ManyToMany` relations and whose options set `strategy: 'joined'` or `LoadStrategy.JOINED`. Without an explicit strategy the call stays quiet: v7 defaults to `balanced`, which loads collections with separate queries, and a v6 project can change its `joined` default in the ORM config, which is not read. A relation that sets its own `strategy` is skipped. Entities defined with `EntitySchema` or `defineEntity` are not read.
 - Objection: `withGraphJoined` whose relation expression (string or object) names two sibling `HasManyRelation`, `ManyToManyRelation` or `BelongsToManyRelation` mappings in the model's own `relationMappings`. `withGraphFetched` runs a query per relation and is fine; recursive expressions (`^`) are skipped.
 
+The rule skips relation expressions that exceed its nesting limit of 32 or use names reserved by plain-object relation trees.
+
 For MikroORM and Objection only sibling collections count: a collection nested under another one repeats the parent columns but does not multiply the rows.
 
 Not checked: Prisma, Drizzle relational queries and Mongoose `populate`, which load relations with separate queries or JSON subqueries; Knex, Kysely and the SQL drivers, whose joins are written by hand without a relation model that tells one-to-many from one-to-one.

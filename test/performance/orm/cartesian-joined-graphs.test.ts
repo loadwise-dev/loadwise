@@ -144,3 +144,15 @@ class Keeper extends Model {
 export const joined = () => Keeper.query().withGraphJoined('[pets, movies]');`);
   assert.equal(found.length, 1);
 });
+
+test('over-limit relation expressions stay quiet', () => {
+  const nestedPath = `${'children.'.repeat(32)}pets`;
+  const nestedObject = `${'{ children: '.repeat(32)}{ pets: true }${' }'.repeat(32)}`;
+  assert.deepEqual(
+    findings(`
+export const dotted = () => Person.query().withGraphJoined('[pets, movies, ${nestedPath}]');
+export const object = () => Person.query().withGraphJoined({ pets: true, movies: true, children: ${nestedObject} });
+export const populate = () => em.find(User, {}, { populate: ['posts', 'tags', '${nestedPath}'], strategy: 'joined' });`),
+    [],
+  );
+});
