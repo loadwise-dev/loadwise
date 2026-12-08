@@ -10,9 +10,9 @@ fixable: inline
 
 ## What it flags
 
-An external call is awaited inside a database transaction callback, holding the connection and locks until it returns.
+An external call is awaited inside a database transaction callback, holding the connection and locks until it returns. A call joined into an awaited `Promise.all` or `Promise.allSettled`, stored in a const that is awaited later, or returned from the transaction callback counts too.
 
-The transaction can be a callback (`$transaction`, TypeORM, Sequelize, Knex, Objection and Drizzle `transaction`, Kysely `transaction().execute`, postgres.js `sql.begin`, Mongoose `connection.transaction`, `withTransaction`, MikroORM `transactional`) or the range between an unmanaged start and its commit in one function: a TypeORM QueryRunner, pg `BEGIN` and `COMMIT`, mysql2 `beginTransaction()` and `commit()` or `rollback()`, or a Knex or Sequelize transaction object committed or rolled back. In an unmanaged range, code in a `catch` or `finally` block or after an earlier commit or rollback on another branch is not counted as inside the transaction. Inside a callback, a function the callback returns is not counted either.
+The transaction can be a callback, inline or a local function passed by name (`$transaction`, TypeORM, Sequelize, Knex, Objection and Drizzle `transaction`, Kysely `transaction().execute`, postgres.js `sql.begin`, Mongoose `connection.transaction`, `withTransaction`, MikroORM `transactional`) or the range between an unmanaged start and its commit in one function: a TypeORM QueryRunner, pg `BEGIN` and `COMMIT`, mysql2 `beginTransaction()` and `commit()` or `rollback()`, or a Knex or Sequelize transaction object committed or rolled back. pg `ROLLBACK` ends the range too; `ROLLBACK TO SAVEPOINT` does not. In an unmanaged range, code after an earlier commit or rollback on another branch is not counted as inside the transaction; after an unbraced `if (...) await trx.commit();` the main path still is. Code in a `catch` or `finally` block counts only before a commit or rollback in that same block. Inside a callback, a function the callback returns, directly or through a local it returns, is not counted either.
 
 ## How to review or fix
 

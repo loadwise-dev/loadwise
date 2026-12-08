@@ -1,11 +1,15 @@
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import { ts } from '../engine/compiler.js';
 import { testRelativePath } from '../request/node-fs-context.js';
-import { enclosingTransaction, isAwaited, isSharedReceiver, mentions, WRITE_SQL } from './transaction-io.js';
+import { awaitedTransaction, enclosingTransaction, isSharedReceiver, mentions } from './transaction-io.js';
 import { handleTexts, libraryOf, methodName, transactionOpener } from './library-transactions.js';
+import { isContextRouted } from './transaction-context-routing.js';
+import { isWriteSql, propertyKey } from './transaction-flow.js';
 import type { CallExpression, Expression, Node, TaggedTemplateExpression } from 'typescript';
-import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { TransactionLibrary } from './library-transactions.js';
+
+type EnclosingTransaction = NonNullable<ReturnType<typeof enclosingTransaction>>;
 
 /** A write found in an awaited chain, with what it needs to be proven outside the transaction. */
 interface LibraryWrite {
@@ -90,12 +94,8 @@ const BINDING_STEPS = new Set(['transacting', 'session', 'bindKnex', 'bindTransa
 // Final steps that only render the statement, so nothing runs on the connection.
 const RENDERING_STEPS = new Set(['compile', 'toSQL', 'toQuery', 'toString']);
 const BINDING_OPTIONS = new Set(['transaction', 'session']);
-// Settings that route every query in a callback to its transaction without passing it.
-const CONTEXT_ROUTING: Readonly<Record<string, RegExp>> = {
-  Sequelize: /\buseCLS\s*\(/,
-  // Mongoose binds its own models only; MongoDB driver writes still need the session.
-  Mongoose: /\btransactionAsyncLocalStorage\b/,
-};
+// Savepoints nest a few levels at most; the walk out to the root transaction stops here.
+const MAX_NESTED_TRANSACTIONS = 4;
 const FIXES: Readonly<Record<string, string>> = {
   Knex: 'Run it on the transaction instead (`trx(table)` or `.transacting(trx)`).',
   Objection: 'Pass the transaction to the query: `Model.query(trx)`.',
@@ -109,25 +109,6 @@ const FIXES: Readonly<Record<string, string>> = {
   mysql2: 'Run it on the connection that ran `beginTransaction()`.',
 };
 
-const routedPrograms = new WeakMap<ProgramAdapter, Map<string, boolean>>();
-
-// Sequelize CLS and Mongoose `transactionAsyncLocalStorage` bind queries without an argument, so a
-// project that enables one anywhere gets no findings for that library.
-function isContextRouted(library: string, context: PerformanceRuleContext, sourceText: string): boolean {
-  const pattern = CONTEXT_ROUTING[library];
-  if (!pattern) return false;
-  let cache = routedPrograms.get(context.program);
-  if (!cache) routedPrograms.set(context.program, (cache = new Map()));
-  let routed = cache.get(library);
-  if (routed === undefined) {
-    // The native engine lists project sources through getToolingSourceFiles only.
-    const files = context.program.getToolingSourceFiles?.() ?? context.program.getSourceFiles?.() ?? [];
-    routed = files.some((file) => !file.isDeclarationFile && pattern.test(file.text));
-    cache.set(library, routed);
-  }
-  return routed || pattern.test(sourceText);
-}
-
 function chainCalls(node: Expression): CallExpression[] {
   const calls: CallExpression[] = [];
   for (let current: Node = ts.skipOuterExpressions(node); ;) {
@@ -137,37 +118,57 @@ function chainCalls(node: Expression): CallExpression[] {
   }
 }
 
+// `undefined`, `null` or `void 0`: a binding that binds nothing.
+function isEmptyValue(node: Expression | undefined): boolean {
+  if (!node) return true;
+  const value = ts.skipOuterExpressions(node);
+  return (
+    value.kind === ts.SyntaxKind.NullKeyword ||
+    ts.isVoidExpression(value) ||
+    (ts.isIdentifier(value) && value.text === 'undefined')
+  );
+}
+
 function hasOptionsBinding(call: CallExpression, optionsIndex: number): boolean {
   const options = call.arguments[optionsIndex];
   if (!options) return false;
   const literal = ts.skipOuterExpressions(options);
   // Options built elsewhere can carry the transaction.
   if (!ts.isObjectLiteralExpression(literal)) return true;
-  return literal.properties.some(
-    (property) =>
-      ts.isSpreadAssignment(property) ||
-      (property.name !== undefined && ts.isIdentifier(property.name) && BINDING_OPTIONS.has(property.name.text)),
-  );
+  return literal.properties.some((property) => {
+    if (ts.isSpreadAssignment(property)) return true;
+    const key = property.name && propertyKey(property.name);
+    // A key computed from a value can name the binding option.
+    if (key === undefined) return property.name !== undefined;
+    if (!BINDING_OPTIONS.has(key)) return false;
+    return !ts.isPropertyAssignment(property) || !isEmptyValue(property.initializer);
+  });
 }
 
 function sqlText(argument: Expression | undefined): string | undefined {
   return argument && ts.isStringLiteralLike(argument) ? argument.text : undefined;
 }
 
+// The SQL a postgres.js template runs, with each interpolation as a placeholder.
+function templateSql(node: TaggedTemplateExpression): string {
+  const template = node.template;
+  if (ts.isNoSubstitutionTemplateLiteral(template)) return template.text;
+  return template.head.text + template.templateSpans.map((span) => `$1${span.literal.text}`).join('');
+}
+
 function templateWrite(node: TaggedTemplateExpression, checker: CheckerAdapter): LibraryWrite | undefined {
   const library = libraryOf(node, checker);
   if (library?.name !== 'postgres.js') return;
-  const template = node.template;
-  const head = ts.isNoSubstitutionTemplateLiteral(template) ? template.text : template.head.text;
-  if (!WRITE_SQL.test(head)) return;
-  return { library, sameHandle: true, label: `${node.tag.getText()}\`${head.trim().split(/\s+/)[0]} ...\`` };
+  const sql = templateSql(node);
+  if (!isWriteSql(sql)) return;
+  return { library, sameHandle: true, label: `${node.tag.getText()}\`${sql.trim().split(/\s+/)[0]} ...\`` };
 }
 
 // The library write an awaited chain runs, if every step that could bind it is visible.
 function chainWrite(node: CallExpression, checker: CheckerAdapter): LibraryWrite | undefined {
   const calls = chainCalls(node);
   if (RENDERING_STEPS.has(methodName(node) ?? '')) return;
-  if (calls.some((call) => BINDING_STEPS.has(methodName(call) ?? ''))) return;
+  if (calls.some((call) => BINDING_STEPS.has(methodName(call) ?? '') && !isEmptyValue(call.arguments[0]))) return;
   for (const call of calls) {
     const name = methodName(call);
     const library = name === undefined ? undefined : libraryOf(call, checker);
@@ -175,7 +176,7 @@ function chainWrite(node: CallExpression, checker: CheckerAdapter): LibraryWrite
     const sqlMethods = SQL_METHODS[library.name];
     if (sqlMethods) {
       const sql = sqlText(call.arguments[0]);
-      if (!sqlMethods.has(name) || sql === undefined || !WRITE_SQL.test(sql)) return;
+      if (!sqlMethods.has(name) || sql === undefined || !isWriteSql(sql)) return;
       return { library, sameHandle: false, label: `${ts.skipOuterExpressions(call.expression).getText()}()` };
     }
     const optionsIndex = WRITE_METHODS[library.name]?.[name];
@@ -234,26 +235,49 @@ function message(write: LibraryWrite, transactionLibrary: TransactionLibrary, cl
   return `Awaiting \`${write.label}\` inside a ${transactionLibrary.name} transaction writes through ${write.library.name} without ${handle}, so it runs outside the transaction on another pooled connection or session. It is not rolled back when the transaction fails, it can wait on rows the transaction has locked, and each request holds two connections. ${FIXES[write.library.name]}`;
 }
 
+// The transaction around a node and the ones it nests in as savepoints, innermost first.
+function transactionChain(innermost: EnclosingTransaction, checker: CheckerAdapter): EnclosingTransaction[] {
+  const chain = [innermost];
+  for (
+    let outer = enclosingTransaction(innermost.opener, checker);
+    outer && chain.length < MAX_NESTED_TRANSACTIONS;
+    outer = enclosingTransaction(outer.opener, checker)
+  )
+    chain.push(outer);
+  return chain;
+}
+
+// A builder write runs on the handle of one of the transactions it sits in, not on that transaction.
+function runsOnOpenerHandle(node: Expression, chain: readonly EnclosingTransaction[], checker: CheckerAdapter) {
+  const writeHandles = handleTexts(node);
+  return chain.some(({ opener }) => {
+    const openerHandles = handleTexts(opener);
+    return writeHandles.some((text) => openerHandles.includes(text)) && sameRootBinding(node, opener, checker);
+  });
+}
+
 function checkLibraryTransactionEscape(
   node: CallExpression | TaggedTemplateExpression,
   context: PerformanceRuleContext,
 ) {
   const { checker } = context;
-  if (!isAwaited(node) || testPathKindInProject(node.getSourceFile().fileName, testRelativePath)) return;
+  if (testPathKindInProject(node.getSourceFile().fileName, testRelativePath)) return;
   // Most awaited calls run outside a transaction, so that is ruled out before resolving the chain.
-  const transaction = enclosingTransaction(node, checker);
-  const transactionLibrary = transaction && libraryOf(transaction.opener, checker);
+  // A write in a catch or finally block before the rollback is often meant to outlive it.
+  const transaction = awaitedTransaction(node, checker);
+  const transactionLibrary = transaction && !transaction.inHandler && libraryOf(transaction.opener, checker);
   if (!transaction || !transactionLibrary) return;
   const write = ts.isTaggedTemplateExpression(node) ? templateWrite(node, checker) : chainWrite(node, checker);
   if (write?.library.family !== transactionLibrary.family) return;
-  const { opener } = transaction;
-  if (boundNames(opener, transaction.client, checker).some((name) => mentions(node, name))) return;
+  const chain = transactionChain(transaction, checker).filter(
+    (enclosing) => libraryOf(enclosing.opener, checker)?.family === write.library.family,
+  );
+  const names = chain.flatMap(({ opener, client }) => boundNames(opener, client, checker));
+  if (names.some((name) => mentions(node, name))) return;
   if (write.sameHandle) {
-    const openerHandles = handleTexts(opener);
-    if (!handleTexts(node).some((text) => openerHandles.includes(text))) return;
-    if (!sameRootBinding(node, opener, checker)) return;
+    if (!runsOnOpenerHandle(node, chain, checker)) return;
   } else if (!isSharedReceiver(node, checker) && !isClassReference(node, checker)) return;
-  if (isContextRouted(write.library.name, context, node.getSourceFile().text)) return;
+  if (isContextRouted(write.library.name, context, node.getSourceFile())) return;
   const reportNode = ts.isTaggedTemplateExpression(node) ? node.tag : node.expression;
   context.report(reportNode, RULE_ID, message(write, transactionLibrary, transaction.client));
 }

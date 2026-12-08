@@ -1,0 +1,208 @@
+import { ts } from '../engine/compiler.js';
+import type { CallExpression, Expression, FunctionLikeDeclaration, Identifier, Node } from 'typescript';
+import type { CheckerAdapter } from '../../shared/types.js';
+
+// Aggregates that wait for every promise they are given.
+const JOINING_AGGREGATES = new Set(['all', 'allSettled']);
+const LEADING_SQL_COMMENTS = /^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/;
+const WRITE_STATEMENT = /^(?:insert|update|delete|merge|replace)\b/i;
+// A data-modifying statement after a `WITH` list; quoted text is blanked out before matching.
+const CTE_WRITE =
+  /\b(?:insert\s+into|delete\s+from|merge\s+into|replace\s+into|update\s+[\w."`]+(?:\s+(?:as\s+)?\w+)?\s+set)\b/i;
+const QUOTED_SQL = /'(?:[^']|'')*'/g;
+
+/**
+ * Whether SQL text writes: an INSERT, UPDATE, DELETE, MERGE or MySQL REPLACE statement after any
+ * leading comments, or a `WITH` query whose statement or CTE modifies data.
+ */
+function isWriteSql(sql: string): boolean {
+  const statement = sql.replace(LEADING_SQL_COMMENTS, '');
+  if (WRITE_STATEMENT.test(statement)) return true;
+  return /^with\b/i.test(statement) && CTE_WRITE.test(statement.replaceAll(QUOTED_SQL, "''"));
+}
+
+function isAmbient(name: Node, checker: CheckerAdapter): boolean {
+  const declarations = checker.getSymbolAtLocation(name)?.declarations;
+  return !!declarations?.length && declarations.every((declaration) => declaration.getSourceFile().isDeclarationFile);
+}
+
+function outermostWrapper(node: Node): Node {
+  let current = node;
+  while (current.parent && (ts.isParenthesizedExpression(current.parent) || ts.isAsExpression(current.parent))) {
+    current = current.parent;
+  }
+  return current;
+}
+
+function isAwaited(node: Node): boolean {
+  const current = outermostWrapper(node);
+  return !!current.parent && ts.isAwaitExpression(current.parent);
+}
+
+// `Promise.all(...)` or `Promise.allSettled(...)` on the built-in Promise.
+function isJoiningAggregate(call: Node, checker: CheckerAdapter): call is CallExpression {
+  if (!ts.isCallExpression(call)) return false;
+  const callee = ts.skipOuterExpressions(call.expression);
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    JOINING_AGGREGATES.has(callee.name.text) &&
+    ts.isIdentifier(callee.expression) &&
+    callee.expression.text === 'Promise' &&
+    isAmbient(callee.expression, checker)
+  );
+}
+
+// The inline callback that returns `node`, as its arrow body or from a return statement.
+function returningCallback(node: Node): Node | undefined {
+  const current = outermostWrapper(node);
+  const parent = current.parent;
+  if (ts.isArrowFunction(parent) && parent.body === current) return parent;
+  if (!ts.isReturnStatement(parent)) return;
+  const callback = ts.findAncestor(parent, (ancestor) => ts.isFunctionLike(ancestor));
+  return callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) ? callback : undefined;
+}
+
+// The `items.map(callback)` call whose callback returns `node`.
+function mappedCall(node: Node): CallExpression | undefined {
+  const callback = returningCallback(node);
+  if (!callback) return;
+  const wrapped = outermostWrapper(callback);
+  const map = wrapped.parent;
+  if (!ts.isCallExpression(map) || map.arguments[0] !== wrapped) return;
+  const callee = ts.skipOuterExpressions(map.expression);
+  return ts.isPropertyAccessExpression(callee) && callee.name.text === 'map' ? map : undefined;
+}
+
+// The aggregate a promise is handed to: an element of its array, or the result of a `map` over it.
+function joiningAggregate(node: Node, checker: CheckerAdapter): CallExpression | undefined {
+  const current = outermostWrapper(node);
+  const container = ts.isArrayLiteralExpression(current.parent) ? current.parent : mappedCall(node);
+  const aggregate = container && outermostWrapper(container).parent;
+  if (!aggregate || !isJoiningAggregate(aggregate, checker)) return;
+  return aggregate.arguments[0] === outermostWrapper(container) ? aggregate : undefined;
+}
+
+// `const pending = write(); ... await pending`: the local is awaited later in the same function.
+function isAwaitedThroughLocal(node: Node, checker: CheckerAdapter): boolean {
+  const current = outermostWrapper(node);
+  const declaration = current.parent;
+  if (!ts.isVariableDeclaration(declaration) || declaration.initializer !== current) return false;
+  if (!ts.isIdentifier(declaration.name) || !(declaration.parent.flags & ts.NodeFlags.Const)) return false;
+  const symbol = checker.getSymbolAtLocation(declaration.name);
+  const scope = ts.findAncestor(declaration, (ancestor) => ts.isFunctionLike(ancestor) || ts.isSourceFile(ancestor));
+  if (!symbol || !scope) return false;
+  const name = declaration.name.text;
+  return !!(function visit(child: Node): true | undefined {
+    if (child !== scope && ts.isFunctionLike(child)) return;
+    if (
+      ts.isIdentifier(child) &&
+      child.text === name &&
+      child !== declaration.name &&
+      checker.getSymbolAtLocation(child) === symbol &&
+      (isAwaited(child) || joinedAndAwaited(child, checker))
+    )
+      return true;
+    return ts.forEachChild(child, visit);
+  })(scope);
+}
+
+function joinedAndAwaited(node: Node, checker: CheckerAdapter): boolean {
+  const aggregate = joiningAggregate(node, checker);
+  return !!aggregate && isAwaitedWork(aggregate, checker);
+}
+
+/**
+ * Whether the enclosing function waits for a promise: it is awaited directly, joined into an awaited
+ * `Promise.all`, or stored in a const that is awaited later.
+ */
+function isAwaitedWork(node: Node, checker: CheckerAdapter): boolean {
+  return isAwaited(node) || joinedAndAwaited(node, checker) || isAwaitedThroughLocal(node, checker);
+}
+
+function isReturned(node: Node): boolean {
+  const current = outermostWrapper(node);
+  const parent = current.parent;
+  return ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body === current);
+}
+
+// A function the enclosing function returns, directly or through a local it returns, runs after it.
+function isReturnedFunction(fn: Node): boolean {
+  if (isReturned(fn)) return true;
+  const name = functionName(fn);
+  const scope = name && ts.findAncestor(outermostWrapper(fn).parent, (ancestor) => ts.isFunctionLike(ancestor));
+  if (!name || !scope) return false;
+  return !!(function visit(child: Node): true | undefined {
+    if (child !== scope && ts.isFunctionLike(child)) return;
+    if (ts.isIdentifier(child) && child.text === name.text && child !== name && isReturned(child)) return true;
+    return ts.forEachChild(child, visit);
+  })(scope);
+}
+
+/** A property name as written: `key`, `'key'` or `['key']`; undefined when computed from a value. */
+function propertyKey(name: Node): string | undefined {
+  if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) return name.text;
+  if (ts.isComputedPropertyName(name) && ts.isStringLiteralLike(name.expression)) return name.expression.text;
+}
+
+// The name a function is declared under: `function work() {}` or `const work = async () => {}`.
+function functionName(fn: Node): Identifier | undefined {
+  if (ts.isFunctionDeclaration(fn)) return fn.name;
+  const holder = outermostWrapper(fn).parent;
+  if (!ts.isVariableDeclaration(holder) || holder.initializer !== outermostWrapper(fn)) return;
+  if (!(holder.parent.flags & ts.NodeFlags.Const)) return;
+  return ts.isIdentifier(holder.name) ? holder.name : undefined;
+}
+
+/** The local function a callback argument names: `db.transaction(work)` with `work` declared above. */
+function namedFunction(argument: Expression, checker: CheckerAdapter): FunctionLikeDeclaration | undefined {
+  const name = ts.skipOuterExpressions(argument);
+  if (!ts.isIdentifier(name)) return;
+  for (const declaration of checker.getSymbolAtLocation(name)?.declarations ?? []) {
+    if (declaration.getSourceFile().isDeclarationFile) return;
+    const fn = ts.isVariableDeclaration(declaration)
+      ? declaration.initializer && ts.skipOuterExpressions(declaration.initializer)
+      : declaration;
+    if (fn && (ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)))
+      return functionName(fn) && fn.body ? fn : undefined;
+  }
+}
+
+const passingCalls = new WeakMap<Node, CallExpression[]>();
+
+/** The calls in a named function's scope that pass it as an argument by name. */
+function callsPassingFunction(fn: FunctionLikeDeclaration, checker: CheckerAdapter): CallExpression[] {
+  const known = passingCalls.get(fn);
+  if (known) return known;
+  const calls: CallExpression[] = [];
+  const name = functionName(fn);
+  const scope =
+    name &&
+    ts.findAncestor(outermostWrapper(fn).parent, (ancestor) => ts.isBlock(ancestor) || ts.isSourceFile(ancestor));
+  if (name && scope)
+    (function visit(node: Node): void {
+      if (
+        ts.isCallExpression(node) &&
+        node.arguments.some(
+          (argument) =>
+            ts.isIdentifier(argument) && argument.text === name.text && namedFunction(argument, checker) === fn,
+        )
+      )
+        calls.push(node);
+      ts.forEachChild(node, visit);
+    })(scope);
+  passingCalls.set(fn, calls);
+  return calls;
+}
+
+export {
+  callsPassingFunction,
+  isAmbient,
+  isAwaited,
+  isAwaitedWork,
+  isReturned,
+  isReturnedFunction,
+  isWriteSql,
+  namedFunction,
+  outermostWrapper,
+  propertyKey,
+};

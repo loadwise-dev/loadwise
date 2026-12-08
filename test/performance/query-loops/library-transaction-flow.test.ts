@@ -1,0 +1,225 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { lint } from '../helpers.js';
+import { libraryTransactionFiles } from './library-transaction-fixtures.js';
+import type { Finding } from '../../../lib/shared/types.js';
+
+// Lines with a trailing `// report` marker must be the only findings of the rule.
+function assertRuleReports(ruleId: string, source: string, files: Record<string, string> = {}): void {
+  const expected = source
+    .split('\n')
+    .flatMap((line, index) => (line.trimEnd().endsWith('// report') ? [index + 1] : []));
+  const findings = lint(source, { ...libraryTransactionFiles, ...files }).filter(
+    (finding: Finding) => finding.ruleId === ruleId,
+  );
+  assert.deepEqual(
+    findings.map((finding) => finding.line),
+    expected,
+  );
+}
+
+const assertEscapes = (source: string, files?: Record<string, string>) =>
+  assertRuleReports('orm-transaction-client-escape', source, files);
+const assertExternalCalls = (source: string) => assertRuleReports('external-call-in-transaction', source);
+
+test('ends a pg range at ROLLBACK on one branch but not at ROLLBACK TO SAVEPOINT', () => {
+  assertEscapes(`import { Pool } from 'pg';
+    const pool = new Pool();
+    export async function run(invalid: boolean, partial: boolean) {
+      const client = await pool.connect();
+      await client.query('BEGIN');
+      if (invalid) {
+        await client.query('ROLLBACK');
+        await pool.query('INSERT INTO audit VALUES (1)');
+        return;
+      }
+      if (partial) await client.query('ROLLBACK TO SAVEPOINT before_audit');
+      await pool.query('INSERT INTO audit VALUES (2)'); // report
+      await client.query('COMMIT');
+    }`);
+});
+
+test('reads quoted and computed binding keys and reports empty bindings', () => {
+  assertEscapes(
+    `import { Sequelize, Transaction } from 'sequelize';
+    import { connection, model } from 'mongoose';
+    import { Order } from './models';
+    declare const sequelize: Sequelize;
+    const Audit = model('Audit');
+    export async function run(row: object, context: { current: Transaction }, key: string) {
+      await sequelize.transaction(async (t) => {
+        await Order.create(row, { 'transaction': context.current });
+        await Order.create(row, { ['transaction']: context.current });
+        await Order.create(row, { [key]: context.current });
+        await Order.create(row, { transaction: undefined }); // report
+        await Order.create(row, { 'transaction': null }); // report
+        await Order.create(row, { transaction: t });
+      });
+      await connection.transaction(async (session) => {
+        await Audit.updateOne({ id: 1 }, row).session(null); // report
+        await Audit.updateOne({ id: 1 }, row).session(session);
+      });
+    }`,
+    { 'models.ts': `import { Model } from 'sequelize'; export class Order extends Model {}` },
+  );
+});
+
+test('reports CTE, REPLACE and commented writes but not a read-only CTE', () => {
+  assertEscapes(`import { Pool } from 'pg';
+    import { Pool as MysqlPool } from 'mysql2/promise';
+    import postgres from 'postgres';
+    const pool = new Pool();
+    declare const mysqlPool: MysqlPool;
+    const sql = postgres();
+    export async function run(id: number) {
+      const client = await pool.connect();
+      await client.query('BEGIN');
+      await pool.query('WITH moved AS (DELETE FROM queue RETURNING *) INSERT INTO audit SELECT * FROM moved'); // report
+      await pool.query('WITH recent AS (SELECT 1) SELECT * FROM recent');
+      await pool.query("WITH notes AS (SELECT 'insert into' AS text) SELECT * FROM notes");
+      await pool.query('-- keep an audit row\\nINSERT INTO audit VALUES (1)'); // report
+      await client.query('COMMIT');
+      const conn = await mysqlPool.getConnection();
+      await conn.beginTransaction();
+      await mysqlPool.query('REPLACE INTO audit VALUES (1)'); // report
+      await conn.commit();
+      await sql.begin(async (tx) => {
+        await tx\`update orders set paid = true where id = \${id}\`;
+        await sql\`with target as (select \${id} as id) update audit set seen = true from target\`; // report
+      });
+    }`);
+});
+
+test('follows writes joined into Promise.all, returned from the callback or awaited through a const', () => {
+  assertEscapes(`import { knex as connect } from 'knex';
+    const knex = connect({});
+    export async function run(row: object, rows: object[]) {
+      await knex.transaction(async (trx) => {
+        await Promise.all([trx('orders').insert(row), knex('audit').insert(row)]); // report
+        await Promise.all(rows.map((item) => knex('audit').insert(item))); // report
+        const pending = knex('audit').insert(row); // report
+        await pending;
+        const later = () => knex('audit').insert(row);
+        return knex('audit').insert(row); // report
+      });
+    }`);
+});
+
+test('follows a named callback and a root-handle write inside a nested savepoint', () => {
+  assertEscapes(`import { knex as connect, Knex } from 'knex';
+    const knex = connect({});
+    declare const row: object;
+    async function work(trx: Knex.Transaction) {
+      await trx('orders').insert(row);
+      await knex('audit').insert(row); // report
+    }
+    export async function run() {
+      await knex.transaction(work);
+      await knex.transaction(async (trx) => {
+        await trx.transaction(async (savepoint) => {
+          await savepoint('orders').insert(row);
+          await trx('orders').insert(row);
+          await knex('audit').insert(row); // report
+        });
+      });
+      let started: Knex.Transaction;
+      started = await knex.transaction();
+      await knex('audit').insert(row); // report
+      await started.commit();
+    }`);
+});
+
+test('keeps a write in a catch block before the rollback quiet', () => {
+  assertEscapes(`import { Pool } from 'pg';
+    const pool = new Pool();
+    export async function run() {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('INSERT INTO orders VALUES (1)');
+        await client.query('COMMIT');
+      } catch (error) {
+        await pool.query('INSERT INTO failures VALUES (1)');
+        await client.query('ROLLBACK');
+      }
+    }`);
+});
+
+test('treats only a real CLS or transactionAsyncLocalStorage setting as routing', () => {
+  assertEscapes(
+    `import { Sequelize } from 'sequelize';
+    import { connection, model, set } from 'mongoose';
+    import { Order } from './models';
+    declare const sequelize: Sequelize;
+    const Audit = model('Audit');
+    set('transactionAsyncLocalStorage', false);
+    export async function run(row: object) {
+      await sequelize.transaction(async () => {
+        await Order.create(row); // report
+      });
+      await connection.transaction(async () => {
+        await Audit.create(row); // report
+      });
+    }`,
+    {
+      'models.ts': `import { Model } from 'sequelize';
+        // Sequelize.useCLS(namespace) is not enabled here.
+        const setup = 'useCLS(ns)';
+        export class Order extends Model {}`,
+    },
+  );
+});
+
+test('reports an HTTP call in a catch block before the rollback, not after it', () => {
+  assertExternalCalls(`import got from 'got';
+    import { Pool } from 'mysql2/promise';
+    declare const pool: Pool;
+    export async function run() {
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        await conn.execute('INSERT INTO orders VALUES (1)');
+        await conn.commit();
+      } catch (error) {
+        await got.post('https://alert.test'); // report
+        await conn.rollback();
+        await got.post('https://after.test');
+      }
+    }`);
+});
+
+test('keeps the main path inside the transaction after an unbraced conditional commit', () => {
+  assertExternalCalls(`import got from 'got';
+    import { Pool } from 'mysql2/promise';
+    declare const pool: Pool;
+    export async function run(done: boolean) {
+      const conn = await pool.getConnection();
+      await conn.beginTransaction();
+      if (done) await conn.commit();
+      await got.post('https://inside.test'); // report
+      await conn.commit();
+    }`);
+});
+
+test('follows external calls joined, returned or in a named callback, not a function returned through a local', () => {
+  assertExternalCalls(`import got from 'got';
+    import postgres from 'postgres';
+    const sql = postgres();
+    const work = async () => {
+      await got.post('https://named.test'); // report
+    };
+    export async function run() {
+      await sql.begin(work);
+      await sql.begin(async () => {
+        await Promise.all([got.post('https://joined.test')]); // report
+        return got.post('https://returned.test'); // report
+      });
+      const send = await sql.begin(async () => {
+        const later = async () => {
+          await got.post('https://after.test');
+        };
+        return later;
+      });
+      await send();
+    }`);
+});

@@ -1,7 +1,8 @@
 import { ts } from '../engine/compiler.js';
 import { modulePathOf } from '../analysis/call-syntax.js';
 import { isGeneratedPrismaFile } from '../orm/prisma.js';
-import type { ArrowFunction, CallExpression, Expression, FunctionExpression, Node } from 'typescript';
+import { namedFunction } from './transaction-flow.js';
+import type { CallExpression, Expression, FunctionLikeDeclaration, Node } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 /** The database library a declaration belongs to, and the connection family its transactions share. */
@@ -13,7 +14,7 @@ interface TransactionLibrary {
 /** A transaction opened with a callback, and the callback that runs inside it. */
 interface TransactionOpener {
   library: TransactionLibrary;
-  callback: ArrowFunction | FunctionExpression;
+  callback: FunctionLikeDeclaration;
 }
 
 // Objection runs its queries on Knex connections, so a Knex transaction binds Objection queries too.
@@ -90,10 +91,12 @@ function transactionOpener(call: CallExpression, checker: CheckerAdapter): Trans
   const name = methodName(call);
   const families = name === undefined ? undefined : OPENER_FAMILIES[name];
   if (!families) return;
-  const callback = call.arguments.find(
-    (argument): argument is ArrowFunction | FunctionExpression =>
-      ts.isArrowFunction(argument) || ts.isFunctionExpression(argument),
-  );
+  // An inline callback, or a local function passed by name.
+  const callback = call.arguments
+    .map((argument) =>
+      ts.isArrowFunction(argument) || ts.isFunctionExpression(argument) ? argument : namedFunction(argument, checker),
+    )
+    .find((candidate) => candidate !== undefined);
   if (!callback) return;
   const declaration = resolvedDeclaration(call, checker);
   const library = libraryOfDeclaration(declaration);
@@ -111,8 +114,11 @@ function awaitedDeclarationName(call: CallExpression): string | undefined {
   let current: Node = call;
   while (ts.isParenthesizedExpression(current.parent)) current = current.parent;
   const awaited = current.parent;
-  if (!ts.isAwaitExpression(awaited) || !ts.isVariableDeclaration(awaited.parent)) return;
-  return ts.isIdentifier(awaited.parent.name) ? awaited.parent.name.text : undefined;
+  if (!ts.isAwaitExpression(awaited)) return;
+  const target = awaited.parent;
+  if (ts.isVariableDeclaration(target)) return ts.isIdentifier(target.name) ? target.name.text : undefined;
+  if (!ts.isBinaryExpression(target) || target.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
+  return target.right === awaited && ts.isIdentifier(target.left) ? target.left.text : undefined;
 }
 
 function identifierReceiver(call: CallExpression): string | undefined {
@@ -124,7 +130,7 @@ function identifierReceiver(call: CallExpression): string | undefined {
 
 /**
  * The client name of an unmanaged transaction this node starts: `const trx = await
- * knex.transaction()`, `const t = await sequelize.transaction()` or mysql2
+ * knex.transaction()`, `t = await sequelize.transaction()` on a declared `t`, or mysql2
  * `conn.beginTransaction()`.
  */
 function libraryTransactionStart(node: Node, checker: CheckerAdapter): string | undefined {
