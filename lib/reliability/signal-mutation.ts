@@ -6,6 +6,7 @@ import { walkSkippingFunctions } from '../performance/frontend/frontend-helpers.
 import { importedFrom } from '../security/bindings.js';
 import { isReassigned } from '../security/taint/guards.js';
 import { enclosingFunction, isAsyncFunction, isConstDeclaration } from '../shared/analysis/ast-helpers.js';
+import { staticMemberName } from '../shared/analysis/ast-semantics.js';
 import {
   angularFactory,
   angularSignalCall,
@@ -21,15 +22,18 @@ import type {
   CallExpression,
   ConciseBody,
   Decorator,
+  ElementAccessExpression,
   Expression,
   Node,
   PostfixUnaryExpression,
+  PropertyAccessExpression,
   PrefixUnaryExpression,
   SourceFile,
 } from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 
 type MutationRule = 'angular-signal-mutated-in-place' | 'lit-state-mutated-in-place' | 'solid-signal-mutated-in-place';
+type ValuePathStep = PropertyAccessExpression | ElementAccessExpression;
 
 interface Mutation {
   site: Node;
@@ -176,8 +180,8 @@ function isPlainData(value: Expression, checker: CheckerAdapter): boolean {
 function valuePath(
   receiver: Expression,
   matches: (base: Expression) => boolean,
-): { base: Expression; steps: Expression[] } | undefined {
-  const steps: Expression[] = [];
+): { base: Expression; steps: ValuePathStep[] } | undefined {
+  const steps: ValuePathStep[] = [];
   for (let base = ts.skipOuterExpressions(receiver); ;) {
     if (matches(base)) return { base, steps };
     if (!ts.isPropertyAccessExpression(base) && !ts.isElementAccessExpression(base)) return;
@@ -186,8 +190,23 @@ function valuePath(
   }
 }
 
+// A getter can return a detached copy even when its declared type is ordinary data.
+function isStoredPlainStep(step: ValuePathStep, checker: CheckerAdapter): boolean {
+  if (!isPlainData(step, checker)) return false;
+  const name = staticMemberName(step);
+  const property = ts.isPropertyAccessExpression(step)
+    ? checker.getSymbolAtLocation(step.name)
+    : name !== undefined
+      ? checker.getPropertyOfType(checker.getTypeAtLocation(step.expression), name)
+      : undefined;
+  return !property?.declarations?.some(ts.isGetAccessorDeclaration);
+}
+
 function isPlainValuePath(path: NonNullable<ReturnType<typeof valuePath>>, checker: CheckerAdapter): boolean {
-  return path.steps.length === 0 || [path.base, ...path.steps].every((step) => isPlainData(step, checker));
+  return (
+    path.steps.length === 0 ||
+    (isPlainData(path.base, checker) && path.steps.every((step) => isStoredPlainStep(step, checker)))
+  );
 }
 
 // The receiver itself, or the signal value or Lit field it is nested in: `items()[0].tags`, `this.user.profile`.
