@@ -17,6 +17,8 @@ interface WatchInput {
 }
 
 const settleMilliseconds = 150;
+const editorTimeoutMinutes = 10;
+const editorTimeoutMilliseconds = editorTimeoutMinutes * 60 * 1000;
 const maximumReportChars = 64 * 1024 * 1024;
 const stopSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
@@ -89,6 +91,14 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
         env: { ...process.env, LOADWISE_AGENT: '0' },
       });
       worker = child;
+      const deadline =
+        format === 'editor'
+          ? setTimeout(() => {
+              if (closing || worker !== child) return;
+              errorMessage ??= `Loadwise editor scan timed out after ${editorTimeoutMinutes} minutes. Save a file to retry.`;
+              stopScan(child, true);
+            }, editorTimeoutMilliseconds)
+          : undefined;
       child.stdout.setEncoding('utf8').on('data', (text: string) => {
         if (closing || errorMessage) return;
         if (format === 'text') process.stdout.write(text);
@@ -102,6 +112,7 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
         errorMessage = error.message;
       });
       child.on('close', (code, signal) => {
+        clearTimeout(deadline);
         const complete = (treeStopped: boolean): void => {
           worker = undefined;
           stopping = undefined;

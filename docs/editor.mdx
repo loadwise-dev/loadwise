@@ -38,6 +38,8 @@ The **Loadwise: watch** task uses Node.js on your PATH and a workspace-installed
 
 Other editors that implement VS Code's task system can use the same file. The task provides diagnostics and source navigation. Use the language-server setup for Loadwise hovers and Quick Fix actions.
 
+If a scan takes more than ten minutes, the task reports a timeout and keeps the previous diagnostics. A new save triggers another scan.
+
 For Neovim 0.11+, Helix, or Emacs 29+, add `--editor nvim`, `--editor helix`, or `--editor emacs` to configure the built-in LSP client and follow the printed activation instructions. For another configurable LSP client, `--editor stdio --no-extension` prints its command and arguments. The terminal watch works independently of editor integration.
 
 ## VS Code, VSCodium, Grok Build, Devin and Antigravity IDE
