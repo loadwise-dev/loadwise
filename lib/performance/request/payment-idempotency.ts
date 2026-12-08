@@ -191,7 +191,9 @@ function isSdkExecuteMember(expression: Expression, checker: CheckerAdapter): bo
 
 // `const execute = client.execute.bind(client)`.
 function isBoundSdkExecute(callee: Expression, checker: CheckerAdapter): boolean {
-  if (!ts.isIdentifier(callee) || !callee.getSourceFile().text.includes('bind')) return false;
+  if (!ts.isIdentifier(callee)) return false;
+  const sourceText = callee.getSourceFile().text;
+  if (!sourceText.includes('bind') && !sourceText.includes('\\u')) return false;
   const declaration = declarationOfIdentifier(callee, checker);
   if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return false;
   if (!(declaration.parent.flags & ts.NodeFlags.Const)) return false;

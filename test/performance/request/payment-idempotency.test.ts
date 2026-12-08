@@ -171,3 +171,8 @@ test('legacy PayPal bound execute accepts only provably empty additional spreads
     'const execute = client.execute.bind(client, ...([{} as any] as const));\n  await execute(request);';
   assert.deepEqual(paymentLines(legacyRefund(boundRequest), payPalLegacyFiles), []);
 });
+
+test('legacy PayPal bound execute uses the parsed name of an escaped bind member', () => {
+  const body = String.raw`const execute = client.execute.\u0062ind(client);` + '\n  await execute(request);';
+  assert.deepEqual(paymentLines(legacyRefund(body), payPalLegacyFiles), [6]);
+});
