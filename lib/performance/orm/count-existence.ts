@@ -57,6 +57,18 @@ function receiverHas(access: PropertyAccessExpression, member: string, context: 
   return !!context.checker.getTypeAtLocation(access.expression).getProperty(member);
 }
 
+function mikroCountAdvice(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+  const { checker } = context;
+  const args = call.arguments;
+  const manager = declaringType(access.name, checker)?.endsWith('EntityManager');
+  if (args.length > (manager ? 2 : 1)) return;
+  if (manager && args.length) {
+    const filter = args.length === 2 ? 'where' : '{}';
+    return `Use \`em.find(Entity, ${filter}, { limit: 1, fields: [primaryKey] })\` with the same entity, then test for an empty result.`;
+  }
+  return 'Use `find()` with the same filter, `limit: 1` and `fields` set to the primary key, then test for an empty result; it stops at the first match.';
+}
+
 // The advice for a count whose call shape keeps the same filter in the existence read, or undefined.
 function existenceAdvice(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   const name = access.name.text;
@@ -77,15 +89,7 @@ function existenceAdvice(call: CallExpression, access: PropertyAccessExpression,
     return 'Use `findOne({ where, attributes: [primaryKey] })` and test the result for null; it stops at the first match.';
   if (owner === 'Mongoose Model' && name === 'countDocuments' && args.length <= 1)
     return 'Use `Model.exists(filter)`, which stops at the first match and resolves to null when nothing matches.';
-  if (owner === 'MikroORM' && name === 'count') {
-    const manager = declaringType(access.name, checker)?.endsWith('EntityManager');
-    if (args.length > (manager ? 2 : 1)) return;
-    if (manager && args.length) {
-      const filter = args.length === 2 ? 'where' : '{}';
-      return `Use \`em.find(Entity, ${filter}, { limit: 1, fields: [primaryKey] })\` with the same entity, then test for an empty result.`;
-    }
-    return 'Use `find()` with the same filter, `limit: 1` and `fields` set to the primary key, then test for an empty result; it stops at the first match.';
-  }
+  if (owner === 'MikroORM' && name === 'count') return mikroCountAdvice(call, access, context);
   if (
     name === 'countDocuments' &&
     args.length <= 1 &&
