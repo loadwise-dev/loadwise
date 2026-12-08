@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A filter passed to a MongoDB driver (`mongodb`) collection method (`find`, `findOne`, `updateOne`, `updateMany`, `deleteOne`, `deleteMany`, `replaceOne`, `countDocuments`, the `findOneAnd*` methods, or an `aggregate()` `$match` stage) compares `_id` to a string variable, directly or through `$eq`, `$ne`, `$in` or `$nin`. The rule checks mutable and readonly string arrays, nested `$and`, `$or` and `$nor` clauses, and local `const` filter or pipeline literals passed directly to one query.
+A filter passed to a MongoDB driver (`mongodb`) collection method (`find`, `findOne`, `updateOne`, `updateMany`, `deleteOne`, `deleteMany`, `replaceOne`, `countDocuments`, the `findOneAnd*` methods, or an `aggregate()` `$match` stage) compares `_id` to a string variable, directly or through `$eq`, `$ne`, `$in` or `$nin`. The rule checks mutable and readonly string arrays, nested `$and`, `$or` and `$nor` clauses, and single-use `const` filter, pipeline or logical-branch literals declared inside a function or kept private to the current module.
 
 The driver does not cast strings to ObjectId. String operands of equality and inclusion comparisons cannot match ObjectId IDs. String operands of `$ne` or `$nin` fail to exclude the corresponding ObjectId IDs. Other operands and predicates can still constrain the query.
 

@@ -2,6 +2,7 @@
 // checking its filters so that collections using string IDs stay quiet.
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
 import { ts } from '../engine/compiler.js';
+import { identifiersByName } from '../request/phase5-ast.js';
 import { declaredTypeOf, packageOf, propertyName, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
 import { idValue, isObjectIdExpression, matchFilter } from './mongoose-patterns.js';
 import type {
@@ -54,19 +55,25 @@ function filterLiteral(expression: Expression, checker: CheckerAdapter): Express
   if (!ts.isObjectLiteralExpression(initializer) && !ts.isArrayLiteralExpression(initializer)) return value;
 
   const statement = declaration.parent.parent;
-  if (!ts.isVariableStatement(statement) || !ts.isBlock(statement.parent)) return value;
-  const bindingName = declaration.name;
-  const filterName = value.text;
-  function otherReference(node: Node): true | undefined {
-    if (ts.isIdentifier(node) && node.text === filterName && node !== bindingName && node !== value) {
-      const symbol = ts.isShorthandPropertyAssignment(node.parent)
-        ? checker.getShorthandAssignmentValueSymbol(node.parent)
-        : resolvedSymbol(node, checker);
-      if ((symbol?.valueDeclaration ?? symbol?.declarations?.[0]) === declaration) return true;
-    }
-    return ts.forEachChild(node, otherReference);
-  }
-  return otherReference(statement.parent) ? value : initializer;
+  if (!ts.isVariableStatement(statement)) return value;
+  const scope = statement.parent;
+  if (
+    !ts.isBlock(scope) &&
+    (!ts.isSourceFile(scope) ||
+      !ts.isExternalModule(scope) ||
+      ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword))
+  )
+    return value;
+
+  const references = identifiersByName(scope).get(value.text) ?? [];
+  const shared = references.some((reference) => {
+    if (reference === value || reference === declaration.name) return false;
+    const symbol = ts.isShorthandPropertyAssignment(reference.parent)
+      ? checker.getShorthandAssignmentValueSymbol(reference.parent)
+      : resolvedSymbol(reference, checker);
+    return (symbol?.valueDeclaration ?? symbol?.declarations?.[0]) === declaration;
+  });
+  return shared ? value : initializer;
 }
 
 // The objects an `_id` can sit in: the filter argument, or each `$match` of an aggregate pipeline.
@@ -79,11 +86,11 @@ function filtersOf(call: CallExpression, method: string, checker: CheckerAdapter
   return first.elements.flatMap((stage) => matchFilter(stage) ?? []);
 }
 
-function logicalFilters(property: ObjectLiteralElementLike): ObjectLiteralExpression[] {
+function logicalFilters(property: ObjectLiteralElementLike, checker: CheckerAdapter): ObjectLiteralExpression[] {
   if (!ts.isPropertyAssignment(property)) return [];
   const name = propertyName(property);
   if (!name || !LOGICAL_OPERATORS.has(name)) return [];
-  const branches = ts.skipOuterExpressions(property.initializer);
+  const branches = filterLiteral(property.initializer, checker);
   if (!ts.isArrayLiteralExpression(branches)) return [];
   return branches.elements.map((branch) => ts.skipOuterExpressions(branch)).filter(ts.isObjectLiteralExpression);
 }
@@ -96,7 +103,7 @@ function idValues(call: CallExpression, method: string, checker: CheckerAdapter)
       const value = idValue(property);
       if (value) values.push(value);
       if (method === 'insertOne') continue;
-      for (const nested of logicalFilters(property)) filters.push(nested);
+      for (const nested of logicalFilters(property, checker)) filters.push(nested);
     }
   }
   return values;

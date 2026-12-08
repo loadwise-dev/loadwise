@@ -201,3 +201,38 @@ test('resolves single-use local filter and pipeline literals while leaving mutab
     [6, 8],
   );
 });
+
+test('resolves unexported single-use module filters without reading exported objects or lists', () => {
+  const found = reported(`declare const id: string;
+const filter = { _id: id };
+const pipeline = [{ $match: { _id: id } }];
+export const sharedFilter = { _id: id };
+const listedFilter = { _id: id };
+export { listedFilter as publicFilter };
+export async function load() {
+  await users.findOne({ _id: new ObjectId(id) });
+  await users.findOne(filter);
+  await users.aggregate(pipeline).toArray();
+  await users.findOne(sharedFilter);
+  await users.findOne(listedFilter);
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [5, 6],
+  );
+});
+
+test('resolves single-use const logical branches and leaves reused arrays opaque', () => {
+  const found = reported(`export async function load(id: string) {
+  await users.findOne({ _id: new ObjectId(id) });
+  const branches = [{ _id: id }];
+  await users.findOne({ $or: branches });
+  const mutable: { _id: string | ObjectId }[] = [{ _id: id }];
+  mutable[0] = { _id: new ObjectId(id) };
+  await users.findOne({ $and: mutable });
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [6],
+  );
+});
