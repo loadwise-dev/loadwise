@@ -186,3 +186,13 @@ export const long = () => Person.query().withGraphJoined('${longGraph}');`),
     [],
   );
 });
+
+test('skips a MikroORM populate object with an overriding spread', () => {
+  assert.deepEqual(
+    findings(`
+const options = { tags: { strategy: 'select-in' } };
+export const query = () => em.find(User, {}, { populate: { posts: true, tags: true, ...options }, strategy: 'joined' });
+`),
+    [],
+  );
+});

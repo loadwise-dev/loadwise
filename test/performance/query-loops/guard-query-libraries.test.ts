@@ -103,12 +103,15 @@ test('does not count a builder in an unused local callback as a guard query', ()
   const source = `
 export class DeferredGuard implements CanActivate {
   async canActivate() {
-    const deferred = () => knex('sessions').where({ id: userId });
+    function deferred() { return knex('sessions').where({ id: userId }); }
+    const later = () => knex('sessions').where({ id: userId });
+    const callbacks: (() => unknown)[] = [];
+    callbacks.push(() => knex('sessions').where({ id: userId }));
     const active = () => Person.query().findById(userId);
     return Boolean(await active());
   }
 }`;
   const found = findings(source, 'DeferredGuard');
   assert.equal(found.length, 1);
-  assert.equal(found[0].line, 16);
+  assert.equal(found[0].line, 19);
 });

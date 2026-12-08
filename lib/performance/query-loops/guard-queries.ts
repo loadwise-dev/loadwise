@@ -11,6 +11,7 @@ import type {
   CallExpression,
   ClassLikeDeclaration,
   Expression,
+  Identifier,
   MethodDeclaration,
   Node,
   PropertyAccessExpression,
@@ -394,17 +395,21 @@ function insideUnusedLocalFunction(
 ): boolean {
   const { checker } = context;
   for (let node: Node = call.parent; node !== method; node = node.parent) {
-    if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) continue;
-    let initializer: Node = node;
-    while (ts.isParenthesizedExpression(initializer.parent)) initializer = initializer.parent;
-    const declaration = initializer.parent;
-    if (
-      !ts.isVariableDeclaration(declaration) ||
-      declaration.initializer !== initializer ||
-      !ts.isIdentifier(declaration.name)
-    )
-      continue;
-    const name = declaration.name;
+    let name: Identifier | undefined;
+    if (ts.isFunctionDeclaration(node)) {
+      name = node.name;
+    } else if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
+      let initializer: Node = node;
+      while (ts.isParenthesizedExpression(initializer.parent)) initializer = initializer.parent;
+      const declaration = initializer.parent;
+      if (
+        ts.isVariableDeclaration(declaration) &&
+        declaration.initializer === initializer &&
+        ts.isIdentifier(declaration.name)
+      )
+        name = declaration.name;
+    }
+    if (!name) continue;
     const symbol = checker.getSymbolAtLocation(name);
     if (!symbol) continue;
     const used = (candidate: Node): true | undefined => {

@@ -107,7 +107,7 @@ function unsupportedPopulatePath(populate: Expression | undefined, depth = 0): b
   }
   if (!ts.isObjectLiteralExpression(value)) return false;
   return value.properties.some((property) => {
-    if (!ts.isPropertyAssignment(property)) return false;
+    if (!ts.isPropertyAssignment(property)) return true;
     const name = propertyName(property);
     return Boolean(
       name &&

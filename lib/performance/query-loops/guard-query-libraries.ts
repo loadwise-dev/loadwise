@@ -85,7 +85,13 @@ function runsChain(access: PropertyAccessExpression): boolean {
   let value: Node = access.parent;
   while (ts.isParenthesizedExpression(value.parent)) value = value.parent;
   const user = value.parent;
-  return ts.isAwaitExpression(user) || ts.isReturnStatement(user) || (ts.isArrowFunction(user) && user.body === value);
+  if (ts.isAwaitExpression(user) || ts.isReturnStatement(user)) return true;
+  if (!ts.isArrowFunction(user) || user.body !== value) return false;
+  let callback: Node = user;
+  while (ts.isParenthesizedExpression(callback.parent)) callback = callback.parent;
+  const consumer = callback.parent;
+  // A helper may keep the callback for later rather than consume the returned builder here.
+  return !ts.isCallExpression(consumer) || !consumer.arguments.some((argument) => argument === callback);
 }
 
 // A MongoDB cursor runs its query only when read, as in `collection.find(filter).limit(1).toArray()`.
