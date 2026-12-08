@@ -1,6 +1,7 @@
 import { checkRequestUrl } from './ssrf.js';
 import { checkFilePath } from './path-traversal.js';
 import { checkArchiveWrite } from './zip-slip.js';
+import { checkTarExtract, checkTarUnpack } from './tar-preserve-paths.js';
 import { checkRedirectCall, checkNestRedirect } from './open-redirect.js';
 import { checkDiskStorage } from './upload-filename.js';
 import { checkUploadWrite, checkFormidableRename } from './upload-client-names.js';
@@ -13,10 +14,11 @@ export const checks: SecurityCheckModule['checks'] = {
     checkRequestUrl,
     checkFilePath,
     checkArchiveWrite,
+    checkTarExtract,
     checkRedirectCall,
     checkDiskStorage,
     checkUploadWrite,
   ],
-  NewExpression: [checkFormidableRename],
+  NewExpression: [checkTarUnpack, checkFormidableRename],
   ReturnStatement: [checkNestRedirect],
 };

@@ -1,0 +1,21 @@
+{
+  "failures": [],
+  "inventory": {
+    "payment-missing-idempotency-key": {
+      "expect": [
+        "detection-rel-payments/payments.ts:14",
+        "detection-rel-payments/payments.ts:26",
+        "detection-rel-payments/payments.ts:35",
+        "detection-rel-payments/payments.ts:39",
+        "detection-rel-payments/payments.ts:49"
+      ],
+      "clean": [
+        "detection-rel-payments/payments.ts:18",
+        "detection-rel-payments/payments.ts:22",
+        "detection-rel-payments/payments.ts:31",
+        "detection-rel-payments/payments.ts:43",
+        "detection-rel-payments/payments.ts:55"
+      ]
+    }
+  }
+}

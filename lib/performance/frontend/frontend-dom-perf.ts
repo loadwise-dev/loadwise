@@ -42,6 +42,7 @@ import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 import { proveBarrelSubpaths } from './barrel-subpaths.js';
 import { isMeasuredTextBinaryProbe } from './layout-binary-probe.js';
+import { frameworkMountHook, svelteEffectRune } from './lifecycle-frameworks.js';
 import { enclosingFunction } from '../../shared/analysis/ast-helpers.js';
 
 type LoopStatement = ForStatement | ForOfStatement | ForInStatement | WhileStatement;
@@ -377,6 +378,8 @@ function insideComponentLifecycle(node: Node, checker: CheckerAdapter): boolean 
     const reactName = importedName(current.expression, checker, REACT_MODULES);
     if (reactName !== undefined && REACT_EFFECTS.has(reactName)) return true;
     if (isVueImport(current.expression, checker, 'onMounted')) return true;
+    // node-event-listener-leak reads listeners in Svelte and Solid mount hooks.
+    if (frameworkMountHook(current, checker) || svelteEffectRune(current, checker)) return true;
   }
   return false;
 }
