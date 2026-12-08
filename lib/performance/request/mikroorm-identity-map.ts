@@ -12,7 +12,7 @@ import {
   isJsonSerializationCall,
   isSafeMemberUse,
   isSafeTruthinessCheck,
-} from './mongoose-lean.js';
+} from './read-result-uses.js';
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 

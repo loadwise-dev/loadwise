@@ -1,0 +1,11 @@
+<%# Profile page rendered by ejs: unescaped user content is reported; escaped output, includes and sanitized values are not. %>
+<%- include('header') %> <%# clean: template-raw-html-binding %>
+<section>
+  <p><%- user.bio %></p> <%# expect: template-raw-html-binding %>
+
+  <p><%= user.bio %></p> <%# clean: template-raw-html-binding %>
+
+  <div><%- DOMPurify.sanitize(user.notes) %></div> <%# clean: template-raw-html-binding %>
+
+  <div><%- marked(user.notes) %></div> <%# expect: template-raw-html-binding %>
+</section>

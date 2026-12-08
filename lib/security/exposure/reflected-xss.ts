@@ -6,7 +6,7 @@ import { unwrap, chainRootName, methodName } from './literals.js';
 import { reportTraced } from './report.js';
 import { expressResponseType } from './response-content-type.js';
 import type { BinaryExpression, CallExpression, Expression, ParameterDeclaration } from 'typescript';
-import type { CheckerAdapter, SecurityRuleContext, Trace } from '../../shared/types.js';
+import type { CheckerAdapter, SecurityRuleContext, TaintParameterModel, Trace } from '../../shared/types.js';
 
 const ruleId = 'reflected-xss-response';
 const message = '`<source>` is placed into an HTML response without escaping. Escape it or return JSON.';
@@ -83,12 +83,12 @@ function directRequestValue(value: Expression, response: ParameterDeclaration, c
   return false;
 }
 
-// Given only when the response is known to be HTML: a value `isDirect` accepts is reported by
-// default, every other traced value is contextual. A sink that always sends HTML needs no literal
-// markup around the value.
+// Only a known HTML response supplies `isDirect`. A framework can still opt into contextual
+// findings for bare text when the adapter or framework version determines its media type.
 interface HtmlResponse {
-  isDirect: (value: Expression, traced: Trace) => boolean;
+  isDirect?: (value: Expression, traced: Trace) => boolean;
   markupOptional?: boolean;
+  parameterModel?: TaintParameterModel;
 }
 
 function checkBody(body: Expression, context: SecurityRuleContext, html?: HtmlResponse, allowContextual = true) {
@@ -96,9 +96,9 @@ function checkBody(body: Expression, context: SecurityRuleContext, html?: HtmlRe
   if (!parts.hasMarkup && !html?.markupOptional) return;
   let contextual;
   for (const value of parts.values) {
-    const traced = context.taint.trace(value, 'html');
+    const traced = context.taint.trace(value, 'html', html?.parameterModel);
     if (!traced) continue;
-    if (html?.isDirect(value, traced))
+    if (html?.isDirect?.(value, traced))
       return reportTraced(context, value, ruleId, message.replace('<source>', traced.label), traced);
     if (allowContextual) contextual ??= { value, traced };
   }

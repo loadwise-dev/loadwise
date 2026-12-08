@@ -1,0 +1,250 @@
+// How a database read result is used after the query: returned, serialized into a response, or read
+// field by field. Shared by mongoose-missing-lean and sequelize-missing-raw.
+import { ts } from '../engine/compiler.js';
+import { outsideWrappers } from '../query-loops/query-results.js';
+import { symbolDeclarations } from '../schema/ts-helpers.js';
+import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
+import { bindingUses } from './http-options-writes.js';
+import type {
+  CallExpression,
+  ElementAccessExpression,
+  Expression,
+  Node,
+  ParameterDeclaration,
+  PropertyAccessExpression,
+  SourceFile,
+  VariableDeclaration,
+} from 'typescript';
+import type { CheckerAdapter } from '../../shared/types.js';
+
+const SAFE_ARRAY_METHODS = new Set([
+  'map',
+  'filter',
+  'slice',
+  'forEach',
+  'find',
+  'some',
+  'every',
+  'reduce',
+  'reduceRight',
+  'flatMap',
+  'concat',
+  'includes',
+  'indexOf',
+  'at',
+  'join',
+  'entries',
+  'keys',
+  'values',
+]);
+const SERIALIZATION_METHODS = new Set(['json', 'send', 'jsonp']);
+const RESPONSE_RECEIVERS = /^(?:res|response|reply|ctx|c|NextResponse|Response)$/;
+
+function initializedVariable(initializer: Node) {
+  const parent = initializer.parent;
+  return parent && ts.isVariableDeclaration(parent) && parent.initializer === initializer ? parent : undefined;
+}
+
+function isJsonSerializationCall(node: Node, argNode: Node): boolean {
+  if (!ts.isCallExpression(node) || !node.arguments.some((arg) => arg === argNode)) return false;
+  const callee = ts.skipOuterExpressions(node.expression);
+  if (!ts.isPropertyAccessExpression(callee)) return false;
+  if (ts.isIdentifier(callee.expression) && callee.expression.text === 'JSON' && callee.name.text === 'stringify') {
+    return true;
+  }
+  return (
+    SERIALIZATION_METHODS.has(callee.name.text) &&
+    ts.isIdentifier(callee.expression) &&
+    RESPONSE_RECEIVERS.test(callee.expression.text)
+  );
+}
+
+function isDirectReadReturnOrSerialize(outer: Node): boolean {
+  const parent = outer.parent;
+  if (!parent) return false;
+  if (ts.isReturnStatement(parent) && parent.expression === outer) return true;
+  if (ts.isArrowFunction(parent) && parent.body === outer) return true;
+  if (ts.isExpression(outer) && isJsonSerializationCall(parent, outer)) return true;
+  return false;
+}
+
+// Queues the project declarations that identifiers under `node` name, skipping files already checked.
+function queueReferencedDeclarations(
+  node: Node,
+  checker: CheckerAdapter,
+  checkedFiles: ReadonlySet<SourceFile>,
+  queue: Node[],
+): void {
+  if (ts.isIdentifier(node)) {
+    for (const target of symbolDeclarations(node, checker)) {
+      const targetFile = target.getSourceFile();
+      if (!targetFile.isDeclarationFile && !checkedFiles.has(targetFile)) {
+        queue.push(target);
+      }
+    }
+    return;
+  }
+  ts.forEachChild(node, (child) => queueReferencedDeclarations(child, checker, checkedFiles, queue));
+}
+
+function isSafeTruthinessCheck(result: Node, parent: Node | undefined): boolean {
+  if (!parent) return false;
+  if (ts.isIfStatement(parent) && parent.expression === result) return true;
+  if (ts.isConditionalExpression(parent) && parent.condition === result) return true;
+  if (ts.isPrefixUnaryExpression(parent) && parent.operator === ts.SyntaxKind.ExclamationToken) return true;
+  if (ts.isBinaryExpression(parent)) {
+    const op = parent.operatorToken.kind;
+    if (op === ts.SyntaxKind.AmpersandAmpersandToken && parent.left === result) return true;
+    if (
+      op === ts.SyntaxKind.EqualsEqualsToken ||
+      op === ts.SyntaxKind.ExclamationEqualsToken ||
+      op === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+      op === ts.SyntaxKind.ExclamationEqualsEqualsToken
+    ) {
+      const other = parent.left === result ? parent.right : parent.left;
+      const unwrapped = ts.skipOuterExpressions(other);
+      return (
+        unwrapped.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(unwrapped) && unwrapped.text === 'undefined')
+      );
+    }
+  }
+  return false;
+}
+
+function callbackUsesSafeElementReads(callback: Expression, checker: CheckerAdapter): boolean {
+  const fn = ts.skipOuterExpressions(callback);
+  if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return false;
+  const firstParam = fn.parameters[0];
+  if (!firstParam || !ts.isIdentifier(firstParam.name)) return false;
+  for (const use of bindingUses(firstParam, checker)) {
+    const result = outsideWrappers(use);
+    const parent = result.parent;
+    if (ts.isAssignmentTarget(result)) return false;
+    if (
+      (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
+      parent.expression === result
+    ) {
+      const member = outsideWrappers(parent);
+      const consumer = member.parent;
+      if (
+        ts.isAssignmentTarget(member) ||
+        ts.isDeleteExpression(consumer) ||
+        (ts.isCallExpression(consumer) && consumer.expression === member)
+      ) {
+        return false;
+      }
+      continue;
+    }
+    if (!isSafeTruthinessCheck(result, parent)) return false;
+  }
+  return true;
+}
+
+function isUnsafeArrayCallResult(call: CallExpression): boolean {
+  const callResult = outsideWrappers(call);
+  const callParent = callResult.parent;
+  const isMemberChain =
+    (ts.isPropertyAccessExpression(callParent) || ts.isElementAccessExpression(callParent)) &&
+    callParent.expression === callResult;
+  if (!isMemberChain) {
+    return (
+      ts.isVariableDeclaration(callParent) ||
+      ts.isAssignmentTarget(callResult) ||
+      (ts.isCallExpression(callParent) && !isJsonSerializationCall(callParent, callResult))
+    );
+  }
+  const nextMember = outsideWrappers(callParent);
+  const nextConsumer = nextMember.parent;
+  return (
+    ts.isAssignmentTarget(nextMember) ||
+    ts.isDeleteExpression(nextConsumer) ||
+    (ts.isCallExpression(nextConsumer) && nextConsumer.expression === nextMember)
+  );
+}
+
+function isMemberAccessOn(
+  node: Node,
+  expression: Expression,
+): node is PropertyAccessExpression | ElementAccessExpression {
+  return (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && node.expression === expression;
+}
+
+function isSafeMemberUse(
+  memberAccess: PropertyAccessExpression | ElementAccessExpression,
+  isArrayRead: boolean,
+  checker: CheckerAdapter,
+): boolean {
+  const member = outsideWrappers(memberAccess);
+  const consumer = member.parent;
+  const method = staticMemberName(memberAccess);
+  if (ts.isAssignmentTarget(member) || ts.isDeleteExpression(consumer)) return false;
+  if (isArrayRead && ts.isElementAccessExpression(memberAccess) && isMemberAccessOn(consumer, member)) {
+    // An indexed element is a Document, so follow its member uses (e.g. users[0]?.validate()).
+    return isSafeMemberUse(consumer, false, checker);
+  }
+  if (!ts.isCallExpression(consumer) || consumer.expression !== member) return true;
+  if (!isArrayRead || method === undefined || !SAFE_ARRAY_METHODS.has(method)) return false;
+  const [callback] = consumer.arguments;
+  if (callback && !callbackUsesSafeElementReads(callback, checker)) return false;
+  return !isUnsafeArrayCallResult(consumer);
+}
+
+// How a read result binding is used: `output` when it is returned or serialized and every other use is
+// a safe field read, `unsafe` when any use could need a model instance, `safe` otherwise.
+type ResultUseVerdict = 'output' | 'safe' | 'unsafe';
+
+// `classifyUse` lets a rule judge a use first; undefined falls back to the shared reading.
+function resultUseVerdict(
+  declaration: VariableDeclaration | ParameterDeclaration,
+  checker: CheckerAdapter,
+  isArrayRead: boolean,
+  classifyUse?: (result: Node) => ResultUseVerdict | undefined,
+): ResultUseVerdict {
+  let returnedOrSerialized = false;
+  for (const use of bindingUses(declaration, checker)) {
+    const result = outsideWrappers(use);
+    const parent = result.parent;
+    const verdict = classifyUse?.(result);
+    if (verdict === 'unsafe') return verdict;
+    if (verdict) {
+      returnedOrSerialized ||= verdict === 'output';
+      continue;
+    }
+    if (ts.isAssignmentTarget(result)) return 'unsafe';
+    if (
+      (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
+      parent.expression === result
+    ) {
+      if (!isSafeMemberUse(parent, isArrayRead, checker)) return 'unsafe';
+      continue;
+    }
+    if ((ts.isReturnStatement(parent) && parent.expression === result) || isJsonSerializationCall(parent, result)) {
+      returnedOrSerialized = true;
+      continue;
+    }
+    if (!isSafeTruthinessCheck(result, parent)) return 'unsafe';
+  }
+  return returnedOrSerialized ? 'output' : 'safe';
+}
+
+function isVariableReturnedOrSerialized(
+  declaration: VariableDeclaration,
+  checker: CheckerAdapter,
+  isArrayRead: boolean,
+): boolean {
+  return resultUseVerdict(declaration, checker, isArrayRead) === 'output';
+}
+
+export {
+  RESPONSE_RECEIVERS,
+  SERIALIZATION_METHODS,
+  initializedVariable,
+  isDirectReadReturnOrSerialize,
+  isJsonSerializationCall,
+  isSafeMemberUse,
+  isSafeTruthinessCheck,
+  isVariableReturnedOrSerialized,
+  queueReferencedDeclarations,
+  resultUseVerdict,
+};
+export type { ResultUseVerdict };

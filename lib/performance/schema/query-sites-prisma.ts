@@ -39,7 +39,12 @@ function schemaDefiningModel(fileName: string, model: string): PrismaSchema | un
   return declaring.size === 1 ? [...declaring.values()][0] : undefined;
 }
 
-function prismaTableFor(access: PropertyAccessExpression, checker: CheckerAdapter): SchemaTable | undefined {
+// `extraProviders` names providers without a SQL dialect that the caller can still use, such as sqlite.
+function prismaTableFor(
+  access: PropertyAccessExpression,
+  checker: CheckerAdapter,
+  extraProviders: ReadonlySet<string> = new Set(),
+): SchemaTable | undefined {
   const model = prismaModelName(access.name, checker);
   if (!model) return;
   const declaration = checker.getSymbolAtLocation(access.name)?.declarations?.[0];
@@ -47,7 +52,7 @@ function prismaTableFor(access: PropertyAccessExpression, checker: CheckerAdapte
     ? loadPrismaSchema(projectRootOf(declaration.getSourceFile().fileName))
     : schemaDefiningModel(access.getSourceFile().fileName, model);
   const table = schema?.models.get(model);
-  if (!schema || !table || !schema.dialect) return;
+  if (!schema || !table || !(schema.dialect || extraProviders.has(schema.provider ?? ''))) return;
   table.orm = 'prisma';
   return table;
 }
