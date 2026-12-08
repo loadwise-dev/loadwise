@@ -202,9 +202,23 @@
       "expect": ["detection-sec-rate-limit/app/api/auth/login/route.ts:9"],
       "clean": ["detection-sec-rate-limit/app/api/auth/signup/route.ts:10"]
     },
+    "child-process-without-error-listener": {
+      "expect": ["detection-rel-resources/processes.ts:10", "detection-rel-resources/processes.ts:5"],
+      "clean": ["detection-rel-resources/processes.ts:14", "detection-rel-resources/processes.ts:19"]
+    },
     "command-injection": {
-      "expect": ["detection-sec-injection/routes.ts:55", "detection-sec-injection/routes.ts:64"],
+      "expect": [
+        "detection-sec-injection/commands.ts:10",
+        "detection-sec-injection/commands.ts:15",
+        "detection-sec-injection/commands.ts:20",
+        "detection-sec-injection/commands.ts:25",
+        "detection-sec-injection/routes.ts:55",
+        "detection-sec-injection/routes.ts:64"
+      ],
       "clean": [
+        "detection-sec-injection/commands.ts:30",
+        "detection-sec-injection/commands.ts:35",
+        "detection-sec-injection/commands.ts:40",
         "detection-sec-injection/routes.ts:59",
         "detection-sec-injection/routes.ts:70",
         "detection-sec-injection/routes.ts:74"
@@ -223,6 +237,10 @@
         "detection-sec-web/session-cookies.ts:25",
         "detection-sec-web/session-cookies.ts:29"
       ]
+    },
+    "cors-credentials-any-origin": {
+      "expect": ["detection-sec-web/cors.ts:13", "detection-sec-web/cors.ts:28", "detection-sec-web/cors.ts:42"],
+      "clean": ["detection-sec-web/cors.ts:21", "detection-sec-web/cors.ts:33", "detection-sec-web/cors.ts:55"]
     },
     "count-then-page-serial": {
       "expect": ["detection-backend-paging/reports.ts:10", "detection-backend-paging/reports.ts:24"],
@@ -705,6 +723,22 @@
         "detection-sec-web/settings.ts:41"
       ]
     },
+    "queue-add-in-loop": {
+      "expect": [
+        "detection-backend-queues/enqueue.ts:17",
+        "detection-backend-queues/enqueue.ts:24",
+        "detection-backend-queues/enqueue.ts:31",
+        "detection-backend-queues/enqueue.ts:39",
+        "detection-backend-queues/enqueue.ts:49"
+      ],
+      "clean": [
+        "detection-backend-queues/enqueue.ts:19",
+        "detection-backend-queues/enqueue.ts:26",
+        "detection-backend-queues/enqueue.ts:34",
+        "detection-backend-queues/enqueue.ts:43",
+        "detection-backend-queues/enqueue.ts:52"
+      ]
+    },
     "react-component-defined-in-component": {
       "expect": ["detection-frontend-react-render/inbox.tsx:97"],
       "clean": ["detection-frontend-react-render/inbox.tsx:114"]
@@ -794,6 +828,20 @@
     "reflected-xss-response": {
       "expect": ["detection-sec-web/settings.ts:46"],
       "clean": ["detection-sec-web/settings.ts:50", "detection-sec-web/settings.ts:54"]
+    },
+    "retry-without-backoff": {
+      "expect": [
+        "detection-backend-queues/retries.ts:12",
+        "detection-backend-queues/retries.ts:19",
+        "detection-backend-queues/retries.ts:24"
+      ],
+      "clean": [
+        "detection-backend-queues/retries.ts:13",
+        "detection-backend-queues/retries.ts:14",
+        "detection-backend-queues/retries.ts:15",
+        "detection-backend-queues/retries.ts:20",
+        "detection-backend-queues/retries.ts:25"
+      ]
     },
     "sequential-http-in-loop": {
       "expect": ["detection-backend-http/catalog.ts:14"],
@@ -1001,6 +1049,22 @@
         "detection-sec-auth/passwords.ts:27",
         "detection-sec-auth/passwords.ts:31",
         "detection-sec-auth/passwords.ts:35"
+      ]
+    },
+    "webhook-body-without-verification": {
+      "expect": [
+        "detection-sec-webhooks/webhooks.ts:16",
+        "detection-sec-webhooks/webhooks.ts:29",
+        "detection-sec-webhooks/webhooks.ts:47",
+        "detection-sec-webhooks/webhooks.ts:60",
+        "detection-sec-webhooks/webhooks.ts:73"
+      ],
+      "clean": [
+        "detection-sec-webhooks/webhooks.ts:23",
+        "detection-sec-webhooks/webhooks.ts:41",
+        "detection-sec-webhooks/webhooks.ts:54",
+        "detection-sec-webhooks/webhooks.ts:67",
+        "detection-sec-webhooks/webhooks.ts:82"
       ]
     }
   }

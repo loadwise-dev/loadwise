@@ -12,9 +12,17 @@ fixable: inline
 
 A network call is retried in a loop, or axios-retry is set up, with no wait between attempts.
 
+It also flags job queue retry options that retry immediately:
+
+- BullMQ and bull `queue.add(..., { attempts: N })` with N of 2 or more and no `backoff`. When the queue's `new Queue(...)` initialises a `const` or `readonly` binding and its `defaultJobOptions` set `backoff`, nothing is reported; when the construction is not visible or the binding may be reassigned, the finding is contextual.
+- bee-queue `queue.createJob(data).retries(N).save()` with no `.backoff(...)` in the chain (bee-queue's default strategy is `immediate`). A job kept in a variable is not checked, since its backoff may be set later.
+- pg-boss `boss.send(name, data, { retryLimit: N })` with no `retryDelay` and no `retryBackoff: true`. Contextual, because the queue (`createQueue`) or constructor options may supply a delay.
+
+Only literal options are checked: a spread, a dynamic computed key, a non-literal count or `attempts: 1` stays quiet. Quoted keys such as `'backoff'` are read like plain ones. These findings get no automatic fix: the retry-loop fix adds a wait in a catch block, which does not change a job's options. agenda has no built-in job retry, and SQS and kafkajs leave retry timing to the broker or the consumer, so they are not covered.
+
 ## How to review or fix
 
-Add exponential backoff with jitter. axios-retry without `retryDelay` is contextual.
+Add exponential backoff with jitter. axios-retry without `retryDelay` is contextual. For a queue, set `backoff: { type: 'exponential', delay }` (BullMQ, bull), chain `.backoff('exponential', delay)` (bee-queue) or pass `retryBackoff: true` with a `retryDelay` (pg-boss).
 
 ## Configuration
 
