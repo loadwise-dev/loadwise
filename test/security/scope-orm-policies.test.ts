@@ -336,6 +336,9 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw("join catalog on catalog.caption = E'quote\\\\' join billing.invoice as i on i.note_id = note.id'");
   await db('note').joinRaw("join catalog on catalog.caption = 'quote\\\\' join billing.invoice as i on i.note_id = note.id'");
   await db('note').joinRaw("join catalog on catalog.caption = 'quote\\\\' tail'");
+  await db('note').joinRaw('join (with cte as (select note_id from billing.invoice) select * from cte) as i on i.note_id = note.id'); // contextual
+  await db('note').joinRaw('join (billing.invoice as i join catalog on catalog.id = i.note_id) on true'); // contextual
+  await db('note').joinRaw('join [foo[bar] on true join billing.invoice as i on i.note_id = note.id'); // contextual
   const pending = db('invoice').where({ id: 1 });
   return pending;
 }

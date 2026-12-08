@@ -402,7 +402,7 @@ function readRawRelations(
     if (token.type !== 'punct' || token.value !== '(') break;
     groupDepth++;
     target++;
-    if (tokens[target]?.type === 'word' && tokens[target].upper === 'SELECT') {
+    if (tokens[target]?.type === 'word' && (tokens[target].upper === 'SELECT' || tokens[target].upper === 'WITH')) {
       groups.set(groupDepth, 'projection');
       return;
     }
@@ -443,9 +443,17 @@ function escapedClosingBracket(token: MysqlToken, next: MysqlToken | undefined):
   return next?.type === 'punct' && next.value === ']' && next.start === token.end;
 }
 
-function bracketAliasEnd(tokens: readonly MysqlToken[], start: number): number | undefined {
-  const previous = tokens[start - 1];
-  if (tokens[start]?.value !== '[' || previous?.type !== 'word' || previous.upper !== 'AS') return;
+function isBracketIdentifierStart(tokens: readonly MysqlToken[], index: number): boolean {
+  const token = tokens[index];
+  if (token?.type !== 'punct' || token.value !== '[') return false;
+  const previous = tokens[index - 1];
+  if (!previous) return true;
+  if (previous.end < token.start) return true;
+  return previous.type === 'punct' && previous.value !== ')' && previous.value !== ']';
+}
+
+function bracketIdentifierEnd(tokens: readonly MysqlToken[], start: number): number | undefined {
+  if (!isBracketIdentifierStart(tokens, start)) return;
   for (let index = start + 1; index < tokens.length; index++) {
     const token = tokens[index];
     if (token.type !== 'punct' || token.value !== ']') continue;
@@ -461,9 +469,9 @@ function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
   let brackets = 0;
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
-    const aliasEnd = brackets === 0 ? bracketAliasEnd(tokens, index) : undefined;
-    if (aliasEnd !== undefined) {
-      index = aliasEnd;
+    const identifierEnd = brackets === 0 ? bracketIdentifierEnd(tokens, index) : undefined;
+    if (identifierEnd !== undefined) {
+      index = identifierEnd;
       continue;
     }
     if (token.type === 'punct' && token.value === '[') brackets++;
@@ -473,7 +481,14 @@ function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
       continue;
     }
     if (brackets) continue;
-    if (token.type === 'punct' && token.value === '(') depth++;
+    if (token.type === 'punct' && token.value === '(') {
+      const inGroup = groups.has(depth);
+      depth++;
+      const next = tokens[index + 1];
+      if (inGroup && next?.type === 'word' && (next.upper === 'SELECT' || next.upper === 'WITH')) {
+        groups.set(depth, 'projection');
+      }
+    }
     if (token.type === 'punct' && token.value === ')') {
       groups.delete(depth);
       depth--;
