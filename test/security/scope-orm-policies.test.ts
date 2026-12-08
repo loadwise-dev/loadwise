@@ -290,6 +290,11 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw('/*!50000 JOIN billing.invoice as i on i.note_id = note.id */'); // contextual
   await db('note').joinRaw('/*M!100100 JOIN billing.invoice as i on i.note_id = note.id */'); // contextual
   await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # 1 = 0 OR id = 2'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # mask = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flag$ # 1 = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flagé # 1 = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('archived = xor(flagged)');
+  await db('note').joinRaw('join catalog on catalog.caption = "quote\\\\" join billing.invoice as i on i.note_id = note.id"');
   await db('invoice').where('organization_id', requireOrg()).whereRaw('(flags # 1 = 0 OR id = 2)');
   await db('invoice').where('organization_id', requireOrg()).whereRaw('id = 1 # ordinary comment mentions OR');
   await db('invoice').where('organization_id', requireOrg()).whereRaw("title = 'literal /*! marker'");

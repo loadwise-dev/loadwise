@@ -21,7 +21,7 @@ const tableReference = /^([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s+as\s+([a-z_$][\w$]*))?
 const sqlQuotedParts =
   /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:\\[\s\S]|""|[^"\\])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/g;
 const standardQuotedParts =
-  /--[^\r\n]*|#(?:>>?|-)|#(?=\s*(?:[+-]?[0-9]|\?|\())|#[^\r\n]*|\/\*[\s\S]*?\*\/|\b[Ee]'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/g;
+  /--[^\r\n]*|#(?:>>?|-)|#(?=\s*(?:[+-]?[0-9]|\?|\(|[\p{L}_][\p{L}\p{N}_$.]*\s*(?:[<>=+\-*/&|^#]|\b(?:AND|OR|IS|IN|BETWEEN)\b)))|#[^\r\n]*|\/\*[\s\S]*?\*\/|\b[Ee]'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/gu;
 const identifier = /^[a-z_]\w*$/i;
 const tableSteps = new Set(['from', 'table', 'into', 'fromRaw']);
 const scopingSteps = new Set(['where', 'andWhere']);
@@ -286,16 +286,20 @@ function rawTokenizations(sql: string): MysqlToken[][] {
     (part: string, delimiter: string | undefined, offset: number) => {
       if (delimiter || /^e?'/i.test(part) || part.startsWith('--')) return ' ';
       if (part === '#>' || part === '#>>' || part === '#-') return '>';
-      if (part === '#' && /[a-z0-9_)\]'"]$/i.test(sql.slice(0, offset).trimEnd())) return '^';
+      if (part === '#' && /[\p{L}\p{N}_$)\]'"]$/u.test(sql.slice(0, offset).trimEnd())) return '^';
       // Protect the quote boundary without classifying identifiers containing backslashes as policy names.
       if (part.startsWith('"')) return part.replaceAll('\\', '!');
       return part;
     },
   );
   const alternative = tokenizeRange(standard, 0, standard.length);
-  // Complete single-quoted strings were masked. A remaining quote makes this interpretation incomplete.
-  if (alternative.some((token) => token.type === 'string' && token.value.startsWith("'"))) return [primary];
+  // Complete single-quoted strings were masked. Double-quoted identifiers must also close.
+  if (alternative.some(incompleteStandardQuote)) return [primary];
   return [primary, alternative];
+}
+
+function incompleteStandardQuote(token: MysqlToken): boolean {
+  return token.type === 'string' && (token.value.startsWith("'") || !/^"(?:[^"]|"")*"$/.test(token.value));
 }
 
 function widensScope(step: Step): boolean {
@@ -317,20 +321,22 @@ function topLevelRawDisjunction(tokens: readonly MysqlToken[]): boolean | undefi
     if (depth !== 0) continue;
     const next = tokens[index + 1];
     if (token.type === 'word' && token.upper === 'OR') hasDisjunction = true;
-    // A non-MySQL client can use XOR as a column name.
-    if (
-      token.type === 'word' &&
-      token.upper === 'XOR' &&
-      index > 0 &&
-      tokens[index - 1]?.value !== '.' &&
-      next &&
-      (next.type !== 'punct' || /^[?(+!~-]$/.test(next.value))
-    )
-      hasDisjunction = true;
+    if (isRawXor(token, tokens[index - 1], next)) hasDisjunction = true;
     if (token.type === 'punct' && token.value === '|' && next?.value === '|' && token.end === next.start)
       hasDisjunction = true;
   }
   return hasDisjunction || (depth === 0 ? false : undefined);
+}
+
+function isRawXor(token: MysqlToken, previous?: MysqlToken, next?: MysqlToken): boolean {
+  if (token.type !== 'word' || token.upper !== 'XOR' || !previous || !next) return false;
+  // In other dialects XOR can be a column name or a function.
+  const hasLeft =
+    previous.type === 'punct'
+      ? previous.value === ')' || previous.value === '?'
+      : !/^(?:AND|NOT|IS|IN|LIKE)$/.test(previous.upper);
+  const hasRight = next.type !== 'punct' || /^[?(+!~-]$/.test(next.value);
+  return hasLeft && hasRight;
 }
 
 function directlyJoinedTables(step: Step): TableTarget[] {
