@@ -1,0 +1,3 @@
+{
+  "rules": [{ "ruleId": "webhook-missing-idempotency-check", "pillar": "rel", "projects": ["detection-rel-webhooks"] }]
+}

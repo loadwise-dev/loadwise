@@ -34,7 +34,9 @@ const sourceRules = [
   'lit-state-mutated-in-place',
   'loop-index-past-length',
   'lossy-same-file-text-rewrite',
+  'mongodb-uncast-id',
   'mongoose-aggregate-uncast-id',
+  'mysql-last-insert-id-on-pool',
   'mysql-session-on-pool',
   'nan-comparison',
   'next-server-env-in-client',
@@ -216,7 +218,9 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'migration-table-rewrite-command': 'critical',
   'migration-unparsed': 'low',
   'migration-volatile-default': 'high',
+  'mongodb-uncast-id': 'high',
   'mongoose-aggregate-uncast-id': 'high',
+  'mysql-last-insert-id-on-pool': 'high',
   'mysql-session-on-pool': 'critical',
   'nan-comparison': 'high',
   'next-server-env-in-client': 'high',
@@ -367,8 +371,11 @@ const descriptionByRule: Readonly<Record<string, string>> = {
     'A migration runs VACUUM FULL, CLUSTER or REINDEX, which rewrites or locks the table.',
   'migration-unparsed': 'A migration statement could not be parsed and needs a manual review.',
   'migration-volatile-default': 'A column is added with a volatile default, which rewrites the table.',
+  'mongodb-uncast-id': 'A MongoDB driver filter compares an ObjectId _id to an uncast string.',
   'mongoose-aggregate-uncast-id':
     'A Mongoose aggregate $match compares _id to an uncast string instead of an ObjectId.',
+  'mysql-last-insert-id-on-pool':
+    'SELECT LAST_INSERT_ID() runs on a pool, so it can read the ID from another connection than the INSERT.',
   'mysql-session-on-pool':
     'A MySQL transaction statement or session lock is sent through a pool, so it lands on a connection other callers reuse.',
   'nan-comparison': 'A value is compared to NaN with an equality operator, which is never true.',
