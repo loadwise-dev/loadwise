@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { lint } from '../helpers.js';
+import type { Finding } from '../../../lib/shared/types.js';
+
+const RULE_ID = 'guard-query-per-request';
+const files = {
+  'node_modules/@nestjs/common/index.d.ts': `export interface CanActivate { canActivate(context: unknown): boolean | Promise<boolean>; }
+    export declare const APP_GUARD: string;`,
+  'node_modules/@mikro-orm/core/index.d.ts': `export declare class EntityManager {
+      findOne<T extends object>(entity: new () => T, where: object): Promise<T | null>;
+    }`,
+  'node_modules/mongodb/index.d.ts': `export declare class Collection<T> { findOne(filter: object): Promise<T | null>; }`,
+  'node_modules/mysql2/promise.d.ts': `export interface Pool { execute(sql: string, values?: unknown[]): Promise<[any, unknown]>; }`,
+  'node_modules/kysely/index.d.ts': `export interface SelectQueryBuilder {
+      selectAll(): SelectQueryBuilder;
+      where(column: string, operator: string, value: unknown): SelectQueryBuilder;
+      executeTakeFirst(): Promise<any>;
+    }
+    export declare class Kysely<Database> { selectFrom(table: string): SelectQueryBuilder; }`,
+  'node_modules/knex/index.d.ts': `export interface QueryBuilder extends PromiseLike<any[]> {
+      where(filter: object): QueryBuilder;
+      first(): QueryBuilder;
+    }
+    export interface Knex { (table: string): QueryBuilder; }`,
+  'node_modules/objection/index.d.ts': `export declare class QueryBuilder<M> extends Promise<M | undefined> {
+      findById(id: unknown): this;
+    }
+    export declare class Model { static query<M>(this: new () => M): QueryBuilder<M>; }`,
+};
+const header = `import { CanActivate, APP_GUARD } from '@nestjs/common';
+import { EntityManager } from '@mikro-orm/core';
+import { Collection } from 'mongodb';
+import type { Pool } from 'mysql2/promise';
+import { Kysely } from 'kysely';
+import type { Knex } from 'knex';
+import { Model } from 'objection';
+class Session { id!: number; }
+class Person extends Model { id!: number; }
+declare const em: EntityManager, sessions: Collection<{ id: number }>, pool: Pool, db: Kysely<object>, knex: Knex;
+declare const userId: number;
+`;
+
+function findings(body: string, registered: string) {
+  const registration = `\nexport const providers = [{ provide: APP_GUARD, useClass: ${registered} }];`;
+  return lint(header + body + registration, files).filter((finding: Finding) => finding.ruleId === RULE_ID);
+}
+
+const guard = `
+export class SessionGuard implements CanActivate {
+  async canActivate() {
+    const mikro = await em.findOne(Session, { id: userId });
+    const mongo = await sessions.findOne({ id: userId });
+    const [mysql] = await pool.execute('SELECT id FROM sessions WHERE id = ?', [userId]);
+    const kysely = await db.selectFrom('sessions').selectAll().where('id', '=', userId).executeTakeFirst();
+    const builder = await knex('sessions').where({ id: userId }).first();
+    const person = await Person.query().findById(userId);
+    return Boolean(mikro && mongo && mysql && kysely && builder && person);
+  }
+}`;
+
+test('reports one finding per query for each library in a global guard', () => {
+  const found = findings(guard, 'SessionGuard');
+  assert.equal(found.length, 6);
+  assert.equal(new Set(found.map((finding: Finding) => finding.line)).size, 6);
+});
+
+test('unregistered guards, look-alike receivers and inner builder calls stay quiet', () => {
+  assert.deepEqual(findings(guard, 'OtherGuard'), []);
+  const lookAlikes = `
+declare const store: {
+  findOne(filter: object): Promise<object | null>;
+  execute(sql: string): Promise<unknown>;
+  where(filter: object): { first(): Promise<object | undefined> };
+};
+export class LocalGuard implements CanActivate {
+  async canActivate() {
+    const builder = knex('sessions').where({ id: userId });
+    return Boolean(builder && (await store.findOne({ id: userId })) && (await store.execute('x')) && (await store.where({}).first()));
+  }
+}`;
+  assert.deepEqual(findings(lookAlikes, 'LocalGuard'), []);
+});

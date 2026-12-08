@@ -7,6 +7,8 @@ import { createPairMatcher } from '../orm/page-counts.js';
 import { declaredInPackage, initializerOf, propertyName } from '../schema/ts-helpers.js';
 import { enclosingRequestHandler, reachesResponse } from '../request/request-handlers.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
+import { libraryCountSite } from './list-count-libraries.js';
+import type { CountSite, ResultSlot } from './list-count-libraries.js';
 import type {
   ArrayBindingElement,
   ArrayBindingPattern,
@@ -63,14 +65,6 @@ const CONDITION_REASON =
   'The count only runs under a condition, so it may not happen on every request; what the condition tests could not be judged.';
 const PAGED_SAME_WHERE_REASON =
   'The list query is limited to one page and count() uses the same where filter, so the total is likely shown with pagination; confirm whether clients need an exact total on every page.';
-
-// The filter a count runs over, when the call spells one out.
-interface CountSite {
-  filter?: Expression;
-}
-
-// A step into the result of a count call: a tuple index or an object field name.
-type ResultSlot = number | string;
 
 type TotalGuard = 'skip' | 'conditional';
 
@@ -220,10 +214,14 @@ function isPromiseAll(call: CallExpression): boolean {
 
 // The slots to descend, outermost first, from the declared variable to the count: the `Promise.all`
 // position, then the position inside a tuple or object result.
-function resultSlots(call: CallExpression, method: string): { slots: ResultSlot[]; value: Node } {
-  const slots: ResultSlot[] = [];
-  if (TUPLE_COUNTS.has(method)) slots.push(TOTAL_INDEX);
-  if (OBJECT_COUNTS.has(method)) slots.push(COUNT_FIELD);
+function resultSlots(
+  call: CallExpression,
+  method: string,
+  knownSlots: readonly ResultSlot[] | undefined,
+): { slots: ResultSlot[]; value: Node } {
+  const slots: ResultSlot[] = [...(knownSlots ?? [])];
+  if (!knownSlots && TUPLE_COUNTS.has(method)) slots.push(TOTAL_INDEX);
+  if (!knownSlots && OBJECT_COUNTS.has(method)) slots.push(COUNT_FIELD);
   let value = outerValue(call);
   const list = value.parent;
   if (
@@ -253,12 +251,22 @@ function elementNamed(
   });
 }
 
-function declaredCountName(declaration: VariableDeclaration, slots: readonly ResultSlot[]): Identifier | undefined {
+function declaredCountName(
+  declaration: VariableDeclaration,
+  slots: readonly ResultSlot[],
+  readsFirstRow: boolean | undefined,
+): Identifier | undefined {
   let name = declaration.name;
   for (const slot of slots) {
     if (ts.isIdentifier(name)) return name;
     const element = elementNamed(name, slot);
     if (!element || ts.isOmittedExpression(element)) return;
+    name = element.name;
+  }
+  // `[{ total }]`: the first row of a count query holds only the total.
+  while (readsFirstRow && !ts.isIdentifier(name)) {
+    const element = ts.isArrayBindingPattern(name) ? name.elements[0] : name.elements.length === 1 && name.elements[0];
+    if (!element || ts.isOmittedExpression(element) || element.dotDotDotToken) return;
     name = element.name;
   }
   return ts.isIdentifier(name) ? name : undefined;
@@ -294,13 +302,18 @@ function flowsToResponse(use: Node, handler: FunctionWithBody, depth: number): b
   return usesOf(handler, declaration.name).some((use) => flowsToResponse(use, handler, depth + 1));
 }
 
-function totalReachesResponse(call: CallExpression, method: string, handler: FunctionWithBody): boolean {
-  const { slots, value } = resultSlots(call, method);
+function totalReachesResponse(
+  call: CallExpression,
+  method: string,
+  handler: FunctionWithBody,
+  site: CountSite,
+): boolean {
+  const { slots, value } = resultSlots(site.resultCall ?? call, method, site.slots);
   const declaration = value.parent;
   if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.initializer !== value) {
     return reachesResponse(value, handler);
   }
-  const name = declaredCountName(declaration, slots);
+  const name = declaredCountName(declaration, slots, site.readsFirstRow);
   return !!name && usesOf(handler, name).some((use) => flowsToResponse(use, handler, 0));
 }
 
@@ -349,12 +362,12 @@ function reportNodeOf(call: CallExpression): Node {
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const handler = enclosingRequestHandler(call);
   if (!handler || !hasFunctionBody(handler)) return;
-  const site = countSite(call, context);
+  const site = countSite(call, context) ?? libraryCountSite(call, handler, context);
   if (!site) return;
   const method = ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : COUNT_FIELD;
-  const listsRows = TUPLE_COUNTS.has(method) || OBJECT_COUNTS.has(method);
+  const listsRows = site.listsRows ?? (TUPLE_COUNTS.has(method) || OBJECT_COUNTS.has(method));
   if (!listsRows && !pagesRows(handler)) return;
-  if (isReportedAsSerialPair(call) || !totalReachesResponse(call, method, handler)) return;
+  if (isReportedAsSerialPair(call) || !totalReachesResponse(call, method, handler, site)) return;
   const guard = guardOf(call, handler);
   if (guard === 'skip') return;
   const reason =

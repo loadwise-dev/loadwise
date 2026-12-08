@@ -5,6 +5,7 @@ import { ts } from '../engine/compiler.js';
 import { findProjectRoot } from '../schema/context.js';
 import { noteUnreadable } from '../../shared/reporting/coverage-notes.js';
 import { prismaModelName } from '../orm/prisma.js';
+import { LIBRARY_QUERY_NAMES, isLibraryQuery } from './guard-query-libraries.js';
 import type {
   Block,
   CallExpression,
@@ -217,6 +218,7 @@ function isDatabaseQuery(access: PropertyAccessExpression, context: PerformanceR
   const files = declaredFiles(context.checker.getSymbolAtLocation(name));
   if (ORM_READS.has(name.text) && files?.length && files.every((file) => ORM_PACKAGE.test(file))) return true;
   if (name.text === 'query' && context.isPackageType(access.expression, PG_PACKAGES, PG_RECEIVERS)) return true;
+  if (isLibraryQuery(access, context)) return true;
   return DRIZZLE_ROOTS.has(name.text) && Boolean(files?.some((file) => DRIZZLE_PACKAGE.test(file)));
 }
 
@@ -387,7 +389,8 @@ function uncachedEntry(
 
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const access = call.expression;
-  if (!ts.isPropertyAccessExpression(access) || !QUERY_NAMES.has(access.name.text)) return;
+  if (!ts.isPropertyAccessExpression(access)) return;
+  if (!QUERY_NAMES.has(access.name.text) && !LIBRARY_QUERY_NAMES.has(access.name.text)) return;
   const method = ts.findAncestor(call.parent, (node: Node) => ts.isMethodDeclaration(node) || ts.isClassLike(node));
   if (!method || !ts.isMethodDeclaration(method) || !hasBody(method) || !ts.isClassLike(method.parent)) return;
   const classNode = method.parent;

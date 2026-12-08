@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { lint } from '../helpers.js';
+import type { Finding } from '../../../lib/shared/types.js';
+
+const RULE_ID = 'orm-cartesian-include';
+const files = {
+  'node_modules/@mikro-orm/core/index.d.ts': `export declare class Collection<T extends object> { getItems(): T[]; }
+    export declare enum LoadStrategy { SELECT_IN = 'select-in', JOINED = 'joined', BALANCED = 'balanced' }
+    export declare function OneToMany(entity: () => unknown, mappedBy?: unknown, options?: object): PropertyDecorator;
+    export declare function OneToMany(options: object): PropertyDecorator;
+    export declare function ManyToMany(entity: () => unknown, mappedBy?: unknown, options?: object): PropertyDecorator;
+    export declare function ManyToOne(entity: () => unknown, options?: object): PropertyDecorator;
+    export declare class EntityRepository<T extends object> {
+      find(where: object, options?: object): Promise<T[]>;
+    }
+    export declare class EntityManager {
+      find<T extends object>(entity: new () => T, where: object, options?: object): Promise<T[]>;
+      findOne<T extends object>(entity: new () => T, where: object, options?: object): Promise<T | null>;
+      findAll<T extends object>(entity: new () => T, options?: object): Promise<T[]>;
+    }`,
+  'node_modules/objection/index.d.ts': `export declare class QueryBuilder<M> {
+      withGraphJoined(expression: unknown): this;
+      withGraphFetched(expression: unknown): this;
+      where(column: string, value: unknown): this;
+    }
+    export interface RelationType {}
+    export declare class Model {
+      static query<M>(this: new () => M): QueryBuilder<M>;
+      static HasManyRelation: RelationType;
+      static ManyToManyRelation: RelationType;
+      static BelongsToOneRelation: RelationType;
+    }`,
+};
+const header = `import { Collection, EntityManager, EntityRepository, LoadStrategy, ManyToMany, ManyToOne, OneToMany } from '@mikro-orm/core';
+import { Model } from 'objection';
+class Comment { id!: number; }
+class Tag { id!: number; }
+class Team { id!: number; }
+class Post {
+  @OneToMany(() => Comment, 'post') comments = new Collection<Comment>(this);
+  @ManyToMany(() => Tag) tags = new Collection<Tag>(this);
+}
+class User {
+  @OneToMany(() => Post, 'author') posts = new Collection<Post>(this);
+  @ManyToMany(() => Tag) tags = new Collection<Tag>(this);
+  @ManyToOne(() => Team) team!: Team;
+  @OneToMany({ entity: () => Comment, mappedBy: 'author', strategy: 'select-in' }) comments = new Collection<Comment>(this);
+}
+declare const em: EntityManager;
+declare const users: EntityRepository<User>;
+
+class Animal extends Model {}
+class Movie extends Model {}
+class Person extends Model {
+  static relationMappings = {
+    pets: { relation: Model.HasManyRelation, modelClass: Animal, join: { from: 'persons.id', to: 'animals.ownerId' } },
+    movies: { relation: Model.ManyToManyRelation, modelClass: Movie, join: { from: 'persons.id', to: 'movies.id' } },
+    children: { relation: Model.HasManyRelation, modelClass: () => Person, join: { from: 'persons.id', to: 'persons.parentId' } },
+    parent: { relation: Model.BelongsToOneRelation, modelClass: Person, join: { from: 'persons.parentId', to: 'persons.id' } },
+  };
+}
+`;
+
+function findings(body: string) {
+  return lint(header + body, files).filter((finding: Finding) => finding.ruleId === RULE_ID);
+}
+
+test('reports MikroORM populate of two sibling collections under the joined strategy', () => {
+  const found = findings(`
+export const byString = () => em.find(User, {}, { populate: ['posts', 'tags'], strategy: 'joined' });
+export const byEnum = () => users.find({}, { populate: ['posts', 'tags'], strategy: LoadStrategy.JOINED });
+export const nestedSiblings = () => em.findAll(User, { populate: ['posts.comments', 'posts.tags'], strategy: 'joined' });`);
+  assert.equal(found.length, 3);
+  assert.match(found[0].message, /select-in/);
+});
+
+test('MikroORM default, select-in, single, chained and strategy-overridden populates stay quiet', () => {
+  assert.deepEqual(
+    findings(`
+export const defaultStrategy = () => em.find(User, {}, { populate: ['posts', 'tags'] });
+export const selectIn = () => em.find(User, {}, { populate: ['posts', 'tags'], strategy: 'select-in' });
+export const oneCollection = () => em.findOne(User, { id: 1 }, { populate: ['posts', 'team'], strategy: 'joined' });
+export const nestedChain = () => em.find(User, {}, { populate: ['posts.comments'], strategy: 'joined' });
+export const ownStrategy = () => em.find(User, {}, { populate: ['posts', 'comments'], strategy: 'joined' });`),
+    [],
+  );
+});
+
+test('reports Objection withGraphJoined over two sibling collections', () => {
+  const found = findings(`
+export const listed = () => Person.query().withGraphJoined('[pets, movies]');
+export const nested = () => Person.query().where('id', 1).withGraphJoined('children.[pets, movies]');
+export const objectForm = () => Person.query().withGraphJoined({ pets: true, children: { movies: true } });`);
+  assert.equal(found.length, 3);
+  assert.match(found[0].message, /withGraphFetched/);
+});
+
+test('Objection withGraphFetched, single collections and to-one relations stay quiet', () => {
+  assert.deepEqual(
+    findings(`
+export const fetched = () => Person.query().withGraphFetched('[pets, movies]');
+export const chain = () => Person.query().withGraphJoined('children.pets');
+export const toOne = () => Person.query().withGraphJoined('[pets, parent]');
+export const recursive = () => Person.query().withGraphJoined('[pets, children.^]');
+export const unknown = () => Person.query().withGraphJoined('[pets, friends]');`),
+    [],
+  );
+});

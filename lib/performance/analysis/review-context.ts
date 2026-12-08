@@ -127,6 +127,7 @@ const setupContextRules = new Set([
   'queue-add-in-loop',
   'typeorm-transaction-in-loop',
   'typeorm-unused-count',
+  'orm-unused-count',
   'repeated-workbook-decode',
   'prisma-count-for-existence',
   'external-call-in-transaction',

@@ -462,4 +462,5 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (TYPEORM_FIND_METHODS.has(method)) checkFindRelations(call, context);
 }
 
-export { check };
+export { check, classProperties, classSymbolOf, isMethodCall, relationTree, repositoryEntity, stringLiteralValue };
+export type { RelationTree };

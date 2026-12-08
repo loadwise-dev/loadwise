@@ -12,6 +12,10 @@ fixable: inline
 
 A guard or similar per-request hook runs a database query before every handler.
 
+Queries recognized, each only when the called method is declared by the library: Prisma, TypeORM, Sequelize, Mongoose, Drizzle and node-postgres; MikroORM `find*`, `count` and query builder results; the MongoDB driver's `find`, `findOne`, `aggregate`, `countDocuments`, `estimatedDocumentCount` and `distinct`; mysql2 `query` and `execute`; Kysely `execute`, `executeTakeFirst` and `executeTakeFirstOrThrow`; and Knex or Objection builders, reported at the last call of a chain that is awaited or returned.
+
+Not checked: postgres.js, whose queries are tagged templates rather than calls; better-sqlite3, which runs in process with no network round trip; and Redis, which is the cache this rule recommends.
+
 ## How to review or fix
 
 Cache the lookup with a short TTL and explicit invalidation, or carry the claims in the token.

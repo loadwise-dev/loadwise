@@ -156,6 +156,7 @@ Put the policy in the `performance` section of `loadwise.config.json` beside the
 - [`known-reads-awaited-serially`](/rules/performance/known-reads-awaited-serially) (medium): Two independent reads from a configured parallelReads group are awaited one after the other.
 - [`next-server-fetch-waterfall`](/rules/performance/next-server-fetch-waterfall) (medium): A Next.js page, layout or Pages Router data function awaits independent GET requests in sequence.
 - [`numeric-sort-for-extreme`](/rules/performance/numeric-sort-for-extreme) (low): A numeric sort is used only to read the smallest or largest value.
+- [`orm-unused-count`](/rules/performance/orm-unused-count) (medium): A Sequelize, MikroORM or Objection rows-plus-total query discards its total.
 - [`prisma-count-for-existence`](/rules/performance/prisma-count-for-existence) (medium): A Prisma query counts all matches only to check whether any row exists.
 - [`promise-combinator-serial-await`](/rules/performance/promise-combinator-serial-await) (medium): Promise.all receives calls that were already awaited one by one.
 - [`repeated-workbook-decode`](/rules/performance/repeated-workbook-decode) (medium): A workflow decodes the same input with ExcelJS more than once.

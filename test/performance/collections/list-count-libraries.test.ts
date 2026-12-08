@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { lint } from '../helpers.js';
+import type { Finding } from '../../../lib/shared/types.js';
+
+const RULE_ID = 'list-count-per-request';
+const files = {
+  'node_modules/@mikro-orm/core/index.d.ts': `export declare class EntityManager {
+      find<T extends object>(entity: new () => T, where: object, options?: object): Promise<T[]>;
+      findAndCount<T extends object>(entity: new () => T, where: object, options?: object): Promise<[T[], number]>;
+      count<T extends object>(entity: new () => T, where?: object): Promise<number>;
+    }`,
+  'node_modules/mongodb/index.d.ts': `export declare class FindCursor<T> { limit(size: number): this; toArray(): Promise<T[]>; }
+    export declare class Collection<T> {
+      find(filter: object): FindCursor<T>;
+      countDocuments(filter?: object): Promise<number>;
+    }`,
+  'node_modules/objection/index.d.ts': `export interface Page<M> { total: number; results: M[]; }
+    export declare class QueryBuilder<M> extends Promise<M[]> {
+      where(column: string, value: unknown): this;
+      page(page: number, pageSize: number): Promise<Page<M>>;
+      resultSize(): Promise<number>;
+      limit(size: number): this;
+    }
+    export declare class Model {
+      static query<M>(this: new () => M): QueryBuilder<M>;
+    }`,
+  'node_modules/knex/index.d.ts': `export interface QueryBuilder extends PromiseLike<any[]> {
+      where(filter: object): QueryBuilder;
+      count(column?: string): QueryBuilder;
+      groupBy(column: string): QueryBuilder;
+      limit(size: number): QueryBuilder;
+    }
+    export interface Knex { (table: string): QueryBuilder; }`,
+  'node_modules/kysely/index.d.ts': `export interface AliasedExpression { readonly alias: string; }
+    export interface CountExpression { as(alias: string): AliasedExpression; }
+    export interface FunctionModule { countAll(): CountExpression; count(column: string): CountExpression; }
+    export interface ExpressionBuilder { fn: FunctionModule; selectFrom(table: string): SelectQueryBuilder; }
+    export interface SelectQueryBuilder {
+      select(selection: (builder: ExpressionBuilder) => unknown): SelectQueryBuilder;
+      selectAll(): SelectQueryBuilder;
+      limit(size: number): SelectQueryBuilder;
+      groupBy(column: string): SelectQueryBuilder;
+      as(alias: string): AliasedExpression;
+      execute(): Promise<any[]>;
+      executeTakeFirstOrThrow(): Promise<any>;
+    }
+    export declare class Kysely<Database> { selectFrom(table: string): SelectQueryBuilder; }`,
+  'node_modules/mysql2/promise.d.ts': `export interface Pool {
+      query(sql: string, values?: unknown[]): Promise<[any, unknown]>;
+      execute(sql: string, values?: unknown[]): Promise<[any, unknown]>;
+    }`,
+};
+const header = `import { EntityManager } from '@mikro-orm/core';
+import { Collection } from 'mongodb';
+import { Model } from 'objection';
+import type { Knex } from 'knex';
+import { Kysely } from 'kysely';
+import type { Pool } from 'mysql2/promise';
+class Invoice { id!: number; }
+class Person extends Model { id!: number; }
+declare const em: EntityManager, orders: Collection<{ id: number }>, knex: Knex, db: Kysely<object>, pool: Pool;
+declare const response: { json(value: unknown): void };
+type Request = { query: { withTotal?: string } };
+`;
+
+function findings(body: string) {
+  return lint(header + body, files).filter((finding: Finding) => finding.ruleId === RULE_ID);
+}
+
+test('reports per-request totals for MikroORM, MongoDB, Objection, Knex, Kysely and mysql2', () => {
+  const found = findings(`
+export async function mikroTuple(req: Request, res: typeof response) {
+  const [rows, total] = await em.findAndCount(Invoice, {}, { limit: 20 });
+  res.json({ rows, total });
+}
+export async function mikroCount(req: Request, res: typeof response) {
+  const [rows, total] = await Promise.all([em.find(Invoice, {}, { limit: 20 }), em.count(Invoice, {})]);
+  res.json({ rows, total });
+}
+export async function mongo(req: Request, res: typeof response) {
+  const [rows, total] = await Promise.all([orders.find({}).limit(20).toArray(), orders.countDocuments({})]);
+  res.json({ rows, total });
+}
+export async function objectionPage(req: Request, res: typeof response) {
+  const page = await Person.query().page(0, 20);
+  res.json(page);
+}
+export async function knexCount(req: Request, res: typeof response) {
+  const [{ total }] = await knex('users').count('* as total').where({ active: true });
+  const rows = await knex('users').where({ active: true }).limit(20);
+  res.json({ rows, total });
+}
+export async function kyselyCount(req: Request, res: typeof response) {
+  const { total } = await db.selectFrom('users').select((eb) => eb.fn.countAll().as('total')).executeTakeFirstOrThrow();
+  const rows = await db.selectFrom('users').selectAll().limit(20).execute();
+  res.json({ rows, total });
+}
+export async function mysqlCount(req: Request, res: typeof response) {
+  const [rows] = await pool.query('SELECT id FROM users LIMIT 20');
+  const [[{ total }]] = await pool.query('SELECT COUNT(*) AS total FROM users');
+  res.json({ rows, total });
+}`);
+  // One finding per handler.
+  assert.equal(new Set(found.map((finding: Finding) => finding.line)).size, 7);
+  assert.equal(found.length, 7);
+});
+
+test('optional, unused, grouped, subquery and statistics-only counts stay quiet', () => {
+  assert.deepEqual(
+    findings(`
+export async function mikroUnused(req: Request, res: typeof response) {
+  const [rows] = await em.findAndCount(Invoice, {}, { limit: 20 });
+  res.json({ rows });
+}
+export async function mongoOptional(req: Request, res: typeof response) {
+  const rows = await orders.find({}).limit(20).toArray();
+  const total = req.query.withTotal ? await orders.countDocuments({}) : undefined;
+  res.json({ rows, total });
+}
+export async function objectionResults(req: Request, res: typeof response) {
+  const { results } = await Person.query().page(0, 20);
+  res.json(results);
+}
+export async function knexGrouped(req: Request, res: typeof response) {
+  const counts = await knex('users').count('* as total').groupBy('role');
+  const rows = await knex('users').limit(20);
+  res.json({ rows, counts });
+}
+export async function kyselySubquery(req: Request, res: typeof response) {
+  const rows = await db
+    .selectFrom('users')
+    .select((eb) => eb.selectFrom('pets').select((inner) => inner.fn.countAll().as('pets')).as('petCount'))
+    .limit(20)
+    .execute();
+  res.json({ rows });
+}
+export async function mysqlStatistics(req: Request, res: typeof response) {
+  const [[{ total }]] = await pool.query('SELECT COUNT(*) AS total FROM users');
+  res.json({ total });
+}`),
+    [],
+  );
+});
