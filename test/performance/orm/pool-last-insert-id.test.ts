@@ -4,6 +4,14 @@ import { lint } from '../helpers.js';
 import type { Finding } from '../../../lib/shared/types.js';
 
 const files = {
+  'node_modules/mysql2/index.d.ts': `
+    export interface Connection {
+      query(sql: string, callback: (error: unknown, result: unknown) => void): void;
+      execute(sql: string, values: unknown, callback: (error: unknown, result: unknown) => void): void;
+    }
+    export interface Pool extends Connection { getConnection(): void }
+    export function createPool(uri: string): Pool;
+    export function createConnection(uri: string): Connection;`,
   'node_modules/mysql2/promise.d.ts': `
     export interface Connection {
       query(sql: string, values?: unknown): Promise<[any, unknown]>;
@@ -109,4 +117,38 @@ test('stays quiet when the lookup does not follow an INSERT on the same handle',
   return [first, second, third];
 }`);
   assert.deepEqual(found, []);
+});
+
+test('stays quiet on const aliases of connection-scoped parameters', () => {
+  const found = reported(`export async function run(knexHandle: ReturnType<typeof knex>, kyselyHandle: Kysely<object>) {
+  const knexAlias = knexHandle;
+  const pinnedKnex = knexAlias;
+  await pinnedKnex('orders').insert({ name: 'draft' });
+  const id = await pinnedKnex.raw('SELECT LAST_INSERT_ID() AS id');
+  const pinnedKysely = kyselyHandle;
+  await pinnedKysely.insertInto('orders').values({}).execute();
+  const lookup = await sql\`SELECT LAST_INSERT_ID() AS id\`.execute(pinnedKysely);
+  return [id, lookup];
+}`);
+  assert.deepEqual(found, []);
+});
+
+test('reports a pool lookup inside a callback from the same mysql2 pool INSERT', () => {
+  const found = reported(`import { createPool as callbackPool, createConnection as callbackConnection } from 'mysql2';
+const writer = callbackPool('mysql://localhost/app');
+const other = callbackPool('mysql://localhost/other');
+const single = callbackConnection('mysql://localhost/app');
+export function insertAndLookup(done: (error: unknown, result: unknown) => void) {
+  writer.execute('INSERT INTO orders (name) VALUES (?)', ['draft'], (error) => {
+    if (error) return;
+    writer.query('SELECT LAST_INSERT_ID() AS id', done);
+    other.query('SELECT LAST_INSERT_ID() AS id', done);
+    function uncalled() { writer.query('SELECT LAST_INSERT_ID() AS id', done); }
+  });
+  single.query("INSERT INTO orders (name) VALUES ('draft')", () => {
+    single.query('SELECT LAST_INSERT_ID() AS id', done);
+  });
+}`);
+  assert.equal(found.length, 1);
+  assert.match(found[0].message, /callback result/);
 });

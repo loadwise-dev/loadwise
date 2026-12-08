@@ -4,8 +4,9 @@
 // connections and handles received as parameters can hold one connection, so they are left alone.
 import { ts } from '../engine/compiler.js';
 import { declaredInPackage, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
-import type { CallExpression, Expression, Node, Statement } from 'typescript';
-import type { PerformanceRuleContext } from '../../shared/types.js';
+import { constInitializer } from '../../shared/analysis/ast-semantics.js';
+import type { CallExpression, Expression, Node, Statement, TypeNode } from 'typescript';
+import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 const RULE = 'mysql-last-insert-id-on-pool';
 const idQuery = /^\s*select\s+last_insert_id\s*\(\s*\)(?:\s+(?:as\s+)?[`'"]?\w+[`'"]?)?\s*;?\s*$/i;
@@ -127,28 +128,64 @@ function statementAwaiting(call: CallExpression): Statement | undefined {
 // A parameter can hold one connection even when typed as the pool: a callback handle
 // (`db.connection().execute(async (db) => ...)`) or a transaction passed to a helper typed `Knex` or
 // `Kysely`, which their transactions extend.
-function isParameter(receiver: Expression, context: PerformanceRuleContext): boolean {
+function isParameter(receiver: Expression, checker: CheckerAdapter): boolean {
+  let current: Expression | undefined = receiver;
+  const seen = new Set<Node>();
+  while (current && ts.isIdentifier(current) && !seen.has(current)) {
+    seen.add(current);
+    const declaration = resolvedSymbol(current, checker)?.valueDeclaration;
+    if (declaration && ts.isParameter(declaration)) return true;
+    current = constInitializer(current, checker);
+  }
+  return false;
+}
+
+function isCallbackType(type: TypeNode): boolean {
+  if (ts.isParenthesizedTypeNode(type)) return isCallbackType(type.type);
+  if (ts.isUnionTypeNode(type)) return type.types.some(isCallbackType);
+  return ts.isFunctionTypeNode(type);
+}
+
+// A callback overload binds execution to the INSERT's completion, but using the pool again
+// still doesn't bind the lookup to that INSERT's connection.
+function insideMysqlInsertCallback(call: CallExpression, receiver: Expression, checker: CheckerAdapter): boolean {
   if (!ts.isIdentifier(receiver)) return false;
-  const declaration = resolvedSymbol(receiver, context.checker)?.valueDeclaration;
-  return Boolean(declaration && ts.isParameter(declaration));
+  const callback = ts.findAncestor(call.parent, ts.isFunctionLike);
+  if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return false;
+  let argument: Node = callback;
+  while (ts.isOuterExpression(argument.parent)) argument = argument.parent;
+  const insert = argument.parent;
+  if (!ts.isCallExpression(insert) || insert.arguments.at(-1) !== argument) return false;
+  if (!ts.isPropertyAccessExpression(insert.expression) || !mysql2Insert(insert, receiver.text)) return false;
+  const binding = resolvedSymbol(receiver, checker)?.valueDeclaration;
+  if (!binding || !ts.isVariableDeclaration(binding) || !(binding.parent.flags & ts.NodeFlags.Const)) return false;
+  if (resolvedSymbol(insert.expression.expression, checker)?.valueDeclaration !== binding) return false;
+  const overload = checker.getResolvedSignature(insert)?.declaration;
+  if (!overload || (!ts.isMethodSignature(overload) && !ts.isMethodDeclaration(overload))) return false;
+  const callbackType = overload.parameters[insert.arguments.length - 1]?.type;
+  return callbackType !== undefined && isCallbackType(callbackType);
 }
 
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const lookup = idLookup(call, context);
   if (!lookup || !ts.isPropertyAccessExpression(call.expression)) return;
-  const statement = statementAwaiting(call);
-  if (!statement || !ts.isBlock(statement.parent)) return;
-  const siblings = statement.parent.statements;
-  const previous = awaitedOf(siblings[siblings.indexOf(statement) - 1]);
   const { receiver, library } = lookup;
-  const receiverText = ts.skipOuterExpressions(receiver).getText();
-  if (!previous || !library.insertsOn(previous, receiverText)) return;
-  if (!context.isPackageType(receiver, library.packages, library.typeNames)) return;
-  if (isParameter(ts.skipOuterExpressions(receiver), context)) return;
+  const handle = ts.skipOuterExpressions(receiver);
+  if (!context.isPackageType(receiver, library.packages, library.typeNames) || isParameter(handle, context.checker))
+    return;
+  const callback = library === libraries.mysql2 && insideMysqlInsertCallback(call, handle, context.checker);
+  if (!callback) {
+    const statement = statementAwaiting(call);
+    if (!statement || !ts.isBlock(statement.parent)) return;
+    const siblings = statement.parent.statements;
+    const previous = awaitedOf(siblings[siblings.indexOf(statement) - 1]);
+    if (!previous || !library.insertsOn(previous, handle.getText())) return;
+  }
+  const hint = callback ? 'read `insertId` from the INSERT callback result' : library.hint;
   context.report(
     call.expression.name,
     RULE,
-    `SELECT LAST_INSERT_ID() is per connection, and this pool can run it on a different connection than the INSERT before it, returning another insert's ID. Instead, ${library.hint}.`,
+    `SELECT LAST_INSERT_ID() is per connection, and this pool can run it on a different connection than the INSERT before it, returning another insert's ID. Instead, ${hint}.`,
   );
 }
 
