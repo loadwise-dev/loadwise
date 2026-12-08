@@ -9,6 +9,7 @@ import { hasWorkspaceTask, setupWorkspaceTask } from '../../lib/editor/workspace
 import { editorSetupHint } from '../../lib/editor/check-setup-hint.js';
 import { listenForEditorRefresh } from '../../lib/performance/cli/editor-signal.js';
 import { signalDirectory } from '../../lib/shared/agent/notify-editor.js';
+import { temporarySibling } from '../../lib/shared/system/atomic-write.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { tempDirectory, tempProject } from '../shared/temp-project.js';
 
@@ -86,16 +87,12 @@ test('setup recognizes the checked-in contributor task with an editor-assigned o
   assert.equal(hasWorkspaceTask(packageRoot), true);
 });
 
-test('regenerating a task keeps its matcher owner local to the workspace', (context) => {
-  const home = tempProject(context, { 'one/package.json': '{}', 'two/package.json': '{}' });
-  const first = path.join(home, 'one');
-  const second = path.join(home, 'two');
-  const ownerOf = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0].problemMatcher.owner;
-  const original = setupWorkspaceTask(first);
-  const owner = ownerOf(original);
-  fs.unlinkSync(original);
-  assert.equal(ownerOf(setupWorkspaceTask(first)), owner);
-  assert.notEqual(ownerOf(setupWorkspaceTask(second)), owner);
+test('a generated task lets each editor folder allocate its own matcher owner', (context) => {
+  const directory = tempDirectory(context, 'loadwise-task-owner-');
+  const file = setupWorkspaceTask(directory);
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(Object.hasOwn(config.tasks[0].problemMatcher, 'owner'), false);
+  assert.equal(hasWorkspaceTask(directory), true);
 });
 
 test('setup repairs a moved generated CLI without rewriting the other task text', (context) => {
@@ -109,6 +106,10 @@ test('setup repairs a moved generated CLI without rewriting the other task text'
   const file = setupWorkspaceTask(directory);
   const getTask = () => JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0];
   const original = getTask();
+  const abandoned = temporarySibling(file);
+  fs.linkSync(file, abandoned);
+  const unrelated = temporarySibling(file);
+  fs.writeFileSync(unrelated, 'unrelated staged data');
   assert.equal(original.args[0], './node_modules/loadwise/dist/bin/loadwise.js');
   fs.unlinkSync(path.join(directory, original.args[0]));
   assert.equal(hasWorkspaceTask(directory), false);
@@ -116,6 +117,8 @@ test('setup repairs a moved generated CLI without rewriting the other task text'
   const repaired = getTask();
   assert.equal(repaired.args[0], '../../node_modules/loadwise/dist/bin/loadwise.js');
   assert.equal(repaired.problemMatcher.owner, original.problemMatcher.owner);
+  assert.equal(fs.existsSync(abandoned), false);
+  assert.equal(fs.readFileSync(unrelated, 'utf8'), 'unrelated staged data');
   assert.match(fs.readFileSync(file, 'utf8'), /\{"label":"Build"\}/);
 });
 

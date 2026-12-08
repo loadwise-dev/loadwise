@@ -22,6 +22,7 @@ const scanBudgetMs = 30_000;
 test('editor format preserves separator paths and surfaces filenames the task terminal cannot link', () => {
   const root = path.resolve('test');
   const separatorFile = 'part | second.html';
+  const formatControl = '\u202E';
   const controlFile = 'part\tsecond.html';
   const rendered = formatEditor([
     {
@@ -34,7 +35,7 @@ test('editor format preserves separator paths and surfaces filenames the task te
             line: 2,
             column: 3,
             ruleId: 'img-missing-alt',
-            message: 'Description | with a separator',
+            message: 'Description | with a separator' + formatControl,
           }))
           .concat([{ file: '', line: 1, column: 1, ruleId: 'project-rule', message: 'Workspace-wide check.' }]),
       },
@@ -43,6 +44,7 @@ test('editor format preserves separator paths and surfaces filenames the task te
   const finding = new RegExp(editorProblemPattern).exec(rendered[0]);
   assert.equal(finding?.[6], path.join(root, separatorFile));
   assert.match(finding?.[5] ?? '', /Description.*with a separator/);
+  assert.equal(rendered.join('').includes(formatControl), false);
   assert.match(rendered[1], /cannot link.*part\\tsecond\.html.*img-missing-alt/i);
   assert.match(rendered[2], /project-rule.*Workspace-wide check/);
   assert.doesNotMatch(rendered[2], new RegExp(editorProblemPattern));

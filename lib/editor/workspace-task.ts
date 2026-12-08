@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -33,13 +32,7 @@ function workspaceCli(directory: string): string {
   }
 }
 
-// VS Code clears diagnostics by owner, so tasks from different project folders need distinct owners.
-function workspaceOwner(directory: string): string {
-  const physicalPath = fs.realpathSync.native(directory);
-  const canonical = process.platform === 'win32' ? physicalPath.toLowerCase() : physicalPath;
-  return ownerPrefix + createHash('sha256').update(canonical).digest('hex');
-}
-
+// Leave the owner unset for portable tasks so editors isolate each folder's diagnostics.
 const workspaceTask = (directory: string, owner: string | undefined, cli = workspaceCli(directory)) => ({
   label,
   type: 'process',
@@ -70,11 +63,7 @@ function generatedWorkspaceCli(directory: string, entry: unknown): string | unde
   const owner = entry.problemMatcher.owner;
   const cli = entry.args[0];
   if (typeof cli !== 'string') return;
-  if (owner === undefined) {
-    // The shared contributor task is parsed separately for each folder. Its editor-generated owner
-    // keeps two checkouts open in the same window from clearing each other's Problems.
-    if (!isLoadwiseCheckout(directory)) return;
-  } else if (typeof owner !== 'string' || !owner.startsWith(ownerPrefix)) return;
+  if (owner !== undefined && (typeof owner !== 'string' || !owner.startsWith(ownerPrefix))) return;
   if (isDeepStrictEqual(entry, workspaceTask(directory, owner, cli))) return cli;
 }
 
@@ -111,7 +100,7 @@ function insertFirst(source: string, opening: number, item: string, indent: stri
 }
 
 function patchTaskFile(directory: string, file: string, source: string): string {
-  const task = workspaceTask(directory, workspaceOwner(directory));
+  const task = workspaceTask(directory, undefined);
   if (!source.trim()) return JSON.stringify({ version, tasks: [task] }, null, 2) + '\n';
   const parsed = ts.parseConfigFileTextToJson(file, source);
   if (parsed.error || !isRecord(parsed.config)) throw new Error(`Expected a JSONC object in ${file}.`);
@@ -164,6 +153,22 @@ function patchTaskFile(directory: string, file: string, source: string): string 
   return insertFirst(source, root.getStart(syntax), fields.slice(2, -2), '', root.properties.length > 0);
 }
 
+function recoverTaskLink(file: string): void {
+  const folder = path.dirname(file);
+  if (!fs.lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return;
+  const task = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  if (!task?.isFile() || task.nlink < 2n) return;
+  const stageName = /^\.tasks\.json\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/;
+  for (const name of fs.readdirSync(folder)) {
+    if (!stageName.test(name)) continue;
+    const sibling = path.join(folder, name);
+    const staged = fs.lstatSync(sibling, { bigint: true, throwIfNoEntry: false });
+    if (staged?.isFile() && staged.dev === task.dev && staged.ino === task.ino) {
+      fs.rmSync(sibling, { force: true });
+    }
+  }
+}
+
 function readTaskFile(file: string): string | undefined {
   const folder = path.dirname(file);
   if (fs.lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink())
@@ -197,6 +202,7 @@ export function setupWorkspaceTask(directory: string): string {
   const folder = path.join(directory, '.vscode');
   const file = path.join(folder, 'tasks.json');
   if (hasWorkspaceTask(directory)) return file;
+  recoverTaskLink(file);
   const before = readTaskFile(file);
   const after = patchTaskFile(directory, file, before ?? '');
   if (after !== before) {

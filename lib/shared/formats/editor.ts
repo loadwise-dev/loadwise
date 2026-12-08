@@ -14,7 +14,9 @@ const separator = ' | ';
 const editorProblemPattern = String.raw`^loadwise \| (\d+) \| (\d+) \| (error|warning|info) \| (.+?) \| (.*?) \| ([\s\S]+)$`;
 
 function singleLine(text: string): string {
-  return terminalSafe(text).replaceAll(/[\r\n\t\u2028\u2029]/g, ' ');
+  return terminalSafe(text)
+    .replaceAll(/\p{Bidi_Control}/gu, '\uFFFD')
+    .replaceAll(/[\r\n\t\u2028\u2029]/g, ' ');
 }
 
 function formatEditor(entries: readonly ReportEntry[]): string {
@@ -28,7 +30,7 @@ function formatEditor(entries: readonly ReportEntry[]): string {
         // The built-in matcher trims paths and gives the terminal no way to escape control characters.
         if (singleLine(file) !== file || file !== file.trimEnd() || (path.sep === '/' && file.includes('\\'))) {
           return [
-            `Loadwise cannot link ${terminalSafe(JSON.stringify(file))}:${positivePosition(finding.line)} (${ruleId}): ${message}`,
+            `Loadwise cannot link ${singleLine(JSON.stringify(file))}:${positivePosition(finding.line)} (${ruleId}): ${message}`,
           ];
         }
         const level = findingLevel(pillar, finding);
