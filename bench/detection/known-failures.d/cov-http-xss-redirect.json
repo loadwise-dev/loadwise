@@ -1,0 +1,13 @@
+{
+  "failures": [],
+  "inventory": {
+    "open-redirect": {
+      "expect": ["detection-sec-requests/sign-in.ts:14", "detection-sec-requests/sign-in.ts:7"],
+      "clean": ["detection-sec-requests/sign-in.ts:11", "detection-sec-requests/sign-in.ts:16"]
+    },
+    "reflected-xss-response": {
+      "expect": ["detection-sec-web/pages.ts:13", "detection-sec-web/pages.ts:7"],
+      "clean": ["detection-sec-web/pages.ts:18", "detection-sec-web/pages.ts:9"]
+    }
+  }
+}
