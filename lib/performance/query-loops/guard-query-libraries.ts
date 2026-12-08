@@ -2,21 +2,30 @@
 // driver, recognized by where the called method is declared.
 import { ts } from '../engine/compiler.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
-import { MIKRO_ORM_PACKAGES } from '../orm/mikro-orm-packages.js';
+import { isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
 import type { Node, PropertyAccessExpression } from 'typescript';
-import type { PerformanceRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+
+/** When a matched call actually reaches the database. */
+type Execution = 'call' | 'awaited-chain' | 'read-cursor';
 
 /** The methods of one library that run a query. */
 interface LibraryQueries {
   packages: readonly string[];
   methods: ReadonlySet<string>;
-  // Builder methods run only when the whole chain is awaited or returned.
-  chainEndOnly: boolean;
+  // 'call' runs on the call itself; builder chains run when awaited or returned; cursors run when read.
+  execution: Execution;
+  // A stricter ownership test than the package, when the package also declares in-memory methods.
+  owns?: (access: PropertyAccessExpression, checker: CheckerAdapter) => boolean;
 }
+
+// Cursor methods that fetch documents.
+const CURSOR_READS = new Set(['toArray', 'next', 'tryNext', 'hasNext', 'forEach']);
 
 const LIBRARIES: readonly LibraryQueries[] = [
   {
-    packages: MIKRO_ORM_PACKAGES,
+    packages: [],
+    owns: isMikroOrmQueryMethod,
     methods: new Set([
       'find',
       'findOne',
@@ -31,18 +40,19 @@ const LIBRARIES: readonly LibraryQueries[] = [
       'getSingleResult',
       'getCount',
     ]),
-    chainEndOnly: false,
+    execution: 'call',
   },
   {
     packages: ['mongodb'],
-    methods: new Set(['find', 'findOne', 'aggregate', 'countDocuments', 'estimatedDocumentCount', 'distinct']),
-    chainEndOnly: false,
+    methods: new Set(['findOne', 'countDocuments', 'estimatedDocumentCount', 'distinct']),
+    execution: 'call',
   },
-  { packages: ['mysql2'], methods: new Set(['query', 'execute']), chainEndOnly: false },
+  { packages: ['mongodb'], methods: new Set(['find', 'aggregate']), execution: 'read-cursor' },
+  { packages: ['mysql2'], methods: new Set(['query', 'execute']), execution: 'call' },
   {
     packages: ['kysely'],
     methods: new Set(['execute', 'executeTakeFirst', 'executeTakeFirstOrThrow']),
-    chainEndOnly: false,
+    execution: 'call',
   },
   {
     packages: ['knex', 'objection'],
@@ -63,7 +73,7 @@ const LIBRARIES: readonly LibraryQueries[] = [
       'withGraphJoined',
       'resultSize',
     ]),
-    chainEndOnly: true,
+    execution: 'awaited-chain',
   },
 ];
 
@@ -78,13 +88,31 @@ function runsChain(access: PropertyAccessExpression): boolean {
   return ts.isAwaitExpression(user) || ts.isReturnStatement(user) || (ts.isArrowFunction(user) && user.body === value);
 }
 
+// A MongoDB cursor runs its query only when read, as in `collection.find(filter).limit(1).toArray()`.
+function readsCursor(access: PropertyAccessExpression): boolean {
+  for (let call: Node = access.parent; ts.isPropertyAccessExpression(call.parent);) {
+    const next = call.parent;
+    if (!ts.isCallExpression(next.parent) || next.parent.expression !== next) return false;
+    if (CURSOR_READS.has(next.name.text)) return true;
+    call = next.parent;
+  }
+  return false;
+}
+
+function executes(access: PropertyAccessExpression, execution: Execution): boolean {
+  if (execution === 'awaited-chain') return runsChain(access);
+  return execution === 'read-cursor' ? readsCursor(access) : true;
+}
+
 function isLibraryQuery(access: PropertyAccessExpression, context: PerformanceRuleContext): boolean {
   const name = access.name.text;
   return LIBRARIES.some(
     (library) =>
       library.methods.has(name) &&
-      (!library.chainEndOnly || runsChain(access)) &&
-      declaredInPackage(access, context.checker, library.packages),
+      executes(access, library.execution) &&
+      (library.owns
+        ? library.owns(access, context.checker)
+        : declaredInPackage(access, context.checker, library.packages)),
   );
 }
 

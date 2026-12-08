@@ -107,3 +107,40 @@ export const unknown = () => Person.query().withGraphJoined('[pets, friends]');`
     [],
   );
 });
+
+test('spread strategies, unsafe relation names and branching relationMappings getters stay quiet', () => {
+  assert.deepEqual(
+    findings(`
+declare const override: object;
+export const spread = () => em.find(User, {}, { populate: ['posts', 'tags'], strategy: 'joined', ...override });
+export const unsafeMikro = () => em.find(User, {}, { populate: ['__proto__.__proto__', 'posts'], strategy: 'joined' });
+export const unsafeObjection = () => Person.query().withGraphJoined('__proto__.__proto__');
+export const unsafeObject = () => Person.query().withGraphJoined({ __proto__: { __proto__: true } });
+declare const legacy: boolean;
+class Owner extends Model {
+  static get relationMappings() {
+    if (legacy) return { pets: { relation: Model.BelongsToOneRelation, modelClass: Animal } };
+    return {
+      pets: { relation: Model.HasManyRelation, modelClass: Animal },
+      movies: { relation: Model.ManyToManyRelation, modelClass: Movie },
+    };
+  }
+}
+export const branching = () => Owner.query().withGraphJoined('[pets, movies]');`),
+    [],
+  );
+});
+
+test('an unconditional relationMappings getter is read', () => {
+  const found = findings(`
+class Keeper extends Model {
+  static get relationMappings() {
+    return {
+      pets: { relation: Model.HasManyRelation, modelClass: Animal },
+      movies: { relation: Model.ManyToManyRelation, modelClass: Movie },
+    };
+  }
+}
+export const joined = () => Keeper.query().withGraphJoined('[pets, movies]');`);
+  assert.equal(found.length, 1);
+});

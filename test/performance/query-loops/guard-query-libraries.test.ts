@@ -7,10 +7,12 @@ const RULE_ID = 'guard-query-per-request';
 const files = {
   'node_modules/@nestjs/common/index.d.ts': `export interface CanActivate { canActivate(context: unknown): boolean | Promise<boolean>; }
     export declare const APP_GUARD: string;`,
-  'node_modules/@mikro-orm/core/index.d.ts': `export declare class EntityManager {
+  'node_modules/@mikro-orm/core/index.d.ts': `export declare class Collection<T extends object> { count(): number; }
+    export declare class EntityManager {
       findOne<T extends object>(entity: new () => T, where: object): Promise<T | null>;
     }`,
-  'node_modules/mongodb/index.d.ts': `export declare class Collection<T> { findOne(filter: object): Promise<T | null>; }`,
+  'node_modules/mongodb/index.d.ts': `export declare class FindCursor<T> { limit(size: number): this; toArray(): Promise<T[]>; }
+    export declare class Collection<T> { findOne(filter: object): Promise<T | null>; find(filter: object): FindCursor<T>; }`,
   'node_modules/mysql2/promise.d.ts': `export interface Pool { execute(sql: string, values?: unknown[]): Promise<[any, unknown]>; }`,
   'node_modules/kysely/index.d.ts': `export interface SelectQueryBuilder {
       selectAll(): SelectQueryBuilder;
@@ -29,7 +31,7 @@ const files = {
     export declare class Model { static query<M>(this: new () => M): QueryBuilder<M>; }`,
 };
 const header = `import { CanActivate, APP_GUARD } from '@nestjs/common';
-import { EntityManager } from '@mikro-orm/core';
+import { Collection as MikroCollection, EntityManager } from '@mikro-orm/core';
 import { Collection } from 'mongodb';
 import type { Pool } from 'mysql2/promise';
 import { Kysely } from 'kysely';
@@ -80,4 +82,19 @@ export class LocalGuard implements CanActivate {
   }
 }`;
   assert.deepEqual(findings(lookAlikes, 'LocalGuard'), []);
+});
+
+test('in-memory MikroORM collection counts and unread MongoDB cursors stay quiet; read cursors report', () => {
+  const source = `
+declare const roles: MikroCollection<Session>;
+export class RoleGuard implements CanActivate {
+  async canActivate() {
+    const cursor = sessions.find({ id: userId });
+    const read = await sessions.find({ id: userId }).limit(1).toArray();
+    return Boolean(cursor && read.length && roles.count() > 0);
+  }
+}`;
+  const found = findings(source, 'RoleGuard');
+  assert.equal(found.length, 1);
+  assert.match(found[0].message, /RoleGuard/);
 });

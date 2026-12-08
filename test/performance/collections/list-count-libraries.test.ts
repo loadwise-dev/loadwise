@@ -5,7 +5,8 @@ import type { Finding } from '../../../lib/shared/types.js';
 
 const RULE_ID = 'list-count-per-request';
 const files = {
-  'node_modules/@mikro-orm/core/index.d.ts': `export declare class EntityManager {
+  'node_modules/@mikro-orm/core/index.d.ts': `export declare class Collection<T extends object> { count(): number; }
+    export declare class EntityManager {
       find<T extends object>(entity: new () => T, where: object, options?: object): Promise<T[]>;
       findAndCount<T extends object>(entity: new () => T, where: object, options?: object): Promise<[T[], number]>;
       count<T extends object>(entity: new () => T, where?: object): Promise<number>;
@@ -28,6 +29,7 @@ const files = {
   'node_modules/knex/index.d.ts': `export interface QueryBuilder extends PromiseLike<any[]> {
       where(filter: object): QueryBuilder;
       count(column?: string): QueryBuilder;
+      select(...columns: string[]): QueryBuilder;
       groupBy(column: string): QueryBuilder;
       limit(size: number): QueryBuilder;
     }
@@ -51,7 +53,7 @@ const files = {
       execute(sql: string, values?: unknown[]): Promise<[any, unknown]>;
     }`,
 };
-const header = `import { EntityManager } from '@mikro-orm/core';
+const header = `import { Collection as MikroCollection, EntityManager } from '@mikro-orm/core';
 import { Collection } from 'mongodb';
 import { Model } from 'objection';
 import type { Knex } from 'knex';
@@ -137,6 +139,42 @@ export async function kyselySubquery(req: Request, res: typeof response) {
 }
 export async function mysqlStatistics(req: Request, res: typeof response) {
   const [[{ total }]] = await pool.query('SELECT COUNT(*) AS total FROM users');
+  res.json({ total });
+}`),
+    [],
+  );
+});
+
+test('in-memory counts, replaced results and extra selected columns stay quiet', () => {
+  assert.deepEqual(
+    findings(`
+declare const loaded: MikroCollection<Invoice>;
+export async function mikroCollection(req: Request, res: typeof response) {
+  const rows = await em.find(Invoice, {}, { limit: 20 });
+  res.json({ rows, total: loaded.count() });
+}
+export async function knexThen(req: Request, res: typeof response) {
+  const status = await knex('users').count('* as total').then(() => 0);
+  const rows = await knex('users').limit(20);
+  res.json({ rows, status });
+}
+export async function knexColumns(req: Request, res: typeof response) {
+  const [{ role }] = await knex('users').select('role').count('* as total');
+  const rows = await knex('users').limit(20);
+  res.json({ rows, role });
+}
+export async function kyselyColumns(req: Request, res: typeof response) {
+  const { name } = await db.selectFrom('users').select((eb) => [eb.fn.countAll().as('total'), 'name']).executeTakeFirstOrThrow();
+  const rows = await db.selectFrom('users').selectAll().limit(20).execute();
+  res.json({ rows, name });
+}
+export async function mysqlMarker(req: Request, res: typeof response) {
+  const [rows] = await pool.query('SELECT id FROM users LIMIT 20');
+  const [[{ marker }]] = await pool.query('SELECT COUNT(*) AS total, 1 AS marker FROM users');
+  res.json({ rows, marker });
+}
+export async function mysqlLimitedCount(req: Request, res: typeof response) {
+  const [[{ total }]] = await pool.query('SELECT COUNT(*) AS total FROM users LIMIT 1');
   res.json({ total });
 }`),
     [],

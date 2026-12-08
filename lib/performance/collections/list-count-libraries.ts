@@ -2,7 +2,7 @@
 // driver. Each needs type evidence that the call belongs to the library.
 import { ts } from '../engine/compiler.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
-import { MIKRO_ORM_PACKAGES } from '../orm/mikro-orm-packages.js';
+import { isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { RuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
@@ -34,10 +34,14 @@ const KYSELY_COUNTS = new Set(['count', 'countAll']);
 const KYSELY_EXECUTES = new Set(['execute', 'executeTakeFirst', 'executeTakeFirstOrThrow']);
 const OBJECTION_PAGES = new Set(['page', 'range']);
 const SQL_METHODS = new Set(['query', 'execute']);
-const SQL_COUNT_ALL = /^\s*select\s+count\s*\(/i;
+// Only the count is selected, so the first row's one field is the total.
+const SQL_COUNT_ONLY = /^\s*select\s+count\s*\([^)]*\)(?:\s+(?:as\s+)?[\w`"]+)?\s+from\b/i;
 const SQL_GROUP_BY = /\bgroup\s+by\b/i;
 const SQL_LIMIT = /\blimit\b/i;
-const GROUPING_METHODS = new Set(['groupBy', 'groupByRaw']);
+// Grouping turns the total into per-group counts, and a promise callback replaces the result.
+const GROUPING_METHODS = new Set(['groupBy', 'groupByRaw', 'then', 'catch', 'finally']);
+// Extra selected columns mean the first row's field may not be the count.
+const KNEX_COLUMN_METHODS = new Set(['select', 'column', 'columns', 'distinct']);
 const TOTAL_FIELD = 'total';
 const TOTAL_INDEX = 1;
 const ROWS_INDEX = 0;
@@ -80,7 +84,7 @@ function isGrouped(end: CallExpression): boolean {
 // `em.count(User, where)` or `repository.count(where)`, and `findAndCount` with its `[rows, total]`.
 function mikroOrmCount(call: CallExpression, method: string, context: RuleContext): CountSite | undefined {
   if (method !== 'count' && method !== 'findAndCount') return;
-  if (!declaredInPackage(call.expression, context.checker, MIKRO_ORM_PACKAGES)) return;
+  if (!isMikroOrmQueryMethod(call.expression, context.checker)) return;
   const first = argument(call, 0);
   const filter = first && ts.isObjectLiteralExpression(first) ? first : argument(call, 1);
   return method === 'count' ? { filter } : { filter, slots: [TOTAL_INDEX], listsRows: true };
@@ -98,7 +102,17 @@ function objectionCount(call: CallExpression, method: string, context: RuleConte
 function knexCount(call: CallExpression, method: string, context: RuleContext): CountSite | undefined {
   if (!KNEX_COUNTS.has(method) || !declaredInPackage(call.expression, context.checker, KNEX_BUILDERS)) return;
   const end = chainEnd(call);
-  return isGrouped(end) ? undefined : { resultCall: end, readsFirstRow: true };
+  if (isGrouped(end) || chainMethods(end).some((name) => KNEX_COLUMN_METHODS.has(name))) return;
+  return { resultCall: end, readsFirstRow: true };
+}
+
+// `select((eb) => eb.fn.countAll().as('total'))`: the count is the only selected expression.
+function selectsOnlyCount(select: CallExpression, count: CallExpression): boolean {
+  const selector = select.arguments.length === 1 ? argument(select, 0) : undefined;
+  if (!selector || !ts.isArrowFunction(selector)) return false;
+  const body = ts.skipOuterExpressions(selector.body);
+  const aliased = count.parent.parent;
+  return body === count || (ts.isCallExpression(aliased) && aliased.expression === count.parent && body === aliased);
 }
 
 // `eb.fn.countAll()` selected by a query that ends in `execute*()`. A count inside a subquery belongs
@@ -110,7 +124,7 @@ function kyselyCount(call: CallExpression, method: string, context: RuleContext)
     return node.expression.name.text === 'select';
   });
   if (!select || !ts.isCallExpression(select)) return;
-  if (!select.arguments.some((selected) => selected.pos <= call.pos && call.end <= selected.end)) return;
+  if (!selectsOnlyCount(select, call)) return;
   const end = chainEnd(select);
   const callee = end.expression;
   const executes =
@@ -135,6 +149,7 @@ function pagesWithSql(handler: FunctionWithBody, context: RuleContext): boolean 
       ts.isPropertyAccessExpression(node.expression) &&
       SQL_METHODS.has(node.expression.name.text) &&
       SQL_LIMIT.test(sqlText(node) ?? '') &&
+      !SQL_COUNT_ONLY.test(sqlText(node) ?? '') &&
       declaredInPackage(node.expression, context.checker, MYSQL2)
     )
       pages = true;
@@ -151,7 +166,7 @@ function mysqlCount(
   context: RuleContext,
 ): CountSite | undefined {
   const text = SQL_METHODS.has(method) ? sqlText(call) : undefined;
-  if (!text || !SQL_COUNT_ALL.test(text) || SQL_GROUP_BY.test(text)) return;
+  if (!text || !SQL_COUNT_ONLY.test(text) || SQL_GROUP_BY.test(text)) return;
   if (!declaredInPackage(call.expression, context.checker, MYSQL2)) return;
   return { slots: [ROWS_INDEX], readsFirstRow: true, listsRows: pagesWithSql(handler, context) };
 }

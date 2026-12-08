@@ -16,7 +16,15 @@ import {
 } from './cartesian-includes.js';
 import type { RelationTree } from './cartesian-includes.js';
 import { MIKRO_ORM_PACKAGES as MIKRO_ORM } from './mikro-orm-packages.js';
-import type { CallExpression, ClassLikeDeclaration, Expression, Node, PropertyDeclaration } from 'typescript';
+import type {
+  Block,
+  CallExpression,
+  ClassLikeDeclaration,
+  Expression,
+  Node,
+  ObjectLiteralExpression,
+  PropertyDeclaration,
+} from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
 import type { MethodCall } from '../types/method-call.js';
 
@@ -78,6 +86,17 @@ function memberNamed(classSymbol: SymbolAdapter | undefined, name: string): Prop
   return classProperties(classSymbol).find((member) => propertyName(member) === name);
 }
 
+// Names such as `__proto__` would reach Object.prototype through a plain object tree.
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+// True when a `populate` path has an unsafe segment.
+function namesUnsafeKey(populate: Expression | undefined): boolean {
+  if (!populate || !ts.isArrayLiteralExpression(populate)) return false;
+  return populate.elements.some((element) =>
+    (stringLiteralValue(element) ?? '').split('.').some((segment) => UNSAFE_KEYS.has(segment)),
+  );
+}
+
 // --- MikroORM
 // -------------------------------------------------------------------------------------------------
 
@@ -105,7 +124,10 @@ function mikroOrmRelation(classSymbol: SymbolAdapter | undefined, name: string, 
   }
 }
 
-function usesJoinedStrategy(options: Expression): boolean {
+// A spread or a repeated key could override the strategy, so only one plain `strategy` counts.
+function usesJoinedStrategy(options: ObjectLiteralExpression): boolean {
+  const strategies = options.properties.filter((property) => propertyName(property) === 'strategy');
+  if (options.properties.some(ts.isSpreadAssignment) || strategies.length !== 1) return false;
   const strategy = objectProperty(options, 'strategy');
   if (!strategy) return false;
   if (stringLiteralValue(strategy) === JOINED_STRATEGY) return true;
@@ -121,7 +143,9 @@ function checkMikroOrmPopulate(call: MethodCall, context: PerformanceRuleContext
   const optionsArgument = call.arguments[entityArgument ? index : index - 1];
   const options = optionsArgument && ts.skipOuterExpressions(optionsArgument);
   if (!entityClass || !options || !ts.isObjectLiteralExpression(options) || !usesJoinedStrategy(options)) return;
-  const tree = relationTree(objectProperty(options, 'populate'));
+  const populate = objectProperty(options, 'populate');
+  if (namesUnsafeKey(populate)) return;
+  const tree = relationTree(populate);
   const lookup: RelationLookup = (classSymbol, name) => mikroOrmRelation(classSymbol, name, context.checker);
   if (!joinsSiblingCollections(entityClass, tree, lookup).multiplies) return;
   context.report(call.expression.name, RULE_ID, MIKRO_ORM_MESSAGE);
@@ -154,7 +178,7 @@ function parseRelationExpression(text: string): RelationTree | undefined {
   function path(into: RelationTree): boolean {
     const token = tokens[position++];
     if (token === '[') return list(into, ']');
-    if (!token || !/^[\w$]+$/.test(token)) return false;
+    if (!token || !/^[\w$]+$/.test(token) || UNSAFE_KEYS.has(token)) return false;
     const subtree = (into[token] ??= {});
     if (tokens[position] !== '.') return true;
     position += 1;
@@ -170,7 +194,7 @@ function objectRelationTree(value: Expression): RelationTree | undefined {
   const tree: RelationTree = {};
   for (const property of value.properties) {
     const name = ts.isPropertyAssignment(property) ? propertyName(property) : undefined;
-    if (!name || !ts.isPropertyAssignment(property)) return;
+    if (!name || UNSAFE_KEYS.has(name) || !ts.isPropertyAssignment(property)) return;
     const nested = ts.skipOuterExpressions(property.initializer);
     if (nested.kind === ts.SyntaxKind.TrueKeyword) tree[name] = {};
     else {
@@ -180,6 +204,19 @@ function objectRelationTree(value: Expression): RelationTree | undefined {
     }
   }
   return tree;
+}
+
+// The value a block returns when its last statement is its only return; a getter that returns from
+// a branch could return other mappings.
+function soleReturnValue(block: Block): Expression | undefined {
+  const last = block.statements.at(-1);
+  if (!last || !ts.isReturnStatement(last) || !last.expression) return;
+  let returns = 0;
+  (function visit(node: Node): void {
+    if (ts.isReturnStatement(node)) returns += 1;
+    if (!ts.isFunctionLike(node)) ts.forEachChild(node, visit);
+  })(block);
+  return returns === 1 ? ts.skipOuterExpressions(last.expression) : undefined;
 }
 
 // The object literal of `static relationMappings = {...}`, `= () => ({...})` or a static getter.
@@ -193,10 +230,7 @@ function relationMappings(declaration: ClassLikeDeclaration): Expression | undef
     if (ts.isPropertyDeclaration(member)) value = member.initializer && ts.skipOuterExpressions(member.initializer);
     if (ts.isGetAccessorDeclaration(member)) value = member.body;
     if (value && ts.isArrowFunction(value)) value = value.body;
-    if (value && ts.isBlock(value)) {
-      const returned = value.statements.find(ts.isReturnStatement)?.expression;
-      value = returned && ts.skipOuterExpressions(returned);
-    }
+    if (value && ts.isBlock(value)) value = soleReturnValue(value);
     const literal = value && ts.isExpression(value) ? ts.skipOuterExpressions(value) : undefined;
     return literal && ts.isObjectLiteralExpression(literal) ? literal : undefined;
   }
