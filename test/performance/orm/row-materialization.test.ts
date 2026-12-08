@@ -198,13 +198,16 @@ test('row filters require the same literal equality before suppressing filter ad
     import type { Collection } from 'mongodb';
     declare const knex: Knex;
     declare const users: Repository<{ status: string }>;
-    declare const orders: Collection<{ status: string }>;
+    declare const orders: Collection<{ status: string; tags: string | string[] }>;
     export async function reads() {
       const range = (await knex('scores').where('score', '>', 10)).filter((row) => row.score === 20); // filter
       const exact = (await knex('scores').where('score', '=', 20)).filter((row) => row.score === 20);
       const other = (await users.find({ where: { status: 'pending' } })).filter((row) => row.status === 'active'); // filter
       const repeat = (await users.find({ where: { status: 'active' } })).filter((row) => 'active' === row.status);
       const includes = (await orders.find({status: {$in: ['active', 'pending']}}).toArray()).filter((row) => row.status === 'active'); // filter
+      const mongoEq = (await orders.find({ status: { $eq: 'active' } }).toArray()).filter((row) => row.status === 'active');
+      const mongoArray = (await orders.find({ tags: 'active' }).toArray()).filter((row) => row.tags === 'active'); // filter
+      const mongoArrayEq = (await orders.find({ tags: { $eq: 'active' } }).toArray()).filter((row) => row.tags === 'active'); // filter
       const allBranches = (await knex('scores').where('score', 20).orWhere('score', 20)).filter((row) => row.score === 20);
       const oneBranch = (await knex('scores').where('score', 20).orWhere('score', '>', 10)).filter((row) => row.score === 20); // filter
     }`);

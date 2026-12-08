@@ -181,7 +181,18 @@ function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker:
   if (groups.some((group) => groupPinsKey(group, unique) === false)) return false;
 }
 
-function fieldEquality(term: FilterCondition, field: string) {
+function mongoEqualityValue(expression: Expression): string | number | boolean | undefined {
+  const direct = literalComparisonValue(expression);
+  if (direct !== undefined) return direct;
+  const unwrapped = ts.skipOuterExpressions(expression);
+  if (!ts.isObjectLiteralExpression(unwrapped) || unwrapped.properties.length !== 1) return;
+  const [property] = unwrapped.properties;
+  if (ts.isPropertyAssignment(property) && !ts.isComputedPropertyName(property.name) && property.name.text === '$eq') {
+    return literalComparisonValue(property.initializer);
+  }
+}
+
+function fieldEquality(term: FilterCondition, field: string, library: RowLibrary) {
   if (term.kind === 'column' && term.name === field && term.equality) return literalComparisonValue(term.value);
   if (term.kind !== 'object' || !objectKeys(term.node)?.includes(field)) return;
   const property = term.node.properties.findLast(
@@ -190,14 +201,26 @@ function fieldEquality(term: FilterCondition, field: string) {
       !ts.isComputedPropertyName(entry.name) &&
       entry.name.text === field,
   );
-  if (property && ts.isPropertyAssignment(property)) return literalComparisonValue(property.initializer);
+  if (property && ts.isPropertyAssignment(property)) {
+    return library === 'MongoDB' || library === 'Mongoose'
+      ? mongoEqualityValue(property.initializer)
+      : literalComparisonValue(property.initializer);
+  }
 }
 
 // A comparison repeated only in some OR branches does not constrain the entire query result.
 function filtersField(source: RowSource, field: string, value: string | number | boolean | undefined): boolean {
   if (value === undefined) return false;
   const groups = filterGroups(source.filters);
-  return groups.length > 0 && groups.every((group) => group.some((term) => fieldEquality(term, field) === value));
+  return (
+    groups.length > 0 &&
+    groups.every((group) => group.some((term) => fieldEquality(term, field, source.library) === value))
+  );
+}
+
+function isArrayLikeType(type: TypeAdapter, checker: CheckerAdapter): boolean {
+  const members = type.isUnion() ? (type.types ?? [type]) : [type];
+  return members.some((member) => checker.isArrayType(member) || checker.isTupleType?.(member) === true);
 }
 
 // A field JavaScript reads from the loaded row that the database also stores: not a getter or method.
@@ -245,7 +268,11 @@ function reportClientSide(
   const { library } = source;
   if (source.projected || !storedField(rowType(result, context.checker), clientSide.field, context.checker)) return;
   if (clientSide.method.text === 'filter') {
-    if (filtersField(source, clientSide.field, clientSide.value)) return;
+    const mongoArrayField =
+      (library === 'MongoDB' || library === 'Mongoose') &&
+      !!clientSide.fieldNode &&
+      isArrayLikeType(context.checker.getTypeAtLocation(clientSide.fieldNode), context.checker);
+    if (!mongoArrayField && filtersField(source, clientSide.field, clientSide.value)) return;
     context.report(
       clientSide.method,
       'orm-filter-materialization',
