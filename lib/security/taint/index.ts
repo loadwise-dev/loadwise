@@ -491,7 +491,8 @@ function createTaint(program: ProgramAdapter): TaintApi {
         return partOf(receiver);
     }
     const h3 = h3SourceCall(call, checker);
-    if (h3?.container) return { container: h3.container, label: h3.label, hops: state.hops, steps: [step(call)] };
+    if (h3?.container)
+      return { container: h3.container, label: h3.label, sourceNode: call, hops: state.hops, steps: [step(call)] };
     if (h3) return { ...source(h3.taint, h3.label, call, state.hops), steps: [step(call)] };
     const validated = schemaCall(call, checker);
     if (validated) return resolveValidated(call, validated, state);
@@ -551,7 +552,12 @@ function createTaint(program: ProgramAdapter): TaintApi {
   function trace(expression: Expression, sinkKind: SinkKind): Trace | undefined {
     if (!sinkKinds.has(sinkKind)) throw new Error('Unknown sink kind: ' + sinkKind);
     const result = resolve(expression, { sinkKind, hops: 0 });
-    return isTraced(result) ? publicTrace(result, strip(expression), checker) : undefined;
+    // Promote the object only at a URL boundary so unlisted properties still use the field model.
+    const traced =
+      result?.container?.urlTarget && (sinkKind === 'url' || sinkKind === 'redirect')
+        ? { ...result, taint: 'scalar' as const }
+        : result;
+    return isTraced(traced) ? publicTrace(traced, strip(expression), checker) : undefined;
   }
 
   function isUntracedParameter(expression: Expression): boolean {

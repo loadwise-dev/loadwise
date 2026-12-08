@@ -301,3 +301,38 @@ test('h3 helpers called through a namespace import, and getRequestURL, are reque
     "import { getRequestURL } from 'h3';\nexport function go(event: any) { sink(getRequestURL(event).origin); }";
   assert.equal(tracedLabel('server/api/go.ts', origin, 'redirect'), undefined);
 });
+
+test('h3 URL targets trace whole URL values for navigation sinks', () => {
+  const fileName = 'server/api/preview.ts';
+  const direct = [
+    "import { getRequestURL } from 'h3';",
+    'export function preview(event: unknown) { sink(getRequestURL(event)); }',
+  ].join('\n');
+  const aliased = [
+    "import { getRequestURL as requestURL } from 'h3';",
+    'export function preview(event: unknown) { const target = requestURL(event); sink(target); }',
+  ].join('\n');
+  for (const sinkKind of ['url', 'redirect'] as const) {
+    assert.equal(tracedLabel(fileName, direct, sinkKind), 'getRequestURL(event)');
+    assert.equal(tracedLabel(fileName, aliased, sinkKind), 'requestURL(event)');
+  }
+});
+
+test('the h3 URL object model preserves field-specific and sink-specific limits', () => {
+  const fileName = 'server/api/preview.ts';
+  const labelFor = (value: string, sinkKind: SinkKind) =>
+    tracedLabel(
+      fileName,
+      "import { getRequestURL } from 'h3';\n" +
+        `export function preview(event: unknown) { const target = getRequestURL(event); sink(${value}); }`,
+      sinkKind,
+    );
+  assert.equal(labelFor('target', 'sql'), undefined);
+  assert.equal(labelFor('target', 'path'), undefined);
+  assert.equal(labelFor('target.host', 'url'), undefined);
+  assert.equal(labelFor("target['origin']", 'redirect'), undefined);
+  assert.equal(labelFor('target.searchParams', 'url'), undefined);
+  assert.equal(labelFor('target.pathname', 'sql'), 'target.pathname');
+  const unrelated = "function getRequestURL() { return new URL('https://example.test/'); }\nsink(getRequestURL());";
+  assert.equal(tracedLabel(fileName, unrelated, 'url'), undefined);
+});
