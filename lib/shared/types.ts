@@ -258,6 +258,12 @@ export interface RulePolicy {
   prismaScopes?: Readonly<Record<string, ScopePolicy>>;
   drizzleScopes?: Readonly<Record<string, ScopePolicy>>;
   kyselyScopes?: Readonly<Record<string, ScopePolicy>>;
+  typeormScopes?: Readonly<Record<string, ScopePolicy>>;
+  sequelizeScopes?: Readonly<Record<string, ScopePolicy>>;
+  mongooseScopes?: Readonly<Record<string, ScopePolicy>>;
+  mongodbScopes?: Readonly<Record<string, ScopePolicy>>;
+  mikroOrmScopes?: Readonly<Record<string, ScopePolicy>>;
+  knexScopes?: Readonly<Record<string, ScopePolicy>>;
   ruleOptions?: (ruleId: string, relativeFile?: string) => Readonly<RuleOptions> | undefined;
   isRuleEnabled?: (ruleId: string, filename: string) => boolean;
   projectDirectory?: string;
@@ -412,10 +418,17 @@ export interface TaintDefaultCall {
   outer?: TaintDefaultCall;
 }
 
+// Additional request evidence proved for a specific rule and trace.
+export interface TaintParameterModel {
+  declaration: ts.ParameterDeclaration;
+  container: TaintContainer;
+}
+
 export interface TaintState {
   sinkKind: SinkKind;
   hops: number;
   summary?: SummaryState;
+  parameterModel?: TaintParameterModel;
   defaultCall?: TaintDefaultCall;
   instance?: TaintInstance;
   /** A function whose own parameters a return summary already covered, so they read as clean. */
@@ -451,7 +464,7 @@ export interface UrlControl {
 
 /** The functions rule groups use to ask whether a sink argument traces to request data. */
 export interface TaintApi {
-  trace(expression: ts.Expression, sinkKind: SinkKind): Trace | undefined;
+  trace(expression: ts.Expression, sinkKind: SinkKind, parameterModel?: TaintParameterModel): Trace | undefined;
   isUntracedParameter(expression: ts.Expression): boolean;
   urlControl(expression: ts.Expression): UrlControl | undefined;
 }

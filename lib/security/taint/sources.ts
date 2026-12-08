@@ -588,4 +588,4 @@ function parameterSource(
   return typedSource(parameter, checker) ?? shapeSource(parameter, fn, checker, sinkKind);
 }
 
-export { parameterSource, h3SourceCall };
+export { parameterSource, h3SourceCall, honoContext };

@@ -47,24 +47,15 @@ const allowedReferences: AllowedReference[] = [
     reason: 'GitHub Sponsors stays on the personal account.',
   },
   {
-    path: /^editor\/package\.json$/,
-    occurrence: /"publisher": "IbrahimHafez1"/g,
-    reason: 'The VS Code Marketplace publisher identity; changing it breaks extension updates.',
+    path: /^(lib\/editor\/editor-launcher\.ts|test\/editor\/(doctor|setup)\.test\.ts)$/,
+    occurrence: /ibrahimhafez1\\?\.loadwise/gi,
+    reason:
+      'Earlier releases installed the extension under this id; setup removes it and doctor reports it, so their tests name it.',
   },
   {
-    path: /^(lib\/editor\/doctor\.ts|test\/editor\/doctor\.test\.ts)$/,
-    occurrence: /ibrahimhafez1\.loadwise@?/gi,
-    reason: 'The installed extension id comes from the Marketplace publisher; changing it breaks extension updates.',
-  },
-  {
-    path: /^(CONTRIBUTING\.md|docs\/contributing\.mdx)$/,
-    occurrence: /`IbrahimHafez1(\.loadwise)?`/g,
-    reason: 'The registry preflight names the Marketplace publisher and extension id.',
-  },
-  {
-    path: /^test\/editor\/test_registry_plan\.py$/,
-    occurrence: /"IbrahimHafez1(\.loadwise)?"/g,
-    reason: 'The registry plan fixture uses the Marketplace publisher and extension id.',
+    path: /^(docs\/editor\.mdx|changes\/editor-publisher-id\.md)$/,
+    occurrence: /`IbrahimHafez1\.loadwise`/g,
+    reason: 'Tells users who installed the VSIX by hand which old extension to remove.',
   },
   {
     path: /^(\.github\/workflows\/sign-published-release\.yml|docs\/release-signatures\.md)$/,
