@@ -44,7 +44,10 @@ test('ssrf-redirect-bypass reports sent superagent requests unless .redirects(0)
     '  await superagent.get(url).redirects(limit);',
     '  const pending = superagent.get(url);',
     "  await superagent.get('https://example.com/status');",
+    '  const later = superagent.get(url).redirects(3);',
+    '  await superagent.head(url);',
+    '  await superagent.head(url).redirects(2);',
     '});',
   ].join('\n');
-  assert.deepEqual(redirectLines(source), [5, 6, 7]);
+  assert.deepEqual(redirectLines(source), [5, 6, 7, 15]);
 });

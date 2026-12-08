@@ -41,7 +41,13 @@ export async function forward(url: string, path: string) {
   const response = await axios.get(url, { responseType: 'arraybuffer' });
   await store(path, response);
 }
-declare function store(path: string, value: unknown): Promise<void>;`;
+declare function store(path: string, value: unknown): Promise<void>;
+export async function changed(url: string, path: string) {
+  const options: { responseType: 'arraybuffer' | 'stream' } = { responseType: 'arraybuffer' };
+  options.responseType = 'stream';
+  const response = await axios.get(url, options);
+  await writeFile(path, response.data);
+}`;
   assert.deepEqual(payloadLines(source), []);
 });
 
@@ -55,8 +61,24 @@ export async function save(url: string, path: string) {
 export async function parse(url: string) {
   const bytes = await got(url).buffer();
   return bytes.length;
-}`;
-  assert.deepEqual(payloadLines(source), [3, 4]);
+}
+export async function checked(url: string, path: string) {
+  const response = await got(url, { responseType: 'buffer' });
+  if (response.statusCode !== 200) return;
+  await writeFile(path, response.body);
+}
+export async function hashed(url: string, path: string) {
+  const response = await got(url, { responseType: 'buffer' });
+  await writeFile(path, response.body);
+  return digest(response.rawBody);
+}
+export async function destructured(url: string, path: string) {
+  const { body, rawBody } = await got(url, { responseType: 'buffer' });
+  await writeFile(path, body);
+  return digest(rawBody);
+}
+declare function digest(value: unknown): string;`;
+  assert.deepEqual(payloadLines(source), [3, 4, 12]);
 });
 
 test('reports undici request bodies read whole only to be written out', () => {

@@ -631,6 +631,8 @@ function retryBackoffFix(context: SiteFixInput): FixResult | undefined {
   const call = ts.findAncestor(node, ts.isCallExpression);
   if (!call) return;
   const callee = ts.skipOuterExpressions(call.expression);
+  // superagent's own `.retry()` is reported on its name; a wait added around it leaves those retries immediate.
+  if (ts.isPropertyAccessExpression(callee) && callee.name === node) return;
   if (ts.isIdentifier(callee) && isAxiosRetryDefaultImport(callee, sourceFile)) {
     const edit = axiosRetryFix(call, callee, text);
     return edit && finished([edit], axiosRetryNote);

@@ -9,10 +9,10 @@ import {
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
 import { referencesOf } from '../../security/auth-crypto/shared.js';
-import { describeCall, isDefaultAxios } from '../request/http-timeouts.js';
+import { describeCall, isDefaultAxios, unchangedOptionsLiteral } from '../request/http-timeouts.js';
 import { describeTimeoutCall } from '../request/http-client-timeouts.js';
 import { isKyCall } from '../request/ky-calls.js';
-import type { CallExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
+import type { BindingElement, CallExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 
 export interface ClientDownload {
@@ -25,6 +25,8 @@ export interface ClientDownload {
 }
 
 const bodyReads = new Set(['arrayBuffer', 'blob', 'bytes', 'text']);
+// Response fields that carry no payload; any other field (got's `rawBody`, for one) may hold it again.
+const metadataFields = new Set(['status', 'statusText', 'statusCode', 'statusMessage', 'headers', 'url']);
 const webStreamAdvice =
   '`await pipeline(Readable.fromWeb(response.body), createWriteStream(path))` (`node:stream`, `node:stream/promises`).';
 
@@ -108,22 +110,28 @@ function bodyFieldReads(call: CallExpression, field: string, context: Performanc
     const reads: Node[] = [];
     for (const use of referencesOf(holder.name, scope, context.checker)) {
       if (!ts.isPropertyAccessExpression(use.parent) || use.parent.expression !== use) return;
-      if (use.parent.name.text === field) reads.push(use.parent);
+      const name = use.parent.name.text;
+      if (name === field) reads.push(use.parent);
+      else if (!metadataFields.has(name)) return;
     }
     return reads;
   }
   if (!ts.isObjectBindingPattern(holder.name)) return;
-  const element = holder.name.elements.find(
-    (candidate) => !candidate.dotDotDotToken && (candidate.propertyName ?? candidate.name).getText() === field,
-  );
+  const fieldName = (candidate: BindingElement) =>
+    candidate.dotDotDotToken ? undefined : (candidate.propertyName ?? candidate.name).getText();
+  const elements = holder.name.elements;
+  if (elements.some((candidate) => fieldName(candidate) !== field && !metadataFields.has(fieldName(candidate) ?? '')))
+    return;
+  const element = elements.find((candidate) => fieldName(candidate) === field);
   if (!element || !ts.isIdentifier(element.name)) return;
   return referencesOf(element.name, scope, context.checker);
 }
 
-// `responseType: 'arraybuffer'` (axios) or `'buffer'` (got), in options written inline or held in a `const`.
+// `responseType: 'arraybuffer'` (axios) or `'buffer'` (got), in options written inline or held in a `const`
+// whose `responseType` the file never writes.
 function bufferResponseType(options: Expression | undefined, expected: string, context: PerformanceRuleContext) {
   let value = options && unwrapExpression(options);
-  if (value && ts.isIdentifier(value)) value = constInitializer(value, context.checker);
+  if (value && ts.isIdentifier(value)) value = unchangedOptionsLiteral(value, ['responseType'], context.checker);
   if (!value || !ts.isObjectLiteralExpression(value)) return;
   const property = effectiveProperty(value, 'responseType', { guardSpreadGetters: true });
   if (!property || property === 'unknown' || !ts.isPropertyAssignment(property)) return;

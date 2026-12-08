@@ -2,7 +2,7 @@
 // checked as fetch calls. superagent follows up to 5 redirects and has no options object; only a chained
 // `.redirects(0)` turns them off.
 import { ts } from '../performance/engine/compiler.js';
-import { resolveImportedBinding, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import { resolveImportedBinding, staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { chainedCalls, chainedName, describeTimeoutCall } from '../performance/request/http-client-timeouts.js';
 import { isKyCall } from '../performance/request/ky-calls.js';
 import type { CallExpression } from 'typescript';
@@ -12,15 +12,18 @@ import type { SecurityRuleContext } from '../shared/types.js';
 const superagentConsumers = new Set(['then', 'catch', 'end', 'pipe']);
 const fetchLike = { client: 'fetch', method: 'fetch' } as const;
 
-// Reported only when the chain is sent here without `.redirects()`, or with a literal budget above 0.
+// Reported only when the chain is sent where it is built, a later `.redirects(0)` being possible otherwise,
+// and follows redirects: a literal budget above 0, or no `.redirects()` on a method other than HEAD, which
+// superagent starts at 0.
 function superagentFollowsRedirects(call: CallExpression): boolean {
   const { calls, outer } = chainedCalls(call);
+  const sent =
+    calls.some((chained) => superagentConsumers.has(chainedName(chained))) || ts.isAwaitExpression(outer.parent);
+  if (!sent) return false;
   const budget = calls.find((chained) => chainedName(chained) === 'redirects');
-  if (budget) {
-    const count = budget.arguments[0] && unwrapExpression(budget.arguments[0]);
-    return !!count && ts.isNumericLiteral(count) && Number(count.text) > 0;
-  }
-  return calls.some((chained) => superagentConsumers.has(chainedName(chained))) || ts.isAwaitExpression(outer.parent);
+  if (!budget) return staticMemberName(unwrapExpression(call.expression)) !== 'head';
+  const count = budget.arguments[0] && unwrapExpression(budget.arguments[0]);
+  return !!count && ts.isNumericLiteral(count) && Number(count.text) > 0;
 }
 
 export function otherRedirectClient(call: CallExpression, context: SecurityRuleContext) {
