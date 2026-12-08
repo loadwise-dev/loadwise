@@ -117,7 +117,8 @@ function isVueRead(node: Node, checker: CheckerAdapter): boolean {
 }
 
 function isSvelteRead(node: Node, checker: CheckerAdapter): boolean {
-  if (!ts.isIdentifier(node)) return false;
+  // `typeof count` in a type runs nothing.
+  if (!ts.isIdentifier(node) || ts.isTypeQueryNode(node.parent) || ts.isQualifiedName(node.parent)) return false;
   const declaration = declarationOf(node, checker);
   if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.name === node) return false;
   const call = initializerCall(declaration);
@@ -126,22 +127,32 @@ function isSvelteRead(node: Node, checker: CheckerAdapter): boolean {
 }
 
 // The node is written or mutated rather than read for its value: `x.value = 1`, `count++`, `items.push(x)`.
-function isWriteTarget(node: Node): boolean {
-  const parent = node.parent;
-  if (ts.isBinaryExpression(parent) && parent.left === node) return isAssignmentOperator(parent.operatorToken.kind);
+function isWrittenInPlace(target: Node): boolean {
+  const parent = target.parent;
+  if (ts.isBinaryExpression(parent) && parent.left === target) return isAssignmentOperator(parent.operatorToken.kind);
   if (ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent))
     return parent.operator === ts.SyntaxKind.PlusPlusToken || parent.operator === ts.SyntaxKind.MinusMinusToken;
-  const isReceiver =
-    (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) && parent.expression === node;
-  if (!isReceiver) return false;
-  const access = parent.parent;
-  if (ts.isBinaryExpression(access) && access.left === parent) return isAssignmentOperator(access.operatorToken.kind);
-  if (ts.isDeleteExpression(access)) return true;
+  return ts.isDeleteExpression(parent);
+}
+
+// The node is written or mutated rather than read for its value: `x.value = 1`, `count++`, `items.push(x)`, or a
+// deeper write through it such as `user.profile.name = name`.
+function isWriteTarget(node: Node): boolean {
+  if (isWrittenInPlace(node)) return true;
+  let outermost = node;
+  while (
+    (ts.isPropertyAccessExpression(outermost.parent) || ts.isElementAccessExpression(outermost.parent)) &&
+    outermost.parent.expression === outermost
+  )
+    outermost = outermost.parent;
+  if (outermost === node) return false;
+  if (isWrittenInPlace(outermost)) return true;
+  const call = outermost.parent;
   return (
-    ts.isCallExpression(access) &&
-    access.expression === parent &&
-    ts.isPropertyAccessExpression(parent) &&
-    mutatingMethods.has(parent.name.text)
+    ts.isCallExpression(call) &&
+    call.expression === outermost &&
+    ts.isPropertyAccessExpression(outermost) &&
+    mutatingMethods.has(outermost.name.text)
   );
 }
 

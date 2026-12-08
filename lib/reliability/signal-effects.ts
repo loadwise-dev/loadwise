@@ -205,7 +205,8 @@ function selfTriggeringWrite(effect: Effect, checker: CheckerAdapter): CallExpre
     if (call.arguments.length !== 1 || !isFreshValue(call.arguments[0])) return false;
     if (mayExitBefore(effect.callback, call)) return false;
     const setter = solidSignalBinding(declarationOf(call.expression, checker), checker);
-    if (setter?.index !== 1) return false;
+    // An options argument may set a custom `equals` that lets the write settle.
+    if (setter?.index !== 1 || setter.call.arguments.length > 1) return false;
     return getters.has(setter.pattern.elements[0]);
   });
 }

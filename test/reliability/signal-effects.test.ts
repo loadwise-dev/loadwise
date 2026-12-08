@@ -181,3 +181,17 @@ test('solid-effect-writes-read-signal ignores writes that settle', () => {
     createEffect(() => { console.log(count()); setCount((previous) => Math.max(previous, 0)); });`;
   assert.deepEqual(ruleIds(source), []);
 });
+
+test('signal rules ignore deep writes, type queries and signals with custom equality', () => {
+  const svelte = `let user = $state({ profile: { name: '' } });
+    $effect(async () => {
+      const response = await fetch('/me');
+      user.profile.name = await response.text();
+      type User = typeof user;
+    });
+    export {};`;
+  assert.deepEqual(ruleIds(svelte, 'profile.svelte.ts'), []);
+  const solid = `${solidImport}const [count, setCount] = createSignal(0, { equals: (previous, next) => next - previous < 5 });
+    createEffect(() => setCount(count() + 1));`;
+  assert.deepEqual(ruleIds(solid), []);
+});
