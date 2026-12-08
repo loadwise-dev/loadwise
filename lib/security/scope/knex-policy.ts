@@ -2,7 +2,12 @@
 // configured column to the trusted authorization helper with `.where({ column: value })`,
 // `.where(column, value)` or `.where(column, '=', value)`. Needs resolved knex types.
 import { ts } from '../../performance/engine/compiler.js';
-import { constInitializer, effectiveProperty, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  effectiveProperty,
+  outermostExpression,
+  staticPropertyName,
+} from '../../shared/analysis/ast-semantics.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { typeFromPackage } from '../../performance/analysis/package-types.js';
 import { declaredInPackage, stringValue } from '../../performance/schema/ts-helpers.js';
@@ -142,10 +147,27 @@ function readQuery(top: CallExpression, checker: CheckerAdapter): KnexQuery | un
 }
 
 // The chain ends here and its result is awaited, returned or chained with `then`.
-function executedTop(call: CallExpression): boolean {
-  let node: Node = call;
-  while (ts.isParenthesizedExpression(node.parent)) node = node.parent;
+function returnedFromJoinGetter(statement: Node, checker: CheckerAdapter): boolean {
+  const owner = ts.findAncestor(statement, ts.isFunctionLike);
+  if (!owner || !ts.isGetAccessorDeclaration(owner) || !ts.isObjectLiteralExpression(owner.parent)) return false;
+  let argument = outermostExpression(owner.parent);
+  while (ts.isSpreadAssignment(argument.parent) && ts.isObjectLiteralExpression(argument.parent.parent))
+    argument = outermostExpression(argument.parent.parent);
+  const join = argument.parent;
+  return (
+    ts.isCallExpression(join) &&
+    join.arguments[0] === argument &&
+    ts.isPropertyAccessExpression(join.expression) &&
+    joins.test(join.expression.name.text) &&
+    declaredInPackage(join.expression.name, checker, packages)
+  );
+}
+
+function executedTop(call: CallExpression, checker: CheckerAdapter): boolean {
+  const node = outermostExpression(call);
   const parent = node.parent;
+  // The consuming join checks the returned builder, including its effective alias.
+  if (ts.isReturnStatement(parent) && returnedFromJoinGetter(parent, checker)) return false;
   if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return parent.name.text === 'then';
   return (
     ts.isAwaitExpression(parent) || ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body === node)
@@ -302,15 +324,31 @@ function joinedBuilders(argument: Expression | undefined): CallExpression[] {
   if (!value) return [];
   if (ts.isCallExpression(value)) return [value];
   if (!ts.isObjectLiteralExpression(value)) return [];
-  const aliases = new Set<string>();
-  literalAliases(value, aliases);
   const builders: CallExpression[] = [];
-  for (const alias of aliases) {
-    const property = effectiveProperty(value, alias);
-    if (!property || property === 'unknown' || !ts.isPropertyAssignment(property)) continue;
-    const candidate = ts.skipOuterExpressions(property.initializer);
-    if (ts.isCallExpression(candidate)) builders.push(candidate);
-  }
+  const addBuilder = (expression: Expression | undefined): void => {
+    const candidate = expression && ts.skipOuterExpressions(expression);
+    if (candidate && ts.isCallExpression(candidate)) builders.push(candidate);
+  };
+  const visitReturn = (node: Node): void => {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isReturnStatement(node)) addBuilder(node.expression);
+    else ts.forEachChild(node, visitReturn);
+  };
+  const visitAliases = (object: ObjectLiteralExpression): void => {
+    for (const property of object.properties) {
+      if (ts.isSpreadAssignment(property)) {
+        const spread = ts.skipOuterExpressions(property.expression);
+        if (ts.isObjectLiteralExpression(spread)) visitAliases(spread);
+        continue;
+      }
+      const name = staticPropertyName(property.name);
+      const selected = name === undefined ? undefined : effectiveProperty(value, name);
+      if (name !== undefined && selected !== property && selected !== 'unknown') continue;
+      if (ts.isPropertyAssignment(property)) addBuilder(property.initializer);
+      if (ts.isGetAccessorDeclaration(property) && property.body) visitReturn(property.body);
+    }
+  };
+  visitAliases(value);
   return builders;
 }
 
@@ -324,7 +362,7 @@ function uncertainTable(target: TableTarget, name: string, schema: SelectedSchem
 
 function check(call: CallExpression, context: SecurityRuleContext) {
   const scopes = context.policy?.knexScopes;
-  if (!scopes || ts.isOptionalChain(call) || !executedTop(call)) return;
+  if (!scopes || ts.isOptionalChain(call) || !executedTop(call, context.checker)) return;
   const query = readQuery(call, context.checker);
   if (query) checkQuery(query, scopes, context);
 }

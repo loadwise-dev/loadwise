@@ -200,6 +200,13 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').leftJoin(db('invoice').from('note').select('id').as('i'), 'i.id', 'note.invoice_id');
   await db('note').leftJoin(db.queryBuilder().from('invoice').as('i'), 'i.id', 'note.invoice_id'); // contextual
   await db('note').leftJoin({ i: db('invoice').select('id') }, 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ [dynamicTable]: db('invoice').select('id') }, 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ i: db('invoice').select('id'), ...aliases }, 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ ...{ [dynamicTable]: db('invoice').select('id') } }, 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ i: db('invoice').select('id'), ...{ i: db('catalog').select('id') } }, 'i.id', 'note.invoice_id');
+  await db('note').leftJoin({ get i() { return db('invoice').select('id'); } }, 'i.id', 'note.invoice_id'); // contextual
+  const detachedGetter = { get result() { return db('invoice').select('id'); } }; // report
+  await db('note').leftJoin({ get i() { return db('invoice').where('organization_id', requireOrg()).select('id'); } }, 'i.id', 'note.invoice_id');
   await db('note').leftJoin({ i: db('invoice').where('organization_id', requireOrg()).select('id') }, 'i.id', 'note.invoice_id');
   await db('note').leftJoin(db('catalog').leftJoin('invoice as inv', 'inv.note_id', 'catalog.id').as('i'), 'i.id', 'note.id'); // contextual
   await db('note').leftJoin(db('catalog').leftJoin('invoice as inv', 'inv.note_id', 'catalog.id').where('inv.organization_id', requireOrg()).as('i'), 'i.id', 'note.id');
