@@ -26,7 +26,7 @@ Covered list reads, each recognised from the library's types:
 - Objection `Model.query()` chains;
 - better-sqlite3 `statement.all()`.
 
-The query must be a plain filter and order: a limit, offset, grouping, distinct or an option the rule does not know keeps it quiet. A filter that pins a key (`id`, `_id`, or a column declared primary or unique with TypeORM, MikroORM or sequelize-typescript decorators) already returns one row, so it is skipped, and so is a filter the rule cannot read (a variable or a callback). For better-sqlite3, a prepared statement with a visible `LIMIT` or `id =` equality is skipped.
+The query must be a plain filter and order: a limit, offset, grouping, distinct or an option the rule does not know keeps it quiet. A filter that pins a key (`id`, `_id`, or a column declared primary or unique with TypeORM, MikroORM or sequelize-typescript decorators) already returns one row, so it is skipped, and so is a filter the rule cannot read (a variable or a callback). For better-sqlite3, the `prepare(sql)` call must be inline or a `const` binding with literal SQL; a statement with a `LIMIT` or `id =` equality, or whose SQL is not visible, is skipped.
 
 Prisma and pg have their own rules, [`prisma-first-materialization`](prisma-first-materialization.md) and [`pg-first-materialization`](pg-first-materialization.md); postgres.js tagged queries are reported by the pg rule.
 
@@ -36,7 +36,9 @@ Not covered: mysql2, whose `[rows, fields]` result reaches the read through a de
 
 Ask the database for one row:
 
-- TypeORM, Sequelize, Mongoose, MikroORM and MongoDB: `findOne` (or TypeORM `findOneBy`) with the same filter and order. It returns `null`, not `undefined`, when nothing matches.
+- TypeORM: `findOne({ where, order })` for `find()`, or `findOneBy(where)` for `findBy()`, which takes no order. Both return `null`, not `undefined`, when nothing matches.
+- Sequelize, Mongoose and MongoDB: `findOne` with the same filter and order. It returns `null` when nothing matches.
+- MikroORM: `limit: 1` in the find options, or `findOne` with the same filter and `orderBy`; `findOne` rejects an empty filter.
 - Knex: `.first()`, which adds `LIMIT 1`.
 - Kysely: `.limit(1).executeTakeFirst()`; `executeTakeFirst()` alone adds no `LIMIT`.
 - Drizzle: `.limit(1)`.

@@ -16,6 +16,7 @@ test('postgres.js tagged query results get the pg materialization rules', () => 
   const source = `import postgres from 'postgres';
     const sql = postgres();
     declare const other: (template: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
+    declare const conditions: ReturnType<typeof sql>[];
     export async function reads(org: string, table: string) {
       const count = (await sql\`select id from users where org = \${org}\`).length;
       const first = (await sql\`select * from users where org = \${org} order by created_at\`)[0];
@@ -26,6 +27,7 @@ test('postgres.js tagged query results get the pg materialization rules', () => 
       const limited = (await sql\`select * from users limit 1\`)[0];
       const active = (await sql\`select id, status from users\`).filter((row) => row.status === 'active');
       const top = (await sql\`select id, score from users\`).sort((a, b) => b.score - a.score).slice(0, 3);
+      const fragments = (await sql\`select * from users where \${conditions} order by id\`)[0];
       const unknown = (await other\`select * from users order by id\`)[0];
     }`;
   assert.deepEqual(
@@ -33,11 +35,11 @@ test('postgres.js tagged query results get the pg materialization rules', () => 
       .filter((finding: Finding) => finding.ruleId.startsWith('pg-'))
       .map(({ line, ruleId }) => [line, ruleId]),
     [
-      [5, 'pg-count-materialization'],
-      [6, 'pg-first-materialization'],
+      [6, 'pg-count-materialization'],
       [7, 'pg-first-materialization'],
-      [12, 'pg-filter-materialization'],
-      [13, 'pg-top-k-materialization'],
+      [8, 'pg-first-materialization'],
+      [13, 'pg-filter-materialization'],
+      [14, 'pg-top-k-materialization'],
     ],
   );
 });

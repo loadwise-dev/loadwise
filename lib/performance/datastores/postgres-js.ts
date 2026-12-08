@@ -21,6 +21,9 @@ function queryText(node: TaggedTemplateExpression, context: PerformanceRuleConte
   for (const [index, span] of template.templateSpans.entries()) {
     const value = ts.skipOuterExpressions(span.expression);
     if (ts.isTaggedTemplateExpression(value) || context.isPackageType(value, POSTGRES_PACKAGES)) return;
+    // An array can hold fragments (`${conditions}`) whose SQL is not visible here.
+    const type = context.checker.getTypeAtLocation(value);
+    if (context.checker.isArrayType(type) || context.checker.isTupleType?.(type)) return;
     text += `$${index + 1}${span.literal.text}`;
   }
   return text;

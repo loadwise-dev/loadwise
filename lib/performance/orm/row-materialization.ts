@@ -3,7 +3,7 @@ import { awaitedResult, clientSideQuery, firstElementRead, outsideWrappers } fro
 import { checkCountForExistence } from './count-existence.js';
 import { lengthRead } from './orm-result-uses.js';
 import { rowSource } from './row-sources.js';
-import type { CallExpression, Expression, Node, ObjectLiteralExpression } from 'typescript';
+import type { CallExpression, Expression, MemberName, Node, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { RowLibrary, RowSource } from '../types/row-source.js';
 
@@ -22,13 +22,13 @@ const uniqueColumnOptions = new Set(['unique', 'primary']);
 
 const firstAdvice: Record<RowLibrary, string> = {
   TypeORM:
-    'Use `findOne({ where, order })` or `findOneBy(where)`, which add LIMIT 1; they return null, not undefined, when nothing matches.',
+    'Use `findOne({ where, order })` with the same options, which adds LIMIT 1; it returns null, not undefined, when nothing matches.',
   Sequelize:
     'Use `findOne({ where, order })`, which adds LIMIT 1; it returns null, not undefined, when nothing matches.',
   Mongoose:
     'Use `findOne(filter)` with the same sort, which reads one document; it returns null, not undefined, when nothing matches.',
   MikroORM:
-    'Use `findOne()` with the same filter and orderBy, which adds LIMIT 1 unless it joins a to-many relation; it returns null, not undefined, when nothing matches.',
+    'Add `limit: 1` to the find options, or use `findOne()` with the same non-empty filter and orderBy, which adds LIMIT 1 unless it joins a to-many relation and returns null, not undefined, when nothing matches.',
   MongoDB:
     'Use `findOne(filter, { sort })`, which reads one document; it returns null, not undefined, when nothing matches.',
   Knex: 'Use `.first()`, which adds LIMIT 1 and keeps undefined for an empty result.',
@@ -38,6 +38,10 @@ const firstAdvice: Record<RowLibrary, string> = {
     "Add `.limit(1)` and use `.first()`; Objection's `first()` adds no LIMIT unless the model sets `useLimitInFirst`.",
   'better-sqlite3': 'Use `.get()`, which steps to the first row only and returns undefined when nothing matches.',
 };
+
+// `findBy` takes no order, so its one-row form keeps the filter only.
+const typeormFindByAdvice =
+  'Use `findOneBy(where)`, which adds LIMIT 1; it returns null, not undefined, when nothing matches.';
 
 const countAdvice: Partial<Record<RowLibrary, string>> = {
   Drizzle: 'Use `db.$count(table, where)` or `select({ total: count() })` with the same filter',
@@ -49,8 +53,9 @@ const countAdvice: Partial<Record<RowLibrary, string>> = {
 function filterAdvice(library: RowLibrary, field: string): string {
   switch (library) {
     case 'TypeORM':
+      return `\`where: { ...where, ${field}: value }\` (combine with \`And()\` if the filter already constrains \`${field}\`)`;
     case 'Sequelize':
-      return `\`where: { ...where, ${field}: value }\``;
+      return `\`where: { [Op.and]: [where, { ${field}: value }] }\``;
     case 'Drizzle':
       return `\`and(where, eq(table.${field}, value))\``;
     case 'Kysely':
@@ -59,25 +64,27 @@ function filterAdvice(library: RowLibrary, field: string): string {
     case 'Objection':
       return `\`.where('${field}', value)\``;
     default:
-      return `\`{ ...filter, ${field}: value }\``;
+      return `\`{ $and: [filter, { ${field}: value }] }\``;
   }
 }
 
-function topKAdvice(library: RowLibrary, field: string): string {
+function topKAdvice(library: RowLibrary, field: string, ascending: boolean): string {
+  const upper = ascending ? 'ASC' : 'DESC';
+  const lower = upper.toLowerCase();
   switch (library) {
     case 'TypeORM':
-      return `\`order: { ${field}: 'DESC' }, take: limit\``;
+      return `\`order: { ${field}: '${upper}' }, take: limit\``;
     case 'Sequelize':
-      return `\`order: [['${field}', 'DESC']], limit\``;
+      return `\`order: [['${field}', '${upper}']], limit\``;
     case 'MikroORM':
-      return `\`orderBy: { ${field}: 'desc' }, limit\``;
+      return `\`orderBy: { ${field}: '${lower}' }, limit\``;
     case 'Mongoose':
     case 'MongoDB':
-      return `\`.sort({ ${field}: -1 }).limit(limit)\``;
+      return `\`.sort({ ${field}: ${ascending ? 1 : -1} }).limit(limit)\``;
     case 'Drizzle':
-      return `\`.orderBy(desc(table.${field})).limit(limit)\``;
+      return `\`.orderBy(${lower}(table.${field})).limit(limit)\``;
     default:
-      return `\`.orderBy('${field}', 'desc').limit(limit)\``;
+      return `\`.orderBy('${field}', '${lower}').limit(limit)\``;
   }
 }
 
@@ -158,6 +165,23 @@ function storedField(row: TypeAdapter | undefined, field: string, checker: Check
   );
 }
 
+// `sort((a, b) => a.field - b.field)` sorts ascending; the mirrored comparator sorts descending.
+function sortsAscending(sort: MemberName): boolean {
+  const call = sort.parent.parent;
+  const callback = ts.isCallExpression(call) && call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
+  if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return false;
+  const [first] = callback.parameters;
+  const body = ts.isBlock(callback.body)
+    ? callback.body.statements.find(ts.isReturnStatement)?.expression
+    : callback.body;
+  const difference = body && ts.skipOuterExpressions(body);
+  if (!difference || !ts.isBinaryExpression(difference) || !first || !ts.isIdentifier(first.name)) return false;
+  const left = ts.skipOuterExpressions(difference.left);
+  return (
+    ts.isPropertyAccessExpression(left) && ts.isIdentifier(left.expression) && left.expression.text === first.name.text
+  );
+}
+
 function reportClientSide(
   source: RowSource,
   result: Expression,
@@ -177,7 +201,7 @@ function reportClientSide(
   context.report(
     clientSide.method,
     'orm-top-k-materialization',
-    `This ${library} query loads all rows that JavaScript then sorts and truncates. Sort and limit in the query, for example ${topKAdvice(library, clientSide.field)}; keep NULL ordering and tie behavior.`,
+    `This ${library} query loads all rows that JavaScript then sorts and truncates. Sort and limit in the query, for example ${topKAdvice(library, clientSide.field, sortsAscending(clientSide.method))}; keep NULL ordering and tie behavior.`,
   );
 }
 
@@ -191,7 +215,8 @@ function reportRowReads(call: CallExpression, result: Expression, context: Perfo
   if (!source) return;
   const sqlite = source.library === 'better-sqlite3';
   const counting = countAdvice[source.library];
-  if (length && counting && !source.joined) {
+  // A projection can aggregate (`select({ total: count() })`), so its row count is not a plain count.
+  if (length && counting && !source.joined && !source.projected) {
     context.report(
       length,
       'orm-count-materialization',
@@ -202,7 +227,7 @@ function reportRowReads(call: CallExpression, result: Expression, context: Perfo
     context.report(
       source.method,
       'orm-first-materialization',
-      `This ${source.library} query loads every matching row but only the first is read. ${firstAdvice[source.library]}`,
+      `This ${source.library} query loads every matching row but only the first is read. ${source.library === 'TypeORM' && source.method.text === 'findBy' ? typeormFindByAdvice : firstAdvice[source.library]}`,
     );
   }
   if (clientSide && !sqlite) reportClientSide(source, result, clientSide, context);

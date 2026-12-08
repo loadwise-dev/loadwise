@@ -19,7 +19,7 @@ Not covered: better-sqlite3 and mysql2, whose order lives in SQL text.
 
 ## How to review or fix
 
-Sort and limit in the query (`order`/`take`, `order`/`limit`, `orderBy`/`limit`, or `.sort().limit()`). Keep NULL ordering and the tie-break: JavaScript's stable sort kept the query's order for ties, the database needs an explicit second key.
+Sort and limit in the query (`order`/`take`, `order`/`limit`, `orderBy`/`limit`, or `.sort().limit()`) in the comparator's direction: `a.field - b.field` is ascending, `b.field - a.field` descending. Keep NULL ordering and the tie-break: JavaScript's stable sort kept the query's order for ties, the database needs an explicit second key.
 
 ## Configuration
 

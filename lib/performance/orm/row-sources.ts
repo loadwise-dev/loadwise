@@ -1,4 +1,5 @@
 import { ts } from '../engine/compiler.js';
+import { constInitializer } from '../../shared/analysis/ast-semantics.js';
 import { executedQuery } from './drizzle.js';
 import { knexDatabaseTypes } from './knex-loop-operations.js';
 import { declaredMikroOrmOwner, declaredTypeormOwner, methodOwner } from './orm-owners.js';
@@ -283,15 +284,17 @@ function mongodbSource(call: CallExpression, access: PropertyAccessExpression, c
   }
 }
 
-// `statement.all(...)`; a visible `prepare(sql)` with a LIMIT or an id equality already reads one row.
+// `statement.all(...)` whose `prepare(sql)` is inline or a const binding; a LIMIT or an id equality
+// already reads one row, and a statement whose SQL is not visible stays quiet.
 function sqliteSource(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   if (access.name.text !== 'all' || !context.isPackageType(access.expression, SQLITE_PACKAGES, ['Statement'])) return;
-  const statement = ts.skipOuterExpressions(access.expression);
+  const receiver = ts.skipOuterExpressions(access.expression);
+  const statement = ts.isIdentifier(receiver) ? constInitializer(receiver, context.checker) : receiver;
   const sql =
-    ts.isCallExpression(statement) && ts.isPropertyAccessExpression(statement.expression)
+    statement && ts.isCallExpression(statement) && ts.isPropertyAccessExpression(statement.expression)
       ? literalText(statement.arguments[0])
       : undefined;
-  if (sql !== undefined && singleRowSql.test(sql)) return;
+  if (sql === undefined || singleRowSql.test(sql)) return;
   return source('better-sqlite3', access.name);
 }
 

@@ -23,6 +23,7 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
       const [one, two] = await users.findBy({ status });
       const active = (await users.find()).filter((user) => user.status === 'active'); // filter
       const top = (await users.find()).sort((a, b) => b.score - a.score).slice(0, 3); // top-k
+      const lowest = (await users.find()).sort((a, b) => a.score - b.score)[0]; // top-k
       const labelled = (await users.find()).filter((user) => user.label === 'x');
       const selected = (await users.find({ select: { status: true } })).filter((user) => user.status === 'a');
       if ((await users.count({ where: { status } })) > 0) return; // exists
@@ -30,12 +31,17 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
       if ((await users.count({ where: { status }, take: 1 })) > 0) return;
       return (await users.count()) > 5;
     }`);
-  assert.match(findings[0].message, /findOne/);
-  assert.match(findings[4].message, /Repository\.exists\(\)/);
+  assert.match(findings[0].message, /findOne\(\{ where, order \}\)/);
+  assert.match(findings[1].message, /findOneBy\(where\)/);
+  assert.doesNotMatch(findings[1].message, /order/);
+  assert.match(findings[2].message, /And\(\)/);
+  assert.match(findings[3].message, /score: 'DESC'/);
+  assert.match(findings[4].message, /score: 'ASC'/);
+  assert.match(findings[5].message, /Repository\.exists\(\)/);
 });
 
 test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
-  assertRowFindings(`import { Model } from 'sequelize';
+  const findings = assertRowFindings(`import { Model } from 'sequelize';
     import type { Model as MongooseModel } from 'mongoose';
     import { EntityManager, EntityRepository, PrimaryKey, Property } from '@mikro-orm/core';
     class Post extends Model { declare status: string; declare score: number; }
@@ -60,6 +66,11 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
       if ((await em.count(Book, { title })) > 0) return; // exists
       if ((await books.count({ title })) !== 0) return; // exists
     }`);
+  const messages = findings.map((finding) => finding.message);
+  assert.match(messages[1], /\[Op\.and\]: \[where, \{ status: value \}\]/);
+  assert.match(messages[4], /\$and: \[filter, \{ status: value \}\]/);
+  assert.match(messages[6], /limit: 1/);
+  assert.match(messages.at(-1) ?? '', /find\(\)` with the same filter, `limit: 1`/);
 });
 
 test('Knex, Kysely, Drizzle and Objection builder chains', () => {
@@ -68,6 +79,7 @@ test('Knex, Kysely, Drizzle and Objection builder chains', () => {
     import type { Database } from 'drizzle-orm/pg-core/db';
     import { Model } from 'objection';
     declare function eq(column: unknown, value: unknown): unknown;
+    declare function count(): unknown;
     declare const knex: Knex, kysely: Kysely, db: Database, users: { id: unknown; status: unknown }, id: number;
     class Person extends Model { firstName!: string; age!: number; }
     export async function reads() {
@@ -84,6 +96,7 @@ test('Knex, Kysely, Drizzle and Objection builder chains', () => {
       const rowById = (await db.select().from(users).where(eq(users.id, id)))[0];
       const rowLimited = (await db.select().from(users).where(eq(users.status, 'a')).limit(1))[0];
       const rows = (await db.select().from(users)).length; // count
+      const totals = (await db.select({ total: count() }).from(users)).length;
       const ids = (await db.select({ id: users.id }).from(users)).filter((entry) => entry.id === 1);
       const jen = (await Person.query().where('firstName', 'Jen'))[0]; // first
       const people = (await Person.query().where({ lastName: 'x' })).length; // count
@@ -98,6 +111,8 @@ test('MongoDB driver and better-sqlite3 reads', () => {
   assertRowFindings(`import type { Collection } from 'mongodb';
     import type { Database, Statement } from 'better-sqlite3';
     declare const orders: Collection<{ status: string; total: number }>, sqlite: Database, statement: Statement;
+    const unbounded = sqlite.prepare('select * from users where status = ?');
+    const limitedStatement = sqlite.prepare('select * from users where status = ? limit 1');
     declare const id: string;
     export async function reads() {
       const order = (await orders.find({ status: 'paid' }).sort({ total: -1 }).toArray())[0]; // first
@@ -109,7 +124,9 @@ test('MongoDB driver and better-sqlite3 reads', () => {
       if ((await orders.countDocuments({ status: 'paid' }, { limit: 1 })) > 0) return;
       const user = sqlite.prepare('select * from users where status = ?').all('a')[0]; // first
       const byKey = sqlite.prepare('select * from users where id = ?').all(1)[0];
-      const [first] = statement.all(); // first
+      const [first] = unbounded.all('a'); // first
+      const [one] = limitedStatement.all('a');
+      const [unseen] = statement.all();
       const count = statement.all().length;
     }`);
 });
