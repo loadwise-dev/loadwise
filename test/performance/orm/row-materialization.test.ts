@@ -192,6 +192,24 @@ test('row materialization keeps alternate builder groups separate', () => {
     }`);
 });
 
+test('first-row advice distinguishes alternate branches pinning different integer keys', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model } from 'objection';
+    declare const knex: Knex;
+    class User extends Model { id!: number; }
+    export async function reads(currentId: number) {
+      const knexDistinct = (await knex('users').where('id', 1).orWhere('id', 2))[0]; // first
+      const objectionDistinct = (await User.query().where('id', '=', 1).orWhere('id', 1).orWhere('id', 2))[0]; // first
+      const repeat = (await User.query().where('id', 1).orWhere('id', 1))[0];
+      const opaque = (await knex('users').where('id', 1).orWhere('id', currentId))[0];
+      const contradictory = (await knex('users').where('id', 1).where('id', 2).orWhere('id', 3))[0];
+      const differentKeys = (await knex('users').where('id', 1).orWhere('_id', 2))[0];
+      const collationDependent = (await knex('users').where('id', 'Active').orWhere('id', 'active'))[0];
+      const fractional = (await knex('users').where('id', 1.25).orWhere('id', 1.75))[0];
+      const joined = (await knex('users').join('posts', 'users.id', 'posts.userId').where('users.id', 1).orWhere('posts.id', 2))[0];
+    }`);
+});
+
 test('row filters require the same literal equality before suppressing filter advice', () => {
   assertRowFindings(`import type { Knex } from 'knex';
     import type { Repository } from 'typeorm';

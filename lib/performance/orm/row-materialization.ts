@@ -170,8 +170,23 @@ function groupPinsKey(group: readonly FilterCondition[], unique: (key: string) =
   return false;
 }
 
+function distinctIntegerKeyBranches(groups: readonly (readonly FilterCondition[])[]): boolean {
+  // Other predicates may make a branch contradictory. Compare only a lone equality in each branch.
+  const key = groups[0]?.[0];
+  if (key?.kind !== 'column') return false;
+  const values = new Set<number>();
+  for (const group of groups) {
+    const [term] = group;
+    if (group.length !== 1 || term.kind !== 'column' || !term.equality || term.name !== key.name) return false;
+    const value = literalComparisonValue(term.value);
+    if (typeof value !== 'number' || !Number.isSafeInteger(value)) return false;
+    values.add(value);
+  }
+  return values.size > 1;
+}
+
 // A visible branch without a key restriction can return multiple rows. When all alternatives
-// pin keys, their values might be the same, so do not infer a multi-row read.
+// pin keys, a report requires distinct values on the same key in simple readable branches.
 function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker: CheckerAdapter) {
   const unique = (key: string) =>
     keyNames.has(key) || !!(row && checker.getPropertyOfType(row, key)?.declarations?.some(declaresUniqueColumn));
@@ -179,6 +194,7 @@ function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker:
   if (!groups.length) return false;
   if (groups.length === 1) return groupPinsKey(groups[0], unique);
   if (groups.some((group) => groupPinsKey(group, unique) === false)) return false;
+  if (!source.joined && distinctIntegerKeyBranches(groups)) return false;
 }
 
 function fieldEquality(term: FilterCondition, field: string) {

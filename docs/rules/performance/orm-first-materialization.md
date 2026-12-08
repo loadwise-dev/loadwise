@@ -34,6 +34,8 @@ Prisma and pg have their own rules, [`prisma-first-materialization`](prisma-firs
 
 Not covered: mysql2, whose `[rows, fields]` result reaches the read through a destructured variable these rules do not follow, and Kysely `executeTakeFirst()` without `.limit(1)`, which this rule does not inspect.
 
+First-row advice also applies when each alternate branch is a single equality and the same key has distinct integer values, such as `where('id', 1).orWhere('id', 2)`.
+
 ## How to review or fix
 
 Ask the database for one row:
