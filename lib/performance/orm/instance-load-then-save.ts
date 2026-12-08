@@ -34,7 +34,7 @@ const sequelize: OrmFlavor = {
   packages: sequelizePackages,
   loads: new Set(['findByPk', 'findOne']),
   saveExtras:
-    /\b(?:before|after)(?:Save|Update|BulkUpdate|Upsert|Validate|Find(?:AfterExpandIncludeAll|AfterOptions)?)\b|\baddHook\s*\(|\bhooks\s*:|\bversion\s*:\s*(?:true\b|['"])/i,
+    /\b(?:before|after)(?:Save|Update|BulkUpdate|Upsert|Validate|Find(?:AfterExpandIncludeAll|AfterOptions)?)\b|\baddHook\s*\(|\bhooks\s*:|\bversion['"]?\s*:\s*(?:true\b|['"])/i,
   skipped: 'Instance hooks such as beforeUpdate and beforeSave will not run.',
 };
 
@@ -42,7 +42,7 @@ const mongoose: OrmFlavor = {
   packages: ['mongoose'],
   loads: new Set(['findById', 'findOne']),
   saveExtras:
-    /\.(?:pre|post)\(\s*(?:\[[^\]]*?)?['"](?:save|validate|find(?:One)?|update(?:One|Many))['"]|\.path\s*\([^)]*\)\s*\.validate\s*\(|\bvalidate\s*:|\brequired\s*:\s*(?:function\b|\()|\boptimisticConcurrency\s*:\s*(?:true\b|\[)/,
+    /\.(?:pre|post)\s*\(\s*(?:\[[^\]]*?)?['"](?:save|validate|find(?:One)?|update(?:One|Many))['"]|\.path\s*\([^)]*\)\s*\.validate\s*\(|\bvalidate\s*:|\brequired\s*:\s*(?:function\b|\()|\boptimisticConcurrency['"]?\s*:\s*(?:true\b|\[)/,
   skipped: 'save() middleware will not run.',
 };
 

@@ -243,6 +243,7 @@ test('does not replace reads or saves with different hooks, validators or versio
   const sequelize = sequelizeHeader + sequelizeWrite('user.logins += amount;');
   for (const declaration of [
     "User.init({}, { version: 'revision' });",
+    "User.init({}, { 'version': 'revision' });",
     'User.beforeFind(() => {});',
     'User.beforeBulkUpdate(() => {});',
     'User.init({ logins: { type: DataTypes.INTEGER, validate: { min: 1 } } }, {});',
@@ -258,8 +259,10 @@ test('does not replace reads or saves with different hooks, validators or versio
 }`;
   for (const declaration of [
     "new Schema({}, { optimisticConcurrency: ['name'] });",
+    "new Schema({}, { 'optimisticConcurrency': ['name'] });",
     "schema.pre(['save', 'validate'], () => {});",
     "schema.pre('find', () => {});",
+    "schema.pre ('find', () => {});",
     "schema.pre('updateMany', () => {});",
     "schema.path('name').validate(() => true);",
   ])
