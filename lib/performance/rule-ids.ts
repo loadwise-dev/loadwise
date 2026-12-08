@@ -403,7 +403,8 @@ const descriptionByRule = {
   'orm-deep-offset':
     'A list query pages with a large or unbounded offset, so the database reads and discards every skipped row.',
   'orm-load-then-save': 'A Sequelize or Mongoose record is loaded only to change a few fields and save it back.',
-  'orm-query-in-loop': 'A TypeORM, Sequelize, Mongoose, Knex or Kysely operation runs once per loop iteration.',
+  'orm-query-in-loop':
+    'An ORM, query builder or driver call (TypeORM, Sequelize, Mongoose, Knex, mysql2, MongoDB and more) runs once per loop item.',
   'password-hash-pure-js': 'bcryptjs hashes passwords in pure JavaScript on the main thread.',
   'password-hash-sync-in-async': 'A synchronous bcrypt or argon2 call blocks the event loop inside an async function.',
   'pg-count-materialization': 'A pg query loads rows only to count them.',

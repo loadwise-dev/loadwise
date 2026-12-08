@@ -8,6 +8,12 @@
       "highImpact": true,
       "projects": ["detection-backend-prisma"]
     },
+    {
+      "ruleId": "orm-query-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-backend-db-loops"]
+    },
     { "ruleId": "redis-command-in-loop", "pillar": "perf", "highImpact": true, "projects": ["detection-backend-sql"] },
     {
       "ruleId": "unbounded-list-query",
