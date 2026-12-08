@@ -156,7 +156,7 @@ const descriptionByRule = {
   'secret-in-url-query': 'A password, token or API key is passed in a URL query string.',
   'sequelize-dynamic-query-text': 'Dynamic SQL text reaches Sequelize without parameter binding.',
   'server-action-missing-auth':
-    'An exported Next.js Server Action performs work without verifying authentication or session state.',
+    'A Next.js Server Action or a Remix or SvelteKit form action changes data without verifying authentication.',
   'sqlite-dynamic-query-text': 'Dynamic SQL text reaches a SQLite client without parameter binding.',
   'ssrf-redirect-bypass':
     'An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.',
