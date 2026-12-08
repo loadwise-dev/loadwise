@@ -72,7 +72,7 @@ const SQL_QUERY_METHODS = new Set(['query', 'execute', 'raw', '$queryRawUnsafe']
 const SINGLE_ROW_RE = /\bwhere\b[\s\S]*\bid\s*=|\blimit\s+1\b/i;
 
 const HTTP_MODULES = new Set(['got', 'ky', 'undici', 'node-fetch', 'axios', 'superagent']);
-const HTTP_CLIENT_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'request', 'head']);
+const HTTP_CLIENT_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'del', 'request', 'head', 'options']);
 const AXIOS_TYPES = ['AxiosInstance', 'AxiosStatic'];
 const JSX_FILE_RE = /\.[jt]sx$/i;
 

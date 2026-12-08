@@ -14,6 +14,7 @@ const superagentFiles = {
       (method: string, url: string): request.Request;
       get(url: string): request.Request;
       post(url: string): request.Request;
+      del(url: string): request.Request;
     };
     export = request;`,
 };
@@ -31,8 +32,9 @@ export async function run(urls: string[]) {
   for (const url of urls) { await superagent.get(url); }
   for (const url of urls) { await request.post(url).set('Accept', 'application/json'); }
   for (const url of urls) { await request('GET', url); }
+  for (const url of urls) { await superagent.del(url); }
 }`;
-  assert.deepEqual(httpLines(source), [4, 5, 6]);
+  assert.deepEqual(httpLines(source), [4, 5, 6, 7]);
 });
 
 test('superagent requests started together, paged by cursor, or on a local look-alike stay quiet', () => {

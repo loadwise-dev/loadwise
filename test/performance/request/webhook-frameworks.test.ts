@@ -272,3 +272,34 @@ router.post('/payments', [StripeWebhooksController]);`;
   };
   assert.deepEqual(webhookLines('start/routes.ts', files), [3]);
 });
+
+test('pathless route groups do not make a file route a webhook', () => {
+  const route = `import { Payment } from '../../../../models';
+export async function POST(request: Request) {
+  const event = (await request.json()) as { id: string };
+  await Payment.create({ eventId: event.id });
+  return new Response(null);
+}`;
+  const nextGroup = 'app/(webhooks)/api/orders/route.ts';
+  const svelteGroup = 'src/routes/(webhooks)/api/orders/+server.ts';
+  const remixLayout = 'app/routes/_webhooks.orders.ts';
+  const remixAction = route.replace('export async function POST', 'export async function action');
+  assert.deepEqual(webhookLines(nextGroup, { [nextGroup]: route }), []);
+  assert.deepEqual(webhookLines(svelteGroup, { [svelteGroup]: route }), []);
+  assert.deepEqual(webhookLines(remixLayout, { [remixLayout]: remixAction }), []);
+  const nextInGroup = 'app/(billing)/api/webhooks/route.ts';
+  assert.deepEqual(webhookLines(nextInGroup, { [nextInGroup]: route }), [4]);
+});
+
+test('a Nuxt handler held in a variable and exported by name is reported', () => {
+  const source = `import { Payment } from '../../../models';
+declare function defineEventHandler(handler: unknown): unknown;
+const handler = defineEventHandler(async () => {
+  await Payment.create({});
+});
+export default handler;`;
+  assert.deepEqual(
+    webhookLines('server/api/webhooks/stripe.post.ts', { 'server/api/webhooks/stripe.post.ts': source }),
+    [4],
+  );
+});

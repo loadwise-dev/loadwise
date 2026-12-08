@@ -30,7 +30,16 @@ const actionExport = new Set(['action']);
 const eventHandlerFactories = new Set(['defineEventHandler', 'eventHandler']);
 // AdonisJS calls `handle` when a controller tuple names no method.
 const adonisDefaultAction = 'handle';
-const maxHandlerHops = 2;
+// `export default handler` -> `const handler = defineEventHandler(fn)` -> `fn`, with one spare hop.
+const maxHandlerHops = 4;
+// Route segments that are not part of the URL: Next.js and SvelteKit `(group)` folders and Remix
+// `_layout` pathless segments.
+const pathlessSegment = /^(?:\(.*\)|_.*)$/;
+
+// The URL path of a file route, without the segments that never reach the URL.
+function fileRoute(path: string): string {
+  return joinRoute(...path.split('/').filter((segment) => !pathlessSegment.test(segment)));
+}
 
 function joinRoute(...segments: readonly string[]): string {
   return (
@@ -109,13 +118,13 @@ function fileRouteWebhooks(source: SourceFile, checker: CheckerAdapter): readonl
   const path = scopedPath(source);
   const routes: [string, readonly { handler: Node }[]][] = [];
   const next = nextRoute.exec(path);
-  if (next) routes.push([joinRoute(next[1]), namedExports(source, postExport)]);
+  if (next) routes.push([fileRoute(next[1]), namedExports(source, postExport)]);
   const pages = nextPagesApi.exec(path);
   if (pages) routes.push([joinRoute('api', pages[1]), defaultExport(source)]);
   const remix = remixRoute.exec(path);
-  if (remix) routes.push([joinRoute(remix[1].replaceAll('.', '/')), namedExports(source, actionExport)]);
+  if (remix) routes.push([fileRoute(remix[1].replaceAll('.', '/')), namedExports(source, actionExport)]);
   const endpoint = svelteKitEndpoint.exec(path);
-  if (endpoint) routes.push([joinRoute(endpoint[1]), namedExports(source, postExport)]);
+  if (endpoint) routes.push([fileRoute(endpoint[1]), namedExports(source, postExport)]);
   const nuxt = nuxtRoute.exec(path);
   if (nuxt && (!nuxt[2] || nuxt[2] === 'post')) routes.push([joinRoute(nuxt[1]), defaultExport(source)]);
   const webhooks: WebhookHandler[] = [];
