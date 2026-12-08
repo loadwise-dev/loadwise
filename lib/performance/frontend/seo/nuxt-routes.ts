@@ -8,9 +8,14 @@ import path from 'node:path';
 import * as bundled from 'typescript';
 import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
 import { ts, withSyntax } from '../../engine/compiler.js';
-import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import {
+  effectiveProperty,
+  isUnshadowedGlobal,
+  staticPropertyName,
+  unwrapExpression,
+} from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../../shared/types.js';
-import type { Expression, Node, SourceFile } from 'typescript';
+import type { Expression, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
 import { importedName, isVueImport, walkAll } from '../frontend-helpers.js';
 import { CLIENT_FETCH_REASON, contentFetch, isCredentialName } from './client-fetched-content.js';
 import {
@@ -45,7 +50,6 @@ const HEAD_CALLS = new Set([
 const TITLE_COMPONENT = /<(?:Title|Head)[\s>/]/;
 // Modules that give every route a title from the site config.
 const SEO_MODULE = /['"](?:@nuxtjs\/seo|nuxt-seo-utils|nuxt-seo-kit|@nuxtjs\/seo-kit)['"]/;
-const SSR_DISABLED = /\bssr\s*:\s*false\b/;
 const CONFIG_NAMES = ['nuxt.config.ts', 'nuxt.config.js', 'nuxt.config.mjs', 'nuxt.config.mts'];
 // Files that wrap every page: the root component, layouts and plugins, in a Nuxt 3 or Nuxt 4 (`app/`) layout.
 const SITE_WIDE_FILES = ['app.vue', 'app/app.vue'];
@@ -73,10 +77,6 @@ function nuxtPage(sourceFile: SourceFile): NuxtPage | undefined {
   return { component: page.component, root, pagesDirectory, segments };
 }
 
-function nuxtConfigText(root: string): string {
-  return CONFIG_NAMES.map((name) => readText(path.join(root, name)) ?? '').join('\n');
-}
-
 function folderFiles(folder: string): string[] {
   try {
     return fs.readdirSync(folder).map((name) => path.join(folder, name));
@@ -86,18 +86,44 @@ function folderFiles(folder: string): string[] {
 }
 
 // A component, layout or plugin that writes the head for every page.
-function configWritesTitle(root: string): boolean {
+function someNuxtConfig(
+  root: string,
+  matches: (config: ObjectLiteralExpression) => boolean,
+  textMatches?: (text: string) => boolean,
+): boolean {
   return CONFIG_NAMES.some((name) => {
     const file = path.join(root, name);
     const text = readText(file);
     if (!text) return false;
-    if (SEO_MODULE.test(text)) return true;
+    if (textMatches?.(text)) return true;
     return withSyntax(bundled, () => {
       const config = configObject(bundled.createSourceFile(file, text, bundled.ScriptTarget.Latest, true));
-      const app = config && propertyValue(config, 'app');
+      return config !== undefined && matches(config);
+    });
+  });
+}
+
+function configWritesTitle(root: string): boolean {
+  return someNuxtConfig(
+    root,
+    (config) => {
+      const app = propertyValue(config, 'app');
       const head = app && propertyValue(app, 'head');
       return head !== undefined && canWriteTitle(head);
-    });
+    },
+    (text) => SEO_MODULE.test(text),
+  );
+}
+
+function configDisablesServerRendering(root: string): boolean {
+  return someNuxtConfig(root, (config) => {
+    const option = effectiveProperty(config, 'ssr', { guardSpreadGetters: true });
+    return (
+      option !== undefined &&
+      option !== 'unknown' &&
+      ts.isPropertyAssignment(option) &&
+      unwrapExpression(option.initializer).kind === ts.SyntaxKind.FalseKeyword
+    );
   });
 }
 
@@ -233,7 +259,7 @@ function onMountedBody(node: Node, checker: CheckerAdapter) {
 
 function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker, report }: PerformanceRuleContext) {
   const refs = refNames(sourceFile, checker);
-  if (!refs.size || SSR_DISABLED.test(nuxtConfigText(page.root))) return;
+  if (!refs.size || configDisablesServerRendering(page.root)) return;
   const markup = componentMarkup(page.component);
   if (!markup) return;
   // `items.value = ...` on a top-level ref.

@@ -5,6 +5,7 @@
 //   only in the browser, so the server HTML that crawlers and link previews read lacks that content.
 import fs from 'node:fs';
 import path from 'node:path';
+import * as bundled from 'typescript';
 import { ts } from '../../engine/compiler.js';
 import { isUnshadowedGlobal, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
@@ -28,8 +29,6 @@ import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
 const PAGE = /^(src\/routes)\/(?:(.*)\/)?\+page\.svelte$/i;
 const HEAD_TAGS = /<(\/?svelte:head|title)(?=[\s/>])/gi;
 const SCRIPT_EXTENSIONS = ['ts', 'js'];
-// `export const ssr = false` in a page or layout module renders the route only in the browser.
-const SSR_DISABLED = /export\s+const\s+ssr\s*(?::[^=]+)?=\s*false\b/;
 const SVELTE_MODULES = ['svelte'];
 const TEMPLATE_TITLE = /<title\b[^>]*>\s*[^<\s]/i;
 
@@ -100,19 +99,53 @@ function checkSvelteRouteMetadata(sourceFile: SourceFile, page: SvelteKitPage, {
     );
 }
 
-// A page or layout module can turn server rendering off. A sibling load can serve other data while this state
-// still starts empty and is populated only in the browser.
+type SsrOption = boolean | 'dynamic';
+
+function exportedSsr(file: string, text: string): SsrOption | undefined {
+  const source = bundled.createSourceFile(file, text, bundled.ScriptTarget.Latest);
+  for (const statement of source.statements) {
+    if (
+      !bundled.isVariableStatement(statement) ||
+      !statement.modifiers?.some((modifier) => modifier.kind === bundled.SyntaxKind.ExportKeyword)
+    )
+      continue;
+    const declaration = statement.declarationList.declarations.find(
+      ({ name }) => bundled.isIdentifier(name) && name.text === 'ssr',
+    );
+    if (!declaration) continue;
+    const value = declaration.initializer && bundled.skipOuterExpressions(declaration.initializer);
+    switch (value?.kind) {
+      case bundled.SyntaxKind.FalseKeyword:
+        return false;
+      case bundled.SyntaxKind.TrueKeyword:
+        return true;
+      default:
+        return 'dynamic';
+    }
+  }
+}
+
+function routeModuleSsr(directory: string, moduleName: string): SsrOption | undefined {
+  for (const name of [moduleName, `${moduleName}.server`]) {
+    for (const extension of SCRIPT_EXTENSIONS) {
+      const file = path.join(directory, `${name}.${extension}`);
+      const text = readText(file);
+      if (text === undefined) continue;
+      const option = exportedSsr(file, text);
+      if (option !== undefined) return option;
+    }
+  }
+}
+
+// The page overrides its nearest layout, and the universal module takes priority within each pair.
 function skipsServer(page: SvelteKitPage): boolean {
-  return routeDirectories(page).some((directory) =>
-    (directory === page.directory
-      ? ['+page', '+page.server', '+layout', '+layout.server']
-      : ['+layout', '+layout.server']
-    ).some((name) =>
-      SCRIPT_EXTENSIONS.some((extension) =>
-        SSR_DISABLED.test(readText(path.join(directory, `${name}.${extension}`)) ?? ''),
-      ),
-    ),
-  );
+  const pageOption = routeModuleSsr(page.directory, '+page');
+  if (pageOption !== undefined) return pageOption === false;
+  for (const directory of routeDirectories(page)) {
+    const option = routeModuleSsr(directory, '+layout');
+    if (option !== undefined) return option === false;
+  }
+  return false;
 }
 
 // The initial value of a `let`, inside Svelte 5's `$state(...)` when present.

@@ -151,6 +151,27 @@ test('nuxt client-fetched page content ignores a discarded fetch result', (conte
   assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), []);
 });
 
+test('nuxt client-fetched page content reads only the actual top-level SSR option', (context) => {
+  const page = {
+    'pages/shop.vue': vuePage(
+      "const products = ref([]);\nonMounted(async () => {\n  products.value = await $fetch('/api/products');\n});",
+      '<p>{{ products }}</p>',
+    ),
+  };
+  const defaultSsr = {
+    ...page,
+    'nuxt.config.ts':
+      'export default defineNuxtConfig({ runtimeConfig: { public: { ssr: false } } });\n// ssr: false\n',
+  };
+  const disabledSsr = {
+    ...page,
+    'nuxt.config.ts': 'export default defineNuxtConfig({ ssr: (false as const) });\n',
+  };
+  const rule = 'nuxt-client-fetched-page-content';
+  assert.deepEqual(findings(context, nuxtPackage, defaultSsr, rule), [['pages/shop.vue', 4]]);
+  assert.deepEqual(findings(context, nuxtPackage, disabledSsr, rule), []);
+});
+
 test('nuxt-fetch-waterfall reports independent awaited data calls in a row', (context) => {
   const files = {
     'pages/home.vue': vuePage(
@@ -276,6 +297,26 @@ test('svelte-client-fetched-page-content reports rendered state filled in onMoun
   assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), [
     ['src/routes/loaded/+page.svelte', 6],
     ['src/routes/posts/+page.svelte', 5],
+  ]);
+});
+
+test('svelte client-fetched page content respects exported SSR booleans from the nearest route', (context) => {
+  const page = sveltePage(
+    "import { onMount } from 'svelte';\nlet posts = [];\nonMount(async () => {\n  posts = await (await fetch('/api/posts')).json();\n});",
+    '<p>{posts}</p>',
+  );
+  const files = {
+    'src/routes/default/+page.svelte': page,
+    'src/routes/default/+page.ts': "// export const ssr = false;\nexport const label = 'export const ssr = false';\n",
+    'src/routes/spa/+layout.ts': 'export const ssr: boolean = (false);\n',
+    'src/routes/spa/+page.svelte': page,
+    'src/routes/spa/restored/+page.svelte': page,
+    'src/routes/spa/restored/+page.server.ts': 'export const ssr = false;\n',
+    'src/routes/spa/restored/+page.ts': 'export const ssr = true;\n',
+  };
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), [
+    ['src/routes/default/+page.svelte', 5],
+    ['src/routes/spa/restored/+page.svelte', 5],
   ]);
 });
 
