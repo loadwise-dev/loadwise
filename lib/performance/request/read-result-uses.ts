@@ -124,7 +124,8 @@ function callbackUsesSafeElementReads(callback: Expression, checker: CheckerAdap
       (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
       parent.expression === result
     ) {
-      const member = outsideWrappers(parent);
+      let member = outsideWrappers(parent);
+      while (isMemberAccessOn(member.parent, member)) member = outsideWrappers(member.parent);
       const consumer = member.parent;
       if (
         ts.isAssignmentTarget(member) ||

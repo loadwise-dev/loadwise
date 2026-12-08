@@ -25,7 +25,7 @@ Calling the built-in `Object.assign` with only fresh object literals holding lit
 
 ## How to review or fix
 
-Pass `disableIdentityMap: true` in the read's options. The entities are then not tracked: changes made to them are not saved by `em.flush()`, and reading the same row twice gives two different objects. Keep the identity map when anything later in the request changes or compares these entities.
+Pass `disableIdentityMap: true` in the read's options. The entities are then not tracked: changes made to them are not saved by `em.flush()`, and reading the same row twice gives two different objects. Keep the identity map when the read refreshes managed entities or anything later in the request changes or compares these entities.
 
 ## Configuration
 

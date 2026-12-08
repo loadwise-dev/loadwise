@@ -176,7 +176,7 @@ export async function run(id: number) {
   assert.match(reasonOf(found[3]), /single-row/);
 });
 
-test('Knex column lists, writes, aggregates, subqueries, unread chains and unknown receivers are quiet', () => {
+test('Knex column lists, writes, aggregates, subqueries, unread implicit chains and unknown receivers are quiet', () => {
   const source = `import type { Knex } from 'knex';
 declare const db: Knex;
 declare const other: any;

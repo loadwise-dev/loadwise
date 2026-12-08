@@ -205,3 +205,40 @@ test('a write through a nested member of a loaded entity keeps the identity map'
     [],
   );
 });
+
+test('reads that refresh managed entities stay quiet', () => {
+  assert.deepEqual(
+    warnings(`app.get('/refresh-read', async (req, res) => res.json(await em.find(Order, {}, { refresh: true })));
+app.get('/refresh-all', async (req, res) => res.json(await em.findAll(Order, { refresh: true })));
+app.get('/refresh-unknown', async (req, res) => res.json(await em.findAll(Order, { refresh: req.query.reload })));
+app.get('/no-refresh', async (req, res) => res.json(await em.findAll(Order, { refresh: false })));
+app.get('/plain-read', async (req, res) => res.json(await em.find(Order, {})));`),
+    [9, 10],
+  );
+});
+
+test('nested entity calls and callback writes keep tracking while field reads still report', () => {
+  for (const use of [
+    'orders[0].shipping.rename("X");',
+    'orders.forEach((order) => { order.shipping.city = "X"; });',
+    'orders.map((order) => order.shipping.rename("X"));',
+  ]) {
+    assert.deepEqual(
+      warnings(`app.get('/changed', async (req, res) => {
+  const orders = await em.find(Order, {});
+  ${use}
+  res.json(orders);
+});`),
+      [],
+      use,
+    );
+  }
+  assert.deepEqual(
+    warnings(`app.get('/read-only', async (req, res) => {
+  const orders = await em.find(Order, {});
+  orders.map((order) => order.shipping.city);
+  res.json(orders);
+});`),
+    [7],
+  );
+});

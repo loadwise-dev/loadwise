@@ -38,7 +38,7 @@ const MIKRO_ORM_PACKAGES = [
 ];
 const ENTITY_MANAGER_TYPES = ['EntityManager', 'SqlEntityManager', 'MongoEntityManager'];
 const BYPASS_OPTION = 'disableIdentityMap';
-// `populate` needs entity references, a lock signals a write, and an explicit bypass setting is a choice.
+// Population and locking can affect managed entities. An explicit bypass setting is a choice.
 const TRACKING_OPTIONS = new Set(['populate', 'lockMode', BYPASS_OPTION]);
 // Calls that change or persist entities through the unit of work.
 const PERSISTENCE_CALLS = new Set([
@@ -69,6 +69,13 @@ function canBypassIdentityMap(options: Expression | undefined): boolean {
   return literal.properties.every((property) => {
     if (ts.isSpreadAssignment(property)) return false;
     const name = staticPropertyName(property.name);
+    // A managed refresh affects existing entities, unlike a detached read.
+    if (name === 'refresh') {
+      return (
+        ts.isPropertyAssignment(property) &&
+        ts.skipOuterExpressions(property.initializer).kind === ts.SyntaxKind.FalseKeyword
+      );
+    }
     return name !== undefined && !TRACKING_OPTIONS.has(name);
   });
 }
@@ -154,7 +161,8 @@ function exposesEntity(access: Node): boolean {
     ts.isDeleteExpression(holder) ||
     (ts.isVariableDeclaration(holder) && holder.initializer === end) ||
     (ts.isBinaryExpression(holder) && holder.right === end) ||
-    ((ts.isCallExpression(holder) || ts.isNewExpression(holder)) && holder.expression !== end) ||
+    ts.isCallExpression(holder) ||
+    ts.isNewExpression(holder) ||
     ts.isPropertyAssignment(holder) ||
     ts.isArrayLiteralExpression(holder) ||
     ts.isSpreadElement(holder) ||
