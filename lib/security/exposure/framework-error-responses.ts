@@ -150,17 +150,21 @@ function primaryH3Status(call: CallExpression, checker: CheckerAdapter): string 
   if (result.name === 'HTTPError') return 'status';
 }
 
-function checkCreateErrorOptions(call: CallExpression, options: ObjectLiteralExpression, context: SecurityRuleContext) {
+function h3OptionsCanOverwrite(property: ObjectLiteralElementLike, key: string | undefined): boolean {
+  return (
+    ts.isSpreadAssignment(property) ||
+    (key === undefined && !!property.name && ts.isComputedPropertyName(property.name))
+  );
+}
+
+function inspectCreateErrorOptions(options: ObjectLiteralExpression, context: SecurityRuleContext) {
   const writtenKeys = new Set<string>();
   const statuses = new Map<string, Expression | 'unknown'>();
   let data: Expression | undefined;
   for (const property of createErrorProperties(options, context)) {
     const key = staticPropertyName(property.name);
     // An unreadable spread or computed key can override data and either status alias.
-    if (
-      ts.isSpreadAssignment(property) ||
-      (key === undefined && property.name && ts.isComputedPropertyName(property.name))
-    ) {
+    if (h3OptionsCanOverwrite(property, key)) {
       writtenKeys.add(h3DataProperty);
       for (const name of h3StatusProperties.filter((name) => !writtenKeys.has(name))) {
         statuses.set(name, 'unknown');
@@ -180,6 +184,11 @@ function checkCreateErrorOptions(call: CallExpression, options: ObjectLiteralExp
       checkStackReads(value, context);
     }
   }
+  return { data, statuses };
+}
+
+function checkCreateErrorOptions(call: CallExpression, options: ObjectLiteralExpression, context: SecurityRuleContext) {
+  const { data, statuses } = inspectCreateErrorOptions(options, context);
   if (!data) return;
   const body = localPayload(data, context);
   const response = localResponseContext(body, data, context);
