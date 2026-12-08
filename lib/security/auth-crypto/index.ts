@@ -13,6 +13,7 @@ import { checkDiscardedSignatureVerification } from './signature-verification.js
 import { checkMathRandom } from './random.js';
 import { checkPredictableIdLibrary } from './random-libraries.js';
 import { checkWeakPasswordHash, checkBcryptCost } from './hashing.js';
+import { checkWeakHashParameters } from './hashing-parameters.js';
 import { checkWeakHash } from './weak-hash.js';
 import { checkStringLiteral, checkTemplateText, checkSigningKey } from './secrets.js';
 import { checkPlaintextPassword } from './plaintext-password.js';
@@ -40,6 +41,7 @@ export const checks = {
     checkWeakPasswordHash,
     checkWeakHash,
     checkBcryptCost,
+    checkWeakHashParameters,
     checkMathRandom,
     checkPredictableIdLibrary,
     checkMysqlTls,

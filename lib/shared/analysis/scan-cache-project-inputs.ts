@@ -20,7 +20,8 @@ const projectConfigNames = [
   ...lockfileNames,
   ...registryConfigNames,
 ];
-const projectInputs = /(?:^|\/)(?:package|[jt]sconfig)\.json$|\.[cm]?[jt]sx?$/i;
+// Vue and Svelte components hold scripts the source checkers read, so their folders' configs count as well.
+const projectInputs = /(?:^|\/)(?:package|[jt]sconfig)\.json$|\.(?:[cm]?[jt]sx?|vue|svelte)$/i;
 
 export function addAncestorDirectories(directories: Set<string>, directory: string): void {
   for (let folder = directory; !directories.has(folder); folder = path.posix.dirname(folder)) {

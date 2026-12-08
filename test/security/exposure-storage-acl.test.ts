@@ -47,3 +47,14 @@ test('private ACLs and unrelated objects are quiet', () => {
   ].join('\n');
   assert.equal(findingsOf(ruleId, source).length, 0);
 });
+
+test('an ACL a later spread or duplicate key can override is quiet', () => {
+  const source = [
+    header,
+    'declare const overrides: object;',
+    "s3.upload({ Bucket: 'b', Key: 'k', ACL: 'public-read', ...overrides });",
+    "s3.upload({ Bucket: 'b', Key: 'k', ACL: 'public-read', ACL: 'private' });",
+    "s3.upload({ ...overrides, Bucket: 'b', Key: 'k', ACL: 'public-read' });",
+  ].join('\n');
+  assert.equal(findingsOf(ruleId, source).length, 1);
+});
