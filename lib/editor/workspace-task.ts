@@ -204,8 +204,8 @@ function linkNewTaskFile(file: string, after: string): void {
 export function setupWorkspaceTask(directory: string): string {
   const folder = path.join(directory, '.vscode');
   const file = path.join(folder, 'tasks.json');
-  if (hasWorkspaceTask(directory)) return file;
   recoverTaskLink(file);
+  if (hasWorkspaceTask(directory)) return file;
   const before = readTaskFile(file);
   const after = patchTaskFile(directory, file, before ?? '');
   if (after !== before) {

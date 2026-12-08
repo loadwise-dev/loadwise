@@ -63,7 +63,7 @@ test('configured task uses a portable relative path to a hoisted CLI', (context)
   assert.match(result.stdout, /hoisted CLI/);
 });
 
-test('a valid ancestor task covers nested terminals while a task with only the label does not', async (context) => {
+test('a valid ancestor task gives scoped guidance while a task with only the label does not', async (context) => {
   const directory = tempProject(context, {
     '.vscode/tasks.json': '{"version":"2.0.0","tasks":[{"label":"Loadwise: watch","command":"echo"}]}',
     'src/.git/config': '',
@@ -76,7 +76,7 @@ test('a valid ancestor task covers nested terminals while a task with only the l
   assert.match((await editorSetupHint(nested, env)) ?? '', /editor setup/);
   fs.writeFileSync(file, '{}');
   setupWorkspaceTask(directory);
-  assert.equal(await editorSetupHint(nested, env), undefined);
+  assert.match((await editorSetupHint(nested, env)) ?? '', /folder open in your editor/);
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   config.tasks[0].problemMatcher.pattern.file = 100;
   fs.writeFileSync(file, JSON.stringify(config));
@@ -177,6 +177,24 @@ test('editor hints distinguish live workspace listeners from stale registrations
     assert.equal(refreshCount, 3);
   } finally {
     listener.close();
+  }
+});
+
+test('a task plus an active listener refreshes once when the check has not notified it', async (context) => {
+  const directory = tempDirectory(context, 'loadwise-task-with-lsp-');
+  setupWorkspaceTask(directory);
+  const signal = signalDirectory(directory);
+  let refreshCount = 0;
+  const listener = listenForEditorRefresh(directory, () => refreshCount++);
+  try {
+    const env = { TERM_PROGRAM: 'vscode' };
+    assert.equal(await editorSetupHint(directory, env, Date.now() - 10_000), undefined);
+    assert.equal(refreshCount, 0);
+    assert.equal(await editorSetupHint(directory, env, Date.now() + 10_000), undefined);
+    assert.equal(refreshCount, 1);
+  } finally {
+    listener.close();
+    fs.rmdirSync(signal);
   }
 });
 
@@ -321,9 +339,11 @@ test('repeating setup after an interrupted publish accepts the complete installe
   const directory = tempDirectory(context, 'loadwise-task-recover-');
   const file = setupWorkspaceTask(directory);
   const live = fs.readFileSync(file, 'utf8');
-  fs.linkSync(file, path.join(directory, '.vscode', 'interrupted.tmp'));
+  const abandoned = temporarySibling(file);
+  fs.linkSync(file, abandoned);
   assert.equal(setupWorkspaceTask(directory), file);
   assert.equal(fs.readFileSync(file, 'utf8'), live);
+  assert.equal(fs.existsSync(abandoned), false);
 });
 
 test('extension-free setup preserves existing JSONC tasks and customized tasks', (context) => {

@@ -497,6 +497,7 @@ async function runCheck(
     });
   }
   if (format === 'text') printScanScope(options);
+  const checkStartedAt = Date.now();
   const runs = await scanCheck(options);
   const exitCode = combinedExitCode(runs);
   const parsedReports = format === 'text' ? [] : runs.map((run) => parsedReport(run));
@@ -528,7 +529,7 @@ async function runCheck(
       !isEditorScan()
     ) {
       const { editorSetupHint } = await import('../editor/check-setup-hint.js');
-      const hint = await editorSetupHint(directory);
+      const hint = await editorSetupHint(directory, process.env, checkStartedAt);
       if (hint) console.error(hint);
     }
   } else {

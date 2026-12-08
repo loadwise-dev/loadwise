@@ -31,9 +31,9 @@ function registeredSignals(directory: string): string[] {
     );
 }
 
-function requestRefresh(directory: string): string[] {
+function requestRefresh(registrations: readonly string[]): string[] {
   const requested: string[] = [];
-  for (const registration of registeredSignals(directory)) {
+  for (const registration of registrations) {
     try {
       fs.unlinkSync(registration);
       requested.push(registration);
@@ -44,10 +44,16 @@ function requestRefresh(directory: string): string[] {
   return requested;
 }
 
-async function refreshListeningEditor(root: string): Promise<boolean> {
+async function refreshListeningEditor(root: string, checkStartedAt?: number): Promise<boolean> {
   try {
     const directory = signalDirectory(root);
-    let requested = requestRefresh(directory);
+    const registrations = registeredSignals(directory);
+    const rearmedDuringCheck = (file: string) => {
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+      return checkStartedAt !== undefined && stat?.isFile() && stat.mtimeMs >= checkStartedAt;
+    };
+    if (checkStartedAt !== undefined && registrations.some(rearmedDuringCheck)) return true;
+    let requested = requestRefresh(registrations);
     if (!requested.length) {
       const touched = fs.lstatSync(directory, { throwIfNoEntry: false })?.mtimeMs;
       if (touched === undefined || Date.now() - touched > refreshWaitMilliseconds || !isPrivateDirectory(directory))
@@ -60,7 +66,11 @@ async function refreshListeningEditor(root: string): Promise<boolean> {
       if (requested.some((file) => fs.lstatSync(file, { throwIfNoEntry: false })?.isFile())) return true;
       await delay(refreshPollMilliseconds);
       // A different check may have deleted the registration just before this one arrived.
-      if (!requested.length) requested = requestRefresh(directory);
+      if (!requested.length) {
+        const rearmed = registeredSignals(directory);
+        if (checkStartedAt !== undefined && rearmed.some(rearmedDuringCheck)) return true;
+        requested = requestRefresh(rearmed);
+      }
     } while (performance.now() < deadline);
   } catch {
     // A missing editor or unavailable signal directory must not affect command results.
@@ -73,12 +83,12 @@ function notifyEditor(input: string) {
   try {
     const canonical = fs.realpathSync.native(input);
     const root = fs.statSync(canonical).isDirectory() ? canonical : path.dirname(canonical);
-    requestRefresh(signalDirectory(root));
+    requestRefresh(registeredSignals(signalDirectory(root)));
     // Running a nested config from a workspace root should also refresh that workspace.
     const cwd = fs.realpathSync.native(process.cwd());
     const relative = path.relative(cwd, root);
     if (relative && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))
-      requestRefresh(signalDirectory(cwd));
+      requestRefresh(registeredSignals(signalDirectory(cwd)));
   } catch {
     // Temp storage and editor availability must never affect a terminal or CI result.
   }
