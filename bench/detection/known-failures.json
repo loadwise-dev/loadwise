@@ -855,6 +855,10 @@
       "expect": ["detection-sec-web/settings.ts:46"],
       "clean": ["detection-sec-web/settings.ts:50", "detection-sec-web/settings.ts:54"]
     },
+    "regex-from-input": {
+      "expect": ["detection-sec-injection/search.ts:10"],
+      "clean": ["detection-sec-injection/search.ts:15", "detection-sec-injection/search.ts:20"]
+    },
     "retry-without-backoff": {
       "expect": [
         "detection-backend-queues/retries.ts:12",
@@ -1089,6 +1093,10 @@
         "detection-sec-webhooks/webhooks.ts:67",
         "detection-sec-webhooks/webhooks.ts:82"
       ]
+    },
+    "zip-slip-extraction": {
+      "expect": ["detection-sec-requests/archives.ts:13", "detection-sec-requests/archives.ts:28"],
+      "clean": ["detection-sec-requests/archives.ts:22", "detection-sec-requests/archives.ts:33"]
     }
   }
 }
