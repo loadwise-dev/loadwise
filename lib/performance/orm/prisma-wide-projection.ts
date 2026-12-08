@@ -80,7 +80,10 @@ function readOptions(call: CallExpression): ReadOptions | undefined {
 
 // The array parameter, a function's `arguments` or a `thisArg` would hand whole rows on, so only a
 // one-parameter arrow, or a function expression that does neither, is followed.
-function isFollowedMapCallback(call: CallExpression, callback: Node | undefined): callback is ArrowFunction | FunctionExpression {
+function isFollowedMapCallback(
+  call: CallExpression,
+  callback: Node | undefined,
+): callback is ArrowFunction | FunctionExpression {
   if (!callback || !(ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) return false;
   if (callback.parameters.length !== 1) return false;
   return ts.isArrowFunction(callback) || (call.arguments.length === 1 && !readsArguments(callback.body));

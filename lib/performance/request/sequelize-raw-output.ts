@@ -129,11 +129,7 @@ function constAlias(value: Node): VariableDeclaration | undefined {
 
 // `const first = users[0]` that is itself output, `res.json(users[0])`, or an element handed to another
 // binding or call, where instance methods may be used on it.
-function elementVerdict(
-  element: Node,
-  checker: CheckerAdapter,
-  depth: number,
-): ResultUseVerdict | undefined {
+function elementVerdict(element: Node, checker: CheckerAdapter, depth: number): ResultUseVerdict | undefined {
   const container = outputContainer(element);
   if (container) return containerVerdict(container, SINGLE_READ, checker, depth);
   const alias = constAlias(element);

@@ -45,7 +45,6 @@ function initializedVariable(initializer: Node) {
   return parent && ts.isVariableDeclaration(parent) && parent.initializer === initializer ? parent : undefined;
 }
 
-
 function isJsonSerializationCall(node: Node, argNode: Node): boolean {
   if (!ts.isCallExpression(node) || !node.arguments.some((arg) => arg === argNode)) return false;
   const callee = ts.skipOuterExpressions(node.expression);
@@ -69,7 +68,6 @@ function isDirectReadReturnOrSerialize(outer: Node): boolean {
   return false;
 }
 
-
 // Queues the project declarations that identifiers under `node` name, skipping files already checked.
 function queueReferencedDeclarations(
   node: Node,
@@ -88,7 +86,6 @@ function queueReferencedDeclarations(
   }
   ts.forEachChild(node, (child) => queueReferencedDeclarations(child, checker, checkedFiles, queue));
 }
-
 
 function isSafeTruthinessCheck(result: Node, parent: Node | undefined): boolean {
   if (!parent) return false;
@@ -243,7 +240,6 @@ export {
   SERIALIZATION_METHODS,
   initializedVariable,
   isDirectReadReturnOrSerialize,
-  isJsonSerializationCall,
   isSafeTruthinessCheck,
   isVariableReturnedOrSerialized,
   queueReferencedDeclarations,

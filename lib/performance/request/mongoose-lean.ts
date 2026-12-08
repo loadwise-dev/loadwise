@@ -15,15 +15,7 @@ import {
   isVariableReturnedOrSerialized,
   queueReferencedDeclarations,
 } from './read-result-uses.js';
-import type {
-  CallExpression,
-  ElementAccessExpression,
-  Expression,
-  Node,
-  PropertyAccessExpression,
-  SourceFile,
-  VariableDeclaration,
-} from 'typescript';
+import type { CallExpression, Expression, Node, PropertyAccessExpression, SourceFile } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 const MONGOOSE_PACKAGES = ['mongoose'];
@@ -260,11 +252,6 @@ function checkMongooseMissingLean(call: CallExpression, sourceFile: SourceFile, 
   }
 }
 
-// The result-use helpers moved to read-result-uses.ts; they stay exported here for existing importers.
-export {
-  checkMongooseMissingLean,
-  initializedVariable,
-  isDirectReadReturnOrSerialize,
-  isVariableReturnedOrSerialized,
-  queueReferencedDeclarations,
-};
+export { checkMongooseMissingLean };
+// The result-use helpers moved to read-result-uses.ts; importers of this module still reach them here.
+export * from './read-result-uses.js';

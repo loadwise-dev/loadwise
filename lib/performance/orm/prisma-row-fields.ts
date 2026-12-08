@@ -46,9 +46,7 @@ function isPresenceCheck(use: Identifier): boolean {
 function isPlainWrite(access: Node): boolean {
   const parent = access.parent;
   return (
-    ts.isBinaryExpression(parent) &&
-    parent.left === access &&
-    parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
+    ts.isBinaryExpression(parent) && parent.left === access && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
   );
 }
 
