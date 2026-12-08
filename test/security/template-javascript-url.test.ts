@@ -310,3 +310,26 @@ test('Svelte markup comments and script strings do not declare a route import', 
     [{ line: 5, contextual: true }],
   );
 });
+
+test('an imported SvelteKit base may be empty before a dynamic URL value', () => {
+  assert.deepEqual(
+    reported('Links.svelte', [
+      '<script>',
+      "  import { base as appBase } from '$app/paths';",
+      "  import { page } from '$app/state';",
+      '</script>',
+      "<a href={appBase + page.url.searchParams.get('next')}>Joined</a>",
+      "<a href={`${appBase}${page.url.searchParams.get('next')}`}>Interpolated</a>",
+      '<a href="{appBase}{page.url.searchParams.get(\'next\')}">Attribute text</a>',
+      '<a href={appBase}>Base</a>',
+      "<a href={appBase + '/help'}>Path</a>",
+      "<a href={`${appBase}/${page.url.searchParams.get('next')}`}>Template path</a>",
+      '<a href="{appBase}/{page.url.searchParams.get(\'next\')}">Attribute path</a>',
+    ]),
+    [
+      { line: 5, contextual: false },
+      { line: 6, contextual: false },
+      { line: 7, contextual: false },
+    ],
+  );
+});

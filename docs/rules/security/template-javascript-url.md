@@ -19,7 +19,7 @@ A value read from the route query (`$route.query.next`, `route.query.next` after
 
 A single inline attribute spread can expose a URL binding through a literal object. For Vue, the spread property is checked when it has no competing explicit or dynamically named attribute, because Vue 2 and Vue 3 differ on precedence. For Svelte, a later explicit attribute overrides the literal spread. Multiple spreads, unknown object keys, and computed spread values leave spread coverage inconclusive.
 
-Both template kinds follow literal pieces until the first dynamic expression. An empty literal interpolation leaves subsequent expressions able to determine the URL scheme.
+Both template kinds follow literal pieces until the first dynamic expression. An empty literal interpolation leaves subsequent expressions able to determine the URL scheme. The legacy SvelteKit base may also be empty, so the rule checks what follows it in concatenations and interpolations.
 
 Not reported: literals; a constant start that settles the scheme (`/`, `#`, `?`, `./`, `https://`, `mailto:`) in a template string, a `+` concatenation or Svelte attribute text; values from SvelteKit `$app/paths` (`base`, `resolve()`); calls whose name starts with `sanitize` (`sanitizeUrl(link)`), nuxt-i18n `localePath()` and translation lookups with a literal key (`$t('links.docs')`); constant names such as `DOCS_URL`; `router.resolve(to).href`; static attributes; elements under `v-pre`.
 

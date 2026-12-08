@@ -54,6 +54,7 @@ interface ComponentEvidence {
   routeNames: ReadonlySet<string>;
   pathHelpers: ReadonlySet<string>;
   sveltePageNames: ReadonlySet<string>;
+  svelteBaseNames: ReadonlySet<string>;
 }
 
 function matchingBrace(text: string, open: number): number {
@@ -185,13 +186,21 @@ function prefixSource(prefix: string, rest: () => Source): Source {
   return prefixLeavesSchemeOpen(prefix) ? combine(['unknown', rest()]) : 'safe';
 }
 
+// A configured base starts with a slash, but the default base can be empty.
+function literalPrefixPiece(value: ts.Expression, evidence: ComponentEvidence): string | undefined {
+  if (ts.isStringLiteralLike(value)) return value.text;
+  if (ts.isIdentifier(value) && evidence.svelteBaseNames.has(value.text)) return '';
+  return undefined;
+}
+
 function templateSource(node: ts.TemplateExpression, evidence: ComponentEvidence): Source {
   let prefix = node.head.text;
   for (const span of node.templateSpans) {
     if (!prefixLeavesSchemeOpen(prefix)) return 'safe';
     const value = ts.skipOuterExpressions(span.expression);
-    if (!ts.isStringLiteralLike(value)) return prefixSource(prefix, () => leadingSource(value, evidence));
-    prefix += value.text + span.literal.text;
+    const piece = literalPrefixPiece(value, evidence);
+    if (piece === undefined) return prefixSource(prefix, () => leadingSource(value, evidence));
+    prefix += piece + span.literal.text;
   }
   return 'safe';
 }
@@ -206,7 +215,8 @@ function leadingSource(node: ts.Expression, evidence: ComponentEvidence): Source
   }
   if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.PlusToken) {
     const left = ts.skipOuterExpressions(value.left);
-    if (ts.isStringLiteralLike(left)) return prefixSource(left.text, () => leadingSource(value.right, evidence));
+    const piece = literalPrefixPiece(left, evidence);
+    if (piece !== undefined) return prefixSource(piece, () => leadingSource(value.right, evidence));
     return leadingSource(value.left, evidence);
   }
   if (ts.isBinaryExpression(value)) return combine([leadingSource(value.left, evidence), 'unknown']);
@@ -249,8 +259,9 @@ function svelteSource(value: string, evidence: ComponentEvidence): Source | unde
     const expression = close === -1 ? undefined : parseExpression(text.slice(open + 1, close));
     if (!expression) return undefined;
     const value = ts.skipOuterExpressions(expression);
-    if (!ts.isStringLiteralLike(value)) return prefixSource(prefix, () => leadingSource(value, evidence));
-    prefix += value.text;
+    const piece = literalPrefixPiece(value, evidence);
+    if (piece === undefined) return prefixSource(prefix, () => leadingSource(value, evidence));
+    prefix += piece;
     start = close + 1;
   }
   return 'safe';
@@ -363,10 +374,12 @@ function componentEvidence(file: string, text: string): ComponentEvidence {
   const isSvelte = file.toLowerCase().endsWith('.svelte');
   const pathHelpers = new Set<string>();
   const sveltePageNames = new Set<string>();
+  const svelteBaseNames = new Set<string>();
   if (isSvelte) {
     for (const imported of svelteNamedImports(file, text)) {
       const { module, exported, local } = imported;
       if (module === '$app/paths' && sveltePathExports.has(exported)) pathHelpers.add(local);
+      if (module === '$app/paths' && exported === 'base') svelteBaseNames.add(local);
       if (exported === 'page' && module === '$app/state') sveltePageNames.add(local);
       if (exported === 'page' && module === '$app/stores') sveltePageNames.add(`$${local}`);
     }
@@ -376,6 +389,7 @@ function componentEvidence(file: string, text: string): ComponentEvidence {
     routeNames: isSvelte ? new Set() : new Set(Array.from(text.matchAll(vueRouteDeclaration), (match) => match[1])),
     pathHelpers,
     sveltePageNames,
+    svelteBaseNames,
   };
 }
 
