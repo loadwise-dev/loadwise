@@ -123,16 +123,15 @@ function builderChainFilter(end: CallExpression): { filter?: Expression; hasPare
   for (let current: Expression = end; ts.isCallExpression(current);) {
     const callee = ts.skipOuterExpressions(current.expression);
     if (!ts.isPropertyAccessExpression(callee)) break;
-    if (BUILDER_WHERE_METHODS.has(callee.name.text)) {
-      const arg0 = argument(current, 0);
-      if (arg0 && ts.isObjectLiteralExpression(arg0)) {
-        filter ??= arg0;
-      } else {
-        const column = stringValue(arg0)?.split('.').pop();
-        if (column && PARENT_FILTER_KEY.test(column)) hasParentFilter = true;
-      }
-    }
+    const arg0 = BUILDER_WHERE_METHODS.has(callee.name.text) ? argument(current, 0) : undefined;
     current = ts.skipOuterExpressions(callee.expression);
+    if (!arg0) continue;
+    if (ts.isObjectLiteralExpression(arg0)) {
+      filter ??= arg0;
+      continue;
+    }
+    const column = stringValue(arg0)?.split('.').pop();
+    if (column && PARENT_FILTER_KEY.test(column)) hasParentFilter = true;
   }
   return { filter, hasParentFilter: hasParentFilter || undefined };
 }
