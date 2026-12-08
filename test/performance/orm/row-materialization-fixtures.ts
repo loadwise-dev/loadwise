@@ -49,7 +49,7 @@ const rowLibraryFiles: Record<string, string> = {
     orderBy(column: string, direction?: string): QueryBuilder;
     limit(n: number): QueryBuilder;
   }
-  interface QueryBuilder extends QueryInterface, PromiseLike<any[]> {}`,
+  interface QueryBuilder extends QueryInterface, PromiseLike<{ status: string }[]> {}`,
   'node_modules/kysely/index.d.ts': `export class QueryCreator { selectFrom(table: string): SelectQueryBuilder }
   export class Kysely extends QueryCreator {}
   interface SelectQueryBuilder {
@@ -58,7 +58,7 @@ const rowLibraryFiles: Record<string, string> = {
     where(column: string, operator: string, value: unknown): SelectQueryBuilder;
     orderBy(column: string, direction?: string): SelectQueryBuilder;
     limit(n: number): SelectQueryBuilder;
-    execute(): Promise<any[]>;
+    execute(): Promise<{ age: number }[]>;
   }`,
   'node_modules/drizzle-orm/pg-core/db.d.ts': `import {Query} from './query-builders/select';
   export class Database { select(fields?: object): {from(table: unknown): Query}; }`,

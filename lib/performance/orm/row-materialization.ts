@@ -152,16 +152,24 @@ function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker:
   return false;
 }
 
-// The query's own filter already names the field, so the JavaScript test may repeat or narrow it.
+// An unseen predicate may already constrain the field. Visible alternatives can be checked individually.
 function filtersField(source: RowSource, field: string): boolean {
-  return source.filters.some((term) =>
-    term.kind === 'object' ? !!objectKeys(term.node)?.includes(field) : term.kind === 'column' && term.name === field,
-  );
+  return source.filters.some((term) => {
+    if (term.kind === 'column') return term.name === field;
+    const filters = term.kind === 'object' ? [term.node] : term.readableAlternatives;
+    return (
+      !filters ||
+      filters.some((filter) => {
+        const keys = objectKeys(filter);
+        return !keys || keys.includes(field);
+      })
+    );
+  });
 }
 
 // A field JavaScript reads from the loaded row that the database also stores: not a getter or method.
 function storedField(row: TypeAdapter | undefined, field: string, checker: CheckerAdapter): boolean {
-  if (!row || row.flags & ts.TypeFlags.Any) return true;
+  if (!row || row.flags & ts.TypeFlags.Any) return false;
   const symbol = checker.getPropertyOfType(row, field);
   return (
     !!symbol &&
@@ -172,6 +180,12 @@ function storedField(row: TypeAdapter | undefined, field: string, checker: Check
         ts.isMethodSignature(declaration),
     )
   );
+}
+
+function numericSortOperand(operand: Expression, checker: CheckerAdapter): boolean {
+  const type = checker.getTypeAtLocation(operand);
+  const members = type.isUnion() ? (type.types ?? [type]) : [type];
+  return members.length > 0 && members.every((member) => Boolean(member.flags & ts.TypeFlags.NumberLike));
 }
 
 // `sort((a, b) => a.field - b.field)` sorts ascending; the mirrored comparator sorts descending.
@@ -186,10 +200,9 @@ function sortDirection(sort: MemberName, checker: CheckerAdapter): 'ASC' | 'DESC
   const difference = body && ts.skipOuterExpressions(body);
   if (!difference || !ts.isBinaryExpression(difference) || !first || !ts.isIdentifier(first.name)) return;
   const left = ts.skipOuterExpressions(difference.left);
-  // SQL orders text lexically, while subtraction coerces text to numbers.
-  const type = checker.getTypeAtLocation(left);
-  const members = type.isUnion() ? (type.types ?? [type]) : [type];
-  if (members.some((member) => member.flags & ts.TypeFlags.StringLike)) return;
+  // Subtraction coerces unknown values, which may not match database ordering.
+  if (!numericSortOperand(left, checker) || !numericSortOperand(ts.skipOuterExpressions(difference.right), checker))
+    return;
   if (ts.isPropertyAccessExpression(left) && ts.isIdentifier(left.expression)) {
     return left.expression.text === first.name.text ? 'ASC' : 'DESC';
   }

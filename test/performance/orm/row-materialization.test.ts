@@ -177,3 +177,15 @@ test('unknown receivers and look-alike methods stay quiet', () => {
       if ((await other.count({ where: {} })) > 0) return;
     }`);
 });
+
+test('TypeORM materialization stays quiet when an existing filter or stored fields cannot be verified', () => {
+  assertRowFindings(`import type { Repository } from 'typeorm';
+    class User { declare status: string; declare priority: any; }
+    declare const users: Repository<User>, untypedUsers: Repository<any>, existing: { status: 'paid' };
+    export async function reads() {
+      const alreadyFiltered = (await users.find({ where: existing })).filter((row) => row.status === 'paid');
+      const unknownField = (await untypedUsers.find()).filter((row) => row.computedStatus === 'paid');
+      const storedButUntyped = (await users.find()).sort((left, right) => left.priority - right.priority)[0];
+      const unknownSort = (await untypedUsers.find()).sort((left, right) => left.computedScore - right.computedScore)[0];
+    }`);
+});

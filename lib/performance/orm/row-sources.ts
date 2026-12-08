@@ -56,9 +56,17 @@ function onlyOptionKeys(args: readonly Expression[], allowed: readonly string[])
   return args.length <= 1 && !!optionsOf(args[0], allowed);
 }
 
-function filterTerm(filter: Expression): FilterTerm {
+function filterTerm(filter: Expression, readAlternatives = false): FilterTerm {
   const value = ts.skipOuterExpressions(filter);
-  return ts.isObjectLiteralExpression(value) ? { kind: 'object', node: value } : { kind: 'opaque' };
+  if (ts.isObjectLiteralExpression(value)) return { kind: 'object', node: value };
+  if (
+    readAlternatives &&
+    ts.isArrayLiteralExpression(value) &&
+    value.elements.length &&
+    value.elements.every(ts.isObjectLiteralExpression)
+  )
+    return { kind: 'opaque', readableAlternatives: value.elements };
+  return { kind: 'opaque' };
 }
 
 // The class or interface declaring the called method, such as `EntityManager`.
@@ -78,14 +86,14 @@ function typeormSource(call: CallExpression, access: PropertyAccessExpression, c
   if ((name !== 'find' && name !== 'findBy') || ormOwner(access, checker) !== 'TypeORM') return;
   if (name === 'findBy')
     return call.arguments.length === 1
-      ? source('TypeORM', access.name, { filters: [filterTerm(call.arguments[0])] })
+      ? source('TypeORM', access.name, { filters: [filterTerm(call.arguments[0], true)] })
       : undefined;
   if (call.arguments.length > 1) return;
   const options = optionsOf(call.arguments[0], ['where', 'order', 'relations', 'select']);
   if (!options) return;
   const where = options.get('where');
   return source('TypeORM', access.name, {
-    filters: where ? [filterTerm(where)] : [],
+    filters: where ? [filterTerm(where, true)] : [],
     projected: options.has('select'),
     joined: options.has('relations'),
   });
