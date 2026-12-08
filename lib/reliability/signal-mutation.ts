@@ -13,7 +13,15 @@ import {
   solidSignalBinding,
 } from './signal-sources.js';
 import { findingAt, isAssignmentOperator } from './source-helpers.js';
-import type { CallExpression, Decorator, Expression, Node, SourceFile } from 'typescript';
+import type {
+  CallExpression,
+  Decorator,
+  Expression,
+  Node,
+  PostfixUnaryExpression,
+  PrefixUnaryExpression,
+  SourceFile,
+} from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 
 type MutationRule = 'angular-signal-mutated-in-place' | 'lit-state-mutated-in-place' | 'solid-signal-mutated-in-place';
@@ -55,6 +63,11 @@ const messages: Record<MutationRule, string> = {
     'mutates the value held by a Solid signal in place, and the signal compares values by reference, so nothing that reads it updates. Set a new value (`setItems([...items(), item])`), or use a store.',
 };
 
+function isIncrementOrDecrement(node: Node): node is PrefixUnaryExpression | PostfixUnaryExpression {
+  if (!ts.isPrefixUnaryExpression(node) && !ts.isPostfixUnaryExpression(node)) return false;
+  return node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken;
+}
+
 function mutationOf(node: Node): Mutation | undefined {
   if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
     const callee = node.expression;
@@ -64,6 +77,7 @@ function mutationOf(node: Node): Mutation | undefined {
   let target: Expression | undefined;
   if (ts.isBinaryExpression(node) && isAssignmentOperator(node.operatorToken.kind)) target = node.left;
   else if (ts.isDeleteExpression(node)) target = node.expression;
+  else if (isIncrementOrDecrement(node)) target = node.operand;
   const access = target && ts.skipOuterExpressions(target);
   if (access && (ts.isPropertyAccessExpression(access) || ts.isElementAccessExpression(access)))
     return { site: node, receiver: access.expression };

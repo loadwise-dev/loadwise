@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A Lit reactive property declared with `@state()` or `@property()` (from `lit`, `lit/decorators.js`, `lit-element` or `@lit/reactive-element`) is changed in place: `this.items.push(item)` (also `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`, `copyWithin`, and Map/Set `set`, `add`, `delete`, `clear`), `this.items[0] = item` or `this.filter.query = query`. Lit compares the old and new value by reference, so the element does not re-render.
+A Lit reactive property declared with `@state()` or `@property()` (from `lit`, `lit/decorators.js`, `lit-element` or `@lit/reactive-element`) is changed in place: `this.items.push(item)` (also `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`, `copyWithin`, and Map/Set `set`, `add`, `delete`, `clear`), `this.items[0] = item` `this.filter.query = query` or `this.stats.clicks++`; decorated auto-accessors (`@state() accessor items`) count too. Lit compares the old and new value by reference, so the element does not re-render.
 
 Not reported:
 

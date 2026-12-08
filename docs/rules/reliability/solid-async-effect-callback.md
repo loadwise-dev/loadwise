@@ -14,7 +14,7 @@ An async callback passed to `createEffect`, `createRenderEffect` or `createCompu
 
 Only the one-argument Solid 1.x form is checked: Solid 2 splits an effect into a tracked compute and an untracked effect function, and treats an async compute as a supported async computation.
 
-Only a read that comes after the end of the callback's first `await` (or the iterable of its first `for await`) is reported; a callback that awaits only after its last reactive read is fine and stays quiet. Reads inside nested functions, such as an `untrack` callback, are not counted, and neither are writes (`x.value = ...`, `count++`) or in-place changes such as `items.push(...)`.
+Only a read that comes after the end of the callback's first unconditional `await` (or the iterable of its first `for await`) is reported, so an `await` in one branch of an `if`, `?:`, `case`, loop body or `&&`/`||`/`??` does not count; a callback that awaits only after its last reactive read is fine and stays quiet. Sources are recognised when declared in the same file; values imported from another module, destructured or made with `toRefs` are not followed. Reads inside nested functions, such as an `untrack` callback, are not counted, and neither are writes (`x.value = ...`, `count++`) or in-place changes such as `items.push(...)`.
 
 ## How to review or fix
 

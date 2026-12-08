@@ -7,7 +7,7 @@ import {
   isVueImport,
   walkSkippingFunctions,
 } from '../performance/frontend/frontend-helpers.js';
-import { isAsyncFunction } from '../shared/analysis/ast-helpers.js';
+import { isAsyncFunction, isLoopStatement } from '../shared/analysis/ast-helpers.js';
 import {
   SOLID_MODULES,
   declarationOf,
@@ -66,11 +66,35 @@ function effectOf(call: CallExpression, checker: CheckerAdapter, runes: boolean)
   if (rune && svelteEffects.has(rune)) return { framework: 'svelte', name: rune, callback: argument };
 }
 
-// Where the callback first gives up control: the end of its earliest-finishing `await`, or the iterable of a
-// `for await`. Reads inside the awaited expression still run before the pause.
+// Whether `node` runs every time `root` does: no branch, loop body, `catch`, `case` or right side of `&&`, `||` or `??`
+// lies between them.
+function runsUnconditionally(node: Node, root: Node): boolean {
+  for (let child = node, parent = node.parent; child !== root && parent; child = parent, parent = parent.parent) {
+    if (ts.isIfStatement(parent) && child !== parent.expression) return false;
+    if (ts.isConditionalExpression(parent) && child !== parent.condition) return false;
+    if (ts.isCaseClause(parent) || ts.isDefaultClause(parent) || ts.isCatchClause(parent)) return false;
+    if (isLoopStatement(parent) && child === parent.statement) return false;
+    if (ts.isBinaryExpression(parent) && child === parent.right && isShortCircuit(parent.operatorToken.kind))
+      return false;
+  }
+  return true;
+}
+
+function isShortCircuit(kind: number): boolean {
+  return (
+    kind === ts.SyntaxKind.AmpersandAmpersandToken ||
+    kind === ts.SyntaxKind.BarBarToken ||
+    kind === ts.SyntaxKind.QuestionQuestionToken
+  );
+}
+
+// Where the callback first gives up control on every run: the end of its earliest-finishing unconditional `await`, or
+// the iterable of a `for await`. Reads inside the awaited expression still run before the pause, and an `await` in
+// one branch says nothing about a read in another.
 function firstSuspension(body: Node): number | undefined {
   let earliest: number | undefined;
   walkSkippingFunctions(body, (node) => {
+    if (!runsUnconditionally(node, body)) return;
     let end: number | undefined;
     if (ts.isAwaitExpression(node)) end = node.end;
     else if (ts.isForOfStatement(node) && node.awaitModifier) end = node.expression.end;
@@ -106,25 +130,46 @@ function checkAsyncEffect(effect: Effect, sourceFile: SourceFile, file: string, 
 
 // --- solid-effect-writes-read-signal ---
 
-// A value that settles after one write: the signal's equality check stops the second run.
-function isSettledValue(argument: Expression): boolean {
+// Kinds are read at call time: the native engine numbers them differently from bundled TypeScript.
+function isArithmetic(kind: number): boolean {
+  return [
+    ts.SyntaxKind.PlusToken,
+    ts.SyntaxKind.MinusToken,
+    ts.SyntaxKind.AsteriskToken,
+    ts.SyntaxKind.SlashToken,
+    ts.SyntaxKind.PercentToken,
+    ts.SyntaxKind.AsteriskAsteriskToken,
+  ].includes(kind);
+}
+
+// A value that differs on every run: a new array, object, RegExp or instance, string interpolation or arithmetic.
+// Anything else, such as a literal, the getter itself or a call like `Math.min(count() + 1, 5)`, may settle, and the
+// signal's equality check then stops the loop. An updater function counts by what it returns.
+function isFreshValue(argument: Expression): boolean {
   const value = ts.skipOuterExpressions(argument);
+  if (ts.isArrowFunction(value)) return !ts.isBlock(value.body) && isFreshValue(value.body);
+  if (ts.isBinaryExpression(value)) return isArithmetic(value.operatorToken.kind);
   return (
-    ts.isLiteralExpression(value) ||
-    ts.isNoSubstitutionTemplateLiteral(value) ||
-    value.kind === ts.SyntaxKind.TrueKeyword ||
-    value.kind === ts.SyntaxKind.FalseKeyword ||
-    value.kind === ts.SyntaxKind.NullKeyword ||
-    (ts.isIdentifier(value) && value.text === 'undefined')
+    ts.isArrayLiteralExpression(value) ||
+    ts.isObjectLiteralExpression(value) ||
+    ts.isNewExpression(value) ||
+    ts.isRegularExpressionLiteral(value) ||
+    ts.isTemplateExpression(value)
+  );
+}
+
+function topLevelExpressions(statement: Node): Expression[] {
+  if (ts.isExpressionStatement(statement)) return [statement.expression];
+  if (!ts.isVariableStatement(statement)) return [];
+  return statement.declarationList.declarations.flatMap((declaration) =>
+    declaration.initializer ? [declaration.initializer] : [],
   );
 }
 
 // The calls the effect makes unconditionally on every run.
 function unconditionalCalls(callback: ArrowFunction | FunctionExpression): CallExpression[] {
   const statements = ts.isBlock(callback.body)
-    ? callback.body.statements.flatMap((statement) =>
-        ts.isExpressionStatement(statement) ? [statement.expression] : [],
-      )
+    ? callback.body.statements.flatMap(topLevelExpressions)
     : [callback.body];
   return statements.flatMap((expression) => {
     const call = ts.skipOuterExpressions(expression);
@@ -132,10 +177,11 @@ function unconditionalCalls(callback: ArrowFunction | FunctionExpression): CallE
   });
 }
 
-function exitsEarly(callback: ArrowFunction | FunctionExpression): boolean {
+// A `return` or `throw` before the write can skip it; one after it cannot.
+function mayExitBefore(callback: ArrowFunction | FunctionExpression, write: Node): boolean {
   let exits = false;
   walkSkippingFunctions(callback.body, (node) => {
-    if (ts.isReturnStatement(node) || ts.isThrowStatement(node)) exits = true;
+    if ((ts.isReturnStatement(node) || ts.isThrowStatement(node)) && node.pos < write.pos) exits = true;
   });
   return exits;
 }
@@ -152,11 +198,12 @@ function trackedGetters(callback: ArrowFunction | FunctionExpression, checker: C
 }
 
 function selfTriggeringWrite(effect: Effect, checker: CheckerAdapter): CallExpression | undefined {
-  if (effect.framework !== 'solid' || isAsyncFunction(effect.callback) || exitsEarly(effect.callback)) return;
+  if (effect.framework !== 'solid' || isAsyncFunction(effect.callback)) return;
   const getters = trackedGetters(effect.callback, checker);
   if (getters.size === 0) return;
   return unconditionalCalls(effect.callback).find((call) => {
-    if (call.arguments.length !== 1 || isSettledValue(call.arguments[0])) return false;
+    if (call.arguments.length !== 1 || !isFreshValue(call.arguments[0])) return false;
+    if (mayExitBefore(effect.callback, call)) return false;
     const setter = solidSignalBinding(declarationOf(call.expression, checker), checker);
     if (setter?.index !== 1) return false;
     return getters.has(setter.pattern.elements[0]);
@@ -175,7 +222,7 @@ function checkSelfTriggeringEffect(effect: Effect, sourceFile: SourceFile, file:
   );
 }
 
-const frameworkMarkers = /solid-js|@angular\/core|vue|#imports|watch(?:Post|Sync)?Effect|\$effect/;
+const frameworkMarkers = /solid-js|@angular\/core|vue|#imports|#app|watch(?:Post|Sync)?Effect|\$effect/;
 
 function checkSignalEffects(sourceFile: SourceFile, file: string, checker: CheckerAdapter): Finding[] {
   if (!frameworkMarkers.test(sourceFile.text)) return [];

@@ -105,11 +105,14 @@ function angularSignalCall(node: Node, checker: CheckerAdapter): CallExpression 
   return factory && angularSignalFactories.has(factory) ? call : undefined;
 }
 
+// `count.value` on a ref, or `filters.page` / `filters[key]` on a reactive object.
 function isVueRead(node: Node, checker: CheckerAdapter): boolean {
-  if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression)) return false;
+  const isAccess = ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node);
+  if (!isAccess || !ts.isIdentifier(node.expression)) return false;
   const call = initializerCall(declarationOf(node.expression, checker));
   if (!call) return false;
-  const factories = node.name.text === 'value' ? [...vueRefFactories, ...vueReactiveFactories] : vueReactiveFactories;
+  const readsValue = ts.isPropertyAccessExpression(node) && node.name.text === 'value';
+  const factories = readsValue ? [...vueRefFactories, ...vueReactiveFactories] : vueReactiveFactories;
   return [...factories].some((factory) => isVueImport(call.expression, checker, factory));
 }
 

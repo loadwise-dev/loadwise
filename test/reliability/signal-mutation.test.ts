@@ -97,3 +97,17 @@ test('lit-state-mutated-in-place ignores requestUpdate, reassignment, willUpdate
   }`;
   assert.deepEqual(ruleIds(source, 'todo-list.ts'), []);
 });
+
+test('signal mutation rules report increments and Lit auto-accessors', () => {
+  const solid = `${solidImport}export function Counter() {
+    const [stats] = createSignal({ clicks: 0 });
+    const click = () => { stats().clicks++; };
+    return { click };
+  }`;
+  assert.deepEqual(ruleIds(solid, 'counter.tsx'), ['solid-signal-mutated-in-place']);
+  const lit = `${litImport}export class TodoList extends LitElement {
+    @state() accessor items: string[] = [];
+    add(item: string) { this.items.push(item); }
+  }`;
+  assert.deepEqual(ruleIds(lit, 'todo-list.ts'), ['lit-state-mutated-in-place']);
+});

@@ -140,3 +140,44 @@ test('solid-effect-writes-read-signal ignores guarded, settling, untracked and o
     createEffect(() => { if (total() > 5) return; setTotal(total() + count()); });`;
   assert.deepEqual(ruleIds(source), []);
 });
+
+test('async effect rules ignore a read in a branch that did not await', () => {
+  const source = `${vueImport}const query = ref('');
+    watchEffect(async () => {
+      if (query.value === '') await fetch('/empty');
+      else console.log(query.value);
+    });`;
+  assert.deepEqual(ruleIds(source, 'use-search.ts'), []);
+  const bracket = `${vueImport}const filters = reactive({ page: 1 });
+    watchEffect(async () => {
+      await fetch('/warm');
+      console.log(filters['page']);
+    });`;
+  assert.deepEqual(ruleIds(bracket, 'use-search.ts'), ['vue-async-effect-callback']);
+});
+
+test('vue-async-effect-callback sees aliased imports from Nuxt #app', () => {
+  const source = `import { ref as makeRef, watchEffect as onEffect } from '#app';
+    const query = makeRef('');
+    onEffect(async () => {
+      await fetch('/warm');
+      console.log(query.value);
+    });`;
+  assert.deepEqual(ruleIds(source, 'use-search.ts'), ['vue-async-effect-callback']);
+});
+
+test('solid-effect-writes-read-signal reports fresh writes in initializers and before a later return', () => {
+  const source = `${solidImport}const [count, setCount] = createSignal(0);
+    const [pattern, setPattern] = createSignal(/a/);
+    createEffect(() => { const next = setCount(count() + 1); if (next > 1) return; });
+    createEffect(() => { console.log(pattern()); setPattern(/a/); });`;
+  assert.deepEqual(ruleIds(source), ['solid-effect-writes-read-signal', 'solid-effect-writes-read-signal']);
+});
+
+test('solid-effect-writes-read-signal ignores writes that settle', () => {
+  const source = `${solidImport}const [count, setCount] = createSignal(0);
+    createEffect(() => setCount(Math.min(count() + 1, 5)));
+    createEffect(() => setCount(count()));
+    createEffect(() => { console.log(count()); setCount((previous) => Math.max(previous, 0)); });`;
+  assert.deepEqual(ruleIds(source), []);
+});

@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-The value of a `createSignal` from `solid-js` is changed in place through its getter: `items().push(item)` (also `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`, `copyWithin`, and Map/Set `set`, `add`, `delete`, `clear`), `items()[0] = item`, `user().name = name` or `delete user().name`. The signal compares values by reference, so nothing that reads it updates, even if the setter is then called with `items()`.
+The value of a `createSignal` from `solid-js` is changed in place through its getter: `items().push(item)` (also `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`, `copyWithin`, and Map/Set `set`, `add`, `delete`, `clear`), `items()[0] = item`, `user().name = name`, `user().count++` or `delete user().name`. The signal compares values by reference, so nothing that reads it updates, even if the setter is then called with `items()`.
 
 Not reported:
 

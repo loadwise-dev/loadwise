@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-The value of a writable `signal()` from `@angular/core` is changed in place through its getter: `this.items().push(item)` (also `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`, `copyWithin`, and Map/Set `set`, `add`, `delete`, `clear`), `this.items()[0] = item` or `this.user().name = name`. Signals compare values with `Object.is`, so templates, `computed` and effects that read the signal are not notified, even if `.set(this.items())` follows. Angular removed `mutate()` in v17, so there is no in-place update API.
+The value of a writable `signal()` from `@angular/core` is changed in place through its getter: `this.items().push(item)` (also `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`, `copyWithin`, and Map/Set `set`, `add`, `delete`, `clear`), `this.items()[0] = item` `this.user().name = name` or `this.user().count++`. Signals compare values with `Object.is`, so templates, `computed` and effects that read the signal are not notified, even if `.set(this.items())` follows. Angular removed `mutate()` in v17, so there is no in-place update API.
 
 Not reported:
 

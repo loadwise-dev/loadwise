@@ -10,9 +10,9 @@ fixable: manual
 
 ## What it flags
 
-A one-argument `createEffect`, `createRenderEffect` or `createComputed` from `solid-js` that reads a signal and, as an unconditional top-level statement, sets that same signal to a value that is not a literal, as in `createEffect(() => setCount(count() + 1))`. The write marks the effect stale, so it runs again, writes again, and loops until Solid stops it with "Potential Infinite Loop".
+A one-argument `createEffect`, `createRenderEffect` or `createComputed` from `solid-js` that reads a signal and, as an unconditional top-level statement (or variable initializer), sets that same signal to a value that is new on every run: arithmetic, string interpolation, or a new array, object, `RegExp` or instance (directly or returned by an updater arrow), as in `createEffect(() => setCount(count() + 1))`. The write marks the effect stale, so it runs again, writes again, and loops until Solid stops it with "Potential Infinite Loop".
 
-Not reported: a write inside an `if`, a loop or a callback; an effect with any `return` or `throw`; a literal value (`setReady(true)`), which settles after one run; writing the getter back (`setCount(count())`); and async callbacks.
+Not reported: a write inside an `if`, a loop or a callback; a write that a `return` or `throw` before it can skip; values that may settle, such as a literal (`setReady(true)`), the getter itself (`setCount(count())`) or a call (`setCount(Math.min(count() + 1, 5))`); and async callbacks.
 
 ## How to review or fix
 
