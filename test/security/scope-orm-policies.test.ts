@@ -199,6 +199,13 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('invoice as $i').where('$i.organization_id', requireOrg());
   await db('invoice').where({ id: 1 }); // report
   await db.select('id').from('invoice'); // report
+  const selectedTable = 'invoice';
+  const aliasesToSelected = selectedTable;
+  let dynamicDestination = 'invoice';
+  await db('note').from(selectedTable).where({ id: 1 }); // report
+  await db('note').from({ i: aliasesToSelected }).where({ id: 1 }); // report
+  await db({ selectedTable }).where('selectedTable.organization_id', requireOrg());
+  await db('note').from(dynamicDestination).where({ id: 1 });
   await db('invoice').where({ organization_id: requireOrg() }).orWhere({ id: 1 }); // contextual
   await db('note').leftJoin(db('invoice').select('id').as('i'), 'i.id', 'note.invoice_id'); // contextual
   await db('note').leftJoin(db('invoice').where('organization_id', requireOrg()).select('id').as('i'), 'i.id', 'note.invoice_id');

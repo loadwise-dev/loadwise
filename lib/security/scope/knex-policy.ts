@@ -86,18 +86,32 @@ function collectAliases(object: ObjectLiteralExpression, aliases: Set<string>): 
   return unresolvedAliases;
 }
 
+function tableReferenceText(argument: Expression | undefined, checker: CheckerAdapter): string | undefined {
+  let value = argument && ts.skipOuterExpressions(argument);
+  const visited = new Set<Expression>();
+  while (value && ts.isIdentifier(value) && !visited.has(value)) {
+    visited.add(value);
+    value = constInitializer(value, checker);
+  }
+  return stringValue(value);
+}
+
 // Knex accepts literal table references and object maps of aliases to tables.
-function tableOfAlias(property: Node): string | undefined {
-  if (!ts.isPropertyAssignment(property)) return;
-  const table = stringValue(ts.skipOuterExpressions(property.initializer));
+function tableOfAlias(property: Node, checker: CheckerAdapter): string | undefined {
+  const value = ts.isPropertyAssignment(property)
+    ? property.initializer
+    : ts.isShorthandPropertyAssignment(property)
+      ? property.name
+      : undefined;
+  const table = tableReferenceText(value, checker);
   const match = table && tableReference.exec(table);
   if (match && !match[2]) return match[1];
 }
 
-function readTableReferences(argument: Expression | undefined): TableTarget[] {
+function readTableReferences(argument: Expression | undefined, checker: CheckerAdapter): TableTarget[] {
   if (!argument) return [];
   const value = ts.skipOuterExpressions(argument);
-  const reference = stringValue(value);
+  const reference = tableReferenceText(value, checker);
   if (reference !== undefined) {
     const match = tableReference.exec(reference);
     return match ? [{ table: match[1], alias: match[2] }] : [];
@@ -115,7 +129,7 @@ function readTableReferences(argument: Expression | undefined): TableTarget[] {
       continue;
     }
     if (!property) continue;
-    const table = tableOfAlias(property);
+    const table = tableOfAlias(property, checker);
     if (table) targets.push({ table, alias, requireQualifier });
   }
   const collectPossibleAliases = (object: ObjectLiteralExpression, laterMayOverride = false): void => {
@@ -126,10 +140,10 @@ function readTableReferences(argument: Expression | undefined): TableTarget[] {
         if (ts.isObjectLiteralExpression(spread)) collectPossibleAliases(spread, maybeOverridden);
         continue;
       }
-      if (!ts.isPropertyAssignment(property)) continue;
+      if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) continue;
       const alias = staticPropertyName(property.name);
       if (alias !== undefined && !uncertainAliases.has(alias)) continue;
-      const table = tableOfAlias(property);
+      const table = tableOfAlias(property, checker);
       if (table && !targets.some((target) => target.table === table && target.alias === alias))
         targets.push({
           table,
@@ -164,7 +178,7 @@ function readQuery(top: CallExpression, checker: CheckerAdapter): KnexQuery | un
   // The last table setter replaces earlier selections, including a callable Knex root.
   const tableSelection = steps.findLast((step) => tableSteps.has(step.name));
   if (tableSelection) reference = tableSelection.name === 'fromRaw' ? undefined : tableSelection.call.arguments[0];
-  const tables = readTableReferences(reference);
+  const tables = readTableReferences(reference, checker);
   const site = ts.isPropertyAccessExpression(top.expression) ? top.expression.name : top.expression;
   return { tables, steps, site };
 }
@@ -351,8 +365,8 @@ function widensScope(step: Step): boolean {
   return depth !== 0;
 }
 
-function directlyJoinedTables(step: Step): TableTarget[] {
-  if (step.name !== 'joinRaw') return readTableReferences(step.call.arguments[0]);
+function directlyJoinedTables(step: Step, checker: CheckerAdapter): TableTarget[] {
+  if (step.name !== 'joinRaw') return readTableReferences(step.call.arguments[0], checker);
   const sql = stringValue(step.call.arguments[0]);
   if (!sql) return [];
   const targets: TableTarget[] = [];
@@ -580,7 +594,7 @@ function reportJoins(
     checkComposedStep(join, context.checker, checkBuilder);
     if (!joins.test(join.name)) continue;
     const schema = join.name === 'joinRaw' ? undefined : joinSchema;
-    for (const target of directlyJoinedTables(join)) {
+    for (const target of directlyJoinedTables(join, context.checker)) {
       reportJoinedTarget(query, target, { join, schema, widened, scopes, nestedReason }, context);
     }
   }
