@@ -107,7 +107,11 @@ function knexCount(call: CallExpression, method: string, context: RuleContext): 
   if (methods.filter((name) => KNEX_COUNTS.has(name)).length !== 1) return;
   const alias =
     call.arguments.length === 1 ? KNEX_COUNT_ALIAS.exec(stringValue(call.arguments[0]) ?? '')?.[1] : undefined;
-  return { resultCall: end, slots: alias ? [FIRST_ROW, alias] : [FIRST_ROW] };
+  const firstRow = methods[0] === 'first';
+  if (methods.includes('first') && (!firstRow || end.arguments.length)) return;
+  const slots: ResultSlot[] = firstRow ? [] : [FIRST_ROW];
+  if (alias) slots.push(alias);
+  return { resultCall: end, slots };
 }
 
 // `select((eb) => eb.fn.countAll().as('total'))`: the count is the only selected expression.
@@ -115,8 +119,13 @@ function selectsOnlyCount(select: CallExpression, count: CallExpression): boolea
   const selector = select.arguments.length === 1 ? argument(select, 0) : undefined;
   if (!selector || !ts.isArrowFunction(selector)) return false;
   const body = ts.skipOuterExpressions(selector.body);
+  const selection =
+    ts.isArrayLiteralExpression(body) && body.elements.length === 1 ? ts.skipOuterExpressions(body.elements[0]) : body;
   const aliased = count.parent.parent;
-  return body === count || (ts.isCallExpression(aliased) && aliased.expression === count.parent && body === aliased);
+  return (
+    selection === count ||
+    (ts.isCallExpression(aliased) && aliased.expression === count.parent && selection === aliased)
+  );
 }
 
 // `eb.fn.countAll()` selected by a query that ends in `execute*()`. A count inside a subquery belongs

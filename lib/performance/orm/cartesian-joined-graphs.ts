@@ -31,6 +31,7 @@ import type { MethodCall } from '../types/method-call.js';
 const RULE_ID = 'orm-cartesian-include';
 const MIN_SIBLING_COLLECTIONS = 2;
 const OBJECTION = ['objection'];
+const MAX_OBJECTION_RELATION_TEXT_LENGTH = 4096;
 // Where the options object sits for `em.<method>(Entity, ...)`; a repository call takes one
 // argument fewer because the entity is the repository's.
 const MIKRO_ORM_OPTIONS_INDEX = new Map([
@@ -187,6 +188,8 @@ function checkMikroOrmPopulate(call: MethodCall, context: PerformanceRuleContext
 // `'[pets, children.[pets, movies]]'` -> { pets: {}, children: { pets: {}, movies: {} } }; undefined
 // for recursion (`^`) or text this small parser does not understand.
 function parseRelationExpression(text: string): RelationTree | undefined {
+  // Bound decoration matching before examining untrusted source text.
+  if (text.length > MAX_OBJECTION_RELATION_TEXT_LENGTH) return;
   const source = text.replaceAll(RELATION_DECORATIONS, '');
   const tokens: string[] = [];
   RELATION_TOKEN.lastIndex = 0;

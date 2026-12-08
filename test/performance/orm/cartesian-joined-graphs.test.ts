@@ -177,3 +177,12 @@ export const beyond = () => em.find(User, {}, { populate: { posts: true, tags: t
     [header.split('\n').length + 1],
   );
 });
+
+test('bounds the length of Objection relation text before decoration parsing', () => {
+  const longGraph = '[pets,' + ' '.repeat(4096) + 'movies]';
+  assert.deepEqual(
+    findings(`
+export const long = () => Person.query().withGraphJoined('${longGraph}');`),
+    [],
+  );
+});

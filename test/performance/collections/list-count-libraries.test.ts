@@ -28,6 +28,7 @@ const files = {
     }`,
   'node_modules/knex/index.d.ts': `export interface QueryBuilder extends PromiseLike<any[]> {
       where(filter: object): QueryBuilder;
+      first(...columns: string[]): PromiseLike<any>;
       count(column?: string): QueryBuilder;
       select(...columns: string[]): QueryBuilder;
       groupBy(column: string): QueryBuilder;
@@ -216,4 +217,27 @@ export async function before(req: Request, res: typeof response) {
   res.json({ rows, total });
 }`);
   assert.deepEqual(found, []);
+});
+
+test('follows a Knex first-row count and Kysely singleton selection', () => {
+  const found = findings(`
+export async function first(req: Request, res: typeof response) {
+  const { total } = await knex('users').count('* as total').first();
+  const rows = await knex('users').limit(20);
+  res.json({ rows, total });
+}
+export async function extraColumns(req: Request, res: typeof response) {
+  const { total } = await knex('users').count('* as total').first('name');
+  const rows = await knex('users').limit(20);
+  res.json({ rows, total });
+}
+export async function singleton(req: Request, res: typeof response) {
+  const { total } = await db.selectFrom('users').select((eb) => [eb.fn.countAll().as('total')]).executeTakeFirstOrThrow();
+  const rows = await db.selectFrom('users').selectAll().limit(20).execute();
+  res.json({ rows, total });
+}`);
+  assert.deepEqual(
+    found.map(({ line }) => line),
+    [14, 24],
+  );
 });
