@@ -26,17 +26,18 @@ const files = {
     export declare function model<T>(name: string, schema: object): Model<T>;`,
 };
 
-const sequelizeHeader = `import { Model } from 'sequelize';
+const sequelizeHeader = `import { Model, DataTypes } from 'sequelize';
 class User extends Model {
   declare id: number;
   declare name: string;
   declare logins: number;
   get label(): string { return this.name; }
 }
+User.init({ name: DataTypes.STRING, logins: DataTypes.INTEGER }, {});
 `;
 const mongooseHeader = `import { model } from 'mongoose';
 interface Account { name: string; logins: number; tags: string[] }
-const Account = model<Account>('Account', {});
+const Account = model<Account>('Account', { name: String, logins: Number, tags: [String] });
 `;
 
 function reported(source: string, extraFiles: FileMap = {}) {
@@ -55,7 +56,7 @@ test('reports a Sequelize findByPk that is only assigned to and saved', () => {
   await user.save();
 }`,
   );
-  assert.equal(finding.line, 12);
+  assert.equal(finding.line, 13);
   assert.match(
     finding.message,
     /`User\.update\(\{ name \}, \{ where: \{ \[User\.primaryKeyAttribute\]: id \} \}\)` writes without the read/,
@@ -291,8 +292,8 @@ const User = db.define('User', { name: DataTypes.STRING });
 test('uses the loaded Mongoose model schema when checking virtuals', () => {
   const source =
     mongooseHeader.replace('{ model }', '{ model, Schema }').replace(
-      "const Account = model<Account>('Account', {});",
-      `const schema = new Schema({});
+      "const Account = model<Account>('Account', { name: String, logins: Number, tags: [String] });",
+      `const schema = new Schema({ name: String });
 const other = new Schema({});
 other.virtual('name');
 const Account = model<Account>('Account', schema);`,
@@ -305,9 +306,86 @@ const Account = model<Account>('Account', schema);`,
 }`;
   assert.equal(reported(source).length, 1);
   assert.deepEqual(reported(source.replace("other.virtual('name')", "schema.virtual('name')")), []);
+  const configuredByHelper = source.replace("other.virtual('name')", 'configure(schema);');
+  assert.deepEqual(reported('declare function configure(schema: object): void;\n' + configuredByHelper), []);
 });
 
-test('combines repeated increments without dropping their operands', () => {
-  const [finding] = reported(sequelizeHeader + sequelizeWrite('user.logins += amount;\n  user.logins++;'));
-  assert.match(finding.message, /logins: \(amount\) \+ \(1\)/);
+test('leaves repeated counter adjustments in their original order', () => {
+  assert.deepEqual(reported(sequelizeHeader + sequelizeWrite('user.logins += amount;\n  user.logins++;')), []);
+});
+
+test('preserves the selected Mongoose document and does not move a dynamic finder argument', () => {
+  const body = `
+export async function rename(selectId: () => string, name: string) {
+  const account = await Account.findOne({ name });
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}
+`;
+  const [findOne] = reported(mongooseHeader + body);
+  assert.match(findOne.message, /_id: account\._id/);
+  assert.doesNotMatch(findOne.message, /updateOne\(\{ name \}/);
+  const [dynamicId] = reported(mongooseHeader + body.replace('findOne({ name })', 'findById(selectId())'));
+  assert.match(dynamicId.message, /_id: account\._id/);
+  assert.doesNotMatch(dynamicId.message, /updateOne\([^\n]*selectId/);
+  const [sequelizeId] = reported(
+    sequelizeHeader +
+      sequelizeWrite('user.name = inputName;', {
+        load: 'User.findByPk(Math.floor(id))',
+        guard: '!user',
+      }),
+  );
+  assert.match(sequelizeId.message, /primary key of the selected row/);
+  assert.doesNotMatch(sequelizeId.message, /update\([^\n]*Math\.floor/);
+});
+
+test('does not bypass attribute or model validators, or accessor declarations', () => {
+  const attributeValidator = untypedSequelize.replace(
+    'name: DataTypes.STRING',
+    'name: { type: DataTypes.STRING, validate: { notEmpty: true } }',
+  );
+  assert.deepEqual(reported(attributeValidator + sequelizeWrite('user.name = inputName;')), []);
+  const modelValidator = untypedSequelize.replace('}, {});', '}, { validate: { checkCount() {} } });');
+  assert.deepEqual(reported(modelValidator + sequelizeWrite('user.logins += amount;')), []);
+  const accessor = untypedSequelize.replace(
+    'extends Model {}',
+    'extends Model { set name(value: string) { String(value); } }',
+  );
+  assert.deepEqual(reported(accessor + sequelizeWrite('user.name = inputName;')), []);
+});
+
+test('does not treat a declared field as stored when its runtime definition is opaque', () => {
+  const sequelize = sequelizeHeader.replace(
+    'User.init({ name: DataTypes.STRING, logins: DataTypes.INTEGER }, {});',
+    'declare const attributes: object; User.init(attributes, {});',
+  );
+  assert.deepEqual(reported(sequelize + sequelizeWrite('user.name = inputName;')), []);
+  const mongo = mongooseHeader.replace(
+    "model<Account>('Account', { name: String, logins: Number, tags: [String] })",
+    "model<Account>('Account', makeSchema())",
+  );
+  const findings = reported(
+    mongo +
+      `
+declare function makeSchema(): object;
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}
+`,
+  );
+  assert.deepEqual(findings, []);
+});
+
+test('keeps source literals and formatting out of rendered advice', () => {
+  const [finding] = reported(
+    sequelizeHeader +
+      sequelizeWrite(`user.name = String(
+    'ordinary fixed profile label'
+  );`),
+  );
+  assert.doesNotMatch(finding.message, /ordinary fixed profile label|\n|\r/);
 });

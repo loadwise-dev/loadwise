@@ -1,5 +1,5 @@
 import { ts } from '../engine/compiler.js';
-import { declaredInPackage, initializerOf, stringValue } from '../schema/ts-helpers.js';
+import { declaredInPackage, decoratorsOf, initializerOf, stringValue } from '../schema/ts-helpers.js';
 import { effectiveProperty, resolveImportedBinding, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import type { Expression, Node, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter } from '../../shared/types.js';
@@ -20,7 +20,7 @@ const scalarAttributes = new Set([
   'ENUM',
 ]);
 
-function sequelizeAttributes(model: Expression, checker: CheckerAdapter): ObjectLiteralExpression | undefined {
+function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
   const declaration = initializerOf(model, checker);
   if (!declaration) return;
   if (!ts.isClassDeclaration(declaration)) {
@@ -31,8 +31,12 @@ function sequelizeAttributes(model: Expression, checker: CheckerAdapter): Object
     )
       return;
     const attributes = unwrapExpression(declaration.arguments[1]);
-    return attributes && ts.isObjectLiteralExpression(attributes) ? attributes : undefined;
+    const options = unwrapExpression(declaration.arguments[2]);
+    if (attributes && ts.isObjectLiteralExpression(attributes)) return { attributes, options };
+    return;
   }
+  if (decoratorsOf(declaration).length) return;
+  let definition: { attributes: ObjectLiteralExpression; options: Expression | undefined } | undefined;
   for (const statement of declaration.getSourceFile().statements) {
     if (!ts.isExpressionStatement(statement)) continue;
     const call = unwrapExpression(statement.expression);
@@ -40,8 +44,11 @@ function sequelizeAttributes(model: Expression, checker: CheckerAdapter): Object
     const { name, expression } = call.expression;
     if (name.text !== 'init' || initializerOf(expression, checker) !== declaration) continue;
     const attributes = unwrapExpression(call.arguments[0]);
-    return attributes && ts.isObjectLiteralExpression(attributes) ? attributes : undefined;
+    const options = unwrapExpression(call.arguments[1]);
+    if (definition || !attributes || !ts.isObjectLiteralExpression(attributes)) return;
+    definition = { attributes, options };
   }
+  return definition;
 }
 
 function attributeKind(attribute: Expression | undefined, checker: CheckerAdapter): string | undefined {
@@ -65,42 +72,61 @@ function isScalarAttribute(attribute: Expression | undefined, numeric: boolean, 
   return kind !== undefined && (numeric ? numericAttributes : scalarAttributes).has(kind);
 }
 
-function isVirtualAttribute(attribute: Expression | undefined, checker: CheckerAdapter): boolean {
-  return attributeKind(attribute, checker) === 'VIRTUAL';
-}
+const schemaVirtuals = new WeakMap<ProgramAdapter, WeakMap<Node, ReadonlySet<string> | false>>();
 
-// A named schema can be configured next to its declaration or through an import from another file.
-// Keep the previous conservative fallback when the loaded model's schema is unknown.
-const schemaVirtuals = new WeakMap<ProgramAdapter, WeakMap<Node, ReadonlySet<string>>>();
-
-function mongooseVirtuals(
-  model: Expression,
-  checker: CheckerAdapter,
-  program: ProgramAdapter,
-): ReadonlySet<string> | undefined {
+function mongooseDefinition(model: Expression, checker: CheckerAdapter, program: ProgramAdapter) {
   const declaration = initializerOf(model, checker);
   if (!declaration || !ts.isCallExpression(declaration)) return;
   const argument = unwrapExpression(declaration.arguments[1]);
   const schema = argument && (ts.isIdentifier(argument) ? initializerOf(argument, checker) : argument);
-  if (!schema || (!ts.isObjectLiteralExpression(schema) && !ts.isNewExpression(schema))) return;
-  const cached = schemaVirtuals.get(program) ?? new WeakMap<Node, ReadonlySet<string>>();
+  if (!schema) return;
+  let fields = schema;
+  if (ts.isNewExpression(schema)) {
+    const binding = resolveImportedBinding(schema.expression, checker);
+    if (binding?.module !== 'mongoose' || binding.exported !== 'Schema') return;
+    const definition = unwrapExpression(schema.arguments?.[0]);
+    if (!definition) return;
+    fields = definition;
+  }
+  if (!ts.isObjectLiteralExpression(fields)) return;
+  const cached = schemaVirtuals.get(program) ?? new WeakMap<Node, ReadonlySet<string> | false>();
   schemaVirtuals.set(program, cached);
   const previous = cached.get(schema);
-  if (previous) return previous;
+  if (previous !== undefined) return previous ? { fields, virtuals: previous } : undefined;
   const virtuals = new Set<string>();
-  const visit = (node: Node): void => {
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-      const { name, expression } = node.expression;
-      const field = name.text === 'virtual' && stringValue(node.arguments[0]);
-      if (field && initializerOf(expression, checker) === schema) virtuals.add(field);
+  const schemaName = argument && ts.isIdentifier(argument) ? argument.text : undefined;
+  const isSchema = (expression: Expression) => initializerOf(expression, checker) === schema;
+  // A plugin or helper can register paths the literal schema does not describe.
+  const opaqueSchemaUse = (node: Node): true | undefined => {
+    if (ts.isCallExpression(node) && node !== declaration) {
+      if (ts.isPropertyAccessExpression(node.expression)) {
+        const { name, expression } = node.expression;
+        if (name.text === 'virtual' && isSchema(expression)) {
+          const field = stringValue(node.arguments[0]);
+          if (field === undefined) return true;
+          virtuals.add(field);
+        }
+        if (['plugin', 'add', 'remove'].includes(name.text) && isSchema(expression)) return true;
+      }
+      if (node.arguments.some((value) => ts.isIdentifier(value) && isSchema(value))) return true;
     }
-    ts.forEachChild(node, visit);
+    return ts.forEachChild(node, opaqueSchemaUse);
   };
-  for (const file of program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? []) {
-    if (!file.isDeclarationFile && /\.\s*virtual\b/.test(file.text)) visit(file);
+  if (schemaName) {
+    for (const file of program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? []) {
+      if (
+        file.isDeclarationFile ||
+        (!file.text.includes(schemaName) && !/\.\s*(?:virtual|plugin|add|remove)\b/.test(file.text))
+      )
+        continue;
+      if (opaqueSchemaUse(file)) {
+        cached.set(schema, false);
+        return;
+      }
+    }
   }
   cached.set(schema, virtuals);
-  return virtuals;
+  return { fields, virtuals };
 }
 
-export { isScalarAttribute, isVirtualAttribute, mongooseVirtuals, sequelizeAttributes, sequelizePackages };
+export { isScalarAttribute, mongooseDefinition, sequelizeDefinition, sequelizePackages };

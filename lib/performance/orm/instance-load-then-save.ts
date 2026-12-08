@@ -5,13 +5,11 @@
 import { ts } from '../engine/compiler.js';
 import { declaredInPackage, decoratorsOf, propertyName, resolvedSymbol } from '../schema/ts-helpers.js';
 import { effectiveProperty, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
-import { escapeRegExp } from '../../shared/system/text-helpers.js';
 import { enclosingIteration } from '../site-fixes/helpers.js';
 import {
   isScalarAttribute,
-  isVirtualAttribute,
-  mongooseVirtuals,
-  sequelizeAttributes,
+  mongooseDefinition,
+  sequelizeDefinition,
   sequelizePackages,
 } from './instance-save-model.js';
 import { programSourceMatches } from './mongoose-patterns.js';
@@ -45,17 +43,6 @@ const mongoose: OrmFlavor = {
     /\.(?:pre|post)\s*\(\s*(?:\[[^\]]*?)?['"](?:save|validate|find(?:One)?|update(?:One|Many))['"]|\.path\s*\([^)]*\)\s*\.validate\s*\(|\bvalidate\s*:|\brequired\s*:\s*(?:function\b|\()|\boptimisticConcurrency['"]?\s*:\s*(?:true\b|\[)/,
   skipped: 'save() middleware will not run.',
 };
-
-const virtualPatterns = new Map<string, RegExp>();
-
-function virtualPattern(field: string): RegExp {
-  let pattern = virtualPatterns.get(field);
-  if (!pattern) {
-    pattern = new RegExp(`\\.\\s*virtual\\(\\s*['"\\x60]${escapeRegExp(field)}['"\\x60]`);
-    virtualPatterns.set(field, pattern);
-  }
-  return pattern;
-}
 
 interface RecordLoad {
   readonly flavor: OrmFlavor;
@@ -131,7 +118,7 @@ function loadThenSave(call: CallExpression, checker: CheckerAdapter) {
     if (load) {
       const used = steps.length + guards + 2;
       if (mentions(containerOf(statement), record.text) !== used) return;
-      return { ...load, steps: steps.reverse(), saveName: callee.name };
+      return { ...load, record: record.text, steps: steps.reverse(), saveName: callee.name };
     }
     const step = stepOf(statement, record.text);
     if (mentions(statement, record.text) !== 1) return;
@@ -150,31 +137,35 @@ function mayBeUndefined(type: TypeAdapter): boolean {
 function stepAllowed(
   step: UpdateStep,
   flavor: OrmFlavor,
-  attributes: ObjectLiteralExpression | undefined,
+  attributes: ObjectLiteralExpression,
   virtuals: ReadonlySet<string> | undefined,
   context: PerformanceRuleContext,
 ): boolean {
   const { checker } = context;
-  const declaration = resolvedSymbol(step.access.name, checker)?.valueDeclaration;
-  const typed = declaration && (ts.isPropertyDeclaration(declaration) || ts.isPropertySignature(declaration));
+  const declarations = resolvedSymbol(step.access.name, checker)?.declarations ?? [];
+  const typed = declarations.some(
+    (declaration) => ts.isPropertyDeclaration(declaration) || ts.isPropertySignature(declaration),
+  );
   const counter = step.kind !== 'set';
+  const property = effectiveProperty(attributes, step.field);
+  if (!property || property === 'unknown' || !ts.isPropertyAssignment(property)) return false;
+  const attribute = unwrapExpression(property.initializer);
+  if (attribute && ts.isObjectLiteralExpression(attribute)) {
+    if (['get', 'set', 'validate'].some((key) => effectiveProperty(attribute, key))) return false;
+  }
   if (flavor === mongoose) {
-    if (!typed || counter) return false;
-    if (virtuals?.has(step.field) ?? programSourceMatches(context.program, virtualPattern(step.field))) return false;
+    if (!typed || counter || virtuals?.has(step.field)) return false;
   } else {
-    const property = attributes && effectiveProperty(attributes, step.field);
-    if (property && (property === 'unknown' || !ts.isPropertyAssignment(property))) return false;
-    const attribute = property && unwrapExpression(property.initializer);
-    if (!typed && !isScalarAttribute(attribute, counter, checker)) return false;
+    if (!isScalarAttribute(attribute, counter, checker)) return false;
     if (
-      isVirtualAttribute(attribute, checker) ||
-      (typed && decoratorsOf(declaration).some((decorator) => /\b(?:VIRTUAL|Virtual)\b/.test(decorator.getText())))
+      declarations.some(
+        (declaration) =>
+          ts.isGetAccessorDeclaration(declaration) ||
+          ts.isSetAccessorDeclaration(declaration) ||
+          decoratorsOf(declaration).length,
+      )
     )
       return false;
-    if (attribute && ts.isObjectLiteralExpression(attribute)) {
-      if (effectiveProperty(attribute, 'set') || effectiveProperty(attribute, 'get')) return false;
-      if (counter && effectiveProperty(attribute, 'validate')) return false;
-    }
     if (counter && typed && !isNumeric(checker.getTypeAtLocation(step.access))) return false;
   }
   const value = step.value && checker.getTypeAtLocation(step.value);
@@ -182,51 +173,64 @@ function stepAllowed(
   return Boolean(value && isScalarValue(value) && (flavor !== mongoose || !mayBeUndefined(value)));
 }
 
+// Keep snippets on one line and omit literals other than ordinary unit counter steps.
+function displayValue(expression: Expression, numeric = false): string | undefined {
+  const value = ts.skipOuterExpressions(expression);
+  if (ts.isIdentifier(value)) return value.text;
+  if (numeric && ts.isNumericLiteral(value) && value.text === '1') return value.text;
+}
+
 function updateEntries(steps: readonly UpdateStep[]) {
-  const assignments = new Map<string, string>();
-  const adjustments = new Map<string, { kind: UpdateStep['kind']; amounts: string[] }>();
+  const fields = new Set<string>();
+  const sets: string[] = [];
+  const counters: string[] = [];
+  let exactValues = true;
   for (const step of steps) {
-    if (assignments.has(step.field)) return;
-    const previous = adjustments.get(step.field);
-    if (step.kind === 'set' && step.value) {
-      if (previous) return;
-      const value = step.value.getText();
-      assignments.set(step.field, value === step.field ? value : `${step.field}: ${value}`);
+    if (fields.has(step.field)) return;
+    fields.add(step.field);
+    const counter = step.kind !== 'set';
+    const value = step.value ? displayValue(step.value, counter) : '1';
+    if (!value) exactValues = false;
+    if (step.kind === 'set') {
+      sets.push(!value || value === step.field ? step.field : `${step.field}: ${value}`);
     } else {
-      if (previous && previous.kind !== step.kind) return;
-      const amount = step.value?.getText() ?? '1';
-      const adjustment = previous ?? { kind: step.kind, amounts: [] };
-      adjustment.amounts.push(amount);
-      adjustments.set(step.field, adjustment);
+      const signed = step.kind === 'decrement' ? (value === '1' ? '-1' : `-(${value})`) : value;
+      counters.push(value ? `${step.field}: ${signed}` : step.field);
     }
   }
-  const counters = [...adjustments].map(([field, adjustment]) => {
-    const amount =
-      adjustment.amounts.length === 1
-        ? adjustment.amounts[0]
-        : adjustment.amounts.map((value) => `(${value})`).join(' + ');
-    return `${field}: ${adjustment.kind === 'decrement' ? (amount === '1' ? '-1' : `-(${amount})`) : amount}`;
-  });
-  return { sets: [...assignments.values()], counters };
+  return { sets, counters, exactValues };
 }
 
 function rewrite(
-  load: RecordLoad,
+  load: RecordLoad & { record: string },
   entries: NonNullable<ReturnType<typeof updateEntries>>,
   checker: CheckerAdapter,
 ): string | undefined {
   const model = load.model.getText();
-  const input = load.argument.getText();
-  const { sets, counters } = entries;
+  const input = displayValue(load.argument);
+  const { sets, counters, exactValues } = entries;
   if (load.flavor === mongoose) {
-    const filter = load.method === 'findById' ? `{ _id: ${input} }` : input;
-    return `\`${model}.updateOne(${filter}, { $set: { ${sets.join(', ')} } }, { runValidators: true })\` is one write`;
+    const keepLookup = load.method === 'findOne' || !input;
+    const id = keepLookup ? `${load.record}._id` : input;
+    if (!exactValues) {
+      return keepLookup
+        ? `retain the lookup and use updateOne scoped to ${id} with the existing assignment values and runValidators enabled`
+        : 'review a single updateOne scoped to the original ID, using the existing assignment values and runValidators enabled';
+    }
+    const update = `\`${model}.updateOne({ _id: ${id} }, { $set: { ${sets.join(', ')} } }, { runValidators: true })\``;
+    return keepLookup ? `keep the lookup and target its document with ${update}` : `${update} is one write`;
   }
 
-  if (load.method === 'findOne') {
-    return `keep the lookup \`${model}.findOne(${input})\` unless its filter identifies one row by primary key. Scope any replacement write to the primary key of the selected row`;
+  if (load.method === 'findOne' || !input) {
+    return 'retain the lookup and scope any replacement write to the primary key of the selected row';
   }
   if (!isScalarValue(checker.getTypeAtLocation(load.argument))) return;
+  if (!exactValues) {
+    const preserveInputs = 'review a primary-key write using the existing values and preserving their evaluation order';
+    return sets.length && counters.length
+      ? preserveInputs + '. Keep separate assignment and counter writes in one transaction'
+      : preserveInputs;
+  }
   const where = `{ where: { [${model}.primaryKeyAttribute]: ${input} } }`;
   const update = sets.length ? `\`${model}.update({ ${sets.join(', ')} }, ${where})\`` : undefined;
   const increment = counters.length ? `\`${model}.increment({ ${counters.join(', ')} }, ${where})\`` : undefined;
@@ -240,11 +244,23 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (!shape?.steps.length || enclosingIteration(call)) return;
   const { flavor, model, steps } = shape;
   if (programSourceMatches(context.program, flavor.saveExtras)) return;
-  const attributes = flavor === sequelize ? sequelizeAttributes(model, context.checker) : undefined;
-  const virtuals = flavor === mongoose ? mongooseVirtuals(model, context.checker, context.program) : undefined;
-  if (!steps.every((step) => stepAllowed(step, flavor, attributes, virtuals, context))) return;
+  const { checker, program } = context;
+  if (flavor === sequelize) {
+    const definition = sequelizeDefinition(model, checker);
+    if (!definition) return;
+    const { attributes, options } = definition;
+    if (options && (!ts.isObjectLiteralExpression(options) || effectiveProperty(options, 'validate'))) return;
+    if (!steps.every((step) => stepAllowed(step, flavor, attributes, undefined, context))) return;
+  } else {
+    const definition = mongooseDefinition(model, checker, program);
+    if (
+      !definition ||
+      !steps.every((step) => stepAllowed(step, flavor, definition.fields, definition.virtuals, context))
+    )
+      return;
+  }
   const entries = updateEntries(steps);
-  const replacement = entries && rewrite(shape, entries, context.checker);
+  const replacement = entries && rewrite(shape, entries, checker);
   if (!replacement) return;
   const fields = [...new Set(steps.map((step) => step.field))];
   const raceNote = entries?.counters.length
