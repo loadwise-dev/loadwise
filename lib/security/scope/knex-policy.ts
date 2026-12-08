@@ -434,6 +434,10 @@ function entersRawRelation(
   return token.upper === 'JOIN' || token.upper === 'STRAIGHT_JOIN';
 }
 
+function escapedClosingBracket(token: MysqlToken, next: MysqlToken | undefined): boolean {
+  return next?.type === 'punct' && next.value === ']' && next.start === token.end;
+}
+
 function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
   const tables: string[] = [];
   const groups = new Map<number, RelationGroup>();
@@ -443,7 +447,10 @@ function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
     const token = tokens[index];
     if (token.type === 'punct' && token.value === '[') brackets++;
     if (brackets) {
-      if (token.type === 'punct' && token.value === ']') brackets--;
+      if (token.type === 'punct' && token.value === ']') {
+        if (brackets === 1 && escapedClosingBracket(token, tokens[index + 1])) index++;
+        else brackets--;
+      }
       continue;
     }
     if (token.type === 'punct' && token.value === '(') depth++;

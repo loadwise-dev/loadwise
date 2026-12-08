@@ -272,6 +272,7 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db({ 'invoice copy': 'invoice' }).where({ id: 1 }); // report
   await db('note').leftJoin('billing.invoice', 'billing.invoice.note_id', 'note.id').where('billing.invoice.billing_org', requireOrg());
   await db('note').joinRaw('join [billing].[invoice] as i on i.note_id = note.id'); // contextual
+  await db('note').joinRaw('join catalog as [caption ]] join billing.invoice on true] on true');
   await db('note').joinRaw(', billing.invoice as i'); // contextual
   await db('note').joinRaw(', catalog as c');
   await db('note').joinRaw('join (select id from billing.invoice) as i on i.id = note.invoice_id'); // contextual
