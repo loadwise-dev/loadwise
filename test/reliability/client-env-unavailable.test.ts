@@ -234,6 +234,25 @@ test('vite-env-missing-prefix trusts define keys, not other config text', (conte
   assert.deepEqual(viteRead(context, read, { 'vite.config.ts': similarlyNamed }), ['vite-env-missing-prefix']);
 });
 
+test('vite-env-missing-prefix reads settings from the exported object instead of unrelated helpers', (context) => {
+  const config = `const helper = () => ({ envPrefix: 'OTHER_' });
+    export default { envPrefix: 'APP_', server: { define: { 'import.meta.env.API_URL': '"/api"' } } };`;
+  const files = { 'vite.config.ts': config };
+  assert.deepEqual(viteRead(context, 'export const url = import.meta.env.APP_URL;', files), []);
+  for (const name of ['API_URL', 'OTHER_URL']) {
+    assert.deepEqual(viteRead(context, `export const url = import.meta.env.${name};`, files), [
+      'vite-env-missing-prefix',
+    ]);
+  }
+});
+
+test('vite-env-missing-prefix ignores unrelated shorthand define keys', (context) => {
+  const config = `const APP_VERSION = '"1.0"'; export default { define: { APP_VERSION } };`;
+  assert.deepEqual(viteRead(context, 'export const url = import.meta.env.API_URL;', { 'vite.config.ts': config }), [
+    'vite-env-missing-prefix',
+  ]);
+});
+
 test('expo-env-missing-prefix reports custom EXPO_ names and destructured public names', (context) => {
   assert.deepEqual(expoRead(context, 'export const flag = process.env.EXPO_FEATURE_FLAG;'), [
     'expo-env-missing-prefix',

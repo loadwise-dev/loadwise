@@ -123,9 +123,38 @@ test('client-env-secret-exposed: leaves proven shorthand placeholders quiet', (c
   const config = 'export const environment = { stripeSecretKey };';
   assert.deepEqual(exposedKeys(context, angular, environment, `const stripeSecretKey = void 0; ${config}`), []);
   assert.deepEqual(exposedKeys(context, angular, environment, `const { stripeSecretKey = '' } = {}; ${config}`), []);
+  assert.deepEqual(
+    exposedKeys(context, angular, environment, `const { stripeSecretKey = '' } = { locale: 'en' }; ${config}`),
+    [],
+  );
+  assert.deepEqual(
+    exposedKeys(
+      context,
+      angular,
+      environment,
+      `const { stripeSecretKey = '' } = { __proto__: { stripeSecretKey: 'configured' } }; ${config}`,
+    ),
+    ['stripeSecretKey'],
+  );
   const unknown = `declare const settings: { stripeSecretKey?: string };
     const { stripeSecretKey = '' } = settings; ${config}`;
   assert.deepEqual(exposedKeys(context, angular, environment, unknown), ['stripeSecretKey']);
+});
+
+test('client-env-secret-exposed: a mutable shorthand captures earlier writes to the same binding', (context) => {
+  const file = 'src/environments/environment.ts';
+  const declaration = "let stripeSecretKey = '';";
+  const config = 'export const environment = { stripeSecretKey };';
+  const set = "stripeSecretKey = 'configured';";
+  assert.deepEqual(exposedKeys(context, angular, file, `${declaration} ${set} ${config}`), ['stripeSecretKey']);
+  assert.deepEqual(
+    exposedKeys(context, angular, file, `${declaration} refresh(); ${config} function refresh() { ${set} }`),
+    ['stripeSecretKey'],
+  );
+  assert.deepEqual(exposedKeys(context, angular, file, `${declaration} ${config} ${set}`), []);
+  assert.deepEqual(exposedKeys(context, angular, file, `${declaration} stripeSecretKey = ' '; ${config}`), []);
+  const shadowed = `${declaration} function refresh() { ${declaration} ${set} } refresh(); ${config}`;
+  assert.deepEqual(exposedKeys(context, angular, file, shadowed), []);
 });
 
 test('client-env-secret-exposed: a local undefined binding is resolved before treating it as valueless', (context) => {
@@ -144,11 +173,11 @@ test('client-env-secret-exposed: signed numbers hold no secret', (context) => {
 
 test('client-env-secret-exposed: ngxEnv prefix of the project that owns the file', (context) => {
   const read = `${processDeclaration}export const secret = process.env.NG_APP_STRIPE_SECRET_KEY;`;
-  const project = (root: string, prefix: string) => ({
+  const project = (root: string, prefix?: string) => ({
     root,
     architect: { build: { options: { ngxEnv: { prefix } } } },
   });
-  const scan = (prefixes: { shop: string; admin: string }, fileName: string) => {
+  const scan = (prefixes: { shop?: string; admin?: string }, fileName: string) => {
     const workspace = JSON.stringify({
       projects: { shop: project('', prefixes.shop), admin: project('projects/admin', prefixes.admin) },
     });
@@ -159,6 +188,7 @@ test('client-env-secret-exposed: ngxEnv prefix of the project that owns the file
     assert.ok(sourceFile);
     return analyzeFile(program, sourceFile).filter((finding) => finding.ruleId === ruleId).length;
   };
+  assert.equal(scan({ admin: 'ADMIN_' }, 'src/main.ts'), 1);
   assert.equal(scan({ shop: 'NG_APP_', admin: 'ADMIN_' }, 'src/main.ts'), 1);
   assert.equal(scan({ shop: 'NG_APP_', admin: 'ADMIN_' }, 'projects/admin/src/main.ts'), 0);
   assert.equal(scan({ shop: 'SHOP_', admin: 'NG_APP_' }, 'projects/admin/src/main.ts'), 1);

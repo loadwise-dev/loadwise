@@ -2,8 +2,10 @@
 // `runtimeConfig.public` in nuxt.config, every key of Nuxt's app.config, and the exported object of
 // an Angular `src/environments/environment*.ts`. Only the key name is reported, never its value.
 import { ts } from '../../performance/engine/compiler.js';
-import { isUnshadowedGlobal, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
+import { effectiveProperty, isUnshadowedGlobal, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { referencesOf } from '../auth-crypto/shared.js';
 import { isSecretEnvName } from './client-env.js';
 import { projectDeclares } from './package-manifest.js';
 import type {
@@ -15,6 +17,7 @@ import type {
   PropertyName,
   ShorthandPropertyAssignment,
   SourceFile,
+  VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 
@@ -166,26 +169,63 @@ function holdsValue(initializer: Expression, emptyIsPlaceholder: boolean, checke
   return emptyIsPlaceholder || !ts.isStringLiteralLike(value) || value.text.trim() !== '';
 }
 
-// An unrenamed const binding from an empty object necessarily uses its default when read.
-function emptyObjectDefault(binding: BindingElement): Expression | undefined {
+// An unrenamed const binding uses its default when an object literal cannot supply that key.
+function absentPropertyDefault(binding: BindingElement): Expression | undefined {
   const pattern = binding.parent;
-  if (!ts.isObjectBindingPattern(pattern) || binding.propertyName || binding.dotDotDotToken) return;
-  const variable = pattern.parent;
-  if (!ts.isVariableDeclaration(variable) || !(variable.parent.flags & ts.NodeFlags.Const) || !variable.initializer)
+  if (
+    !ts.isObjectBindingPattern(pattern) ||
+    !ts.isIdentifier(binding.name) ||
+    binding.propertyName ||
+    binding.dotDotDotToken
+  )
     return;
+  const variable = pattern.parent;
+  if (!ts.isVariableDeclaration(variable) || !isConstDeclaration(variable) || !variable.initializer) return;
   const source = unwrapExpression(variable.initializer);
-  if (ts.isObjectLiteralExpression(source) && source.properties.length === 0) return binding.initializer;
+  if (!ts.isObjectLiteralExpression(source)) return;
+  // Setting a literal's prototype can make an apparently absent own property available through inheritance.
+  if (source.properties.some((property) => ts.isPropertyAssignment(property) && keyName(property.name) === '__proto__'))
+    return;
+  if (effectiveProperty(source, binding.name.text, { guardSpreadGetters: true }) === undefined)
+    return binding.initializer;
+}
+
+function mayBeWrittenBeforeCapture(
+  declaration: VariableDeclaration,
+  capture: ShorthandPropertyAssignment,
+  config: ShippedConfig,
+  checker: CheckerAdapter,
+): boolean {
+  if (!ts.isIdentifier(declaration.name) || isConstDeclaration(declaration)) return false;
+  const captureInFunction = ts.findAncestor(capture, ts.isFunctionLike);
+  const capturePosition = capture.getStart();
+  return referencesOf(declaration.name, capture.getSourceFile(), checker).some((reference) => {
+    if (!ts.isAssignmentTarget(reference)) return false;
+    if (!captureInFunction && reference.getStart() > capturePosition && !ts.findAncestor(reference, ts.isFunctionLike))
+      return false;
+    // A function declared later can still run before a module-level capture.
+    const assignment = reference.parent;
+    return (
+      !ts.isBinaryExpression(assignment) ||
+      assignment.left !== reference ||
+      assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+      holdsValue(assignment.right, config.emptyIsPlaceholder, checker)
+    );
+  });
 }
 
 // An import, parameter or other unresolved value still ships whatever it holds.
 function shorthandHoldsValue(node: ShorthandPropertyAssignment, config: ShippedConfig, checker: CheckerAdapter) {
   const declaration = checker.getShorthandAssignmentValueSymbol(node)?.declarations?.[0];
   if (!declaration) return true;
-  const initializer = ts.isBindingElement(declaration)
-    ? emptyObjectDefault(declaration)
-    : ts.isVariableDeclaration(declaration)
-      ? declaration.initializer
-      : undefined;
+  if (ts.isVariableDeclaration(declaration)) {
+    return (
+      !declaration.initializer ||
+      holdsValue(declaration.initializer, config.emptyIsPlaceholder, checker) ||
+      mayBeWrittenBeforeCapture(declaration, node, config, checker)
+    );
+  }
+  const initializer = ts.isBindingElement(declaration) ? absentPropertyDefault(declaration) : undefined;
   return !initializer || holdsValue(initializer, config.emptyIsPlaceholder, checker);
 }
 
