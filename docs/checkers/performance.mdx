@@ -56,7 +56,7 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`dom-layout-thrashing`](/rules/performance/dom-layout-thrashing) (medium): A loop reads layout metrics and mutates DOM styles or classes, forcing a reflow on each iteration.
 - [`dom-listener-without-cleanup`](/rules/performance/dom-listener-without-cleanup) (low): A window or document listener uses an inline function with no AbortSignal or once, so it can never be removed.
 - [`dom-unthrottled-scroll-resize`](/rules/performance/dom-unthrottled-scroll-resize) (low): A scroll, resize, mousemove, wheel or touch listener runs unthrottled work (or is non-passive) on the main thread.
-- [`express-missing-compression`](/rules/performance/express-missing-compression) (low): An Express server registers no response compression middleware.
+- [`express-missing-compression`](/rules/performance/express-missing-compression) (low): A Node server (Express, NestJS, Fastify, Koa or Hono) registers no response compression middleware.
 - [`external-call-in-transaction`](/rules/performance/external-call-in-transaction) (high): An external call is awaited inside a database transaction, holding its connection and locks.
 - [`filter-for-existence`](/rules/performance/filter-for-existence) (low): filter(...).length is used only to test whether any element matches.
 - [`frontend-barrel-heavy-import`](/rules/performance/frontend-barrel-heavy-import) (low): A client module imports the whole of lodash or moment instead of subpaths or a lighter library.
@@ -112,6 +112,7 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`redis-command-in-loop`](/rules/performance/redis-command-in-loop) (high): A per-key Redis command runs once per loop iteration.
 - [`redis-keys-command`](/rules/performance/redis-keys-command) (high): A Redis KEYS call blocks the server while it scans the keyspace.
 - [`reduce-copy-accumulator`](/rules/performance/reduce-copy-accumulator) (medium): A reduce callback copies its growing accumulator on every step.
+- [`sequelize-missing-raw`](/rules/performance/sequelize-missing-raw) (medium): A Sequelize read query is returned or serialized without raw: true, paying full model instance construction overhead.
 - [`sequential-http-in-loop`](/rules/performance/sequential-http-in-loop) (high): Independent HTTP requests are awaited one at a time inside a loop.
 - [`serial-awaits-in-literal`](/rules/performance/serial-awaits-in-literal) (medium): An array or object literal awaits two or more independent values one after another.
 - [`service-query-in-loop`](/rules/performance/service-query-in-loop) (high): A loop calls a project function that runs several database operations per item.

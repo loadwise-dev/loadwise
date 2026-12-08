@@ -176,6 +176,10 @@ const examples: Record<string, ExampleEntry> = {
     'const workbook = new Workbook();\nawait workbook.xlsx.load(bytes);\nconst rows = readRows(workbook);\nconst images = readImages(workbook);',
     'Share a workbook only when both readers can use the same decoded data and preserve each other’s view of the sheets.',
   ],
+  'sequelize-missing-raw': [
+    'const users = await User.findAll({ where: { active: true }, raw: true });',
+    'Add raw: true on read-only queries when getters, virtuals, instance methods and the model toJSON are not needed.',
+  ],
   'typeorm-unused-count': [
     'const orders = await orderRepository.find({ where, order, skip, take });',
     'When only the rows are used, keep the original filters, ordering and pagination and choose the equivalent method that returns rows alone.',

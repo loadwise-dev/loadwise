@@ -84,6 +84,7 @@ const sourceRules = [
   'redis-keys-command',
   'reduce-copy-accumulator',
   'repeated-workbook-decode',
+  'sequelize-missing-raw',
   'sequential-http-in-loop',
   'serial-awaits-in-literal',
   'service-query-in-loop',
@@ -287,6 +288,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'rust-clone-in-loop': 'low',
   'rust-fixed-regex-in-loop': 'medium',
   'rust-format-in-loop': 'low',
+  'sequelize-missing-raw': 'medium',
   'sequential-http-in-loop': 'high',
   'serial-awaits-in-literal': 'medium',
   'service-query-in-loop': 'high',
@@ -347,7 +349,8 @@ const descriptionByRule = {
   'drizzle-last-insert-id': 'A MySQL insert is followed by an extra query for its generated ID.',
   'drizzle-query-in-loop': 'A Drizzle statement executes once per loop iteration.',
   'duplicate-key-read': 'A trace repeats the same key or row read under one parent span.',
-  'express-missing-compression': 'An Express server registers no response compression middleware.',
+  'express-missing-compression':
+    'A Node server (Express, NestJS, Fastify, Koa or Hono) registers no response compression middleware.',
   'external-call-in-transaction':
     'An external call is awaited inside a database transaction, holding its connection and locks.',
   'filter-for-existence': 'filter(...).length is used only to test whether any element matches.',
@@ -476,6 +479,8 @@ const descriptionByRule = {
   'rust-clone-in-loop': 'Cloning values inside a Rust loop adds avoidable heap allocations.',
   'rust-fixed-regex-in-loop': 'A Rust Regex with a fixed pattern is compiled inside a loop.',
   'rust-format-in-loop': 'Calling format! inside a Rust loop allocates a new String on every iteration.',
+  'sequelize-missing-raw':
+    'A Sequelize read query is returned or serialized without raw: true, paying full model instance construction overhead.',
   'sequential-http-in-loop': 'Independent HTTP requests are awaited one at a time inside a loop.',
   'serial-awaits-in-literal': 'An array or object literal awaits two or more independent values one after another.',
   'service-query-in-loop': 'A loop calls a project function that runs several database operations per item.',

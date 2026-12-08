@@ -1,0 +1,26 @@
+{
+  "failures": [],
+  "inventory": {
+    "insecure-cipher": {
+      "expect": [
+        "detection-sec-crypto/ciphers.ts:15",
+        "detection-sec-crypto/ciphers.ts:19",
+        "detection-sec-crypto/ciphers.ts:29",
+        "detection-sec-crypto/ciphers.ts:7"
+      ],
+      "clean": [
+        "detection-sec-crypto/ciphers.ts:11",
+        "detection-sec-crypto/ciphers.ts:23",
+        "detection-sec-crypto/ciphers.ts:35"
+      ]
+    },
+    "insecure-random-for-secret": {
+      "expect": ["detection-sec-crypto/tokens.ts:15", "detection-sec-crypto/tokens.ts:9"],
+      "clean": ["detection-sec-crypto/tokens.ts:14", "detection-sec-crypto/tokens.ts:8"]
+    },
+    "tls-verification-disabled": {
+      "expect": ["detection-sec-crypto/database.ts:18", "detection-sec-crypto/database.ts:9"],
+      "clean": ["detection-sec-crypto/database.ts:14", "detection-sec-crypto/database.ts:20"]
+    }
+  }
+}

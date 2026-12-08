@@ -12,6 +12,7 @@ import type {
   WhileStatement,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import { checkSuperagentRetry } from './superagent-retry.js';
 
 const RULE_ID = 'retry-without-backoff';
 const BACKOFF_ADVICE =
@@ -146,6 +147,7 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
   checkAxiosRetry(node, context);
   checkQueueRetryConfig(node, context);
   checkRetryLoop(node, context);
+  checkSuperagentRetry(node, context);
 }
 
 export { check };
