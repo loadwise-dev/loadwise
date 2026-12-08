@@ -43,3 +43,23 @@ export function pingStatusBounded() {
   req.on('timeout', () => req.destroy());
   req.end();
 }
+
+export async function loadPricesForSkus(skus: string[]) {
+  const prices = [];
+  for (const sku of skus) {
+    const response = await superagent.get(`https://prices.example.com/${sku}`).timeout(5000); // expect: sequential-http-in-loop
+    prices.push(response.body);
+  }
+  return prices;
+}
+
+export async function loadPriceFeed(firstUrl: string) {
+  const pages = [];
+  let url: string | undefined = firstUrl;
+  while (url) {
+    const response = await superagent.get(url).timeout(5000); // clean: sequential-http-in-loop
+    pages.push(response.body.items);
+    url = response.body.next;
+  }
+  return pages;
+}

@@ -1,0 +1,10 @@
+{
+  "name": "detection-rel-webhooks",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@nestjs/common": "^12.6.3",
+    "mongoose": "^9.13.2",
+    "next": "^16.5.1"
+  }
+}
