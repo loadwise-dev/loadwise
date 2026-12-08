@@ -565,3 +565,97 @@ test('route action auth only trusts locals evidence in helpers given route local
   assert.deepEqual(scanRoute(target, route('locals')), []);
   assert.deepEqual(scanRoute(target, route('event.locals').replace('save({ locals })', 'save(event)')), []);
 });
+
+test('route action auth requires missing-credential predicates in local guard helpers including authorize', () => {
+  const target = 'app/routes/notes.ts';
+  const action = 'export function action() { requireUser(); records.updateOne({}); }';
+  assert.equal(scanRoute(target, 'function requireUser() { if (user) throw new Error(); }' + action).length, 1);
+  assert.equal(
+    scanRoute(target, 'function requireUser() { if (user !== null) throw new Error(); }' + action).length,
+    1,
+  );
+  assert.deepEqual(
+    scanRoute(target, 'function requireUser() { if (session === null) throw new Error(); }' + action),
+    [],
+  );
+  assert.deepEqual(
+    scanRoute(target, "function requireUser() { if (typeof user === 'undefined') throw new Error(); }" + action),
+    [],
+  );
+  assert.deepEqual(
+    scanRoute(
+      target,
+      'function authorize() { if (!sessionAvailable) throw new Error(); } export function action() { authorize(); records.updateOne({}); }',
+    ),
+    [],
+  );
+});
+
+test('route action auth requires await for unknown-returning external auth helpers', () => {
+  const target = 'app/routes/notes.ts';
+  const files = { 'node_modules/route-auth-sdk/index.d.ts': 'export function requireUser(): unknown;' };
+  const source =
+    "import { requireUser } from 'route-auth-sdk'; export async function action() { requireUser(); records.updateOne({}); }";
+  assert.equal(scanRoute(target, source, files).length, 1);
+  assert.deepEqual(scanRoute(target, source.replace('{ requireUser();', '{ await requireUser();'), files), []);
+});
+
+test('route action auth recognizes extended Knex filter chains on deletes', () => {
+  const target = 'app/routes/notes.ts';
+  const imported = "import createKnex from 'knex'; const db = createKnex({});";
+  const route = (filter: string) => imported + 'export function action() { db("notes").' + filter + '.del(); }';
+  assert.equal(scanRoute(target, route('whereBetween("age", [1, 10])')).length, 1);
+  assert.equal(scanRoute(target, route('whereNotIn("id", ids)')).length, 1);
+  assert.equal(scanRoute(target, route('whereNot("archived", true).limit(5)')).length, 1);
+});
+
+test('route action auth inspects writes inside transaction callbacks', () => {
+  const target = 'app/routes/notes.ts';
+  const unguarded = [
+    "import type { ActionFunctionArgs } from '@remix-run/node';",
+    'export async function action({ params }: ActionFunctionArgs) {',
+    '  await prisma.$transaction(async (tx) => {',
+    '    await tx.note.delete({ where: { id: params.noteId } });',
+    '  });',
+    '}',
+  ].join('\n');
+  assert.equal(scanRoute(target, unguarded).length, 1);
+  assert.deepEqual(
+    scanRoute(
+      target,
+      unguarded.replace('await prisma.$transaction', 'await requireUser(request); await prisma.$transaction'),
+    ),
+    [],
+  );
+});
+
+test('route action auth does not exempt compound webhook management routes', () => {
+  const source = remixDelete.replace('AUTH', '');
+  assert.equal(scanRoute('app/routes/webhook-settings.ts', source).length, 1);
+  assert.equal(scanRoute('app/routes/manage-webhooks.ts', source).length, 1);
+  assert.deepEqual(scanRoute('app/routes/webhook.ts', source), []);
+  assert.deepEqual(scanRoute('app/routes/webhooks.github.ts', source), []);
+  assert.deepEqual(
+    scanRoute('src/routes/webhooks/+page.server.ts', svelteKitActions.replace(', ARGS', '').replace('CHECK', '')),
+    [],
+  );
+});
+
+test('route action auth follows equivalent star exports and star-exported middleware', () => {
+  const target = 'app/routes/notes.ts';
+  const impl = [
+    "import type { ActionFunctionArgs } from '@remix-run/node';",
+    'export const middleware = [authMiddleware];',
+    'export async function action({ params }: ActionFunctionArgs) {',
+    '  await prisma.note.delete({ where: { id: params.noteId } });',
+    '}',
+  ].join('\n');
+  const files = {
+    'app/routes/impl.ts': impl,
+    'app/routes/barrel-a.ts': "export { action, middleware } from './impl';",
+    'app/routes/barrel-b.ts': "export { action } from './impl';",
+  };
+  const findings = scanRoute(target, "export * from './barrel-a'; export * from './barrel-b';", files);
+  assert.equal(findings.length, 1);
+  assert.match(findings[0].contextualReason ?? '', /middleware/);
+});

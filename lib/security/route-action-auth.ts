@@ -14,7 +14,7 @@ import {
   staticTruthy,
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
-import { identifierReceiver } from '../performance/query-loops/library-transactions.js';
+import { identifierReceiver, transactionOpener } from '../performance/query-loops/library-transactions.js';
 import { containsMatchingNode } from '../performance/request/phase5-ast.js';
 import {
   actionFunction,
@@ -68,7 +68,7 @@ const SPLIT_SIGN_IN_UP = /sign[-_.](?:in|up)(?![a-z0-9])/i;
 // A call or receiver with one of these names is taken as an auth, session or signature check.
 const AUTH_NAME = /auth|session|user|login|permission|guard|protect|verify|signature|constructEvent|^require|^ensure/i;
 const LOCAL_AUTH_GUARD =
-  /^(?:auth|authenticate|(?:require|ensure|assert|check|verify|authenticate)(?:Current)?(?:User|UserId|Session|Auth|Authorization|Permission|Permissions|Signature))$/i;
+  /^(?:auth|authenticate|authorize|(?:require|ensure|assert|check|verify|authenticate|authorize)(?:Current)?(?:User|UserId|Session|Auth|Authorization|Permission|Permissions|Signature))$/i;
 const LOCALS_AUTH_NAME = /user|session|auth/i;
 // Middleware exported by a React Router route runs before its action.
 const ROUTE_MIDDLEWARE_EXPORTS = new Set(['middleware', 'unstable_middleware']);
@@ -233,12 +233,53 @@ function shortCircuits(operator: number): boolean {
   );
 }
 
+function isAuthIdentifierNode(node: Node): boolean {
+  return containsMatchingNode(node, (child) => ts.isIdentifier(child) && LOCALS_AUTH_NAME.test(child.text));
+}
+
+function isNullishCheck(left: Expression, right: Expression, checker: CheckerAdapter): boolean {
+  const lhs = ts.skipOuterExpressions(left);
+  const rhs = ts.skipOuterExpressions(right);
+  if (staticNullish(rhs, checker) && isAuthIdentifierNode(lhs)) return true;
+  if (staticNullish(lhs, checker) && isAuthIdentifierNode(rhs)) return true;
+  if (
+    ts.isTypeOfExpression(lhs) &&
+    ts.isStringLiteral(rhs) &&
+    rhs.text === 'undefined' &&
+    isAuthIdentifierNode(lhs.expression)
+  )
+    return true;
+  return (
+    ts.isTypeOfExpression(rhs) &&
+    ts.isStringLiteral(lhs) &&
+    lhs.text === 'undefined' &&
+    isAuthIdentifierNode(rhs.expression)
+  );
+}
+
+function rejectsMissingCredential(expression: Expression, checker: CheckerAdapter): boolean {
+  const current = ts.skipOuterExpressions(expression);
+  if (ts.isPrefixUnaryExpression(current) && current.operator === ts.SyntaxKind.ExclamationToken) {
+    const operand = ts.skipOuterExpressions(current.operand);
+    if (ts.isPrefixUnaryExpression(operand) && operand.operator === ts.SyntaxKind.ExclamationToken) return false;
+    return isAuthIdentifierNode(operand);
+  }
+  if (!ts.isBinaryExpression(current)) return false;
+  const operator = current.operatorToken.kind;
+  if (operator === ts.SyntaxKind.BarBarToken) {
+    return rejectsMissingCredential(current.left, checker) || rejectsMissingCredential(current.right, checker);
+  }
+  if (operator === ts.SyntaxKind.EqualsEqualsEqualsToken || operator === ts.SyntaxKind.EqualsEqualsToken) {
+    return isNullishCheck(current.left, current.right, checker);
+  }
+  return false;
+}
+
 function declaresFailureBranch(handler: ActionFunction, checker: CheckerAdapter): boolean {
   const body = handler.body;
   const first = body && ts.isBlock(body) ? body.statements[0] : undefined;
   if (!first || !ts.isIfStatement(first) || staticFalsy(first.expression, checker)) return false;
-  if (!containsMatchingNode(first.expression, (node) => ts.isIdentifier(node) && LOCALS_AUTH_NAME.test(node.text)))
-    return false;
+  if (!rejectsMissingCredential(first.expression, checker)) return false;
   const failure = first.thenStatement;
   return (
     ts.isThrowStatement(failure) ||
@@ -318,7 +359,12 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     }
   }
 
-  function inspectFunction(handler: ActionFunction, propagate: boolean, call?: CallExpression): void {
+  function inspectFunction(
+    handler: ActionFunction,
+    propagate: boolean,
+    call?: CallExpression,
+    preserveLocals = false,
+  ): void {
     if (active.has(handler) || active.size >= MAX_HELPER_DEPTH || helperVisits >= MAX_HELPER_VISITS) return;
     helperVisits++;
     const before = authSeen;
@@ -330,17 +376,19 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     const argumentsByParameter = handler.parameters.map((parameter, index) =>
       parameter.dotDotDotToken ? 'unknown' : argumentAt(call, index - Number(typeOnlyReceiver)),
     );
-    trustedLocals = call
-      ? new Set(
-          handler.parameters.filter((_parameter, index) => {
-            const actual = argumentsByParameter[index];
-            if (!actual || actual === 'unknown') return false;
-            return previousLocals
-              ? ts.isIdentifier(actual) && chainMentionsLocals(actual, checker, previousLocals)
-              : routeLocalsArgument(actual, action, checker);
-          }),
-        )
-      : undefined;
+    if (!preserveLocals) {
+      trustedLocals = call
+        ? new Set(
+            handler.parameters.filter((_parameter, index) => {
+              const actual = argumentsByParameter[index];
+              if (!actual || actual === 'unknown') return false;
+              return previousLocals
+                ? ts.isIdentifier(actual) && chainMentionsLocals(actual, checker, previousLocals)
+                : routeLocalsArgument(actual, action, checker);
+            }),
+          )
+        : undefined;
+    }
     handler.parameters.forEach((parameter, index) => inspectParameter(parameter, argumentsByParameter[index]));
     if (handler.body) visit(handler.body);
     active.delete(handler);
@@ -356,6 +404,15 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       unguarded ||= !authSeen;
       return;
     }
+    const transactionCallback =
+      transactionOpener(call, checker)?.callback ??
+      (callName(call) === '$transaction'
+        ? call.arguments.map((argument) => resolveRouteValue(argument, checker, false)).find(actionFunction)
+        : undefined);
+    if (transactionCallback) {
+      inspectFunction(transactionCallback, isAwaited(call), undefined, true);
+      return;
+    }
     const helper = resolveRouteValue(call.expression, checker, false);
     if (actionFunction(helper)) {
       if ('asteriskToken' in helper && helper.asteriskToken) return;
@@ -369,7 +426,9 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       if (!isAuthCall(call)) return;
       const result = checker.getTypeAtLocation(call);
       const cases = result.isUnion() ? (result.types ?? []) : [result];
-      authSeen ||= isAwaited(call) || !cases.some((type) => type.getProperty('then') !== undefined);
+      authSeen ||=
+        isAwaited(call) ||
+        !cases.some((type) => (type.flags & ts.TypeFlags.Unknown) !== 0 || type.getProperty('then') !== undefined);
     }
   }
 
@@ -549,7 +608,9 @@ function isPublicRoute(fileName: string): boolean {
   return (
     PUBLIC_ROUTE_WORDS.has(leaf) ||
     SPLIT_SIGN_IN_UP.test(leaf) ||
-    leaf.split(/[^a-z0-9]+/).some((word) => word !== 'auth' && PUBLIC_ROUTE_WORDS.has(word))
+    leaf
+      .split(/[^a-z0-9]+/)
+      .some((word) => word !== 'auth' && word !== 'webhook' && word !== 'webhooks' && PUBLIC_ROUTE_WORDS.has(word))
   );
 }
 
@@ -570,7 +631,11 @@ function checkRemixAction(sourceFile: SourceFile, exports: Map<string, Node>, co
   if (!value) return;
   const action = resolveRouteValue(value, context.checker);
   if (!actionFunction(action)) return;
-  const reason = [...ROUTE_MIDDLEWARE_EXPORTS].some((name) => exports.has(name)) ? MIDDLEWARE_REASON : undefined;
+  const reason = [...ROUTE_MIDDLEWARE_EXPORTS].some(
+    (name) => exports.has(name) || forwardedExport(sourceFile, name, context.checker) !== undefined,
+  )
+    ? MIDDLEWARE_REASON
+    : undefined;
   report(action, forwarded?.anchor ?? value, context, reason);
 }
 

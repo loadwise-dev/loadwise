@@ -29,13 +29,51 @@ type ActionFunction = FunctionDeclaration | FunctionExpression | ArrowFunction |
 const KNEX_FILTERS = new Set(['where', 'whereIn', 'andWhere']);
 const KNEX_FILTER_CHAIN = new Set([
   ...KNEX_FILTERS,
+  'whereNot',
+  'whereNotIn',
+  'whereBetween',
+  'whereNotBetween',
   'whereRaw',
   'whereNull',
   'whereNotNull',
+  'whereExists',
+  'whereNotExists',
+  'whereLike',
+  'whereILike',
+  'andWhereIn',
+  'andWhereNot',
+  'andWhereNotIn',
+  'andWhereBetween',
+  'andWhereNotBetween',
+  'andWhereRaw',
+  'andWhereNull',
+  'andWhereNotNull',
+  'andWhereExists',
+  'andWhereNotExists',
+  'andWhereLike',
+  'andWhereILike',
   'orWhere',
+  'orWhereNot',
   'orWhereRaw',
   'orWhereNull',
+  'orWhereNotNull',
   'orWhereIn',
+  'orWhereNotIn',
+  'orWhereBetween',
+  'orWhereNotBetween',
+  'orWhereExists',
+  'orWhereNotExists',
+  'orWhereLike',
+  'orWhereILike',
+  'limit',
+  'orderBy',
+  'returning',
+  'transacting',
+  'forUpdate',
+  'forShare',
+  'clearWhere',
+  'clone',
+  'modify',
 ]);
 const MAX_VALUE_HOPS = 16;
 
@@ -255,7 +293,7 @@ function forwardedExport(
       if (!project || project.isDeclarationFile || /(?:^|[\\/])node_modules[\\/]/.test(project.fileName)) continue;
       const value = routeExports(project).get(name) ?? forwardedExport(project, name, checker, active)?.value;
       if (!value) continue;
-      if (result && result.value !== value) return;
+      if (result && resolveRouteValue(result.value, checker) !== resolveRouteValue(value, checker)) return;
       result = { value, anchor: statement };
     }
     return result;
