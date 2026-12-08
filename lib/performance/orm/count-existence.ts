@@ -69,7 +69,8 @@ function mikroCountAdvice(call: CallExpression, access: PropertyAccessExpression
   const receiver = declaringType(access.name, checker) ?? declaredMikroOrmReceiverName(access.expression, checker);
   if (receiver?.endsWith('EntityManager')) {
     if (!args.length || args.length > 2) return;
-    const filter = args.length === 2 ? 'where' : '{}';
+    const where = args[1];
+    const filter = where && !(checker.getTypeAtLocation(where).flags & ts.TypeFlags.Undefined) ? 'where' : '{}';
     return `Use \`em.find(Entity, ${filter}, { limit: 1, fields: [primaryKey] })\` with the same entity, then test for an empty result.`;
   }
   if (args.length > 1) return;
