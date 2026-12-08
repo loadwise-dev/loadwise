@@ -191,8 +191,12 @@ test('vite-env-missing-prefix reads vite.config.cts and only the top-level envPr
   assert.deepEqual(viteRead(context, read, { 'vite.config.cts': "export default { envPrefix: 'APP_' };" }), []);
   const plugin = "export default { envPrefix: 'APP_', plugins: [inject({ envPrefix: 'OTHER_' })] };";
   assert.deepEqual(viteRead(context, read, { 'vite.config.ts': plugin }), []);
-  const nested = "export default defineConfig({ envPrefix: 'APP_', server: { proxy: { envPrefix: 'X_' } } });";
+  const nested =
+    "import { defineConfig } from 'vite'; export default defineConfig({ envPrefix: 'APP_', server: { proxy: { envPrefix: 'X_' } } });";
   assert.deepEqual(viteRead(context, read, { 'vite.config.ts': nested }), []);
+  assert.deepEqual(viteRead(context, read.replace('APP_URL', 'X_URL'), { 'vite.config.ts': nested }), [
+    'vite-env-missing-prefix',
+  ]);
   const pluginOnly = "export default { plugins: [inject({ envPrefix: 'APP_' })] };";
   assert.deepEqual(viteRead(context, read, { 'vite.config.ts': pluginOnly }), ['vite-env-missing-prefix']);
 });
@@ -342,4 +346,34 @@ test('vite-env-missing-prefix ignores a whole-env replacement inside a helper', 
   const config = `const helper = { define: { 'import.meta.env': {} } }; export default {};`;
   const read = 'export const value = import.meta.env.APP_URL;';
   assert.deepEqual(viteRead(context, read, { 'vite.config.ts': config }), ['vite-env-missing-prefix']);
+});
+
+test('vite-env-missing-prefix checks known undefined replacements without confusing string values', (context) => {
+  const read = 'export const value = import.meta.env.APP_URL;';
+  for (const replacement of ['undefined', 'void 0', "'undefined'"]) {
+    const config = `export default { define: { 'import.meta.env.APP_URL': ${replacement} } };`;
+    assert.deepEqual(viteRead(context, read, { 'vite.config.ts': config }), ['vite-env-missing-prefix']);
+  }
+  const configuredString = `export default { define: { 'import.meta.env.APP_URL': '"undefined"' } };`;
+  const local = `const undefined = '"/api"'; export default { define: { 'import.meta.env.APP_URL': undefined } };`;
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': configuredString }), []);
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': local }), []);
+});
+
+test('vite-env-missing-prefix recognizes package-owned CommonJS config helpers', (context) => {
+  const read = 'export const value = import.meta.env.MISSING_URL;';
+  const cases = [
+    ["const { defineConfig } = require('vite');", 'defineConfig'],
+    ["const { defineConfig: config } = require('vite');", 'config'],
+    ["const vite = require('vite');", 'vite.defineConfig'],
+    ['', "require('vite').defineConfig"],
+    ["const config = require('vite').defineConfig;", 'config'],
+  ];
+  for (const [bindings, helper] of cases) {
+    const config = `${bindings} module.exports = ${helper}({ envPrefix: 'APP_' });`;
+    assert.deepEqual(viteRead(context, read, { 'vite.config.cjs': config }), ['vite-env-missing-prefix'], helper);
+    assert.deepEqual(viteRead(context, read.replace('MISSING_URL', 'APP_URL'), { 'vite.config.cjs': config }), []);
+  }
+  const unrelated = "const { defineConfig } = require('./helper'); module.exports = defineConfig({});";
+  assert.deepEqual(viteRead(context, read, { 'vite.config.cjs': unrelated }), []);
 });

@@ -46,6 +46,21 @@ function configuredPrefixes(source: ObjectLiteralExpression): string[] | undefin
   return literals.length === items.length ? literals.map(({ text }) => text.replace(/\*$/, '')) : undefined;
 }
 
+function isUndefinedReplacement(expression: Expression): boolean {
+  const value = bundled.skipOuterExpressions(expression);
+  if (bundled.isVoidExpression(value)) return true;
+  // Vite interprets a string replacement as source code, not as a string value.
+  if (bundled.isStringLiteralLike(value)) return value.text.trim() === 'undefined';
+  if (!bundled.isIdentifier(value) || value.text !== 'undefined') return false;
+  return !hasNameUse(
+    value.getSourceFile(),
+    'undefined',
+    (identifier) =>
+      identifier === value ||
+      (bundled.isPropertyAssignment(identifier.parent) && identifier.parent.initializer === identifier),
+  );
+}
+
 // The exact import.meta.env.NAME keys published by define. Other shapes leave the names unknown.
 function definedEnvNames(source: ObjectLiteralExpression): Set<string> | undefined {
   const setting = effectiveSetting(source, 'define');
@@ -60,13 +75,15 @@ function definedEnvNames(source: ObjectLiteralExpression): Set<string> | undefin
     const key = propertyName(entry);
     if (key === undefined) return;
     const member = definedEnvMember.exec(key);
-    if (member) names.add(member[1]);
-    else if (key === 'import.meta.env') return;
+    if (member) {
+      if (isUndefinedReplacement(entry.initializer)) names.delete(member[1]);
+      else names.add(member[1]);
+    } else if (key === 'import.meta.env') return;
   }
   return names;
 }
 
-function isViteDefineConfig(source: bundled.SourceFile, callee: Expression): boolean {
+function isImportedDefineConfig(source: bundled.SourceFile, callee: Expression): boolean {
   const namespaceCall = bundled.isPropertyAccessExpression(callee) && callee.name.text === 'defineConfig';
   const imported = namespaceCall ? bundled.skipOuterExpressions(callee.expression) : callee;
   if (!bundled.isIdentifier(imported)) return false;
@@ -88,11 +105,78 @@ function isViteDefineConfig(source: bundled.SourceFile, callee: Expression): boo
   });
 }
 
-function alsoUsesName(node: Node, name: string, except: readonly Node[]): boolean {
+function hasNameUse(node: Node, name: string, allowed: (identifier: Identifier) => boolean): boolean {
   return (
-    (bundled.isIdentifier(node) && node.text === name && !except.includes(node)) ||
-    Boolean(bundled.forEachChild(node, (child) => alsoUsesName(child, name, except) || undefined))
+    (bundled.isIdentifier(node) && node.text === name && !allowed(node)) ||
+    Boolean(bundled.forEachChild(node, (child) => hasNameUse(child, name, allowed) || undefined))
   );
+}
+
+function topLevelConstDeclarations(source: bundled.SourceFile) {
+  return source.statements
+    .filter(bundled.isVariableStatement)
+    .filter(({ declarationList }) => declarationList.flags & bundled.NodeFlags.Const)
+    .flatMap((statement) => statement.declarationList.declarations);
+}
+
+function requiresVite(node: Expression): boolean {
+  return (
+    bundled.isCallExpression(node) &&
+    bundled.isIdentifier(node.expression) &&
+    node.expression.text === 'require' &&
+    node.arguments.length === 1 &&
+    bundled.isStringLiteral(node.arguments[0]) &&
+    node.arguments[0].text === 'vite'
+  );
+}
+
+function isRequiredDefineConfig(source: bundled.SourceFile, callee: Expression): boolean {
+  // Other direct require calls are ordinary imports. A local or aliased require is ambiguous.
+  if (
+    hasNameUse(
+      source,
+      'require',
+      (identifier) => bundled.isCallExpression(identifier.parent) && identifier.parent.expression === identifier,
+    )
+  )
+    return false;
+
+  const namespaceCall = bundled.isPropertyAccessExpression(callee) && callee.name.text === 'defineConfig';
+  const binding = namespaceCall ? bundled.skipOuterExpressions(callee.expression) : callee;
+  if (namespaceCall && requiresVite(binding)) return true;
+  if (!bundled.isIdentifier(binding)) return false;
+  return topLevelConstDeclarations(source).some(({ name, initializer }) => {
+    if (!initializer) return false;
+    const value = bundled.skipOuterExpressions(initializer);
+    if (namespaceCall) {
+      return (
+        bundled.isIdentifier(name) &&
+        name.text === binding.text &&
+        !hasNameUse(source, binding.text, (identifier) => identifier === name || identifier === binding) &&
+        requiresVite(value)
+      );
+    }
+    if (bundled.isObjectBindingPattern(name) && requiresVite(value)) {
+      return name.elements.some((element) => {
+        const key = element.propertyName ?? element.name;
+        return (
+          !element.initializer &&
+          !element.dotDotDotToken &&
+          bundled.isIdentifier(element.name) &&
+          element.name.text === binding.text &&
+          (bundled.isIdentifier(key) || bundled.isStringLiteralLike(key)) &&
+          key.text === 'defineConfig'
+        );
+      });
+    }
+    return (
+      bundled.isIdentifier(name) &&
+      name.text === binding.text &&
+      bundled.isPropertyAccessExpression(value) &&
+      value.name.text === 'defineConfig' &&
+      requiresVite(bundled.skipOuterExpressions(value.expression))
+    );
+  });
 }
 
 function commonJsExport(source: bundled.SourceFile): Expression | undefined {
@@ -106,18 +190,24 @@ function commonJsExport(source: bundled.SourceFile): Expression | undefined {
     const receiver = bundled.skipOuterExpressions(target.expression);
     if (!bundled.isIdentifier(receiver) || receiver.text !== 'module') continue;
     // A local module binding, alias or later mutation makes this assignment ambiguous.
-    if (alsoUsesName(source, 'module', [receiver]) || alsoUsesName(source, 'exports', [target.name])) return;
+    if (
+      hasNameUse(source, 'module', (identifier) => identifier === receiver) ||
+      hasNameUse(source, 'exports', (identifier) => identifier === target.name)
+    )
+      return;
     return assignment.right;
   }
 }
 
 function localConfigInitializer(source: bundled.SourceFile, receiver: Identifier): Expression | undefined {
-  const declaration = source.statements
-    .filter(bundled.isVariableStatement)
-    .filter(({ declarationList }) => declarationList.flags & bundled.NodeFlags.Const)
-    .flatMap((statement) => statement.declarationList.declarations)
-    .find(({ name }) => bundled.isIdentifier(name) && name.text === receiver.text);
-  if (!declaration?.initializer || alsoUsesName(source, receiver.text, [declaration.name, receiver])) return;
+  const declaration = topLevelConstDeclarations(source).find(
+    ({ name }) => bundled.isIdentifier(name) && name.text === receiver.text,
+  );
+  if (
+    !declaration?.initializer ||
+    hasNameUse(source, receiver.text, (identifier) => identifier === declaration.name || identifier === receiver)
+  )
+    return;
   return bundled.skipOuterExpressions(declaration.initializer);
 }
 
@@ -129,7 +219,8 @@ function exportedConfigScope(source: bundled.SourceFile): ObjectLiteralExpressio
   const exported =
     bundled.isCallExpression(expression) &&
     expression.arguments.length === 1 &&
-    isViteDefineConfig(source, bundled.skipOuterExpressions(expression.expression))
+    (isImportedDefineConfig(source, bundled.skipOuterExpressions(expression.expression)) ||
+      (!assignment && isRequiredDefineConfig(source, bundled.skipOuterExpressions(expression.expression))))
       ? bundled.skipOuterExpressions(expression.arguments[0])
       : expression;
   if (bundled.isObjectLiteralExpression(exported)) return exported;

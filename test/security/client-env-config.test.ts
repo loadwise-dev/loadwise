@@ -4,6 +4,7 @@ import test from 'node:test';
 import ts from 'typescript';
 import { createAnalyzer } from '../../lib/security/analyze.js';
 import { checks } from '../../lib/security/exposure/index.js';
+import { ngxEnvPrefixMatch } from '../../lib/security/exposure/ngx-env-prefix.js';
 import { tempProject } from '../shared/temp-project.js';
 
 type CleanupContext = Parameters<typeof tempProject>[0];
@@ -234,7 +235,7 @@ test('client-env-secret-exposed: ngxEnv prefix of the project that owns the file
   assert.equal(scan({ shop: 'NG_APP_', admin: 'ADMIN_' }, 'src/main.ts'), 1);
   assert.equal(scan({ shop: 'NG_APP_', admin: 'ADMIN_' }, 'projects/admin/src/main.ts'), 0);
   assert.equal(scan({ shop: 'SHOP_', admin: 'NG_APP_' }, 'projects/admin/src/main.ts'), 1);
-  assert.equal(scan({ shop: `NG_APP_|${'X'.repeat(120)}`, admin: 'ADMIN_' }, 'src/main.ts'), 0);
+  assert.equal(scan({ shop: `NG_APP_|${'X'.repeat(120)}`, admin: 'ADMIN_' }, 'src/main.ts'), 1);
 });
 
 test('client-env-secret-exposed: reports an Angular env read embedded by one build configuration', (context) => {
@@ -277,4 +278,41 @@ test('client-env-secret-exposed: distinguishes an unconditional clear from a pos
   assert.deepEqual(exposedKeys(context, angular, file, `${initial} ${restore} ${clear} restore(); ${capture}`), [
     'stripeSecretKey',
   ]);
+});
+
+test('client-env-secret-exposed: ignores non-build targets when determining Angular publication', (context) => {
+  const file = 'src/main.ts';
+  const source = `${processDeclaration}export const config = process.env.NG_APP_SESSION_SECRET;`;
+  const workspace = JSON.stringify({
+    projects: {
+      shop: {
+        root: '',
+        targets: {
+          build: { options: { ngxEnv: { prefix: 'SHOP_' } } },
+          test: { options: { ngxEnv: { prefix: 'NG_APP_' } } },
+          serve: { options: { ngxEnv: { prefix: 'NG_APP_' } } },
+        },
+      },
+    },
+  });
+  const root = tempProject(context, { 'package.json': ngxEnv, 'angular.json': workspace, [file]: source });
+  const sourcePath = path.join(root, file);
+  const program = ts.createProgram([sourcePath], { module: ts.ModuleKind.ESNext, types: [], noEmit: true });
+  const sourceFile = program.getSourceFile(sourcePath);
+  assert.ok(sourceFile);
+  assert.equal(analyzeFile(program, sourceFile).filter((finding) => finding.ruleId === ruleId).length, 0);
+});
+
+test('Angular prefix matching distinguishes unsupported patterns from literal misses', (context) => {
+  const root = tempProject(context, {
+    'angular.json': JSON.stringify({
+      projects: {
+        shop: {
+          root: '',
+          architect: { build: { options: { ngxEnv: { prefix: 'NG_APP_[A-Z]+' } } } },
+        },
+      },
+    }),
+  });
+  assert.equal(ngxEnvPrefixMatch(path.join(root, 'src/main.ts'), 'NG_APP_SESSION_SECRET'), 'unknown');
 });
