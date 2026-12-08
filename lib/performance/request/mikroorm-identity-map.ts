@@ -4,7 +4,7 @@
 import { ts } from '../engine/compiler.js';
 import { outsideWrappers } from '../query-loops/query-results.js';
 import { declaredMikroOrmManager } from '../orm/orm-owners.js';
-import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import { isUnshadowedGlobal, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { bindingUses } from './http-options-writes.js';
 import { enclosingRequestHandler, isRequestHandler } from './request-handlers.js';
 import {
@@ -14,7 +14,7 @@ import {
   isSafeTruthinessCheck,
 } from './read-result-uses.js';
 import type { CallExpression, Expression, Node } from 'typescript';
-import type { PerformanceRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 const RULE_ID = 'mikroorm-missing-identity-map-bypass';
 // The argument index of the options object for each EntityManager read.
@@ -79,13 +79,44 @@ function calledName(call: CallExpression): string | undefined {
   if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
 }
 
+// A built-in assign between fresh object literals with no getters or dynamic values cannot change an entity.
+function assignsOnlyFreshObjects(call: CallExpression, checker: CheckerAdapter): boolean {
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'assign') return false;
+  if (!isUnshadowedGlobal(callee.expression, 'Object', checker)) return false;
+  return (
+    call.arguments.length > 0 &&
+    call.arguments.every((argument) => {
+      const object = ts.skipOuterExpressions(argument);
+      return (
+        ts.isObjectLiteralExpression(object) &&
+        object.properties.every((property) => {
+          if (!ts.isPropertyAssignment(property) || staticPropertyName(property.name) === undefined) return false;
+          const value = ts.skipOuterExpressions(property.initializer);
+          return (
+            ts.isLiteralExpression(value) ||
+            value.kind === ts.SyntaxKind.TrueKeyword ||
+            value.kind === ts.SyntaxKind.FalseKeyword ||
+            value.kind === ts.SyntaxKind.NullKeyword
+          );
+        })
+      );
+    })
+  );
+}
+
 // The function holding the read flushes, persists, assigns or wraps something; the read may feed it.
-function persistsNearby(call: CallExpression): boolean {
+function persistsNearby(call: CallExpression, checker: CheckerAdapter): boolean {
   // A read in a callback still feeds a flush elsewhere in its request handler.
   const scope =
     enclosingRequestHandler(call) ?? ts.findAncestor(call.parent, ts.isFunctionLike) ?? call.getSourceFile();
   function visit(node: Node): boolean {
-    if (ts.isCallExpression(node) && PERSISTENCE_CALLS.has(calledName(node) ?? '')) return true;
+    if (
+      ts.isCallExpression(node) &&
+      PERSISTENCE_CALLS.has(calledName(node) ?? '') &&
+      !assignsOnlyFreshObjects(node, checker)
+    )
+      return true;
     return ts.forEachChild(node, visit) ?? false;
   }
   return visit(scope);
@@ -186,7 +217,7 @@ function checkMikroOrmIdentityMap(call: CallExpression, context: PerformanceRule
   // A stored findAndCount tuple hides its entities one index deep, where mutations go unseen, so only
   // a direct return or serialization of it counts.
   const use = direct ?? (method === 'findAndCount' ? undefined : variableUse(outer, true, context));
-  if (!use || persistsNearby(call)) return;
+  if (!use || persistsNearby(call, context.checker)) return;
   context.report(
     call,
     RULE_ID,

@@ -252,6 +252,23 @@ export async function run() {
   assert.match(found[0].message, /select\('orders\.\*'\)/);
 });
 
+test('Knex raw filters and queryBuilder table reads retain implicit star projections', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+declare const unrelated: any;
+export async function load() {
+  await db('orders').whereRaw('status = ?', ['ready']);
+  await db.queryBuilder().from('orders').orWhereRaw('status = ?', ['ready']);
+  await db.queryBuilder().table('orders').where('id', 1);
+  await db.queryBuilder().from('orders').select('id').whereRaw('status = ?', ['ready']);
+  await unrelated.queryBuilder().from('orders').orWhereRaw('status = ?', ['ready']);
+}`;
+  assert.deepEqual(
+    findings(source, knexFiles, selectStarRule).map(({ line }) => line),
+    [5, 6, 7],
+  );
+});
+
 test('a wildcard narrowed by distinct columns, cleared, or followed past parentheses is quiet', () => {
   const source = `import type { Knex } from 'knex';
 import { Kysely } from 'kysely';

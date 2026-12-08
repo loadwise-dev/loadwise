@@ -32,6 +32,8 @@ const KNEX_ROW_READ_STEPS = new Set([
   'where',
   'andWhere',
   'orWhere',
+  'whereRaw',
+  'orWhereRaw',
   'whereNot',
   'whereIn',
   'whereNotIn',
@@ -200,8 +202,10 @@ function checkKnexImplicitStar(call: CallExpression, context: PerformanceRuleCon
   if (!chain || isNestedQuery(chain.top)) return;
   const promiseIndex = chain.steps.findIndex((step) => PROMISE_STEPS.has(step.name));
   const querySteps = promiseIndex === -1 ? chain.steps : chain.steps.slice(0, promiseIndex);
-  if (!chain.tableCall && !KNEX_TABLE_ENTRY_STEPS.has(querySteps[0]?.name ?? '')) return;
-  const filterSteps = chain.tableCall ? querySteps : querySteps.slice(1);
+  const first = querySteps[0];
+  const tableIndex = first?.name === 'queryBuilder' && first.call.arguments.length === 0 ? 1 : 0;
+  if (!chain.tableCall && !KNEX_TABLE_ENTRY_STEPS.has(querySteps[tableIndex]?.name ?? '')) return;
+  const filterSteps = chain.tableCall ? querySteps : querySteps.slice(tableIndex + 1);
   if (filterSteps.some((step) => !KNEX_ROW_READ_STEPS.has(step.name) || picksColumns(step))) return;
   context.report(
     chain.top,

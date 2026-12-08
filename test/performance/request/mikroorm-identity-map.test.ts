@@ -59,6 +59,7 @@ test('changed, persisted, populated, locked or bypassed reads stay quiet', () =>
 declare const repo: EntityRepository<Order>;
 declare const other: any;
 app.get('/a', async (req, res) => res.json(await em.find(Order, {}, { disableIdentityMap: true })));
+app.get('/explicit-tracking', async (req, res) => res.json(await em.find(Order, {}, { disableIdentityMap: false })));
 app.get('/b', async (req, res) => res.json(await em.find(Order, {}, { populate: ['lines'] })));
 app.get('/c', async (req, res) => res.json(await em.find(Order, {}, options)));
 app.get('/d', async (req, res) => res.json(await em.find(Order, {}, { ...options })));
@@ -106,6 +107,27 @@ test('an EntityManager is recognised from a typed @mikro-orm import without inst
       {},
     ),
     [7],
+  );
+});
+
+test('unshadowed Object.assign building an unrelated literal does not hide a read-only result', () => {
+  assert.deepEqual(
+    warnings(`app.get('/unrelated', async (req, res) => {
+  const metadata = Object.assign({}, { label: 'orders' });
+  res.setHeader('X-Result', metadata.label);
+  res.json(await em.find(Order, {}));
+});
+app.get('/mutated', async (req, res) => {
+  const orders = await em.find(Order, {});
+  Object.assign(orders[0], { total: 3 });
+  res.json(orders);
+});
+app.get('/unknown', async (req, res) => {
+  const orders = await em.find(Order, {});
+  Object.assign({}, req.body);
+  res.json(orders);
+});`),
+    [9],
   );
 });
 
