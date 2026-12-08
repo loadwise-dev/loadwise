@@ -7,6 +7,7 @@ import {
   isVueImport,
   walkSkippingFunctions,
 } from '../performance/frontend/frontend-helpers.js';
+import { isReassigned } from '../security/taint/guards.js';
 import { isAsyncFunction, isConstDeclaration, isLoopStatement } from '../shared/analysis/ast-helpers.js';
 import {
   SOLID_MODULES,
@@ -261,10 +262,16 @@ function isArithmetic(kind: number): boolean {
 
 // The value a function returns on every run: its expression body, or the `return` that ends its block when every
 // `return` in it gives a value.
-function returnedValues(updater: ArrowFunction | FunctionExpression): Expression[] | undefined {
+function returnedValues(
+  updater: ArrowFunction | FunctionExpression,
+  checker: CheckerAdapter,
+): Expression[] | undefined {
   if (!ts.isBlock(updater.body)) return [updater.body];
   const last = updater.body.statements.at(-1);
   if (!last || !ts.isReturnStatement(last)) return;
+  const parameter = updater.parameters[0]?.name;
+  const symbol = parameter && ts.isIdentifier(parameter) ? checker.getSymbolAtLocation(parameter) : undefined;
+  if (symbol && isReassigned(updater.body, symbol, checker)) return;
   const values: Expression[] = [];
   let complete = true;
   walkSkippingFunctions(updater.body, (node) => {
@@ -283,20 +290,23 @@ function asUpdater(argument: Expression): ArrowFunction | FunctionExpression | u
 // A value that differs on every run: a new array, object, RegExp or instance, string interpolation or arithmetic.
 // Anything else, such as a literal, the getter itself or a call like `Math.min(count() + 1, 5)`, may settle, and the
 // signal's equality check then stops the loop. An updater function counts by what it returns.
-function isFreshValue(argument: Expression): boolean {
+function isFreshValue(argument: Expression, checker: CheckerAdapter): boolean {
   const value = ts.skipOuterExpressions(argument);
   const updater = asUpdater(value);
   if (updater) {
-    const values = returnedValues(updater);
-    return Boolean(values?.length && values.every(isFreshValue));
+    const values = returnedValues(updater, checker);
+    return Boolean(values?.length && values.every((returned) => isFreshValue(returned, checker)));
   }
   if (ts.isBinaryExpression(value)) return isArithmetic(value.operatorToken.kind);
+  return ts.isTemplateExpression(value) || isNewReference(value);
+}
+
+function isNewReference(value: Expression): boolean {
   return (
     ts.isArrayLiteralExpression(value) ||
     ts.isObjectLiteralExpression(value) ||
     ts.isNewExpression(value) ||
-    ts.isRegularExpressionLiteral(value) ||
-    ts.isTemplateExpression(value)
+    ts.isRegularExpressionLiteral(value)
   );
 }
 
@@ -304,7 +314,7 @@ function isFreshValue(argument: Expression): boolean {
 function isToggle(argument: Expression, getter: Node, checker: CheckerAdapter): boolean {
   const value = ts.skipOuterExpressions(argument);
   const updater = asUpdater(value);
-  const parameter = updater?.parameters[0]?.name;
+  const parameter = updater?.parameters[0];
   const negated = (expression: Expression, matches: (operand: Expression) => boolean) => {
     const target = ts.skipOuterExpressions(expression);
     return (
@@ -314,12 +324,12 @@ function isToggle(argument: Expression, getter: Node, checker: CheckerAdapter): 
     );
   };
   if (!updater) return negated(value, (operand) => getterDeclaration(operand, checker) === getter);
-  if (!parameter || !ts.isIdentifier(parameter)) return false;
-  const values = returnedValues(updater);
+  if (!parameter || !ts.isIdentifier(parameter.name)) return false;
+  const values = returnedValues(updater, checker);
   return Boolean(
     values?.length &&
     values.every((returned) =>
-      negated(returned, (operand) => ts.isIdentifier(operand) && operand.text === parameter.text),
+      negated(returned, (operand) => ts.isIdentifier(operand) && declarationOf(operand, checker) === parameter),
     ),
   );
 }
@@ -367,6 +377,26 @@ function getterDeclaration(node: Node, checker: CheckerAdapter): Node | undefine
   return callee && isReactiveRead(node, 'solid', checker) ? declarationOf(callee, checker) : undefined;
 }
 
+// Only extract a getter from a direct arithmetic transformation with a constant offset or nonzero scale.
+function memoArithmeticInput(value: Expression, checker: CheckerAdapter): Expression | undefined {
+  if (!ts.isBinaryExpression(value)) return;
+  const left = ts.skipOuterExpressions(value.left);
+  const right = ts.skipOuterExpressions(value.right);
+  const leftLiteral = ts.isNumericLiteral(left);
+  const literal = leftLiteral ? left : ts.isNumericLiteral(right) ? right : undefined;
+  const getter = leftLiteral ? right : left;
+  if (!literal || !getterDeclaration(getter, checker)) return;
+  const number = Number(literal.text);
+  if (!Number.isFinite(number)) return;
+  const operator = value.operatorToken.kind;
+  if (operator === ts.SyntaxKind.PlusToken || operator === ts.SyntaxKind.MinusToken) return getter;
+  if (
+    number !== 0 &&
+    (operator === ts.SyntaxKind.AsteriskToken || (!leftLiteral && operator === ts.SyntaxKind.SlashToken))
+  )
+    return getter;
+}
+
 // A `createMemo` whose value changes whenever its inputs do stands for the signals it reads, so writing one of those
 // signals changes the memo too. A memo that may settle, such as `count() > 5`, does not.
 function memoInputs(declaration: Node, checker: CheckerAdapter, getters: Set<Node>): void {
@@ -374,8 +404,14 @@ function memoInputs(declaration: Node, checker: CheckerAdapter, getters: Set<Nod
   const compute = call?.arguments[0] && asUpdater(call.arguments[0]);
   // The second argument is the memo's initial value. Equality options are third.
   const memoOptionsIndex = 2;
-  if (!call || !compute || !keepsDefaultEquality(call, 'equals', memoOptionsIndex) || !isFreshValue(compute)) return;
-  collectGetters(compute.body, checker, getters);
+  if (!call || !compute || !keepsDefaultEquality(call, 'equals', memoOptionsIndex)) return;
+  const values = returnedValues(compute, checker)?.map((value) => ts.skipOuterExpressions(value));
+  if (values?.length && values.every((value) => isNewReference(value) && !ts.isNewExpression(value))) {
+    collectGetters(compute.body, checker, getters);
+  } else if (values?.length === 1) {
+    const input = memoArithmeticInput(values[0], checker);
+    if (input) collectGetters(input, checker, getters);
+  }
 }
 
 function collectGetters(root: Node, checker: CheckerAdapter, getters: Set<Node>): void {
@@ -417,7 +453,7 @@ function selfTriggeringWrite(effect: Effect, checker: CheckerAdapter): CallExpre
     if (!keepsDefaultEquality(setter.call, 'equals')) return false;
     const getter = setter.pattern.elements[0];
     if (!getters.has(getter)) return false;
-    if (!isFreshValue(call.arguments[0]) && !isToggle(call.arguments[0], getter, checker)) return false;
+    if (!isFreshValue(call.arguments[0], checker) && !isToggle(call.arguments[0], getter, checker)) return false;
     return !mayExitBefore(effect.callback, call);
   })?.call;
 }

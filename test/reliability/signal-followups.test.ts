@@ -24,6 +24,35 @@ test('solid-effect-writes-read-signal reports block-bodied updaters and reads in
   assert.deepEqual(ruleIds(quiet), []);
 });
 
+test('solid-effect-writes-read-signal preserves settling updaters that rewrite their parameter', () => {
+  const source = `${solidImport}
+    const [count, setCount] = createSignal(0);
+    const [ready, setReady] = createSignal(false);
+    createEffect(() => {
+      console.log(count());
+      setCount((previous) => { previous = Math.min(previous, 5); return previous + 1; });
+    });
+    createEffect(() => {
+      console.log(ready());
+      setReady((previous) => { previous = false; return !previous; });
+    });
+    createEffect(() => { console.log(count()); setCount((previous) => previous + 1); });
+    createEffect(() => { console.log(ready()); setReady((previous) => !previous); });
+  `;
+  assert.deepEqual(ruleIds(source), [loop, loop]);
+});
+
+test('solid-effect-writes-read-signal keeps constant memo output opaque', () => {
+  const source = `${solidImport}
+    const [count, setCount] = createSignal(0);
+    const constant = createMemo(() => count() * 0);
+    const doubled = createMemo(() => count() * 2);
+    createEffect(() => { console.log(constant()); setCount((previous) => previous + 1); });
+    createEffect(() => { console.log(doubled()); setCount((previous) => previous + 1); });
+  `;
+  assert.deepEqual(ruleIds(source), [loop]);
+});
+
 test('solid effect rules read the Solid 1.x createEffect(fn, initialValue) shape, not Solid 2 bundles', () => {
   const source = `${solidImport}const [count, setCount] = createSignal(0);
     createEffect((previous) => { setCount(count() + 1); return previous; }, 0);
@@ -246,6 +275,38 @@ test('signal mutation rules do not treat a second in-place updater as a notifica
   ]);
 });
 
+test('signal mutation rules preserve a direct hoisted notification before returning', () => {
+  const source = `${solidImport}export function TodoList() {
+    const [items, setItems] = createSignal<string[]>([]);
+    function add(item: string) {
+      items().push(item);
+      flush();
+      return;
+      function flush() { setItems([...items()]); }
+    }
+    function addWithoutFlush(item: string) {
+      items().push(item);
+      return;
+      function flush() { setItems([...items()]); }
+    }
+    return { add, addWithoutFlush };
+  }`;
+  assert.deepEqual(ruleIds(source, 'todo-list.tsx'), ['solid-signal-mutated-in-place']);
+});
+
+test('signal mutation rules keep mutations of replacement updater values quiet', () => {
+  const source = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([]);
+    replace() {
+      this.items.update((previous) => { previous = [...previous]; previous.push('replacement'); return previous; });
+    }
+    append() {
+      this.items.update((previous) => { previous.push('original'); return previous; });
+    }
+  }`;
+  assert.deepEqual(ruleIds(source, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
+});
+
 test('signal mutation rules require evidence of plain data for nested mutations', () => {
   const solid = `${solidImport}export function Board() {
     const [user, setUser] = createSignal({ anchor: document.createElement('div'), info: {} as any });
@@ -322,6 +383,35 @@ test('lit-state-mutated-in-place follows paths from super.update() to the mutati
     } finally {
       this.items.push('possibly after render');
     }
+  `),
+    ['lit-state-mutated-in-place'],
+  );
+});
+
+test('Lit updates distinguish terminating throws and throws handled before a mutation', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${litImport}export class TodoList extends LitElement {
+      @state() items: string[] = [];
+      update(changed: Map<string, unknown>) { ${body} }
+    }`,
+      'todo-list.ts',
+    );
+
+  assert.deepEqual(
+    scan(`
+    if (changed.has('items')) { super.update(changed); throw new Error('stop'); }
+    this.items.push('before render');
+    super.update(changed);
+  `),
+    [],
+  );
+  assert.deepEqual(
+    scan(`
+    try {
+      if (changed.has('items')) { super.update(changed); throw new Error('handled'); }
+    } catch { console.log('handled'); }
+    this.items.push('possibly after render');
   `),
     ['lit-state-mutated-in-place'],
   );

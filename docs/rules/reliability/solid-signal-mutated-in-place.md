@@ -16,6 +16,8 @@ Not reported:
 
 - A signal created with options that set `equals`, spread or pass a variable; options that only set `name` keep the default check and are reported.
 - A later call in the same function that hands the setter a new value, such as `setItems([...items()])`. An updater that returns its parameter unchanged, a setter given the getter's own value, and a write skipped by a preceding `return` or `throw` do not count as notifications.
+- A direct call after the mutation to a local function that does one notification. The call determines when the notification happens, including when the function declaration appears below a return.
+- Changes to a replacement value returned by an updater, such as an updater that assigns a new array to its parameter and then appends to it.
 - A change made directly in the function that creates the signal, including an updater called there before the first render. Updater calls or body statements made unreachable by a preceding `return` or `throw` also stay quiet.
 - A method call when the value is not an array, Map or Set: the type decides, and without a type the initial value must be an array literal or `new Map()`/`new Set()` (for a value nested below the signal, only the type decides).
 - Stores (`createStore`, `produce`), whose proxies are meant to be changed through their setter.

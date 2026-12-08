@@ -4,7 +4,8 @@
 import { ts } from '../performance/engine/compiler.js';
 import { walkSkippingFunctions } from '../performance/frontend/frontend-helpers.js';
 import { importedFrom } from '../security/bindings.js';
-import { enclosingFunction } from '../shared/analysis/ast-helpers.js';
+import { isReassigned } from '../security/taint/guards.js';
+import { enclosingFunction, isAsyncFunction } from '../shared/analysis/ast-helpers.js';
 import {
   angularFactory,
   angularSignalCall,
@@ -256,20 +257,24 @@ function superUpdateCanReach(call: Node, site: Node, owner: Node): boolean {
   let exclusiveBranch = false;
   let sharedLoop = false;
   let crossesFinally = false;
-  let endsWithReturn = false;
+  let catchesThrow = false;
+  let exits: Node | undefined;
   for (let child = call, parent = call.parent; parent && child !== owner; child = parent, parent = parent.parent) {
     if (ts.isIfStatement(parent) && child === parent.thenStatement && parent.elseStatement) {
       exclusiveBranch ||= site.pos >= parent.elseStatement.pos && site.end <= parent.elseStatement.end;
     }
     if (ts.isIterationStatement(parent, false)) sharedLoop ||= site.pos >= parent.pos && site.end <= parent.end;
-    if (ts.isTryStatement(parent) && parent.finallyBlock) crossesFinally = true;
+    if (ts.isTryStatement(parent)) {
+      crossesFinally ||= parent.finallyBlock !== undefined;
+      catchesThrow ||= child === parent.tryBlock && parent.catchClause !== undefined;
+    }
     if (ts.isBlock(parent) && ts.isExpressionStatement(child) && child.expression === call && parent.end <= site.pos) {
-      const next = parent.statements[parent.statements.indexOf(child) + 1];
-      endsWithReturn = next !== undefined && ts.isReturnStatement(next);
+      exits = parent.statements[parent.statements.indexOf(child) + 1];
     }
   }
-  // Different iterations can take different branches, and a finally block still runs during a return.
-  return (!exclusiveBranch || sharedLoop) && (!endsWithReturn || crossesFinally);
+  const terminates = exits && (ts.isReturnStatement(exits) || (ts.isThrowStatement(exits) && !catchesThrow));
+  // Different iterations can take different branches, and a finally block still runs on abrupt completion.
+  return (!exclusiveBranch || sharedLoop) && (!terminates || crossesFinally);
 }
 
 // Lit renders inside `super.update()`, so a change made after it in `update()` waits for an update nothing requests.
@@ -309,6 +314,39 @@ function isUnreachableAfter(node: Node, owner: Node, position: number): boolean 
   return false;
 }
 
+// For a hoisted helper consisting of one notification, the invocation orders the write relative to the mutation.
+function hoistedNotificationFollows(notification: Node, mutation: Node, owner: Node, checker: CheckerAdapter): boolean {
+  const helper = enclosingFunction(notification);
+  if (!helper || !ts.isFunctionDeclaration(helper) || !helper.name || !helper.body || helper.asteriskToken)
+    return false;
+  if (isAsyncFunction(helper) || enclosingFunction(helper) !== owner) return false;
+  const block = helper.parent;
+  if (!ts.isBlock(block) || !ts.isExpressionStatement(mutation.parent) || mutation.parent.parent !== block)
+    return false;
+  const statement = notification.parent;
+  if (
+    (!ts.isExpressionStatement(statement) && !ts.isReturnStatement(statement)) ||
+    statement.expression !== notification ||
+    helper.body.statements.length !== 1 ||
+    helper.body.statements[0] !== statement
+  )
+    return false;
+
+  const symbol = checker.getSymbolAtLocation(helper.name);
+  if (!symbol || isReassigned(block, symbol, checker)) return false;
+  return block.statements.some((candidate) => {
+    if (!ts.isExpressionStatement(candidate) || candidate.pos < mutation.end) return false;
+    const call = ts.skipOuterExpressions(candidate.expression);
+    return (
+      ts.isCallExpression(call) &&
+      call.arguments.length === 0 &&
+      ts.isIdentifier(call.expression) &&
+      checker.getSymbolAtLocation(call.expression) === symbol &&
+      !isUnreachableAfter(call, owner, mutation.end)
+    );
+  });
+}
+
 function isReported(mutation: Mutation, target: ReactiveTarget, checker: CheckerAdapter): boolean {
   if (mutation.method && !holdsCollection(mutation.receiver, target, checker)) return false;
   const owner = enclosingFunction(mutation.site);
@@ -316,9 +354,12 @@ function isReported(mutation: Mutation, target: ReactiveTarget, checker: Checker
   let notified = false;
   const visit = (node: Node): void => {
     if (notified) return;
-    if (node.pos >= mutation.site.end && notifies(node, target, checker))
-      notified = !isUnreachableAfter(node, owner, mutation.site.end);
-    else ts.forEachChild(node, visit);
+    if (notifies(node, target, checker)) {
+      notified =
+        (node.pos >= mutation.site.end && !isUnreachableAfter(node, owner, mutation.site.end)) ||
+        hoistedNotificationFollows(node, mutation.site, owner, checker);
+    }
+    if (!notified) ts.forEachChild(node, visit);
   };
   visit(owner);
   return !notified;
@@ -368,8 +409,9 @@ function sameValueUpdater(argument: Expression, checker: CheckerAdapter) {
   const updater = ts.skipOuterExpressions(argument);
   if (!(ts.isArrowFunction(updater) || ts.isFunctionExpression(updater))) return;
   const parameter = updater.parameters[0];
-  if (parameter && ts.isIdentifier(parameter.name) && returnsParameter(updater, parameter, checker))
-    return { updater, parameter };
+  if (!parameter || !ts.isIdentifier(parameter.name) || !returnsParameter(updater, parameter, checker)) return;
+  const symbol = checker.getSymbolAtLocation(parameter.name);
+  if (symbol && !isReassigned(updater.body, symbol, checker)) return { updater, parameter };
 }
 
 // `setItems((items) => { items.push(item); return items; })`: the updater hands back the same reference, so the
