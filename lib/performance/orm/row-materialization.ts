@@ -233,14 +233,14 @@ function reportRowReads(call: CallExpression, result: Expression, context: Perfo
   const sqlite = source.library === 'better-sqlite3';
   const counting = countAdvice[source.library];
   // A projection can aggregate (`select({ total: count() })`), so its row count is not a plain count.
-  if (length && counting && !source.joined && !source.projected) {
+  const aggregate = source.projected && aggregatingBuilders.has(source.library);
+  if (length && counting && !source.joined && !aggregate) {
     context.report(
       length,
       'orm-count-materialization',
       `This ${source.library} query loads every matching record only to read its length. ${counting} so the database counts; check that scopes and the numeric result type still match.`,
     );
   }
-  const aggregate = source.projected && aggregatingBuilders.has(source.library);
   if (
     first &&
     !aggregate &&

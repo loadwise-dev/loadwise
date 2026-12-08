@@ -75,6 +75,9 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
       const book = (await em.find(Book, { title: 'x' }, { orderBy: { rating: 'desc' } }))[0]; // first
       const byKey = (await em.find(Book, { uuid: 'a' }))[0];
       const total = (await books.find({ title })).length; // count
+      const titles = (await books.find({ title }, { fields: ['title'] })).length; // count
+      const allTitles = (await books.findAll({ where: { title }, fields: ['title'] })).length; // count
+      const populated = (await books.find({ title }, { fields: ['title'], populate: ['author'] })).length;
       const best = (await em.find(Book, {})).sort((a, b) => b.rating - a.rating)[0]; // top-k
       if ((await em.count(Book, { title })) > 0) return; // exists
       if ((await books.count({ title })) !== 0) return; // exists
@@ -168,6 +171,8 @@ test('MongoDB driver and better-sqlite3 reads', () => {
     export async function reads() {
       const order = (await orders.find({ status: 'paid' }).sort({ total: -1 }).toArray())[0]; // first
       const total = (await orders.find({ status: 'paid' }).toArray()).length; // count
+      const statuses = (await orders.find({ status: 'paid' }).project({ status: 1 }).toArray()).length; // count
+      const oneStatus = (await orders.find({ status: 'paid' }).project({ status: 1 }).limit(1).toArray()).length;
       const limited = (await orders.find({}).limit(5).toArray())[0];
       const byId = (await orders.find({ _id: id }).toArray())[0];
       const paid = (await orders.find().toArray()).filter((row) => row.status === 'paid'); // filter
