@@ -6,6 +6,8 @@ import test from 'node:test';
 import { createPolyglotSelectionReader } from '../../lib/editor/polyglot-selection.js';
 import { tempProject } from '../shared/temp-project.js';
 
+const stampTimeoutMilliseconds = 60_000;
+
 test('polyglot selection changes when Git excludes or the project policy change', async (context) => {
   const root = tempProject(context, { 'queue.py': 'print("ready")\n', 'orders.ts': 'export const orders = [];\n' });
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, windowsHide: true });
@@ -14,7 +16,9 @@ test('polyglot selection changes when Git excludes or the project policy change'
   git('config', 'core.excludesFile', configured);
   const exclude = path.join(root, '.git', 'info', 'exclude');
   const policy = path.join(root, 'loadwise.config.json');
-  const read = createPolyglotSelectionReader(root, 5_000);
+  // Each stamp starts two Git processes. On a loaded Windows stress runner one stamp ran out a 5 s deadline and
+  // returned no stamp, so this test about which inputs change the stamp allows far longer.
+  const read = createPolyglotSelectionReader(root, stampTimeoutMilliseconds);
   const stamp = async () => (await read(new AbortController().signal))?.content;
   const original = await stamp();
   assert.ok(original);
