@@ -2,7 +2,13 @@
 // the names `define` publishes. The config is parsed with bundled TypeScript, which native scans lack
 // a parser for.
 import bundled from 'typescript';
-import type { Node, ObjectLiteralElementLike, PropertyAssignment, ShorthandPropertyAssignment } from 'typescript';
+import type {
+  Expression,
+  Node,
+  ObjectLiteralElementLike,
+  PropertyAssignment,
+  ShorthandPropertyAssignment,
+} from 'typescript';
 
 interface ViteEnvConfig {
   prefixes: string[];
@@ -70,10 +76,37 @@ function definedEnvNames(source: Node): Set<string> | undefined {
   return names;
 }
 
+function isViteDefineConfig(source: bundled.SourceFile, callee: Expression): boolean {
+  if (!bundled.isIdentifier(callee)) return false;
+  return source.statements.some((statement) => {
+    if (!bundled.isImportDeclaration(statement) || !bundled.isStringLiteral(statement.moduleSpecifier)) return false;
+    const clause = statement.importClause;
+    const bindings = clause?.namedBindings;
+    return (
+      statement.moduleSpecifier.text === 'vite' &&
+      !clause?.isTypeOnly &&
+      bindings !== undefined &&
+      bundled.isNamedImports(bindings) &&
+      bindings.elements.some(
+        (binding) =>
+          !binding.isTypeOnly &&
+          binding.name.text === callee.text &&
+          (binding.propertyName ?? binding.name).text === 'defineConfig',
+      )
+    );
+  });
+}
+
 function exportedConfigScope(source: bundled.SourceFile): Node | undefined {
   const assignment = source.statements.find(bundled.isExportAssignment);
   if (!assignment) return source;
-  const exported = bundled.skipOuterExpressions(assignment.expression);
+  const expression = bundled.skipOuterExpressions(assignment.expression);
+  const exported =
+    bundled.isCallExpression(expression) &&
+    expression.arguments.length === 1 &&
+    isViteDefineConfig(source, bundled.skipOuterExpressions(expression.expression))
+      ? bundled.skipOuterExpressions(expression.arguments[0])
+      : expression;
   if (!bundled.isPropertyAccessExpression(exported) && !bundled.isElementAccessExpression(exported)) return source;
   const receiver = bundled.skipOuterExpressions(exported.expression);
   if (!bundled.isIdentifier(receiver)) return;

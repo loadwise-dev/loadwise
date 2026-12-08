@@ -233,10 +233,24 @@ function checkExpoReads(sourceFile: SourceFile, file: string, checker: CheckerAd
   );
 }
 
+function hasDefiniteFallback(initializer: Expression | undefined): boolean {
+  if (!initializer) return false;
+  const value = unwrapExpression(initializer);
+  return (
+    ts.isStringLiteralLike(value) ||
+    ts.isNumericLiteral(value) ||
+    ts.isObjectLiteralExpression(value) ||
+    ts.isArrayLiteralExpression(value) ||
+    value.kind === ts.SyntaxKind.TrueKeyword ||
+    value.kind === ts.SyntaxKind.FalseKeyword ||
+    value.kind === ts.SyntaxKind.NullKeyword
+  );
+}
+
 // A public name is inlined when read as a member; a destructured one is filled only by the dev server.
 // A template key (`process.env[`EXPO_PUBLIC_X`]`) is left alone: whether it is inlined is unverified.
 function isUninlinedExpoRead({ name, at }: EnvRead): boolean {
-  if (name.startsWith(expoPublicPrefix)) return ts.isBindingElement(at);
+  if (name.startsWith(expoPublicPrefix)) return ts.isBindingElement(at) && !hasDefiniteFallback(at.initializer);
   return !expoBuiltInName.test(name);
 }
 

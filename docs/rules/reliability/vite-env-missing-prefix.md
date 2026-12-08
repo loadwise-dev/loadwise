@@ -12,6 +12,8 @@ fixable: manual
 
 Code in a Vite project reads `import.meta.env.X` (dot, constant bracket or destructuring) where `X` does not start with `VITE_`, or with the prefixes the project's `vite.config` (`.js`, `.mjs`, `.ts`, `.cjs`, `.mts` or `.cts`) sets in its top-level `envPrefix`. An `envPrefix` inside `plugins` or a nested option object configures something else and is ignored. Vite fills `import.meta.env` only with those variables and its built-ins (`MODE`, `DEV`, `PROD`, `SSR`, `BASE_URL`), in client and SSR code alike, so the read is always `undefined`. This covers Vue, Svelte and SvelteKit, Solid, Preact, Lit, React Router and any other app Vite builds.
 
+The rule can read a statically selected local config property exported directly or passed to an imported Vite `defineConfig` helper.
+
 The rule stays quiet when it cannot tell what Vite publishes:
 
 - the nearest `package.json` does not declare `vite`;

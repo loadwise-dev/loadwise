@@ -140,6 +140,17 @@ test('vite-env-missing-prefix reads quoted envPrefix keys and stays quiet when t
   ]);
 });
 
+test('expo-env-missing-prefix leaves definite public fallbacks quiet', (context) => {
+  const binding = (fallback: string) =>
+    `const { EXPO_PUBLIC_API_URL: url = ${fallback} } = process.env; export { url };`;
+  for (const fallback of [`'https://example.test'`, '0', 'false', '""', 'null', '({})']) {
+    assert.deepEqual(expoRead(context, binding(fallback)), [], fallback);
+  }
+  for (const fallback of ['undefined', 'void 0', 'readFallback()']) {
+    assert.deepEqual(expoRead(context, binding(fallback)), ['expo-env-missing-prefix'], fallback);
+  }
+});
+
 test('expo-env-missing-prefix reads every Babel config file Expo loads', (context) => {
   const babel = JSON.stringify({ plugins: ['transform-inline-environment-variables'] });
   for (const name of ['.babelrc.json', 'babel.config.json'])
@@ -176,14 +187,16 @@ test('vite-env-missing-prefix reads vite.config.cts and only the top-level envPr
 test('vite-env-missing-prefix reads a property exported from a local config object', (context) => {
   const read = 'export const url = import.meta.env.APP_URL;';
   const config = "const configs = { app: { envPrefix: 'APP_', plugins: [inject({ envPrefix: 'PLUGIN_' })] } };";
-  for (const exported of ['configs.app', "configs['app']"]) {
-    const files = { 'vite.config.ts': `${config} export default ${exported};` };
+  for (const exported of ['configs.app', "configs['app']", 'defineConfig(configs.app)', 'defineVite(configs.app)']) {
+    const files = {
+      'vite.config.ts': `import { defineConfig, defineConfig as defineVite } from 'vite'; ${config} export default ${exported};`,
+    };
     assert.deepEqual(viteRead(context, read, files), []);
     assert.deepEqual(viteRead(context, read.replace('APP_URL', 'PLUGIN_URL'), files), ['vite-env-missing-prefix']);
   }
 
   const ambiguous = `${config} configure(configs); export default configs.app;`;
-  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': ambiguous }), []);
+  assert.deepEqual(viteRead(context, read.replace('APP_URL', 'OTHER_URL'), { 'vite.config.ts': ambiguous }), []);
 });
 
 test('vite-env-missing-prefix trusts define keys, not other config text', (context) => {
