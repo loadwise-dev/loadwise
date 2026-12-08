@@ -307,6 +307,63 @@ test('signal mutation rules keep mutations of replacement updater values quiet',
   assert.deepEqual(ruleIds(source, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
 });
 
+test('Solid signal mutations remain stale when a setter receives its paired accessor or an identity updater', () => {
+  const scan = (notification: string) =>
+    ruleIds(
+      `${solidImport}export function Board() {
+      const [items, setItems] = createSignal<string[]>([]);
+      const [replacement] = createSignal<string[]>(['different']);
+      function identity(previous: string[]) { return previous; }
+      const keep = (previous: string[]) => previous;
+      const notify = (previous: string[]) => { setItems([...previous]); return previous; };
+      const add = (item: string) => { items().push(item); ${notification} };
+      return { add };
+    }`,
+      'board.tsx',
+    );
+
+  for (const notification of [
+    'setItems(items)',
+    'setItems((previous) => previous)',
+    'setItems(keep)',
+    'setItems(identity)',
+  ])
+    assert.deepEqual(scan(notification), ['solid-signal-mutated-in-place'], notification);
+
+  for (const notification of [
+    'setItems(replacement)',
+    'setItems((previous) => [...previous])',
+    'setItems((previous) => { previous = [...previous]; return previous; })',
+    'identity = (previous) => [...previous]; setItems(identity)',
+    'setItems(notify)',
+  ])
+    assert.deepEqual(scan(notification), [], notification);
+});
+
+test('Angular signal mutations remain stale when update receives an identity updater', () => {
+  const scan = (notification: string) =>
+    ruleIds(
+      `${angularImport}
+      const keep = (previous: string[]) => previous;
+      function identity(previous: string[]) { return previous; }
+      export class Cart {
+        readonly items = signal<string[]>([]);
+        add(item: string) { this.items().push(item); ${notification} }
+      }`,
+      'cart.component.ts',
+    );
+
+  for (const notification of [
+    'this.items.update((previous) => previous)',
+    'this.items.update(keep)',
+    'this.items.update(identity)',
+  ])
+    assert.deepEqual(scan(notification), ['angular-signal-mutated-in-place'], notification);
+
+  assert.deepEqual(scan('this.items.update((previous) => [...previous])'), []);
+  assert.deepEqual(scan('this.items.set([...this.items()])'), []);
+});
+
 test('signal mutation rules require evidence of plain data for nested mutations', () => {
   const solid = `${solidImport}export function Board() {
     const [user, setUser] = createSignal({ anchor: document.createElement('div'), info: {} as any });

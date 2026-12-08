@@ -5,7 +5,7 @@ import { ts } from '../performance/engine/compiler.js';
 import { walkSkippingFunctions } from '../performance/frontend/frontend-helpers.js';
 import { importedFrom } from '../security/bindings.js';
 import { isReassigned } from '../security/taint/guards.js';
-import { enclosingFunction, isAsyncFunction } from '../shared/analysis/ast-helpers.js';
+import { enclosingFunction, isAsyncFunction, isConstDeclaration } from '../shared/analysis/ast-helpers.js';
 import {
   angularFactory,
   angularSignalCall,
@@ -18,11 +18,10 @@ import {
 } from './signal-sources.js';
 import { findingAt, isAssignmentOperator } from './source-helpers.js';
 import type {
-  ArrowFunction,
   CallExpression,
+  ConciseBody,
   Decorator,
   Expression,
-  FunctionExpression,
   Node,
   PostfixUnaryExpression,
   PrefixUnaryExpression,
@@ -214,6 +213,12 @@ function declarationNamed(expression: Expression, checker: CheckerAdapter): Node
     return declarationOf(target.name, checker);
 }
 
+function isPairedAccessor(argument: Expression, target: ReactiveTarget, checker: CheckerAdapter): boolean {
+  const accessor = ts.skipOuterExpressions(argument);
+  const symbol = ts.isIdentifier(accessor) ? checker.getSymbolAtLocation(accessor) : undefined;
+  return symbol?.valueDeclaration === target.declaration && !isReassigned(accessor.getSourceFile(), symbol, checker);
+}
+
 // A write after the mutation that hands the framework a new value, or asks it to render anyway. Reassigning the same
 // reference (`this.items = this.items`) passes Lit's identity check and renders nothing.
 function notifies(node: Node, target: ReactiveTarget, checker: CheckerAdapter): boolean {
@@ -231,16 +236,19 @@ function notifies(node: Node, target: ReactiveTarget, checker: CheckerAdapter): 
     );
   }
   if (!ts.isCallExpression(node)) return false;
-  const writesFresh = (call: CallExpression, runsUpdater: boolean) =>
-    call.arguments.length > 0 &&
-    !isCallOf(call.arguments[0], target.declaration, checker) &&
-    (!runsUpdater || !sameValueUpdater(call.arguments[0], checker));
-  if (target.setter) return declarationNamed(node.expression, checker) === target.setter && writesFresh(node, true);
+  const argument = node.arguments[0];
+  if (!argument || isCallOf(argument, target.declaration, checker)) return false;
+  const keepsValue = () => sameValueUpdater(resolveUpdater(argument, checker), checker) !== undefined;
+  if (target.setter)
+    return (
+      declarationNamed(node.expression, checker) === target.setter &&
+      !isPairedAccessor(argument, target, checker) &&
+      !keepsValue()
+    );
   const callee = ts.skipOuterExpressions(node.expression);
   if (!ts.isPropertyAccessExpression(callee) || declarationNamed(callee.expression, checker) !== target.declaration)
     return false;
-  if (callee.name.text === 'update') return writesFresh(node, true);
-  return callee.name.text === 'set' && writesFresh(node, false);
+  return callee.name.text === 'set' || (callee.name.text === 'update' && !keepsValue());
 }
 
 function isSuperUpdate(node: Node): boolean {
@@ -388,30 +396,59 @@ function updaterTarget(call: CallExpression, checker: CheckerAdapter): ReactiveT
   return { ruleId: 'angular-signal-mutated-in-place', base: callee.expression, declaration };
 }
 
-// Every `return` hands back the parameter itself, and the body ends with one.
-function returnsParameter(updater: ArrowFunction | FunctionExpression, parameter: Node, checker: CheckerAdapter) {
-  const last = ts.isBlock(updater.body) ? updater.body.statements.at(-1) : undefined;
+// A concise body is the parameter itself, or every `return` hands it back and the block ends with one.
+function returnsParameter(body: ConciseBody, parameter: Node, checker: CheckerAdapter): boolean {
+  const isParameter = (value: Expression) => {
+    const name = ts.skipOuterExpressions(value);
+    return ts.isIdentifier(name) && declarationOf(name, checker) === parameter;
+  };
+  if (!ts.isBlock(body)) return isParameter(body);
+  const last = body.statements.at(-1);
   if (!last || !ts.isReturnStatement(last)) return false;
   let same = true;
   const visit = (node: Node): void => {
     if (ts.isFunctionLike(node)) return;
     if (ts.isReturnStatement(node)) {
-      const value = node.expression && ts.skipOuterExpressions(node.expression);
-      same &&= Boolean(value && ts.isIdentifier(value) && declarationOf(value, checker) === parameter);
+      same &&= node.expression !== undefined && isParameter(node.expression);
     }
     ts.forEachChild(node, visit);
   };
-  ts.forEachChild(updater.body, visit);
+  ts.forEachChild(body, visit);
   return same;
 }
 
-function sameValueUpdater(argument: Expression, checker: CheckerAdapter) {
-  const updater = ts.skipOuterExpressions(argument);
-  if (!(ts.isArrowFunction(updater) || ts.isFunctionExpression(updater))) return;
+function resolveUpdater(argument: Expression, checker: CheckerAdapter): Node | undefined {
+  const value = ts.skipOuterExpressions(argument);
+  if (!ts.isIdentifier(value)) return value;
+  const symbol = checker.getSymbolAtLocation(value);
+  const declaration = symbol?.valueDeclaration;
+  if (declaration?.getSourceFile() !== value.getSourceFile()) return;
+  let callback: Node | undefined;
+  if (ts.isVariableDeclaration(declaration) && isConstDeclaration(declaration))
+    callback = declaration.initializer && ts.skipOuterExpressions(declaration.initializer);
+  else if (symbol && ts.isFunctionDeclaration(declaration) && !isReassigned(value.getSourceFile(), symbol, checker))
+    callback = declaration;
+  if (
+    !callback ||
+    !(ts.isArrowFunction(callback) || ts.isFunctionExpression(callback) || ts.isFunctionDeclaration(callback))
+  )
+    return;
+  // A named updater can call another setter before returning. Follow only a direct return.
+  if (callback.body && (!ts.isBlock(callback.body) || callback.body.statements.length === 1)) return callback;
+}
+
+function sameValueUpdater(updater: Node | undefined, checker: CheckerAdapter) {
+  if (
+    !updater ||
+    !(ts.isArrowFunction(updater) || ts.isFunctionExpression(updater) || ts.isFunctionDeclaration(updater))
+  )
+    return;
+  if (!updater.body || isAsyncFunction(updater) || (!ts.isArrowFunction(updater) && updater.asteriskToken)) return;
   const parameter = updater.parameters[0];
-  if (!parameter || !ts.isIdentifier(parameter.name) || !returnsParameter(updater, parameter, checker)) return;
+  if (!parameter || !ts.isIdentifier(parameter.name) || parameter.dotDotDotToken || parameter.initializer) return;
   const symbol = checker.getSymbolAtLocation(parameter.name);
-  if (symbol && !isReassigned(updater.body, symbol, checker)) return { updater, parameter };
+  if (symbol && returnsParameter(updater.body, parameter, checker) && !isReassigned(updater.body, symbol, checker))
+    return parameter;
 }
 
 // `setItems((items) => { items.push(item); return items; })`: the updater hands back the same reference, so the
@@ -420,9 +457,11 @@ function updaterMutations(
   call: CallExpression,
   checker: CheckerAdapter,
 ): { site: Node; rule: MutationRule; receiver: Expression }[] {
-  const sameValue = call.arguments.length === 1 && sameValueUpdater(call.arguments[0], checker);
-  if (!sameValue) return [];
-  const { updater, parameter } = sameValue;
+  if (call.arguments.length !== 1) return [];
+  const updater = ts.skipOuterExpressions(call.arguments[0]);
+  if (!(ts.isArrowFunction(updater) || ts.isFunctionExpression(updater))) return [];
+  const parameter = sameValueUpdater(updater, checker);
+  if (!parameter) return [];
   const target = updaterTarget(call, checker);
   const owner = enclosingFunction(call);
   // Lifecycle and later writes apply at the setter call site, outside the updater body.
