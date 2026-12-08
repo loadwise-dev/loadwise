@@ -275,6 +275,7 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw("join catalog on catalog.caption = 'tail\\\\' join billing.invoice as i on i.note_id = note.id"); // contextual
   await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw("i.caption = 'tail\\\\' OR i.id = 2"); // contextual
   await db('note').joinRaw("join catalog on catalog.caption = E'quote\\\\' join billing.invoice as i on i.note_id = note.id'");
+  await db('note').joinRaw("join catalog on catalog.caption = 'quote\\\\' join billing.invoice as i on i.note_id = note.id'");
   await db('note').joinRaw("join catalog on catalog.caption = 'quote\\\\' tail'");
   const pending = db('invoice').where({ id: 1 });
   return pending;

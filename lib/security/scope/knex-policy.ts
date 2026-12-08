@@ -281,7 +281,10 @@ function rawTokenizations(sql: string): MysqlToken[][] {
   const standard = sql.replaceAll(standardQuotedParts, (part: string, delimiter: string | undefined) =>
     delimiter || /^e?'/i.test(part) || part.startsWith('--') ? ' ' : part,
   );
-  return [primary, tokenizeRange(standard, 0, standard.length)];
+  const alternative = tokenizeRange(standard, 0, standard.length);
+  // Complete single-quoted strings were masked. A remaining quote makes this interpretation incomplete.
+  if (alternative.some((token) => token.type === 'string' && token.value.startsWith("'"))) return [primary];
+  return [primary, alternative];
 }
 
 function widensScope(step: Step): boolean {
