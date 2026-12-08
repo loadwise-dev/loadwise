@@ -20,6 +20,8 @@ const packages = ['knex'];
 const tableReference = /^([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s+as\s+([a-z_$][\w$]*))?$/i;
 const sqlQuotedParts =
   /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:\\[\s\S]|""|[^"\\])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/g;
+const standardQuotedParts =
+  /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|\bE'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/gi;
 const identifier = /^[a-z_]\w*$/i;
 const tableSteps = new Set(['from', 'table', 'into', 'fromRaw']);
 const scopingSteps = new Set(['where', 'andWhere']);
@@ -272,26 +274,42 @@ function rawTokens(sql: string): MysqlToken[] {
   return tokenizeRange(code, 0, code.length);
 }
 
+function rawTokenizations(sql: string): MysqlToken[][] {
+  const primary = rawTokens(sql);
+  // Knex builders need not expose the client. Inspect ordinary PostgreSQL-style quotes as a possible interpretation.
+  if (!sql.includes("\\'")) return [primary];
+  const standard = sql.replaceAll(standardQuotedParts, (part: string, delimiter: string | undefined) =>
+    delimiter || /^e?'/i.test(part) || part.startsWith('--') ? ' ' : part,
+  );
+  return [primary, tokenizeRange(standard, 0, standard.length)];
+}
+
 function widensScope(step: Step): boolean {
   if (widening.test(step.name)) return true;
   if (step.name !== 'whereRaw' && step.name !== 'andWhereRaw') return false;
   const sql = stringValue(step.call.arguments[0]);
   if (sql === undefined || sql.includes('/*!')) return true;
-  let depth = 0;
-  for (const token of rawTokens(sql)) {
-    if (token.type === 'punct' && token.value === '(') depth++;
-    if (token.type === 'punct' && token.value === ')') depth--;
-    if (depth <= 0 && token.type === 'word' && token.upper === 'OR') return true;
-  }
-  return depth !== 0;
+  return rawTokenizations(sql).some((tokens) => {
+    let depth = 0;
+    for (const token of tokens) {
+      if (token.type === 'punct' && token.value === '(') depth++;
+      if (token.type === 'punct' && token.value === ')') depth--;
+      if (depth <= 0 && token.type === 'word' && token.upper === 'OR') return true;
+    }
+    return depth !== 0;
+  });
 }
 
 function directlyJoinedTables(step: Step): TableTarget[] {
   if (step.name !== 'joinRaw') return readTableReferences(step.call.arguments[0]);
   const sql = stringValue(step.call.arguments[0]);
   if (!sql) return [];
-  const targets: TableTarget[] = [];
-  const tokens = rawTokens(sql);
+  const tables = new Set(rawTokenizations(sql).flatMap(rawJoinedTableNames));
+  return [...tables].map((table) => ({ table, alias: undefined }));
+}
+
+function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
+  const tables: string[] = [];
   let depth = 0;
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
@@ -307,9 +325,9 @@ function directlyJoinedTables(step: Step): TableTarget[] {
     const second = qualified ? rawIdentifier(tokens, first.next + 1) : undefined;
     if (qualified && !second) continue;
     if (tokens[second?.next ?? first.next]?.value === '(') continue;
-    targets.push({ table: second ? first.name + '.' + second.name : first.name, alias: undefined });
+    tables.push(second ? first.name + '.' + second.name : first.name);
   }
-  return targets;
+  return tables;
 }
 
 function opaqueJoin(step: Step, scope: ScopePolicy): boolean {
