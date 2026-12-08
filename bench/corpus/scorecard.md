@@ -143,7 +143,7 @@ Manifest repositories: 17
 
 ## rel
 
-90 rules: 14 measured, 3 thin, 73 unmeasured
+92 rules: 14 measured, 3 thin, 75 unmeasured
 
 | Rule                                  | Impact   |  TP |  FP | Missed | Labels | Precision (n) | Precision 95% lower | Recall (n) | Recall 95% lower | Fix | Status     |
 | ------------------------------------- | -------- | --: | --: | -----: | -----: | ------------: | ------------------: | ---------: | ---------------: | --- | ---------- |
