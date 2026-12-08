@@ -94,7 +94,7 @@ export interface RawHtmlBinding {
 interface TemplateObservers {
   rawHtml?: (binding: RawHtmlBinding) => void;
   script?: (source: string, attributes: readonly MarkupAttribute[]) => void;
-  attribute?: (name: string, start: number, end: number) => void;
+  attribute?: (name: string, start: number, end: number, tagName?: string) => void;
 }
 
 function lineStartOffsets(text: string): number[] {
@@ -430,7 +430,7 @@ class TemplateParser {
     while (nameEnd < this.end && !isWhitespace(this.text[nameEnd]) && !'/>'.includes(this.text[nameEnd])) nameEnd++;
     const rawName = this.text.slice(at + 1, nameEnd);
     const tagName = this.dialect === 'html' ? rawName.toLowerCase() : rawName;
-    const parsed = this.parseAttributes(nameEnd);
+    const parsed = this.parseAttributes(nameEnd, tagName);
     if (this.dialect === 'html') this.applyImpliedClosures(tagName);
     const parent = this.top();
     const frame = this.openElement({
@@ -527,7 +527,7 @@ class TemplateParser {
     return close === -1 ? this.end : close + 1;
   }
 
-  private parseAttributes(from: number): ParsedAttributes {
+  private parseAttributes(from: number, tagName?: string): ParsedAttributes {
     const parsed: ParsedAttributes = {
       attributes: [],
       hasSpreadAttributes: false,
@@ -543,26 +543,26 @@ class TemplateParser {
       else if (character === '/' && this.text[index + 1] === '>')
         return { ...parsed, isSelfClosing: true, next: index + 2 };
       else if (character === '/') index++;
-      else index = this.readAttribute(index, parsed);
+      else index = this.readAttribute(index, parsed, tagName);
     }
     return parsed;
   }
 
   /** Reads one attribute (or template statement inside the tag) at `index` into `parsed`; returns the next offset. */
-  private readAttribute(index: number, parsed: ParsedAttributes): number {
+  private readAttribute(index: number, parsed: ParsedAttributes, tagName?: string): number {
     const serverEnd = this.skipServerMarkerInTag(index);
     if (serverEnd !== -1) {
       parsed.hasSpreadAttributes = true;
       return serverEnd;
     }
-    if (this.dialect === 'svelte' && this.text[index] === '{') return this.readSvelteTagBrace(index, parsed);
+    if (this.dialect === 'svelte' && this.text[index] === '{') return this.readSvelteTagBrace(index, parsed, tagName);
     let nameEnd = index;
     while (nameEnd < this.end && !endsAttributeName(this.text, nameEnd)) nameEnd++;
     if (nameEnd === index) return index + 1;
     const rawName = this.text.slice(index, nameEnd);
     if (this.dialect === 'vue' && rawName === 'v-pre') parsed.vuePre = true;
     const { value, isBraced, next } = this.readAttributeValue(nameEnd);
-    this.observers?.attribute?.(rawName, index, next);
+    this.observers?.attribute?.(rawName, index, next, tagName);
     if (this.dialect === 'vue' && this.observers?.rawHtml) {
       if (rawName === 'v-html' && value) {
         (parsed.rawHtml ??= []).push({ expression: decodeVueExpression(value), offset: index });
@@ -587,13 +587,17 @@ class TemplateParser {
     return -1;
   }
 
-  private readSvelteTagBrace(index: number, parsed: ParsedAttributes): number {
+  private readSvelteTagBrace(index: number, parsed: ParsedAttributes, tagName?: string): number {
     const close = this.closingBrace(index);
     if (close === -1) return this.end;
     const inner = this.text.slice(index + 1, close - 1).trim();
-    if (inner.startsWith('...')) parsed.hasSpreadAttributes = true;
-    else if (/^[\w$]+$/.test(inner))
+    if (inner.startsWith('...')) {
+      parsed.hasSpreadAttributes = true;
+      this.observers?.attribute?.('...', index, close, tagName);
+    } else if (/^[\w$]+$/.test(inner)) {
+      this.observers?.attribute?.(inner, index, close, tagName);
       this.record(parsed, index, { kind: 'attribute', name: inner.toLowerCase(), value: { kind: 'dynamic' } });
+    }
     return close;
   }
 

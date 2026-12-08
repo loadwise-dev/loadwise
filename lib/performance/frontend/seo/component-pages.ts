@@ -1,11 +1,12 @@
 // Shared by the Nuxt and SvelteKit route rules: where a component sits in its package, what its package depends on,
 // and the markup around its script blocks, which the virtual script blanks out.
 import path from 'node:path';
+import * as bundled from 'typescript';
 import { templateDocument } from '../../../accessibility/template-elements.js';
 import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
 import { readBoundedSource } from '../../../shared/system/component-source.js';
-import { ts } from '../../engine/compiler.js';
-import { unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import { ts, withSyntax } from '../../engine/compiler.js';
+import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { Block, CallExpression, Expression, Node, SourceFile } from 'typescript';
 import { isLiteralValue } from './client-fetched-content.js';
 import { nearestPackageRoot, packagePath } from './next-routes.js';
@@ -113,10 +114,39 @@ function componentMarkup(fileName: string): string | undefined {
   return markup.join('');
 }
 
-function isEventAttribute(name: string, dialect: 'svelte' | 'vue'): boolean {
-  return dialect === 'svelte'
-    ? name.length > 2 && name.toLowerCase().startsWith('on')
-    : name.startsWith('@') || name === 'v-on' || name.startsWith('v-on:');
+function isSvelteElement(tagName: string | undefined): boolean {
+  if (!tagName) return false;
+  if (tagName.startsWith('svelte:')) return ['svelte:body', 'svelte:document', 'svelte:window'].includes(tagName);
+  return /^[a-z][\w:-]*$/.test(tagName);
+}
+
+function isEventAttribute(name: string, dialect: 'svelte' | 'vue', tagName?: string): boolean {
+  if (dialect === 'svelte')
+    return name.startsWith('on:') || (name.length > 2 && name.startsWith('on') && isSvelteElement(tagName));
+  return name.startsWith('@') || name === 'v-on' || name.startsWith('v-on:') || /^(?::|v-bind:)on[A-Z]/.test(name);
+}
+
+function eventSpreadRanges(markup: string, start: number, end: number, tagName?: string): [number, number][] {
+  if (!isSvelteElement(tagName)) return [];
+  const inner = markup.slice(start + 1, end - 1);
+  const prefix = /^\s*\.\.\.\s*(?=\{)/.exec(inner)?.[0];
+  if (!prefix) return [];
+  const offset = start + prefix.length;
+  return withSyntax(bundled, () => {
+    const code = '(' + inner.slice(prefix.length) + ')';
+    const source = bundled.createSourceFile('svelte-spread.ts', code, bundled.ScriptTarget.Latest, true);
+    const [statement] = source.statements;
+    if (!statement || !ts.isExpressionStatement(statement)) return [];
+    const value = unwrapExpression(statement.expression);
+    if (!ts.isObjectLiteralExpression(value)) return [];
+    const ranges: [number, number][] = [];
+    for (const property of value.properties) {
+      const name = staticPropertyName(property.name);
+      if (name && isEventAttribute(name, 'svelte', tagName))
+        ranges.push([offset + property.getStart(source), offset + property.end]);
+    }
+    return ranges;
+  });
 }
 
 // Event callback expressions never contribute to the document's rendered content.
@@ -125,13 +155,17 @@ function renderedComponentMarkup(fileName: string, dialect: 'svelte' | 'vue'): s
   if (markup === undefined) return undefined;
   const parts: string[] = [];
   let cursor = 0;
+  const omit = (start: number, end: number) => {
+    parts.push(markup.slice(cursor, start), ' ');
+    cursor = end;
+  };
   try {
     templateDocument(fileName, markup, dialect, {
       observers: {
-        attribute(name, start, end) {
-          if (!isEventAttribute(name, dialect)) return;
-          parts.push(markup.slice(cursor, start), ' ');
-          cursor = end;
+        attribute(name, start, end, tagName) {
+          if (name === '...' && dialect === 'svelte') {
+            for (const [from, to] of eventSpreadRanges(markup, start, end, tagName)) omit(from, to);
+          } else if (isEventAttribute(name, dialect, tagName)) omit(start, end);
         },
       },
     });

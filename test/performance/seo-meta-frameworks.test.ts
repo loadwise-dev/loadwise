@@ -203,6 +203,9 @@ test('Vue and Svelte events do not make fetched state render in the document', (
     "import { onMount } from 'svelte';\nlet items = [];\nonMount(async () => {\n  items = await (await fetch('/api/items')).json();\n});";
   const nuxt = {
     'pages/events.vue': vuePage(vueScript, '<button v-on:click="inspect(items)">Inspect</button>'),
+    'pages/bound-event.vue': vuePage(vueScript, '<button :onClick="() => inspect(items)">Inspect</button>'),
+    'pages/long-event.vue': vuePage(vueScript, '<button v-bind:onClick="() => inspect(items)">Inspect</button>'),
+    'pages/bound-content.vue': vuePage(vueScript, '<Panel :online="items" />'),
     'pages/content.vue': vuePage(vueScript, '<button v-on:click="inspect(items)">{{ items.length }}</button>'),
   };
   const svelte = {
@@ -210,6 +213,16 @@ test('Vue and Svelte events do not make fetched state render in the document', (
       svelteScript,
       '<button on:click={() => inspect(items)}>Inspect</button>',
     ),
+    'src/routes/spread-events/+page.svelte': sveltePage(
+      svelteScript,
+      '<button {...{ onclick: () => inspect(items) }}>Inspect</button>',
+    ),
+    'src/routes/spread-with-prop/+page.svelte': sveltePage(
+      svelteScript,
+      '<button {...{ onclick: () => inspect(items), title: items.length }}>Inspect</button>',
+    ),
+    'src/routes/prop/+page.svelte': sveltePage(svelteScript, '<Panel online={items} />'),
+    'src/routes/upper-prop/+page.svelte': sveltePage(svelteScript, '<Panel OnData={items} />'),
     'src/routes/modern/+page.svelte': sveltePage(
       svelteScript,
       '<button onclick={() => { if (items.length > 1) inspect(items); }}>Inspect</button>',
@@ -220,10 +233,14 @@ test('Vue and Svelte events do not make fetched state render in the document', (
     ),
   };
   assert.deepEqual(findings(context, nuxtPackage, nuxt, 'nuxt-client-fetched-page-content'), [
+    ['pages/bound-content.vue', 4],
     ['pages/content.vue', 4],
   ]);
   assert.deepEqual(findings(context, kitPackage, svelte, 'svelte-client-fetched-page-content'), [
     ['src/routes/content/+page.svelte', 5],
+    ['src/routes/prop/+page.svelte', 5],
+    ['src/routes/spread-with-prop/+page.svelte', 5],
+    ['src/routes/upper-prop/+page.svelte', 5],
   ]);
 });
 
