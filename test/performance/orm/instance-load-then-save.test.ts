@@ -1008,6 +1008,12 @@ test('preserves bound global Sequelize hook registration', () => {
   );
 });
 
+test('preserves custom overrides through immutable prototype aliases', () => {
+  const setup =
+    'const prototype = User.prototype; const methods = prototype; methods.save = async function () { return this; };';
+  assert.deepEqual(reported(sequelizeHeader + setup + sequelizeWrite('user.name = inputName;')), []);
+});
+
 test('preserves custom methods from runtime prototype changes', () => {
   const write = sequelizeWrite('user.name = inputName;');
   for (const global of ['Object', 'Reflect']) {
@@ -1025,6 +1031,7 @@ test('keeps reflective Sequelize defaults and changed spread fields out of advic
   for (const setup of [
     'Object.assign(database.options.define, { version: true });',
     "Reflect.set(database.options.define, 'version', true);",
+    'const defaults = database.options.define; const modelDefaults = defaults; modelDefaults.version = true;',
   ])
     assert.deepEqual(reported(owner.replace('User.init(', setup + ' User.init(') + write), []);
   const changed = sequelizeHeader.replace(

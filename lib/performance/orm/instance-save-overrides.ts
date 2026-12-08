@@ -43,6 +43,19 @@ function writesModelConfiguration(
   );
 }
 
+export function constAliasRoot(expression: Expression, checker: CheckerAdapter): Expression | undefined {
+  let current = unwrapExpression(expression);
+  const visited = new Set<Expression>();
+  while (ts.isIdentifier(current)) {
+    if (visited.has(current)) return;
+    visited.add(current);
+    const initializer = constInitializer(current, checker);
+    if (!initializer) return current;
+    current = initializer;
+  }
+  return current;
+}
+
 const modelOverrides = new WeakMap<ProgramAdapter, WeakMap<Node, Map<string, boolean>>>();
 
 export function hasRuntimeModelOverrides(
@@ -75,9 +88,9 @@ export function hasRuntimeModelOverrides(
     return Boolean(target && declarations.has(target)) || declaredInPackage(expression, checker, packages);
   };
   const targetsPrototype = (owner: Expression): boolean => {
-    const expression = unwrapExpression(owner);
-    const prototype = (ts.isIdentifier(expression) && constInitializer(expression, checker)) || expression;
+    const prototype = constAliasRoot(owner, checker);
     if (
+      !prototype ||
       (!ts.isPropertyAccessExpression(prototype) && !ts.isElementAccessExpression(prototype)) ||
       staticMemberName(prototype) !== 'prototype'
     )

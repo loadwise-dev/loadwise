@@ -1,3 +1,4 @@
+import { constAliasRoot } from './instance-save-overrides.js';
 import { ts } from '../engine/compiler.js';
 import { typeFromPackage } from '../analysis/package-types.js';
 import { declaredInPackage, decoratorsOf, initializerOf, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
@@ -75,14 +76,17 @@ function environmentUrl(expression: Expression, checker: CheckerAdapter): boolea
 
 function isGlobalDefaultsPath(target: Expression, creation: Node, checker: CheckerAdapter): boolean {
   const path: (string | undefined)[] = [];
-  let receiver = unwrapExpression(target);
-  while (ts.isPropertyAccessExpression(receiver) || ts.isElementAccessExpression(receiver)) {
+  const visited = new Set<Expression>();
+  let receiver = constAliasRoot(target, checker);
+  while (receiver && (ts.isPropertyAccessExpression(receiver) || ts.isElementAccessExpression(receiver))) {
+    if (visited.has(receiver)) return false;
+    visited.add(receiver);
     path.unshift(staticMemberName(receiver));
-    receiver = unwrapExpression(receiver.expression);
+    receiver = constAliasRoot(receiver.expression, checker);
   }
   if (path[0] !== 'options') return false;
   if (path.length > 1 && path[1] !== undefined && path[1] !== 'define' && path[1] !== 'hooks') return false;
-  return initializerOf(receiver, checker) === creation;
+  return receiver === creation || (!!receiver && initializerOf(receiver, checker) === creation);
 }
 
 function writesGlobalDefaults(creation: Node, initialization: CallExpression, checker: CheckerAdapter): boolean {
