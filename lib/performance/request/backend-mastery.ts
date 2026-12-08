@@ -6,7 +6,7 @@
 // - webhook-missing-idempotency-check
 import { ts } from '../engine/compiler.js';
 import { isTestSource } from '../analysis/review-context.js';
-import { effectiveProperty, isEffectivelySet } from '../../shared/analysis/ast-semantics.js';
+import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { enclosingRequestHandler } from './request-handlers.js';
 import { findRepeatOwner } from '../collections/repeated.js';
@@ -19,7 +19,9 @@ import { createReferenceChecks } from '../engine/reference-checks.js';
 import { topLevelSelectStar } from './sql-select-star.js';
 import { checkPaymentIdempotency } from './payment-idempotency.js';
 import {
+  computedValue,
   flushedLibrary,
+  hasTransactionOption,
   hasVersionColumn,
   isAnyType,
   isEntityWrite,
@@ -27,9 +29,12 @@ import {
   writtenValueIndex,
   readLibrary,
   sameManager,
+  savedEntityArguments,
   writesThroughTransaction,
   writtenProperties,
+  writtenValue,
   type ReadModifyWriteLibrary,
+  type WrittenProperty,
 } from './read-modify-write-libraries.js';
 import type {
   CallExpression,
@@ -38,7 +43,6 @@ import type {
   Node,
   ObjectLiteralExpression,
   PropertyAccessExpression,
-  PropertyAssignment,
   VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
@@ -76,7 +80,6 @@ const AXIOS_TYPES = ['AxiosInstance', 'AxiosStatic'];
 const JSX_FILE_RE = /\.[jt]sx$/i;
 
 const TRANSACTION_CALLBACK_METHODS = new Set(['transaction', 'transactional', 'withTransaction']);
-const TRANSACTION_OPTIONS = ['session', 'transaction', 'lock', 'lockMode'];
 const QUERY_CHAIN_PROXIES = new Set(['session', 'lean', 'select', 'exec', 'populate']);
 const compoundArithmetic = () => new Set([ts.SyntaxKind.PlusEqualsToken, ts.SyntaxKind.MinusEqualsToken]);
 const arithmetic = () => new Set([ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken]);
@@ -254,14 +257,6 @@ function chainBase(expression: Expression): CallExpression | undefined {
   return ts.isCallExpression(current) ? current : undefined;
 }
 
-function hasTransactionOption(argument: Expression, checker: CheckerAdapter): boolean {
-  const options = ts.skipOuterExpressions(argument);
-  return (
-    ts.isObjectLiteralExpression(options) &&
-    TRANSACTION_OPTIONS.some((key) => isEffectivelySet(options, key, checker) !== false)
-  );
-}
-
 // `const account = await Account.findById(id)`, `const row = await knex('accounts').first()` and
 // the like: one record read outside any session, transaction or lock, from an entity without an
 // optimistic version column.
@@ -339,7 +334,7 @@ function sameField(left: PropertyAccessExpression, right: PropertyAccessExpressi
 
 // `doc.balance - amount` or `amount + doc.balance`: arithmetic on the field that was read.
 function arithmeticOn(expression: Expression, field: PropertyAccessExpression, checker: CheckerAdapter): boolean {
-  const value = ts.skipOuterExpressions(expression);
+  const value = computedValue(expression, checker);
   if (!ts.isBinaryExpression(value) || !arithmetic().has(value.operatorToken.kind)) return false;
   return [value.left, value.right].some((operand) => {
     const access = ts.skipOuterExpressions(operand);
@@ -406,11 +401,9 @@ function savedRecords(
   )
     return sameSymbol(callee.expression, checker);
   if (isEntityWrite(callee, checker)) {
-    const records = call.arguments
-      .map((argument) => ts.skipOuterExpressions(argument))
-      .filter(
-        (argument): argument is Identifier => ts.isIdentifier(argument) && isUnlockedModelRead(argument, checker),
-      );
+    const records = savedEntityArguments(call).filter(
+      (argument): argument is Identifier => ts.isIdentifier(argument) && isUnlockedModelRead(argument, checker),
+    );
     if (records.length === 0) return;
     const matchers = records.map((record) => sameSymbol(record, checker));
     return (receiver) => matchers.some((matches) => matches(receiver));
@@ -435,8 +428,8 @@ function checkSavedAfterNumericEdit(
 // `{ balance: row.balance - amount }` writes back arithmetic on the same numeric field it read; a
 // value derived into another column (`{ previousBalance: row.balance - amount }`) loses nothing. An
 // untyped row (plain Knex) counts when the other operand is a number.
-function writesArithmeticOnRead(property: PropertyAssignment, checker: CheckerAdapter): boolean {
-  const value = ts.skipOuterExpressions(property.initializer);
+function writesArithmeticOnRead(property: WrittenProperty, checker: CheckerAdapter): boolean {
+  const value = writtenValue(property, checker);
   if (!ts.isBinaryExpression(value) || !arithmetic().has(value.operatorToken.kind)) return false;
   return [
     [value.left, value.right],

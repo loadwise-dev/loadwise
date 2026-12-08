@@ -81,3 +81,51 @@ export async function postgresUnreturned(req: Request, res: typeof response) { c
   assert.deepEqual(reportedHandlers(body), ['postgresHit', 'postgresColumns']);
   assert.ok(findings(body).every((finding) => finding.contextualReason));
 });
+
+test('reads bare Knex tables and non-equality id filters as lists', () => {
+  const body = `
+export async function knexBare(req: Request, res: typeof response) { res.json(await db('users')); }
+export async function knexBareHeld(req: Request, res: typeof response) { const query = db('users'); res.json(await query.limit(20)); }
+export async function knexWhereNot(req: Request, res: typeof response) { res.json(await db('users').whereNot('id', req.query.id)); }
+export async function knexNotEqual(req: Request, res: typeof response) { res.json(await db('users').where('id', '!=', req.query.id)); }
+export async function knexEqual(req: Request, res: typeof response) { res.json(await db('users').where('id', '=', req.query.id)); }
+export async function kyselyGreater(req: Request, res: typeof response) { res.json(await kysely.selectFrom('users').selectAll().where('id', '>', req.query.id).execute()); }
+export async function kyselyIn(req: Request, res: typeof response) { res.json(await kysely.selectFrom('users').selectAll().where('id', 'in', ['a', 'b']).execute()); }
+`;
+  assert.deepEqual(reportedHandlers(body), ['knexBare', 'knexWhereNot', 'knexNotEqual', 'kyselyGreater']);
+});
+
+test('reads MongoDB skip, a zero limit, request page sizes and request id lists', () => {
+  const body = `
+export async function mongoSkip(req: Request, res: typeof response) { res.json(await users.find({}).skip(20).toArray()); }
+export async function mongoZeroLimit(req: Request, res: typeof response) { res.json(await users.find({}).limit(0).toArray()); }
+export async function mongoZeroOption(req: Request, res: typeof response) { res.json(await users.find({}, { limit: 0 }).toArray()); }
+export async function mongoSkipLimit(req: Request, res: typeof response) { res.json(await users.find({}).skip(20).limit(20).toArray()); }
+export async function mongoRequestLimit(req: Request, res: typeof response) { res.json(await users.find({}, { limit: Number(req.query.limit) }).toArray()); }
+export async function mongoCappedLimit(req: Request, res: typeof response) { res.json(await users.find({}, { limit: Math.min(Number(req.query.limit), 100) }).toArray()); }
+export async function mongoRequestIds(req: Request, res: typeof response) { res.json(await users.find({ _id: { $in: req.query.ids } }).toArray()); }
+export async function mongoLiteralIds(req: Request, res: typeof response) { res.json(await users.find({ _id: { $in: ['a', 'b'] } }).toArray()); }
+export async function mongoCheckedIds(req: Request, res: typeof response) { if (req.query.ids.length > 100) return; res.json(await users.find({ _id: { $in: req.query.ids } }).toArray()); }
+`;
+  assert.deepEqual(reportedHandlers(body), [
+    'mongoSkip',
+    'mongoZeroLimit',
+    'mongoZeroOption',
+    'mongoRequestLimit',
+    'mongoRequestIds',
+  ]);
+});
+
+test('reads SQL code without comments and quoted text, and WITH ... SELECT lists', () => {
+  const body = `
+export async function sqlCommentLimit(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM users -- limit 10')); }
+export async function sqlQuotedCount(req: Request, res: typeof response) { res.json(await mysql.query("SELECT * FROM users WHERE note = 'count('")); }
+export async function sqlCte(req: Request, res: typeof response) { res.json(await mysql.query('WITH active AS (SELECT id FROM users WHERE active = 1) SELECT * FROM active')); }
+export async function sqlCteLimit(req: Request, res: typeof response) { res.json(await mysql.query('WITH active AS (SELECT id FROM users) SELECT * FROM active LIMIT 20')); }
+export async function sqlCteDelete(req: Request, res: typeof response) { res.json(await mysql.query('WITH old AS (SELECT id FROM users) DELETE FROM users')); }
+export async function sqlLimitComment(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM users LIMIT 10 -- first page')); }
+export async function postgresRequestLimit(req: Request, res: typeof response) { res.json(await sql\`select * from users limit \${Number(req.query.limit)}\`); }
+export async function postgresCappedLimit(req: Request, res: typeof response) { res.json(await sql\`select * from users limit \${Math.min(Number(req.query.limit), 100)}\`); }
+`;
+  assert.deepEqual(reportedHandlers(body), ['sqlCommentLimit', 'sqlQuotedCount', 'sqlCte', 'postgresRequestLimit']);
+});

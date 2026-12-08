@@ -18,12 +18,14 @@ The list check also covers these JavaScript and TypeScript clients, recognized f
 - Drizzle relational queries (`db.query.<table>.findMany()`) without a `limit`.
 - Supabase reads built from `from(...).select(...)` on a `SupabaseClient` that are awaited or otherwise consumed and returned from a request handler. Chains that call `range()`, `limit()`, `single()` or `maybeSingle()`, and `select()` calls with `{ head: true }`, are skipped. The server-side row cap depends on your deployment settings, so set a bounded range or limit and return pagination metadata.
 - Query builders and drivers that carry no schema, reported as contextual because a filter on a unique column other than `id` cannot be ruled out:
-  - Knex chains that start from `knex('table')` or use `from()`, and Objection `Model.query()` chains, that only select, filter, order or join, with no `where('id', …)`.
-  - Kysely `selectFrom(…).execute()` with no `limit()`, `top()`, `groupBy()` or aggregate `select`.
-  - MongoDB driver `collection.find(filter).toArray()` with no `limit` (as a cursor step or option) and no `_id` filter.
-  - mysql2 `query()`/`execute()`, better-sqlite3 `prepare(…).all()` and postgres.js sql`…` queries whose literal `SELECT` text has no `LIMIT`, aggregate or `WHERE id = ?`. A postgres.js query with a nested sql`…` fragment is skipped, since the fragment may add the limit.
+  - Knex chains that start from `knex('table')` (including a bare `await knex('table')`) or use `from()`, and Objection `Model.query()` chains, that only select, filter, order or join, with no `where('id', …)`. An id filter that excludes rows, such as `whereNot('id', …)` or `where('id', '!=', …)`, still lists them.
+  - Kysely `selectFrom(…).execute()` with no `limit()`, `top()`, `groupBy()` or aggregate `select`; `where('id', '>', …)` does not pin a row.
+  - MongoDB driver `collection.find(filter).toArray()` with no `limit` (as a cursor step or option; a limit of `0` means none) and no `_id` filter. `skip()` does not bound the rows. An `_id: { $in: ids }` filter is checked like the other id lists: it is reported when the list comes from request input with no length cap.
+  - mysql2 `query()`/`execute()`, better-sqlite3 `prepare(…).all()` and postgres.js sql`…` queries whose literal `SELECT` (or `WITH … SELECT`) text has no `LIMIT`, aggregate or `WHERE id = ?`. Comments and quoted text are ignored, so `-- limit 10` does not count as a limit. A postgres.js query with a nested sql`…` fragment is skipped, since the fragment may add the limit.
 
-  A chain with any other step (such as `modify()`, `$if()` or a conditional builder) is skipped. Objection `$relatedQuery()` lists rows of one parent and is not checked. A page size from request input on a Kysely, Objection, MongoDB driver or MikroORM query builder `limit()` is checked like the other `limit()` calls.
+  A chain with any other step (such as `modify()`, `$if()` or a conditional builder) is skipped. Objection `$relatedQuery()` lists rows of one parent and is not checked. A page size from request input on a Kysely, Objection, MongoDB driver or MikroORM query builder `limit()`, a MongoDB driver `find(filter, { limit })` option and a postgres.js `limit ${…}` value is checked like the other `limit()` calls.
+
+  Not covered: Knex `whereRaw()` steps, whose raw text may pin a row, and Kysely `distinctOn()`, which returns one row per distinct value like an aggregate.
 
 - Elasticsearch `search()` calls on a `Client` from `@elastic/elasticsearch` whose `size` or `from` (top-level or inside `body`) traces to request input with no local upper bound. Cap the size, and cap the offset or switch to cursor pagination. This window check does not apply to OpenSearch clients.
 

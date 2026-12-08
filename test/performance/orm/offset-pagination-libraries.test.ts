@@ -56,3 +56,23 @@ export async function postgresCapped(req: Request, res: typeof response) { res.j
 `;
   assert.deepEqual(reportedHandlers(body), ['mysqlHit', 'mysqlPairHit', 'sqliteHit', 'postgresHit']);
 });
+
+test('reads mysql2 identifier and SQLite numbered placeholders, prepared statements in a const and literal Objection pages', () => {
+  const body = `
+const pageOfUsers = sqlite.prepare('SELECT * FROM users LIMIT ? OFFSET ?');
+export async function mysqlIdentifierHit(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM ?? LIMIT 20 OFFSET ?', ['users', Number(req.query.offset)])); }
+export async function mysqlIdentifierLimit(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM ?? LIMIT ? OFFSET 0', ['users', Number(req.query.limit)])); }
+export function sqliteNumberedHit(req: Request, res: typeof response) { res.json(sqlite.prepare('SELECT * FROM users LIMIT ?2 OFFSET ?1').all(Number(req.query.offset), 20)); }
+export function sqliteNumberedLimit(req: Request, res: typeof response) { res.json(sqlite.prepare('SELECT * FROM users LIMIT ?1 OFFSET ?2').all(Number(req.query.limit), 0)); }
+export function sqliteConstHit(req: Request, res: typeof response) { res.json(pageOfUsers.all(20, Number(req.query.offset))); }
+export function sqliteConstCapped(req: Request, res: typeof response) { res.json(pageOfUsers.all(20, Math.min(Number(req.query.offset), 1000))); }
+export async function objectionDeepPage(req: Request, res: typeof response) { res.json(await Person.query().page(600, 20)); }
+export async function objectionShallowPage(req: Request, res: typeof response) { res.json(await Person.query().page(400, 20)); }
+`;
+  assert.deepEqual(reportedHandlers(body), [
+    'mysqlIdentifierHit',
+    'sqliteNumberedHit',
+    'sqliteConstHit',
+    'objectionDeepPage',
+  ]);
+});

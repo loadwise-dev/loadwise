@@ -5,6 +5,8 @@ import { ts } from '../engine/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage, initializerOf, propertyName } from '../schema/ts-helpers.js';
 import { identifiersNamed, reachesResponse } from '../request/request-handlers.js';
+import { mainStatement, sqlCode } from './sql-statement-text.js';
+import { isIdListOperator } from './unbounded-list-chain.js';
 import type { CallExpression, Expression, Identifier, Node, PropertyAccessExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 import type { RequestHandlerFunction } from '../types/request-handler.js';
@@ -15,6 +17,8 @@ interface BuilderListQuery {
   top: CallExpression;
   reportNode: Node;
   reason: string;
+  /** The id list a MongoDB `_id: { $in }` filter matches, which caps the rows at its length. */
+  idList?: Expression;
   /** Set when the rows reach the response through a binding rather than through `top` itself. */
   reaches?: (handler: RequestHandlerFunction) => boolean;
 }
@@ -76,21 +80,38 @@ const KYSELY_LIST_STEPS = new Set([
   'rightJoin',
   'fullJoin',
 ]);
-const MONGODB_CURSOR_STEPS = new Set(['sort', 'project', 'hint', 'comment', 'maxTimeMS', 'collation', 'allowDiskUse']);
+// `skip` drops the first rows and still returns all the others.
+const MONGODB_CURSOR_STEPS = new Set([
+  'sort',
+  'skip',
+  'project',
+  'hint',
+  'comment',
+  'maxTimeMS',
+  'collation',
+  'allowDiskUse',
+]);
 const AGGREGATE_CALL = /\b(?:count|countAll|countDistinct|sum|avg|min|max)\s*\(|\bfn\s*\./i;
 // `where('id', x)`, `where('users.id', '=', x)` and `where({ id })`: one row.
 const ID_COLUMN = /^(?:\w+\.)?id$/i;
+// Operators that keep an id filter to the rows it names: one row, or the listed ones.
+const ID_PIN_OPERATORS = new Set(['=', '==', 'in']);
 const SQL_SELECT = /^\s*select\b/i;
+const SQL_WITH = /^\s*with\b/i;
 const SQL_LIMIT = /\blimit\b|\bfetch\s+(?:first|next)\b/i;
 // `SELECT 1` or `SELECT now()` reads no table and returns one row.
 const SQL_FROM = /\bfrom\b/i;
 const SQL_AGGREGATE = /\b(?:count|sum|avg|min|max)\s*\(|\bgroup\s+by\b|\bdistinct\s+on\b/i;
 const SQL_PINNED_ROW = /\bwhere\s+(?:\w+\.)?id\s*=\s*(?:\$\d+|\?|[:@$]\w+)/i;
 
-// A SELECT whose text has no limit, no aggregate and no `where id = ?`.
+// A SELECT, or a `WITH ... SELECT`, whose code has no limit, no aggregate and no `where id = ?`.
+// Comments and quoted text are dropped first, so a `-- limit 10` note does not count. A limit or
+// aggregate inside a CTE body still keeps the query quiet.
 function isUnboundedSelect(text: string): boolean {
-  if (!SQL_SELECT.test(text) || !SQL_FROM.test(text)) return false;
-  return !SQL_LIMIT.test(text) && !SQL_AGGREGATE.test(text) && !SQL_PINNED_ROW.test(text);
+  const code = sqlCode(text);
+  const main = SQL_WITH.test(code) ? mainStatement(code) : code;
+  if (main === undefined || !SQL_SELECT.test(main) || !SQL_FROM.test(code)) return false;
+  return !SQL_LIMIT.test(code) && !SQL_AGGREGATE.test(code) && !SQL_PINNED_ROW.test(code);
 }
 
 // The call is the last one of its chain, so its result is what the code awaits or returns.
@@ -122,13 +143,22 @@ function isIdColumn(argument: Expression | undefined): boolean {
   return !!value && ts.isStringLiteralLike(value) && ID_COLUMN.test(value.text);
 }
 
+// `where('id', '!=', x)` or `where('id', '>', x)` still lists rows; an operator that is not a
+// literal is not judged.
+function isListingOperator(operator: Expression | undefined): boolean {
+  const value = unwrap(operator);
+  return !!value && ts.isStringLiteralLike(value) && !ID_PIN_OPERATORS.has(value.text.toLowerCase());
+}
+
 function pinsIdRow(step: ChainStep): boolean {
-  if (!step.name.startsWith('where')) return false;
-  const [first] = step.call.arguments;
+  // `whereNot('id', x)` and `whereNot({ id })` exclude one row and list the rest.
+  if (!step.name.startsWith('where') || step.name.startsWith('whereNot')) return false;
+  const [first, operator] = step.call.arguments;
   const filter = unwrap(first);
   if (filter && ts.isObjectLiteralExpression(filter)) {
     return filter.properties.some((property) => ID_COLUMN.test(propertyName(property) ?? ''));
   }
+  if (step.call.arguments.length === 3 && isListingOperator(operator)) return false;
   return isIdColumn(first);
 }
 
@@ -146,6 +176,13 @@ function listsRows(steps: readonly ChainStep[], allowed: ReadonlySet<string>): b
 
 function listQuery(label: string, top: CallExpression, reportNode: Node): BuilderListQuery {
   return { label, top, reportNode, reason: NO_SCHEMA_REASON };
+}
+
+// `await knex('users')`: a bare table read with no step at all selects every row.
+function knexTableList(call: CallExpression, context: PerformanceRuleContext): BuilderListQuery | undefined {
+  if (call.arguments.length !== 1 || !isChainTop(call) || isHeldBuilder(call)) return;
+  if (!context.isPackageType(call.expression, ['knex'], ['Knex'])) return;
+  return listQuery('This Knex query', call, call.expression);
 }
 
 // `knex('users').where(...)` or `knex.select('*').from('users')`.
@@ -189,11 +226,36 @@ function filtersById(filter: Expression | undefined): boolean {
   return literal.properties.some((property) => ts.isSpreadAssignment(property) || propertyName(property) === '_id');
 }
 
+// `{ _id: { $in: ids } }`: the list the documents are matched against, unless it is a literal array.
+function mongoIdList(filter: Expression | undefined): Expression | undefined {
+  const literal = unwrap(filter);
+  if (!literal || !ts.isObjectLiteralExpression(literal)) return;
+  const id = literal.properties.find((property) => propertyName(property) === '_id');
+  const value = id && ts.isPropertyAssignment(id) ? unwrap(id.initializer) : undefined;
+  if (!value || !ts.isObjectLiteralExpression(value) || value.properties.length !== 1) return;
+  const [operator] = value.properties;
+  if (!isIdListOperator(operator) || !ts.isPropertyAssignment(operator)) return;
+  return ts.isArrayLiteralExpression(unwrap(operator.initializer)) ? undefined : operator.initializer;
+}
+
+// MongoDB reads a limit of 0 as no limit at all.
+function isZero(expression: Expression | undefined): boolean {
+  const value = unwrap(expression);
+  return !!value && ts.isNumericLiteral(value) && Number(value.text) === 0;
+}
+
 function lacksMongoLimit(options: Expression | undefined): boolean {
   const literal = unwrap(options);
   if (!literal) return true;
   if (!ts.isObjectLiteralExpression(literal) || literal.properties.some(ts.isSpreadAssignment)) return false;
-  return !literal.properties.some((property) => propertyName(property) === 'limit');
+  return !literal.properties.some(
+    (property) =>
+      propertyName(property) === 'limit' && !(ts.isPropertyAssignment(property) && isZero(property.initializer)),
+  );
+}
+
+function isMongoListStep(step: ChainStep): boolean {
+  return MONGODB_CURSOR_STEPS.has(step.name) || (step.name === 'limit' && isZero(step.call.arguments[0]));
 }
 
 // `collection.find(filter).sort(...).toArray()`.
@@ -201,11 +263,12 @@ const mongodbList: BuilderListRecogniser = (call, access, context) => {
   if (access.name.text !== 'toArray' || !declaredInPackage(access, context.checker, MONGODB_PACKAGES)) return;
   const { steps } = builderChain(call);
   const find = steps.at(-1);
-  if (!find || find.name !== 'find' || !steps.slice(1, -1).every((step) => MONGODB_CURSOR_STEPS.has(step.name))) return;
+  if (!find || find.name !== 'find' || !steps.slice(1, -1).every(isMongoListStep)) return;
   if (!declaredInPackage(find.access, context.checker, MONGODB_PACKAGES)) return;
   const [filter, options] = find.call.arguments;
-  if ((filter && filtersById(filter)) || !lacksMongoLimit(options)) return;
-  return listQuery('find().toArray()', call, access.name);
+  const idList = mongoIdList(filter);
+  if ((filter && !idList && filtersById(filter)) || !lacksMongoLimit(options)) return;
+  return { ...listQuery('find().toArray()', call, access.name), idList };
 };
 
 // `const [rows] = await pool.query(...)`: mysql2 resolves to a [rows, fields] pair.
@@ -273,4 +336,4 @@ const builderListRecognisers: readonly BuilderListRecogniser[] = [
   betterSqliteList,
 ];
 
-export { builderListRecognisers, isUnboundedSelect, NO_SCHEMA_REASON };
+export { builderListRecognisers, isUnboundedSelect, knexTableList, NO_SCHEMA_REASON };

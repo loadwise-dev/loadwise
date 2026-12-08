@@ -5,13 +5,14 @@ import { enclosingRequestHandler, reachesResponse } from '../request/request-han
 import { checkHandlerOffset } from './offset-pagination.js';
 import { message } from './unbounded-list-queries.js';
 import { NO_SCHEMA_REASON, isUnboundedSelect } from './unbounded-list-builders.js';
-import { RULE_ID as UNBOUNDED_RULE_ID } from './unbounded-list-page-size.js';
+import { RULE_ID as UNBOUNDED_RULE_ID, checkHandlerPageSize } from './unbounded-list-page-size.js';
 import type { Expression, Node, TaggedTemplateExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 
 const POSTGRES_PACKAGES = ['postgres'];
 const SQL_TYPES = ['Sql', 'TransactionSql', 'ReservedSql'];
 const OFFSET_BEFORE_VALUE = /\boffset\s*$/i;
+const LIMIT_BEFORE_VALUE = /\blimit\s*$/i;
 const LABEL = 'This postgres.js query';
 
 /** The query text with `$n` for each substitution, and the text right before each substitution. */
@@ -62,6 +63,8 @@ function check(node: TaggedTemplateExpression, context: PerformanceRuleContext):
   const { text, values } = queryText(node);
   const offset = values.find(({ before }) => OFFSET_BEFORE_VALUE.test(before));
   if (offset) checkHandlerOffset(node.tag, `The offset of ${LABEL.toLowerCase()}`, offset.value, handler, context);
+  const limit = values.find(({ before }) => LIMIT_BEFORE_VALUE.test(before));
+  if (limit) checkHandlerPageSize(node.tag, `The page size of ${LABEL.toLowerCase()}`, limit.value, handler, context);
   if (!isUnboundedSelect(text) || values.some(({ value }) => mayAddSql(value, node.tag, context))) return;
   if (!reachesResponse(node, handler)) return;
   context.report(node.tag, UNBOUNDED_RULE_ID, message(LABEL, 'a request handler'), NO_SCHEMA_REASON);

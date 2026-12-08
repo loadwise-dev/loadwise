@@ -7,7 +7,7 @@ import { declaredInPackage, propertyName } from '../schema/ts-helpers.js';
 import { enclosingRequestHandler, isRequestHandler } from '../request/request-handlers.js';
 import { traceInputs, boundOf, requestInputOf } from '../request/request-inputs.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
-import { libraryOffset } from './offset-pagination-libraries.js';
+import { libraryOffset, pageSizeFactor } from './offset-pagination-libraries.js';
 import type { CallExpression, Expression, Node, ParameterDeclaration, PropertyAccessExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
@@ -192,8 +192,9 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const value = offsetValue(call, context);
   const handler = enclosingRequestHandler(call);
   if (!value || !ts.isPropertyAccessExpression(access)) return handler && checkOneHop(call, handler, context);
-  const offset = literalOffset(value);
-  if (offset !== undefined) {
+  const literal = literalOffset(value);
+  if (literal !== undefined) {
+    const offset = literal * pageSizeFactor(call, access, context);
     const configuredMax = context.ruleOptions?.(RULE_ID)?.maxOffset;
     const maxOffset = typeof configuredMax === 'number' ? configuredMax : MAX_LITERAL_OFFSET;
     if (offset > maxOffset)

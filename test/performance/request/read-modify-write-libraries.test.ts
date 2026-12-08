@@ -402,3 +402,157 @@ export async function guarded(key: string, points: number) {
 }`;
   assert.deepEqual(raceLines(source, redisFiles), []);
 });
+
+test('TypeORM: entity arrays, computed locals and an optimistic lock are reported', () => {
+  const source = `import { Repository } from 'typeorm';
+class Wallet { id = ''; balance = 0; }
+declare const wallets: Repository<Wallet>;
+export async function pair(id: string, amount: number) {
+  const wallet = await wallets.findOneBy({ id });
+  wallet.balance -= amount;
+  await wallets.save([wallet]);
+}
+export async function computed(id: string, amount: number) {
+  const wallet = await wallets.findOneBy({ id });
+  const balance = wallet.balance - amount;
+  await wallets.update(id, { balance });
+}
+export async function optimistic(id: string, amount: number, version: number) {
+  const wallet = await wallets.findOne({ where: { id }, lock: { mode: 'optimistic', version } });
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function optimisticBuilder(id: string, amount: number) {
+  const wallet = await wallets.createQueryBuilder('w').setLock('optimistic', 1).where('w.id = :id').getOne();
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function lockedThroughConst(id: string, amount: number) {
+  const options = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function computedElsewhere(id: string, amount: number) {
+  const wallet = await wallets.findOneBy({ id });
+  const previousBalance = wallet.balance - amount;
+  await wallets.update(id, { previousBalance });
+}`;
+  const files = {
+    'node_modules/typeorm/index.d.ts': typeormFiles['node_modules/typeorm/index.d.ts'].replace(
+      'where(condition: string): SelectQueryBuilder<T>;',
+      'where(condition: string): SelectQueryBuilder<T>; setLock(mode: string, version?: number): SelectQueryBuilder<T>;',
+    ),
+  };
+  assert.deepEqual(raceLines(source, files), [7, 12, 16, 20]);
+});
+
+test('Mongoose: a document updateOne computed from the document itself is reported', () => {
+  const source = `import { model } from 'mongoose';
+const Account = model('Account');
+export async function pay(id: string, amount: number) {
+  const account = await Account.findById(id);
+  await account.updateOne({ balance: account.balance - amount });
+}
+export async function payFilter(id: string, amount: number) {
+  const account = await Account.findById(id);
+  await account.updateOne({ status: 'paid' }, { balance: account.balance - amount });
+}`;
+  const files = {
+    'node_modules/mongoose/index.d.ts': `
+      export declare class Document {
+        balance: number;
+        updateOne(update?: object, options?: object): Promise<unknown>;
+      }
+      export interface Model {
+        findById(id: string): Promise<Document>;
+        updateOne(filter: object, update: object): Promise<unknown>;
+      }
+      export declare function model(name: string): Model;`,
+  };
+  assert.deepEqual(raceLines(source, files), [5]);
+});
+
+test('MikroORM: repository nativeUpdate, orm.em and getRepository reads flushed by the same manager are reported', () => {
+  const source = `import { EntityManager, EntityRepository } from '@mikro-orm/core';
+class Wallet { id = ''; balance = 0; }
+declare const wallets: EntityRepository<Wallet>;
+declare const em: EntityManager;
+declare const orm: { em: EntityManager };
+export async function native(id: string, amount: number) {
+  const wallet = await wallets.findOne({ id });
+  await wallets.nativeUpdate({ id }, { balance: wallet.balance - amount });
+}
+export async function throughOrm(id: string, amount: number) {
+  const wallet = await orm.em.findOne(Wallet, { id });
+  wallet.balance -= amount;
+  await orm.em.flush();
+}
+export async function throughRepository(id: string, amount: number) {
+  const wallet = await em.getRepository(Wallet).findOne({ id });
+  wallet.balance -= amount;
+  await em.flush();
+}
+declare const otherOrm: { em: EntityManager };
+export async function otherOrmFlush(id: string, amount: number) {
+  const wallet = await orm.em.findOne(Wallet, { id });
+  wallet.balance -= amount;
+  await otherOrm.em.flush();
+}`;
+  const files = {
+    'node_modules/@mikro-orm/core/index.d.ts': `
+      export declare class EntityRepository<T> {
+        findOne(where: object, options?: object): Promise<T>;
+        nativeUpdate(where: object, data: object): Promise<number>;
+      }
+      export declare class EntityManager {
+        findOne<T>(entity: new () => T, where: object, options?: object): Promise<T>;
+        getRepository<T>(entity: new () => T): EntityRepository<T>;
+        flush(): Promise<void>;
+      }`,
+  };
+  assert.deepEqual(raceLines(source, files), [8, 13, 18]);
+});
+
+test('mongodb: a session passed through a const options object is quiet', () => {
+  const source = `import type { Collection } from 'mongodb';
+declare const wallets: Collection<{ _id: string; balance: number }>;
+declare const session: object;
+export async function inSession(id: string, amount: number) {
+  const options = { session };
+  const wallet = await wallets.findOne({ _id: id }, options);
+  await wallets.updateOne({ _id: id }, { $set: { balance: wallet.balance - amount } });
+}`;
+  assert.deepEqual(raceLines(source, mongodbFiles), []);
+});
+
+test('Redis: a write queued in multi() is reported, a reassigned GET result is quiet', () => {
+  const source = `import Redis from 'ioredis';
+const redis = new Redis();
+export async function queued(key: string, points: number) {
+  const current = await redis.get(key);
+  await redis.multi().set(key, Number(current) + points).exec();
+}
+export async function reassigned(key: string, points: number) {
+  let current = await redis.get(key);
+  current = await redis.get('defaults:' + key);
+  await redis.set(key, Number(current) + points);
+}
+export async function guarded(key: string, points: number) {
+  await redis.watch(key);
+  const current = await redis.get(key);
+  await redis.multi().set(key, Number(current) + points).exec();
+}`;
+  const files = {
+    'node_modules/ioredis/index.d.ts': `
+      declare class Pipeline {
+        set(key: string, value: string | number): Pipeline;
+        exec(): Promise<unknown[]>;
+      }
+      declare class Redis {
+        get(key: string): Promise<string | null>;
+        set(key: string, value: string | number): Promise<'OK'>;
+        watch(...keys: string[]): Promise<'OK'>;
+        multi(): Pipeline;
+      }
+      export default Redis;`,
+  };
+  assert.deepEqual(raceLines(source, files), [5]);
+});

@@ -8,6 +8,7 @@ export const paginationStubs = {
       from(table: string): QueryBuilder<T>;
       where(...conditions: unknown[]): QueryBuilder<T>;
       whereIn(column: string, values: unknown[]): QueryBuilder<T>;
+      whereNot(...conditions: unknown[]): QueryBuilder<T>;
       orderBy(column: string): QueryBuilder<T>;
       limit(count: number): QueryBuilder<T>;
       offset(count: number): QueryBuilder<T>;
@@ -116,5 +117,5 @@ declare const mikroQb: MikroQueryBuilder<object>;
 declare const sql: postgres.Sql;
 class Person extends Model {}
 declare const response: { json(value: unknown): void };
-type Request = { query: { page?: string; offset?: string; limit?: string; id?: string } };
+type Request = { query: { page?: string; offset?: string; limit?: string; id?: string; ids?: string[] } };
 `;

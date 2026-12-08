@@ -7,7 +7,7 @@ import { MONGOOSE_CHAIN_STEPS, isIdListOperator } from './unbounded-list-chain.j
 import { supabaseRead } from '../datastores/supabase.js';
 import { methodOwner } from './orm-owners.js';
 import { isDrizzleRelationalList } from './drizzle.js';
-import { builderListRecognisers } from './unbounded-list-builders.js';
+import { builderListRecognisers, isUnboundedSelect, knexTableList } from './unbounded-list-builders.js';
 import {
   RULE_ID,
   PG_PACKAGES,
@@ -96,9 +96,6 @@ const DRIZZLE_CHAIN_STEPS = new Set([
   'offset',
 ]);
 const AGGREGATES = new Set(['count', 'sum', 'avg', 'min', 'max', 'countDistinct']);
-const SQL_LIMIT = /\blimit\b|\bfetch\s+first\b/i;
-const SQL_AGGREGATE = /\b(?:count|sum|avg|min|max)\s*\(|\bgroup\s+by\b|\bdistinct\s+on\b/i;
-const SQL_PINNED_ROW = /\bwhere\s+(?:\w+\.)?id\s*=\s*(?:\$\d+|\?)/i;
 // Service queries are only judged by their text: catalogs and per-parent child lists look the same
 // as large tables.
 const SERVICE_QUERY_REASON =
@@ -407,8 +404,7 @@ const drizzleList: ListRecogniser = (call, access, context) => {
 const pgList: ListRecogniser = (call, access, context) => {
   if (access.name.text !== 'query' || !context.isPackageType(access.expression, PG_PACKAGES, PG_RECEIVERS)) return;
   const text = call.arguments[0] && unwrap(call.arguments[0]);
-  if (!text || !ts.isStringLiteralLike(text) || !/^\s*select\b/i.test(text.text)) return;
-  if (SQL_LIMIT.test(text.text) || SQL_AGGREGATE.test(text.text) || SQL_PINNED_ROW.test(text.text)) return;
+  if (!text || !ts.isStringLiteralLike(text) || !isUnboundedSelect(text.text)) return;
   const idParameter = SQL_ID_ANY.exec(text.text);
   const values = call.arguments[1] && unwrap(call.arguments[1]);
   const idList =
@@ -433,7 +429,7 @@ const recognisers: readonly ListRecogniser[] = [
 
 function recognised(call: CallExpression, context: PerformanceRuleContext): ListQuery | undefined {
   const access = call.expression;
-  if (!ts.isPropertyAccessExpression(access)) return;
+  if (!ts.isPropertyAccessExpression(access)) return knexTableList(call, context);
   for (const recognise of recognisers) {
     const list = recognise(call, access, context);
     if (list) return list;

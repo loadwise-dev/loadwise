@@ -3,7 +3,7 @@
 // driver's `skip` option, and the `?` placeholders of mysql2 and better-sqlite3 SQL text.
 import { ts } from '../engine/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
-import { declaredInPackage, symbolDeclarations } from '../schema/ts-helpers.js';
+import { declaredInPackage, initializerOf, symbolDeclarations } from '../schema/ts-helpers.js';
 import type { CallExpression, Expression, PropertyAccessExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 
@@ -15,9 +15,11 @@ const MIKRO_ORM_CORE = ['@mikro-orm/core'];
 const MYSQL2_PACKAGES = ['mysql2'];
 const SQLITE_PACKAGES = ['better-sqlite3', '@types/better-sqlite3'];
 const SQLITE_READS = new Set(['all', 'iterate']);
-const OFFSET_PLACEHOLDER = /\boffset\s+\?/i;
+const OFFSET_PLACEHOLDER = /\boffset\s+(\?\d*)/i;
 // MySQL and SQLite `LIMIT offset, count`.
-const LIMIT_PAIR = /\blimit\s+\?\s*,\s*\?/i;
+const LIMIT_PAIR = /\blimit\s+(\?\d*)\s*,\s*\?\d*/i;
+// Each placeholder takes one value: `?`, mysql2's identifier `??`, or SQLite's numbered `?2`.
+const PLACEHOLDER = /\?\?|\?\d*/g;
 // Quoted text, quoted identifiers and comments, whose `?` and keywords are not SQL.
 const SQL_NOT_CODE = /'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.)*"|`[^`]*`|--[^\n]*|\/\*[\s\S]*?\*\//g;
 const MIKRO_ORM_READS = new Set(['find', 'findAndCount', 'findAll']);
@@ -27,13 +29,17 @@ const MIKRO_ORM_FIRST_ARGUMENT: ReadonlyMap<string, number> = new Map([
   ['EntityRepository', 0],
 ]);
 
-// The position of the offset's `?` among the placeholders of the text.
+// The position of the value the offset's placeholder binds: `?3` names it; a plain `?` is counted
+// among the placeholders before it, unless a numbered one there makes the count unreliable.
 function offsetPlaceholderIndex(sql: string): number | undefined {
   const text = sql.replaceAll(SQL_NOT_CODE, (skipped) => ' '.repeat(skipped.length));
   const match = OFFSET_PLACEHOLDER.exec(text) ?? LIMIT_PAIR.exec(text);
   if (!match) return;
-  const position = match.index + match[0].indexOf('?');
-  return text.slice(0, position).split('?').length - 1;
+  const placeholder = match[1];
+  if (placeholder.length > 1) return Number(placeholder.slice(1)) - 1;
+  const before = text.slice(0, match.index + match[0].indexOf('?')).match(PLACEHOLDER) ?? [];
+  if (before.some((earlier) => earlier.length > 1 && earlier !== '??')) return;
+  return before.length;
 }
 
 function stringText(expression: Expression | undefined): string | undefined {
@@ -53,10 +59,12 @@ function mysql2Offset(call: CallExpression, access: PropertyAccessExpression, co
   if (!list.elements.some(ts.isSpreadElement)) return list.elements[index];
 }
 
-// `db.prepare('... LIMIT ? OFFSET ?').all(limit, offset)`.
+// `db.prepare('... LIMIT ? OFFSET ?').all(limit, offset)`, inline or through a `const` statement.
 function sqliteOffset(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   if (!declaredInPackage(access, context.checker, SQLITE_PACKAGES)) return;
-  const prepare = unwrap(access.expression);
+  const statement = unwrap(access.expression);
+  const prepare = ts.isIdentifier(statement) ? initializerOf(statement, context.checker) : statement;
+  if (!prepare) return;
   if (!ts.isCallExpression(prepare) || !ts.isPropertyAccessExpression(prepare.expression)) return;
   if (prepare.expression.name.text !== 'prepare') return;
   const sql = stringText(prepare.arguments[0]);
@@ -107,4 +115,12 @@ function libraryOffset(
   return options && optionsOffset(options, 'offset');
 }
 
-export { libraryOffset };
+// Objection's `page(page, pageSize)` skips page * pageSize rows: the factor a literal page number is
+// multiplied by. An unknown size counts as 1, so the page number alone is a lower bound.
+function pageSizeFactor(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+  if (access.name.text !== 'page' || !declaredInPackage(access, context.checker, ['objection'])) return 1;
+  const size = unwrap(call.arguments[1]);
+  return size && ts.isNumericLiteral(size) ? Number(size.text) : 1;
+}
+
+export { libraryOffset, pageSizeFactor };

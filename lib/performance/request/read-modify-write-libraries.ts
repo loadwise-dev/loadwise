@@ -2,10 +2,12 @@
 // calls write values back, which chain methods lock or scope the read, and how a Redis GET then SET
 // loses an increment. Each library is decided from the package that declares the called method.
 import { ts } from '../engine/compiler.js';
+import { isEffectivelySet } from '../../shared/analysis/ast-semantics.js';
 import {
   declaredInPackage,
   decoratorCall,
   decoratorsOf,
+  initializerOf,
   objectProperty,
   packageOf,
   symbolDeclarations,
@@ -17,8 +19,10 @@ import type {
   Expression,
   Identifier,
   Node,
+  ObjectLiteralExpression,
   PropertyAccessExpression,
   PropertyAssignment,
+  ShorthandPropertyAssignment,
 } from 'typescript';
 import type { CheckerAdapter, SymbolAdapter, TypeAdapter } from '../../shared/types.js';
 
@@ -57,6 +61,15 @@ const DRIZZLE_SELECT_METHODS = new Set(['select', 'selectDistinct']);
 const VERSION_DECORATORS = new Set(['Version']);
 const MAX_BASE_TYPE_DEPTH = 4;
 const MONGO_SET_OPERATOR = '$set';
+const TRANSACTION_OPTIONS = ['session', 'transaction', 'lock', 'lockMode'];
+// TypeORM's optimistic lock only compares the version while reading; the later write is unguarded.
+const OPTIMISTIC_LOCK_MODE = 'optimistic';
+// Mongoose `document.updateOne(update)` takes the update first, unlike `Model.updateOne(filter,
+// update)`; a MikroORM repository's `nativeUpdate(where, data)` has no entity argument first.
+const OWNER_VALUE_INDEXES = [
+  { method: 'updateOne', owner: (name: string) => name === 'Document', index: 0 },
+  { method: 'nativeUpdate', owner: (name: string) => name.includes('Repository'), index: 1 },
+];
 
 const REDIS_PACKAGES = ['ioredis', 'redis', '@redis/client'];
 // Write command -> read command, with the number of leading key arguments both take.
@@ -64,6 +77,8 @@ const REDIS_WRITES = new Map([
   ['set', { read: 'get', keyCount: 1 }],
   ['hset', { read: 'hget', keyCount: 2 }],
 ]);
+// Commands that queue the writes after them; without WATCH the queued write still uses the stale read.
+const REDIS_QUEUES = new Set(['multi', 'pipeline']);
 const NUMBER_PARSERS = new Set(['Number', 'parseInt', 'parseFloat']);
 const STRING_CONVERTERS = new Set(['String']);
 
@@ -203,11 +218,50 @@ function chainCalls(expression: Expression): CallExpression[] {
   return calls;
 }
 
+function isOptimisticMode(mode: Expression | undefined): boolean {
+  return !!mode && ts.isStringLiteralLike(mode) && mode.text === OPTIMISTIC_LOCK_MODE;
+}
+
 function chainLocksOrScopes(calls: readonly CallExpression[]): boolean {
   return calls.some((call) => {
     const callee = propertyAccessCallee(call);
-    return !!callee && LOCKING_CHAIN_METHODS.has(callee.name.text);
+    if (!callee || !LOCKING_CHAIN_METHODS.has(callee.name.text)) return false;
+    return !(callee.name.text === 'setLock' && isOptimisticMode(call.arguments[0]));
   });
+}
+
+// The object literal of an options argument, written inline or held in a `const`.
+function optionsLiteral(argument: Expression, checker: CheckerAdapter): ObjectLiteralExpression | undefined {
+  const value = ts.skipOuterExpressions(argument);
+  const literal = ts.isIdentifier(value) ? initializerOf(value, checker) : value;
+  return literal && ts.isObjectLiteralExpression(literal) ? literal : undefined;
+}
+
+// `{ session }`, `{ transaction: t }` or a pessimistic `lock`/`lockMode`, inline or through a const.
+function hasTransactionOption(argument: Expression, checker: CheckerAdapter): boolean {
+  const options = optionsLiteral(argument, checker);
+  if (!options) return false;
+  return TRANSACTION_OPTIONS.some((key) => {
+    if (key === 'lock' && isOptimisticMode(objectProperty(objectProperty(options, 'lock'), 'mode'))) return false;
+    return isEffectivelySet(options, key, checker) !== false;
+  });
+}
+
+// `save(wallet)` and `save([wallet, ledger])` both write back the entities they name.
+function savedEntityArguments(call: CallExpression): Expression[] {
+  return call.arguments.flatMap((argument) => {
+    const value = ts.skipOuterExpressions(argument);
+    return ts.isArrayLiteralExpression(value)
+      ? value.elements.map((element) => ts.skipOuterExpressions(element))
+      : [value];
+  });
+}
+
+// `em.getRepository(Wallet).findOne(...)` reads through the unit of work of `em`.
+function managerOf(receiver: Expression): Expression {
+  const value = ts.skipOuterExpressions(receiver);
+  const callee = ts.isCallExpression(value) ? propertyAccessCallee(value) : undefined;
+  return callee?.name.text === 'getRepository' ? ts.skipOuterExpressions(callee.expression) : value;
 }
 
 // `const [row] = await db.select().from(accounts).where(...)`: a Drizzle select destructured to its
@@ -254,9 +308,18 @@ function writesThroughTransaction(call: CallExpression): boolean {
   return chainLocksOrScopes(chainCalls(outermostChainCall(call)));
 }
 
+function ownerName(callee: PropertyAccessExpression, checker: CheckerAdapter): string {
+  const owner = symbolDeclarations(callee, checker)[0]?.parent;
+  return (owner && (ts.isClassLike(owner) || ts.isInterfaceDeclaration(owner)) && owner.name?.text) || '';
+}
+
 // The index of the argument holding the written values, or undefined when `callee` writes none.
 function writtenValueIndex(callee: PropertyAccessExpression, checker: CheckerAdapter): number | undefined {
-  return libraryFor(callee, checker, (library) => library.writeMethods)?.writeMethods.get(callee.name.text);
+  const method = callee.name.text;
+  const index = libraryFor(callee, checker, (library) => library.writeMethods)?.writeMethods.get(method);
+  if (index === undefined) return;
+  const owner = ownerName(callee, checker);
+  return OWNER_VALUE_INDEXES.find((entry) => entry.method === method && entry.owner(owner))?.index ?? index;
 }
 
 function isEntityWrite(callee: PropertyAccessExpression, checker: CheckerAdapter): boolean {
@@ -268,11 +331,15 @@ function flushedLibrary(callee: PropertyAccessExpression, checker: CheckerAdapte
   return libraryFor(callee, checker, (library) => library.flushMethods);
 }
 
+/** A written property: `balance: x` or the shorthand `balance`. */
+type WrittenProperty = PropertyAssignment | ShorthandPropertyAssignment;
+
 // `{ balance: x }` and MongoDB's `{ $set: { balance: x } }` both write `balance`.
-function writtenProperties(argument: Expression): readonly PropertyAssignment[] {
+function writtenProperties(argument: Expression): readonly WrittenProperty[] {
   const literal = ts.skipOuterExpressions(argument);
   if (!ts.isObjectLiteralExpression(literal)) return [];
   return literal.properties.flatMap((property) => {
+    if (ts.isShorthandPropertyAssignment(property)) return [property];
     if (!ts.isPropertyAssignment(property)) return [];
     const name = property.name;
     const isSetOperator = (ts.isIdentifier(name) || ts.isStringLiteral(name)) && name.text === MONGO_SET_OPERATOR;
@@ -308,21 +375,45 @@ function hasVersionColumn(record: Identifier, checker: CheckerAdapter): boolean 
   return classHasVersionColumn(checker.getNonNullableType(checker.getTypeAtLocation(record)), checker);
 }
 
-// `em` and `em`, or `this.em` and `this.em`; anything else (`em.fork()`, two managers) is not proven
-// to be the same unit of work.
+// `em`, `this.em` or `orm.em` as the variable or `this` it starts from and the property names after.
+function managerPath(expression: Expression, checker: CheckerAdapter): unknown[] | undefined {
+  const value = ts.skipOuterExpressions(expression);
+  if (value.kind === ts.SyntaxKind.ThisKeyword) return ['this'];
+  if (ts.isIdentifier(value)) {
+    const symbol = checker.getSymbolAtLocation(value);
+    return symbol && [symbol];
+  }
+  if (!ts.isPropertyAccessExpression(value)) return;
+  const base = managerPath(value.expression, checker);
+  return base && [...base, value.name.text];
+}
+
+// `em` and `em`, `this.em` and `this.em`, or `orm.em` and `orm.em`; anything else (`em.fork()`, two
+// managers) is not proven to be the same unit of work.
 function sameManager(left: Expression | undefined, right: Expression, checker: CheckerAdapter): boolean {
-  if (!left) return false;
-  const leftManager = ts.skipOuterExpressions(left);
-  const rightManager = ts.skipOuterExpressions(right);
-  if (ts.isIdentifier(leftManager) && ts.isIdentifier(rightManager))
-    return checker.getSymbolAtLocation(leftManager) === checker.getSymbolAtLocation(rightManager);
-  return (
-    ts.isPropertyAccessExpression(leftManager) &&
-    ts.isPropertyAccessExpression(rightManager) &&
-    leftManager.expression.kind === ts.SyntaxKind.ThisKeyword &&
-    rightManager.expression.kind === ts.SyntaxKind.ThisKeyword &&
-    leftManager.name.text === rightManager.name.text
-  );
+  const leftPath = left && managerPath(managerOf(left), checker);
+  const rightPath = managerPath(right, checker);
+  if (!leftPath || !rightPath || leftPath.length !== rightPath.length) return false;
+  return leftPath.every((part, index) => part === rightPath[index]);
+}
+
+// `const next = wallet.balance - amount` later written as `balance: next` or `{ balance }`: the
+// expression a `const` local holds, or the value itself.
+function computedValue(expression: Expression, checker: CheckerAdapter): Expression {
+  const value = ts.skipOuterExpressions(expression);
+  const symbol =
+    ts.isShorthandPropertyAssignment(value.parent) && value.parent.name === value
+      ? checker.getShorthandAssignmentValueSymbol(value.parent)
+      : ts.isIdentifier(value) && checker.getSymbolAtLocation(value);
+  const declaration = symbol ? symbol.valueDeclaration : undefined;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return value;
+  const isConst =
+    ts.isVariableDeclarationList(declaration.parent) && (declaration.parent.flags & ts.NodeFlags.Const) !== 0;
+  return isConst ? ts.skipOuterExpressions(declaration.initializer) : value;
+}
+
+function writtenValue(property: WrittenProperty, checker: CheckerAdapter): Expression {
+  return computedValue(ts.isShorthandPropertyAssignment(property) ? property.name : property.initializer, checker);
 }
 
 // An untyped value, such as a column of a plain Knex row.
@@ -451,6 +542,8 @@ function isRedisCommand(callee: PropertyAccessExpression, checker: CheckerAdapte
 
 // `const value = await redis.get(key)`, the read the write parsed.
 function redisReadOf(variable: Identifier, checker: CheckerAdapter): CallExpression | undefined {
+  // A `let` reassigned after the GET may no longer hold what was read.
+  if (!isStableBinding(variable, checker)) return;
   const declaration = checker.getSymbolAtLocation(variable)?.valueDeclaration;
   if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return;
   const initializer = ts.skipOuterExpressions(declaration.initializer);
@@ -474,6 +567,18 @@ function watchesKeys(write: CallExpression, checker: CheckerAdapter): boolean {
   );
 }
 
+// `redis.multi().set(...)` queues the write on `redis`, the client the read may have used.
+function queueingClient(receiver: Expression): Expression {
+  let current = ts.skipOuterExpressions(receiver);
+  while (ts.isCallExpression(current)) {
+    const callee = propertyAccessCallee(current);
+    if (!callee) break;
+    if (REDIS_QUEUES.has(callee.name.text.toLowerCase())) return ts.skipOuterExpressions(callee.expression);
+    current = ts.skipOuterExpressions(callee.expression);
+  }
+  return receiver;
+}
+
 /** `redis.set(key, Number(await redis.get(key)) + amount)`: the new value is computed from the read. */
 function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): boolean {
   const callee = propertyAccessCallee(call);
@@ -492,7 +597,7 @@ function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): 
       !!readCallee &&
       readCallee.name.text.toLowerCase() === command.read &&
       isRedisCommand(readCallee, checker) &&
-      sameExpression(readCallee.expression, callee.expression, checker) &&
+      sameExpression(readCallee.expression, queueingClient(callee.expression), checker) &&
       sameKeys(read.arguments, call.arguments, command.keyCount, checker)
     );
   });
@@ -500,7 +605,9 @@ function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): 
 }
 
 export {
+  computedValue,
   flushedLibrary,
+  hasTransactionOption,
   hasVersionColumn,
   isAnyType,
   isEntityWrite,
@@ -508,7 +615,9 @@ export {
   writtenValueIndex,
   readLibrary,
   sameManager,
+  savedEntityArguments,
   writesThroughTransaction,
   writtenProperties,
+  writtenValue,
 };
-export type { ReadModifyWriteLibrary };
+export type { ReadModifyWriteLibrary, WrittenProperty };
