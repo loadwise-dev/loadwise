@@ -10,14 +10,14 @@ fixable: manual
 
 ## What it flags
 
-The value of a writable `signal()` from `@angular/core` is changed in place through its getter: `this.items().push(item)` (also `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`, `copyWithin`, and Map/Set `set`, `add`, `delete`, `clear`), `this.items()[0] = item` `this.user().name = name` or `this.user().count++`. Signals compare values with `Object.is`, so templates, `computed` and effects that read the signal are not notified, even if `.set(this.items())` follows. Angular removed `mutate()` in v17, so there is no in-place update API.
+The value of a writable `signal()` from `@angular/core` is changed in place through its getter: `this.items().push(item)` (also `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`, `copyWithin`, and Map/Set `set`, `add`, `delete`, `clear`), `this.items()[0] = item` `this.user().name = name` or `this.user().count++`, including changes nested below the value (`this.items()[0].tags.push(tag)`), and an `update` whose updater changes the previous value and returns it (`this.items.update((items) => { items.push(item); return items; })`). A nested change counts only while each step below the value is plain data (an array, Map, Set or a type the project declares), so `this.anchor.style.left = left` on a DOM element is not reported. Signals compare values with `Object.is`, so templates, `computed` and effects that read the signal are not notified, even if `.set(this.items())` follows. Angular removed `mutate()` in v17, so there is no in-place update API.
 
 Not reported:
 
-- A signal created with options, which may set a custom `equal`.
-- A later `.update(...)` on the same signal in the same function, or a `.set(...)` with anything other than the signal's own value.
+- A signal created with options that set `equal`, spread or pass a variable; options that only set `debugName` keep the default check and are reported.
+- A later `.update(...)` on the same signal in the same function, or a `.set(...)` with anything other than the signal's own value, unless a `return` or `throw` statement between them means it never runs.
 - A change in a constructor, `ngOnChanges` or `ngOnInit`, which run before change detection reads the signal for that pass.
-- A method call when the value is not an array, Map or Set: the type decides, and without a type the initial value must be an array literal or `new Map()`/`new Set()`.
+- A method call when the value is not an array, Map or Set: the type decides, and without a type the initial value must be an array literal or `new Map()`/`new Set()` (for a value nested below the signal, only the type decides).
 - `computed`, `input` and `model` signals, which are not mutated through this rule.
 
 ## How to review or fix

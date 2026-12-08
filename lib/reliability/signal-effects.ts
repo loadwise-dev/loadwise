@@ -7,25 +7,38 @@ import {
   isVueImport,
   walkSkippingFunctions,
 } from '../performance/frontend/frontend-helpers.js';
-import { isAsyncFunction, isLoopStatement } from '../shared/analysis/ast-helpers.js';
+import { isAsyncFunction, isConstDeclaration, isLoopStatement } from '../shared/analysis/ast-helpers.js';
 import {
   SOLID_MODULES,
   declarationOf,
   getterCallee,
+  initializerCall,
   isReactiveRead,
   isRuneFile,
+  keepsDefaultEquality,
   runeName,
   solidSignalBinding,
 } from './signal-sources.js';
 import type { SignalFramework } from './signal-sources.js';
 import { findingAt } from './source-helpers.js';
-import type { ArrowFunction, CallExpression, Expression, FunctionExpression, Node, SourceFile } from 'typescript';
+import type {
+  ArrowFunction,
+  CallExpression,
+  Expression,
+  FunctionDeclaration,
+  FunctionExpression,
+  Node,
+  SourceFile,
+  Statement,
+} from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
+
+type EffectCallback = ArrowFunction | FunctionDeclaration | FunctionExpression;
 
 interface Effect {
   framework: SignalFramework;
   name: string;
-  callback: ArrowFunction | FunctionExpression;
+  callback: EffectCallback & { body: Node };
 }
 
 const solidEffects = new Set(['createEffect', 'createRenderEffect', 'createComputed']);
@@ -46,16 +59,59 @@ const asyncAdvice: Record<SignalFramework, string> = {
   vue: 'Read the refs before the first await, or use `watch()` with explicit sources.',
 };
 
-// Solid 2 splits an effect into a tracked compute and an untracked effect function, so only the one-argument 1.x
-// shape tracks everything its callback reads.
+// A Solid 1.x initial value: a literal, or an array or object literal that is not a Solid 2 `{ effect, error }`
+// bundle. A variable may hold a Solid 2 effect function, so it does not count.
+function isInitialValue(argument: Expression): boolean {
+  const value = ts.skipOuterExpressions(argument);
+  if (ts.isObjectLiteralExpression(value))
+    return value.properties.every(
+      (property) =>
+        property.name &&
+        ts.isIdentifier(property.name) &&
+        property.name.text !== 'effect' &&
+        property.name.text !== 'error',
+    );
+  if (ts.isPrefixUnaryExpression(value)) return ts.isNumericLiteral(value.operand);
+  return (
+    ts.isStringLiteral(value) ||
+    ts.isNumericLiteral(value) ||
+    ts.isArrayLiteralExpression(value) ||
+    ts.isNoSubstitutionTemplateLiteral(value) ||
+    [ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword, ts.SyntaxKind.NullKeyword].includes(value.kind) ||
+    (ts.isIdentifier(value) && value.text === 'undefined')
+  );
+}
+
+// Solid 2 splits an effect into a tracked compute and an untracked effect function, so only the 1.x shape, a callback
+// with an optional initial value, tracks everything its callback reads.
 function solidEffectName(call: CallExpression, checker: CheckerAdapter): string | undefined {
   const name = importedName(call.expression, checker, SOLID_MODULES);
-  return name && solidEffects.has(name) && call.arguments.length === 1 ? name : undefined;
+  if (!name || !solidEffects.has(name)) return;
+  return call.arguments.length === 1 || isInitialValue(call.arguments[1]) ? name : undefined;
+}
+
+// An inline callback, or one passed by name: `createEffect(sync)` with `function sync() {}` or `const sync = () => {}`.
+function effectCallback(argument: Expression, checker: CheckerAdapter): Effect['callback'] | undefined {
+  let value: Node | undefined = ts.skipOuterExpressions(argument);
+  if (ts.isIdentifier(value)) {
+    const declaration = declarationOf(value, checker);
+    if (declaration && ts.isFunctionDeclaration(declaration)) value = declaration;
+    else if (declaration && ts.isVariableDeclaration(declaration) && isConstDeclaration(declaration))
+      value = declaration.initializer && ts.skipOuterExpressions(declaration.initializer);
+    else return;
+  }
+  if (!value || !(ts.isArrowFunction(value) || ts.isFunctionExpression(value) || ts.isFunctionDeclaration(value)))
+    return;
+  return hasBody(value) ? value : undefined;
+}
+
+function hasBody(callback: EffectCallback): callback is Effect['callback'] {
+  return callback.body !== undefined;
 }
 
 function effectOf(call: CallExpression, checker: CheckerAdapter, runes: boolean): Effect | undefined {
-  const argument = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
-  if (!argument || !(ts.isArrowFunction(argument) || ts.isFunctionExpression(argument))) return;
+  const argument = call.arguments[0] && effectCallback(call.arguments[0], checker);
+  if (!argument) return;
   const solid = solidEffectName(call, checker);
   if (solid) return { framework: 'solid', name: solid, callback: argument };
   if (importedName(call.expression, checker, ANGULAR_MODULES) === 'effect')
@@ -73,13 +129,31 @@ function runsUnconditionally(node: Node, root: Node): boolean {
     if (ts.isIfStatement(parent) && child !== parent.expression) return false;
     if (ts.isConditionalExpression(parent) && child !== parent.condition) return false;
     if (ts.isCaseClause(parent) || ts.isDefaultClause(parent) || ts.isCatchClause(parent)) return false;
-    if (isLoopStatement(parent) && child === parent.statement) return false;
+    // A `do` body runs at least once, unless a `break` or `continue` cuts it short.
+    if (isLoopStatement(parent) && child === parent.statement && !(ts.isDoStatement(parent) && !jumps(child)))
+      return false;
     // The incrementor runs only after a pass of the body, so not at all when the loop runs zero times.
     if (ts.isForStatement(parent) && child === parent.incrementor) return false;
     if (ts.isBinaryExpression(parent) && child === parent.right && isShortCircuit(parent.operatorToken.kind))
       return false;
   }
   return true;
+}
+
+function jumps(statement: Node): boolean {
+  let found = false;
+  walkSkippingFunctions(statement, (node) => {
+    if (ts.isBreakStatement(node) || ts.isContinueStatement(node)) found = true;
+  });
+  return found;
+}
+
+// An `if` whose two branches both suspend before the code after it runs.
+function branchesSuspend(node: Node): boolean {
+  if (!ts.isIfStatement(node) || !node.elseStatement) return false;
+  return [node.thenStatement, node.elseStatement].every(
+    (branch: Statement) => !jumps(branch) && firstSuspension(branch) !== undefined,
+  );
 }
 
 function isShortCircuit(kind: number): boolean {
@@ -90,9 +164,9 @@ function isShortCircuit(kind: number): boolean {
   );
 }
 
-// Where the callback first gives up control on every run: the end of its earliest-finishing unconditional `await`, or
-// the iterable of a `for await`. Reads inside the awaited expression still run before the pause, and an `await` in
-// one branch says nothing about a read in another.
+// Where the callback first gives up control on every run: the end of its earliest-finishing unconditional `await`, the
+// iterable of a `for await`, or the end of an `if` whose branches both suspend. Reads inside the awaited expression
+// still run before the pause, and an `await` in one branch says nothing about a read in another.
 function firstSuspension(body: Node): number | undefined {
   let earliest: number | undefined;
   walkSkippingFunctions(body, (node) => {
@@ -100,6 +174,7 @@ function firstSuspension(body: Node): number | undefined {
     let end: number | undefined;
     if (ts.isAwaitExpression(node)) end = node.end;
     else if (ts.isForOfStatement(node) && node.awaitModifier) end = node.expression.end;
+    else if (branchesSuspend(node)) end = node.end;
     if (end !== undefined && (earliest === undefined || end < earliest)) earliest = end;
   });
   return earliest;
@@ -144,12 +219,37 @@ function isArithmetic(kind: number): boolean {
   ].includes(kind);
 }
 
+// The value a function returns on every run: its expression body, or the `return` that ends its block when every
+// `return` in it gives a value.
+function returnedValues(updater: ArrowFunction | FunctionExpression): Expression[] | undefined {
+  if (!ts.isBlock(updater.body)) return [updater.body];
+  const last = updater.body.statements.at(-1);
+  if (!last || !ts.isReturnStatement(last)) return;
+  const values: Expression[] = [];
+  let complete = true;
+  walkSkippingFunctions(updater.body, (node) => {
+    if (!ts.isReturnStatement(node)) return;
+    if (node.expression) values.push(node.expression);
+    else complete = false;
+  });
+  return complete ? values : undefined;
+}
+
+function asUpdater(argument: Expression): ArrowFunction | FunctionExpression | undefined {
+  const value = ts.skipOuterExpressions(argument);
+  return ts.isArrowFunction(value) || ts.isFunctionExpression(value) ? value : undefined;
+}
+
 // A value that differs on every run: a new array, object, RegExp or instance, string interpolation or arithmetic.
 // Anything else, such as a literal, the getter itself or a call like `Math.min(count() + 1, 5)`, may settle, and the
 // signal's equality check then stops the loop. An updater function counts by what it returns.
 function isFreshValue(argument: Expression): boolean {
   const value = ts.skipOuterExpressions(argument);
-  if (ts.isArrowFunction(value)) return !ts.isBlock(value.body) && isFreshValue(value.body);
+  const updater = asUpdater(value);
+  if (updater) {
+    const values = returnedValues(updater);
+    return Boolean(values?.length && values.every(isFreshValue));
+  }
   if (ts.isBinaryExpression(value)) return isArithmetic(value.operatorToken.kind);
   return (
     ts.isArrayLiteralExpression(value) ||
@@ -160,8 +260,33 @@ function isFreshValue(argument: Expression): boolean {
   );
 }
 
+// `setReady(!ready())` or `setReady((ready) => !ready)`: a boolean that flips on every run never settles.
+function isToggle(argument: Expression, getter: Node, checker: CheckerAdapter): boolean {
+  const value = ts.skipOuterExpressions(argument);
+  const updater = asUpdater(value);
+  const parameter = updater?.parameters[0]?.name;
+  const negated = (expression: Expression, matches: (operand: Expression) => boolean) => {
+    const target = ts.skipOuterExpressions(expression);
+    return (
+      ts.isPrefixUnaryExpression(target) &&
+      target.operator === ts.SyntaxKind.ExclamationToken &&
+      matches(ts.skipOuterExpressions(target.operand))
+    );
+  };
+  if (!updater) return negated(value, (operand) => getterDeclaration(operand, checker) === getter);
+  if (!parameter || !ts.isIdentifier(parameter)) return false;
+  const values = returnedValues(updater);
+  return Boolean(
+    values?.length &&
+    values.every((returned) =>
+      negated(returned, (operand) => ts.isIdentifier(operand) && operand.text === parameter.text),
+    ),
+  );
+}
+
 function topLevelExpressions(statement: Node): Expression[] {
   if (ts.isExpressionStatement(statement)) return [statement.expression];
+  if (ts.isReturnStatement(statement)) return statement.expression ? [statement.expression] : [];
   if (!ts.isVariableStatement(statement)) return [];
   return statement.declarationList.declarations.flatMap((declaration) =>
     declaration.initializer ? [declaration.initializer] : [],
@@ -169,7 +294,7 @@ function topLevelExpressions(statement: Node): Expression[] {
 }
 
 // The calls the effect makes unconditionally on every run.
-function unconditionalCalls(callback: ArrowFunction | FunctionExpression): CallExpression[] {
+function unconditionalCalls(callback: Effect['callback']): CallExpression[] {
   const statements = ts.isBlock(callback.body)
     ? callback.body.statements.flatMap(topLevelExpressions)
     : [callback.body];
@@ -179,37 +304,72 @@ function unconditionalCalls(callback: ArrowFunction | FunctionExpression): CallE
   });
 }
 
-// A `return` or `throw` before the write can skip it; one after it cannot.
-function mayExitBefore(callback: ArrowFunction | FunctionExpression, write: Node): boolean {
+// A `throw` inside a `try` block whose `catch` handles it does not leave the effect.
+function isCaughtWithin(exit: Node, root: Node): boolean {
+  for (let child = exit, parent = exit.parent; parent && child !== root; child = parent, parent = parent.parent)
+    if (ts.isTryStatement(parent) && parent.tryBlock === child && parent.catchClause) return true;
+  return false;
+}
+
+// A `return` or `throw` that ends before the write can skip it; one after it, or the `return` that makes the write,
+// cannot.
+function mayExitBefore(callback: Effect['callback'], write: Node): boolean {
   let exits = false;
   walkSkippingFunctions(callback.body, (node) => {
-    if ((ts.isReturnStatement(node) || ts.isThrowStatement(node)) && node.pos < write.pos) exits = true;
+    if (node.end > write.pos) return;
+    if (ts.isReturnStatement(node) || (ts.isThrowStatement(node) && !isCaughtWithin(node, callback.body))) exits = true;
   });
   return exits;
 }
 
-// The getter declarations the effect reads synchronously, so its writes to them schedule it again.
-function trackedGetters(callback: ArrowFunction | FunctionExpression, checker: CheckerAdapter): Set<Node> {
-  const getters = new Set<Node>();
-  walkSkippingFunctions(callback.body, (node) => {
-    const callee = getterCallee(node);
-    const declaration = callee && declarationOf(callee, checker);
-    if (declaration && isReactiveRead(node, 'solid', checker)) getters.add(declaration);
+function getterDeclaration(node: Node, checker: CheckerAdapter): Node | undefined {
+  const callee = getterCallee(node);
+  return callee && isReactiveRead(node, 'solid', checker) ? declarationOf(callee, checker) : undefined;
+}
+
+// A `createMemo` whose value changes whenever its inputs do stands for the signals it reads, so writing one of those
+// signals changes the memo too. A memo that may settle, such as `count() > 5`, does not.
+function memoInputs(declaration: Node, checker: CheckerAdapter, getters: Set<Node>): void {
+  const call = initializerCall(declaration);
+  const compute = call?.arguments[0] && asUpdater(call.arguments[0]);
+  if (!call || !compute || !keepsDefaultEquality(call, 'equals') || !isFreshValue(compute)) return;
+  collectGetters(compute.body, checker, getters);
+}
+
+function collectGetters(root: Node, checker: CheckerAdapter, getters: Set<Node>): void {
+  walkSkippingFunctions(root, (node) => {
+    const declaration = getterDeclaration(node, checker);
+    if (!declaration || getters.has(declaration)) return;
+    getters.add(declaration);
+    memoInputs(declaration, checker, getters);
   });
+}
+
+// The getter declarations the effect reads synchronously, so its writes to them schedule it again. A setter runs its
+// updater function straight away, so the updater's reads are tracked too.
+function trackedGetters(effect: Effect, writes: CallExpression[], checker: CheckerAdapter): Set<Node> {
+  const getters = new Set<Node>();
+  collectGetters(effect.callback.body, checker, getters);
+  for (const write of writes) {
+    const updater = write.arguments[0] && asUpdater(write.arguments[0]);
+    if (updater) collectGetters(updater.body, checker, getters);
+  }
   return getters;
 }
 
 function selfTriggeringWrite(effect: Effect, checker: CheckerAdapter): CallExpression | undefined {
   if (effect.framework !== 'solid' || isAsyncFunction(effect.callback)) return;
-  const getters = trackedGetters(effect.callback, checker);
+  const writes = unconditionalCalls(effect.callback).filter((call) => call.arguments.length === 1);
+  const getters = trackedGetters(effect, writes, checker);
   if (getters.size === 0) return;
-  return unconditionalCalls(effect.callback).find((call) => {
-    if (call.arguments.length !== 1 || !isFreshValue(call.arguments[0])) return false;
-    if (mayExitBefore(effect.callback, call)) return false;
+  return writes.find((call) => {
     const setter = solidSignalBinding(declarationOf(call.expression, checker), checker);
-    // An options argument may set a custom `equals` that lets the write settle.
-    if (setter?.index !== 1 || setter.call.arguments.length > 1) return false;
-    return getters.has(setter.pattern.elements[0]);
+    // Options may set a custom `equals` that lets the write settle; a name alone does not.
+    if (setter?.index !== 1 || !keepsDefaultEquality(setter.call, 'equals')) return false;
+    const getter = setter.pattern.elements[0];
+    if (!getters.has(getter)) return false;
+    if (!isFreshValue(call.arguments[0]) && !isToggle(call.arguments[0], getter, checker)) return false;
+    return !mayExitBefore(effect.callback, call);
   });
 }
 

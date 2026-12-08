@@ -9,14 +9,18 @@ import {
   angularSignalCall,
   declarationOf,
   getterCallee,
+  initializerCall,
+  keepsDefaultEquality,
   mutatingMethods,
   solidSignalBinding,
 } from './signal-sources.js';
 import { findingAt, isAssignmentOperator } from './source-helpers.js';
 import type {
+  ArrowFunction,
   CallExpression,
   Decorator,
   Expression,
+  FunctionExpression,
   Node,
   PostfixUnaryExpression,
   PrefixUnaryExpression,
@@ -35,6 +39,8 @@ interface Mutation {
 
 interface ReactiveTarget {
   ruleId: MutationRule;
+  // The signal getter call or Lit field the mutation reaches through, possibly below it: `items()[0].tags`.
+  base: Expression;
   // The declaration behind the signal or field, which a later write to it is matched against.
   declaration: Node;
   // The declaration of the paired Solid setter.
@@ -88,9 +94,10 @@ function solidTarget(receiver: Expression, checker: CheckerAdapter): ReactiveTar
   const callee = getterCallee(receiver);
   const binding =
     callee && ts.isIdentifier(callee) ? solidSignalBinding(declarationOf(callee, checker), checker) : undefined;
-  if (binding?.index !== 0 || binding.call.arguments.length > 1) return;
+  if (binding?.index !== 0 || !keepsDefaultEquality(binding.call, 'equals')) return;
   return {
     ruleId: 'solid-signal-mutated-in-place',
+    base: receiver,
     declaration: binding.pattern.elements[0],
     setter: binding.pattern.elements[1],
     initial: binding.call.arguments[0],
@@ -101,8 +108,9 @@ function angularTarget(receiver: Expression, checker: CheckerAdapter): ReactiveT
   const call = angularSignalCall(receiver, checker);
   const callee = getterCallee(receiver);
   const declaration = callee && declarationOf(callee, checker);
-  if (!call || !declaration || angularFactory(call, checker) !== 'signal' || call.arguments.length > 1) return;
-  return { ruleId: 'angular-signal-mutated-in-place', declaration, initial: call.arguments[0] };
+  if (!call || !declaration || angularFactory(call, checker) !== 'signal' || !keepsDefaultEquality(call, 'equal'))
+    return;
+  return { ruleId: 'angular-signal-mutated-in-place', base: receiver, declaration, initial: call.arguments[0] };
 }
 
 function isLitReactiveDecorator(decorator: Decorator, checker: CheckerAdapter): boolean {
@@ -127,17 +135,23 @@ function litTarget(receiver: Expression, checker: CheckerAdapter): ReactiveTarge
   if (!declaration || !ts.isPropertyDeclaration(declaration)) return;
   const decorators = ts.canHaveDecorators(declaration) ? ts.getDecorators(declaration) : undefined;
   if (!decorators?.some((decorator) => isLitReactiveDecorator(decorator, checker))) return;
-  return { ruleId: 'lit-state-mutated-in-place', declaration, initial: declaration.initializer };
+  return { ruleId: 'lit-state-mutated-in-place', base: receiver, declaration, initial: declaration.initializer };
+}
+
+// The type says array, Map or Set: undefined when the type is unknown.
+function isCollectionType(receiver: Expression, checker: CheckerAdapter): boolean | undefined {
+  const type = checker.getTypeAtLocation(receiver);
+  if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return;
+  const name = type.getSymbol()?.name;
+  return checker.isArrayType(type) || (name !== undefined && collectionTypeNames.has(name));
 }
 
 // The type says array, Map or Set; without a type, the starting value does: `[]`, `new Map()`.
 function holdsCollection(receiver: Expression, target: ReactiveTarget, checker: CheckerAdapter): boolean {
-  const type = checker.getTypeAtLocation(receiver);
-  if (!(type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown))) {
-    const name = type.getSymbol()?.name;
-    return checker.isArrayType(type) || (name !== undefined && collectionTypeNames.has(name));
-  }
-  const initial = target.initial && ts.skipOuterExpressions(target.initial);
+  const typed = isCollectionType(receiver, checker);
+  if (typed !== undefined) return typed;
+  // The starting value says nothing about a value nested inside it.
+  const initial = receiver === target.base && target.initial && ts.skipOuterExpressions(target.initial);
   if (!initial) return false;
   if (ts.isArrayLiteralExpression(initial)) return true;
   return (
@@ -147,8 +161,27 @@ function holdsCollection(receiver: Expression, target: ReactiveTarget, checker: 
   );
 }
 
+// A step below a signal value or field counts only while it is plain data: an array, Map, Set or a type the project
+// declares, not a DOM node or library object such as `this.anchor.style`.
+function isPlainData(value: Expression, checker: CheckerAdapter): boolean {
+  if (isCollectionType(value, checker)) return true;
+  const declarations = checker.getTypeAtLocation(value).getSymbol()?.declarations ?? [];
+  return !declarations.some((declaration) => declaration.getSourceFile().isDeclarationFile);
+}
+
+// The receiver itself, or the signal value or Lit field it is nested in: `items()[0].tags`, `this.user.profile`.
 function reactiveTarget(receiver: Expression, checker: CheckerAdapter): ReactiveTarget | undefined {
-  return solidTarget(receiver, checker) ?? angularTarget(receiver, checker) ?? litTarget(receiver, checker);
+  const steps: Expression[] = [];
+  for (let base = ts.skipOuterExpressions(receiver); ;) {
+    const target = solidTarget(base, checker) ?? angularTarget(base, checker) ?? litTarget(base, checker);
+    if (target)
+      return steps.every((step) => isPlainData(step, checker)) && (steps.length === 0 || isPlainData(base, checker))
+        ? target
+        : undefined;
+    if (!ts.isPropertyAccessExpression(base) && !ts.isElementAccessExpression(base)) return;
+    steps.push(base);
+    base = ts.skipOuterExpressions(base.expression);
+  }
 }
 
 function isCallOf(node: Node, declaration: Node, checker: CheckerAdapter): boolean {
@@ -164,11 +197,15 @@ function declarationNamed(expression: Expression, checker: CheckerAdapter): Node
     return declarationOf(target.name, checker);
 }
 
-// A write after the mutation that hands the framework a new value, or asks it to render anyway.
+// A write after the mutation that hands the framework a new value, or asks it to render anyway. Reassigning the same
+// reference (`this.items = this.items`) passes Lit's identity check and renders nothing.
 function notifies(node: Node, target: ReactiveTarget, checker: CheckerAdapter): boolean {
   if (target.ruleId === 'lit-state-mutated-in-place') {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken)
-      return declarationNamed(node.left, checker) === target.declaration;
+      return (
+        declarationNamed(node.left, checker) === target.declaration &&
+        declarationNamed(node.right, checker) !== target.declaration
+      );
     return (
       ts.isCallExpression(node) &&
       ts.isPropertyAccessExpression(node.expression) &&
@@ -186,27 +223,134 @@ function notifies(node: Node, target: ReactiveTarget, checker: CheckerAdapter): 
   return callee.name.text === 'update' || (callee.name.text === 'set' && writesFresh(node));
 }
 
-function isBeforeRender(owner: Node, target: ReactiveTarget): boolean {
+function isSuperUpdate(node: Node): boolean {
+  if (!ts.isCallExpression(node)) return false;
+  const callee = ts.skipOuterExpressions(node.expression);
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    callee.expression.kind === ts.SyntaxKind.SuperKeyword &&
+    callee.name.text === 'update'
+  );
+}
+
+// Lit renders inside `super.update()`, so a change made after it in `update()` waits for an update nothing requests.
+function followsSuperUpdate(owner: Node, mutation: Mutation): boolean {
+  let found = false;
+  const visit = (node: Node): void => {
+    if (found || node.pos >= mutation.site.pos) return;
+    if (isSuperUpdate(node) && node.end <= mutation.site.pos) found = true;
+    else ts.forEachChild(node, visit);
+  };
+  visit(owner);
+  return found;
+}
+
+function isBeforeRender(owner: Node, target: ReactiveTarget, mutation: Mutation): boolean {
   const name = ts.isConstructorDeclaration(owner)
     ? 'constructor'
     : ts.isMethodDeclaration(owner) && owner.name.getText();
+  if (name === 'update' && target.ruleId === 'lit-state-mutated-in-place' && followsSuperUpdate(owner, mutation))
+    return false;
   if (name && beforeRenderMethods[target.ruleId].has(name)) return true;
   // Solid: code in the function that creates the signal runs once, before the first render reads it.
   return target.setter !== undefined && enclosingFunction(target.declaration) === owner;
 }
 
+// A `return` or `throw` statement between the mutation and the node, in a block the node is in, means the node never
+// runs after the mutation.
+function isUnreachableAfter(node: Node, mutation: Mutation, owner: Node): boolean {
+  for (let child = node, parent = node.parent; parent && child !== owner; child = parent, parent = parent.parent) {
+    if (!ts.isBlock(parent)) continue;
+    const exits = parent.statements.some(
+      (statement) =>
+        statement.pos >= mutation.site.end &&
+        statement.end <= child.pos &&
+        (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)),
+    );
+    if (exits) return true;
+  }
+  return false;
+}
+
 function isReported(mutation: Mutation, target: ReactiveTarget, checker: CheckerAdapter): boolean {
   if (mutation.method && !holdsCollection(mutation.receiver, target, checker)) return false;
   const owner = enclosingFunction(mutation.site);
-  if (!owner || isBeforeRender(owner, target)) return false;
+  if (!owner || isBeforeRender(owner, target, mutation)) return false;
   let notified = false;
   const visit = (node: Node): void => {
     if (notified) return;
-    if (node.pos >= mutation.site.end && notifies(node, target, checker)) notified = true;
+    if (node.pos >= mutation.site.end && notifies(node, target, checker))
+      notified = !isUnreachableAfter(node, mutation, owner);
     else ts.forEachChild(node, visit);
   };
   visit(owner);
   return !notified;
+}
+
+// --- updaters that change the previous value and hand it back ---
+
+// The writable signal an updater call writes: a Solid setter `setItems(updater)` or Angular `items.update(updater)`.
+function updaterRule(call: CallExpression, checker: CheckerAdapter): MutationRule | undefined {
+  const callee = ts.skipOuterExpressions(call.expression);
+  const setter = ts.isIdentifier(callee) ? solidSignalBinding(declarationOf(callee, checker), checker) : undefined;
+  if (setter)
+    return setter.index === 1 && keepsDefaultEquality(setter.call, 'equals')
+      ? 'solid-signal-mutated-in-place'
+      : undefined;
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'update') return;
+  const signalCall = initializerCall(declarationNamed(callee.expression, checker));
+  const isWritable = signalCall && angularFactory(signalCall, checker) === 'signal';
+  return isWritable && keepsDefaultEquality(signalCall, 'equal') ? 'angular-signal-mutated-in-place' : undefined;
+}
+
+// Every `return` hands back the parameter itself, and the body ends with one.
+function returnsParameter(updater: ArrowFunction | FunctionExpression, parameter: Node, checker: CheckerAdapter) {
+  const last = ts.isBlock(updater.body) ? updater.body.statements.at(-1) : undefined;
+  if (!last || !ts.isReturnStatement(last)) return false;
+  let same = true;
+  const visit = (node: Node): void => {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isReturnStatement(node)) {
+      const value = node.expression && ts.skipOuterExpressions(node.expression);
+      same &&= Boolean(value && ts.isIdentifier(value) && declarationOf(value, checker) === parameter);
+    }
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(updater.body, visit);
+  return same;
+}
+
+function isParameterValue(receiver: Expression, parameter: Node, checker: CheckerAdapter): boolean {
+  let base = ts.skipOuterExpressions(receiver);
+  while (ts.isPropertyAccessExpression(base) || ts.isElementAccessExpression(base))
+    base = ts.skipOuterExpressions(base.expression);
+  return ts.isIdentifier(base) && declarationOf(base, checker) === parameter;
+}
+
+// `setItems((items) => { items.push(item); return items; })`: the updater hands back the same reference, so the
+// signal sees no change.
+function updaterMutations(
+  call: CallExpression,
+  checker: CheckerAdapter,
+): { site: Node; rule: MutationRule; receiver: Expression }[] {
+  const updater = call.arguments.length === 1 ? ts.skipOuterExpressions(call.arguments[0]) : undefined;
+  if (!updater || !(ts.isArrowFunction(updater) || ts.isFunctionExpression(updater))) return [];
+  const parameter = updater.parameters[0];
+  if (!parameter || !ts.isIdentifier(parameter.name) || !returnsParameter(updater, parameter, checker)) return [];
+  const rule = updaterRule(call, checker);
+  if (!rule) return [];
+  const found: { site: Node; rule: MutationRule; receiver: Expression }[] = [];
+  const visit = (node: Node): void => {
+    if (ts.isFunctionLike(node)) return;
+    const mutation = mutationOf(node);
+    if (mutation && isParameterValue(mutation.receiver, parameter, checker)) {
+      if (!mutation.method || isCollectionType(mutation.receiver, checker))
+        found.push({ site: node, rule, receiver: mutation.receiver });
+    }
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(updater.body, visit);
+  return found;
 }
 
 const frameworkMarkers = /solid-js|@angular\/core|lit/;
@@ -214,15 +358,15 @@ const frameworkMarkers = /solid-js|@angular\/core|lit/;
 function checkSignalMutations(sourceFile: SourceFile, file: string, checker: CheckerAdapter): Finding[] {
   if (!frameworkMarkers.test(sourceFile.text)) return [];
   const findings: Finding[] = [];
+  const report = (site: Node, receiver: Expression, ruleId: MutationRule) =>
+    findings.push(findingAt(sourceFile, file, site, ruleId, `\`${receiver.getText(sourceFile)}\` ${messages[ruleId]}`));
   const visit = (node: Node): void => {
     const mutation = mutationOf(node);
     const target = mutation && reactiveTarget(mutation.receiver, checker);
-    if (mutation && target && isReported(mutation, target, checker)) {
-      const subject = mutation.receiver.getText(sourceFile);
-      findings.push(
-        findingAt(sourceFile, file, mutation.site, target.ruleId, `\`${subject}\` ${messages[target.ruleId]}`),
-      );
-    }
+    if (mutation && target && isReported(mutation, target, checker))
+      report(mutation.site, mutation.receiver, target.ruleId);
+    if (ts.isCallExpression(node))
+      for (const found of updaterMutations(node, checker)) report(found.site, found.receiver, found.rule);
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);

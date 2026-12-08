@@ -10,14 +10,14 @@ fixable: manual
 
 ## What it flags
 
-A Lit reactive property declared with `@state()` or `@property()` (from `lit`, `lit/decorators.js`, `lit-element` or `@lit/reactive-element`) is changed in place: `this.items.push(item)` (also `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`, `copyWithin`, and Map/Set `set`, `add`, `delete`, `clear`), `this.items[0] = item` `this.filter.query = query` or `this.stats.clicks++`; decorated auto-accessors (`@state() accessor items`) count too. Lit compares the old and new value by reference, so the element does not re-render.
+A Lit reactive property declared with `@state()` or `@property()` (from `lit`, `lit/decorators.js`, `lit-element` or `@lit/reactive-element`) is changed in place: `this.items.push(item)` (also `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`, `copyWithin`, and Map/Set `set`, `add`, `delete`, `clear`), `this.items[0] = item` `this.filter.query = query`, `this.user.profile.name = name` or `this.stats.clicks++`; decorated auto-accessors (`@state() accessor items`) count too. A nested change counts only while each step below the value is plain data (an array, Map, Set or a type the project declares), so `this.anchor.style.left = left` on a DOM element is not reported. Lit compares the old and new value by reference, so the element does not re-render.
 
 Not reported:
 
-- A method that later reassigns the same property or calls `this.requestUpdate()`.
-- A change in the constructor, `willUpdate` or `update`, which run before the render that reads it.
+- A method that later assigns the property a new value or calls `this.requestUpdate()`, unless a `return` or `throw` statement between them means it never runs. Reassigning the same reference (`this.items = this.items`) passes Lit's identity check and is still reported.
+- A change in the constructor, `willUpdate` or `update` (before `super.update()`), which run before the render that reads it. A change after `super.update()` in `update` comes after the render and is reported.
 - A property whose decorator sets a custom `hasChanged`.
-- A method call when the value is not an array, Map or Set: the type decides, and without a type the initial value must be an array literal or `new Map()`/`new Set()`.
+- A method call when the value is not an array, Map or Set: the type decides, and without a type the initial value must be an array literal or `new Map()`/`new Set()` (for a value nested below the property, only the type decides).
 - Properties declared through `static properties` instead of decorators.
 
 ## How to review or fix
