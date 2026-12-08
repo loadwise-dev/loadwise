@@ -360,6 +360,7 @@ test('Angular signal mutations remain stale when update receives an identity upd
       `${angularImport}
       const keep = (previous: string[]) => previous;
       function identity(previous: string[]) { return previous; }
+      function replaceViaDefault(previous: string[], _copy = (previous = [...previous])) { return previous; }
       export class Cart {
         readonly items = signal<string[]>([]);
         add(item: string) { this.items().push(item); ${notification} }
@@ -374,6 +375,7 @@ test('Angular signal mutations remain stale when update receives an identity upd
   ])
     assert.deepEqual(scan(notification), ['angular-signal-mutated-in-place'], notification);
 
+  assert.deepEqual(scan('this.items.update(replaceViaDefault)'), []);
   assert.deepEqual(scan('this.items.update((previous) => [...previous])'), []);
   assert.deepEqual(scan('this.items.set([...this.items()])'), []);
 });

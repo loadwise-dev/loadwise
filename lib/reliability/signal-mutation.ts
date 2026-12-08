@@ -491,8 +491,9 @@ function resolveUpdater(
 
 function sameValueUpdater(updater: SignalUpdater | undefined, checker: CheckerAdapter) {
   if (!updater?.body || isAsyncFunction(updater) || (!ts.isArrowFunction(updater) && updater.asteriskToken)) return;
+  if (updater.parameters.some((param) => param.initializer)) return;
   const parameter = updater.parameters[0];
-  if (!parameter || !ts.isIdentifier(parameter.name) || parameter.dotDotDotToken || parameter.initializer) return;
+  if (!parameter || !ts.isIdentifier(parameter.name) || parameter.dotDotDotToken) return;
   const symbol = checker.getSymbolAtLocation(parameter.name);
   if (symbol && returnsParameter(updater.body, parameter, checker) && !isReassigned(updater.body, symbol, checker))
     return parameter;
