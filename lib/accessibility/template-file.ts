@@ -249,7 +249,11 @@ function analyzeTemplateFile(file: string, text: string): { findings: Finding[];
     for (const finding of competingAutofocusFindings(document)) findings.push(finding);
     return { findings: withReviewedReasons(text, findings) };
   } catch (error) {
-    if (error instanceof UnsupportedVuePreprocessorError) {
+    if (
+      error instanceof UnsupportedVuePreprocessorError ||
+      error instanceof TemplateBraceBudgetError ||
+      error instanceof TemplateNestingLimitError
+    ) {
       return { findings: [], skipReason: error.message };
     }
     throw error;

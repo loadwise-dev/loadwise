@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { decodeSvelteAttributePrefix } from '../../lib/accessibility/template-binding-scope.js';
+import { analyzeTemplateFile } from '../../lib/accessibility/template-file.js';
 import { scanProjectFiles } from '../../lib/security/files/index.js';
 import { checkTemplateUrlBindings } from '../../lib/security/files/template-url-bindings.js';
 import { tempProject } from '../shared/temp-project.js';
@@ -353,4 +354,26 @@ test('Svelte interpolation braces recognize regex literals at expression and sta
     ]),
     [1, 2, 3, 4].map((line) => ({ line, contextual: true })),
   );
+});
+
+test('repeated failed regex rescans in Svelte braces exhaust the budget and skip analysis', (context) => {
+  const pathological = `<a href={${'(/['.repeat(16000)}}>Profile</a>`;
+  const skipped: string[] = [];
+  assert.deepEqual(
+    checkTemplateUrlBindings('Pathological.svelte', pathological, (reason) => skipped.push(reason)),
+    [],
+  );
+  assert.equal(skipped.length, 1);
+  assert.match(skipped[0], /processing budget/i);
+
+  const multiLinePathological = Array.from({ length: 10 }, () => `<img src={${'(/['.repeat(1500)}} />`).join('\n');
+  const a11y = analyzeTemplateFile('Pathological.svelte', multiLinePathological);
+  assert.deepEqual(a11y.findings, []);
+  assert.match(a11y.skipReason ?? '', /processing budget/i);
+
+  const root = tempProject(context, { 'Pathological.svelte': pathological });
+  const result = scanProjectFiles([root]);
+  assert.deepEqual(result.findings, []);
+  assert.equal(result.skippedFiles?.length, 1);
+  assert.match(result.skippedFiles?.[0].reason ?? '', /processing budget/i);
 });

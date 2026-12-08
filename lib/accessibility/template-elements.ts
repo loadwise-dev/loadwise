@@ -2,7 +2,7 @@
 // throws, ignores end tags that match nothing and closes elements left open at the end of the region.
 import { intrinsicTagPattern } from './markup.js';
 import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';
-import { svelteBraceEnd } from './template-braces.js';
+import { TemplateBraceBudgetError, svelteBraceEnd } from './template-braces.js';
 import { normalizeAttribute } from './template-attributes.js';
 import type { TemplateDialect } from './template-attributes.js';
 import { bindingNames, decodeVueExpression, svelteScopeNames, vueScopeNames } from './template-binding-scope.js';
@@ -31,12 +31,6 @@ const maxOpenElements = 500;
 // Buttons, and the icon elements whose emptiness decides a button's name.
 const textTrackedTags: ReadonlySet<string> = new Set(['button', 'i', 'span']);
 const maxBracePasses = 4;
-
-class TemplateBraceBudgetError extends Error {
-  constructor() {
-    super('Svelte template analysis exceeded its processing budget.');
-  }
-}
 
 class TemplateNestingLimitError extends Error {
   constructor() {
@@ -362,12 +356,10 @@ class TemplateParser {
   /** The offset just after a Svelte interpolation, or -1 if its closing brace is missing. */
   private closingBrace(open: number): number {
     if (this.indexWithin('}', open) === -1) return -1;
-    const consume = this.observers?.rawHtml
-      ? (work: number) => {
-          this.braceWorkLeft -= work;
-          if (this.braceWorkLeft < 0) throw new TemplateBraceBudgetError();
-        }
-      : undefined;
+    const consume = (work: number) => {
+      this.braceWorkLeft -= work;
+      if (this.braceWorkLeft < 0) throw new TemplateBraceBudgetError();
+    };
     const close = svelteBraceEnd(this.text, open, this.end, consume);
     return close === -1 ? -1 : close + 1;
   }

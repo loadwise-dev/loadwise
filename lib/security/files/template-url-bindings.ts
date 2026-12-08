@@ -353,22 +353,30 @@ function checkTemplateUrlBindings(file: string, text: string, noteSkip?: (reason
   const evidence = componentEvidence(file, text);
   const starts = lineStartsOf(text);
   const findings: FileFinding[] = [];
-  for (const element of urlElements(document.roots)) {
-    const attributes = openingAttributes(text, starts[element.line - 1] + element.column - 1);
-    if (attributes === 'unclosed-brace') {
-      if (evidence.isSvelte) noteSkip?.('Unclosed Svelte attribute expression prevents URL binding analysis.');
-      continue;
-    }
-    for (const attribute of attributes) {
-      const binding = urlBinding(attribute, evidence.isSvelte);
-      if (!binding || !urlAttributeTags.get(binding.name)?.has(element.tagName)) continue;
-      const source = evidence.isSvelte ? svelteSource(binding.value, evidence) : vueSource(binding.value, evidence);
-      if (source === 'unreadable') {
-        noteSkip?.('Svelte URL binding contains an unreadable expression.');
+  try {
+    for (const element of urlElements(document.roots)) {
+      const attributes = openingAttributes(text, starts[element.line - 1] + element.column - 1);
+      if (attributes === 'unclosed-brace') {
+        if (evidence.isSvelte) noteSkip?.('Unclosed Svelte attribute expression prevents URL binding analysis.');
         continue;
       }
-      if (source && source !== 'safe') findings.push(finding(starts, attribute, binding.name, source));
+      for (const attribute of attributes) {
+        const binding = urlBinding(attribute, evidence.isSvelte);
+        if (!binding || !urlAttributeTags.get(binding.name)?.has(element.tagName)) continue;
+        const source = evidence.isSvelte ? svelteSource(binding.value, evidence) : vueSource(binding.value, evidence);
+        if (source === 'unreadable') {
+          noteSkip?.('Svelte URL binding contains an unreadable expression.');
+          continue;
+        }
+        if (source && source !== 'safe') findings.push(finding(starts, attribute, binding.name, source));
+      }
     }
+  } catch (error) {
+    if (error instanceof TemplateBraceBudgetError) {
+      noteSkip?.(error.message);
+      return [];
+    }
+    throw error;
   }
   return findings;
 }

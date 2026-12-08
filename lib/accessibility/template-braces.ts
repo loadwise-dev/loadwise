@@ -41,12 +41,21 @@ function expectsOperand(token: ts.SyntaxKind, previous: ts.SyntaxKind): boolean 
   );
 }
 
-function scanToken(scanner: ts.Scanner, canReadRegex: boolean): ts.SyntaxKind {
+const defaultBracePasses = 4;
+
+class TemplateBraceBudgetError extends Error {
+  constructor() {
+    super('Svelte template analysis exceeded its processing budget.');
+  }
+}
+
+function scanToken(scanner: ts.Scanner, canReadRegex: boolean, consumeWork?: (work: number) => void): ts.SyntaxKind {
   const token = scanner.scan();
   if (!canReadRegex || (token !== ts.SyntaxKind.SlashToken && token !== ts.SyntaxKind.SlashEqualsToken)) return token;
   const afterSlash = scanner.getTokenEnd();
   const regex = scanner.reScanSlashToken();
   if (!scanner.isUnterminated()) return regex;
+  consumeWork?.(scanner.getTokenEnd() - afterSlash);
   scanner.setTextPos(afterSlash);
   return token;
 }
@@ -60,10 +69,17 @@ function isDirectiveToken(text: string, from: number, scanner: ts.Scanner, previ
 
 /** Offset of the interpolation's closing brace. The scanner skips JavaScript comments and parses regex literals. */
 function svelteBraceEnd(text: string, open: number, end = text.length, consumeWork?: (work: number) => void): number {
+  let localWorkLeft = (end - open) * defaultBracePasses;
+  const trackWork =
+    consumeWork ??
+    ((work: number) => {
+      localWorkLeft -= work;
+      if (localWorkLeft < 0) throw new TemplateBraceBudgetError();
+    });
   const from = open + 1;
   blockClose.lastIndex = from;
   if (blockClose.exec(text) && blockClose.lastIndex <= end) {
-    consumeWork?.(blockClose.lastIndex - open);
+    trackWork(blockClose.lastIndex - open);
     return blockClose.lastIndex - 1;
   }
   const scanner = ts.createScanner(
@@ -83,9 +99,9 @@ function svelteBraceEnd(text: string, open: number, end = text.length, consumeWo
   let startsStatementHeader = false;
   let cursor = open;
   for (
-    let token = scanToken(scanner, canReadRegex);
+    let token = scanToken(scanner, canReadRegex, trackWork);
     token !== ts.SyntaxKind.EndOfFileToken;
-    token = scanToken(scanner, canReadRegex)
+    token = scanToken(scanner, canReadRegex, trackWork)
   ) {
     if (token === ts.SyntaxKind.CloseBraceToken && templateDepths.at(-1) === depth - 1) {
       token = scanner.reScanTemplateToken(false);
@@ -99,7 +115,7 @@ function svelteBraceEnd(text: string, open: number, end = text.length, consumeWo
     } else if (token === ts.SyntaxKind.OpenBraceToken) depth++;
     else if (token === ts.SyntaxKind.CloseBraceToken) depth--;
     const after = scanner.getTokenEnd();
-    consumeWork?.(after - cursor);
+    trackWork(after - cursor);
     cursor = after;
     if (depth === 0) return scanner.getTokenStart();
     if (token === ts.SyntaxKind.OpenParenToken) statementParentheses.push(startsStatementHeader);
@@ -110,8 +126,8 @@ function svelteBraceEnd(text: string, open: number, end = text.length, consumeWo
       Boolean(closesHeader) || expectsOperand(token, previous) || isDirectiveToken(text, from, scanner, previous);
     previous = token;
   }
-  consumeWork?.(end - cursor);
+  trackWork(end - cursor);
   return -1;
 }
 
-export { svelteBraceEnd };
+export { TemplateBraceBudgetError, svelteBraceEnd };
