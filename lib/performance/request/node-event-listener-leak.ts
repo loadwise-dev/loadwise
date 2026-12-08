@@ -5,6 +5,8 @@ import { isFixedEmitterLoop } from './fixed-emitter-loop.js';
 import { isFreshLoopSocket } from './fresh-loop-socket.js';
 import { isFreshMappedElement } from './fresh-mapped-elements.js';
 import { enclosingRequestHandler } from './request-handlers.js';
+import { frameworkMountHook, isFrameworkUnmountHook, svelteEffectRune } from '../frontend/lifecycle-frameworks.js';
+import { isNonEscapingLocalTarget, removesStoredSubscription } from './framework-listener-cleanup.js';
 import { propertyName } from '../schema/ts-helpers.js';
 import { resolveImportedBinding, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import {
@@ -59,7 +61,8 @@ function hasOnceOrSignalOption(call: CallExpression): boolean {
   });
 }
 
-function enclosingHookCallback(node: Node): Node | undefined {
+// React and Vue hooks by name; Svelte and Solid mount hooks through their import, and Svelte's `$effect` rune.
+function enclosingHookCallback(node: Node, checker: CheckerAdapter): Node | undefined {
   let current: Node | undefined = node.parent;
   while (current) {
     if (
@@ -71,6 +74,7 @@ function enclosingHookCallback(node: Node): Node | undefined {
       if (ts.isIdentifier(hookCallee) && LIFECYCLE_HOOKS.has(hookCallee.text)) {
         return current;
       }
+      if (frameworkMountHook(current.parent, checker) || svelteEffectRune(current.parent, checker)) return current;
     }
     current = current.parent;
   }
@@ -185,7 +189,9 @@ function hasUnmountCleanup(
     (node) => {
       if (!ts.isCallExpression(node)) return false;
       const callee = ts.skipOuterExpressions(node.expression);
-      if (!ts.isIdentifier(callee) || !UNMOUNT_HOOKS.has(callee.text)) return false;
+      const isUnmountHook =
+        (ts.isIdentifier(callee) && UNMOUNT_HOOKS.has(callee.text)) || isFrameworkUnmountHook(node, checker);
+      if (!isUnmountHook) return false;
       const [callback] = node.arguments;
       return (
         callback !== undefined &&
@@ -600,7 +606,7 @@ function checkNodeEventListenerLeak(call: CallExpression, context: PerformanceRu
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || !EVENT_ADD_METHODS.has(callee.name.text)) return;
   if (callee.name.text === 'addEventListener' && hasOnceOrSignalOption(call)) return;
-  const hook = enclosingHookCallback(call);
+  const hook = enclosingHookCallback(call, context.checker);
   const loop = repeatingLoop(call, context.checker);
   const handler = enclosingRequestHandler(call);
   if (!hook && !loop && !handler) return;
@@ -611,6 +617,8 @@ function checkNodeEventListenerLeak(call: CallExpression, context: PerformanceRu
   if (handler && !loop && !hook && isRequestScopedEmitter(callee)) return;
   const cleanupScope = hook ?? ts.findAncestor(call, ts.isFunctionLike);
   if (cleanupScope && hasListenerCleanup(cleanupScope, call, Boolean(hook), context.checker)) return;
+  if (cleanupScope && removesStoredSubscription(call, cleanupScope, context.checker)) return;
+  if (hook && isNonEscapingLocalTarget(callee, hook, context.checker)) return;
   if (hook && hasEffectDestroyedFreshNodeCleanup(hook, callee, loop, context.checker)) return;
   if (hook) {
     const enclosingFn = ts.findAncestor(hook.parent, ts.isFunctionLike);
@@ -623,4 +631,4 @@ function checkNodeEventListenerLeak(call: CallExpression, context: PerformanceRu
   );
 }
 
-export { checkNodeEventListenerLeak };
+export { checkNodeEventListenerLeak, resolveConstAlias };
