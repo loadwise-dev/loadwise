@@ -51,9 +51,11 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
     class Book { @PrimaryKey() uuid!: string; @Property() title!: string; @Property() rating!: number; }
     declare const Order: MongooseModel<{ status: string; total: number }>;
     declare const em: EntityManager, books: EntityRepository<Book>, id: string;
+    declare function fn(name: string, column: string): unknown;
     export async function reads(status: string, title: string) {
       const post = (await Post.findAll({ where: { status: 'draft' }, order: [['score', 'DESC']] }))[0]; // first
       const grouped = (await Post.findAll({ where: { status }, group: ['status'] }))[0];
+      const [stats] = await Post.findAll({ attributes: [[fn('COUNT', 'id'), 'count']] });
       const drafts = (await Post.findAll()).filter((row) => row.status === 'draft'); // filter
       if ((await Post.count({ where: { status } })) > 0) return; // exists
       const order = (await Order.find({ status: 'paid' }).sort({ total: -1 }).lean())[0]; // first
@@ -102,6 +104,7 @@ test('Knex, Kysely, Drizzle and Objection builder chains', () => {
       const totals = (await db.select({ total: count() }).from(users)).length;
       const [summary] = await db.select({ total: count() }).from(users);
       const [selectedRow] = await knex('users').select('status');
+      const [aggregate] = await knex.select('count(*) as total').from('users');
       const ids = (await db.select({ id: users.id }).from(users)).filter((entry) => entry.id === 1);
       const jen = (await Person.query().where('firstName', 'Jen'))[0]; // first
       const people = (await Person.query().where({ lastName: 'x' })).length; // count

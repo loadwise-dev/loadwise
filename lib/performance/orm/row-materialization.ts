@@ -19,8 +19,9 @@ const primaryKeyDecorators = new Set([
 ]);
 const columnDecorators = new Set(['Column', 'Property']);
 const uniqueColumnOptions = new Set(['unique', 'primary']);
-// Builders whose explicit selection can be an aggregate (`count()`) that returns one row.
-const aggregatingBuilders = new Set<RowLibrary>(['Knex', 'Kysely', 'Drizzle', 'Objection']);
+// Libraries whose explicit selection can be an aggregate (`count()`, Sequelize `fn('COUNT')`) that
+// returns one row.
+const aggregatingBuilders = new Set<RowLibrary>(['Knex', 'Kysely', 'Drizzle', 'Objection', 'Sequelize']);
 
 const firstAdvice: Record<RowLibrary, string> = {
   TypeORM:
