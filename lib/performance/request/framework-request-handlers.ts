@@ -39,7 +39,8 @@ const SVELTEKIT_ACTIONS = 'actions';
 const REMIX_EXPORTS = new Set(['loader', 'action']);
 // Remix runs a route module's `loader` and `action` on the server. React Router does so in framework
 // mode, which its server adapters and route typegen (`./+types/<route>`) mark.
-const REMIX_MODULE = /^(?:@remix-run\/|@react-router\/|\.\/\+types\/)/;
+const REMIX_ADAPTERS = /^(?:@remix-run\/|@react-router\/)/;
+const REMIX_ROUTE_TYPES = /^\.\/\+types\//;
 const REACT_ROUTER_ROUTE = /(?:^|[/\\])app[/\\]routes[/\\]/;
 const REACT_ROUTER_PACKAGE = 'react-router';
 const H3_FACTORIES = new Set(['defineEventHandler', 'eventHandler', 'defineCachedEventHandler']);
@@ -57,8 +58,9 @@ const RESPONSE_HELPERS: Record<string, RegExp> = {
 };
 const UNROUTABLE_MODIFIERS = ts.ModifierFlags.Private | ts.ModifierFlags.Protected | ts.ModifierFlags.Static;
 
-function hasExportModifier(declaration: Declaration): boolean {
-  return (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) !== 0;
+function hasNamedExportModifier(declaration: Declaration): boolean {
+  const flags = ts.getCombinedModifierFlags(declaration);
+  return (flags & (ts.ModifierFlags.Export | ts.ModifierFlags.Default)) === ts.ModifierFlags.Export;
 }
 
 function handlerDeclaration(fn: FunctionLikeDeclaration): FunctionDeclaration | VariableDeclaration | undefined {
@@ -73,7 +75,7 @@ function handlerDeclaration(fn: FunctionLikeDeclaration): FunctionDeclaration | 
 function exportedNames(declaration: FunctionDeclaration | VariableDeclaration): string[] {
   const name = declaration.name;
   if (!name || !ts.isIdentifier(name)) return [];
-  const result = hasExportModifier(declaration) ? [name.text] : [];
+  const result = hasNamedExportModifier(declaration) ? [name.text] : [];
   const statement = ts.isFunctionDeclaration(declaration) ? declaration : declaration.parent.parent;
   const file = statement.parent;
   if (!ts.isSourceFile(file)) return result;
@@ -140,59 +142,75 @@ function isLiteralRoutePath(node: Node): boolean {
   return ts.isStringLiteralLike(node) && node.text.startsWith('/');
 }
 
-function isKoaRegisterSlot(call: CallExpression, receiver: Expression, position: number): boolean {
+function isKoaRegisterSlot(call: CallExpression, position: number): boolean {
   const [route, methods] = call.arguments;
   if (position < 2 || !isLiteralRoutePath(route) || !ts.isArrayLiteralExpression(methods) || !methods.elements.length)
     return false;
-  const owner = koaReceiverPackage(receiver);
-  return (
-    !!owner &&
-    KOA_ROUTER_PACKAGES.has(owner) &&
-    methods.elements.every(
-      (method) => ts.isStringLiteralLike(method) && KOA_ROUTE_METHODS.has(method.text.toLowerCase()),
-    )
+  return methods.elements.every(
+    (method) => ts.isStringLiteralLike(method) && KOA_ROUTE_METHODS.has(method.text.toLowerCase()),
   );
 }
 
 function isKoaRegistrationSlot(call: CallExpression, access: PropertyAccessExpression, position: number): boolean {
-  if (position < 0) return false;
   const method = access.name.text;
-  if (method === 'register') return isKoaRegisterSlot(call, access.expression, position);
+  if (position < 0 || (!KOA_ROUTE_METHODS.has(method) && method !== 'register')) return false;
+  const owner = koaReceiverPackage(access.expression);
+  if (!owner) return false;
   if (method === 'use') return true;
-  return KOA_ROUTE_METHODS.has(method) && call.arguments.slice(0, position).some(isLiteralRoutePath);
+  if (!KOA_ROUTER_PACKAGES.has(owner)) return false;
+  if (method === 'register') return isKoaRegisterSlot(call, position);
+  return call.arguments.slice(0, position).some(isLiteralRoutePath);
 }
 
-const namedKoaHandlers = new WeakMap<SourceFile, Map<Node, Set<string>>>();
+type HandlerBindings = Map<Node, Set<string>>;
 
-function collectNamedKoaHandlers(call: CallExpression, handlers: Map<Node, Set<string>>): void {
+const namedKoaHandlers = new WeakMap<SourceFile, HandlerBindings>();
+const namedH3Handlers = new WeakMap<SourceFile, HandlerBindings>();
+
+function recordNamedHandler(argument: Expression | undefined, handlers: HandlerBindings): void {
+  if (!argument) return;
+  const value = ts.skipOuterExpressions(argument);
+  if (!ts.isIdentifier(value)) return;
+  const scope = bindingScopeOf(value);
+  if (!scope) return;
+  const names = handlers.get(scope) ?? new Set<string>();
+  names.add(value.text);
+  handlers.set(scope, names);
+}
+
+function collectNamedKoaHandlers(call: CallExpression, handlers: HandlerBindings): void {
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access)) return;
-  if (!KOA_ROUTE_METHODS.has(access.name.text) && access.name.text !== 'register') return;
-  if (!koaReceiverPackage(access.expression)) return;
   call.arguments.forEach((argument, position) => {
-    const value = ts.skipOuterExpressions(argument);
-    if (!ts.isIdentifier(value) || !isKoaRegistrationSlot(call, access, position)) return;
-    const scope = bindingScopeOf(value);
-    if (!scope) return;
-    const names = handlers.get(scope) ?? new Set<string>();
-    names.add(value.text);
-    handlers.set(scope, names);
+    if (ts.isIdentifier(ts.skipOuterExpressions(argument)) && isKoaRegistrationSlot(call, access, position))
+      recordNamedHandler(argument, handlers);
   });
 }
 
-function koaHandlerBindings(file: SourceFile): Map<Node, Set<string>> {
-  const known = namedKoaHandlers.get(file);
+function namedHandlerBindings(
+  file: SourceFile,
+  cache: WeakMap<SourceFile, HandlerBindings>,
+  collect: (call: CallExpression, bindings: HandlerBindings) => void,
+): HandlerBindings {
+  const known = cache.get(file);
   if (known) return known;
-  const handlers = new Map<Node, Set<string>>();
-  if (importsFrom(file, KOA_PACKAGES)) {
-    const visit = (node: Node): void => {
-      if (ts.isCallExpression(node)) collectNamedKoaHandlers(node, handlers);
-      ts.forEachChild(node, visit);
-    };
-    visit(file);
-  }
-  namedKoaHandlers.set(file, handlers);
-  return handlers;
+  const bindings: HandlerBindings = new Map();
+  const visit = (node: Node): void => {
+    if (ts.isCallExpression(node)) collect(node, bindings);
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  cache.set(file, bindings);
+  return bindings;
+}
+
+function isRegisteredLocal(fn: FunctionLikeDeclaration, bindings: HandlerBindings): boolean {
+  const declaration = handlerDeclaration(fn);
+  const name = declaration?.name;
+  if (!name || !ts.isIdentifier(name)) return false;
+  if (ts.isVariableDeclaration(declaration) && !(declaration.parent.flags & ts.NodeFlags.Const)) return false;
+  const scope = bindingScopeOf(name);
+  return !!scope && !!bindings.get(scope)?.has(name.text);
 }
 
 function isKoaRegistration(fn: FunctionLikeDeclaration): boolean {
@@ -204,10 +222,11 @@ function isKoaRegistration(fn: FunctionLikeDeclaration): boolean {
       call.arguments.findIndex((argument) => argument === fn),
     );
 
-  const name = handlerDeclaration(fn)?.name;
-  if (!name || !ts.isIdentifier(name)) return false;
-  const scope = bindingScopeOf(name);
-  return !!scope && !!koaHandlerBindings(fn.getSourceFile()).get(scope)?.has(name.text);
+  const file = fn.getSourceFile();
+  return (
+    importsFrom(file, KOA_PACKAGES) &&
+    isRegisteredLocal(fn, namedHandlerBindings(file, namedKoaHandlers, collectNamedKoaHandlers))
+  );
 }
 
 function isKoaHandler(fn: FunctionLikeDeclaration): boolean {
@@ -262,10 +281,14 @@ function returnsReactRouterData(node: Node): boolean {
 
 function isRemixHandler(fn: FunctionLikeDeclaration): boolean {
   const file = fn.getSourceFile();
-  const frameworkImport = importsFrom(file, REMIX_MODULE);
-  if (!frameworkImport && !REACT_ROUTER_ROUTE.test(file.fileName)) return false;
+  const hasGeneratedTypes = importsFrom(file, REMIX_ROUTE_TYPES);
+  if (!hasGeneratedTypes && !REACT_ROUTER_ROUTE.test(file.fileName)) return false;
   if (!handlerExportNames(fn).some((name) => REMIX_EXPORTS.has(name))) return false;
-  return frameworkImport || (!!fn.body && (isReactRouterData(fn.body) || returnsReactRouterData(fn.body)));
+  return (
+    hasGeneratedTypes ||
+    importsFrom(file, REMIX_ADAPTERS) ||
+    (!!fn.body && (isReactRouterData(fn.body) || returnsReactRouterData(fn.body)))
+  );
 }
 
 interface FrameworkImport {
@@ -346,13 +369,26 @@ function h3HelperName(callee: Expression, names: ReadonlySet<string>): string | 
   if (!findLexicalDeclaration(callee)) return callee.text;
 }
 
+function isH3FactoryCall(call: CallExpression): boolean {
+  return h3HelperName(ts.skipOuterExpressions(call.expression), H3_FACTORIES) !== undefined;
+}
+
+function collectNamedH3Handlers(call: CallExpression, handlers: HandlerBindings): void {
+  if (isH3FactoryCall(call)) recordNamedHandler(call.arguments[0], handlers);
+}
+
 // A proven h3 import or an unshadowed Nuxt auto-import in a server file.
 function isH3EventHandler(fn: FunctionLikeDeclaration): boolean {
   const call = fn.parent;
+  if (ts.isCallExpression(call) && call.arguments[0] === fn) return isH3FactoryCall(call);
+  if (!handlerDeclaration(fn)) return false;
+  const file = fn.getSourceFile();
+  const hasH3Import = [...importBindings(file).values()].some(
+    (binding) => !binding.typeOnly && H3_MODULES.has(binding.module),
+  );
   return (
-    ts.isCallExpression(call) &&
-    call.arguments[0] === fn &&
-    h3HelperName(ts.skipOuterExpressions(call.expression), H3_FACTORIES) !== undefined
+    (hasH3Import || NUXT_SERVER_FILE.test(file.fileName)) &&
+    isRegisteredLocal(fn, namedHandlerBindings(file, namedH3Handlers, collectNamedH3Handlers))
   );
 }
 
@@ -442,4 +478,11 @@ function isFrameworkResponseCall(call: CallExpression): boolean {
   return !!modules && !imported.typeOnly && modules.test(imported.module);
 }
 
-export { frameworkHandlerKind, h3HelperName, isFrameworkGlobal, isKoaBodyWrite, isFrameworkResponseCall };
+export {
+  frameworkHandlerKind,
+  h3HelperName,
+  hasNamedExportModifier,
+  isFrameworkGlobal,
+  isKoaBodyWrite,
+  isFrameworkResponseCall,
+};

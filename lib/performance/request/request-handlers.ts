@@ -2,7 +2,12 @@
 // request handler, and whether a value ends up in its response.
 import { ts } from '../engine/compiler.js';
 import { isProvenFastifyReceiver } from './fastify-receivers.js';
-import { frameworkHandlerKind, isFrameworkResponseCall, isKoaBodyWrite } from './framework-request-handlers.js';
+import {
+  frameworkHandlerKind,
+  hasNamedExportModifier,
+  isFrameworkResponseCall,
+  isKoaBodyWrite,
+} from './framework-request-handlers.js';
 import type {
   BindingName,
   CallExpression,
@@ -243,7 +248,7 @@ function isDefaultExported(node: FunctionLikeDeclaration): boolean {
 
 // The name `fn` is exported under: `export function GET() {}` or `export const GET = () => {}`.
 function exportedName(fn: FunctionLikeDeclaration): string | undefined {
-  if (ts.isFunctionDeclaration(fn)) return isExported(fn) ? fn.name?.text : undefined;
+  if (ts.isFunctionDeclaration(fn)) return hasNamedExportModifier(fn) ? fn.name?.text : undefined;
   const declaration = fn.parent;
   if (!ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return undefined;
   const statement = declaration.parent.parent;
@@ -433,7 +438,7 @@ function computeIsRequestHandler(node: FunctionLikeDeclaration): boolean {
     if (second && RESPONSE_PARAMETER.test(second)) return true;
     if (
       ts.isFunctionDeclaration(node) &&
-      isExported(node) &&
+      hasNamedExportModifier(node) &&
       node.name !== undefined &&
       HTTP_VERB_EXPORTS.has(node.name.text)
     )

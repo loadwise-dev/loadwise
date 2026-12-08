@@ -296,8 +296,14 @@ test('Koa route callbacks that use the context are handlers, and ctx.body sends 
     "cache.register('/fake', ['GET'], async (ctx) => { ctx.body = await prisma.user.findMany(); });",
     'const unregistered = async (ctx) => { ctx.body = await prisma.user.findMany(); };',
     "function wrapper(unregistered: any) { router.get('/shadowed', unregistered); }",
+    "cache.get('/not-koa', async (ctx) => { ctx.body = await prisma.user.findMany(); });",
+    'cache.use(async (ctx) => { ctx.body = await prisma.user.findMany(); });',
+    "function shadowed(router: any) { router.get('/fake', async (ctx) => { ctx.body = await prisma.user.findMany(); }); }",
+    "import Koa from 'koa';",
+    'const app = new Koa();',
+    'app.use(async (ctx) => { ctx.body = await prisma.user.findMany(); });',
   ].join('\n');
-  assert.deepEqual(reportedLines('src/routes.ts', body), [3, 4, 5, 9, 11]);
+  assert.deepEqual(reportedLines('src/routes.ts', body), [3, 4, 5, 9, 11, 20]);
 });
 
 test('SvelteKit server modules export handlers, loads and form actions; universal loads are not', () => {
@@ -312,6 +318,14 @@ test('SvelteKit server modules export handlers, loads and form actions; universa
   ].join('\n');
   assert.deepEqual(reportedLines('src/routes/users/+server.ts', endpoint), [2, 3, 6]);
   assert.deepEqual(reportedLines('src/lib/users.ts', endpoint), []);
+  const defaults = [
+    "import { json } from '@sveltejs/kit';",
+    'export default async function GET(request: Request) { return json(await prisma.user.findMany()); }',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes/users/+server.ts', defaults), []);
+  const defaultLoad = 'export default async function load() { return { users: await prisma.user.findMany() }; }';
+  assert.deepEqual(reportedLines('src/routes/users/+page.server.ts', defaultLoad), []);
+
   const page = [
     'export const load = (async () => ({ users: await prisma.user.findMany() })) satisfies (() => unknown);',
     'export const actions = { async list() { return { users: await prisma.user.findMany() }; } };',
@@ -325,6 +339,14 @@ test('SvelteKit server modules export handlers, loads and form actions; universa
   assert.deepEqual(reportedLines('src/routes/users/+page.server.ts', aliasedActions), [1]);
 });
 
+test('framework response options do not carry a query result into the response', () => {
+  const responseInit = [
+    "import { json } from '@sveltejs/kit';",
+    'export async function GET() { return json({ ok: true }, await prisma.user.findMany()); }',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes/users/+server.ts', responseInit), []);
+});
+
 test('Remix and React Router loaders and actions are handlers when the module imports the framework', () => {
   const remix = [
     "import { json } from '@remix-run/node';",
@@ -332,6 +354,12 @@ test('Remix and React Router loaders and actions are handlers when the module im
     'export const action = async () => ({ users: await prisma.user.findMany() });',
   ].join('\n');
   assert.deepEqual(reportedLines('app/routes/users.tsx', remix), [2, 3]);
+  assert.deepEqual(reportedLines('src/shared/report.tsx', remix), []);
+  const defaultLoader = [
+    "import { json } from '@remix-run/node';",
+    'export default async function loader() { return json(await prisma.user.findMany()); }',
+  ].join('\n');
+  assert.deepEqual(reportedLines('app/routes/users.tsx', defaultLoader), []);
   const listed = [
     "import { json } from '@remix-run/node';",
     'const fetchEntries = () => json(prisma.user.findMany());',
@@ -368,6 +396,19 @@ test('Nuxt and h3 event handlers are handlers when imported or auto-imported in 
     'function helper(h3: any) { return h3.defineEventHandler(() => prisma.user.findMany()); }',
   ].join('\n');
   assert.deepEqual(reportedLines('src/users.ts', namespace), [2]);
+  const named = [
+    "import { defineEventHandler as register } from 'h3';",
+    'function render() { return prisma.user.findMany(); }',
+    'const list = () => prisma.user.findMany();',
+    'const unregistered = () => prisma.user.findMany();',
+    'register((render));',
+    'register(list);',
+    'function helper(unregistered: any) { register(unregistered); }',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/users.ts', named), [2, 3]);
+  const namedAuto = 'const render = () => prisma.user.findMany();\nexport default defineEventHandler(render);';
+  assert.deepEqual(reportedLines('server/api/users.get.ts', namedAuto), [1]);
+  assert.deepEqual(reportedLines('src/users.ts', namedAuto), []);
 });
 
 test('Adonis controller actions are handlers; helpers and other folders are not', () => {
