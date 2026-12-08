@@ -159,6 +159,7 @@ function consumesCookieCredential(argument: Expression, checker: CheckerAdapter)
   return !!visit(handler.body);
 }
 
+const sessionIdentityPattern = /^(?:user|userId|account|accountId|passport)$/i;
 const credentialCookiePattern = /^(?:session(?:id)?|sid|auth(?:token)?|(?:access|refresh)[_-]?token|jwt|token)$/i;
 
 function isExitsStatement(node: Node | undefined): boolean {
@@ -233,8 +234,8 @@ function guardsOnCookieIdentity(handlerArg: Expression | undefined, checker: Che
   if (!ts.isPropertyAccessExpression(store) || !ts.isIdentifier(store.expression)) return false;
   if (checker.getSymbolAtLocation(store.expression)?.valueDeclaration !== request) return false;
   const name = staticMemberName(field) ?? '';
-  if (store.name.text === 'session') return /^(?:user|userId|account|accountId|passport)$/i.test(name);
+  if (store.name.text === 'session') return sessionIdentityPattern.test(name);
   return ['cookies', 'signedCookies'].includes(store.name.text) && credentialCookiePattern.test(name);
 }
 
-export { consumesCookieCredential, guardsOnCookieIdentity };
+export { consumesCookieCredential, credentialCookiePattern, guardsOnCookieIdentity, sessionIdentityPattern };
