@@ -1,23 +1,27 @@
 // Comments of server-side templates (ejs, eta, Handlebars, Mustache, Nunjucks, Pug), which hold the detection
 // markers of template-raw-html-binding cases, so marker-shaped template text is fixture content, not a case.
 import path from 'node:path';
+import { readHandlebars } from '../../lib/security/files/server-template-handlebars.js';
+import { readNunjucks } from '../../lib/security/files/server-template-nunjucks.js';
+import type { TemplateComment } from '../../lib/security/files/server-template-text.js';
 
 interface TextRange {
   pos: number;
   end: number;
 }
 
-const handlebarsComment = /\{\{~?!--[\s\S]*?--~?\}\}|\{\{~?![\s\S]*?\}\}/g;
 const pugComment = /^[ \t]*\/\/-.*/gm;
-const templateComments: Record<string, RegExp> = {
+type CommentReader = (text: string, onComment: TemplateComment) => unknown;
+
+const templateComments: Record<string, RegExp | CommentReader> = {
   '.ejs': /<%#[\s\S]*?%>/g,
   '.eta': /<%\/\*[\s\S]*?\*\/%>/g,
-  '.handlebars': handlebarsComment,
-  '.hbs': handlebarsComment,
+  '.handlebars': readHandlebars,
+  '.hbs': readHandlebars,
   '.jade': pugComment,
   '.mustache': /\{\{![\s\S]*?\}\}/g,
-  '.njk': /\{#[\s\S]*?#\}/g,
-  '.nunjucks': /\{#[\s\S]*?#\}/g,
+  '.njk': readNunjucks,
+  '.nunjucks': readNunjucks,
   '.pug': pugComment,
 };
 
@@ -25,13 +29,20 @@ const TEMPLATE_MARKER_EXTENSION = new RegExp(
   String.raw`\.(?:${Object.keys(templateComments)
     .map((extension) => extension.slice(1))
     .join('|')})$`,
+  'i',
 );
 
 // The comment ranges of a server template, or undefined when the file is not one.
 function templateCommentRanges(file: string, text: string): TextRange[] | undefined {
   const extension = path.extname(file).toLowerCase();
   if (!Object.hasOwn(templateComments, extension)) return undefined;
-  return [...text.matchAll(templateComments[extension])].map((match) => ({
+  const reader = templateComments[extension];
+  if (typeof reader === 'function') {
+    const ranges: TextRange[] = [];
+    reader(text, (pos, end) => ranges.push({ pos, end }));
+    return ranges;
+  }
+  return [...text.matchAll(reader)].map((match) => ({
     pos: match.index,
     end: match.index + match[0].length,
   }));
