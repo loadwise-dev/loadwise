@@ -12,8 +12,8 @@ import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { typeFromPackage } from '../../performance/analysis/package-types.js';
 import { declaredInPackage, stringValue } from '../../performance/schema/ts-helpers.js';
 import { tokenizeRange } from '../../performance/sql/mysql-tokens.js';
-import { plainSyntax, scopeMessage, scopedDocument, scopedFilter } from './object-filter.js';
-import type { CallExpression, Expression, Node, ObjectLiteralExpression } from 'typescript';
+import { plainSyntax, resolvedDeclaration, scopeMessage, scopedDocument, scopedFilter } from './object-filter.js';
+import type { CallExpression, Expression, Identifier, Node, ObjectLiteralExpression } from 'typescript';
 import type { MysqlToken } from '../../performance/types/mysql-statements.js';
 import type { CheckerAdapter, ScopePolicy, SecurityRuleContext } from '../../shared/types.js';
 import type { SecurityCheckModule } from '../types/security-check.js';
@@ -351,36 +351,67 @@ function opaqueJoin(step: Step, scope: ScopePolicy): boolean {
   );
 }
 
-function joinedBuilders(argument: Expression | undefined): CallExpression[] {
-  const value = argument && ts.skipOuterExpressions(argument);
-  if (!value) return [];
-  if (ts.isCallExpression(value)) return [value];
-  if (!ts.isObjectLiteralExpression(value)) return [];
+function singleUseInitializer(name: Identifier, checker: CheckerAdapter): Expression | undefined {
+  const declaration = resolvedDeclaration(name, checker);
+  const initializer = constInitializer(name, checker);
+  if (
+    !initializer ||
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    declaration.getSourceFile() !== name.getSourceFile() ||
+    declaration.pos >= name.pos
+  )
+    return;
+  const usedElsewhere = (node: Node): true | undefined => {
+    if (
+      node !== name &&
+      node !== declaration.name &&
+      ts.isIdentifier(node) &&
+      node.text === name.text &&
+      resolvedDeclaration(node, checker) === declaration
+    )
+      return true;
+    return ts.forEachChild(node, usedElsewhere);
+  };
+  if (!usedElsewhere(name.getSourceFile())) return initializer;
+}
+
+function composedBuilders(argument: Expression | undefined, checker: CheckerAdapter): CallExpression[] {
   const builders: CallExpression[] = [];
   const addBuilder = (expression: Expression | undefined): void => {
     const candidate = expression && ts.skipOuterExpressions(expression);
-    if (candidate && ts.isCallExpression(candidate)) builders.push(candidate);
+    if (!candidate) return;
+    if (ts.isCallExpression(candidate)) builders.push(candidate);
+    else if (ts.isIdentifier(candidate)) addBuilder(singleUseInitializer(candidate, checker));
+    else if (ts.isConditionalExpression(candidate)) {
+      const condition = ts.skipOuterExpressions(candidate.condition);
+      if (condition.kind !== ts.SyntaxKind.FalseKeyword) addBuilder(candidate.whenTrue);
+      if (condition.kind !== ts.SyntaxKind.TrueKeyword) addBuilder(candidate.whenFalse);
+    } else if (ts.isArrayLiteralExpression(candidate)) {
+      for (const item of candidate.elements) addBuilder(ts.isSpreadElement(item) ? item.expression : item);
+    } else if (ts.isObjectLiteralExpression(candidate)) visitAliases(candidate, candidate);
   };
   const visitReturn = (node: Node): void => {
     if (ts.isFunctionLike(node)) return;
     if (ts.isReturnStatement(node)) addBuilder(node.expression);
     else ts.forEachChild(node, visitReturn);
   };
-  const visitAliases = (object: ObjectLiteralExpression): void => {
+  const visitAliases = (object: ObjectLiteralExpression, root: ObjectLiteralExpression): void => {
     for (const property of object.properties) {
       if (ts.isSpreadAssignment(property)) {
-        const spread = ts.skipOuterExpressions(property.expression);
-        if (ts.isObjectLiteralExpression(spread)) visitAliases(spread);
+        const expression = ts.skipOuterExpressions(property.expression);
+        const spread = ts.isIdentifier(expression) ? singleUseInitializer(expression, checker) : expression;
+        if (spread && ts.isObjectLiteralExpression(spread)) visitAliases(spread, root);
         continue;
       }
       const name = staticPropertyName(property.name);
-      const selected = name === undefined ? undefined : effectiveProperty(value, name);
+      const selected = name === undefined ? undefined : effectiveProperty(root, name);
       if (name !== undefined && selected !== property && selected !== 'unknown') continue;
       if (ts.isPropertyAssignment(property)) addBuilder(property.initializer);
       if (ts.isGetAccessorDeclaration(property) && property.body) visitReturn(property.body);
     }
   };
-  visitAliases(value);
+  addBuilder(argument);
   return builders;
 }
 
@@ -403,12 +434,17 @@ function checkQuery(
   query: KnexQuery,
   scopes: Readonly<Record<string, ScopePolicy>>,
   context: SecurityRuleContext,
-  insideJoin = false,
+  insideComposition = false,
+  visited = new Set<Node>(),
 ): void {
   const { checker } = context;
-  const nestedReason = insideJoin
-    ? 'Verify the rows returned by this subquery against the outer join conditions.'
-    : undefined;
+  if (visited.has(query.site)) return;
+  visited.add(query.site);
+  const checkBuilder = (builder: CallExpression): void => {
+    const nested = readQuery(builder, checker);
+    if (nested) checkQuery(nested, scopes, context, true, visited);
+  };
+  const nestedReason = insideComposition ? 'Verify the scope applied to this branch of the composed query.' : undefined;
   const schema = selectedSchema(
     query.steps.findLast((step) => step.name === 'withSchema'),
     checker,
@@ -432,13 +468,11 @@ function checkQuery(
   let joinSchema: SelectedSchema;
   for (const join of query.steps) {
     if (join.name === 'withSchema') joinSchema = selectedSchema(join, checker);
-    if (!joins.test(join.name)) continue;
-    if (join.name !== 'joinRaw') {
-      for (const builder of joinedBuilders(join.call.arguments[0])) {
-        const nested = readQuery(builder, checker);
-        if (nested) checkQuery(nested, scopes, context, true);
-      }
+    if (join.name === 'union' || join.name === 'unionAll') {
+      for (const branch of join.call.arguments) composedBuilders(branch, checker).forEach(checkBuilder);
     }
+    if (!joins.test(join.name)) continue;
+    if (join.name !== 'joinRaw') composedBuilders(join.call.arguments[0], checker).forEach(checkBuilder);
     for (const target of directlyJoinedTables(join)) {
       const schemaForJoin = join.name === 'joinRaw' ? undefined : joinSchema;
       for (const name of policyNames(scopes, target.table, schemaForJoin)) {

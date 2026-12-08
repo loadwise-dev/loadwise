@@ -167,6 +167,7 @@ test('Knex queries must pin the configured column before they run', () => {
           into(table: string | Record<string, string>): QueryBuilder;
           fromRaw(statement: string): QueryBuilder;
           as(alias: string): QueryBuilder;
+          union(queries: QueryBuilder[]): QueryBuilder;
           leftJoin(table: string | QueryBuilder | Record<string, QueryBuilder>, first: string | (() => void), second?: string): QueryBuilder;
           joinRaw(statement: string): QueryBuilder;
           withSchema(schema: string): QueryBuilder;
@@ -203,6 +204,18 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').leftJoin(db('invoice').from('note').select('id').as('i'), 'i.id', 'note.invoice_id');
   await db('note').leftJoin(db.queryBuilder().from('invoice').as('i'), 'i.id', 'note.invoice_id'); // contextual
   await db('note').leftJoin({ i: db('invoice').select('id') }, 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin(dynamicTable ? db('invoice').select('id') : db('catalog').select('id'), 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ i: dynamicTable ? db('invoice').select('id') : db('catalog').select('id') }, 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ i: true ? db('catalog').select('id') : db('invoice').select('id') }, 'i.id', 'note.invoice_id');
+  const nestedInvoice = db('invoice').select('id'); // contextual
+  await db('note').leftJoin(nestedInvoice, 'i.id', 'note.invoice_id');
+  const storedAlias = { i: db('invoice').select('id') }; // contextual
+  await db('note').leftJoin({ ...storedAlias }, 'i.id', 'note.invoice_id');
+  const movedBuilder = db('invoice').select('id');
+  movedBuilder.from('catalog');
+  await db('note').leftJoin(movedBuilder, 'i.id', 'note.invoice_id');
+  await db('note').leftJoin(db('catalog').union([db('invoice').select('id')]).as('i'), 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin(db('catalog').union([db('invoice').where('organization_id', requireOrg())]).as('i'), 'i.id', 'note.invoice_id');
   await db('note').leftJoin({ [dynamicTable]: db('invoice').select('id') }, 'i.id', 'note.invoice_id'); // contextual
   await db('note').leftJoin({ i: db('invoice').select('id'), ...aliases }, 'i.id', 'note.invoice_id'); // contextual
   await db('note').leftJoin({ ...{ [dynamicTable]: db('invoice').select('id') } }, 'i.id', 'note.invoice_id'); // contextual
