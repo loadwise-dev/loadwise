@@ -5,7 +5,7 @@
       "ruleId": "frontend-navigation-without-link",
       "pillar": "perf",
       "highImpact": false,
-      "projects": ["detection-seo-app", "detection-seo-pages"]
+      "projects": ["detection-seo-app", "detection-seo-pages", "detection-seo-preact", "detection-seo-solid"]
     },
     {
       "ruleId": "next-client-fetched-page-content",

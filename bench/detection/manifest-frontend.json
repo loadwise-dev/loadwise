@@ -16,7 +16,7 @@
     {
       "ruleId": "react-unthrottled-input-fetch",
       "pillar": "perf",
-      "projects": ["detection-frontend-react-input"]
+      "projects": ["detection-frontend-react-input", "detection-frontend-react-native-input"]
     },
     {
       "ruleId": "angular-template-method-call",
