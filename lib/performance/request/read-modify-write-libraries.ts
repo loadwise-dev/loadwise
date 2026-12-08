@@ -2,6 +2,7 @@
 // calls write values back, which chain methods lock or scope the read, and how a Redis GET then SET
 // loses an increment. Each library is decided from the package that declares the called method.
 import { ts } from '../engine/compiler.js';
+import { constInitializer } from '../../shared/analysis/ast-semantics.js';
 import {
   declaredInPackage,
   decoratorCall,
@@ -374,16 +375,16 @@ function sameManager(left: Expression | undefined, right: Expression, checker: C
 // `const next = wallet.balance - amount` later written as `balance: next` or `{ balance }`: the
 // expression a `const` local holds, or the value itself.
 function computedValue(expression: Expression, checker: CheckerAdapter): Expression {
-  const value = ts.skipOuterExpressions(expression);
-  const symbol =
-    ts.isShorthandPropertyAssignment(value.parent) && value.parent.name === value
-      ? checker.getShorthandAssignmentValueSymbol(value.parent)
-      : ts.isIdentifier(value) && checker.getSymbolAtLocation(value);
-  const declaration = symbol ? symbol.valueDeclaration : undefined;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return value;
-  const isConst =
-    ts.isVariableDeclarationList(declaration.parent) && (declaration.parent.flags & ts.NodeFlags.Const) !== 0;
-  return isConst ? ts.skipOuterExpressions(declaration.initializer) : value;
+  let value = ts.skipOuterExpressions(expression);
+  if (!ts.isIdentifier(value)) return value;
+  const visited = new Set<Node>();
+  while (ts.isIdentifier(value) && !visited.has(value)) {
+    const initializer = constInitializer(value, checker);
+    if (!initializer) break;
+    visited.add(value);
+    value = initializer;
+  }
+  return value;
 }
 
 function writtenValue(property: WrittenProperty, checker: CheckerAdapter): Expression {
@@ -452,6 +453,13 @@ function isAssignmentTo(node: Node, symbol: SymbolAdapter, checker: CheckerAdapt
   return !!target && ts.isIdentifier(target) && checker.getSymbolAtLocation(target) === symbol;
 }
 
+function isAssignedIn(node: Node, symbol: SymbolAdapter, checker: CheckerAdapter): boolean {
+  return (
+    isAssignmentTo(node, symbol, checker) ||
+    !!ts.forEachChild(node, (child) => isAssignedIn(child, symbol, checker) || undefined)
+  );
+}
+
 // A `const` or a parameter the function never reassigns names the same value at the read and the
 // write; a `let` such as `key = 'snapshot'` in between may not.
 function isStableBinding(identifier: Identifier, checker: CheckerAdapter): boolean {
@@ -461,9 +469,7 @@ function isStableBinding(identifier: Identifier, checker: CheckerAdapter): boole
   if (ts.isVariableDeclaration(declaration))
     return ts.isVariableDeclarationList(declaration.parent) && (declaration.parent.flags & ts.NodeFlags.Const) !== 0;
   if (!ts.isParameter(declaration)) return false;
-  return !(function reassigned(node: Node): boolean {
-    return isAssignmentTo(node, symbol, checker) || !!ts.forEachChild(node, (child) => reassigned(child) || undefined);
-  })(declaration.parent);
+  return !isAssignedIn(declaration.parent, symbol, checker);
 }
 
 // Every variable in the key (`points:${userId}`) is stable; property names (`config.prefix`) are not
@@ -514,44 +520,83 @@ function isRedisCommand(callee: PropertyAccessExpression, checker: CheckerAdapte
   return declaredInMatchingPackage(callee, checker, (name) => REDIS_PACKAGES.includes(name));
 }
 
-function localClosureName(node: Node): Identifier | undefined {
-  if (ts.isFunctionDeclaration(node)) return node.name;
-  if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return;
-  const declaration = node.parent;
-  if (ts.isVariableDeclaration(declaration) && ts.isIdentifier(declaration.name)) return declaration.name;
+function localFunction(call: CallExpression, checker: CheckerAdapter) {
+  const name = ts.skipOuterExpressions(call.expression);
+  if (call.questionDotToken || !ts.isIdentifier(name)) return;
+  const initializer = constInitializer(name, checker);
+  const symbol = !initializer && checker.getSymbolAtLocation(name);
+  const target = initializer ?? (symbol ? symbol.valueDeclaration : undefined);
+  if (!target || target.getSourceFile() !== call.getSourceFile()) return;
+  if (ts.isArrowFunction(target)) return target;
+  if (ts.isFunctionExpression(target) && !target.asteriskToken) return target;
+  if (
+    symbol &&
+    ts.isFunctionDeclaration(target) &&
+    target.body &&
+    !target.asteriskToken &&
+    !isAssignedIn(target.parent, symbol, checker)
+  )
+    return target;
 }
 
-function closureCanRun(closure: Node, block: Node, before: number, checker: CheckerAdapter): boolean {
-  const name = localClosureName(closure);
-  const symbol = name && checker.getSymbolAtLocation(name);
-  if (!symbol) return true;
-  const referenced = (node: Node): boolean => {
-    if (node === closure || node === name || node.pos >= before) return false;
+function replacesValue(expression: Expression, symbol: SymbolAdapter, checker: CheckerAdapter): boolean {
+  const value = ts.skipOuterExpressions(expression);
+  return (
+    ts.isBinaryExpression(value) &&
+    value.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    isAssignmentTo(value, symbol, checker) &&
+    !referencedVariables(value.right).some((reference) => checker.getSymbolAtLocation(reference) === symbol)
+  );
+}
+
+function definitelyReplaces(statement: Node, symbol: SymbolAdapter, checker: CheckerAdapter): boolean {
+  if (ts.isIfStatement(statement))
     return (
-      (ts.isIdentifier(node) && checker.getSymbolAtLocation(node) === symbol) ||
-      !!ts.forEachChild(node, (child) => referenced(child) || undefined)
+      !!statement.elseStatement &&
+      definitelyReplaces(statement.thenStatement, symbol, checker) &&
+      definitelyReplaces(statement.elseStatement, symbol, checker)
     );
-  };
-  return referenced(block);
+  if (ts.isBlock(statement) && statement.statements.length === 1)
+    return definitelyReplaces(statement.statements[0], symbol, checker);
+  if (!ts.isExpressionStatement(statement)) return false;
+  const expression = ts.skipOuterExpressions(statement.expression);
+  if (replacesValue(expression, symbol, checker)) return true;
+  const awaited = ts.isAwaitExpression(expression);
+  const call = awaited ? ts.skipOuterExpressions(expression.expression) : expression;
+  const helper = ts.isCallExpression(call) ? localFunction(call, checker) : undefined;
+  if (!helper?.body) return false;
+  if (!awaited && ts.getModifiers(helper)?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword))
+    return false;
+  if (!ts.isBlock(helper.body)) return replacesValue(helper.body, symbol, checker);
+  const [only] = helper.body.statements;
+  return (
+    helper.body.statements.length === 1 &&
+    ts.isExpressionStatement(only) &&
+    replacesValue(only.expression, symbol, checker)
+  );
 }
 
 // `const value = await redis.get(key)`, the read the write parsed.
 function redisReadOf(variable: Identifier, checker: CheckerAdapter): CallExpression | undefined {
-  // A `let` reassigned after the GET may no longer hold what was read.
+  // Only a replacement on the path to this use can exclude the original GET value.
   const symbol = checker.getSymbolAtLocation(variable);
   const declaration = symbol?.valueDeclaration;
   if (!symbol || !declaration || !ts.isVariableDeclaration(declaration)) return;
   if (!isStableBinding(variable, checker)) {
     const block = ts.findAncestor(declaration, ts.isBlock);
     if (!block || declaration.end >= variable.pos || variable.end > block.end) return;
-    const reassigned = (node: Node): boolean => {
-      if (node.end <= declaration.end || node.pos >= variable.pos) return false;
-      if (ts.isFunctionLike(node) && !closureCanRun(node, block, variable.pos, checker)) return false;
-      return (
-        isAssignmentTo(node, symbol, checker) || !!ts.forEachChild(node, (child) => reassigned(child) || undefined)
-      );
-    };
-    if (reassigned(block)) return;
+    for (let current: Node = variable; current !== block && !ts.isFunctionLike(current); current = current.parent) {
+      if (!ts.isStatement(current) || !ts.isBlock(current.parent)) continue;
+      if (
+        current.parent.statements.some(
+          (statement) =>
+            statement.pos >= declaration.end &&
+            statement.end <= current.pos &&
+            definitelyReplaces(statement, symbol, checker),
+        )
+      )
+        return;
+    }
   }
   if (!declaration.initializer) return;
   const initializer = ts.skipOuterExpressions(declaration.initializer);
@@ -573,7 +618,7 @@ function redisQueue(receiver: Expression, checker: CheckerAdapter): PropertyAcce
   }
 }
 
-function executesQueuedWrite(write: CallExpression, checker: CheckerAdapter): boolean {
+function queuedExecution(write: CallExpression, checker: CheckerAdapter): CallExpression | undefined {
   let current = write;
   while (ts.isPropertyAccessExpression(current.parent)) {
     const callee = current.parent;
@@ -585,29 +630,32 @@ function executesQueuedWrite(write: CallExpression, checker: CheckerAdapter): bo
       callee.questionDotToken
     )
       break;
-    if (callee.name.text.toLowerCase() === 'exec' && isRedisCommand(callee, checker)) return true;
+    if (callee.name.text.toLowerCase() === 'exec' && isRedisCommand(callee, checker)) return next;
     current = next;
   }
-  return false;
 }
 
-function executesStoredQueue(write: CallExpression, receiver: Expression, checker: CheckerAdapter): boolean {
+function storedExecution(
+  write: CallExpression,
+  receiver: Expression,
+  checker: CheckerAdapter,
+): CallExpression | undefined {
   const writeStatement = ts.findAncestor(write, ts.isStatement);
-  if (!writeStatement || !ts.isBlock(writeStatement.parent)) return false;
+  if (!writeStatement || !ts.isBlock(writeStatement.parent)) return;
   for (const statement of writeStatement.parent.statements) {
     if (statement.pos < writeStatement.end || !ts.isExpressionStatement(statement)) continue;
     let expression = ts.skipOuterExpressions(statement.expression);
     if (ts.isAwaitExpression(expression)) expression = ts.skipOuterExpressions(expression.expression);
-    const callee = ts.isCallExpression(expression) && propertyAccessCallee(expression);
+    if (!ts.isCallExpression(expression)) continue;
+    const callee = propertyAccessCallee(expression);
     if (
       callee &&
       callee.name.text.toLowerCase() === 'exec' &&
       isRedisCommand(callee, checker) &&
       sameExpression(callee.expression, receiver, checker)
     )
-      return true;
+      return expression;
   }
-  return false;
 }
 
 function clearsClientWatch(callee: PropertyAccessExpression, client: Expression, checker: CheckerAdapter): boolean {
@@ -619,31 +667,45 @@ function clearsClientWatch(callee: PropertyAccessExpression, client: Expression,
   return sameExpression(receiver, client, checker);
 }
 
-function clearsWatch(node: Node, client: Expression, checker: CheckerAdapter): boolean {
-  if (ts.isFunctionLike(node)) return false;
-  if (ts.isCallExpression(node)) {
+function clearsWatch(
+  node: Node,
+  client: Expression,
+  checker: CheckerAdapter,
+  execution: CallExpression,
+  followed: Set<Node>,
+): boolean {
+  if (ts.isFunctionLike(node) || (followed.size === 0 && node.pos >= execution.end)) return false;
+  if (node !== execution && ts.isCallExpression(node)) {
     const callee = propertyAccessCallee(node);
     if (callee && isRedisCommand(callee, checker) && clearsClientWatch(callee, client, checker)) return true;
+    const helper = localFunction(node, checker);
+    if (helper?.body && !followed.has(helper)) {
+      followed.add(helper);
+      const clears = clearsWatch(helper.body, client, checker, execution, followed);
+      followed.delete(helper);
+      if (clears) return true;
+    }
   }
-  return !!ts.forEachChild(node, (child) => clearsWatch(child, client, checker) || undefined);
+  return !!ts.forEachChild(node, (child) => clearsWatch(child, client, checker, execution, followed) || undefined);
 }
 
 // A directly awaited WATCH has to cover the read on the same client before MULTI/EXEC.
 function watchesKeys(
   read: CallExpression,
-  write: CallExpression,
+  execution: CallExpression,
   client: Expression,
   checker: CheckerAdapter,
 ): boolean {
   const readStatement = ts.findAncestor(read, ts.isStatement);
-  const writeStatement = ts.findAncestor(write, ts.isStatement);
+  const executionStatement = ts.findAncestor(execution, ts.isStatement);
   const block = readStatement?.parent;
-  if (!readStatement || !writeStatement || !block || !ts.isBlock(block) || block !== writeStatement.parent)
+  if (!readStatement || !executionStatement || !block || !ts.isBlock(block) || block !== executionStatement.parent)
     return false;
   let protectedRead = false;
+  const followed = new Set<Node>();
   for (const statement of block.statements) {
-    if (statement === writeStatement) return protectedRead;
-    if (clearsWatch(statement, client, checker)) protectedRead = false;
+    if (protectedRead && clearsWatch(statement, client, checker, execution, followed)) protectedRead = false;
+    if (statement === executionStatement) return protectedRead;
     if (statement.pos >= readStatement.pos || !ts.isExpressionStatement(statement)) continue;
     const awaited = ts.skipOuterExpressions(statement.expression);
     if (!ts.isAwaitExpression(awaited)) continue;
@@ -669,7 +731,7 @@ function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): 
   const command = callee && REDIS_WRITES.get(callee.name.text.toLowerCase());
   if (!callee || !command || !isRedisCommand(callee, checker)) return false;
   const written = call.arguments[command.keyCount];
-  const value = written && unwrapStringConversion(written);
+  const value = written && computedValue(unwrapStringConversion(computedValue(written, checker)), checker);
   if (!value || !ts.isBinaryExpression(value)) return false;
   const operator = value.operatorToken.kind;
   if (operator !== ts.SyntaxKind.PlusToken && operator !== ts.SyntaxKind.MinusToken) return false;
@@ -677,10 +739,9 @@ function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): 
   const receiver = ts.skipOuterExpressions(callee.expression);
   const client = queue?.expression ?? receiver;
   const stored = queue && ts.isIdentifier(receiver);
-  const executes = !!stored && executesStoredQueue(call, receiver, checker);
-  if (stored && !executes) return false;
-  const transactionRuns =
-    queue?.name.text.toLowerCase() === 'multi' && (executes || executesQueuedWrite(call, checker));
+  const execution = stored ? storedExecution(call, receiver, checker) : queuedExecution(call, checker);
+  if (stored && !execution) return false;
+  const transaction = queue?.name.text.toLowerCase() === 'multi' ? execution : undefined;
   return [value.left, value.right].some((operand) => {
     const variable = parsedVariable(operand);
     const read = variable && redisReadOf(variable, checker);
@@ -692,7 +753,7 @@ function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): 
       isRedisCommand(readCallee, checker) &&
       sameExpression(readCallee.expression, client, checker) &&
       sameKeys(read.arguments, call.arguments, command.keyCount, checker) &&
-      !(transactionRuns && watchesKeys(read, call, client, checker))
+      !(transaction && watchesKeys(read, transaction, client, checker))
     );
   });
 }

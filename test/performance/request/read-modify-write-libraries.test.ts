@@ -529,7 +529,7 @@ export async function inTransaction(id: string, amount: number, options: Options
   assert.deepEqual(raceLines(source, mongodbFiles), [7]);
 });
 
-test('Redis: a write queued in multi() is reported, a reassigned GET result is quiet', () => {
+test('Redis: queued writes respect the watch through execution and definite GET replacement', () => {
   const source = `import Redis from 'ioredis';
 const redis = new Redis();
 export async function queued(key: string, points: number) {
@@ -608,6 +608,79 @@ export async function cancelledWatch(key: string, points: number) {
   const current = await redis.get(key);
   await redis.unwatch();
   await redis.multi().set(key, Number(current) + points).exec();
+}
+export async function watchClearedBeforeExec(key: string, points: number) {
+  await redis.watch(key);
+  const current = await redis.get(key);
+  const transaction = redis.multi();
+  transaction.set(key, Number(current) + points);
+  await redis.unwatch();
+  await transaction.exec();
+}
+export async function watchClearedAfterExec(key: string, points: number) {
+  await redis.watch(key);
+  const current = await redis.get(key);
+  const transaction = redis.multi();
+  transaction.set(key, Number(current) + points);
+  await transaction.exec();
+  await redis.unwatch();
+}
+export async function clearedByLocalHelper(key: string, points: number) {
+  const clear = () => redis.unwatch();
+  await redis.watch(key);
+  const current = await redis.get(key);
+  await clear();
+  await redis.multi().set(key, Number(current) + points).exec();
+}
+export async function unusedLocalHelper(key: string, points: number) {
+  const clear = () => redis.unwatch();
+  await redis.watch(key);
+  const current = await redis.get(key);
+  await redis.multi().set(key, Number(current) + points).exec();
+}
+export async function conditionalReplacement(key: string, points: number, replace: boolean) {
+  let current = await redis.get(key);
+  if (replace) current = '0';
+  await redis.set(key, Number(current) + points);
+}
+export async function replacementInWriteBlock(key: string, points: number, replace: boolean) {
+  let current = await redis.get(key);
+  if (replace) {
+    current = '0';
+    await redis.set(key, Number(current) + points);
+  }
+}
+export async function forwardedCalculation(key: string, points: number) {
+  const current = await redis.get(key);
+  const calculated = Number(current) + points;
+  const next = calculated;
+  await redis.set(key, String(next));
+}
+export async function clearedByDeclaredHelper(key: string, points: number) {
+  async function clear() { await redis.unwatch(); }
+  await redis.watch(key);
+  const current = await redis.get(key);
+  await clear();
+  await redis.multi().set(key, Number(current) + points).exec();
+}
+export async function otherClientHelper(key: string, points: number) {
+  const other = new Redis();
+  const clear = () => other.unwatch();
+  await redis.watch(key);
+  const current = await redis.get(key);
+  await clear();
+  await redis.multi().set(key, Number(current) + points).exec();
+}
+export async function replacedEitherWay(key: string, points: number, replace: boolean) {
+  let current = await redis.get(key);
+  if (replace) current = '0';
+  else current = '1';
+  await redis.set(key, Number(current) + points);
+}
+export async function cleanupAfterInlineExec(key: string, points: number) {
+  await redis.watch(key);
+  const current = await redis.get(key);
+  return [await redis.multi().set(key, Number(current) + points).exec(), await redis.unwatch()];
 }`;
   const files = {
     'node_modules/ioredis/index.d.ts': `
@@ -625,7 +698,7 @@ export async function cancelledWatch(key: string, points: number) {
       }
       export default Redis;`,
   };
-  assert.deepEqual(raceLines(source, files), [5, 19, 25, 30, 35, 46, 54, 66, 78]);
+  assert.deepEqual(raceLines(source, files), [5, 19, 25, 30, 35, 46, 54, 66, 78, 84, 101, 112, 125, 132]);
 });
 
 test('TypeORM: a lock passed through a variable must apply before the read', () => {
