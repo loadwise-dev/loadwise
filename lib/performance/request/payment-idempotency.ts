@@ -2,7 +2,7 @@
 // retry after a timeout can charge, capture or refund twice. Each provider is recognized from the
 // package that declares the call (or, for the untyped legacy PayPal SDK, from its import).
 import { ts } from '../engine/compiler.js';
-import { isEffectivelySet } from '../../shared/analysis/ast-semantics.js';
+import { isEffectivelySet, staticNullish, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { importedFrom } from '../../security/bindings.js';
 import type { CallExpression, Expression, Node, PropertyAccessExpression, VariableDeclaration } from 'typescript';
@@ -47,18 +47,54 @@ const PAYPAL_LEGACY_CLIENT_PACKAGES = [
 const PAYPAL_LEGACY_MONEY_REQUESTS = new Set(['CapturesRefundRequest', 'AuthorizationsCaptureRequest']);
 // Setup calls on a legacy request that cannot set the `PayPal-Request-Id` header.
 const PAYPAL_LEGACY_SETUP_METHODS = new Set(['requestBody', 'prefer']);
+const PAYPAL_REQUEST_ID_HEADER = 'paypal-request-id';
 
 const retryRisk = 'so a retried request after a timeout can';
 
-// Whether an argument from `firstIndex` on may carry `key`. Anything but an object literal (a
-// variable, a spread) may, since request options are often built once and reused. A spread anywhere
-// may expand into the options position.
+// The number of arguments a spread passes: the length of a tuple without rest elements.
+function spreadLength(spread: Expression, checker: CheckerAdapter): number | undefined {
+  const type = checker.getTypeAtLocation(spread);
+  if (!checker.isTupleType?.(type)) return;
+  const elements = checker.getTypeArguments(type);
+  // A rest element has no indexed property of its own.
+  return elements.every((_, index) => type.getProperty(String(index))) ? elements.length : undefined;
+}
+
+// The call's arguments with tuple spreads expanded; a tuple element is `unknown`. Undefined when a
+// spread of unknown length may expand into any position.
+function expandedArguments(call: CallExpression, checker: CheckerAdapter): (Expression | 'unknown')[] | undefined {
+  const expanded: (Expression | 'unknown')[] = [];
+  for (const argument of call.arguments) {
+    if (!ts.isSpreadElement(argument)) {
+      expanded.push(argument);
+      continue;
+    }
+    const length = spreadLength(argument.expression, checker);
+    if (length === undefined) return;
+    expanded.push(...Array.from({ length }, () => 'unknown' as const));
+  }
+  return expanded;
+}
+
+// Anything but an object literal (a variable, a tuple element) may carry the key, since request
+// options are often built once and reused. `undefined` and `null` pass no options.
+function mayCarry(argument: Expression | 'unknown', key: string, checker: CheckerAdapter): boolean {
+  if (argument === 'unknown') return true;
+  if (staticNullish(argument, checker)) return false;
+  const options = ts.skipOuterExpressions(argument);
+  return !ts.isObjectLiteralExpression(options) || isEffectivelySet(options, key, checker) !== false;
+}
+
+// Whether an argument from `firstIndex` on may carry `key`.
 function argumentsMayCarry(call: CallExpression, firstIndex: number, key: string, checker: CheckerAdapter): boolean {
-  if (call.arguments.some(ts.isSpreadElement)) return true;
-  return call.arguments.slice(firstIndex).some((argument) => {
-    const options = ts.skipOuterExpressions(argument);
-    return !ts.isObjectLiteralExpression(options) || isEffectivelySet(options, key, checker) !== false;
-  });
+  const expanded = expandedArguments(call, checker);
+  return !expanded || expanded.slice(firstIndex).some((argument) => mayCarry(argument, key, checker));
+}
+
+// Stripe reads options from the argument after the params. A transfer reversal's params come after
+// the transfer id, so once a third argument is passed the second one holds params, not options.
+function stripeOptionsIndex(call: CallExpression, method: string): number {
+  return method === 'createReversal' && call.arguments.length > 2 && !call.arguments.some(ts.isSpreadElement) ? 2 : 1;
 }
 
 function checkStripe(call: CallExpression, callee: PropertyAccessExpression, context: PerformanceRuleContext): void {
@@ -67,7 +103,7 @@ function checkStripe(call: CallExpression, callee: PropertyAccessExpression, con
   const method = callee.name.text;
   if (!STRIPE_MONEY_CALLS.get(resource.name.text)?.has(method)) return;
   if (!declaredInPackage(callee, context.checker, STRIPE_PACKAGES)) return;
-  if (argumentsMayCarry(call, 1, 'idempotencyKey', context.checker)) return;
+  if (argumentsMayCarry(call, stripeOptionsIndex(call, method), 'idempotencyKey', context.checker)) return;
   context.report(
     call,
     RULE_ID,
@@ -78,7 +114,8 @@ function checkStripe(call: CallExpression, callee: PropertyAccessExpression, con
 function checkAdyen(call: CallExpression, callee: PropertyAccessExpression, context: PerformanceRuleContext): void {
   const method = callee.name.text;
   const optionsIndex = ADYEN_MONEY_CALLS.get(method);
-  if (optionsIndex === undefined || call.arguments.length < optionsIndex) return;
+  const argumentCount = expandedArguments(call, context.checker)?.length ?? call.arguments.length;
+  if (optionsIndex === undefined || argumentCount < optionsIndex) return;
   if (!declaredInPackage(callee, context.checker, ADYEN_PACKAGES)) return;
   if (argumentsMayCarry(call, optionsIndex, 'idempotencyKey', context.checker)) return;
   context.report(
@@ -140,35 +177,107 @@ function isLegacyClient(receiver: Expression, checker: CheckerAdapter): boolean 
   );
 }
 
-// `client.execute(request)` on the SDK client: an `execute` the SDK's types declare or, for the untyped
-// SDK, a client built from its `PayPalHttpClient`. Any other `execute` (a project wrapper, or an
-// interface it implements) may set the header before sending, so it leaves the request unproven.
-function isSdkExecute(call: CallExpression, checker: CheckerAdapter): boolean {
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'execute' || call.arguments.length !== 1) {
-    return false;
-  }
+// `client.execute` on the SDK client: an `execute` the SDK's types declare or, for the untyped SDK, a
+// client built from its `PayPalHttpClient`.
+function isSdkExecuteMember(expression: Expression, checker: CheckerAdapter): boolean {
+  const callee = ts.skipOuterExpressions(expression);
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'execute') return false;
   return (
     declaredInPackage(callee, checker, PAYPAL_LEGACY_CLIENT_PACKAGES) || isLegacyClient(callee.expression, checker)
   );
 }
 
-// A reference that cannot set the request header: the SDK `execute(request)` argument or a setup call.
-function isHarmlessReference(reference: Node, checker: CheckerAdapter): boolean {
-  const parent = reference.parent;
-  if (ts.isCallExpression(parent)) return parent.arguments[0] === reference && isSdkExecute(parent, checker);
+// `const execute = client.execute.bind(client)`.
+function isBoundSdkExecute(callee: Expression, checker: CheckerAdapter): boolean {
+  if (!ts.isIdentifier(callee) || !callee.getSourceFile().text.includes('execute.bind(')) return false;
+  const declaration = declarationOfIdentifier(callee, checker);
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return false;
+  if (!(declaration.parent.flags & ts.NodeFlags.Const)) return false;
+  const bound = ts.skipOuterExpressions(declaration.initializer);
+  if (!ts.isCallExpression(bound)) return false;
+  const bind = ts.skipOuterExpressions(bound.expression);
+  if (!ts.isPropertyAccessExpression(bind) || bind.name.text !== 'bind') return false;
+  const member = ts.skipOuterExpressions(bind.expression);
+  const thisArgument = bound.arguments[0] && ts.skipOuterExpressions(bound.arguments[0]);
   return (
-    ts.isPropertyAccessExpression(parent) &&
-    parent.expression === reference &&
+    ts.isPropertyAccessExpression(member) &&
+    !!thisArgument &&
+    thisArgument.getText() === ts.skipOuterExpressions(member.expression).getText() &&
+    isSdkExecuteMember(member, checker)
+  );
+}
+
+// `client.execute(request)` on the SDK client, or through an `execute` bound to it. Any other
+// `execute` (a project wrapper, or an interface it implements) may set the header before sending, so
+// it leaves the request unproven.
+function isSdkExecute(call: CallExpression, checker: CheckerAdapter): boolean {
+  if (call.arguments.length !== 1) return false;
+  const callee = ts.skipOuterExpressions(call.expression);
+  return isSdkExecuteMember(callee, checker) || isBoundSdkExecute(callee, checker);
+}
+
+// `request.headers['Content-Type'] = value`: a write to a header other than `PayPal-Request-Id`.
+function isOtherHeaderWrite(headers: Node): boolean {
+  const header = headers.parent;
+  if (!ts.isPropertyAccessExpression(header) && !ts.isElementAccessExpression(header)) return false;
+  const name = staticMemberName(header);
+  const assignment = header.parent;
+  return (
+    name !== undefined &&
+    name.toLowerCase() !== PAYPAL_REQUEST_ID_HEADER &&
+    ts.isBinaryExpression(assignment) &&
+    assignment.left === header &&
+    assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken
+  );
+}
+
+function isWrapper(node: Node): boolean {
+  return (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isTypeAssertionExpression(node)
+  );
+}
+
+// A reference that cannot set the request header: the SDK `execute(request)` argument (parenthesized
+// or asserted), a setup call, or a write to another header.
+function isHarmlessReference(reference: Node, checker: CheckerAdapter): boolean {
+  let value = reference;
+  while (isWrapper(value.parent)) value = value.parent;
+  const parent = value.parent;
+  if (ts.isCallExpression(parent)) return parent.arguments[0] === value && isSdkExecute(parent, checker);
+  if (!ts.isPropertyAccessExpression(parent) || parent.expression !== value) return false;
+  if (parent.name.text === 'headers') return isOtherHeaderWrite(parent);
+  return (
     PAYPAL_LEGACY_SETUP_METHODS.has(parent.name.text) &&
     ts.isCallExpression(parent.parent) &&
     parent.parent.expression === parent
   );
 }
 
+// A use after `execute` in the same function cannot change the request that call sent, unless a loop
+// around the call, and not around the request's declaration, sends it again.
+function runsAfter(reference: Node, execute: CallExpression, declaration: VariableDeclaration): boolean {
+  if (reference.pos < execute.end) return false;
+  const owner = ts.findAncestor(execute, ts.isFunctionLike);
+  if (ts.findAncestor(reference, ts.isFunctionLike) !== owner) return false;
+  for (let node = execute.parent; node && node !== owner; node = node.parent) {
+    const declaredInside = declaration.pos >= node.pos && declaration.end <= node.end;
+    if (ts.isIterationStatement(node, false) && !declaredInside) return false;
+  }
+  return true;
+}
+
 // The header is set by mutation (`request.payPalRequestId(id)`, `request.headers[...] = id`) or by a
-// helper the request is passed to, so every other use of the request leaves the call unproven.
-function onlyHarmlessReferences(declaration: VariableDeclaration, checker: CheckerAdapter): boolean {
+// helper the request is passed to, so every other use of the request before `execute` leaves the
+// call unproven.
+function onlyHarmlessReferences(
+  declaration: VariableDeclaration,
+  execute: CallExpression,
+  checker: CheckerAdapter,
+): boolean {
   const scope = ts.findAncestor(declaration, (node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
   if (!scope || !ts.isIdentifier(declaration.name)) return false;
   const name = declaration.name.text;
@@ -181,7 +290,7 @@ function onlyHarmlessReferences(declaration: VariableDeclaration, checker: Check
       node.text === name &&
       declarationOfIdentifier(node, checker) === declaration
     ) {
-      harmless = isHarmlessReference(node, checker);
+      harmless = runsAfter(node, execute, declaration) || isHarmlessReference(node, checker);
     }
     ts.forEachChild(node, visit);
   })(scope);
@@ -196,7 +305,7 @@ function checkPayPalLegacy(call: CallExpression, context: PerformanceRuleContext
   if (!declaration || !ts.isVariableDeclaration(declaration)) return;
   if (!ts.isVariableDeclarationList(declaration.parent) || !(declaration.parent.flags & ts.NodeFlags.Const)) return;
   const requestName = legacyMoneyRequestName(declaration.initializer, context.checker);
-  if (!requestName || !onlyHarmlessReferences(declaration, context.checker)) return;
+  if (!requestName || !onlyHarmlessReferences(declaration, call, context.checker)) return;
   context.report(
     call,
     RULE_ID,
@@ -205,12 +314,12 @@ function checkPayPalLegacy(call: CallExpression, context: PerformanceRuleContext
 }
 
 function checkPaymentIdempotency(call: CallExpression, context: PerformanceRuleContext): void {
+  checkPayPalLegacy(call, context);
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee)) return;
   checkStripe(call, callee, context);
   checkAdyen(call, callee, context);
   checkPayPal(call, callee, context);
-  checkPayPalLegacy(call, context);
 }
 
 export { checkPaymentIdempotency };

@@ -51,5 +51,66 @@ test('ssrf-redirect-bypass reports sent superagent requests unless .redirects(0)
     '  await superagent.get(url).redirects(0).redirects(3);',
     '});',
   ].join('\n');
-  assert.deepEqual(redirectLines(source), [5, 6, 7, 15, 17]);
+  assert.deepEqual(redirectLines(source), [5, 6, 7, 10, 15, 17]);
+});
+
+test('ssrf-redirect-bypass reports static bracket ky calls', () => {
+  const source = [
+    "import ky from 'ky';",
+    "app.get('/p', async (req, res) => {",
+    '  const url = req.query.url;',
+    "  await ky['get'](url);",
+    "  await ky['post'](url, { redirect: 'manual' });",
+    '});',
+  ].join('\n');
+  assert.deepEqual(redirectLines(source), [4]);
+});
+
+test('ssrf-redirect-bypass reports superagent requests held and awaited later or returned from async functions', () => {
+  const source = [
+    "import superagent from 'superagent';",
+    'const LIMIT = 1_000;',
+    'const NONE = 0;',
+    "app.get('/p', async (req, res) => {",
+    '  const url = req.query.url;',
+    '  const pending = superagent.get(url);',
+    '  await pending;',
+    '  const later = superagent.get(url);',
+    '  later.redirects(0);',
+    '  await later;',
+    '  const passed = superagent.get(url);',
+    '  await send(passed);',
+    '  await superagent.get(url).redirects(LIMIT);',
+    '  await superagent.get(url).redirects(NONE);',
+    '  await superagent.get(url).redirects(1_000);',
+    '  async function proxy() {',
+    '    return superagent.get(url);',
+    '  }',
+    '  const relay = async () => superagent.get(url);',
+    '  function build() {',
+    '    return superagent.get(url);',
+    '  }',
+    '  return [proxy, relay, build];',
+    '});',
+  ].join('\n');
+  assert.deepEqual(redirectLines(source), [6, 13, 15, 17, 19]);
+});
+
+test('ssrf-redirect-bypass reports requests on superagent agents unless the agent turns redirects off', () => {
+  const source = [
+    "import superagent from 'superagent';",
+    "app.get('/p', async (req, res) => {",
+    '  const url = req.query.url;',
+    '  await superagent.agent().get(url);',
+    '  const agent = superagent.agent();',
+    '  await agent.get(url);',
+    '  const quiet = superagent.agent().redirects(0);',
+    '  await quiet.get(url);',
+    '  const later = superagent.agent();',
+    '  later.redirects(0);',
+    '  await later.get(url);',
+    '  await superagent.agent().get(url).redirects(0);',
+    '});',
+  ].join('\n');
+  assert.deepEqual(redirectLines(source), [4, 6]);
 });

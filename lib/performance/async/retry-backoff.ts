@@ -28,7 +28,7 @@ function isRetryLoopKind(node: Node): node is RetryLoop {
 
 function rootIdentifier(expression: Expression): Identifier | undefined {
   let current = ts.skipOuterExpressions(expression);
-  while (ts.isPropertyAccessExpression(current) || ts.isCallExpression(current)) {
+  while (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current) || ts.isCallExpression(current)) {
     current = ts.skipOuterExpressions(current.expression);
   }
   return ts.isIdentifier(current) ? current : undefined;

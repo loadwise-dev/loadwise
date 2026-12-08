@@ -12,7 +12,14 @@ import { referencesOf } from '../../security/auth-crypto/shared.js';
 import { describeCall, isDefaultAxios, unchangedOptionsLiteral } from '../request/http-timeouts.js';
 import { describeTimeoutCall } from '../request/http-client-timeouts.js';
 import { isKyCall } from '../request/ky-calls.js';
-import type { BindingElement, CallExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
+import type {
+  BindingElement,
+  CallExpression,
+  ElementAccessExpression,
+  Expression,
+  Node,
+  PropertyAccessExpression,
+} from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 
 export interface ClientDownload {
@@ -70,13 +77,17 @@ function isUndiciBody(receiver: Expression, context: PerformanceRuleContext): bo
   return !!response && isUndiciRequest(response, context);
 }
 
-// `ky(url).arrayBuffer()`, `got(url).buffer()` and undici `body.arrayBuffer()`.
-function bodyReadDownload(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
-  const read = access.name.text;
-  if (call.arguments.length) return;
+// `ky(url).arrayBuffer()`, `ky(url)['arrayBuffer']()`, `got(url).buffer()` and undici `body.arrayBuffer()`.
+function bodyReadDownload(
+  call: CallExpression,
+  access: PropertyAccessExpression | ElementAccessExpression,
+  context: PerformanceRuleContext,
+) {
+  const read = staticMemberName(access);
+  if (read === undefined || call.arguments.length) return;
   const download = (advice: string): ClientDownload => ({
     values: [call],
-    anchor: access.name,
+    anchor: ts.isPropertyAccessExpression(access) ? access.name : access.argumentExpression,
     textOnly: read === 'text',
     message: bufferedMessage(`${read}()`, advice),
   });
@@ -162,7 +173,9 @@ function responseTypeDownload(call: CallExpression, context: PerformanceRuleCont
 export function clientDownload(call: CallExpression, context: PerformanceRuleContext): ClientDownload | undefined {
   const callee = unwrapExpression(call.expression);
   return (
-    (ts.isPropertyAccessExpression(callee) ? bodyReadDownload(call, callee, context) : undefined) ??
+    (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)
+      ? bodyReadDownload(call, callee, context)
+      : undefined) ??
     responseTypeDownload(call, context)
   );
 }
