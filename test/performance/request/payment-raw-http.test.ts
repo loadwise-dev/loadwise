@@ -248,3 +248,53 @@ export async function omits(data: string) {
 }`;
   assert.deepEqual(paymentLines(source), [14]);
 });
+
+test('reports omitted Axios aliases and an interceptor removing the inherited key', () => {
+  const source = `import axios from 'axios';
+const endpoint = 'https://api.stripe.com/v1/refunds';
+const missing = undefined;
+const intermediate = missing;
+const key = intermediate;
+export async function aliasedOmission() {
+  return axios.post(endpoint, {}, { headers: { 'Idempotency-Key': key } }); // finding
+}
+export async function removedDefault() {
+  axios.interceptors.request.use((config) => { config.headers.delete('Idempotency-Key'); return config; });
+  axios.defaults.headers.post['Idempotency-Key'] = 'order-1';
+  return axios.post(endpoint, {}); // finding
+}
+export async function presentDefault() {
+  axios.interceptors.request.use((config) => { config.headers.delete('Accept'); return config; });
+  axios.defaults.headers.post['Idempotency-Key'] = 'order-2';
+  return axios.post(endpoint, {});
+}`;
+  const expected = source.split('\n').flatMap((line, index) => (line.endsWith('// finding') ? [index + 1] : []));
+  assert.deepEqual(paymentLines(source), expected);
+});
+
+test('reports retry-local UUID aliases and namespace generators but preserves a snapshot', () => {
+  const source = `import retry from 'p-retry';
+import * as nodeCrypto from 'node:crypto';
+const endpoint = 'https://api.stripe.com/v1/refunds';
+const saved = nodeCrypto.randomUUID();
+export async function retryWork() {
+  await retry(async () => {
+    const generated = crypto.randomUUID();
+    const key = generated;
+    return fetch(endpoint, { method: 'POST', headers: { 'Idempotency-Key': key } }); // finding
+  });
+  await retry(() => fetch(endpoint, { method: 'POST', headers: { 'Idempotency-Key': nodeCrypto.randomUUID() } })); // finding
+  await retry(() => fetch(endpoint, { method: 'POST', headers: { 'Idempotency-Key': saved } }));
+}`;
+  const expected = source.split('\n').flatMap((line, index) => (line.endsWith('// finding') ? [index + 1] : []));
+  assert.deepEqual(paymentLines(source), expected);
+});
+
+test('recognizes a case-variant Stripe authority and preserves path case', () => {
+  const source = `export async function charge() {
+  await fetch('https://API.STRIPE.COM/v1/charges', { method: 'POST' });
+  await fetch('https://API.STRIPE.COM/v1/Charges', { method: 'POST' });
+  await fetch('https://API.STRIPE.COM.example.test/v1/charges', { method: 'POST' });
+}`;
+  assert.deepEqual(paymentLines(source), [2]);
+});

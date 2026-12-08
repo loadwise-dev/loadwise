@@ -2,8 +2,10 @@
 // call: NestJS controller methods, file-routed handlers (Next.js, Remix and React Router, SvelteKit,
 // Nuxt) and AdonisJS controller actions named in `router.post('/webhooks/...', [Controller, 'method'])`.
 import { ts } from '../engine/compiler.js';
-import { constInitializer, effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import { valueSymbol } from './phase5-ast.js';
 import { isFunctionWithBody } from '../analysis/call-syntax.js';
+import { isConstAssertion } from '../collections/collection-bindings.js';
 import { importedFrom } from '../../security/bindings.js';
 import { scopedPath } from '../../security/auth-crypto/rate-limits.js';
 import {
@@ -77,13 +79,13 @@ function literalStrings(type: TypeAdapter): string[] | undefined {
 // The paths a Nest decorator argument names: a string, an array of strings, a constant holding them,
 // or an expression whose type is a string literal. An unknown path is the empty string.
 function nestPaths(node: Expression | undefined, checker: CheckerAdapter): string[] {
-  const pending = [node];
+  const pending = [{ expression: node, crossModule: false }];
   const visited = new Set<Expression>();
   const paths: string[] = [];
-  while (pending.length > 0) {
-    const next = pending.pop();
+  for (let item = pending.pop(); item; item = pending.pop()) {
+    const next = item.expression;
     const value = next && ts.skipOuterExpressions(next);
-    if (!value || ts.isSpreadElement(value) || visited.has(value)) {
+    if (!next || !value || ts.isSpreadElement(value) || visited.has(value)) {
       paths.push('');
       continue;
     }
@@ -93,12 +95,27 @@ function nestPaths(node: Expression | undefined, checker: CheckerAdapter): strin
       continue;
     }
     if (ts.isArrayLiteralExpression(value)) {
-      for (const element of value.elements.toReversed()) pending.push(element);
+      // Imported arrays can otherwise be changed by another module before decorator evaluation.
+      if (item.crossModule && !isConstAssertion(next)) {
+        paths.push('');
+        continue;
+      }
+      for (const element of value.elements.toReversed())
+        pending.push({ expression: element, crossModule: item.crossModule });
       continue;
     }
-    const initializer = ts.isIdentifier(value) ? constInitializer(value, checker) : undefined;
-    if (initializer) pending.push(initializer);
-    else paths.push(...(literalStrings(checker.getTypeAtLocation(value)) ?? ['']));
+    const declaration = ts.isIdentifier(value) ? declarationOf(valueSymbol(value, checker), checker) : undefined;
+    if (
+      declaration &&
+      ts.isVariableDeclaration(declaration) &&
+      declaration.parent.flags & ts.NodeFlags.Const &&
+      declaration.initializer
+    ) {
+      pending.push({
+        expression: declaration.initializer,
+        crossModule: item.crossModule || declaration.getSourceFile() !== value.getSourceFile(),
+      });
+    } else paths.push(...(literalStrings(checker.getTypeAtLocation(value)) ?? ['']));
   }
   return paths;
 }
