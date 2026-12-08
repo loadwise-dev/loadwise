@@ -17,6 +17,7 @@ import {
   editorEnvironment,
   editorLauncher,
   isProduct,
+  legacyExtensionId,
   type EditorLauncher,
 } from './editor-launcher.js';
 
@@ -61,6 +62,31 @@ function install(launcher: EditorLauncher, vsix: string): void {
   if (result.error) throw result.error;
   if (result.status !== 0)
     throw new Error(`${launcher.product} extension installation failed (${result.signal ?? result.status}).`);
+  removeLegacyExtension(launcher);
+}
+
+// Keeping both copies would report every finding twice.
+function removeLegacyExtension(launcher: EditorLauncher): void {
+  const listed = spawnSync(launcher.executable, [...launcher.args, '--list-extensions'], {
+    encoding: 'utf8',
+    env: editorEnvironment(),
+    windowsHide: true,
+    timeout: 15_000,
+  });
+  const installed = listed.stdout
+    ?.split(/\r?\n/)
+    .some((line) => line.trim().toLowerCase() === legacyExtensionId.toLowerCase());
+  if (!installed) return;
+  const removed = spawnSync(launcher.executable, [...launcher.args, '--uninstall-extension', legacyExtensionId], {
+    env: editorEnvironment(),
+    stdio: 'inherit',
+    windowsHide: true,
+    timeout: 60_000,
+  });
+  if (removed.status !== 0)
+    console.error(
+      `Could not remove the old ${legacyExtensionId} extension. Run: ${launcher.product} --uninstall-extension ${legacyExtensionId}`,
+    );
 }
 
 export async function runEditor(args: readonly string[]): Promise<number> {

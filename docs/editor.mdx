@@ -38,6 +38,8 @@ For a development build, download the matching VSIX artifact from a successful G
 
 ### Migrate an existing setup
 
+The desktop extension's ID is now `loadwise.loadwise`. Earlier releases installed it as `IbrahimHafez1.loadwise`, and keeping both reports every finding twice. Rerun `npx loadwise@latest editor setup`: after installing the new extension it uninstalls the old one, and if that fails it prints the command to run. If you installed the VSIX by hand, uninstall `IbrahimHafez1.loadwise` from the Extensions view yourself. `loadwise editor doctor --editor <name>` reports the old extension while it is still installed.
+
 If you previously launched Loadwise through Simple LSP Client, remove just the `loadwise` entry inside `simpleLspClient.servers` wherever you added it (user settings, workspace settings, or a folder's `.vscode/settings.json`). For another generic LSP client, remove its Loadwise server registration. This prevents two servers reporting the same findings. Keep other language servers and any Loadwise npm dependency used by CI or terminal scripts. Reload the editor window.
 
 ### Verify diagnostics

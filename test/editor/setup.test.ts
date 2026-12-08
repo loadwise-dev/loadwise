@@ -22,25 +22,31 @@ function fakeEditor(root: string, product: 'code' | 'codium'): string {
     fs.mkdirSync(path.dirname(script), { recursive: true });
     fs.writeFileSync(
       script,
-      `require('node:fs').writeFileSync(process.env.EDITOR_TEST_LOG,['${product}', ...process.argv.slice(2)].join('\\n'))`,
+      `const args = process.argv.slice(2);
+require('node:fs').appendFileSync(process.env.EDITOR_TEST_LOG, ['${product}', ...args, ''].join('\\n'));
+if (args[0] === '--list-extensions') console.log(process.env.EDITOR_TEST_EXTENSIONS ?? '');
+if (args[0] === '--uninstall-extension') process.exitCode = Number(process.env.EDITOR_TEST_UNINSTALL_STATUS ?? 0);`,
     );
     fs.writeFileSync(
       path.join(bin, product + '.cmd'),
       `"%~dp0..\\${path.basename(executable)}" "%~dp0..\\deadbeef\\resources\\app\\out\\cli.js" %*`,
     );
   } else {
-    fs.writeFileSync(path.join(bin, product), `#!/bin/sh\nprintf "%s\\n" ${product} "$@" > "$EDITOR_TEST_LOG"\n`, {
-      mode: 0o755,
-    });
+    fs.writeFileSync(
+      path.join(bin, product),
+      `#!/bin/sh
+printf "%s\\n" ${product} "$@" >> "$EDITOR_TEST_LOG"
+[ "$1" = --list-extensions ] && printf "%s\\n" "$EDITOR_TEST_EXTENSIONS"
+[ "$1" = --uninstall-extension ] && exit "\${EDITOR_TEST_UNINSTALL_STATUS:-0}"
+exit 0
+`,
+      { mode: 0o755 },
+    );
   }
   return bin;
 }
 
-test('editor setup detects the terminal, requires a choice for two editors, and passes a local VSIX as one argument', (context) => {
-  const root = tempDirectory(context, 'loadwise-editor-setup-');
-  const directories = [fakeEditor(root, 'code'), fakeEditor(root, 'codium')];
-  fs.writeFileSync(path.join(directories[0], process.platform === 'win32' ? 'hx.exe' : 'hx'), '', { mode: 0o755 });
-  const log = path.join(root, 'arguments.txt');
+function editorTestEnv(directories: readonly string[], log: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of Object.keys(env)) {
     if (
@@ -52,6 +58,15 @@ test('editor setup detects the terminal, requires a choice for two editors, and 
   }
   env.PATH = directories.join(path.delimiter);
   env.EDITOR_TEST_LOG = log;
+  return env;
+}
+
+test('editor setup detects the terminal, requires a choice for two editors, and passes a local VSIX as one argument', (context) => {
+  const root = tempDirectory(context, 'loadwise-editor-setup-');
+  const directories = [fakeEditor(root, 'code'), fakeEditor(root, 'codium')];
+  fs.writeFileSync(path.join(directories[0], process.platform === 'win32' ? 'hx.exe' : 'hx'), '', { mode: 0o755 });
+  const log = path.join(root, 'arguments.txt');
+  const env = editorTestEnv(directories, log);
   const run = (...args: string[]) =>
     spawnSync(process.execPath, [cli, 'editor', ...args], { env, encoding: 'utf8', cwd: root, windowsHide: true });
   const file = path.join(root, "demo & user's.vsix");
@@ -69,13 +84,59 @@ test('editor setup detects the terminal, requires a choice for two editors, and 
   assert.ok(!fs.existsSync(log));
   const explicit = run('setup', '--editor', 'code', '--vsix', file);
   assert.equal(explicit.status, 0, explicit.stderr);
-  assert.deepEqual(fs.readFileSync(log, 'utf8').trimEnd().split('\n'), ['code', '--install-extension', file]);
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trimEnd().split('\n'), [
+    'code',
+    '--install-extension',
+    file,
+    'code',
+    '--list-extensions',
+  ]);
   fs.unlinkSync(log);
   env.VSCODE_GIT_ASKPASS_NODE = '/Applications/VSCodium.app/Contents/MacOS/Electron';
   const detected = run('setup', '--vsix', file);
   assert.equal(detected.status, 0, detected.stderr);
-  assert.deepEqual(fs.readFileSync(log, 'utf8').trimEnd().split('\n'), ['codium', '--install-extension', file]);
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trimEnd().split('\n'), [
+    'codium',
+    '--install-extension',
+    file,
+    'codium',
+    '--list-extensions',
+  ]);
   assert.equal(run('setup', '--editor', 'invalid', '--vsix', file).status, 2);
+});
+
+test('editor setup removes the old IbrahimHafez1.loadwise extension and only warns when that fails', (context) => {
+  const root = tempDirectory(context, 'loadwise-editor-legacy-');
+  const log = path.join(root, 'arguments.txt');
+  const env = editorTestEnv([fakeEditor(root, 'code')], log);
+  env.EDITOR_TEST_EXTENSIONS = 'other.editor\nIbrahimHafez1.loadwise\nloadwise.loadwise';
+  const file = path.join(root, 'loadwise.vsix');
+  fs.writeFileSync(file, '');
+  const run = () =>
+    spawnSync(process.execPath, [cli, 'editor', 'setup', '--editor', 'code', '--vsix', file], {
+      env,
+      encoding: 'utf8',
+      cwd: root,
+      windowsHide: true,
+    });
+  const removed = run();
+  assert.equal(removed.status, 0, removed.stderr);
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trimEnd().split('\n').slice(3), [
+    'code',
+    '--list-extensions',
+    'code',
+    '--uninstall-extension',
+    'IbrahimHafez1.loadwise',
+  ]);
+  assert.doesNotMatch(removed.stderr, /Could not remove/);
+  fs.unlinkSync(log);
+  env.EDITOR_TEST_UNINSTALL_STATUS = '1';
+  const failed = run();
+  assert.equal(failed.status, 0, failed.stderr);
+  assert.match(
+    failed.stderr,
+    /Could not remove the old IbrahimHafez1\.loadwise extension\. Run: code --uninstall-extension IbrahimHafez1\.loadwise/,
+  );
 });
 
 test('windsurf setup finds the renamed Devin launcher, accepts devin as an alias and reports a missing editor as usage', (context) => {
@@ -89,14 +150,14 @@ test('windsurf setup finds the renamed Devin launcher, accepts devin as an alias
     fs.mkdirSync(path.dirname(script), { recursive: true });
     fs.writeFileSync(
       script,
-      "require('node:fs').writeFileSync(process.env.EDITOR_TEST_LOG,['devin', ...process.argv.slice(2)].join('\\n'))",
+      "require('node:fs').appendFileSync(process.env.EDITOR_TEST_LOG,['devin', ...process.argv.slice(2), ''].join('\\n'))",
     );
     fs.writeFileSync(
       path.join(bin, 'devin-desktop.cmd'),
       '"%~dp0..\\Devin.exe" "%~dp0..\\resources\\app\\out\\cli.js" %*',
     );
   } else {
-    fs.writeFileSync(path.join(bin, 'devin-desktop'), '#!/bin/sh\nprintf "%s\\n" devin "$@" > "$EDITOR_TEST_LOG"\n', {
+    fs.writeFileSync(path.join(bin, 'devin-desktop'), '#!/bin/sh\nprintf "%s\\n" devin "$@" >> "$EDITOR_TEST_LOG"\n', {
       mode: 0o755,
     });
   }
@@ -115,7 +176,13 @@ test('windsurf setup finds the renamed Devin launcher, accepts devin as an alias
   for (const editor of ['windsurf', 'devin']) {
     const result = run('--editor', editor, '--vsix', file);
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(fs.readFileSync(log, 'utf8').trimEnd().split('\n'), ['devin', '--install-extension', file]);
+    assert.deepEqual(fs.readFileSync(log, 'utf8').trimEnd().split('\n'), [
+      'devin',
+      '--install-extension',
+      file,
+      'devin',
+      '--list-extensions',
+    ]);
     fs.unlinkSync(log);
   }
   env.PATH = path.join(root, 'empty');
