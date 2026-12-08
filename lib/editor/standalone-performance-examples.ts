@@ -39,6 +39,12 @@ const standaloneExamples: Record<string, FixExample> = {
     code: "@Component({ selector: 'x', changeDetection: ChangeDetectionStrategy.OnPush })\nclass X {}",
     note: 'Check inputs are not mutated in place first.',
   },
+  'angular-missing-cleanup': {
+    language: 'typescript',
+    before: 'class Clock {\n  ngOnInit() { this.timer = setInterval(() => this.refresh(), 5000); }\n}',
+    code: 'class Clock {\n  ngOnInit() { this.timer = setInterval(() => this.refresh(), 5000); }\n  ngOnDestroy() { clearInterval(this.timer); }\n}',
+    note: 'Release what the init hook started when the component is destroyed.',
+  },
   'angular-ngfor-missing-trackby': {
     language: 'typescript',
     before: '@Component({ template: \'<li *ngFor="let item of items"></li>\' })\nclass List {}',
@@ -300,6 +306,12 @@ const standaloneExamples: Record<string, FixExample> = {
     before: 'const posts = await prisma.post.findMany({ include: { author: { include: { team: true } } } });',
     code: 'const posts = await prisma.post.findMany({ select: { id: true, title: true, author: { select: { name: true } } } });',
     note: 'Each row drags large columns or nested relations along. Select the fields the list shows and load the rest on demand.',
+  },
+  'lit-missing-cleanup': {
+    language: 'typescript',
+    before: 'class LivePanel extends LitElement {\n  connectedCallback() { this.socket = new WebSocket(url); }\n}',
+    code: 'class LivePanel extends LitElement {\n  connectedCallback() { this.socket = new WebSocket(url); }\n  disconnectedCallback() { this.socket.close(); }\n}',
+    note: 'Close what connectedCallback opened when the element is removed.',
   },
   'llm-call-without-max-tokens': {
     language: 'javascript',
@@ -636,6 +648,12 @@ const standaloneExamples: Record<string, FixExample> = {
     code: 'app.use(session({ secret, resave: false, store: new RedisStore({ client: redisClient }) }));',
     note: 'A shared store keeps sessions across restarts and instances and does not grow process memory.',
   },
+  'solid-missing-cleanup': {
+    language: 'typescript',
+    before: 'createEffect(() => { const timer = setInterval(tick, 1000); });',
+    code: 'createEffect(() => { const timer = setInterval(tick, 1000); onCleanup(() => clearInterval(timer)); });',
+    note: 'Register onCleanup for what the effect starts.',
+  },
   'sql-select-star-in-query': {
     language: 'typescript',
     before: "await pool.query('SELECT * FROM orders WHERE status = $1', [s]);",
@@ -647,6 +665,12 @@ const standaloneExamples: Record<string, FixExample> = {
     before: 'fs.createReadStream(file).pipe(zlib.createGzip()).pipe(res);',
     code: "import { pipeline } from 'node:stream/promises';\n\nawait pipeline(fs.createReadStream(file), zlib.createGzip(), res);",
     note: 'pipeline forwards an error from any stage and closes every stream; .pipe() does neither.',
+  },
+  'svelte-missing-cleanup': {
+    language: 'typescript',
+    before: 'onMount(() => { setInterval(tick, 1000); });',
+    code: 'onMount(() => { const timer = setInterval(tick, 1000); return () => clearInterval(timer); });',
+    note: 'Return a cleanup function from onMount.',
   },
   'typeorm-load-then-save': {
     language: 'javascript',

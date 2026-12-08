@@ -8,6 +8,12 @@
       "highImpact": true,
       "projects": ["detection-backend-prisma"]
     },
+    {
+      "ruleId": "orm-query-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-backend-db-loops"]
+    },
     { "ruleId": "redis-command-in-loop", "pillar": "perf", "highImpact": true, "projects": ["detection-backend-sql"] },
     {
       "ruleId": "unbounded-list-query",
@@ -57,6 +63,16 @@
       "projects": ["detection-backend-prisma-projection"]
     },
     { "ruleId": "llm-call-without-max-tokens", "pillar": "perf", "projects": ["detection-backend-llm"] },
-    { "ruleId": "list-query-overfetch", "pillar": "perf", "projects": ["detection-backend-sequelize-mongoose"] }
+    {
+      "ruleId": "list-query-overfetch",
+      "pillar": "perf",
+      "projects": ["detection-backend-sequelize-mongoose", "detection-backend-drizzle", "detection-backend-mikroorm"]
+    },
+    {
+      "ruleId": "queue-add-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-backend-queues"]
+    }
   ]
 }

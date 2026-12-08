@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readComponentSource } from '../shared/system/component-source.js';
+import { isInComponentScript } from '../shared/analysis/component-scripts.js';
 import * as bundled from 'typescript';
 import {
   lineStartsOf,
@@ -228,6 +229,8 @@ function buildFix(finding: Finding, load: SiteFixLoader, { comments = true }: Fi
   const location = locateFinding(finding, load);
   if (!location) return;
   const { entry, node, findingOffset } = location;
+  // A builder edits a whole TypeScript file, and a component's script block is only part of one.
+  if (entry && findingOffset !== undefined && isInComponentScript(entry.absolute, entry.text, findingOffset)) return;
   const result = withSyntax(bundled, () =>
     build({ finding, node, sourceFile: entry?.sourceFile, text: entry?.text, load, comments }),
   );

@@ -51,6 +51,7 @@
                 "group": "Source checks",
                 "pages": [
                   "rules/performance/angular-default-change-detection",
+                  "rules/performance/angular-missing-cleanup",
                   "rules/performance/angular-ngfor-missing-trackby",
                   "rules/performance/angular-subscribe-without-cleanup",
                   "rules/performance/angular-template-method-call",
@@ -73,6 +74,7 @@
                   "rules/performance/json-stringify-in-loop",
                   "rules/performance/list-count-per-request",
                   "rules/performance/list-query-overfetch",
+                  "rules/performance/lit-missing-cleanup",
                   "rules/performance/llm-call-without-max-tokens",
                   "rules/performance/loop-copy-accumulator",
                   "rules/performance/mongoose-hydrate-for-to-object",
@@ -119,7 +121,9 @@
                   "rules/performance/serial-awaits-in-literal",
                   "rules/performance/service-query-in-loop",
                   "rules/performance/session-memory-store",
+                  "rules/performance/solid-missing-cleanup",
                   "rules/performance/sql-select-star-in-query",
+                  "rules/performance/svelte-missing-cleanup",
                   "rules/performance/unbounded-list-query",
                   "rules/performance/unbounded-module-cache",
                   "rules/performance/vue-v-for-missing-key",
@@ -700,6 +704,10 @@
     {
       "source": "/rules/angular-default-change-detection",
       "destination": "/rules/performance/angular-default-change-detection"
+    },
+    {
+      "source": "/rules/angular-missing-cleanup",
+      "destination": "/rules/performance/angular-missing-cleanup"
     },
     {
       "source": "/rules/angular-ngfor-missing-trackby",
@@ -1414,6 +1422,10 @@
       "destination": "/rules/performance/list-query-overfetch"
     },
     {
+      "source": "/rules/lit-missing-cleanup",
+      "destination": "/rules/performance/lit-missing-cleanup"
+    },
+    {
       "source": "/rules/llm-call-without-max-tokens",
       "destination": "/rules/performance/llm-call-without-max-tokens"
     },
@@ -2094,6 +2106,10 @@
       "destination": "/rules/performance/session-memory-store"
     },
     {
+      "source": "/rules/solid-missing-cleanup",
+      "destination": "/rules/performance/solid-missing-cleanup"
+    },
+    {
       "source": "/rules/sql-insert-truncated-at-semicolon",
       "destination": "/rules/reliability/sql-insert-truncated-at-semicolon"
     },
@@ -2124,6 +2140,10 @@
     {
       "source": "/rules/stream-pipe-unhandled-error",
       "destination": "/rules/reliability/stream-pipe-unhandled-error"
+    },
+    {
+      "source": "/rules/svelte-missing-cleanup",
+      "destination": "/rules/performance/svelte-missing-cleanup"
     },
     {
       "source": "/rules/swallowed-error",

@@ -1,4 +1,5 @@
 import * as cors from './cors.js';
+import * as corsFrameworks from './cors-frameworks.js';
 import * as contentDisposition from './content-disposition.js';
 import * as cookies from './cookies.js';
 import * as errorResponses from './error-responses.js';
@@ -14,6 +15,7 @@ import * as xml from './xml.js';
 import * as jsYaml from './js-yaml.js';
 import * as passwordResponse from './password-response.js';
 import * as storageAcl from './storage-acl.js';
+import * as storageAclLibraries from './storage-acl-libraries.js';
 import * as urlSecrets from './url-secrets.js';
 import * as frontend from './frontend-security.js';
 import * as jsxUrl from './jsx-url.js';
@@ -36,6 +38,7 @@ export const checks = {
   CallExpression: [
     cookies.checkCall,
     cors.checkCall,
+    corsFrameworks.checkCall,
     contentDisposition.check,
     errorResponses.checkCall,
     logging.check,
@@ -52,6 +55,7 @@ export const checks = {
     frontend.checkCall,
     backend.checkCall,
     trustBoundary.checkCall,
+    storageAclLibraries.check,
   ],
   NewExpression: [
     errorResponses.checkNew,
@@ -59,6 +63,8 @@ export const checks = {
     templateAutoescape.check,
     validationPipe.check,
     graphql.checkServer,
+    corsFrameworks.checkResponseConstruction,
+    storageAclLibraries.check,
   ],
   PropertyAccessExpression: [urlSecrets.checkPropertyAccess, clientEnv.checkEnvRead],
   ElementAccessExpression: [clientEnv.checkEnvRead],

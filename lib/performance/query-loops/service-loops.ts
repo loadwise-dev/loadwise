@@ -16,6 +16,7 @@ import {
   passesCollection,
 } from './service-loop-collections.js';
 import { isMemoised, shouldReportLoopQuery } from './query-loops.js';
+import { consumesLazyQuery, outsideWrappers } from './query-results.js';
 import { transactionLoopTarget } from '../orm/typeorm-transaction-loops.js';
 import { wrappedQueueAdd } from './queue-loops.js';
 import { isThrowOnMissValidation } from './throw-on-miss-loops.js';
@@ -97,6 +98,9 @@ const MAX_LISTED_OPERATIONS = 4;
 const MAX_LABEL_LENGTH = 60;
 // Wrappers up to this many statements are followed into the project functions they call.
 const MAX_WRAPPER_STATEMENTS = 5;
+
+// Builders of these families run only when the finished chain is awaited.
+const lazyBuilderFamilies = new Set(['knex', 'objection']);
 
 // Callbacks handed to these wrappers run only on a cache miss.
 const cacheWrapperName =
@@ -214,7 +218,7 @@ function summarizeMemberCall({ summary, file, node, access, chained, checker }: 
   }
   if (target) {
     const targetFamily = chained.has(node) ? undefined : resolvedTargetFamily(method, target, access, checker);
-    if (!targetFamily) return;
+    if (!targetFamily || (lazyBuilderFamilies.has(targetFamily) && !runsBuilder(node, checker))) return;
     markInnerQueryCalls(access, chained);
     summary.operations.push(operationAt(file, access.name, targetFamily, operationLabel));
     return;
@@ -234,6 +238,26 @@ function summarizeMemberCall({ summary, file, node, access, chained, checker }: 
   }
   markInnerQueryCalls(access, chained);
   summary.operations.push(operationAt(file, access.name, sourceFamily, operationLabel));
+}
+
+// A Knex or Objection step that another call continues, such as `where()` before `toSQL()`, only
+// builds the statement; the step that ends the chain decides whether it runs.
+function continuesChain(node: CallExpression): boolean {
+  let expression: Node = node;
+  while (ts.isParenthesizedExpression(expression.parent)) expression = expression.parent;
+  return ts.isPropertyAccessExpression(expression.parent) && expression.parent.expression === expression;
+}
+
+// The step that ends a Knex or Objection chain sends the statement only when it is awaited or
+// otherwise consumed, or returned for the caller to await.
+function runsBuilder(node: CallExpression, checker: CheckerAdapter): boolean {
+  if (continuesChain(node)) return false;
+  const parent = outsideWrappers(node).parent;
+  return (
+    consumesLazyQuery(node, checker) ||
+    ts.isReturnStatement(parent) ||
+    (ts.isArrowFunction(parent) && parent.body === outsideWrappers(node))
+  );
 }
 
 function summarize(declaration: FunctionWithBody, checker: CheckerAdapter): BodySummary {
@@ -376,6 +400,11 @@ const batchReads: Readonly<Record<string, string>> = {
   'mikro-orm': 'one `{ id: ids }` read',
   payload: 'one `find` with `where: { id: { in: ids } }`',
   pg: 'one `= ANY($1)` read',
+  knex: 'one `whereIn(column, ids)` read',
+  kysely: "one `where('id', 'in', ids)` read",
+  objection: 'one `findByIds(ids)` read',
+  mysql2: 'one `WHERE id IN (?)` read',
+  mongodb: 'one `$in` read',
 };
 // The site fixes read the client family from these markers, so a write-only loop names its key
 // shape too.

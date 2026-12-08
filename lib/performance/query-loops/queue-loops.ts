@@ -1,6 +1,7 @@
 import { ts, isDefaultLibrary } from '../engine/compiler.js';
 import { findRepeatOwner } from '../collections/repeated.js';
 import { isSequentialByDesign, iteratesArrayLiteral } from './sequential-loops.js';
+import { librarySend, librarySendMessage } from './queue-library-sends.js';
 import type { CallExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
@@ -77,9 +78,15 @@ function check(node: CallExpression, context: PerformanceRuleContext) {
   if (!context.isRepeated(node)) return;
   const direct = isQueueAdd(node, context);
   const wrapped = !direct && wrappedQueueAdd(node, context);
-  if (!direct && !wrapped) return;
+  const send = !direct && !wrapped ? librarySend(node, context) : undefined;
+  if (!direct && !wrapped && !send) return;
   const owner = findRepeatOwner(node, context.checker);
   if (!owner || isSequentialByDesign(node, owner) || iteratesArrayLiteral(owner)) return;
+  if (send) {
+    // Reported on the whole callee: the addBulk rewrite is BullMQ's.
+    context.report(callee, 'queue-add-in-loop', librarySendMessage(send, callee), send.contextualReason);
+    return;
+  }
   if (wrapped) {
     const label = queueLabel(wrapped.expression.expression);
     // Reported on the whole callee: the addBulk rewrite applies only to a direct Queue.add.

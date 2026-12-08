@@ -12,10 +12,12 @@ import { checkSecretComparison } from './comparison.js';
 import { checkDiscardedSignatureVerification } from './signature-verification.js';
 import { checkMathRandom } from './random.js';
 import { checkWeakPasswordHash, checkBcryptCost } from './hashing.js';
+import { checkWeakHashParameters } from './hashing-parameters.js';
 import { checkWeakHash } from './weak-hash.js';
 import { checkStringLiteral, checkTemplateText, checkSigningKey } from './secrets.js';
 import { checkPlaintextPassword } from './plaintext-password.js';
 import * as rateLimits from './rate-limits.js';
+import { checkFileRoutes } from './file-route-rate-limits.js';
 import {
   checkTlsProperty,
   checkTlsAssignment,
@@ -25,6 +27,7 @@ import {
 } from './transport-and-ciphers.js';
 
 export const checks = {
+  SourceFile: [checkFileRoutes],
   CallExpression: [
     checkJwtDecode,
     checkJwtVerify,
@@ -35,6 +38,7 @@ export const checks = {
     checkWeakPasswordHash,
     checkWeakHash,
     checkBcryptCost,
+    checkWeakHashParameters,
     checkMathRandom,
     checkMysqlTls,
     checkCipher,
