@@ -166,13 +166,14 @@ function laterThan(timestamp, sinceMs) {
   return Boolean(timestamp) && Date.parse(timestamp) >= sinceMs;
 }
 
-function reviewsSince(reviewer, evidence, sinceMs, headSha, exactReviewSinceMs) {
+function reviewsSince(reviewer, evidence, sinceMs, headSha, requestedAtMs) {
   return evidence.reviews.filter(
     (review) =>
       reviewer.botLogins.includes(review.user?.login) &&
       review.state !== 'PENDING' &&
       review.state !== 'DISMISSED' &&
-      laterThan(review.submitted_at, review.commit_id === headSha ? exactReviewSinceMs : sinceMs),
+      (laterThan(review.submitted_at, sinceMs) ||
+        (review.commit_id === headSha && Date.parse(review.submitted_at) > requestedAtMs)),
   );
 }
 
@@ -184,10 +185,10 @@ function hasReviewSummaryOrVerdict(review) {
  * What one reviewer has done for commit `headSha` since `sinceMs`: 'success', 'failed' or 'pending'.
  * `evidence` is { issueComments, reviews, checkRuns } as returned by the GitHub REST API.
  */
-export function evaluateReviewer(reviewer, evidence, sinceMs, headSha, exactReviewSinceMs = sinceMs) {
+export function evaluateReviewer(reviewer, evidence, sinceMs, headSha, requestedAtMs) {
   if (
     reviewer.reviewCountsAsSuccess &&
-    reviewsSince(reviewer, evidence, sinceMs, headSha, exactReviewSinceMs).some(hasReviewSummaryOrVerdict)
+    reviewsSince(reviewer, evidence, sinceMs, headSha, requestedAtMs).some(hasReviewSummaryOrVerdict)
   )
     return 'success';
 
@@ -318,10 +319,13 @@ export function createClient({ token, repository, fetchImplementation = fetch })
     listIssueComments: (number) => paginate(`/issues/${number}/comments`),
     listReviews: (number) => paginate(`/pulls/${number}/reviews`),
     async hasTopLevelReviewComment(number, reviewId) {
+      let hasReplies = false;
       for await (const comments of pages(`/pulls/${number}/reviews/${reviewId}/comments`)) {
         if (comments.some(isTopLevelReviewComment)) return true;
+        hasReplies ||= comments.length > 0;
       }
-      return false;
+      // An empty result can precede visibility of the submitted comments.
+      return hasReplies ? false : undefined;
     },
     listCheckRuns: (sha) => paginate(`/commits/${sha}/check-runs`, (page) => page.check_runs),
     createComment: (number, body) => request('POST', `/issues/${number}/comments`, { body }),
@@ -394,14 +398,23 @@ export async function runRotation({
   const requestedAtMs = Date.parse(workflowRequestedAt);
   // Submitted reviews' inline comment classifications are shared by all polls in this rotation.
   const newInlineComments = new Map();
+  const emptyCommentRetryAt = new Map();
   async function verdictFor(reviewer, evidence, sinceMs) {
-    const exactReviewSinceMs = Number.isFinite(requestedAtMs) ? Math.min(sinceMs, requestedAtMs) : sinceMs;
-    const verdict = evaluateReviewer(reviewer, evidence, sinceMs, headSha, exactReviewSinceMs);
+    const verdict = evaluateReviewer(reviewer, evidence, sinceMs, headSha, requestedAtMs);
     if (verdict === 'success' || !reviewer.reviewCountsAsSuccess) return verdict;
-    for (const review of reviewsSince(reviewer, evidence, sinceMs, headSha, exactReviewSinceMs)) {
+    for (const review of reviewsSince(reviewer, evidence, sinceMs, headSha, requestedAtMs)) {
       if (review.state !== 'COMMENTED' || !Number.isSafeInteger(review.id)) continue;
-      if (!newInlineComments.has(review.id))
-        newInlineComments.set(review.id, await client.hasTopLevelReviewComment(prNumber, review.id));
+      if (!newInlineComments.has(review.id)) {
+        const retryAt = emptyCommentRetryAt.get(review.id);
+        if (retryAt !== undefined && now() < retryAt) continue;
+        const hasNewComment = await client.hasTopLevelReviewComment(prNumber, review.id);
+        if (hasNewComment === undefined && retryAt === undefined) {
+          emptyCommentRetryAt.set(review.id, now() + pollIntervalSeconds * 1000);
+          continue;
+        }
+        newInlineComments.set(review.id, hasNewComment ?? false);
+        emptyCommentRetryAt.delete(review.id);
+      }
       if (newInlineComments.get(review.id)) return 'success';
     }
     return verdict;

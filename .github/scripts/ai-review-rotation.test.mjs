@@ -412,7 +412,9 @@ function simulate({
     },
     hasTopLevelReviewComment: async (_number, reviewId) => {
       reviewCommentReads.push(reviewId);
-      return (reviewComments.get(reviewId) ?? []).some((comment) => comment.in_reply_to_id == null);
+      const source = reviewComments.get(reviewId);
+      const comments = typeof source === 'function' ? source() : source;
+      return comments?.length ? comments.some((comment) => comment.in_reply_to_id == null) : undefined;
     },
     listCheckRuns: async () => evidenceNow().checkRuns,
     createComment: async (_number, body) => {
@@ -620,6 +622,27 @@ test('an empty-body review with a new top-level inline comment finishes the rota
   assert.deepEqual(world.requested, []);
 });
 
+test('an empty comment page is retried once when a submitted review becomes visible before its comments', async () => {
+  let reads = 0;
+  const world = simulate({
+    prNumber: 1200,
+    behaviours: {},
+    extraReviews: [emptySourceryReview(22)],
+    reviewComments: new Map([[22, () => (++reads === 1 ? [] : [{ id: 101 }])]]),
+  });
+  assert.equal((await world.run()).reviewedBy, 'sourcery');
+  assert.deepEqual(world.reviewCommentReads, [22, 22]);
+
+  const empty = simulate({
+    prNumber: 1200,
+    behaviours: { coderabbit: succeeds('coderabbit') },
+    extraReviews: [emptySourceryReview(22)],
+    reviewComments: new Map([[22, []]]),
+  });
+  assert.equal((await empty.run()).reviewedBy, 'coderabbit');
+  assert.deepEqual(empty.reviewCommentReads, [22, 22]);
+});
+
 test('provider completion evidence still finishes after an inline reply', async () => {
   const world = simulate({
     prNumber: 1203,
@@ -764,6 +787,7 @@ test('a delayed rotation counts a completed exact-head review after the workflow
     { ...review, commit_id: NEXT_SHA },
     { ...review, commit_id: undefined },
     { ...review, submitted_at: isoAfter(-31 * 60_000) },
+    { ...review, submitted_at: workflowRequestedAt },
   ]) {
     const stale = simulate({
       prNumber: 1201,
