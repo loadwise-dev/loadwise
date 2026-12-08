@@ -351,12 +351,12 @@ function sequelizeRewrite(
     );
   if (counters.length) return sequelizeCounterAdvice(sets, counters, model, where) + ' ' + missingRow;
   const guardedWhere = `{ where: { [Op.and]: [{ [${model}.primaryKeyAttribute]: ${input} }, changedValuePredicate] } }`;
-  return `\`${model}.update({ ${sets.join(', ')} }, ${guardedWhere})\` writes without the read. ${missingRow}. ${writeConditions}`;
+  return `\`${model}.update({ ${sets.join(', ')} }, ${guardedWhere})\` writes without the read when you import Op and supply a changed-value predicate. ${missingRow}. ${writeConditions}`;
 }
 
 function sequelizeCounterAdvice(sets: string[], counters: string[], model: string, where: string): string {
   if (sets.length) {
-    return `review one database update with the assignments { ${sets.join(', ')} } and signed adjustments { ${counters.join(', ')} } using ${where}. Apply adjustments independently of the assignment comparison.`;
+    return `review one database update with the assignments { ${sets.join(', ')} } and signed adjustments { ${counters.join(', ')} } using ${where}. Apply adjustments independently of the assignment comparison. Retain the lookup and save when an unchanged assignment must preserve concurrent changes.`;
   }
   return `\`${model}.increment({ ${counters.join(', ')} }, ${where})\` writes without the read.`;
 }
