@@ -509,6 +509,12 @@ const standaloneExamples: Record<string, FixExample> = {
     code: "const brands = await prisma.brand.findMany({ take: 20 });\nconst counts = await prisma.product.groupBy({\n  by: ['brandId'],\n  where: { brandId: { in: brands.map((brand) => brand.id) } },\n  _count: { _all: true },\n});",
     note: 'The _count join groups the whole related table, not just the page. Counting only the page ids keeps the cost tied to take.',
   },
+  'prisma-wide-projection': {
+    language: 'javascript',
+    before: 'const user = await prisma.user.findUnique({ where: { id } });\nreturn user?.name;',
+    code: 'const user = await prisma.user.findUnique({ where: { id }, select: { name: true } });\nreturn user?.name;',
+    note: 'The read loads Json, Bytes or long-text columns the code never touches. Select the fields it reads, or omit the large columns.',
+  },
   'promise-return-escapes-catch': {
     language: 'javascript',
     before: 'try {\n  return loadProfile();\n} catch (error) {\n  return respondToFailure(error);\n}',

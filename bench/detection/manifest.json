@@ -57,13 +57,17 @@
     { "ruleId": "json-stringify-in-loop", "pillar": "perf", "projects": ["detection-collections"] },
     { "ruleId": "react-missing-cleanup", "pillar": "perf", "projects": ["detection-frontend-react"] },
     { "ruleId": "react-context-value-recreated", "pillar": "perf", "projects": ["detection-frontend-react"] },
+    {
+      "ruleId": "prisma-wide-projection",
+      "pillar": "perf",
+      "projects": ["detection-backend-prisma-projection"]
+    },
     { "ruleId": "llm-call-without-max-tokens", "pillar": "perf", "projects": ["detection-backend-llm"] },
     {
       "ruleId": "list-query-overfetch",
       "pillar": "perf",
       "projects": ["detection-backend-sequelize-mongoose", "detection-backend-drizzle", "detection-backend-mikroorm"]
     },
-    { "ruleId": "express-missing-compression", "pillar": "perf", "projects": ["detection-sec-servers"] },
     {
       "ruleId": "queue-add-in-loop",
       "pillar": "perf",
