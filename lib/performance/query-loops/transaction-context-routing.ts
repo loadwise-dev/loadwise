@@ -1,7 +1,7 @@
-import { importedMember } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, importedMember } from '../../shared/analysis/ast-semantics.js';
 import { ts } from '../engine/compiler.js';
 import { propertyKey } from './transaction-flow.js';
-import type { Node, SourceFile } from 'typescript';
+import type { Expression, Node, SourceFile } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../shared/types.js';
 
 const MONGOOSE_SETTING = 'transactionAsyncLocalStorage';
@@ -10,8 +10,11 @@ const SETTING_TEXT: Readonly<Record<string, string>> = { Sequelize: 'useCLS', Mo
 
 const routedPrograms = new WeakMap<ProgramAdapter, Map<string, boolean>>();
 
-function isFalse(node: Node | undefined): boolean {
-  return !!node && ts.skipOuterExpressions(node).kind === ts.SyntaxKind.FalseKeyword;
+function isFalse(node: Expression | undefined, checker: CheckerAdapter): boolean {
+  if (!node) return false;
+  const value = ts.skipOuterExpressions(node);
+  const initializer = ts.isIdentifier(value) ? constInitializer(value, checker) : value;
+  return initializer?.kind === ts.SyntaxKind.FalseKeyword;
 }
 
 // `Sequelize.useCLS(namespace)`.
@@ -22,9 +25,13 @@ function enablesSequelizeCls(node: Node): boolean {
   return name === 'useCLS';
 }
 
-function enablesMongooseOption(node: Node): boolean {
-  if (ts.isShorthandPropertyAssignment(node)) return node.name.text === MONGOOSE_SETTING;
-  return ts.isPropertyAssignment(node) && propertyKey(node.name) === MONGOOSE_SETTING && !isFalse(node.initializer);
+function enablesMongooseOption(node: Node, checker: CheckerAdapter): boolean {
+  if (ts.isShorthandPropertyAssignment(node)) {
+    return node.name.text === MONGOOSE_SETTING && !isFalse(node.name, checker);
+  }
+  return (
+    ts.isPropertyAssignment(node) && propertyKey(node.name) === MONGOOSE_SETTING && !isFalse(node.initializer, checker)
+  );
 }
 
 // Mongoose's singleton setter accepts a setting name or an object of settings.
@@ -33,8 +40,8 @@ function enablesMongooseStorage(node: Node, checker: CheckerAdapter): boolean {
   const [setting, value] = node.arguments;
   const key = ts.skipOuterExpressions(setting);
   const enablesSetting = ts.isObjectLiteralExpression(key)
-    ? key.properties.some(enablesMongooseOption)
-    : ts.isStringLiteralLike(key) && key.text === MONGOOSE_SETTING && !!value && !isFalse(value);
+    ? key.properties.some((option) => enablesMongooseOption(option, checker))
+    : ts.isStringLiteralLike(key) && key.text === MONGOOSE_SETTING && !!value && !isFalse(value, checker);
   if (!enablesSetting) return false;
   const setter = importedMember(node.expression, checker);
   return setter?.module === 'mongoose' && setter.exported === 'set';
@@ -56,7 +63,7 @@ function enablesRouting(file: SourceFile, library: string, checker: CheckerAdapt
 /**
  * Whether the project turns on a setting that binds a library's queries to the running transaction
  * without passing it: Sequelize CLS (`useCLS`) or Mongoose `transactionAsyncLocalStorage`. Comments,
- * strings and a literal `false` do not count.
+ * strings, and settings that resolve to a literal `false` do not count.
  */
 function isContextRouted(library: string, context: PerformanceRuleContext, sourceFile: SourceFile): boolean {
   if (!ENABLERS[library]) return false;

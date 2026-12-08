@@ -187,6 +187,21 @@ test('Mongoose routing requires a call to the package setting API', () => {
     'settings.ts': `import * as mongoose from 'mongoose';
       mongoose.set({ transactionAsyncLocalStorage: false });`,
   });
+  for (const enabled of [true, false]) {
+    const marker = enabled ? '' : ' // report';
+    assertReports(run(marker), {
+      'settings.ts': `import * as mongoose from 'mongoose';
+        const transactionAsyncLocalStorage = ${enabled};
+        mongoose.set({ transactionAsyncLocalStorage });`,
+    });
+  }
+  for (const setting of ['{ transactionAsyncLocalStorage: enabled }', "'transactionAsyncLocalStorage', enabled"]) {
+    assertReports(run(' // report'), {
+      'settings.ts': `import { set } from 'mongoose';
+        const enabled = false;
+        set(${setting});`,
+    });
+  }
 });
 
 test('reports a write in an unmanaged Knex transaction opened with options', () => {
