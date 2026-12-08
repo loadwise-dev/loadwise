@@ -1,0 +1,31 @@
+---
+id: solid-async-effect-callback
+title: solid-async-effect-callback
+description: "An async Solid createEffect reads a signal after its first await, so the effect never re-runs when it changes."
+checker: reliability
+group: "Source rules"
+impact: medium
+fixable: manual
+---
+
+## What it flags
+
+An async callback passed to `createEffect`, `createRenderEffect` or `createComputed` from `solid-js` that calls a signal getter (`const [count] = createSignal()`) or a `createMemo` accessor after its first `await`. Solid tracks only what the callback reads synchronously, so the effect does not re-run when that signal changes.
+
+Only the one-argument Solid 1.x form is checked: Solid 2 splits an effect into a tracked compute and an untracked effect function, and treats an async compute as a supported async computation.
+
+Only a read that comes after the end of the callback's first unconditional `await` (or the iterable of its first `for await`) is reported, so an `await` in one branch of an `if`, `?:`, `case`, loop body or `&&`/`||`/`??` does not count; a callback that awaits only after its last reactive read is fine and stays quiet. Sources are recognised when declared in the same file; values imported from another module, destructured or made with `toRefs` are not followed. Reads inside nested functions, such as an `untrack` callback, and type-only references (`typeof count`) are not counted, and neither are writes (`x.value = ...`, `count++`, `user.profile.name = ...`) or in-place changes such as `items.push(...)`.
+
+## How to review or fix
+
+Read the signals before the first `await`, or load the data with `createResource`, which tracks its source and handles races.
+
+## Configuration
+
+Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
+
+```json
+{
+  "rules": { "solid-async-effect-callback": "off" }
+}
+```
