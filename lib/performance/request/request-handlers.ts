@@ -605,6 +605,7 @@ export {
   isFunctionLikeDeclaration,
   enclosingRequestHandler,
   reachesResponse,
+  identifiersNamed,
   isRequestHandler,
   parameterName,
   isHonoHandler,

@@ -5,6 +5,7 @@ import { typeFromPackage } from '../performance/analysis/package-types.js';
 import { reviewedReason, reviewMarkers } from '../performance/analysis/review-context.js';
 import { libraryCall } from './bindings.js';
 import { checkExpressCookieAuthCsrf } from './cookie-csrf.js';
+import { checkFrameworkCookieAuthCsrf } from './cookie-csrf-frameworks.js';
 import { checkSsrfRedirectCall } from './redirect-settings.js';
 import { createFileContext } from './file-context.js';
 import { createTaint } from './taint/index.js';
@@ -427,6 +428,7 @@ export const checks: Readonly<Record<string, readonly SecurityCheck[]>> = {
       if (!ts.isSourceFile(node)) return;
       checkServerActions(node, context);
       checkExpressCookieAuthCsrf(node, context);
+      checkFrameworkCookieAuthCsrf(node, context);
     },
   ],
   CallExpression: [

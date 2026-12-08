@@ -1,0 +1,40 @@
+{
+  "failures": [],
+  "inventory": {
+    "count-then-page-serial": {
+      "expect": ["detection-backend-paging/reports.ts:10", "detection-backend-paging/reports.ts:24"],
+      "clean": ["detection-backend-paging/reports.ts:17", "detection-backend-paging/reports.ts:30"]
+    },
+    "orm-deep-offset": {
+      "expect": [
+        "detection-backend-paging/feed.ts:20",
+        "detection-backend-paging/feed.ts:30",
+        "detection-backend-paging/feed.ts:40",
+        "detection-backend-paging/feed.ts:52"
+      ],
+      "clean": [
+        "detection-backend-paging/feed.ts:25",
+        "detection-backend-paging/feed.ts:35",
+        "detection-backend-paging/feed.ts:46",
+        "detection-backend-paging/feed.ts:57"
+      ]
+    },
+    "unbounded-list-query": {
+      "expect": [
+        "detection-backend-paging/catalog.ts:18",
+        "detection-backend-paging/catalog.ts:30",
+        "detection-backend-paging/catalog.ts:38",
+        "detection-backend-paging/catalog.ts:46",
+        "detection-backend-paging/catalog.ts:56"
+      ],
+      "clean": [
+        "detection-backend-paging/catalog.ts:22",
+        "detection-backend-paging/catalog.ts:26",
+        "detection-backend-paging/catalog.ts:34",
+        "detection-backend-paging/catalog.ts:42",
+        "detection-backend-paging/catalog.ts:51",
+        "detection-backend-paging/catalog.ts:60"
+      ]
+    }
+  }
+}

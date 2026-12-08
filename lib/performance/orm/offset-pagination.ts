@@ -7,6 +7,7 @@ import { declaredInPackage, propertyName } from '../schema/ts-helpers.js';
 import { enclosingRequestHandler, isRequestHandler } from '../request/request-handlers.js';
 import { traceInputs, boundOf, requestInputOf } from '../request/request-inputs.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
+import { libraryOffset } from './offset-pagination-libraries.js';
 import type { CallExpression, Expression, Node, ParameterDeclaration, PropertyAccessExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
@@ -50,8 +51,11 @@ const OPTION_SITES: OptionSite[] = [
   },
 ];
 const CHAIN_SITES: ChainSite[] = [
-  { method: 'skip', packages: ['mongoose', 'typeorm'] },
-  { method: 'offset', packages: ['typeorm', 'drizzle-orm', 'knex'] },
+  { method: 'skip', packages: ['mongoose', 'typeorm', 'mongodb'] },
+  {
+    method: 'offset',
+    packages: ['typeorm', 'drizzle-orm', 'knex', 'kysely', 'objection', '@mikro-orm/knex', '@mikro-orm/sql'],
+  },
 ];
 
 function optionValue(options: Expression | undefined, name: string): Expression | undefined {
@@ -83,6 +87,9 @@ function pgOffsetValue(
 function offsetValue(call: CallExpression, context: PerformanceRuleContext): Expression | undefined {
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access)) return;
+  const fromLibrary = libraryOffset(call, access, context);
+  if (fromLibrary)
+    return 'value' in fromLibrary ? fromLibrary.value : optionValue(fromLibrary.options, fromLibrary.option);
   const method = access.name.text;
   if (method === 'query') return pgOffsetValue(call, access, context);
   const chainSite = CHAIN_SITES.find((site) => site.method === method);
@@ -120,17 +127,18 @@ function literalOffset(value: Expression): number | undefined {
 }
 
 function checkHandlerOffset(
-  access: PropertyAccessExpression,
+  reportNode: Node,
+  label: string,
   value: Expression,
   handler: FunctionWithBody,
   context: PerformanceRuleContext,
 ): void {
   const sources = traceInputs(value, handler, requestInputOf(handler));
   const statuses = statusesOf(sources, handler, context);
-  if (statuses.includes('unbounded')) return context.report(access.name, RULE_ID, inputMessage(offsetLabel(access)));
+  if (statuses.includes('unbounded')) return context.report(reportNode, RULE_ID, inputMessage(label));
   if (!statuses.includes('unknown')) return;
   const reason = 'The request value is validated by a schema whose limit on this field could not be read.';
-  context.report(access.name, RULE_ID, inputMessage(offsetLabel(access)), reason);
+  context.report(reportNode, RULE_ID, inputMessage(label), reason);
 }
 
 function isProjectFunction(declaration: FunctionWithBody): boolean {
@@ -192,7 +200,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
       context.report(access.name, RULE_ID, literalMessage(offsetLabel(access), offset, maxOffset));
     return;
   }
-  if (handler) checkHandlerOffset(access, value, handler, context);
+  if (handler) checkHandlerOffset(access.name, offsetLabel(access), value, handler, context);
 }
 
-export { check };
+export { check, checkHandlerOffset };
