@@ -297,7 +297,7 @@ test('comment lookup stops after the first page containing a new inline comment'
 test('an expired GitHub read reports its endpoint even while consuming the response body', async ({ mock }) => {
   const deadline = new AbortController();
   mock.method(AbortSignal, 'timeout', (milliseconds) => {
-    assert.ok(milliseconds > 0 && milliseconds <= 60_000);
+    assert.equal(milliseconds, 20_000);
     return deadline.signal;
   });
   const client = createClient({
@@ -622,16 +622,17 @@ test('an empty-body review with a new top-level inline comment finishes the rota
   assert.deepEqual(world.requested, []);
 });
 
-test('an empty comment page is retried once when a submitted review becomes visible before its comments', async () => {
+test('transient empty comment pages delay fallback until a submitted review becomes visible', async () => {
   let reads = 0;
   const world = simulate({
     prNumber: 1200,
     behaviours: {},
     extraReviews: [emptySourceryReview(22)],
-    reviewComments: new Map([[22, () => (++reads === 1 ? [] : [{ id: 101 }])]]),
+    reviewComments: new Map([[22, () => (++reads < 3 ? [] : [{ id: 101 }])]]),
   });
   assert.equal((await world.run()).reviewedBy, 'sourcery');
-  assert.deepEqual(world.reviewCommentReads, [22, 22]);
+  assert.deepEqual(world.reviewCommentReads, [22, 22, 22]);
+  assert.deepEqual(world.requested, []);
 
   const empty = simulate({
     prNumber: 1200,
@@ -640,7 +641,11 @@ test('an empty comment page is retried once when a submitted review becomes visi
     reviewComments: new Map([[22, []]]),
   });
   assert.equal((await empty.run()).reviewedBy, 'coderabbit');
-  assert.deepEqual(empty.reviewCommentReads, [22, 22]);
+  assert.ok(empty.reviewCommentReads.length > 2 && empty.reviewCommentReads.length <= 16);
+  assert.deepEqual(
+    empty.requested.map((request) => request.id),
+    ['coderabbit'],
+  );
 });
 
 test('provider completion evidence still finishes after an inline reply', async () => {

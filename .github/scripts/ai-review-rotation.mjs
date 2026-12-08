@@ -396,28 +396,35 @@ export async function runRotation({
   const reviewerOf = (attempt) => attempt && reviewers.find((candidate) => candidate.id === attempt.id);
 
   const requestedAtMs = Date.parse(workflowRequestedAt);
-  // Submitted reviews' inline comment classifications are shared by all polls in this rotation.
+  // Submitted reviews' definitive comment classifications are shared by all polls in this rotation.
   const newInlineComments = new Map();
-  const emptyCommentRetryAt = new Map();
-  async function verdictFor(reviewer, evidence, sinceMs) {
+  const emptyCommentLookups = new Map();
+  const pollIntervalMs = pollIntervalSeconds * 1000;
+  async function verdictFor(reviewer, evidence, sinceMs, waitUntil) {
     const verdict = evaluateReviewer(reviewer, evidence, sinceMs, headSha, requestedAtMs);
     if (verdict === 'success' || !reviewer.reviewCountsAsSuccess) return verdict;
+    let waitingForComments = false;
     for (const review of reviewsSince(reviewer, evidence, sinceMs, headSha, requestedAtMs)) {
       if (review.state !== 'COMMENTED' || !Number.isSafeInteger(review.id)) continue;
       if (!newInlineComments.has(review.id)) {
-        const retryAt = emptyCommentRetryAt.get(review.id);
-        if (retryAt !== undefined && now() < retryAt) continue;
+        const lookup = emptyCommentLookups.get(review.id);
+        const expiresAt = Math.min(waitUntil, lookup?.expiresAt ?? now() + reviewer.timeoutMinutes * 60_000);
+        if (lookup && now() < Math.min(lookup.retryAt, expiresAt)) {
+          waitingForComments = true;
+          continue;
+        }
         const hasNewComment = await client.hasTopLevelReviewComment(prNumber, review.id);
-        if (hasNewComment === undefined && retryAt === undefined) {
-          emptyCommentRetryAt.set(review.id, now() + pollIntervalSeconds * 1000);
+        if (hasNewComment === undefined && now() < expiresAt) {
+          emptyCommentLookups.set(review.id, { retryAt: now() + pollIntervalMs, expiresAt });
+          waitingForComments = true;
           continue;
         }
         newInlineComments.set(review.id, hasNewComment ?? false);
-        emptyCommentRetryAt.delete(review.id);
+        emptyCommentLookups.delete(review.id);
       }
       if (newInlineComments.get(review.id)) return 'success';
     }
-    return verdict;
+    return waitingForComments ? 'pending-comments' : verdict;
   }
 
   // Every write first confirms this run's commit is still the PR head, so a superseded run never posts.
@@ -537,9 +544,16 @@ export async function runRotation({
       const rotationStartMs = Date.parse(state.evidenceSince ?? state.startedAt) - CLOCK_SLACK_MS;
 
       // Never two: a completed review from any reviewer, including a manual request, ends the rotation.
+      let waitingForOtherReview = false;
       for (const reviewer of enabled) {
-        if (reviewer.id === current?.id || (await verdictFor(reviewer, evidence, rotationStartMs)) !== 'success')
-          continue;
+        if (reviewer.id === current?.id) continue;
+        const previous = state.attempts.find((attempt) => attempt.id === reviewer.id);
+        const waitUntil = previous
+          ? Math.min(deadline, Date.parse(previous.since) + CLOCK_SLACK_MS + reviewer.timeoutMinutes * 60_000)
+          : deadline;
+        const verdict = await verdictFor(reviewer, evidence, rotationStartMs, waitUntil);
+        waitingForOtherReview ||= verdict === 'pending-comments';
+        if (verdict !== 'success') continue;
         if (current) {
           current.outcome = 'superseded';
           await releaseAttempt(current);
@@ -551,15 +565,17 @@ export async function runRotation({
       // have gone out. It is waited out like a sent one: asking the next reviewer at once could post two reviews.
       if (current) {
         const reviewer = currentReviewer;
-        const verdict = await verdictFor(reviewer, evidence, Date.parse(current.since));
-        const timedOut = now() >= Date.parse(current.since) + CLOCK_SLACK_MS + reviewer.timeoutMinutes * 60_000;
+        const sinceMs = Date.parse(current.since);
+        const timeout = sinceMs + CLOCK_SLACK_MS + reviewer.timeoutMinutes * 60_000;
+        const verdict = await verdictFor(reviewer, evidence, sinceMs, Math.min(timeout, deadline));
+        const timedOut = now() >= timeout;
         if (verdict === 'success') {
           current.outcome = 'success';
           await releaseAttempt(current);
           return finish('reviewed', reviewer.id);
         }
-        if (verdict === 'pending' && !timedOut && now() < deadline) {
-          await sleep(pollIntervalSeconds * 1000);
+        if ((verdict === 'pending' || verdict === 'pending-comments') && !timedOut && now() < deadline) {
+          await sleep(pollIntervalMs);
           continue;
         }
         current.outcome = verdict === 'failed' ? 'failed' : 'timeout';
@@ -572,6 +588,10 @@ export async function runRotation({
         ? reviewers.filter((reviewer) => reviewer.reviewsBotAuthors !== false)
         : reviewers;
       const next = nextReviewer(prNumber, state.attempts, askable, state.askLast);
+      if (waitingForOtherReview && now() < deadline) {
+        await sleep(pollIntervalMs);
+        continue;
+      }
       if (!next || now() >= deadline) return finish(endStatus());
       // Record the attempt before triggering, so a rerun never triggers the same reviewer twice.
       const attempt = { id: next.id, since: new Date(now() - CLOCK_SLACK_MS).toISOString() };
