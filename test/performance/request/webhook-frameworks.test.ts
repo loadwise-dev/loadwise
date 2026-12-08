@@ -518,3 +518,43 @@ export default defineEventHandler(async () => { await Payment.create({}); });`;
   assert.deepEqual(webhookLines(filename, { [filename]: local }), []);
   assert.deepEqual(webhookLines(filename, { [filename]: imported }), [3]);
 });
+
+test('Nest paths and Nuxt file handlers follow long static aliases and stop on cycles', () => {
+  const controller = `import { Controller, Post } from '@nestjs/common';
+import { Payment } from './models';
+const path = ['operations', 'webhooks'];
+const first = path;
+const second = first;
+const third = second;
+const fourth = third;
+const fifth = fourth;
+const cycleStart = cycleEnd;
+const cycleEnd = cycleStart;
+@Controller(fifth)
+class Receiver {
+  @Post('receive')
+  async receive() { await Payment.create({}); }
+}
+@Controller(cycleStart)
+class Unknown {
+  @Post('receive')
+  async receive() { await Payment.create({}); }
+}`;
+  const filename = 'server/api/webhooks/record.post.ts';
+  const route = `import { Payment } from '../../../models';
+const handler = async () => { await Payment.create({}); };
+const first = handler;
+const second = first;
+const third = second;
+const fourth = third;
+const fifth = fourth;
+const cycleStart = cycleEnd;
+const cycleEnd = cycleStart;
+export default fifth;`;
+  assert.deepEqual(webhookLines('controllers.ts', { 'controllers.ts': controller }), [14]);
+  assert.deepEqual(webhookLines(filename, { [filename]: route }), [2]);
+  assert.deepEqual(
+    webhookLines(filename, { [filename]: route.replace('export default fifth', 'export default cycleStart') }),
+    [],
+  );
+});

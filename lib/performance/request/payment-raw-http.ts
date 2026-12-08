@@ -2,8 +2,8 @@
 // default `axios` POST to an endpoint that moves money, whose headers carry no `Idempotency-Key`.
 import { ts } from '../engine/compiler.js';
 import { effectiveProperty, isUnshadowedGlobal, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
-import { initializerOf, stringValue } from '../schema/ts-helpers.js';
-import { adjacentAxiosInterceptorRemovesKey, idempotencyKeyHeader } from './axios-idempotency-interceptors.js';
+import { initializerOf, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
+import { precedingAxiosInterceptorRemovesKey, idempotencyKeyHeader } from './axios-idempotency-interceptors.js';
 import { isDefaultAxios } from './axios-timeout-defaults.js';
 import { isGlobalFetch } from './http-timeouts.js';
 import type { CallExpression, Expression, ObjectLiteralExpression } from 'typescript';
@@ -19,15 +19,29 @@ const transferReversal = /^transfers\//;
 const substitution = 'id';
 const axiosConfigMethods = new Set(['request']);
 
+function constUrlValue(expression: Expression, checker: CheckerAdapter): Expression | undefined {
+  let value = expression;
+  const visited = new Set<Expression>();
+  while (ts.isIdentifier(value) || ts.isPropertyAccessExpression(value)) {
+    if (visited.has(value)) return;
+    visited.add(value);
+    const symbol = resolvedSymbol(value, checker);
+    const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+    if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return;
+    if (!(declaration.parent.flags & ts.NodeFlags.Const)) return;
+    value = ts.skipOuterExpressions(declaration.initializer);
+  }
+  return value;
+}
+
 // The URL a string, a template or a `const` holding one spells, with substitutions as `id`.
-function staticUrl(node: Expression | undefined, checker: CheckerAdapter, followAlias = true): string | undefined {
-  const value = node && ts.skipOuterExpressions(node);
+function staticUrl(node: Expression | undefined, checker: CheckerAdapter): string | undefined {
+  let value = node && ts.skipOuterExpressions(node);
+  if (value && ts.isIdentifier(value)) value = constUrlValue(value, checker);
   if (!value) return;
   if (ts.isStringLiteralLike(value)) return value.text;
   if (ts.isTemplateExpression(value))
     return value.head.text + value.templateSpans.map((span) => substitution + span.literal.text).join('');
-  const initializer = followAlias && ts.isIdentifier(value) ? initializerOf(value, checker) : undefined;
-  return initializer && ts.isExpression(initializer) ? staticUrl(initializer, checker, false) : undefined;
 }
 
 // The money-moving Stripe endpoint a URL names, as `/v1/charges`.
@@ -64,7 +78,8 @@ function tupleMayCarryKey(tuple: Expression): boolean {
 
 // Options with dynamic header declarations may carry the key. Axios skips certain explicit
 // values when serializing headers, while Fetch accepts a tuple array for its header names.
-function mayCarryIdempotencyKey(post: StripePost, checker: CheckerAdapter): boolean {
+// Keep an explicit header's spelling for Axios interceptors that use JavaScript property deletion.
+function idempotencyHeader(post: StripePost, checker: CheckerAdapter): boolean | string {
   if (!post.options) return false;
   const config = ts.skipOuterExpressions(post.options);
   if (!ts.isObjectLiteralExpression(config)) return true;
@@ -78,11 +93,11 @@ function mayCarryIdempotencyKey(post: StripePost, checker: CheckerAdapter): bool
     const name = ts.isSpreadAssignment(property) ? undefined : staticPropertyName(property.name);
     if (name === undefined) return true;
     if (name.toLowerCase() !== idempotencyKeyHeader) continue;
-    return (
-      post.transport === 'fetch' ||
-      !ts.isPropertyAssignment(property) ||
-      !axiosOmitsHeader(property.initializer, checker)
-    );
+    return post.transport === 'axios' &&
+      ts.isPropertyAssignment(property) &&
+      axiosOmitsHeader(property.initializer, checker)
+      ? false
+      : name;
   }
   return false;
 }
@@ -136,6 +151,8 @@ function stripePost(call: CallExpression, context: PerformanceRuleContext): Stri
   }
   if (!ts.isPropertyAccessExpression(callee)) return;
   const receiver = ts.skipOuterExpressions(callee.expression);
+  if (callee.name.text === 'fetch' && isUnshadowedGlobal(receiver, 'globalThis', context.checker))
+    return fetchPost(call, context.checker);
   const post = ts.isIdentifier(receiver) ? axiosMethodPost(call, callee.name.text, context.checker) : undefined;
   return post && ts.isIdentifier(receiver) && isDefaultAxios(receiver, context) ? post : undefined;
 }
@@ -144,8 +161,10 @@ function checkRawHttpPaymentIdempotency(call: CallExpression, context: Performan
   if (call.arguments.length === 0 || call.arguments.some(ts.isSpreadElement)) return;
   const post = stripePost(call, context);
   if (!post) return;
-  if (mayCarryIdempotencyKey(post, context.checker)) {
-    if (post.transport === 'axios' && adjacentAxiosInterceptorRemovesKey(call, context.checker)) {
+  const header = idempotencyHeader(post, context.checker);
+  if (header) {
+    const headerName = typeof header === 'string' ? header : undefined;
+    if (post.transport === 'axios' && precedingAxiosInterceptorRemovesKey(call, context.checker, headerName)) {
       context.report(
         call,
         RULE_ID,

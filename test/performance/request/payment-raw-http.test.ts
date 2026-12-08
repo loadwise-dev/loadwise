@@ -24,9 +24,9 @@ const project = {
     export default axios;`,
 };
 
-function paymentLines(source: string): number[] {
+function paymentLines(source: string, sources: Record<string, string> = {}): number[] {
   const fileName = 'payments.ts';
-  const files = { ...project, [fileName]: source };
+  const files = { ...project, ...sources, [fileName]: source };
   const lines = (program: ProgramAdapter, file: Parameters<typeof analyzeFile>[1]) =>
     analyzeFile(program, file)
       .filter((finding) => finding.ruleId === paymentRule)
@@ -123,4 +123,46 @@ export async function maybe(data: string) {
   await axios.post('https://api.stripe.com/v1/refunds', data, { headers: { 'Idempotency-Key': 'order-1' } });
 }`;
   assert.deepEqual(paymentLines(source), [4]);
+});
+
+test('globalThis fetch follows long const aliases and ignores shadowed or cyclic bindings', () => {
+  const source = `import * as urls from './urls';
+const endpoint = urls.refunds;
+const first = endpoint;
+const second = first;
+const third = second;
+const fourth = third;
+const fifth = fourth;
+const sixth = fifth;
+const cycleStart = cycleEnd;
+const cycleEnd = cycleStart;
+export async function pay() {
+  await globalThis.fetch(sixth, { method: 'POST' });
+  await fetch(cycleEnd, { method: 'POST' });
+}
+export async function mock(globalThis: { fetch(url: string, options: object): unknown }) {
+  await globalThis.fetch(sixth, { method: 'POST' });
+}`;
+  const urls = `export const refunds = 'https://api.stripe.com/v1/refunds';`;
+  assert.deepEqual(paymentLines(source, { 'urls.ts': urls }), [12]);
+});
+
+test('Axios reviews same-spelling deletion with an optional rejection callback and inert statements', () => {
+  const source = `import axios from 'axios';
+const key = 'order-1';
+export async function review() {
+  axios.interceptors.request.use((config) => { delete config.headers['Idempotency-Key']; return config; }, () => undefined);
+  const body = 'body';
+  await axios.post('https://api.stripe.com/v1/refunds', body, { headers: { 'Idempotency-Key': key } });
+}
+export async function differentCase(data: string) {
+  axios.interceptors.request.use((config) => { delete config.headers['idempotency-key']; return config; });
+  await axios.post('https://api.stripe.com/v1/refunds', data, { headers: { 'Idempotency-Key': key } });
+}
+export async function unknownEffect(data: string, reset: () => void) {
+  axios.interceptors.request.use((config) => { config.headers.delete('idempotency-key'); return config; });
+  reset();
+  await axios.post('https://api.stripe.com/v1/refunds', data, { headers: { 'Idempotency-Key': key } });
+}`;
+  assert.deepEqual(paymentLines(source), [6]);
 });

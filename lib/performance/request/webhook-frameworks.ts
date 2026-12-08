@@ -46,11 +46,6 @@ const eventHandlerFactories = new Set(['defineEventHandler', 'eventHandler']);
 const eventHandlerModules = new Set(['h3', 'nitropack', 'nitropack/runtime', '#imports']);
 // AdonisJS calls `handle` when a controller tuple names no method.
 const adonisDefaultAction = 'handle';
-// `export { handler as default }` -> `const handler = defineEventHandler({ handler })` -> `const
-// handler = ...` -> `fn`, with one spare hop.
-const maxHandlerHops = 7;
-// Constants a Nest decorator path is read through: `const paths = [WEBHOOKS]`, `const WEBHOOKS = 'webhooks'`.
-const maxPathHops = 4;
 // Route segments that are not part of the URL: Next.js and SvelteKit `(group)` folders.
 const groupSegment = /^\(.*\)$/;
 // Remix also drops `_layout` pathless segments. A leading underscore stays in a SvelteKit URL.
@@ -80,17 +75,31 @@ function literalStrings(type: TypeAdapter): string[] | undefined {
 
 // The paths a Nest decorator argument names: a string, an array of strings, a constant holding them,
 // or an expression whose type is a string literal. An unknown path is the empty string.
-function nestPaths(node: Expression | undefined, checker: CheckerAdapter, hops = 0): string[] {
-  const value = node && ts.skipOuterExpressions(node);
-  if (!value || hops > maxPathHops) return [''];
-  if (ts.isStringLiteralLike(value)) return [value.text];
-  if (ts.isArrayLiteralExpression(value))
-    return value.elements.flatMap((element) =>
-      ts.isSpreadElement(element) ? [''] : nestPaths(element, checker, hops + 1),
-    );
-  const initializer = ts.isIdentifier(value) ? constInitializer(value, checker) : undefined;
-  if (initializer) return nestPaths(initializer, checker, hops + 1);
-  return literalStrings(checker.getTypeAtLocation(value)) ?? [''];
+function nestPaths(node: Expression | undefined, checker: CheckerAdapter): string[] {
+  const pending = [node];
+  const visited = new Set<Expression>();
+  const paths: string[] = [];
+  while (pending.length > 0) {
+    const next = pending.pop();
+    const value = next && ts.skipOuterExpressions(next);
+    if (!value || ts.isSpreadElement(value) || visited.has(value)) {
+      paths.push('');
+      continue;
+    }
+    visited.add(value);
+    if (ts.isStringLiteralLike(value)) {
+      paths.push(value.text);
+      continue;
+    }
+    if (ts.isArrayLiteralExpression(value)) {
+      for (const element of value.elements.toReversed()) pending.push(element);
+      continue;
+    }
+    const initializer = ts.isIdentifier(value) ? constInitializer(value, checker) : undefined;
+    if (initializer) pending.push(initializer);
+    else paths.push(...(literalStrings(checker.getTypeAtLocation(value)) ?? ['']));
+  }
+  return paths;
 }
 
 // `@Post('stripe')`, `@Controller(['webhooks', 'hooks'])` and `@Controller({ path: 'webhooks' })`.
@@ -155,27 +164,29 @@ function isEventHandlerFactory(callee: Expression, checker: CheckerAdapter): boo
   );
 }
 
-// The function behind an exported route: the declaration itself, `export const POST = async () =>
-// {}`, Nuxt's `defineEventHandler(fn)` or `defineEventHandler({ handler })`, a function declared
-// elsewhere in the file or imported, or one exported through `export { handler as POST } from './stripe'`.
-function handlerFunction(node: Node | undefined, checker: CheckerAdapter, hops = 0): FunctionWithBody | undefined {
-  if (!node || hops > maxHandlerHops) return;
-  if (isFunctionWithBody(node)) return node;
-  if (ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node))
-    return handlerFunction(node.initializer, checker, hops + 1);
-  if (ts.isExportSpecifier(node))
-    return handlerFunction(declarationOf(checker.getSymbolAtLocation(node.name), checker), checker, hops + 1);
+function handlerTarget(node: Node, checker: CheckerAdapter): Node | undefined {
+  if (ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node)) return node.initializer;
+  if (ts.isExportSpecifier(node)) return declarationOf(checker.getSymbolAtLocation(node.name), checker);
   if (ts.isShorthandPropertyAssignment(node))
-    return handlerFunction(declarationOf(checker.getShorthandAssignmentValueSymbol(node), checker), checker, hops + 1);
+    return declarationOf(checker.getShorthandAssignmentValueSymbol(node), checker);
   const value = ts.skipOuterExpressions(node);
-  if (ts.isIdentifier(value))
-    return handlerFunction(declarationOf(checker.getSymbolAtLocation(value), checker), checker, hops + 1);
+  if (ts.isIdentifier(value)) return declarationOf(checker.getSymbolAtLocation(value), checker);
   if (ts.isObjectLiteralExpression(value)) {
     const handler = effectiveProperty(value, 'handler', { guardSpreadGetters: true });
-    return handler !== 'unknown' ? handlerFunction(handler, checker, hops + 1) : undefined;
+    return handler !== 'unknown' ? handler : undefined;
   }
   if (!ts.isCallExpression(value) || !isEventHandlerFactory(value.expression, checker)) return;
-  return handlerFunction(value.arguments[0], checker, hops + 1);
+  return value.arguments[0];
+}
+
+// Follow route exports, supported factory options and their aliases until the handler or a cycle.
+function handlerFunction(node: Node | undefined, checker: CheckerAdapter): FunctionWithBody | undefined {
+  const visited = new Set<Node>();
+  while (node && !visited.has(node)) {
+    if (isFunctionWithBody(node)) return node;
+    visited.add(node);
+    node = handlerTarget(node, checker);
+  }
 }
 
 // `export { handler as POST }` and `export { POST } from './stripe'`, by exported name.
