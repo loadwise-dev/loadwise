@@ -2,12 +2,15 @@
 // detector in request-handlers.ts asks here after its own shapes. Each framework needs its own
 // evidence: a registration call, a framework file location, or an import.
 import { ts } from '../engine/compiler.js';
+import { bindingScopeOf, findLexicalDeclaration } from '../../security/lexical-declaration.js';
 import type {
   BinaryExpression,
   BindingName,
   CallExpression,
   Declaration,
+  Expression,
   FunctionLikeDeclaration,
+  Identifier,
   Node,
   SourceFile,
   TypeNode,
@@ -19,6 +22,7 @@ const KOA_ROUTE_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'del
 const KOA_ASSIGNED_FIELDS = new Set(['body', 'status', 'type']);
 const KOA_CONTEXT_CALLS = new Set(['redirect', 'throw', 'assert']);
 const KOA_CONTEXT_NAME = 'ctx';
+const RESPONSE_BODY = 'body';
 const KOA_NEXT_NAME = 'next';
 // SvelteKit server modules. A universal `+page.ts` load also runs in the browser, so it is not one.
 const SVELTEKIT_SERVER_FILE = /(?:^|[/\\])\+(server|page\.server|layout\.server)\.[cm]?[jt]s$/;
@@ -31,15 +35,16 @@ const REMIX_EXPORTS = new Set(['loader', 'action']);
 // Remix runs a route module's `loader` and `action` on the server. React Router does so in framework
 // mode, which its server adapters and route typegen (`./+types/<route>`) mark.
 const REMIX_MODULE = /^(?:@remix-run\/|@react-router\/|\.\/\+types\/)/;
+const REACT_ROUTER_ROUTE = /(?:^|[/\\])app[/\\]routes[/\\]/;
+const REACT_ROUTER_PACKAGE = 'react-router';
 const H3_FACTORIES = new Set(['defineEventHandler', 'eventHandler', 'defineCachedEventHandler']);
 const H3_MODULES = new Set(['h3', 'nitropack', 'nitropack/runtime', '#imports']);
 // Nuxt and Nitro auto-import the factories in these folders only.
 const NUXT_SERVER_FILE = /(?:^|[/\\])server[/\\](?:api|routes|middleware)[/\\]/;
 const ADONIS_CONTROLLER_FILE = /(?:^|[/\\])app[/\\]controllers[/\\]/;
+const ADONIS_CONTEXT_MODULE = /^(?:@adonisjs\/(?:core(?:\/http)?|http-server)|@ioc:Adonis\/Core\/HttpContext)$/;
 const ADONIS_CONTEXT_TYPES = new Set(['HttpContext', 'HttpContextContract']);
 const ADONIS_CONTEXT_FIELDS = new Set(['request', 'response', 'params']);
-// `ctx.body = rows` is how a Koa handler answers.
-const KOA_RESPONSE_TARGETS = new Set([`${KOA_CONTEXT_NAME}.body`, `${KOA_CONTEXT_NAME}.response.body`]);
 // `json(rows)` and React Router's `data(rows)` wrap the rows in the response.
 const RESPONSE_HELPERS: Record<string, RegExp> = {
   json: /^(?:@sveltejs\/kit|@remix-run\/(?:node|cloudflare|deno|server-runtime))$/,
@@ -67,28 +72,36 @@ function exportedBindingName(fn: FunctionLikeDeclaration): string | undefined {
   return named && hasExportModifier(declaration) ? declaration.name.text : undefined;
 }
 
-// `ctx.request…`, `ctx.body = x`, `ctx.status = n`, `ctx.redirect(…)` or `ctx.throw(…)`: uses only a
-// Koa context has, unlike a canvas or bot context also called `ctx`.
-function isKoaOnlyUse(node: Node, contextName: string): boolean {
-  if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression)) return false;
-  if (node.expression.text !== contextName) return false;
-  const member = node.name.text;
+function koaBodyReceiver(value: Node): Identifier | undefined {
+  const node = ts.skipOuterExpressions(value);
+  if (!ts.isPropertyAccessExpression(node) || node.name.text !== RESPONSE_BODY) return;
+  const owner = ts.skipOuterExpressions(node.expression);
+  const root = ts.isPropertyAccessExpression(owner) && owner.name.text === 'response' ? owner.expression : owner;
+  if (ts.isIdentifier(root) && root.text === KOA_CONTEXT_NAME) return root;
+}
+
+// Uses only a Koa context has, unlike a canvas or bot context also called ctx.
+function isKoaOnlyUse(node: Node, handler: FunctionLikeDeclaration): boolean {
+  if (!ts.isPropertyAccessExpression(node)) return false;
   const parent = node.parent;
-  const assigned =
+  const isAssigned =
     ts.isBinaryExpression(parent) && parent.left === node && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
-  const called = ts.isCallExpression(parent) && parent.expression === node;
-  return (
-    member === 'request' || (assigned && KOA_ASSIGNED_FIELDS.has(member)) || (called && KOA_CONTEXT_CALLS.has(member))
-  );
+  const body = isAssigned && koaBodyReceiver(node);
+  if (body) return bindingScopeOf(body) === handler;
+  const receiver = node.expression;
+  if (!ts.isIdentifier(receiver) || receiver.text !== KOA_CONTEXT_NAME) return false;
+  if (bindingScopeOf(receiver) !== handler) return false;
+  if (node.name.text === 'request' || (isAssigned && KOA_ASSIGNED_FIELDS.has(node.name.text))) return true;
+  return ts.isCallExpression(parent) && parent.expression === node && KOA_CONTEXT_CALLS.has(node.name.text);
 }
 
 // A nested function that declares its own `ctx` reads that binding, so its uses do not count.
-function usesKoaContext(body: Node, contextName: string): boolean {
+function usesKoaContext(body: Node, handler: FunctionLikeDeclaration): boolean {
   const redeclares = (node: Node) =>
     ts.isFunctionLike(node) &&
-    node.parameters.some((parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === contextName);
+    node.parameters.some((parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === KOA_CONTEXT_NAME);
   const visit = (node: Node): boolean =>
-    isKoaOnlyUse(node, contextName) || (!redeclares(node) && !!ts.forEachChild(node, visit));
+    isKoaOnlyUse(node, handler) || (!redeclares(node) && !!ts.forEachChild(node, visit));
   return !!ts.forEachChild(body, visit);
 }
 
@@ -110,7 +123,7 @@ function isKoaHandler(fn: FunctionLikeDeclaration): boolean {
   if (extra.length || !context || !ts.isIdentifier(context.name) || context.name.text !== KOA_CONTEXT_NAME)
     return false;
   if (next && !(ts.isIdentifier(next.name) && next.name.text === KOA_NEXT_NAME)) return false;
-  return isKoaRegistration(fn) && !!fn.body && usesKoaContext(fn.body, KOA_CONTEXT_NAME);
+  return isKoaRegistration(fn) && !!fn.body && usesKoaContext(fn.body, fn);
 }
 
 // `export const actions = { default: async (event) => … }`, possibly with `satisfies Actions`.
@@ -147,54 +160,134 @@ function importsFrom(file: SourceFile, pattern: RegExp): boolean {
   );
 }
 
+function isReactRouterData(node: Node): boolean {
+  if (!ts.isCallExpression(node)) return false;
+  const binding = apiImport(ts.skipOuterExpressions(node.expression));
+  return binding?.module === REACT_ROUTER_PACKAGE && binding.imported === 'data' && !binding.typeOnly;
+}
+
+function returnsReactRouterData(node: Node): boolean {
+  if (ts.isFunctionLike(node)) return false;
+  if (ts.isReturnStatement(node))
+    return !!node.expression && isReactRouterData(ts.skipOuterExpressions(node.expression));
+  return !!ts.forEachChild(node, (child) => returnsReactRouterData(child) || undefined);
+}
+
 function isRemixHandler(fn: FunctionLikeDeclaration): boolean {
   const exported = exportedBindingName(fn);
-  return exported !== undefined && REMIX_EXPORTS.has(exported) && importsFrom(fn.getSourceFile(), REMIX_MODULE);
+  if (!exported || !REMIX_EXPORTS.has(exported)) return false;
+  const file = fn.getSourceFile();
+  if (importsFrom(file, REMIX_MODULE)) return true;
+  return (
+    REACT_ROUTER_ROUTE.test(file.fileName) &&
+    !!fn.body &&
+    (isReactRouterData(fn.body) || returnsReactRouterData(fn.body))
+  );
 }
 
-// The module and exported name a top-level named import binds `localName` to.
-function namedImportOf(file: SourceFile, localName: string): { module: string; imported: string } | undefined {
+interface FrameworkImport {
+  module: string;
+  imported: string;
+  typeOnly: boolean;
+}
+
+const fileImports = new WeakMap<SourceFile, Map<string, FrameworkImport>>();
+
+function importBindings(file: SourceFile): Map<string, FrameworkImport> {
+  const cached = fileImports.get(file);
+  if (cached) return cached;
+  const found = new Map<string, FrameworkImport>();
   for (const statement of file.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
-    const bindings = statement.importClause?.namedBindings;
-    if (!bindings || !ts.isNamedImports(bindings)) continue;
-    const element = bindings.elements.find((item) => item.name.text === localName);
-    if (element)
-      return { module: statement.moduleSpecifier.text, imported: (element.propertyName ?? element.name).text };
+    const clause = statement.importClause;
+    if (!clause) continue;
+    const module = statement.moduleSpecifier.text;
+    const typeOnly = clause.isTypeOnly;
+    if (clause.name) found.set(clause.name.text, { module, typeOnly, imported: 'default' });
+    const bindings = clause.namedBindings;
+    if (!bindings) continue;
+    if (ts.isNamespaceImport(bindings)) {
+      found.set(bindings.name.text, { module, typeOnly, imported: '*' });
+      continue;
+    }
+    for (const entry of bindings.elements) {
+      found.set(entry.name.text, {
+        module,
+        imported: (entry.propertyName ?? entry.name).text,
+        typeOnly: typeOnly || entry.isTypeOnly,
+      });
+    }
   }
+  fileImports.set(file, found);
+  return found;
 }
 
-function declaresAtTopLevel(file: SourceFile, name: string): boolean {
-  return file.statements.some((statement) => {
-    if (ts.isFunctionDeclaration(statement)) return statement.name?.text === name;
-    if (!ts.isVariableStatement(statement)) return false;
-    return statement.declarationList.declarations.some(
-      (declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === name,
-    );
-  });
+function bindingOf(identifier: Identifier): FrameworkImport | undefined {
+  const binding = importBindings(identifier.getSourceFile()).get(identifier.text);
+  if (binding && !findLexicalDeclaration(identifier)) return binding;
 }
 
-// `defineEventHandler((event) => …)` imported from h3, or auto-imported in a Nuxt server folder.
+function memberOf(namespace: Node, name: string): FrameworkImport | undefined {
+  if (!ts.isIdentifier(namespace)) return;
+  const binding = bindingOf(namespace);
+  if (binding?.imported === '*') return { ...binding, imported: name };
+}
+
+function apiImport(callee: Expression): FrameworkImport | undefined {
+  if (ts.isIdentifier(callee)) return bindingOf(callee);
+  if (ts.isPropertyAccessExpression(callee)) return memberOf(callee.expression, callee.name.text);
+}
+
+function h3HelperName(callee: Expression, names: ReadonlySet<string>): string | undefined {
+  const binding = apiImport(callee);
+  if (binding) {
+    return !binding.typeOnly && H3_MODULES.has(binding.module) && names.has(binding.imported)
+      ? binding.imported
+      : undefined;
+  }
+  if (!ts.isIdentifier(callee) || !names.has(callee.text) || !NUXT_SERVER_FILE.test(callee.getSourceFile().fileName))
+    return;
+  if (!findLexicalDeclaration(callee)) return callee.text;
+}
+
+// A proven h3 import or an unshadowed Nuxt auto-import in a server file.
 function isH3EventHandler(fn: FunctionLikeDeclaration): boolean {
   const call = fn.parent;
-  if (!ts.isCallExpression(call) || call.arguments[0] !== fn) return false;
-  const factory = ts.skipOuterExpressions(call.expression);
-  if (!ts.isIdentifier(factory)) return false;
-  const file = fn.getSourceFile();
-  const imported = namedImportOf(file, factory.text);
-  if (imported) return H3_MODULES.has(imported.module) && H3_FACTORIES.has(imported.imported);
   return (
-    H3_FACTORIES.has(factory.text) && NUXT_SERVER_FILE.test(file.fileName) && !declaresAtTopLevel(file, factory.text)
+    ts.isCallExpression(call) &&
+    call.arguments[0] === fn &&
+    h3HelperName(ts.skipOuterExpressions(call.expression), H3_FACTORIES) !== undefined
   );
 }
 
 function isAdonisContextType(type: TypeNode | undefined): boolean {
-  return (
-    !!type &&
-    ts.isTypeReferenceNode(type) &&
-    ts.isIdentifier(type.typeName) &&
-    ADONIS_CONTEXT_TYPES.has(type.typeName.text)
-  );
+  if (!type || !ts.isTypeReferenceNode(type)) return false;
+  const name = type.typeName;
+  const binding = ts.isIdentifier(name) ? bindingOf(name) : memberOf(name.left, name.right.text);
+  return !!binding && ADONIS_CONTEXT_MODULE.test(binding.module) && ADONIS_CONTEXT_TYPES.has(binding.imported);
+}
+
+function usesUntypedAdonisContext(fn: FunctionLikeDeclaration, name: BindingName): boolean {
+  if (
+    !ts.isIdentifier(name) ||
+    name.text !== 'ctx' ||
+    !fn.body ||
+    !importsFrom(fn.getSourceFile(), ADONIS_CONTEXT_MODULE)
+  )
+    return false;
+  const visit = (node: Node): boolean => {
+    if (ts.isFunctionLike(node)) return false;
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === name.text &&
+      bindingScopeOf(node.expression) === fn &&
+      ADONIS_CONTEXT_FIELDS.has(node.name.text)
+    )
+      return true;
+    return !!ts.forEachChild(node, visit);
+  };
+  return !!ts.forEachChild(fn.body, visit);
 }
 
 function destructuresAdonisContext(name: BindingName): boolean {
@@ -211,7 +304,12 @@ function isAdonisControllerAction(fn: FunctionLikeDeclaration): boolean {
   if (ts.getCombinedModifierFlags(fn) & UNROUTABLE_MODIFIERS) return false;
   if (!ADONIS_CONTROLLER_FILE.test(fn.getSourceFile().fileName)) return false;
   const context = fn.parameters[0];
-  return !!context && (isAdonisContextType(context.type) || destructuresAdonisContext(context.name));
+  return (
+    !!context &&
+    (isAdonisContextType(context.type) ||
+      destructuresAdonisContext(context.name) ||
+      (!context.type && usesUntypedAdonisContext(fn, context.name)))
+  );
 }
 
 const handlerKinds = new WeakMap<FunctionLikeDeclaration, FrameworkHandlerKind | null>();
@@ -236,21 +334,16 @@ function frameworkHandlerKind(fn: FunctionLikeDeclaration): FrameworkHandlerKind
 
 /** `ctx.body = value` in a Koa handler sends `value`. */
 function isKoaBodyWrite(assignment: BinaryExpression, value: Node, handler: FunctionLikeDeclaration): boolean {
-  return (
-    assignment.right === value &&
-    assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-    KOA_RESPONSE_TARGETS.has(ts.skipOuterExpressions(assignment.left).getText()) &&
-    frameworkHandlerKind(handler) === 'koa'
-  );
+  if (assignment.right !== value || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return false;
+  const receiver = koaBodyReceiver(assignment.left);
+  return !!receiver && frameworkHandlerKind(handler) === 'koa' && bindingScopeOf(receiver) === handler;
 }
 
 /** `json(rows)` from `@sveltejs/kit` or Remix, or `data(rows)` from React Router. */
 function isFrameworkResponseCall(call: CallExpression): boolean {
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isIdentifier(callee)) return false;
-  const imported = namedImportOf(call.getSourceFile(), callee.text);
+  const imported = apiImport(ts.skipOuterExpressions(call.expression));
   const modules = imported && Object.hasOwn(RESPONSE_HELPERS, imported.imported) && RESPONSE_HELPERS[imported.imported];
-  return !!modules && modules.test(imported.module);
+  return !!modules && !imported.typeOnly && modules.test(imported.module);
 }
 
-export { frameworkHandlerKind, isKoaBodyWrite, isFrameworkResponseCall };
+export { frameworkHandlerKind, h3HelperName, isKoaBodyWrite, isFrameworkResponseCall };

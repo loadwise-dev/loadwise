@@ -4,7 +4,7 @@
 import { ts } from '../engine/compiler.js';
 import type { BindingName, CallExpression, Expression, Identifier, Node, ParameterDeclaration } from 'typescript';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
-import { frameworkHandlerKind } from './framework-request-handlers.js';
+import { frameworkHandlerKind, h3HelperName } from './framework-request-handlers.js';
 import { isHonoHandler, isNextRouteHandler } from './request-handlers.js';
 
 // Reads that hand back client data. Validated reads (`c.req.valid`, `getValidatedQuery`,
@@ -59,8 +59,8 @@ function accessorTarget(call: CallExpression): { target: Expression; segment: st
   if (ts.isPropertyAccessExpression(callee) && ACCESSOR_METHODS.has(callee.name.text))
     return { target: callee.expression, segment: `${callee.name.text}()` };
   const [event] = call.arguments;
-  if (ts.isIdentifier(callee) && H3_INPUT_CALLS.has(callee.text) && event)
-    return { target: event, segment: `${callee.text}()` };
+  const helper = event && h3HelperName(callee, H3_INPUT_CALLS);
+  if (helper) return { target: event, segment: `${helper}()` };
 }
 
 /** The path a read takes from its root binding: `(await c.req.json()).k` is c, ['req', 'json()', 'k']. */
@@ -100,7 +100,8 @@ function isInputRead(node: Node): boolean {
 /** The field a call reads: 'limit' for `url.searchParams.get('limit')` or `getRouterParam(event, 'limit')`. */
 function inputKey(node: Node): string | undefined {
   if (!ts.isCallExpression(node)) return undefined;
-  const key = ts.isIdentifier(ts.skipOuterExpressions(node.expression)) ? node.arguments[1] : node.arguments[0];
+  const callee = ts.skipOuterExpressions(node.expression);
+  const key = h3HelperName(callee, H3_INPUT_CALLS) ? node.arguments[1] : node.arguments[0];
   return key && ts.isStringLiteralLike(key) ? key.text : undefined;
 }
 

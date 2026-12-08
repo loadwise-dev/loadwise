@@ -286,11 +286,12 @@ test('Koa route callbacks that use the context are handlers, and ctx.body sends 
     'const router = new Router();',
     "router.get('/users', async (ctx) => { ctx.body = await prisma.user.findMany(); });",
     'router.use(async (ctx, next) => { ctx.body = { users: await prisma.user.findMany() }; });',
+    "router.get('/response', async (ctx) => { ctx.response.body = await prisma.user.findMany(); });",
     'declare const cache: any;',
     "cache.get('/users', async (ctx: any) => { const users = await prisma.user.findMany(); return users; });",
     "router.get('/count', async (ctx) => { ctx.status = 200; return prisma.user.findMany(); });",
   ].join('\n');
-  assert.deepEqual(reportedLines('src/routes.ts', body), [3, 4]);
+  assert.deepEqual(reportedLines('src/routes.ts', body), [3, 4, 5]);
 });
 
 test('SvelteKit server modules export handlers, loads and form actions; universal loads are not', () => {
@@ -324,6 +325,12 @@ test('Remix and React Router loaders and actions are handlers when the module im
   assert.deepEqual(reportedLines('app/routes/users.tsx', reactRouter), [2]);
   const unrelated = 'export async function loader() { return { users: await prisma.user.findMany() }; }';
   assert.deepEqual(reportedLines('app/routes/users.tsx', unrelated), []);
+  const javascript = [
+    "import * as router from 'react-router';",
+    'export async function loader() { return router.data(await prisma.user.findMany()); }',
+  ].join('\n');
+  assert.deepEqual(reportedLines('app/routes/users.jsx', javascript), [2]);
+  assert.deepEqual(reportedLines('src/shared/users.jsx', javascript), []);
 });
 
 test('Nuxt and h3 event handlers are handlers when imported or auto-imported in a server folder', () => {
@@ -334,6 +341,12 @@ test('Nuxt and h3 event handlers are handlers when imported or auto-imported in 
   assert.deepEqual(reportedLines('src/users.ts', autoImported), []);
   const imported = ["import { eventHandler } from 'h3';", 'export default eventHandler(() => prisma.user.findMany());'];
   assert.deepEqual(reportedLines('src/users.ts', imported.join('\n')), [2]);
+  const namespace = [
+    "import * as h3 from 'h3';",
+    'export default h3.defineEventHandler(() => prisma.user.findMany());',
+    'function helper(h3: any) { return h3.defineEventHandler(() => prisma.user.findMany()); }',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/users.ts', namespace), [2]);
 });
 
 test('Adonis controller actions are handlers; helpers and other folders are not', () => {
@@ -401,6 +414,17 @@ test('request numbers are read from h3 and Adonis inputs, and validated reads st
     ']);',
   ].join('\n');
   assert.deepEqual(numberLines('server/api/items.get.ts', nuxt), [3, 4]);
+  const aliasedH3 = [
+    "import { defineEventHandler, getQuery as readQuery } from 'h3';",
+    "import * as h3 from 'h3';",
+    'export default defineEventHandler((event) => [',
+    '  items.slice(0, Number(readQuery(event).limit)),',
+    "  items[Number(h3.getRouterParam(event, 'index'))],",
+    ']);',
+    'export const local = defineEventHandler((event, readQuery) => items[Number(readQuery(event).index)]);',
+  ].join('\n');
+  assert.deepEqual(numberLines('src/items.ts', aliasedH3), [5, 6]);
+
   const adonis = [
     "import type { HttpContext } from '@adonisjs/core/http';",
     'declare const validator: any;',
@@ -414,6 +438,19 @@ test('request numbers are read from h3 and Adonis inputs, and validated reads st
     '}',
   ].join('\n');
   assert.deepEqual(numberLines('app/controllers/items_controller.ts', adonis), [5, 6]);
+  const adonisAliases = [
+    "import type { HttpContext as Context } from '@adonisjs/core/http';",
+    "import type * as http from '@adonisjs/core/http';",
+    "import type { HttpContext as Other } from './unrelated';",
+    'export default class ItemsController {',
+    '  async aliased(ctx: Context) { return items[Number(ctx.request.qs().index)]; }',
+    '  async qualified(ctx: http.HttpContext) { return items[Number(ctx.request.qs().index)]; }',
+    '  async untyped(ctx) { return items[Number(ctx.request.qs().index)]; }',
+    '  async unrelated(ctx: Other) { return items[Number(ctx.request.qs().index)]; }',
+    '  async helper(ctx) { return items[Number(ctx.cache.index)]; }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(numberLines('app/controllers/items_controller.ts', adonisAliases), [6, 7, 8]);
 });
 
 test('whole-payload-in-memory follows destructured SvelteKit request fields', () => {

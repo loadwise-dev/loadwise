@@ -2,7 +2,12 @@
 // selection, and the record's type still holds a password or hash field. The read may sit one hop
 // away, in a constructor-injected service method that returns it whole.
 import { ts } from '../../performance/engine/compiler.js';
-import { enclosingRequestHandler } from '../../performance/request/request-handlers.js';
+import { enclosingRequestHandler, isFunctionLikeDeclaration } from '../../performance/request/request-handlers.js';
+import {
+  frameworkHandlerKind,
+  isFrameworkResponseCall,
+  isKoaBodyWrite,
+} from '../../performance/request/framework-request-handlers.js';
 import { bodyOf } from '../declarations.js';
 import { unwrap, objectLiteralOf, findProperty, methodName, nameText } from './literals.js';
 import type {
@@ -233,28 +238,42 @@ function helperPreservesValue(call: CallExpression, argIndex: number, checker: C
   });
 }
 
+// A recognized response call sends the row, a wrapping helper carries it upward, and a mapper
+// stops tracing it. Framework wrappers still have to reach the actual response.
+function responseThroughCall(
+  call: CallExpression,
+  value: Node,
+  checker: CheckerAdapter,
+  depth: number,
+): boolean | undefined {
+  const argumentIndex = call.arguments.findIndex((argument) => argument === value);
+  if (argumentIndex < 0) return false;
+  if (isResponseCall(call)) return true;
+  if (argumentIndex === 0 && isFrameworkResponseCall(call)) return;
+  if (depth < maxAliasDepth && helperPreservesValue(call, argumentIndex, checker)) return;
+  return false;
+}
+
 // True when `value` is sent whole: returned from the handler or passed to `res.json`, possibly
 // wrapped in an object or array or stored in a local first. Field reads, method calls and calls to
 // mappers or DTOs stop the walk; a project helper that returns the value whole is followed one call
 // deep.
 function reachesResponse(value: Node, handler: Node, checker: CheckerAdapter, depth = 0): boolean {
+  const frameworkHandler = isFunctionLikeDeclaration(handler) ? handler : undefined;
+  const sendsReturnValue = !frameworkHandler || frameworkHandlerKind(frameworkHandler) !== 'koa';
   for (
     let current: Node = value, parent: Node | undefined = value.parent;
     parent;
     current = parent, parent = parent.parent
   ) {
-    if (ts.isReturnStatement(parent)) return ts.findAncestor(parent, ts.isFunctionLike) === handler;
-    if (ts.isArrowFunction(parent) && parent.body === current) return parent === handler;
+    if (ts.isReturnStatement(parent)) return sendsReturnValue && ts.findAncestor(parent, ts.isFunctionLike) === handler;
+    if (ts.isArrowFunction(parent) && parent.body === current) return sendsReturnValue && parent === handler;
+    if (frameworkHandler && ts.isBinaryExpression(parent) && isKoaBodyWrite(parent, current, frameworkHandler))
+      return true;
     if (ts.isCallExpression(parent)) {
-      const argumentIndex = parent.arguments.findIndex((argument) => argument === current);
-      if (argumentIndex < 0) return false;
-      if (isResponseCall(parent)) return true;
-      // Follow one-hop project helper calls (e.g. `res.json(formatUser(user))`) that pass the
-      // argument through without stripping.
-      if (depth < maxAliasDepth && helperPreservesValue(parent, argumentIndex, checker)) {
-        continue;
-      }
-      return false;
+      const tracked = responseThroughCall(parent, current, checker, depth);
+      if (tracked !== undefined) return tracked;
+      continue;
     }
     if (ts.isVariableDeclaration(parent))
       return parent.initializer === current && aliasReachesResponse(parent.name, handler, checker, depth);

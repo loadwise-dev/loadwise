@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findingsOf, defaultFindingsOf } from './exposure-helpers.js';
-import { stubs } from './helpers.js';
+import { sourceFileNamed, stubs } from './helpers.js';
+import { withProgram } from '../performance/helpers.js';
+import { analyzeFile } from '../../lib/security/analyze.js';
 
 const ruleId = 'password-hash-in-response';
 
@@ -177,4 +179,55 @@ test('a service that is not constructor-injected is not followed', () => {
     'users = new UsersService();',
   );
   assert.deepEqual(findingsOf(ruleId, source, stubs.nest), []);
+});
+
+test('a whole ORM row reaches a Koa body or a returned framework response wrapper', () => {
+  const cases = [
+    {
+      fileName: 'src/router.ts',
+      expectedLine: 3,
+      body: [
+        "import Router from '@koa/router';",
+        'const router = new Router();',
+        "router.get('/sample', async (ctx) => { ctx.response.body = await prisma.user.findMany(); });",
+        "router.get('/discard', async (ctx) => { ctx.status = 200; return prisma.user.findMany(); });",
+        "router.get('/selected', async (ctx) => { ctx.body = await prisma.user.findMany({ select: { id: true } }); });",
+      ],
+    },
+    {
+      fileName: 'src/routes/sample/+server.ts',
+      expectedLine: 2,
+      body: [
+        "import * as kit from '@sveltejs/kit';",
+        'export async function GET() { return kit.json(await prisma.user.findMany()); }',
+        'export async function POST() { kit.json(await prisma.user.findMany()); return new Response(); }',
+        'export async function PATCH(kit: any) { return kit.json(await prisma.user.findMany()); }',
+        'export async function PUT() { return kit.json(await prisma.user.findMany({ select: { id: true } })); }',
+      ],
+    },
+    {
+      fileName: 'app/routes/remix-sample.ts',
+      expectedLine: 2,
+      body: [
+        "import { json as response } from '@remix-run/node';",
+        'export async function loader() { return response(await prisma.user.findMany()); }',
+      ],
+    },
+    {
+      fileName: 'app/routes/sample.ts',
+      expectedLine: 2,
+      body: [
+        "import { data as payload } from 'react-router';",
+        'export async function loader() { return payload(await prisma.user.findMany()); }',
+        'export async function action() { payload(await prisma.user.findMany()); return new Response(); }',
+      ],
+    },
+  ];
+  for (const { fileName, body, expectedLine } of cases) {
+    const findings = withProgram('', { [fileName]: [prismaClient, ...body].join('\n') }, (program) =>
+      analyzeFile(program, sourceFileNamed(program, fileName)),
+    );
+    const lines = findings.filter((finding) => finding.ruleId === ruleId).map((finding) => finding.line);
+    assert.deepEqual(lines, [prismaClient.split('\n').length + expectedLine], fileName);
+  }
 });
