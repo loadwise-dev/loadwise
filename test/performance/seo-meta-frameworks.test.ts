@@ -224,6 +224,10 @@ test('svelte-missing-route-metadata reports pages with no <svelte:head> title up
       "import SEOHead from '$lib/SEOHead.svelte';",
       '<SEOHead title="News" />',
     ),
+    'src/routes/comments/+page.svelte': sveltePage(
+      "let section = 'Comments';",
+      '<!-- markup comment --!><svelte:head><title>Comments</title></svelte:head><h1>{section}</h1>',
+    ),
     'src/routes/(app)/settings/+page.svelte': sveltePage("let name = 'Settings';"),
     'src/lib/Card.svelte': sveltePage("let name = 'Card';"),
   };

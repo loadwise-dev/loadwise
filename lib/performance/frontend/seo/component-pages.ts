@@ -89,7 +89,7 @@ function componentMarkup(fileName: string): string | undefined {
   const opener = /<!--|<(script|style)(?=[\s/>])/gi;
   const scriptEnd = /<\/script\s*>/gi;
   const styleEnd = /<\/style\s*>/gi;
-  const commentEnd = /-->/g;
+  const commentEnd = /--!?>/g;
   const markup: string[] = [];
   let cursor = 0;
   for (let start = opener.exec(text); start; start = opener.exec(text)) {
