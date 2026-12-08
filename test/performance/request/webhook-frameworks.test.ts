@@ -535,6 +535,16 @@ class BillingModule {}
 class Root {}`,
   };
   assert.deepEqual(webhookLines('main.ts', files), [12]);
+  const beforeMetadata = files['main.ts'].replace(
+    '@Module({ controllers })',
+    'controllers.length = 0;\n@Module({ controllers })',
+  );
+  const afterMetadata = files['main.ts'].replace(
+    'class BillingModule {}',
+    'class BillingModule {}\ncontrollers.length = 0;',
+  );
+  assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': beforeMetadata }), []);
+  assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': afterMetadata }), []);
 });
 
 test('Nest uses the last flattened registration for a repeated module', () => {
@@ -624,4 +634,12 @@ app.use('/webhooks', stable);
 app.use('/webhooks', mutable);`,
   };
   assert.deepEqual(webhookLines('main.ts', files), [10]);
+  const declaration = 'async function stableHandler() { await Payment.create({}); }';
+  const hoisted = files['main.ts'].replace(declaration + '\n', '') + '\n' + declaration;
+  assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': hoisted }), [9]);
+  const changedBeforeDeclaration = files['main.ts'].replace(
+    declaration,
+    'stableHandler = async () => {};\n' + declaration,
+  );
+  assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': changedBeforeDeclaration }), []);
 });

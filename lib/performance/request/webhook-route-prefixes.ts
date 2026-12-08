@@ -202,12 +202,45 @@ function nestModuleMetadata(node: Node, checker: CheckerAdapter): ObjectLiteralE
   return metadata && ts.isObjectLiteralExpression(metadata) ? metadata : undefined;
 }
 
+function controllerListBinding(identifier: Identifier, checker: CheckerAdapter) {
+  const parent = identifier.parent;
+  if (ts.isShorthandPropertyAssignment(parent) && parent.name === identifier)
+    return checker.getShorthandAssignmentValueSymbol(parent);
+  return resolvedSymbol(identifier, checker);
+}
+
+// A decorator can retain the array reference until the app starts. A local constant is
+// only evidence of the initial elements while other code cannot mutate or retain that array.
+function staticControllerList(value: Expression | undefined, checker: CheckerAdapter): Expression | undefined {
+  if (!value || !ts.isIdentifier(value)) return value;
+  const controllers = constInitializer(value, checker);
+  if (!controllers || !ts.isArrayLiteralExpression(controllers)) return;
+  const symbol = controllerListBinding(value, checker);
+  const declaration = symbol?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration)) return;
+  const source = value.getSourceFile();
+  const statement = declaration.parent.parent;
+  if (statement.parent !== source || !ts.isVariableStatement(statement)) return;
+  if (ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) return;
+  const referencedElsewhere = (node: Node): true | undefined => {
+    if (
+      node !== value &&
+      node !== declaration.name &&
+      ts.isIdentifier(node) &&
+      node.text === value.text &&
+      controllerListBinding(node, checker) === symbol
+    )
+      return true;
+    return ts.forEachChild(node, referencedElsewhere);
+  };
+  return referencedElsewhere(source) ? undefined : controllers;
+}
+
 function nestModuleControllers(module: ClassDeclaration, checker: CheckerAdapter): ClassDeclaration[] {
   for (const modifier of module.modifiers ?? []) {
     if (!ts.isDecorator(modifier)) continue;
     const metadata = nestModuleMetadata(modifier.expression, checker);
-    const property = metadata && literalProperty(metadata, 'controllers');
-    const controllers = property && ts.isIdentifier(property) ? constInitializer(property, checker) : property;
+    const controllers = staticControllerList(metadata && literalProperty(metadata, 'controllers'), checker);
     if (!controllers || !ts.isArrayLiteralExpression(controllers)) continue;
     return controllers.elements.flatMap((element) => {
       const controller = !ts.isSpreadElement(element) && initializerOf(element, checker);
@@ -325,7 +358,9 @@ function unchangedBindingBefore(
   if (!registration) return false;
   const start = source.statements.indexOf(declaration);
   const finish = source.statements.indexOf(registration);
-  if (start < 0 || finish <= start) return false;
+  if (start < 0 || finish < 0) return false;
+  const precedingStart = ts.isFunctionDeclaration(declaration) ? 0 : start + 1;
+  if (finish < precedingStart) return false;
   const position = selection.getStart(source);
   const references = (node: Node): true | undefined => {
     if (
@@ -337,7 +372,9 @@ function unchangedBindingBefore(
       return true;
     return ts.forEachChild(node, references);
   };
-  return !source.statements.slice(start + 1, finish + 1).some(references);
+  return !source.statements
+    .slice(precedingStart, finish + 1)
+    .some((statement) => statement !== declaration && references(statement));
 }
 
 function unchangedExpressCallback(
