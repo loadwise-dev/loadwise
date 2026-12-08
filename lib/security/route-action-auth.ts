@@ -332,31 +332,6 @@ function declaresFailureBranch(handler: ActionFunction, checker: CheckerAdapter)
 
 type KnownArgument = Expression | 'unknown' | undefined;
 
-function transactionCallbackArgument(call: CallExpression, checker: CheckerAdapter): ActionFunction | undefined {
-  const opener = transactionOpener(call, checker);
-  if (opener) return opener.callback;
-  if (callName(call) !== '$transaction') return;
-  const index = call.arguments.findIndex((argument) => actionFunction(resolveRouteValue(argument, checker, false)));
-  if (index < 0) return;
-  const resolved =
-    checker.getResolvedSignature(call)?.declaration ?? resolveRouteValue(call.expression, checker, false);
-  if (resolved && actionFunction(resolved) && resolved.body) {
-    const parameter = resolved.parameters[index];
-    if (!parameter || !ts.isIdentifier(parameter.name)) return;
-    const paramSymbol = symbolOf(parameter.name, checker);
-    const invoked = containsMatchingNode(
-      resolved.body,
-      (node) =>
-        ts.isCallExpression(node) &&
-        ts.isIdentifier(node.expression) &&
-        symbolOf(node.expression, checker) === paramSymbol,
-    );
-    if (!invoked) return;
-  }
-  const callback = resolveRouteValue(call.arguments[index], checker, false);
-  return actionFunction(callback) ? callback : undefined;
-}
-
 // Walk the executed expressions in order. Auth found solely on an optional path must not
 // carry forward to unrelated writes. A resolved helper is visited where it is called.
 function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boolean {
@@ -367,6 +342,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   const active = new Set<ActionFunction>();
   let helperVisits = 0;
   let trustedLocals: LocalParameters;
+  let boundCallbacks = new Map<Node, ActionFunction>();
 
   function argumentAt(call: CallExpression | undefined, index: number): KnownArgument {
     if (!call || index < 0 || call.arguments.slice(0, index + 1).some(ts.isSpreadElement)) return 'unknown';
@@ -441,10 +417,20 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     returnedWithoutAuth = false;
     active.add(handler);
     const previousLocals = trustedLocals;
+    const previousCallbacks = boundCallbacks;
     const typeOnlyReceiver = handler.parameters[0]?.name.getText() === 'this';
     const argumentsByParameter = handler.parameters.map((parameter, index) =>
       parameter.dotDotDotToken ? 'unknown' : argumentAt(call, index - Number(typeOnlyReceiver)),
     );
+    if (call) {
+      boundCallbacks = new Map(previousCallbacks);
+      handler.parameters.forEach((parameter, index) => {
+        const actual = argumentsByParameter[index];
+        if (!actual || actual === 'unknown') return;
+        const callback = resolveRouteValue(actual, checker, false);
+        if (actionFunction(callback)) boundCallbacks.set(parameter, callback);
+      });
+    }
     if (!preserveLocals) {
       trustedLocals = call
         ? new Set(
@@ -462,6 +448,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     if (handler.body) visit(handler.body);
     active.delete(handler);
     trustedLocals = previousLocals;
+    boundCallbacks = previousCallbacks;
     authSeen = propagate && !returnedWithoutAuth ? authSeen : before;
     returnedWithoutAuth = previousReturn;
   }
@@ -473,12 +460,35 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       unguarded ||= !authSeen;
       return;
     }
-    const transactionCallback = transactionCallbackArgument(call, checker);
-    if (transactionCallback) {
-      inspectFunction(transactionCallback, isAwaited(call), undefined, true);
+    const opener = transactionOpener(call, checker);
+    if (opener) {
+      inspectFunction(opener.callback, isAwaited(call), undefined, true);
       return;
     }
-    const helper = resolveRouteValue(call.expression, checker, false);
+    const resolvedSignature =
+      callName(call) === '$transaction' ? checker.getResolvedSignature(call)?.declaration : undefined;
+    const projectTransactionMethod =
+      resolvedSignature &&
+      actionFunction(resolvedSignature) &&
+      resolvedSignature.body &&
+      !resolvedSignature.getSourceFile().isDeclarationFile &&
+      !/(?:^|[\\/])node_modules[\\/]/.test(resolvedSignature.getSourceFile().fileName)
+        ? resolvedSignature
+        : undefined;
+    if (callName(call) === '$transaction' && !projectTransactionMethod) {
+      const callback = call.arguments
+        .map((argument) => resolveRouteValue(argument, checker, false))
+        .find(actionFunction);
+      if (callback) {
+        inspectFunction(callback, isAwaited(call), undefined, true);
+        return;
+      }
+    }
+    const callee = ts.skipOuterExpressions(call.expression);
+    const boundCallback = ts.isIdentifier(callee)
+      ? boundCallbacks.get(symbolOf(callee, checker)?.valueDeclaration ?? callee)
+      : undefined;
+    const helper = boundCallback ?? projectTransactionMethod ?? resolveRouteValue(call.expression, checker, false);
     if (actionFunction(helper)) {
       if ('asteriskToken' in helper && helper.asteriskToken) return;
       const isAsync = Boolean(

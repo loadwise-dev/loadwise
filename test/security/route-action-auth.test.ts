@@ -686,6 +686,18 @@ test('route action auth ignores non-invoking project $transaction methods', () =
     'export function action() { store.$transaction(callback); }',
   ].join('\n');
   assert.deepEqual(scanRoute(target, nonInvoking), []);
+  const guardedInvoking = [
+    'const store = { $transaction(fn) { requireUser(); return fn(); } };',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action() { store.$transaction(callback); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, guardedInvoking), []);
+  const unguardedInvoking = [
+    'const store = { $transaction(fn) { return fn(); } };',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action() { store.$transaction(callback); }',
+  ].join('\n');
+  assert.equal(scanRoute(target, unguardedInvoking).length, 1);
 });
 
 test('route action auth carries loop-body guards into for incrementors without leaking past the loop', () => {
