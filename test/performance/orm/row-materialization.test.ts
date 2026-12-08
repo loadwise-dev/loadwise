@@ -80,6 +80,7 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
       const best = (await em.find(Book, {})).sort((a, b) => b.rating - a.rating)[0]; // top-k
       if ((await em.count(Book, { title })) > 0) return; // exists
       if ((await books.count({ title })) !== 0) return; // exists
+      if ((await em.count(Book)) === 0) return; // exists
     }`);
   const messages = findings.map((finding) => finding.message);
   assert.match(messages[0], /attributes and include/);
@@ -87,7 +88,9 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
   assert.match(messages[1], /\[Op\.and\]: \[where, \{ status: value \}\]/);
   assert.match(messages[4], /\$and: \[filter, \{ status: value \}\]/);
   assert.match(messages[6], /limit: 1/);
-  assert.match(messages.at(-1) ?? '', /find\(\)` with the same filter, `limit: 1`/);
+  assert.match(messages.at(-3) ?? '', /find\(Entity, where,/);
+  assert.match(messages.at(-2) ?? '', /find\(\)` with the same filter, `limit: 1`/);
+  assert.match(messages.at(-1) ?? '', /find\(Entity, \{\},/);
 });
 
 test('first-row advice preserves Sequelize raw output and top-k requires a subtraction comparator', () => {
