@@ -15,6 +15,7 @@ const nestStub = {
   'node_modules/@nestjs/common/index.d.ts': [
     'export declare function Controller(path?: string): ClassDecorator;',
     'export declare function Get(path?: string): MethodDecorator;',
+    'export declare function Next(): ParameterDecorator;',
     'export declare function Header(name: string, value: string): MethodDecorator;',
     'export declare function Render(template: string): MethodDecorator;',
     'export declare function Query(property?: string): ParameterDecorator;',
@@ -35,7 +36,7 @@ function svelteKit(body: string) {
 
 function nest(decorators: string, parameters: string, body: string) {
   return [
-    "import { Controller, Get, Header, Query, Render, Res } from '@nestjs/common';",
+    "import { Controller, Get, Header, Next, Query, Render, Res } from '@nestjs/common';",
     "@Controller('greet')",
     'export class GreetController {',
     `  ${decorators}`,
@@ -178,7 +179,9 @@ test('an h3 handler that only reads headers, defines an uncalled header writer o
 test('a Web Response with tuple headers set to text/html is checked', () => {
   const body =
     "return new Response(`<p>${url.searchParams.get('q')}</p>`, { headers: [['content-type', 'text/html']] });";
-  assert.equal(findingsOf(ruleId, svelteKit(body)).length, 1);
+  const html = findingsOf(ruleId, svelteKit(body));
+  assert.equal(html.length, 1);
+  assert.ok(isDefault(html[0]));
   const plain = body.replace("'text/html'", "'text/plain'");
   assert.deepEqual(findingsOf(ruleId, svelteKit(plain)), []);
 });
@@ -208,4 +211,89 @@ test('Nuxt h3 helpers imported from #imports are checked in a server route', () 
     analyzeFile(program, sourceFileNamed(program, fileName)),
   ).filter((finding: LocatedFinding) => finding.ruleId === ruleId);
   assert.equal(findings.length, 1);
+});
+
+test('h3 return classification needs a definite non-HTML content type for the same event', () => {
+  for (const [setup, expected] of [
+    ["setResponseHeader(event, 'x-example', 'sample');", 1],
+    ["setResponseHeader(event, 'Content-Type', 'text/html');", 1],
+    ["if (enabled) setResponseHeader(event, 'Content-Type', 'text/plain');", 1],
+    ["setResponseHeader(other, 'Content-Type', 'text/plain');", 1],
+    ["setResponseHeader(event, 'Content-Type', 'text/plain');", 0],
+  ] as const) {
+    const source = [
+      "import * as h3 from 'h3';",
+      "import { getQuery, setResponseHeader } from 'h3';",
+      'declare const enabled: boolean, other: unknown;',
+      `export default h3.defineEventHandler((event) => { ${setup} return \`<p>\${getQuery(event).name}</p>\`; });`,
+    ].join('\n');
+    assert.equal(findingsOf(ruleId, source).length, expected, setup);
+  }
+});
+
+test('h3 send is recognized through its namespace binding', () => {
+  const source = [
+    "import * as h3 from 'h3';",
+    "import { defineEventHandler, getQuery } from 'h3';",
+    "export default defineEventHandler((event) => h3.send(event, getQuery(event).label, 'text/html'));",
+  ].join('\n');
+  const found = findingsOf(ruleId, source);
+  assert.equal(found.length, 1);
+  assert.ok(isDefault(found[0]));
+});
+
+test('a Web Response uses the last exact object key and treats repeated tuple headers as contextual', () => {
+  const body =
+    "return new Response(url.searchParams.get('q'), { headers: { 'Content-Type': 'text/html', 'Content-Type': 'text/plain' } });";
+  assert.deepEqual(findingsOf(ruleId, svelteKit(body)), []);
+  const tuple =
+    "return new Response(`<p>${url.searchParams.get('q')}</p>`, { headers: [['Content-Type', 'text/html'], ['content-type', 'text/plain']] });";
+  const found = findingsOf(ruleId, svelteKit(tuple));
+  assert.equal(found.length, 1);
+  assert.ok(found[0].contextualReason);
+});
+
+test('a quoted passthrough in immutable Nest options allows the return response', () => {
+  const source = nest(
+    "@Get() @Header('Content-Type', 'text/html')",
+    "@Query('name') name: string, @Res(responseOptions) response: unknown",
+    'return name;',
+  ).replace("@Controller('greet')", "const responseOptions = { ...{ 'passthrough': true } };\n@Controller('greet')");
+  const found = findingsOf(ruleId, source, nestStub);
+  assert.equal(found.length, 1);
+  assert.ok(isDefault(found[0]));
+});
+
+test('a typed Nest string return stays contextual without a declared content type', () => {
+  const found = findingsOf(ruleId, nest('@Get()', "@Query('name') name: string", 'return name;'), nestStub);
+  assert.equal(found.length, 1);
+  assert.ok(found[0].contextualReason);
+});
+
+test('an unknown Hono tag only provides contextual response evidence', () => {
+  const source = hono("c.html(render`<p>${c.req.query('name')}</p>`)").replace(
+    "import { Hono } from 'hono';",
+    "import { Hono } from 'hono';\ndeclare const render: (parts: TemplateStringsArray, ...values: unknown[]) => string;",
+  );
+  const found = findingsOf(ruleId, source);
+  assert.equal(found.length, 1);
+  assert.ok(found[0].contextualReason);
+});
+
+test('a Nest Next parameter affects response classification only when referenced', () => {
+  const args = "@Query('name') name: string, @Next() continueRoute: () => void";
+  const found = findingsOf(ruleId, nest('@Get()', args, 'return name;'), nestStub);
+  assert.equal(found.length, 1);
+  assert.ok(found[0].contextualReason);
+  assert.deepEqual(findingsOf(ruleId, nest('@Get()', args, 'continueRoute(); return name;'), nestStub), []);
+});
+
+test('a typed h3 bare string return is contextual without an explicit content type', () => {
+  const source = [
+    "import { defineEventHandler, getQuery } from 'h3';",
+    'export default defineEventHandler((event) => { const label: string = getQuery(event).label; return label; });',
+  ].join('\n');
+  const found = findingsOf(ruleId, source);
+  assert.equal(found.length, 1);
+  assert.ok(found[0].contextualReason);
 });

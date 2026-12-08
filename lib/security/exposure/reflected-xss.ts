@@ -83,11 +83,10 @@ function directRequestValue(value: Expression, response: ParameterDeclaration, c
   return false;
 }
 
-// Given only when the response is known to be HTML: a value `isDirect` accepts is reported by
-// default, every other traced value is contextual. A sink that always sends HTML needs no literal
-// markup around the value.
+// Only a known HTML response supplies `isDirect`. A framework can still opt into contextual
+// findings for bare text when the adapter or framework version determines its media type.
 interface HtmlResponse {
-  isDirect: (value: Expression, traced: Trace) => boolean;
+  isDirect?: (value: Expression, traced: Trace) => boolean;
   markupOptional?: boolean;
 }
 
@@ -98,7 +97,7 @@ function checkBody(body: Expression, context: SecurityRuleContext, html?: HtmlRe
   for (const value of parts.values) {
     const traced = context.taint.trace(value, 'html');
     if (!traced) continue;
-    if (html?.isDirect(value, traced))
+    if (html?.isDirect?.(value, traced))
       return reportTraced(context, value, ruleId, message.replace('<source>', traced.label), traced);
     if (allowContextual) contextual ??= { value, traced };
   }
