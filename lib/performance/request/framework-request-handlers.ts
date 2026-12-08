@@ -76,6 +76,8 @@ const H3_SEND = 'send';
 const NUXT_SERVER_FILE = /(?:^|[/\\])server[/\\](?:api|routes|middleware)[/\\]/;
 const ADONIS_CONTROLLER_FILE = /(?:^|[/\\])app[/\\]controllers[/\\]/;
 const ADONIS_CONTEXT_MODULE = /^(?:@adonisjs\/(?:core(?:\/http)?|http-server)|@ioc:Adonis\/Core\/HttpContext)$/;
+const ADONIS_ROUTER_MODULES = /^(?:@adonisjs\/(?:core\/services\/router|http-server)|@ioc:Adonis\/Core\/Route)$/;
+const ADONIS_ROUTE_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'any', 'head', 'options', 'route']);
 const ADONIS_CONTEXT_TYPES = new Set(['HttpContext', 'HttpContextContract']);
 const ADONIS_CONTEXT_FIELDS = new Set(['request', 'response', 'params']);
 // `response.ok(rows)` and its siblings are the AdonisJS senders that carry the body they are given.
@@ -464,14 +466,9 @@ function isAdonisContextType(type: TypeNode | undefined): boolean {
   return !!binding && ADONIS_CONTEXT_MODULE.test(binding.module) && ADONIS_CONTEXT_TYPES.has(binding.imported);
 }
 
-function usesUntypedAdonisContext(fn: FunctionLikeDeclaration, name: BindingName): boolean {
-  if (
-    !ts.isIdentifier(name) ||
-    name.text !== 'ctx' ||
-    !fn.body ||
-    !importsFrom(fn.getSourceFile(), ADONIS_CONTEXT_MODULE)
-  )
-    return false;
+function usesAdonisContextFields(fn: FunctionLikeDeclaration, name: BindingName, requiredName?: string): boolean {
+  if (!ts.isIdentifier(name) || !fn.body) return false;
+  if (requiredName && name.text !== requiredName) return false;
   const visit = (node: Node): boolean => {
     if (ts.isFunctionLike(node)) return false;
     if (
@@ -487,12 +484,39 @@ function usesUntypedAdonisContext(fn: FunctionLikeDeclaration, name: BindingName
   return !!ts.forEachChild(fn.body, visit);
 }
 
+function usesUntypedAdonisContext(fn: FunctionLikeDeclaration, name: BindingName): boolean {
+  return importsFrom(fn.getSourceFile(), ADONIS_CONTEXT_MODULE) && usesAdonisContextFields(fn, name, 'ctx');
+}
+
 function destructuresAdonisContext(name: BindingName): boolean {
   if (!ts.isObjectBindingPattern(name)) return false;
   return name.elements.some((element) => {
     const key = element.propertyName ?? element.name;
     return ts.isIdentifier(key) && ADONIS_CONTEXT_FIELDS.has(key.text);
   });
+}
+
+function isAdonisRouterReceiver(receiver: Expression): boolean {
+  const imported = apiImport(ts.skipOuterExpressions(receiver));
+  return !!imported && !imported.typeOnly && ADONIS_ROUTER_MODULES.test(imported.module);
+}
+
+// Inline Adonis route callback: `router.get('/path', async ({ request }) => ...)`.
+function isAdonisRouteCallback(fn: FunctionLikeDeclaration): boolean {
+  const call = fn.parent;
+  if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return false;
+  if (!ADONIS_ROUTE_METHODS.has(call.expression.name.text)) return false;
+  const position = call.arguments.findIndex((argument) => argument === fn);
+  if (position < 1 || !ts.isStringLiteralLike(call.arguments[0])) return false;
+  const context = fn.parameters[0];
+  if (!context) return false;
+  const hasAdonisType = isAdonisContextType(context.type);
+  if (!hasAdonisType && !isAdonisRouterReceiver(call.expression.expression)) return false;
+  return (
+    hasAdonisType ||
+    destructuresAdonisContext(context.name) ||
+    (!context.type && usesAdonisContextFields(fn, context.name))
+  );
 }
 
 // Adonis routes `[Controller, 'method']` only to public instance methods of a controller class.
@@ -512,7 +536,7 @@ function isAdonisControllerAction(fn: FunctionLikeDeclaration): boolean {
 const handlerKinds = new WeakMap<FunctionLikeDeclaration, FrameworkHandlerKind | null>();
 
 function computeKind(fn: FunctionLikeDeclaration): FrameworkHandlerKind | undefined {
-  if (isAdonisControllerAction(fn)) return 'adonis';
+  if (isAdonisControllerAction(fn) || isAdonisRouteCallback(fn)) return 'adonis';
   if (isSvelteKitHandler(fn)) return 'sveltekit';
   if (isRemixHandler(fn)) return 'remix';
   if (isH3EventHandler(fn)) return 'h3';
