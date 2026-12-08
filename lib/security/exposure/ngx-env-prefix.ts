@@ -1,7 +1,7 @@
 // Whether @ngx-env/builder still embeds an `NG_APP_` variable. A custom `ngxEnv.prefix` in angular.json
 // is a regular expression that replaces the default, so `NG_APP_` reads count only when it matches them.
-// Only the project that owns the file counts, by its `root`; a file outside every project root is
-// held to every prefix in the workspace.
+// Any configured build of the project that owns the file can expose the value. A file outside
+// every project root is held to every prefix in the workspace.
 import path from 'node:path';
 import { parseJsonFile } from '../../shared/system/read-json.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
@@ -55,7 +55,7 @@ function configuredPrefixes(value: unknown, depth = 0): string[] | undefined {
 // The project whose `root` holds the file, the deepest one when roots nest.
 function owningProject(workspace: Workspace, fileName: string): unknown {
   const projects = isRecord(workspace.config) ? workspace.config.projects : undefined;
-  if (!isRecord(projects)) return workspace.config;
+  if (!isRecord(projects)) return;
   const relative = normalizeSlashes(path.relative(workspace.directory, path.resolve(fileName)));
   let owner: unknown;
   let ownerRootLength = -1;
@@ -68,7 +68,7 @@ function owningProject(workspace: Workspace, fileName: string): unknown {
       ownerRootLength = root.length;
     }
   }
-  return owner ?? workspace.config;
+  return owner;
 }
 
 function matchesPrefix(name: string, prefix: string): boolean {
@@ -84,9 +84,12 @@ function matchesPrefix(name: string, prefix: string): boolean {
 function ngxEnvEmbeds(fileName: string, name: string): boolean {
   const workspace = readAngularWorkspace(fileName);
   if (!workspace) return true;
-  const prefixes = configuredPrefixes(owningProject(workspace, fileName));
+  const project = owningProject(workspace, fileName);
+  const prefixes = configuredPrefixes(project ?? workspace.config);
   if (!prefixes) return false;
-  return prefixes.every((prefix) => matchesPrefix(name, prefix));
+  if (prefixes.length === 0) return true;
+  const matches = (prefix: string) => matchesPrefix(name, prefix);
+  return project === undefined ? prefixes.every(matches) : prefixes.some(matches);
 }
 
 export { ngxEnvEmbeds };

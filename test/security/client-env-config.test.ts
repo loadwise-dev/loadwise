@@ -236,3 +236,45 @@ test('client-env-secret-exposed: ngxEnv prefix of the project that owns the file
   assert.equal(scan({ shop: 'SHOP_', admin: 'NG_APP_' }, 'projects/admin/src/main.ts'), 1);
   assert.equal(scan({ shop: `NG_APP_|${'X'.repeat(120)}`, admin: 'ADMIN_' }, 'src/main.ts'), 0);
 });
+
+test('client-env-secret-exposed: reports an Angular env read embedded by one build configuration', (context) => {
+  const file = 'projects/shop/src/main.ts';
+  const source = `${processDeclaration}export const config = process.env.NG_APP_SESSION_SECRET;`;
+  const workspace = JSON.stringify({
+    projects: {
+      shop: {
+        root: 'projects/shop',
+        architect: {
+          build: {
+            options: { ngxEnv: { prefix: 'SHOP_' } },
+            configurations: {
+              development: { ngxEnv: { prefix: 'DEV_' } },
+              production: { ngxEnv: { prefix: 'NG_APP_' } },
+            },
+          },
+        },
+      },
+    },
+  });
+  const root = tempProject(context, { 'package.json': ngxEnv, 'angular.json': workspace, [file]: source });
+  const sourcePath = path.join(root, file);
+  const program = ts.createProgram([sourcePath], { module: ts.ModuleKind.ESNext, types: [], noEmit: true });
+  const sourceFile = program.getSourceFile(sourcePath);
+  assert.ok(sourceFile);
+  assert.equal(analyzeFile(program, sourceFile).filter((finding) => finding.ruleId === ruleId).length, 1);
+});
+
+test('client-env-secret-exposed: distinguishes an unconditional clear from a possible one', (context) => {
+  const file = 'src/environments/environment.ts';
+  const initial = "let stripeSecretKey = 'configured';";
+  const capture = 'export const environment = { stripeSecretKey };';
+  const clear = "stripeSecretKey = '';";
+  assert.deepEqual(exposedKeys(context, angular, file, `${initial} ${clear} ${capture}`), []);
+  assert.deepEqual(exposedKeys(context, angular, file, `${initial} if (maybe) ${clear} ${capture}`), [
+    'stripeSecretKey',
+  ]);
+  const restore = "function restore() { stripeSecretKey = 'configured'; }";
+  assert.deepEqual(exposedKeys(context, angular, file, `${initial} ${restore} ${clear} restore(); ${capture}`), [
+    'stripeSecretKey',
+  ]);
+});

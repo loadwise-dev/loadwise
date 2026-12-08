@@ -67,9 +67,8 @@ const viteEnvFrameworks = [
 // Plugins that copy more variables onto `import.meta.env` or `process.env`.
 const envInjectingDependency = /^(?:@[\w.-]+\/)?(?:vite-plugin|unplugin|babel-plugin)-[\w-]*env|import-meta-env/i;
 // A config that defines the whole `import.meta.env` object can publish any name.
-const wholeEnvDefine = /import\.meta\.env['"`]/;
 // babel-preset-expo 58 inlines these itself; any other `EXPO_` name needs the public prefix.
-const expoBuiltInName = /^(?:EXPO_OS|EXPO_SERVER|EXPO_BASE_URL|EXPO_ROUTER_\w+|NODE_ENV)$/;
+const expoBuiltInName = /^(?:EXPO_OS|EXPO_SERVER|EXPO_BASE_URL|EXPO_ROUTER_\w+)$/;
 const expoPublicPrefix = 'EXPO_PUBLIC_';
 const expoAppModule = /^(?:react-native(?:\/|$)|expo(?:-[\w-]+)?(?:\/|$)|@expo\/)/;
 // Expo Router API routes, middleware and the static HTML shell run in Node with the full environment.
@@ -180,7 +179,6 @@ function checkViteReads(sourceFile: SourceFile, file: string): Finding[] {
   if (!project || declaredRange(project.manifest, 'vite') === undefined) return [];
   if (declaresAny(project.manifest, viteEnvFrameworks) || declaresEnvPlugin(project.manifest)) return [];
   const config = readConfig(project.directory, viteConfigNames) ?? '';
-  if (wholeEnvDefine.test(config)) return [];
   const viteConfig = readViteEnvConfig(config);
   if (!viteConfig) return [];
   const { prefixes, definedNames } = viteConfig;
@@ -259,11 +257,15 @@ function isUninlinedExpoRead({ name, at }: EnvRead): boolean {
     return false;
   const destructured = ts.isBindingElement(at);
   if (destructured && hasDefiniteFallback(at.initializer)) return false;
-  if (name.startsWith(expoPublicPrefix)) return destructured;
-  return !expoBuiltInName.test(name);
+  // Metro initializes NODE_ENV on process.env itself; Expo's injected settings use member access.
+  if (name === 'NODE_ENV') return false;
+  if (name.startsWith(expoPublicPrefix) || expoBuiltInName.test(name)) return destructured;
+  return true;
 }
 
 function expoMessage(name: string): string {
+  if (expoBuiltInName.test(name))
+    return `Expo inlines its \`${name}\` build setting only when it is read as a member. Read it as \`process.env.${name}\`.`;
   if (name.startsWith(expoPublicPrefix))
     return `\`${name}\` is undefined in production builds: Expo inlines \`EXPO_PUBLIC_\` variables only where the code reads \`process.env.${name}\` directly, and destructuring \`process.env\` finds them only in development. Read it as \`process.env.${name}\`.`;
   return `\`process.env.${name}\` is always undefined in the app: Expo inlines only variables starting with \`EXPO_PUBLIC_\` (and its own EXPO_OS, EXPO_BASE_URL, EXPO_SERVER and EXPO_ROUTER_ built-ins) into the bundle. Keep secrets on a server the app calls, and add the prefix only if the value is safe to publish to every user.`;

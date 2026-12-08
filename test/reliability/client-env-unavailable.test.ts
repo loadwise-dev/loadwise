@@ -310,3 +310,36 @@ test('expo-env-missing-prefix reads every Babel config at once and the package.j
     [],
   );
 });
+
+test('vite-env-missing-prefix recognizes direct CommonJS exports and ignores separate helper options', (context) => {
+  const cfg = "const pluginOptions = { envPrefix: 'PLUGIN_' }; module.exports = { plugins: [tool(pluginOptions)] };";
+  const files = { 'vite.config.cjs': cfg };
+  assert.deepEqual(viteRead(context, 'export const value = import.meta.env.PLUGIN_URL;', files), [
+    'vite-env-missing-prefix',
+  ]);
+  assert.deepEqual(viteRead(context, 'export const value = import.meta.env.VITE_URL;', files), []);
+});
+
+test('vite-env-missing-prefix leaves unresolved exports and accessor settings indeterminate', (context) => {
+  const read = 'export const value = import.meta.env.APP_URL;';
+  for (const config of [
+    "export default { get envPrefix() { return 'APP_'; } };",
+    "const helper = { envPrefix: 'HELPER_' }; export default computeConfig();",
+  ]) {
+    assert.deepEqual(viteRead(context, read, { 'vite.config.ts': config }), []);
+  }
+});
+
+test('expo-env-missing-prefix identifies destructured Expo build settings but allows Metro NODE_ENV', (context) => {
+  for (const name of ['EXPO_OS', 'EXPO_BASE_URL', 'EXPO_SERVER', 'EXPO_ROUTER_APP_ROOT']) {
+    assert.deepEqual(expoRead(context, `export const { ${name} } = process.env;`), ['expo-env-missing-prefix'], name);
+    assert.deepEqual(expoRead(context, `export const { ${name} = '' } = process.env;`), [], name);
+  }
+  assert.deepEqual(expoRead(context, 'export const { NODE_ENV } = process.env;'), []);
+});
+
+test('vite-env-missing-prefix ignores a whole-env replacement inside a helper', (context) => {
+  const config = `const helper = { define: { 'import.meta.env': {} } }; export default {};`;
+  const read = 'export const value = import.meta.env.APP_URL;';
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': config }), ['vite-env-missing-prefix']);
+});

@@ -20,7 +20,7 @@ The rule stays quiet when it cannot tell what Vite publishes:
 - the project uses a framework that fills `import.meta.env` itself or adds its own prefix: Astro, Nuxt, Qwik, SolidStart and vinxi, Waku, electron-vite, Vike;
 - a dependency is an env plugin (`vite-plugin-*env*`, `unplugin-*env*`, `import-meta-env`);
 - `vite.config` exports a property of an object whose chosen configuration cannot be determined statically;
-- `vite.config` computes `envPrefix` or sets it more than once, defines the whole `import.meta.env`, or has a `define` object that is computed or spread;
+- the exported `vite.config` object cannot be resolved, `envPrefix` or `define` uses a computed value or accessor, or `define` replaces the whole `import.meta.env`;
 - a `define` key publishes the variable (`'import.meta.env.API_URL'`). Other mentions of the name in the config do not count;
 - the file is a test, a config file, or vendored or generated code.
 

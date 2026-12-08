@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A file in an Expo project that imports `react-native`, `expo`, an `expo-*` package or an `@expo/*` package reads `process.env.X` (dot, constant bracket or destructuring) where `X` does not start with `EXPO_PUBLIC_`. Expo's Babel preset (babel-preset-expo 58) inlines only `EXPO_PUBLIC_` variables, `NODE_ENV` and its own built-ins (`EXPO_OS`, `EXPO_SERVER`, `EXPO_BASE_URL`, `EXPO_ROUTER_*`) into the app bundle, so every other name, a custom `EXPO_` one included, is `undefined` on the device and on the web.
+A file in an Expo project that imports `react-native`, `expo`, an `expo-*` package or an `@expo/*` package reads `process.env.X` (dot, constant bracket or destructuring) where `X` does not start with `EXPO_PUBLIC_`. Expo's Babel preset (babel-preset-expo 58) inlines `EXPO_PUBLIC_` variables and its own build settings (`EXPO_OS`, `EXPO_SERVER`, `EXPO_BASE_URL`, `EXPO_ROUTER_*`). Destructuring does not read these injected build settings. Metro initializes `NODE_ENV` on the runtime `process.env` object. Names outside the public prefix and those built-ins, including custom `EXPO_` names, are unavailable on the device and on the web.
 
 An `EXPO_PUBLIC_` variable is inlined only where the code reads it as a member (`process.env.EXPO_PUBLIC_X` or `process.env['EXPO_PUBLIC_X']`). Destructuring it from `process.env` works in development, where the dev server fills `process.env`, and is reported because it is `undefined` in production builds. A destructured variable with a literal fallback, such as a string, signed or unsigned number, boolean, null, array or object, is left quiet because the fallback supplies a defined value. A template key is not reported.
 

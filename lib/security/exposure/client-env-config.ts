@@ -11,6 +11,7 @@ import { projectDeclares } from './package-manifest.js';
 import type {
   BindingElement,
   Expression,
+  Identifier,
   Node,
   ObjectLiteralExpression,
   PropertyAssignment,
@@ -220,22 +221,53 @@ function couldRunBeforeCapture(node: Node, capture: ShorthandPropertyAssignment,
   });
 }
 
+function directAssignment(reference: Identifier) {
+  const assignment = reference.parent;
+  if (
+    ts.isBinaryExpression(assignment) &&
+    assignment.left === reference &&
+    assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken
+  )
+    return assignment;
+}
+
+function lastModuleAssignment(references: readonly Identifier[], capture: ShorthandPropertyAssignment) {
+  if (ts.findAncestor(capture, ts.isFunctionLike)) return;
+  let latest: ReturnType<typeof directAssignment>;
+  for (const reference of references) {
+    const assignment = directAssignment(reference);
+    if (
+      assignment &&
+      ts.isExpressionStatement(assignment.parent) &&
+      assignment.parent.parent === capture.getSourceFile() &&
+      assignment.end <= capture.getStart() &&
+      (!latest || assignment.end > latest.end)
+    )
+      latest = assignment;
+  }
+  return latest;
+}
+
+function beforeLastAssignment(node: Node, assignedAt: number | undefined): boolean {
+  return assignedAt !== undefined && node.getStart() < assignedAt && !ts.findAncestor(node, ts.isFunctionLike);
+}
+
 function mayBeWrittenBeforeCapture(
-  declaration: VariableDeclaration,
+  references: readonly Identifier[],
   capture: ShorthandPropertyAssignment,
   config: ShippedConfig,
   checker: CheckerAdapter,
+  assignedAt: number | undefined,
 ): boolean {
-  if (!ts.isIdentifier(declaration.name) || isConstDeclaration(declaration)) return false;
-  return referencesOf(declaration.name, capture.getSourceFile(), checker).some((reference) => {
-    if (!ts.isAssignmentTarget(reference) || !couldRunBeforeCapture(reference, capture, checker)) return false;
-    const assignment = reference.parent;
-    return (
-      !ts.isBinaryExpression(assignment) ||
-      assignment.left !== reference ||
-      assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
-      holdsValue(assignment.right, config.emptyIsPlaceholder, checker)
-    );
+  return references.some((reference) => {
+    if (
+      !ts.isAssignmentTarget(reference) ||
+      beforeLastAssignment(reference, assignedAt) ||
+      !couldRunBeforeCapture(reference, capture, checker)
+    )
+      return false;
+    const assignment = directAssignment(reference);
+    return !assignment || holdsValue(assignment.right, config.emptyIsPlaceholder, checker);
   });
 }
 
@@ -255,16 +287,22 @@ function shorthandHoldsValue(node: ShorthandPropertyAssignment, config: ShippedC
   const [declaration] = declarations;
   if (!declaration) return true;
   if (ts.isVariableDeclaration(declaration)) {
+    const writes =
+      ts.isIdentifier(declaration.name) && !isConstDeclaration(declaration)
+        ? referencesOf(declaration.name, node.getSourceFile(), checker)
+        : [];
+    const last = lastModuleAssignment(writes, node);
     const initializedWithValue =
-      (!declaration.initializer && isUnresolvedWithoutInitializer(declaration)) ||
+      (!last && !declaration.initializer && isUnresolvedWithoutInitializer(declaration)) ||
       declarations.some(
         (candidate) =>
           ts.isVariableDeclaration(candidate) &&
           candidate.initializer &&
+          !beforeLastAssignment(candidate, last?.getStart()) &&
           couldRunBeforeCapture(candidate, node, checker) &&
           holdsValue(candidate.initializer, config.emptyIsPlaceholder, checker),
       );
-    return initializedWithValue || mayBeWrittenBeforeCapture(declaration, node, config, checker);
+    return initializedWithValue || mayBeWrittenBeforeCapture(writes, node, config, checker, last?.getStart());
   }
   const initializer = ts.isBindingElement(declaration) ? destructuredValue(declaration, checker) : undefined;
   if (initializer === null) return false;
