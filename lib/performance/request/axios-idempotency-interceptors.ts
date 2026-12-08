@@ -73,11 +73,7 @@ function sameIdentifier(left: Node, right: Node, checker: CheckerAdapter): boole
   return symbol !== undefined && symbol === checker.getSymbolAtLocation(right);
 }
 
-function deletesKeyAndReturnsConfig(
-  callback: Expression,
-  checker: CheckerAdapter,
-  headerName: string | undefined,
-): boolean {
+function deletesKeyAndReturnsConfig(callback: Expression, checker: CheckerAdapter): boolean {
   const handler = ts.skipOuterExpressions(callback);
   if (!ts.isArrowFunction(handler) && !ts.isFunctionExpression(handler)) return false;
   if (handler.parameters.length !== 1 || !ts.isBlock(handler.body) || handler.body.statements.length !== 2)
@@ -88,16 +84,8 @@ function deletesKeyAndReturnsConfig(
     return false;
   if (!ts.isExpressionStatement(first)) return false;
   const deletion = ts.skipOuterExpressions(first.expression);
-  if (ts.isDeleteExpression(deletion)) {
-    const access = ts.skipOuterExpressions(deletion.expression);
-    if (headerName === undefined || !ts.isElementAccessExpression(access) || access.questionDotToken) return false;
-    const receiver = memberReceiver(access.expression, 'headers');
-    return (
-      receiver !== undefined &&
-      sameIdentifier(config, receiver, checker) &&
-      stringValue(access.argumentExpression) === headerName
-    );
-  }
+  // Axios can preserve a different spelling from defaults when merging headers. Only the
+  // case-insensitive AxiosHeaders.delete method identifies the effective key.
   if (!ts.isCallExpression(deletion)) return false;
   const headers = memberReceiver(deletion.expression, 'delete');
   const receiver = headers && memberReceiver(headers, 'headers');
@@ -112,11 +100,7 @@ function deletesKeyAndReturnsConfig(
 
 // A preceding registration in the same block is visible evidence even if other setup can still
 // change the header. Stop at effective statements and registrations that may have runtime options.
-function precedingAxiosInterceptorRemovesKey(
-  call: CallExpression,
-  checker: CheckerAdapter,
-  headerName: string | undefined,
-): boolean {
+function precedingAxiosInterceptorRemovesKey(call: CallExpression, checker: CheckerAdapter): boolean {
   const registration = precedingExpression(call);
   if (!registration || !ts.isCallExpression(registration) || registration.questionDotToken) return false;
   if (registration.arguments.length === 0 || registration.arguments.length > 2) return false;
@@ -127,7 +111,7 @@ function precedingAxiosInterceptorRemovesKey(
   return (
     registered !== undefined &&
     sameIdentifier(registered, requestReceiver(call), checker) &&
-    deletesKeyAndReturnsConfig(registration.arguments[0], checker, headerName)
+    deletesKeyAndReturnsConfig(registration.arguments[0], checker)
   );
 }
 

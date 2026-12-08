@@ -88,19 +88,20 @@ function tupleMayCarryKey(tuple: Expression): boolean {
 
 // Options with dynamic header declarations may carry the key. Axios skips certain explicit
 // values when serializing headers, while Fetch accepts a tuple array for its header names.
-// Keep an explicit header's spelling for Axios interceptors that use JavaScript property deletion.
-function idempotencyHeader(post: StripePost, checker: CheckerAdapter): boolean | string {
-  if (!post.options) return false;
+// Undefined means no request header overrides the key; false means the request leaves it unset
+// by assigning an explicit omitted value. A string preserves the header name for value analysis.
+function idempotencyHeader(post: StripePost, checker: CheckerAdapter): boolean | string | undefined {
+  if (!post.options) return;
   const config = ts.skipOuterExpressions(post.options);
   if (!ts.isObjectLiteralExpression(config)) return true;
   const headers = effectiveProperty(config, 'headers');
-  if (!headers) return false;
+  if (!headers) return;
   if (headers === 'unknown' || !ts.isPropertyAssignment(headers)) return true;
   const values = ts.skipOuterExpressions(headers.initializer);
   if (post.transport === 'fetch') {
     const resolved = (ts.isIdentifier(values) && constInitializer(values, checker)) || values;
-    if (ts.isVoidExpression(resolved) || isUnshadowedGlobal(resolved, 'undefined', checker)) return false;
-    if (ts.isArrayLiteralExpression(values)) return values.elements.some(tupleMayCarryKey);
+    if (ts.isVoidExpression(resolved) || isUnshadowedGlobal(resolved, 'undefined', checker)) return;
+    if (ts.isArrayLiteralExpression(values)) return values.elements.some(tupleMayCarryKey) || undefined;
   }
   if (!ts.isObjectLiteralExpression(values)) return true;
   for (const property of values.properties.toReversed()) {
@@ -113,7 +114,6 @@ function idempotencyHeader(post: StripePost, checker: CheckerAdapter): boolean |
       ? false
       : name;
   }
-  return false;
 }
 
 // The endpoint and options of a POST to a money-moving Stripe endpoint, from the call's syntax only.
@@ -214,7 +214,7 @@ function checkRawHttpPaymentIdempotency(call: CallExpression, context: Performan
   const header = idempotencyHeader(post, context.checker);
   if (header) {
     const headerName = typeof header === 'string' ? header : undefined;
-    if (post.transport === 'axios' && precedingAxiosInterceptorRemovesKey(call, context.checker, headerName)) {
+    if (post.transport === 'axios' && precedingAxiosInterceptorRemovesKey(call, context.checker)) {
       context.report(
         call,
         RULE_ID,
@@ -231,10 +231,7 @@ function checkRawHttpPaymentIdempotency(call: CallExpression, context: Performan
     }
     return;
   }
-  const options = post.options && ts.skipOuterExpressions(post.options);
-  const noHeaderOverride =
-    !options || (ts.isObjectLiteralExpression(options) && !effectiveProperty(options, 'headers'));
-  if (post.transport === 'axios' && noHeaderOverride && precedingAxiosPostDefaultProvidesKey(call, context.checker))
+  if (post.transport === 'axios' && header === undefined && precedingAxiosPostDefaultProvidesKey(call, context.checker))
     return;
   context.report(
     call,

@@ -558,3 +558,22 @@ export default fifth;`;
     [],
   );
 });
+
+test('Next.js private folders do not register webhooks while public routes do', () => {
+  const privateRoute = 'app/api/_webhooks/stripe/route.ts';
+  const privateParent = 'app/_internal/api/webhooks/route.ts';
+  const publicRoute = 'app/api/webhooks/stripe/route.ts';
+  const module = `import { Payment } from './models';
+export async function POST() { await Payment.create({}); }`;
+  const files = {
+    [privateRoute]: module,
+    [privateParent]: module,
+    [publicRoute]: module,
+    'app/api/_webhooks/stripe/models.ts': packages['models.ts'],
+    'app/_internal/api/webhooks/models.ts': packages['models.ts'],
+    'app/api/webhooks/stripe/models.ts': packages['models.ts'],
+  };
+  assert.deepEqual(webhookLines(privateRoute, files), []);
+  assert.deepEqual(webhookLines(privateParent, files), []);
+  assert.deepEqual(webhookLines(publicRoute, files), [2]);
+});

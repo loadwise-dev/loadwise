@@ -16,7 +16,7 @@ A route is a webhook when its path contains `webhook`. The rule looks at the han
 
 - **Express, Fastify, Hono and Koa Router**: `app.post('/webhooks/...', handler)` on a typed router.
 - **NestJS**: a `@Post()` method of a `@Controller()` class, both imported from `@nestjs/common`, when the joined controller and method path names a webhook. A path may be a string, an array of paths (`@Controller(['webhooks', 'hooks'])`, `{ path: [...] }`), a constant holding either, or an expression whose type is a string literal; the method is reported when any joined path names a webhook.
-- **Next.js**: `POST` exported from `app/**/webhook*/**/route.ts`, and the default export of a `pages/api` webhook route. `(group)` folders are not part of the path.
+- **Next.js**: `POST` exported from `app/**/webhook*/**/route.ts`, and the default export of a `pages/api` webhook route. App Router private folders are skipped. `(group)` folders are not part of the path.
 - **Remix and React Router**: `action` exported from an `app/routes` webhook module. Pathless `_layout` segments are not part of the path.
 - **SvelteKit**: `POST` exported from a webhook `src/routes/**/+server.ts`. `(group)` folders are not part of the path; a segment with a leading underscore, such as `_webhooks`, is.
 - **Nuxt and Nitro**: the `defineEventHandler` or `eventHandler` default export of a `server/api` or `server/routes` webhook file with no method suffix or a `.post` suffix. The handler can be a function or `{ handler }` (a named or quoted property, shorthand or method). A runtime local function with the same name as the Nuxt factory stays quiet. The rule recognizes Nuxt auto-imports and imports from `h3`, `nitropack`, `nitropack/runtime` and `#imports`, including aliases.

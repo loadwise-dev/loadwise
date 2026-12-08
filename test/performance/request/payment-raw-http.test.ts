@@ -151,11 +151,11 @@ export async function mock(globalThis: { fetch(url: string, options: object): un
   assert.deepEqual(paymentLines(source, { 'urls.ts': urls }), [12]);
 });
 
-test('Axios reviews same-spelling deletion with an optional rejection callback and inert statements', () => {
+test('Axios reviews header deletion with an optional rejection callback and inert statements', () => {
   const source = `import axios from 'axios';
 const key = 'order-1';
 export async function review() {
-  axios.interceptors.request.use((config) => { delete config.headers['Idempotency-Key']; return config; }, () => undefined);
+  axios.interceptors.request.use((config) => { config.headers.delete('Idempotency-Key'); return config; }, () => undefined);
   const body = 'body';
   await axios.post('https://api.stripe.com/v1/refunds', body, { headers: { 'Idempotency-Key': key } });
 }
@@ -228,4 +228,23 @@ export function fromNode() {
   return retry(() => fetch(endpoint, { method: 'POST', headers: { 'Idempotency-Key': createKey() } }));
 }`;
   assert.deepEqual(paymentLines(source), [5, 18]);
+});
+
+test('Axios does not confuse defaults merging or assume interceptor property casing', () => {
+  const source = `import axios from 'axios';
+const refund = 'https://api.stripe.com/v1/refunds';
+export async function keepsCase(data: string) {
+  axios.defaults.headers.common['idempotency-key'] = 'order-1';
+  axios.interceptors.request.use((config) => { delete config.headers['Idempotency-Key']; return config; });
+  return axios.post(refund, data, { headers: { 'Idempotency-Key': 'order-2' } });
+}
+export async function merges(data: string) {
+  axios.defaults.headers.post['Idempotency-Key'] = 'order-1';
+  return axios.post(refund, data, { headers: { Accept: 'application/json' } });
+}
+export async function omits(data: string) {
+  axios.defaults.headers.post['Idempotency-Key'] = 'order-1';
+  return axios.post(refund, data, { headers: { 'idempotency-key': null } });
+}`;
+  assert.deepEqual(paymentLines(source), [14]);
 });

@@ -48,6 +48,7 @@ const eventHandlerModules = new Set(['h3', 'nitropack', 'nitropack/runtime', '#i
 const adonisDefaultAction = 'handle';
 // Route segments that are not part of the URL: Next.js and SvelteKit `(group)` folders.
 const groupSegment = /^\(.*\)$/;
+const privateNextSegment = /(?:^|\/)_/;
 // Remix also drops `_layout` pathless segments. A leading underscore stays in a SvelteKit URL.
 const remixPathlessSegment = /^(?:\(.*\)|_.*)$/;
 
@@ -216,7 +217,7 @@ function fileRouteWebhooks(source: SourceFile, checker: CheckerAdapter): readonl
   const path = scopedPath(source);
   const routes: [string, readonly { at: Node; handler: Node }[]][] = [];
   const next = nextRoute.exec(path);
-  if (next) routes.push([fileRoute(next[1]), routeExports(source, postExport)]);
+  if (next && !privateNextSegment.test(next[1])) routes.push([fileRoute(next[1]), routeExports(source, postExport)]);
   const pages = nextPagesApi.exec(path);
   if (pages) routes.push([joinRoute('api', pages[1]), defaultRouteExports(source)]);
   const remix = remixRoute.exec(path);
