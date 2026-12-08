@@ -2,6 +2,7 @@ import { ts } from '../engine/compiler.js';
 import { effectiveProperty, isEffectivelySet, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../../security/bindings.js';
 import { walkNodes } from '../../reliability/walk.js';
+import { checkFrameworkSessionStore } from './session-store-frameworks.js';
 import type {
   CallExpression,
   Expression,
@@ -257,6 +258,7 @@ function isFastifySessionRegistration(node: CallExpression, context: Performance
 }
 
 function check(node: CallExpression, context: PerformanceRuleContext): void {
+  checkFrameworkSessionStore(node, context);
   const express = isExpressSession(node, context);
   if (!express && !isFastifySessionRegistration(node, context)) return;
   // express-session takes its options first; a fastify plugin takes them second.

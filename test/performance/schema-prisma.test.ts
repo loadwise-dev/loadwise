@@ -157,8 +157,10 @@ ${fields.join('\n')}
   for (let attempt = 0; attempt < parseAttempts; attempt++) {
     const started = performance.now();
     const schema = parse(text);
-    fastest = Math.min(fastest, performance.now() - started);
+    const elapsed = performance.now() - started;
     assert.equal(schema.models.size, 120);
+    if (elapsed < parseBudgetMilliseconds) return;
+    fastest = Math.min(fastest, elapsed);
   }
-  assert.ok(fastest < parseBudgetMilliseconds, `fastest of ${parseAttempts} parses took ${fastest.toFixed(1)} ms`);
+  assert.fail(`fastest of ${parseAttempts} parses took ${fastest.toFixed(1)} ms`);
 });
