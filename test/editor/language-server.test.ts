@@ -46,6 +46,12 @@ if (rest.includes('--watch')) {
 }
 `;
 
+// This built-ins-only fixture is outside the coverage report. Disable profiling before any
+// override so a rescan cannot interrupt a V8 profile write, even on an early exit.
+function fakeCliSource(override = ''): string {
+  return `require('node:v8').stopCoverage();\n${override}${fakeCli}`;
+}
+
 const capabilities = {
   workspace: {
     workspaceFolders: true,
@@ -76,7 +82,7 @@ function createWorkspace(base: string, name: string, files: Record<string, strin
     fs.writeFileSync(path.join(root, file), text);
   }
   const cli = path.join(base, 'cli', 'loadwise.cjs');
-  fs.writeFileSync(cli, fakeCli);
+  fs.writeFileSync(cli, fakeCliSource());
   return { base, root, uri: pathToFileURL(root).href, reports, cli };
 }
 
@@ -1065,7 +1071,7 @@ test('a watcher that reports security leaves only the project files to the secur
   const watchesSecurity = "process.env.LOADWISE_EDITOR_WATCH_SECURITY === '1'";
   fs.writeFileSync(
     workspace.cli,
-    fakeCli
+    fakeCliSource()
       .replace(
         "[checker, ...rest].join(' ')",
         `[checker, ...rest, ...(${watchesSecurity} ? ['(watched)'] : [])].join(' ')`,
@@ -2652,12 +2658,12 @@ test('partial checker output publishes healthy findings and surfaces skipped cov
     fs.writeFileSync(output, JSON.stringify({ code, stdout, stderr }));
   fs.writeFileSync(
     workspace.cli,
-    `if (process.argv[2] === 'sec') {
+    fakeCliSource(`if (process.argv[2] === 'sec') {
        const result = JSON.parse(require('node:fs').readFileSync(${JSON.stringify(output)}, 'utf8'));
        require('node:fs').writeSync(1, result.stdout);
        require('node:fs').writeSync(2, result.stderr);
        process.exit(result.code);
-     }\n` + fakeCli,
+     }\n`),
   );
   result(2, JSON.stringify({ findings }), 'Skipped a sibling file.');
   const client = await startServer(context, workspace);

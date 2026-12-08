@@ -11,7 +11,18 @@ related: [pg-unreleased-checkout]
 
 ## What it flags
 
-A recognized pg, Prisma, MongoDB, Redis, S3, OpenAI, Anthropic or Stripe client/pool is created on a repeated path, or a chained pg checkout loses the client reference. Scope reuse to the right credentials and release checked-out clients.
+A recognized client or pool is created on a repeated path (a loop, an array callback or an inline route handler), or a chained pg checkout loses the client reference. Scope reuse to the right credentials and release checked-out clients.
+
+Recognized creations, each verified against the package's own typings:
+
+- pg `new Pool()`, Prisma `new PrismaClient()`, MongoDB `new MongoClient()`, node-redis `createClient()`;
+- ioredis `new Redis()` and `new Cluster()`;
+- mysql2 (callback and promise API) `createPool()`, `createConnection()` and `createPoolCluster()`;
+- postgres.js `postgres()`, Knex `knex()`, Sequelize `new Sequelize()` (including `@sequelize/core` and `sequelize-typescript`), TypeORM `new DataSource()`, MikroORM `MikroORM.init()`, Mongoose `createConnection()` and better-sqlite3 `new Database()`;
+- Drizzle `drizzle(url)` or `drizzle({ connection })` from `node-postgres`, `postgres-js`, `mysql2` and `better-sqlite3`; `drizzle(pool)` and `drizzle({ client })` wrap an existing client and are not reported;
+- the S3, OpenAI, Anthropic and Stripe SDK clients.
+
+A creation memoized into a longer-lived binding (`shared ??= new Pool()`, `if (!shared) shared = ...`) is not reported. Kysely is not checked: `new Kysely()` wraps the dialect's pool, and a pool built inline for it is reported where it is constructed. The fix that hoists a creation to module scope is not offered for TypeORM data sources (initialized once) or Drizzle instances (closed through `$client`).
 
 ## Configuration
 
