@@ -16,6 +16,7 @@ import {
   detectEditor,
   editorEnvironment,
   editorLauncher,
+  extensionId,
   isProduct,
   legacyExtensionId,
   type EditorLauncher,
@@ -65,7 +66,7 @@ function install(launcher: EditorLauncher, vsix: string): void {
   removeLegacyExtension(launcher);
 }
 
-// Keeping both copies would report every finding twice.
+// Keep an older local VSIX installed until the replacement is present.
 function removeLegacyExtension(launcher: EditorLauncher): void {
   const listed = spawnSync(launcher.executable, [...launcher.args, '--list-extensions'], {
     encoding: 'utf8',
@@ -73,10 +74,9 @@ function removeLegacyExtension(launcher: EditorLauncher): void {
     windowsHide: true,
     timeout: 15_000,
   });
-  const installed = listed.stdout
-    ?.split(/\r?\n/)
-    .some((line) => line.trim().toLowerCase() === legacyExtensionId.toLowerCase());
-  if (!installed) return;
+  if (listed.status !== 0 || !listed.stdout) return;
+  const installed = new Set(listed.stdout.split(/\r?\n/).map((line) => line.trim().toLowerCase()));
+  if (!installed.has(extensionId) || !installed.has(legacyExtensionId.toLowerCase())) return;
   const removed = spawnSync(launcher.executable, [...launcher.args, '--uninstall-extension', legacyExtensionId], {
     env: editorEnvironment(),
     stdio: 'inherit',

@@ -105,6 +105,31 @@ test('editor setup detects the terminal, requires a choice for two editors, and 
   assert.equal(run('setup', '--editor', 'invalid', '--vsix', file).status, 2);
 });
 
+test('editor setup keeps the old extension when a local VSIX installs only the legacy publisher package', (context) => {
+  const root = tempDirectory(context, 'loadwise-editor-legacy-vsix-');
+  const log = path.join(root, 'arguments.txt');
+  const env = editorTestEnv([fakeEditor(root, 'code')], log);
+  env.EDITOR_TEST_EXTENSIONS = 'other.editor\nIbrahimHafez1.loadwise';
+  const file = path.join(root, 'legacy.vsix');
+  fs.writeFileSync(file, '');
+
+  const result = spawnSync(process.execPath, [cli, 'editor', 'setup', '--editor', 'code', '--vsix', file], {
+    env,
+    encoding: 'utf8',
+    cwd: root,
+    windowsHide: true,
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trimEnd().split('\n'), [
+    'code',
+    '--install-extension',
+    file,
+    'code',
+    '--list-extensions',
+  ]);
+});
+
 test('editor setup removes the old IbrahimHafez1.loadwise extension and only warns when that fails', (context) => {
   const root = tempDirectory(context, 'loadwise-editor-legacy-');
   const log = path.join(root, 'arguments.txt');
