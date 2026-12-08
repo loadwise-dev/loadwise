@@ -41,7 +41,7 @@ import { checkPrismaIntegrity } from './orm/prisma-integrity.js';
 import { checkDependentWrites } from './query-loops/dependent-writes.js';
 import { checkDrizzleCall } from './orm/drizzle.js';
 import { checkWritePreflight } from './orm/drizzle-write-preflight.js';
-import { checkOrmQuery } from './orm/orm-queries.js';
+import { checkOrmQuery, checkOrmTaggedQuery } from './orm/orm-queries.js';
 import { createTransactionLoopCheck } from './orm/typeorm-transaction-loops.js';
 import { checkPromiseAwait } from './async/awaits.js';
 import { checkSortExtreme } from './collections/sort-extreme.js';
@@ -241,6 +241,7 @@ function scanFile(
       checkStreamErrors(node, context);
     } else if (ts.isTaggedTemplateExpression(node)) {
       checkPrismaRawTemplate(node, context);
+      checkOrmTaggedQuery(node, context);
     } else if (ts.isReturnStatement(node)) {
       checkPromiseReturnEscapesCatch(node, context);
       checkReturnInFinally(node, context);

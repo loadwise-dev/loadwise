@@ -51,8 +51,8 @@
                 "group": "Source checks",
                 "pages": [
                   "rules/performance/angular-default-change-detection",
+                  "rules/performance/angular-missing-cleanup",
                   "rules/performance/angular-ngfor-missing-trackby",
-                  "rules/performance/angular-route-missing-title",
                   "rules/performance/angular-subscribe-without-cleanup",
                   "rules/performance/angular-template-method-call",
                   "rules/performance/array-repeated-find",
@@ -74,6 +74,7 @@
                   "rules/performance/json-stringify-in-loop",
                   "rules/performance/list-count-per-request",
                   "rules/performance/list-query-overfetch",
+                  "rules/performance/lit-missing-cleanup",
                   "rules/performance/llm-call-without-max-tokens",
                   "rules/performance/loop-copy-accumulator",
                   "rules/performance/mongoose-hydrate-for-to-object",
@@ -87,9 +88,6 @@
                   "rules/performance/node-sync-fs-in-async",
                   "rules/performance/node-sync-process-in-async",
                   "rules/performance/notification-send-in-loop",
-                  "rules/performance/nuxt-client-fetched-page-content",
-                  "rules/performance/nuxt-missing-route-metadata",
-                  "rules/performance/nuxt-sitewide-noindex",
                   "rules/performance/orm-cartesian-include",
                   "rules/performance/orm-deep-offset",
                   "rules/performance/password-hash-pure-js",
@@ -122,9 +120,9 @@
                   "rules/performance/serial-awaits-in-literal",
                   "rules/performance/service-query-in-loop",
                   "rules/performance/session-memory-store",
+                  "rules/performance/solid-missing-cleanup",
                   "rules/performance/sql-select-star-in-query",
-                  "rules/performance/svelte-client-fetched-page-content",
-                  "rules/performance/svelte-missing-route-metadata",
+                  "rules/performance/svelte-missing-cleanup",
                   "rules/performance/unbounded-list-query",
                   "rules/performance/unbounded-module-cache",
                   "rules/performance/vue-v-for-missing-key",
@@ -157,11 +155,9 @@
                   "rules/performance/known-reads-awaited-serially",
                   "rules/performance/next-server-fetch-waterfall",
                   "rules/performance/numeric-sort-for-extreme",
-                  "rules/performance/nuxt-fetch-waterfall",
                   "rules/performance/prisma-count-for-existence",
                   "rules/performance/promise-combinator-serial-await",
                   "rules/performance/repeated-workbook-decode",
-                  "rules/performance/svelte-load-fetch-waterfall",
                   "rules/performance/typeorm-unused-count"
                 ]
               },
@@ -709,12 +705,12 @@
       "destination": "/rules/performance/angular-default-change-detection"
     },
     {
-      "source": "/rules/angular-ngfor-missing-trackby",
-      "destination": "/rules/performance/angular-ngfor-missing-trackby"
+      "source": "/rules/angular-missing-cleanup",
+      "destination": "/rules/performance/angular-missing-cleanup"
     },
     {
-      "source": "/rules/angular-route-missing-title",
-      "destination": "/rules/performance/angular-route-missing-title"
+      "source": "/rules/angular-ngfor-missing-trackby",
+      "destination": "/rules/performance/angular-ngfor-missing-trackby"
     },
     {
       "source": "/rules/angular-subscribe-without-cleanup",
@@ -1425,6 +1421,10 @@
       "destination": "/rules/performance/list-query-overfetch"
     },
     {
+      "source": "/rules/lit-missing-cleanup",
+      "destination": "/rules/performance/lit-missing-cleanup"
+    },
+    {
       "source": "/rules/llm-call-without-max-tokens",
       "destination": "/rules/performance/llm-call-without-max-tokens"
     },
@@ -1627,22 +1627,6 @@
     {
       "source": "/rules/numeric-sort-for-extreme",
       "destination": "/rules/performance/numeric-sort-for-extreme"
-    },
-    {
-      "source": "/rules/nuxt-client-fetched-page-content",
-      "destination": "/rules/performance/nuxt-client-fetched-page-content"
-    },
-    {
-      "source": "/rules/nuxt-fetch-waterfall",
-      "destination": "/rules/performance/nuxt-fetch-waterfall"
-    },
-    {
-      "source": "/rules/nuxt-missing-route-metadata",
-      "destination": "/rules/performance/nuxt-missing-route-metadata"
-    },
-    {
-      "source": "/rules/nuxt-sitewide-noindex",
-      "destination": "/rules/performance/nuxt-sitewide-noindex"
     },
     {
       "source": "/rules/open-redirect",
@@ -2117,6 +2101,10 @@
       "destination": "/rules/performance/session-memory-store"
     },
     {
+      "source": "/rules/solid-missing-cleanup",
+      "destination": "/rules/performance/solid-missing-cleanup"
+    },
+    {
       "source": "/rules/sql-insert-truncated-at-semicolon",
       "destination": "/rules/reliability/sql-insert-truncated-at-semicolon"
     },
@@ -2149,16 +2137,8 @@
       "destination": "/rules/reliability/stream-pipe-unhandled-error"
     },
     {
-      "source": "/rules/svelte-client-fetched-page-content",
-      "destination": "/rules/performance/svelte-client-fetched-page-content"
-    },
-    {
-      "source": "/rules/svelte-load-fetch-waterfall",
-      "destination": "/rules/performance/svelte-load-fetch-waterfall"
-    },
-    {
-      "source": "/rules/svelte-missing-route-metadata",
-      "destination": "/rules/performance/svelte-missing-route-metadata"
+      "source": "/rules/svelte-missing-cleanup",
+      "destination": "/rules/performance/svelte-missing-cleanup"
     },
     {
       "source": "/rules/swallowed-error",
