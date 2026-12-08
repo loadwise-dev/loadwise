@@ -21,7 +21,7 @@ const tableReference = /^([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s+as\s+([a-z_$][\w$]*))?
 const sqlQuotedParts =
   /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:\\[\s\S]|""|[^"\\])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/g;
 const standardQuotedParts =
-  /--[^\r\n]*|#>>?|#[^\r\n]*|\/\*[\s\S]*?\*\/|\bE'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/gi;
+  /--[^\r\n]*|#(?:>>?|-)|#[^\r\n]*|\/\*[\s\S]*?\*\/|\b[Ee]'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/g;
 const identifier = /^[a-z_]\w*$/i;
 const tableSteps = new Set(['from', 'table', 'into', 'fromRaw']);
 const scopingSteps = new Set(['where', 'andWhere']);
@@ -279,10 +279,10 @@ function rawTokens(sql: string): MysqlToken[] {
 function rawTokenizations(sql: string): MysqlToken[][] {
   const primary = rawTokens(sql);
   // Knex builders need not expose the client. Inspect ordinary PostgreSQL-style quotes as a possible interpretation.
-  if (!sql.includes("\\'") && !sql.includes('\\"') && !sql.includes('#>')) return [primary];
+  if (!sql.includes("\\'") && !sql.includes('\\"') && !sql.includes('#>') && !sql.includes('#-')) return [primary];
   const standard = sql.replaceAll(standardQuotedParts, (part: string, delimiter: string | undefined) => {
     if (delimiter || /^e?'/i.test(part) || part.startsWith('--')) return ' ';
-    if (part === '#>' || part === '#>>') return '>';
+    if (part === '#>' || part === '#>>' || part === '#-') return '>';
     // Protect the quote boundary without classifying identifiers containing backslashes as policy names.
     if (part.startsWith('"')) return part.replaceAll('\\', '!');
     return part;
