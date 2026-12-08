@@ -350,7 +350,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'parse-failure-resets-file':
     'A write after a read or parse failure can replace unreadable contents at the same path.',
   'payment-missing-idempotency-key':
-    'A Stripe call that moves money has no idempotency key, so a retry can charge or pay out twice.',
+    'A Stripe, Adyen or PayPal call that moves money has no idempotency key, so a retry can charge, refund or pay out twice.',
   'pg-advisory-lock-session': 'A PostgreSQL session can return to the pool while it holds an advisory lock.',
   'pg-listen-session': 'A PostgreSQL listener connection can return to the pool while it is still subscribed.',
   'pg-transaction-on-pool':

@@ -55,7 +55,7 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`orm-transaction-client-escape`](/rules/reliability/orm-transaction-client-escape) (critical): A write inside a database transaction runs on the outer handle instead of the transaction.
 - [`orm-unfiltered-write`](/rules/reliability/orm-unfiltered-write) (critical): An ORM, query builder or SQL driver update or delete runs without any filter, so it changes every row.
 - [`parse-failure-resets-file`](/rules/reliability/parse-failure-resets-file) (high): A write after a read or parse failure can replace unreadable contents at the same path.
-- [`payment-missing-idempotency-key`](/rules/reliability/payment-missing-idempotency-key) (high): A Stripe call that moves money has no idempotency key, so a retry can charge or pay out twice.
+- [`payment-missing-idempotency-key`](/rules/reliability/payment-missing-idempotency-key) (high): A Stripe, Adyen or PayPal call that moves money has no idempotency key, so a retry can charge, refund or pay out twice.
 - [`pg-advisory-lock-session`](/rules/reliability/pg-advisory-lock-session) (high): A PostgreSQL session can return to the pool while it holds an advisory lock.
 - [`pg-listen-session`](/rules/reliability/pg-listen-session) (high): A PostgreSQL listener connection can return to the pool while it is still subscribed.
 - [`pg-transaction-on-pool`](/rules/reliability/pg-transaction-on-pool) (critical): A transaction statement is sent to a pool, so its statements can run on different connections.

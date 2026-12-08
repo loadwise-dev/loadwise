@@ -14,6 +14,16 @@ Cookie-based session or auth is paired with state-changing routes without CSRF p
 
 A route that reads a cookie credential is a default-level finding when an app mounts its router after a cookie parser with no CSRF middleware in between. Project middleware mounted before the router, such as `app.use(requireSameOrigin)`, may verify requests, so those routes stay contextual.
 
+Express (`csurf`, `csrf-csrf`, `csrf-sync`, `lusca.csrf`) and Fastify (`@fastify/csrf-protection`) middleware chains are followed route by route. For Koa, Hono and NestJS a POST, PUT, PATCH or DELETE route is reported when its own handler reads the cookie session identity or a credential cookie and no project file shows a CSRF defence:
+
+| Framework                         | Credential read in the handler                                                                                    | Also required                                                                                          |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Koa (`@koa/router`, `koa-router`) | `ctx.session.userId` (or `user`, `account`, `passport`); `ctx.cookies.get('session')`                             | `koa-session` or `koa-generic-session` in the project, for the session read                            |
+| Hono                              | `getCookie(c, 'session')`, `getSignedCookie(c, secret, 'token')` from `hono/cookie`                               | none                                                                                                   |
+| NestJS                            | `@Session() session` then `session.userId`; `@Req() req` then `req.session.userId` or `req.cookies.refresh_token` | `cookie-parser`, `express-session`, `cookie-session` or a Fastify cookie/session plugin in the project |
+
+A credential cookie is one named like `session`, `sid`, `token`, `jwt`, `access_token` or `refresh_token`. Any identifier or string in the project that mentions `csrf`, `xsrf` or `csurf` (for example `koa-csrf`, `csrf()` from `hono/csrf`, a `CsrfGuard`, an `X-CSRF-Token` header) or a `sameSite: 'strict'` setting silences these three frameworks, since such a defence is often registered in another file. Comments do not count. Handlers passed by reference and custom NestJS parameter decorators such as `@Cookies()` are not followed. Hono's `jwt({ cookie })` middleware is not followed either, since the cookie is read outside the route handler. AdonisJS is not checked: its Shield middleware turns CSRF protection on by default.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
