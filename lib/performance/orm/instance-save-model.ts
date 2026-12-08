@@ -73,6 +73,18 @@ function environmentUrl(expression: Expression, checker: CheckerAdapter): boolea
   );
 }
 
+function isGlobalDefaultsPath(target: Expression, creation: Node, checker: CheckerAdapter): boolean {
+  const path: (string | undefined)[] = [];
+  let receiver = unwrapExpression(target);
+  while (ts.isPropertyAccessExpression(receiver) || ts.isElementAccessExpression(receiver)) {
+    path.unshift(staticMemberName(receiver));
+    receiver = unwrapExpression(receiver.expression);
+  }
+  if (path[0] !== 'options') return false;
+  if (path.length > 1 && path[1] !== undefined && path[1] !== 'define' && path[1] !== 'hooks') return false;
+  return initializerOf(receiver, checker) === creation;
+}
+
 function writesGlobalDefaults(creation: Node, initialization: CallExpression, checker: CheckerAdapter): boolean {
   const statement = ts.findAncestor(initialization, ts.isStatement);
   const block = statement?.parent;
@@ -90,16 +102,27 @@ function writesGlobalDefaults(creation: Node, initialization: CallExpression, ch
       assignment.arguments.some((argument) => initializerOf(unwrapExpression(argument), checker) === creation)
     )
       return true;
-    if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) continue;
-    const path: (string | undefined)[] = [];
-    let receiver = unwrapExpression(assignment.left);
-    while (ts.isPropertyAccessExpression(receiver) || ts.isElementAccessExpression(receiver)) {
-      path.unshift(staticMemberName(receiver));
-      receiver = unwrapExpression(receiver.expression);
-    }
-    if (path[0] !== 'options') continue;
-    if (path.length > 1 && path[1] !== undefined && path[1] !== 'define' && path[1] !== 'hooks') continue;
-    if (initializerOf(receiver, checker) === creation) return true;
+    if (
+      ts.isBinaryExpression(assignment) &&
+      assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      isGlobalDefaultsPath(assignment.left, creation, checker)
+    )
+      return true;
+    if (!ts.isCallExpression(assignment)) continue;
+    const method = unwrapExpression(assignment.expression);
+    if (!ts.isPropertyAccessExpression(method) && !ts.isElementAccessExpression(method)) continue;
+    const name = staticMemberName(method);
+    const objectWriter =
+      ['assign', 'defineProperty', 'defineProperties'].includes(name ?? '') &&
+      isUnshadowedGlobal(method.expression, 'Object', checker);
+    const reflectWriter =
+      ['set', 'defineProperty'].includes(name ?? '') && isUnshadowedGlobal(method.expression, 'Reflect', checker);
+    if (
+      (objectWriter || reflectWriter) &&
+      assignment.arguments[0] &&
+      isGlobalDefaultsPath(assignment.arguments[0], creation, checker)
+    )
+      return true;
   }
   return false;
 }
@@ -133,8 +156,7 @@ function hasOpaqueOrGlobalDefaults(
 }
 
 function spreadAttributes(expression: Expression, checker: CheckerAdapter) {
-  const value = unwrapExpression(expression);
-  const spread = ts.isIdentifier(value) ? initializerOf(value, checker) : value;
+  const spread = localDefinition(expression, checker);
   return spread && ts.isObjectLiteralExpression(spread) ? spread : undefined;
 }
 

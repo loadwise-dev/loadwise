@@ -62,7 +62,7 @@ test('reports a Sequelize findByPk that is only assigned to and saved', () => {
   assert.equal(finding.line, 13);
   assert.match(
     finding.message,
-    /`User\.update\(.*\[User\.primaryKeyAttribute\]: id.*changedValuePredicate.*\)` writes without the read/,
+    /\x60User\.update\(.*?, \{ where: \{ \[Op\.and\]: \[\{ \[User\.primaryKeyAttribute\]: id \}, changedValuePredicate\] \} \}\)\x60 writes without the read/,
   );
 });
 
@@ -92,7 +92,10 @@ test('keeps the sign of a Sequelize decrement in the increment rewrite', () => {
   await user.save();
 }`,
   );
-  assert.match(finding.message, /`User\.increment\(.*\[User\.primaryKeyAttribute\]: id.*changedValuePredicate.*\)`/);
+  assert.match(
+    finding.message,
+    /\x60User\.increment\(.*?, \{ where: \{ \[Op\.and\]: \[\{ \[User\.primaryKeyAttribute\]: id \}, changedValuePredicate\] \} \}\)\x60/,
+  );
   assert.match(finding.message, /logins: -1(?:[ ,}])/);
   assert.match(finding.message, /lose concurrent updates/);
 });
@@ -942,6 +945,33 @@ export async function rename(id: string, name: string) {
     ).length,
     1,
   );
+});
+
+test('keeps reflective Sequelize defaults and changed spread fields out of advice', () => {
+  const write = sequelizeWrite('user.name = inputName;');
+  const owner = sequelizeHeader
+    .replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize }')
+    .replace('class User', 'const database = new Sequelize();\nclass User')
+    .replace('timestamps: false', 'timestamps: false, sequelize: database');
+  for (const setup of [
+    'Object.assign(database.options.define, { version: true });',
+    "Reflect.set(database.options.define, 'version', true);",
+  ])
+    assert.deepEqual(reported(owner.replace('User.init(', setup + ' User.init(') + write), []);
+  const changed = sequelizeHeader.replace(
+    'User.init({',
+    'const attributes: any = { other: { type: DataTypes.INTEGER } }; attributes.other.validate = { min: 0 }; User.init({ ...attributes,',
+  );
+  assert.deepEqual(reported(changed + write), []);
+});
+
+test('preserves validation when a non-null Sequelize attribute receives an optional value', () => {
+  const header = sequelizeHeader.replace(
+    'name: DataTypes.STRING',
+    'name: { type: DataTypes.STRING, allowNull: false }',
+  );
+  const write = sequelizeWrite('user.name = inputName;').replace('inputName: string', 'inputName: string | undefined');
+  assert.deepEqual(reported(header + write), []);
 });
 
 test('covers invoked global Mongoose plugin methods', () => {

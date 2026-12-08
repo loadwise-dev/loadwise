@@ -218,10 +218,16 @@ function stepAllowed(
   }
   const value = step.value && checker.getTypeAtLocation(step.value);
   if (counter) return !value || isNumeric(value);
+  const prohibitUndefined =
+    flavor === mongoose ||
+    (attribute &&
+      ts.isObjectLiteralExpression(attribute) &&
+      effectiveProperty(attribute, 'allowNull') !== 'unknown' &&
+      changesOption(attribute, 'allowNull', ts.SyntaxKind.TrueKeyword));
   return Boolean(
     value &&
     isScalarValue(value) &&
-    (flavor !== mongoose || !mayHaveType(value, ts.TypeFlags.Undefined | ts.TypeFlags.Void)),
+    (!prohibitUndefined || !mayHaveType(value, ts.TypeFlags.Undefined | ts.TypeFlags.Void)),
   );
 }
 

@@ -57,8 +57,10 @@ test('polyglot examples are shared by editor hovers and explain in the finding l
 
 test('the ORM save example uses the declared Sequelize key', () => {
   const example = performanceExample('orm-load-then-save', 'javascript', '');
-  assert.match(example?.code ?? '', /\[User\.primaryKeyAttribute\]/);
-  assert.match(explainRule('orm-load-then-save'), /\[User\.primaryKeyAttribute\]/);
+  const where =
+    /User\.update\([^,]+,\s*\{\s*where:\s*\{\s*\[Op\.and\]:\s*\[\s*\{\s*\[User\.primaryKeyAttribute\]: id\s*\},\s*changed\s*\]\s*\}\s*\}\s*\)/;
+  assert.match(example?.code ?? '', where);
+  assert.match(explainRule('orm-load-then-save'), where);
 });
 
 test('explain renders the HTML example for accessibility rules', () => {
