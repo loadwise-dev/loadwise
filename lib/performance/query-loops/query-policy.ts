@@ -5,6 +5,18 @@ import { isRecord } from '../../shared/system/is-record.js';
 import { readPolicyJsonFile } from '../../shared/system/jsonc-config.js';
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const scopeSections = [
+  'prismaScopes',
+  'drizzleScopes',
+  'kyselyScopes',
+  'typeormScopes',
+  'sequelizeScopes',
+  'mongooseScopes',
+  'mongodbScopes',
+  'mikroOrmScopes',
+  'knexScopes',
+] as const;
+const policySections: readonly string[] = [...scopeSections, 'parallelReads', 'fireAndForget'];
 const MODULE_NAME = /^(?:#|@(?:[\w-][\w.-]*)?\/)?[\w-][\w.-]*(?:\/[\w-][\w.-]*)*$/;
 
 function stableModuleName(value: unknown): value is string {
@@ -49,16 +61,14 @@ function validateQueryPolicy(policy: unknown): PerformancePolicy {
   if (
     !isRecord(policy) ||
     !Object.keys(policy).length ||
-    Object.keys(policy).some(
-      (key) => !['prismaScopes', 'drizzleScopes', 'kyselyScopes', 'parallelReads', 'fireAndForget'].includes(key),
-    )
+    Object.keys(policy).some((key) => !policySections.includes(key))
   ) {
     throw new TypeError(
-      'Expected a query policy containing prismaScopes, drizzleScopes, kyselyScopes, parallelReads or fireAndForget.',
+      'Expected a query policy containing ' + scopeSections.join(', ') + ', parallelReads or fireAndForget.',
     );
   }
   const validated: PerformancePolicy = {};
-  for (const section of ['prismaScopes', 'drizzleScopes', 'kyselyScopes'] as const) {
+  for (const section of scopeSections) {
     if (!(section in policy)) continue;
     const scopes = policy[section];
     if (!isRecord(scopes) || !Object.keys(scopes).length)
