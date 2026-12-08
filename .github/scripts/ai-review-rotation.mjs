@@ -173,7 +173,8 @@ function reviewsSince(reviewer, evidence, sinceMs, headSha, requestedAtMs) {
       review.state !== 'PENDING' &&
       review.state !== 'DISMISSED' &&
       (laterThan(review.submitted_at, sinceMs) ||
-        (review.commit_id === headSha && Date.parse(review.submitted_at) > requestedAtMs)),
+        // GitHub timestamps have 1-second resolution; treat an exact-head review in the same second as post-request.
+        (review.commit_id === headSha && laterThan(review.submitted_at, requestedAtMs))),
   );
 }
 
@@ -402,7 +403,7 @@ export async function runRotation({
   const pollIntervalMs = pollIntervalSeconds * 1000;
   async function verdictFor(reviewer, evidence, sinceMs, waitUntil) {
     const verdict = evaluateReviewer(reviewer, evidence, sinceMs, headSha, requestedAtMs);
-    if (verdict === 'success' || !reviewer.reviewCountsAsSuccess) return verdict;
+    if (verdict !== 'pending' || !reviewer.reviewCountsAsSuccess) return verdict;
     let waitingForComments = false;
     for (const review of reviewsSince(reviewer, evidence, sinceMs, headSha, requestedAtMs)) {
       if (review.state !== 'COMMENTED' || !Number.isSafeInteger(review.id)) continue;

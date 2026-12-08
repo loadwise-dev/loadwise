@@ -687,6 +687,43 @@ test('provider completion evidence still finishes after an inline reply', async 
   assert.deepEqual(world.reviewCommentReads, [22]);
 });
 
+test('failure evidence is not delayed by an empty inline comment lookup', async () => {
+  const existingState = {
+    sha: SHA,
+    startedAt: isoAfter(-60_000),
+    status: 'running',
+    attempts: [{ id: 'cubic', since: isoAfter(-60_000), triggered: true }],
+  };
+  const world = simulate({
+    prNumber: 1203,
+    behaviours: { sourcery: succeeds('sourcery') },
+    existing: [
+      { id: 1, user: { login: 'github-actions[bot]' }, body: renderState(existingState, SCENARIO_REVIEWERS) },
+      botComment('cubic-dev-ai[bot]', 'You have reached your monthly review limit', isoAfter(0)),
+    ],
+    extraReviews: [
+      {
+        id: 22,
+        user: { login: 'cubic-dev-ai[bot]' },
+        commit_id: SHA,
+        submitted_at: isoAfter(0),
+        state: 'COMMENTED',
+        body: '',
+      },
+    ],
+    reviewComments: new Map([[22, []]]),
+  });
+  const state = await world.run();
+  assert.equal(state.reviewedBy, 'sourcery');
+  assert.equal(state.attempts[0].outcome, 'failed');
+  assert.deepEqual(
+    world.requested.map((request) => request.id),
+    ['sourcery'],
+  );
+  assert.equal(world.requested[0].at, START);
+  assert.deepEqual(world.reviewCommentReads, []);
+});
+
 test('(e) when every reviewer is quota-limited the commit is deferred, not failed and not reviewed', async () => {
   const world = simulate({
     prNumber: 1200,
@@ -811,11 +848,20 @@ test('a delayed rotation counts a completed exact-head review after the workflow
   assert.equal(state.reviewedBy, 'cubic');
   assert.deepEqual(world.requested, []);
 
+  const sameSecond = simulate({
+    prNumber: 1201,
+    behaviours: { qodo: succeeds('qodo') },
+    workflowRequestedAt,
+    extraReviews: [{ ...review, submitted_at: workflowRequestedAt }],
+  });
+  assert.equal((await sameSecond.run()).reviewedBy, 'cubic');
+  assert.deepEqual(sameSecond.requested, []);
+
   for (const otherReview of [
     { ...review, commit_id: NEXT_SHA },
     { ...review, commit_id: undefined },
+    { ...review, submitted_at: isoAfter(-30 * 60_000 - 1000) },
     { ...review, submitted_at: isoAfter(-31 * 60_000) },
-    { ...review, submitted_at: workflowRequestedAt },
   ]) {
     const stale = simulate({
       prNumber: 1201,
