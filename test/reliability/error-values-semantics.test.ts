@@ -738,6 +738,7 @@ const loggerPackages = {
     'export interface BaseLogger { info: LogFn; error: LogFn; fatal: LogFn; }',
     'export type Logger = BaseLogger & { child(bindings: object): Logger };',
     'declare function pino(options?: object): Logger;',
+    'declare namespace pino { function destination(): { write(line: string): void }; }',
     'export default pino;',
   ].join('\n'),
   'node_modules/@types/bunyan/package.json': '{"name":"@types/bunyan","types":"index.d.ts"}',
@@ -845,6 +846,8 @@ test('error-logged-without-stack reports a pino error after any string message, 
 test('error-logged-without-stack reads pino options through destinations, children, imports and destructuring', () => {
   for (const body of [
     "toFile.error('payment failed', err);",
+    "pino(pino.destination()).error('payment failed', err);",
+    "const stream = pino.destination(); pino(stream).error('payment failed', err);",
     "unsetHooks.error('payment failed', err);",
     "plainChild.error('payment failed', err);",
     "plainLog.error('payment failed', err);",

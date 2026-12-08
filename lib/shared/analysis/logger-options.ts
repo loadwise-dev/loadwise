@@ -5,6 +5,7 @@ import { ts } from '../../performance/engine/compiler.js';
 import {
   constInitializer,
   effectiveProperty,
+  importedMember,
   isUnshadowedGlobal,
   staticPropertyName,
   unwrapExpression,
@@ -45,6 +46,11 @@ function optionObject(argument: Expression, checker: CheckerAdapter): Expression
   return stableConstValue(argument, checker, (reference) => readsLoggerValue(reference, checker));
 }
 
+function optionSpread(argument: Expression, checker: CheckerAdapter) {
+  const value = optionObject(argument, checker);
+  if (value && ts.isObjectLiteralExpression(value)) return value;
+}
+
 function readOption(argument: Expression, option: string, checker: CheckerAdapter): OptionValue {
   const options = optionObject(argument, checker);
   if (!options) return 'unknown';
@@ -52,7 +58,7 @@ function readOption(argument: Expression, option: string, checker: CheckerAdapte
   if (!ts.isObjectLiteralExpression(options)) return 'unknown';
   const property = effectiveProperty(options, option, {
     guardSpreadGetters: true,
-    resolveSpread: (expression) => optionObject(expression, checker),
+    resolveSpread: (expression) => optionSpread(expression, checker),
   });
   if (!property) return;
   if (property === 'unknown') return property;
@@ -76,6 +82,18 @@ function readOption(argument: Expression, option: string, checker: CheckerAdapte
   return value;
 }
 
+// Pino treats a destination passed by itself as a stream, so the logger receives its defaults.
+function isPinoDestination(argument: Expression, checker: CheckerAdapter): boolean {
+  const value = optionObject(argument, checker);
+  if (!value) return false;
+  if (ts.isStringLiteralLike(value)) return true;
+  if (!ts.isCallExpression(value)) return false;
+  const binding = importedMember(value.expression, checker);
+  if (!binding) return false;
+  if (binding.module === 'pino') return binding.exported === 'destination' || binding.exported === 'transport';
+  return (binding.module === 'node:fs' || binding.module === 'fs') && binding.exported === 'createWriteStream';
+}
+
 // pino's `child(bindings, options)` takes its options second: the bindings are log fields, not
 // options. A pino creation takes them first; a later argument is its destination stream.
 function optionArguments(created: CallExpression | NewExpression, checker: CheckerAdapter): readonly Expression[] {
@@ -84,7 +102,9 @@ function optionArguments(created: CallExpression | NewExpression, checker: Check
   if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'child')
     return loggerLibraryOf(callee, checker) === 'pino' ? parameters.slice(1) : parameters;
   const declaration = checker.getResolvedSignature(created)?.declaration;
-  return declaration && declaringPackage(declaration) === 'pino' ? parameters.slice(0, 1) : parameters;
+  if (!declaration || declaringPackage(declaration) !== 'pino') return parameters;
+  const [first] = parameters;
+  return first && !(parameters.length === 1 && isPinoDestination(first, checker)) ? [first] : [];
 }
 
 // A child logger inherits its parent's options.
@@ -234,4 +254,4 @@ function createdWithOption(receiver: Expression, option: string, checker: Checke
   return loggerOptionValues(receiver, option, checker).some((value) => value !== undefined);
 }
 
-export { createdWithOption, loggerOptionValues, optionObject };
+export { createdWithOption, loggerOptionValues, optionObject, optionSpread };

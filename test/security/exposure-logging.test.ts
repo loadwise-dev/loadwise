@@ -161,6 +161,7 @@ const loggerPackages = {
     'export interface BaseLogger { info: LogFn; warn: LogFn; error: LogFn; fatal: LogFn; }',
     'export type Logger = BaseLogger & { child(bindings: object, options?: object): Logger };',
     'declare function pino(options?: object): Logger;',
+    'declare namespace pino { function destination(): { write(line: string): void }; }',
     'export default pino;',
   ].join('\n'),
   'node_modules/winston/package.json': '{"name":"winston","types":"index.d.ts"}',
@@ -347,6 +348,9 @@ test('secret-in-log checks each readable Pino option branch and honors child ove
     ['pino({ redact: { paths } }).child({ password });', 0],
     ['pino({ redact: [...paths] }).child({ token });', 1],
     ['pino({ redact: [...paths] }).child({ password });', 0],
+    ["const path = 'password'; pino({ redact: [path] }).child({ token });", 1],
+    ["const path = 'token'; const alias = path; pino({ redact: [alias] }).child({ token });", 0],
+    ['pino(pino.destination()).child({ token });', 1],
     [
       "const pathsToKeep = ['token']; const pathsAlias = pathsToKeep; pino({ redact: { paths: pathsAlias } }).child({ token });",
       0,

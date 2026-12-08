@@ -334,7 +334,7 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
       1,
     ],
     [
-      'const options = { statusCode: 503, data: { error: err.message } }; const alias = options; throw createError(alias);',
+      'const options = { statusCode: 503, data: { error: err.message } }; const alias = options; const finalOptions = alias; throw createError(finalOptions);',
       1,
     ],
   ] as const;

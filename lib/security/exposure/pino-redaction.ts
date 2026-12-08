@@ -1,7 +1,7 @@
 // Pino redacts paths on the child bindings using the effective settings of each possible logger.
 import { ts } from '../../performance/engine/compiler.js';
-import { effectiveProperty, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
-import { loggerOptionValues, optionObject } from '../../shared/analysis/logger-options.js';
+import { constInitializer, effectiveProperty, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { loggerOptionValues, optionObject, optionSpread } from '../../shared/analysis/logger-options.js';
 import type { ArrayLiteralExpression, CallExpression, Expression } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
@@ -13,7 +13,7 @@ function redactPaths(value: Expression, checker: CheckerAdapter): Expression | u
   if (!redact || !ts.isObjectLiteralExpression(redact)) return redact;
   const property = effectiveProperty(redact, 'paths', {
     guardSpreadGetters: true,
-    resolveSpread: (expression) => optionObject(expression, checker),
+    resolveSpread: (expression) => optionSpread(expression, checker),
   });
   if (!property || property === 'unknown') return;
   if (ts.isPropertyAssignment(property)) return optionObject(property.initializer, checker);
@@ -44,7 +44,7 @@ function pathSegments(text: string): string[] | undefined {
   return segments.length ? segments : undefined;
 }
 
-const maxPathSpreadDepth = 6;
+const maxPathResolutionDepth = 6;
 
 // A redacted property also hides its descendants. Wildcards match a segment at their own depth.
 function pathMatches(text: string, binding: BindingPath | undefined): boolean {
@@ -57,6 +57,16 @@ function pathMatches(text: string, binding: BindingPath | undefined): boolean {
   );
 }
 
+function redactionPathValue(element: Expression, checker: CheckerAdapter): Expression {
+  let value = unwrapExpression(element);
+  for (let depth = 0; depth < maxPathResolutionDepth && ts.isIdentifier(value); depth++) {
+    const initializer = constInitializer(value, checker);
+    if (!initializer) break;
+    value = initializer;
+  }
+  return value;
+}
+
 function arrayCoversPath(
   paths: ArrayLiteralExpression,
   binding: BindingPath | undefined,
@@ -66,10 +76,10 @@ function arrayCoversPath(
   return paths.elements.some((element) => {
     if (ts.isSpreadElement(element)) {
       const spread = optionObject(element.expression, checker);
-      if (!spread || !ts.isArrayLiteralExpression(spread) || depth >= maxPathSpreadDepth) return true;
+      if (!spread || !ts.isArrayLiteralExpression(spread) || depth >= maxPathResolutionDepth) return true;
       return arrayCoversPath(spread, binding, checker, depth + 1);
     }
-    const path = unwrapExpression(element);
+    const path = redactionPathValue(element, checker);
     return !ts.isStringLiteralLike(path) || pathMatches(path.text, binding);
   });
 }
