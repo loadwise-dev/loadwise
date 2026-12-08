@@ -176,20 +176,23 @@ function storedField(row: TypeAdapter | undefined, field: string, checker: Check
 }
 
 // `sort((a, b) => a.field - b.field)` sorts ascending; the mirrored comparator sorts descending.
-function sortsAscending(sort: MemberName): boolean {
+function sortDirection(sort: MemberName, checker: CheckerAdapter): 'ASC' | 'DESC' | undefined {
   const call = sort.parent.parent;
   const callback = ts.isCallExpression(call) && call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
-  if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return false;
+  if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return;
   const [first] = callback.parameters;
   const body = ts.isBlock(callback.body)
     ? callback.body.statements.find(ts.isReturnStatement)?.expression
     : callback.body;
   const difference = body && ts.skipOuterExpressions(body);
-  if (!difference || !ts.isBinaryExpression(difference) || !first || !ts.isIdentifier(first.name)) return false;
+  if (!difference || !ts.isBinaryExpression(difference) || !first || !ts.isIdentifier(first.name)) return;
   const left = ts.skipOuterExpressions(difference.left);
-  return (
-    ts.isPropertyAccessExpression(left) && ts.isIdentifier(left.expression) && left.expression.text === first.name.text
-  );
+  // SQL orders text lexically, while subtraction coerces text to numbers.
+  const type = checker.getTypeAtLocation(left);
+  if ((type.types ?? [type]).some((member) => member.flags & ts.TypeFlags.StringLike)) return;
+  if (ts.isPropertyAccessExpression(left) && ts.isIdentifier(left.expression)) {
+    return left.expression.text === first.name.text ? 'ASC' : 'DESC';
+  }
 }
 
 function reportClientSide(
@@ -209,10 +212,12 @@ function reportClientSide(
     );
     return;
   }
+  const direction = sortDirection(clientSide.method, context.checker);
+  if (!direction) return;
   context.report(
     clientSide.method,
     'orm-top-k-materialization',
-    `This ${library} query loads all rows that JavaScript then sorts and truncates. Sort and limit in the query, for example ${topKAdvice(library, clientSide.field, sortsAscending(clientSide.method))}; keep NULL ordering and tie behavior.`,
+    `This ${library} query loads all rows that JavaScript then sorts and truncates. Sort and limit in the query, for example ${topKAdvice(library, clientSide.field, direction === 'ASC')}; keep NULL ordering and tie behavior.`,
   );
 }
 

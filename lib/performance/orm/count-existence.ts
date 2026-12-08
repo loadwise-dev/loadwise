@@ -24,20 +24,33 @@ const countMethods = new Set(['count', 'countBy', 'countDocuments']);
 
 // `(await count) > 0`, `=== 0`, `>= 1` and their mirrored forms: the comparison only tells whether
 // any row matched.
-function comparesCountWithNone(awaited: AwaitExpression): boolean {
+function countComparison(awaited: AwaitExpression): 'present' | 'absent' | undefined {
   const count = outsideWrappers(awaited);
   const comparison = count.parent;
-  if (!ts.isBinaryExpression(comparison)) return false;
+  if (!ts.isBinaryExpression(comparison)) return;
 
   const countOnLeft = comparison.left === count;
   let threshold = countOnLeft ? comparison.right : comparison.left;
   while (ts.isParenthesizedExpression(threshold)) threshold = threshold.expression;
-  if (!ts.isNumericLiteral(threshold)) return false;
+  if (!ts.isNumericLiteral(threshold)) return;
 
   const operator = comparison.operatorToken.kind;
   const thresholds = existenceThresholds().get(operator);
-  const expected = zeroComparisons().has(operator) ? 0 : thresholds?.[countOnLeft ? 'left' : 'right'];
-  return Number(threshold.text) === expected;
+  const zeroComparison = zeroComparisons().has(operator);
+  const expected = zeroComparison ? 0 : thresholds?.[countOnLeft ? 'left' : 'right'];
+  if (Number(threshold.text) !== expected) return;
+  if (zeroComparison) {
+    return operator === ts.SyntaxKind.EqualsEqualsToken || operator === ts.SyntaxKind.EqualsEqualsEqualsToken
+      ? 'absent'
+      : 'present';
+  }
+  const greaterOperator =
+    operator === ts.SyntaxKind.GreaterThanToken || operator === ts.SyntaxKind.GreaterThanEqualsToken;
+  return countOnLeft === greaterOperator ? 'present' : 'absent';
+}
+
+function comparesCountWithNone(awaited: AwaitExpression): boolean {
+  return countComparison(awaited) !== undefined;
 }
 
 function receiverHas(access: PropertyAccessExpression, member: string, context: PerformanceRuleContext): boolean {
@@ -81,13 +94,14 @@ function checkCountForExistence(call: CallExpression, context: PerformanceRuleCo
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access) || !countMethods.has(access.name.text) || ts.isOptionalChain(call)) return;
   const awaited = awaitedResult(call);
-  if (!awaited || !comparesCountWithNone(awaited)) return;
+  const comparison = awaited && countComparison(awaited);
+  if (!comparison) return;
   const advice = existenceAdvice(call, access, context);
   if (!advice) return;
   context.report(
     access.name,
     'orm-count-for-existence',
-    `This ${access.name.text}() comparison only checks whether any row exists, but the database counts every match. ${advice}`,
+    `This ${access.name.text}() comparison only checks whether any row exists, but the database counts every match. ${advice} Keep the condition true when ${comparison === 'present' ? 'a match exists' : 'no match exists'}.`,
   );
 }
 

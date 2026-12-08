@@ -9,6 +9,7 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
       @Column({ unique: true }) email!: string;
       @Column() status!: string;
       @Column() score!: number;
+      @Column() scoreText!: string;
       get label() { return this.status; }
     }
     declare const users: Repository<User>, where: object;
@@ -25,6 +26,7 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
       const again = (await users.find({ where: { status: 'active' } })).filter((user) => user.status === 'active');
       const top = (await users.find()).sort((a, b) => b.score - a.score).slice(0, 3); // top-k
       const lowest = (await users.find()).sort((a, b) => a.score - b.score)[0]; // top-k
+      const lexical = (await users.find()).sort((a, b) => b.scoreText - a.scoreText).slice(0, 3);
       const labelled = (await users.find()).filter((user) => user.label === 'x');
       const selected = (await users.find({ select: { status: true } })).filter((user) => user.status === 'a');
       if ((await users.count({ where: { status } })) > 0) return; // exists
@@ -41,6 +43,10 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
   assert.match(findings[3].message, /score: 'DESC'/);
   assert.match(findings[4].message, /score: 'ASC'/);
   assert.match(findings[5].message, /Repository\.exists\(\)/);
+  assert.match(findings[5].message, /when a match exists/);
+  assert.match(findings[6].message, /when no match exists/);
+  assert.match(findings[7].message, /when a match exists/);
+  assert.match(findings[8].message, /when no match exists/);
 });
 
 test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {

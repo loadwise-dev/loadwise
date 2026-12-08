@@ -15,7 +15,7 @@ related: [prisma-top-k-materialization, pg-top-k-materialization, orm-filter-mat
 
 It covers the same list reads as [`orm-first-materialization`](orm-first-materialization.md) for TypeORM, Sequelize, Mongoose, MikroORM, MongoDB, Knex, Kysely, Drizzle and Objection, with the same conditions as [`orm-filter-materialization`](orm-filter-materialization.md): whole rows, and a stored field rather than a getter or method. Prisma and pg have [`prisma-top-k-materialization`](prisma-top-k-materialization.md) and [`pg-top-k-materialization`](pg-top-k-materialization.md); postgres.js tagged queries are reported by the pg rule.
 
-Not covered: better-sqlite3 and mysql2, whose order lives in SQL text.
+Known text fields are skipped because subtraction coerces strings to numbers, while database ordering can sort them lexically. The rule does not cover better-sqlite3 or mysql2, whose order lives in SQL text.
 
 ## How to review or fix
 

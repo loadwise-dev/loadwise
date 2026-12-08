@@ -27,7 +27,7 @@ Not covered: Drizzle `db.$count()`, Knex and Kysely counts (their results are ro
 
 ## How to review or fix
 
-Read one match instead: TypeORM `exists()`/`existsBy()`, Mongoose `Model.exists(filter)`, Sequelize `findOne` with only the primary key selected, MikroORM `find` with `limit: 1` and only the primary key in `fields` (its `findOne` rejects an empty filter), MongoDB `countDocuments(filter, { limit: 1 })` or `findOne` with a key projection. Then test the result for `true` or `null`.
+Read one match instead: TypeORM `exists()`/`existsBy()`, Mongoose `Model.exists(filter)`, Sequelize `findOne` with only the primary key selected, MikroORM `find` with `limit: 1` and only the primary key in `fields` (its `findOne` rejects an empty filter), MongoDB `countDocuments(filter, { limit: 1 })` or `findOne` with a key projection. Preserve the condition's polarity. If the original comparison is true at zero matches, test for absence (a false existence boolean, a null result, an empty array or a capped count of zero). If the comparison is true when at least one row matches, test for presence.
 
 ## Configuration
 
