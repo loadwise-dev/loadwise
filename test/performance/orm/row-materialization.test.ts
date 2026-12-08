@@ -193,6 +193,13 @@ test('MongoDB driver and better-sqlite3 reads', () => {
       const unboundedOffset = sqlite.prepare('select * from users limit 10, -1').all()[0]; // first
       const limitedOffset = sqlite.prepare('select * from users limit 10, 5').all()[0];
       const cappedOffset = sqlite.prepare('select * from users limit 6 offset ?').all(10)[0];
+      const keyedNegative = sqlite.prepare('select * from users where id = ? limit -1').all(1)[0];
+      const keyedDouble = sqlite.prepare('select * from users where id == ?').all(1)[0];
+      const keyedFraction = sqlite.prepare('select * from users where id = 1.5').all()[0];
+      const hexLimited = sqlite.prepare('select * from users limit 0x10').all()[0];
+      const hexUnlimited = sqlite.prepare('select * from users limit 0xffffffffffffffff').all()[0]; // first
+      const parenthesizedLimit = sqlite.prepare('select * from users limit (2.0)').all()[0];
+      const negativeExpression = sqlite.prepare('select * from users limit 2 - 4').all()[0]; // first
       const queryPlan = sqlite.prepare('explain query plan select * from users').all()[0];
       const instructions = sqlite.prepare('explain select * from users').all()[0];
       const outerLimit = sqlite.prepare('select * from users where team in (select id from teams) limit 1').all()[0];

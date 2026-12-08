@@ -4,9 +4,12 @@ export const sqliteTokens =
 
 const sqliteResultCommand = /^(?:SELECT|INSERT|UPDATE|DELETE|REPLACE|VALUES|PRAGMA|EXPLAIN)$/;
 const compoundSelect = new Set(['UNION', 'INTERSECT', 'EXCEPT']);
-const outerFilterEnd = new Set(['GROUP', 'HAVING', 'WINDOW', 'ORDER']);
-const simpleIdEquality = /^(?:[\w$]+ \. )?ID = (?:literal|NULL|\?(?: \d+)?|[:@] \w+|\$\w+|(?:[+-] )?\d+)$/u;
-const nonnegativeLimit = /^\+?\d+$/u;
+const outerFilterEnd = new Set(['GROUP', 'HAVING', 'WINDOW', 'ORDER', 'LIMIT']);
+const sqliteId = /^(?:[\w$]+ \. )?ID$/u;
+const decimalLiteral = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?$/u;
+const hexLiteral = /^[+-]?0X[0-9A-F]{1,16}$/u;
+const nonnegativeHex = /^\+?0X(?:[0-9A-F]{1,15}|[0-7][0-9A-F]{15})$/u;
+const parameterOrLiteral = /^(?:literal|NULL|\?\d*|[:@$]\w+)$/u;
 
 type SqliteGroup = Array<string | SqliteGroup>;
 
@@ -59,6 +62,18 @@ function* sqliteConjuncts(group: SqliteGroup): Iterable<SqliteGroup> {
   yield group.slice(start);
 }
 
+function sqliteLiteralText(terms: SqliteGroup): string {
+  while (terms.length === 1 && Array.isArray(terms[0])) terms = terms[0];
+  return terms.some(Array.isArray) ? '' : terms.join('');
+}
+
+function fixesSqliteId(predicate: SqliteGroup): boolean {
+  const equals = predicate.indexOf('=');
+  if (equals < 1 || !sqliteId.test(predicate.slice(0, equals).join(' '))) return false;
+  const operand = sqliteLiteralText(predicate.slice(equals + (predicate[equals + 1] === '=' ? 2 : 1)));
+  return parameterOrLiteral.test(operand) || decimalLiteral.test(operand) || hexLiteral.test(operand);
+}
+
 function requiresSqliteId(filter: SqliteGroup): boolean {
   const pending = [filter];
   for (const group of pending) {
@@ -69,22 +84,24 @@ function requiresSqliteId(filter: SqliteGroup): boolean {
     for (const predicate of sqliteConjuncts(group)) {
       const [first] = predicate;
       if (Array.isArray(first) && predicate.length === 1) pending.push(first);
-      else if (simpleIdEquality.test(predicate.map((token) => (typeof token === 'string' ? token : '()')).join(' ')))
-        return true;
+      else if (fixesSqliteId(predicate)) return true;
     }
   }
   return false;
 }
 
-function hasNonnegativeSqliteLimit(outer: readonly string[]): boolean {
-  const index = outer.lastIndexOf('LIMIT');
+function hasNonnegativeSqliteLimit(groups: SqliteGroup): boolean {
+  const index = groups.lastIndexOf('LIMIT');
   if (index < 0) return false;
-  const terms = outer.slice(index + 1);
+  const terms = groups.slice(index + 1);
   // SQLite's two-argument LIMIT puts the row count after the comma.
   const comma = terms.indexOf(',');
-  if (comma !== -1) return nonnegativeLimit.test(terms.slice(comma + 1).join(''));
   const offset = terms.indexOf('OFFSET');
-  return nonnegativeLimit.test(terms.slice(0, offset === -1 ? undefined : offset).join(''));
+  const value = sqliteLiteralText(
+    comma !== -1 ? terms.slice(comma + 1) : terms.slice(0, offset === -1 ? undefined : offset),
+  );
+  const decimal = Number(value);
+  return nonnegativeHex.test(value) || (decimalLiteral.test(value) && Number.isInteger(decimal) && decimal >= 0);
 }
 
 export function sqliteSelectMayReadMultipleRows(sql: string): boolean {
@@ -92,7 +109,7 @@ export function sqliteSelectMayReadMultipleRows(sql: string): boolean {
   if (!tokens) return false;
   const groups = tokens.at(-1) === ';' ? tokens.slice(0, -1) : tokens;
   const outer = groups.map((token) => (Array.isArray(token) ? '()' : token));
-  if (outer.find((word) => sqliteResultCommand.test(word)) !== 'SELECT' || hasNonnegativeSqliteLimit(outer))
+  if (outer.find((word) => sqliteResultCommand.test(word)) !== 'SELECT' || hasNonnegativeSqliteLimit(groups))
     return false;
   if (outer.includes(';')) return false;
   const where = outer.indexOf('WHERE');
