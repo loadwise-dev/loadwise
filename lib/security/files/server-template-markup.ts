@@ -24,9 +24,46 @@ const quotedLiteral = /^(['"])[^'"]*\1$/;
 const pugTagName = /^(?:[A-Za-z][\w:-]*)?(?:[.#][\w-]+)*/;
 const quotedString = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g;
 
+interface Delimited {
+  offset: number;
+  body: string;
+  end: number;
+}
+
+type Closer = RegExp | ((open: RegExpExecArray) => RegExp);
+
+// Finds each opener and the first closer after it in one forward pass. Lazy `[\s\S]*?` regexes rescan
+// the rest of the file for every unclosed opener, which is quadratic on malformed templates; here a
+// missing closer ends the scan, since no later opener of the same kind can be closed either.
+function delimited(text: string, opener: RegExp, closer: Closer): Delimited[] {
+  const found: Delimited[] = [];
+  opener.lastIndex = 0;
+  for (let open = opener.exec(text); open; open = opener.exec(text)) {
+    const close = typeof closer === 'function' ? closer(open) : closer;
+    const bodyStart = open.index + open[0].length;
+    close.lastIndex = bodyStart;
+    const match = close.exec(text);
+    if (!match) break;
+    const end = match.index + match[0].length;
+    found.push({ offset: open.index, body: text.slice(bodyStart, match.index), end });
+    opener.lastIndex = end;
+  }
+  return found;
+}
+
 // Replaces comments and literal blocks with spaces so offsets and line numbers stay the same.
-function blank(text: string, pattern: RegExp): string {
-  return text.replaceAll(pattern, (match) => match.replaceAll(/[^\n]/g, ' '));
+function blank(text: string, opener: RegExp, closer: Closer): string {
+  let visible = '';
+  let copied = 0;
+  for (const { offset, end } of delimited(text, opener, closer)) {
+    visible += text.slice(copied, offset) + text.slice(offset, end).replaceAll(/[^\n]/g, ' ');
+    copied = end;
+  }
+  return visible + text.slice(copied);
+}
+
+function tagOutputs(text: string, opener: RegExp, closer: Closer): RawOutput[] {
+  return delimited(text, opener, closer).map(({ offset, body }) => ({ offset, expression: body.trim() }));
 }
 
 function collect(text: string, pattern: RegExp): RawOutput[] {
@@ -37,25 +74,24 @@ function collect(text: string, pattern: RegExp): RawOutput[] {
 }
 
 function readEjs(text: string): RawOutput[] {
-  return collect(blank(text, /<%#[\s\S]*?%>/g), /<%-([\s\S]*?)[-_]?%>/g);
+  return tagOutputs(blank(text, /<%#/g, /%>/g), /<%-/g, /[-_]?%>/g);
 }
 
 // In eta `<%-` only trims whitespace; `~` is the raw output prefix. `<%/* ... */%>` is a comment.
 function readEta(text: string): RawOutput[] {
-  return collect(blank(text, /<%[-_]?\s*\/\*[\s\S]*?\*\/\s*[-_]?%>/g), /<%[-_]?\s*~([\s\S]*?)[-_]?%>/g);
+  return tagOutputs(blank(text, /<%[-_]?\s*\/\*/g, /\*\/\s*[-_]?%>/g), /<%[-_]?\s*~/g, /[-_]?%>/g);
 }
 
 // Handlebars alone has `{{{{raw}}}}` blocks, `\{{` escapes and `~` whitespace control.
 function readHandlebars(text: string): RawOutput[] {
-  const visible = blank(
-    text,
-    /\{\{\{\{[^}]*\}\}\}\}[\s\S]*?\{\{\{\{\/[^}]*\}\}\}\}|\{\{~?!--[\s\S]*?--~?\}\}|\{\{~?![\s\S]*?\}\}/g,
-  );
+  const withoutRawBlocks = blank(text, /\{\{\{\{(?!\/)[^{}]*\}\}\}\}/g, /\{\{\{\{\/[^{}]*\}\}\}\}/g);
+  const withoutLongComments = blank(withoutRawBlocks, /\{\{~?!--/g, /--~?\}\}/g);
+  const visible = blank(withoutLongComments, /\{\{~?!/g, /\}\}/g);
   return collect(visible, /(?<![\\{])\{\{\{~?([^{}]*?)~?\}\}\}(?!\})|(?<!\\)\{\{~?&([^{}]*?)~?\}\}/g);
 }
 
 function readMustache(text: string): RawOutput[] {
-  const visible = blank(text, /\{\{![\s\S]*?\}\}/g);
+  const visible = blank(text, /\{\{!/g, /\}\}/g);
   // A set-delimiter tag changes the markers for the rest of the file.
   const delimiterChange = visible.indexOf('{{=');
   const scanned = delimiterChange < 0 ? visible : visible.slice(0, delimiterChange);
@@ -68,22 +104,40 @@ function withoutStrings(expression: string): string {
 }
 
 function readNunjucks(text: string): RawOutput[] {
-  const visible = blank(text, /\{#[\s\S]*?#\}|\{%-?\s*(raw|verbatim)\s*-?%\}[\s\S]*?\{%-?\s*end\1\s*-?%\}/g);
+  const withoutComments = blank(text, /\{#/g, /#\}/g);
+  const visible = blank(
+    withoutComments,
+    /\{%-?\s*(raw|verbatim)\s*-?%\}/g,
+    (open) => new RegExp(String.raw`\{%-?\s*end${open[1]}\s*-?%\}`, 'g'),
+  );
   const outputs: RawOutput[] = [];
-  for (const match of visible.matchAll(/\{\{-?([\s\S]*?)-?\}\}/g)) {
-    const safeFilter = /\|\s*safe\b/.exec(withoutStrings(match[1]));
-    if (safeFilter) outputs.push({ offset: match.index, expression: match[1].slice(0, safeFilter.index).trim() });
+  for (const { offset, body } of delimited(visible, /\{\{-?/g, /-?\}\}/g)) {
+    const safeFilter = /\|\s*safe\b/.exec(withoutStrings(body));
+    if (safeFilter) outputs.push({ offset, expression: body.slice(0, safeFilter.index).trim() });
   }
   return outputs;
 }
 
-function bracedExpression(line: string, start: number): string | undefined {
+// The index of the `}` that closes a `!{` whose expression starts at `start`, skipping quoted strings.
+function closingBrace(line: string, start: number): number | undefined {
   let depth = 1;
   for (let index = start; index < line.length; index++) {
-    if (line[index] === '{') depth++;
-    if (line[index] === '}' && --depth === 0) return line.slice(start, index);
+    const character = line[index];
+    if (character === '"' || character === "'" || character === '`') {
+      index = closingQuote(line, index);
+      if (index < 0) return undefined;
+    } else if (character === '{') depth++;
+    else if (character === '}' && --depth === 0) return index;
   }
   return undefined;
+}
+
+function closingQuote(line: string, start: number): number {
+  for (let index = start + 1; index < line.length; index++) {
+    if (line[index] === '\\') index++;
+    else if (line[index] === line[start]) return index;
+  }
+  return -1;
 }
 
 // The tag name, classes and a balanced `(...)` attribute list; undefined when the list does not close on this line.
@@ -99,6 +153,20 @@ function pugTagPrefix(content: string): string | undefined {
   return undefined;
 }
 
+// Each `!{` is read once, from after the previous interpolation; an unclosed one ends the line, as Pug
+// itself rejects it.
+function pugInterpolations(rest: string, restStart: number): RawOutput[] {
+  const outputs: RawOutput[] = [];
+  for (let marker = rest.indexOf('!{'); marker >= 0; marker = rest.indexOf('!{', marker + 2)) {
+    if (rest[marker - 1] === '\\') continue;
+    const close = closingBrace(rest, marker + 2);
+    if (close === undefined) break;
+    outputs.push({ offset: restStart + marker, expression: rest.slice(marker + 2, close).trim() });
+    marker = close - 1;
+  }
+  return outputs;
+}
+
 // Pug text after a tag (and its attributes) can carry `!{...}`; `= ...` and `- ...` lines are code.
 function pugLineOutputs(content: string, contentStart: number): RawOutput[] {
   const prefix = pugTagPrefix(content);
@@ -107,13 +175,7 @@ function pugLineOutputs(content: string, contentStart: number): RawOutput[] {
   const bufferedCode = /^!=[ \t]*(\S.*)$/.exec(rest);
   if (bufferedCode) return [{ offset: contentStart + prefix.length, expression: bufferedCode[1].trim() }];
   if (/^!?=/.test(rest)) return [];
-  const outputs: RawOutput[] = [];
-  for (const match of rest.matchAll(/(?<!\\)!\{/g)) {
-    const expression = bracedExpression(rest, match.index + 2);
-    if (expression !== undefined)
-      outputs.push({ offset: contentStart + prefix.length + match.index, expression: expression.trim() });
-  }
-  return outputs;
+  return pugInterpolations(rest, contentStart + prefix.length);
 }
 
 function readPug(text: string): RawOutput[] {

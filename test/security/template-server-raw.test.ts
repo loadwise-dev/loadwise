@@ -73,6 +73,7 @@ test('Handlebars and Mustache triple-stash and ampersand tags are reported outsi
     '{{{{bio}}}}',
     '{{=<% %>=}}',
     '<%{bio}%>',
+    '{{{bio}}}',
   ];
   assert.deepEqual(reportedLines('templates/profile.mustache', mustache), [1, 2, 6, 7, 8, 9]);
 });
@@ -114,9 +115,30 @@ test('Pug reports unescaped code and interpolation, not escaped forms, code line
     '  a(href=linkFor(user), title="(x")!= user.bio',
     '  a(href=linkFor(user)) Hello !{user.name}',
     '  a(href=link,',
+    '  p !{sanitize("}")} and !{user.name}',
   ];
-  assert.deepEqual(reportedLines('views/profile.pug', lines), [2, 4, 15, 16, 17]);
-  assert.deepEqual(reportedLines('views/profile.jade', lines), [2, 4, 15, 16, 17]);
+  assert.deepEqual(reportedLines('views/profile.pug', lines), [2, 4, 15, 16, 17, 19]);
+  assert.deepEqual(reportedLines('views/profile.jade', lines), [2, 4, 15, 16, 17, 19]);
+});
+
+test('malformed templates with many unclosed markers are read in linear time', { timeout: 10_000 }, () => {
+  const repeated = 150_000;
+  for (const [file, text] of [
+    ['views/a.ejs', '<%- x '.repeat(repeated)],
+    ['views/a.ejs', '<%# x '.repeat(repeated)],
+    ['views/a.eta', '<%~ x '.repeat(repeated)],
+    ['views/a.eta', '<%/* x '.repeat(repeated)],
+    ['views/a.hbs', '{{! x '.repeat(repeated)],
+    ['views/a.hbs', '{{{{raw}}}} x '.repeat(repeated)],
+    ['views/a.mustache', '{{! x '.repeat(repeated)],
+    ['views/a.njk', '{{ x | safe '.repeat(repeated)],
+    ['views/a.njk', '{# x '.repeat(repeated)],
+    ['views/a.njk', '{% raw %} x '.repeat(repeated)],
+    ['views/a.pug', 'p ' + '!{ x '.repeat(repeated)],
+    ['views/b.pug', 'p ' + '!{ "x '.repeat(repeated)],
+  ]) {
+    assert.deepEqual(checkComponentMarkup(file, text).findings, [], file);
+  }
 });
 
 test('server templates are scanned as project files with reported positions', (context) => {
