@@ -357,40 +357,65 @@ function rawRelationName(tokens: readonly MysqlToken[], index: number): string |
   return second ? first.name + '.' + second.name : first.name;
 }
 
+type RelationGroup = 'projection' | 'from' | 'join';
+
+function readRawRelations(
+  tokens: readonly MysqlToken[],
+  start: number,
+  depth: number,
+  groups: Map<number, RelationGroup>,
+  tables: string[],
+): void {
+  let target = start;
+  let groupDepth = depth;
+  while (target < tokens.length) {
+    const token = tokens[target];
+    if (token.type === 'word' && ['LATERAL', 'ONLY'].includes(token.upper)) {
+      target++;
+      continue;
+    }
+    if (token.type !== 'punct' || token.value !== '(') break;
+    groupDepth++;
+    target++;
+    if (tokens[target]?.type === 'word' && tokens[target].upper === 'SELECT') {
+      groups.set(groupDepth, 'projection');
+      return;
+    }
+    groups.set(groupDepth, 'join');
+  }
+  const table = rawRelationName(tokens, target);
+  if (table) tables.push(table);
+}
+
+function entersRawRelation(token: MysqlToken, depth: number, groups: Map<number, RelationGroup>): boolean {
+  const group = groups.get(depth);
+  if (depth !== 0 && !group) return false;
+  if (token.type === 'punct') return token.value === ',' && group !== 'projection';
+  if (token.type !== 'word') return false;
+  if (group !== undefined && group !== 'join' && token.upper === 'FROM') {
+    groups.set(depth, 'from');
+    return true;
+  }
+  if (
+    group === 'from' &&
+    /^(?:WHERE|GROUP|HAVING|WINDOW|ORDER|LIMIT|OFFSET|FETCH|UNION|INTERSECT|EXCEPT|FOR)$/.test(token.upper)
+  )
+    groups.set(depth, 'projection');
+  return token.upper === 'JOIN' || token.upper === 'STRAIGHT_JOIN';
+}
+
 function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
   const tables: string[] = [];
-  const relationGroups = new Map<number, 'select' | 'join'>();
+  const groups = new Map<number, RelationGroup>();
   let depth = 0;
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
     if (token.type === 'punct' && token.value === '(') depth++;
     if (token.type === 'punct' && token.value === ')') {
-      relationGroups.delete(depth);
+      groups.delete(depth);
       depth--;
     }
-    const group = relationGroups.get(depth);
-    if (depth !== 0 && !group) continue;
-    const joinWord =
-      token.type === 'word' &&
-      (token.upper === 'JOIN' || token.upper === 'STRAIGHT_JOIN' || (group === 'select' && token.upper === 'FROM'));
-    const joinedComma = (depth === 0 || group === 'join') && token.type === 'punct' && token.value === ',';
-    if (!joinWord && !joinedComma) continue;
-    let target = index + 1;
-    if (tokens[target]?.type === 'word' && ['LATERAL', 'ONLY'].includes(tokens[target].upper)) target++;
-    if (tokens[target]?.type === 'punct' && tokens[target].value === '(') {
-      if (tokens[target + 1]?.type === 'word' && tokens[target + 1].upper === 'SELECT') {
-        relationGroups.set(depth + 1, 'select');
-        continue;
-      }
-      const firstGroupedTable = rawRelationName(tokens, target + 1);
-      if (firstGroupedTable) {
-        relationGroups.set(depth + 1, 'join');
-        tables.push(firstGroupedTable);
-      }
-      continue;
-    }
-    const table = rawRelationName(tokens, target);
-    if (table) tables.push(table);
+    if (entersRawRelation(token, depth, groups)) readRawRelations(tokens, index + 1, depth, groups, tables);
   }
   return tables;
 }
