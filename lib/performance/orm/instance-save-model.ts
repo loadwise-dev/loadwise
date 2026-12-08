@@ -1,3 +1,4 @@
+import { configurationArgumentHasOwner, configurationPropertyValue } from './instance-save-configuration.js';
 import { constAliasRoot } from './instance-save-overrides.js';
 import { ts } from '../engine/compiler.js';
 import { typeFromPackage } from '../analysis/package-types.js';
@@ -101,11 +102,7 @@ function writesGlobalDefaults(creation: Node, initialization: CallExpression, ch
   for (const earlier of [...earlierStatements, ...otherSources.flatMap((source) => source.statements)]) {
     if (!ts.isExpressionStatement(earlier)) continue;
     const assignment = unwrapExpression(earlier.expression);
-    if (
-      ts.isCallExpression(assignment) &&
-      assignment.arguments.some((argument) => initializerOf(unwrapExpression(argument), checker) === creation)
-    )
-      return true;
+    if (ts.isCallExpression(assignment) && passesSequelizeOwner(assignment, creation, checker)) return true;
     if (
       ts.isBinaryExpression(assignment) &&
       assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
@@ -115,6 +112,25 @@ function writesGlobalDefaults(creation: Node, initialization: CallExpression, ch
     if (ts.isCallExpression(assignment) && reflectivelyWritesDefaults(assignment, creation, checker)) return true;
   }
   return false;
+}
+
+function passesSequelizeOwner(call: CallExpression, creation: Node, checker: CheckerAdapter): boolean {
+  const receiver = unwrapExpression(call.expression);
+  // The package initializer consumes { sequelize } as its expected connection option.
+  if (
+    receiver &&
+    (ts.isPropertyAccessExpression(receiver) || ts.isElementAccessExpression(receiver)) &&
+    staticMemberName(receiver) === 'init' &&
+    declaredInPackage(receiver, checker, sequelizePackages)
+  )
+    return false;
+  return call.arguments.some((argument) =>
+    configurationArgumentHasOwner(
+      argument,
+      checker,
+      (value) => value === creation || initializerOf(value, checker) === creation,
+    ),
+  );
 }
 
 function reflectivelyWritesDefaults(call: CallExpression, creation: Node, checker: CheckerAdapter): boolean {
@@ -262,27 +278,6 @@ function localDefinition(argument: Expression | undefined, checker: CheckerAdapt
   if (!otherReference(value.getSourceFile())) return initializer;
 }
 
-function sequelizeInitOwner(
-  owner: ReturnType<typeof effectiveProperty>,
-  checker: CheckerAdapter,
-): Expression | undefined {
-  const assigned =
-    owner && owner !== 'unknown' && ts.isPropertyAssignment(owner) ? unwrapExpression(owner.initializer) : undefined;
-  const shorthand =
-    owner && owner !== 'unknown' && ts.isShorthandPropertyAssignment(owner)
-      ? checker.getShorthandAssignmentValueSymbol(owner)?.valueDeclaration
-      : undefined;
-  return (
-    assigned ??
-    (shorthand &&
-    ts.isVariableDeclaration(shorthand) &&
-    ts.isVariableDeclarationList(shorthand.parent) &&
-    shorthand.parent.flags & ts.NodeFlags.Const
-      ? unwrapExpression(shorthand.initializer)
-      : undefined)
-  );
-}
-
 function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
   const declaration = initializerOf(model, checker);
   if (!declaration) return;
@@ -312,7 +307,7 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
     const options = unwrapExpression(call.arguments[1]);
     const owner =
       options && ts.isObjectLiteralExpression(options) ? effectiveProperty(options, 'sequelize') : undefined;
-    const instance = sequelizeInitOwner(owner, checker);
+    const instance = configurationPropertyValue(owner, checker);
     if (
       definition ||
       (owner && (!instance || hasOpaqueOrGlobalDefaults(instance, call, checker))) ||
@@ -554,6 +549,7 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
   const modelName = ts.isIdentifier(model) ? model.text : undefined;
   const isModel = (expression: Expression) => initializerOf(expression, checker) === declaration;
   const isSchema = (expression: Expression) =>
+    expression === schema ||
     initializerOf(expression, checker) === schema ||
     (ts.isPropertyAccessExpression(expression) && expression.name.text === 'schema' && isModel(expression.expression));
   // A plugin or helper can register paths the literal schema does not describe.
@@ -566,7 +562,8 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
       return true;
     if (ts.isCallExpression(node) && node !== declaration) {
       if (changesModelSchema(node, { isModel, isSchema, virtuals })) return true;
-      if (node.arguments.some((value) => isSchema(value) || (ts.isIdentifier(value) && isModel(value)))) return true;
+      const isOwner = (value: Expression) => isSchema(value) || (ts.isIdentifier(value) && isModel(value));
+      if (node.arguments.some((value) => configurationArgumentHasOwner(value, checker, isOwner))) return true;
     }
     return ts.forEachChild(node, opaqueSchemaUse);
   };

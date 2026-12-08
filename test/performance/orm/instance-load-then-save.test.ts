@@ -1080,3 +1080,66 @@ export async function rename(id: string, name: string) {
   assert.equal(reported(header + write).length, 1);
   assert.deepEqual(reported(header + write.replace('account.name', 'account.displayName')), []);
 });
+
+test('retains finder transactions and context-sensitive Mongoose setters', () => {
+  const transaction = 'declare const transaction: object;\n';
+  assert.deepEqual(
+    reported(
+      transaction +
+        sequelizeHeader +
+        sequelizeWrite('user.name = inputName;', {
+          load: 'User.findByPk(id, { transaction, lock: true })',
+          guard: '!user',
+        }),
+    ),
+    [],
+  );
+  const mongoose = mongooseHeader.replace(
+    'name: String',
+    'name: { type: String, set(value: string) { return this.logins ? value.trim() : value; } }',
+  );
+  assert.deepEqual(
+    reported(
+      mongoose +
+        `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`,
+    ),
+    [],
+  );
+});
+
+test('retains save behavior when a configuration call receives a literal wrapper', () => {
+  const owner = sequelizeHeader
+    .replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize }')
+    .replace('class User', 'const database = new Sequelize();\nclass User')
+    .replace(
+      'User.init(',
+      'declare function configure(options: object): void;\nconfigure({ db: database });\nUser.init(',
+    )
+    .replace('timestamps: false', 'timestamps: false, sequelize: database');
+  assert.deepEqual(reported(owner + sequelizeWrite('user.name = inputName;')), []);
+  const mongoose = mongooseHeader
+    .replace('{ model }', '{ model, Schema }')
+    .replace(
+      "const Account = model<Account>('Account', { name: String, logins: Number, tags: [String] });",
+      "const schema = new Schema({ name: String, logins: Number, tags: [String] });\ndeclare function configure(options: object): void;\nconfigure({ schema });\nconst Account = model<Account>('Account', schema);",
+    );
+  assert.deepEqual(
+    reported(
+      mongoose +
+        `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`,
+    ),
+    [],
+  );
+});
