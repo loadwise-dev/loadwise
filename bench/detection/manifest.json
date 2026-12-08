@@ -56,6 +56,12 @@
       "ruleId": "list-query-overfetch",
       "pillar": "perf",
       "projects": ["detection-backend-sequelize-mongoose", "detection-backend-drizzle", "detection-backend-mikroorm"]
+    },
+    {
+      "ruleId": "queue-add-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-backend-queues"]
     }
   ]
 }

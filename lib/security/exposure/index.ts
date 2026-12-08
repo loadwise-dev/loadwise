@@ -1,4 +1,5 @@
 import * as cors from './cors.js';
+import * as corsFrameworks from './cors-frameworks.js';
 import * as contentDisposition from './content-disposition.js';
 import * as cookies from './cookies.js';
 import * as errorResponses from './error-responses.js';
@@ -38,6 +39,7 @@ export const checks = {
   CallExpression: [
     cookies.checkCall,
     cors.checkCall,
+    corsFrameworks.checkCall,
     contentDisposition.check,
     errorResponses.checkCall,
     logging.check,
@@ -62,6 +64,7 @@ export const checks = {
     templateAutoescape.check,
     validationPipe.check,
     graphql.checkServer,
+    corsFrameworks.checkResponseConstruction,
     storageAclLibraries.check,
   ],
   PropertyAccessExpression: [urlSecrets.checkPropertyAccess, clientEnv.checkEnvRead],
