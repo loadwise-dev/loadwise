@@ -1,10 +1,13 @@
 // `nosql-operator-injection`: request data that can arrive as an object (`{ "$ne": null }`) used as
-// a MongoDB filter or filter value on a Mongoose model or a MongoDB collection, and request text
-// used as a `$where` expression.
+// a MongoDB filter or filter value on a Mongoose model, a MongoDB collection, a MikroORM entity
+// manager or repository or a TypeORM Mongo repository, and request text used as a `$where`
+// expression.
 import { ts } from '../../performance/engine/compiler.js';
 import { reportTraced, methodName, createdBy, calledExport, initializerOf, fieldWritesOf } from './shared.js';
 import { isProjectSource, returnedExpressions } from '../taint/summaries.js';
 import { validatesOriginalString } from '../taint/original-string-validation.js';
+import { isGuardedByCondition } from '../taint/guards.js';
+import { ormFilterArguments } from './nosql-orms.js';
 import type {
   ArrayLiteralExpression,
   CallExpression,
@@ -50,7 +53,7 @@ const objectCapableSource =
   /\.(?:body|query|cookies|signedCookies|input)\b|\.(?:json|parseBody|formData|queries)\(|^\s*\{?\s*input\b|@(?:Body|Query|Args|MessageBody)\(/;
 
 function message(label: string) {
-  return `\`${label}\` is used as a MongoDB filter value and can be an object such as \`{ "$ne": null }\`, changing what the query matches. Pass \`String(value)\` or wrap it as \`{ $eq: value }\`, or validate the body with a schema.`;
+  return `\`${label}\` is used as a query filter value and can be an object such as \`{ "$ne": null }\`, changing what the query matches. Pass \`String(value)\` or wrap it as \`{ $eq: value }\`, or validate the body with a schema.`;
 }
 
 function whereMessage(label: string) {
@@ -244,14 +247,61 @@ function valueLeaves(node: Expression, checker: CheckerAdapter, depth = 0): Expr
   return [branching.whenTrue, branching.whenFalse].flatMap((branch) => valueLeaves(branch, checker, depth + 1));
 }
 
+// `req.body.token` and `req.body.token` again: the same access path from the same root binding.
+function sameReference(left: Expression, right: Expression, checker: CheckerAdapter): boolean {
+  const first = ts.skipOuterExpressions(left);
+  const second = ts.skipOuterExpressions(right);
+  if (ts.isIdentifier(first) && ts.isIdentifier(second))
+    return first.text === second.text && checker.getSymbolAtLocation(first) === checker.getSymbolAtLocation(second);
+  if (ts.isPropertyAccessExpression(first) && ts.isPropertyAccessExpression(second))
+    return first.name.text === second.name.text && sameReference(first.expression, second.expression, checker);
+  return false;
+}
+
+// `typeof value === 'string'` holds where the value is used (inside the `if`, or after an early
+// exit on `!==`), so it cannot be an object there.
+function isStringChecked(leaf: Expression, checker: CheckerAdapter): boolean {
+  return isGuardedByCondition(leaf, (condition, truth) => {
+    const comparison = ts.skipOuterExpressions(condition);
+    if (!ts.isBinaryExpression(comparison)) return false;
+    const operator = comparison.operatorToken.kind;
+    const equal = operator === ts.SyntaxKind.EqualsEqualsEqualsToken || operator === ts.SyntaxKind.EqualsEqualsToken;
+    const unequal =
+      operator === ts.SyntaxKind.ExclamationEqualsEqualsToken || operator === ts.SyntaxKind.ExclamationEqualsToken;
+    if (!equal && !unequal) return false;
+    return [
+      [comparison.left, comparison.right],
+      [comparison.right, comparison.left],
+    ].some(([operand, other]) => {
+      const typeOf = ts.skipOuterExpressions(operand);
+      const result = ts.skipOuterExpressions(other);
+      return (
+        ts.isTypeOfExpression(typeOf) &&
+        ts.isStringLiteralLike(result) &&
+        result.text === 'string' &&
+        sameReference(typeOf.expression, leaf, checker) &&
+        truth === equal
+      );
+    });
+  });
+}
+
+// The trace of a request value that can still be an object where it is used: not coerced,
+// string-typed, checked with `typeof` or validated as a string first.
+function objectValueTrace(leaf: Expression, context: SecurityRuleContext): Trace | undefined {
+  const trace = context.taint.trace(leaf, 'nosql');
+  if (!trace || !isObjectCapable(trace) || validatesOriginalString(leaf, context.checker, context.program)) return;
+  if (isStringChecked(leaf, context.checker)) return;
+  return trace;
+}
+
 function reportValue(node: Expression, context: SecurityRuleContext, contextualReason?: string) {
   for (const leaf of valueLeaves(node, context.checker)) {
     // An object or array built here is an operator expression the code chose, such as `{ $in: ids
     // }`.
     if (ts.isObjectLiteralExpression(leaf) || ts.isArrayLiteralExpression(leaf)) continue;
-    const trace = context.taint.trace(leaf, 'nosql');
-    if (!trace || !isObjectCapable(trace) || validatesOriginalString(leaf, context.checker, context.program)) continue;
-    return reportTraced(context, node, ruleId, message(trace.label), trace, contextualReason);
+    const trace = objectValueTrace(leaf, context);
+    if (trace) return reportTraced(context, node, ruleId, message(trace.label), trace, contextualReason);
   }
 }
 
@@ -390,14 +440,20 @@ function checkWhereOnly(filter: Expression, context: SecurityRuleContext) {
 
 // The whole request object (`req.body`, `@Query() query`) is the filter or is spread into it.
 function reportWhole(node: Expression, context: SecurityRuleContext, contextualReason?: string) {
+  const trace = wholeObjectTrace(node, context);
+  if (trace) reportTraced(context, node, ruleId, message(trace.label), trace, contextualReason);
+}
+
+function wholeObjectTrace(node: Expression, context: SecurityRuleContext): Trace | undefined {
   const trace = context.taint.trace(node, 'nosql');
-  if (!trace?.whole || !isObjectCapable(trace)) return;
-  reportTraced(context, node, ruleId, message(trace.label), trace, contextualReason);
+  return trace?.whole && isObjectCapable(trace) ? trace : undefined;
 }
 
 function check(call: CallExpression, context: SecurityRuleContext) {
   const method = methodName(call);
   if (!method) return;
+  const ormFilters = ormFilterArguments(call, method, context);
+  if (ormFilters) return ormFilters.forEach((filter) => checkFilter(filter, context));
   const filters = filterArguments(call, method, context.checker).filter(
     (filter): filter is Expression => filter !== undefined,
   );
@@ -414,4 +470,4 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   else reportValue(condition, context, sanitizerReason(context));
 }
 
-export { check };
+export { check, objectValueTrace, wholeObjectTrace, valueLeaves };
