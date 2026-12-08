@@ -1,5 +1,6 @@
 // SQL text analysis for sql-select-star-in-query: finds a top-level `SELECT *` outside comments and literals.
 const DOLLAR_QUOTE_TAG_RE = /^\$(?:[A-Za-z_]\w*)?\$/;
+const IDENTIFIER_RE = /^[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*/;
 
 // Index just past the quoted run that starts at `start` and ends at an unescaped `quote`.
 function endOfQuoted(sql: string, start: number, quote: string, backslashEscapes = false): number {
@@ -55,7 +56,6 @@ export function stripSqlCommentsAndLiterals(sql: string, mysql = false): string 
   let index = 0;
   while (index < sql.length) {
     const rest = sql.slice(index);
-    const dollarTag = DOLLAR_QUOTE_TAG_RE.exec(rest)?.[0];
     if (rest.startsWith('/*')) {
       index = endOfBlockComment(sql, index);
       output += ' ';
@@ -69,13 +69,22 @@ export function stripSqlCommentsAndLiterals(sql: string, mysql = false): string 
     } else if (rest[0] === "'" || rest[0] === '"') {
       index = endOfQuoted(sql, index, rest[0], mysql || (rest[0] === "'" && isEscapeStringPrefix(sql, index)));
       output += rest[0] + rest[0];
-    } else if (dollarTag) {
-      const closeIndex = sql.indexOf(dollarTag, index + dollarTag.length);
-      index = closeIndex === -1 ? sql.length : closeIndex + dollarTag.length;
-      output += "''";
     } else {
-      output += rest[0];
-      index++;
+      const ident = IDENTIFIER_RE.exec(rest)?.[0];
+      if (ident) {
+        output += ident;
+        index += ident.length;
+        continue;
+      }
+      const dollarTag = DOLLAR_QUOTE_TAG_RE.exec(rest)?.[0];
+      if (dollarTag) {
+        const closeIndex = sql.indexOf(dollarTag, index + dollarTag.length);
+        index = closeIndex === -1 ? sql.length : closeIndex + dollarTag.length;
+        output += "''";
+      } else {
+        output += rest[0];
+        index++;
+      }
     }
   }
   return output;

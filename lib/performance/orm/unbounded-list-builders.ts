@@ -19,6 +19,7 @@ interface BuilderListQuery {
   /** The id list a MongoDB `_id: { $in }` filter matches, which caps the rows at its length. */
   idList?: Expression;
   intersectingIdLists?: readonly Expression[];
+  alternativeIdLists?: readonly Expression[];
   /** Set when the rows reach the response through a binding rather than through `top` itself. */
   reaches?: (handler: RequestHandlerFunction) => boolean;
 }
@@ -104,10 +105,15 @@ const SQL_LIMIT = /\blimit\b|\bfetch\s+(?:first|next)\b/i;
 const SQL_FROM = /\bfrom\b/i;
 const SUBQUERY_START = /^\s*(?:select|with)\b/i;
 const DERIVED_FROM = /\bfrom\s*$/i;
+const CTE_START = /^\s*with\s+(?:recursive\s+)?/i;
+const CTE_NAME_AS = /^\s*([\w$]+|"")\s+as\s+(?:not\s+)?(?:materialized\s+)?\(/i;
+const SOLE_CTE_SOURCE =
+  /\bfrom\s+([\w$]+)(?:\s+(?:as\s+)?(?:\w+|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|;?\s*$)/i;
 const SOLE_DERIVED_SOURCE =
   /\bfrom\s*\(\)(?:\s+(?:as\s+)?(?:\w+|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|;?\s*$)/i;
 const SQL_AGGREGATE = /\b(?:count|sum|avg|min|max)\s*\(|\bgroup\s+by\b|\bdistinct\s+on\b/i;
 const SQL_PINNED_ROW = /\bwhere\s+(?:\w+\.)?id\s*=\s*(?:\$\d+|\?|[:@$]\w+)/i;
+const SQL_ID_IN_SUBQUERY = /\bwhere\s+(?:\w+\.)?id\s+in\s*\(/i;
 
 // A subquery's row bound is relevant only when it is the outer SELECT's sole source.
 function withoutInnerQueries(sql: string, preserveDerivedSource = false): string {
@@ -136,21 +142,81 @@ function withoutInnerQueries(sql: string, preserveDerivedSource = false): string
   return output;
 }
 
-// A SELECT, or a `WITH ... SELECT`, whose code has no limit, no aggregate and no `where id = ?`.
-// Comments and quoted text are dropped first. A limit or
-// aggregate inside a CTE body does not bound the outer query.
-function isUnboundedSelect(text: string, mysql = false): boolean {
-  const code = sqlCode(text, mysql);
-  const main = SQL_WITH.test(code) ? mainStatement(code, true) : code;
+function balancedParenEnd(sql: string, openIndex: number): number | undefined {
+  let depth = 0;
+  for (let index = openIndex; index < sql.length; index++) {
+    if (sql[index] === '(') depth++;
+    else if (sql[index] === ')') {
+      depth--;
+      if (depth === 0) return index + 1;
+    }
+  }
+  return undefined;
+}
+
+function extractCtes(code: string): { ctes: Map<string, string>; main: string } | undefined {
+  const startMatch = CTE_START.exec(code);
+  if (!startMatch) return;
+  let cursor = startMatch[0].length;
+  const ctes = new Map<string, string>();
+  for (;;) {
+    const nameMatch = CTE_NAME_AS.exec(code.slice(cursor));
+    if (!nameMatch) return;
+    const openParen = cursor + nameMatch[0].length - 1;
+    const closeParen = balancedParenEnd(code, openParen);
+    if (closeParen === undefined) return;
+    ctes.set(nameMatch[1].toLowerCase(), code.slice(openParen + 1, closeParen - 1));
+    cursor = closeParen;
+    while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+    if (code[cursor] !== ',') break;
+    cursor++;
+  }
+  return { ctes, main: code.slice(cursor).trim() };
+}
+
+function isUnboundedSql(code: string, outerCtes: ReadonlyMap<string, string>, visited: Set<string>): boolean {
+  let ctes = outerCtes;
+  let main: string | undefined = code;
+  if (SQL_WITH.test(code)) {
+    const parsed = extractCtes(code);
+    if (parsed) {
+      ctes = outerCtes.size ? new Map([...outerCtes, ...parsed.ctes]) : parsed.ctes;
+      main = parsed.main;
+    } else {
+      main = mainStatement(code, true);
+    }
+  }
   if (main === undefined || !SQL_SELECT.test(main)) return false;
   const outer = withoutInnerQueries(main);
+  if (!SQL_FROM.test(outer)) return false;
   const boundScope = SOLE_DERIVED_SOURCE.test(outer) ? withoutInnerQueries(main, true) : outer;
-  return (
-    SQL_FROM.test(outer) &&
-    !SQL_LIMIT.test(boundScope) &&
-    !SQL_AGGREGATE.test(boundScope) &&
-    !SQL_PINNED_ROW.test(boundScope)
-  );
+  if (SQL_LIMIT.test(boundScope) || SQL_AGGREGATE.test(boundScope) || SQL_PINNED_ROW.test(boundScope)) return false;
+  if (!/\bwhere\b[\s\S]*\bor\b/i.test(outer)) {
+    const idInMatch = SQL_ID_IN_SUBQUERY.exec(main);
+    if (idInMatch) {
+      const openParen = idInMatch.index + idInMatch[0].length - 1;
+      const closeParen = balancedParenEnd(main, openParen);
+      if (closeParen !== undefined && !isUnboundedSql(main.slice(openParen + 1, closeParen - 1), ctes, visited)) {
+        return false;
+      }
+    }
+  }
+  const cteName = SOLE_CTE_SOURCE.exec(outer)?.[1].toLowerCase();
+  const cteBody = cteName && !visited.has(cteName) ? ctes.get(cteName) : undefined;
+  if (cteName && cteBody !== undefined) {
+    visited.add(cteName);
+    const bounded = !isUnboundedSql(cteBody, ctes, visited);
+    visited.delete(cteName);
+    if (bounded) return false;
+  }
+  return true;
+}
+
+// A SELECT, or a `WITH ... SELECT`, whose code has no limit, no aggregate and no `where id = ?`.
+// Comments and quoted text are dropped first. A limit or aggregate inside an unused CTE body does
+// not bound the outer query, while a sole referenced CTE preserves its bound.
+function isUnboundedSelect(text: string, mysql = false): boolean {
+  return isUnboundedSql(sqlCode(text, mysql), new Map(), new Set());
 }
 
 // The call is the last one of its chain, so its result is what the code awaits or returns.
@@ -239,8 +305,13 @@ function builderQuery(
   const alternatives = steps.filter((step) => step.name === 'orWhere' || step.name === 'orWhereIn');
   // Multiple disjunctive ID lists do not have the same bound as intersecting lists.
   if (alternatives.length && idLists.length > 1) return;
-  if (alternatives.some((step) => !pinsIdRow({ ...step, name: step.name === 'orWhereIn' ? 'whereIn' : 'where' })))
-    return query;
+  if (alternatives.length) {
+    const normalized = alternatives.map((step) => ({ ...step, name: step.name === 'orWhereIn' ? 'whereIn' : 'where' }));
+    const altIdLists = normalized.map(builderIdList).filter((value) => value !== undefined);
+    const allIdAlternatives = normalized.every((step, index) => pinsIdRow(step) || altIdLists[index] !== undefined);
+    if (!idLists.length || !allIdAlternatives) return query;
+    if (altIdLists.length) return { ...query, alternativeIdLists: [...idLists, ...altIdLists] };
+  }
   if (idLists.length <= 1) return { ...query, idList: idLists[0] };
   return { ...query, intersectingIdLists: idLists };
 }
@@ -333,8 +404,11 @@ function hasUnboundedMongoLimit(
 ): boolean {
   const value = unwrap(expression);
   if (!value) return false;
+  const useSiteType = checker.getTypeAtLocation(value);
+  if (includesUnboundedMongoLimit(useSiteType, optional)) return true;
+  if (!(useSiteType.flags & ts.TypeFlags.Number)) return false;
   const initializer = ts.isIdentifier(value) ? constInitializer(value, checker) : undefined;
-  return includesUnboundedMongoLimit(checker.getTypeAtLocation(initializer ?? value), optional);
+  return !!initializer && includesUnboundedMongoLimit(checker.getTypeAtLocation(initializer), optional);
 }
 
 function lacksMongoLimit(options: Expression | undefined, checker: CheckerAdapter): boolean {
@@ -434,4 +508,4 @@ const builderListRecognisers: readonly BuilderListRecogniser[] = [
   betterSqliteList,
 ];
 
-export { builderListRecognisers, isUnboundedSelect, knexTableList, NO_SCHEMA_REASON };
+export { builderListRecognisers, filtersById, isUnboundedSelect, knexTableList, mongoIdList, NO_SCHEMA_REASON };

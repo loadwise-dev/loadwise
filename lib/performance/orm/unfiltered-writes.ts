@@ -5,7 +5,7 @@ import { ts } from '../engine/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { consumesLazyQuery } from '../query-loops/query-results.js';
-import { prismaModelName } from './prisma.js';
+import { hasStrictUndefinedChecks, prismaModelName } from './prisma.js';
 import { prismaClientReceiver } from '../models/client-imports.js';
 import { knexDatabaseTypes } from './knex-loop-operations.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
@@ -154,9 +154,9 @@ function plainPropertyName(property: Node): string | undefined {
 }
 
 // Prisma options without `where`, or with `where: {}`. A spread, method or computed name may carry
-// the filter.
-function lacksPrismaWhere(options: Expression | undefined, checker: CheckerAdapter): boolean {
-  if (!options || isUndefinedLiteral(options, checker)) return true;
+// the filter. With `strictUndefinedChecks`, an explicit `undefined` filter is rejected before SQL runs.
+function lacksPrismaWhere(options: Expression | undefined, checker: CheckerAdapter, strictUndefined = false): boolean {
+  if (!options || (!strictUndefined && isUndefinedLiteral(options, checker))) return true;
   const value = ts.skipOuterExpressions(options);
   if (!ts.isObjectLiteralExpression(value)) return false;
   if (value.properties.some((property) => plainPropertyName(property) === undefined)) return false;
@@ -164,7 +164,7 @@ function lacksPrismaWhere(options: Expression | undefined, checker: CheckerAdapt
   if (!where) return true;
   return (
     ts.isPropertyAssignment(where) &&
-    (isEmptyObject(where.initializer) || isUndefinedLiteral(where.initializer, checker))
+    (isEmptyObject(where.initializer) || (!strictUndefined && isUndefinedLiteral(where.initializer, checker)))
   );
 }
 
@@ -239,7 +239,8 @@ function isPrismaDelegateCall(access: PropertyAccessExpression, context: Perform
 function prismaWrite(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   const operation = PRISMA_WRITES.get(access.name.text);
   if (!operation || !isPrismaDelegateCall(access, context)) return;
-  if (!lacksPrismaWhere(call.arguments[0], context.checker)) return;
+  const strictUndefined = hasStrictUndefinedChecks(access, context.checker);
+  if (!lacksPrismaWhere(call.arguments[0], context.checker, strictUndefined)) return;
   // `updateMany()` without data does not compile, so only `deleteMany()` may omit its options.
   if (operation === 'update' && (!call.arguments[0] || isUndefinedLiteral(call.arguments[0], context.checker))) return;
   return { library: 'Prisma', operation, unit: 'row' } satisfies UnfilteredWrite;

@@ -494,3 +494,34 @@ export async function run(id: number) {
 }`;
   assert.deepEqual(reportedLines(source, driverFiles), [5]);
 });
+
+test('Prisma strictUndefinedChecks does not report explicit undefined where filters', (context) => {
+  const directory = tempProject(context, {
+    'tsconfig.json': JSON.stringify({ include: ['src/cleanup.ts'] }),
+    'prisma/schema.prisma': `generator client {
+  provider = "prisma-client-js"
+  previewFeatures = ["strictUndefinedChecks"]
+}
+model User {
+  id Int @id
+}`,
+    ...prismaFiles,
+    'src/cleanup.ts': `import { PrismaClient } from '@prisma/client';
+declare const prisma: PrismaClient;
+export async function run() {
+  await prisma.user.deleteMany({ where: undefined });
+  await prisma.user.deleteMany({});
+  await prisma.user.deleteMany();
+}`,
+  });
+  const result = spawnSync(process.execPath, [bin, 'rel', '--json', '--include-contextual'], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: { ...process.env, LOADWISE_NO_CACHE: '1' },
+  });
+  assert.ok(result.status === 0 || result.status === 1, result.stderr);
+  const lines = JSON.parse(result.stdout)
+    .findings.filter((finding: Finding) => finding.ruleId === ruleId)
+    .map((finding: Finding) => finding.line);
+  assert.deepEqual(lines, [5, 6]);
+});

@@ -330,16 +330,22 @@ function clearsClientWatch(callee: PropertyAccessExpression, client: Expression,
   return sameExpression(receiver, client, checker);
 }
 
+const MAX_WATCH_HELPER_SCANS = 256;
+
 interface WatchScan {
   client: Expression;
   checker: CheckerAdapter;
   execution: CallExpression;
   followed: Set<Node>;
+  helperClears: Map<Node, boolean>;
+  hitCycle: boolean;
+  remainingHelperScans: number;
+  budgetExceeded: boolean;
   alternatives: readonly CallExpression[];
 }
 
 function clearsWatch(node: Node, scan: WatchScan): boolean {
-  const { client, checker, execution, followed, alternatives } = scan;
+  const { client, checker, execution, followed, helperClears, alternatives } = scan;
   if (ts.isFunctionLike(node) || (followed.size === 0 && node.pos >= execution.end)) return false;
   if (ts.isIfStatement(node) && node.pos <= execution.pos && execution.end <= node.end) {
     const branch = execution.end <= node.thenStatement.end ? node.thenStatement : node.elseStatement;
@@ -350,11 +356,25 @@ function clearsWatch(node: Node, scan: WatchScan): boolean {
     const callee = propertyAccessCallee(node);
     if (callee && isRedisCommand(callee, checker) && clearsClientWatch(callee, client, checker)) return true;
     const helper = localFunction(node, checker);
-    if (helper?.body && !followed.has(helper)) {
-      followed.add(helper);
-      const clears = clearsWatch(helper.body, scan);
-      followed.delete(helper);
-      if (clears) return true;
+    if (helper?.body) {
+      const cached = helperClears.get(helper);
+      if (cached !== undefined) return cached;
+      if (followed.has(helper)) {
+        scan.hitCycle = true;
+      } else if (scan.remainingHelperScans <= 0) {
+        scan.budgetExceeded = true;
+      } else {
+        scan.remainingHelperScans--;
+        const prevHitCycle = scan.hitCycle;
+        scan.hitCycle = false;
+        followed.add(helper);
+        const clears = clearsWatch(helper.body, scan);
+        followed.delete(helper);
+        if (clears) helperClears.set(helper, true);
+        else if (!scan.hitCycle) helperClears.set(helper, false);
+        scan.hitCycle = prevHitCycle || (scan.hitCycle && !clears);
+        if (clears) return true;
+      }
     }
   }
   return !!ts.forEachChild(node, (child) => clearsWatch(child, scan) || undefined);
@@ -367,7 +387,7 @@ function watchesKeys(
   client: Expression,
   checker: CheckerAdapter,
   alternatives: readonly CallExpression[],
-): boolean {
+): boolean | 'unknown' {
   const readStatement = ts.findAncestor(read, ts.isStatement);
   const block = readStatement?.parent;
   if (!readStatement || !block || !ts.isBlock(block)) return false;
@@ -377,10 +397,20 @@ function watchesKeys(
   );
   if (!executionStatement) return false;
   let protectedRead = false;
-  const scan = { client, checker, execution, followed: new Set<Node>(), alternatives };
+  const scan: WatchScan = {
+    client,
+    checker,
+    execution,
+    followed: new Set<Node>(),
+    helperClears: new Map<Node, boolean>(),
+    hitCycle: false,
+    remainingHelperScans: MAX_WATCH_HELPER_SCANS,
+    budgetExceeded: false,
+    alternatives,
+  };
   for (const statement of block.statements) {
     if (protectedRead && clearsWatch(statement, scan)) protectedRead = false;
-    if (statement === executionStatement) return protectedRead;
+    if (statement === executionStatement) return protectedRead && scan.budgetExceeded ? 'unknown' : protectedRead;
     if (statement.pos >= readStatement.pos || !ts.isExpressionStatement(statement)) continue;
     const awaited = ts.skipOuterExpressions(statement.expression);
     if (!ts.isAwaitExpression(awaited)) continue;
@@ -431,7 +461,7 @@ function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): 
       isRedisCommand(readCallee, checker) &&
       sameExpression(readCallee.expression, client, checker) &&
       sameKeys(read.arguments, call.arguments, command.keyCount, checker) &&
-      !(transaction && executions.every((commit) => watchesKeys(read, commit, client, checker, executions)))
+      !(transaction && executions.every((commit) => watchesKeys(read, commit, client, checker, executions) !== false))
     );
   });
 }

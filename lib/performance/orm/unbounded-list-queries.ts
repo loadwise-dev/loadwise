@@ -55,6 +55,7 @@ interface ListQuery {
   reportNode: Node;
   idList?: Expression;
   intersectingIdLists?: readonly Expression[];
+  alternativeIdLists?: readonly Expression[];
   reason?: string;
   reaches?: (handler: RequestHandlerFunction) => boolean;
 }
@@ -523,10 +524,16 @@ function checkOneHop(call: CallExpression, handler: RequestHandlerFunction, cont
     if (ts.isCallExpression(node) && !reportedServiceQueries.has(node)) {
       const list = recognised(node, context);
       if (list && reachesResponse(list.top, method)) {
-        const idLists = idListsOf(list);
-        if (!idLists.length) reportServiceQuery({ node, list, call, handler, context });
-        else if (idLists.every((idList) => serviceListIsUncapped({ call, method, handler, context }, idList)))
-          context.report(call, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
+        const altLists = list.alternativeIdLists;
+        if (altLists?.length) {
+          if (altLists.some((idList) => serviceListIsUncapped({ call, method, handler, context }, idList)))
+            context.report(call, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
+        } else {
+          const idLists = idListsOf(list);
+          if (!idLists.length) reportServiceQuery({ node, list, call, handler, context });
+          else if (idLists.every((idList) => serviceListIsUncapped({ call, method, handler, context }, idList)))
+            context.report(call, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
+        }
       }
     }
     // Callbacks inside the method do not return to the handler.
@@ -595,6 +602,12 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const list = recognised(call, context);
   if (!list) return checkOneHop(call, handler, context);
   if (!(list.reaches ? list.reaches(handler) : reachesResponse(list.top, handler))) return;
+  const altLists = list.alternativeIdLists;
+  if (altLists?.length) {
+    if (altLists.some((idList) => requestListIsUncapped(idList, handler, context)))
+      context.report(list.reportNode, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
+    return;
+  }
   const idLists = idListsOf(list);
   if (idLists.length) {
     if (idLists.every((idList) => requestListIsUncapped(idList, handler, context)))

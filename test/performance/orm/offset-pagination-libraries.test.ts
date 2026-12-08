@@ -95,3 +95,11 @@ export async function objectionShallowPage(req: Request, res: typeof response) {
     'objectionConstantSize',
   ]);
 });
+
+test('uses SQLite comment lexical rules for better-sqlite3 statements', () => {
+  const body = `
+export function sqliteCommentedOffset(req: Request, res: typeof response) { res.json(sqlite.prepare('SELECT id FROM users --OFFSET ?\\nWHERE name = ? LIMIT 20').all(req.query.id)); }
+export function sqliteActualOffset(req: Request, res: typeof response) { res.json(sqlite.prepare('SELECT id FROM users --comment\\nLIMIT 20 OFFSET ?').all(Number(req.query.offset))); }
+`;
+  assert.deepEqual(reportedHandlers(body), ['sqliteActualOffset']);
+});

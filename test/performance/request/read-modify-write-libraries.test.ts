@@ -1072,3 +1072,29 @@ export async function modeUpgrade(id: string) {
 }`;
   assert.deepEqual(raceLines(source, typeormFiles), [7, 11, 21, 29, 43]);
 });
+
+test('Redis: WATCH helper scan memoizes diamond call graphs without exponential blowup', () => {
+  const helpers = Array.from({ length: 20 }, (_, i) =>
+    i === 0
+      ? 'function h0() { return 1; }'
+      : `function h${i}(flag: boolean) { return flag ? h${i - 1}(true) : h${i - 1}(false); }`,
+  ).join('\n');
+  const source = `import Redis from 'ioredis';
+const redis = new Redis();
+${helpers}
+export async function diamondWatch(key: string, flag: boolean) {
+  await redis.watch(key);
+  const current = await redis.get(key);
+  h19(flag);
+  await redis.multi().set(key, Number(current) + 1).exec();
+}`;
+  const ioredisFiles = {
+    'node_modules/ioredis/index.d.ts': `export default class Redis {
+      watch(...keys: string[]): Promise<'OK'>;
+      get(key: string): Promise<string | null>;
+      set(key: string, value: string | number): Promise<'OK'>;
+      multi(): { set(key: string, value: string | number): any; exec(): Promise<unknown> };
+    }`,
+  };
+  assert.deepEqual(raceLines(source, ioredisFiles), []);
+});

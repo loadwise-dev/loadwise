@@ -231,3 +231,30 @@ export async function outerCount(req: Request, res: typeof response) { res.json(
     'mysqlAdjacentMinus',
   ]);
 });
+
+test('preserves CTE bounds, primary-key IN subqueries, identifier dollar quotes, and disjunctive ID-list caps', () => {
+  const body = `
+export async function referencedLimitedCte(req: Request, res: typeof response) { res.json(await sqlite.prepare('WITH recent AS (SELECT * FROM users LIMIT 10) SELECT * FROM recent').all()); }
+export async function unusedLimitedCte(req: Request, res: typeof response) { res.json(await sqlite.prepare('WITH recent AS (SELECT * FROM users LIMIT 10) SELECT * FROM other_table').all()); }
+export async function pkInLimitedSubquery(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM users WHERE id IN (SELECT user_id FROM orders LIMIT 5)')); }
+export async function nonUniqueInLimitedSubquery(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM users WHERE category IN (SELECT category FROM orders LIMIT 5)')); }
+export async function dollarInIdentifier(req: Request, res: typeof response) { res.json(await sqlite.prepare('SELECT * FROM users$tag$ LIMIT 10').all()); }
+export async function cappedOrWhereInIds(req: Request, res: typeof response) { const ids = Array.isArray(req.query.ids) ? req.query.ids.slice(0, 20) : []; const otherIds = Array.isArray(req.query.otherIds) ? req.query.otherIds.slice(0, 20) : []; res.json(await db('users').whereIn('id', ids).orWhereIn('id', otherIds)); }
+export async function uncappedOrWhereInIds(req: Request, res: typeof response) { const ids = Array.isArray(req.query.ids) ? req.query.ids.slice(0, 20) : []; res.json(await db('users').whereIn('id', ids).orWhereIn('id', req.query.otherIds)); }
+`;
+  assert.deepEqual(reportedHandlers(body), ['unusedLimitedCte', 'nonUniqueInLimitedSubquery', 'uncappedOrWhereInIds']);
+});
+
+test('MongoDB honours narrowed limit types, unique _id filters, and cursor limit overrides', () => {
+  const body = `
+declare function chooseSize(): 0 | 20;
+declare function maybeSize(): 20 | undefined;
+export async function guardedZeroLimit(req: Request, res: typeof response) { const size: 0 | 20 = chooseSize(); if (size === 0) return res.json([]); res.json(await users.find({}).limit(size).toArray()); }
+export async function guardedOptionLimit(req: Request, res: typeof response) { const size: 20 | undefined = maybeSize(); if (size === undefined) return res.json([]); res.json(await users.find({}, { limit: size }).toArray()); }
+export async function unguardedZeroLimit(req: Request, res: typeof response) { const zero = 0; res.json(await users.find({}).limit(zero).toArray()); }
+export async function uniqueIdWithRequestOptionLimit(req: Request, res: typeof response) { res.json(await users.find({ _id: 'known-id' }, { limit: Number(req.query.limit) }).toArray()); }
+export async function emptyFilterWithRequestOptionLimit(req: Request, res: typeof response) { res.json(await users.find({}, { limit: Number(req.query.limit) }).toArray()); }
+export async function cursorLimitOverridesOptionLimit(req: Request, res: typeof response) { res.json(await users.find({}, { limit: Number(req.query.limit) }).limit(20).toArray()); }
+`;
+  assert.deepEqual(reportedHandlers(body), ['unguardedZeroLimit', 'emptyFilterWithRequestOptionLimit']);
+});

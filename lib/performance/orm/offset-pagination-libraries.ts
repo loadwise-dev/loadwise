@@ -69,7 +69,7 @@ function sqliteOffset(call: CallExpression, access: PropertyAccessExpression, co
   if (!ts.isCallExpression(prepare) || !ts.isPropertyAccessExpression(prepare.expression)) return;
   if (prepare.expression.name.text !== 'prepare') return;
   const sql = stringText(prepare.arguments[0]);
-  const index = sql === undefined ? undefined : offsetPlaceholderIndex(sql, true);
+  const index = sql === undefined ? undefined : offsetPlaceholderIndex(sql);
   if (index === undefined || call.arguments.some(ts.isSpreadElement)) return;
   return call.arguments[index];
 }
