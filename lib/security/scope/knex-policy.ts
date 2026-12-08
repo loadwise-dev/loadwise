@@ -451,13 +451,12 @@ function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
     if (token.type === 'punct' && token.value === '[') brackets++;
-    if (brackets) {
-      if (token.type === 'punct' && token.value === ']') {
-        if (brackets === 1 && escapedClosingBracket(token, tokens[index + 1])) index++;
-        else brackets--;
-      }
+    if (brackets && token.type === 'punct' && token.value === ']') {
+      if (brackets === 1 && escapedClosingBracket(token, tokens[index + 1])) index++;
+      else brackets--;
       continue;
     }
+    if (brackets) continue;
     if (token.type === 'punct' && token.value === '(') depth++;
     if (token.type === 'punct' && token.value === ')') {
       groups.delete(depth);
