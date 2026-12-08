@@ -88,6 +88,18 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
   assert.match(messages.at(-1) ?? '', /find\(\)` with the same filter, `limit: 1`/);
 });
 
+test('first-row advice preserves Sequelize raw output and top-k requires a subtraction comparator', () => {
+  const findings = assertRowFindings(`import { Model } from 'sequelize';
+    class Post extends Model { declare score: number; }
+    export async function reads() {
+      const raw = (await Post.findAll({ raw: true, order: [['score', 'DESC']] }))[0]; // first
+      const top = (await Post.findAll()).sort((a, b) => b.score - a.score).slice(0, 2); // top-k
+      const arbitrary = (await Post.findAll()).sort((a, b) => a.score + b.score).slice(0, 2);
+    }`);
+  assert.match(findings[0].message, /raw: true/);
+  assert.match(findings[1].message, /'DESC'/);
+});
+
 test('Knex, Kysely, Drizzle and Objection builder chains', () => {
   const findings = assertRowFindings(`import type { Knex } from 'knex';
     import type { Kysely } from 'kysely';
