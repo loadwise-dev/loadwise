@@ -53,6 +53,16 @@ function assignedLiteralKey(
   if (isPrimitiveLiteral(assignment.right)) return staticMemberName(target);
 }
 
+function isAliasDeclaration(statement: Statement, declaration: VariableDeclaration, checker: CheckerAdapter): boolean {
+  if (!ts.isVariableStatement(statement)) return false;
+  const list = statement.declarationList;
+  if (!(list.flags & ts.NodeFlags.Const) || list.declarations.length !== 1) return false;
+  const initializer = list.declarations[0].initializer;
+  if (!initializer) return false;
+  const target = unwrap(initializer);
+  return ts.isIdentifier(target) && checker.getSymbolAtLocation(target)?.valueDeclaration === declaration;
+}
+
 function overwrittenKeys(reference: Identifier, body: ObjectLiteralExpression, checker: CheckerAdapter) {
   const declaration = body.parent;
   if (!ts.isVariableDeclaration(declaration)) return;
@@ -76,6 +86,7 @@ function overwrittenKeys(reference: Identifier, body: ObjectLiteralExpression, c
   }
   const written = new Set<string>();
   for (const statement of statements.slice(writeStart, writeEnd)) {
+    if (isAliasDeclaration(statement, declaration, checker)) continue;
     const key = assignedLiteralKey(statement, declaration, checker);
     // An unmodelled statement may alias the object or replace a field again.
     if (key === undefined || !ownKeys.has(key)) return;

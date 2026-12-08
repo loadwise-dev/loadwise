@@ -222,7 +222,7 @@ function collectBindingSecrets(argument: Expression, secrets: SecretSite[], chec
       writtenKeys = new Set<string>(),
       spreadIndices = false,
     }: { writtenKeys?: Set<string>; spreadIndices?: boolean } = {},
-  ): void {
+  ): boolean {
     const bindings = unwrap(value);
     const aliased = ts.isIdentifier(bindings) && depth < maxBindingDepth ? optionObject(bindings, checker) : undefined;
     if (
@@ -240,17 +240,17 @@ function collectBindingSecrets(argument: Expression, secrets: SecretSite[], chec
           collect(element.expression, path, at ?? element, depth + 1, { spreadIndices: true });
         else collect(element, childBindingPath(path, key), at, depth);
       }
-      return;
+      return false;
     }
 
     if (!ts.isObjectLiteralExpression(bindings)) {
       const found: SecretSite[] = [];
       collectSecrets(bindings, found, checker);
       record(found, spreadIndices ? childBindingPath(path, undefined) : path, at);
-      return;
+      return false;
     }
 
-    collectProperties(bindings, spreadIndices ? undefined : path, at, depth, writtenKeys);
+    return collectProperties(bindings, spreadIndices ? undefined : path, at, depth, writtenKeys);
   }
 
   function collectProperties(
@@ -259,11 +259,11 @@ function collectBindingSecrets(argument: Expression, secrets: SecretSite[], chec
     at: Node | undefined,
     depth: number,
     writtenKeys: Set<string>,
-  ): void {
+  ): boolean {
     // Visit the last writer of a known key first, including keys supplied by readable spreads.
     for (const property of bindings.properties.toReversed()) {
       if (ts.isSpreadAssignment(property)) {
-        collect(property.expression, path, at ?? property.expression, depth + 1, { writtenKeys });
+        if (!collect(property.expression, path, at ?? property.expression, depth + 1, { writtenKeys })) return false;
         continue;
       }
       const key = staticPropertyName(property.name);
@@ -279,22 +279,25 @@ function collectBindingSecrets(argument: Expression, secrets: SecretSite[], chec
       if (ts.isGetAccessorDeclaration(property)) {
         const value = directGetterValue(property);
         if (value) collect(value, nestedPath, at, depth);
-        continue;
+      } else {
+        const initializer = ts.isPropertyAssignment(property) ? unwrap(property.initializer) : undefined;
+        if (initializer && (ts.isObjectLiteralExpression(initializer) || ts.isArrayLiteralExpression(initializer))) {
+          collect(initializer, nestedPath, at, depth);
+        } else {
+          const found: SecretSite[] = [];
+          collectProperty(property, found, checker, false);
+          if (!found.length && initializer && ts.isIdentifier(initializer)) {
+            const literal = depth < maxBindingDepth ? optionObject(initializer, checker) : undefined;
+            if (literal && (ts.isObjectLiteralExpression(literal) || ts.isArrayLiteralExpression(literal)))
+              collect(literal, nestedPath, at ?? initializer, depth + 1);
+          }
+          record(found, nestedPath, at);
+        }
       }
-      const initializer = ts.isPropertyAssignment(property) ? unwrap(property.initializer) : undefined;
-      if (initializer && (ts.isObjectLiteralExpression(initializer) || ts.isArrayLiteralExpression(initializer))) {
-        collect(initializer, nestedPath, at, depth);
-        continue;
-      }
-      const found: SecretSite[] = [];
-      collectProperty(property, found, checker, false);
-      if (!found.length && initializer && ts.isIdentifier(initializer)) {
-        const literal = depth < maxBindingDepth ? optionObject(initializer, checker) : undefined;
-        if (literal && (ts.isObjectLiteralExpression(literal) || ts.isArrayLiteralExpression(literal)))
-          collect(literal, nestedPath, at ?? initializer, depth + 1);
-      }
-      record(found, nestedPath, at);
+      // An unresolved computed property name could overwrite any earlier property in this object.
+      if (key === undefined) return false;
     }
+    return true;
   }
 
   collect(argument, []);

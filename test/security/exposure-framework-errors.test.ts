@@ -303,8 +303,60 @@ export const server = new ApolloServer({ typeDefs, ${options} });`;
   assert.equal(defaultFindingsOf(stackRule, apollo('', method)).length, 1);
   const safe = 'function formatError(formatted: any) { return { message: formatted.message }; }';
   assert.equal(findingsOf(stackRule, apollo(safe, 'formatError')).length, 0);
+  const overriddenMethod = `${method}, ...{ formatError: () => ({ message: 'Hidden' }) }`;
+  assert.equal(findingsOf(stackRule, apollo('', overriddenMethod)).length, 0);
+  const overriddenShorthand = "formatError, ...{ formatError: () => ({ message: 'Hidden' }) }";
+  assert.equal(findingsOf(stackRule, apollo(leaking, overriddenShorthand)).length, 0);
   const elsewhere = 'const options = { formatError(formatted: any, error: any) { return { stack: error.stack }; } };';
   assert.equal(findingsOf(stackRule, apollo(elsewhere, 'resolvers: {}')).length, 0);
+});
+
+test('local payload aliases still respect definite overwrites and abort on alias writes', () => {
+  const h3 = (body: string) => `import { defineEventHandler } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  assert.equal(
+    findingsOf(
+      stackRule,
+      h3(
+        inCatch(
+          'load()',
+          "const payload = { stack: err.stack }; const alias = payload; payload.stack = 'Hidden'; return alias;",
+        ),
+      ),
+    ).length,
+    0,
+  );
+  assert.equal(
+    findingsOf(
+      stackRule,
+      h3(
+        inCatch(
+          'load()',
+          "const payload = { stack: err.stack }; payload.stack = 'Hidden'; const result = payload; return result;",
+        ),
+      ),
+    ).length,
+    0,
+  );
+  assert.equal(
+    defaultFindingsOf(
+      stackRule,
+      h3(inCatch('load()', 'const payload = { stack: err.stack }; const alias = payload; return alias;')),
+    ).length,
+    1,
+  );
+  assert.equal(
+    defaultFindingsOf(
+      stackRule,
+      h3(
+        inCatch(
+          'load()',
+          "const payload = { stack: err.stack }; const alias = payload; payload.stack = 'Hidden'; alias.stack = err.stack; return alias;",
+        ),
+      ),
+    ).length,
+    1,
+  );
 });
 
 test('h3 createError uses the final status and data after readable spread options', () => {

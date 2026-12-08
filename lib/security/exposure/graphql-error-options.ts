@@ -2,6 +2,7 @@
 // `includeStacktraceInErrorResponses: true`, stack reads in `formatError`/`errorFormatter`, and Yoga
 // `maskedErrors: false`.
 import { ts } from '../../performance/engine/compiler.js';
+import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { isServerOptions } from './graphql.js';
 import { projectUsesDatabase } from './error-responses.js';
 import { unwrap, isTrue, isFalse, methodName, underNonProductionGuard } from './literals.js';
@@ -124,11 +125,13 @@ function checkFormatter(value: Node, context: SecurityRuleContext) {
 function checkMethod(method: MethodDeclaration, context: SecurityRuleContext) {
   if (!ts.isIdentifier(method.name) || !formatterOptions.has(method.name.text)) return;
   if (!ts.isObjectLiteralExpression(method.parent) || !isServerOptions(method.parent, context)) return;
+  if (effectiveProperty(method.parent, method.name.text) !== method) return;
   if (!underNonProductionGuard(method)) checkFormatter(method, context);
 }
 
 function checkShorthand(property: ShorthandPropertyAssignment, context: SecurityRuleContext) {
   if (!formatterOptions.has(property.name.text) || !ts.isObjectLiteralExpression(property.parent)) return;
+  if (effectiveProperty(property.parent, property.name.text) !== property) return;
   if (isServerOptions(property.parent, context) && !underNonProductionGuard(property))
     checkFormatter(property.name, context);
 }
@@ -140,6 +143,7 @@ function checkProperty(property: PropertyAssignment, context: SecurityRuleContex
   const isStackOption = name === stacktraceOption && isTrue(value);
   const isMaskingOff = name === maskingOption && isFalse(value);
   if (!isStackOption && !isMaskingOff && !formatterOptions.has(name)) return;
+  if (effectiveProperty(property.parent, name) !== property) return;
   if (!isServerOptions(property.parent, context) || underNonProductionGuard(property)) return;
   if (isStackOption) context.report(property, stackRuleId, stackMessage);
   else if (isMaskingOff) {

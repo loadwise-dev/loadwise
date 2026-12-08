@@ -454,7 +454,7 @@ function loggedArgumentOf(reference: Identifier): Node {
       const object = parent.parent;
       const key = staticPropertyName(parent.name);
       const property = key === undefined ? undefined : effectiveProperty(object, key);
-      if (property !== 'unknown' && property !== undefined && property !== parent) return value;
+      if (property !== parent) return value;
       value = outermostWrapper(object);
     } else if (ts.isArrayLiteralExpression(parent)) value = outermostWrapper(parent);
     else return value;
@@ -470,6 +470,30 @@ function isStringMessage(message: Expression | undefined, checker: CheckerAdapte
   return type.types?.every((member) => Boolean(member.flags & ts.TypeFlags.StringLike)) === true;
 }
 
+// Object-serializing Pino placeholders (`%j`, `%o`, `%O`) write the argument's own properties
+// into `msg`, so an object literal with an explicit `stack` field preserves the stack there.
+function isInterpolatedWithStack(message: Expression | undefined, argumentIndex: number, value: Node): boolean {
+  if (!message) return false;
+  const textNode = unwrapExpression(message);
+  if (!ts.isStringLiteralLike(textNode)) return false;
+  let placeholderIndex = 0;
+  let consumedSpecifier: string | undefined;
+  for (const match of textNode.text.matchAll(/%([%sdifjoO])/g)) {
+    const specifier = match[1];
+    if (specifier === '%') continue;
+    placeholderIndex++;
+    if (placeholderIndex === argumentIndex) {
+      consumedSpecifier = specifier;
+      break;
+    }
+  }
+  if (consumedSpecifier !== 'j' && consumedSpecifier !== 'o' && consumedSpecifier !== 'O') return false;
+  const payload = unwrapExpression(value);
+  if (!ts.isObjectLiteralExpression(payload)) return false;
+  const stackProperty = effectiveProperty(payload, 'stack');
+  return stackProperty !== undefined && stackProperty !== 'unknown';
+}
+
 // pino reads a string first argument as the message and uses later arguments only as values for its
 // format placeholders, which drop an error or turn it into text (`%s`, `%j`, `%o`), so
 // `logger.error('failed', err)` and `logger.error('failed: %o', { err })` lose the stack. A logger
@@ -478,11 +502,14 @@ function isStringMessage(message: Expression | undefined, checker: CheckerAdapte
 function pinoDroppedError(reference: Identifier, checker: CheckerAdapter): Node | undefined {
   const value = loggedArgumentOf(reference);
   const call = value.parent;
-  if (!ts.isCallExpression(call) || !call.arguments.slice(1).some((argument) => argument === value)) return;
+  if (!ts.isCallExpression(call)) return;
+  const argumentIndex = call.arguments.findIndex((argument) => argument === value);
+  if (argumentIndex < 1) return;
   const callee = unwrapExpression(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || !failureLogMethods.has(callee.name.text)) return;
   if (!isStringMessage(call.arguments[0], checker)) return;
   if (loggerLibraryOf(callee, checker) !== 'pino' || createdWithOption(callee.expression, 'hooks', checker)) return;
+  if (isInterpolatedWithStack(call.arguments[0], argumentIndex, value)) return;
   return call;
 }
 
