@@ -6,6 +6,7 @@ import { calleeName } from '../performance/analysis/call-syntax.js';
 import { walkNodes } from './walk.js';
 import { findingAt, isIgnoredSource } from './source-helpers.js';
 import { checkIntervals, isIntervalCall } from './resource-leak-intervals.js';
+import { checkCallbackCheckouts, sessionCheckout } from './resource-leak-sessions.js';
 import type {
   BindingElement,
   CallExpression,
@@ -43,6 +44,10 @@ interface Acquisition {
   what: string;
   consequence: string;
   remedy: string;
+  // The advice when an early return or error can skip the release; pool checkouts use their own wording.
+  bypassRemedy?: string;
+  // A use that keeps ownership here, such as a transaction passed in query options.
+  borrows?: (reference: Identifier, container: Node) => boolean;
 }
 
 interface ModuleMember {
@@ -107,9 +112,9 @@ const comparisonOperators: ReadonlySet<SyntaxKind> = new Set([
   ts.SyntaxKind.ExclamationEqualsToken,
   ts.SyntaxKind.ExclamationEqualsEqualsToken,
 ]);
-// The only calls an acquisition rule starts from (`fs.open`, `launch`, `connect`, `createQueryRunner`), so a file
-// without these words has nothing to check.
-const acquisitionWords = /open|launch|connect|getConnection|createQueryRunner/;
+// The only calls an acquisition rule starts from (`fs.open`, `launch`, `connect`, `createQueryRunner`, transactions and
+// sessions), so a file without these words has nothing to check.
+const acquisitionWords = /open|launch|connect|getConnection|createQueryRunner|[tT]ransaction|reserve|startSession/;
 
 function withoutNodePrefix(moduleName: string): string {
   return moduleName.startsWith('node:') ? moduleName.slice('node:'.length) : moduleName;
@@ -240,6 +245,8 @@ function acquisitionOf(
 ): Acquisition | undefined {
   if (!declaration.initializer) return;
   const initializer = ts.skipOuterExpressions(declaration.initializer);
+  const session = sessionCheckout(initializer, checker);
+  if (session) return { ruleId: 'db-pool-client-not-released', declaration, handoffMethods: noMethods, ...session };
   if (ts.isAwaitExpression(initializer)) {
     const call = ts.skipOuterExpressions(initializer.expression);
     if (!ts.isCallExpression(call)) return;
@@ -530,7 +537,11 @@ function leakState(acquisition: Acquisition, checker: CheckerAdapter): LeakState
   const container = databasePool ? ownedPoolScope(statement) : statement.parent;
   if (ts.isSourceFile(container)) return;
   const references = referencesTo(declaration, container, checker);
-  const kinds = references.map((reference) => referenceKind(reference, container, releaseMethods, handoffMethods));
+  const kinds = references.map((reference) =>
+    acquisition.borrows?.(reference, container)
+      ? 'use'
+      : referenceKind(reference, container, releaseMethods, handoffMethods),
+  );
   if (kinds.includes('handoff')) return;
   if (kinds.includes('release-in-finally')) {
     if (databasePool && finallyCanBeSkipped(statement, references, kinds, container)) return 'released-outside-finally';
@@ -560,7 +571,7 @@ function acquisitionMessage(acquisition: Acquisition, state: LeakState): string 
   if (state === 'never-released')
     return `\`${name}\` is ${what} and \`${name}.${release}()\` is never called, so ${consequence}. ${remedy}`;
   if (acquisition.ruleId === 'db-pool-client-not-released')
-    return `An early return or error can bypass \`${name}.${release}()\`, so ${consequence}. Cover the whole checkout with a finally block.`;
+    return `An early return or error can bypass \`${name}.${release}()\`, so ${consequence}. ${acquisition.bypassRemedy ?? 'Cover the whole checkout with a finally block.'}`;
   return `\`${name}.${release}()\` is not in a finally block, so an error before it leaves ${what} unreleased and ${consequence}. ${remedy}`;
 }
 
@@ -581,6 +592,7 @@ function checkResourceLeaks(sourceFile: SourceFile, file: string, checker: Check
   const findings: Finding[] = [];
   checkAcquisitions(sourceFile, file, checker, findings);
   checkIntervals(sourceFile, file, checker, findings);
+  checkCallbackCheckouts(sourceFile, file, checker, findings);
   return findings;
 }
 

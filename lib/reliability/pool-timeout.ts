@@ -1,10 +1,12 @@
 // A `pg` pool or client created without `connectionTimeoutMillis`. node-postgres defaults it to 0, which waits for a
 // connection forever, so a saturated pool or an unreachable database hangs every request instead of failing. Libraries
 // whose defaults already time out (mysql2 and mysql `connectTimeout`, knex `acquireConnectionTimeout`, mongodb,
-// ioredis, mssql, Sequelize, postgres.js) are deliberately left out.
+// ioredis, mssql, Sequelize, postgres.js) are deliberately left out. The pg pools TypeORM and Drizzle build are checked in
+// pool-timeout-wrappers.ts.
 import { ts } from '../performance/engine/compiler.js';
 import { walkNodes } from './walk.js';
 import { isIgnoredSource } from './source-helpers.js';
+import { checkWrappedPoolTimeouts } from './pool-timeout-wrappers.js';
 import { isEffectivelySet, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 import type { NewExpression, Node, SourceFile } from 'typescript';
@@ -58,8 +60,9 @@ function checkPoolTimeout(
   checker: CheckerAdapter,
   configuredTimeout?: unknown,
 ): Finding[] {
-  if (!sourceFile.text.includes('new ') || isIgnoredSource(sourceFile, file)) return [];
-  const findings: Finding[] = [];
+  if (isIgnoredSource(sourceFile, file)) return [];
+  const findings = checkWrappedPoolTimeouts(sourceFile, file, checker);
+  if (!sourceFile.text.includes('new ')) return findings;
   walkNodes(sourceFile, (node) => {
     if (!ts.isNewExpression(node)) return;
     const declaration = pgConstructor(node, checker);
