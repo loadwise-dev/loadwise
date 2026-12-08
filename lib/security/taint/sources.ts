@@ -10,17 +10,17 @@ import {
 } from '../../performance/request/request-handlers.js';
 import { constInitializer } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../bindings.js';
+import { exportedLocal, h3Helper, svelteKitHandler } from './meta-framework-sources.js';
 import type {
   CallExpression,
   Decorator,
   Expression,
-  Identifier,
   MethodDeclaration,
   Node,
   ParameterDeclaration,
   SignatureDeclaration,
 } from 'typescript';
-import type { CheckerAdapter, ParameterSource, TaintContainer, TaintField } from '../../shared/types.js';
+import type { CheckerAdapter, ParameterSource, SinkKind, TaintContainer, TaintField } from '../../shared/types.js';
 
 // A container field is either another container, or a tainted value: whole (an object of client
 // fields) or a scalar. Fields not listed (req.user, req.session, ctx.state, file.path) are server
@@ -156,14 +156,23 @@ const fastifyRequest: TaintContainer = {
   },
   calls: expressRequest.calls,
 };
+// `origin` and `host` come from the deployment's `ORIGIN` setting or the Host header, not from a
+// link, and apps build same-site targets such as `${url.origin}/path` from them, so they stay clean.
+const requestUrl: TaintContainer = { fields: { searchParams, pathname: scalar, search: scalar, href: scalar } };
 const svelteKitEvent: TaintContainer = {
   fields: {
     request: webRequest,
     params: whole,
-    url: { fields: { searchParams, pathname: scalar, search: scalar } },
+    url: requestUrl,
     cookies: { calls: { get: scalar, getAll: whole } },
   },
 };
+// A universal `load` gets no request or cookies, only the page's route params and URL.
+const svelteKitLoadEvent: TaintContainer = { fields: { params: whole, url: requestUrl } };
+// A universal load is bundled for the browser too, so it cannot reach SQL, `fs` or other
+// server-only sinks; it counts only for a fetch or a redirect, which it also runs on the server
+// during the first render.
+const universalLoadSinks = new Set<SinkKind>(['url', 'redirect']);
 const h3Event: TaintContainer = {
   fields: {
     node: { fields: { req: { fields: { url: scalar, headers: whole } } } },
@@ -339,12 +348,6 @@ function isPublishedValue(value: Node): boolean {
   return isRouteCallback(value, false);
 }
 
-// The local binding an export-list entry names: the specifier's own symbol is an alias.
-function exportedLocal(reference: Node, checker: CheckerAdapter) {
-  const symbol = checker.getSymbolAtLocation(reference);
-  return symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-}
-
 // Whether a reference to the handler's name exports or registers it in its own file.
 function publishesHandler(reference: Node, declaration: Node, checker: CheckerAdapter): boolean {
   const parent = reference.parent;
@@ -435,46 +438,6 @@ function isNextRouteFile(fn: Node) {
   return /(?:^|[/\\])route\.[cm]?[jt]sx?$/.test(fn.getSourceFile().fileName);
 }
 
-// SvelteKit server modules: `+server` exports verb handlers, `+page.server` and `+layout.server`
-// export `load`, and `+page.server` exports form `actions`. A universal `+page.ts` load is also
-// bundled for the browser, so it cannot use server-only sinks such as `fs`; it is not matched.
-const svelteKitServerFile = /(?:^|[/\\])\+(server|page\.server|layout\.server)\.[cm]?[jt]s$/;
-const svelteKitEndpointNames = new Set([...routeHandlerNames, 'fallback']);
-
-function svelteKitModule(fn: Node) {
-  return svelteKitServerFile.exec(fn.getSourceFile().fileName)?.[1];
-}
-
-// `export const actions = { name: async (event) => ... }`, possibly with `satisfies Actions`.
-function isSvelteKitAction(fn: SignatureDeclaration): boolean {
-  const member = ts.isMethodDeclaration(fn) ? fn : fn.parent;
-  if (!ts.isMethodDeclaration(member) && !(ts.isPropertyAssignment(member) && member.initializer === fn)) return false;
-  let value: Node = member.parent;
-  if (!ts.isObjectLiteralExpression(value)) return false;
-  while (
-    ts.isSatisfiesExpression(value.parent) ||
-    ts.isAsExpression(value.parent) ||
-    ts.isParenthesizedExpression(value.parent)
-  )
-    value = value.parent;
-  const declaration = value.parent;
-  return (
-    ts.isVariableDeclaration(declaration) &&
-    declaration.initializer === value &&
-    ts.isIdentifier(declaration.name) &&
-    declaration.name.text === 'actions' &&
-    !!(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export)
-  );
-}
-
-function isSvelteKitHandler(fn: SignatureDeclaration, exported: string | undefined): boolean {
-  const module = svelteKitModule(fn);
-  if (!module) return false;
-  if (module === 'server') return !!exported && svelteKitEndpointNames.has(exported);
-  if (exported === 'load') return true;
-  return module === 'page.server' && isSvelteKitAction(fn);
-}
-
 const adonisControllerFile = /(?:^|[/\\])app[/\\]controllers[/\\]/;
 
 const unroutableModifiers = ts.ModifierFlags.Private | ts.ModifierFlags.Protected | ts.ModifierFlags.Static;
@@ -515,72 +478,20 @@ const h3WholeCalls = new Set([
   'readMultipartFormData',
 ]);
 const h3ScalarCalls = new Set(['getRouterParam', 'getHeader', 'getCookie', 'readRawBody']);
-const nuxtServerFile = /(?:^|[/\\])server[/\\](?:api|routes|middleware)[/\\]/;
-const eventHandlerFactories = new Set(['defineEventHandler', 'eventHandler', 'defineCachedEventHandler']);
+const h3ContainerCalls: Record<string, TaintContainer> = { getRequestURL: requestUrl };
 
-// Nuxt and Nitro auto-import h3 helpers, so the name has no import (or comes from `#imports`). The
-// name must not be declared in the project's own code, the file must be a Nitro server route or
-// middleware, and the call must sit inside an event handler.
-function isNuxtAutoImport(identifier: Identifier, module: string | undefined, checker: CheckerAdapter): boolean {
-  if (module !== undefined && module !== '#imports') return false;
-  if (!nuxtServerFile.test(identifier.getSourceFile().fileName)) return false;
-  if (module === undefined && hasProjectDeclaration(identifier, checker)) return false;
-  return insideEventHandler(identifier, checker);
-}
-
-const generatedTypesDirectory = /(?:^|[/\\])\.(?:nuxt|nitro)[/\\]/;
-
-// Nuxt and Nitro generate the auto-import globals into `.d.ts` files under `.nuxt/` or `.nitro/`;
-// any other declaration, including a project's own ambient one, is not h3's helper.
-function hasProjectDeclaration(identifier: Identifier, checker: CheckerAdapter): boolean {
-  const declarations = checker.getSymbolAtLocation(identifier)?.declarations ?? [];
-  return declarations.some((declaration) => {
-    const file = declaration.getSourceFile();
-    return !file.isDeclarationFile || !generatedTypesDirectory.test(file.fileName);
-  });
-}
-
-// `defineEventHandler(...)` auto-imported, or imported from h3 under any local name.
-function isEventHandlerFactory(callee: Expression, checker: CheckerAdapter): boolean {
-  if (!ts.isIdentifier(callee)) return false;
-  const binding = importedFrom(callee, checker);
-  if (binding)
-    return (
-      ['h3', 'nitropack', '#imports'].includes(binding.module) &&
-      eventHandlerFactories.has(binding.exported ?? callee.text)
-    );
-  return eventHandlerFactories.has(callee.text) && !hasProjectDeclaration(callee, checker);
-}
-
-function insideEventHandler(node: Node, checker: CheckerAdapter): boolean {
-  for (let current = node.parent; current; current = current.parent) {
-    if (!ts.isFunctionLike(current)) continue;
-    const call = current.parent;
-    if (
-      ts.isCallExpression(call) &&
-      call.arguments.some((argument) => argument === current) &&
-      isEventHandlerFactory(ts.skipOuterExpressions(call.expression), checker)
-    )
-      return true;
-  }
-  return false;
+// `getQuery(event)`, `readBody(event)` or `getRequestURL(event)` of h3, Nitro or Nuxt.
+function h3SourceCall(call: CallExpression, checker: CheckerAdapter): ParameterSource | undefined {
+  const helper = h3Helper(call, checker);
+  if (helper === undefined) return;
+  const label = call.getText();
+  if (h3WholeCalls.has(helper)) return { taint: 'whole', label };
+  if (h3ScalarCalls.has(helper)) return { taint: 'scalar', label };
+  const container = h3ContainerCalls[helper];
+  return container && { container, label };
 }
 
 const socketReceiverPattern = /(?:^|\.)(?:ws|wss|socket|io)$/i;
-
-function h3SourceCall(
-  call: CallExpression,
-  checker: CheckerAdapter,
-): { taint: 'whole' | 'scalar'; label: string } | undefined {
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isIdentifier(callee)) return;
-  const binding = importedFrom(callee, checker);
-  const explicit = binding?.module === 'h3' || binding?.module === 'nitropack';
-  if (!explicit && !isNuxtAutoImport(callee, binding?.module, checker)) return;
-  const exported = binding?.exported ?? callee.text;
-  if (h3WholeCalls.has(exported)) return { taint: 'whole', label: call.getText() };
-  if (h3ScalarCalls.has(exported)) return { taint: 'scalar', label: call.getText() };
-}
 
 const primitiveKeywords = new Set([
   ts.SyntaxKind.StringKeyword,
@@ -627,6 +538,7 @@ function shapeSource(
   parameter: ParameterDeclaration,
   fn: SignatureDeclaration,
   checker: CheckerAdapter,
+  sinkKind: SinkKind | undefined,
 ): ParameterSource | undefined {
   const index = fn.parameters.indexOf(parameter);
   const name = ts.isIdentifier(parameter.name) ? parameter.name.text : undefined;
@@ -654,18 +566,26 @@ function shapeSource(
   if (isTrpcResolver(fn)) return { container: trpcOptions, label: ts.isIdentifier(parameter.name) ? label : 'tRPC' };
   if (exported && isNextRouteFile(fn) && routeHandlerNames.has(exported)) return { container: webRequest, label };
   if (exported === 'loader' || exported === 'action') return { container: remixArguments, label };
-  if (isSvelteKitHandler(fn, exported)) return { container: svelteKitEvent, label };
+  const svelteKit = svelteKitHandler(fn, exported, checker);
+  if (svelteKit === 'server') return { container: svelteKitEvent, label };
+  if (svelteKit === 'universal' && sinkKind && universalLoadSinks.has(sinkKind))
+    return { container: svelteKitLoadEvent, label };
   if (isAdonisControllerAction(parameter, fn)) return { container: adonisContext, label };
 }
 
 // For a parameter: { taint: 'whole' | 'scalar', label }, { container, label }, null when a pipe
-// sanitises it, or undefined when it is not a request source.
-function parameterSource(parameter: ParameterDeclaration, checker: CheckerAdapter): ParameterSource | null | undefined {
+// sanitises it, or undefined when it is not a request source. Some sources count only for the
+// sink kind being traced; without one, only sources every rule shares count.
+function parameterSource(
+  parameter: ParameterDeclaration,
+  checker: CheckerAdapter,
+  sinkKind?: SinkKind,
+): ParameterSource | null | undefined {
   const fn = parameter.parent;
   if (!ts.isFunctionLike(fn)) return;
   const nest = nestSource(parameter, checker);
   if (nest !== undefined) return nest;
-  return typedSource(parameter, checker) ?? shapeSource(parameter, fn, checker);
+  return typedSource(parameter, checker) ?? shapeSource(parameter, fn, checker, sinkKind);
 }
 
 export { parameterSource, h3SourceCall };
