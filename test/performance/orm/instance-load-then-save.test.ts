@@ -1174,3 +1174,53 @@ export async function rename(id: string, name: string) {
     [],
   );
 });
+
+test('excludes Sequelize primary-key edits, model-level accessors, and reflective option writes', () => {
+  const nonNullPk = sequelizeHeader.replace(
+    'id: { type: DataTypes.INTEGER, primaryKey: true }',
+    'id: { type: DataTypes.INTEGER, primaryKey: true, allowNull: false }',
+  );
+  assert.deepEqual(reported(nonNullPk + sequelizeWrite('user.id++;')), []);
+  assert.deepEqual(reported(nonNullPk + sequelizeWrite('user.id = 8;')), []);
+  assert.equal(reported(nonNullPk + sequelizeWrite('user.logins++;')).length, 1);
+
+  for (const accessorOption of ['getterMethods', 'setterMethods']) {
+    const withModelAccessor = sequelizeHeader.replace(
+      '{ timestamps: false }',
+      `{ timestamps: false, ${accessorOption}: { logins() { return 0; } } }`,
+    );
+    assert.deepEqual(reported(withModelAccessor + sequelizeWrite('user.logins++;')), []);
+
+    const withConnectionDefault = sequelizeHeader
+      .replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize }')
+      .replace(
+        'class User',
+        `const database = new Sequelize({ define: { ${accessorOption}: { logins() { return 0; } } } });\nclass User`,
+      )
+      .replace('{ timestamps: false }', '{ timestamps: false, sequelize: database }');
+    assert.deepEqual(reported(withConnectionDefault + sequelizeWrite('user.logins++;')), []);
+  }
+
+  assert.deepEqual(
+    reported(
+      sequelizeHeader +
+        'Object.assign((User as { options: object }).options, { validate: { check() {} } });\n' +
+        sequelizeWrite('user.name = inputName;'),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    reported(
+      sequelizeHeader +
+        "Reflect.set((User as { options: object }).options, 'version', true);\n" +
+        sequelizeWrite('user.name = inputName;'),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    reported(
+      sequelizeHeader + "Object.assign(User, { customLabel: 'x' });\n" + sequelizeWrite('user.name = inputName;'),
+    ).length,
+    1,
+  );
+});

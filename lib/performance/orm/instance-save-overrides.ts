@@ -14,6 +14,7 @@ function writesModelConfiguration(
   call: CallExpression,
   targetsModel: (expression: Expression) => boolean,
   targetsPrototype: (expression: Expression) => boolean,
+  targetsModelOptions: (expression: Expression) => boolean,
   methods: ReadonlySet<string>,
   checker: CheckerAdapter,
 ): boolean {
@@ -25,19 +26,27 @@ function writesModelConfiguration(
   if (!target || !value) return false;
   const object = isUnshadowedGlobal(callee.expression, 'Object', checker);
   const reflect = isUnshadowedGlobal(callee.expression, 'Reflect', checker);
-  if (method === 'setPrototypeOf' && (object || reflect)) return targetsModel(target) || targetsPrototype(target);
+  if (method === 'setPrototypeOf' && (object || reflect))
+    return targetsModel(target) || targetsPrototype(target) || targetsModelOptions(target);
   if ((method === 'defineProperty' && (object || reflect)) || (method === 'set' && reflect)) {
     const name = stringValue(value);
-    return targetsPrototype(target) || (targetsModel(target) && (name === undefined || methods.has(name)));
+    return (
+      targetsPrototype(target) ||
+      targetsModelOptions(target) ||
+      (targetsModel(target) && (name === undefined || name === 'options' || methods.has(name)))
+    );
   }
   if ((method !== 'assign' && method !== 'defineProperties') || !object) return false;
   return (
     targetsPrototype(target) ||
+    targetsModelOptions(target) ||
     (targetsModel(target) &&
       call.arguments.slice(1).some((source) => {
         const properties = unwrapExpression(source);
         return (
-          !ts.isObjectLiteralExpression(properties) || [...methods].some((name) => effectiveProperty(properties, name))
+          !ts.isObjectLiteralExpression(properties) ||
+          effectiveProperty(properties, 'options') !== undefined ||
+          [...methods].some((name) => effectiveProperty(properties, name))
         );
       }))
   );
@@ -84,8 +93,9 @@ export function hasRuntimeModelOverrides(
     declared = ancestor;
   }
   const targetsModel = (expression: Expression): boolean => {
-    const target = initializerOf(expression, checker);
-    return Boolean(target && declarations.has(target)) || declaredInPackage(expression, checker, packages);
+    const unwrapped = unwrapExpression(expression);
+    const target = unwrapped && initializerOf(unwrapped, checker);
+    return Boolean(target && declarations.has(target)) || declaredInPackage(unwrapped ?? expression, checker, packages);
   };
   const targetsPrototype = (owner: Expression): boolean => {
     const prototype = constAliasRoot(owner, checker);
@@ -120,7 +130,10 @@ export function hasRuntimeModelOverrides(
       )
         return true;
     }
-    if (ts.isCallExpression(node) && writesModelConfiguration(node, targetsModel, targetsPrototype, methods, checker))
+    if (
+      ts.isCallExpression(node) &&
+      writesModelConfiguration(node, targetsModel, targetsPrototype, targetsModelOptions, methods, checker)
+    )
       return true;
     return ts.forEachChild(node, overrides);
   };

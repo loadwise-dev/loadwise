@@ -183,8 +183,8 @@ function hasOpaqueOrGlobalDefaults(
   const value = unwrapExpression(defaults.initializer);
   return (
     !ts.isObjectLiteralExpression(value) ||
-    ['defaultScope', 'hooks', 'paranoid', 'timestamps', 'validate', 'version'].some((key) =>
-      effectiveProperty(value, key),
+    ['defaultScope', 'getterMethods', 'hooks', 'paranoid', 'setterMethods', 'timestamps', 'validate', 'version'].some(
+      (key) => effectiveProperty(value, key),
     )
   );
 }

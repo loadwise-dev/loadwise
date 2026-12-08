@@ -217,9 +217,20 @@ function mongooseFieldAllowed(attribute: Expression, checker: CheckerAdapter): b
   );
 }
 
+function isPrimaryKeyAttribute(attribute: Expression): boolean {
+  if (!ts.isObjectLiteralExpression(attribute)) return false;
+  const primaryKey = effectiveProperty(attribute, 'primaryKey');
+  if (!primaryKey) return false;
+  return (
+    primaryKey === 'unknown' ||
+    !ts.isPropertyAssignment(primaryKey) ||
+    unwrapExpression(primaryKey.initializer)?.kind !== ts.SyntaxKind.FalseKeyword
+  );
+}
+
 function sequelizeFieldAllowed(attribute: Expression, step: UpdateStep, checker: CheckerAdapter): boolean {
   const counter = step.kind !== 'set';
-  if (!isScalarAttribute(attribute, counter, checker)) return false;
+  if (isPrimaryKeyAttribute(attribute) || !isScalarAttribute(attribute, counter, checker)) return false;
   if (!counter) return true;
   const nullable = ts.isObjectLiteralExpression(attribute) ? effectiveProperty(attribute, 'allowNull') : undefined;
   return (
@@ -382,7 +393,9 @@ function supportedSequelizeWrite(shape: SaveShape, context: PerformanceRuleConte
   if (
     options &&
     ts.isObjectLiteralExpression(options) &&
-    ['validate', 'defaultScope', 'hooks'].some((key) => effectiveProperty(options, key))
+    ['validate', 'defaultScope', 'hooks', 'getterMethods', 'setterMethods'].some((key) =>
+      effectiveProperty(options, key),
+    )
   )
     return;
   const validate = checker.getTypeAtLocation(shape.recordNode).getProperty('validate');
