@@ -327,6 +327,25 @@ test('interval-not-cleared stays quiet for cleared, owned, startup and framework
   }
 });
 
+test('interval-not-cleared reads Angular, Svelte and Solid files outside their lifecycle hooks', () => {
+  const leaking = [
+    "import { onMount } from 'svelte';\nexport function refresh() { setInterval(poll, 1000); }",
+    "import { createEffect } from 'solid-js';\nexport function Clock() { setInterval(poll, 1000); return null; }",
+    "import { Injectable } from '@angular/core';\n@Injectable()\nexport class Poller { timer: unknown; begin() { this.timer = setInterval(poll, 1000); } }",
+  ];
+  for (const body of leaking)
+    assert.deepEqual(ruleIds(body + '\nfunction poll() {}\n'), ['interval-not-cleared'], body);
+  const quiet = [
+    "import { onMount } from 'svelte';\nexport function track() { onMount(() => { setInterval(poll, 1000); }); }",
+    "import { createEffect } from 'solid-js';\nexport function Clock() { createEffect(() => { setInterval(poll, 1000); }); return null; }",
+    "import { Component } from '@angular/core';\n@Component({})\nexport class Clock { timer: unknown; constructor() { this.timer = setInterval(poll, 1000); } }",
+    "import { Injectable } from '@angular/core';\n@Injectable({ providedIn: 'root' })\nexport class Poller { timer: unknown; begin() { this.timer = setInterval(poll, 1000); } }",
+    "import { Injectable as Service } from '@angular/core';\n@Service({ providedIn: 'root' })\nexport class Poller { timer: unknown; begin() { this.timer = setInterval(poll, 1000); } }",
+    "import * as ng from '@angular/core';\n@ng.Injectable({ providedIn: 'platform' })\nexport class Poller { timer: unknown; begin() { this.timer = setInterval(poll, 1000); } }",
+  ];
+  for (const body of quiet) assert.deepEqual(ruleIds(body + '\nfunction poll() {}\n'), [], body);
+});
+
 test('a chained pg checkout without a retained client is left to the performance rule', () => {
   const source = lines(
     "import { Pool } from 'pg';",

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 
-import { assertUniqueMarkers, markersInSource } from '../../bench/detection/runner.js';
+import { assertUniqueMarkers, inventoryChanges, markersInSource } from '../../bench/detection/runner.js';
+import { inventoryFile, readBaseline, readManifest } from '../../bench/detection/sources.js';
+import { tempDirectory } from './temp-project.js';
 
 const locations = (project: string, file: string, source: string) =>
   markersInSource(project, file, source).map(({ kind, ruleId, line }) => `${kind} ${ruleId}:${line}`);
@@ -126,4 +130,138 @@ test('a duplicate detection marker for the same rule and location is rejected', 
   assert.doesNotThrow(() =>
     assertUniqueMarkers(markersInSource('demo', 'handler.ts', '// expect-next: rule-a expect-next: rule-b\nwork();')),
   );
+});
+
+const writeJson = (file: string, value: unknown) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(value));
+};
+const rule = (ruleId: string, projects = [`detection-${ruleId}`], extra = {}) => ({
+  ruleId,
+  pillar: 'sec',
+  projects,
+  ...extra,
+});
+const cases = (expect: string[], clean: string[] = []) => ({ expect, clean });
+const result = (
+  ruleId: string,
+  expect: string[],
+  clean: string[] = [],
+): Parameters<typeof inventoryChanges>[0][number] => ({
+  ruleId,
+  pillar: 'sec',
+  highImpact: false,
+  expected: expect.length,
+  hits: expect.length,
+  missed: [],
+  negatives: clean.length,
+  falsePositives: [],
+  cases: cases(expect, clean),
+});
+
+test('detection manifests merge manifest.d fragments after the shared files, in sorted name order', (context) => {
+  const directory = tempDirectory(context, 'loadwise-detection-manifest-');
+  writeJson(path.join(directory, 'manifest.json'), { rules: [rule('perf-rule')] });
+  writeJson(path.join(directory, 'manifest-sec.json'), { rules: [rule('sec-rule', ['a'], { highImpact: true })] });
+  writeJson(path.join(directory, 'manifest.d', 'zod-coverage.json'), { rules: [rule('zod-rule')] });
+  writeJson(path.join(directory, 'manifest.d', 'cors-coverage.json'), {
+    description: 'CORS',
+    rules: [rule('cors-rule'), rule('sec-rule', ['b'])],
+  });
+
+  assert.deepEqual(readManifest(directory), [
+    rule('sec-rule', ['a', 'b'], { highImpact: true }),
+    rule('perf-rule'),
+    rule('cors-rule'),
+    rule('zod-rule'),
+  ]);
+});
+
+test('a manifest fragment may only add new projects to a rule with the same pillar and impact', (context) => {
+  const directory = tempDirectory(context, 'loadwise-detection-manifest-');
+  writeJson(path.join(directory, 'manifest-sec.json'), { rules: [rule('sec-rule', ['a'], { highImpact: true })] });
+  const fragment = path.join(directory, 'manifest.d', 'more-sec.json');
+
+  writeJson(fragment, { rules: [rule('sec-rule', ['b', 'a'])] });
+  assert.throws(
+    () => readManifest(directory),
+    /Project a of detection rule sec-rule is defined in both .*manifest-sec\.json and .*more-sec\.json\./,
+  );
+  writeJson(fragment, { rules: [rule('sec-rule', ['b'], { highImpact: false })] });
+  assert.throws(
+    () => readManifest(directory),
+    /Detection rule sec-rule in .*more-sec\.json differs in pillar or highImpact from .*manifest-sec\.json\./,
+  );
+  writeJson(fragment, { rules: [rule('sec-rule', ['b'], { pillar: 'rel' })] });
+  assert.throws(() => readManifest(directory), /differs in pillar or highImpact/);
+});
+
+test('known-failures.d fragments add rules, extend existing inventories and the inventory check reads them', (context) => {
+  const directory = tempDirectory(context, 'loadwise-detection-baseline-');
+  const sharedFile = path.join(directory, 'known-failures.json');
+  const fragment = path.join(directory, 'known-failures.d', 'cors-coverage.json');
+  writeJson(sharedFile, { failures: ['FP perf-rule p/a.ts:3'], inventory: { 'perf-rule': cases(['p/a.ts:1']) } });
+  writeJson(fragment, {
+    failures: ['MISS cors-rule c/a.ts:2'],
+    inventory: { 'cors-rule': cases(['c/a.ts:2'], ['c/a.ts:5']), 'perf-rule': cases(['p/b.ts:1'], ['p/b.ts:4']) },
+  });
+
+  const baseline = readBaseline(sharedFile);
+  assert.deepEqual([...baseline.failures], ['FP perf-rule p/a.ts:3', 'MISS cors-rule c/a.ts:2']);
+  assert.deepEqual(baseline.inventory, {
+    'perf-rule': cases(['p/a.ts:1', 'p/b.ts:1'], ['p/b.ts:4']),
+    'cors-rule': cases(['c/a.ts:2'], ['c/a.ts:5']),
+  });
+  assert.equal(baseline.failureSources.get('MISS cors-rule c/a.ts:2'), fragment);
+  assert.deepEqual(
+    inventoryChanges(
+      [result('perf-rule', ['p/a.ts:1', 'p/b.ts:1'], ['p/b.ts:4']), result('cors-rule', ['c/a.ts:2'], ['c/a.ts:5'])],
+      baseline.inventory,
+      true,
+    ),
+    [],
+  );
+
+  const changes = inventoryChanges(
+    [result('perf-rule', ['p/b.ts:1', 'p/c.ts:1'], ['p/b.ts:4']), result('new-rule', ['n/a.ts:1'])],
+    baseline.inventory,
+    true,
+  );
+  const newFragment = `a fragment ${path.join(directory, 'known-failures.d', '<change>.json')}`;
+  assert.deepEqual(
+    changes.map((change) => [change.message, inventoryFile(baseline, change)]),
+    [
+      ['INVENTORY perf-rule: expect case p/c.ts:1 is not in the baseline.', newFragment],
+      ['INVENTORY perf-rule: baseline expect case p/a.ts:1 is gone.', sharedFile],
+      ['INVENTORY new-rule: not in the baseline inventory.', newFragment],
+      ['INVENTORY cors-rule: in the baseline inventory but in no manifest.', fragment],
+    ],
+  );
+  assert.equal(inventoryFile(baseline, { ruleId: 'perf-rule' }), `${sharedFile} and ${fragment}`);
+  assert.equal(inventoryFile(baseline, { ruleId: 'perf-rule', location: 'p/b.ts:4' }), fragment);
+});
+
+test('a missing known-failures.d directory adds nothing', (context) => {
+  const directory = tempDirectory(context, 'loadwise-detection-baseline-');
+  const sharedFile = path.join(directory, 'known-failures.json');
+  writeJson(sharedFile, { failures: ['FP perf-rule p/a.ts:3'], inventory: { 'perf-rule': cases(['p/a.ts:1']) } });
+
+  assert.deepEqual([...readBaseline(sharedFile).failures], ['FP perf-rule p/a.ts:3']);
+});
+
+test('an inventory case or known failure listed twice across known-failures files is rejected', (context) => {
+  const directory = tempDirectory(context, 'loadwise-detection-baseline-');
+  const sharedFile = path.join(directory, 'known-failures.json');
+  const fragment = path.join(directory, 'known-failures.d', 'a.json');
+  writeJson(sharedFile, { failures: ['MISS perf-rule p/a.ts:1'], inventory: { 'perf-rule': cases(['p/a.ts:1']) } });
+
+  writeJson(fragment, { failures: [], inventory: { 'perf-rule': cases(['p/a.ts:1']) } });
+  assert.throws(
+    () => readBaseline(sharedFile),
+    /Inventory case p\/a\.ts:1 of perf-rule is defined in both .*known-failures\.json and .*a\.json\./,
+  );
+  writeJson(fragment, { failures: [], inventory: { 'perf-rule': cases([], ['p/a.ts:1']) } });
+  assert.throws(() => readBaseline(sharedFile), /Inventory case p\/a\.ts:1 of perf-rule is defined in both/);
+  writeJson(fragment, { failures: ['MISS perf-rule p/a.ts:1'], inventory: {} });
+  assert.throws(() => readBaseline(sharedFile), /Known failure "MISS perf-rule p\/a\.ts:1" is defined in both/);
 });
