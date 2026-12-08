@@ -1,7 +1,8 @@
 // `command-injection`: a value reaches a command line that a shell parses. `exec` always uses a
 // shell; `spawn`,
-// `execFile` and execa only with a `shell` option or an explicit `sh -c`. Argument injection into a
-// fixed executable is out of scope.
+// `execFile`, execa and cross-spawn only with a `shell` option or an explicit `sh -c`. Argument
+// injection into a fixed executable is out of scope. The execa and zx `$` templates are in
+// command-template.ts.
 import { ts } from '../../performance/engine/compiler.js';
 import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../bindings.js';
@@ -19,6 +20,9 @@ const shellCommands = new Set(['exec', 'execSync']);
 const spawnCommands = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync']);
 const execaCommands = new Set(['execaCommand', 'execaCommandSync', 'command', 'commandSync']);
 const execaSpawns = new Set(['execa', 'execaSync', 'default', 'sync']);
+// cross-spawn 7 exports `spawn` itself (`default`, or `*` when required) with `.spawn` and `.sync`; 8
+// exports `spawn` and `spawnSync`.
+const crossSpawns = new Set(['default', '*', 'spawn', 'sync', 'spawnSync']);
 const allCommandMethods = new Set([...shellCommands, ...spawnCommands, ...execaCommands, ...execaSpawns]);
 const shellPrograms =
   /^(?:(?:\/usr)?\/bin\/)?(?:sh|bash|zsh|dash|ksh)$|^(?:cmd|cmd\.exe|powershell|powershell\.exe|pwsh)$/i;
@@ -145,9 +149,13 @@ function literalShellSetting(
   return setting;
 }
 
+function shellEnabled(options: Expression, context: SecurityRuleContext) {
+  return shellSetting(options, context, new Set(), options) === true;
+}
+
 function usesShell(args: readonly Expression[], context: SecurityRuleContext) {
   const options = optionsOf(args, context);
-  return options !== undefined && shellSetting(options, context, new Set(), options) === true;
+  return options !== undefined && shellEnabled(options, context);
 }
 
 function argumentList(args: readonly Expression[]) {
@@ -181,7 +189,9 @@ function shellInputs(call: CallExpression, context: SecurityRuleContext): (Expre
   if (module === 'execa' && execaCommands.has(name)) return [args[0]];
   if (module === 'child_process' && shellCommands.has(name)) return [args[0]];
   const spawns =
-    (module === 'child_process' && spawnCommands.has(name)) || (module === 'execa' && execaSpawns.has(name));
+    (module === 'child_process' && spawnCommands.has(name)) ||
+    (module === 'execa' && execaSpawns.has(name)) ||
+    (module === 'cross-spawn' && crossSpawns.has(name));
   if (!spawns) return [];
   if (usesShell(args, context)) {
     const list = argumentList(args);
@@ -218,25 +228,31 @@ function hasDefaultShellArgument(argument: Expression): boolean {
   });
 }
 
+// Reports `input` when request data or an untraced parameter reaches it; `isGuarded` can excuse a traced value.
+function reportShellInput(input: Expression, context: SecurityRuleContext, isGuarded = () => false) {
+  const trace = context.taint.trace(input, 'shell');
+  if (trace) {
+    if (!isGuarded()) reportTraced(context, input, ruleId, message(trace.label), trace);
+    return;
+  }
+  const parameter = untracedPart(input, context);
+  if (parameter) context.report(input, ruleId, message(parameter.getText()), untracedReason);
+}
+
 function check(call: CallExpression, context: SecurityRuleContext) {
   for (const argument of shellInputs(call, context)) {
     // `exec(...[command])` runs whatever the spread supplies.
     const input = argument && ts.isSpreadElement(argument) ? argument.expression : argument;
     if (!input) continue;
-    const trace = context.taint.trace(input, 'shell');
-    if (trace) {
-      if (
+    reportShellInput(
+      input,
+      context,
+      () =>
         call.arguments[0] === input &&
         isGuardedOutputToken(input, call, context.checker) &&
-        childProcessExport(call, context) &&
-        call.arguments.slice(1).every(hasDefaultShellArgument)
-      )
-        continue;
-      reportTraced(context, input, ruleId, message(trace.label), trace);
-      continue;
-    }
-    const parameter = untracedPart(input, context);
-    if (parameter) context.report(input, ruleId, message(parameter.getText()), untracedReason);
+        childProcessExport(call, context) !== undefined &&
+        call.arguments.slice(1).every(hasDefaultShellArgument),
+    );
   }
 }
 
@@ -272,4 +288,4 @@ function checkExecutable(call: CallExpression, context: SecurityRuleContext) {
   );
 }
 
-export { check, checkExecutable };
+export { check, checkExecutable, commandFlags, reportShellInput, shellEnabled, shellPrograms };
