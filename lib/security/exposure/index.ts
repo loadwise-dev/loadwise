@@ -3,11 +3,14 @@ import * as corsFrameworks from './cors-frameworks.js';
 import * as contentDisposition from './content-disposition.js';
 import * as cookies from './cookies.js';
 import * as errorResponses from './error-responses.js';
+import * as frameworkErrorResponses from './framework-error-responses.js';
 import * as graphql from './graphql.js';
+import * as graphqlErrorOptions from './graphql-error-options.js';
 import * as logging from './logging.js';
 import * as massAssignment from './mass-assignment.js';
 import * as prototypePollution from './prototype-pollution.js';
 import * as reflectedXss from './reflected-xss.js';
+import * as reflectedXssFrameworks from './reflected-xss-frameworks.js';
 import * as templateAutoescape from './template-autoescape.js';
 import * as validationPipe from './validation-pipe.js';
 import * as webhookVerification from './webhook-verification.js';
@@ -42,10 +45,12 @@ export const checks = {
     corsFrameworks.checkCall,
     contentDisposition.check,
     errorResponses.checkCall,
+    frameworkErrorResponses.checkCall,
     logging.check,
     massAssignment.checkCall,
     prototypePollution.checkCall,
     reflectedXss.checkCall,
+    reflectedXssFrameworks.checkCall,
     templateAutoescape.check,
     xml.check,
     jsYaml.check,
@@ -66,14 +71,18 @@ export const checks = {
     graphql.checkServer,
     corsFrameworks.checkResponseConstruction,
     storageAclLibraries.check,
+    reflectedXssFrameworks.checkNew,
   ],
   PropertyAccessExpression: [urlSecrets.checkPropertyAccess, clientEnv.checkEnvRead],
   ElementAccessExpression: [clientEnv.checkEnvRead],
   ImportSpecifier: [clientEnv.checkImportSpecifier],
+  ReturnStatement: [frameworkErrorResponses.checkReturn, reflectedXssFrameworks.checkReturn],
+  ArrowFunction: [frameworkErrorResponses.checkArrowBody],
   JsxAttribute: [frontend.checkJsxAttribute, jsxUrl.checkJsxUrlAttribute],
   PropertyAssignment: [
     cors.checkCorsProperty,
     graphql.checkProperty,
+    graphqlErrorOptions.checkProperty,
     storageAcl.checkProperty,
     frontend.checkProperty,
     nextImageConfig.checkProperty,

@@ -51,7 +51,9 @@ const sourceRules = [
   'orm-cartesian-include',
   'orm-count-materialization',
   'orm-deep-offset',
+  'orm-load-then-save',
   'orm-query-in-loop',
+  'orm-transaction-in-loop',
   'password-hash-pure-js',
   'password-hash-sync-in-async',
   'pg-count-materialization',
@@ -238,7 +240,9 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'orm-cartesian-include': 'high',
   'orm-count-materialization': 'medium',
   'orm-deep-offset': 'high',
+  'orm-load-then-save': 'medium',
   'orm-query-in-loop': 'high',
+  'orm-transaction-in-loop': 'high',
   'password-hash-pure-js': 'medium',
   'password-hash-sync-in-async': 'high',
   'pg-count-materialization': 'medium',
@@ -417,8 +421,10 @@ const descriptionByRule = {
   'orm-count-materialization': 'A TypeORM, Sequelize, Mongoose, Knex or Kysely query loads rows only to count them.',
   'orm-deep-offset':
     'A list query pages with a large or unbounded offset, so the database reads and discards every skipped row.',
+  'orm-load-then-save': 'A Sequelize or Mongoose record is loaded only to change a few fields and save it back.',
   'orm-query-in-loop':
     'An ORM, query builder or driver call (TypeORM, Sequelize, Mongoose, Knex, mysql2, MongoDB and more) runs once per loop item.',
+  'orm-transaction-in-loop': 'A loop calls a helper that opens one database transaction per item.',
   'password-hash-pure-js': 'bcryptjs hashes passwords in pure JavaScript on the main thread.',
   'password-hash-sync-in-async': 'A synchronous bcrypt or argon2 call blocks the event loop inside an async function.',
   'pg-count-materialization': 'A pg query loads rows only to count them.',
@@ -484,7 +490,8 @@ const descriptionByRule = {
   'sequential-http-in-loop': 'Independent HTTP requests are awaited one at a time inside a loop.',
   'serial-awaits-in-literal': 'An array or object literal awaits two or more independent values one after another.',
   'service-query-in-loop': 'A loop calls a project function that runs several database operations per item.',
-  'session-memory-store': 'An express-session middleware has no store, so sessions live in process memory.',
+  'session-memory-store':
+    'Session middleware or session storage keeps sessions in process memory instead of a shared store.',
   'solid-missing-cleanup':
     'A Solid onMount or effect starts a timer, socket, observer or subscription with no onCleanup that releases it.',
   'sql-select-star-in-query': 'A raw SQL query selects every column with SELECT * instead of the columns it needs.',

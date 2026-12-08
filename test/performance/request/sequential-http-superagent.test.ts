@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { lint } from '../helpers.js';
+
+const httpRule = 'sequential-http-in-loop';
+
+// superagent's request builder is thenable, so `await superagent.get(url)` waits for the response.
+const superagentFiles = {
+  'node_modules/superagent/index.d.ts': `
+    declare namespace request {
+      interface Request extends Promise<{ body: unknown }> { set(field: string, value: string): Request }
+    }
+    declare const request: {
+      (method: string, url: string): request.Request;
+      get(url: string): request.Request;
+      post(url: string): request.Request;
+      del(url: string): request.Request;
+    };
+    export = request;`,
+};
+
+function httpLines(source: string): number[] {
+  return lint(source, superagentFiles)
+    .filter((finding) => finding.ruleId === httpRule)
+    .map((finding) => finding.line ?? 0);
+}
+
+test('awaited superagent requests in a loop are reported', () => {
+  const source = `import superagent from 'superagent';
+import request = require('superagent');
+export async function run(urls: string[]) {
+  for (const url of urls) { await superagent.get(url); }
+  for (const url of urls) { await request.post(url).set('Accept', 'application/json'); }
+  for (const url of urls) { await request('GET', url); }
+  for (const url of urls) { await superagent.del(url); }
+}`;
+  assert.deepEqual(httpLines(source), [4, 5, 6, 7]);
+});
+
+test('superagent requests started together, paged by cursor, or on a local look-alike stay quiet', () => {
+  const source = `import superagent from 'superagent';
+export async function run(urls: string[]) {
+  await Promise.all(urls.map((url) => superagent.get(url)));
+  let next: string | undefined = urls[0];
+  while (next) { const response = await superagent.get(next); next = response.body as string | undefined; }
+  const client = { get: async (url: string) => url };
+  for (const url of urls) { await client.get(url); }
+}`;
+  assert.deepEqual(httpLines(source), []);
+});

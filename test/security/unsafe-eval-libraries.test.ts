@@ -1,0 +1,112 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { withProgram } from '../performance/helpers.js';
+import { collectPhase5SecurityFindings } from '../../lib/security/phase5-rules.js';
+import type { SourceFile } from 'typescript';
+import type { ProgramAdapter } from '../../lib/shared/types.js';
+
+function sandboxFindings(source: string) {
+  return withProgram(source, {}, (program: ProgramAdapter, sourceFile: SourceFile) =>
+    collectPhase5SecurityFindings(program, sourceFile).filter((finding) => finding.ruleId === 'vm-sandbox-escape'),
+  );
+}
+
+function expressRoute(imports: string, body: string) {
+  return [
+    'import express from "express";',
+    imports,
+    'const app = express();',
+    'app.post("/run", (req, res) => {',
+    `  res.json(${body});`,
+    '});',
+  ].join('\n');
+}
+
+test('vm-sandbox-escape: reports safe-eval on request data and on untraced code', () => {
+  const traced = sandboxFindings(expressRoute('import safeEval from "safe-eval";', 'safeEval(req.body.expr)'));
+  assert.equal(traced.length, 1);
+  assert.ok(traced[0].trace, 'a request-data finding carries its trace');
+  assert.match(traced[0].message, /`safe-eval` is not a sandbox/);
+  assert.equal(
+    sandboxFindings('const safeEval = require("safe-eval");\nexport const run = (code) => safeEval(code, {});').length,
+    1,
+  );
+  assert.equal(sandboxFindings('export const run = (code) => require("safe-eval")(code);').length, 1);
+});
+
+test('vm-sandbox-escape: allows safe-eval on fixed text', () => {
+  assert.deepEqual(sandboxFindings('import safeEval from "safe-eval";\nsafeEval("1 + 2", { x: 1 });'), []);
+  assert.deepEqual(sandboxFindings('import safeEval from "safe-eval";\nconst EXPR = "a * 2";\nsafeEval(EXPR);'), []);
+});
+
+test('vm-sandbox-escape: reports notevil default and eval export', () => {
+  assert.equal(sandboxFindings(expressRoute('import notevil from "notevil";', 'notevil(req.query.q)')).length, 1);
+  assert.equal(
+    sandboxFindings('const notevil = require("notevil");\nexport const run = (code) => notevil.eval(code);').length,
+    1,
+  );
+  assert.equal(
+    sandboxFindings('const { eval: evaluate } = require("notevil");\nexport const run = (code) => evaluate(code);')
+      .length,
+    1,
+  );
+});
+
+test('vm-sandbox-escape: allows notevil on fixed text and other exports', () => {
+  assert.deepEqual(sandboxFindings('import notevil from "notevil";\nnotevil("1 + 2");'), []);
+  assert.deepEqual(
+    sandboxFindings('const notevil = require("notevil");\nexport const make = (x) => notevil.FunctionFactory(x);'),
+    [],
+  );
+});
+
+test('vm-sandbox-escape: reports static-eval only on request data', () => {
+  const imports = 'import evaluate from "static-eval";\nimport { parse } from "esprima";';
+  assert.equal(sandboxFindings(expressRoute(imports, 'evaluate(parse(req.body.expr).body[0].expression)')).length, 1);
+  assert.deepEqual(
+    sandboxFindings(`${imports}\nexport const fold = (src) => evaluate(parse(src).body[0].expression);`),
+    [],
+  );
+});
+
+test('vm-sandbox-escape: ignores a local function named like the packages', () => {
+  assert.deepEqual(
+    sandboxFindings('// safe-eval\nfunction safeEval(code) { return code; }\nexport const run = (c) => safeEval(c);'),
+    [],
+  );
+});
+
+test('vm-sandbox-escape: reports notevil.eval on an inline require', () => {
+  assert.equal(sandboxFindings('export const run = (code) => require("notevil").eval(code);').length, 1);
+});
+
+test('vm-sandbox-escape: allows safe-eval on joined literals and templates', () => {
+  assert.deepEqual(sandboxFindings('import safeEval from "safe-eval";\nsafeEval("1 + " + "2");'), []);
+  assert.deepEqual(
+    sandboxFindings(
+      'import notevil from "notevil";\nconst BASE = `price`;\nconst EXPR = BASE + " * 2";\nnotevil(EXPR);',
+    ),
+    [],
+  );
+});
+
+test('vm-sandbox-escape: static-eval follows const aliases to the parser and ignores request values in vars', () => {
+  const imports = 'import evaluate from "static-eval";\nimport { parse } from "esprima";';
+  const viaConsts = [
+    imports,
+    'import express from "express";',
+    'const app = express();',
+    'app.post("/run", (req, res) => {',
+    '  const program = parse(req.body.expr);',
+    '  const statement = program.body[0];',
+    '  res.json(evaluate(statement.expression));',
+    '});',
+  ].join('\n');
+  assert.equal(sandboxFindings(viaConsts).length, 1);
+  assert.deepEqual(
+    sandboxFindings(
+      expressRoute(imports, 'evaluate(parse("price * 2").body[0].expression, { price: req.body.price })'),
+    ),
+    [],
+  );
+});

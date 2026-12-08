@@ -1,0 +1,6 @@
+{
+  "rules": [
+    { "ruleId": "database-error-in-response", "pillar": "sec", "projects": ["detection-sec-error-responses"] },
+    { "ruleId": "error-stack-in-response", "pillar": "sec", "projects": ["detection-sec-error-responses"] }
+  ]
+}

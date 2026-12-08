@@ -1,0 +1,23 @@
+{
+  "failures": [],
+  "inventory": {
+    "upload-client-filename": {
+      "expect": [
+        "detection-sec-uploads/uploads.ts:15",
+        "detection-sec-uploads/uploads.ts:30",
+        "detection-sec-uploads/uploads.ts:40",
+        "detection-sec-uploads/uploads.ts:48"
+      ],
+      "clean": [
+        "detection-sec-uploads/uploads.ts:23",
+        "detection-sec-uploads/uploads.ts:36",
+        "detection-sec-uploads/uploads.ts:44",
+        "detection-sec-uploads/uploads.ts:52"
+      ]
+    },
+    "upload-without-size-limit": {
+      "expect": ["detection-rel-uploads/uploads.ts:12", "detection-rel-uploads/uploads.ts:20"],
+      "clean": ["detection-rel-uploads/uploads.ts:16", "detection-rel-uploads/uploads.ts:25"]
+    }
+  }
+}

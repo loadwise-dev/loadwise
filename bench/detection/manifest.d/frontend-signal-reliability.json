@@ -1,0 +1,48 @@
+{
+  "rules": [
+    {
+      "ruleId": "angular-async-effect-callback",
+      "pillar": "rel",
+      "projects": ["detection-rel-signals"]
+    },
+    {
+      "ruleId": "angular-signal-mutated-in-place",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-signals"]
+    },
+    {
+      "ruleId": "lit-state-mutated-in-place",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-signals"]
+    },
+    {
+      "ruleId": "solid-async-effect-callback",
+      "pillar": "rel",
+      "projects": ["detection-rel-signals"]
+    },
+    {
+      "ruleId": "solid-effect-writes-read-signal",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-signals"]
+    },
+    {
+      "ruleId": "solid-signal-mutated-in-place",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-signals"]
+    },
+    {
+      "ruleId": "svelte-async-effect-callback",
+      "pillar": "rel",
+      "projects": ["detection-rel-signals"]
+    },
+    {
+      "ruleId": "vue-async-effect-callback",
+      "pillar": "rel",
+      "projects": ["detection-rel-signals"]
+    }
+  ]
+}

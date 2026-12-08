@@ -1,0 +1,22 @@
+{
+  "rules": [
+    {
+      "ruleId": "external-call-in-transaction",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-backend-transactions"]
+    },
+    {
+      "ruleId": "orm-transaction-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-backend-transactions"]
+    },
+    {
+      "ruleId": "orm-transaction-client-escape",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-backend-transactions"]
+    }
+  ]
+}

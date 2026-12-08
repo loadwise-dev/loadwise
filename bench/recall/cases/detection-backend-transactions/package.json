@@ -1,0 +1,13 @@
+{
+  "name": "detection-backend-transactions",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "got": "^14.4.0",
+    "knex": "^3.1.0",
+    "mongoose": "^8.9.0",
+    "mysql2": "^3.11.0",
+    "pg": "^8.13.0",
+    "postgres": "^3.4.0"
+  }
+}

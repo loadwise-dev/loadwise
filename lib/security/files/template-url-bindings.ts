@@ -1,0 +1,332 @@
+// template-javascript-url: a bound value at the start of a Vue or Svelte link, form action or frame
+// source decides its scheme, so a `javascript:` URL runs script. Neither framework rewrites these
+// URLs. The markup parser finds the elements; their opening tags are re-read here for the raw values.
+import ts from 'typescript';
+import { markupDocument } from '../../accessibility/template-file.js';
+import { decodeVueExpression } from '../../accessibility/template-binding-scope.js';
+import { TemplateBraceBudgetError, TemplateNestingLimitError } from '../../accessibility/template-elements.js';
+import { lineStartsOf } from '../../shared/fix/fix-hunks.js';
+import type { MarkupElement } from '../../accessibility/markup.js';
+import type { FileFinding } from '../types/file-finding.js';
+
+const ruleId = 'template-javascript-url';
+// The elements on which each attribute loads or navigates to its URL, as in jsx-javascript-url.
+const urlAttributeTags = new Map([
+  ['href', new Set(['a', 'area'])],
+  ['xlink:href', new Set(['a'])],
+  ['action', new Set(['form'])],
+  ['formaction', new Set(['button', 'input'])],
+  ['src', new Set(['iframe', 'frame', 'embed'])],
+]);
+const vueBindingPattern = /^(?::|v-bind:)([\w:-]+?)(?:\.[\w-]+)*$/i;
+// The parser errors that mean "this template cannot be read", not a bug: stay silent on them.
+const unreadableTemplateErrors = new Set(['UnsupportedVuePreprocessorError', 'UnterminatedVueTagError']);
+// URL starts that run script: `javascript:`, legacy `vbscript:`, and an HTML document as a data URL
+// (a frame runs its scripts). Other data URLs, such as `data:text/csv,` downloads, do not.
+const scriptUrlStarts = ['javascript:', 'vbscript:', 'data:text/html'];
+// URL parsing drops leading control characters and spaces, and tabs and newlines anywhere.
+const urlStrippedCodePointLimit = 0x20;
+// These keep the start of their input, so the input still decides the scheme.
+const prefixKeepingCalls = new Set(['String', 'decodeURI', 'decodeURIComponent', 'trim', 'toLowerCase']);
+// A call by one of these names is a URL check or a path builder (nuxt-i18n `localePath`).
+const safeCallPattern = /^saniti[sz]e|^(?:localePath|localeRoute|switchLocalePath)$/i;
+// Translation lookups (vue-i18n `$t`, n8n `baseText`) return app text for a literal key; a missing
+// key comes back as written, so the key decides the start.
+const translationCalls = new Set(['$t', 't', 'baseText']);
+const constantNamePattern = /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)+$/;
+const svelteRouteModules = /from\s*['"]\$app\/(?:stores|state)['"]/;
+const sveltePathsImport = /import\s*\{([^}]*)\}\s*from\s*['"]\$app\/paths['"]/g;
+const vueRouteDeclaration = /\b(?:const|let|var)\s+([$A-Z_a-z][$\w]*)\s*=\s*useRoute\s*\(\s*\)/g;
+
+type Source = 'safe' | 'query' | 'unknown';
+
+interface RawAttribute {
+  name: string;
+  value: string | undefined;
+  offset: number;
+}
+
+interface ComponentEvidence {
+  isSvelte: boolean;
+  routeNames: ReadonlySet<string>;
+  pathHelpers: ReadonlySet<string>;
+  readsSveltePage: boolean;
+}
+
+function matchingBrace(text: string, open: number): number {
+  let depth = 0;
+  let quote = '';
+  for (let index = open; index < text.length; index++) {
+    const character = text[index];
+    if (quote) {
+      if (character === '\\') index++;
+      else if (character === quote) quote = '';
+    } else if (character === '"' || character === "'" || character === '`') quote = character;
+    else if (character === '{') depth++;
+    else if (character === '}' && --depth === 0) return index;
+  }
+  return -1;
+}
+
+// Where a sticky pattern's match at `index` ends, or -1 when it does not match there.
+function stickyMatchEnd(pattern: RegExp, text: string, index: number): number {
+  pattern.lastIndex = index;
+  return pattern.exec(text) ? pattern.lastIndex : -1;
+}
+
+// Where an attribute value starting at `start` ends: a quoted value, a Svelte `{...}` expression or
+// unquoted text. -1 when a quote or brace is never closed.
+function attributeValueEnd(text: string, start: number): number {
+  const opener = text[start];
+  if (opener === '{') {
+    const close = matchingBrace(text, start);
+    return close === -1 ? -1 : close + 1;
+  }
+  if (opener === '"' || opener === "'") {
+    const close = text.indexOf(opener, start + 1);
+    return close === -1 ? -1 : close + 1;
+  }
+  return stickyMatchEnd(/[^\s>]*/y, text, start);
+}
+
+// The attributes of the opening tag at `start`, with Svelte `{...}` values kept whole. Empty when the
+// tag cannot be read to its end, so an odd tag stays silent.
+function openingAttributes(text: string, start: number): RawAttribute[] {
+  const attributes: RawAttribute[] = [];
+  let index = stickyMatchEnd(/<[\w:.-]+/y, text, start);
+  while (index !== -1) {
+    if (stickyMatchEnd(/\s*\/?>/y, text, index) !== -1) return attributes;
+    const nameEnd = stickyMatchEnd(/\s*(?:[^\s"'<>/={]+|\{)/y, text, index);
+    if (nameEnd === -1) return [];
+    const offset = text.slice(index, nameEnd).search(/\S/) + index;
+    if (text[offset] === '{') {
+      const close = matchingBrace(text, offset);
+      if (close === -1) return [];
+      attributes.push({ name: text.slice(offset, close + 1), value: undefined, offset });
+      index = close + 1;
+      continue;
+    }
+    const name = text.slice(offset, nameEnd);
+    const valueStart = stickyMatchEnd(/\s*=\s*/y, text, nameEnd);
+    const valueEnd = valueStart === -1 ? -1 : attributeValueEnd(text, valueStart);
+    if (valueStart !== -1 && valueEnd === -1) return [];
+    const value = valueStart === -1 ? undefined : text.slice(valueStart, valueEnd);
+    attributes.push({ name, value, offset });
+    index = valueStart === -1 ? nameEnd : valueEnd;
+  }
+  return [];
+}
+
+function unquoted(value: string): string {
+  return /^(["']).*\1$/s.test(value) ? value.slice(1, -1) : value;
+}
+
+// Whether a constant start leaves the URL open to what follows: `'java'` can still become
+// `javascript:`, and after `javascript:` or `data:text/html` the rest is script. `/`, `#`, `?` or `https://` settle it.
+function prefixLeavesSchemeOpen(prefix: string): boolean {
+  let first = 0;
+  while (first < prefix.length && prefix.charCodeAt(first) <= urlStrippedCodePointLimit) first++;
+  const start = prefix
+    .slice(first)
+    .replaceAll(/[\t\n\r]/g, '')
+    .toLowerCase();
+  return scriptUrlStarts.some((scriptStart) => scriptStart.startsWith(start) || start.startsWith(scriptStart));
+}
+
+function parseExpression(expression: string): ts.Expression | undefined {
+  const parsed = ts.createSourceFile('binding.ts', `(${expression});`, ts.ScriptTarget.Latest, true);
+  const [statement] = parsed.statements;
+  if (parsed.parseDiagnostics?.length || parsed.statements.length !== 1) return undefined;
+  return ts.isExpressionStatement(statement) ? statement.expression : undefined;
+}
+
+function rootAndPath(node: ts.Expression): { root: string; path: string[] } | undefined {
+  const path: string[] = [];
+  let current = ts.skipOuterExpressions(node);
+  while (ts.isPropertyAccessExpression(current) || ts.isCallExpression(current)) {
+    if (ts.isCallExpression(current)) {
+      current = ts.skipOuterExpressions(current.expression);
+      continue;
+    }
+    path.unshift(current.name.text);
+    current = ts.skipOuterExpressions(current.expression);
+  }
+  return ts.isIdentifier(current) ? { root: current.text, path } : undefined;
+}
+
+// `$route.query.next`, `route.query.next` after `const route = useRoute()`, and SvelteKit
+// `$page.url.searchParams.get('next')` / `page.url.searchParams.get('next')`.
+function readsQuery(node: ts.Expression, evidence: ComponentEvidence): boolean {
+  const chain = rootAndPath(node);
+  if (!chain) return false;
+  if (evidence.isSvelte) {
+    const isPage = chain.root === '$page' || chain.root === 'page';
+    return evidence.readsSveltePage && isPage && chain.path.join('.').startsWith('url.searchParams.get');
+  }
+  const isRoute = chain.root === '$route' || evidence.routeNames.has(chain.root);
+  return isRoute && chain.path[0] === 'query';
+}
+
+function calleeName(call: ts.CallExpression): string | undefined {
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (ts.isIdentifier(callee)) return callee.text;
+  return ts.isPropertyAccessExpression(callee) ? callee.name.text : undefined;
+}
+
+function combine(sources: Source[]): Source {
+  if (sources.includes('query')) return 'query';
+  return sources.every((source) => source === 'safe') ? 'safe' : 'unknown';
+}
+
+function prefixSource(prefix: string, rest: () => Source): Source {
+  if (!prefix) return rest();
+  return prefixLeavesSchemeOpen(prefix) ? combine(['unknown', rest()]) : 'safe';
+}
+
+function templateSource(node: ts.TemplateExpression, evidence: ComponentEvidence): Source {
+  return prefixSource(node.head.text, () => leadingSource(node.templateSpans[0].expression, evidence));
+}
+
+// What decides the start of the bound value: a constant start, a route query read, or something unknown.
+function leadingSource(node: ts.Expression, evidence: ComponentEvidence): Source {
+  const value = ts.skipOuterExpressions(node);
+  if (ts.isStringLiteralLike(value)) return 'safe';
+  if (ts.isTemplateExpression(value)) return templateSource(value, evidence);
+  if (ts.isConditionalExpression(value)) {
+    return combine([leadingSource(value.whenTrue, evidence), leadingSource(value.whenFalse, evidence)]);
+  }
+  if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = ts.skipOuterExpressions(value.left);
+    if (ts.isStringLiteralLike(left)) return prefixSource(left.text, () => leadingSource(value.right, evidence));
+    return leadingSource(value.left, evidence);
+  }
+  if (ts.isBinaryExpression(value)) return combine([leadingSource(value.left, evidence), 'unknown']);
+  if (readsQuery(value, evidence)) return 'query';
+  if (ts.isCallExpression(value)) return callSource(value, evidence);
+  if (ts.isIdentifier(value) && evidence.pathHelpers.has(value.text)) return 'safe';
+  return isConstantOrRouterLink(value) ? 'safe' : 'unknown';
+}
+
+// `DOCS_URL` or `links.PRICING_URL` names a module constant, and `router.resolve(to).href` an in-app route.
+function isConstantOrRouterLink(value: ts.Expression): boolean {
+  const name = ts.isIdentifier(value) ? value.text : ts.isPropertyAccessExpression(value) ? value.name.text : '';
+  if (constantNamePattern.test(name)) return true;
+  if (!ts.isPropertyAccessExpression(value) || name !== 'href') return false;
+  const receiver = ts.skipOuterExpressions(value.expression);
+  return ts.isCallExpression(receiver) && calleeName(receiver) === 'resolve';
+}
+
+function callSource(call: ts.CallExpression, evidence: ComponentEvidence): Source {
+  const name = calleeName(call);
+  if (name === undefined) return 'unknown';
+  if (safeCallPattern.test(name) || evidence.pathHelpers.has(name)) return 'safe';
+  const [firstArgument] = call.arguments;
+  if (translationCalls.has(name)) return firstArgument ? leadingSource(firstArgument, evidence) : 'unknown';
+  const receiver = ts.isPropertyAccessExpression(call.expression) ? call.expression.expression : firstArgument;
+  return prefixKeepingCalls.has(name) && receiver ? leadingSource(receiver, evidence) : 'unknown';
+}
+
+// A Svelte value is an expression in braces, or text that may hold `{...}` parts: its constant
+// start, if any, settles the scheme.
+function svelteSource(value: string, evidence: ComponentEvidence): Source | undefined {
+  const text = unquoted(value);
+  const open = text.indexOf('{');
+  if (open === -1) return undefined;
+  if (open > 0) return prefixSource(text.slice(0, open), () => 'unknown');
+  const close = matchingBrace(text, 0);
+  const expression = close === -1 ? undefined : parseExpression(text.slice(1, close));
+  return expression && leadingSource(expression, evidence);
+}
+
+function vueSource(value: string, evidence: ComponentEvidence): Source | undefined {
+  const source = decodeVueExpression(unquoted(value));
+  const expression = source === undefined ? undefined : parseExpression(source);
+  return expression && leadingSource(expression, evidence);
+}
+
+function urlBinding(attribute: RawAttribute, isSvelte: boolean): { name: string; value: string } | undefined {
+  if (isSvelte) {
+    const shorthand = /^\{\s*([\w:-]+)\s*\}$/.exec(attribute.name)?.[1];
+    if (shorthand) return { name: shorthand.toLowerCase(), value: `{${shorthand}}` };
+    return attribute.value === undefined ? undefined : { name: attribute.name.toLowerCase(), value: attribute.value };
+  }
+  const bound = vueBindingPattern.exec(attribute.name)?.[1];
+  return bound && attribute.value !== undefined ? { name: bound.toLowerCase(), value: attribute.value } : undefined;
+}
+
+function componentEvidence(file: string, text: string): ComponentEvidence {
+  const pathHelpers = new Set<string>();
+  for (const [, names] of text.matchAll(sveltePathsImport)) {
+    for (const name of names.split(',')) {
+      const local = name
+        .split(/\s+as\s+/)
+        .pop()
+        ?.trim();
+      if (local) pathHelpers.add(local);
+    }
+  }
+  return {
+    isSvelte: file.toLowerCase().endsWith('.svelte'),
+    routeNames: new Set(Array.from(text.matchAll(vueRouteDeclaration), (match) => match[1])),
+    pathHelpers,
+    readsSveltePage: svelteRouteModules.test(text),
+  };
+}
+
+function lineAndColumn(starts: readonly number[], offset: number) {
+  const line = starts.findLastIndex((start) => start <= offset) + 1;
+  return { line, column: offset - starts[line - 1] + 1 };
+}
+
+function* urlElements(elements: readonly MarkupElement[]): Generator<MarkupElement> {
+  for (const element of elements) {
+    if (element.vuePre) continue;
+    if (element.isIntrinsic) yield element;
+    yield* urlElements(element.children);
+  }
+}
+
+function finding(starts: readonly number[], attribute: RawAttribute, name: string, source: Source): FileFinding {
+  const origin = source === 'query' ? 'The route query' : 'A bound value';
+  return {
+    ruleId,
+    ...lineAndColumn(starts, attribute.offset),
+    message: `${origin} decides the scheme of \`${name}\`, so a \`javascript:\` URL runs script when the link or form is used (XSS). Allow only http(s) or relative URLs before binding it.`,
+    ...(source === 'unknown' && {
+      contextualReason: 'The value source could not be traced from the template, so it may already be a safe URL.',
+    }),
+  };
+}
+
+function readDocument(file: string, text: string) {
+  try {
+    return markupDocument(file, text);
+  } catch (error) {
+    const unreadable =
+      error instanceof TemplateBraceBudgetError ||
+      error instanceof TemplateNestingLimitError ||
+      (error instanceof Error && unreadableTemplateErrors.has(error.name));
+    if (unreadable) return undefined;
+    throw error;
+  }
+}
+
+function checkTemplateUrlBindings(file: string, text: string): FileFinding[] {
+  if (!/\b(?:href|src|action|formaction)\b/i.test(text)) return [];
+  const document = readDocument(file, text);
+  if (!document) return [];
+  const evidence = componentEvidence(file, text);
+  const starts = lineStartsOf(text);
+  const findings: FileFinding[] = [];
+  for (const element of urlElements(document.roots)) {
+    for (const attribute of openingAttributes(text, starts[element.line - 1] + element.column - 1)) {
+      const binding = urlBinding(attribute, evidence.isSvelte);
+      if (!binding || !urlAttributeTags.get(binding.name)?.has(element.tagName)) continue;
+      const source = evidence.isSvelte ? svelteSource(binding.value, evidence) : vueSource(binding.value, evidence);
+      if (source && source !== 'safe') findings.push(finding(starts, attribute, binding.name, source));
+    }
+  }
+  return findings;
+}
+
+export { checkTemplateUrlBindings, ruleId as templateJavaScriptUrlRule };
