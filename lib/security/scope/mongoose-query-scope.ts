@@ -284,6 +284,19 @@ function lastScopeChange(
     .findLast((change) => change !== undefined);
 }
 
+function reportsEscapedQuery(end: Expression): boolean {
+  const parent = end.parent;
+  return (
+    ts.isPropertyAssignment(parent) ||
+    ts.isPropertyDeclaration(parent) ||
+    ts.isArrayLiteralExpression(parent) ||
+    ts.isSpreadElement(parent) ||
+    (ts.isBinaryExpression(parent) && parent.right === end && !ts.isIdentifier(parent.left)) ||
+    (ts.isReturnStatement(parent) && !asyncReturn(parent)) ||
+    (ts.isCallExpression(parent) && parent.arguments.some((argument) => argument === end))
+  );
+}
+
 function cloneFilterChange(
   call: CallExpression,
   sourceFilter: Expression | undefined,
@@ -294,15 +307,17 @@ function cloneFilterChange(
   const end = outermostExpression(chain.at(-1)?.call ?? call);
   const stored = storedQuerySteps(end, checker);
   const steps = [...chain, ...stored.steps];
-  if (!cloneExecutes(end, stored, steps, checker)) return;
+  const executes = cloneExecutes(end, stored, steps, checker);
+  const escaped = !executes && (stored.opaque || reportsEscapedQuery(end));
+  if (!executes && !escaped) return;
   const index = steps.findLastIndex((step) => step.name === 'setQuery' && declaredQueryMethod(step.call, checker));
   const replacement = steps[index]?.call;
   const filter = replacement ? replacement.arguments[0] : sourceFilter;
   const change = lastScopeChange(steps.slice(index + 1), filter, scope, checker);
   if (change?.state === 'trusted') return;
-  if (change) return { site: change.step.call.expression, opaque: change.state === 'opaque' };
+  if (change) return { site: change.step.call.expression, opaque: change.state === 'opaque' || escaped };
   if (replacement && !scopedFilter(filter, scope, checker, mongoSyntax(scope.field))) {
-    return { site: replacement.expression, opaque: false };
+    return { site: replacement.expression, opaque: escaped };
   }
 }
 
@@ -354,11 +369,11 @@ function laterCloneFilterChanges(
 }
 
 export {
-  asyncReturn,
   declaredQueryMethod,
   lastScopeChange,
   laterCloneFilterChanges,
   mongoosePackages,
+  reportsEscapedQuery,
   scopeChange,
   storedQuerySteps,
 };

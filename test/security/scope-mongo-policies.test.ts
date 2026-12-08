@@ -215,6 +215,11 @@ async function repeatScopedRead() {
   await unverified;
   const returning = original.clone();
   returning.setQuery({}); // report
+  const handedOff = original.clone();
+  handedOff.setQuery({}); // contextual
+  handleQuery(handedOff);
+  handleQuery(original.clone().setQuery({})); // contextual
+  handleQuery(original.clone().setQuery({ organizationId: requireOrg() }));
   return returning;
 }
 Invoice.find({}).setQuery({ organizationId: requireOrg() }).where({ organizationId: 'other' }); // report

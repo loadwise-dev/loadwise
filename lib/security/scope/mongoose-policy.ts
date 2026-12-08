@@ -9,10 +9,10 @@ import { mongoEvidence, mongoOperations } from './mongo-operations.js';
 import { cachedScopeHook, hasGlobalPlugin } from './mongoose-scope-middleware.js';
 import type { HookEvidence } from './mongoose-scope-middleware.js';
 import {
-  asyncReturn,
   declaredQueryMethod,
   lastScopeChange,
   laterCloneFilterChanges,
+  reportsEscapedQuery,
   mongoosePackages as packages,
   storedQuerySteps,
 } from './mongoose-query-scope.js';
@@ -168,19 +168,6 @@ function verifiedByHook(
   );
   const hookSteps = execIndex >= 0 ? query.chain.slice(0, execIndex + 1) : query.chain;
   return hookSteps.every((step) => preservesHookScope(step, context.checker)) && !hasGlobalPlugin(context);
-}
-
-function reportsEscapedQuery(end: Expression): boolean {
-  const parent = end.parent;
-  return (
-    ts.isPropertyAssignment(parent) ||
-    ts.isPropertyDeclaration(parent) ||
-    ts.isArrayLiteralExpression(parent) ||
-    ts.isSpreadElement(parent) ||
-    (ts.isBinaryExpression(parent) && parent.right === end && !ts.isIdentifier(parent.left)) ||
-    (ts.isReturnStatement(parent) && !asyncReturn(parent)) ||
-    (ts.isCallExpression(parent) && parent.arguments.some((argument) => argument === end))
-  );
 }
 
 function reportScope(
