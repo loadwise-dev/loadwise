@@ -113,6 +113,27 @@ test('nuxt-missing-route-metadata counts only active SEO modules and server-rend
   assert.deepEqual(findings(context, nuxtPackage, configured, rule), []);
 });
 
+test('Nuxt SEO rules recognize pages and shells in a declared source directory', (context) => {
+  const project = {
+    'nuxt.config.ts': "export default defineNuxtConfig({ srcDir: 'src/' });\n",
+    'src/pages/shop.vue': vuePage(
+      "const products = ref([]);\nonMounted(async () => {\n  products.value = await $fetch('/api/products');\n});",
+      '<p>{{ products }}</p>',
+    ),
+    'pages/unused.vue': vuePage("const unused = 'Not in the source directory';"),
+  };
+  const metadata = 'nuxt-missing-route-metadata';
+  assert.deepEqual(findings(context, nuxtPackage, project, metadata), [['src/pages/shop.vue', 2]]);
+  assert.deepEqual(findings(context, nuxtPackage, project, 'nuxt-client-fetched-page-content'), [
+    ['src/pages/shop.vue', 4],
+  ]);
+  const titled = {
+    ...project,
+    'src/app.vue': vuePage("useHead({ title: 'Shop' });", '<NuxtPage />'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, titled, metadata), []);
+});
+
 test('nuxt-client-fetched-page-content reports rendered refs filled in onMounted', (context) => {
   const files = {
     'pages/products.vue': vuePage(
