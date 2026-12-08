@@ -3,6 +3,7 @@
 import { ts } from '../engine/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { enclosingRequestHandler, parameterName } from '../request/request-handlers.js';
+import { destructuredRequestNames } from '../request/request-input-frameworks.js';
 import { valueSymbol } from '../request/phase5-ast.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
@@ -490,6 +491,7 @@ function requestDerivedNames(handler: FunctionWithBody): Set<string> {
   const names = new Set(
     handler.parameters.map(parameterName).filter((name): name is string => !!name && !REQUEST_SCOPED_NAMES.test(name)),
   );
+  for (const name of destructuredRequestNames(handler)) names.add(name);
   (function visit(node: Node): void {
     if (
       ts.isVariableDeclaration(node) &&

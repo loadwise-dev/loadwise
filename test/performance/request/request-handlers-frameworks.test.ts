@@ -1,6 +1,7 @@
-// Handler shapes of Next.js, Hono, Fastify and tRPC: a list query returned from a recognised
-// handler is reported by
-// `unbounded-list-query`, the same query in an ordinary function is not.
+// Handler shapes of Next.js, Hono, Fastify, tRPC, Koa, SvelteKit, Remix, Nuxt and AdonisJS: a list
+// query returned from a recognised handler is reported by `unbounded-list-query`, the same query in
+// an ordinary function is not. The request inputs of those handlers feed
+// `request-number-unvalidated` and `whole-payload-in-memory`.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
@@ -86,14 +87,15 @@ function lintTypeScript(fileName: string, source: string, files: FileMap) {
   });
 }
 
-// Lines (relative to `body`) of unbounded list queries in a file called `fileName`.
-function reportedLines(fileName: string, body: string, extraFiles: FileMap = {}, directive = '') {
+// Lines (relative to `body`) of `ruleId` findings, unbounded list queries by default, in a file
+// called `fileName`.
+function reportedLines(fileName: string, body: string, extraFiles: FileMap = {}, directive = '', ruleId = RULE_ID) {
   const files = { ...prismaStub, ...extraFiles };
   const source = directive + prelude + body;
   const offset = preludeLines + directive.split('\n').length - 1;
   const findings = useNative ? lintNative(fileName, source, files) : lintTypeScript(fileName, source, files);
   return findings
-    .filter((finding: Finding) => finding.ruleId === RULE_ID)
+    .filter((finding: Finding) => finding.ruleId === ruleId)
     .map((finding: Finding) => lineOf(finding) - offset);
 }
 
@@ -273,4 +275,159 @@ test('Nest controllers recognize imported aliases and namespaces and ignore unre
     '}',
   ].join('\n');
   assert.deepEqual(reportedLines('main.ts', body), [5, 6]);
+});
+
+const numberLines = (fileName: string, body: string) =>
+  reportedLines(fileName, `declare const items: number[];\n${body}`, {}, '', 'request-number-unvalidated');
+
+test('Koa route callbacks that use the context are handlers, and ctx.body sends the response', () => {
+  const body = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    "router.get('/users', async (ctx) => { ctx.body = await prisma.user.findMany(); });",
+    'router.use(async (ctx, next) => { ctx.body = { users: await prisma.user.findMany() }; });',
+    'declare const cache: any;',
+    "cache.get('/users', async (ctx: any) => { const users = await prisma.user.findMany(); return users; });",
+    "router.get('/count', async (ctx) => { ctx.status = 200; return prisma.user.findMany(); });",
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes.ts', body), [3, 4]);
+});
+
+test('SvelteKit server modules export handlers, loads and form actions; universal loads are not', () => {
+  const endpoint = [
+    "import { json } from '@sveltejs/kit';",
+    'export const GET = async ({ url }: any) => json(await prisma.user.findMany());',
+    'export async function POST() { return json(await prisma.user.findMany()); }',
+    'export async function helper() { return json(await prisma.user.findMany()); }',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes/users/+server.ts', endpoint), [2, 3]);
+  assert.deepEqual(reportedLines('src/lib/users.ts', endpoint), []);
+  const page = [
+    'export const load = (async () => ({ users: await prisma.user.findMany() })) satisfies (() => unknown);',
+    'export const actions = { async list() { return { users: await prisma.user.findMany() }; } };',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes/users/+page.server.ts', page), [1, 2]);
+  assert.deepEqual(reportedLines('src/routes/users/+page.ts', page), []);
+});
+
+test('Remix and React Router loaders and actions are handlers when the module imports the framework', () => {
+  const remix = [
+    "import { json } from '@remix-run/node';",
+    'export async function loader() { return json(await prisma.user.findMany()); }',
+    'export const action = async () => ({ users: await prisma.user.findMany() });',
+  ].join('\n');
+  assert.deepEqual(reportedLines('app/routes/users.tsx', remix), [2, 3]);
+  const reactRouter = [
+    "import type { Route } from './+types/users';",
+    'export async function loader() { return { users: await prisma.user.findMany() }; }',
+  ].join('\n');
+  assert.deepEqual(reportedLines('app/routes/users.tsx', reactRouter), [2]);
+  const unrelated = 'export async function loader() { return { users: await prisma.user.findMany() }; }';
+  assert.deepEqual(reportedLines('app/routes/users.tsx', unrelated), []);
+});
+
+test('Nuxt and h3 event handlers are handlers when imported or auto-imported in a server folder', () => {
+  const autoImported = 'export default defineEventHandler(async () => prisma.user.findMany());';
+  const ambient = 'declare const defineEventHandler: (handler: () => unknown) => unknown;\n';
+  assert.deepEqual(reportedLines('server/api/users.get.ts', ambient + autoImported), []);
+  assert.deepEqual(reportedLines('server/api/users.get.ts', autoImported), [1]);
+  assert.deepEqual(reportedLines('src/users.ts', autoImported), []);
+  const imported = ["import { eventHandler } from 'h3';", 'export default eventHandler(() => prisma.user.findMany());'];
+  assert.deepEqual(reportedLines('src/users.ts', imported.join('\n')), [2]);
+});
+
+test('Adonis controller actions are handlers; helpers and other folders are not', () => {
+  const body = [
+    "import type { HttpContext } from '@adonisjs/core/http';",
+    'export default class UsersController {',
+    '  async index({ response }: HttpContext) { return prisma.user.findMany(); }',
+    '  async show(ctx: HttpContext) { return prisma.user.findMany(); }',
+    '  private async helper(ctx: HttpContext) { return prisma.user.findMany(); }',
+    '  static async listAll(ctx: HttpContext) { return prisma.user.findMany(); }',
+    '  async plain(limit: number) { return prisma.user.findMany(); }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(reportedLines('app/controllers/users_controller.ts', body), [3, 4]);
+  assert.deepEqual(reportedLines('app/services/users_service.ts', body), []);
+});
+
+test('request numbers are read from Koa, Hono, Next.js, SvelteKit and Remix inputs', () => {
+  const koa = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    "router.get('/a', async (ctx) => { ctx.body = items.slice(0, Number(ctx.query.limit)); });",
+    "router.get('/b', async (ctx) => { ctx.body = items.slice(0, Number(ctx.state.limit)); });",
+  ].join('\n');
+  assert.deepEqual(numberLines('src/routes.ts', koa), [4]);
+  const hono = [
+    "import { Hono } from 'hono';",
+    'const app = new Hono();',
+    "app.get('/a', (c) => c.json(items.slice(0, Number(c.req.query('limit')))));",
+    "app.get('/b', async (c) => c.json(items[Number((await c.req.json()).index)]));",
+    "app.get('/c', (c: any) => c.json(items.slice(0, Number(c.req.valid('query').limit))));",
+  ].join('\n');
+  assert.deepEqual(numberLines('src/app.ts', hono), [4, 5]);
+  const next = [
+    'export async function GET(request: any) {',
+    "  const limit = Number(request.nextUrl.searchParams.get('limit'));",
+    '  return Response.json(items.slice(0, limit));',
+    '}',
+    'export async function POST(request: any) {',
+    "  return Response.json(items[Number(new URL(request.url).searchParams.get('index'))]);",
+    '}',
+  ].join('\n');
+  assert.deepEqual(numberLines('app/api/items/route.ts', next), [3, 7]);
+  const svelteKit = [
+    "export const GET = ({ url }: any) => Response.json(items.slice(0, Number(url.searchParams.get('limit'))));",
+    'export async function POST({ request, locals }: any) {',
+    '  const form = await request.formData();',
+    "  return Response.json([items[Number(form.get('index'))], items[Number(locals.index)]]);",
+    '}',
+  ].join('\n');
+  assert.deepEqual(numberLines('src/routes/items/+server.ts', svelteKit), [2, 5]);
+  const remix = [
+    "import { json } from '@remix-run/node';",
+    'export async function loader({ params }: any) { return json(items[Number(params.index)]); }',
+  ].join('\n');
+  assert.deepEqual(numberLines('app/routes/items.tsx', remix), [3]);
+});
+
+test('request numbers are read from h3 and Adonis inputs, and validated reads stay quiet', () => {
+  const nuxt = [
+    'export default defineEventHandler(async (event) => [',
+    '  items.slice(0, Number(getQuery(event).limit)),',
+    "  items[Number(getRouterParam(event, 'index'))],",
+    '  items.slice(0, Number((await getValidatedQuery(event, schema)).limit)),',
+    ']);',
+  ].join('\n');
+  assert.deepEqual(numberLines('server/api/items.get.ts', nuxt), [3, 4]);
+  const adonis = [
+    "import type { HttpContext } from '@adonisjs/core/http';",
+    'declare const validator: any;',
+    'export default class ItemsController {',
+    "  async index({ request }: HttpContext) { return items.slice(0, Number(request.input('limit'))); }",
+    '  async show({ request }: HttpContext) { return items[Number(request.qs().index)]; }',
+    '  async list({ request }: HttpContext) {',
+    '    const { limit } = await request.validateUsing(validator);',
+    '    return items.slice(0, Number(limit));',
+    '  }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(numberLines('app/controllers/items_controller.ts', adonis), [5, 6]);
+});
+
+test('whole-payload-in-memory follows destructured SvelteKit request fields', () => {
+  const body = [
+    "import { readFile } from 'node:fs/promises';",
+    'export async function GET({ params, locals }: any) {',
+    '  const report = await readFile(`reports/${params.name}`);',
+    '  const cached = await readFile(`cache/${locals.name}`);',
+    '  return new Response(report.toString() + cached.toString());',
+    '}',
+  ].join('\n');
+  const files = {
+    'node_modules/@types/node/index.d.ts':
+      "declare module 'node:fs/promises' { export function readFile(path: string): Promise<Buffer>; }",
+  };
+  assert.deepEqual(reportedLines('src/routes/reports/+server.ts', body, files, '', 'whole-payload-in-memory'), [3]);
 });

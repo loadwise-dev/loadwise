@@ -2,6 +2,7 @@
 // request handler, and whether a value ends up in its response.
 import { ts } from '../engine/compiler.js';
 import { isProvenFastifyReceiver } from './fastify-receivers.js';
+import { frameworkHandlerKind, isFrameworkResponseCall, isKoaBodyWrite } from './framework-request-handlers.js';
 import type {
   BindingName,
   CallExpression,
@@ -412,7 +413,8 @@ function isFrameworkHandler(node: FunctionLikeDeclaration): boolean {
     isHonoHandler(node) ||
     isFastifyHandler(node) ||
     isTrpcResolver(node) ||
-    hasTypedRequestParameter(node)
+    hasTypedRequestParameter(node) ||
+    frameworkHandlerKind(node) !== undefined
   );
 }
 
@@ -421,7 +423,11 @@ const requestHandlerCache = new WeakMap<Node, boolean>();
 function computeIsRequestHandler(node: FunctionLikeDeclaration): boolean {
   if (!node.body) return false;
   if (ts.isMethodDeclaration(node))
-    return node.modifiers?.some(isRouteDecorator) === true || fastifyRouteOption(node) !== undefined;
+    return (
+      node.modifiers?.some(isRouteDecorator) === true ||
+      fastifyRouteOption(node) !== undefined ||
+      frameworkHandlerKind(node) !== undefined
+    );
   const [first, second] = node.parameters.map(parameterName);
   if (first && REQUEST_PARAMETER.test(first)) {
     if (second && RESPONSE_PARAMETER.test(second)) return true;
@@ -487,7 +493,10 @@ function reachesResponse(value: Node, handler: RequestHandlerFunction): boolean 
   const fastify = fastifyRouteOption(handler) ?? fastifyHook(handler);
   if (fastify && FASTIFY_HOOKS_WITHOUT_REPLY.has(fastify)) return false;
   // Ordinary hooks continue the lifecycle on return. Only payload hooks forward a returned value.
-  const sendsReturnValue = !fastify || fastify === 'handler' || FASTIFY_RESPONSE_TRANSFORMS.has(fastify);
+  // Koa ignores what a middleware returns: it answers with `ctx.body`.
+  const sendsReturnValue =
+    (!fastify || fastify === 'handler' || FASTIFY_RESPONSE_TRANSFORMS.has(fastify)) &&
+    frameworkHandlerKind(handler) !== 'koa';
   return followsResponse(value, handler, sendsReturnValue, 0);
 }
 
@@ -506,12 +515,13 @@ function followsResponse(
     if (ts.isFunctionLike(parent)) return false;
     if (isTransparent(parent)) continue;
     if (ts.isConditionalExpression(parent) && parent.condition !== current) continue;
+    if (ts.isBinaryExpression(parent) && isKoaBodyWrite(parent, current, handler)) return true;
     if (ts.isBinaryExpression(parent) && parent.left === current) continue;
     if (ts.isBinaryExpression(parent) && isFallbackOperator(parent.operatorToken.kind)) continue;
     if (ts.isCallExpression(parent)) {
       return (
         parent.arguments.some((argument) => argument === current) &&
-        (isResponseCall(parent) || isExportHelperCall(parent))
+        (isResponseCall(parent) || isExportHelperCall(parent) || isFrameworkResponseCall(parent))
       );
     }
     if (ts.isPropertyAccessExpression(parent) && parent.expression === current) {
@@ -609,6 +619,7 @@ export {
   isRequestHandler,
   parameterName,
   isHonoHandler,
+  isNextRouteHandler,
   isFastifyHandler,
   isPagesApiHandler,
   isServerAction,

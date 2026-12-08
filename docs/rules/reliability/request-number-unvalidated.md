@@ -12,6 +12,10 @@ fixable: inline
 
 `Number`, `parseInt`, `parseFloat` or unary `+` of raw request input reaches a query, `slice`/`limit`/`skip`/`take`, an index or kept arithmetic with no NaN or range check. Schema-validated values, Nest DTOs and pipes are skipped.
 
+Request input read: Express and Fastify `req.query`/`body`/`params`, Nest `@Query`/`@Body`/`@Param`, tRPC `input`, Koa `ctx.query`, `ctx.params` and `ctx.request.body`/`query`, Hono `c.req.query()`, `param()`, `queries()`, `json()`, `formData()` and `parseBody()`, Web `Request` handlers (Next.js route handlers, SvelteKit, Remix) `url.searchParams`, `request.nextUrl`, `new URL(request.url)`, `request.formData()`, `request.json()` and `params`, h3 `getQuery`, `getRouterParam(s)`, `readBody` and `readFormData`, and AdonisJS `request.input()`, `qs()`, `all()`, `param()`, `body()`, `only()` and `params`, including from destructured parameters. Validated reads stay quiet: Hono `c.req.valid()`, h3 `getValidatedQuery`/`readValidatedBody` and Adonis `request.validateUsing()`.
+
+Request handlers recognized: Express and Fastify routes and hooks, NestJS route methods, Hono, Next.js route handlers, Pages API routes and server actions, tRPC resolvers, Koa route callbacks that use `ctx` (`ctx.request`, `ctx.body =`, `ctx.throw()`), SvelteKit `+server`, `+page.server` and `+layout.server` exports and form actions, Remix and React Router framework-mode `loader`/`action` (the module imports `@remix-run/*`, `@react-router/*` or `./+types/*`), Nuxt and h3 `defineEventHandler`/`eventHandler` (imported, or auto-imported under `server/api`, `server/routes` or `server/middleware`), and public AdonisJS controller methods under `app/controllers/`. Not recognized: Koa middleware declared apart from its registration, h3's object form `defineEventHandler({ handler })`, and React Router data-mode loaders, which run in the browser.
+
 ## How to review or fix
 
 Fix (review): a 400 guard after the declaration.

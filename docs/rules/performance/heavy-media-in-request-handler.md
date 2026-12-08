@@ -12,6 +12,8 @@ fixable: manual
 
 `sharp` image processing, Puppeteer `page.pdf()` or `html-pdf` rendering runs inside a request handler.
 
+Request handlers recognized: Express and Fastify routes and hooks, NestJS route methods, Hono, Next.js route handlers, Pages API routes and server actions, tRPC resolvers, Koa route callbacks that use `ctx` (`ctx.request`, `ctx.body =`, `ctx.throw()`), SvelteKit `+server`, `+page.server` and `+layout.server` exports and form actions, Remix and React Router framework-mode `loader`/`action` (the module imports `@remix-run/*`, `@react-router/*` or `./+types/*`), Nuxt and h3 `defineEventHandler`/`eventHandler` (imported, or auto-imported under `server/api`, `server/routes` or `server/middleware`), and public AdonisJS controller methods under `app/controllers/`. Not recognized: Koa middleware declared apart from its registration, h3's object form `defineEventHandler({ handler })`, and React Router data-mode loaders, which run in the browser.
+
 ## How to review or fix
 
 Move it to a job queue or worker thread. Contextual, because offloading changes the API.
