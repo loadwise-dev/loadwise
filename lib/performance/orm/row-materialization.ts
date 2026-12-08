@@ -170,7 +170,10 @@ function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker:
   if (source.library === 'TypeORM') {
     const entity = row?.getSymbol()?.declarations?.find(ts.isClassDeclaration);
     const table = typeormTable(entity, checker);
-    if (table?.complete) return pinsTypeormKey(table, source.filters[0], checker);
+    if (table) {
+      const pinned = pinsTypeormKey(table, source.filters[0], checker);
+      return pinned === false && !table.complete ? undefined : pinned;
+    }
   }
   const unique = (key: string) =>
     keyNames.has(key) || !!(row && checker.getPropertyOfType(row, key)?.declarations?.some(declaresUniqueColumn));

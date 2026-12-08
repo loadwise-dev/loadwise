@@ -218,3 +218,47 @@ test('TypeORM checks every declared key field before suppressing first-row advic
       const unknownFilter = (await accounts.findBy({ tenant, key: { value: 7 } }))[0];
     }`);
 });
+
+test('TypeORM accepts enum, branded, Date and OneToOne keys and stays inconclusive on incomplete tables', () => {
+  assertRowFindings(`import { Repository, Entity, PrimaryColumn, Column, Unique, OneToOne, JoinColumn } from 'typeorm';
+    enum Status { Active = 'active', Inactive = 'inactive' }
+    type TenantId = string & { __brand: 'TenantId' };
+    class Profile { @PrimaryColumn() id!: number; }
+    @Entity()
+    class Session {
+      @PrimaryColumn() status!: Status;
+      @PrimaryColumn() tenantId!: TenantId;
+      @PrimaryColumn() issuedAt!: Date;
+      @OneToOne(() => Profile)
+      @JoinColumn({ name: 'profile_id' })
+      profile!: Profile;
+    }
+    declare const dynamicCols: string[];
+    @Entity()
+    @Unique(dynamicCols)
+    class IncompleteEntity {
+      @PrimaryColumn() tenant!: string;
+      @PrimaryColumn() key!: number;
+      @Column() id!: number;
+    }
+    class Base6 { @PrimaryColumn() id!: string; }
+    class Base5 extends Base6 {}
+    class Base4 extends Base5 {}
+    class Base3 extends Base4 {}
+    class Base2 extends Base3 {}
+    class Base1 extends Base2 {}
+    @Entity()
+    class DeepEntity extends Base1 {
+      @Column() name!: string;
+    }
+    declare const sessions: Repository<Session>, incomplete: Repository<IncompleteEntity>, deep: Repository<DeepEntity>;
+    export async function reads(tenantId: TenantId, issuedAt: Date, profileId: number, profile: Profile, id: string) {
+      const byEnumAndBrandAndDate = (await sessions.findBy({ status: Status.Active, tenantId, issuedAt }))[0];
+      const byOneToOneScalar = (await sessions.findBy({ profile: profileId }))[0];
+      const byOneToOneObject = (await sessions.findBy({ profile }))[0];
+      const knownComposite = (await incomplete.findBy({ tenant: 'a', key: 1 }))[0];
+      const incompletePartial = (await incomplete.findBy({ tenant: 'a' }))[0];
+      const incompleteId = (await incomplete.findBy({ id: 7 }))[0];
+      const deepInherited = (await deep.findBy({ id }))[0];
+    }`);
+});

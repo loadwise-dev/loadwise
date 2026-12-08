@@ -139,3 +139,28 @@ test('marks join columns as foreign keys and skips views and abstract bases', ()
     assert.equal(find('TenantBaseEntity'), undefined);
   });
 });
+
+test('marks tables incomplete when class inheritance exceeds maxInheritanceDepth', () => {
+  const deepEntities = `import { Entity, PrimaryColumn, Column } from 'typeorm';
+    class Base6 { @PrimaryColumn() id!: string; }
+    class Base5 extends Base6 {}
+    class Base4 extends Base5 {}
+    class Base3 extends Base4 {}
+    class Base2 extends Base3 {}
+    class Base1 extends Base2 {}
+    @Entity()
+    export class DeepEntity extends Base1 {
+      @Column() name!: string;
+    }
+  `;
+  const files: FileMap = { [projectDirectory + 'deep.ts']: deepEntities };
+  for (const [name, contents] of Object.entries(typeorm)) files[projectDirectory + name] = contents;
+  withProgram('export {};', files, (program: ProgramAdapter) => {
+    const checker = program.getTypeChecker();
+    const file = sourceFileAt(program, packagePath('test/performance/virtual-project', projectDirectory, 'deep.ts'));
+    const deepClass = file.statements.filter(ts.isClassDeclaration).find((c) => c.name?.text === 'DeepEntity');
+    const table = typeormTable(deepClass, checker);
+    assert.ok(table);
+    assert.equal(table.complete, false);
+  });
+});

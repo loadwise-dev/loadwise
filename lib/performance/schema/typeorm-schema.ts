@@ -229,14 +229,17 @@ function baseClass(declaration: ClassDeclaration, checker: CheckerAdapter): Clas
 }
 
 // Parents first, so the entity's own declarations replace inherited ones of the same name.
-function classChain(declaration: ClassDeclaration, checker: CheckerAdapter): ClassDeclaration[] {
+function classChain(
+  declaration: ClassDeclaration,
+  checker: CheckerAdapter,
+): { chain: ClassDeclaration[]; complete: boolean } {
   const chain = [declaration];
   for (let depth = 0; depth < maxInheritanceDepth; depth++) {
     const base = baseClass(chain[0], checker);
-    if (!base) break;
+    if (!base) return { chain, complete: true };
     chain.unshift(base);
   }
-  return chain;
+  return { chain, complete: !baseClass(chain[0], checker) };
 }
 
 function entityDecorator(declaration: ClassDeclaration, checker: CheckerAdapter): DecoratorCall | undefined {
@@ -261,8 +264,9 @@ function buildTable(declaration: ClassDeclaration, checker: CheckerAdapter): Sch
     column: where.column,
   });
   table.orm = 'typeorm';
-  table.complete = true;
-  for (const owner of classChain(declaration, checker)) {
+  const { chain, complete } = classChain(declaration, checker);
+  table.complete = complete;
+  for (const owner of chain) {
     const ownerLocation = location(owner.name ?? owner);
     const firstOwnIndex = table.indexes.length;
     for (const member of owner.members) readProperty(table, member, checker);

@@ -1,17 +1,38 @@
 import { ts } from '../engine/compiler.js';
 import type { Expression } from 'typescript';
-import type { CheckerAdapter } from '../../shared/types.js';
+import type { CheckerAdapter, TypeAdapter } from '../../shared/types.js';
 import type { FilterTerm } from '../types/row-source.js';
 import type { SchemaTable } from '../types/schema-model.js';
 
 const ignoredTypeormValues = ts.TypeFlags.Null | ts.TypeFlags.Undefined;
 const scalarTypeormValues =
-  ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.BigIntLike;
+  ts.TypeFlags.StringLike |
+  ts.TypeFlags.NumberLike |
+  ts.TypeFlags.BooleanLike |
+  ts.TypeFlags.BigIntLike |
+  ts.TypeFlags.EnumLike;
+
+function isScalarType(type: TypeAdapter): boolean {
+  if (type.isUnion()) return (type.types ?? [type]).every(isScalarType);
+  if (type.flags & ts.TypeFlags.Intersection) return Boolean(type.types?.some(isScalarType));
+  return Boolean(type.flags & scalarTypeormValues) || type.getSymbol()?.name === 'Date';
+}
 
 function provesScalar(value: Expression, checker: CheckerAdapter): boolean {
-  const type = checker.getTypeAtLocation(value);
-  const alternatives = type.isUnion() ? (type.types ?? [type]) : [type];
-  return alternatives.every((alternative) => Boolean(alternative.flags & scalarTypeormValues));
+  return isScalarType(checker.getTypeAtLocation(value));
+}
+
+function indexKeyProperties(table: SchemaTable, column: string | undefined): string[] {
+  if (!column) return [];
+  const direct = table.columns.get(column);
+  if (direct) {
+    return direct.foreignKey?.property ? [direct.name, direct.foreignKey.property] : [direct.name];
+  }
+  for (const candidate of table.columns.values()) {
+    if (candidate.dbName !== column) continue;
+    return candidate.foreignKey?.property ? [candidate.name, candidate.foreignKey.property] : [candidate.name];
+  }
+  return [];
 }
 
 // A primary or unconditional unique key needs one scalar equality for every constituent.
@@ -32,9 +53,12 @@ export function pinsTypeormKey(
   let inconclusive = false;
   for (const index of table.indexes) {
     if (!index.unique || index.predicate !== undefined || !index.keys.length) continue;
-    const components = index.keys.map(({ column }) =>
-      column && table.columns.has(column) ? values.get(column) : undefined,
-    );
+    const components = index.keys.map(({ column }) => {
+      for (const property of indexKeyProperties(table, column)) {
+        if (values.has(property)) return values.get(property);
+      }
+      return undefined;
+    });
     const present = components.filter(
       (value): value is Expression =>
         value !== undefined && !(checker.getTypeAtLocation(value).flags & ignoredTypeormValues),
