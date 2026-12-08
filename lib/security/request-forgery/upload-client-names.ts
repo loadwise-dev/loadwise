@@ -1,0 +1,297 @@
+// upload-client-filename beyond multer: busboy, formidable, @fastify/multipart, h3, Web `File` and
+// AdonisJS uploads written to disk under the name the client sent.
+import { ts } from '../../performance/engine/compiler.js';
+import { strip, nameText, constantDeclaration, propertyValue } from './shared.js';
+import { message, preservingMethods, ruleId } from './upload-filename.js';
+import type {
+  BindingElement,
+  CallExpression,
+  Expression,
+  FunctionLikeDeclaration,
+  NewExpression,
+  Node,
+  ParameterDeclaration,
+} from 'typescript';
+import type { SecurityRuleContext } from '../../shared/types.js';
+
+interface NameField {
+  field: string;
+  packages: readonly string[];
+  typeNames: readonly string[];
+}
+
+// Upload objects, recognised by their declaring package, and the property holding the client's
+// file name. The Web `File` comes from the DOM lib, @types/node or undici.
+const typedNameFields: readonly NameField[] = [
+  { field: 'filename', packages: ['busboy', '@types/busboy'], typeNames: ['FileInfo'] },
+  { field: 'filename', packages: ['@fastify/multipart'], typeNames: ['MultipartFile', 'SavedMultipartFile'] },
+  { field: 'filename', packages: ['h3'], typeNames: ['MultiPartData'] },
+  { field: 'originalFilename', packages: ['formidable', '@types/formidable'], typeNames: ['File', 'Part'] },
+  { field: 'clientName', packages: ['@adonisjs/bodyparser'], typeNames: ['MultipartFile'] },
+  { field: 'name', packages: ['typescript', '@types/node', 'undici-types'], typeNames: ['File'] },
+];
+const fileFields = new Set(typedNameFields.map((entry) => entry.field));
+const fsModules = new Set(['fs', 'fs/promises', 'fs-extra', 'graceful-fs']);
+// The argument holding the destination path of each fs write; the Sync forms share the name.
+const destinationIndex = new Map([
+  ['createWriteStream', 0],
+  ['writeFile', 0],
+  ['outputFile', 0],
+  ['rename', 1],
+  ['copyFile', 1],
+  ['copy', 1],
+  ['move', 1],
+]);
+const pathJoiners = new Set(['join', 'resolve']);
+const listenerMethods = new Set(['on', 'once', 'addListener']);
+const formidableFactories = new Set(['default', 'formidable', 'IncomingForm', 'Formidable']);
+const adonisMoves = new Set(['move', 'moveToDisk']);
+const separator = /[/\\]$/;
+const fallbackOperators = new Set([ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken]);
+const maxDepth = 4;
+
+function parameterIndex(parameter: ParameterDeclaration): number {
+  return parameter.parent.parameters.indexOf(parameter);
+}
+
+// The call a callback is passed to as argument `index`, seen through parentheses.
+function callTaking(callback: Node, index: number): CallExpression | undefined {
+  let argument = callback;
+  while (ts.isParenthesizedExpression(argument.parent)) argument = argument.parent;
+  const call = argument.parent;
+  return call && ts.isCallExpression(call) && call.arguments[index] === argument ? call : undefined;
+}
+
+// The busboy release a `file` listener parameter belongs to: busboy 1.x passes an info object
+// third, and the 0.x `new Busboy()` passes the file name itself.
+function busboyListenerVersion(parameter: ParameterDeclaration, context: SecurityRuleContext) {
+  if (parameterIndex(parameter) !== 2) return;
+  const listen = callTaking(parameter.parent, 1);
+  const callee = listen && strip(listen.expression);
+  if (!callee || !ts.isPropertyAccessExpression(callee) || !listenerMethods.has(callee.name.text)) return;
+  const event = strip(listen.arguments[0]);
+  if (!event || !ts.isStringLiteralLike(event) || event.text !== 'file') return;
+  let receiver: Expression | undefined = strip(callee.expression);
+  if (ts.isIdentifier(receiver)) receiver = strip(constantDeclaration(receiver, context.checker)?.initializer);
+  if (!receiver || (!ts.isCallExpression(receiver) && !ts.isNewExpression(receiver))) return;
+  if (context.libraryCall(receiver)?.module !== 'busboy') return;
+  return ts.isNewExpression(receiver) ? 'name' : 'info';
+}
+
+// The `part` parameter of formidable's `filename(name, ext, part, form)` option.
+function isFormidablePart(parameter: ParameterDeclaration, context: SecurityRuleContext): boolean {
+  if (parameterIndex(parameter) !== 2) return false;
+  const factory = formidableRenameFactory(parameter.parent);
+  return factory !== undefined && isFormidableFactory(factory, context);
+}
+
+function formidableRenameFactory(callback: Node): CallExpression | NewExpression | undefined {
+  const property = ts.isMethodDeclaration(callback) ? callback : callback.parent;
+  if (!property || (!ts.isMethodDeclaration(property) && !ts.isPropertyAssignment(property))) return;
+  if (nameText(property.name) !== 'filename') return;
+  const options = property.parent;
+  const factory = options && ts.isObjectLiteralExpression(options) ? options.parent : undefined;
+  if (!factory || (!ts.isCallExpression(factory) && !ts.isNewExpression(factory))) return;
+  return factory.arguments?.[0] === options ? factory : undefined;
+}
+
+function isFormidableFactory(factory: CallExpression | NewExpression, context: SecurityRuleContext): boolean {
+  const library = context.libraryCall(factory);
+  if (library?.module !== 'formidable') return false;
+  return formidableFactories.has(library.method ?? library.exported ?? '') || library.exported === '*';
+}
+
+function declarationOf(identifier: Expression, context: SecurityRuleContext): Node | undefined {
+  return context.checker.getSymbolAtLocation(identifier)?.valueDeclaration;
+}
+
+// True when `container.field` holds the client's file name: an upload object typed by its package,
+// busboy's listener info, or the `part` given to formidable's rename option.
+function isNameContainer(container: Expression, field: string, context: SecurityRuleContext): boolean {
+  if (!fileFields.has(field)) return false;
+  const inner = strip(container);
+  const declaration = ts.isIdentifier(inner) ? declarationOf(inner, context) : undefined;
+  if (declaration && ts.isParameter(declaration) && ts.isIdentifier(declaration.name)) {
+    if (field === 'filename' && busboyListenerVersion(declaration, context) === 'info') return true;
+    if (field === 'originalFilename' && isFormidablePart(declaration, context)) return true;
+  }
+  return typedNameFields.some(
+    (entry) => entry.field === field && context.isPackageType(container, entry.packages, entry.typeNames),
+  );
+}
+
+// `{ filename }` taken from a name container, in a parameter or a const declaration.
+function isNameBinding(element: BindingElement, context: SecurityRuleContext): boolean {
+  if (element.dotDotDotToken) return false;
+  const key = nameText(element.propertyName ?? element.name);
+  const owner = element.parent.parent;
+  if (!key || !ts.isObjectBindingPattern(element.parent)) return false;
+  if (ts.isParameter(owner))
+    return (
+      (key === 'filename' && busboyListenerVersion(owner, context) === 'info') ||
+      (key === 'originalFilename' && isFormidablePart(owner, context))
+    );
+  if (!ts.isVariableDeclaration(owner) || !owner.initializer || !(owner.parent.flags & ts.NodeFlags.Const))
+    return false;
+  return isNameContainer(owner.initializer, key, context);
+}
+
+// True when `expression` is the client's file name, possibly re-cased or with characters replaced.
+function isClientName(expression: Expression | undefined, context: SecurityRuleContext, depth = 0): boolean {
+  const node = strip(expression);
+  if (!node || depth > maxDepth) return false;
+  const next = (child: Expression | undefined) => isClientName(child, context, depth + 1);
+  if (ts.isPropertyAccessExpression(node)) return isNameContainer(node.expression, node.name.text, context);
+  if (ts.isIdentifier(node)) {
+    const declaration = declarationOf(node, context);
+    if (!declaration) return false;
+    if (ts.isBindingElement(declaration)) return isNameBinding(declaration, context);
+    if (ts.isParameter(declaration)) return busboyListenerVersion(declaration, context) === 'name';
+    return next(constantDeclaration(node, context.checker)?.initializer);
+  }
+  if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression))
+    return preservingMethods.has(node.expression.name.text) && next(node.expression.expression);
+  // `part.originalFilename ?? 'upload'`: the fallback only applies when the client sent no name.
+  if (ts.isBinaryExpression(node) && fallbackOperators.has(node.operatorToken.kind)) return next(node.left);
+  if (ts.isTemplateExpression(node))
+    return (
+      node.head.text === '' &&
+      node.templateSpans.length === 1 &&
+      node.templateSpans[0].literal.text === '' &&
+      next(node.templateSpans[0].expression)
+    );
+  return false;
+}
+
+function endsWithSeparator(node: Expression): boolean {
+  const value = strip(node);
+  if (ts.isStringLiteralLike(value)) return separator.test(value.text);
+  if (ts.isTemplateExpression(value)) return separator.test(value.templateSpans.at(-1)?.literal.text ?? '');
+  if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.PlusToken)
+    return endsWithSeparator(value.right);
+  return false;
+}
+
+// The last segment of a destination path: the whole value, the last `path.join` argument, or what
+// follows the final separator of a template or concatenation.
+function storedName(path: Expression | undefined, context: SecurityRuleContext, depth = 0): Expression | undefined {
+  const node = strip(path);
+  if (!node || depth > maxDepth) return;
+  if (ts.isIdentifier(node)) {
+    const initializer = constantDeclaration(node, context.checker)?.initializer;
+    return initializer ? (storedName(initializer, context, depth + 1) ?? node) : node;
+  }
+  if (ts.isCallExpression(node)) {
+    const library = context.libraryCall(node);
+    if (library?.module !== 'path' || !pathJoiners.has(library.method ?? library.exported ?? '')) return node;
+    const last = node.arguments.at(-1);
+    return last && !ts.isSpreadElement(last) ? storedName(last, context, depth + 1) : undefined;
+  }
+  if (ts.isTemplateExpression(node)) {
+    const spans = node.templateSpans;
+    const last = spans.at(-1);
+    if (!last || last.literal.text !== '') return;
+    const before = spans.length > 1 ? spans[spans.length - 2].literal.text : node.head.text;
+    if (spans.length === 1 && before === '') return last.expression;
+    return separator.test(before) ? last.expression : undefined;
+  }
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken)
+    return endsWithSeparator(node.left) ? node.right : undefined;
+  return node;
+}
+
+function fsDestination(call: CallExpression, context: SecurityRuleContext): Expression | undefined {
+  const callee = strip(call.expression);
+  const calledName = ts.isIdentifier(callee)
+    ? callee.text
+    : ts.isPropertyAccessExpression(callee)
+      ? callee.name.text
+      : '';
+  if (!destinationIndex.has(calledName.replace(/Sync$/, ''))) return;
+  const library = context.libraryCall(call);
+  if (!library?.module || !fsModules.has(library.module)) return;
+  const index = destinationIndex.get((library.method ?? library.exported ?? '').replace(/Sync$/, ''));
+  return index === undefined ? undefined : call.arguments[index];
+}
+
+// `fs.createWriteStream(path.join(dir, info.filename))` and the other fs writes. A destination the
+// taint analysis already traces is left to path-traversal, so one write gets one finding.
+function checkClientNameWrite(call: CallExpression, context: SecurityRuleContext) {
+  const destination = fsDestination(call, context);
+  if (!destination || ts.isSpreadElement(destination)) return;
+  if (!isClientName(storedName(destination, context), context)) return;
+  if (context.taint.trace(destination, 'path')) return;
+  context.report(call, ruleId, message);
+}
+
+// Adonis `file.move(dir, { name: file.clientName })` and `file.moveToDisk(key, …)`.
+function checkAdonisMove(call: CallExpression, context: SecurityRuleContext) {
+  const callee = strip(call.expression);
+  if (!ts.isPropertyAccessExpression(callee) || !adonisMoves.has(callee.name.text)) return;
+  if (!context.isPackageType(callee.expression, ['@adonisjs/bodyparser'], ['MultipartFile'])) return;
+  const named = call.arguments.some((argument) => isClientName(propertyValue(argument, 'name'), context));
+  const keyed = callee.name.text === 'moveToDisk' && isClientName(storedName(call.arguments[0], context), context);
+  if (named || keyed) context.report(call, ruleId, message);
+}
+
+// formidable `filename: (name, ext, part) => part.originalFilename` (or `name + ext`, which formidable
+// splits from the client's name) decides the stored name.
+function checkFormidableRename(call: CallExpression | NewExpression, context: SecurityRuleContext) {
+  const options = strip(call.arguments?.[0]);
+  if (!options || !ts.isObjectLiteralExpression(options) || !isFormidableFactory(call, context)) return;
+  for (const property of options.properties) {
+    if (nameText(property.name) !== 'filename') continue;
+    const callback = ts.isPropertyAssignment(property) ? strip(property.initializer) : property;
+    if (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback) && !ts.isMethodDeclaration(callback))
+      continue;
+    for (const returned of returnedValues(callback))
+      if (isClientName(returned, context) || joinsNameAndExtension(returned, callback, context))
+        context.report(returned, ruleId, message);
+  }
+}
+
+function returnedValues(callback: FunctionLikeDeclaration): Expression[] {
+  const body = callback.body;
+  if (!body) return [];
+  if (!ts.isBlock(body)) return [body];
+  const values: Expression[] = [];
+  (function visit(node: Node): void {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isReturnStatement(node) && node.expression) values.push(node.expression);
+    ts.forEachChild(node, visit);
+  })(body);
+  return values;
+}
+
+function isParameterAt(
+  node: Expression,
+  callback: FunctionLikeDeclaration,
+  index: number,
+  context: SecurityRuleContext,
+) {
+  const value = strip(node);
+  return ts.isIdentifier(value) && declarationOf(value, context) === callback.parameters[index];
+}
+
+// `name + ext` or `${name}${ext}` from formidable's first two rename arguments.
+function joinsNameAndExtension(node: Expression, callback: FunctionLikeDeclaration, context: SecurityRuleContext) {
+  const value = strip(node);
+  if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.PlusToken)
+    return isParameterAt(value.left, callback, 0, context) && isParameterAt(value.right, callback, 1, context);
+  if (!ts.isTemplateExpression(value) || value.head.text !== '' || value.templateSpans.length !== 2) return false;
+  const [first, second] = value.templateSpans;
+  return (
+    first.literal.text === '' &&
+    second.literal.text === '' &&
+    isParameterAt(first.expression, callback, 0, context) &&
+    isParameterAt(second.expression, callback, 1, context)
+  );
+}
+
+function checkUploadWrite(call: CallExpression, context: SecurityRuleContext) {
+  checkClientNameWrite(call, context);
+  checkAdonisMove(call, context);
+  checkFormidableRename(call, context);
+}
+
+export { checkUploadWrite, checkFormidableRename };

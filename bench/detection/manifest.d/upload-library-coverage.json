@@ -1,0 +1,15 @@
+{
+  "rules": [
+    {
+      "ruleId": "upload-without-size-limit",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-uploads"]
+    },
+    {
+      "ruleId": "upload-client-filename",
+      "pillar": "sec",
+      "projects": ["detection-sec-uploads"]
+    }
+  ]
+}
