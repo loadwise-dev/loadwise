@@ -139,9 +139,10 @@ function propertyNameText(name: Node): string | undefined {
 
 // A signal keeps the default reference equality unless its options may change it: options that only name the signal
 // (`{ name }`, `{ debugName }`) keep it, while `equals: false`, a custom `equal`, a spread or a variable may not.
-function keepsDefaultEquality(call: CallExpression, equalityKey: 'equal' | 'equals'): boolean {
-  if (call.arguments.length < 2) return true;
-  const options = ts.skipOuterExpressions(call.arguments[1]);
+function keepsDefaultEquality(call: CallExpression, equalityKey: 'equal' | 'equals', optionsIndex = 1): boolean {
+  const argument = call.arguments[optionsIndex];
+  if (!argument) return true;
+  const options = ts.skipOuterExpressions(argument);
   if (!ts.isObjectLiteralExpression(options)) return false;
   return options.properties.every((property) => {
     const name = property.name && propertyNameText(property.name);

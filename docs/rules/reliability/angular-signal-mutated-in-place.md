@@ -15,8 +15,8 @@ The value of a writable `signal()` from `@angular/core` is changed in place thro
 Not reported:
 
 - A signal created with options that set `equal`, spread or pass a variable; options that only set `debugName` keep the default check and are reported.
-- A later `.update(...)` on the same signal in the same function, or a `.set(...)` with anything other than the signal's own value, unless a `return` or `throw` statement between them means it never runs.
-- A change in a constructor, `ngOnChanges` or `ngOnInit`, which run before change detection reads the signal for that pass.
+- A later `.update(...)` or `.set(...)` on the same signal in the same function can notify readers. An updater that returns its parameter unchanged, a setter given the signal's own value, and a write skipped by a preceding `return` or `throw` do not count as notifications.
+- A change in a constructor, `ngOnChanges` or `ngOnInit`, including an updater called there before change detection reads the signal for that pass. Updater calls or body statements made unreachable by a preceding `return` or `throw` also stay quiet.
 - A method call when the value is not an array, Map or Set: the type decides, and without a type the initial value must be an array literal or `new Map()`/`new Set()` (for a value nested below the signal, only the type decides).
 - `computed`, `input` and `model` signals, which are not mutated through this rule.
 

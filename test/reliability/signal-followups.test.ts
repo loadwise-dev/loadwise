@@ -207,3 +207,156 @@ test('signal mutation rules report updaters that change and return the previous 
   }`;
   assert.deepEqual(ruleIds(angular, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
 });
+
+test('signal mutation rules keep safe and unreachable updater mutations quiet', () => {
+  const solid = `${solidImport}export function Board() {
+    const [items, setItems] = createSignal<string[]>([]);
+    setItems((previous) => { previous.push('initial'); return previous; });
+    const unreachable = () => { return; setItems((previous) => { previous.push('never'); return previous; }); };
+    const unreachableBody = () => setItems((previous) => { return previous; previous.push('never'); return previous; });
+    const replace = () => {
+      setItems((previous) => { previous.push('later'); return previous; });
+      setItems([...items()]);
+    };
+    return { unreachable, unreachableBody, replace };
+  }`;
+  assert.deepEqual(ruleIds(solid, 'board.tsx'), []);
+  const angular = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([]);
+    ngOnInit() { this.items.update((items) => { items.push('initial'); return items; }); }
+    replace() {
+      this.items.update((items) => { items.push('later'); return items; });
+      this.items.set([]);
+    }
+  }`;
+  assert.deepEqual(ruleIds(angular, 'cart.component.ts'), []);
+});
+
+test('signal mutation rules do not treat a second in-place updater as a notification', () => {
+  const angular = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([]);
+    append() {
+      this.items.update((items) => { items.push('first'); return items; });
+      this.items.update((items) => { items.push('second'); return items; });
+    }
+  }`;
+  assert.deepEqual(ruleIds(angular, 'cart.component.ts'), [
+    'angular-signal-mutated-in-place',
+    'angular-signal-mutated-in-place',
+  ]);
+});
+
+test('signal mutation rules require evidence of plain data for nested mutations', () => {
+  const solid = `${solidImport}export function Board() {
+    const [user, setUser] = createSignal({ anchor: document.createElement('div'), info: {} as any });
+    const place = () => setUser((user) => { user.anchor.style.left = '0'; return user; });
+    const track = () => { user().info.profile.name = ''; };
+    return { place, track };
+  }`;
+  assert.deepEqual(ruleIds(solid, 'board.tsx'), []);
+  const tuple = `${solidImport}export function Board() {
+    const [items] = createSignal<[{ label: string }]>([{ label: '' }]);
+    const rename = () => { items()[0].label = 'new'; };
+    return { rename };
+  }`;
+  assert.deepEqual(ruleIds(tuple, 'board.tsx'), ['solid-signal-mutated-in-place']);
+});
+
+test('lit-state-mutated-in-place distinguishes deferred callbacks and conditional renders', () => {
+  const source = `${litImport}export class TodoList extends LitElement {
+    @state() items: string[] = [];
+    update(changed: Map<string, unknown>) {
+      if (changed.has('items')) super.update(changed);
+      this.items.push('sometimes after render');
+    }
+  }`;
+  assert.deepEqual(ruleIds(source, 'todo-list.ts'), ['lit-state-mutated-in-place']);
+  const quiet = `${litImport}export class TodoList extends LitElement {
+    @state() items: string[] = [];
+    update(changed: Map<string, unknown>) {
+      const render = () => super.update(changed);
+      this.items.push('before render');
+      render();
+    }
+  }`;
+  assert.deepEqual(ruleIds(quiet, 'todo-list.ts'), []);
+});
+
+test('solid-effect-writes-read-signal ignores reads in untracked or deferred call arguments', () => {
+  const source = `import { createEffect, createSignal, untrack } from 'solid-js';
+    const [count, setCount] = createSignal(0);
+    createEffect(() => { queueMicrotask(() => count()); setCount((value) => value + 1); });
+    createEffect(() => { untrack(() => count()); setCount((value) => value + 1); });`;
+  assert.deepEqual(ruleIds(source), []);
+});
+
+test('Solid effect rules recognize memo options and quoted or numeric initial-value keys', () => {
+  const source = `${solidImport}const [count, setCount] = createSignal(0);
+    const doubled = createMemo(() => count() * 2, 0, { name: 'doubled' });
+    createEffect(() => setCount(doubled() + 1), { 'initial-value': 0, 0: '' });`;
+  assert.deepEqual(ruleIds(source), [loop]);
+  const quiet = `${solidImport}const [count, setCount] = createSignal(0);
+    const doubled = createMemo(() => count() * 2, 0, { equals: () => true });
+    createEffect(() => setCount(doubled() + 1));
+    createEffect(() => setCount(count() + 1), { 'effect': () => {} });`;
+  assert.deepEqual(ruleIds(quiet), []);
+});
+
+test('async effect rules find reads after awaits inside both branches', () => {
+  const source = `${vueImport}const query = ref('');
+    watchEffect(async () => {
+      if (Math.random() > 0.5) { await fetch('/a'); console.log(query.value); }
+      else { await fetch('/b'); }
+    });`;
+  assert.deepEqual(ruleIds(source, 'use-search.ts'), ['vue-async-effect-callback']);
+});
+
+test('async effect rules distinguish nested jumps from jumps that skip the pause', () => {
+  const source = `${vueImport}const query = ref('');
+    watchEffect(async () => {
+      do {
+        for (const topic of ['skip']) { if (topic) continue; }
+        await fetch('/pause');
+      } while (Math.random() > 0.5);
+      console.log(query.value);
+    });`;
+  assert.deepEqual(ruleIds(source, 'use-search.ts'), ['vue-async-effect-callback']);
+  const quiet = `${vueImport}const query = ref('');
+    watchEffect(async () => {
+      outer: do {
+        for (const topic of ['skip']) { if (topic) break outer; }
+        await fetch('/pause');
+      } while (Math.random() > 0.5);
+      console.log(query.value);
+    });`;
+  assert.deepEqual(ruleIds(quiet, 'use-search.ts'), []);
+});
+
+test('async effect rules ignore pauses that a caught throw can skip', () => {
+  const source = `${vueImport}const query = ref('');
+    watchEffect(async () => {
+      try {
+        if (Math.random() > 0.5) {
+          if (Math.random() > 0.5) throw new Error('early');
+          await fetch('/a');
+        } else await fetch('/b');
+      } catch {}
+      console.log(query.value);
+    });`;
+  assert.deepEqual(ruleIds(source, 'use-search.ts'), []);
+});
+
+test('svelte-async-effect-callback ignores type-only class field reads', () => {
+  const source = `export class Search {
+    query = $state('');
+    constructor() {
+      $effect(async () => {
+        await fetch('/warm');
+        type Query = typeof this.query;
+        const initial: Query = '';
+        console.log(initial);
+      });
+    }
+  }`;
+  assert.deepEqual(ruleIds(source, 'search.svelte.ts'), []);
+});

@@ -23,13 +23,13 @@ import type { SignalFramework } from './signal-sources.js';
 import { findingAt } from './source-helpers.js';
 import type {
   ArrowFunction,
+  BreakOrContinueStatement,
   CallExpression,
   Expression,
   FunctionDeclaration,
   FunctionExpression,
   Node,
   SourceFile,
-  Statement,
 } from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 
@@ -67,7 +67,7 @@ function isInitialValue(argument: Expression): boolean {
     return value.properties.every(
       (property) =>
         property.name &&
-        ts.isIdentifier(property.name) &&
+        (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name) || ts.isNumericLiteral(property.name)) &&
         property.name.text !== 'effect' &&
         property.name.text !== 'error',
     );
@@ -143,17 +143,84 @@ function runsUnconditionally(node: Node, root: Node): boolean {
 function jumps(statement: Node): boolean {
   let found = false;
   walkSkippingFunctions(statement, (node) => {
-    if (ts.isBreakStatement(node) || ts.isContinueStatement(node)) found = true;
+    if ((ts.isBreakStatement(node) || ts.isContinueStatement(node)) && jumpsOutside(node, statement)) found = true;
   });
   return found;
 }
 
-// An `if` whose two branches both suspend before the code after it runs.
-function branchesSuspend(node: Node): boolean {
-  if (!ts.isIfStatement(node) || !node.elseStatement) return false;
-  return [node.thenStatement, node.elseStatement].every(
-    (branch: Statement) => !jumps(branch) && firstSuspension(branch) !== undefined,
-  );
+function jumpsOutside(node: BreakOrContinueStatement, scope: Node): boolean {
+  for (let target = node.parent; target && target.pos >= scope.pos; target = target.parent) {
+    if (node.label) {
+      if (ts.isLabeledStatement(target) && target.label.text === node.label.text) return false;
+    } else if (isLoopStatement(target) || (ts.isBreakStatement(node) && ts.isSwitchStatement(target))) {
+      return false;
+    }
+    if (target === scope) break;
+  }
+  return true;
+}
+
+// Both branches must pause. The end of each branch's first pause also applies to reads within that branch.
+function branchSuspensions(node: Node): Suspension[] {
+  if (!ts.isIfStatement(node) || !node.elseStatement) return [];
+  const branches = [node.thenStatement, node.elseStatement];
+  const scopes = branches.map((branch) => (jumps(branch) ? undefined : firstSuspension(branch)));
+  return scopes.every((scope): scope is Suspension[] => scope !== undefined && scope.length > 0) ? scopes.flat() : [];
+}
+
+// A catch can resume the callback without the pause if a preceding explicit throw reaches it.
+function canSkipViaCatch(node: Node, position: number): boolean {
+  for (
+    let child = node, parent = node.parent;
+    parent && !ts.isFunctionLike(parent);
+    child = parent, parent = parent.parent
+  ) {
+    if (!ts.isTryStatement(parent) || parent.tryBlock !== child || !parent.catchClause) continue;
+    let throwsBefore = false;
+    walkSkippingFunctions(child, (candidate) => {
+      if (candidate.end <= position && ts.isThrowStatement(candidate) && !isCaughtWithin(candidate, child))
+        throwsBefore = true;
+    });
+    if (throwsBefore) return true;
+  }
+  return false;
+}
+
+interface Suspension {
+  scope: Node;
+  end: number;
+}
+
+function firstSuspension(body: Node): Suspension[] {
+  const branchScopes: Suspension[] = [];
+  let earliest: number | undefined;
+  walkSkippingFunctions(body, (node) => {
+    if (!runsUnconditionally(node, body)) return;
+    let end: number | undefined;
+    if (ts.isAwaitExpression(node)) end = node.end;
+    else if (ts.isForOfStatement(node) && node.awaitModifier) end = node.expression.end;
+    else {
+      const branches = branchSuspensions(node);
+      if (branches.length > 0) {
+        branchScopes.push(...branches);
+        end = node.end;
+      }
+    }
+    if (end !== undefined && (earliest === undefined || end < earliest) && !canSkipViaCatch(node, end)) earliest = end;
+  });
+  if (earliest === undefined) return [];
+  return [{ scope: body, end: earliest }, ...branchScopes];
+}
+
+function untrackedRead(effect: Effect, checker: CheckerAdapter): Node | undefined {
+  const suspensions = firstSuspension(effect.callback.body);
+  if (suspensions.length === 0) return;
+  let read: Node | undefined;
+  walkSkippingFunctions(effect.callback.body, (node) => {
+    if (read || !suspensions.some(({ scope, end }) => node.pos >= end && node.end <= scope.end)) return;
+    if (isReactiveRead(node, effect.framework, checker)) read = node;
+  });
+  return read;
 }
 
 function isShortCircuit(kind: number): boolean {
@@ -162,33 +229,6 @@ function isShortCircuit(kind: number): boolean {
     kind === ts.SyntaxKind.BarBarToken ||
     kind === ts.SyntaxKind.QuestionQuestionToken
   );
-}
-
-// Where the callback first gives up control on every run: the end of its earliest-finishing unconditional `await`, the
-// iterable of a `for await`, or the end of an `if` whose branches both suspend. Reads inside the awaited expression
-// still run before the pause, and an `await` in one branch says nothing about a read in another.
-function firstSuspension(body: Node): number | undefined {
-  let earliest: number | undefined;
-  walkSkippingFunctions(body, (node) => {
-    if (!runsUnconditionally(node, body)) return;
-    let end: number | undefined;
-    if (ts.isAwaitExpression(node)) end = node.end;
-    else if (ts.isForOfStatement(node) && node.awaitModifier) end = node.expression.end;
-    else if (branchesSuspend(node)) end = node.end;
-    if (end !== undefined && (earliest === undefined || end < earliest)) earliest = end;
-  });
-  return earliest;
-}
-
-function untrackedRead(effect: Effect, checker: CheckerAdapter): Node | undefined {
-  const suspension = firstSuspension(effect.callback.body);
-  if (suspension === undefined) return;
-  let read: Node | undefined;
-  walkSkippingFunctions(effect.callback.body, (node) => {
-    if (read || node.pos < suspension) return;
-    if (isReactiveRead(node, effect.framework, checker)) read = node;
-  });
-  return read;
 }
 
 function checkAsyncEffect(effect: Effect, sourceFile: SourceFile, file: string, checker: CheckerAdapter) {
@@ -332,7 +372,9 @@ function getterDeclaration(node: Node, checker: CheckerAdapter): Node | undefine
 function memoInputs(declaration: Node, checker: CheckerAdapter, getters: Set<Node>): void {
   const call = initializerCall(declaration);
   const compute = call?.arguments[0] && asUpdater(call.arguments[0]);
-  if (!call || !compute || !keepsDefaultEquality(call, 'equals') || !isFreshValue(compute)) return;
+  // The second argument is the memo's initial value. Equality options are third.
+  const memoOptionsIndex = 2;
+  if (!call || !compute || !keepsDefaultEquality(call, 'equals', memoOptionsIndex) || !isFreshValue(compute)) return;
   collectGetters(compute.body, checker, getters);
 }
 
@@ -359,18 +401,25 @@ function trackedGetters(effect: Effect, writes: CallExpression[], checker: Check
 
 function selfTriggeringWrite(effect: Effect, checker: CheckerAdapter): CallExpression | undefined {
   if (effect.framework !== 'solid' || isAsyncFunction(effect.callback)) return;
-  const writes = unconditionalCalls(effect.callback).filter((call) => call.arguments.length === 1);
-  const getters = trackedGetters(effect, writes, checker);
-  if (getters.size === 0) return;
-  return writes.find((call) => {
+  const writes = unconditionalCalls(effect.callback).flatMap((call) => {
+    if (call.arguments.length !== 1) return [];
     const setter = solidSignalBinding(declarationOf(call.expression, checker), checker);
+    return setter?.index === 1 ? [{ call, setter }] : [];
+  });
+  const getters = trackedGetters(
+    effect,
+    writes.map(({ call }) => call),
+    checker,
+  );
+  if (getters.size === 0) return;
+  return writes.find(({ call, setter }) => {
     // Options may set a custom `equals` that lets the write settle; a name alone does not.
-    if (setter?.index !== 1 || !keepsDefaultEquality(setter.call, 'equals')) return false;
+    if (!keepsDefaultEquality(setter.call, 'equals')) return false;
     const getter = setter.pattern.elements[0];
     if (!getters.has(getter)) return false;
     if (!isFreshValue(call.arguments[0]) && !isToggle(call.arguments[0], getter, checker)) return false;
     return !mayExitBefore(effect.callback, call);
-  });
+  })?.call;
 }
 
 function checkSelfTriggeringEffect(effect: Effect, sourceFile: SourceFile, file: string, checker: CheckerAdapter) {
