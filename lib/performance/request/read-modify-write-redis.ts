@@ -1,9 +1,14 @@
 // Redis read-modify-write evidence, including transaction execution, WATCH and stable key identity.
 import { ts } from '../engine/compiler.js';
-import { constInitializer } from '../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  effectiveProperty,
+  isUnshadowedGlobal,
+  staticMemberName,
+} from '../../shared/analysis/ast-semantics.js';
 import { initializerOf } from '../schema/ts-helpers.js';
 import { computedValue, declaredInMatchingPackage, propertyAccessCallee } from './read-modify-write-libraries.js';
-import type { CallExpression, Expression, Identifier, Node, PropertyAccessExpression } from 'typescript';
+import type { CallExpression, Expression, Identifier, Node, PropertyAccessExpression, Statement } from 'typescript';
 import type { CheckerAdapter, SymbolAdapter } from '../../shared/types.js';
 
 const REDIS_PACKAGES = ['ioredis', 'redis', '@redis/client'];
@@ -135,6 +140,27 @@ function sameKeys(
   return true;
 }
 
+// A stable object binding does not keep its property values unchanged through WATCH and GET.
+function hasImmutableWatchProperties(key: Node, checker: CheckerAdapter): boolean {
+  if (!ts.isPropertyAccessExpression(key) && !ts.isElementAccessExpression(key))
+    return !ts.forEachChild(key, (child) => !hasImmutableWatchProperties(child, checker) || undefined);
+  const name = staticMemberName(key);
+  const receiver = ts.skipOuterExpressions(key.expression);
+  const initializer = ts.isIdentifier(receiver) && constInitializer(receiver, checker);
+  if (name === undefined || !initializer || !ts.isCallExpression(initializer)) return false;
+  const freeze = propertyAccessCallee(initializer);
+  if (freeze?.name.text !== 'freeze' || !isUnshadowedGlobal(freeze.expression, 'Object', checker)) return false;
+  const object = initializer.arguments[0] && ts.skipOuterExpressions(initializer.arguments[0]);
+  if (!object || !ts.isObjectLiteralExpression(object)) return false;
+  const property = effectiveProperty(object, name, { guardSpreadGetters: true });
+  return Boolean(
+    property &&
+    property !== 'unknown' &&
+    ts.isPropertyAssignment(property) &&
+    ts.isStringLiteralLike(ts.skipOuterExpressions(property.initializer)),
+  );
+}
+
 function isRedisCommand(callee: PropertyAccessExpression, checker: CheckerAdapter): boolean {
   return declaredInMatchingPackage(callee, checker, (name) => REDIS_PACKAGES.includes(name));
 }
@@ -254,27 +280,45 @@ function queuedExecution(write: CallExpression, checker: CheckerAdapter): CallEx
   }
 }
 
-function storedExecution(
-  write: CallExpression,
-  receiver: Expression,
-  checker: CheckerAdapter,
-): CallExpression | undefined {
+function storedExecutions(write: CallExpression, receiver: Identifier, checker: CheckerAdapter): CallExpression[] {
+  const executions: CallExpression[] = [];
   const writeStatement = ts.findAncestor(write, ts.isStatement);
-  if (!writeStatement || !ts.isBlock(writeStatement.parent)) return;
-  for (const statement of writeStatement.parent.statements) {
-    if (statement.pos < writeStatement.end || !ts.isExpressionStatement(statement)) continue;
+  if (!writeStatement || !ts.isBlock(writeStatement.parent) || !isStableBinding(receiver, checker)) return executions;
+
+  // The queued write can be consumed once on each path. Branches that return or throw do not
+  // reach later siblings, and declarations do not execute their callbacks.
+  function collect(statement: Node): boolean {
+    if (ts.isBlock(statement)) return statement.statements.some(collect);
+    if (ts.isIfStatement(statement)) {
+      const condition = ts.skipOuterExpressions(statement.expression);
+      if (condition.kind === ts.SyntaxKind.TrueKeyword) return collect(statement.thenStatement);
+      if (condition.kind === ts.SyntaxKind.FalseKeyword)
+        return !!statement.elseStatement && collect(statement.elseStatement);
+      const thenStops = collect(statement.thenStatement);
+      const elseStops = !!statement.elseStatement && collect(statement.elseStatement);
+      return thenStops && elseStops;
+    }
+    if (ts.isThrowStatement(statement)) return true;
+    const returns = ts.isReturnStatement(statement);
+    if (!returns && !ts.isExpressionStatement(statement)) return false;
+    if (!statement.expression) return returns;
     let expression = ts.skipOuterExpressions(statement.expression);
     if (ts.isAwaitExpression(expression)) expression = ts.skipOuterExpressions(expression.expression);
-    if (!ts.isCallExpression(expression)) continue;
+    if (!ts.isCallExpression(expression)) return returns;
     const callee = propertyAccessCallee(expression);
     if (
-      callee &&
-      callee.name.text.toLowerCase() === 'exec' &&
-      isRedisCommand(callee, checker) &&
-      sameExpression(callee.expression, receiver, checker)
+      !callee ||
+      callee.name.text.toLowerCase() !== 'exec' ||
+      !isRedisCommand(callee, checker) ||
+      !sameExpression(callee.expression, receiver, checker)
     )
-      return expression;
+      return returns;
+    executions.push(expression);
+    return true;
   }
+
+  writeStatement.parent.statements.some((statement) => statement.pos >= writeStatement.end && collect(statement));
+  return executions;
 }
 
 function clearsClientWatch(callee: PropertyAccessExpression, client: Expression, checker: CheckerAdapter): boolean {
@@ -292,20 +336,32 @@ function clearsWatch(
   checker: CheckerAdapter,
   execution: CallExpression,
   followed: Set<Node>,
+  alternatives: readonly CallExpression[],
 ): boolean {
   if (ts.isFunctionLike(node) || (followed.size === 0 && node.pos >= execution.end)) return false;
-  if (node !== execution && ts.isCallExpression(node)) {
+  if (ts.isIfStatement(node) && node.pos <= execution.pos && execution.end <= node.end) {
+    const branch = execution.end <= node.thenStatement.end ? node.thenStatement : node.elseStatement;
+    return (
+      clearsWatch(node.expression, client, checker, execution, followed, alternatives) ||
+      (!!branch && clearsWatch(branch, client, checker, execution, followed, alternatives))
+    );
+  }
+  // The same write reaches an alternative EXEC only on a separate branch.
+  if (ts.isCallExpression(node) && !alternatives.includes(node)) {
     const callee = propertyAccessCallee(node);
     if (callee && isRedisCommand(callee, checker) && clearsClientWatch(callee, client, checker)) return true;
     const helper = localFunction(node, checker);
     if (helper?.body && !followed.has(helper)) {
       followed.add(helper);
-      const clears = clearsWatch(helper.body, client, checker, execution, followed);
+      const clears = clearsWatch(helper.body, client, checker, execution, followed, alternatives);
       followed.delete(helper);
       if (clears) return true;
     }
   }
-  return !!ts.forEachChild(node, (child) => clearsWatch(child, client, checker, execution, followed) || undefined);
+  return !!ts.forEachChild(
+    node,
+    (child) => clearsWatch(child, client, checker, execution, followed, alternatives) || undefined,
+  );
 }
 
 // A directly awaited WATCH has to cover the read on the same client before MULTI/EXEC.
@@ -314,16 +370,21 @@ function watchesKeys(
   execution: CallExpression,
   client: Expression,
   checker: CheckerAdapter,
+  alternatives: readonly CallExpression[],
 ): boolean {
   const readStatement = ts.findAncestor(read, ts.isStatement);
-  const executionStatement = ts.findAncestor(execution, ts.isStatement);
   const block = readStatement?.parent;
-  if (!readStatement || !executionStatement || !block || !ts.isBlock(block) || block !== executionStatement.parent)
-    return false;
+  if (!readStatement || !block || !ts.isBlock(block)) return false;
+  const executionStatement = ts.findAncestor(
+    execution,
+    (node): node is Statement => node.parent === block && ts.isStatement(node),
+  );
+  if (!executionStatement) return false;
   let protectedRead = false;
   const followed = new Set<Node>();
   for (const statement of block.statements) {
-    if (protectedRead && clearsWatch(statement, client, checker, execution, followed)) protectedRead = false;
+    if (protectedRead && clearsWatch(statement, client, checker, execution, followed, alternatives))
+      protectedRead = false;
     if (statement === executionStatement) return protectedRead;
     if (statement.pos >= readStatement.pos || !ts.isExpressionStatement(statement)) continue;
     const awaited = ts.skipOuterExpressions(statement.expression);
@@ -336,7 +397,9 @@ function watchesKeys(
       callee.name.text.toLowerCase() === 'watch' &&
       isRedisCommand(callee, checker) &&
       sameExpression(callee.expression, client, checker) &&
-      command.arguments.some((key) => sameKeys([key], read.arguments, 1, checker))
+      command.arguments.some(
+        (key) => sameKeys([key], read.arguments, 1, checker) && hasImmutableWatchProperties(key, checker),
+      )
     ) {
       protectedRead = true;
     }
@@ -357,10 +420,11 @@ function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): 
   const queue = redisQueue(callee.expression, checker);
   const receiver = ts.skipOuterExpressions(callee.expression);
   const client = queue?.expression ?? receiver;
-  const stored = queue && ts.isIdentifier(receiver);
-  const execution = stored ? storedExecution(call, receiver, checker) : queuedExecution(call, checker);
-  if (stored && !execution) return false;
-  const transaction = queue?.name.text.toLowerCase() === 'multi' ? execution : undefined;
+  const execution = queue && !ts.isIdentifier(receiver) ? queuedExecution(call, checker) : undefined;
+  const executions =
+    queue && ts.isIdentifier(receiver) ? storedExecutions(call, receiver, checker) : execution ? [execution] : [];
+  if (queue && executions.length === 0) return false;
+  const transaction = queue?.name.text.toLowerCase() === 'multi';
   return [value.left, value.right].some((operand) => {
     const variable = parsedVariable(operand);
     const read = variable && redisReadOf(variable, checker);
@@ -372,7 +436,7 @@ function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): 
       isRedisCommand(readCallee, checker) &&
       sameExpression(readCallee.expression, client, checker) &&
       sameKeys(read.arguments, call.arguments, command.keyCount, checker) &&
-      !(transaction && watchesKeys(read, transaction, client, checker))
+      !(transaction && executions.every((commit) => watchesKeys(read, commit, client, checker, executions)))
     );
   });
 }

@@ -403,6 +403,115 @@ export async function guarded(key: string, points: number) {
   assert.deepEqual(raceLines(source, redisFiles), [33]);
 });
 
+test('Redis: reports only executed queues and requires an immutable WATCH key', () => {
+  const source = `import Redis from 'ioredis';
+const redis = new Redis();
+export async function mutableWatch(config: { key: string }, changes: boolean) {
+  await redis.watch(config.key);
+  const current = await redis.get(config.key);
+  if (changes) config.key = 'other-points';
+  await redis.multi().set(config.key, Number(current) + 1).exec(); // finding
+}
+export async function frozenWatch() {
+  const config = Object.freeze({ key: 'points' });
+  await redis.watch(config.key);
+  const current = await redis.get(config.key);
+  await redis.multi().set(config.key, Number(current) + 1).exec();
+}
+export async function snapshotWatch(config: { key: string }) {
+  const key = config.key;
+  await redis.watch(key);
+  const current = await redis.get(key);
+  config.key = 'other-points';
+  await redis.multi().set(key, Number(current) + 1).exec();
+}
+export async function conditionalExec(key: string, save: boolean) {
+  const current = await redis.get(key);
+  const transaction = redis.multi();
+  transaction.set(key, Number(current) + 1); // finding
+  if (save) {
+    await transaction.exec();
+  }
+}
+export async function watchedConditionalExec(key: string, save: boolean) {
+  await redis.watch(key);
+  const current = await redis.get(key);
+  const transaction = redis.multi();
+  transaction.set(key, Number(current) + 1);
+  if (save) await transaction.exec();
+}
+export async function watchedAlternativeExec(key: string, save: boolean) {
+  await redis.watch(key);
+  const current = await redis.get(key);
+  const transaction = redis.multi();
+  transaction.set(key, Number(current) + 1);
+  if (save) return transaction.exec();
+  await transaction.exec();
+}
+export async function unwatchOnAnotherPath(key: string, skip: boolean) {
+  await redis.watch(key);
+  const current = await redis.get(key);
+  const transaction = redis.multi();
+  transaction.set(key, Number(current) + 1);
+  if (skip) await redis.unwatch();
+  else await transaction.exec();
+}
+export async function sometimesUnwatched(key: string, save: boolean) {
+  await redis.watch(key);
+  const current = await redis.get(key);
+  const transaction = redis.multi();
+  transaction.set(key, Number(current) + 1); // finding
+  if (save) {
+    await transaction.exec();
+  } else {
+    await redis.unwatch();
+    await transaction.exec();
+  }
+}
+export async function unreachableExec(key: string) {
+  const current = await redis.get(key);
+  const transaction = redis.multi();
+  transaction.set(key, Number(current) + 1);
+  if (false) await transaction.exec();
+}
+export async function unexecutedQueues(key: string) {
+  const current = await redis.get(key);
+  redis.multi().set(key, Number(current) + 1);
+  redis.pipeline().set(key, Number(current) + 1);
+}
+export async function differentQueue(key: string, save: boolean) {
+  const current = await redis.get(key);
+  const transaction = redis.multi();
+  const unrelated = redis.multi();
+  transaction.set(key, Number(current) + 1);
+  if (save) await unrelated.exec();
+}
+export async function deferredExec(key: string) {
+  const current = await redis.get(key);
+  const transaction = redis.multi();
+  transaction.set(key, Number(current) + 1);
+  const later = () => transaction.exec();
+  return Boolean(later);
+}`;
+  const files = {
+    'node_modules/ioredis/index.d.ts': `
+    declare class Queue {
+      set(key: string, value: string | number): Queue;
+      exec(): Promise<unknown[]>;
+    }
+    declare class Redis {
+      get(key: string): Promise<string | null>;
+      watch(...keys: string[]): Promise<'OK'>;
+      unwatch(): Promise<'OK'>;
+      multi(): Queue;
+      pipeline(): Queue;
+    }
+    export default Redis;`,
+  };
+  const reportLines = source.split('\n').flatMap((line, index) => (line.endsWith('// finding') ? [index + 1] : []));
+  assert.deepEqual(raceLines(source, files), reportLines);
+});
+
 test('TypeORM: entity arrays, computed locals and an optimistic lock are reported', () => {
   const source = `import { Repository } from 'typeorm';
 class Wallet { id = ''; balance = 0; }
