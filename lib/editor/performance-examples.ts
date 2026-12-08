@@ -100,6 +100,10 @@ const examples: Record<string, ExampleEntry> = {
     "await knex.transaction(async (trx) => {\n  await trx('rows').insert(rows);\n});",
     'One transaction writes every row. Keep a transaction per item only where one failed row must not roll back the others.',
   ],
+  'orm-unfiltered-write': [
+    'await prisma.order.updateMany({ where: { customerId }, data: { archived: true } });',
+    'Use the intended filter for this operation. Confirm explicitly if a whole-table mutation is intentional.',
+  ],
   'pg-count-materialization': [
     "const { rows } = await client.query(\n  'SELECT count(*) AS total FROM orders WHERE status = $1', [status]\n);\nconst total = BigInt(rows[0].total);",
     'PostgreSQL COUNT returns bigint. If your API returns a JavaScript number, convert only within its safe integer range.',

@@ -20,7 +20,7 @@ const protectedRules = new Set([
   'orm-transaction-client-escape',
   'prisma-read-modify-write',
 ]);
-const testWriteRules = new Set(['prisma-dependent-writes', 'drizzle-unfiltered-write']);
+const testWriteRules = new Set(['prisma-dependent-writes', 'drizzle-unfiltered-write', 'orm-unfiltered-write']);
 
 function reviewedReason(source: SourceFile, line: number, ruleId: string): string | undefined {
   if (!line || protectedRules.has(ruleId)) return;
