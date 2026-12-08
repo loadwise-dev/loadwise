@@ -1,5 +1,11 @@
 import { ts } from '../performance/engine/compiler.js';
-import { effectiveProperty, staticMemberName, symbolOf, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import {
+  effectiveProperty,
+  outermostExpression,
+  staticMemberName,
+  symbolOf,
+  unwrapExpression,
+} from '../shared/analysis/ast-semantics.js';
 import { identifiersByName } from '../performance/request/phase5-ast.js';
 import type { CheckerAdapter } from '../shared/types.js';
 import type {
@@ -23,6 +29,39 @@ function actionFunction(node: Node): node is ActionFunction {
   );
 }
 
+function readsDuringModuleInitialization(reference: Identifier, file: Node): boolean {
+  if (reference.getSourceFile() !== file || ts.findAncestor(reference.parent, ts.isFunctionLike)) return false;
+  const declaration = ts.findAncestor(reference.parent, ts.isVariableStatement);
+  return declaration?.parent === file;
+}
+
+function moduleFunctionValue(
+  declaration: FunctionDeclaration,
+  reference: Identifier,
+  checker: CheckerAdapter,
+): Node | undefined {
+  const file = declaration.parent;
+  if (!declaration.name || !ts.isSourceFile(file)) return declaration;
+  const before = readsDuringModuleInitialization(reference, file) ? reference.getStart() : Number.POSITIVE_INFINITY;
+  let value: Node = declaration;
+  const matching = identifiersByName(file).get(declaration.name.text) ?? [];
+  for (const occurrence of matching) {
+    if (occurrence.getStart() >= before || symbolOf(occurrence, checker)?.valueDeclaration !== declaration) continue;
+    const target = outermostExpression(occurrence);
+    if (!ts.isAssignmentTarget(target)) continue;
+    const assignment = target.parent;
+    if (
+      !ts.isBinaryExpression(assignment) ||
+      assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+      !ts.isExpressionStatement(assignment.parent) ||
+      assignment.parent.parent !== file
+    )
+      return;
+    value = assignment.right;
+  }
+  return value;
+}
+
 // Resolve local and project-file imports through the compiler. Mutable values and declarations
 // from dependencies are opaque to the route rule.
 function declaredValue(identifier: Identifier, checker: CheckerAdapter): Node | undefined {
@@ -32,7 +71,9 @@ function declaredValue(identifier: Identifier, checker: CheckerAdapter): Node | 
   if (!declaration) return;
   const file = declaration.getSourceFile();
   if (file.isDeclarationFile || /(?:^|[\\/])node_modules[\\/]/.test(file.fileName)) return;
-  if (actionFunction(declaration) && declaration.body) return declaration;
+  if (actionFunction(declaration) && declaration.body) {
+    return ts.isFunctionDeclaration(declaration) ? moduleFunctionValue(declaration, identifier, checker) : declaration;
+  }
   if (ts.isVariableDeclaration(declaration) && declaration.parent.flags & ts.NodeFlags.Const)
     return declaration.initializer;
 }

@@ -1,7 +1,7 @@
 ---
 id: server-action-missing-auth
 title: server-action-missing-auth
-description: "A Next.js Server Action or a Remix or SvelteKit form action changes data without verifying authentication."
+description: "A Next.js Server Action or a Remix, React Router, or SvelteKit form action changes data without verifying authentication."
 checker: security
 group: "Rules"
 impact: high

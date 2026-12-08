@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-Retain authentication checks in do-loop conditions when a local continue jumps to the condition, while keeping break paths and body-only checks separate.
+Retain authentication checks before the first possible do-loop jump and in conditions reached by local continues. Keep checks that a break or continue can bypass separate.
