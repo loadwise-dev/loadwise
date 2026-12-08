@@ -58,11 +58,13 @@ test('Handlebars and Mustache triple-stash and ampersand tags are reported outsi
     '<p>{{& user.bio}}</p>',
     '{{{sanitize user.bio}}}',
     '{{{(sanitize user.bio)}}}',
+    '{{{block "head"}}}',
+    `{{{"it's static"}}}`,
     '\\{{= not a delimiter change in Handlebars',
     '<p>{{{user.notes}}}</p>',
   ];
-  assert.deepEqual(reportedLines('views/profile.hbs', handlebars), [1, 8, 9, 13]);
-  assert.deepEqual(reportedLines('views/profile.handlebars', handlebars), [1, 8, 9, 13]);
+  assert.deepEqual(reportedLines('views/profile.hbs', handlebars), [1, 8, 9, 15]);
+  assert.deepEqual(reportedLines('views/profile.handlebars', handlebars), [1, 8, 9, 15]);
   // Mustache has no helpers, raw blocks or backslash escapes, so these are plain raw lookups there.
   const mustache = [
     '<p>{{{bio}}}</p>',
@@ -94,6 +96,8 @@ test('Nunjucks reports the safe filter, but not layout content, sanitizing filte
     '{{ "use | safe in templates" }}',
     '{{ user.bio | sanitize | striptags(true) | safe }}',
     '{{ content | trim | safe }}',
+    '{{ user.bio | escape | safe }}',
+    '{{ user.bio | e | safe }}',
   ];
   assert.deepEqual(reportedLines('views/profile.njk', lines), [1, 7]);
 });

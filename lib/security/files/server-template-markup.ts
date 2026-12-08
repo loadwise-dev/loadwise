@@ -20,7 +20,9 @@ const layoutValues = new Set(['body', 'content', 'it.body', 'locals.body']);
 // Partial and layout helpers return markup rendered by the engine itself, already escaped.
 const layoutHelpers = new Set(['block', 'defineContent', 'include', 'includeAsync', 'includeFile', 'partial']);
 const sanitizerNames = new Set(['filterXSS', 'sanitize', 'sanitizeHtml', 'xss']);
-const quotedLiteral = /^(['"])[^'"]*\1$/;
+const quotedLiteral = /^(?:'[^']*'|"[^"]*")$/;
+// Nunjucks' built-in `escape` (alias `e`) HTML-escapes the value before `safe` marks it.
+const nunjucksSanitizingFilters = new Set([...sanitizerNames, 'e', 'escape']);
 // Control-flow and structure lines hold JavaScript or names, not template text.
 const pugCodeKeyword =
   /^(?:append|block|case|default|doctype|each|else|extends|for|if|include|mixin|prepend|unless|when|while)\b/;
@@ -271,7 +273,7 @@ function isExemptNunjucks(expression: string): boolean {
     .slice(firstFilter + 1)
     .split('|');
   return (
-    filters.some((filter) => sanitizerNames.has(/^\s*(\w+)/.exec(filter)?.[1] ?? '')) ||
+    filters.some((filter) => nunjucksSanitizingFilters.has(/^\s*(\w+)/.exec(filter)?.[1] ?? '')) ||
     isExemptScript(expression.slice(0, firstFilter).trim())
   );
 }
@@ -281,7 +283,7 @@ function isExemptHandlebars(expression: string): boolean {
   if (quotedLiteral.test(expression)) return true;
   // A root subexpression `(sanitize value)` calls the helper like a plain `sanitize value`.
   const head = expression.replace(/^\(\s*/, '').split(/\s+/)[0];
-  return layoutValues.has(head) || head.startsWith('_sections.') || sanitizerNames.has(head);
+  return layoutValues.has(head) || layoutHelpers.has(head) || head.startsWith('_sections.') || sanitizerNames.has(head);
 }
 
 // Mustache has no helpers: a tag is a context lookup, so only the layout body name is exempt.
