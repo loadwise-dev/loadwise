@@ -279,10 +279,14 @@ function rawTokens(sql: string): MysqlToken[] {
 function rawTokenizations(sql: string): MysqlToken[][] {
   const primary = rawTokens(sql);
   // Knex builders need not expose the client. Inspect ordinary PostgreSQL-style quotes as a possible interpretation.
-  if (!sql.includes("\\'") && !sql.includes('#>')) return [primary];
-  const standard = sql.replaceAll(standardQuotedParts, (part: string, delimiter: string | undefined) =>
-    delimiter || /^e?'/i.test(part) || part.startsWith('--') ? ' ' : part === '#>' || part === '#>>' ? '>' : part,
-  );
+  if (!sql.includes("\\'") && !sql.includes('\\"') && !sql.includes('#>')) return [primary];
+  const standard = sql.replaceAll(standardQuotedParts, (part: string, delimiter: string | undefined) => {
+    if (delimiter || /^e?'/i.test(part) || part.startsWith('--')) return ' ';
+    if (part === '#>' || part === '#>>') return '>';
+    // Protect the quote boundary without classifying identifiers containing backslashes as policy names.
+    if (part.startsWith('"')) return part.replaceAll('\\', '!');
+    return part;
+  });
   const alternative = tokenizeRange(standard, 0, standard.length);
   // Complete single-quoted strings were masked. A remaining quote makes this interpretation incomplete.
   if (alternative.some((token) => token.type === 'string' && token.value.startsWith("'"))) return [primary];
@@ -301,11 +305,14 @@ function widensScope(step: Step): boolean {
 function topLevelRawOr(tokens: readonly MysqlToken[]): boolean | undefined {
   let depth = 0;
   let hasOr = false;
-  for (const token of tokens) {
+  for (const [index, token] of tokens.entries()) {
     if (token.type === 'punct' && token.value === '(') depth++;
     if (token.type === 'punct' && token.value === ')') depth--;
     if (depth < 0) return;
-    if (depth === 0 && token.type === 'word' && token.upper === 'OR') hasOr = true;
+    if (depth !== 0) continue;
+    const next = tokens[index + 1];
+    if (token.type === 'word' && token.upper === 'OR') hasOr = true;
+    if (token.type === 'punct' && token.value === '|' && next?.value === '|' && token.end === next.start) hasOr = true;
   }
   return depth === 0 ? hasOr : undefined;
 }
@@ -325,7 +332,9 @@ function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
     const token = tokens[index];
     if (token.type === 'punct' && token.value === '(') depth++;
     if (token.type === 'punct' && token.value === ')') depth--;
-    if (depth !== 0 || token.type !== 'word' || (token.upper !== 'JOIN' && token.upper !== 'STRAIGHT_JOIN')) continue;
+    if (depth !== 0) continue;
+    const joinWord = token.type === 'word' && (token.upper === 'JOIN' || token.upper === 'STRAIGHT_JOIN');
+    if (!joinWord && !(token.type === 'punct' && token.value === ',')) continue;
     const next = tokens[index + 1];
     if (next?.type === 'word' && next.upper === 'LATERAL') continue;
     const tableIndex = index + (next?.type === 'word' && next.upper === 'ONLY' ? 2 : 1);
