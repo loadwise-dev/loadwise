@@ -124,6 +124,25 @@ function directGetterValue(property: ObjectLiteralElementLike): Expression | und
   if (ts.isReturnStatement(onlyStatement)) return onlyStatement.expression;
 }
 
+// Every other identifier under `scope` that resolves to the same symbol as `identifier`.
+function referencesOf(identifier: Identifier, scope: Node, checker: CheckerAdapter): Identifier[] {
+  const symbol = checker.getSymbolAtLocation(identifier);
+  const references: Identifier[] = [];
+  (function visit(node: Node): void {
+    if (
+      ts.isIdentifier(node) &&
+      node !== identifier &&
+      node.text === identifier.text &&
+      (ts.isShorthandPropertyAssignment(node.parent)
+        ? checker.getShorthandAssignmentValueSymbol(node.parent)
+        : checker.getSymbolAtLocation(node)) === symbol
+    )
+      references.push(node);
+    ts.forEachChild(node, visit);
+  })(scope);
+  return references;
+}
+
 function isImmutableVariable(declaration: VariableDeclaration): boolean {
   if (!ts.isVariableDeclarationList(declaration.parent)) return false;
   const flags = declaration.parent.flags & ts.NodeFlags.BlockScoped;
@@ -558,10 +577,12 @@ export {
   immediateInvocation,
   importedMember,
   isEffectivelySet,
+  isPrimitiveGetter,
   isUnshadowedGlobal,
   literalKey,
   neverEvaluatesRight,
   outermostExpression,
+  referencesOf,
   resolveImportedBinding,
   resolveRequiredModule,
   staticFalsy,

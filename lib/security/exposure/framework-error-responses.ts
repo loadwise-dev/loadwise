@@ -6,11 +6,12 @@ import { isHonoHandler, isServerAction } from '../../performance/request/request
 import {
   constInitializer,
   directGetterValue,
+  isPrimitiveGetter,
   staticFalsy,
   staticPropertyName,
 } from '../../shared/analysis/ast-semantics.js';
 import { declaringPackage } from '../../shared/analysis/logger-libraries.js';
-import { optionObject } from '../../shared/analysis/logger-options.js';
+import { stableConstValue } from '../../shared/analysis/stable-const-value.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { importedFrom } from '../bindings.js';
 import { checkBody, checkDatabaseBody, checkStackReads } from './error-responses.js';
@@ -114,6 +115,14 @@ function localPayload(value: Expression, context: SecurityRuleContext): Expressi
   return ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node) ? node : unwrap(value);
 }
 
+// Reading a local const or a primitive literal cannot invoke other accessors before the copy.
+function isReadableSpreadProperty(property: ObjectLiteralElementLike, checker: CheckerAdapter): boolean {
+  if (!ts.isGetAccessorDeclaration(property) || isPrimitiveGetter(property)) return true;
+  const result = directGetterValue(property);
+  const value = result && unwrap(result);
+  return value !== undefined && ts.isIdentifier(value) && constInitializer(value, checker) !== undefined;
+}
+
 function* createErrorProperties(
   options: ObjectLiteralExpression,
   context: SecurityRuleContext,
@@ -124,8 +133,12 @@ function* createErrorProperties(
   visited.add(options);
   for (const property of options.properties.toReversed()) {
     if (ts.isSpreadAssignment(property) && depth < maxPayloadDepth) {
-      const spread = optionObject(property.expression, context.checker);
-      if (spread && ts.isObjectLiteralExpression(spread) && !spread.properties.some(ts.isGetAccessorDeclaration)) {
+      const spread = stableConstValue(property.expression, context.checker);
+      if (
+        spread &&
+        ts.isObjectLiteralExpression(spread) &&
+        spread.properties.every((entry) => isReadableSpreadProperty(entry, context.checker))
+      ) {
         yield* createErrorProperties(spread, context, depth + 1, visited);
         continue;
       }
@@ -205,7 +218,7 @@ function checkCreateErrorOptions(call: CallExpression, options: ObjectLiteralExp
 // is a literal 4xx, a database error only in `data`.
 function checkCreateError(call: CallExpression, input: Expression | undefined, context: SecurityRuleContext) {
   if (!input) return;
-  const node = optionObject(input, context.checker);
+  const node = stableConstValue(input, context.checker);
   if (!node) return;
   if (ts.isObjectLiteralExpression(node)) return checkCreateErrorOptions(call, node, context);
   if (!ts.isIdentifier(node)) checkStackReads(node, context);

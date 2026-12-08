@@ -9,6 +9,7 @@ import type { CauseFinding } from './error-cause-plan.js';
 import { planThrownString, throwStringPlan } from './throw-string-plan.js';
 import type { ThrowStringFinding } from './throw-string-plan.js';
 import {
+  effectiveProperty,
   isUnshadowedGlobal,
   outermostExpression,
   resolveImportedBinding,
@@ -449,9 +450,13 @@ function loggedArgumentOf(reference: Identifier): Node {
   let value = outermostWrapper(reference);
   for (;;) {
     const parent = value.parent;
-    if ((ts.isPropertyAssignment(parent) && parent.initializer === value) || ts.isShorthandPropertyAssignment(parent))
-      value = outermostWrapper(parent.parent);
-    else if (ts.isArrayLiteralExpression(parent)) value = outermostWrapper(parent);
+    if ((ts.isPropertyAssignment(parent) && parent.initializer === value) || ts.isShorthandPropertyAssignment(parent)) {
+      const object = parent.parent;
+      const key = staticPropertyName(parent.name);
+      const property = key === undefined ? undefined : effectiveProperty(object, key);
+      if (property !== 'unknown' && property !== undefined && property !== parent) return value;
+      value = outermostWrapper(object);
+    } else if (ts.isArrayLiteralExpression(parent)) value = outermostWrapper(parent);
     else return value;
   }
 }

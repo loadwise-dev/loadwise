@@ -5,7 +5,7 @@ import { classifyExecutionContext } from '../../shared/analysis/execution-contex
 import { loggerLibraryOf } from '../../shared/analysis/logger-libraries.js';
 import { optionObject } from '../../shared/analysis/logger-options.js';
 import { unwrap, nameText, chainRootName } from './literals.js';
-import { redactionCovers } from './pino-redaction.js';
+import { redactionCovers, type BindingPath } from './pino-redaction.js';
 import type {
   CallExpression,
   Expression,
@@ -116,7 +116,7 @@ interface SecretSite {
   name: string;
   /** Where to report a secret read through a `const` alias or spread rather than written in place. */
   at?: Node;
-  path?: readonly string[];
+  path?: BindingPath;
 }
 
 function isNullishArgument(argument: Expression | undefined, checker: CheckerAdapter): boolean {
@@ -202,23 +202,26 @@ function collectProperty(
 // read too; its secrets are reported at the reference in the call.
 const maxBindingDepth = 3;
 
-function childBindingPath(path: readonly string[] | undefined, key: string | undefined): string[] | undefined {
-  return path && key !== undefined ? [...path, key] : undefined;
+function childBindingPath(path: BindingPath | undefined, key: string | undefined): BindingPath | undefined {
+  return path && [...path, key];
 }
 
 function collectBindingSecrets(argument: Expression, secrets: SecretSite[], checker: CheckerAdapter): void {
   const groups: SecretSite[][] = [];
 
-  function record(found: SecretSite[], path: readonly string[] | undefined, at?: Node): void {
+  function record(found: SecretSite[], path: BindingPath | undefined, at?: Node): void {
     if (found.length) groups.push(found.map((site) => ({ ...site, at, path })));
   }
 
   function collect(
     value: Expression,
-    path: readonly string[] | undefined,
+    path: BindingPath | undefined,
     at?: Node,
     depth = 0,
-    writtenKeys = new Set<string>(),
+    {
+      writtenKeys = new Set<string>(),
+      spreadIndices = false,
+    }: { writtenKeys?: Set<string>; spreadIndices?: boolean } = {},
   ): void {
     const bindings = unwrap(value);
     const aliased = ts.isIdentifier(bindings) && depth < maxBindingDepth ? optionObject(bindings, checker) : undefined;
@@ -226,14 +229,15 @@ function collectBindingSecrets(argument: Expression, secrets: SecretSite[], chec
       aliased &&
       (ts.isObjectLiteralExpression(aliased) || ts.isArrayLiteralExpression(aliased) || ts.isIdentifier(aliased))
     )
-      return collect(aliased, path, at ?? bindings, depth + 1, writtenKeys);
+      return collect(aliased, path, at ?? bindings, depth + 1, { writtenKeys, spreadIndices });
 
     if (ts.isArrayLiteralExpression(bindings)) {
       const firstSpread = bindings.elements.findIndex(ts.isSpreadElement);
       for (let index = bindings.elements.length - 1; index >= 0; index--) {
         const element = bindings.elements[index];
-        const key = firstSpread === -1 || index < firstSpread ? String(index) : undefined;
-        if (ts.isSpreadElement(element)) collect(element.expression, undefined, at ?? element, depth + 1);
+        const key = !spreadIndices && (firstSpread === -1 || index < firstSpread) ? String(index) : undefined;
+        if (ts.isSpreadElement(element))
+          collect(element.expression, path, at ?? element, depth + 1, { spreadIndices: true });
         else collect(element, childBindingPath(path, key), at, depth);
       }
       return;
@@ -242,16 +246,16 @@ function collectBindingSecrets(argument: Expression, secrets: SecretSite[], chec
     if (!ts.isObjectLiteralExpression(bindings)) {
       const found: SecretSite[] = [];
       collectSecrets(bindings, found, checker);
-      record(found, path, at);
+      record(found, spreadIndices ? childBindingPath(path, undefined) : path, at);
       return;
     }
 
-    collectProperties(bindings, path, at, depth, writtenKeys);
+    collectProperties(bindings, spreadIndices ? undefined : path, at, depth, writtenKeys);
   }
 
   function collectProperties(
     bindings: ObjectLiteralExpression,
-    path: readonly string[] | undefined,
+    path: BindingPath | undefined,
     at: Node | undefined,
     depth: number,
     writtenKeys: Set<string>,
@@ -259,7 +263,7 @@ function collectBindingSecrets(argument: Expression, secrets: SecretSite[], chec
     // Visit the last writer of a known key first, including keys supplied by readable spreads.
     for (const property of bindings.properties.toReversed()) {
       if (ts.isSpreadAssignment(property)) {
-        collect(property.expression, path, at ?? property.expression, depth + 1, writtenKeys);
+        collect(property.expression, path, at ?? property.expression, depth + 1, { writtenKeys });
         continue;
       }
       const key = staticPropertyName(property.name);

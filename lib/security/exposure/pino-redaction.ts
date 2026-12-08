@@ -2,8 +2,10 @@
 import { ts } from '../../performance/engine/compiler.js';
 import { effectiveProperty, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { loggerOptionValues, optionObject } from '../../shared/analysis/logger-options.js';
-import type { CallExpression, Expression } from 'typescript';
+import type { ArrayLiteralExpression, CallExpression, Expression } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
+
+type BindingPath = readonly (string | undefined)[];
 
 // The `paths` of `redact: { paths, censor }`, or the redact value itself.
 function redactPaths(value: Expression, checker: CheckerAdapter): Expression | undefined {
@@ -42,24 +44,42 @@ function pathSegments(text: string): string[] | undefined {
   return segments.length ? segments : undefined;
 }
 
+const maxPathSpreadDepth = 6;
+
 // A redacted property also hides its descendants. Wildcards match a segment at their own depth.
-function coversPath(value: Expression, binding: readonly string[] | undefined, checker: CheckerAdapter): boolean {
-  const paths = redactPaths(value, checker);
-  if (!paths || !ts.isArrayLiteralExpression(paths)) return true;
+function pathMatches(text: string, binding: BindingPath | undefined): boolean {
+  const segments = pathSegments(text);
+  if (!segments) return false;
+  if (!binding) return segments.length === 1 && segments[0] === '*';
+  return (
+    segments.length <= binding.length &&
+    segments.every((segment, index) => segment === '*' || segment === binding[index])
+  );
+}
+
+function arrayCoversPath(
+  paths: ArrayLiteralExpression,
+  binding: BindingPath | undefined,
+  checker: CheckerAdapter,
+  depth: number,
+): boolean {
   return paths.elements.some((element) => {
+    if (ts.isSpreadElement(element)) {
+      const spread = optionObject(element.expression, checker);
+      if (!spread || !ts.isArrayLiteralExpression(spread) || depth >= maxPathSpreadDepth) return true;
+      return arrayCoversPath(spread, binding, checker, depth + 1);
+    }
     const path = unwrapExpression(element);
-    if (!ts.isStringLiteralLike(path)) return true;
-    const segments = pathSegments(path.text);
-    if (!segments) return false;
-    if (!binding) return segments.length === 1 && segments[0] === '*';
-    return (
-      segments.length <= binding.length &&
-      segments.every((segment, index) => segment === '*' || segment === binding[index])
-    );
+    return !ts.isStringLiteralLike(path) || pathMatches(path.text, binding);
   });
 }
 
-function redactionCovers(call: CallExpression, path: readonly string[] | undefined, checker: CheckerAdapter): boolean {
+function coversPath(value: Expression, binding: BindingPath | undefined, checker: CheckerAdapter): boolean {
+  const paths = redactPaths(value, checker);
+  return !paths || !ts.isArrayLiteralExpression(paths) || arrayCoversPath(paths, binding, checker, 0);
+}
+
+function redactionCovers(call: CallExpression, path: BindingPath | undefined, checker: CheckerAdapter): boolean {
   if (path?.length === 0) return true;
   const values = loggerOptionValues(call, 'redact', checker);
   // A known unredacted branch is enough to retain the finding, even if another branch is opaque.
@@ -70,3 +90,4 @@ function redactionCovers(call: CallExpression, path: readonly string[] | undefin
 }
 
 export { redactionCovers };
+export type { BindingPath };

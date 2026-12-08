@@ -830,10 +830,13 @@ test('error-logged-without-stack reports a pino error after any string message, 
     "appLog.error('payment failed', { err });",
     "appLog.error('payment failed', { cause: err, id });",
     "appLog.error('payment failed', [err]);",
+    "appLog.error('payment failed', { err: 'earlier', err });",
   ])
     assert.deepEqual(pinoShapeRules(body), logged, body);
   for (const body of [
     "appLog.error('payment failed', { stack: err.stack });",
+    "appLog.error('payment failed', { err, err: 'final' });",
+    "appLog.error('payment failed', { nested: { message: err }, ...{ nested: { message: 'final' } } });",
     'appLog.error({ err }, `payment ${id} failed`);',
   ])
     assert.deepEqual(pinoShapeRules(body), [], body);

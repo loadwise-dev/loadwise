@@ -276,11 +276,16 @@ declare global {
     context,
     {
       'package.json': '{"dependencies":{"nuxt":"^4.0.0"}}',
-      'tsconfig.json': '{"compilerOptions":{"strict":true},"include":["server/**/*.ts",".nuxt/**/*.d.ts"]}',
       '.nuxt/types/imports.d.ts': generated,
       'server/api/users.ts': handler,
     },
-    { analyzers: withSecurity },
+    {
+      analyzers: withSecurity,
+      tsconfig: {
+        compilerOptions: { strict: true },
+        include: ['server/**/*.ts', '.nuxt/**/*.d.ts'],
+      },
+    },
   );
   assert.equal(findings.filter((finding) => finding.ruleId === stackRule).length, 1);
 });
@@ -307,6 +312,14 @@ test('h3 createError uses the final status and data after readable spread option
 ${declarations}export default defineEventHandler(async () => { ${body} });`;
   const cases = [
     ['const status = { statusCode: 503 }; throw createError({ ...status, data: { error: err.message } });', 1],
+    [
+      'const status = { get statusCode() { return 503; } }; throw createError({ ...status, data: { error: err.message } });',
+      1,
+    ],
+    [
+      'const data = { error: err.message }; const body = { get data() { return data; } }; throw createError({ ...body });',
+      1,
+    ],
     ['const body = { data: { error: err.message } }; throw createError({ ...body, statusCode: 409 });', 0],
     ['const body = { data: { error: err.message } }; throw createError({ ...body, statusCode: 503 });', 1],
     ['const statusCode = 503; throw createError({ statusCode, get data() { return { error: err.message }; } });', 1],

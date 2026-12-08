@@ -2,7 +2,6 @@
 // parents of child loggers, `const` aliases, imports, destructurings and object-literal properties,
 // and every write to a class logger property.
 import { ts } from '../../performance/engine/compiler.js';
-import { referencesOf } from '../../security/auth-crypto/shared.js';
 import {
   constInitializer,
   effectiveProperty,
@@ -11,6 +10,7 @@ import {
   unwrapExpression,
 } from './ast-semantics.js';
 import { declaringPackage, loggerLibraryOf } from './logger-libraries.js';
+import { stableConstValue } from './stable-const-value.js';
 import type { BindingElement, CallExpression, Expression, NewExpression, Node, PropertyDeclaration } from 'typescript';
 import type { CheckerAdapter } from '../types.js';
 
@@ -26,8 +26,7 @@ function isUndefinedValue(value: Expression, checker: CheckerAdapter): boolean {
 
 function readsLoggerValue(reference: Node, checker: CheckerAdapter): boolean {
   let node = reference;
-  // A spread copies fields into a different object. A direct logger option or binding is read by the logger.
-  if (ts.isSpreadAssignment(node.parent) || ts.isSpreadElement(node.parent)) return true;
+  // A direct logger option or binding is read by the logger.
   while (
     ts.isPropertyAssignment(node.parent) ||
     ts.isShorthandPropertyAssignment(node.parent) ||
@@ -43,28 +42,7 @@ function readsLoggerValue(reference: Node, checker: CheckerAdapter): boolean {
 }
 
 function optionObject(argument: Expression, checker: CheckerAdapter): Expression | undefined {
-  let value = unwrapExpression(argument);
-  for (let depth = 0; depth < maxCreationDepth && ts.isIdentifier(value); depth++) {
-    if (isUndefinedValue(value, checker)) break;
-    const initializer = constInitializer(value, checker);
-    const symbol = ts.isShorthandPropertyAssignment(value.parent)
-      ? checker.getShorthandAssignmentValueSymbol(value.parent)
-      : checker.getSymbolAtLocation(value);
-    const declaration = symbol?.valueDeclaration;
-    // The binding is constant, but other references could change the object it holds.
-    if (
-      !initializer ||
-      !declaration ||
-      !ts.isVariableDeclaration(declaration) ||
-      !ts.isIdentifier(declaration.name) ||
-      referencesOf(declaration.name, value.getSourceFile(), checker).some(
-        (reference) => reference !== value && !readsLoggerValue(reference, checker),
-      )
-    )
-      return;
-    value = initializer;
-  }
-  return value;
+  return stableConstValue(argument, checker, (reference) => readsLoggerValue(reference, checker));
 }
 
 function readOption(argument: Expression, option: string, checker: CheckerAdapter): OptionValue {

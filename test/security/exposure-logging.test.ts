@@ -314,6 +314,9 @@ test('secret-in-log uses complete paths for Pino child bindings', () => {
     ["declare const field: string; pino({ redact: ['other'] }).child({ [field]: token });", 1],
     ["declare const field: string; pino({ redact: ['*'] }).child({ [field]: token });", 0],
     ['const entries = [{ token }]; appLog.child({ entries: [...entries] });', 1],
+    ["const entries = [{ token }]; pino({ redact: ['entries'] }).child({ entries: [...entries] });", 0],
+    ["const entries = [{ token }]; pino({ redact: ['entries[*].token'] }).child({ entries: [...entries] });", 0],
+    ["const entries = [{ token }]; pino({ redact: ['[0].token'] }).child({ entries: [...entries] });", 1],
     ['appLog.child({ get metadata() { return { token }; } });', 1],
     [`pino({ redact: [${quotedPath}] }).child({ token });`, 1],
   ] as const;
@@ -334,10 +337,16 @@ test('secret-in-log checks each readable Pino option branch and honors child ove
     ["const plainOptions = { level: 'info' }; appLog.child({ token }, plainOptions);", 1],
     ["const parentOptions = { redact: ['token'] }; pino(parentOptions).child({ token });", 0],
     ["const parentOptions = { level: 'info' }; pino({ ...parentOptions }).child({ token });", 1],
+    [
+      "const parentOptions = { level: 'info' }; const label = typeof parentOptions; pino(parentOptions).child({ token });",
+      1,
+    ],
     ["const parentOptions = { redact: ['token'] }; pino({ ...parentOptions }).child({ token });", 0],
     ["const settings = { redact: ['elsewhere'] }; settings.redact = ['token']; pino(settings).child({ token });", 0],
     ['pino({ redact: { paths } }).child({ token });', 1],
     ['pino({ redact: { paths } }).child({ password });', 0],
+    ['pino({ redact: [...paths] }).child({ token });', 1],
+    ['pino({ redact: [...paths] }).child({ password });', 0],
     [
       "const pathsToKeep = ['token']; const pathsAlias = pathsToKeep; pino({ redact: { paths: pathsAlias } }).child({ token });",
       0,
