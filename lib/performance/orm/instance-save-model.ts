@@ -1,4 +1,5 @@
 import { ts } from '../engine/compiler.js';
+import { typeFromPackage } from '../analysis/package-types.js';
 import { declaredInPackage, decoratorsOf, initializerOf, stringValue } from '../schema/ts-helpers.js';
 import { effectiveProperty, resolveImportedBinding, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import type { Expression, Node, ObjectLiteralExpression, SyntaxKind } from 'typescript';
@@ -84,11 +85,7 @@ function isScalarAttribute(attribute: Expression | undefined, numeric: boolean, 
   return kind !== undefined && (numeric ? numericAttributes : scalarAttributes).has(kind);
 }
 
-function hasSinglePrimaryKey(
-  attributes: ObjectLiteralExpression,
-  options: Expression | undefined,
-  checker: CheckerAdapter,
-): boolean {
+function hasSinglePrimaryKey(attributes: ObjectLiteralExpression, checker: CheckerAdapter): boolean {
   let primaryKeys = 0;
   for (const property of attributes.properties) {
     if (!ts.isPropertyAssignment(property)) return false;
@@ -105,7 +102,7 @@ function hasSinglePrimaryKey(
     if (kind === ts.SyntaxKind.FalseKeyword) continue;
     if (kind !== ts.SyntaxKind.TrueKeyword || ++primaryKeys > 1) return false;
   }
-  return primaryKeys === 1 || !changesOption(options, 'noPrimaryKey', ts.SyntaxKind.FalseKeyword);
+  return primaryKeys === 1;
 }
 
 const globalPlugins = new WeakMap<ProgramAdapter, boolean>();
@@ -116,7 +113,11 @@ function hasGlobalMongoosePlugins(program: ProgramAdapter, checker: CheckerAdapt
     if (ts.isCallExpression(node)) {
       const callee = unwrapExpression(node.expression);
       if (ts.isPropertyAccessExpression(callee)) {
-        if (callee.name.text === 'plugin' && resolveImportedBinding(callee.expression, checker)?.module === 'mongoose')
+        if (
+          callee.name.text === 'plugin' &&
+          (resolveImportedBinding(callee.expression, checker)?.module === 'mongoose' ||
+            typeFromPackage(checker.getTypeAtLocation(callee.expression), ['mongoose'], ['Connection']))
+        )
           return true;
       } else {
         const binding = resolveImportedBinding(callee, checker);
@@ -129,6 +130,19 @@ function hasGlobalMongoosePlugins(program: ProgramAdapter, checker: CheckerAdapt
   const found = sources.some((file) => !file.isDeclarationFile && /\bplugin\b/.test(file.text) && register(file));
   globalPlugins.set(program, found);
   return found;
+}
+
+function hasRequiredPath(fields: ObjectLiteralExpression): boolean {
+  const findRequired = (node: Node): true | undefined => {
+    if (
+      node !== fields &&
+      ts.isObjectLiteralExpression(node) &&
+      changesOption(node, 'required', ts.SyntaxKind.FalseKeyword)
+    )
+      return true;
+    return ts.forEachChild(node, findRequired);
+  };
+  return Boolean(findRequired(fields));
 }
 
 const schemaVirtuals = new WeakMap<ProgramAdapter, WeakMap<Node, ReadonlySet<string> | false>>();
@@ -158,15 +172,20 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
   schemaVirtuals.set(program, cached);
   const previous = cached.get(schema);
   if (previous !== undefined) return previous ? { fields, virtuals: previous } : undefined;
+  if (hasRequiredPath(fields)) {
+    cached.set(schema, false);
+    return;
+  }
   const virtuals = new Set<string>();
   const schemaName = argument && ts.isIdentifier(argument) ? argument.text : undefined;
+  const modelName = ts.isIdentifier(model) ? model.text : undefined;
+  const isModel = (expression: Expression) => initializerOf(expression, checker) === declaration;
   const isSchema = (expression: Expression) =>
     initializerOf(expression, checker) === schema ||
-    (ts.isPropertyAccessExpression(expression) &&
-      expression.name.text === 'schema' &&
-      initializerOf(expression.expression, checker) === declaration);
+    (ts.isPropertyAccessExpression(expression) && expression.name.text === 'schema' && isModel(expression.expression));
   // A plugin or helper can register paths the literal schema does not describe.
   const opaqueSchemaUse = (node: Node): true | undefined => {
+    if (ts.isPropertyAccessExpression(node) && node.name.text === 'options' && isSchema(node.expression)) return true;
     if (ts.isCallExpression(node) && node !== declaration) {
       if (ts.isPropertyAccessExpression(node.expression)) {
         const { name, expression } = node.expression;
@@ -175,7 +194,8 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
           if (field === undefined) return true;
           virtuals.add(field);
         }
-        if (['plugin', 'add', 'remove', 'set', 'pre', 'post'].includes(name.text) && isSchema(expression)) return true;
+        if (['plugin', 'add', 'remove', 'set', 'pre', 'post', 'loadClass'].includes(name.text) && isSchema(expression))
+          return true;
         if (
           ['set', 'get', 'validate', 'required'].includes(name.text) &&
           ts.isCallExpression(expression) &&
@@ -185,14 +205,19 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
         )
           return true;
       }
-      if (node.arguments.some((value) => ts.isIdentifier(value) && isSchema(value))) return true;
+      if (node.arguments.some((value) => isSchema(value) || (ts.isIdentifier(value) && isModel(value)))) return true;
     }
     return ts.forEachChild(node, opaqueSchemaUse);
   };
   for (const file of program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? []) {
     if (file.isDeclarationFile) continue;
-    const refersToSchema = schemaName && file.text.includes(schemaName);
-    if (!refersToSchema && !/\.\s*(?:schema|virtual|plugin|add|remove|set|pre|post)\b/.test(file.text)) continue;
+    const refersToSchema =
+      (schemaName && file.text.includes(schemaName)) || (modelName && file.text.includes(modelName));
+    if (
+      !refersToSchema &&
+      !/\.\s*(?:schema|virtual|plugin|add|remove|set|pre|post|loadClass|options)\b/.test(file.text)
+    )
+      continue;
     if (opaqueSchemaUse(file)) {
       cached.set(schema, false);
       return;

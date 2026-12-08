@@ -286,7 +286,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
     const { attributes, options } = definition;
     if (changesOption(options, 'version', ts.SyntaxKind.FalseKeyword)) return;
     if (options && ts.isObjectLiteralExpression(options) && effectiveProperty(options, 'validate')) return;
-    singlePrimaryKey = hasSinglePrimaryKey(attributes, options, checker);
+    singlePrimaryKey = hasSinglePrimaryKey(attributes, checker);
     if (!steps.every((step) => stepAllowed(step, flavor, attributes, undefined, context))) return;
   } else {
     const definition = mongooseDefinition(model, checker, program);
@@ -303,10 +303,11 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const raceNote = entries?.counters.length
     ? ' The counter change on a loaded value can also lose concurrent updates.'
     : '';
+  const noChangeNote = flavor === sequelize ? ' Preserve no-op saves and timestamps for unchanged values.' : '';
   context.report(
     shape.saveName,
     RULE,
-    `This record is loaded only to change ${fields.join(', ')} and saved, which costs a read and a write; ${replacement}. ${flavor.skipped}${raceNote}`,
+    `This record is loaded only to change ${fields.join(', ')} and saved, which costs a read and a write; ${replacement}. ${flavor.skipped}${noChangeNote}${raceNote}`,
   );
 }
 

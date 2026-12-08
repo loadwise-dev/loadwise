@@ -17,6 +17,7 @@ const files = {
     }`,
   'node_modules/mongoose/index.d.ts': `
     export declare class Schema { constructor(definition: object, options?: object); virtual(path: string): void }
+    export declare class Connection { plugin(handler: () => void): this }
     export interface Query<T> extends PromiseLike<T> { select(fields: string): Query<T> }
     export type HydratedDocument<T> = T & { save(): Promise<unknown> };
     export interface Model<T> {
@@ -33,7 +34,7 @@ class User extends Model {
   declare logins: number;
   get label(): string { return this.name; }
 }
-User.init({ name: DataTypes.STRING, logins: { type: DataTypes.INTEGER, allowNull: false } }, {});
+User.init({ id: { type: DataTypes.INTEGER, primaryKey: true }, name: DataTypes.STRING, logins: { type: DataTypes.INTEGER, allowNull: false } }, {});
 `;
 const mongooseHeader = `import { model } from 'mongoose';
 interface Account { name: string; logins: number; tags: string[] }
@@ -184,7 +185,7 @@ export async function rename(id: number, name: string) {
 
 const untypedSequelize = `import { Model, DataTypes } from 'sequelize';
 class User extends Model {}
-User.init({ name: DataTypes.STRING, logins: { type: DataTypes.INTEGER, allowNull: false } }, {});
+User.init({ id: { type: DataTypes.INTEGER, primaryKey: true }, name: DataTypes.STRING, logins: { type: DataTypes.INTEGER, allowNull: false } }, {});
 `;
 
 function sequelizeWrite(writes: string, options = { load: 'User.findByPk(id)', guard: '!user' }) {
@@ -358,7 +359,7 @@ test('does not bypass attribute or model validators, or accessor declarations', 
 
 test('does not treat a declared field as stored when its runtime definition is opaque', () => {
   const sequelize = sequelizeHeader.replace(
-    'User.init({ name: DataTypes.STRING, logins: { type: DataTypes.INTEGER, allowNull: false } }, {});',
+    'User.init({ id: { type: DataTypes.INTEGER, primaryKey: true }, name: DataTypes.STRING, logins: { type: DataTypes.INTEGER, allowNull: false } }, {});',
     'declare const attributes: object; User.init(attributes, {});',
   );
   assert.deepEqual(reported(sequelize + sequelizeWrite('user.name = inputName;')), []);
@@ -451,7 +452,9 @@ export async function rename(id: string, name: string) {
 });
 
 test('keeps missing or nullable keys out of direct writes', () => {
-  const noKey = untypedSequelize.replace('}, {});', '}, { noPrimaryKey: true });');
+  const noKey = untypedSequelize
+    .replace('id: { type: DataTypes.INTEGER, primaryKey: true }, ', '')
+    .replace('}, {});', '}, { noPrimaryKey: true });');
   const [missingKey] = reported(noKey + sequelizeWrite('user.name = inputName;'));
   assert.doesNotMatch(missingKey.message, /User\.update\(/);
   const [nullable] = reported(
@@ -494,4 +497,38 @@ export async function rename(id: string, name: string) {
     'schema.pre(/^find/, () => {});',
   ])
     assert.deepEqual(reported(schema + config + body), [], config);
+});
+
+test('requires a declared key for direct Sequelize advice and preserves unchanged saves', () => {
+  const implicit = untypedSequelize.replace('id: { type: DataTypes.INTEGER, primaryKey: true }, ', '');
+  const [unknownKey] = reported(implicit + sequelizeWrite('user.name = inputName;'));
+  assert.doesNotMatch(unknownKey.message, /User\.update\(/);
+  const [knownKey] = reported(sequelizeHeader + sequelizeWrite('user.name = inputName;'));
+  assert.match(knownKey.message, /unchanged values/);
+});
+
+test('retains required document validation and opaque schema configuration', () => {
+  const schema = mongooseHeader
+    .replace('{ model }', '{ model, Schema, Connection }')
+    .replace(
+      "model<Account>('Account', { name: String, logins: Number, tags: [String] })",
+      "model<Account>('Account', schema)",
+    )
+    .replace('const Account', 'const schema = new Schema({ name: String });\\nconst Account');
+  const body = `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`;
+  const required = schema.replace('name: String', 'name: String, accountStatus: { type: String, required: true }');
+  assert.deepEqual(reported(required + body), []);
+  for (const setup of [
+    'schema.options.optimisticConcurrency = true;',
+    'declare const connection: Connection; connection.plugin(() => {});',
+    'declare function configure(schema: object): void; configure(Account.schema);',
+    'schema.loadClass(class { get name() { return "fixed"; } });',
+  ])
+    assert.deepEqual(reported(schema + setup + body), [], setup);
 });

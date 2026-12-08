@@ -15,7 +15,7 @@ A record is loaded by `const x = await Model.findByPk(id)` or `Model.findOne({ w
 The rule stays quiet when `save()` can do more than the write:
 
 - Sequelize: any `before`/`after` `Save`, `Update`, `Upsert` or `Validate` hook, `addHook`, a `hooks:` option or a version field in the project, or a virtual, custom accessor or decorated field on the loaded model. Model and attribute validators also keep the rule quiet because a direct write can validate differently. The rule also accounts for finder and bulk-update hooks.
-- Mongoose: hydration, read, save, validation or update middleware, custom path validators, required or opaque validation settings, boolean or path-selective optimistic concurrency, changed virtuals, and schemas configured through an opaque helper, schema plugin or global Mongoose plugin.
+- Mongoose: hydration, read, save, validation or update middleware, custom path validators, required paths or opaque validation settings, boolean or path-selective optimistic concurrency, changed virtuals, opaque schema helpers, and schema, connection or global plugins.
 - Mongoose counters (`+=`, `-=`, `++`, `--`): update validators do not run for `$inc`, so a rewrite would drop `min`/`max` checks.
 - A field is changed more than once. Combining adjustments can change numeric rounding.
 - A Mongoose assignment can yield `undefined`, or a Sequelize counter is not explicitly non-null.
@@ -25,7 +25,7 @@ TypeORM's repository shape is covered by [`typeorm-load-then-save`](typeorm-load
 
 ## How to review or fix
 
-- For Sequelize `findByPk(id)`, use an update or increment with a predicate on the primary key. For `findOne`, nullable or unstable lookup values, and keys that are missing, composite or opaque, retain the selection and scope any replacement to the selected row’s complete primary key. Keep mixed assignments and counter changes in a single statement. Preserve missing-row handling through a reliable matched-row count or retain the lookup.
+- For Sequelize `findByPk(id)` with a single explicitly defined primary key, use an update or increment with that key. Preserve the no-op and timestamp behavior of unchanged saves. For `findOne`, nullable or unstable lookup values, and keys that are missing, composite or opaque, retain the selection and scope any replacement to the selected row’s complete primary key. Keep mixed assignments and counter changes in a single statement. Preserve missing-row handling through a reliable matched-row count or retain the lookup.
 - For a Mongoose `findById(id)` with a simple ID, use `updateOne` with `{ _id: id }` and `runValidators: true`. For `findOne` and complex ID expressions, keep the lookup and use the selected document’s `_id`. Check `matchedCount` to preserve missing-document behavior when replacing the read. Keep existing assignment values and operand evaluation order. Findings omit complex expressions and embedded literals.
 
 Instance hooks and save middleware do not run for these calls.
