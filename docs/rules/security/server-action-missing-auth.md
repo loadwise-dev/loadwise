@@ -13,10 +13,10 @@ fixable: manual
 A server-side form handler that any visitor can call runs without an authentication or session check:
 
 - **Next.js Server Actions**: an exported function in a `'use server'` file, or a function with its own `'use server'` directive, that calls no auth helper (`auth()`, `getServerSession()`, `requireAuth()` and similar) and is not wrapped in an auth higher-order function.
-- **Remix and React Router**: an exported `action` (including `export { handler as action }`) in a route module (a file that imports `@remix-run/*`, `react-router`, `@react-router/*` or `./+types/*`, or sits under `app/routes/`) whose first update or delete runs with no auth call before it, such as `requireUser(request)`, `getSession(...)` or `authenticator.isAuthenticated(request)`. A check in the route's `loader` does not protect the action: a POST reaches the action directly.
-- **SvelteKit**: a form action in the `actions` object of a `+page.server.ts` file, written inline or as a reference to a top-level handler, whose first update or delete runs without first reading `locals.user`, `locals.session` or another auth value from `locals`, or calling an auth helper. When the project has a `hooks.server` file that reads a session or redirects, the finding is contextual, since `handle` may already reject the request.
+- **Remix and React Router**: an exported `action` (including `export { handler as action }`) in a route module (a file that imports `@remix-run/*`, `react-router`, `@react-router/*` or `./+types/*`, or sits under `app/routes/`) with an update or delete that can run before any recognized auth call, such as `requireUser(request)`, `getSession(...)` or `authenticator.isAuthenticated(request)`. A check in the route's `loader` does not protect the action: a POST reaches the action directly.
+- **SvelteKit**: a form action in the `actions` object of a `+page.server.ts` file, written inline or as a reference to a top-level handler, with an update or delete that can run without first reading `locals.user`, `locals.session` or another auth value from `locals`, or calling an auth helper. When the project has a `hooks.server` file that reads a session or redirects, the finding is contextual, since `handle` may already reject the request.
 
-A Remix or SvelteKit action counts as writing when it calls Prisma or Sequelize `update`, `delete`, `upsert` or `destroy` with a `where` object, Drizzle `db.update(table).set(...)` or `db.delete(table).where(...)`, Knex `.where(...).update()` or `.del()`, Kysely `updateTable` or `deleteFrom`, or a Mongoose or MongoDB `updateOne`, `updateMany`, `deleteOne`, `deleteMany` or `findBy...AndUpdate` style method.
+A Remix or SvelteKit action counts as writing when it calls Prisma or Sequelize `update`, `delete`, `upsert` or `destroy` with a `where` object, Drizzle `db.update(table).set(...)` or `db.delete(table).where(...)`, Knex `.where(...).update()` or `.del()`, including an unfiltered delete on a recognized Knex instance, Kysely `updateTable` or `deleteFrom`, or a Mongoose or MongoDB `updateOne`, `updateMany`, `deleteOne`, `deleteMany` or `findBy...AndUpdate` style method.
 
 ```ts
 // app/routes/notes.$noteId.ts
@@ -26,12 +26,14 @@ export async function action({ params }: ActionFunctionArgs) {
 }
 ```
 
+The route checks follow immutable handler aliases, project-file re-exports, and identity wrappers. They inspect directly called project helpers in call order, including hoisted declarations. A check confined to one branch does not cover a write reachable by another branch. Nested function bodies are inspected only when their calls are resolved. React Router middleware may already reject the request, so the finding is contextual when middleware is exported.
+
 Left out on purpose:
 
 - Actions that only create records: sign-up, contact and newsletter forms create rows without a session by design.
-- Routes whose path names a public flow (`login`, `signup` or `sign-up`, `signin` or `sign-in`, `register`, `reset`, `verify`, `confirm`, `invite`, `unsubscribe`, `callback`, `oauth`, `auth`) or a webhook: they authenticate with a token or signature, not a session.
-- Whether an earlier auth check really controls the write (for example, the code may ignore its result) is not checked: any earlier check counts.
-- React Router routes that export `middleware`, which runs before the action.
+- Routes whose leaf segment names a public flow (`login`, `signup` or `sign-up`, `signin` or `sign-in`, `register`, `reset`, `verify`, `confirm`, `invite`, `unsubscribe`, `callback`, `oauth`, `auth`) or a conventional webhook provider route. These flows often authenticate with a token or signature.
+- Whether an earlier check actually controls the write. For example, the code may ignore its result.
+- Opaque wrapper return values, dynamically dispatched calls, and helper chains beyond the bounded local analysis.
 - TypeORM `repository.update(id, ...)` and `repository.delete(id)`: without a `where` object the call cannot be told apart from `Map#delete` and similar methods.
 - Astro Actions (`defineAction`): their auth usually comes from `context.locals`, filled by middleware in another file, so most findings would only be guesses.
 - Nuxt: it has no form-action convention; its server routes are API endpoints.

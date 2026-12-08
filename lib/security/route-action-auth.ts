@@ -2,28 +2,31 @@
 // SvelteKit `actions` objects that update or delete data without any sign of an auth check.
 import path from 'node:path';
 import { ts } from '../performance/engine/compiler.js';
-import { staticMemberName } from '../shared/analysis/ast-semantics.js';
+import {
+  resolveImportedBinding,
+  staticMemberName,
+  staticPropertyName,
+  unwrapExpression,
+} from '../shared/analysis/ast-semantics.js';
+import { actionFunction, resolveRouteValue } from './route-action-values.js';
 import { identifierReceiver } from '../performance/query-loops/library-transactions.js';
 import type {
-  ArrowFunction,
   CallExpression,
+  ExportDeclaration,
   Expression,
   FunctionDeclaration,
-  FunctionExpression,
-  MethodDeclaration,
   Node,
-  ObjectLiteralExpression,
   SourceFile,
   VariableDeclaration,
+  VariableStatement,
 } from 'typescript';
-import type { ProgramAdapter, SecurityRuleContext } from '../shared/types.js';
+import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext } from '../shared/types.js';
 
-type ActionFunction = FunctionDeclaration | FunctionExpression | ArrowFunction | MethodDeclaration;
+import type { ActionFunction } from './route-action-values.js';
 
 const RULE_ID = 'server-action-missing-auth';
 const REMIX_MODULE = /^(?:@remix-run\/.+|react-router|@react-router\/.+)$/;
 const REMIX_ROUTE_PATH = /(?:^|[/\\])app[/\\]routes[/\\]/;
-const ROUTES_SEGMENT = '/routes/';
 const SVELTEKIT_PAGE_SERVER = /^\+page\.server\.[cm]?[jt]s$/;
 const SVELTEKIT_HOOKS = /^hooks\.server\.[cm]?[jt]s$/;
 // Route name words for routes that are public by design, or authenticate by a signature or token
@@ -76,6 +79,18 @@ const DRIZZLE_CHAIN_NEXT = new Set(['set', 'where', 'returning']);
 const KNEX_FILTERS = new Set(['where', 'whereIn', 'andWhere']);
 const MESSAGE =
   'Route action updates or deletes data without an authentication or session check. A parent loader does not protect an action: check the session (for example `requireUser(request)` or `locals.user`) in the action itself.';
+const MIDDLEWARE_REASON =
+  'The route exports middleware that may authenticate requests before the action runs; check that it covers the write.';
+const MAX_HELPER_DEPTH = 16;
+const MAX_HELPER_VISITS = 64;
+const OPTIONAL_CHILDREN = new Set([
+  'ForStatement',
+  'ForInStatement',
+  'ForOfStatement',
+  'WhileStatement',
+  'DoStatement',
+  'CaseBlock',
+]);
 const HOOKS_REASON =
   'A SvelteKit `hooks.server` file may reject unauthenticated requests before this action runs; check that it covers this route.';
 
@@ -94,33 +109,48 @@ function hasWhereObject(call: CallExpression): boolean {
     const value = ts.skipOuterExpressions(argument);
     return (
       ts.isObjectLiteralExpression(value) &&
-      value.properties.some((property) => property.name !== undefined && property.name.getText() === 'where')
+      value.properties.some((property) => staticPropertyName(property.name) === 'where')
     );
   });
 }
 
-function isChainedWrite(call: CallExpression, method: string): boolean {
+function isKnexDelete(receiver: CallExpression, checker: CheckerAdapter): boolean {
+  const builder = unwrapExpression(receiver.expression);
+  if (resolveImportedBinding(builder, checker)?.module === 'knex') return true;
+  const initializer = resolveRouteValue(builder, checker, false);
+  return (
+    ts.isCallExpression(initializer) &&
+    resolveImportedBinding(unwrapExpression(initializer.expression), checker)?.module === 'knex'
+  );
+}
+
+function isChainedWrite(call: CallExpression, method: string, checker: CheckerAdapter): boolean {
   if (!CHAINED_WRITE_METHODS.has(method)) return false;
   const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isPropertyAccessExpression(callee)) return false;
+  if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
   const receiver = ts.skipOuterExpressions(callee.expression);
-  if (ts.isCallExpression(receiver) && KNEX_FILTERS.has(callName(receiver) ?? '')) return true;
+  if (ts.isCallExpression(receiver)) {
+    if (KNEX_FILTERS.has(callName(receiver) ?? '')) return true;
+    if (method === 'del' && isKnexDelete(receiver, checker)) return true;
+  }
   const next = call.parent;
   return (
     method !== 'del' &&
     call.arguments.length === 1 &&
-    ts.isPropertyAccessExpression(next) &&
+    (ts.isPropertyAccessExpression(next) || ts.isElementAccessExpression(next)) &&
     next.expression === call &&
-    DRIZZLE_CHAIN_NEXT.has(next.name.text)
+    DRIZZLE_CHAIN_NEXT.has(staticMemberName(next) ?? '')
   );
 }
 
-function isDataWrite(call: CallExpression): boolean {
-  const method = callName(call);
-  if (!method || !ts.isPropertyAccessExpression(ts.skipOuterExpressions(call.expression))) return false;
+function isDataWrite(call: CallExpression, checker: CheckerAdapter): boolean {
+  const callee = unwrapExpression(call.expression);
+  if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
+  const method = staticMemberName(callee);
+  if (!method) return false;
   if (NAMED_WRITE_METHODS.has(method)) return true;
   if (WHERE_WRITE_METHODS.has(method) && hasWhereObject(call)) return true;
-  return isChainedWrite(call, method);
+  return isChainedWrite(call, method, checker);
 }
 
 function chainMentionsLocals(expression: Expression): boolean {
@@ -144,6 +174,14 @@ function destructuresLocals(holder: Node): boolean {
 // `locals.user`, `locals['user']`, `event.locals.session`, `locals.pb.authStore`, or a destructured
 // `user` from `locals`.
 function isLocalsAuthRead(node: Node): boolean {
+  const parent = node.parent;
+  if (
+    parent &&
+    ts.isBinaryExpression(parent) &&
+    parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    parent.left === node
+  )
+    return false;
   if (ts.isPropertyAccessExpression(node)) {
     return LOCALS_AUTH_NAME.test(node.name.text) && chainMentionsLocals(node.expression);
   }
@@ -161,92 +199,172 @@ function isLocalsAuthRead(node: Node): boolean {
   );
 }
 
-function isAuthEvidence(node: Node): boolean {
-  if (isLocalsAuthRead(node)) return true;
-  if (!ts.isCallExpression(node)) return false;
-  const name = callName(node);
-  const receiver = identifierReceiver(node);
+function isAuthCall(call: CallExpression): boolean {
+  const name = callName(call);
+  if (name === 'require') return false;
+  const receiver = identifierReceiver(call);
   return Boolean((name && AUTH_NAME.test(name)) || (receiver && AUTH_NAME.test(receiver)));
 }
 
-function containsAuthEvidence(root: Node): boolean {
-  let found = false;
-  (function visit(node: Node): void {
-    found ||= isAuthEvidence(node);
-    if (!found) ts.forEachChild(node, visit);
-  })(root);
-  return found;
+function isAwaited(call: CallExpression): boolean {
+  let outer: Node = call;
+  while (outer.parent && unwrapExpression(outer.parent) === call) outer = outer.parent;
+  return Boolean(outer.parent && ts.isAwaitExpression(outer.parent));
 }
 
-// The first update or delete in source order runs with no auth check before it (or inside its own
-// arguments). Whether that check really controls the write is not proven: any earlier check counts.
-function hasUnguardedWrite(action: ActionFunction): boolean {
+function shortCircuits(operator: number): boolean {
+  return (
+    operator === ts.SyntaxKind.AmpersandAmpersandToken ||
+    operator === ts.SyntaxKind.BarBarToken ||
+    operator === ts.SyntaxKind.QuestionQuestionToken
+  );
+}
+
+// Walk the executed expressions in order. Auth found solely on an optional path must not
+// carry forward to unrelated writes. A resolved helper is visited where it is called.
+function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boolean {
   let authSeen = false;
-  let decided = false;
   let unguarded = false;
-  (function visit(node: Node): void {
-    if (decided) return;
-    if (isAuthEvidence(node)) {
-      authSeen = true;
-      return;
-    }
-    if (ts.isCallExpression(node) && isDataWrite(node)) {
-      decided = true;
-      unguarded = !authSeen && !containsAuthEvidence(node);
-      return;
-    }
-    ts.forEachChild(node, visit);
-  })(action);
-  return unguarded;
-}
+  let returnedWithoutAuth = false;
+  const active = new Set<ActionFunction>();
+  let helperVisits = 0;
 
-function isFunctionValue(node: Node | undefined): node is FunctionExpression | ArrowFunction {
-  return node !== undefined && (ts.isFunctionExpression(node) || ts.isArrowFunction(node));
+  function inspectFunction(handler: ActionFunction, propagate: boolean): void {
+    if (active.has(handler) || active.size >= MAX_HELPER_DEPTH || helperVisits >= MAX_HELPER_VISITS) return;
+    helperVisits++;
+    const before = authSeen;
+    const previousReturn = returnedWithoutAuth;
+    returnedWithoutAuth = false;
+    active.add(handler);
+    handler.parameters.forEach(visit);
+    if (handler.body) visit(handler.body);
+    active.delete(handler);
+    authSeen = propagate && !returnedWithoutAuth ? authSeen : before;
+    returnedWithoutAuth = previousReturn;
+  }
+
+  function visitCall(call: CallExpression): void {
+    visit(call.expression);
+    call.arguments.forEach(visit);
+    if (isDataWrite(call, checker)) {
+      unguarded ||= !authSeen;
+      return;
+    }
+    const helper = resolveRouteValue(call.expression, checker, false);
+    if (actionFunction(helper)) {
+      if ('asteriskToken' in helper && helper.asteriskToken) return;
+      const isAsync = Boolean(
+        ts.getModifiers(helper)?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword),
+      );
+      inspectFunction(helper, !isAsync || isAwaited(call));
+    } else {
+      authSeen ||= isAuthCall(call);
+    }
+  }
+
+  function visitBranch(node: Node | undefined): { exits: boolean; checked: boolean } {
+    const before = authSeen;
+    const exits = node ? visit(node) : false;
+    const checked = authSeen;
+    authSeen = before;
+    return { exits, checked };
+  }
+
+  function visitBranches(node: Node): boolean | undefined {
+    if (ts.isIfStatement(node)) {
+      visit(node.expression);
+      const yes = visitBranch(node.thenStatement);
+      const no = visitBranch(node.elseStatement);
+      authSeen = (yes.exits || yes.checked) && (no.exits || no.checked);
+      return yes.exits && no.exits;
+    }
+    if (ts.isConditionalExpression(node)) {
+      visit(node.condition);
+      const yes = visitBranch(node.whenTrue);
+      const no = visitBranch(node.whenFalse);
+      authSeen = yes.checked && no.checked;
+      return false;
+    }
+    if (ts.isBinaryExpression(node) && shortCircuits(node.operatorToken.kind)) {
+      visit(node.left);
+      visitBranch(node.right);
+      return false;
+    }
+    if (OPTIONAL_CHILDREN.has(ts.SyntaxKind[node.kind])) {
+      ts.forEachChild(node, (child) => {
+        visitBranch(child);
+      });
+      return false;
+    }
+    if (ts.isTryStatement(node)) {
+      visitBranch(node.tryBlock);
+      visitBranch(node.catchClause);
+      if (node.finallyBlock) visit(node.finallyBlock);
+      return false;
+    }
+  }
+
+  function visit(node: Node): boolean {
+    if (unguarded || ts.isFunctionLike(node)) return false;
+    if (isLocalsAuthRead(node)) authSeen = true;
+    if (ts.isCallExpression(node)) {
+      visitCall(node);
+      return false;
+    }
+    if (ts.isBlock(node) || ts.isCaseClause(node) || ts.isDefaultClause(node)) {
+      if (ts.isCaseClause(node)) visit(node.expression);
+      return node.statements.some(visit);
+    }
+    if (ts.isReturnStatement(node) || ts.isThrowStatement(node)) {
+      if (node.expression) visit(node.expression);
+      if (ts.isReturnStatement(node) && !authSeen) returnedWithoutAuth = true;
+      return true;
+    }
+    const branchesExit = visitBranches(node);
+    if (branchesExit !== undefined) return branchesExit;
+    ts.forEachChild(node, (child) => {
+      visit(child);
+    });
+    return false;
+  }
+
+  inspectFunction(action, true);
+  return unguarded;
 }
 
 function isExported(declaration: FunctionDeclaration | VariableDeclaration): boolean {
   return (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) !== 0;
 }
 
-interface RouteValues {
-  // Top-level functions and initialized variables by name, exported or not.
-  locals: Map<string, Node>;
-  // Exported values by exported name, including `export { handler as action }`.
-  exports: Map<string, Node>;
+// Exported values by name. An export specifier stays anchored at the route, even when the
+// checker resolves it to an implementation in a different project file.
+function recordVariableExports(statement: VariableStatement, exports: Map<string, Node>): void {
+  for (const declaration of statement.declarationList.declarations) {
+    if (ts.isIdentifier(declaration.name) && declaration.initializer && isExported(declaration))
+      exports.set(declaration.name.text, unwrapExpression(declaration.initializer));
+  }
 }
 
-function routeValues(sourceFile: SourceFile): RouteValues {
-  const locals = new Map<string, Node>();
+function recordNamedExports(statement: ExportDeclaration, exports: Map<string, Node>): void {
+  const clause = statement.exportClause;
+  if (statement.isTypeOnly || !clause || !ts.isNamedExports(clause)) return;
+  for (const element of clause.elements) {
+    if (!element.isTypeOnly) exports.set(element.name.text, element.name);
+  }
+}
+
+function routeExports(sourceFile: SourceFile): Map<string, Node> {
   const exports = new Map<string, Node>();
-  const add = (name: string, value: Node, exported: boolean) => {
-    locals.set(name, value);
-    if (exported) exports.set(name, value);
-  };
   for (const statement of sourceFile.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name)
-      add(statement.name.text, statement, isExported(statement));
-    if (!ts.isVariableStatement(statement)) continue;
-    for (const declaration of statement.declarationList.declarations) {
-      if (ts.isIdentifier(declaration.name) && declaration.initializer) {
-        add(declaration.name.text, ts.skipOuterExpressions(declaration.initializer), isExported(declaration));
-      }
+    if (ts.isFunctionDeclaration(statement) && statement.name && isExported(statement)) {
+      exports.set(statement.name.text, statement);
+    } else if (ts.isVariableStatement(statement)) {
+      recordVariableExports(statement, exports);
+    } else if (ts.isExportDeclaration(statement)) {
+      recordNamedExports(statement, exports);
     }
   }
-  for (const statement of sourceFile.statements) {
-    if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier || statement.isTypeOnly) continue;
-    const clause = statement.exportClause;
-    if (!clause || !ts.isNamedExports(clause)) continue;
-    for (const element of clause.elements) {
-      const value = locals.get((element.propertyName ?? element.name).text);
-      if (value) exports.set(element.name.text, value);
-    }
-  }
-  return { locals, exports };
-}
-
-// A handler written inline, or a reference (`remove: removeNote`, `{ remove }`) to a top-level one.
-function resolveHandler(value: Node, locals: Map<string, Node>): Node {
-  return ts.isIdentifier(value) ? (locals.get(value.text) ?? value) : value;
+  return exports;
 }
 
 function importsModule(sourceFile: SourceFile, pattern: RegExp): boolean {
@@ -258,30 +376,42 @@ function importsModule(sourceFile: SourceFile, pattern: RegExp): boolean {
   );
 }
 
-// Only the part below `routes/` names the route; the folders above it are the project's own.
+// Ignore public-looking parent directories and flat Remix route parents. Retain the conventional
+// two-part webhook basename, where the suffix identifies the provider.
 function isPublicRoute(fileName: string): boolean {
   const normalized = fileName.replaceAll('\\', '/');
-  const routesIndex = normalized.lastIndexOf(ROUTES_SEGMENT);
-  const route = routesIndex >= 0 ? normalized.slice(routesIndex + ROUTES_SEGMENT.length) : path.basename(fileName);
+  const base = path.posix.basename(normalized);
+  const slug =
+    SVELTEKIT_PAGE_SERVER.test(base) || /^route\.[cm]?[jt]s$/.test(base)
+      ? path.posix.basename(path.posix.dirname(normalized))
+      : path.posix.basename(base, path.posix.extname(base));
+  const parts = slug.toLowerCase().split('.');
+  if (parts.length === 2 && (parts[0] === 'webhook' || parts[0] === 'webhooks')) return true;
+  const leaf = parts.filter((part) => part !== '_index').at(-1) ?? '';
   return (
-    SPLIT_SIGN_IN_UP.test(route) ||
-    route.split(/[^a-z0-9]+/i).some((word) => PUBLIC_ROUTE_WORDS.has(word.toLowerCase()))
+    PUBLIC_ROUTE_WORDS.has(leaf) ||
+    SPLIT_SIGN_IN_UP.test(leaf) ||
+    leaf.split(/[^a-z0-9]+/).some((word) => word !== 'auth' && PUBLIC_ROUTE_WORDS.has(word))
   );
 }
 
-function report(action: ActionFunction, context: SecurityRuleContext, reason?: string): void {
-  if (hasUnguardedWrite(action)) context.report(action, RULE_ID, MESSAGE, reason);
+function report(action: ActionFunction, anchor: Node, context: SecurityRuleContext, reason?: string): void {
+  if (!hasUnguardedWrite(action, context.checker)) return;
+  context.report(action.getSourceFile() === context.sourceFile ? action : anchor, RULE_ID, MESSAGE, reason);
 }
 
-function checkRemixAction(sourceFile: SourceFile, { exports }: RouteValues, context: SecurityRuleContext): void {
-  const action = exports.get('action');
-  if (!action || !(ts.isFunctionDeclaration(action) || isFunctionValue(action))) return;
-  if ([...ROUTE_MIDDLEWARE_EXPORTS].some((name) => exports.has(name))) return;
+function checkRemixAction(sourceFile: SourceFile, exports: Map<string, Node>, context: SecurityRuleContext): void {
+  const published = exports.get('action');
+  if (!published) return;
   const isRemixRoute =
     importsModule(sourceFile, REMIX_MODULE) ||
     importsModule(sourceFile, /^\.\/\+types\//) ||
     REMIX_ROUTE_PATH.test(sourceFile.fileName);
-  if (isRemixRoute) report(action, context);
+  if (!isRemixRoute) return;
+  const action = resolveRouteValue(published, context.checker);
+  if (!actionFunction(action)) return;
+  const reason = [...ROUTE_MIDDLEWARE_EXPORTS].some((name) => exports.has(name)) ? MIDDLEWARE_REASON : undefined;
+  report(action, published, context, reason);
 }
 
 // The TypeScript 7 program lists its project sources only through getToolingSourceFiles.
@@ -301,33 +431,28 @@ function hooksMayGateRoutes(program: ProgramAdapter): boolean {
   return gated;
 }
 
-function actionsObject(exports: Map<string, Node>): ObjectLiteralExpression | undefined {
-  const value = exports.get('actions');
-  return value && ts.isObjectLiteralExpression(value) ? value : undefined;
-}
-
-function checkSvelteKitActions(sourceFile: SourceFile, values: RouteValues, context: SecurityRuleContext): void {
-  const actions = actionsObject(values.exports);
-  if (!actions || !SVELTEKIT_PAGE_SERVER.test(path.basename(sourceFile.fileName))) return;
+function checkSvelteKitActions(sourceFile: SourceFile, exports: Map<string, Node>, context: SecurityRuleContext): void {
+  const published = exports.get('actions');
+  if (!published || !SVELTEKIT_PAGE_SERVER.test(path.basename(sourceFile.fileName))) return;
+  const actions = resolveRouteValue(published, context.checker);
+  if (!ts.isObjectLiteralExpression(actions)) return;
   const reason = hooksMayGateRoutes(context.program) ? HOOKS_REASON : undefined;
   for (const property of actions.properties) {
     const written = ts.isPropertyAssignment(property)
-      ? ts.skipOuterExpressions(property.initializer)
+      ? unwrapExpression(property.initializer)
       : ts.isShorthandPropertyAssignment(property)
         ? property.name
         : property;
-    const action = resolveHandler(written, values.locals);
-    if (ts.isMethodDeclaration(action) || ts.isFunctionDeclaration(action) || isFunctionValue(action)) {
-      report(action, context, reason);
-    }
+    const action = resolveRouteValue(written, context.checker);
+    if (actionFunction(action)) report(action, published, context, reason);
   }
 }
 
 function checkRouteActions(sourceFile: SourceFile, context: SecurityRuleContext): void {
   if (!/\baction/.test(sourceFile.text) || isPublicRoute(sourceFile.fileName)) return;
-  const values = routeValues(sourceFile);
-  checkRemixAction(sourceFile, values, context);
-  checkSvelteKitActions(sourceFile, values, context);
+  const exports = routeExports(sourceFile);
+  checkRemixAction(sourceFile, exports, context);
+  checkSvelteKitActions(sourceFile, exports, context);
 }
 
 export { checkRouteActions };

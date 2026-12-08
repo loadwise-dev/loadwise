@@ -111,9 +111,11 @@ test('server-action-missing-auth: reports a React Router action that updates wit
   assert.equal(scanRoute('src/routes/todo.ts', reactRouterUpdate.replace('MIDDLEWARE', '')).length, 1);
 });
 
-test('server-action-missing-auth: allows a React Router action behind route middleware', () => {
+test('server-action-missing-auth: React Router middleware makes the finding contextual', () => {
   const withMiddleware = reactRouterUpdate.replace('MIDDLEWARE', 'export const middleware = [authMiddleware];');
-  assert.deepEqual(scanRoute('src/routes/todo.ts', withMiddleware), []);
+  const findings = scanRoute('src/routes/todo.ts', withMiddleware);
+  assert.equal(findings.length, 1);
+  assert.match(findings[0].contextualReason ?? '', /middleware/);
 });
 
 const svelteKitActions = [
@@ -184,6 +186,121 @@ test('server-action-missing-auth: a SvelteKit hooks.server gate makes the findin
     toolingOnly,
   );
   assert.match(native[0]?.contextualReason ?? '', /hooks\.server/);
+});
+
+test('route action auth follows calls in execution order and ignores unused function bodies', () => {
+  const first = 'function verifySession() { requireUser(request); }';
+  const write = 'records.updateOne({});';
+  const route = (body: string) => 'export function action() { ' + body + ' }';
+  const target = 'app/routes/notes.ts';
+  assert.equal(scanRoute(target, route(first + write)).length, 1);
+  assert.equal(scanRoute(target, route('verifySession();' + write + first)).length, 0);
+  assert.equal(
+    scanRoute(target, route('persist(); requireUser(request); function persist() { ' + write + ' }')).length,
+    1,
+  );
+  assert.equal(scanRoute(target, route('register(() => requireUser(request));' + write)).length, 1);
+});
+
+test('route action auth distinguishes auth checks from writes and assignments', () => {
+  const route = (body: string) => 'export function action() { ' + body + ' }';
+  const target = 'app/routes/notes.ts';
+  assert.equal(scanRoute(target, route('User.destroy({ where: {} });')).length, 1);
+  assert.equal(scanRoute(target, route("require('catalog'); records.updateOne({});")).length, 1);
+  assert.equal(scanRoute(target, route('locals.user = profile; records.updateOne({});')).length, 1);
+  assert.deepEqual(scanRoute(target, route('const user = locals.user; records.updateOne({});')), []);
+});
+
+test('route action auth examines later writes outside the guarded branch', () => {
+  const source = [
+    'export function action() {',
+    '  if (option) { requireUser(request); records.updateOne({}); }',
+    '  records.deleteOne({});',
+    '}',
+  ].join('\n');
+  assert.equal(scanRoute('app/routes/notes.ts', source).length, 1);
+});
+
+test('route action auth retains checks on all paths that reach a write', () => {
+  const route = (body: string) => 'export function action() { ' + body + ' }';
+  const target = 'app/routes/notes.ts';
+  assert.deepEqual(
+    scanRoute(target, route('if (option) requireUser(); else getSession(); records.updateOne({});')),
+    [],
+  );
+  assert.deepEqual(scanRoute(target, route('if (option) return; else getSession(); records.updateOne({});')), []);
+  assert.deepEqual(scanRoute(target, route('switch (option) { case 1: requireUser(); records.updateOne({}); }')), []);
+  assert.equal(scanRoute(target, route('option && requireUser(); records.updateOne({});')).length, 1);
+});
+
+test('route action auth follows aliases without trusting conditional or asynchronous guards', () => {
+  const route = (body: string) => 'export async function action() { ' + body + ' }';
+  const target = 'app/routes/notes.ts';
+  const call = 'guard(); records.updateOne({});';
+  assert.equal(scanRoute(target, route(call + 'function guard() { if (option) return; requireUser(); }')).length, 1);
+  const helper = 'async function guard() { await initialize(); requireUser(); }';
+  assert.equal(scanRoute(target, route(call + helper)).length, 1);
+  assert.deepEqual(scanRoute(target, route('await (guard()); records.updateOne({});' + helper)), []);
+  assert.deepEqual(
+    scanRoute(
+      target,
+      route(
+        'first(); requireUser(); records.updateOne({}); function first() { second(); } function second() { first(); }',
+      ),
+    ),
+    [],
+  );
+});
+
+test('route action auth reads static property keys and direct Knex delete calls', () => {
+  const route = (body: string) => 'export function action() { ' + body + ' }';
+  const target = 'app/routes/notes.ts';
+  assert.equal(scanRoute(target, route("records['update']({ ['where']: {} });")).length, 1);
+  assert.equal(scanRoute(target, route("records.delete({ 'where': {} });")).length, 1);
+  assert.equal(scanRoute(target, "import knex from 'knex'; " + route("knex('notes').del();")).length, 1);
+  assert.deepEqual(scanRoute(target, route("cache('notes').del();")), []);
+});
+
+test('route action auth resolves immutable exports and transparent wrappers', () => {
+  const handler = 'function handler() { records.updateOne({}); }';
+  const target = 'app/routes/notes.ts';
+  assert.equal(scanRoute(target, handler + 'const alias = handler; export const action = alias;').length, 1);
+  assert.equal(
+    scanRoute(target, handler + 'const wrap = (callback) => callback; export const action = wrap(handler);').length,
+    1,
+  );
+  assert.deepEqual(scanRoute(target, handler + 'export const action = withAuth(handler);'), []);
+  const svelteSource = handler + 'const formActions = { save: handler }; export { formActions as actions };';
+  assert.equal(scanRoute(svelteKitPage, svelteSource).length, 1);
+});
+
+test('route action auth follows project helpers and re-exports at the route location', () => {
+  const target = 'app/routes/notes.ts';
+  const extras = {
+    'app/routes/handlers.ts': 'export function persist() { records.updateOne({}); }',
+  };
+  assert.equal(
+    scanRoute(target, "import { persist } from './handlers'; export function action() { persist(); }", extras).length,
+    1,
+  );
+  const findings = scanRoute(target, "export { persist as action } from './handlers';", extras);
+  assert.equal(findings.length, 1);
+  assert.ok(findings[0].file.endsWith(target));
+  assert.equal(findings[0].line, 1);
+  assert.deepEqual(
+    scanRoute(target, "export { checked as action } from './handlers';", {
+      'app/routes/handlers.ts': 'export function checked() { requireUser(request); records.updateOne({}); }',
+    }),
+    [],
+  );
+});
+
+test('route action auth exempts the public leaf without exempting a protected child', () => {
+  const source = 'export function action() { records.updateOne({}); }';
+  assert.deepEqual(scanRoute('app/routes/account/reset.ts', source), []);
+  assert.equal(scanRoute('app/routes/login/admin.ts', source).length, 1);
+  assert.equal(scanRoute('app/routes/login.admin.ts', source).length, 1);
+  assert.equal(scanRoute('app/routes/admin/auth-settings.ts', source).length, 1);
 });
 
 function scanMercurius(source: string) {
