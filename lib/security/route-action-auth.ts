@@ -8,35 +8,52 @@ import {
   neverEvaluatesRight,
   outermostExpression,
   staticFalsy,
-  staticMemberName,
   staticNullish,
   staticPropertyName,
   staticTruthy,
+  symbolOf,
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
-import { identifierReceiver } from '../performance/query-loops/library-transactions.js';
+import { transactionOpener } from '../performance/query-loops/library-transactions.js';
 import { containsMatchingNode } from '../performance/request/phase5-ast.js';
+import {
+  callName,
+  chainMentionsLocals,
+  collectOwnLabels,
+  declaresFailureBranch,
+  isAuthCall,
+  isAwaited,
+  isBooleanAuthCall,
+  isDataWrite,
+  isLocalsAuthRead,
+  isLogicalAssignment,
+  LOCAL_AUTH_GUARD,
+  recordDoLoopJump,
+  shortCircuits,
+} from './route-action-predicates.js';
 import {
   actionFunction,
   forwardedExport,
-  isKnexBuilder,
-  KNEX_FILTERS,
   resolveRouteValue,
   routeExports,
   routeLocalsArgument,
 } from './route-action-values.js';
 import type {
+  BinaryExpression,
   BindingElement,
+  BreakStatement,
   CallExpression,
+  ContinueStatement,
+  DoStatement,
   Expression,
   Node,
   ParameterDeclaration,
   SourceFile,
-  Statement,
   SwitchStatement,
+  TryStatement,
 } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext } from '../shared/types.js';
-
+import type { DoLoopContext, LocalParameters } from './route-action-predicates.js';
 import type { ActionFunction } from './route-action-values.js';
 
 const RULE_ID = 'server-action-missing-auth';
@@ -66,33 +83,8 @@ const PUBLIC_ROUTE_WORDS = new Set([
 ]);
 // `sign-in`, `sign_up` and the like; a bare `sign` segment (document signing) is not public.
 const SPLIT_SIGN_IN_UP = /sign[-_.](?:in|up)(?![a-z0-9])/i;
-// A call or receiver with one of these names is taken as an auth, session or signature check.
-const AUTH_NAME = /auth|session|user|login|permission|guard|protect|verify|signature|constructEvent|^require|^ensure/i;
-const LOCAL_AUTH_GUARD =
-  /^(?:auth|authenticate|(?:require|ensure|assert|check|verify|authenticate)(?:Current)?(?:User|UserId|Session|Auth|Authorization|Permission|Permissions|Signature))$/i;
-const LOCALS_AUTH_NAME = /user|session|auth/i;
 // Middleware exported by a React Router route runs before its action.
 const ROUTE_MIDDLEWARE_EXPORTS = new Set(['middleware', 'unstable_middleware']);
-// Unambiguous ORM and driver write methods (Mongoose, MongoDB, Prisma bulk, Kysely).
-const NAMED_WRITE_METHODS = new Set([
-  'updateMany',
-  'deleteMany',
-  'updateOne',
-  'deleteOne',
-  'replaceOne',
-  'findByIdAndUpdate',
-  'findByIdAndDelete',
-  'findOneAndUpdate',
-  'findOneAndDelete',
-  'findOneAndReplace',
-  'updateTable',
-  'deleteFrom',
-]);
-// Writes that need a `where` object to tell them apart from `Map#delete` and the like (Prisma, Sequelize).
-const WHERE_WRITE_METHODS = new Set(['update', 'delete', 'upsert', 'destroy']);
-// `db.update(table).set(...)` (Drizzle) and `knex('t').where(...).del()`.
-const CHAINED_WRITE_METHODS = new Set(['update', 'delete', 'del']);
-const DRIZZLE_CHAIN_NEXT = new Set(['set', 'where', 'returning']);
 const MESSAGE =
   'Route action updates or deletes data without an authentication or session check. A parent loader does not protect an action: check the session (for example `requireUser(request)` or `locals.user`) in the action itself.';
 const MIDDLEWARE_REASON =
@@ -104,147 +96,22 @@ const HOOKS_REASON =
 
 const hooksAuthByProgram = new WeakMap<ProgramAdapter, boolean>();
 
-function callName(call: CallExpression): string | undefined {
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (ts.isIdentifier(callee)) return callee.text;
-  return ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)
-    ? staticMemberName(callee)
-    : undefined;
-}
-
-function hasWhereObject(call: CallExpression): boolean {
-  return call.arguments.some((argument) => {
-    const value = ts.skipOuterExpressions(argument);
-    return (
-      ts.isObjectLiteralExpression(value) &&
-      value.properties.some((property) => staticPropertyName(property.name) === 'where')
-    );
-  });
-}
-
-function isChainedWrite(call: CallExpression, method: string, checker: CheckerAdapter): boolean {
-  if (!CHAINED_WRITE_METHODS.has(method)) return false;
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
-  const receiver = ts.skipOuterExpressions(callee.expression);
-  if (ts.isCallExpression(receiver) && KNEX_FILTERS.has(callName(receiver) ?? '')) return true;
-  if (method === 'delete' || method === 'del') {
-    const builder = resolveRouteValue(receiver, checker, false);
-    if (ts.isCallExpression(builder) && isKnexBuilder(builder, checker)) return true;
-  }
-  const next = call.parent;
-  return (
-    method !== 'del' &&
-    call.arguments.length === 1 &&
-    (ts.isPropertyAccessExpression(next) || ts.isElementAccessExpression(next)) &&
-    next.expression === call &&
-    DRIZZLE_CHAIN_NEXT.has(staticMemberName(next) ?? '')
+function reassignedParameters(handler: ActionFunction, checker: CheckerAdapter): Set<ParameterDeclaration> {
+  const reassigned = new Set<ParameterDeclaration>();
+  if (!handler.body || handler.parameters.length === 0) return reassigned;
+  const parameters = new Set<Node>(handler.parameters);
+  containsMatchingNode(
+    handler.body,
+    (node) => {
+      if (ts.isIdentifier(node) && ts.isAssignmentTarget(outermostExpression(node))) {
+        const declaration = symbolOf(node, checker)?.valueDeclaration;
+        if (declaration && ts.isParameter(declaration) && parameters.has(declaration)) reassigned.add(declaration);
+      }
+      return false;
+    },
+    false,
   );
-}
-
-function isDataWrite(call: CallExpression, checker: CheckerAdapter): boolean {
-  const callee = unwrapExpression(call.expression);
-  if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
-  const method = staticMemberName(callee);
-  if (!method) return false;
-  if (NAMED_WRITE_METHODS.has(method)) return true;
-  if (WHERE_WRITE_METHODS.has(method) && hasWhereObject(call)) return true;
-  return isChainedWrite(call, method, checker);
-}
-
-type LocalParameters = ReadonlySet<ParameterDeclaration> | undefined;
-
-function chainMentionsLocals(expression: Expression, checker: CheckerAdapter, trusted: LocalParameters): boolean {
-  let current: Expression = ts.skipOuterExpressions(expression);
-  while (
-    ts.isPropertyAccessExpression(current) ||
-    ts.isElementAccessExpression(current) ||
-    ts.isCallExpression(current)
-  ) {
-    if (!trusted && !ts.isCallExpression(current) && staticMemberName(current) === 'locals') return true;
-    current = ts.skipOuterExpressions(current.expression);
-  }
-  if (!ts.isIdentifier(current)) return false;
-  if (!trusted) return current.text === 'locals';
-  const declaration = checker.getSymbolAtLocation(current)?.valueDeclaration;
-  return Boolean(declaration && ts.isParameter(declaration) && trusted.has(declaration));
-}
-
-function destructuresLocals(holder: Node, checker: CheckerAdapter, trusted: LocalParameters): boolean {
-  if (ts.isBindingElement(holder)) return !trusted && (holder.propertyName ?? holder.name).getText() === 'locals';
-  if (ts.isParameter(holder)) return trusted?.has(holder) ?? false;
-  return (
-    ts.isVariableDeclaration(holder) &&
-    holder.initializer !== undefined &&
-    chainMentionsLocals(holder.initializer, checker, trusted)
-  );
-}
-
-function isMemberWriteTarget(node: Node): boolean {
-  let target = outermostExpression(node);
-  while (
-    (ts.isPropertyAccessExpression(target.parent) || ts.isElementAccessExpression(target.parent)) &&
-    target.parent.expression === target
-  ) {
-    target = outermostExpression(target.parent);
-  }
-  return ts.isAssignmentTarget(target) || ts.isDeleteExpression(target.parent);
-}
-
-// `locals.user`, `locals['user']`, `event.locals.session`, `locals.pb.authStore`, or a destructured
-// `user` from `locals`.
-function isLocalsAuthRead(node: Node, checker: CheckerAdapter, trusted: LocalParameters): boolean {
-  if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
-    const member = staticMemberName(node);
-    return Boolean(
-      member &&
-      LOCALS_AUTH_NAME.test(member) &&
-      chainMentionsLocals(node.expression, checker, trusted) &&
-      !isMemberWriteTarget(node),
-    );
-  }
-  if (!ts.isBindingElement(node) || !ts.isObjectBindingPattern(node.parent)) return false;
-  const ownName = node.propertyName ?? node.name;
-  return (
-    destructuresLocals(node.parent.parent, checker, trusted) &&
-    !ts.isObjectBindingPattern(ownName) &&
-    !ts.isArrayBindingPattern(ownName) &&
-    LOCALS_AUTH_NAME.test(ownName.getText())
-  );
-}
-
-function isAuthCall(call: CallExpression): boolean {
-  const name = callName(call);
-  if (name === 'require') return false;
-  const receiver = identifierReceiver(call);
-  return Boolean((name && AUTH_NAME.test(name)) || (receiver && AUTH_NAME.test(receiver)));
-}
-
-function isAwaited(call: CallExpression): boolean {
-  let outer: Node = call;
-  while (outer.parent && unwrapExpression(outer.parent) === call) outer = outer.parent;
-  return Boolean(outer.parent && ts.isAwaitExpression(outer.parent));
-}
-
-function shortCircuits(operator: number): boolean {
-  return (
-    operator === ts.SyntaxKind.AmpersandAmpersandToken ||
-    operator === ts.SyntaxKind.BarBarToken ||
-    operator === ts.SyntaxKind.QuestionQuestionToken
-  );
-}
-
-function declaresFailureBranch(handler: ActionFunction, checker: CheckerAdapter): boolean {
-  const body = handler.body;
-  const first = body && ts.isBlock(body) ? body.statements[0] : undefined;
-  if (!first || !ts.isIfStatement(first) || staticFalsy(first.expression, checker)) return false;
-  if (!containsMatchingNode(first.expression, (node) => ts.isIdentifier(node) && LOCALS_AUTH_NAME.test(node.text)))
-    return false;
-  const failure = first.thenStatement;
-  return (
-    ts.isThrowStatement(failure) ||
-    (ts.isBlock(failure) && failure.statements.length === 1 && ts.isThrowStatement(failure.statements[0]))
-  );
+  return reassigned;
 }
 
 type KnownArgument = Expression | 'unknown' | undefined;
@@ -255,9 +122,12 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   let authSeen = false;
   let unguarded = false;
   let returnedWithoutAuth = false;
+  let continueWithoutAuth = false;
   const active = new Set<ActionFunction>();
   let helperVisits = 0;
   let trustedLocals: LocalParameters;
+  let boundCallbacks = new Map<Node, ActionFunction>();
+  const activeDoLoops: DoLoopContext[] = [];
 
   function argumentAt(call: CallExpression | undefined, index: number): KnownArgument {
     if (!call || index < 0 || call.arguments.slice(0, index + 1).some(ts.isSpreadElement)) return 'unknown';
@@ -280,7 +150,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   }
 
   function visitBinding(element: BindingElement, actual: KnownArgument): boolean {
-    if (isLocalsAuthRead(element, checker, trustedLocals)) authSeen = true;
+    if (isLocalsAuthRead(element, checker, trustedLocals, action)) authSeen = true;
     if (element.propertyName) visit(element.propertyName);
     visitDefault(element.initializer, actual);
     return visit(element.name);
@@ -319,7 +189,12 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     }
   }
 
-  function inspectFunction(handler: ActionFunction, propagate: boolean, call?: CallExpression): void {
+  function inspectFunction(
+    handler: ActionFunction,
+    propagate: boolean,
+    call?: CallExpression,
+    preserveLocals = false,
+  ): void {
     if (active.has(handler) || active.size >= MAX_HELPER_DEPTH || helperVisits >= MAX_HELPER_VISITS) return;
     helperVisits++;
     const before = authSeen;
@@ -327,25 +202,40 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     returnedWithoutAuth = false;
     active.add(handler);
     const previousLocals = trustedLocals;
+    const previousCallbacks = boundCallbacks;
     const typeOnlyReceiver = handler.parameters[0]?.name.getText() === 'this';
     const argumentsByParameter = handler.parameters.map((parameter, index) =>
       parameter.dotDotDotToken ? 'unknown' : argumentAt(call, index - Number(typeOnlyReceiver)),
     );
-    trustedLocals = call
-      ? new Set(
-          handler.parameters.filter((_parameter, index) => {
-            const actual = argumentsByParameter[index];
-            if (!actual || actual === 'unknown') return false;
-            return previousLocals
-              ? ts.isIdentifier(actual) && chainMentionsLocals(actual, checker, previousLocals)
-              : routeLocalsArgument(actual, action, checker);
-          }),
-        )
-      : undefined;
+    if (call) {
+      boundCallbacks = new Map(previousCallbacks);
+      const reassigned = reassignedParameters(handler, checker);
+      handler.parameters.forEach((parameter, index) => {
+        if (reassigned.has(parameter)) return;
+        const actual = argumentsByParameter[index];
+        if (!actual || actual === 'unknown') return;
+        const callback = resolveRouteValue(actual, checker, false);
+        if (actionFunction(callback)) boundCallbacks.set(parameter, callback);
+      });
+    }
+    if (!preserveLocals) {
+      trustedLocals = call
+        ? new Set(
+            handler.parameters.filter((_parameter, index) => {
+              const actual = argumentsByParameter[index];
+              if (!actual || actual === 'unknown') return false;
+              return previousLocals
+                ? ts.isIdentifier(actual) && chainMentionsLocals(actual, checker, previousLocals, action)
+                : routeLocalsArgument(actual, action, checker);
+            }),
+          )
+        : undefined;
+    }
     handler.parameters.forEach((parameter, index) => inspectParameter(parameter, argumentsByParameter[index]));
     if (handler.body) visit(handler.body);
     active.delete(handler);
     trustedLocals = previousLocals;
+    boundCallbacks = previousCallbacks;
     authSeen = propagate && !returnedWithoutAuth ? authSeen : before;
     returnedWithoutAuth = previousReturn;
   }
@@ -357,7 +247,35 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       unguarded ||= !authSeen;
       return;
     }
-    const helper = resolveRouteValue(call.expression, checker, false);
+    const opener = transactionOpener(call, checker);
+    if (opener) {
+      inspectFunction(opener.callback, isAwaited(call), undefined, true);
+      return;
+    }
+    const resolvedSignature =
+      callName(call) === '$transaction' ? checker.getResolvedSignature(call)?.declaration : undefined;
+    const projectTransactionMethod =
+      resolvedSignature &&
+      actionFunction(resolvedSignature) &&
+      resolvedSignature.body &&
+      !resolvedSignature.getSourceFile().isDeclarationFile &&
+      !/(?:^|[\\/])node_modules[\\/]/.test(resolvedSignature.getSourceFile().fileName)
+        ? resolvedSignature
+        : undefined;
+    if (callName(call) === '$transaction' && !projectTransactionMethod) {
+      const callback = call.arguments
+        .map((argument) => resolveRouteValue(argument, checker, false))
+        .find(actionFunction);
+      if (callback) {
+        inspectFunction(callback, isAwaited(call), undefined, true);
+        return;
+      }
+    }
+    const callee = ts.skipOuterExpressions(call.expression);
+    const boundCallback = ts.isIdentifier(callee)
+      ? boundCallbacks.get(symbolOf(callee, checker)?.valueDeclaration ?? callee)
+      : undefined;
+    const helper = boundCallback ?? projectTransactionMethod ?? resolveRouteValue(call.expression, checker, false);
     if (actionFunction(helper)) {
       if ('asteriskToken' in helper && helper.asteriskToken) return;
       const isAsync = Boolean(
@@ -370,7 +288,9 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       if (!isAuthCall(call)) return;
       const result = checker.getTypeAtLocation(call);
       const cases = result.isUnion() ? (result.types ?? []) : [result];
-      authSeen ||= isAwaited(call) || !cases.some((type) => type.getProperty('then') !== undefined);
+      authSeen ||=
+        isAwaited(call) ||
+        !cases.some((type) => (type.flags & ts.TypeFlags.Unknown) !== 0 || type.getProperty('then') !== undefined);
     }
   }
 
@@ -382,70 +302,101 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     return { exits, checked };
   }
 
-  function jumpsFromBody(node: Node): boolean {
-    return ts.isBreakStatement(node) || ts.isContinueStatement(node);
+  function recordJump(jump: BreakStatement | ContinueStatement): void {
+    if (ts.isContinueStatement(jump) && !authSeen) continueWithoutAuth = true;
+    recordDoLoopJump(jump, activeDoLoops, authSeen);
   }
 
-  function visitJumpingLoopBody(body: Statement): void {
-    const statements = ts.isBlock(body) ? body.statements : [body];
-    let checkedBeforeJump: boolean | undefined;
-    for (const statement of statements) {
-      if (checkedBeforeJump === undefined && containsMatchingNode(statement, jumpsFromBody)) {
-        checkedBeforeJump = authSeen;
-      }
-      if (jumpsFromBody(statement) || visit(statement)) break;
+  function visitDoStatement(node: DoStatement): void {
+    const beforeBody = authSeen;
+    const ctx: DoLoopContext = {
+      node,
+      ownLabels: collectOwnLabels(node),
+      continuedToLoop: false,
+      continueWithoutAuth: false,
+      exitsLoop: false,
+      exitsWithoutAuth: false,
+    };
+    activeDoLoops.push(ctx);
+    let bodyExits = false;
+    try {
+      bodyExits = visit(node.statement);
+    } finally {
+      activeDoLoops.pop();
     }
-    // A later body check may be skipped by the first jump.
-    authSeen = checkedBeforeJump ?? authSeen;
+    const reachesCondition = !bodyExits || ctx.continuedToLoop;
+    if (reachesCondition) {
+      authSeen = bodyExits ? !ctx.continueWithoutAuth : authSeen && !ctx.continueWithoutAuth;
+      const booleanPredicate = containsMatchingNode(
+        node.expression,
+        (child) => ts.isCallExpression(child) && isAuthCall(child) && isBooleanAuthCall(child, checker),
+      );
+      if (booleanPredicate) visitBranch(node.expression);
+      else visit(node.expression);
+    } else {
+      authSeen = beforeBody;
+    }
+    if (ctx.exitsLoop) {
+      if (ctx.exitsWithoutAuth) authSeen = beforeBody;
+      else if (!reachesCondition) authSeen = true;
+    }
   }
 
   function visitLoop(node: Node): boolean {
-    if (ts.isForStatement(node)) {
-      if (node.initializer) visit(node.initializer);
-      if (node.condition) visit(node.condition);
-      visitBranch(node.statement);
-      visitBranch(node.incrementor);
-      return true;
-    }
-    if (ts.isWhileStatement(node)) {
-      visit(node.expression);
-      visitBranch(node.statement);
-      return true;
-    }
-    if (ts.isForInStatement(node) || ts.isForOfStatement(node)) {
-      visit(node.expression);
-      visitBranch(node.initializer);
-      visitBranch(node.statement);
-      return true;
-    }
-    if (ts.isDoStatement(node)) {
-      const maySkipCondition = containsMatchingNode(
-        node.statement,
-        (jump) => ts.isBreakStatement(jump) || (ts.isContinueStatement(jump) && jump.label !== undefined),
-      );
-      if (maySkipCondition || containsMatchingNode(node.statement, ts.isContinueStatement)) {
-        visitJumpingLoopBody(node.statement);
-        if (maySkipCondition) visitBranch(node.expression);
-        else visit(node.expression);
-      } else if (!visit(node.statement)) {
-        visit(node.expression);
+    const previousContinue = continueWithoutAuth;
+    continueWithoutAuth = false;
+    try {
+      if (ts.isForStatement(node)) {
+        if (node.initializer) visit(node.initializer);
+        if (node.condition) visit(node.condition);
+        const beforeBody = authSeen;
+        const body = visitBranch(node.statement);
+        const incrementorGuarded = !continueWithoutAuth && (body.exits || body.checked);
+        if (node.incrementor) {
+          if (incrementorGuarded) authSeen = true;
+          visitBranch(node.incrementor);
+          authSeen = beforeBody;
+        }
+        return true;
       }
-      return true;
+      if (ts.isWhileStatement(node)) {
+        visit(node.expression);
+        visitBranch(node.statement);
+        return true;
+      }
+      if (ts.isForInStatement(node) || ts.isForOfStatement(node)) {
+        visit(node.expression);
+        visitBranch(node.initializer);
+        visitBranch(node.statement);
+        return true;
+      }
+      if (ts.isDoStatement(node)) {
+        visitDoStatement(node);
+        return true;
+      }
+      return false;
+    } finally {
+      continueWithoutAuth = previousContinue;
     }
-    return false;
   }
 
   function visitSwitch(node: SwitchStatement): void {
     visit(node.expression);
     const before = authSeen;
     let allPathsChecked = node.caseBlock.clauses.some(ts.isDefaultClause);
+    let canFallThrough = false;
+    let fallThroughChecked = false;
     for (const clause of node.caseBlock.clauses) {
-      // A fall-through path can enter the statements without evaluating this case expression.
-      if (ts.isCaseClause(clause)) visitBranch(clause.expression);
+      const direct = ts.isCaseClause(clause) ? visitBranch(clause.expression) : { exits: false, checked: before };
+      authSeen = canFallThrough ? direct.checked && fallThroughChecked : direct.checked;
       let exits = false;
+      let breaksOut = false;
       let canJumpUnchecked = false;
       for (const statement of clause.statements) {
-        if (ts.isBreakStatement(statement) || ts.isContinueStatement(statement)) break;
+        if (ts.isBreakStatement(statement) || ts.isContinueStatement(statement)) {
+          breaksOut = true;
+          break;
+        }
         if (
           !authSeen &&
           containsMatchingNode(statement, (jump) => ts.isBreakStatement(jump) || ts.isContinueStatement(jump))
@@ -454,10 +405,40 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
         exits = visit(statement);
         if (exits) break;
       }
+      canFallThrough = !exits && !breaksOut;
+      fallThroughChecked = authSeen;
       allPathsChecked &&= !canJumpUnchecked && (exits || authSeen);
       authSeen = before;
     }
     authSeen ||= allPathsChecked;
+  }
+
+  function visitShortCircuit(node: BinaryExpression): boolean {
+    visit(node.left);
+    if (neverEvaluatesRight(node, checker)) return false;
+    const operator = node.operatorToken.kind;
+    const required =
+      (operator === ts.SyntaxKind.AmpersandAmpersandToken && staticTruthy(node.left, checker)) ||
+      (operator === ts.SyntaxKind.BarBarToken && staticFalsy(node.left, checker)) ||
+      (operator === ts.SyntaxKind.QuestionQuestionToken && staticNullish(node.left, checker));
+    if (required) visit(node.right);
+    else visitBranch(node.right);
+    return false;
+  }
+
+  function visitTryStatement(node: TryStatement): boolean {
+    const previousReturned = returnedWithoutAuth;
+    if (node.finallyBlock) returnedWithoutAuth = false;
+    const attempt = visitBranch(node.tryBlock);
+    const recovered = node.catchClause ? visitBranch(node.catchClause) : undefined;
+    const checked = (attempt.exits || attempt.checked) && (!recovered || recovered.exits || recovered.checked);
+    const tryOrCatchReturnedWithoutAuth = returnedWithoutAuth;
+    if (node.finallyBlock) returnedWithoutAuth = previousReturned;
+    // A finally block can also run after an exception before a guard in the try block.
+    const finallyExits = node.finallyBlock ? visit(node.finallyBlock) : false;
+    if (node.finallyBlock && tryOrCatchReturnedWithoutAuth && !authSeen) returnedWithoutAuth = true;
+    authSeen ||= checked;
+    return finallyExits || (attempt.exits && (!recovered || recovered.exits));
   }
 
   function visitBranches(node: Node): boolean | undefined {
@@ -475,50 +456,29 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       authSeen = yes.checked && no.checked;
       return false;
     }
-    if (ts.isBinaryExpression(node) && shortCircuits(node.operatorToken.kind)) {
+    if (ts.isBinaryExpression(node) && shortCircuits(node.operatorToken.kind)) return visitShortCircuit(node);
+    if (ts.isBinaryExpression(node) && isLogicalAssignment(node.operatorToken.kind)) {
       visit(node.left);
-      if (neverEvaluatesRight(node, checker)) return false;
-      const operator = node.operatorToken.kind;
-      const required =
-        (operator === ts.SyntaxKind.AmpersandAmpersandToken && staticTruthy(node.left, checker)) ||
-        (operator === ts.SyntaxKind.BarBarToken && staticFalsy(node.left, checker)) ||
-        (operator === ts.SyntaxKind.QuestionQuestionToken && staticNullish(node.left, checker));
-      if (required) visit(node.right);
-      else visitBranch(node.right);
+      visitBranch(node.right);
       return false;
-    }
-    if (ts.isBinaryExpression(node)) {
-      const operator = node.operatorToken.kind;
-      if (
-        operator === ts.SyntaxKind.AmpersandAmpersandEqualsToken ||
-        operator === ts.SyntaxKind.BarBarEqualsToken ||
-        operator === ts.SyntaxKind.QuestionQuestionEqualsToken
-      ) {
-        visit(node.left);
-        visitBranch(node.right);
-        return false;
-      }
     }
     if (visitLoop(node)) return false;
     if (ts.isSwitchStatement(node)) {
       visitSwitch(node);
       return false;
     }
-    if (ts.isTryStatement(node)) {
-      const attempt = visitBranch(node.tryBlock);
-      const recovered = node.catchClause ? visitBranch(node.catchClause) : undefined;
-      const checked = (attempt.exits || attempt.checked) && (!recovered || recovered.exits || recovered.checked);
-      // A finally block can also run after an exception before a guard in the try block.
-      const finallyExits = node.finallyBlock ? visit(node.finallyBlock) : false;
-      authSeen ||= checked;
-      return finallyExits || (attempt.exits && (!recovered || recovered.exits));
-    }
+    if (ts.isTryStatement(node)) return visitTryStatement(node);
+    return undefined;
   }
 
   function visit(node: Node): boolean {
     if (unguarded || ts.isFunctionLike(node)) return false;
     if (ts.isBindingElement(node)) return visitBinding(node, 'unknown');
-    if (isLocalsAuthRead(node, checker, trustedLocals)) authSeen = true;
+    if (isLocalsAuthRead(node, checker, trustedLocals, action)) authSeen = true;
+    if (ts.isContinueStatement(node) || ts.isBreakStatement(node)) {
+      recordJump(node);
+      return true;
+    }
     if (ts.isCallExpression(node)) {
       visitCall(node);
       return false;
@@ -570,7 +530,9 @@ function isPublicRoute(fileName: string): boolean {
   return (
     PUBLIC_ROUTE_WORDS.has(leaf) ||
     SPLIT_SIGN_IN_UP.test(leaf) ||
-    leaf.split(/[^a-z0-9]+/).some((word) => word !== 'auth' && PUBLIC_ROUTE_WORDS.has(word))
+    leaf
+      .split(/[^a-z0-9]+/)
+      .some((word) => word !== 'auth' && word !== 'webhook' && word !== 'webhooks' && PUBLIC_ROUTE_WORDS.has(word))
   );
 }
 
@@ -591,7 +553,11 @@ function checkRemixAction(sourceFile: SourceFile, exports: Map<string, Node>, co
   if (!value) return;
   const action = resolveRouteValue(value, context.checker);
   if (!actionFunction(action)) return;
-  const reason = [...ROUTE_MIDDLEWARE_EXPORTS].some((name) => exports.has(name)) ? MIDDLEWARE_REASON : undefined;
+  const reason = [...ROUTE_MIDDLEWARE_EXPORTS].some(
+    (name) => exports.has(name) || forwardedExport(sourceFile, name, context.checker) !== undefined,
+  )
+    ? MIDDLEWARE_REASON
+    : undefined;
   report(action, forwarded?.anchor ?? value, context, reason);
 }
 

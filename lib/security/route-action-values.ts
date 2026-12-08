@@ -29,13 +29,51 @@ type ActionFunction = FunctionDeclaration | FunctionExpression | ArrowFunction |
 const KNEX_FILTERS = new Set(['where', 'whereIn', 'andWhere']);
 const KNEX_FILTER_CHAIN = new Set([
   ...KNEX_FILTERS,
+  'whereNot',
+  'whereNotIn',
+  'whereBetween',
+  'whereNotBetween',
   'whereRaw',
   'whereNull',
   'whereNotNull',
+  'whereExists',
+  'whereNotExists',
+  'whereLike',
+  'whereILike',
+  'andWhereIn',
+  'andWhereNot',
+  'andWhereNotIn',
+  'andWhereBetween',
+  'andWhereNotBetween',
+  'andWhereRaw',
+  'andWhereNull',
+  'andWhereNotNull',
+  'andWhereExists',
+  'andWhereNotExists',
+  'andWhereLike',
+  'andWhereILike',
   'orWhere',
+  'orWhereNot',
   'orWhereRaw',
   'orWhereNull',
+  'orWhereNotNull',
   'orWhereIn',
+  'orWhereNotIn',
+  'orWhereBetween',
+  'orWhereNotBetween',
+  'orWhereExists',
+  'orWhereNotExists',
+  'orWhereLike',
+  'orWhereILike',
+  'limit',
+  'orderBy',
+  'returning',
+  'transacting',
+  'forUpdate',
+  'forShare',
+  'clearWhere',
+  'clone',
+  'modify',
 ]);
 const MAX_VALUE_HOPS = 16;
 
@@ -50,8 +88,11 @@ function actionFunction(node: Node): node is ActionFunction {
 
 function readsDuringModuleInitialization(reference: Identifier, file: Node): boolean {
   if (reference.getSourceFile() !== file || ts.findAncestor(reference.parent, ts.isFunctionLike)) return false;
-  const declaration = ts.findAncestor(reference.parent, ts.isVariableStatement);
-  return declaration?.parent === file;
+  const statement = ts.findAncestor(
+    reference.parent,
+    (node) => ts.isVariableStatement(node) || ts.isExpressionStatement(node),
+  );
+  return statement?.parent === file;
 }
 
 function moduleBindingValue(
@@ -223,7 +264,9 @@ function routeExports(sourceFile: SourceFile): Map<string, Node> {
   const exports = new Map<string, Node>();
   for (const statement of sourceFile.statements) {
     if (ts.isFunctionDeclaration(statement) && statement.name && isExported(statement)) {
-      exports.set(statement.name.text, statement.name);
+      const exportName =
+        (ts.getCombinedModifierFlags(statement) & ts.ModifierFlags.Default) !== 0 ? 'default' : statement.name.text;
+      exports.set(exportName, statement.name);
     } else if (ts.isVariableStatement(statement)) {
       recordVariableExports(statement, exports);
     } else if (ts.isExportDeclaration(statement)) {
@@ -255,7 +298,7 @@ function forwardedExport(
       if (!project || project.isDeclarationFile || /(?:^|[\\/])node_modules[\\/]/.test(project.fileName)) continue;
       const value = routeExports(project).get(name) ?? forwardedExport(project, name, checker, active)?.value;
       if (!value) continue;
-      if (result && result.value !== value) return;
+      if (result && resolveRouteValue(result.value, checker) !== resolveRouteValue(value, checker)) return;
       result = { value, anchor: statement };
     }
     return result;
