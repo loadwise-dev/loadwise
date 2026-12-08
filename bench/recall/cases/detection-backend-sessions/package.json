@@ -1,0 +1,9 @@
+{
+  "name": "detection-backend-sessions",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@adonisjs/session": "^8.4.0",
+    "@remix-run/node": "^2.17.5"
+  }
+}

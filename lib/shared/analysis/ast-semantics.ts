@@ -160,6 +160,17 @@ function resolveRequiredModule(node: Node, checker: CheckerAdapter): ModuleBindi
   return ts.isStringLiteralLike(specifier) ? { module: moduleName(specifier.text), exported: '*' } : undefined;
 }
 
+// `await import('x')` resolves to the module namespace, like `import * as x from 'x'`.
+function resolveDynamicImport(node: Node): ModuleBinding | undefined {
+  if (!ts.isAwaitExpression(node)) return;
+  const load = unwrapExpression(node.expression);
+  if (!ts.isCallExpression(load) || load.expression.kind !== ts.SyntaxKind.ImportKeyword) return;
+  const [specifier] = load.arguments;
+  return load.arguments.length === 1 && ts.isStringLiteralLike(specifier)
+    ? { module: moduleName(specifier.text), exported: '*' }
+    : undefined;
+}
+
 interface ImportBindingOptions {
   includeNamespaceImports?: boolean;
   includeDefaultMembers?: boolean;
@@ -194,7 +205,9 @@ function valueBinding(
     const owner = valueBinding(value.expression, checker, seen, ownerOptions, memberDepth + 1);
     return memberBinding(owner, staticMemberName(value), options);
   }
-  return options.allowRequire === false ? undefined : resolveRequiredModule(value, checker);
+  return (
+    resolveDynamicImport(value) ?? (options.allowRequire === false ? undefined : resolveRequiredModule(value, checker))
+  );
 }
 
 function aliasBinding(
@@ -583,6 +596,7 @@ export {
   neverEvaluatesRight,
   outermostExpression,
   referencesOf,
+  resolveDynamicImport,
   resolveImportedBinding,
   resolveRequiredModule,
   staticFalsy,

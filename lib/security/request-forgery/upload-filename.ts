@@ -1,7 +1,8 @@
 // upload-client-filename: multer disk storage that saves each upload under the file name the client
 // sent.
 import { ts } from '../../performance/engine/compiler.js';
-import { strip, nameText, calleeName, constantDeclaration } from './shared.js';
+import { strip, nameText, calleeName } from './shared.js';
+import { aliasInitializer, basenameArgument, nameBeforeSuffix } from './upload-name-values.js';
 import type {
   ArrowFunction,
   CallExpression,
@@ -10,7 +11,7 @@ import type {
   MethodDeclaration,
   Node,
 } from 'typescript';
-import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
+import type { SecurityRuleContext } from '../../shared/types.js';
 
 const ruleId = 'upload-client-filename';
 const message =
@@ -34,35 +35,30 @@ function filenameCallback(
   }
 }
 
-// True when `expression` is the client's name itself, possibly re-cased or with characters
-// replaced.
+// True when `expression` is the client's name itself, possibly re-cased, with characters replaced,
+// reduced to its base name or followed by a constant suffix.
 function isClientName(
   expression: Expression | undefined,
   fileName: string,
-  checker: CheckerAdapter,
+  context: SecurityRuleContext,
   depth = 0,
 ): boolean {
   const node = strip(expression);
   if (!node || depth > maxDepth) return false;
-  const next = (child: Expression | undefined) => isClientName(child, fileName, checker, depth + 1);
+  const next = (child: Expression | undefined) => isClientName(child, fileName, context, depth + 1);
   if (ts.isPropertyAccessExpression(node)) {
     const object = strip(node.expression);
     return node.name.text === 'originalname' && ts.isIdentifier(object) && object.text === fileName;
   }
-  if (ts.isIdentifier(node)) {
-    const declaration = constantDeclaration(node, checker);
-    return declaration !== undefined && next(declaration.initializer);
+  if (ts.isIdentifier(node)) return next(aliasInitializer(node, context.checker));
+  if (ts.isCallExpression(node)) {
+    const name = basenameArgument(node, context);
+    if (name) return next(name);
+    const callee = node.expression;
+    return ts.isPropertyAccessExpression(callee) && preservingMethods.has(callee.name.text) && next(callee.expression);
   }
-  if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression))
-    return preservingMethods.has(node.expression.name.text) && next(node.expression.expression);
-  if (ts.isTemplateExpression(node))
-    return (
-      node.head.text === '' &&
-      node.templateSpans.length === 1 &&
-      node.templateSpans[0].literal.text === '' &&
-      next(node.templateSpans[0].expression)
-    );
-  return false;
+  const named = nameBeforeSuffix(node);
+  return named !== undefined && next(named);
 }
 
 function checkDiskStorage(call: CallExpression, context: SecurityRuleContext) {
@@ -80,7 +76,7 @@ function checkDiskStorage(call: CallExpression, context: SecurityRuleContext) {
   (function visit(node: Node): void {
     if (ts.isCallExpression(node) && calleeName(node) === doneName && ts.isIdentifier(strip(node.expression))) {
       const stored = node.arguments[1];
-      if (stored && isClientName(stored, fileName, context.checker)) context.report(node, ruleId, message);
+      if (stored && isClientName(stored, fileName, context)) context.report(node, ruleId, message);
     }
     ts.forEachChild(node, visit);
   })(callback.body);

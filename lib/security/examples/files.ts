@@ -116,6 +116,10 @@ const examples: RuleExamples = {
     '"build": "NODE_EXTRA_CA_CERTS=./certs/corp-ca.pem next build"',
     'Trust the extra certificate authority instead of turning verification off.',
   ],
+  'template-javascript-url': [
+    '<a :href="safeUrl(link)">Open</a>',
+    'Bind only URLs whose scheme you checked, for example with new URL(link, location.origin).protocol === "https:".',
+  ],
   'template-raw-html-binding': [
     '<div>{{ preview }}</div>',
     'Use escaped interpolation for text, with {{ preview }} in Vue or {preview} in Svelte. Review the source and sanitization when rich content is required.',

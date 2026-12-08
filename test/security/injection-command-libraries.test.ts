@@ -80,3 +80,30 @@ test('template arrays split into arguments and a zx script ends at its closing q
   );
   assert.deepEqual(commandLines(source), [10, 11]);
 });
+
+test('a required execa tag, `$` aliases, cmd and PowerShell templates and a required cross-spawn member are reported', () => {
+  const source = route(
+    "require('execa').$`sh -c ${req.body.script}`;",
+    'const run = $;',
+    'run`bash -c ${req.body.script}`;',
+    'const shell = $({ shell: true });',
+    'shell`ls ${req.query.dir}`;',
+    '$`cmd /c type ${req.query.file}`;',
+    'zx`pwsh -Command Get-Item ${req.query.path}`;',
+    "const crossSpawn = require('cross-spawn').spawn;",
+    "crossSpawn('grep', [req.body.pattern], { shell: true });",
+  );
+  assert.deepEqual(commandLines(source), [7, 9, 11, 12, 13, 15]);
+});
+
+test('quoted arguments through a required tag or an alias, and a required cross-spawn member without a shell, are silent', () => {
+  const source = route(
+    "require('execa').$`ls ${req.query.dir}`;",
+    "require('other').$`sh -c ${req.body.script}`;",
+    'const run = $;',
+    'run`ls ${req.query.dir}`;',
+    "const crossSpawn = require('cross-spawn').spawn;",
+    "crossSpawn('git', ['log', req.query.ref]);",
+  );
+  assert.deepEqual(commandLines(source), []);
+});

@@ -30,6 +30,7 @@ export default {
   'nginx-proxy-pass-request-host': { needs: 'syntax' },
   'package-script-remote-code': { needs: 'syntax' },
   'package-script-tls-verification-disabled': { needs: 'syntax' },
+  'template-javascript-url': { needs: 'syntax' },
   'template-raw-html-binding': { needs: 'syntax' },
   'terraform-admin-port-open-to-world': { needs: 'syntax' },
   'terraform-database-publicly-accessible': { needs: 'syntax' },

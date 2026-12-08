@@ -7,6 +7,7 @@ import { checkSecrets, tokenSearchPattern } from './secrets.js';
 import { checkDockerfile, hasLockfileBeside, isDockerfile } from './dockerfile.js';
 import { checkCompose, isComposeFile } from './compose.js';
 import { checkComponentMarkup } from './component-markup.js';
+import { checkTemplateUrlBindings } from './template-url-bindings.js';
 import { isServerTemplateFile } from './server-template-markup.js';
 import { checkGithubActions, isGithubActionsFile } from './github-actions.js';
 import { checkCiPlatforms, isCiPlatformFile } from './ci-platforms.js';
@@ -60,6 +61,7 @@ const exampleLanguages: Record<string, string> = {
   'nginx-proxy-pass-request-host': 'nginx',
   'package-script-remote-code': 'json',
   'package-script-tls-verification-disabled': 'json',
+  'template-javascript-url': 'html',
   'template-raw-html-binding': 'html',
   'terraform-admin-port-open-to-world': 'hcl',
   'terraform-database-publicly-accessible': 'hcl',
@@ -92,6 +94,7 @@ function findingsFor(file: string, absolute: string, text: string): FileFinding[
     ...(isWebServerConfig(file) ? checkWebServerConfig(text) : []),
     ...(isHostingConfigFile(file) ? checkHostingConfig(file, text) : []),
     ...(isPackageManifest(file) ? checkPackageScripts(file, text) : []),
+    ...(componentFile.test(file) ? checkTemplateUrlBindings(file, text) : []),
   ];
 }
 
@@ -147,6 +150,7 @@ interface ProjectFileScan {
   isIgnored?: (file: string, subtree?: boolean) => boolean;
   includeUntracked?: boolean;
   shouldCheckMarkup?: PathPredicate;
+  shouldCheckUrlBindings?: PathPredicate;
   shouldCheckKubernetes?: PathPredicate;
 }
 
@@ -158,6 +162,7 @@ function filesToRead(
     isIgnored,
     includeUntracked,
     shouldCheckMarkup,
+    shouldCheckUrlBindings,
     shouldCheckKubernetes = kubernetesScanFilter(),
   }: ProjectFileScan,
   unverifiedPaths: Set<string>,
@@ -201,7 +206,8 @@ function filesToRead(
           isScannedConfigFile(absolute) ||
           shouldCheckKubernetes(absolute) ||
           withTokens.has(absolute) ||
-          includesMarkupCheck(absolute, shouldCheckMarkup),
+          includesMarkupCheck(absolute, shouldCheckMarkup) ||
+          (componentFile.test(absolute) && shouldCheckUrlBindings?.(absolute) !== false),
       )
     : files;
   return readable([...projectFiles, ...topLevelConfig]);
@@ -222,11 +228,12 @@ function readScannedFile(
   noteUnreadable: (reason: string) => void,
   noteComponentSkip?: (reason: string) => void,
 ) {
+  const markupKind = isServerTemplateFile(absolute) ? 'Template' : 'Component';
   try {
     const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
     if (!stat?.isFile()) return undefined;
     if (stat.size > maxFileBytes) {
-      noteComponentSkip?.('Component exceeds the 1 MiB analysis limit.');
+      noteComponentSkip?.(`${markupKind} exceeds the 1 MiB analysis limit.`);
       return undefined;
     }
     const buffer = fs.readFileSync(absolute);
@@ -235,7 +242,7 @@ function readScannedFile(
     // One locked or unreadable file is reported as skipped instead of stopping the whole scan.
     noteUnreadable(
       noteComponentSkip
-        ? 'Component could not be read during raw HTML template analysis.'
+        ? `${markupKind} could not be read during raw HTML template analysis.`
         : 'File could not be read during security file analysis.',
     );
     return undefined;
