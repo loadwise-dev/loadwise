@@ -152,7 +152,7 @@ Covered libraries: Prisma, Drizzle ORM (PostgreSQL, MySQL and SQLite core APIs),
 
 ### Project-defined access policy
 
-Put the policy in the `performance` section of `loadwise.config.json` beside the selected project config (in the working directory for explicit source files), or pass `--policy path/to/file.json`. A policy can use just the sections the project needs: `parallelReads` (groups of exports that may start together, used by `known-reads-awaited-serially`), `fireAndForget` (helper names that `floating-promise` accepts without an await), and `prismaScopes`, `drizzleScopes` and `kyselyScopes` (see [Project-defined row scopes](/checkers/security#project-defined-row-scopes)). Duplicate JSON keys within the same object produce a configuration error. [Example policy](https://github.com/loadwise-dev/loadwise/blob/main/examples/query-policy.json)
+Put the policy in the `performance` section of `loadwise.config.json` beside the selected project config (in the working directory for explicit source files), or pass `--policy path/to/file.json`. A policy can use just the sections the project needs: `parallelReads` (groups of exports that may start together, used by `known-reads-awaited-serially`), `fireAndForget` (helper names that `floating-promise` accepts without an await), and `prismaScopes`, `drizzleScopes`, `kyselyScopes`, `typeormScopes`, `sequelizeScopes`, `mongooseScopes`, `mongodbScopes`, `mikroOrmScopes` and `knexScopes` (see [Project-defined row scopes](/checkers/security#project-defined-row-scopes)). Duplicate JSON keys within the same object produce a configuration error. [Example policy](https://github.com/loadwise-dev/loadwise/blob/main/examples/query-policy.json)
 
 ### Async work and sorting
 

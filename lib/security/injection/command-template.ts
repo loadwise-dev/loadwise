@@ -3,13 +3,15 @@
 // (`` $`sh -c ${script}` ``), or, in execa, once the `shell` option joins the arguments into one
 // command line.
 import { ts } from '../../performance/engine/compiler.js';
-import { importedFrom } from '../bindings.js';
-import { commandFlags, reportShellInput, shellEnabled, shellPrograms } from './command.js';
+import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
+import { reportShellInput, shellEnabled, shellProgram } from './command.js';
+import { initializerOf } from './shared.js';
 import type { Expression, TaggedTemplateExpression, TemplateLiteral } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
 
 const execaTags = new Set(['$', 'execa', 'execaSync']);
 const zxModules = new Set(['zx', 'zx/core']);
+const maxAliasDepth = 8;
 
 // `library` runs the template; `options` are the objects bound with `$(options)`.
 type Runner = { library: 'execa' | 'zx'; options: Expression[] };
@@ -21,20 +23,32 @@ function runnerFor(module: string, exported: string | undefined): Runner | undef
   if (zxModules.has(module) && exported === '$') return { library: 'zx', options: [] };
 }
 
-// The library behind a tag: `$`, `execa`, `zx.$`, `$.sync` or `$(options)`.
-function runnerOf(tag: Expression, context: SecurityRuleContext): Runner | undefined {
+// The module a namespace expression stands for: `zx` from `import * as zx`, or `require('execa')`.
+function namespaceModule(expression: Expression, context: SecurityRuleContext): string | undefined {
+  const node = ts.skipOuterExpressions(expression);
+  if (isRequireCall(node)) return moduleName(node.arguments[0].text);
+  const owner = ts.isIdentifier(node) ? importedFrom(node, context.checker) : undefined;
+  return owner?.exported === '*' ? owner.module : undefined;
+}
+
+// The library behind a tag: `$`, `execa`, `zx.$`, `$.sync`, `$(options)` or a `const` alias of one.
+function runnerOf(tag: Expression, context: SecurityRuleContext, depth = 0): Runner | undefined {
   const node = ts.skipOuterExpressions(tag);
+  if (depth > maxAliasDepth) return;
   if (ts.isCallExpression(node)) {
-    const runner = node.arguments.length === 1 ? runnerOf(node.expression, context) : undefined;
+    const runner = node.arguments.length === 1 ? runnerOf(node.expression, context, depth + 1) : undefined;
     return runner && { ...runner, options: [...runner.options, node.arguments[0]] };
   }
   if (ts.isPropertyAccessExpression(node)) {
-    if (node.name.text === 'sync') return runnerOf(node.expression, context);
-    const owner = ts.isIdentifier(node.expression) ? importedFrom(node.expression, context.checker) : undefined;
-    return owner?.exported === '*' ? runnerFor(owner.module, node.name.text) : undefined;
+    if (node.name.text === 'sync') return runnerOf(node.expression, context, depth + 1);
+    const module = namespaceModule(node.expression, context);
+    return module === undefined ? undefined : runnerFor(module, node.name.text);
   }
-  const binding = ts.isIdentifier(node) ? importedFrom(node, context.checker) : undefined;
-  return binding && runnerFor(binding.module, binding.exported);
+  if (!ts.isIdentifier(node)) return;
+  const binding = importedFrom(node, context.checker);
+  if (binding) return runnerFor(binding.module, binding.exported);
+  const alias = initializerOf(node, context.checker);
+  return alias && runnerOf(alias, context, depth + 1);
 }
 
 function startToken(tokens: Token[]): Token {
@@ -101,13 +115,15 @@ function quotedScriptValues(tokens: readonly Token[]): Expression[] {
   return values;
 }
 
-// The values in the script of `sh -c script`.
+// The values in the script of `sh -c script`, or in every argument after `cmd /c`.
 function scriptValues(tokens: readonly Token[], quotedScripts: boolean): Expression[] {
   const [program, ...rest] = tokens;
-  if (!program || program.values.length || !shellPrograms.test(program.text)) return [];
-  const flag = rest.findIndex((token) => !token.values.length && commandFlags.has(token.text));
+  const shell = program && !program.values.length ? shellProgram(program.text) : undefined;
+  if (!shell) return [];
+  const flag = rest.findIndex((token) => !token.values.length && shell.isFlag(token.text));
   const start = flag + 2;
   if (flag < 0 || start >= tokens.length) return [];
+  if (shell.takesRest) return tokens.slice(start).flatMap((token) => token.values);
   return quotedScripts ? quotedScriptValues(tokens.slice(start)) : tokens[start].values;
 }
 

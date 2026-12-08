@@ -7,6 +7,11 @@
     "light": "#55D799",
     "dark": "#0D9373"
   },
+  "logo": {
+    "light": "/assets/brand/loadwise-wordmark.svg",
+    "dark": "/assets/brand/loadwise-wordmark-dark.svg"
+  },
+  "favicon": "/assets/brand/loadwise-favicon.svg",
   "navigation": {
     "tabs": [
       {
@@ -478,12 +483,16 @@
                   "rules/security/jwt-verify-without-algorithms",
                   "rules/security/jwt-weak-secret-literal",
                   "rules/security/knex-raw-dynamic-text",
+                  "rules/security/knex-scope-unverified",
                   "rules/security/kubernetes-privileged-container",
                   "rules/security/kysely-scope-unverified",
                   "rules/security/kysely-sql-raw-dynamic",
                   "rules/security/ldap-filter-injection",
                   "rules/security/mass-assignment",
                   "rules/security/mikro-orm-dynamic-query-text",
+                  "rules/security/mikro-orm-scope-unverified",
+                  "rules/security/mongodb-scope-unverified",
+                  "rules/security/mongoose-scope-unverified",
                   "rules/security/mysql-dynamic-query-text",
                   "rules/security/mysql-object-placeholder-injection",
                   "rules/security/nest-validation-without-whitelist",
@@ -512,6 +521,7 @@
                   "rules/security/secret-in-log",
                   "rules/security/secret-in-url-query",
                   "rules/security/sequelize-dynamic-query-text",
+                  "rules/security/sequelize-scope-unverified",
                   "rules/security/server-action-missing-auth",
                   "rules/security/sqlite-dynamic-query-text",
                   "rules/security/ssrf-redirect-bypass",
@@ -529,6 +539,7 @@
                   "rules/security/tls-verification-disabled",
                   "rules/security/trust-boundary-violation",
                   "rules/security/typeorm-dynamic-query-text",
+                  "rules/security/typeorm-scope-unverified",
                   "rules/security/upload-client-filename",
                   "rules/security/vm-sandbox-escape",
                   "rules/security/vue-v-html-unsanitized",
@@ -1415,6 +1426,10 @@
       "destination": "/rules/security/knex-raw-dynamic-text"
     },
     {
+      "source": "/rules/knex-scope-unverified",
+      "destination": "/rules/security/knex-scope-unverified"
+    },
+    {
       "source": "/rules/known-reads-awaited-serially",
       "destination": "/rules/performance/known-reads-awaited-serially"
     },
@@ -1559,6 +1574,10 @@
       "destination": "/rules/security/mikro-orm-dynamic-query-text"
     },
     {
+      "source": "/rules/mikro-orm-scope-unverified",
+      "destination": "/rules/security/mikro-orm-scope-unverified"
+    },
+    {
       "source": "/rules/mongo-collection-scan",
       "destination": "/rules/performance/mongo-collection-scan"
     },
@@ -1575,6 +1594,10 @@
       "destination": "/rules/performance/mongo-disk-sort"
     },
     {
+      "source": "/rules/mongodb-scope-unverified",
+      "destination": "/rules/security/mongodb-scope-unverified"
+    },
+    {
       "source": "/rules/mongodb-uncast-id",
       "destination": "/rules/reliability/mongodb-uncast-id"
     },
@@ -1589,6 +1612,10 @@
     {
       "source": "/rules/mongoose-missing-lean",
       "destination": "/rules/performance/mongoose-missing-lean"
+    },
+    {
+      "source": "/rules/mongoose-scope-unverified",
+      "destination": "/rules/security/mongoose-scope-unverified"
     },
     {
       "source": "/rules/mysql-dynamic-query-text",
@@ -2163,6 +2190,10 @@
       "destination": "/rules/performance/sequelize-missing-raw"
     },
     {
+      "source": "/rules/sequelize-scope-unverified",
+      "destination": "/rules/security/sequelize-scope-unverified"
+    },
+    {
       "source": "/rules/sequential-http-in-loop",
       "destination": "/rules/performance/sequential-http-in-loop"
     },
@@ -2321,6 +2352,10 @@
     {
       "source": "/rules/typeorm-load-then-save",
       "destination": "/rules/performance/typeorm-load-then-save"
+    },
+    {
+      "source": "/rules/typeorm-scope-unverified",
+      "destination": "/rules/security/typeorm-scope-unverified"
     },
     {
       "source": "/rules/typeorm-transaction-client-escape",
