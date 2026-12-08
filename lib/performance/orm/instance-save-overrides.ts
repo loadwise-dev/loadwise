@@ -25,6 +25,7 @@ function writesModelConfiguration(
   if (!target || !value) return false;
   const object = isUnshadowedGlobal(callee.expression, 'Object', checker);
   const reflect = isUnshadowedGlobal(callee.expression, 'Reflect', checker);
+  if (method === 'setPrototypeOf' && (object || reflect)) return targetsModel(target) || targetsPrototype(target);
   if ((method === 'defineProperty' && (object || reflect)) || (method === 'set' && reflect)) {
     const name = stringValue(value);
     return targetsPrototype(target) || (targetsModel(target) && (name === undefined || methods.has(name)));

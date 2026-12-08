@@ -45,7 +45,7 @@ const sequelize: OrmFlavor = {
   packages: sequelizePackages,
   loads: new Set(['findByPk', 'findOne']),
   saveExtras:
-    /\b(?:before|after)(?:Save|Update|BulkUpdate|Upsert|Validate|Find(?:AfterExpandIncludeAll|AfterOptions)?)\b|\b(?:addHook|addScope)\s*(?:\(|\.\s*(?:bind|call|apply)\s*\()|\bhooks['"]?\s*:|\bversion['"]?\s*:\s*(?:true\b|['"])/i,
+    /\b(?:before|after)(?:Save|Update|BulkUpdate|Upsert|Validate|Find(?:AfterExpandIncludeAll|AfterOptions)?)\b|\b(?:addHook|addScope)(?:['"]\s*\])?\s*(?:\(|\.\s*(?:bind|call|apply)\s*\()|\bhooks['"]?\s*:|\bversion['"]?\s*:\s*(?:true\b|['"])/i,
   skipped: 'Instance hooks such as beforeUpdate and beforeSave will not run.',
 };
 
@@ -334,24 +334,31 @@ function sequelizeRewrite(
   if (method === 'findOne' || !input || !singlePrimaryKey) {
     return 'retain the lookup and scope any replacement write to the primary key of the selected row. Use its complete primary key';
   }
-  const missingRow = 'Check missing rows using a reliable matched-row count. ' + writeConditions;
+  const missingRow = 'Check missing rows using a reliable matched-row count';
   if (!exactValues) {
-    return `review a single primary-key write using the existing values and preserving their evaluation order. ${missingRow}`;
+    return (
+      'review a single primary-key write using the existing values and preserving their evaluation order. ' + missingRow
+    );
   }
   const where = `{ where: { [${model}.primaryKeyAttribute]: ${input} } }`;
   if (!timestampsDisabled)
     return (
       'consider a write using ' +
       where +
-      ' with a changed-value predicate only if write-time comparison is appropriate. To preserve load-time timestamp behavior, retain the lookup and save. ' +
-      missingRow
+      '. To preserve load-time timestamp behavior, retain the lookup and save. ' +
+      missingRow +
+      (sets.length ? '. ' + writeConditions : '')
     );
+  if (counters.length) return sequelizeCounterAdvice(sets, counters, model, where) + ' ' + missingRow;
   const guardedWhere = `{ where: { [Op.and]: [{ [${model}.primaryKeyAttribute]: ${input} }, changedValuePredicate] } }`;
-  if (sets.length && counters.length)
-    return `review one database update with the assignments { ${sets.join(', ')} } and signed adjustments { ${counters.join(', ')} } using ${guardedWhere}. ${missingRow}`;
-  const update = sets.length ? `\`${model}.update({ ${sets.join(', ')} }, ${guardedWhere})\`` : undefined;
-  const increment = counters.length ? `\`${model}.increment({ ${counters.join(', ')} }, ${guardedWhere})\`` : undefined;
-  return `${update ?? increment} writes without the read. ${missingRow}`;
+  return `\`${model}.update({ ${sets.join(', ')} }, ${guardedWhere})\` writes without the read. ${missingRow}. ${writeConditions}`;
+}
+
+function sequelizeCounterAdvice(sets: string[], counters: string[], model: string, where: string): string {
+  if (sets.length) {
+    return `review one database update with the assignments { ${sets.join(', ')} } and signed adjustments { ${counters.join(', ')} } using ${where}. Apply adjustments independently of the assignment comparison.`;
+  }
+  return `\`${model}.increment({ ${counters.join(', ')} }, ${where})\` writes without the read.`;
 }
 
 type SaveShape = NonNullable<ReturnType<typeof loadThenSave>>;
