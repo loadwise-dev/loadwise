@@ -13,7 +13,13 @@ import { stopWatchWorker, verifyClosedWatchWorker } from '../../lib/shared/check
 import { refreshListeningEditor, skipEditorRefreshVariable } from '../../lib/shared/agent/notify-editor.js';
 import { watchCheck } from '../../lib/shared/check-watch.js';
 import { tempDirectory, tempProject } from './temp-project.js';
-import { editorProblemPattern, editorScanEnd, editorScanStart, formatEditor } from '../../lib/shared/formats/editor.js';
+import {
+  editorProblemPattern,
+  editorScanEnd,
+  editorScanReady,
+  editorScanStart,
+  formatEditor,
+} from '../../lib/shared/formats/editor.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 // Each watch report is a fresh check that spawns the CLI and its checker processes. Under the weekly stress load one
@@ -84,7 +90,7 @@ test('an editor refresh starts a new scan after an incomplete snapshot', { timeo
       await new Promise<void>((resolve) => setImmediate(resolve));
       const lines = output.flatMap((snapshot) => snapshot.trimEnd().split('\n'));
       assert.equal(lines.length, 2);
-      assert.match(lines[0], /^Loadwise watch ready /);
+      assert.equal(lines[0], editorScanReady + ' ' + path.join(path.parse(root).root, '.loadwise-watch-ready'));
       assert.equal(lines[1], editorScanEnd);
 
       const requestedScan = once(launched, 'replacement', { signal: context.signal });
