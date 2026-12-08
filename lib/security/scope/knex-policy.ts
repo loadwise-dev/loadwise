@@ -21,7 +21,7 @@ const tableReference = /^([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s+as\s+([a-z_$][\w$]*))?
 const sqlQuotedParts =
   /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:\\[\s\S]|""|[^"\\])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/g;
 const standardQuotedParts =
-  /--[^\r\n]*|#(?:>>?|-)|#(?=(?:\s|\/\*(?:(?!\*\/)[\s\S])*\*\/)*(?:[+-]?[0-9]|\?|\(|[\p{L}_][\p{L}\p{N}_$.]*\s*(?:[<>=+\-*/&|^#]|\b(?:AND|OR|IS|IN|BETWEEN)\b)))|#[^\r\n]*|\/\*[\s\S]*?\*\/|\b[Ee]'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/gu;
+  /--[^\r\n]*|#(?:>>?|-)|#(?=(?:\s|\/\*(?:(?!\*\/)[\s\S])*\*\/)*(?:[+-]?[0-9]|'[+-]?[0-9]+'|\?|\(|[\p{L}_][\p{L}\p{N}_$.]*\s*(?:[<>=+\-*/&|^#]|\b(?:AND|OR|IS|IN|BETWEEN)\b)))|#[^\r\n]*|\/\*[\s\S]*?\*\/|\b[Ee]'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/gu;
 const identifier = /^[a-z_]\w*$/i;
 const tableSteps = new Set(['from', 'table', 'into', 'fromRaw']);
 const scopingSteps = new Set(['where', 'andWhere']);
@@ -277,31 +277,37 @@ function rawTokens(sql: string): MysqlToken[] {
   return tokenizeRange(code, 0, code.length);
 }
 
-function hasHashLeftOperand(sql: string, offset: number): boolean {
-  let prior = sql.slice(0, offset).trimEnd();
-  while (prior.endsWith('*/')) {
-    const commentStart = prior.lastIndexOf('/*', prior.length - 2);
-    if (commentStart === -1) return false;
-    prior = prior.slice(0, commentStart).trimEnd();
-  }
-  return /[\p{L}\p{N}_$)\]'"]$/u.test(prior);
+const hashLeftOperand = /[\p{L}\p{M}\p{N}_$)\]'"]$/u;
+
+function lastRawCharacter(sql: string, start: number, end: number) {
+  let index = end - 1;
+  while (index >= start && /\s/.test(sql[index])) index--;
+  return index >= start ? index : undefined;
+}
+
+function standardRawSql(sql: string): string {
+  let previousEnd = 0;
+  let previousOperand = -1;
+  return sql.replaceAll(standardQuotedParts, (part: string, delimiter: string | undefined, offset: number) => {
+    previousOperand = lastRawCharacter(sql, previousEnd, offset) ?? previousOperand;
+    previousEnd = offset + part.length;
+    if (part.startsWith('--') || part.startsWith('/*')) return ' ';
+    const left = previousOperand < 0 ? '' : sql.slice(Math.max(0, previousOperand - 1), previousOperand + 1);
+    previousOperand = previousEnd - 1;
+    if (delimiter || /^e?'/i.test(part)) return ' ';
+    if (part === '#>' || part === '#>>' || part === '#-') return '>';
+    if (part === '#' && hashLeftOperand.test(left)) return '^';
+    // Preserve the quote boundary without interpreting backslashed names as schema identifiers.
+    if (part.startsWith('"')) return part.replaceAll('\\', '!');
+    return part;
+  });
 }
 
 function rawTokenizations(sql: string): MysqlToken[][] {
   const primary = rawTokens(sql);
   // Knex builders need not expose the client. Inspect ordinary PostgreSQL-style quotes as a possible interpretation.
   if (!sql.includes("\\'") && !sql.includes('\\"') && !sql.includes('#')) return [primary];
-  const standard = sql.replaceAll(
-    standardQuotedParts,
-    (part: string, delimiter: string | undefined, offset: number) => {
-      if (delimiter || /^e?'/i.test(part) || part.startsWith('--')) return ' ';
-      if (part === '#>' || part === '#>>' || part === '#-') return '>';
-      if (part === '#' && hasHashLeftOperand(sql, offset)) return '^';
-      // Protect the quote boundary without classifying identifiers containing backslashes as policy names.
-      if (part.startsWith('"')) return part.replaceAll('\\', '!');
-      return part;
-    },
-  );
+  const standard = standardRawSql(sql);
   const alternative = tokenizeRange(standard, 0, standard.length);
   // Complete single-quoted strings were masked. Double-quoted identifiers must also close.
   if (alternative.some(incompleteStandardQuote)) return [primary];
