@@ -189,7 +189,8 @@ function sortDirection(sort: MemberName, checker: CheckerAdapter): 'ASC' | 'DESC
   const left = ts.skipOuterExpressions(difference.left);
   // SQL orders text lexically, while subtraction coerces text to numbers.
   const type = checker.getTypeAtLocation(left);
-  if ((type.types ?? [type]).some((member) => member.flags & ts.TypeFlags.StringLike)) return;
+  const members = type.isUnion() ? (type.types ?? [type]) : [type];
+  if (members.some((member) => member.flags & ts.TypeFlags.StringLike)) return;
   if (ts.isPropertyAccessExpression(left) && ts.isIdentifier(left.expression)) {
     return left.expression.text === first.name.text ? 'ASC' : 'DESC';
   }
