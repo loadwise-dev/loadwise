@@ -737,6 +737,16 @@
       "expect": ["detection-backend-prisma/invoices.ts:12", "detection-backend-prisma/invoices.ts:21"],
       "clean": ["detection-backend-prisma/invoices.ts:28"]
     },
+    "prisma-wide-projection": {
+      "expect": [
+        "detection-backend-prisma-projection/profiles.ts:15",
+        "detection-backend-prisma-projection/profiles.ts:9"
+      ],
+      "clean": [
+        "detection-backend-prisma-projection/profiles.ts:20",
+        "detection-backend-prisma-projection/profiles.ts:25"
+      ]
+    },
     "prototype-pollution": {
       "expect": [
         "detection-sec-web/settings.ts:15",
