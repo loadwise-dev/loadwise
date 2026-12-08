@@ -194,3 +194,32 @@ app.register(mercurius, { allowBatchedQueries: true, ...getter });`),
     [3],
   );
 });
+
+test('keeps recall for mixed literal flags, null prototypes and empty validation spreads', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: 3 < '2' });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: 1 < '2' });
+app.register(mercurius, { allowBatchedQueries: true, __proto__: null });
+app.register(mercurius, { allowBatchedQueries: true, __proto__: { queryDepth: 3 } });
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [...[]] });
+const empty = [];
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [...empty] });
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [...dynamicRules] });`),
+    [2, 4, 6, 8],
+  );
+});
+
+test('reads stable function declaration references in local validation arrays', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+function normalize() { return {}; }
+const rules = [normalize];
+app.register(mercurius, { allowBatchedQueries: true, validationRules: rules });
+function mutable() { return {}; }
+mutable = buildRule();
+const changed = [mutable];
+app.register(mercurius, { allowBatchedQueries: true, validationRules: changed });`),
+    [4],
+  );
+});

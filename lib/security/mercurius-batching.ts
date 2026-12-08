@@ -1,12 +1,13 @@
 // graphql-batching-unbounded for Mercurius: `app.register(mercurius, { allowBatchedQueries: true })`
 // with no query depth, depth or cost validation rule, or persisted-query allowlist.
 import { ts } from '../performance/engine/compiler.js';
-import { singleUseConstValue } from '../performance/request/phase5-ast.js';
+import { identifiersByName, singleUseConstValue } from '../performance/request/phase5-ast.js';
 import {
   constInitializer,
   effectiveProperty,
   isUnshadowedGlobal,
   literalKey,
+  outermostExpression,
   resolveImportedBinding,
   resolveRequiredModule,
   staticFalsy,
@@ -15,13 +16,20 @@ import {
   staticTruthy,
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
-import type { BinaryExpression, CallExpression, Expression, Node, ObjectLiteralExpression } from 'typescript';
+import type {
+  ArrayLiteralExpression,
+  BinaryExpression,
+  CallExpression,
+  Expression,
+  Node,
+  ObjectLiteralExpression,
+} from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../shared/types.js';
 
 const RULE_ID = 'graphql-batching-unbounded';
 const MERCURIUS = 'mercurius';
 const LIMIT_TEXT = /(?:depth|complexity|cost)/i;
-const MAX_FLAG_DEPTH = 8;
+const MAX_RESOLUTION_DEPTH = 8;
 const UNKNOWN_LITERAL = Symbol('unknown literal');
 type LiteralValue = string | number | bigint | boolean | null | undefined | typeof UNKNOWN_LITERAL;
 const MESSAGE =
@@ -43,7 +51,7 @@ function propertyValue(
 
 function resolveConstExpression(expression: Expression, checker: CheckerAdapter): Expression {
   let value = unwrapExpression(expression);
-  for (let depth = 0; depth < MAX_FLAG_DEPTH && ts.isIdentifier(value); depth++) {
+  for (let depth = 0; depth < MAX_RESOLUTION_DEPTH && ts.isIdentifier(value); depth++) {
     const initializer = constInitializer(value, checker);
     if (!initializer) break;
     value = initializer;
@@ -75,6 +83,12 @@ function literalValue(expression: Expression, checker: CheckerAdapter): LiteralV
   return UNKNOWN_LITERAL;
 }
 
+function orderedLiteral(value: Exclude<LiteralValue, typeof UNKNOWN_LITERAL>): string | number | bigint {
+  if (value === undefined) return NaN;
+  if (value === null || typeof value === 'boolean') return Number(value);
+  return value;
+}
+
 function comparisonValue(expression: BinaryExpression, checker: CheckerAdapter): boolean | undefined {
   const operator = expression.operatorToken.kind;
   if (operator < ts.SyntaxKind.LessThanToken || operator > ts.SyntaxKind.ExclamationEqualsEqualsToken) return;
@@ -89,13 +103,12 @@ function comparisonValue(expression: BinaryExpression, checker: CheckerAdapter):
     const coercedEqual = left == right;
     return operator === ts.SyntaxKind.EqualsEqualsToken ? coercedEqual : !coercedEqual;
   }
-  if (typeof left !== typeof right) return;
-  if (typeof left !== 'number' && typeof left !== 'string' && typeof left !== 'bigint') return;
-  if (typeof right !== 'number' && typeof right !== 'string' && typeof right !== 'bigint') return;
-  if (operator === ts.SyntaxKind.LessThanToken) return left < right;
-  if (operator === ts.SyntaxKind.LessThanEqualsToken) return left <= right;
-  if (operator === ts.SyntaxKind.GreaterThanToken) return left > right;
-  if (operator === ts.SyntaxKind.GreaterThanEqualsToken) return left >= right;
+  const orderedLeft = orderedLiteral(left);
+  const orderedRight = orderedLiteral(right);
+  if (operator === ts.SyntaxKind.LessThanToken) return orderedLeft < orderedRight;
+  if (operator === ts.SyntaxKind.LessThanEqualsToken) return orderedLeft <= orderedRight;
+  if (operator === ts.SyntaxKind.GreaterThanToken) return orderedLeft > orderedRight;
+  if (operator === ts.SyntaxKind.GreaterThanEqualsToken) return orderedLeft >= orderedRight;
 }
 
 function logicalValue(expression: BinaryExpression, checker: CheckerAdapter, depth: number): boolean | undefined {
@@ -113,7 +126,7 @@ function flagValue(expression: Expression, checker: CheckerAdapter, depth = 0): 
   const current = unwrapExpression(expression);
   if (staticFalsy(current, checker)) return false;
   if (staticTruthy(current, checker)) return true;
-  if (depth >= MAX_FLAG_DEPTH) return;
+  if (depth >= MAX_RESOLUTION_DEPTH) return;
   const nextDepth = depth + 1;
   if (ts.isIdentifier(current)) {
     const initializer = constInitializer(current, checker);
@@ -135,6 +148,50 @@ function hasNullishValue(expression: Expression, checker: CheckerAdapter): boole
   return staticNullish(resolveConstExpression(expression, checker), checker);
 }
 
+function localValidationRule(expression: Expression, checker: CheckerAdapter): Node {
+  const value = resolveConstExpression(expression, checker);
+  if (!ts.isIdentifier(value)) return value;
+  const symbol = checker.getSymbolAtLocation(value);
+  const declaration = symbol?.valueDeclaration;
+  const file = value.getSourceFile();
+  if (
+    !declaration ||
+    !ts.isFunctionDeclaration(declaration) ||
+    !declaration.body ||
+    declaration.getSourceFile() !== file
+  )
+    return value;
+  const references = identifiersByName(file).get(value.text) ?? [];
+  const reassigned = references.some(
+    (reference) =>
+      checker.getSymbolAtLocation(reference)?.valueDeclaration === declaration &&
+      ts.isAssignmentTarget(outermostExpression(reference)),
+  );
+  return reassigned ? value : declaration;
+}
+
+function validationMayLimit(
+  array: ArrayLiteralExpression,
+  stored: boolean,
+  context: SecurityRuleContext,
+  depth = 0,
+): boolean {
+  return array.elements.some((element) => {
+    if (ts.isSpreadElement(element)) {
+      const spread = singleUseConstValue(element.expression, context.checker);
+      if (depth >= MAX_RESOLUTION_DEPTH || !spread || !ts.isArrayLiteralExpression(spread)) return true;
+      return validationMayLimit(spread, true, context, depth + 1);
+    }
+    const rule = localValidationRule(element, context.checker);
+    return (
+      (stored && !ts.isFunctionLike(rule)) ||
+      LIMIT_TEXT.test(element.getText()) ||
+      LIMIT_TEXT.test(rule.getText()) ||
+      usesLimitImport(rule, context)
+    );
+  });
+}
+
 // A depth limit, persisted queries only, or validation rules that name a depth, complexity or cost
 // rule. Leave unreadable limits and rules alone.
 function hasLimit(options: ObjectLiteralExpression, context: SecurityRuleContext): boolean {
@@ -148,18 +205,7 @@ function hasLimit(options: ObjectLiteralExpression, context: SecurityRuleContext
   if (rules === undefined || hasNullishValue(rules, context.checker)) return false;
   const array = singleUseConstValue(rules, context.checker);
   if (!array || !ts.isArrayLiteralExpression(array)) return true;
-  // For a stored array, an opaque entry could be a prebuilt limit rule.
-  const storedArray = array !== rules;
-  return array.elements.some((element) => {
-    if (ts.isSpreadElement(element)) return true;
-    const rule = resolveConstExpression(element, context.checker);
-    return (
-      (storedArray && !ts.isFunctionLike(rule)) ||
-      LIMIT_TEXT.test(element.getText()) ||
-      LIMIT_TEXT.test(rule.getText()) ||
-      usesLimitImport(element, context)
-    );
-  });
+  return validationMayLimit(array, array !== rules, context);
 }
 
 // A rule imported from a depth, complexity or cost package under any local name:
@@ -200,7 +246,8 @@ function checkMercuriusBatching(call: CallExpression, context: SecurityRuleConte
         ts.isGetAccessorDeclaration(property) ||
         (ts.isPropertyAssignment(property) &&
           !ts.isComputedPropertyName(property.name) &&
-          staticPropertyName(property.name) === '__proto__'),
+          staticPropertyName(property.name) === '__proto__' &&
+          resolveConstExpression(property.initializer, context.checker).kind !== ts.SyntaxKind.NullKeyword),
     )
   )
     return;
