@@ -76,4 +76,4 @@ function closingQuote(text: string, open: number): number {
   return -1;
 }
 
-export { closingBracket, isFixedList, isFormControl, isUnusedAlias, splitTopLevel };
+export { closingBracket, closingQuote, isFixedList, isFormControl, isUnusedAlias, splitTopLevel };

@@ -32,8 +32,10 @@ test('svelte-each-missing-key reports unkeyed blocks whose rows hold form contro
     '{#each todos as todo}',
     '  <p transition:fade={{ duration: 200 }}>{todo.title}</p>',
     '{/each}',
+    '{#each todos as todo}<p contenteditable bind:textContent={todo.title}></p>{/each}',
+    "{#each todos ?? ' as ' as todo}<input value={todo} />{/each}",
   ].join('\n');
-  assert.deepEqual(lines('List.svelte', text, 'svelte-each-missing-key'), [5, 9, 13]);
+  assert.deepEqual(lines('List.svelte', text, 'svelte-each-missing-key'), [5, 9, 13, 16, 17]);
   const [finding] = ruleFindings('List.svelte', text, 'svelte-each-missing-key');
   assert.equal(finding.column, 1);
   assert.match(finding.message, /\(item\.id\)/);
@@ -88,6 +90,7 @@ test('vue-index-as-key ignores object keys, presentational rows, stable keys, ra
     '  <input v-for="(tab, index) in [\'a\', \'b\']" :key="index" />',
     '  <input v-for="(_, index) in urls" :key="index" v-model="urls[index]" />',
     '  <Tabs v-for="(example, index) in examples" :key="index" v-model="openTabs[ index ]" />',
+    '  <li v-for="(todo, index) in todos" :key="index"><input type="checkbox" v-model="checked[index]" /></li>',
     '</template>',
   ].join('\n');
   assert.deepEqual(ruleFindings('List.vue', text, 'vue-index-as-key'), []);
@@ -107,11 +110,12 @@ test('frontend-render-blocking-script reads HTML shells and svelte:head', () => 
     '    <script type="application/ld+json" src="/data.json"></script>',
     '    <script>window.theme = localStorage.theme;</script>',
     '    <noscript><script src="/never.js"></script></noscript>',
+    '    <script src="/old.js" type="text/ecmascript"></script>',
     '  </head>',
     '  <body><script src="/tail.js"></script></body>',
     '</html>',
   ].join('\n');
-  assert.deepEqual(lines('index.html', shell, 'frontend-render-blocking-script'), [4, 5]);
+  assert.deepEqual(lines('index.html', shell, 'frontend-render-blocking-script'), [4, 5, 13]);
   const svelte = [
     '<svelte:head>',
     '  <script src="https://widgets.example.test/w.js"></script>',

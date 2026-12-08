@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A `{#each}` block in a `.svelte` file without a `(key)`, such as `{#each todos as todo}`, whose rows hold state the DOM keeps per row: a form control (`<input>`, `<select>`, `<textarea>`), a two-way binding of user input (`bind:value`, `bind:checked`, `bind:group`, `bind:files`, `bind:open`, or any `bind:` prop of a component), or an element with a `transition:`, `in:` or `out:` directive. Svelte updates an unkeyed block in place, so when an item is inserted, removed or reordered, each row's typed text, focus, bound component state and outgoing transition stay with the position and now belong to a different item. See [keyed each blocks](https://svelte.dev/docs/svelte/each).
+A `{#each}` block in a `.svelte` file without a `(key)`, such as `{#each todos as todo}`, whose rows hold state the DOM keeps per row: a form control (`<input>`, `<select>`, `<textarea>`), a two-way binding of user input (`bind:value`, `bind:checked`, `bind:group`, `bind:files`, `bind:open`, the `contenteditable` bindings `bind:textContent`, `bind:innerHTML` and `bind:innerText`, or any `bind:` prop of a component), or an element with a `transition:`, `in:` or `out:` directive. Svelte updates an unkeyed block in place, so when an item is inserted, removed or reordered, each row's typed text, focus, bound component state and outgoing transition stay with the position and now belong to a different item. See [keyed each blocks](https://svelte.dev/docs/svelte/each).
 
 Not reported:
 

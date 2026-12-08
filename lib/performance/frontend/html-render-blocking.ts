@@ -5,8 +5,27 @@ import { attributeNamed } from '../../accessibility/markup.js';
 import type { MarkupDocument, MarkupElement } from '../../accessibility/markup.js';
 import type { Finding } from '../../shared/types.js';
 
-// `type` values that still run as a classic script; modules are deferred and data blocks never run.
-const CLASSIC_SCRIPT_TYPES: ReadonlySet<string> = new Set(['', 'text/javascript', 'application/javascript']);
+// `type` values that still run as a classic script (the HTML standard's JavaScript MIME type essences); modules are
+// deferred and data blocks never run.
+const CLASSIC_SCRIPT_TYPES: ReadonlySet<string> = new Set([
+  '',
+  'application/ecmascript',
+  'application/javascript',
+  'application/x-ecmascript',
+  'application/x-javascript',
+  'text/ecmascript',
+  'text/javascript',
+  'text/javascript1.0',
+  'text/javascript1.1',
+  'text/javascript1.2',
+  'text/javascript1.3',
+  'text/javascript1.4',
+  'text/javascript1.5',
+  'text/jscript',
+  'text/livescript',
+  'text/x-ecmascript',
+  'text/x-javascript',
+]);
 // Browsers that run modules skip a `nomodule` script entirely, so it blocks only legacy browsers.
 const NON_BLOCKING_FLAGS = ['async', 'defer', 'nomodule'];
 // Content that never runs as the page's own head: fallback markup and inert templates.

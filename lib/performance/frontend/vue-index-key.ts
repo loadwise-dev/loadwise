@@ -32,13 +32,20 @@ function indexAlias(loop: string | undefined): string | undefined {
 }
 
 // A `v-model` on state indexed by the position, such as `v-model="open[index]"`, follows the index on purpose.
-function bindsItemState({ name, value }: Attribute, index: string): boolean {
-  return MODEL_BINDING.test(name) && !value?.replaceAll(/\s/g, '').includes(`[${index}]`);
+function bindsPositionState({ name, value }: Attribute, index: string): boolean {
+  return MODEL_BINDING.test(name) && Boolean(value?.replaceAll(/\s/g, '').includes(`[${index}]`));
+}
+
+function bindsItemState(attribute: Attribute, index: string): boolean {
+  return MODEL_BINDING.test(attribute.name) && !bindsPositionState(attribute, index);
 }
 
 function holdsRowState(element: MarkupElement, readAttributes: ReadAttributes, index: string): boolean {
-  if (STATEFUL_BUILT_INS.has(element.tagName) || isFormControl(element.tagName)) return true;
-  if (readAttributes(element).some((attribute) => bindsItemState(attribute, index))) return true;
+  if (STATEFUL_BUILT_INS.has(element.tagName)) return true;
+  const attributes = readAttributes(element);
+  if (isFormControl(element.tagName) && !attributes.some((attribute) => bindsPositionState(attribute, index)))
+    return true;
+  if (attributes.some((attribute) => bindsItemState(attribute, index))) return true;
   return element.children.some((child) => holdsRowState(child, readAttributes, index));
 }
 

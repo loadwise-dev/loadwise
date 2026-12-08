@@ -7,7 +7,7 @@ import { walkElements } from '../../accessibility/markup.js';
 import type { MarkupElement } from '../../accessibility/markup.js';
 import { lineStartOffsets, templateDocument } from '../../accessibility/template-elements.js';
 import type { Finding } from '../../shared/types.js';
-import { closingBracket, isFixedList, isFormControl, isUnusedAlias } from './list-identity.js';
+import { closingBracket, closingQuote, isFixedList, isFormControl, isUnusedAlias } from './list-identity.js';
 
 interface EachHeader {
   list: string;
@@ -30,8 +30,9 @@ const INDEX_ALIAS = /\s*(?:,\s*([$A-Z_a-z][$\w]*))?\s*/y;
 const COMPONENT_TAG = /^(?:[A-Z]|[$\w]+\.|svelte:(?:component|self)$)/;
 // `transition:fade`, `in:fly`, `out:fade`: the outgoing row is animated, so it must be the removed item's row.
 const TRANSITION_DIRECTIVE = /^(?:transition|in|out):/;
-// Two-way bindings of user input on an element; dimension bindings and `bind:this` hold no user state.
-const ELEMENT_INPUT_BINDING = /^bind:(?:value|checked|group|files|open|indeterminate)$/;
+// Two-way bindings of user input on an element, including `contenteditable` content; dimension bindings and
+// `bind:this` hold no user state.
+const ELEMENT_INPUT_BINDING = /^bind:(?:value|checked|group|files|open|indeterminate|innerHTML|innerText|textContent)$/;
 
 const missingKeyRule = 'svelte-each-missing-key';
 const indexKeyRule = 'svelte-index-as-key';
@@ -42,8 +43,8 @@ function listEnd(body: string): { listEnd: number; aliasStart: number } | undefi
   const separator = /\sas\s+/y;
   for (let index = 0; index < body.length; index++) {
     const character = body[index];
-    if ('([{'.includes(character)) {
-      const end = closingBracket(body, index);
+    if ('([{\'"`'.includes(character)) {
+      const end = '([{'.includes(character) ? closingBracket(body, index) : closingQuote(body, index);
       if (end === -1) return undefined;
       index = end - 1;
       continue;
