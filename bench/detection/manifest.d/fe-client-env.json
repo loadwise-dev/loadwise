@@ -1,0 +1,22 @@
+{
+  "rules": [
+    {
+      "ruleId": "vite-env-missing-prefix",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-frontend-client-env"]
+    },
+    {
+      "ruleId": "expo-env-missing-prefix",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-frontend-client-env"]
+    },
+    {
+      "ruleId": "client-env-secret-exposed",
+      "pillar": "sec",
+      "highImpact": true,
+      "projects": ["detection-frontend-client-env"]
+    }
+  ]
+}
