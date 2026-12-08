@@ -100,6 +100,22 @@ test('Vue end tags need a real boundary, --!> closes a comment and lang is read 
   ]);
 });
 
+test('server template markers count only inside the engine comments', () => {
+  const rule = 'template-raw-html-binding';
+  assert.deepEqual(locations('demo', 'views/a.ejs', `<%- a %> <%# expect: ${rule} %>\n<p>clean: ${rule}</p>`), [
+    `expect ${rule}:1`,
+  ]);
+  assert.deepEqual(locations('demo', 'views/a.hbs', `{{{a}}} {{!-- expect: ${rule} --}}\n{{t "clean: ${rule}"}}`), [
+    `expect ${rule}:1`,
+  ]);
+  assert.deepEqual(locations('demo', 'views/a.njk', `{# clean-next: ${rule} #}\n{{ a }} expect: ${rule}`), [
+    `clean ${rule}:2`,
+  ]);
+  assert.deepEqual(locations('demo', 'views/a.pug', `//- expect-next: ${rule}\np!= a\np // clean: ${rule}`), [
+    `expect ${rule}:2`,
+  ]);
+});
+
 test('an unsupported Vue script language fails instead of dropping markers', () => {
   assert.throws(
     () => markersInSource('demo', 'OrderList.vue', '<script lang="coffee">\n# expect: vue-rule\n</script>'),

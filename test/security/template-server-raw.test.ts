@@ -121,13 +121,73 @@ test('Pug reports unescaped code and interpolation, not escaped forms, code line
     '  div.card(class="x")!= card.html',
     '  a(href=linkFor(user), title="(x")!= user.bio',
     '  a(href=linkFor(user)) Hello !{user.name}',
-    '  a(href=link,',
+    '  a(href=link, data-x=")")',
     '  p !{sanitize("}")} and !{user.name}',
     '  if label == "!{user.name}"',
     '  each item in ["!{x}"]',
   ];
-  assert.deepEqual(reportedLines('views/profile.pug', lines), [2, 4, 15, 16, 17, 19]);
+  // Pug has no `body` layout local, so `!= body` is reviewed there.
+  assert.deepEqual(reportedLines('views/profile.pug', lines), [2, 4, 13, 15, 16, 17, 19]);
   assert.deepEqual(reportedLines('views/profile.jade', lines), [2, 4, 15, 16, 17, 19]);
+});
+
+test('Handlebars reads tags in order, so comments, raw blocks and quoted helper arguments hide tag-shaped text', () => {
+  const lines = [
+    '{{!-- {{{{raw}}}} --}}',
+    '<p>{{{user.bio}}}</p>',
+    '<p>{{user.name}}</p>',
+    '{{t "{{{user.bio}}}"}}',
+    "{{link 'a }} b' url}}",
+    '<p>{{{user.notes}}}</p>',
+    '{{{format "}}}" user.html}}}',
+    '{{~{user.html}~}}',
+    '\\\\{{{user.html}}}',
+    '{{{{raw}}}} {{{user.bio}}} {{{{/raw}}}} {{& user.bio}}',
+  ];
+  assert.deepEqual(reportedLines('views/page.hbs', lines), [2, 6, 7, 8, 9, 10]);
+});
+
+test('Nunjucks skips statement and comment bodies and reads quoted closers as strings', () => {
+  const lines = [
+    '{% set note = "{{ user.bio | safe }}" %}',
+    '{{ "}}" ~ user.bio | safe }}',
+    '{% if user %}{{ user.bio | safe }}{% endif %}',
+    '{{ user.bio | replace("}}", "") | safe }}',
+    '{% verbatim %}{{ user.bio | safe }}{% endverbatim %}',
+    '{#- {{ user.bio | safe }} -#}',
+    '{%- raw -%}{{ user.bio | safe }}{%- endraw -%}',
+  ];
+  assert.deepEqual(reportedLines('views/page.njk', lines), [2, 3, 4]);
+});
+
+test('Pug follows attribute lists over lines, block expansion, text blocks and buffered comments', () => {
+  const lines = [
+    'div',
+    '  a(',
+    '    href=url,',
+    '    title="x"',
+    '  )!= user.bio',
+    '  div(class=`a ${b ? "(" : ""}`)!= user.html',
+    '  li: a(href=url)!= item.label',
+    '  script.',
+    '    p!= user.bio',
+    '    var data = !{ json };',
+    '  //',
+    '    p!= user.bio',
+    '    !{ user.bio }',
+    '  //- hidden',
+    '    !{ user.bio }',
+    '  :markdown-it',
+    '    !{ user.bio }',
+    '  != body',
+    '  != content',
+    '  p.lead.',
+    '    Hello !{user.name}',
+  ];
+  assert.deepEqual(reportedLines('views/page.pug', lines), [5, 6, 7, 10, 13, 18, 21]);
+  // Express 2 Jade layouts rendered the page as `body`.
+  assert.deepEqual(reportedLines('views/page.jade', lines), [5, 6, 7, 10, 13, 21]);
+  assert.deepEqual(reportedLines('views/crlf.pug', ['div\r', '  p!= user.bio\r', '  p Hi !{user.name}\r']), [2, 3]);
 });
 
 test('malformed templates with many unclosed markers are read in linear time', { timeout: 10_000 }, () => {
@@ -145,6 +205,10 @@ test('malformed templates with many unclosed markers are read in linear time', {
     ['views/a.njk', '{% raw %} x '.repeat(repeated)],
     ['views/a.pug', 'p ' + '!{ x '.repeat(repeated)],
     ['views/b.pug', 'p ' + '!{ "x '.repeat(repeated)],
+    ['views/c.pug', 'a(\n' + 'p!= x\n'.repeat(repeated)],
+    ['views/b.hbs', '{{t "x}} '.repeat(repeated)],
+    ['views/c.hbs', '{{{ x } '.repeat(repeated)],
+    ['views/b.njk', '{% if "x %} '.repeat(repeated)],
   ]) {
     assert.deepEqual(checkComponentMarkup(file, text).findings, [], file);
   }
@@ -160,5 +224,13 @@ test('server templates are scanned as project files with reported positions', (c
   assert.deepEqual(
     findings.map(({ file, line, column }) => [path.basename(file ?? ''), line, column]),
     [['profile.ejs', 2, 6]],
+  );
+});
+
+test('an oversized server template is skipped with a template note', (context) => {
+  const root = tempProject(context, { 'views/big.ejs': `<p><%- user.bio %></p>${' '.repeat(1 << 20)}` });
+  assert.deepEqual(
+    scanProjectFiles([root]).skippedFiles?.map(({ reason }) => reason),
+    ['Template exceeds the 1 MiB analysis limit.'],
   );
 });

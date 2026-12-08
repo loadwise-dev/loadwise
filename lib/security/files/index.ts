@@ -222,11 +222,12 @@ function readScannedFile(
   noteUnreadable: (reason: string) => void,
   noteComponentSkip?: (reason: string) => void,
 ) {
+  const markupKind = isServerTemplateFile(absolute) ? 'Template' : 'Component';
   try {
     const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
     if (!stat?.isFile()) return undefined;
     if (stat.size > maxFileBytes) {
-      noteComponentSkip?.('Component exceeds the 1 MiB analysis limit.');
+      noteComponentSkip?.(`${markupKind} exceeds the 1 MiB analysis limit.`);
       return undefined;
     }
     const buffer = fs.readFileSync(absolute);
@@ -235,7 +236,7 @@ function readScannedFile(
     // One locked or unreadable file is reported as skipped instead of stopping the whole scan.
     noteUnreadable(
       noteComponentSkip
-        ? 'Component could not be read during raw HTML template analysis.'
+        ? `${markupKind} could not be read during raw HTML template analysis.`
         : 'File could not be read during security file analysis.',
     );
     return undefined;
