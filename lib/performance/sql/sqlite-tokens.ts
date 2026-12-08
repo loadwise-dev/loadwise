@@ -2,9 +2,11 @@
 export const sqliteTokens =
   /(--[^\r\n]*|\/\*[\s\S]*?\*\/|\s+)|("(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\])|('(?:[^']|'')*')|([\p{L}\p{N}_$]+)|([\s\S])/gu;
 
-const sqliteResultCommand = /^(?:SELECT|INSERT|UPDATE|DELETE|REPLACE|VALUES|PRAGMA)$/;
+const sqliteResultCommand = /^(?:SELECT|INSERT|UPDATE|DELETE|REPLACE|VALUES|PRAGMA|EXPLAIN)$/;
 const compoundSelect = new Set(['UNION', 'INTERSECT', 'EXCEPT']);
 const outerFilterEnd = new Set(['GROUP', 'HAVING', 'WINDOW', 'ORDER']);
+const simpleIdEquality = /^(?:[\w$]+ \. )?ID = (?:literal|NULL|\?(?: \d+)?|[:@] \w+|\$\w+|(?:[+-] )?\d+)$/u;
+const nonnegativeLimit = /^\+?\d+$/u;
 
 type SqliteGroup = Array<string | SqliteGroup>;
 
@@ -12,7 +14,7 @@ function* sqliteExpressionTokens(sql: string): Iterable<string> {
   let caseDepth = 0;
   for (const [text, trivia, quoted, literal, word] of sql.matchAll(sqliteTokens)) {
     if (trivia) continue;
-    const token = quoted || literal ? 'literal' : (word?.toUpperCase() ?? text);
+    const token = quoted ? 'quoted-identifier' : literal ? 'literal' : (word?.toUpperCase() ?? text);
     if (token === 'CASE') {
       if (caseDepth++ === 0) yield 'case-expression';
     } else if (caseDepth === 0) {
@@ -67,19 +69,32 @@ function requiresSqliteId(filter: SqliteGroup): boolean {
     for (const predicate of sqliteConjuncts(group)) {
       const [first] = predicate;
       if (Array.isArray(first) && predicate.length === 1) pending.push(first);
-      else if (/^(?:[\w$]+ \. )?ID = /u.test(predicate.map((token) => (Array.isArray(token) ? '()' : token)).join(' ')))
+      else if (simpleIdEquality.test(predicate.map((token) => (typeof token === 'string' ? token : '()')).join(' ')))
         return true;
     }
   }
   return false;
 }
 
+function hasNonnegativeSqliteLimit(outer: readonly string[]): boolean {
+  const index = outer.lastIndexOf('LIMIT');
+  if (index < 0) return false;
+  const terms = outer.slice(index + 1);
+  // SQLite's two-argument LIMIT puts the row count after the comma.
+  const comma = terms.indexOf(',');
+  if (comma !== -1) return nonnegativeLimit.test(terms.slice(comma + 1).join(''));
+  const offset = terms.indexOf('OFFSET');
+  return nonnegativeLimit.test(terms.slice(0, offset === -1 ? undefined : offset).join(''));
+}
+
 export function sqliteSelectMayReadMultipleRows(sql: string): boolean {
-  const groups = sqliteGroups(sql);
-  if (!groups) return false;
+  const tokens = sqliteGroups(sql);
+  if (!tokens) return false;
+  const groups = tokens.at(-1) === ';' ? tokens.slice(0, -1) : tokens;
   const outer = groups.map((token) => (Array.isArray(token) ? '()' : token));
-  if (outer.find((word) => sqliteResultCommand.test(word)) !== 'SELECT' || outer.includes('LIMIT')) return false;
-  if (outer.slice(0, -1).includes(';')) return false;
+  if (outer.find((word) => sqliteResultCommand.test(word)) !== 'SELECT' || hasNonnegativeSqliteLimit(outer))
+    return false;
+  if (outer.includes(';')) return false;
   const where = outer.indexOf('WHERE');
   if (where < 0 || outer.some((word) => compoundSelect.has(word))) return true;
   const filterEnd = outer.findIndex((word, index) => index > where && outerFilterEnd.has(word));

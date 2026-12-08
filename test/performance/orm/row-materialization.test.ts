@@ -186,6 +186,15 @@ test('MongoDB driver and better-sqlite3 reads', () => {
       const groupedEither = sqlite.prepare('select * from users where ((id = ?) or status = ?)').all(1, 'active')[0]; // first
       const negatedKey = sqlite.prepare('select * from users where not (id = ?)').all(1)[0]; // first
       const nestedBetween = sqlite.prepare('select * from users where score between 0 and id = id').all()[0]; // first
+      const reversedComparison = sqlite.prepare('select * from users where id = ? is false').all(1)[0]; // first
+      const matchingColumns = sqlite.prepare('select * from users where id = id').all()[0]; // first
+      const unboundedLimit = sqlite.prepare('select * from users limit -1').all()[0]; // first
+      const unknownLimit = sqlite.prepare('select * from users limit ?').all(id)[0]; // first
+      const unboundedOffset = sqlite.prepare('select * from users limit 10, -1').all()[0]; // first
+      const limitedOffset = sqlite.prepare('select * from users limit 10, 5').all()[0];
+      const cappedOffset = sqlite.prepare('select * from users limit 6 offset ?').all(10)[0];
+      const queryPlan = sqlite.prepare('explain query plan select * from users').all()[0];
+      const instructions = sqlite.prepare('explain select * from users').all()[0];
       const outerLimit = sqlite.prepare('select * from users where team in (select id from teams) limit 1').all()[0];
       const [first] = unbounded.all('a'); // first
       const [one] = limitedStatement.all('a');
