@@ -11,6 +11,7 @@ import { cachedScopeHook, hasGlobalPlugin } from './mongoose-scope-middleware.js
 import type { HookEvidence } from './mongoose-scope-middleware.js';
 import {
   declaredQueryMethod,
+  hasOpaqueQueryMethod,
   lastScopeChange,
   laterCloneFilterChanges,
   reportsEscapedQuery,
@@ -181,16 +182,6 @@ function reportScope(
   const message = scopeMessage(target.model.name, detail);
   if (contextualReason === undefined) context.report(target.site, ruleId, message);
   else context.report(target.site, ruleId, message, contextualReason);
-}
-
-function hasOpaqueQueryMethod(step: QueryStep, checker: CheckerAdapter): boolean {
-  if (!step.name) return true;
-  const receiver = receiverOf(step.call);
-  return (
-    !!receiver &&
-    !declaredQueryMethod(step.call, checker) &&
-    typeFromPackage(checker.getTypeAtLocation(ts.skipOuterExpressions(receiver)), packages, ['Query'])
-  );
 }
 
 function reportQueryChanges(target: ScopedModelQuery, query: QueryShape, context: SecurityRuleContext): boolean {

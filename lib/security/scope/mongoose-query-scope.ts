@@ -1,3 +1,4 @@
+import { typeFromPackage } from '../../performance/analysis/package-types.js';
 import { ts } from '../../performance/engine/compiler.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { effectiveProperty, outermostExpression, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
@@ -71,14 +72,19 @@ function asyncIterationQuery(node: Node): Expression | undefined {
   if (ts.isForOfStatement(node) && node.awaitModifier) return node.expression;
 }
 
+const promiseHandlers = new Set(['then', 'catch', 'finally']);
+
 function afterQueryExec(name: string, owner: Expression, checker: CheckerAdapter): boolean {
-  const call = unwrapExpression(owner);
-  return (
-    ['then', 'catch', 'finally'].includes(name) &&
-    ts.isCallExpression(call) &&
-    methodName(call) === 'exec' &&
-    declaredQueryMethod(call, checker)
-  );
+  if (!promiseHandlers.has(name)) return false;
+  let call: Expression | undefined = unwrapExpression(owner);
+  while (call && ts.isCallExpression(call) && !ts.isOptionalChain(call)) {
+    const method = methodName(call);
+    if (method === 'exec') return declaredQueryMethod(call, checker);
+    if (!method || !promiseHandlers.has(method)) return false;
+    if (declaredQueryMethod(call, checker)) return true;
+    call = unwrapExpression(receiverOf(call));
+  }
+  return false;
 }
 
 function storedQueryUse(statement: Statement, declaration: VariableDeclaration, checker: CheckerAdapter) {
@@ -332,6 +338,16 @@ function reportsEscapedQuery(end: Expression): boolean {
   );
 }
 
+function hasOpaqueQueryMethod(step: QueryStep, checker: CheckerAdapter): boolean {
+  if (!step.name) return true;
+  const receiver = receiverOf(step.call);
+  return (
+    !!receiver &&
+    !declaredQueryMethod(step.call, checker) &&
+    typeFromPackage(checker.getTypeAtLocation(ts.skipOuterExpressions(receiver)), mongoosePackages, ['Query'])
+  );
+}
+
 function cloneFilterChange(
   call: CallExpression,
   sourceFilter: Expression | undefined,
@@ -351,6 +367,8 @@ function cloneFilterChange(
   const change = lastScopeChange(steps.slice(index + 1), filter, scope, checker);
   if (stored.opaque)
     return { site: change?.step.call.expression ?? replacement?.expression ?? call.expression, opaque: true };
+  const opaqueStep = steps.slice(index + 1).find((step) => hasOpaqueQueryMethod(step, checker));
+  if (opaqueStep) return { site: opaqueStep.call.expression, opaque: true };
   if (change?.state === 'trusted') return;
   if (change) return { site: change.step.call.expression, opaque: change.state === 'opaque' || escaped };
   if (replacement && !scopedFilter(filter, scope, checker, mongoSyntax(scope.field))) {
@@ -408,6 +426,7 @@ function laterCloneFilterChanges(
 
 export {
   declaredQueryMethod,
+  hasOpaqueQueryMethod,
   lastScopeChange,
   laterCloneFilterChanges,
   mongoosePackages,

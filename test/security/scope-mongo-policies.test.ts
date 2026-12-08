@@ -301,9 +301,18 @@ async function repeatScopedRead() {
   await opaque;
   return returning;
 }
+declare module 'mongoose' {
+  interface Query<R> { configureFilter(): Query<R>; }
+}
+async function directClonePlugin() {
+  const source = Invoice.find({ organizationId: requireOrg() });
+  await source;
+  await source.clone().configureFilter(); // contextual
+}
 async function streamClone() {
   const source = Invoice.find({ organizationId: requireOrg() });
-  await source.exec().then(() => undefined);
+  await source.exec().then(() => undefined).catch(() => undefined).finally(() => undefined);
+  source.clone().setQuery({}).exec().then(() => undefined).finally(() => undefined); // report
   for await (const item of source.clone().setQuery({})) { // report
     void item;
   }
