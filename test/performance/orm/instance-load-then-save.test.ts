@@ -69,6 +69,9 @@ test('recognizes qualified Sequelize column data types through imported package 
     [namespace, 'orm.Sequelize.DataTypes.STRING'],
     [commonJs, 'ORM.STRING'],
     [commonJs, 'ORM.DataTypes.STRING'],
+    [sequelizeHeader, "require('sequelize').Sequelize.STRING"],
+    [sequelizeHeader, "require('sequelize').Sequelize.DataTypes.STRING"],
+    [sequelizeHeader, "require('sequelize').DataTypes.STRING"],
     [commonJs + 'const ImportAlias = ORM;\n', 'ImportAlias.STRING'],
   ] as const) {
     const source = header.replace('name: DataTypes.STRING', 'name: ' + type);

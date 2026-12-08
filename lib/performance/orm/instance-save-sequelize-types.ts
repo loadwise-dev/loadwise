@@ -45,8 +45,17 @@ function isRequiredSequelizeConstructor(owner: Expression, checker: CheckerAdapt
   return !!initializer && resolveRequiredModule(initializer, checker)?.module === 'sequelize';
 }
 
-function hasSequelizeDataTypes(owner: Expression, checker: CheckerAdapter): boolean {
+function sequelizeBinding(owner: Expression, checker: CheckerAdapter): ReturnType<typeof resolveImportedBinding> {
   const binding = resolveImportedBinding(owner, checker) ?? importedMember(owner, checker);
+  if (binding) return binding;
+  if (!ts.isPropertyAccessExpression(owner) && !ts.isElementAccessExpression(owner)) return;
+  const required = resolveRequiredModule(unwrapExpression(owner.expression), checker);
+  const member = staticMemberName(owner);
+  if (required && member !== undefined) return { module: required.module, exported: member };
+}
+
+function hasSequelizeDataTypes(owner: Expression, checker: CheckerAdapter): boolean {
+  const binding = sequelizeBinding(owner, checker);
   if (legacyTypeConstructor(binding) || isRequiredSequelizeConstructor(owner, checker)) return true;
   if (
     binding?.module &&
@@ -60,7 +69,7 @@ function hasSequelizeDataTypes(owner: Expression, checker: CheckerAdapter): bool
   )
     return false;
   const constructor = unwrapExpression(owner.expression);
-  const origin = resolveImportedBinding(constructor, checker) ?? importedMember(constructor, checker);
+  const origin = sequelizeBinding(constructor, checker);
   return legacyTypeConstructor(origin) || isRequiredSequelizeConstructor(constructor, checker);
 }
 
