@@ -5,6 +5,7 @@ import { readProperty } from './query-loop-helpers.js';
 import { isMemoised } from './query-loop-memo.js';
 import { advancesPageCursor } from './query-loop-pagination.js';
 import { findRepeatOwner } from '../collections/repeated.js';
+import { ts } from '../engine/compiler.js';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { LoopQueryOptions, QueryCall } from '../types/query-loops.js';
 
@@ -24,7 +25,7 @@ function shouldReportLoopQuery(
   if (isMemoised(call, checker, owner) || onFailurePath(call)) return false;
   if (insertRows && isBatchCollection(insertRows, owner, checker)) return false;
   // Tagged templates such as a raw Prisma statement have no argument list.
-  const options = 'arguments' in call ? call.arguments[0] : undefined;
+  const options = ts.isCallExpression(call) ? call.arguments[0] : undefined;
   const bulkRead =
     (family === 'Prisma' && (method === 'groupBy' || method === 'findMany')) ||
     (family === 'TypeORM' && (method === 'find' || method === 'findBy'));
