@@ -1,5 +1,11 @@
 import { ts } from '../engine/compiler.js';
-import { awaitedResult, clientSideQuery, firstElementRead, outsideWrappers } from '../query-loops/query-results.js';
+import {
+  awaitedResult,
+  clientSideQuery,
+  firstElementRead,
+  literalComparisonValue,
+  outsideWrappers,
+} from '../query-loops/query-results.js';
 import { checkCountForExistence } from './count-existence.js';
 import { lengthRead } from './orm-result-uses.js';
 import { rowSource } from './row-sources.js';
@@ -175,19 +181,23 @@ function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker:
   if (groups.some((group) => groupPinsKey(group, unique) === false)) return false;
 }
 
-// The query's own filter already names the field, so the JavaScript test may repeat or narrow it.
-function filtersField(source: RowSource, field: string): boolean {
-  const groups = filterGroups(source.filters);
-  return (
-    groups.length > 0 &&
-    groups.every((group) =>
-      group.some((term) =>
-        term.kind === 'object'
-          ? !!objectKeys(term.node)?.includes(field)
-          : term.kind === 'column' && term.name === field,
-      ),
-    )
+function fieldEquality(term: FilterCondition, field: string) {
+  if (term.kind === 'column' && term.name === field && term.equality) return literalComparisonValue(term.value);
+  if (term.kind !== 'object' || !objectKeys(term.node)?.includes(field)) return;
+  const property = term.node.properties.findLast(
+    (entry) =>
+      (ts.isPropertyAssignment(entry) || ts.isShorthandPropertyAssignment(entry)) &&
+      !ts.isComputedPropertyName(entry.name) &&
+      entry.name.text === field,
   );
+  if (property && ts.isPropertyAssignment(property)) return literalComparisonValue(property.initializer);
+}
+
+// A comparison repeated only in some OR branches does not constrain the entire query result.
+function filtersField(source: RowSource, field: string, value: string | number | boolean | undefined): boolean {
+  if (value === undefined) return false;
+  const groups = filterGroups(source.filters);
+  return groups.length > 0 && groups.every((group) => group.some((term) => fieldEquality(term, field) === value));
 }
 
 // A field JavaScript reads from the loaded row that the database also stores: not a getter or method.
@@ -235,7 +245,7 @@ function reportClientSide(
   const { library } = source;
   if (source.projected || !storedField(rowType(result, context.checker), clientSide.field, context.checker)) return;
   if (clientSide.method.text === 'filter') {
-    if (filtersField(source, clientSide.field)) return;
+    if (filtersField(source, clientSide.field, clientSide.value)) return;
     context.report(
       clientSide.method,
       'orm-filter-materialization',

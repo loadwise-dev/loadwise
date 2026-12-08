@@ -191,3 +191,21 @@ test('row materialization keeps alternate builder groups separate', () => {
       const lhsOpaque = (await knex('users').where('id', id).orWhere((query: any) => query.where('status', 'active')))[0];
     }`);
 });
+
+test('row filters require the same literal equality before suppressing filter advice', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import type { Repository } from 'typeorm';
+    import type { Collection } from 'mongodb';
+    declare const knex: Knex;
+    declare const users: Repository<{ status: string }>;
+    declare const orders: Collection<{ status: string }>;
+    export async function reads() {
+      const range = (await knex('scores').where('score', '>', 10)).filter((row) => row.score === 20); // filter
+      const exact = (await knex('scores').where('score', '=', 20)).filter((row) => row.score === 20);
+      const other = (await users.find({ where: { status: 'pending' } })).filter((row) => row.status === 'active'); // filter
+      const repeat = (await users.find({ where: { status: 'active' } })).filter((row) => 'active' === row.status);
+      const includes = (await orders.find({status: {$in: ['active', 'pending']}}).toArray()).filter((row) => row.status === 'active'); // filter
+      const allBranches = (await knex('scores').where('score', 20).orWhere('score', 20)).filter((row) => row.score === 20);
+      const oneBranch = (await knex('scores').where('score', 20).orWhere('score', '>', 10)).filter((row) => row.score === 20); // filter
+    }`);
+});

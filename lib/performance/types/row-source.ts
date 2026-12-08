@@ -1,4 +1,4 @@
-import type { MemberName, ObjectLiteralExpression } from 'typescript';
+import type { Expression, MemberName, ObjectLiteralExpression } from 'typescript';
 
 /** A library whose list reads the row-materialization rules recognise. */
 export type RowLibrary =
@@ -16,7 +16,7 @@ export type RowLibrary =
 /** One condition of a list read's filter, as far as the source shows it. */
 export type FilterTerm =
   | { readonly kind: 'object'; readonly node: ObjectLiteralExpression }
-  | { readonly kind: 'column'; readonly name: string; readonly equality: boolean }
+  | { readonly kind: 'column'; readonly name: string; readonly equality: boolean; readonly value?: Expression }
   | { readonly kind: 'or' }
   | { readonly kind: 'opaque' };
 

@@ -20,6 +20,7 @@ const promiseConsumers = new Set(['all', 'allSettled', 'any', 'race']);
 interface ClientSideQuery {
   method: MemberName;
   field: string;
+  value?: string | number | boolean;
 }
 
 /**
@@ -164,19 +165,19 @@ function fieldOn(expression: Expression, parameter: string): string | undefined 
     return expression.name.text;
 }
 
-function scalarLiteral(expression: Expression): boolean {
-  if (
-    ts.isStringLiteral(expression) ||
-    expression.kind === ts.SyntaxKind.TrueKeyword ||
-    expression.kind === ts.SyntaxKind.FalseKeyword
-  )
-    return true;
-  if (ts.isPrefixUnaryExpression(expression) && expression.operator === ts.SyntaxKind.MinusToken)
-    expression = expression.operand;
-  return ts.isNumericLiteral(expression) && Number.isFinite(Number(expression.text));
+function literalComparisonValue(expression: Expression | undefined): string | number | boolean | undefined {
+  if (!expression) return;
+  const value = ts.skipOuterExpressions(expression);
+  if (ts.isStringLiteral(value)) return value.text;
+  if (value.kind === ts.SyntaxKind.TrueKeyword) return true;
+  if (value.kind === ts.SyntaxKind.FalseKeyword) return false;
+  const negative = ts.isPrefixUnaryExpression(value) && value.operator === ts.SyntaxKind.MinusToken;
+  const numeric = negative ? value.operand : value;
+  if (ts.isNumericLiteral(numeric) && Number.isFinite(Number(numeric.text)))
+    return negative ? -Number(numeric.text) : Number(numeric.text);
 }
 
-function equalityFilter(call: CallExpression): string | undefined {
+function equalityFilter(call: CallExpression): Pick<ClientSideQuery, 'field' | 'value'> | undefined {
   const callback = callbackResult(call, 1);
   if (
     !callback ||
@@ -185,8 +186,14 @@ function equalityFilter(call: CallExpression): string | undefined {
   )
     return;
   const { left, right } = callback.result;
-  if (scalarLiteral(right)) return fieldOn(left, callback.parameters[0]);
-  if (scalarLiteral(left)) return fieldOn(right, callback.parameters[0]);
+  for (const [property, operand] of [
+    [left, right],
+    [right, left],
+  ]) {
+    const field = fieldOn(property, callback.parameters[0]);
+    const value = literalComparisonValue(operand);
+    if (field && value !== undefined) return { field, value };
+  }
 }
 
 function topKSort(call: CallExpression): string | undefined {
@@ -223,7 +230,11 @@ function clientSideQuery(receiver: Expression): ClientSideQuery | undefined {
   const call = chainedMethod(receiver);
   if (!call || isDiscardedValue(call)) return;
   const method = call.expression.name;
-  const field = method.text === 'filter' ? equalityFilter(call) : method.text === 'sort' && topKSort(call);
+  if (method.text === 'filter') {
+    const predicate = equalityFilter(call);
+    return predicate && { method, ...predicate };
+  }
+  const field = method.text === 'sort' && topKSort(call);
   if (field) return { method, field };
 }
 
@@ -234,5 +245,6 @@ export {
   consumesLazyQuery,
   firstElementRead,
   isDiscardedValue,
+  literalComparisonValue,
   outsideWrappers,
 };

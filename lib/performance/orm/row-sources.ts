@@ -156,7 +156,12 @@ function builderFilter(where: CallExpression, name: string): FilterTerm | undefi
   if (column === undefined)
     return first && name === 'where' && where.arguments.length === 1 ? filterTerm(first) : { kind: 'opaque' };
   const operator = where.arguments.length === 3 ? literalText(where.arguments[1]) : '=';
-  return { kind: 'column', name: column.split('.').at(-1) ?? column, equality: name !== 'whereIn' && operator === '=' };
+  return {
+    kind: 'column',
+    name: column.split('.').at(-1) ?? column,
+    equality: name !== 'whereIn' && operator === '=',
+    value: where.arguments[where.arguments.length === 3 ? 2 : 1],
+  };
 }
 
 // Records one builder step; false when the step may change cardinality or the step is unknown.
@@ -228,13 +233,13 @@ function kyselySource(call: CallExpression, access: PropertyAccessExpression, ch
 function drizzleFilter(condition: Expression, filters: FilterTerm[]): void {
   const value = ts.skipOuterExpressions(condition);
   if (ts.isCallExpression(value) && ts.isIdentifier(value.expression)) {
-    const [column] = value.arguments;
+    const [column, operand] = value.arguments;
     if (value.expression.text === 'and') {
       for (const argument of value.arguments) drizzleFilter(argument, filters);
       return;
     }
     if (value.expression.text === 'eq' && column && ts.isPropertyAccessExpression(column)) {
-      filters.push({ kind: 'column', name: column.name.text, equality: true });
+      filters.push({ kind: 'column', name: column.name.text, equality: true, value: operand });
       return;
     }
   }

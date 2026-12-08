@@ -13,9 +13,9 @@ related: [prisma-filter-materialization, pg-filter-materialization, orm-top-k-ma
 
 `(await query).filter((row) => row.field === value)` where the query has no limit and the value is a literal: the database sends every row only for JavaScript to keep a few.
 
-It covers the same list reads as [`orm-first-materialization`](orm-first-materialization.md) for TypeORM, Sequelize, Mongoose, MikroORM, MongoDB, Knex, Kysely, Drizzle and Objection. The query must load whole rows (no `select`, `attributes`, `fields` or projection), and the field must be a stored property of the row type, not a getter or method, since a computed value cannot move into the query. A query whose own filter already names the field is skipped. Prisma and pg have [`prisma-filter-materialization`](prisma-filter-materialization.md) and [`pg-filter-materialization`](pg-filter-materialization.md); postgres.js tagged queries are reported by the pg rule.
+It covers the same list reads as [`orm-first-materialization`](orm-first-materialization.md) for TypeORM, Sequelize, Mongoose, MikroORM, MongoDB, Knex, Kysely, Drizzle and Objection. The query must load whole rows (no `select`, `attributes`, `fields` or projection), and the field must be a stored property of the row type. A query that already compares the field for equality to the same literal is skipped. Prisma and pg have [`prisma-filter-materialization`](prisma-filter-materialization.md) and [`pg-filter-materialization`](pg-filter-materialization.md); postgres.js tagged queries are reported by the pg rule.
 
-With simple Knex or Objection `orWhere()` chains, the rule checks each alternate branch before suppressing the finding for an already-filtered field.
+With simple Knex or Objection `orWhere()` chains, every alternate branch must repeat that comparison before the rule suppresses the finding.
 
 Not covered: better-sqlite3 and mysql2, whose filters live in SQL text.
 
