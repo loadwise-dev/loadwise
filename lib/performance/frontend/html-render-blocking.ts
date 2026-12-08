@@ -2,7 +2,8 @@
 // (`index.html`, SvelteKit's `src/app.html`) or in a Svelte `<svelte:head>`.
 import path from 'node:path';
 import { attributeNamed } from '../../accessibility/markup.js';
-import type { MarkupDocument, MarkupElement } from '../../accessibility/markup.js';
+import { lineStartOffsets } from '../../accessibility/template-elements.js';
+import type { MarkupAttribute, MarkupDocument, MarkupElement } from '../../accessibility/markup.js';
 import type { Finding } from '../../shared/types.js';
 
 // `type` values that still run as a classic script (the HTML standard's JavaScript MIME type essences); modules are
@@ -38,29 +39,44 @@ function isHtmlShell(file: string): boolean {
   return name === 'index.html' || (name === 'app.html' && path.basename(path.dirname(path.resolve(file))) === 'src');
 }
 
-function hasScriptUrl(element: MarkupElement): boolean {
-  const source = attributeNamed(element, 'src')?.value;
-  return source !== undefined && (source.kind !== 'static' || source.text.trim() !== '');
+type OmittedUrl = (source: MarkupAttribute) => boolean;
+
+function hasScriptUrl(element: MarkupElement, omittedUrl: OmittedUrl): boolean {
+  const source = attributeNamed(element, 'src');
+  if (!source) return false;
+  return source.value.kind === 'static' ? source.value.text.trim() !== '' : !omittedUrl(source);
 }
 
-function isBlockingScript(element: MarkupElement): boolean {
-  if (element.tagName !== 'script' || element.hasSpreadAttributes || !hasScriptUrl(element)) return false;
+function isBlockingScript(element: MarkupElement, omittedUrl: OmittedUrl): boolean {
+  if (element.tagName !== 'script' || element.hasSpreadAttributes || !hasScriptUrl(element, omittedUrl)) return false;
   if (NON_BLOCKING_FLAGS.some((flag) => attributeNamed(element, flag))) return false;
   const type = attributeNamed(element, 'type')?.value;
   return type === undefined || (type.kind === 'static' && CLASSIC_SCRIPT_TYPES.has(type.text.trim().toLowerCase()));
 }
 
-function* headScripts(elements: readonly MarkupElement[], inHead: boolean): Generator<MarkupElement> {
+function* headScripts(
+  elements: readonly MarkupElement[],
+  inHead: boolean,
+  omittedUrl: OmittedUrl,
+): Generator<MarkupElement> {
   for (const element of elements) {
     if (INERT_CONTAINERS.has(element.tagName)) continue;
-    if (inHead && isBlockingScript(element)) yield element;
-    yield* headScripts(element.children, inHead || HEAD_TAGS.has(element.tagName));
+    if (inHead && isBlockingScript(element, omittedUrl)) yield element;
+    yield* headScripts(element.children, inHead || HEAD_TAGS.has(element.tagName), omittedUrl);
   }
 }
 
 /** The render-blocking head scripts of an HTML shell or a Svelte component. */
 function renderBlockingScriptFindings(document: MarkupDocument): Finding[] {
-  return Array.from(headScripts(document.roots, false), (script) => ({
+  const starts = path.extname(document.file).toLowerCase() === '.svelte' ? lineStartOffsets(document.text) : undefined;
+  // The normalized value marks a Svelte expression as dynamic. Inspect its raw value for literal omission only.
+  const omitted = /\s*=\s*(["']?)\{\s*(?:null|undefined)\s*\}\1(?=[\s/>]|$)/y;
+  const omittedUrl: OmittedUrl = ({ line, column }) => {
+    if (!starts) return false;
+    omitted.lastIndex = starts[line - 1] + column - 1 + 'src'.length;
+    return omitted.test(document.text);
+  };
+  return Array.from(headScripts(document.roots, false, omittedUrl), (script) => ({
     file: document.file,
     line: script.line,
     column: script.column,

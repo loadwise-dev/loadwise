@@ -91,6 +91,7 @@ test('vue-index-as-key ignores object keys, presentational rows, stable keys, ra
     '  <input v-for="(_, index) in urls" :key="index" v-model="urls[index]" />',
     '  <Tabs v-for="(example, index) in examples" :key="index" v-model="openTabs[ index ]" />',
     '  <li v-for="(todo, index) in todos" :key="index"><input type="checkbox" v-model="checked[index]" /></li>',
+    '  <template v-for="(todo, index) in todos" :key="index"><input v-model="todo.title" /></template>',
     '</template>',
   ].join('\n');
   assert.deepEqual(ruleFindings('List.vue', text, 'vue-index-as-key'), []);
@@ -111,6 +112,7 @@ test('frontend-render-blocking-script reads HTML shells and svelte:head', () => 
     '    <script>window.theme = localStorage.theme;</script>',
     '    <noscript><script src="/never.js"></script></noscript>',
     '    <script src="/old.js" type="text/ecmascript"></script>',
+    '    <script src="/data.js" type="text/javascript; charset=utf-8"></script>',
     '  </head>',
     '  <body><script src="/tail.js"></script></body>',
     '</html>',
@@ -121,10 +123,13 @@ test('frontend-render-blocking-script reads HTML shells and svelte:head', () => 
     '  <script src="https://widgets.example.test/w.js"></script>',
     '  <script src="https://widgets.example.test/x.js" defer></script>',
     '  <script src={widgetUrl} async={false}></script>',
+    '  <script src={null}></script>',
+    '  <script src="{ undefined }"></script>',
+    '  <script src={widgetUrl}></script>',
     '</svelte:head>',
     '<script src="/not-head.js"></script>',
   ].join('\n');
-  assert.deepEqual(lines('Page.svelte', svelte, 'frontend-render-blocking-script'), [2]);
+  assert.deepEqual(lines('Page.svelte', svelte, 'frontend-render-blocking-script'), [2, 7]);
 });
 
 test('the perf markup pass reads Vue and Svelte components and HTML app shells only', () => {
