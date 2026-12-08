@@ -36,7 +36,7 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
       if ((await users.count({ where: { status }, take: 1 })) > 0) return;
       return (await users.count()) > 5;
     }`);
-  assert.match(findings[0].message, /findOne\(\).*existing filter, order, selected columns and relations/);
+  assert.match(findings[0].message, /take: 1.*existing options/);
   assert.match(findings[1].message, /findOneBy\(where\)/);
   assert.doesNotMatch(findings[1].message, /order/);
   assert.match(findings[2].message, /every OR alternative/);
@@ -50,6 +50,21 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
   assert.match(findings[6].message, /when no match exists/);
   assert.match(findings[7].message, /when a match exists/);
   assert.match(findings[8].message, /when no match exists/);
+});
+
+test('first-row advice keeps TypeORM find calls valid without a where option', () => {
+  const findings = assertRowFindings(`import type { Repository } from 'typeorm';
+    declare const users: Repository<{ name: string }>;
+    export async function reads() {
+      const first = (await users.find())[0]; // first
+      const [named] = await users.find({ select: { name: true } }); // first
+      return first ?? named;
+    }`);
+  for (const finding of findings) {
+    assert.match(finding.message, /find\(\).*take: 1/);
+    assert.match(finding.message, /SQL Server requires an order/);
+    assert.doesNotMatch(finding.message, /findOne/);
+  }
 });
 
 test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {

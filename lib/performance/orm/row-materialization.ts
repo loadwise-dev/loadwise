@@ -25,7 +25,7 @@ const aggregatingBuilders = new Set<RowLibrary>(['Knex', 'Kysely', 'Drizzle', 'O
 
 const firstAdvice: Record<RowLibrary, string> = {
   TypeORM:
-    'Use `findOne()` and keep the existing filter, order, selected columns and relations. It adds LIMIT 1 and returns null for an empty result.',
+    'Keep `find()` and add `take: 1` to the existing options. Keep reading the first array element. SQL Server requires an order when using `take`.',
   Sequelize:
     'Use `findOne()` with the existing where, order, attributes and include options. Keep `raw: true` if the original query sets it. It adds LIMIT 1 and returns null for an empty result.',
   Mongoose:

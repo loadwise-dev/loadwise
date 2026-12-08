@@ -36,7 +36,7 @@ Not covered: mysql2, whose `[rows, fields]` result reaches the read through a de
 
 Ask the database for one row:
 
-- For TypeORM `find()`, use `findOne()` and retain the existing filter, ordering, projection and relations. Use `findOneBy(where)` for `findBy()`. Both return `null` for an empty result.
+- For TypeORM `find()`, keep the existing options, add `take: 1`, and continue reading the first array element. SQL Server requires an `order` when using `take`. For `findBy()`, consider `findOneBy(where)` with the same filter. Handle its `null` result when no row matches.
 - For Sequelize, Mongoose and MongoDB, use `findOne()` and keep the existing filter, ordering and projection. Retain Sequelize `include` and `raw: true` where present. Keep Mongoose `populate()` or `lean()`. The query returns `null` for an empty result.
 - For MikroORM, set `limit: 1` on the existing `find()` options. Preserve the filter, ordering, selected fields and population.
 - Knex: `.first()`, which adds `LIMIT 1`.
