@@ -5,7 +5,7 @@ import { lengthRead } from './orm-result-uses.js';
 import { rowSource } from './row-sources.js';
 import type { CallExpression, Expression, MemberName, Node, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
-import type { RowLibrary, RowSource } from '../types/row-source.js';
+import type { FilterTerm, RowLibrary, RowSource } from '../types/row-source.js';
 
 // Keys that hold one row per value whatever the schema says.
 const keyNames = new Set(['id', '_id']);
@@ -138,12 +138,24 @@ function objectKeys(filter: ObjectLiteralExpression): string[] | undefined {
   return keys;
 }
 
-// True when the filter fixes a key column, false when it visibly does not, and undefined when the
-// filter cannot be read.
-function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker: CheckerAdapter) {
-  const unique = (key: string) =>
-    keyNames.has(key) || !!(row && checker.getPropertyOfType(row, key)?.declarations?.some(declaresUniqueColumn));
-  for (const term of source.filters) {
+type FilterCondition = Exclude<FilterTerm, { kind: 'or' }>;
+
+function filterGroups(terms: readonly FilterTerm[]): FilterCondition[][] {
+  const groups: FilterCondition[][] = [];
+  let group: FilterCondition[] = [];
+  for (const term of terms) {
+    if (term.kind !== 'or') group.push(term);
+    else if (group.length) {
+      groups.push(group);
+      group = [];
+    }
+  }
+  if (group.length) groups.push(group);
+  return groups;
+}
+
+function groupPinsKey(group: readonly FilterCondition[], unique: (key: string) => boolean) {
+  for (const term of group) {
     if (term.kind === 'opaque') return undefined;
     const keys = term.kind === 'object' ? objectKeys(term.node) : term.equality ? [term.name] : [];
     if (!keys) return undefined;
@@ -152,10 +164,29 @@ function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker:
   return false;
 }
 
+// A visible branch without a key restriction can return multiple rows. When all alternatives
+// pin keys, their values might be the same, so do not infer a multi-row read.
+function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker: CheckerAdapter) {
+  const unique = (key: string) =>
+    keyNames.has(key) || !!(row && checker.getPropertyOfType(row, key)?.declarations?.some(declaresUniqueColumn));
+  const groups = filterGroups(source.filters);
+  if (!groups.length) return false;
+  if (groups.length === 1) return groupPinsKey(groups[0], unique);
+  if (groups.some((group) => groupPinsKey(group, unique) === false)) return false;
+}
+
 // The query's own filter already names the field, so the JavaScript test may repeat or narrow it.
 function filtersField(source: RowSource, field: string): boolean {
-  return source.filters.some((term) =>
-    term.kind === 'object' ? !!objectKeys(term.node)?.includes(field) : term.kind === 'column' && term.name === field,
+  const groups = filterGroups(source.filters);
+  return (
+    groups.length > 0 &&
+    groups.every((group) =>
+      group.some((term) =>
+        term.kind === 'object'
+          ? !!objectKeys(term.node)?.includes(field)
+          : term.kind === 'column' && term.name === field,
+      ),
+    )
   );
 }
 

@@ -45,6 +45,7 @@ const rowLibraryFiles: Record<string, string> = {
     select(...columns: string[]): QueryBuilder;
     from(table: string): QueryBuilder;
     where(...args: unknown[]): QueryBuilder;
+    orWhere(...args: unknown[]): QueryBuilder;
     orderBy(column: string, direction?: string): QueryBuilder;
     limit(n: number): QueryBuilder;
   }
@@ -69,6 +70,7 @@ const rowLibraryFiles: Record<string, string> = {
   'node_modules/objection/index.d.ts': `export class QueryBuilder<M, R = M[]> implements PromiseLike<R> {
     then: Promise<R>['then'];
     where(...args: unknown[]): QueryBuilder<M, R>;
+    orWhere(...args: unknown[]): QueryBuilder<M, R>;
     orderBy(column: string, direction?: string): QueryBuilder<M, R>;
     limit(n: number): QueryBuilder<M, R>;
   }

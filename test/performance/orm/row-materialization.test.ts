@@ -176,3 +176,18 @@ test('unknown receivers and look-alike methods stay quiet', () => {
       if ((await other.count({ where: {} })) > 0) return;
     }`);
 });
+
+test('row materialization keeps alternate builder groups separate', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model } from 'objection';
+    declare const knex: Knex;
+    class User extends Model { status!: string; }
+    export async function reads(id: number) {
+      const knexFirst = (await knex('users').where('id', id).orWhere({status: 'active'}))[0]; // first
+      const objection = (await User.query().where('id', id).orWhere('status', 'pending'))[0]; // first
+      const active = (await User.query().where('status', 'active').orWhere('id', id)).filter((user) => user.status === 'active'); // filter
+      const repeated = (await knex('users').where('id', id).orWhere('id', id))[0];
+      const pinnedAcrossGroups = (await User.query().where('id', id).orWhere('status', 'pending').where('id', id))[0];
+      const lhsOpaque = (await knex('users').where('id', id).orWhere((query: any) => query.where('status', 'active')))[0];
+    }`);
+});

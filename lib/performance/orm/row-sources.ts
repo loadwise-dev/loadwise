@@ -11,12 +11,12 @@ const KNEX_PACKAGES = ['knex'];
 const OBJECTION_PACKAGES = ['objection'];
 const MONGODB_PACKAGES = ['mongodb'];
 const SQLITE_PACKAGES = ['better-sqlite3', '@types/better-sqlite3'];
-const builderFilters = new Set(['where', 'andWhere', 'whereIn', 'whereNull', 'whereNotNull']);
+const builderFilters = new Set(['where', 'andWhere', 'orWhere', 'whereIn', 'whereNull', 'whereNotNull']);
 const builderJoins = new Set(['join', 'innerJoin', 'leftJoin']);
 const mongooseSteps = new Set(['lean', 'exec', 'sort', 'select', 'populate']);
 const drizzleSteps = new Set(['from', 'where', 'orderBy', 'execute', 'all', ...builderJoins]);
 const kyselySteps = new Set(['selectAll', 'select', 'where', 'orderBy', ...builderJoins]);
-const objectionSteps = new Set(['where', 'andWhere', 'whereIn', 'orderBy', 'select', 'withGraphFetched']);
+const objectionSteps = new Set(['where', 'andWhere', 'orWhere', 'whereIn', 'orderBy', 'select', 'withGraphFetched']);
 // A LIMIT, or an equality on a key, already keeps the statement to one row.
 const singleRowSql = /\blimit\b|\b(?:where|and)\s+(?:\w+\.)?id\s*=/i;
 
@@ -162,8 +162,12 @@ function builderFilter(where: CallExpression, name: string): FilterTerm | undefi
 // Records one builder step; false when the step may change cardinality or the step is unknown.
 function recordBuilderStep(state: ChainState, step: CallExpression, name: string): boolean {
   if (builderFilters.has(name)) {
-    const term = builderFilter(step, name);
+    const alternative = name === 'orWhere';
+    const term = builderFilter(step, alternative ? 'where' : name);
+    if (alternative && (!term || term.kind === 'opaque')) return false;
     if (term) state.filters.push(term);
+    // Call chains are walked backwards. This separates the current group from earlier conditions.
+    if (alternative) state.filters.push({ kind: 'or' });
   } else if (name === 'select') {
     state.projected ||= step.arguments.some((argument) => literalText(argument) !== '*');
   } else if (builderJoins.has(name) || name === 'withGraphFetched') state.joined = true;
