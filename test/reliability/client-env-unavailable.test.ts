@@ -208,6 +208,12 @@ test('vite-env-missing-prefix reads a property exported from a local config obje
     assert.deepEqual(viteRead(context, read.replace('APP_URL', 'PLUGIN_URL'), files), ['vite-env-missing-prefix']);
   }
 
+  const namespaced = `import * as vite from 'vite'; ${config} export default vite.defineConfig(configs.app);`;
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': namespaced }), []);
+  assert.deepEqual(viteRead(context, read.replace('APP_URL', 'PLUGIN_URL'), { 'vite.config.ts': namespaced }), [
+    'vite-env-missing-prefix',
+  ]);
+
   const ambiguous = `${config} configure(configs); export default configs.app;`;
   assert.deepEqual(viteRead(context, read.replace('APP_URL', 'OTHER_URL'), { 'vite.config.ts': ambiguous }), []);
 });
@@ -224,6 +230,8 @@ test('vite-env-missing-prefix trusts define keys, not other config text', (conte
   assert.deepEqual(viteRead(context, read, { 'vite.config.ts': whole }), []);
   const unrelated = 'export default { define: { __APP_VERSION__: \'"1.0"\' } };';
   assert.deepEqual(viteRead(context, read, { 'vite.config.ts': unrelated }), ['vite-env-missing-prefix']);
+  const similarlyNamed = "export default { define: { 'import.meta.environment': {} } };";
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': similarlyNamed }), ['vite-env-missing-prefix']);
 });
 
 test('expo-env-missing-prefix reports custom EXPO_ names and destructured public names', (context) => {

@@ -70,27 +70,28 @@ function definedEnvNames(source: Node): Set<string> | undefined {
       if (!bundled.isIdentifier(key) && !bundled.isStringLiteralLike(key)) return;
       const member = definedEnvMember.exec(key.text);
       if (member) names.add(member[1]);
-      else if (key.text.startsWith('import.meta.env')) return;
+      else if (key.text === 'import.meta.env') return;
     }
   }
   return names;
 }
 
 function isViteDefineConfig(source: bundled.SourceFile, callee: Expression): boolean {
-  if (!bundled.isIdentifier(callee)) return false;
+  const namespaceCall = bundled.isPropertyAccessExpression(callee) && callee.name.text === 'defineConfig';
+  const imported = namespaceCall ? bundled.skipOuterExpressions(callee.expression) : callee;
+  if (!bundled.isIdentifier(imported)) return false;
   return source.statements.some((statement) => {
     if (!bundled.isImportDeclaration(statement) || !bundled.isStringLiteral(statement.moduleSpecifier)) return false;
     const clause = statement.importClause;
     const bindings = clause?.namedBindings;
+    if (statement.moduleSpecifier.text !== 'vite' || clause?.isTypeOnly || !bindings) return false;
+    if (namespaceCall) return bundled.isNamespaceImport(bindings) && bindings.name.text === imported.text;
     return (
-      statement.moduleSpecifier.text === 'vite' &&
-      !clause?.isTypeOnly &&
-      bindings !== undefined &&
       bundled.isNamedImports(bindings) &&
       bindings.elements.some(
         (binding) =>
           !binding.isTypeOnly &&
-          binding.name.text === callee.text &&
+          binding.name.text === imported.text &&
           (binding.propertyName ?? binding.name).text === 'defineConfig',
       )
     );

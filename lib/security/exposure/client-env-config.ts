@@ -2,11 +2,12 @@
 // `runtimeConfig.public` in nuxt.config, every key of Nuxt's app.config, and the exported object of
 // an Angular `src/environments/environment*.ts`. Only the key name is reported, never its value.
 import { ts } from '../../performance/engine/compiler.js';
-import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { isUnshadowedGlobal, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { isSecretEnvName } from './client-env.js';
 import { projectDeclares } from './package-manifest.js';
 import type {
+  BindingElement,
   Expression,
   Node,
   ObjectLiteralExpression,
@@ -15,7 +16,7 @@ import type {
   ShorthandPropertyAssignment,
   SourceFile,
 } from 'typescript';
-import type { SecurityRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 
 type ConfigProperty = PropertyAssignment | ShorthandPropertyAssignment;
 
@@ -50,6 +51,7 @@ const valuelessKinds = new Set([
   ts.SyntaxKind.TrueKeyword,
   ts.SyntaxKind.FalseKeyword,
   ts.SyntaxKind.NullKeyword,
+  ts.SyntaxKind.VoidExpression,
   ts.SyntaxKind.NumericLiteral,
   ts.SyntaxKind.ObjectLiteralExpression,
   ts.SyntaxKind.ArrayLiteralExpression,
@@ -157,19 +159,34 @@ function shippedConfig(located: KeyPath, fileName: string): ShippedConfig | unde
 }
 
 // A key that names a section, a flag or a number holds no secret.
-function holdsValue(initializer: Expression, emptyIsPlaceholder: boolean): boolean {
+function holdsValue(initializer: Expression, emptyIsPlaceholder: boolean, checker: CheckerAdapter): boolean {
   const value = unwrapExpression(initializer);
   if (valuelessKinds.has(value.kind) || isSignedNumber(value)) return false;
-  if (ts.isIdentifier(value) && value.text === 'undefined') return false;
+  if (isUnshadowedGlobal(value, 'undefined', checker)) return false;
   return emptyIsPlaceholder || !ts.isStringLiteralLike(value) || value.text.trim() !== '';
 }
 
-// The value a shorthand key copies: the initializer of a variable in this file, or unknown (an import
-// or a parameter), which still ships whatever it holds.
-function shorthandHoldsValue(node: ShorthandPropertyAssignment, config: ShippedConfig, context: SecurityRuleContext) {
-  const declaration = context.checker.getShorthandAssignmentValueSymbol(node)?.declarations?.[0];
-  if (declaration === undefined || !ts.isVariableDeclaration(declaration)) return true;
-  return declaration.initializer === undefined || holdsValue(declaration.initializer, config.emptyIsPlaceholder);
+// An unrenamed const binding from an empty object necessarily uses its default when read.
+function emptyObjectDefault(binding: BindingElement): Expression | undefined {
+  const pattern = binding.parent;
+  if (!ts.isObjectBindingPattern(pattern) || binding.propertyName || binding.dotDotDotToken) return;
+  const variable = pattern.parent;
+  if (!ts.isVariableDeclaration(variable) || !(variable.parent.flags & ts.NodeFlags.Const) || !variable.initializer)
+    return;
+  const source = unwrapExpression(variable.initializer);
+  if (ts.isObjectLiteralExpression(source) && source.properties.length === 0) return binding.initializer;
+}
+
+// An import, parameter or other unresolved value still ships whatever it holds.
+function shorthandHoldsValue(node: ShorthandPropertyAssignment, config: ShippedConfig, checker: CheckerAdapter) {
+  const declaration = checker.getShorthandAssignmentValueSymbol(node)?.declarations?.[0];
+  if (!declaration) return true;
+  const initializer = ts.isBindingElement(declaration)
+    ? emptyObjectDefault(declaration)
+    : ts.isVariableDeclaration(declaration)
+      ? declaration.initializer
+      : undefined;
+  return !initializer || holdsValue(initializer, config.emptyIsPlaceholder, checker);
 }
 
 function checkConfigProperty(node: ConfigProperty, context: SecurityRuleContext) {
@@ -181,8 +198,8 @@ function checkConfigProperty(node: ConfigProperty, context: SecurityRuleContext)
   const config = located && shippedConfig(located, fileName);
   if (!config) return;
   const hasValue = ts.isShorthandPropertyAssignment(node)
-    ? shorthandHoldsValue(node, config, context)
-    : holdsValue(node.initializer, config.emptyIsPlaceholder);
+    ? shorthandHoldsValue(node, config, context.checker)
+    : holdsValue(node.initializer, config.emptyIsPlaceholder, context.checker);
   if (!hasValue) return;
   context.report(
     node,

@@ -118,6 +118,25 @@ test('client-env-secret-exposed: shorthand keys, export lists and acronym keys',
   assert.deepEqual(exposedKeys(context, nuxt, 'nuxt.config.ts', nuxtShorthand), ['apiSecret']);
 });
 
+test('client-env-secret-exposed: leaves proven shorthand placeholders quiet', (context) => {
+  const environment = 'src/environments/environment.ts';
+  const config = 'export const environment = { stripeSecretKey };';
+  assert.deepEqual(exposedKeys(context, angular, environment, `const stripeSecretKey = void 0; ${config}`), []);
+  assert.deepEqual(exposedKeys(context, angular, environment, `const { stripeSecretKey = '' } = {}; ${config}`), []);
+  const unknown = `declare const settings: { stripeSecretKey?: string };
+    const { stripeSecretKey = '' } = settings; ${config}`;
+  assert.deepEqual(exposedKeys(context, angular, environment, unknown), ['stripeSecretKey']);
+});
+
+test('client-env-secret-exposed: a local undefined binding is resolved before treating it as valueless', (context) => {
+  const environment = 'src/environments/environment.ts';
+  const config = 'export const environment = { stripeSecretKey: undefined };';
+  assert.deepEqual(exposedKeys(context, angular, environment, config), []);
+  assert.deepEqual(exposedKeys(context, angular, environment, `const undefined = 'configured'; ${config}`), [
+    'stripeSecretKey',
+  ]);
+});
+
 test('client-env-secret-exposed: signed numbers hold no secret', (context) => {
   const source = 'export const environment = { sessionSecret: -1, adminPassword: +0 };';
   assert.deepEqual(exposedKeys(context, angular, 'src/environments/environment.ts', source), []);

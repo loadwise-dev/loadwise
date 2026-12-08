@@ -1,7 +1,7 @@
 ---
 id: expo-env-missing-prefix
 title: expo-env-missing-prefix
-description: "Expo app code reads a process.env variable without the EXPO_PUBLIC_ prefix, so it is undefined in the app."
+description: "Expo app code reads an env variable Expo does not inline, such as a custom EXPO_ variable or a destructured EXPO_PUBLIC_ variable."
 checker: reliability
 group: "Source rules"
 impact: high

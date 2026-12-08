@@ -317,7 +317,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'error-rethrown-without-cause':
     'A catch block throws a new error without the caught one, so the original message and stack are lost.',
   'expo-env-missing-prefix':
-    'Expo app code reads a process.env variable without the EXPO_PUBLIC_ prefix, so it is undefined in the app.',
+    'Expo app code reads an env variable Expo does not inline, such as a custom EXPO_ variable or a destructured EXPO_PUBLIC_ variable.',
   'file-handle-not-closed':
     'A FileHandle from fs/promises open() is not closed on every path, leaking a file descriptor.',
   'find-then-create-race':
