@@ -39,6 +39,53 @@ function activeOptions(value: Expression, checker: CheckerAdapter): Set<string> 
   );
 }
 
+function updateOption(
+  active: Set<string>,
+  target: Expression,
+  isVariable: (node: Expression) => boolean,
+  checker: CheckerAdapter,
+  assigned?: Expression,
+): void {
+  if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) return;
+  if (!isVariable(target.expression)) return;
+  const key = staticMemberName(target);
+  if (key === undefined) return active.clear();
+  if (!TRANSACTION_OPTIONS.includes(key)) return;
+  if (
+    !assigned ||
+    staticFalsy(assigned, checker) ||
+    (key === 'lock' && isOptimisticMode(objectProperty(assigned, 'mode')))
+  ) {
+    active.delete(key);
+  } else {
+    active.add(key);
+  }
+}
+
+function mergeOptionObject(active: Set<string>, source: Expression, checker: CheckerAdapter): void {
+  const value = ts.skipOuterExpressions(source);
+  if (!ts.isObjectLiteralExpression(value)) return active.clear();
+  for (const key of TRANSACTION_OPTIONS) {
+    if (!effectiveProperty(value, key)) continue;
+    if (optionIsSet(value, key, checker)) active.add(key);
+    else active.delete(key);
+  }
+}
+
+function mergeAssignedOptions(
+  active: Set<string>,
+  expression: Expression,
+  isVariable: (node: Expression) => boolean,
+  checker: CheckerAdapter,
+): void {
+  if (!ts.isCallExpression(expression) || !ts.isPropertyAccessExpression(expression.expression)) return;
+  const callee = expression.expression;
+  if (callee.name.text !== 'assign' || !isUnshadowedGlobal(callee.expression, 'Object', checker)) return;
+  const [target, ...sources] = expression.arguments;
+  if (!target || !isVariable(target)) return;
+  for (const source of sources) mergeOptionObject(active, source, checker);
+}
+
 // Follow direct reassignments and writes to the options up to the call. Later changes cannot protect
 // the call; a property the type merely permits does not establish a live guard.
 function hasActiveOptions(
@@ -55,56 +102,17 @@ function hasActiveOptions(
     const target = ts.skipOuterExpressions(node);
     return ts.isIdentifier(target) && checker.getSymbolAtLocation(target) === symbol;
   };
-  function updateTarget(target: Expression, assigned?: Expression): void {
-    if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) return;
-    if (!isVariable(target.expression)) return;
-    const key = staticMemberName(target);
-    if (key === undefined) return active.clear();
-    if (!TRANSACTION_OPTIONS.includes(key)) return;
-    if (
-      !assigned ||
-      staticFalsy(assigned, checker) ||
-      (key === 'lock' && isOptimisticMode(objectProperty(assigned, 'mode')))
-    ) {
-      active.delete(key);
-    } else {
-      active.add(key);
-    }
-  }
   for (const statement of block.statements) {
     if (statement.end > variable.pos) break;
     if ((declaration && statement.end <= declaration.end) || !ts.isExpressionStatement(statement)) continue;
     const expression = ts.skipOuterExpressions(statement.expression);
     if (ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       if (isVariable(expression.left)) active = activeOptions(ts.skipOuterExpressions(expression.right), checker);
-      else updateTarget(expression.left, expression.right);
-      continue;
-    }
-    if (ts.isDeleteExpression(expression)) {
-      updateTarget(ts.skipOuterExpressions(expression.expression));
-      continue;
-    }
-    if (!ts.isCallExpression(expression) || !ts.isPropertyAccessExpression(expression.expression)) continue;
-    const callee = expression.expression;
-    const [target, ...sources] = expression.arguments;
-    if (
-      !target ||
-      !isVariable(target) ||
-      callee.name.text !== 'assign' ||
-      !isUnshadowedGlobal(callee.expression, 'Object', checker)
-    )
-      continue;
-    for (const source of sources) {
-      const value = ts.skipOuterExpressions(source);
-      if (!ts.isObjectLiteralExpression(value)) {
-        active.clear();
-        continue;
-      }
-      for (const key of TRANSACTION_OPTIONS) {
-        if (!effectiveProperty(value, key)) continue;
-        if (optionIsSet(value, key, checker)) active.add(key);
-        else active.delete(key);
-      }
+      else updateOption(active, expression.left, isVariable, checker, expression.right);
+    } else if (ts.isDeleteExpression(expression)) {
+      updateOption(active, ts.skipOuterExpressions(expression.expression), isVariable, checker);
+    } else {
+      mergeAssignedOptions(active, expression, isVariable, checker);
     }
   }
   return active.size > 0;
