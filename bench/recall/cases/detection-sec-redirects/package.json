@@ -1,0 +1,10 @@
+{
+  "name": "detection-sec-redirects",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "express": "^5.3.0",
+    "ky": "^2.2.0",
+    "superagent": "^10.4.2"
+  }
+}

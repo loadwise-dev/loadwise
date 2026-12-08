@@ -5,6 +5,16 @@ import type { FixExample } from './types/fix-example.js';
 
 // Keep sorted by rule id; test/shared/registry-order.test.ts checks it.
 const examples: Record<string, { before: string; code: string; note: string }> = {
+  'angular-async-effect-callback': {
+    before: 'effect(async () => {\n  await ready();\n  load(this.userId());\n});',
+    code: 'effect(() => {\n  const id = this.userId();\n  void ready().then(() => load(id));\n});',
+    note: 'Read every signal before the first await; reads after it are not tracked.',
+  },
+  'angular-signal-mutated-in-place': {
+    before: 'this.items().push(item);\nthis.items.set(this.items());',
+    code: 'this.items.update((items) => [...items, item]);',
+    note: 'Signals compare by reference, so write a new array instead of changing the old one.',
+  },
   'assignment-in-condition': {
     before: 'if (user.role = "admin") {\n  grantAccess(user);\n}',
     code: 'if (user.role === "admin") {\n  grantAccess(user);\n}',
@@ -75,6 +85,11 @@ const examples: Record<string, { before: string; code: string; note: string }> =
     before: 'if (typeof value === "strnig") {\n  value = value.trim();\n}',
     code: 'if (typeof value === "string") {\n  value = value.trim();\n}',
     note: "'strnig' looks like a misspelling of 'string', so the branch never ran.",
+  },
+  'lit-state-mutated-in-place': {
+    before: 'this.items.push(item);',
+    code: 'this.items = [...this.items, item];',
+    note: 'Lit compares by reference; assign a new value or call this.requestUpdate().',
   },
   'loop-index-past-length': {
     before: 'for (let i = 0; i <= items.length; i++) {\n  use(items[i]);\n}',
@@ -152,11 +167,31 @@ const examples: Record<string, { before: string; code: string; note: string }> =
     code: "await pipeline(createReadStream(filename), createWriteStream(tempPath, { flags: 'wx' }));\nawait rename(tempPath, filename);",
     note: 'Choose a unique temporary path beside the source. Decide how to preserve metadata and clean up the temporary file if processing or replacement fails.',
   },
+  'solid-async-effect-callback': {
+    before: 'createEffect(async () => {\n  await ready();\n  load(userId());\n});',
+    code: 'createEffect(() => {\n  const id = userId();\n  void ready().then(() => load(id));\n});',
+    note: 'Read every signal before the first await, or use createResource for async data.',
+  },
+  'solid-effect-writes-read-signal': {
+    before: 'createEffect(() => setTotal(total() + price()));',
+    code: 'const total = createMemo(() => base() + price());',
+    note: 'Derive the value with createMemo instead of writing back a signal the effect reads.',
+  },
+  'solid-signal-mutated-in-place': {
+    before: 'items().push(item);\nsetItems(items());',
+    code: 'setItems([...items(), item]);',
+    note: 'Signals compare by reference, so set a new array instead of changing the old one.',
+  },
   'sql-insert-truncated-at-semicolon': {
     before:
       'const inserts = /INSERT INTO orders VALUES ([\\s\\S]*?);/gi;\nwhile ((match = inserts.exec(dump)) !== null) {\n  const values = match[1]; // stops inside a quoted semicolon\n}',
     code: '// Use your SQL dialect parser to read complete statements and literal values.\nfor (const insert of readInsertStatements(dump)) {\n  importRows(insert.rows);\n}',
     note: 'A semicolon inside a quoted value ends the regular expression match early and drops the rest of the row.',
+  },
+  'svelte-async-effect-callback': {
+    before: '$effect(async () => {\n  await ready();\n  load(userId);\n});',
+    code: '$effect(() => {\n  const id = userId;\n  void ready().then(() => load(id));\n});',
+    note: 'Read the state before the first await; reads after it are not tracked.',
   },
   'swallowed-error': {
     before: 'try {\n  await saveOrder(order);\n} catch {}\nnotifyCustomer(order);',
@@ -202,6 +237,11 @@ const examples: Record<string, { before: string; code: string; note: string }> =
     before: 'const apiUrl = import.meta.env.API_URL;',
     code: 'const apiUrl = import.meta.env.VITE_API_URL;',
     note: 'Vite exposes only VITE_ variables on import.meta.env; never give that prefix to a secret.',
+  },
+  'vue-async-effect-callback': {
+    before: 'watchEffect(async () => {\n  await ready();\n  load(userId.value);\n});',
+    code: 'watch(userId, async (id) => {\n  await ready();\n  load(id);\n});',
+    note: 'Read refs before the first await, or watch explicit sources.',
   },
 };
 

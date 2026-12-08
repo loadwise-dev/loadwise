@@ -117,6 +117,7 @@
                   "rules/performance/redis-command-in-loop",
                   "rules/performance/redis-keys-command",
                   "rules/performance/reduce-copy-accumulator",
+                  "rules/performance/sequelize-missing-raw",
                   "rules/performance/sequential-http-in-loop",
                   "rules/performance/serial-awaits-in-literal",
                   "rules/performance/service-query-in-loop",
@@ -139,6 +140,7 @@
                   "rules/performance/guard-query-per-request",
                   "rules/performance/orm-count-materialization",
                   "rules/performance/orm-query-in-loop",
+                  "rules/performance/orm-transaction-in-loop",
                   "rules/performance/prisma-distinct-in-memory",
                   "rules/performance/prisma-relation-count-in-list",
                   "rules/performance/typeorm-existence-materialization",
@@ -240,6 +242,8 @@
               {
                 "group": "Source rules",
                 "pages": [
+                  "rules/reliability/angular-async-effect-callback",
+                  "rules/reliability/angular-signal-mutated-in-place",
                   "rules/reliability/assignment-in-condition",
                   "rules/reliability/async-array-predicate",
                   "rules/reliability/async-callback-unhandled-rejection",
@@ -276,6 +280,7 @@
                   "rules/reliability/java-shared-date-format",
                   "rules/reliability/json-parse-unguarded",
                   "rules/reliability/kotlin-run-blocking-in-suspend",
+                  "rules/reliability/lit-state-mutated-in-place",
                   "rules/reliability/loop-index-past-length",
                   "rules/reliability/lossy-same-file-text-rewrite",
                   "rules/reliability/mongoose-aggregate-uncast-id",
@@ -283,6 +288,7 @@
                   "rules/reliability/nan-comparison",
                   "rules/reliability/next-server-env-in-client",
                   "rules/reliability/numeric-array-default-sort",
+                  "rules/reliability/orm-transaction-client-escape",
                   "rules/reliability/orm-unfiltered-write",
                   "rules/reliability/parse-failure-resets-file",
                   "rules/reliability/payment-missing-idempotency-key",
@@ -313,8 +319,12 @@
                   "rules/reliability/rust-mutex-guard-across-await",
                   "rules/reliability/rust-unwrap-in-production",
                   "rules/reliability/same-file-stream-truncation",
+                  "rules/reliability/solid-async-effect-callback",
+                  "rules/reliability/solid-effect-writes-read-signal",
+                  "rules/reliability/solid-signal-mutated-in-place",
                   "rules/reliability/sql-insert-truncated-at-semicolon",
                   "rules/reliability/stream-pipe-unhandled-error",
+                  "rules/reliability/svelte-async-effect-callback",
                   "rules/reliability/swallowed-error",
                   "rules/reliability/switch-not-exhaustive",
                   "rules/reliability/test-cleanup-after-await",
@@ -327,6 +337,7 @@
                   "rules/reliability/unreachable-code",
                   "rules/reliability/upload-without-size-limit",
                   "rules/reliability/vite-env-missing-prefix",
+                  "rules/reliability/vue-async-effect-callback",
                   "rules/reliability/webhook-missing-idempotency-check"
                 ]
               },
@@ -704,6 +715,10 @@
       "destination": "/rules/accessibility/a11y-viewport-zoom-disabled"
     },
     {
+      "source": "/rules/angular-async-effect-callback",
+      "destination": "/rules/reliability/angular-async-effect-callback"
+    },
+    {
       "source": "/rules/angular-bypass-security-trust",
       "destination": "/rules/security/angular-bypass-security-trust"
     },
@@ -718,6 +733,10 @@
     {
       "source": "/rules/angular-ngfor-missing-trackby",
       "destination": "/rules/performance/angular-ngfor-missing-trackby"
+    },
+    {
+      "source": "/rules/angular-signal-mutated-in-place",
+      "destination": "/rules/reliability/angular-signal-mutated-in-place"
     },
     {
       "source": "/rules/angular-subscribe-without-cleanup",
@@ -1436,6 +1455,10 @@
       "destination": "/rules/performance/lit-missing-cleanup"
     },
     {
+      "source": "/rules/lit-state-mutated-in-place",
+      "destination": "/rules/reliability/lit-state-mutated-in-place"
+    },
+    {
       "source": "/rules/llm-call-without-max-tokens",
       "destination": "/rules/performance/llm-call-without-max-tokens"
     },
@@ -1666,6 +1689,14 @@
     {
       "source": "/rules/orm-query-in-loop",
       "destination": "/rules/performance/orm-query-in-loop"
+    },
+    {
+      "source": "/rules/orm-transaction-client-escape",
+      "destination": "/rules/reliability/orm-transaction-client-escape"
+    },
+    {
+      "source": "/rules/orm-transaction-in-loop",
+      "destination": "/rules/performance/orm-transaction-in-loop"
     },
     {
       "source": "/rules/orm-unfiltered-write",
@@ -2112,6 +2143,10 @@
       "destination": "/rules/security/sequelize-dynamic-query-text"
     },
     {
+      "source": "/rules/sequelize-missing-raw",
+      "destination": "/rules/performance/sequelize-missing-raw"
+    },
+    {
       "source": "/rules/sequential-http-in-loop",
       "destination": "/rules/performance/sequential-http-in-loop"
     },
@@ -2132,8 +2167,20 @@
       "destination": "/rules/performance/session-memory-store"
     },
     {
+      "source": "/rules/solid-async-effect-callback",
+      "destination": "/rules/reliability/solid-async-effect-callback"
+    },
+    {
+      "source": "/rules/solid-effect-writes-read-signal",
+      "destination": "/rules/reliability/solid-effect-writes-read-signal"
+    },
+    {
       "source": "/rules/solid-missing-cleanup",
       "destination": "/rules/performance/solid-missing-cleanup"
+    },
+    {
+      "source": "/rules/solid-signal-mutated-in-place",
+      "destination": "/rules/reliability/solid-signal-mutated-in-place"
     },
     {
       "source": "/rules/sql-insert-truncated-at-semicolon",
@@ -2166,6 +2213,10 @@
     {
       "source": "/rules/stream-pipe-unhandled-error",
       "destination": "/rules/reliability/stream-pipe-unhandled-error"
+    },
+    {
+      "source": "/rules/svelte-async-effect-callback",
+      "destination": "/rules/reliability/svelte-async-effect-callback"
     },
     {
       "source": "/rules/svelte-missing-cleanup",
@@ -2342,6 +2393,10 @@
     {
       "source": "/rules/vm-sandbox-escape",
       "destination": "/rules/security/vm-sandbox-escape"
+    },
+    {
+      "source": "/rules/vue-async-effect-callback",
+      "destination": "/rules/reliability/vue-async-effect-callback"
     },
     {
       "source": "/rules/vue-v-for-missing-key",
