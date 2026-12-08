@@ -17,7 +17,7 @@ const kyselyExecutes = new Set(['execute', 'executeTakeFirst', 'executeTakeFirst
 interface PoolLibrary {
   readonly packages: readonly string[];
   readonly typeNames: readonly string[];
-  readonly insertsOn: (expression: Expression, receiverText: string) => boolean;
+  readonly insertsOn: (expression: Expression, receiverText: string, checker: CheckerAdapter) => boolean;
   readonly hint: string;
 }
 
@@ -42,14 +42,26 @@ function chainMethods(expression: Expression, receiverText: string): string[] | 
   }
 }
 
-function mysql2Insert(expression: Expression, receiverText: string): boolean {
+function constSqlExpression(expression: Expression | undefined, checker: CheckerAdapter): Expression | undefined {
+  let value = expression && ts.skipOuterExpressions(expression);
+  const seen = new Set<Node>();
+  while (value && ts.isIdentifier(value) && !seen.has(value)) {
+    seen.add(value);
+    const initializer = constInitializer(value, checker);
+    if (!initializer) break;
+    value = initializer;
+  }
+  return value;
+}
+
+function mysql2Insert(expression: Expression, receiverText: string, checker: CheckerAdapter): boolean {
   const call = ts.skipOuterExpressions(expression);
   if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return false;
   const { name, expression: receiver } = call.expression;
   return (
     mysql2Queries.has(name.text) &&
     receiver.getText() === receiverText &&
-    insertText.test(queryText(call.arguments[0]) ?? '')
+    insertText.test(queryText(constSqlExpression(call.arguments[0], checker)) ?? '')
   );
 }
 
@@ -188,7 +200,7 @@ function insideMysqlInsertCallback(call: CallExpression, receiver: Expression, c
     }
     const query = mysqlCallbackQuery(callback, binding, checker);
     if (!query) return false;
-    if (mysql2Insert(query, receiver.text)) return true;
+    if (mysql2Insert(query, receiver.text, checker)) return true;
     ancestor = query.parent;
   }
 }
@@ -206,7 +218,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
     if (!statement || !ts.isBlock(statement.parent)) return;
     const siblings = statement.parent.statements;
     const previous = awaitedOf(siblings[siblings.indexOf(statement) - 1]);
-    if (!previous || !library.insertsOn(previous, handle.getText())) return;
+    if (!previous || !library.insertsOn(previous, handle.getText(), context.checker)) return;
   }
   const hint = callback ? 'read `insertId` from the INSERT callback result' : library.hint;
   context.report(

@@ -244,3 +244,29 @@ test('stays quiet on aliases of nested destructured connection parameters', () =
   );
   assert.deepEqual(found, []);
 });
+
+test('recognizes mysql2 INSERT text through local const aliases', () => {
+  const source = [
+    "import { createPool as callbackPool } from 'mysql2';",
+    "const writer = callbackPool('mysql://localhost/app');",
+    "const statement = 'INSERT INTO orders VALUES (?)' as const;",
+    'const insertSql = statement;',
+    'writer.query(insertSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS callbackId', () => {});",
+    '});',
+    'export async function insertAndRead() {',
+    '  await pool.query(insertSql);',
+    "  const [rows] = await pool.query('SELECT LAST_INSERT_ID() AS awaitedId');",
+    '  return rows;',
+    '}',
+    "let mutable = 'INSERT INTO orders VALUES (?)';",
+    "writer.query(mutable, () => writer.query('SELECT LAST_INSERT_ID() AS mutableId', () => {}));",
+    "const updateSql = 'UPDATE orders SET name = ?';",
+    "writer.query(updateSql, () => writer.query('SELECT LAST_INSERT_ID() AS updateId', () => {}));",
+  ].join('\n');
+  const lines = (header + source).split('\n');
+  assert.deepEqual(
+    reported(source).map((finding) => finding.line),
+    ['callbackId', 'awaitedId'].map((alias) => lines.findIndex((line) => line.includes(alias)) + 1),
+  );
+});
