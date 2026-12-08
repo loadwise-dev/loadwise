@@ -62,6 +62,12 @@
       "ruleId": "mikroorm-missing-identity-map-bypass",
       "pillar": "perf",
       "projects": ["detection-backend-mikroorm-identity-map"]
+    },
+    {
+      "ruleId": "queue-add-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-backend-queues"]
     }
   ]
 }
