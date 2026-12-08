@@ -185,6 +185,8 @@ async function run() {
   await db.select('id').from('invoice'); // report
   await db('invoice').where({ organization_id: requireOrg() }).orWhere({ id: 1 }); // contextual
   await db('invoice').where('organization_id', requireOrg()).update({ total: 1 });
+  await db('invoice').where('organization_id', requireOrg()).update({ total: 1 }, ['id']);
+  await db('invoice').where('organization_id', requireOrg()).update({ organization_id: 'other' }, ['id']); // report
   await db('invoice').where({ id: 1 }).del(); // report
   await db('invoice').insert({ organization_id: requireOrg() });
   await db('invoice').insert({ total: 1 }); // report

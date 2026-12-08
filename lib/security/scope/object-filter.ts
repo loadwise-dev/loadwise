@@ -137,7 +137,9 @@ function scopedMongoUpdate(
     )
       return false;
     const scoped = fields.get(scope.field);
-    if (scoped && !(key === '$set' && trustedValue(scoped, scope, checker))) return false;
+    // `$setOnInsert` writes only when an upsert inserts, so a trusted value there keeps the scope.
+    const assigns = key === '$set' || key === '$setOnInsert';
+    if (scoped && !(assigns && trustedValue(scoped, scope, checker))) return false;
   }
   const scoped = bare.get(scope.field);
   return !scoped || trustedValue(scoped, scope, checker);

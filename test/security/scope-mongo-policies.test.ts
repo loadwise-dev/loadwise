@@ -73,6 +73,8 @@ invoices.find({ organizationId: requireOrg() });
 invoices.find({}); // report
 db.collection('invoices').deleteMany({ _id: 'x' }); // report
 invoices.updateOne({ organizationId: requireOrg() }, { $set: { total: 1 } });
+invoices.updateOne({ organizationId: requireOrg() }, { $setOnInsert: { organizationId: requireOrg() } });
+invoices.updateOne({ organizationId: requireOrg() }, { $setOnInsert: { organizationId: 'other' } }); // report
 invoices.updateOne({ organizationId: requireOrg() }, { total: 1 }); // report
 invoices.insertOne({ organizationId: requireOrg(), total: 1 });
 invoices.insertOne({ total: 1 }); // report

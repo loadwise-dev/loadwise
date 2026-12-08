@@ -97,7 +97,8 @@ function missingEvidence(query: KnexQuery, scope: ScopePolicy, context: Security
   const update = query.steps.find((step) => step.name === 'update');
   if (
     update &&
-    !(update.call.arguments.length === 1 && scopedDocument(update.call.arguments[0], scope, checker, false))
+    // `update(data, returning, options)`: only the first argument assigns values.
+    !(update.call.arguments.length >= 1 && scopedDocument(update.call.arguments[0], scope, checker, false))
   )
     return { detail: 'Verify the update preserves the authorized scope with an explicit object.' };
   if (names.includes('truncate')) return { detail: "Truncating removes every tenant's rows." };
