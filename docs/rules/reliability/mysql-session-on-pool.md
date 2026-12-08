@@ -27,6 +27,8 @@ The checker interprets separators and ordinary comments outside quoted SQL text.
 
 Check out one connection with `pool.getConnection()`, run every statement of the transaction or lock on it, and release it in `finally`. Roll back or release the lock before the connection goes back to the pool, and destroy it if that cleanup fails.
 
+The checker recognizes fixed single statements in both ordinary quote forms. When backslash handling could change whether the SQL is one statement or a batch, the query stays out of this single-statement check because the pool type does not establish the active SQL mode.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

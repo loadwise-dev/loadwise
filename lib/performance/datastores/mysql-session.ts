@@ -30,6 +30,7 @@ function statementText(argument: Expression | undefined): string | undefined {
 }
 
 const unterminatedQuote = Symbol('unterminated SQL quote');
+const statementBatch = Symbol('multiple SQL statements');
 
 function quotedEnd(text: string, start: number, backslashEscapes: boolean): number | undefined {
   const quote = text[start];
@@ -46,7 +47,10 @@ function quotedEnd(text: string, start: number, backslashEscapes: boolean): numb
 
 // Keep only the SQL syntax used by the session matcher. Quoted comments, semicolons and function
 // names are data, while executable comments require a separate dialect-aware statement analysis.
-function singleStatement(text: string, backslashEscapes: boolean): string | typeof unterminatedQuote | undefined {
+function singleStatement(
+  text: string,
+  backslashEscapes: boolean,
+): string | typeof unterminatedQuote | typeof statementBatch | undefined {
   let code = '';
   for (let index = 0; index < text.length;) {
     const character = text[index];
@@ -55,7 +59,8 @@ function singleStatement(text: string, backslashEscapes: boolean): string | type
       if (end === undefined) return unterminatedQuote;
       const quoted = text.slice(index + 1, end - 1);
       // MySQL accepts the string enum values OFF and ON for this boolean system variable.
-      code += character === "'" && /^(?:off|on)$/i.test(quoted) ? quoted : '?';
+      const keyword = character !== '\x60' && /^(?:off|on)$/i.test(quoted) ? quoted : '?';
+      code += ' ' + keyword + ' ';
       index = end;
       continue;
     }
@@ -79,7 +84,7 @@ function singleStatement(text: string, backslashEscapes: boolean): string | type
     index++;
   }
   const statement = code.trim().replace(/;$/, '').trim().replaceAll(/\s+/g, ' ');
-  return statement.includes(';') ? undefined : statement;
+  return statement.includes(';') ? statementBatch : statement;
 }
 
 function sessionProblem(statement: string): string | undefined {
@@ -97,13 +102,15 @@ function checkMysqlSession(call: CallExpression, context: RuleContext): void {
   const method = staticMemberName(access);
   if (method === undefined || !queryMethods.has(method)) return;
   const text = statementText(call.arguments[0]);
-  const defaultStatement = text === undefined ? undefined : singleStatement(text, true);
+  if (text === undefined) return;
+  const defaultStatement = singleStatement(text, true);
   // NO_BACKSLASH_ESCAPES may make a statement with an otherwise unterminated quote valid.
   // A known batch or executable comment must not fall back to another interpretation.
-  const statement =
-    defaultStatement === unterminatedQuote && text !== undefined ? singleStatement(text, false) : defaultStatement;
+  const statement = defaultStatement === unterminatedQuote ? singleStatement(text, false) : defaultStatement;
   const problem = typeof statement === 'string' ? sessionProblem(statement) : undefined;
   if (!problem || !context.isPackageType(access.expression, mysqlPackages, poolTypes)) return;
+  // The driver type does not establish session SQL mode. Keep uncertain batches quiet.
+  if (text.includes('\\') && singleStatement(text, false) === statementBatch) return;
   context.report(
     ts.isPropertyAccessExpression(access) ? access.name : access.argumentExpression,
     'mysql-session-on-pool',

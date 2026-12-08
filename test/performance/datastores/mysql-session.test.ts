@@ -113,3 +113,16 @@ test('recognizes quoted ON and OFF session autocommit values', () => {
     [1, 2],
   );
 });
+
+test('distinguishes adjacent literals, quoted enums and quote-mode-dependent batches', () => {
+  const query = (sql: string) => 'pool.query(' + JSON.stringify(sql) + ');';
+  assert.deepEqual(
+    sessionLines(
+      query("SELECT'row', GET_LOCK('report', 10)"),
+      query('SET autocommit = "OFF"'),
+      query('SET autocommit = "0"'),
+      query("SELECT GET_LOCK('report" + String.fromCharCode(92) + "', 10); SELECT 1 -- ', 10)"),
+    ),
+    [1, 2],
+  );
+});
