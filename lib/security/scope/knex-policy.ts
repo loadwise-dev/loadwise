@@ -20,7 +20,6 @@ const packages = ['knex'];
 const tableReference = /^([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s+as\s+([a-z_][\w$]*))?$/i;
 const sqlQuotedParts =
   /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:\\[\s\S]|""|[^"\\])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/g;
-const aliasIdentifier = /^[a-z_][\w$]*$/i;
 const identifier = /^[a-z_]\w*$/i;
 const tableSteps = new Set(['from', 'table', 'into', 'fromRaw']);
 const scopingSteps = new Set(['where', 'andWhere']);
@@ -58,7 +57,7 @@ function literalAliases(object: ObjectLiteralExpression, aliases: Set<string>): 
       if (ts.isObjectLiteralExpression(spread)) literalAliases(spread, aliases);
     } else {
       const name = staticPropertyName(property.name);
-      if (name && aliasIdentifier.test(name)) aliases.add(name);
+      if (name && name !== '__proto__') aliases.add(name);
     }
   }
 }
@@ -150,8 +149,9 @@ function scopedPredicate(
 ): boolean {
   if (requireQualifier && target.unknownAlias) return false;
   const table = unqualifiedTable(target.table);
+  const qualifiers = target.alias ? [target.alias] : [target.table, table];
   const syntax = requireQualifier
-    ? { fieldKeys: new Set([(target.alias ?? table) + '.' + scope.field]) }
+    ? { fieldKeys: new Set(qualifiers.map((qualifier) => qualifier + '.' + scope.field)) }
     : plainSyntax(scope.field, [target.table, table, ...(target.alias ? [target.alias] : [])]);
   const [first, second, third] = step.call.arguments;
   if (step.call.arguments.length === 1) return scopedFilter(first, scope, checker, syntax);
@@ -232,6 +232,13 @@ function rawTableName(token: MysqlToken | undefined): string | undefined {
     return token.value.slice(1, -1).replaceAll('""', '"');
 }
 
+function rawIdentifier(tokens: readonly MysqlToken[], index: number) {
+  const bracketed = tokens[index]?.type === 'punct' && tokens[index].value === '[';
+  if (bracketed && tokens[index + 2]?.value !== ']') return;
+  const name = rawTableName(tokens[index + (bracketed ? 1 : 0)]);
+  if (name && identifier.test(name)) return { name, next: index + (bracketed ? 3 : 1) };
+}
+
 function directlyJoinedTables(step: Step): TableTarget[] {
   if (step.name !== 'joinRaw') return readTableReferences(step.call.arguments[0]);
   const sql = stringValue(step.call.arguments[0]);
@@ -250,13 +257,13 @@ function directlyJoinedTables(step: Step): TableTarget[] {
     const next = tokens[index + 1];
     if (next?.type === 'word' && next.upper === 'LATERAL') continue;
     const tableIndex = index + (next?.type === 'word' && next.upper === 'ONLY' ? 2 : 1);
-    const first = rawTableName(tokens[tableIndex]);
-    if (!first || !identifier.test(first)) continue;
-    const qualified = tokens[tableIndex + 1]?.value === '.';
-    const second = qualified ? rawTableName(tokens[tableIndex + 2]) : undefined;
-    if (qualified && (!second || !identifier.test(second))) continue;
-    if (tokens[tableIndex + (qualified ? 3 : 1)]?.value === '(') continue;
-    targets.push({ table: second ? first + '.' + second : first, alias: undefined });
+    const first = rawIdentifier(tokens, tableIndex);
+    if (!first) continue;
+    const qualified = tokens[first.next]?.value === '.';
+    const second = qualified ? rawIdentifier(tokens, first.next + 1) : undefined;
+    if (qualified && !second) continue;
+    if (tokens[second?.next ?? first.next]?.value === '(') continue;
+    targets.push({ table: second ? first.name + '.' + second.name : first.name, alias: undefined });
   }
   return targets;
 }

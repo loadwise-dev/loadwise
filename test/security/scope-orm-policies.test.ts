@@ -195,6 +195,14 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('invoice').where({ id: 1 }); // report
   await db.select('id').from('invoice'); // report
   await db('invoice').where({ organization_id: requireOrg() }).orWhere({ id: 1 }); // contextual
+  await db('note').leftJoin(db('invoice').select('id').as('i'), 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin(db('invoice').where('organization_id', requireOrg()).select('id').as('i'), 'i.id', 'note.invoice_id');
+  await db('note').leftJoin(db('invoice').from('note').select('id').as('i'), 'i.id', 'note.invoice_id');
+  await db('note').leftJoin(db.queryBuilder().from('invoice').as('i'), 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ i: db('invoice').select('id') }, 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ i: db('invoice').where('organization_id', requireOrg()).select('id') }, 'i.id', 'note.invoice_id');
+  await db('note').leftJoin(db('catalog').leftJoin('invoice as inv', 'inv.note_id', 'catalog.id').as('i'), 'i.id', 'note.id'); // contextual
+  await db('note').leftJoin(db('catalog').leftJoin('invoice as inv', 'inv.note_id', 'catalog.id').where('inv.organization_id', requireOrg()).as('i'), 'i.id', 'note.id');
   await db('invoice').where('organization_id', requireOrg()).update({ total: 1 });
   await db('invoice').where('organization_id', requireOrg()).update({ total: 1 }, ['id']);
   await db('invoice').where('organization_id', requireOrg()).update({ organization_id: 'other' }, ['id']); // report
@@ -252,14 +260,10 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw('JOIN ONLY billing.invoice AS i ON i.note_id = note.id'); // contextual
   await db('note').joinRaw('STRAIGHT_JOIN invoice ON invoice.note_id = note.id'); // contextual
   await db('note').joinRaw("join catalog on catalog.caption = $text$it's not join invoice$text$ join billing.invoice on billing.invoice.note_id = note.id"); // contextual
-  await db('note').leftJoin(db('invoice').select('id').as('i'), 'i.id', 'note.invoice_id'); // contextual
-  await db('note').leftJoin(db('invoice').where('organization_id', requireOrg()).select('id').as('i'), 'i.id', 'note.invoice_id');
-  await db('note').leftJoin(db('invoice').from('note').select('id').as('i'), 'i.id', 'note.invoice_id');
-  await db('note').leftJoin(db.queryBuilder().from('invoice').as('i'), 'i.id', 'note.invoice_id'); // contextual
-  await db('note').leftJoin({ i: db('invoice').select('id') }, 'i.id', 'note.invoice_id'); // contextual
-  await db('note').leftJoin({ i: db('invoice').where('organization_id', requireOrg()).select('id') }, 'i.id', 'note.invoice_id');
-  await db('note').leftJoin(db('catalog').leftJoin('invoice as inv', 'inv.note_id', 'catalog.id').as('i'), 'i.id', 'note.id'); // contextual
-  await db('note').leftJoin(db('catalog').leftJoin('invoice as inv', 'inv.note_id', 'catalog.id').where('inv.organization_id', requireOrg()).as('i'), 'i.id', 'note.id');
+  await db({ '$i': 'invoice' }).where({ id: 1 }); // report
+  await db({ 'invoice copy': 'invoice' }).where({ id: 1 }); // report
+  await db('note').leftJoin('billing.invoice', 'billing.invoice.note_id', 'note.id').where('billing.invoice.billing_org', requireOrg());
+  await db('note').joinRaw('join [billing].[invoice] as i on i.note_id = note.id'); // contextual
   const pending = db('invoice').where({ id: 1 });
   return pending;
 }
