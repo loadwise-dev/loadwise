@@ -13,7 +13,15 @@ import {
   isSafeMemberUse,
   isSafeTruthinessCheck,
 } from './read-result-uses.js';
-import type { BindingElement, CallExpression, Expression, Node, VariableDeclaration } from 'typescript';
+import type {
+  BindingElement,
+  CallExpression,
+  ElementAccessExpression,
+  Expression,
+  Node,
+  PropertyAccessExpression,
+  VariableDeclaration,
+} from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 const RULE_ID = 'mikroorm-missing-identity-map-bypass';
@@ -199,6 +207,25 @@ function transformedResultUse(
   return variableUseForDeclaration(nextDeclaration, true, context, visited);
 }
 
+function safeMemberCallUse(
+  member: PropertyAccessExpression | ElementAccessExpression,
+  context: PerformanceRuleContext,
+  visited: Set<Node>,
+): { ok: boolean; use?: ReadOnlyUse } {
+  if (
+    !ts.isPropertyAccessExpression(member) ||
+    !ts.isCallExpression(member.parent) ||
+    member.parent.expression !== member
+  ) {
+    return { ok: true };
+  }
+  const mapped = transformedResultUse(member.parent, context, visited);
+  if (ts.isVariableDeclaration(outsideWrappers(member.parent).parent) && !mapped) {
+    return { ok: false };
+  }
+  return { ok: true, use: mapped };
+}
+
 // How a variable holding the result is used: only read, checked, returned or serialized, never
 // assigned, passed on, or asked to run an entity method.
 function variableUseForDeclaration(
@@ -217,15 +244,9 @@ function variableUseForDeclaration(
       parent.expression === result
     ) {
       if (exposesEntity(parent) || !isSafeMemberUse(parent, isArrayRead, context.checker, true)) return;
-      if (
-        ts.isPropertyAccessExpression(parent) &&
-        ts.isCallExpression(parent.parent) &&
-        parent.parent.expression === parent
-      ) {
-        const mapped = transformedResultUse(parent.parent, context, visited);
-        if (ts.isVariableDeclaration(outsideWrappers(parent.parent).parent) && !mapped) return;
-        if (mapped) use ??= mapped;
-      }
+      const memberCall = safeMemberCallUse(parent, context, visited);
+      if (!memberCall.ok) return;
+      if (memberCall.use) use ??= memberCall.use;
       continue;
     }
     if (ts.isReturnStatement(parent) && parent.expression === result) {

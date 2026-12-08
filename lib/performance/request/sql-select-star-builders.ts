@@ -157,24 +157,25 @@ function builderChain(
   const visited = new Set<Node>();
   let current: Expression = top;
   for (;;) {
-    if (!ts.isCallExpression(current)) {
-      if (steps.length && isClient(current)) return { top, steps, tableCall: false, fromBuilderType: false };
-      if (ts.isIdentifier(current) && !visited.has(current)) {
-        visited.add(current);
-        const initializer = localBuilderInitializer(current, checker);
-        if (initializer) {
-          current = initializer;
-          continue;
-        }
-      }
-      if (steps.length && isBuilderType(current)) return { top, steps, tableCall: false, fromBuilderType: true };
-      return;
+    if (ts.isCallExpression(current)) {
+      const callee = ts.skipOuterExpressions(current.expression);
+      if (isClient(callee)) return { top, steps, tableCall: true, fromBuilderType: false };
+      if (!ts.isPropertyAccessExpression(callee)) return;
+      steps.unshift({ call: current, name: callee.name.text });
+      current = ts.skipOuterExpressions(callee.expression);
+      continue;
     }
-    const callee = ts.skipOuterExpressions(current.expression);
-    if (isClient(callee)) return { top, steps, tableCall: true, fromBuilderType: false };
-    if (!ts.isPropertyAccessExpression(callee)) return;
-    steps.unshift({ call: current, name: callee.name.text });
-    current = ts.skipOuterExpressions(callee.expression);
+    if (steps.length && isClient(current)) return { top, steps, tableCall: false, fromBuilderType: false };
+    if (ts.isIdentifier(current) && !visited.has(current)) {
+      visited.add(current);
+      const initializer = localBuilderInitializer(current, checker);
+      if (initializer) {
+        current = initializer;
+        continue;
+      }
+    }
+    if (steps.length && isBuilderType(current)) return { top, steps, tableCall: false, fromBuilderType: true };
+    return;
   }
 }
 
