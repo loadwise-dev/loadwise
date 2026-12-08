@@ -165,6 +165,8 @@ test('Koa: session aliases, destructured identity reads, constant cookie names a
     "router.register('/f', ['GET'], async (ctx) => { ctx.body = ctx.session.userId; });",
     "router.post('/g', async (ctx) => { const { theme } = ctx.session; const prefs = ctx.session; await save(theme, prefs.theme); });",
     "router.register('/h', ['PUT'], [audit, async (ctx) => { await transfer(ctx.session.userId); }]);",
+    "const methods = ['GET', 'PATCH'] as const;",
+    "router.register('/i', methods, (ctx) => ctx.session.userId);",
   ].join('\n');
   assert.deepEqual(reportedLines(source), [
     [5, false],
@@ -173,6 +175,7 @@ test('Koa: session aliases, destructured identity reads, constant cookie names a
     [8, false],
     [9, false],
     [12, false],
+    [14, false],
   ]);
 });
 
@@ -184,10 +187,13 @@ test('Hono: on() with a state-changing method, a namespace hono/cookie import an
     "app.on(['GET', 'DELETE'], '/b', (c) => c.json(transfer(cookies.getCookie(c, '__Secure-token'))));",
     "app.on('GET', '/c', (c) => c.json(cookies.getCookie(c, 'session')));",
     "app.post('/d', (c) => c.json(save(cookies.getCookie(c, 'theme'))));",
+    "const methods = ['GET', 'PUT'];",
+    "app.on(methods, '/e', (c) => c.text(cookies.getCookie(c, SESSION)));",
   ].join('\n');
   assert.deepEqual(reportedLines(source), [
     [3, false],
     [4, false],
+    [8, false],
   ]);
 });
 
@@ -209,14 +215,14 @@ test('NestJS: request aliases, destructured session reads and constant cookie na
   ]);
 });
 
-test('module and sameSite evidence comes from code, not comments', () => {
+test('a comment can identify the session module but cannot establish a sameSite defence', () => {
   const route = "router.post('/transfer', async (ctx) => { await transfer(ctx.session.userId); });";
   const commentedSession = [
-    "// koa-session is not used: import session from 'koa-session';",
+    "// The application bootstrap configures 'koa-session'.",
     "import Router from '@koa/router'; const router = new Router();",
     route,
   ].join('\n');
-  assert.deepEqual(reportedLines(commentedSession), []);
+  assert.deepEqual(reportedLines(commentedSession), [[3, false]]);
   assert.deepEqual(
     reportedLines([...koaApp, route].join('\n'), { 'notes.ts': "// TODO: sameSite: 'strict'\nexport const x = 1;" }),
     [[4, false]],
@@ -226,4 +232,13 @@ test('module and sameSite evidence comes from code, not comments', () => {
     route,
   ].join('\n');
   assert.deepEqual(reportedLines(required), [[2, false]]);
+  const decorated = [
+    ...nestController,
+    '  @Post() create(@Session() session: any) { return session.userId; }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    reportedLines(decorated, { 'notes.ts': "// The application bootstrap configures 'cookie-parser'." }),
+    [[4, false]],
+  );
 });

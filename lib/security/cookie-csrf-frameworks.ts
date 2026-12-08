@@ -32,15 +32,9 @@ const KOA_ROUTER_MODULES = new Set(['@koa/router', 'koa-router']);
 const HONO_MODULES = new Set(['hono', 'hono/tiny', 'hono/quick']);
 // The key's position in `getCookie(c, key)` and `getSignedCookie(c, secret, key)`.
 const HONO_COOKIE_KEY_INDEX: Record<string, number> = { getCookie: 1, getSignedCookie: 2 };
-const KOA_SESSION_MODULES = new Set(['koa-session', 'koa-generic-session']);
-const NEST_COOKIE_MODULES = new Set([
-  'cookie-parser',
-  'express-session',
-  'cookie-session',
-  '@fastify/cookie',
-  '@fastify/session',
-  '@fastify/secure-session',
-]);
+const KOA_SESSION_PATTERN = /['"](?:koa-session|koa-generic-session)['"]/;
+const NEST_COOKIE_MIDDLEWARE_PATTERN =
+  /['"](?:cookie-parser|express-session|cookie-session|@fastify\/cookie|@fastify\/session|@fastify\/secure-session)['"]/;
 const STRICT_SAME_SITE_PATTERN = /sameSite['"]?\s*:\s*['"`]strict['"`]/i;
 // A CSRF package, token header or project guard named for it may verify requests anywhere in the app.
 const CSRF_DEFENCE_PATTERN = /csrf|xsrf|csurf/i;
@@ -55,29 +49,6 @@ interface ProjectEvidence {
 }
 
 const evidenceByProgram = new WeakMap<ProgramAdapter, ProjectEvidence>();
-
-function isModuleSpecifier(node: Node) {
-  const parent = node.parent;
-  if (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) return parent.moduleSpecifier === node;
-  if (ts.isExternalModuleReference(parent)) return true;
-  return (
-    ts.isCallExpression(parent) &&
-    parent.arguments[0] === node &&
-    (parent.expression.kind === ts.SyntaxKind.ImportKeyword ||
-      (ts.isIdentifier(parent.expression) && parent.expression.text === 'require'))
-  );
-}
-
-// An import, re-export, require() or import() of one of the modules; a comment naming it does not count.
-function importsModule(source: SourceFile, modules: Set<string>) {
-  if (![...modules].some((module) => source.text.includes(module))) return false;
-  let found = false;
-  walkNodes(source, (node) => {
-    found = ts.isStringLiteralLike(node) && modules.has(node.text) && isModuleSpecifier(node);
-    return found;
-  });
-  return found;
-}
 
 // A `sameSite: 'strict'` property in code, not in a comment or string.
 function setsStrictSameSite(source: SourceFile) {
@@ -99,8 +70,9 @@ function projectEvidence(program: ProgramAdapter): ProjectEvidence {
   const sources = all.filter((source) => isProjectSource(source) && !isTestSource(source.fileName));
   const evidence: ProjectEvidence = {
     sources,
-    koaSession: sources.some((source) => importsModule(source, KOA_SESSION_MODULES)),
-    nestCookies: sources.some((source) => importsModule(source, NEST_COOKIE_MODULES)),
+    // A package reference only supplies context. The route itself still has to read a credential.
+    koaSession: sources.some((source) => KOA_SESSION_PATTERN.test(source.text)),
+    nestCookies: sources.some((source) => NEST_COOKIE_MIDDLEWARE_PATTERN.test(source.text)),
   };
   evidenceByProgram.set(program, evidence);
   return evidence;
@@ -268,7 +240,11 @@ function honoHandlerReadsCredential(context: ParameterDeclaration, body: Node, c
 function changesState(methods: Expression | undefined, checker: CheckerAdapter) {
   const value = methods && unwrapExpression(methods);
   if (!value) return false;
-  const names = ts.isArrayLiteralExpression(value) ? value.elements : [value];
+  const initializer = ts.isIdentifier(value)
+    ? unwrapExpression(constantDeclaration(value, checker)?.initializer)
+    : undefined;
+  const array = initializer ?? value;
+  const names = ts.isArrayLiteralExpression(array) ? array.elements : [value];
   return names.some((name) => STATE_CHANGING_METHODS.has(constantText(name, checker)?.toLowerCase() ?? ''));
 }
 

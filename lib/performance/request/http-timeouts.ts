@@ -1,5 +1,4 @@
 import { ts } from '../engine/compiler.js';
-import { hasEnclosingAbortTimeout } from './abort-timeout.js';
 import { hasPriorAxiosTimeout, importsDefaultAxios, isDefaultAxios } from './axios-timeout-defaults.js';
 import { rootRelativePath, testRelativePath } from './node-fs-context.js';
 import { bindingUses, mayWriteLimit } from './http-options-writes.js';
@@ -397,7 +396,6 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
     if (!isGlobalFetch(target.receiver, context) || isRequestObject(node.arguments[0], context)) return;
     if (isRootRelativeUrl(node.arguments[0], context.checker)) return;
     if (isNonUrlPrimitive(node.arguments[0], context.checker)) return;
-    if (hasEnclosingAbortTimeout(node, context.checker)) return;
     evidence.raced = isRacedAgainstTimer(node, context.checker);
   } else if (
     !isDefaultAxios(target.receiver, context) ||

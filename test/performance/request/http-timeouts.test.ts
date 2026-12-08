@@ -256,6 +256,31 @@ test('an AbortController and timer only cover the requests that receive the cont
     '}',
   ].join('\n');
   assert.equal(findings(unrelated).length, 1);
+  const unrelatedSignal = [
+    'export async function run(url: string) {',
+    '  const controller = new AbortController();',
+    '  use(AbortSignal.timeout(5000));',
+    '  return fetch(url, { metadata: controller.signal });',
+    '}',
+  ].join('\n');
+  assert.equal(findings(unrelatedSignal).length, 1);
+  const unrelatedTimer = [
+    'export async function run(url: string) {',
+    '  const controller = new AbortController();',
+    '  setTimeout(() => log(controller), 5000);',
+    '  return fetch(url, { metadata: controller.signal });',
+    '}',
+  ].join('\n');
+  assert.equal(findings(unrelatedTimer).length, 1);
+  const namedAbort = [
+    'export async function run(url: string) {',
+    '  const controller = new AbortController();',
+    '  function cancel() { controller.abort(); }',
+    '  setTimeout(cancel, 5000);',
+    '  return fetch(url, { signal: controller.signal });',
+    '}',
+  ].join('\n');
+  assert.deepEqual(findings(namedAbort), []);
   const userAbort = [
     'export async function run(url: string, onCancel: (stop: () => void) => void) {',
     '  const controller = new AbortController();',
