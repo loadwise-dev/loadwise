@@ -1,0 +1,87 @@
+import { test } from 'node:test';
+import { assertScopeFindings, scope } from './scope-policy-helpers.js';
+
+test('Mongoose models must pin the configured path unless schema middleware applies', () => {
+  const files = {
+    'node_modules/mongoose/index.d.ts': `
+      export declare class Schema<T = unknown> {
+        constructor(definition: object);
+        pre(hook: string, fn: () => void): this;
+      }
+      export interface Query<R> {
+        where(filter: object): Query<R>;
+        populate(path: string): Query<R>;
+        lean(): Query<R>;
+      }
+      export interface Model<T> {
+        find(filter?: object): Query<T[]>;
+        findById(id: unknown): Query<T | null>;
+        updateOne(filter: object, update: object): Query<unknown>;
+        create(doc: object): Promise<T>;
+        aggregate(pipeline: object[]): Promise<unknown[]>;
+      }
+      export declare function model<T>(name: string, schema: Schema<T>): Model<T>;
+    `,
+  };
+  const source = `import { model, Schema } from 'mongoose';
+import { requireOrg } from '@app/auth';
+const InvoiceSchema = new Schema({});
+const Invoice = model('Invoice', InvoiceSchema);
+const AccountSchema = new Schema({});
+AccountSchema.pre('find', () => undefined);
+const Account = model('Account', AccountSchema);
+Invoice.find({ organizationId: requireOrg() }).lean();
+Invoice.find({ _id: '1' }); // report
+Invoice.find().where({ organizationId: requireOrg() }); // contextual
+Invoice.find({ $or: [{ organizationId: requireOrg() }, { public: true }] }); // report
+Invoice.find({ organizationId: { $eq: requireOrg() } });
+Invoice.findById('1'); // report
+Invoice.updateOne({ organizationId: requireOrg() }, { total: 1 });
+Invoice.updateOne({ organizationId: requireOrg() }, { $set: { organizationId: 'other' } }); // report
+Invoice.updateOne({ organizationId: requireOrg() }, { organizationId: 'other' }); // report
+Invoice.create({ organizationId: requireOrg() });
+Invoice.create({ total: 1 }); // report
+Invoice.find({ organizationId: requireOrg() }).populate('lines'); // contextual
+Invoice.aggregate([{ $match: { organizationId: requireOrg() } }]);
+Invoice.aggregate([{ $match: { organizationId: requireOrg() } }, { $lookup: { from: 'lines' } }]); // contextual
+Invoice.aggregate([{ $group: { _id: null } }]); // report
+Account.find({});
+`;
+  assertScopeFindings('mongoose-scope-unverified', source, files, {
+    mongooseScopes: { Invoice: scope, Account: scope },
+  });
+});
+
+test('MongoDB collections named by literal must pin the configured field', () => {
+  const files = {
+    'node_modules/mongodb/index.d.ts': `
+      export declare class Collection<T> {
+        find(filter?: object): unknown;
+        updateOne(filter: object, update: object): Promise<unknown>;
+        deleteMany(filter?: object): Promise<unknown>;
+        insertOne(doc: object): Promise<unknown>;
+        estimatedDocumentCount(): Promise<number>;
+      }
+      export declare class Db {
+        collection<T = object>(name: string): Collection<T>;
+      }
+    `,
+  };
+  const source = `import { Db } from 'mongodb';
+import { requireOrg } from '@app/auth';
+declare const db: Db;
+const invoices = db.collection('invoices');
+invoices.find({ organizationId: requireOrg() });
+invoices.find({}); // report
+db.collection('invoices').deleteMany({ _id: 'x' }); // report
+invoices.updateOne({ organizationId: requireOrg() }, { $set: { total: 1 } });
+invoices.updateOne({ organizationId: requireOrg() }, { $setOnInsert: { organizationId: requireOrg() } });
+invoices.updateOne({ organizationId: requireOrg() }, { $setOnInsert: { organizationId: 'other' } }); // report
+invoices.updateOne({ organizationId: requireOrg() }, { total: 1 }); // report
+invoices.insertOne({ organizationId: requireOrg(), total: 1 });
+invoices.insertOne({ total: 1 }); // report
+invoices.estimatedDocumentCount(); // report
+db.collection('notes').find({});
+`;
+  assertScopeFindings('mongodb-scope-unverified', source, files, { mongodbScopes: { invoices: scope } });
+});

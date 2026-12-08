@@ -6,7 +6,7 @@ import { unwrap, chainRootName, methodName } from './literals.js';
 import { reportTraced } from './report.js';
 import { expressResponseType } from './response-content-type.js';
 import type { BinaryExpression, CallExpression, Expression, ParameterDeclaration } from 'typescript';
-import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, SecurityRuleContext, TaintParameterModel, Trace } from '../../shared/types.js';
 
 const ruleId = 'reflected-xss-response';
 const message = '`<source>` is placed into an HTML response without escaping. Escape it or return JSON.';
@@ -83,19 +83,22 @@ function directRequestValue(value: Expression, response: ParameterDeclaration, c
   return false;
 }
 
-function checkBody(
-  body: Expression,
-  context: SecurityRuleContext,
-  htmlResponse?: ParameterDeclaration,
-  allowContextual = true,
-) {
+// Only a known HTML response supplies `isDirect`. A framework can still opt into contextual
+// findings for bare text when the adapter or framework version determines its media type.
+interface HtmlResponse {
+  isDirect?: (value: Expression, traced: Trace) => boolean;
+  markupOptional?: boolean;
+  parameterModel?: TaintParameterModel;
+}
+
+function checkBody(body: Expression, context: SecurityRuleContext, html?: HtmlResponse, allowContextual = true) {
   const parts = stringParts(body, context.checker);
-  if (!parts.hasMarkup) return;
+  if (!parts.hasMarkup && !html?.markupOptional) return;
   let contextual;
   for (const value of parts.values) {
-    const traced = context.taint.trace(value, 'html');
+    const traced = context.taint.trace(value, 'html', html?.parameterModel);
     if (!traced) continue;
-    if (htmlResponse && traced.hops === 0 && directRequestValue(value, htmlResponse, context.checker))
+    if (html?.isDirect?.(value, traced))
       return reportTraced(context, value, ruleId, message.replace('<source>', traced.label), traced);
     if (allowContextual) contextual ??= { value, traced };
   }
@@ -117,7 +120,14 @@ function checkCall(call: CallExpression, context: SecurityRuleContext) {
   const response = expressResponseType(call, context);
   if (response?.noBody || response?.type === 'non-html' || (method === 'end' && response?.type !== 'html')) return;
   if (!response && !responseNames.has(chainRootName(call.expression) ?? '')) return;
-  checkBody(body, context, response?.type === 'html' ? response.parameter : undefined, method === 'send');
+  const htmlResponse = response?.type === 'html' ? response.parameter : undefined;
+  const html = htmlResponse
+    ? {
+        isDirect: (value: Expression, traced: Trace) =>
+          traced.hops === 0 && directRequestValue(value, htmlResponse, context.checker),
+      }
+    : undefined;
+  checkBody(body, context, html, method === 'send');
 }
 
 // `ctx.body = '<p>' + ctx.query.name`
@@ -128,4 +138,4 @@ function checkAssignment(node: BinaryExpression, context: SecurityRuleContext) {
     checkBody(node.right, context);
 }
 
-export { checkCall, checkAssignment };
+export { checkCall, checkAssignment, checkBody };
