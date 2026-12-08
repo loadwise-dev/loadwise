@@ -323,6 +323,22 @@ test('signal mutation rules require evidence of plain data for nested mutations'
   assert.deepEqual(ruleIds(tuple, 'board.tsx'), ['solid-signal-mutated-in-place']);
 });
 
+test('signal mutation rules distinguish computed accessors from stored fields', () => {
+  const source = `${solidImport}
+    class Catalog {
+      entries = ['b', 'a'];
+      get sorted() { return [...this.entries].sort(); }
+    }
+    export function Board() {
+      const [catalog] = createSignal(new Catalog());
+      const reverseCopy = () => catalog().sorted.reverse();
+      const reverseBracketCopy = () => catalog()['sorted'].reverse();
+      const reverseStored = () => catalog().entries.reverse();
+      return { reverseCopy, reverseBracketCopy, reverseStored };
+    }`;
+  assert.deepEqual(ruleIds(source, 'board.tsx'), ['solid-signal-mutated-in-place']);
+});
+
 test('lit-state-mutated-in-place distinguishes deferred callbacks and conditional renders', () => {
   const source = `${litImport}export class TodoList extends LitElement {
     @state() items: string[] = [];

@@ -14,6 +14,7 @@ The value of a `createSignal` from `solid-js` is changed in place through its ge
 
 Not reported:
 
+- Nested access through a computed getter that can return a copy of the stored value.
 - A signal created with options that set `equals`, spread or pass a variable; options that only set `name` keep the default check and are reported.
 - A later call in the same function that hands the setter a new value, such as `setItems([...items()])`. An updater that returns its parameter unchanged, a setter given the getter's own value, and a write skipped by a preceding `return` or `throw` do not count as notifications.
 - A direct call after the mutation to a local function that does one notification. The call determines when the notification happens, including when the function declaration appears below a return.

@@ -14,6 +14,7 @@ A Lit reactive property declared with `@state()` or `@property()` (from `lit`, `
 
 Not reported:
 
+- Nested access through a computed getter that can return a copy of the stored value.
 - A method that later assigns the property a new value or calls `this.requestUpdate()`, unless a `return` or `throw` statement between them means it never runs. Reassigning the same reference (`this.items = this.items`) passes Lit's identity check and is still reported.
 - A change in the constructor, `willUpdate` or before `super.update()` on the same execution path in the `update` method. A render call followed by an uncaught throw before the mutation is on a different path. Calls inside nested callbacks are outside this check because their execution order depends on when the callback runs.
 - A property whose decorator sets a custom `hasChanged`.
