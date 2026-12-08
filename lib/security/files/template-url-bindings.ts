@@ -21,7 +21,9 @@ const urlAttributeTags = new Map([
 const vueBindingPattern = /^(?::|v-bind:)([\w:-]+?)(?:\.[\w-]+)*$/i;
 // The parser errors that mean "this template cannot be read", not a bug: stay silent on them.
 const unreadableTemplateErrors = new Set(['UnsupportedVuePreprocessorError', 'UnterminatedVueTagError']);
-const javascriptScheme = 'javascript:';
+// URL starts that run script: `javascript:`, legacy `vbscript:`, and an HTML document as a data URL
+// (a frame runs its scripts). Other data URLs, such as `data:text/csv,` downloads, do not.
+const scriptUrlStarts = ['javascript:', 'vbscript:', 'data:text/html'];
 // URL parsing drops leading control characters and spaces, and tabs and newlines anywhere.
 const urlStrippedCodePointLimit = 0x20;
 // These keep the start of their input, so the input still decides the scheme.
@@ -120,7 +122,7 @@ function unquoted(value: string): string {
 }
 
 // Whether a constant start leaves the URL open to what follows: `'java'` can still become
-// `javascript:`, and after `javascript:` the rest is script. `/`, `#`, `?` or `https://` settle it.
+// `javascript:`, and after `javascript:` or `data:text/html` the rest is script. `/`, `#`, `?` or `https://` settle it.
 function prefixLeavesSchemeOpen(prefix: string): boolean {
   let first = 0;
   while (first < prefix.length && prefix.charCodeAt(first) <= urlStrippedCodePointLimit) first++;
@@ -128,7 +130,7 @@ function prefixLeavesSchemeOpen(prefix: string): boolean {
     .slice(first)
     .replaceAll(/[\t\n\r]/g, '')
     .toLowerCase();
-  return javascriptScheme.startsWith(start) || start.startsWith(javascriptScheme);
+  return scriptUrlStarts.some((scriptStart) => scriptStart.startsWith(start) || start.startsWith(scriptStart));
 }
 
 function parseExpression(expression: string): ts.Expression | undefined {
@@ -327,4 +329,4 @@ function checkTemplateUrlBindings(file: string, text: string): FileFinding[] {
   return findings;
 }
 
-export { checkTemplateUrlBindings };
+export { checkTemplateUrlBindings, ruleId as templateJavaScriptUrlRule };

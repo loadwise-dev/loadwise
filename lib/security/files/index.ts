@@ -150,6 +150,7 @@ interface ProjectFileScan {
   isIgnored?: (file: string, subtree?: boolean) => boolean;
   includeUntracked?: boolean;
   shouldCheckMarkup?: PathPredicate;
+  shouldCheckUrlBindings?: PathPredicate;
   shouldCheckKubernetes?: PathPredicate;
 }
 
@@ -161,6 +162,7 @@ function filesToRead(
     isIgnored,
     includeUntracked,
     shouldCheckMarkup,
+    shouldCheckUrlBindings,
     shouldCheckKubernetes = kubernetesScanFilter(),
   }: ProjectFileScan,
   unverifiedPaths: Set<string>,
@@ -204,7 +206,8 @@ function filesToRead(
           isScannedConfigFile(absolute) ||
           shouldCheckKubernetes(absolute) ||
           withTokens.has(absolute) ||
-          includesMarkupCheck(absolute, shouldCheckMarkup),
+          includesMarkupCheck(absolute, shouldCheckMarkup) ||
+          (componentFile.test(absolute) && shouldCheckUrlBindings?.(absolute) !== false),
       )
     : files;
   return readable([...projectFiles, ...topLevelConfig]);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
 import { scanProjectFiles } from '../../lib/security/files/index.js';
@@ -76,6 +77,9 @@ test('a javascript: start with a bound rest, translation lookups of bound keys a
     '  <a :href="doNotSanitize(link)">Raw</a>',
     `  <a :href="'javascript:void(0)'">Static</a>`,
     `  <a :href="t('links.docs')">Docs</a>`,
+    `  <a :href="'vbscript:' + code">Legacy</a>`,
+    `  <iframe :src="'data:text/html,' + html"></iframe>`,
+    `  <a :href="'data:text/csv;charset=utf-8,' + csv">Download</a>`,
     '</template>',
   ]);
   assert.deepEqual(findings, [
@@ -84,6 +88,8 @@ test('a javascript: start with a bound rest, translation lookups of bound keys a
     { line: 4, contextual: false },
     { line: 5, contextual: true },
     { line: 6, contextual: true },
+    { line: 9, contextual: true },
+    { line: 10, contextual: true },
   ]);
 });
 
@@ -137,4 +143,19 @@ test('the project file scan reports template-javascript-url on components only',
     ['Profile.svelte:1', 'Profile.vue:2'],
   );
   assert.ok(findings.every(({ contextualReason }) => contextualReason));
+});
+
+test('tracked components are checked for URL bindings even when the raw HTML rule is off', (context) => {
+  const root = tempProject(
+    context,
+    { 'Profile.vue': '<template>\n  <a :href="profile.website">Site</a>\n</template>' },
+    { isolate: false, prefix: 'loadwise-js-url-' },
+  );
+  spawnSync('git', ['-C', root, 'init', '-q']);
+  spawnSync('git', ['-C', root, 'add', '-f', '.']);
+  const findings = scanProjectFiles([root], { shouldCheckMarkup: () => false }).findings;
+  assert.deepEqual(
+    findings.map(({ ruleId, line }) => `${ruleId}:${line}`),
+    ['template-javascript-url:2'],
+  );
 });
