@@ -26,9 +26,11 @@ const javascriptScheme = 'javascript:';
 const urlStrippedCodePointLimit = 0x20;
 // These keep the start of their input, so the input still decides the scheme.
 const prefixKeepingCalls = new Set(['String', 'decodeURI', 'decodeURIComponent', 'trim', 'toLowerCase']);
-// A call by one of these names is a URL check, a path builder (nuxt-i18n `localePath`) or a
-// translation lookup (vue-i18n `$t`, n8n `baseText`), whose text ships with the app.
-const safeCallPattern = /saniti[sz]e|^(?:localePath|localeRoute|switchLocalePath|\$t|t|baseText)$/i;
+// A call by one of these names is a URL check or a path builder (nuxt-i18n `localePath`).
+const safeCallPattern = /^saniti[sz]e|^(?:localePath|localeRoute|switchLocalePath)$/i;
+// Translation lookups (vue-i18n `$t`, n8n `baseText`) return app text for a literal key; a missing
+// key comes back as written, so the key decides the start.
+const translationCalls = new Set(['$t', 't', 'baseText']);
 const constantNamePattern = /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)+$/;
 const svelteRouteModules = /from\s*['"]\$app\/(?:stores|state)['"]/;
 const sveltePathsImport = /import\s*\{([^}]*)\}\s*from\s*['"]\$app\/paths['"]/g;
@@ -117,8 +119,8 @@ function unquoted(value: string): string {
   return /^(["']).*\1$/s.test(value) ? value.slice(1, -1) : value;
 }
 
-// Whether a constant start leaves the scheme open: `'java'` can still become `javascript:`.
-// `/`, `#`, `?` or `https://` settle it.
+// Whether a constant start leaves the URL open to what follows: `'java'` can still become
+// `javascript:`, and after `javascript:` the rest is script. `/`, `#`, `?` or `https://` settle it.
 function prefixLeavesSchemeOpen(prefix: string): boolean {
   let first = 0;
   while (first < prefix.length && prefix.charCodeAt(first) <= urlStrippedCodePointLimit) first++;
@@ -126,7 +128,7 @@ function prefixLeavesSchemeOpen(prefix: string): boolean {
     .slice(first)
     .replaceAll(/[\t\n\r]/g, '')
     .toLowerCase();
-  return javascriptScheme.startsWith(start);
+  return javascriptScheme.startsWith(start) || start.startsWith(javascriptScheme);
 }
 
 function parseExpression(expression: string): ts.Expression | undefined {
@@ -216,7 +218,9 @@ function callSource(call: ts.CallExpression, evidence: ComponentEvidence): Sourc
   const name = calleeName(call);
   if (name === undefined) return 'unknown';
   if (safeCallPattern.test(name) || evidence.pathHelpers.has(name)) return 'safe';
-  const receiver = ts.isPropertyAccessExpression(call.expression) ? call.expression.expression : call.arguments[0];
+  const [firstArgument] = call.arguments;
+  if (translationCalls.has(name)) return firstArgument ? leadingSource(firstArgument, evidence) : 'unknown';
+  const receiver = ts.isPropertyAccessExpression(call.expression) ? call.expression.expression : firstArgument;
   return prefixKeepingCalls.has(name) && receiver ? leadingSource(receiver, evidence) : 'unknown';
 }
 

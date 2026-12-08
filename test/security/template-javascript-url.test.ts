@@ -66,6 +66,27 @@ test('route query reads without router evidence stay contextual in Vue', () => {
   assert.deepEqual(findings, [{ line: 2, contextual: true }]);
 });
 
+test('a javascript: start with a bound rest, translation lookups of bound keys and look-alike sanitizers report', () => {
+  const findings = reported('Script.vue', [
+    '<template>',
+    `  <a :href="'javascript:open(' + item.id + ')'">Open</a>`,
+    '  <a :href="`javascript:${handler}`">Run</a>',
+    '  <a :href="$t($route.query.label)">Label</a>',
+    '  <a :href="t(link.key)">Key</a>',
+    '  <a :href="doNotSanitize(link)">Raw</a>',
+    `  <a :href="'javascript:void(0)'">Static</a>`,
+    `  <a :href="t('links.docs')">Docs</a>`,
+    '</template>',
+  ]);
+  assert.deepEqual(findings, [
+    { line: 2, contextual: true },
+    { line: 3, contextual: true },
+    { line: 4, contextual: false },
+    { line: 5, contextual: true },
+    { line: 6, contextual: true },
+  ]);
+});
+
 test('Svelte URL attributes report page search parameters and contextual unknown values', () => {
   const findings = reported('Links.svelte', [
     '<script>',
