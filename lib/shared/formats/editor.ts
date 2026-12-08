@@ -7,7 +7,7 @@ import type { ReportEntry } from '../types/report-formats.js';
 const editorScanStart = 'Loadwise scan started';
 const editorScanEnd = 'Loadwise scan finished';
 const editorScanReady = 'Loadwise watch ready';
-// Initial readiness after a failed scan uses a non-source resource, so it does not clear diagnostics.
+// Watch startup uses a non-source resource, so it does not clear diagnostics.
 const editorScanBeginPattern = `^(?:${editorScanStart}|${editorScanReady} (.+))$`;
 const separator = ' | ';
 // Capture the path last so spaces and separators in it cannot shift the diagnostic fields.

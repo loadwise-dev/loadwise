@@ -28,7 +28,6 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
     let worker: ChildProcess | undefined;
     let dirty = false;
     let closing = false;
-    let editorReady = false;
     let exitCode = 2;
     let stopping: Promise<boolean> | undefined;
 
@@ -69,12 +68,6 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
       exitCode = 2;
       if (format === 'json') console.log(JSON.stringify({ watchError: terminalSafe(message) }));
       else console.error(terminalSafe(message));
-      if (format === 'editor' && !editorReady) {
-        editorReady = true;
-        // The readiness marker addresses only this non-source path, leaving last-known diagnostics intact.
-        const placeholder = path.join(path.parse(directory).root, '.loadwise-watch-ready');
-        process.stdout.write(`${editorScanReady} ${terminalSafe(placeholder)}\n${editorScanEnd}\n`);
-      }
     }
 
     function scan(): void {
@@ -124,7 +117,6 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
             // Publish complete snapshots only. An interrupted or incomplete scan must not clear previous findings.
             if (exitCode === 2) printWatchError('Loadwise scan did not complete. See the task output for details.');
             else {
-              editorReady = true;
               process.stdout.write(editorScanStart + '\n' + stdout + editorScanEnd + '\n');
             }
           } else if (format === 'json') {
@@ -152,6 +144,11 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
     // A repeated stop signal should not restore the default exit action while cleanup is still running.
     for (const signal of stopSignals) process.on(signal, close);
     if (process.connected) process.once('disconnect', close);
+    if (format === 'editor') {
+      // Tell the editor the watcher started without starting or clearing a source diagnostic snapshot.
+      const placeholder = path.join(path.parse(directory).root, '.loadwise-watch-ready');
+      process.stdout.write(`${editorScanReady} ${terminalSafe(placeholder)}\n${editorScanEnd}\n`);
+    }
     scan();
   });
 }

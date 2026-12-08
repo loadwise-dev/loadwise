@@ -85,10 +85,12 @@ test('an editor refresh starts a new scan after an incomplete snapshot', { timeo
     assert.ok(close);
     try {
       assert.equal(launch.mock.calls[0]?.arguments[2]?.env?.[skipEditorRefreshVariable], '1');
+      const startupOutput = output.slice();
       worker.stdout.write('loadwise | warning | 2 | 3 | test-rule | incomplete finding | fixture.html\n');
       worker.emit('close', 2, null);
       await new Promise<void>((resolve) => setImmediate(resolve));
-      const lines = output.flatMap((snapshot) => snapshot.trimEnd().split('\n'));
+      assert.deepEqual(output, startupOutput);
+      const lines = startupOutput.flatMap((snapshot) => snapshot.trimEnd().split('\n'));
       assert.equal(lines.length, 2);
       assert.equal(lines[0], editorScanReady + ' ' + path.join(path.parse(root).root, '.loadwise-watch-ready'));
       assert.equal(lines[1], editorScanEnd);
@@ -141,6 +143,8 @@ test(
       assert.equal(result.done, false, errors);
       return result.value;
     }
+    assert.equal(await line(), editorScanReady + ' ' + path.join(path.parse(root).root, '.loadwise-watch-ready'));
+    assert.equal(await line(), editorScanEnd);
     assert.equal(await line(), editorScanStart);
     const finding = new RegExp(editorProblemPattern).exec(await line());
     assert.ok(finding);
