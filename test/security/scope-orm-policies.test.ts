@@ -304,7 +304,7 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   return pending;
 }
 `;
-  assertScopeFindings('knex-scope-unverified', source, files, {
+  const findings = assertScopeFindings('knex-scope-unverified', source, files, {
     knexScopes: {
       invoice: { ...scope, field: 'organization_id' },
       'billing.invoice': { ...scope, field: 'billing_org' },
@@ -312,4 +312,13 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
       'billing.charge': { ...scope, field: 'billing_org' },
     },
   });
+  const lines = source.split('\n');
+  for (const selector of [
+    "db({ i: 'billing.invoice' }).where({ id: 1 })",
+    "db('invoice').withSchema('billing').where({ id: 1 })",
+  ]) {
+    const line = lines.findIndex((text) => text.includes(selector)) + 1;
+    const finding = findings.find((entry) => entry.line === line);
+    assert.match(finding?.message ?? '', /billing[.]invoice.*billing_org/);
+  }
 });

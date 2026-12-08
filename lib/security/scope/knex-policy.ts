@@ -410,37 +410,57 @@ function check(call: CallExpression, context: SecurityRuleContext) {
       context.report(query.site, ruleId, scopeMessage(name, evidence.detail), evidence.contextualReason ?? reason);
     }
   }
+  reportJoins(query, scopes, context);
+}
+
+function reportJoins(query: KnexQuery, scopes: Readonly<Record<string, ScopePolicy>>, context: SecurityRuleContext) {
   const widened = query.steps.some((step) => widensScope(step) || step.name === 'joinRaw');
   let joinSchema: SelectedSchema;
   for (const join of query.steps) {
-    if (join.name === 'withSchema') joinSchema = selectedSchema(join, checker);
+    if (join.name === 'withSchema') joinSchema = selectedSchema(join, context.checker);
     if (!joins.test(join.name)) continue;
+    const schema = join.name === 'joinRaw' ? undefined : joinSchema;
     for (const target of directlyJoinedTables(join)) {
-      const schemaForJoin = join.name === 'joinRaw' ? undefined : joinSchema;
-      for (const name of policyNames(scopes, target.table, schemaForJoin)) {
-        const scope = scopes[name];
-        const verified =
-          context.strictNullChecks &&
-          query.steps.some(
-            (step) => scopingSteps.has(step.name) && scopedPredicate(step, target, scope, checker, true),
-          );
-        if (verified && !widened) continue;
-        const contextual =
-          (verified && widened) ||
-          join.name === 'joinRaw' ||
-          opaqueJoin(join, scope) ||
-          uncertainTable(target, name, schemaForJoin);
-        context.report(
-          query.site,
-          ruleId,
-          scopeMessage(
-            name,
-            'Constrain the joined table ' + (target.alias ?? target.table) + ' to the configured scope.',
-          ),
-          contextual ? 'Review raw, composed, or scope-dependent join conditions and schemas separately.' : undefined,
-        );
-      }
+      reportJoinedTarget(query, target, { join, schema, widened, scopes }, context);
     }
+  }
+}
+
+function reportJoinedTarget(
+  query: KnexQuery,
+  target: TableTarget,
+  {
+    join,
+    schema,
+    widened,
+    scopes,
+  }: {
+    join: Step;
+    schema: SelectedSchema;
+    widened: boolean;
+    scopes: Readonly<Record<string, ScopePolicy>>;
+  },
+  context: SecurityRuleContext,
+) {
+  for (const name of policyNames(scopes, target.table, schema)) {
+    const scope = scopes[name];
+    const verified =
+      context.strictNullChecks &&
+      query.steps.some(
+        (step) => scopingSteps.has(step.name) && scopedPredicate(step, target, scope, context.checker, true),
+      );
+    if (verified && !widened) continue;
+    const contextual =
+      (verified && widened) ||
+      join.name === 'joinRaw' ||
+      opaqueJoin(join, scope) ||
+      uncertainTable(target, name, schema);
+    context.report(
+      query.site,
+      ruleId,
+      scopeMessage(name, 'Constrain the joined table ' + (target.alias ?? target.table) + ' to the configured scope.'),
+      contextual ? 'Review raw, composed, or scope-dependent join conditions and schemas separately.' : undefined,
+    );
   }
 }
 
