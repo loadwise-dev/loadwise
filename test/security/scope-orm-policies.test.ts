@@ -274,6 +274,11 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw('join [billing].[invoice] as i on i.note_id = note.id'); // contextual
   await db('note').joinRaw(', billing.invoice as i'); // contextual
   await db('note').joinRaw(', catalog as c');
+  await db('note').joinRaw('join (select id from billing.invoice) as i on i.id = note.invoice_id'); // contextual
+  await db('note').joinRaw('join (billing.invoice as i inner join catalog as c on c.id = i.id) on i.id = note.invoice_id'); // contextual
+  await db('note').joinRaw('join (select catalog.id from catalog join billing.invoice as i on i.id = catalog.invoice_id) as q on q.id = note.id'); // contextual
+  await db('note').joinRaw('join (select id from catalog) as c on c.id = note.id');
+  await db('note').joinRaw("join catalog on catalog.caption = concat('join (select id from billing.invoice)', note.title)");
   await db('note').joinRaw('join catalog as "tail\\\\" on true join billing.invoice as i on i.note_id = note.id'); // contextual
   await db('note').joinRaw("join catalog on catalog.details #>> '{name}' = ? join billing.invoice as i on i.note_id = note.id"); // contextual
   await db('note').joinRaw("join catalog on catalog.details #>> '{name}' = $tag$ ignore $TAG$ JOIN billing.invoice $tag$");

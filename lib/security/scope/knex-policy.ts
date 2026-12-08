@@ -330,26 +330,50 @@ function directlyJoinedTables(step: Step): TableTarget[] {
   return [...tables].map((table) => ({ table, alias: undefined }));
 }
 
+function rawRelationName(tokens: readonly MysqlToken[], index: number): string | undefined {
+  const first = rawIdentifier(tokens, index);
+  if (!first) return;
+  const qualified = tokens[first.next]?.value === '.';
+  const second = qualified ? rawIdentifier(tokens, first.next + 1) : undefined;
+  if (qualified && !second) return;
+  if (tokens[second?.next ?? first.next]?.value === '(') return;
+  return second ? first.name + '.' + second.name : first.name;
+}
+
 function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
   const tables: string[] = [];
+  const relationGroups = new Map<number, 'select' | 'join'>();
   let depth = 0;
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
     if (token.type === 'punct' && token.value === '(') depth++;
-    if (token.type === 'punct' && token.value === ')') depth--;
-    if (depth !== 0) continue;
-    const joinWord = token.type === 'word' && (token.upper === 'JOIN' || token.upper === 'STRAIGHT_JOIN');
-    if (!joinWord && !(token.type === 'punct' && token.value === ',')) continue;
-    const next = tokens[index + 1];
-    if (next?.type === 'word' && next.upper === 'LATERAL') continue;
-    const tableIndex = index + (next?.type === 'word' && next.upper === 'ONLY' ? 2 : 1);
-    const first = rawIdentifier(tokens, tableIndex);
-    if (!first) continue;
-    const qualified = tokens[first.next]?.value === '.';
-    const second = qualified ? rawIdentifier(tokens, first.next + 1) : undefined;
-    if (qualified && !second) continue;
-    if (tokens[second?.next ?? first.next]?.value === '(') continue;
-    tables.push(second ? first.name + '.' + second.name : first.name);
+    if (token.type === 'punct' && token.value === ')') {
+      relationGroups.delete(depth);
+      depth--;
+    }
+    const group = relationGroups.get(depth);
+    if (depth !== 0 && !group) continue;
+    const joinWord =
+      token.type === 'word' &&
+      (token.upper === 'JOIN' || token.upper === 'STRAIGHT_JOIN' || (group === 'select' && token.upper === 'FROM'));
+    const joinedComma = (depth === 0 || group === 'join') && token.type === 'punct' && token.value === ',';
+    if (!joinWord && !joinedComma) continue;
+    let target = index + 1;
+    if (tokens[target]?.type === 'word' && ['LATERAL', 'ONLY'].includes(tokens[target].upper)) target++;
+    if (tokens[target]?.type === 'punct' && tokens[target].value === '(') {
+      if (tokens[target + 1]?.type === 'word' && tokens[target + 1].upper === 'SELECT') {
+        relationGroups.set(depth + 1, 'select');
+        continue;
+      }
+      const firstGroupedTable = rawRelationName(tokens, target + 1);
+      if (firstGroupedTable) {
+        relationGroups.set(depth + 1, 'join');
+        tables.push(firstGroupedTable);
+      }
+      continue;
+    }
+    const table = rawRelationName(tokens, target);
+    if (table) tables.push(table);
   }
   return tables;
 }
