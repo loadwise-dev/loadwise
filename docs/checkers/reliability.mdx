@@ -53,6 +53,7 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`nan-comparison`](/rules/reliability/nan-comparison) (high): A value is compared to NaN with an equality operator, which is never true.
 - [`next-server-env-in-client`](/rules/reliability/next-server-env-in-client) (high): A 'use client' file reads a process.env variable without the NEXT_PUBLIC\_ prefix, so it is unavailable in the browser by default.
 - [`numeric-array-default-sort`](/rules/reliability/numeric-array-default-sort) (medium): An array of numbers is sorted without a comparator.
+- [`orm-transaction-client-escape`](/rules/reliability/orm-transaction-client-escape) (critical): A write inside a database transaction runs on the outer handle instead of the transaction.
 - [`orm-unfiltered-write`](/rules/reliability/orm-unfiltered-write) (critical): An ORM, query builder or SQL driver update or delete runs without any filter, so it changes every row.
 - [`parse-failure-resets-file`](/rules/reliability/parse-failure-resets-file) (high): A write after a read or parse failure can replace unreadable contents at the same path.
 - [`payment-missing-idempotency-key`](/rules/reliability/payment-missing-idempotency-key) (high): A Stripe, Adyen or PayPal call that moves money has no idempotency key, so a retry can charge, refund or pay out twice.

@@ -139,6 +139,7 @@ Covered libraries: Prisma, Drizzle ORM (PostgreSQL, MySQL and SQLite core APIs),
 - [`guard-query-per-request`](/rules/performance/guard-query-per-request) (medium): A guard or per-request hook runs a database query before every handler.
 - [`orm-count-materialization`](/rules/performance/orm-count-materialization) (medium): A TypeORM, Sequelize, Mongoose, Knex or Kysely query loads rows only to count them.
 - [`orm-query-in-loop`](/rules/performance/orm-query-in-loop) (high): An ORM, query builder or driver call (TypeORM, Sequelize, Mongoose, Knex, mysql2, MongoDB and more) runs once per loop item.
+- [`orm-transaction-in-loop`](/rules/performance/orm-transaction-in-loop) (high): A loop calls a helper that opens one database transaction per item.
 - [`prisma-distinct-in-memory`](/rules/performance/prisma-distinct-in-memory) (medium): Prisma findMany with distinct reads every matching row and de-duplicates in memory.
 - [`prisma-relation-count-in-list`](/rules/performance/prisma-relation-count-in-list) (medium): A paged Prisma findMany selects a relation \_count computed over the whole related table.
 - [`typeorm-existence-materialization`](/rules/performance/typeorm-existence-materialization) (medium): A TypeORM entity is loaded only to check whether it exists.
