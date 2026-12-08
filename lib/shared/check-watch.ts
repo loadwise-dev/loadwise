@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
+import { listenForEditorRefresh } from '../performance/cli/editor-signal.js';
+import { skipEditorRefreshVariable } from './agent/notify-editor.js';
 import { watchCheckInputs } from './check-watch-inputs.js';
 import { stopWatchWorker, verifyClosedWatchWorker } from './check-watch-process.js';
 import { cliEntryPath } from './package-root.js';
@@ -28,7 +30,6 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
     let worker: ChildProcess | undefined;
     let dirty = false;
     let closing = false;
-    let editorReady = false;
     let exitCode = 2;
     let stopping: Promise<boolean> | undefined;
 
@@ -52,6 +53,7 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
       closing = true;
       if (dirty || worker) exitCode = 2;
       if (debounce) clearTimeout(debounce);
+      refreshListener?.close();
       inputs.close();
       if (!worker) return finish();
       stopScan(worker);
@@ -68,12 +70,6 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
       exitCode = 2;
       if (format === 'json') console.log(JSON.stringify({ watchError: terminalSafe(message) }));
       else console.error(terminalSafe(message));
-      if (format === 'editor' && !editorReady) {
-        editorReady = true;
-        // The readiness marker addresses only this non-source path, leaving last-known diagnostics intact.
-        const placeholder = path.join(path.parse(directory).root, '.loadwise-watch-ready');
-        process.stdout.write(`${editorScanReady} ${terminalSafe(placeholder)}\n${editorScanEnd}\n`);
-      }
     }
 
     function scan(): void {
@@ -88,7 +84,11 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
         detached: process.platform !== 'win32',
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'inherit'],
-        env: { ...process.env, LOADWISE_AGENT: '0' },
+        env: {
+          ...process.env,
+          LOADWISE_AGENT: '0',
+          ...(format === 'editor' ? { [skipEditorRefreshVariable]: '1' } : {}),
+        },
       });
       worker = child;
       const deadline =
@@ -128,7 +128,6 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
             // Publish complete snapshots only. An interrupted or incomplete scan must not clear previous findings.
             if (exitCode === 2) printWatchError('Loadwise scan did not complete. See the task output for details.');
             else {
-              editorReady = true;
               process.stdout.write(editorScanStart + '\n' + stdout + editorScanEnd + '\n');
             }
           } else if (format === 'json') {
@@ -152,9 +151,15 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
       printWatchError(error.message);
       close();
     });
+    const refreshListener = format === 'editor' ? listenForEditorRefresh(directory, rerun) : undefined;
     // A repeated stop signal should not restore the default exit action while cleanup is still running.
     for (const signal of stopSignals) process.on(signal, close);
     if (process.connected) process.once('disconnect', close);
+    if (format === 'editor') {
+      // Tell the editor the watcher started without starting or clearing a source diagnostic snapshot.
+      const placeholder = path.join(path.parse(directory).root, '.loadwise-watch-ready');
+      process.stdout.write(`${editorScanReady} ${terminalSafe(placeholder)}\n${editorScanEnd}\n`);
+    }
     scan();
   });
 }

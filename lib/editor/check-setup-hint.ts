@@ -1,28 +1,31 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import { isEditorListening } from '../shared/agent/notify-editor.js';
+import { refreshListeningEditor } from '../shared/agent/notify-editor.js';
 import { editorFromTerminal, isProduct } from './editor-launcher.js';
 import { hasWorkspaceTask } from './workspace-task.js';
 
-function configuredDirectory(directory: string): string | undefined {
+function workspaceAncestors(directory: string): string[] {
+  const ancestors = [];
   for (let folder = directory; ; folder = path.dirname(folder)) {
-    if (hasWorkspaceTask(folder) || isEditorListening(folder)) return folder;
-    if (folder === path.dirname(folder) || fs.existsSync(path.join(folder, '.git'))) return;
+    ancestors.push(folder);
+    if (folder === path.dirname(folder)) return ancestors;
   }
 }
 
-export function editorSetupHint(
+export async function editorSetupHint(
   directory: string,
   env: NodeJS.ProcessEnv = process.env,
-  terminalDirectory = process.cwd(),
-): string | undefined {
-  if (isEditorListening(directory) || (directory !== terminalDirectory && isEditorListening(terminalDirectory))) return;
+  checkStartedAt?: number,
+): Promise<string | undefined> {
   const editor = editorFromTerminal(env);
+  const ancestors = workspaceAncestors(directory);
+  const active = await Promise.all(ancestors.map((folder) => refreshListeningEditor(folder, checkStartedAt)));
+  if (active.some(Boolean)) return;
   if (editor && isProduct(editor)) {
-    const configured = configuredDirectory(directory);
-    if (configured === directory || configured === terminalDirectory) return;
+    const configured = ancestors.find(hasWorkspaceTask);
+    if (configured === directory)
+      return 'To show Loadwise findings in Problems, trust this workspace and allow automatic tasks, or start Loadwise: watch from Terminal → Run Task.';
     if (configured)
-      return 'A parent folder has Loadwise diagnostics. If this folder is open on its own, run npx loadwise editor setup --no-extension';
+      return 'A parent folder has Loadwise diagnostics configured. In the workspace open in your editor, allow automatic tasks or run Loadwise: watch. If you opened a separate folder, run npx loadwise editor setup --no-extension there.';
     return 'Show findings in Problems with no extension: npx loadwise editor setup --no-extension';
   }
   if (editor === 'nvim' || editor === 'helix' || editor === 'emacs')
