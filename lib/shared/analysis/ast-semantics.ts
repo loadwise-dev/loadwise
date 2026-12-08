@@ -548,6 +548,7 @@ export {
   immediateInvocation,
   importedMember,
   isEffectivelySet,
+  isImmutableVariable,
   isUnshadowedGlobal,
   literalKey,
   neverEvaluatesRight,

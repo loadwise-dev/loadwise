@@ -1,15 +1,21 @@
 import { ts } from '../engine/compiler.js';
-import { outermostExpression as outsideWrappers } from '../../shared/analysis/ast-semantics.js';
+import {
+  isImmutableVariable,
+  outermostExpression as outsideWrappers,
+  symbolOf,
+} from '../../shared/analysis/ast-semantics.js';
 import { isStandardArrayCall, standardInterface } from '../collections/repeated.js';
 import type {
   AwaitExpression,
   CallExpression,
   ElementAccessExpression,
   Expression,
+  Identifier,
   MemberName,
+  Node,
   PropertyAccessExpression,
 } from 'typescript';
-import type { CheckerAdapter } from '../../shared/types.js';
+import type { CheckerAdapter, SymbolAdapter } from '../../shared/types.js';
 import type { MethodCall } from '../types/method-call.js';
 const promiseConsumers = new Set(['all', 'allSettled', 'any', 'race']);
 
@@ -200,10 +206,56 @@ function positiveSafeInteger(value: unknown): boolean {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
+function hasAssignment(scope: Node, symbol: SymbolAdapter, name: string, checker: CheckerAdapter): boolean {
+  let assigned = false;
+  function visit(node: Node): void {
+    if (assigned) return;
+    if (
+      ts.isIdentifier(node) &&
+      node.text === name &&
+      symbolOf(node, checker) === symbol &&
+      ts.isAssignmentTarget(outsideWrappers(node))
+    ) {
+      assigned = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  }
+  ts.forEachChild(scope, visit);
+  return assigned;
+}
+
+// A narrowed mutable binding can be changed by a closure while an async query awaits.
+function isImmutableBinding(identifier: Identifier, checker: CheckerAdapter): boolean {
+  const symbol = checker.getSymbolAtLocation(identifier);
+  const declarations = symbol?.declarations;
+  if (!symbol || !declarations || declarations.length !== 1) return false;
+  let binding: Node = declarations[0];
+  while (
+    ts.isBindingElement(binding) &&
+    (ts.isObjectBindingPattern(binding.parent) || ts.isArrayBindingPattern(binding.parent))
+  ) {
+    binding = binding.parent.parent;
+  }
+  if (ts.isVariableDeclaration(binding) && isImmutableVariable(binding)) return true;
+  if (
+    (!ts.isVariableDeclaration(binding) && !ts.isParameter(binding)) ||
+    binding.getSourceFile() !== identifier.getSourceFile()
+  )
+    return false;
+  const flags = ts.getCombinedModifierFlags(binding);
+  const scope =
+    ts.findAncestor(binding, ts.isFunctionLike) ??
+    (flags & (ts.ModifierFlags.Export | ts.ModifierFlags.Ambient) ? undefined : binding.getSourceFile());
+  return Boolean(scope && !hasAssignment(scope, symbol, identifier.text, checker));
+}
+
 function knownTopKLimit(expression: Expression, checker: CheckerAdapter | undefined): boolean {
-  if (ts.isNumericLiteral(expression)) return positiveSafeInteger(Number(expression.text));
-  if (!checker) return false;
-  const type = checker.getTypeAtLocation(expression);
+  let target = expression;
+  while (ts.isParenthesizedExpression(target)) target = target.expression;
+  if (ts.isNumericLiteral(target)) return positiveSafeInteger(Number(target.text));
+  if (!checker || !ts.isIdentifier(target) || !isImmutableBinding(target, checker)) return false;
+  const type = checker.getTypeAtLocation(target);
   const members = type.isUnion() ? (type.types ?? []) : [type];
   return members.length > 0 && members.every((member) => member.isNumberLiteral() && positiveSafeInteger(member.value));
 }

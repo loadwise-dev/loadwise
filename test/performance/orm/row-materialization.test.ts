@@ -213,12 +213,26 @@ test('row filters require the same literal equality before suppressing filter ad
 test('ORM top-k recognizes a variable whose possible limits are positive safe integers', () => {
   assertRowFindings(`import type { Repository } from 'typeorm';
     declare const rows: Repository<{ score: number }>;
+    declare function schedule(callback: () => void): void;
     const defaultLimit = 3;
-    export async function reads(limit: 2 | 5, maybeZero: 0 | 4, unvalidated: number) {
+    export async function reads(
+      limit: 2 | 5,
+      maybeZero: 0 | 4,
+      unvalidated: number,
+      mutated: number,
+      opts: { limit: number },
+    ) {
       const defaultTop = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, defaultLimit); // top-k
       const valid = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // top-k
       const possiblyEmpty = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, maybeZero);
       const unchecked = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, unvalidated);
+      schedule(() => {
+        mutated = -1;
+      });
+      if (mutated === 4 && opts.limit === 4) {
+        const mutatedTop = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, mutated);
+        const propTop = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, opts.limit);
+      }
       if (unvalidated !== 4 && unvalidated !== 8) return;
       return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, unvalidated); // top-k
     }`);
