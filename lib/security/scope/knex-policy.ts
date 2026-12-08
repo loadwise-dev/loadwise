@@ -27,9 +27,13 @@ interface Step {
   call: CallExpression;
 }
 
-interface KnexQuery {
+interface TableTarget {
   table: string;
   alias: string | undefined;
+}
+
+interface KnexQuery {
+  tables: TableTarget[];
   steps: Step[];
   site: Node;
 }
@@ -38,20 +42,25 @@ function isKnexInstance(node: Expression, checker: CheckerAdapter): boolean {
   return typeFromPackage(checker.getTypeAtLocation(node), packages, ['Knex', 'Transaction']);
 }
 
-// Knex accepts a string table reference or an object with one literal alias and table.
-function readTableReference(argument: Expression | undefined): Pick<KnexQuery, 'table' | 'alias'> | undefined {
-  const reference = stringValue(argument);
+// Knex accepts literal table references and object maps of aliases to tables.
+function readTableReferences(argument: Expression | undefined): TableTarget[] {
+  if (!argument) return [];
+  const value = ts.skipOuterExpressions(argument);
+  const reference = stringValue(value);
   if (reference !== undefined) {
     const match = tableReference.exec(reference);
-    return match ? { table: match[1], alias: match[2] } : undefined;
+    return match ? [{ table: match[1], alias: match[2] }] : [];
   }
-  const value = argument && plain(argument);
-  if (!value || !ts.isObjectLiteralExpression(value) || value.properties.length !== 1) return;
-  const [property] = value.properties;
-  if (!ts.isPropertyAssignment(property)) return;
-  const alias = propertyName(property);
-  const table = stringValue(property.initializer);
-  if (alias && table && identifier.test(alias) && identifier.test(table)) return { table, alias };
+  if (!ts.isObjectLiteralExpression(value)) return [];
+  const targets = new Map<string, TableTarget>();
+  for (const property of value.properties) {
+    if (!ts.isPropertyAssignment(property)) return [];
+    const alias = propertyName(property);
+    const table = stringValue(ts.skipOuterExpressions(property.initializer));
+    if (!alias || !table || !identifier.test(alias) || !identifier.test(table)) return [];
+    targets.set(alias, { table, alias });
+  }
+  return [...targets.values()];
 }
 
 // Walks from the outermost call down to `db('invoice')` or `db.from('invoice')`.
@@ -73,13 +82,10 @@ function readQuery(top: CallExpression, checker: CheckerAdapter): KnexQuery | un
   }
   // The last table setter replaces earlier selections, including a callable Knex root.
   const tableSelection = steps.findLast((step) => tableSteps.has(step.name));
-  if (tableSelection) {
-    if (tableSelection.name === 'fromRaw') return;
-    reference = tableSelection.call.arguments[0];
-  }
-  const target = readTableReference(reference);
+  if (tableSelection) reference = tableSelection.name === 'fromRaw' ? undefined : tableSelection.call.arguments[0];
+  const tables = readTableReferences(reference);
   const site = ts.isPropertyAccessExpression(top.expression) ? top.expression.name : top.expression;
-  if (target) return { ...target, steps, site };
+  return { tables, steps, site };
 }
 
 // The chain ends here and its result is awaited, returned or chained with `then`.
@@ -93,9 +99,16 @@ function executedTop(call: CallExpression): boolean {
   );
 }
 
-function scopedPredicate(step: Step, query: KnexQuery, scope: ScopePolicy, checker: CheckerAdapter): boolean {
-  const qualifiers = [query.table, ...(query.alias ? [query.alias] : [])];
-  const syntax = plainSyntax(scope.field, qualifiers);
+function scopedPredicate(
+  step: Step,
+  target: TableTarget,
+  scope: ScopePolicy,
+  checker: CheckerAdapter,
+  requireQualifier: boolean,
+): boolean {
+  const syntax = requireQualifier
+    ? { fieldKeys: new Set([(target.alias ?? target.table) + '.' + scope.field]) }
+    : plainSyntax(scope.field, [target.table, ...(target.alias ? [target.alias] : [])]);
   const [first, second, third] = step.call.arguments;
   if (step.call.arguments.length === 1) return scopedFilter(first, scope, checker, syntax);
   const column = stringValue(first);
@@ -104,7 +117,7 @@ function scopedPredicate(step: Step, query: KnexQuery, scope: ScopePolicy, check
   return scalar(checker.getTypeAtLocation(value), false) && trustedValue(value, scope, checker);
 }
 
-function missingEvidence(query: KnexQuery, scope: ScopePolicy, context: SecurityRuleContext) {
+function missingEvidence(query: KnexQuery, target: TableTarget, scope: ScopePolicy, context: SecurityRuleContext) {
   const checker = context.checker;
   if (!context.strictNullChecks) return { detail: 'Enable strictNullChecks to verify the scope value.' };
   const names = query.steps.map((step) => step.name);
@@ -125,7 +138,7 @@ function missingEvidence(query: KnexQuery, scope: ScopePolicy, context: Security
     return { detail: 'Verify the update preserves the authorized scope with an explicit object.' };
   if (names.includes('truncate')) return { detail: "Truncating removes every tenant's rows." };
   const verified = query.steps.some(
-    (step) => scopingSteps.has(step.name) && scopedPredicate(step, query, scope, checker),
+    (step) => scopingSteps.has(step.name) && scopedPredicate(step, target, scope, checker, query.tables.length > 1),
   );
   const widened = names.some((name) => widening.test(name));
   const joined = names.some((name) => joins.test(name));
@@ -146,10 +159,37 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   const scopes = context.policy?.knexScopes;
   if (!scopes || ts.isOptionalChain(call) || !executedTop(call)) return;
   const query = readQuery(call, context.checker);
-  if (!query || !Object.hasOwn(scopes, query.table)) return;
-  const evidence = missingEvidence(query, scopes[query.table], context);
-  if (evidence)
-    context.report(query.site, ruleId, scopeMessage(query.table, evidence.detail), evidence.contextualReason);
+  if (!query) return;
+  for (const target of query.tables) {
+    if (!Object.hasOwn(scopes, target.table)) continue;
+    const evidence = missingEvidence(query, target, scopes[target.table], context);
+    if (evidence)
+      context.report(query.site, ruleId, scopeMessage(target.table, evidence.detail), evidence.contextualReason);
+  }
+  const widened = query.steps.some((step) => widening.test(step.name));
+  for (const join of query.steps.filter((step) => joins.test(step.name))) {
+    for (const target of readTableReferences(join.call.arguments[0])) {
+      if (!Object.hasOwn(scopes, target.table)) continue;
+      const scope = scopes[target.table];
+      if (
+        context.strictNullChecks &&
+        !widened &&
+        query.steps.some(
+          (step) => scopingSteps.has(step.name) && scopedPredicate(step, target, scope, context.checker, true),
+        )
+      )
+        continue;
+      context.report(
+        query.site,
+        ruleId,
+        scopeMessage(
+          target.table,
+          'Verify the configured scope for the joined table ' + (target.alias ?? target.table) + '.',
+        ),
+        'Join callbacks and raw join conditions need separate review.',
+      );
+    }
+  }
 }
 
 export const checks: SecurityCheckModule['checks'] = { CallExpression: [check] };

@@ -163,6 +163,7 @@ test('Knex queries must pin the configured column before they run', () => {
           table(table: string | Record<string, string>): QueryBuilder;
           into(table: string | Record<string, string>): QueryBuilder;
           fromRaw(statement: string): QueryBuilder;
+          leftJoin(table: string, first: string, second: string): QueryBuilder;
           update(data: object): QueryBuilder;
           del(): QueryBuilder;
           insert(data: object | object[]): QueryBuilder;
@@ -206,6 +207,12 @@ async function run(dynamicTable: string) {
   await db('note').from({ i: 'invoice' }).where({ id: 1 }); // report
   await db('note').from({ i: 'invoice' }).where('i.organization_id', requireOrg());
   await db('invoice').from({ n: 'note' }).where({ id: 1 });
+  await db('note').from({ i: 'invoice' } as const).where({ id: 1 }); // report
+  await db({ i: 'invoice', n: 'note' }).where({ id: 1 }); // report
+  await db({ i: 'invoice', n: 'note' }).where('i.organization_id', requireOrg());
+  await db({ i: 'invoice', n: 'note' }).where('organization_id', requireOrg()); // report
+  await db('invoice').from('note').leftJoin('invoice as i', 'i.note_id', 'note.id'); // contextual
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg());
   const pending = db('invoice').where({ id: 1 });
   return pending;
 }
