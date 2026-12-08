@@ -21,6 +21,7 @@ test('Mongoose models must pin the configured path unless query middleware prove
         then(callback: (rows: R) => void): Promise<void>;
         exec(): Promise<R>;
         getFilter(): Record<string, unknown>;
+        merge(filter: object): Query<R>;
         populate(path: string): Query<R>;
         lean(): Query<R>;
         limit(count: number): Query<R>;
@@ -34,6 +35,7 @@ test('Mongoose models must pin the configured path unless query middleware prove
         findOne(filter?: object, projection?: object): Query<T | null>;
         findById(id: unknown): Query<T | null>;
         updateOne(filter: object, update: object): Query<unknown>;
+        deleteOne(filter: object): Query<unknown>;
         create(...docs: object[]): Promise<T>;
         aggregate(pipeline: object[]): { lookup(options: object): unknown };
       }
@@ -114,6 +116,28 @@ HelpersSchema.pre('findOne', function () { this.getFilter().organizationId = 'ot
 const Helpers = model('Helpers', HelpersSchema);
 Helpers.find({ organizationId: requireOrg() }); // contextual
 Helpers.findOne({ organizationId: requireOrg() }); // contextual
+const FilterEditsSchema = new Schema({});
+declare const inputFilter: Record<string, unknown>;
+const reset = (query: Query<unknown>) => query.setQuery({});
+FilterEditsSchema.pre('find', function () { const filter = this.getFilter(); delete filter.organizationId; });
+FilterEditsSchema.pre('findOne', function () { Object.assign(this.getFilter(), inputFilter); });
+FilterEditsSchema.pre('updateOne', function () { this.merge(inputFilter); });
+FilterEditsSchema.pre('deleteOne', function () { reset(this); });
+const FilterEdits = model('FilterEdits', FilterEditsSchema);
+FilterEdits.find({ organizationId: requireOrg() }); // contextual
+FilterEdits.findOne({ organizationId: requireOrg() }); // contextual
+FilterEdits.updateOne({ organizationId: requireOrg() }, { total: 1 }); // contextual
+FilterEdits.deleteOne({ organizationId: requireOrg() }); // contextual
+const NestedFilterEditsSchema = new Schema({});
+NestedFilterEditsSchema.pre('find', function () { (() => this.setQuery({}))(); });
+NestedFilterEditsSchema.pre('findOne', function () {
+  const filter = this.getFilter();
+  Object.assign(filter, { label: 'invoice' });
+  const dormant = () => this.setQuery({});
+});
+const NestedFilterEdits = model('NestedFilterEdits', NestedFilterEditsSchema);
+NestedFilterEdits.find({ organizationId: requireOrg() }); // contextual
+NestedFilterEdits.findOne({ organizationId: requireOrg() });
 Invoice.find({ organizationId: requireOrg() }).setQuery({}); // report
 (Invoice.find({ organizationId: requireOrg() })).setQuery({}); // report
 Invoice.find({ organizationId: requireOrg() }).setQuery({ organizationId: requireOrg() });
@@ -222,6 +246,8 @@ External.find({}); // report
       Invoice: scope,
       Reconfigured: scope,
       Helpers: scope,
+      FilterEdits: scope,
+      NestedFilterEdits: scope,
       DocumentOnly: scope,
       Account: scope,
       Scoped: scope,

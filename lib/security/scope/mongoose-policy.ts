@@ -30,7 +30,14 @@ import {
   scopedFilter,
 } from './object-filter.js';
 import { mongoEvidence, mongoOperations } from './mongo-operations.js';
-import type { CallExpression, Expression, FunctionDeclaration, FunctionExpression, Node } from 'typescript';
+import type {
+  ArrowFunction,
+  CallExpression,
+  Expression,
+  FunctionDeclaration,
+  FunctionExpression,
+  Node,
+} from 'typescript';
 import type { CheckerAdapter, ProgramAdapter, ScopePolicy, SecurityRuleContext } from '../../shared/types.js';
 import type { SecurityCheckModule } from '../types/security-check.js';
 
@@ -230,6 +237,60 @@ function addsUnrelatedScalarPaths(call: CallExpression, scope: ScopePolicy, chec
   });
 }
 
+type QueryReceiver = (expression: Expression | undefined) => boolean;
+
+function middlewareFilter(expression: Expression, isQuery: QueryReceiver, checker: CheckerAdapter): boolean {
+  const value = plain(expression);
+  const filter = ts.isIdentifier(value) ? constInitializer(value, checker) : value;
+  return (
+    !!filter &&
+    ts.isCallExpression(filter) &&
+    methodName(filter) === 'getFilter' &&
+    isQuery(receiverOf(filter)) &&
+    declaredQueryMethod(filter, checker)
+  );
+}
+
+function middlewareScopeProperty(
+  expression: Expression,
+  field: string,
+  isQuery: QueryReceiver,
+  checker: CheckerAdapter,
+): boolean {
+  const property = plain(expression);
+  if (!ts.isPropertyAccessExpression(property) && !ts.isElementAccessExpression(property)) return false;
+  const name = staticMemberName(property);
+  return (name === undefined || name === field) && middlewareFilter(property.expression, isQuery, checker);
+}
+
+function assignsMiddlewareFilter(
+  call: CallExpression,
+  field: string,
+  isQuery: QueryReceiver,
+  checker: CheckerAdapter,
+): boolean {
+  const [target, ...additions] = call.arguments;
+  const receiver = receiverOf(call);
+  if (!target || !receiver || methodName(call) !== 'assign' || !isUnshadowedGlobal(receiver, 'Object', checker))
+    return false;
+  if (!middlewareFilter(target, isQuery, checker)) return false;
+  return additions.some((addition) => {
+    const value = plain(addition);
+    return !ts.isObjectLiteralExpression(value) || !!effectiveProperty(value, field);
+  });
+}
+
+function middlewareQueryChange(call: CallExpression, scope: ScopePolicy, checker: CheckerAdapter): boolean {
+  const name = methodName(call);
+  if (!name) return false;
+  if (name === 'setQuery') return !scopedFilter(call.arguments[0], scope, checker, mongoSyntax(scope.field));
+  const change = scopeChange({ name, call }, undefined, undefined, scope, checker);
+  if (change === 'unscoped') return true;
+  if (change !== 'opaque') return false;
+  // Selecting a path with where(path) does not apply a predicate by itself.
+  return name !== 'where' || stringValue(call.arguments[0]) === undefined;
+}
+
 type HookEvidence = 'trusted' | 'replaced' | undefined;
 const modelHookEvidence = new WeakMap<ProgramAdapter, WeakMap<CallExpression, Map<string, HookEvidence>>>();
 
@@ -341,13 +402,18 @@ function scopeHookEvidence(
     ts.forEachChild(candidate, visit);
   };
   ts.forEachChild(source, visit);
-  const callbackOf = (value: Expression): FunctionExpression | FunctionDeclaration | undefined => {
+  const callbackOf = (value: Expression): ArrowFunction | FunctionExpression | FunctionDeclaration | undefined => {
     const expression = plain(value);
     const declaration = ts.isIdentifier(expression) ? resolvedDeclaration(expression, checker) : undefined;
     if (declaration && ts.isFunctionDeclaration(declaration) && declaration.getSourceFile() === source)
       return declaration;
     const callback = ts.isIdentifier(expression) ? constInitializer(expression, checker) : expression;
-    if (callback && ts.isFunctionExpression(callback) && callback.getSourceFile() === source) return callback;
+    if (
+      callback &&
+      (ts.isFunctionExpression(callback) || ts.isArrowFunction(callback)) &&
+      callback.getSourceFile() === source
+    )
+      return callback;
   };
   const replacesFilter = (body: Node, incoming: ReadonlySet<Node>, visited: Set<Node>): boolean => {
     if (visited.has(body)) return false;
@@ -364,34 +430,25 @@ function scopeHookEvidence(
     };
     const visit = (node: Node): true | undefined => {
       if (ts.isFunctionLike(node)) return;
-      if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-        const target = plain(node.left);
-        if (ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target)) {
-          const filter = plain(target.expression);
-          const name = staticMemberName(target);
-          if (
-            (name === undefined || name === scope.field) &&
-            ts.isCallExpression(filter) &&
-            methodName(filter) === 'getFilter' &&
-            isQuery(receiverOf(filter)) &&
-            declaredQueryMethod(filter, checker) &&
-            !trustedValue(node.right, scope, checker)
-          )
-            return true;
-        }
-      }
+      if (ts.isDeleteExpression(node) && middlewareScopeProperty(node.expression, scope.field, isQuery, checker))
+        return true;
+      if (
+        ts.isBinaryExpression(node) &&
+        node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        middlewareScopeProperty(node.left, scope.field, isQuery, checker) &&
+        !trustedValue(node.right, scope, checker)
+      )
+        return true;
       if (ts.isCallExpression(node)) {
+        if (assignsMiddlewareFilter(node, scope.field, isQuery, checker)) return true;
         if (isQuery(receiverOf(node)) && declaredQueryMethod(node, checker)) {
-          const name = methodName(node);
-          if (name === 'setQuery' && !scopedFilter(node.arguments[0], scope, checker, mongoSyntax(scope.field)))
-            return true;
-          if (name && scopeChange({ name, call: node }, undefined, undefined, scope, checker) === 'unscoped')
-            return true;
-        } else if (ts.isIdentifier(node.expression)) {
+          if (middlewareQueryChange(node, scope, checker)) return true;
+        } else {
           const helper = callbackOf(node.expression);
           if (helper?.body) {
             const parameters = new Set<Node>(helper.parameters.filter((_, index) => isQuery(node.arguments[index])));
-            if (parameters.size && replacesFilter(helper.body, parameters, visited)) return true;
+            if ((ts.isArrowFunction(helper) || parameters.size) && replacesFilter(helper.body, parameters, visited))
+              return true;
           }
         }
       }
@@ -408,7 +465,13 @@ function scopeHookEvidence(
   if (opaque || hooks.length !== 1) return;
   if (!hooks[0].directProof) return;
   const callback = callbackOf(hooks[0].callback);
-  if (!callback?.body || callback.asteriskToken || callback.body.statements.length !== 1) return;
+  if (
+    !callback?.body ||
+    ts.isArrowFunction(callback) ||
+    callback.asteriskToken ||
+    callback.body.statements.length !== 1
+  )
+    return;
   const statement = callback.body.statements[0];
   if (!ts.isExpressionStatement(statement)) return;
   const predicate = plain(statement.expression);
