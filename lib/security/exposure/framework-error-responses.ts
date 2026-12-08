@@ -107,12 +107,19 @@ function createErrorStatus(options: ObjectLiteralExpression): Expression | undef
   return isFullyLiteral(options) ? undefined : options;
 }
 
-function checkCreateErrorOptions(options: ObjectLiteralExpression, context: SecurityRuleContext) {
+function checkCreateErrorOptions(
+  options: ObjectLiteralExpression,
+  context: SecurityRuleContext,
+  writtenKeys = new Set<string>(),
+  visitedOptions = new Set<ObjectLiteralExpression>(),
+) {
+  if (visitedOptions.has(options)) return;
+  visitedOptions.add(options);
   const status = createErrorStatus(options);
-  for (const property of options.properties) {
+  for (const property of options.properties.toReversed()) {
     if (ts.isSpreadAssignment(property)) {
       const spread = localPayload(property.expression, context);
-      if (ts.isObjectLiteralExpression(spread)) checkCreateErrorOptions(spread, context);
+      if (ts.isObjectLiteralExpression(spread)) checkCreateErrorOptions(spread, context, writtenKeys, visitedOptions);
       continue;
     }
     const value = ts.isPropertyAssignment(property)
@@ -122,6 +129,10 @@ function checkCreateErrorOptions(options: ObjectLiteralExpression, context: Secu
         : undefined;
     if (!value) continue;
     const name = nameText(property.name);
+    if (name !== undefined) {
+      if (writtenKeys.has(name)) continue;
+      writtenKeys.add(name);
+    }
     if (name === h3DataProperty) {
       const data = localPayload(value, context);
       checkBody(data, context);

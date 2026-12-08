@@ -285,6 +285,11 @@ test('secret-in-log reads child bindings through aliases, spreads and readable o
     assert.equal(findingsOf(ruleId, childSource(statement), loggerPackages).length, 0, statement);
 });
 
+test('secret-in-log ignores child bindings overwritten by a later property', () => {
+  const source = libraryLoggerSource("const fields = { token }; appLog.child({ ...fields, token: '[redacted]' });");
+  assert.equal(findingsOf(ruleId, source, loggerPackages).length, 0);
+});
+
 test('secret-in-log reports an aliased child binding at the reference in the call', () => {
   const source = childSource('appLog.child(bindings);');
   const [finding] = defaultFindingsOf(ruleId, source, loggerPackages);

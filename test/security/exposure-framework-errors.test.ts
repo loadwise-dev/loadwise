@@ -181,6 +181,14 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
   assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', shorthandStack))).length, 1);
 });
 
+test('h3 createError ignores data overwritten by a later property', () => {
+  const h3 = (body: string) => `import { defineEventHandler, createError } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  const clean =
+    "const base = { data: { stack: err.stack } }; throw createError({ ...base, data: { message: 'Failed' } });";
+  assert.equal(findingsOf(stackRule, h3(inCatch('load()', clean))).length, 0);
+});
+
 test('local payloads returned from h3 handlers and server actions are read', () => {
   const h3 = (body: string) => `import { defineEventHandler } from 'h3';
 ${declarations}export default defineEventHandler(async () => { ${body} });`;

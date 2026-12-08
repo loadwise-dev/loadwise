@@ -199,28 +199,40 @@ function collectProperty(
 // read too; its secrets are reported at the reference in the call.
 const maxBindingDepth = 3;
 
-function collectBindingSecrets(
-  argument: Expression,
-  secrets: SecretSite[],
-  checker: CheckerAdapter,
-  at?: Node,
-  depth = 0,
-): void {
-  const bindings = unwrap(argument);
-  const aliased =
-    ts.isIdentifier(bindings) && depth < maxBindingDepth ? constInitializer(bindings, checker) : undefined;
-  if (aliased && ts.isObjectLiteralExpression(aliased))
-    return collectBindingSecrets(aliased, secrets, checker, at ?? bindings, depth + 1);
-  if (!ts.isObjectLiteralExpression(bindings)) return collectSites(bindings, secrets, checker, at);
-  for (const property of bindings.properties) {
-    if (ts.isSpreadAssignment(property))
-      collectBindingSecrets(property.expression, secrets, checker, at ?? property.expression, depth + 1);
-    else {
+function collectBindingSecrets(argument: Expression, secrets: SecretSite[], checker: CheckerAdapter): void {
+  const writtenKeys = new Set<string>();
+  const groups: SecretSite[][] = [];
+
+  function collect(value: Expression, at?: Node, depth = 0): void {
+    const bindings = unwrap(value);
+    const aliased =
+      ts.isIdentifier(bindings) && depth < maxBindingDepth ? constInitializer(bindings, checker) : undefined;
+    if (aliased && ts.isObjectLiteralExpression(aliased)) return collect(aliased, at ?? bindings, depth + 1);
+    if (!ts.isObjectLiteralExpression(bindings)) {
+      const found: SecretSite[] = [];
+      collectSites(bindings, found, checker, at);
+      if (found.length) groups.push(found);
+      return;
+    }
+
+    // Visit the last writer of a known key first, including keys supplied by readable spreads.
+    for (const property of bindings.properties.toReversed()) {
+      if (ts.isSpreadAssignment(property)) {
+        collect(property.expression, at ?? property.expression, depth + 1);
+        continue;
+      }
+      const key = nameText(property.name);
+      if (key !== undefined && writtenKeys.has(key)) continue;
+      if (key !== undefined && (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)))
+        writtenKeys.add(key);
       const found: SecretSite[] = [];
       collectProperty(property, found, checker, false);
-      secrets.push(...found.map((site) => ({ ...site, at })));
+      if (found.length) groups.push(found.map((site) => ({ ...site, at })));
     }
   }
+
+  collect(argument);
+  for (const group of groups.reverse()) secrets.push(...group);
 }
 
 function collectSites(expression: Expression, secrets: SecretSite[], checker: CheckerAdapter, at?: Node): void {
