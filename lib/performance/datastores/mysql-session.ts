@@ -46,18 +46,31 @@ function quotedEnd(text: string, start: number, backslashEscapes: boolean): numb
 }
 
 // Keep only the SQL syntax used by the session matcher. Quoted comments, semicolons and function
-// names are data, while executable comments require a separate dialect-aware statement analysis.
+// names are data. A complete standalone executable comment can contain the fixed statement.
 function singleStatement(
   text: string,
   backslashEscapes: boolean,
 ): string | typeof unterminatedQuote | typeof statementBatch | undefined {
+  const wrapped = /^\s*\/\*(?:M)?!(?:[0-9]{5,6})?((?:(?!\*\/)[\s\S])*)\*\/\s*;?\s*$/i.exec(text);
+  if (wrapped) text = wrapped[1];
   let code = '';
   for (let index = 0; index < text.length;) {
     const character = text[index];
     if (character === "'" || character === '"' || character === '\x60') {
-      const end = quotedEnd(text, index, backslashEscapes);
+      let end = quotedEnd(text, index, backslashEscapes);
       if (end === undefined) return unterminatedQuote;
-      const quoted = text.slice(index + 1, end - 1);
+      let quoted = text.slice(index + 1, end - 1);
+      if (character !== '\x60') {
+        while (end < text.length) {
+          const adjacent = /^\s*['"]/.exec(text.slice(end));
+          if (!adjacent) break;
+          const start = end + adjacent[0].length - 1;
+          const closing = quotedEnd(text, start, backslashEscapes);
+          if (closing === undefined) return unterminatedQuote;
+          quoted += text.slice(start + 1, closing - 1);
+          end = closing;
+        }
+      }
       // MySQL accepts the string enum values OFF and ON for this boolean system variable.
       const keyword = character !== '\x60' && /^(?:off|on)$/i.test(quoted) ? quoted : '?';
       if (keyword !== '?' && character === "'") code = code.replace(/(?<![\w$])(?:n|_[a-z0-9_]+)$/i, '');

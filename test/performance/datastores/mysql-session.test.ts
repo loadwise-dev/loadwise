@@ -129,3 +129,19 @@ test('distinguishes adjacent literals, quoted enums and quote-mode-dependent bat
     [1, 2, 4, 5],
   );
 });
+
+test('recognizes standalone executable comments and adjacent autocommit strings', () => {
+  const query = (sql: string) => 'pool.query(' + JSON.stringify(sql) + ');';
+  assert.deepEqual(
+    sessionLines(
+      query('/*! START TRANSACTION */'),
+      query('/*M!100100 LOCK TABLES invoice WRITE */;'),
+      query('/* START TRANSACTION */'),
+      query('/*! START TRANSACTION */; SELECT 1'),
+      query("SET autocommit = 'O' 'FF'"),
+      query("SET autocommit = 'O' 'N'"),
+      query("SET autocommit = 'OFF' 'unexpected'"),
+    ),
+    [1, 2, 5, 6],
+  );
+});

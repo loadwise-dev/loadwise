@@ -27,7 +27,7 @@ The checker interprets separators and ordinary comments outside quoted SQL text.
 
 Check out one connection with `pool.getConnection()`, run every statement of the transaction or lock on it, and release it in `finally`. Roll back or release the lock before the connection goes back to the pool, and destroy it if that cleanup fails.
 
-The checker recognizes single-quoted and double-quoted autocommit values under ordinary MySQL quoting, and single-quoted values with a character-set introducer. Double quotes are identifiers under ANSI_QUOTES. When backslash handling could change whether the SQL is one statement or a batch, the query stays out of this single-statement check because the pool type does not establish the active SQL mode.
+The checker recognizes single-quoted and double-quoted autocommit values under ordinary MySQL quoting, and single-quoted values with a character-set introducer. Double quotes are identifiers under ANSI_QUOTES. Adjacent string literals are considered together, and a standalone executable comment can contain the session statement when the server executes that comment. When backslash handling could change whether the SQL is one statement or a batch, the query stays out of this single-statement check because the pool type does not establish the active SQL mode.
 
 ## Configuration
 
