@@ -252,11 +252,32 @@ function isSuperUpdate(node: Node): boolean {
   );
 }
 
+function superUpdateCanReach(call: Node, site: Node, owner: Node): boolean {
+  let exclusiveBranch = false;
+  let sharedLoop = false;
+  let crossesFinally = false;
+  let endsWithReturn = false;
+  for (let child = call, parent = call.parent; parent && child !== owner; child = parent, parent = parent.parent) {
+    if (ts.isIfStatement(parent) && child === parent.thenStatement && parent.elseStatement) {
+      exclusiveBranch ||= site.pos >= parent.elseStatement.pos && site.end <= parent.elseStatement.end;
+    }
+    if (ts.isIterationStatement(parent, false)) sharedLoop ||= site.pos >= parent.pos && site.end <= parent.end;
+    if (ts.isTryStatement(parent) && parent.finallyBlock) crossesFinally = true;
+    if (ts.isBlock(parent) && ts.isExpressionStatement(child) && child.expression === call && parent.end <= site.pos) {
+      const next = parent.statements[parent.statements.indexOf(child) + 1];
+      endsWithReturn = next !== undefined && ts.isReturnStatement(next);
+    }
+  }
+  // Different iterations can take different branches, and a finally block still runs during a return.
+  return (!exclusiveBranch || sharedLoop) && (!endsWithReturn || crossesFinally);
+}
+
 // Lit renders inside `super.update()`, so a change made after it in `update()` waits for an update nothing requests.
 function followsSuperUpdate(owner: Node, mutation: Mutation): boolean {
   let found = false;
   walkSkippingFunctions(owner, (node) => {
-    if (node.end <= mutation.site.pos && isSuperUpdate(node)) found = true;
+    if (!found && node.end <= mutation.site.pos && isSuperUpdate(node))
+      found = superUpdateCanReach(node, mutation.site, owner);
   });
   return found;
 }

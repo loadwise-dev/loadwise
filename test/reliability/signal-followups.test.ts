@@ -282,6 +282,51 @@ test('lit-state-mutated-in-place distinguishes deferred callbacks and conditiona
   assert.deepEqual(ruleIds(quiet, 'todo-list.ts'), []);
 });
 
+test('lit-state-mutated-in-place follows paths from super.update() to the mutation', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${litImport}export class TodoList extends LitElement {
+      @state() items: string[] = [];
+      update(changed: Map<string, unknown>) { ${body} }
+    }`,
+      'todo-list.ts',
+    );
+
+  assert.deepEqual(
+    scan(`
+    if (changed.has('items')) super.update(changed);
+    else this.items.push('before render');
+  `),
+    [],
+  );
+  assert.deepEqual(
+    scan(`
+    if (changed.has('items')) { super.update(changed); return; }
+    this.items.push('before render');
+  `),
+    [],
+  );
+  assert.deepEqual(
+    scan(`
+    for (const key of changed.keys()) {
+      if (key === 'items') super.update(changed);
+      else this.items.push('possibly after a prior render');
+    }
+  `),
+    ['lit-state-mutated-in-place'],
+  );
+  assert.deepEqual(
+    scan(`
+    try {
+      if (changed.has('items')) { super.update(changed); return; }
+    } finally {
+      this.items.push('possibly after render');
+    }
+  `),
+    ['lit-state-mutated-in-place'],
+  );
+});
+
 test('solid-effect-writes-read-signal ignores reads in untracked or deferred call arguments', () => {
   const source = `import { createEffect, createSignal, untrack } from 'solid-js';
     const [count, setCount] = createSignal(0);

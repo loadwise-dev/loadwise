@@ -15,7 +15,7 @@ A Lit reactive property declared with `@state()` or `@property()` (from `lit`, `
 Not reported:
 
 - A method that later assigns the property a new value or calls `this.requestUpdate()`, unless a `return` or `throw` statement between them means it never runs. Reassigning the same reference (`this.items = this.items`) passes Lit's identity check and is still reported.
-- A change in the constructor, `willUpdate` or before `super.update()` in the `update` method. A change after a call to `super.update()` can miss the render. Calls inside nested callbacks are outside this check because their execution order depends on when the callback runs.
+- A change in the constructor, `willUpdate` or before `super.update()` on the same execution path in the `update` method. A change after a call to `super.update()` can miss the render. Calls inside nested callbacks are outside this check because their execution order depends on when the callback runs.
 - A property whose decorator sets a custom `hasChanged`.
 - A method call when the value is not an array, Map or Set: the type decides, and without a type the initial value must be an array literal or `new Map()`/`new Set()` (for a value nested below the property, only the type decides).
 - Properties declared through `static properties` instead of decorators.
