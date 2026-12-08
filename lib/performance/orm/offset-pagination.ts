@@ -3,7 +3,7 @@
 // big table cost the most.
 import { ts } from '../engine/compiler.js';
 import { prismaModelName } from './prisma.js';
-import { declaredInPackage, propertyName } from '../schema/ts-helpers.js';
+import { initializerOf, declaredInPackage, propertyName } from '../schema/ts-helpers.js';
 import { enclosingRequestHandler, isRequestHandler } from '../request/request-handlers.js';
 import { traceInputs, boundOf, requestInputOf } from '../request/request-inputs.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
@@ -121,7 +121,7 @@ function offsetLabel(access: PropertyAccessExpression): string {
   return `The offset of ${access.name.text}()`;
 }
 
-function literalOffset(value: Expression): number | undefined {
+function literalOffset(value: Node): number | undefined {
   const literal = ts.skipOuterExpressions(value);
   return ts.isNumericLiteral(literal) ? Number(literal.text) : undefined;
 }
@@ -195,7 +195,9 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const literal = literalOffset(value);
   if (literal !== undefined) {
     const size = objectionPageSize(call, access, context);
-    const literalSize = size && literalOffset(size);
+    const rawSize = size && ts.skipOuterExpressions(size);
+    const sizeValue = rawSize && ts.isIdentifier(rawSize) ? initializerOf(rawSize, context.checker) : rawSize;
+    const literalSize = sizeValue && literalOffset(sizeValue);
     const offset = literal * (literalSize ?? 1);
     const configuredMax = context.ruleOptions?.(RULE_ID)?.maxOffset;
     const maxOffset = typeof configuredMax === 'number' ? configuredMax : MAX_LITERAL_OFFSET;

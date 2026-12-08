@@ -425,8 +425,10 @@ declare const connection: Connection;
 export async function run(id: number) {
   await connection.query("UPDATE users SET note = 'it\\\\'s' WHERE id = ? AND tag = 'x'", [id]);
   await connection.query('UPDATE users SET note = NULL');
+  await connection.query('DELETE FROM sessions # WHERE owner = 7');
+  await connection.query('DELETE FROM \`WHERE\`');
 }`;
-  assert.deepEqual(reportedLines(source, driverFiles), [5]);
+  assert.deepEqual(reportedLines(source, driverFiles), [5, 6, 7]);
 });
 
 test('SQL comments, CTEs, UPDATE OR IGNORE, subquery filters, pg query configs and run(values) are read', () => {

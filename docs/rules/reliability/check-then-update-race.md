@@ -28,12 +28,12 @@ Not flagged:
 - a read that locks the row or runs on a transaction: a TypeORM `lock` option or `.setLock()`, `.forUpdate()`/`.forShare()` (Knex, Objection, Kysely), Drizzle `.for('update')`, a MikroORM `lockMode` option, a `session` or `transaction` option, Mongoose `.session()`, or Knex `.transacting(trx)`;
 - a write inside a transaction callback (`transaction`, `transactional`, `withTransaction`, Kysely `transaction().execute`);
 - a MikroORM entity with an optimistic version column (`@Version` or `@Property({ version: true })`), on the entity or a class it extends;
-- a Redis write committed by `MULTI/EXEC` after an awaited `WATCH` on the same client and key before the read, unless the watch was cleared. A reassigned GET result, a write to a different key and a key built with a call (`nextKey()`) also stay quiet;
+- a Redis write committed by `MULTI/EXEC` after an awaited `WATCH` on the same client and key before the read, unless a prior transaction or `UNWATCH` cleared it. A transaction held in a constant is followed to a later `EXEC` in the same block. A reassigned GET result, a write to a different key and a key built with a call (`nextKey()`) also stay quiet;
 - a value derived from the read and written to another column (`{ previousBalance: row.balance - amount }`).
 
 Findings outside a request handler are contextual, because concurrent writers may not exist there.
 
-For options passed through a variable, the rule checks the object literal, direct assignments in the same block before the call, or a required guard property in the option type when the literal is unavailable. An optional property alone does not establish a guard.
+For options passed through a variable, the rule checks the object literal, direct assignments and conditional paths in the same block before the call, or a required guard property in the option type when the literal is unavailable. A guard that might be absent or cleared before the call does not protect the read.
 
 The rule checks the read and the write separately. It does not compare their transaction or session objects.
 

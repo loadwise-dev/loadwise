@@ -9,20 +9,49 @@ import {
   staticMemberName,
 } from '../../shared/analysis/ast-semantics.js';
 import { initializerOf, objectProperty } from '../schema/ts-helpers.js';
-import type { Expression, Identifier, Node, ObjectLiteralExpression } from 'typescript';
-import type { CheckerAdapter } from '../../shared/types.js';
+import type { Expression, Identifier, IfStatement, Node, ObjectLiteralExpression, Statement } from 'typescript';
+import type { CheckerAdapter, TypeAdapter } from '../../shared/types.js';
 
 const TRANSACTION_OPTIONS = ['session', 'transaction', 'lock', 'lockMode'];
 // TypeORM's optimistic lock only compares the version while reading; the later write is unguarded.
 const OPTIMISTIC_LOCK_MODE = 'optimistic';
 
-function isOptimisticMode(mode: Expression | undefined): boolean {
-  return !!mode && ts.isStringLiteralLike(mode) && mode.text === OPTIMISTIC_LOCK_MODE;
+function isOptimisticMode(mode: Expression | undefined, checker: CheckerAdapter): boolean {
+  if (!mode) return false;
+  const value = ts.skipOuterExpressions(mode);
+  if (ts.isStringLiteralLike(value)) return value.text === OPTIMISTIC_LOCK_MODE;
+  const type = checker.getTypeAtLocation(value);
+  return (type.flags & ts.TypeFlags.StringLiteral) !== 0 && type.value === OPTIMISTIC_LOCK_MODE;
+}
+
+function mayBeNullish(type: TypeAdapter): boolean {
+  if (type.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void)) return true;
+  return type.types?.some(mayBeNullish) ?? false;
+}
+
+function optimisticLock(option: Expression, checker: CheckerAdapter): boolean {
+  const value = ts.skipOuterExpressions(option);
+  const lock = ts.isIdentifier(value) ? initializerOf(value, checker) : value;
+  return isOptimisticMode(objectProperty(lock, 'mode'), checker);
+}
+
+function isActiveGuard(value: Expression, key: string, checker: CheckerAdapter): boolean {
+  if (staticFalsy(value, checker) || mayBeNullish(checker.getTypeAtLocation(value))) return false;
+  return key !== 'lock' || !optimisticLock(value, checker);
 }
 
 function optionIsSet(options: ObjectLiteralExpression, key: string, checker: CheckerAdapter): boolean {
-  if (key === 'lock' && isOptimisticMode(objectProperty(objectProperty(options, key), 'mode'))) return false;
-  return isEffectivelySet(options, key, checker) === true;
+  const property = effectiveProperty(options, key);
+  if (!property || property === 'unknown') return false;
+  if (ts.isPropertyAssignment(property)) return isActiveGuard(property.initializer, key, checker);
+  if (!ts.isShorthandPropertyAssignment(property)) return isEffectivelySet(options, key, checker) === true;
+  const declaration = checker.getShorthandAssignmentValueSymbol(property)?.valueDeclaration;
+  const initializer =
+    declaration &&
+    ts.isVariableDeclaration(declaration) &&
+    declaration.parent.flags & ts.NodeFlags.Const &&
+    declaration.initializer;
+  return isActiveGuard(initializer || property.name, key, checker);
 }
 
 function activeOptions(value: Expression, checker: CheckerAdapter): Set<string> {
@@ -34,9 +63,18 @@ function activeOptions(value: Expression, checker: CheckerAdapter): Set<string> 
   return new Set(
     TRANSACTION_OPTIONS.filter((key) => {
       const property = type.getProperty(key);
-      return !!property && !(property.flags & ts.SymbolFlags.Optional);
+      if (!property || property.flags & ts.SymbolFlags.Optional) return false;
+      const declaration = property.valueDeclaration ?? property.declarations?.[0];
+      return !declaration || !mayBeNullish(checker.getTypeAtLocation(declaration));
     }),
   );
+}
+
+function targetsLockMode(target: Expression, isVariable: (node: Expression) => boolean): boolean {
+  if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) return false;
+  const lock = ts.skipOuterExpressions(target.expression);
+  if (!ts.isPropertyAccessExpression(lock) && !ts.isElementAccessExpression(lock)) return false;
+  return staticMemberName(target) === 'mode' && staticMemberName(lock) === 'lock' && isVariable(lock.expression);
 }
 
 function updateOption(
@@ -46,20 +84,17 @@ function updateOption(
   checker: CheckerAdapter,
   assigned?: Expression,
 ): void {
+  if (targetsLockMode(target, isVariable)) {
+    if (!assigned || isOptimisticMode(assigned, checker)) active.delete('lock');
+    return;
+  }
   if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) return;
   if (!isVariable(target.expression)) return;
   const key = staticMemberName(target);
   if (key === undefined) return active.clear();
   if (!TRANSACTION_OPTIONS.includes(key)) return;
-  if (
-    !assigned ||
-    staticFalsy(assigned, checker) ||
-    (key === 'lock' && isOptimisticMode(objectProperty(assigned, 'mode')))
-  ) {
-    active.delete(key);
-  } else {
-    active.add(key);
-  }
+  if (assigned && isActiveGuard(assigned, key, checker)) active.add(key);
+  else active.delete(key);
 }
 
 function mergeOptionObject(active: Set<string>, source: Expression, checker: CheckerAdapter): void {
@@ -86,6 +121,62 @@ function mergeAssignedOptions(
   for (const source of sources) mergeOptionObject(active, source, checker);
 }
 
+function afterGuardExpression(
+  expression: Expression,
+  active: Set<string>,
+  isVariable: (node: Expression) => boolean,
+  checker: CheckerAdapter,
+): Set<string> {
+  const value = ts.skipOuterExpressions(expression);
+  if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+    if (isVariable(value.left)) return activeOptions(ts.skipOuterExpressions(value.right), checker);
+    updateOption(active, value.left, isVariable, checker, value.right);
+  } else if (ts.isDeleteExpression(value)) {
+    updateOption(active, ts.skipOuterExpressions(value.expression), isVariable, checker);
+  } else {
+    mergeAssignedOptions(active, value, isVariable, checker);
+  }
+  return active;
+}
+
+function afterGuardBranch(
+  statement: IfStatement,
+  active: Set<string>,
+  isVariable: (node: Expression) => boolean,
+  checker: CheckerAdapter,
+): Set<string> | undefined {
+  const alternate = statement.elseStatement;
+  if (ts.skipOuterExpressions(statement.expression).kind === ts.SyntaxKind.TrueKeyword)
+    return afterGuardStatement(statement.thenStatement, active, isVariable, checker);
+  if (staticFalsy(statement.expression, checker))
+    return alternate ? afterGuardStatement(alternate, active, isVariable, checker) : active;
+
+  const whenTrue = afterGuardStatement(statement.thenStatement, new Set(active), isVariable, checker);
+  const whenFalse = alternate ? afterGuardStatement(alternate, active, isVariable, checker) : active;
+  if (!whenTrue) return whenFalse;
+  if (!whenFalse) return whenTrue;
+  return new Set([...whenTrue].filter((key) => whenFalse.has(key)));
+}
+
+function afterGuardStatement(
+  statement: Statement,
+  active: Set<string>,
+  isVariable: (node: Expression) => boolean,
+  checker: CheckerAdapter,
+): Set<string> | undefined {
+  if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) return;
+  if (ts.isIfStatement(statement)) return afterGuardBranch(statement, active, isVariable, checker);
+  if (ts.isExpressionStatement(statement))
+    return afterGuardExpression(statement.expression, active, isVariable, checker);
+  if (!ts.isBlock(statement)) return active;
+  let next: Set<string> | undefined = active;
+  for (const nested of statement.statements) {
+    next = afterGuardStatement(nested, next, isVariable, checker);
+    if (!next) return;
+  }
+  return next;
+}
+
 // Follow direct reassignments and writes to the options up to the call. Later changes cannot protect
 // the call; a property the type merely permits does not establish a live guard.
 function hasActiveOptions(
@@ -104,16 +195,10 @@ function hasActiveOptions(
   };
   for (const statement of block.statements) {
     if (statement.end > variable.pos) break;
-    if ((declaration && statement.end <= declaration.end) || !ts.isExpressionStatement(statement)) continue;
-    const expression = ts.skipOuterExpressions(statement.expression);
-    if (ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-      if (isVariable(expression.left)) active = activeOptions(ts.skipOuterExpressions(expression.right), checker);
-      else updateOption(active, expression.left, isVariable, checker, expression.right);
-    } else if (ts.isDeleteExpression(expression)) {
-      updateOption(active, ts.skipOuterExpressions(expression.expression), isVariable, checker);
-    } else {
-      mergeAssignedOptions(active, expression, isVariable, checker);
-    }
+    if (declaration && statement.end <= declaration.end) continue;
+    const next = afterGuardStatement(statement, active, isVariable, checker);
+    if (!next) return false;
+    active = next;
   }
   return active.size > 0;
 }

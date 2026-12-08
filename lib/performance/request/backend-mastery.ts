@@ -310,7 +310,7 @@ function isInsideTransactionCallback(node: Node): boolean {
 function isTransactionalWrite(call: CallExpression, checker: CheckerAdapter): boolean {
   return (
     call.arguments.some((argument) => hasTransactionOption(argument, checker)) ||
-    writesThroughTransaction(call) ||
+    writesThroughTransaction(call, checker) ||
     isInsideTransactionCallback(call)
   );
 }

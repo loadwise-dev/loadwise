@@ -141,8 +141,40 @@ export async function limitedCte(req: Request, res: typeof response) { res.json(
 export async function cteScalar(req: Request, res: typeof response) { res.json(await mysql.query('WITH snapshot AS (SELECT * FROM users) SELECT 1')); }
 export async function cteCount(req: Request, res: typeof response) { res.json(await mysql.query('WITH snapshot AS (SELECT * FROM users) SELECT COUNT(*) FROM snapshot')); }
 export async function mysqlEscape(req: Request, res: typeof response) { res.json(await mysql.query("SELECT * FROM users WHERE note = 'can\\\\'t LIMIT this string'")); }
+export async function mysqlHashComment(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM users # LIMIT 5')); }
+export async function mysqlQuotedTable(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM \`LIMIT\`')); }
+export async function mysqlCteColumns(req: Request, res: typeof response) { res.json(await mysql.query('WITH snapshot(id) AS (SELECT id FROM users) SELECT * FROM snapshot')); }
 export async function postgresCommentLimit(req: Request, res: typeof response) { res.json(await sql\`select * from users limit /* page size */ \${Number(req.query.limit)}\`); }
 export async function postgresDecoyLimit(req: Request, res: typeof response) { res.json(await sql\`select * from users where id = /* limit */ \${Number(req.query.id)}\`); }
 `;
-  assert.deepEqual(reportedHandlers(body), ['limitedCte', 'mysqlEscape', 'postgresCommentLimit']);
+  assert.deepEqual(reportedHandlers(body), [
+    'limitedCte',
+    'mysqlEscape',
+    'mysqlHashComment',
+    'mysqlQuotedTable',
+    'mysqlCteColumns',
+    'postgresCommentLimit',
+  ]);
+});
+
+test('reads uncapped builder ID lists with the same guards as other ID lists', () => {
+  const body = `
+export async function knexIds(req: Request, res: typeof response) { res.json(await db('users').where('id', 'in', req.query.ids)); }
+export async function objectionIds(req: Request, res: typeof response) { res.json(await Person.query().where('id', 'in', req.query.ids)); }
+export async function kyselyIds(req: Request, res: typeof response) { res.json(await kysely.selectFrom('users').selectAll().where('id', 'in', req.query.ids).execute()); }
+export async function knexFixedIds(req: Request, res: typeof response) { res.json(await db('users').where('id', 'in', ['first', 'second'])); }
+export async function cappedIds(req: Request, res: typeof response) { if (req.query.ids.length > 100) return; res.json(await db('users').where('id', 'in', req.query.ids)); }
+`;
+  assert.deepEqual(reportedHandlers(body), ['knexIds', 'objectionIds', 'kyselyIds']);
+});
+
+test('projection and filter subqueries do not cap the outer SELECT', () => {
+  const body = `
+export async function predicateLimit(req: Request, res: typeof response) { res.json(await mysql.query('SELECT id FROM users WHERE category IN (SELECT category FROM flags LIMIT 2)')); }
+export async function projectedCount(req: Request, res: typeof response) { res.json(await mysql.query('SELECT id, (SELECT count(*) FROM orders) AS total FROM users')); }
+export async function scalarSubquery(req: Request, res: typeof response) { res.json(await mysql.query('SELECT (SELECT 1 FROM users LIMIT 1)')); }
+export async function derivedLimit(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM (SELECT * FROM users LIMIT 20) AS sampled')); }
+export async function outerCount(req: Request, res: typeof response) { res.json(await mysql.query('SELECT COALESCE(COUNT(*), 0) FROM users')); }
+`;
+  assert.deepEqual(reportedHandlers(body), ['predicateLimit', 'projectedCount']);
 });

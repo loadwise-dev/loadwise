@@ -118,6 +118,7 @@ const DRIVER_PACKAGES = [
   'better-sqlite3',
   '@types/better-sqlite3',
 ];
+const MYSQL_DRIVER_PACKAGES = ['mysql2'];
 const DRIVER_RUNNERS = new Set(['query', 'execute', 'exec']);
 const SQLITE_PACKAGES = ['better-sqlite3', '@types/better-sqlite3'];
 const POSTGRES_JS_PACKAGES = ['postgres'];
@@ -332,10 +333,10 @@ function typeormWrite(call: CallExpression, access: PropertyAccessExpression, co
 }
 
 // Every statement of a literal script; a statement that is not a plain DELETE or UPDATE is skipped.
-function unfilteredSqlOperation(text: string): UnfilteredWrite['operation'] | undefined {
+function unfilteredSqlOperation(text: string, mysql = false): UnfilteredWrite['operation'] | undefined {
   // A backslash before a quote is an escape in MySQL but not in standard SQL, so string bounds are unsure.
   if (SQL_DOLLAR_QUOTE.test(text) || SQL_BACKSLASH_QUOTE.test(text)) return;
-  for (const statement of sqlCode(text).split(';')) {
+  for (const statement of sqlCode(text, mysql).split(';')) {
     const trimmed = mainStatement(statement);
     if (trimmed === undefined || SQL_FILTER.test(trimmed)) continue;
     if (SQL_DELETE.test(trimmed)) return 'delete';
@@ -382,7 +383,7 @@ function driverWrite(call: CallExpression, access: PropertyAccessExpression, con
   } else {
     return;
   }
-  const operation = unfilteredSqlOperation(text);
+  const operation = unfilteredSqlOperation(text, declaredInPackage(access, context.checker, MYSQL_DRIVER_PACKAGES));
   if (operation) return { library: 'SQL', operation, unit: 'row' } satisfies UnfilteredWrite;
 }
 

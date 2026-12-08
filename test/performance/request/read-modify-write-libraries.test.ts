@@ -560,6 +560,43 @@ export async function lateWatch(key: string, points: number) {
   await redis.watch(key);
   await redis.multi().set(key, Number(current) + points).exec();
 }
+export async function benignPipeline(key: string, points: number) {
+  await redis.watch(key);
+  const current = await redis.get(key);
+  await redis.pipeline().set('another-key', 1).exec();
+  await redis.multi().set(key, Number(current) + points).exec();
+}
+export async function storedQueue(key: string, points: number) {
+  const current = await redis.get(key);
+  const transaction = redis.multi();
+  transaction.set(key, Number(current) + points);
+  await transaction.exec();
+}
+export async function executedQueue(key: string, points: number) {
+  await redis.watch(key);
+  const current = await redis.get(key);
+  const first = redis.multi();
+  await first.exec();
+  await redis.multi().set(key, Number(current) + points).exec();
+}
+export async function storedGuardedQueue(key: string, points: number) {
+  await redis.watch(key);
+  const current = await redis.get(key);
+  const transaction = redis.multi();
+  transaction.set(key, Number(current) + points);
+  await transaction.exec();
+}
+export async function unusedClosure(key: string, points: number) {
+  let current = await redis.get(key);
+  const reset = () => { current = null; };
+  await redis.set(key, Number(current) + points);
+}
+export async function usedClosure(key: string, points: number) {
+  let current = await redis.get(key);
+  const reset = () => { current = null; };
+  reset();
+  await redis.set(key, Number(current) + points);
+}
 export async function cancelledWatch(key: string, points: number) {
   await redis.watch(key);
   const current = await redis.get(key);
@@ -578,10 +615,11 @@ export async function cancelledWatch(key: string, points: number) {
         watch(...keys: string[]): Promise<'OK'>;
         unwatch(): Promise<'OK'>;
         multi(): Pipeline;
+        pipeline(): Pipeline;
       }
       export default Redis;`,
   };
-  assert.deepEqual(raceLines(source, files), [5, 19, 25, 30, 35, 41]);
+  assert.deepEqual(raceLines(source, files), [5, 19, 25, 30, 35, 46, 54, 66, 78]);
 });
 
 test('TypeORM: a lock passed through a variable must apply before the read', () => {
@@ -640,4 +678,60 @@ export async function overwrittenLock(id: string, amount: number) {
   await wallets.update(id, { balance: wallet.balance - amount });
 }`;
   assert.deepEqual(raceLines(source, typeormFiles), [11, 23, 29, 34, 40, 46, 53]);
+});
+
+test('TypeORM guard evidence must hold on every path that reaches the read', () => {
+  const source = `import { Repository } from 'typeorm';
+class Wallet { id = ''; balance = 0; }
+declare const wallets: Repository<Wallet>;
+enum LockMode { Optimistic = 'optimistic' }
+const optimisticMode = 'optimistic';
+const optimisticLock = { mode: optimisticMode };
+const pessimisticMode = 'pessimistic_write';
+export async function inlineAlias(id: string, amount: number) {
+  const wallet = await wallets.findOne({ where: { id }, lock: { mode: optimisticMode } });
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function objectAlias(id: string, amount: number) {
+  const lock = optimisticLock;
+  const wallet = await wallets.findOne({ where: { id }, lock });
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function enumBuilder(id: string, amount: number) {
+  const wallet = await wallets.createQueryBuilder('wallet').setLock(LockMode.Optimistic, 1).where('wallet.id = :id').getOne();
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function nestedMode(id: string, amount: number) {
+  const options = { where: { id }, lock: { mode: pessimisticMode } };
+  options.lock.mode = optimisticMode;
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function conditionalClear(id: string, amount: number, clear: boolean) {
+  const options: { where: object; lock?: object } = { where: { id }, lock: { mode: pessimisticMode } };
+  if (clear) options.lock = undefined;
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function conditionalReturn(id: string, amount: number, clear: boolean) {
+  const options: { where: object; lock?: object } = { where: { id }, lock: { mode: pessimisticMode } };
+  if (clear) { options.lock = undefined; return; }
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function optionalValue(id: string, amount: number, options: { where: object; lock: object | undefined }) {
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function requiredValue(id: string, amount: number, options: { where: object; lock: object }) {
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}`;
+  const files = {
+    'node_modules/typeorm/index.d.ts': typeormFiles['node_modules/typeorm/index.d.ts'].replace(
+      'where(condition: string): SelectQueryBuilder<T>;',
+      'where(condition: string): SelectQueryBuilder<T>; setLock(mode: string, version?: number): SelectQueryBuilder<T>;',
+    ),
+  };
+  assert.deepEqual(raceLines(source, files), [10, 15, 19, 25, 31, 41]);
 });

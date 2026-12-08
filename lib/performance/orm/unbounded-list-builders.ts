@@ -100,8 +100,37 @@ const SQL_WITH = /^\s*with\b/i;
 const SQL_LIMIT = /\blimit\b|\bfetch\s+(?:first|next)\b/i;
 // `SELECT 1` or `SELECT now()` reads no table and returns one row.
 const SQL_FROM = /\bfrom\b/i;
+const SUBQUERY_START = /^\s*(?:select|with)\b/i;
+const DERIVED_FROM = /\bfrom\s*$/i;
 const SQL_AGGREGATE = /\b(?:count|sum|avg|min|max)\s*\(|\bgroup\s+by\b|\bdistinct\s+on\b/i;
 const SQL_PINNED_ROW = /\bwhere\s+(?:\w+\.)?id\s*=\s*(?:\$\d+|\?|[:@$]\w+)/i;
+
+// A filter or projection subquery does not bound the outer SELECT. Keep a derived table in
+// the outer FROM available to the existing bounded-source checks.
+function withoutInnerQueries(sql: string): string {
+  let depth = 0;
+  let hiddenAt = 0;
+  let output = '';
+  for (let index = 0; index < sql.length; index++) {
+    const character = sql[index];
+    if (character === '(') {
+      depth++;
+      if (!hiddenAt && SUBQUERY_START.test(sql.slice(index + 1)) && !(depth === 1 && DERIVED_FROM.test(output))) {
+        hiddenAt = depth;
+        output += ' ';
+      }
+    } else if (character === ')') {
+      const closesInnerQuery = hiddenAt === depth;
+      depth--;
+      if (closesInnerQuery) {
+        hiddenAt = 0;
+        continue;
+      }
+    }
+    if (!hiddenAt) output += character;
+  }
+  return output;
+}
 
 // A SELECT, or a `WITH ... SELECT`, whose code has no limit, no aggregate and no `where id = ?`.
 // Comments and quoted text are dropped first. A limit or
@@ -109,8 +138,9 @@ const SQL_PINNED_ROW = /\bwhere\s+(?:\w+\.)?id\s*=\s*(?:\$\d+|\?|[:@$]\w+)/i;
 function isUnboundedSelect(text: string, mysql = false): boolean {
   const code = sqlCode(text, mysql);
   const main = SQL_WITH.test(code) ? mainStatement(code, true) : code;
-  if (main === undefined || !SQL_SELECT.test(main) || !SQL_FROM.test(main)) return false;
-  return !SQL_LIMIT.test(main) && !SQL_AGGREGATE.test(main) && !SQL_PINNED_ROW.test(main);
+  if (main === undefined || !SQL_SELECT.test(main)) return false;
+  const outer = withoutInnerQueries(main);
+  return SQL_FROM.test(outer) && !SQL_LIMIT.test(outer) && !SQL_AGGREGATE.test(outer) && !SQL_PINNED_ROW.test(outer);
 }
 
 // The call is the last one of its chain, so its result is what the code awaits or returns.
@@ -149,9 +179,20 @@ function isListingOperator(operator: Expression | undefined): boolean {
   return !!value && ts.isStringLiteralLike(value) && !ID_PIN_OPERATORS.has(value.text.toLowerCase());
 }
 
+function builderIdList(step: ChainStep): Expression | undefined {
+  const [column, operator, values] = step.call.arguments;
+  if (!isIdColumn(column)) return;
+  if (step.name === 'whereIn') return operator;
+  if (step.name !== 'where' && step.name !== 'andWhere') return;
+  const comparison = unwrap(operator);
+  if (comparison && ts.isStringLiteralLike(comparison) && comparison.text.toLowerCase() === 'in') return values;
+}
+
 function pinsIdRow(step: ChainStep): boolean {
   // `whereNot('id', x)` and `whereNot({ id })` exclude one row and list the rest.
   if (!step.name.startsWith('where') || step.name.startsWith('whereNot')) return false;
+  const list = unwrap(builderIdList(step));
+  if (list) return ts.isArrayLiteralExpression(list) && !list.elements.some(ts.isSpreadElement);
   const [first, operator] = step.call.arguments;
   const filter = unwrap(first);
   if (filter && ts.isObjectLiteralExpression(filter)) {
@@ -177,6 +218,18 @@ function listQuery(label: string, top: CallExpression, reportNode: Node): Builde
   return { label, top, reportNode, reason: NO_SCHEMA_REASON };
 }
 
+function builderQuery(
+  label: string,
+  top: CallExpression,
+  reportNode: Node,
+  steps: readonly ChainStep[],
+): BuilderListQuery | undefined {
+  const idLists = steps.map(builderIdList).filter((value) => value !== undefined);
+  // Intersecting multiple ID lists can bound the result through either list.
+  if (idLists.length > 1) return;
+  return { ...listQuery(label, top, reportNode), idList: idLists[0] };
+}
+
 // `await knex('users')`: a bare table read with no step at all selects every row.
 function knexTableList(call: CallExpression, context: PerformanceRuleContext): BuilderListQuery | undefined {
   if (call.arguments.length !== 1 || !isChainTop(call) || isHeldBuilder(call)) return;
@@ -192,7 +245,7 @@ const knexList: BuilderListRecogniser = (call, access, context) => {
   if (!listsRows(steps, KNEX_LIST_STEPS)) return;
   const fromTable = ts.isCallExpression(root) && context.isPackageType(root.expression, ['knex'], ['Knex']);
   if (!fromTable && !steps.some((step) => step.name === 'from')) return;
-  return listQuery('This Knex query', call, access.name);
+  return builderQuery('This Knex query', call, access.name, steps);
 };
 
 // `Person.query().where(...)`: Objection's static `query()` on a model class.
@@ -203,8 +256,9 @@ const objectionList: BuilderListRecogniser = (call, access, context) => {
   const rootStep = steps.at(-1);
   if (!rootStep || rootStep.name !== 'query') return;
   if (!declaredInPackage(rootStep.access, context.checker, ['objection'])) return;
-  if (!listsRows(steps.slice(0, -1), OBJECTION_LIST_STEPS)) return;
-  return listQuery('This Objection query', call, access.name);
+  const filters = steps.slice(0, -1);
+  if (!listsRows(filters, OBJECTION_LIST_STEPS)) return;
+  return builderQuery('This Objection query', call, access.name, filters);
 };
 
 // `db.selectFrom('users').selectAll().execute()`.
@@ -213,8 +267,9 @@ const kyselyList: BuilderListRecogniser = (call, access, context) => {
   const { steps } = builderChain(call);
   const rootStep = steps.at(-1);
   if (!rootStep || rootStep.name !== 'selectFrom') return;
-  if (!listsRows(steps.slice(1, -1), KYSELY_LIST_STEPS)) return;
-  return listQuery('selectFrom().execute()', call, access.name);
+  const filters = steps.slice(1, -1);
+  if (!listsRows(filters, KYSELY_LIST_STEPS)) return;
+  return builderQuery('selectFrom().execute()', call, access.name, filters);
 };
 
 // A filter on `_id` returns at most as many documents as it lists.

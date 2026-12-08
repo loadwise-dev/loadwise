@@ -50,10 +50,13 @@ export function stripSqlCommentsAndLiterals(sql: string, mysql = false): string 
     if (rest.startsWith('/*')) {
       index = endOfBlockComment(sql, index);
       output += ' ';
-    } else if (rest.startsWith('--')) {
+    } else if (rest.startsWith('--') || (mysql && rest.startsWith('#'))) {
       const lineEnd = rest.search(/[\r\n]/);
       index = lineEnd === -1 ? sql.length : index + lineEnd;
       output += ' ';
+    } else if (mysql && rest[0] === '`') {
+      index = endOfQuoted(sql, index, rest[0]);
+      output += '""';
     } else if (rest[0] === "'" || rest[0] === '"') {
       index = endOfQuoted(sql, index, rest[0], mysql || (rest[0] === "'" && isEscapeStringPrefix(sql, index)));
       output += rest[0] + rest[0];

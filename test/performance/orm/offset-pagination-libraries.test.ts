@@ -69,6 +69,7 @@ export function sqliteConstCapped(req: Request, res: typeof response) { res.json
 export async function objectionDeepPage(req: Request, res: typeof response) { res.json(await Person.query().page(600, 20)); }
 export async function objectionSeparatedPage(req: Request, res: typeof response) { res.json(await Person.query().page(20, 1_000)); }
 export async function objectionRequestSize(req: Request, res: typeof response) { res.json(await Person.query().page(1, Number(req.query.limit))); }
+export async function objectionConstantSize(req: Request, res: typeof response) { const size = 1_000; res.json(await Person.query().page(20, size)); }
 export async function objectionFirstPage(req: Request, res: typeof response) { res.json(await Person.query().page(0, Number(req.query.limit))); }
 export async function objectionCappedSize(req: Request, res: typeof response) { res.json(await Person.query().page(1, Math.min(Number(req.query.limit), 100))); }
 export async function objectionShallowPage(req: Request, res: typeof response) { res.json(await Person.query().page(400, 20)); }
@@ -80,5 +81,6 @@ export async function objectionShallowPage(req: Request, res: typeof response) {
     'objectionDeepPage',
     'objectionSeparatedPage',
     'objectionRequestSize',
+    'objectionConstantSize',
   ]);
 });
