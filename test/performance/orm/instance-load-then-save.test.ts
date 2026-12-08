@@ -16,7 +16,7 @@ const files = {
       save(): Promise<this>;
     }`,
   'node_modules/mongoose/index.d.ts': `
-    export declare class Schema { constructor(definition: object); virtual(path: string): void }
+    export declare class Schema { constructor(definition: object, options?: object); virtual(path: string): void }
     export interface Query<T> extends PromiseLike<T> { select(fields: string): Query<T> }
     export type HydratedDocument<T> = T & { save(): Promise<unknown> };
     export interface Model<T> {
@@ -217,12 +217,13 @@ test('does not turn a Sequelize findOne predicate into a bulk update', () => {
   assert.doesNotMatch(finding.message, /\{ where \}/);
 });
 
-test('prints actual values, keys, and amounts and requires atomic mixed writes', () => {
+test('prints actual values, keys, and amounts and keeps mixed changes in one database update', () => {
   const [finding] = reported(sequelizeHeader + sequelizeWrite('user.name = inputName;\n  user.logins -= amount;'));
   assert.match(finding.message, /name: inputName/);
   assert.match(finding.message, /logins: -\(amount\)/);
   assert.match(finding.message, /primaryKeyAttribute\]: id/);
-  assert.match(finding.message, /same transaction/);
+  assert.match(finding.message, /one database update/);
+  assert.doesNotMatch(finding.message, /User\.(?:update|increment)\(/);
   const [mongoose] = reported(
     mongooseHeader +
       `export async function rename(id: string, inputName: string) {
@@ -388,4 +389,63 @@ test('keeps source literals and formatting out of rendered advice', () => {
   );`),
   );
   assert.doesNotMatch(finding.message, /ordinary fixed profile label|\n|\r/);
+});
+
+test('retains a Sequelize lookup if the model has a composite key', () => {
+  const composite = untypedSequelize.replace(
+    'name: DataTypes.STRING',
+    'tenantKey: { type: DataTypes.INTEGER, primaryKey: true }, numericKey: { type: DataTypes.INTEGER, primaryKey: true }, name: DataTypes.STRING',
+  );
+  const [finding] = reported(composite + sequelizeWrite('user.name = inputName;'));
+  assert.match(finding.message, /complete primary key/);
+  assert.doesNotMatch(finding.message, /User\.update\(/);
+});
+
+test('retains document behavior with opaque versioning, validation options and global plugins', () => {
+  const versionedModel = untypedSequelize
+    .replace('User.init(', 'declare const versionField: string; User.init(')
+    .replace('}, {});', '}, { version: versionField });');
+  assert.deepEqual(reported(versionedModel + sequelizeWrite('user.name = inputName;')), []);
+  const body = `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`;
+  const schema = `import { model, Schema } from 'mongoose';
+const options = { optimisticConcurrency: ['name'] };
+interface Account { name: string }
+const Account = model<Account>('Account', new Schema({ name: String }, { optimisticConcurrency: options.optimisticConcurrency }));
+`;
+  assert.deepEqual(reported(schema + body), []);
+  assert.deepEqual(
+    reported(
+      schema.replace('optimisticConcurrency: options.optimisticConcurrency', 'validateBeforeSave: false') + body,
+    ),
+    [],
+  );
+  const globalPlugin = mongooseHeader.replace('{ model }', 'mongoose, { model }') + '\nmongoose.plugin(() => {});';
+  assert.deepEqual(reported(globalPlugin + body), []);
+  const required = mongooseHeader.replace('name: String', 'name: { type: String, required: true }');
+  assert.deepEqual(reported(required + body), []);
+  const conditionalRequired =
+    'declare function requiresName(): boolean;\n' + required.replace('required: true', 'required: requiresName');
+  assert.deepEqual(reported(conditionalRequired + body), []);
+});
+
+test('preserves not-found handling in recommended writes', () => {
+  const [sequelize] = reported(untypedSequelize + sequelizeWrite('user.name = inputName;'));
+  assert.match(sequelize.message, /matched-row count/);
+  const [mongoose] = reported(
+    mongooseHeader +
+      `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`,
+  );
+  assert.match(mongoose.message, /matchedCount/);
 });

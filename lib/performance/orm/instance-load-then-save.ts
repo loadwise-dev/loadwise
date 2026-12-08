@@ -7,6 +7,8 @@ import { declaredInPackage, decoratorsOf, propertyName, resolvedSymbol } from '.
 import { effectiveProperty, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { enclosingIteration } from '../site-fixes/helpers.js';
 import {
+  changesOption,
+  hasSinglePrimaryKey,
   isScalarAttribute,
   mongooseDefinition,
   sequelizeDefinition,
@@ -155,6 +157,12 @@ function stepAllowed(
   }
   if (flavor === mongoose) {
     if (!typed || counter || virtuals?.has(step.field)) return false;
+    if (
+      attribute &&
+      ts.isObjectLiteralExpression(attribute) &&
+      changesOption(attribute, 'required', ts.SyntaxKind.FalseKeyword)
+    )
+      return false;
   } else {
     if (!isScalarAttribute(attribute, counter, checker)) return false;
     if (
@@ -205,38 +213,41 @@ function rewrite(
   load: RecordLoad & { record: string },
   entries: NonNullable<ReturnType<typeof updateEntries>>,
   checker: CheckerAdapter,
+  singlePrimaryKey: boolean,
 ): string | undefined {
   const model = load.model.getText();
   const input = displayValue(load.argument);
   const { sets, counters, exactValues } = entries;
   if (load.flavor === mongoose) {
+    const missingRow = 'Check matchedCount and preserve the original handling when the document is missing';
     const keepLookup = load.method === 'findOne' || !input;
     const id = keepLookup ? `${load.record}._id` : input;
     if (!exactValues) {
       return keepLookup
-        ? `retain the lookup and use updateOne scoped to ${id} with the existing assignment values and runValidators enabled`
-        : 'review a single updateOne scoped to the original ID, using the existing assignment values and runValidators enabled';
+        ? `retain the lookup and use updateOne scoped to ${id} with the existing assignment values and runValidators enabled. ${missingRow}`
+        : `review a single updateOne scoped to the original ID, using the existing assignment values and runValidators enabled. ${missingRow}`;
     }
     const update = `\`${model}.updateOne({ _id: ${id} }, { $set: { ${sets.join(', ')} } }, { runValidators: true })\``;
-    return keepLookup ? `keep the lookup and target its document with ${update}` : `${update} is one write`;
+    return keepLookup
+      ? `keep the lookup and target its document with ${update}. ${missingRow}`
+      : `${update} is one write. ${missingRow}`;
   }
 
-  if (load.method === 'findOne' || !input) {
-    return 'retain the lookup and scope any replacement write to the primary key of the selected row';
+  if (load.method === 'findOne' || !input || !singlePrimaryKey) {
+    return 'retain the lookup and scope any replacement write to the primary key of the selected row. Use its complete primary key';
   }
+  const missingRow =
+    'Preserve the original missing-row handling using a reliable matched-row count, or keep the lookup';
   if (!isScalarValue(checker.getTypeAtLocation(load.argument))) return;
   if (!exactValues) {
-    const preserveInputs = 'review a primary-key write using the existing values and preserving their evaluation order';
-    return sets.length && counters.length
-      ? preserveInputs + '. Keep separate assignment and counter writes in one transaction'
-      : preserveInputs;
+    return `review a single primary-key write using the existing values and preserving their evaluation order. ${missingRow}`;
   }
   const where = `{ where: { [${model}.primaryKeyAttribute]: ${input} } }`;
+  if (sets.length && counters.length)
+    return `review one database update with the assignments { ${sets.join(', ')} } and signed adjustments { ${counters.join(', ')} } using ${where}. ${missingRow}`;
   const update = sets.length ? `\`${model}.update({ ${sets.join(', ')} }, ${where})\`` : undefined;
   const increment = counters.length ? `\`${model}.increment({ ${counters.join(', ')} }, ${where})\`` : undefined;
-  if (update && increment)
-    return `${update} and ${increment} must run in the same transaction to keep these changes atomic`;
-  return `${update ?? increment} writes without the read`;
+  return `${update ?? increment} writes without the read. ${missingRow}`;
 }
 
 function check(call: CallExpression, context: PerformanceRuleContext): void {
@@ -245,11 +256,14 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const { flavor, model, steps } = shape;
   if (programSourceMatches(context.program, flavor.saveExtras)) return;
   const { checker, program } = context;
+  let singlePrimaryKey = false;
   if (flavor === sequelize) {
     const definition = sequelizeDefinition(model, checker);
     if (!definition) return;
     const { attributes, options } = definition;
-    if (options && (!ts.isObjectLiteralExpression(options) || effectiveProperty(options, 'validate'))) return;
+    if (changesOption(options, 'version', ts.SyntaxKind.FalseKeyword)) return;
+    if (options && ts.isObjectLiteralExpression(options) && effectiveProperty(options, 'validate')) return;
+    singlePrimaryKey = hasSinglePrimaryKey(attributes, checker);
     if (!steps.every((step) => stepAllowed(step, flavor, attributes, undefined, context))) return;
   } else {
     const definition = mongooseDefinition(model, checker, program);
@@ -260,7 +274,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
       return;
   }
   const entries = updateEntries(steps);
-  const replacement = entries && rewrite(shape, entries, checker);
+  const replacement = entries && rewrite(shape, entries, checker, singlePrimaryKey);
   if (!replacement) return;
   const fields = [...new Set(steps.map((step) => step.field))];
   const raceNote = entries?.counters.length

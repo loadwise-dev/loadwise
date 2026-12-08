@@ -1,7 +1,7 @@
 import { ts } from '../engine/compiler.js';
 import { declaredInPackage, decoratorsOf, initializerOf, stringValue } from '../schema/ts-helpers.js';
 import { effectiveProperty, resolveImportedBinding, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
-import type { Expression, Node, ObjectLiteralExpression } from 'typescript';
+import type { Expression, Node, ObjectLiteralExpression, SyntaxKind } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter } from '../../shared/types.js';
 
 const sequelizePackages = ['sequelize', 'sequelize-typescript', '@sequelize/core'];
@@ -19,6 +19,18 @@ const scalarAttributes = new Set([
   'UUID',
   'ENUM',
 ]);
+
+function changesOption(options: Expression | undefined, key: string, expected: SyntaxKind): boolean {
+  if (!options) return false;
+  if (!ts.isObjectLiteralExpression(options)) return true;
+  const property = effectiveProperty(options, key);
+  if (!property) return false;
+  return (
+    property === 'unknown' ||
+    !ts.isPropertyAssignment(property) ||
+    unwrapExpression(property.initializer)?.kind !== expected
+  );
+}
 
 function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
   const declaration = initializerOf(model, checker);
@@ -72,11 +84,54 @@ function isScalarAttribute(attribute: Expression | undefined, numeric: boolean, 
   return kind !== undefined && (numeric ? numericAttributes : scalarAttributes).has(kind);
 }
 
+function hasSinglePrimaryKey(attributes: ObjectLiteralExpression, checker: CheckerAdapter): boolean {
+  let primaryKeys = 0;
+  for (const property of attributes.properties) {
+    if (!ts.isPropertyAssignment(property)) return false;
+    const attribute = unwrapExpression(property.initializer);
+    if (!attribute) return false;
+    if (!ts.isObjectLiteralExpression(attribute)) {
+      if (!attributeKind(attribute, checker)) return false;
+      continue;
+    }
+    const primaryKey = effectiveProperty(attribute, 'primaryKey');
+    if (!primaryKey) continue;
+    if (primaryKey === 'unknown' || !ts.isPropertyAssignment(primaryKey)) return false;
+    const kind = unwrapExpression(primaryKey.initializer)?.kind;
+    if (kind === ts.SyntaxKind.FalseKeyword) continue;
+    if (kind !== ts.SyntaxKind.TrueKeyword || ++primaryKeys > 1) return false;
+  }
+  return true;
+}
+
+const globalPlugins = new WeakMap<ProgramAdapter, boolean>();
+function hasGlobalMongoosePlugins(program: ProgramAdapter, checker: CheckerAdapter): boolean {
+  const cached = globalPlugins.get(program);
+  if (cached !== undefined) return cached;
+  const register = (node: Node): true | undefined => {
+    if (ts.isCallExpression(node)) {
+      const callee = unwrapExpression(node.expression);
+      if (ts.isPropertyAccessExpression(callee)) {
+        if (callee.name.text === 'plugin' && resolveImportedBinding(callee.expression, checker)?.module === 'mongoose')
+          return true;
+      } else {
+        const binding = resolveImportedBinding(callee, checker);
+        if (binding?.module === 'mongoose' && binding.exported === 'plugin') return true;
+      }
+    }
+    return ts.forEachChild(node, register);
+  };
+  const sources = program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? [];
+  const found = sources.some((file) => !file.isDeclarationFile && /\bplugin\b/.test(file.text) && register(file));
+  globalPlugins.set(program, found);
+  return found;
+}
+
 const schemaVirtuals = new WeakMap<ProgramAdapter, WeakMap<Node, ReadonlySet<string> | false>>();
 
 function mongooseDefinition(model: Expression, checker: CheckerAdapter, program: ProgramAdapter) {
   const declaration = initializerOf(model, checker);
-  if (!declaration || !ts.isCallExpression(declaration)) return;
+  if (!declaration || !ts.isCallExpression(declaration) || hasGlobalMongoosePlugins(program, checker)) return;
   const argument = unwrapExpression(declaration.arguments[1]);
   const schema = argument && (ts.isIdentifier(argument) ? initializerOf(argument, checker) : argument);
   if (!schema) return;
@@ -84,6 +139,12 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
   if (ts.isNewExpression(schema)) {
     const binding = resolveImportedBinding(schema.expression, checker);
     if (binding?.module !== 'mongoose' || binding.exported !== 'Schema') return;
+    const options = unwrapExpression(schema.arguments?.[1]);
+    if (
+      changesOption(options, 'optimisticConcurrency', ts.SyntaxKind.FalseKeyword) ||
+      changesOption(options, 'validateBeforeSave', ts.SyntaxKind.TrueKeyword)
+    )
+      return;
     const definition = unwrapExpression(schema.arguments?.[0]);
     if (!definition) return;
     fields = definition;
@@ -106,7 +167,7 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
           if (field === undefined) return true;
           virtuals.add(field);
         }
-        if (['plugin', 'add', 'remove'].includes(name.text) && isSchema(expression)) return true;
+        if (['plugin', 'add', 'remove', 'set'].includes(name.text) && isSchema(expression)) return true;
       }
       if (node.arguments.some((value) => ts.isIdentifier(value) && isSchema(value))) return true;
     }
@@ -116,7 +177,7 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
     for (const file of program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? []) {
       if (
         file.isDeclarationFile ||
-        (!file.text.includes(schemaName) && !/\.\s*(?:virtual|plugin|add|remove)\b/.test(file.text))
+        (!file.text.includes(schemaName) && !/\.\s*(?:virtual|plugin|add|remove|set)\b/.test(file.text))
       )
         continue;
       if (opaqueSchemaUse(file)) {
@@ -129,4 +190,11 @@ function mongooseDefinition(model: Expression, checker: CheckerAdapter, program:
   return { fields, virtuals };
 }
 
-export { isScalarAttribute, mongooseDefinition, sequelizeDefinition, sequelizePackages };
+export {
+  changesOption,
+  hasSinglePrimaryKey,
+  isScalarAttribute,
+  mongooseDefinition,
+  sequelizeDefinition,
+  sequelizePackages,
+};
