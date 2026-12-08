@@ -278,32 +278,21 @@ function opaqueJoin(step: Step, scope: ScopePolicy): boolean {
   );
 }
 
-function checkJoinedQuery(
-  argument: Expression | undefined,
-  scopes: Readonly<Record<string, ScopePolicy>>,
-  context: SecurityRuleContext,
-): void {
+function joinedBuilders(argument: Expression | undefined): CallExpression[] {
   const value = argument && ts.skipOuterExpressions(argument);
-  if (!value || !ts.isCallExpression(value)) return;
-  const query = readQuery(value, context.checker);
-  if (!query) return;
-  const schema = selectedSchema(
-    query.steps.findLast((step) => step.name === 'withSchema'),
-    context.checker,
-  );
-  for (const target of query.tables) {
-    for (const name of policyNames(scopes, target.table, schema)) {
-      const evidence = missingEvidence(query, target, scopes[name], context);
-      if (evidence) {
-        context.report(
-          query.site,
-          ruleId,
-          scopeMessage(name, evidence.detail),
-          'The outer join can restrict the result of this subquery. Verify the scope of its returned rows.',
-        );
-      }
-    }
+  if (!value) return [];
+  if (ts.isCallExpression(value)) return [value];
+  if (!ts.isObjectLiteralExpression(value)) return [];
+  const aliases = new Set<string>();
+  literalAliases(value, aliases);
+  const builders: CallExpression[] = [];
+  for (const alias of aliases) {
+    const property = effectiveProperty(value, alias);
+    if (!property || property === 'unknown' || !ts.isPropertyAssignment(property)) continue;
+    const candidate = ts.skipOuterExpressions(property.initializer);
+    if (ts.isCallExpression(candidate)) builders.push(candidate);
   }
+  return builders;
 }
 
 function uncertainTable(target: TableTarget, name: string, schema: SelectedSchema): boolean {
@@ -316,8 +305,19 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   const scopes = context.policy?.knexScopes;
   if (!scopes || ts.isOptionalChain(call) || !executedTop(call)) return;
   const query = readQuery(call, context.checker);
-  if (!query) return;
+  if (query) checkQuery(query, scopes, context);
+}
+
+function checkQuery(
+  query: KnexQuery,
+  scopes: Readonly<Record<string, ScopePolicy>>,
+  context: SecurityRuleContext,
+  insideJoin = false,
+): void {
   const { checker } = context;
+  const nestedReason = insideJoin
+    ? 'Verify the rows returned by this subquery against the outer join conditions.'
+    : undefined;
   const schema = selectedSchema(
     query.steps.findLast((step) => step.name === 'withSchema'),
     checker,
@@ -329,7 +329,12 @@ function check(call: CallExpression, context: SecurityRuleContext) {
       const reason = uncertainTable(target, name, schema)
         ? 'Verify the effective table alias and schema selected by the query.'
         : undefined;
-      context.report(query.site, ruleId, scopeMessage(name, evidence.detail), evidence.contextualReason ?? reason);
+      context.report(
+        query.site,
+        ruleId,
+        scopeMessage(name, evidence.detail),
+        evidence.contextualReason ?? reason ?? nestedReason,
+      );
     }
   }
   const widened = query.steps.some((step) => widening.test(step.name) || step.name === 'joinRaw');
@@ -337,7 +342,12 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   for (const join of query.steps) {
     if (join.name === 'withSchema') joinSchema = selectedSchema(join, checker);
     if (!joins.test(join.name)) continue;
-    if (join.name !== 'joinRaw') checkJoinedQuery(join.call.arguments[0], scopes, context);
+    if (join.name !== 'joinRaw') {
+      for (const builder of joinedBuilders(join.call.arguments[0])) {
+        const nested = readQuery(builder, checker);
+        if (nested) checkQuery(nested, scopes, context, true);
+      }
+    }
     for (const target of directlyJoinedTables(join)) {
       const schemaForJoin = join.name === 'joinRaw' ? undefined : joinSchema;
       for (const name of policyNames(scopes, target.table, schemaForJoin)) {
@@ -360,7 +370,9 @@ function check(call: CallExpression, context: SecurityRuleContext) {
             name,
             'Constrain the joined table ' + (target.alias ?? target.table) + ' to the configured scope.',
           ),
-          contextual ? 'Review raw, composed, or scope-dependent join conditions and schemas separately.' : undefined,
+          contextual
+            ? 'Review raw, composed, or scope-dependent join conditions and schemas separately.'
+            : nestedReason,
         );
       }
     }

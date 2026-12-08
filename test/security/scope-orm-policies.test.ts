@@ -167,7 +167,7 @@ test('Knex queries must pin the configured column before they run', () => {
           into(table: string | Record<string, string>): QueryBuilder;
           fromRaw(statement: string): QueryBuilder;
           as(alias: string): QueryBuilder;
-          leftJoin(table: string | QueryBuilder, first: string | (() => void), second?: string): QueryBuilder;
+          leftJoin(table: string | QueryBuilder | Record<string, QueryBuilder>, first: string | (() => void), second?: string): QueryBuilder;
           joinRaw(statement: string): QueryBuilder;
           withSchema(schema: string): QueryBuilder;
           update(data: object): QueryBuilder;
@@ -177,6 +177,7 @@ test('Knex queries must pin the configured column before they run', () => {
         }
         interface Knex {
           (table: string | Record<string, string>): QueryBuilder;
+          queryBuilder(): QueryBuilder;
           select(...columns: string[]): QueryBuilder;
         }
       }
@@ -254,6 +255,11 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').leftJoin(db('invoice').select('id').as('i'), 'i.id', 'note.invoice_id'); // contextual
   await db('note').leftJoin(db('invoice').where('organization_id', requireOrg()).select('id').as('i'), 'i.id', 'note.invoice_id');
   await db('note').leftJoin(db('invoice').from('note').select('id').as('i'), 'i.id', 'note.invoice_id');
+  await db('note').leftJoin(db.queryBuilder().from('invoice').as('i'), 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ i: db('invoice').select('id') }, 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ i: db('invoice').where('organization_id', requireOrg()).select('id') }, 'i.id', 'note.invoice_id');
+  await db('note').leftJoin(db('catalog').leftJoin('invoice as inv', 'inv.note_id', 'catalog.id').as('i'), 'i.id', 'note.id'); // contextual
+  await db('note').leftJoin(db('catalog').leftJoin('invoice as inv', 'inv.note_id', 'catalog.id').where('inv.organization_id', requireOrg()).as('i'), 'i.id', 'note.id');
   const pending = db('invoice').where({ id: 1 });
   return pending;
 }
