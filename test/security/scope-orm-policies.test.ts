@@ -300,6 +300,9 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('invoice').where('organization_id', requireOrg()).whereRaw('id = 1 # OR this is a comment');
   await db('invoice').where('organization_id', requireOrg()).whereRaw('flags /* left */ # mask = 0 OR active = true'); // contextual
   await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # /* right */ mask = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw("flags # '2' = 0 OR active = true"); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flags -- comment.\\n # mask = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flagé # 1 = 0 OR active = true'); // contextual
   await db('invoice').where('organization_id', requireOrg()).whereRaw("title = 'literal /*! marker'");
   await db('invoice').where('organization_id', requireOrg()).whereRaw("title = 'tail\\\\' OR (id = 2"); // contextual
   await db('note').joinRaw("join catalog on catalog.caption = 'ordinary text /*!50000 JOIN billing.invoice */'");
