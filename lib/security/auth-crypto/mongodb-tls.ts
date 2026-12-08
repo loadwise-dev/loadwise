@@ -112,9 +112,12 @@ function insecureUriOption(uri: string) {
   const query = uri.indexOf('?');
   if (query < 0) return;
   for (const parameter of uri.slice(query + 1).split('&')) {
-    const [name, value] = parameter.split('=').map(decodeUriComponent);
+    const separator = parameter.indexOf('=');
+    if (separator < 0) continue;
+    const name = decodeUriComponent(parameter.slice(0, separator));
+    const value = decodeUriComponent(parameter.slice(separator + 1));
     const option = [...insecureWhenTrue].find((candidate) => candidate.toLowerCase() === name.toLowerCase());
-    if (option && value?.toLowerCase() === 'true') return option;
+    if (option && value.toLowerCase() === 'true') return option;
   }
 }
 

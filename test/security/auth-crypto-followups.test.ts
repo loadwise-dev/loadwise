@@ -113,6 +113,16 @@ test('MongoDB connection strings: uppercase scheme, percent-encoding and literal
   assert.deepEqual(lines(upperOnly, 'tls-verification-disabled'), [1]);
 });
 
+test('MongoDB TLS URI parameters preserve their entire value before decoding', () => {
+  const source = [
+    "export const rawSeparator = 'mongodb://fixture.invalid/?tlsInsecure=true=fixture';",
+    "export const encodedSeparator = 'mongodb://fixture.invalid/?tlsInsecure=true%3Dfixture';",
+    "export const trueValue = 'mongodb://fixture.invalid/?tlsInsecure=true';",
+    "export const missingValue = 'mongodb://fixture.invalid/?tlsInsecure';",
+  ].join('\n');
+  assertBothWays(source, 'tls-verification-disabled', [3]);
+});
+
 test('a named MongoDB TLS option spread requires a known override', () => {
   const source = [
     "import { MongoClient } from 'mongodb';",
@@ -262,6 +272,23 @@ test('fixed WebCrypto IVs from fill, const lengths and node:util TextEncoder are
     '}',
   ].join('\n');
   assertBothWays(source, 'insecure-cipher', [5, 6, 7, 8, 10]);
+});
+
+test('fixed WebCrypto IVs include deterministic full fills and namespace TextEncoder imports', () => {
+  const source = [
+    "import * as util from 'node:util';",
+    'declare const seed: number;',
+    'export async function seal(key: CryptoKey, data: Uint8Array) {',
+    "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: Buffer.alloc(12, seed).fill(7) }, key, data);",
+    "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: new Uint8Array(12).fill('1') }, key, data);",
+    "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: new Uint8Array(12).fill(-1 + 4) }, key, data);",
+    "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: new util.TextEncoder().encode('identity') }, key, data);",
+    "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: Buffer.alloc(12, seed) }, key, data);",
+    "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: new Uint8Array(12).fill(seed + 4) }, key, data);",
+    "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: Buffer.alloc(12, seed).fill(7, 2) }, key, data);",
+    '}',
+  ].join('\n');
+  assertBothWays(source, 'insecure-cipher', [4, 5, 6, 7]);
 });
 
 test('aliases of nanoid/non-secure and shortid.generate report when their output is a secret', () => {

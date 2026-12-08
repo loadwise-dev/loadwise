@@ -38,6 +38,15 @@ const webCryptoNonceParameter = new Map([
   ['AES-GCM', 'iv'],
   ['AES-CTR', 'counter'],
 ]);
+const arithmeticOperators = new Set([
+  ts.SyntaxKind.PlusToken,
+  ts.SyntaxKind.MinusToken,
+  ts.SyntaxKind.AsteriskToken,
+  ts.SyntaxKind.SlashToken,
+  ts.SyntaxKind.PercentToken,
+  ts.SyntaxKind.AsteriskAsteriskToken,
+]);
+const maxFillExpressionDepth = 5;
 
 function reportWeakCipher(node: Node, reason: string, remedy: string, context: SecurityRuleContext) {
   context.report(node, 'insecure-cipher', `This cipher setup is weak (${reason}). ${remedy}`);
@@ -166,8 +175,13 @@ function propertyValue(property: PropertyAssignment | ShorthandPropertyAssignmen
 
 // `TextEncoder` as the global or imported from node:util.
 function isTextEncoder(expression: Expression, checker: CheckerAdapter) {
-  if (isUnshadowedGlobal(expression, 'TextEncoder', checker)) return true;
-  const binding = moduleBinding(expression, checker);
+  const constructor = resolveConstant(expression, checker);
+  if (isUnshadowedGlobal(constructor, 'TextEncoder', checker)) return true;
+  if (ts.isPropertyAccessExpression(constructor) || ts.isElementAccessExpression(constructor)) {
+    const binding = moduleBinding(resolveConstant(constructor.expression, checker), checker);
+    return binding?.module === 'util' && isWholeModule(binding) && staticMemberName(constructor) === 'TextEncoder';
+  }
+  const binding = moduleBinding(constructor, checker);
   return binding?.module === 'util' && binding.exported === 'TextEncoder';
 }
 
@@ -194,14 +208,31 @@ function isFixedByteArray(value: Expression, checker: CheckerAdapter) {
   );
 }
 
-// `new Uint8Array(12).fill(1)`: filling with a constant leaves the array as fixed as before.
-function withoutConstantFill(value: Expression, checker: CheckerAdapter): Expression {
-  if (!ts.isCallExpression(value) || !ts.isPropertyAccessExpression(value.expression)) return value;
-  if (value.expression.name.text !== 'fill' || value.arguments.length !== 1) return value;
+function isConstantNumber(expression: Expression, checker: CheckerAdapter, depth = 0): boolean {
+  if (depth > maxFillExpressionDepth) return false;
+  const value = resolveConstant(expression, checker);
+  if (ts.isNumericLiteral(value)) return true;
+  if (ts.isPrefixUnaryExpression(value))
+    return (
+      (value.operator === ts.SyntaxKind.PlusToken || value.operator === ts.SyntaxKind.MinusToken) &&
+      isConstantNumber(value.operand, checker, depth + 1)
+    );
+  return (
+    ts.isBinaryExpression(value) &&
+    arithmeticOperators.has(value.operatorToken.kind) &&
+    isConstantNumber(value.left, checker, depth + 1) &&
+    isConstantNumber(value.right, checker, depth + 1)
+  );
+}
+
+// A one-argument `.fill()` replaces every element with the same number or literal string.
+function constantFillReceiver(value: Expression, checker: CheckerAdapter): Expression | undefined {
+  if (!ts.isCallExpression(value) || !ts.isPropertyAccessExpression(value.expression)) return;
+  if (value.expression.name.text !== 'fill' || value.arguments.length !== 1) return;
   const fill = resolveConstant(value.arguments[0], checker);
   const receiver = ts.skipOuterExpressions(value.expression.expression);
-  if (ts.isNumericLiteral(fill) || (ts.isStringLiteralLike(fill) && ts.isCallExpression(receiver))) return receiver;
-  return value;
+  if (!ts.isCallExpression(receiver) && !ts.isNewExpression(receiver)) return;
+  if (ts.isStringLiteralLike(fill) || isConstantNumber(fill, checker)) return receiver;
 }
 
 // Whether `reference` can run before `call`: it comes earlier, sits inside the call, shares a loop
@@ -270,10 +301,13 @@ function checkWebCryptoEncrypt(call: CallExpression, context: SecurityRuleContex
   const nonce = parameter && effectiveSetting(algorithm, parameter);
   if (!nonce || !isSubtleCrypto(callee.expression, context.checker)) return;
   const nonceValue = ts.skipOuterExpressions(propertyValue(nonce));
-  const fixed = withoutConstantFill(resolveStable(nonceValue, context), context.checker);
+  const initializer = resolveStable(nonceValue, context);
+  const filled = constantFillReceiver(initializer, context.checker);
+  const fixed = filled ?? initializer;
   const isFixed =
     isFixedByteArray(fixed, context.checker) ||
-    (isStaticInitializationVector(fixed, context) && !hasComputedFill(fixed, context.checker));
+    (isStaticInitializationVector(fixed, context) &&
+      (filled !== undefined || !hasComputedFill(fixed, context.checker)));
   if (!isFixed || mayChangeBeforeUse(nonceValue, context, nonceValue, call)) return;
   // `algorithm.iv = randomIv` after the literal replaces the fixed value.
   const argument = ts.skipOuterExpressions(call.arguments[0]);
