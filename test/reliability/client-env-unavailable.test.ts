@@ -173,6 +173,19 @@ test('vite-env-missing-prefix reads vite.config.cts and only the top-level envPr
   assert.deepEqual(viteRead(context, read, { 'vite.config.ts': pluginOnly }), ['vite-env-missing-prefix']);
 });
 
+test('vite-env-missing-prefix reads a property exported from a local config object', (context) => {
+  const read = 'export const url = import.meta.env.APP_URL;';
+  const config = "const configs = { app: { envPrefix: 'APP_', plugins: [inject({ envPrefix: 'PLUGIN_' })] } };";
+  for (const exported of ['configs.app', "configs['app']"]) {
+    const files = { 'vite.config.ts': `${config} export default ${exported};` };
+    assert.deepEqual(viteRead(context, read, files), []);
+    assert.deepEqual(viteRead(context, read.replace('APP_URL', 'PLUGIN_URL'), files), ['vite-env-missing-prefix']);
+  }
+
+  const ambiguous = `${config} configure(configs); export default configs.app;`;
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': ambiguous }), []);
+});
+
 test('vite-env-missing-prefix trusts define keys, not other config text', (context) => {
   const read = 'export const url = import.meta.env.API_URL;';
   const mentioned = 'const API_URL = process.env.API_URL;\nexport default { server: { origin: API_URL } };';

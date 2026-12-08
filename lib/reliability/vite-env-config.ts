@@ -29,8 +29,9 @@ function settingsNamed(source: Node, name: string): (PropertyAssignment | Shorth
 }
 
 // An `envPrefix` in a nested option object or inside `plugins` configures a plugin, not Vite.
-function isViteSetting(setting: ObjectLiteralElementLike): boolean {
+function isViteSetting(setting: ObjectLiteralElementLike, scope: Node): boolean {
   let holder: Node = setting.parent;
+  if (holder === scope) return true;
   while (bundled.isOuterExpression(holder.parent)) holder = holder.parent;
   if (bundled.isPropertyAssignment(holder.parent)) return false;
   return !bundled.findAncestor(setting.parent, (node) => isSettingNamed(node, 'plugins'));
@@ -38,7 +39,7 @@ function isViteSetting(setting: ObjectLiteralElementLike): boolean {
 
 // The `envPrefix` the config sets: undefined when it is computed or set more than once.
 function configuredPrefixes(source: Node): string[] | undefined {
-  const settings = settingsNamed(source, 'envPrefix').filter(isViteSetting);
+  const settings = settingsNamed(source, 'envPrefix').filter((setting) => isViteSetting(setting, source));
   if (settings.length === 0) return [defaultVitePrefix];
   const [setting] = settings;
   if (settings.length > 1 || !bundled.isPropertyAssignment(setting)) return;
@@ -69,10 +70,48 @@ function definedEnvNames(source: Node): Set<string> | undefined {
   return names;
 }
 
+function exportedConfigScope(source: bundled.SourceFile): Node | undefined {
+  const assignment = source.statements.find(bundled.isExportAssignment);
+  if (!assignment) return source;
+  const exported = bundled.skipOuterExpressions(assignment.expression);
+  if (!bundled.isPropertyAccessExpression(exported) && !bundled.isElementAccessExpression(exported)) return source;
+  const receiver = bundled.skipOuterExpressions(exported.expression);
+  if (!bundled.isIdentifier(receiver)) return;
+  const key = bundled.isPropertyAccessExpression(exported) ? exported.name : exported.argumentExpression;
+  if (!bundled.isIdentifier(key) && !bundled.isStringLiteralLike(key)) return;
+  if (bundled.isElementAccessExpression(exported) && !bundled.isStringLiteralLike(key)) return;
+
+  const declaration = source.statements
+    .filter(bundled.isVariableStatement)
+    .filter(({ declarationList }) => declarationList.flags & bundled.NodeFlags.Const)
+    .flatMap((statement) => statement.declarationList.declarations)
+    .find(({ name }) => bundled.isIdentifier(name) && name.text === receiver.text);
+  if (!declaration?.initializer) return;
+  const options = bundled.skipOuterExpressions(declaration.initializer);
+  if (!bundled.isObjectLiteralExpression(options)) return;
+  if (
+    options.properties.some(
+      (property) => !bundled.isPropertyAssignment(property) || bundled.isComputedPropertyName(property.name),
+    )
+  )
+    return;
+  // Other uses of the object can change which value the exported property holds.
+  const usedElsewhere = (node: Node): boolean =>
+    (bundled.isIdentifier(node) && node.text === receiver.text && node !== declaration.name && node !== receiver) ||
+    Boolean(bundled.forEachChild(node, (child) => usedElsewhere(child) || undefined));
+  if (usedElsewhere(source)) return;
+  const entries = options.properties.filter((property) => isSettingNamed(property, key.text));
+  if (entries.length !== 1 || !bundled.isPropertyAssignment(entries[0])) return;
+  const value = bundled.skipOuterExpressions(entries[0].initializer);
+  if (bundled.isObjectLiteralExpression(value)) return value;
+}
+
 function readViteEnvConfig(config: string): ViteEnvConfig | undefined {
   const source = bundled.createSourceFile('vite.config.ts', config, bundled.ScriptTarget.Latest, true);
-  const prefixes = configuredPrefixes(source);
-  const definedNames = prefixes && definedEnvNames(source);
+  const scope = exportedConfigScope(source);
+  if (!scope) return;
+  const prefixes = configuredPrefixes(scope);
+  const definedNames = prefixes && definedEnvNames(scope);
   return definedNames && { prefixes, definedNames };
 }
 
