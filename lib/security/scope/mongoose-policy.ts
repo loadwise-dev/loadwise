@@ -47,8 +47,8 @@ function hasGlobalPlugin(context: SecurityRuleContext): boolean {
         typeFromPackage(checker.getTypeAtLocation(node.expression), packages, ['Connection', 'Mongoose']))
     )
       return true;
-    if (ts.isCallExpression(node)) {
-      const binding = resolveImportedBinding(plain(node.expression), checker);
+    if (ts.isIdentifier(node) && !ts.isImportSpecifier(node.parent)) {
+      const binding = resolveImportedBinding(node, checker);
       if (binding?.module === 'mongoose' && binding.exported === 'plugin') return true;
     }
     return ts.forEachChild(node, visit);
@@ -187,6 +187,7 @@ function injectedModel(declaration: Node): string | undefined {
 
 function modelTarget(receiver: Expression, checker: CheckerAdapter): ModelTarget | undefined {
   const node = plain(receiver);
+  if (ts.isCallExpression(node)) return compiledModel(node, checker);
   const name = ts.isPropertyAccessExpression(node) ? node.name : node;
   if (!ts.isIdentifier(name)) return;
   const declaration = resolvedDeclaration(name, checker);
@@ -232,6 +233,7 @@ function check(call: CallExpression, context: SecurityRuleContext) {
     (operation === 'find' || operation === 'findOne') &&
     // The third argument is query options, which can disable middleware.
     call.arguments.length <= 2 &&
+    !call.arguments.some(ts.isSpreadElement) &&
     immediateUse &&
     chain.every(
       (step) =>

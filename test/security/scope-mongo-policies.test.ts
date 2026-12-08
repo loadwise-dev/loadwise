@@ -28,7 +28,7 @@ test('Mongoose models must pin the configured path unless query middleware prove
       }
       export declare const models: Record<string, Model<unknown> | undefined>;
       export declare function plugin(handler: () => void): void;
-      export declare function model<T>(name: string, schema: Schema<T>): Model<T>;
+      export declare function model<T>(name: string, schema?: Schema<T>): Model<T>;
     `,
   };
   const source = `import { model, models, Schema } from 'mongoose';
@@ -58,6 +58,11 @@ LateSchema.pre('find', function () { this.where({ organizationId: requireOrg() }
 const AuditSchema = new Schema({});
 AuditSchema.pre('save', () => undefined);
 const Audit = model('Audit', AuditSchema);
+const ConditionalSchema = new Schema({});
+if (Math.random() > 0.5) {
+  ConditionalSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
+}
+const Conditional = model('Conditional', ConditionalSchema);
 const PluginSchema = new Schema({});
 PluginSchema.plugin(() => undefined);
 PluginSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
@@ -85,6 +90,10 @@ Invoice.aggregate([{ $group: { _id: null } }]); // report
 Account.find({}); // report
 Account.create({ total: 1 }); // report
 Scoped.find({});
+const readArguments = [{}, {}, options] as const;
+Scoped.find(...readArguments); // report
+model('Scoped').find({}); // report
+model('Scoped').find({ organizationId: requireOrg() });
 Scoped.find().lean().limit(10);
 Scoped.find().session(options);
 (Scoped.find()).setOptions(options); // report
@@ -107,6 +116,7 @@ Indexed.find({});
 Scoped.create({ total: 1 }); // report
 Late.find({}); // report
 Audit.find({}); // report
+Conditional.find({}); // report
 Plugin.find({}); // report
 External.find({}); // report
 `;
@@ -121,13 +131,15 @@ External.find({}); // report
       Local: scope,
       Late: scope,
       Audit: scope,
+      Conditional: scope,
       Plugin: scope,
       External: scope,
     },
   });
   const globalPlugin = `import { model, plugin, Schema } from 'mongoose';
 import { requireOrg } from '@app/auth';
-plugin(() => undefined);
+let installPlugin = plugin;
+installPlugin(() => undefined);
 const GlobalSchema = new Schema({});
 GlobalSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
 const Global = model('Global', GlobalSchema);
