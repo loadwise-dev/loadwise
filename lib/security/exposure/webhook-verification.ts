@@ -1,6 +1,7 @@
 import { ts } from '../../performance/engine/compiler.js';
-import { staticMemberName, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { stripExpression } from '../bindings.js';
+import { constantText, memberKeyText } from '../constant-text.js';
 import { expressRouterFactory } from '../express-registration.js';
 import { calledExport, createdBy, reportTraced } from '../injection/shared.js';
 import { signatureProvider } from './webhook-providers.js';
@@ -37,12 +38,34 @@ function requestReference(node: Expression, request: ParameterDeclaration, conte
   return ts.isIdentifier(value) && context.checker.getSymbolAtLocation(value)?.valueDeclaration === request;
 }
 
+// `req.headers`, or a `const` holding it: `const headers = req.headers` or `const { headers } = req`.
 function requestHeaders(node: Expression, request: ParameterDeclaration, context: SecurityRuleContext): boolean {
   const value = stripExpression(node);
+  if (ts.isPropertyAccessExpression(value))
+    return value.name.text === 'headers' && requestReference(value.expression, request, context);
+  if (!ts.isIdentifier(value)) return false;
+  const binding = context.checker.getSymbolAtLocation(value)?.valueDeclaration;
+  if (binding && ts.isBindingElement(binding)) {
+    const declaration = binding.parent.parent;
+    const key = binding.propertyName ?? (ts.isIdentifier(binding.name) ? binding.name : undefined);
+    return (
+      !binding.dotDotDotToken &&
+      ts.isObjectBindingPattern(binding.parent) &&
+      ts.isVariableDeclaration(declaration) &&
+      !!(declaration.parent.flags & ts.NodeFlags.Const) &&
+      !!key &&
+      staticPropertyName(key) === 'headers' &&
+      !!declaration.initializer &&
+      requestReference(declaration.initializer, request, context)
+    );
+  }
+  if (!binding || !ts.isVariableDeclaration(binding) || !(binding.parent.flags & ts.NodeFlags.Const)) return false;
+  const initializer = binding.initializer && stripExpression(binding.initializer);
   return (
-    ts.isPropertyAccessExpression(value) &&
-    value.name.text === 'headers' &&
-    requestReference(value.expression, request, context)
+    !!initializer &&
+    ts.isPropertyAccessExpression(initializer) &&
+    initializer.name.text === 'headers' &&
+    requestReference(initializer.expression, request, context)
   );
 }
 
@@ -57,14 +80,14 @@ function signatureProviderRead(
     if (
       !['get', 'header'].includes(node.expression.name.text) ||
       !requestReference(node.expression.expression, request, context) ||
-      !name ||
-      !ts.isStringLiteralLike(name)
+      !name
     )
       return;
-    return signatureProvider(name.text);
+    const text = constantText(name, context.checker);
+    return text === undefined ? undefined : signatureProvider(text);
   }
   if (!(ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))) return;
-  const name = staticMemberName(node);
+  const name = memberKeyText(node, context.checker);
   if (name === undefined || !requestHeaders(node.expression, request, context)) return;
   return signatureProvider(name);
 }

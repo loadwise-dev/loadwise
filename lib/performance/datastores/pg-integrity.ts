@@ -1,6 +1,7 @@
 import { ts } from '../engine/compiler.js';
 
 import { analyzeFragment } from './pg-fragments.js';
+import { checkMysqlSession } from './mysql-session.js';
 import { effectsAtOrdinaryRelease } from './pg-session-release.js';
 import { newSessionEffects, recordSessionEffects, sessionSqlCandidate } from './pg-session-sql.js';
 import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
@@ -156,6 +157,7 @@ function checkSessionRelease(call: CallExpression, receiver: Expression, context
 }
 
 function checkPgIntegrity(call: CallExpression, context: RuleContext) {
+  checkMysqlSession(call, context);
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access) && !ts.isElementAccessExpression(access)) return;
   if (staticMemberName(access) === 'release') checkSessionRelease(call, access.expression, context);
