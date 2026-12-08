@@ -189,19 +189,18 @@ function isSdkExecuteMember(expression: Expression, checker: CheckerAdapter): bo
 
 // `const execute = client.execute.bind(client)`.
 function isBoundSdkExecute(callee: Expression, checker: CheckerAdapter): boolean {
-  if (!ts.isIdentifier(callee) || !callee.getSourceFile().text.includes('execute.bind(')) return false;
+  if (!ts.isIdentifier(callee) || !callee.getSourceFile().text.includes('bind')) return false;
   const declaration = declarationOfIdentifier(callee, checker);
   if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return false;
   if (!(declaration.parent.flags & ts.NodeFlags.Const)) return false;
   const bound = ts.skipOuterExpressions(declaration.initializer);
-  if (!ts.isCallExpression(bound)) return false;
+  if (!ts.isCallExpression(bound) || bound.arguments.length !== 1) return false;
   const bind = ts.skipOuterExpressions(bound.expression);
   if (!ts.isPropertyAccessExpression(bind) || bind.name.text !== 'bind') return false;
   const member = ts.skipOuterExpressions(bind.expression);
-  const thisArgument = bound.arguments[0] && ts.skipOuterExpressions(bound.arguments[0]);
+  const thisArgument = ts.skipOuterExpressions(bound.arguments[0]);
   return (
     ts.isPropertyAccessExpression(member) &&
-    !!thisArgument &&
     thisArgument.getText() === ts.skipOuterExpressions(member.expression).getText() &&
     isSdkExecuteMember(member, checker)
   );

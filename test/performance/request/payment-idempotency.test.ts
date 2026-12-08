@@ -142,3 +142,22 @@ test('legacy PayPal unrelated header writes, wrapped arguments and bound execute
     [],
   );
 });
+
+test('legacy PayPal bound execute recognizes formatting and requires a request supplied at the call', () => {
+  const binding = 'const execute = client.execute\n    .bind (client);';
+  assert.deepEqual(paymentLines(legacyRefund(binding + '\n  await execute(request);'), payPalLegacyFiles), [7]);
+  assert.deepEqual(
+    paymentLines(
+      legacyRefund(binding + '\n  request.payPalRequestId(key);\n  await execute(request);'),
+      payPalLegacyFiles,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    paymentLines(
+      legacyRefund('const execute = client.execute.bind(client, {} as any);\n  await execute(request);'),
+      payPalLegacyFiles,
+    ),
+    [],
+  );
+});
