@@ -2,11 +2,12 @@
 // AdonisJS controllers reaches SQL text; the same code outside those file conventions does not.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sourceFileNamed } from './helpers.js';
+import { sinkArgument, sourceFileNamed } from './helpers.js';
 import { withProgram } from '../performance/helpers.js';
-import type { ProgramAdapter } from '../../lib/shared/types.js';
+import type { ProgramAdapter, SinkKind } from '../../lib/shared/types.js';
 import type { LocatedFinding } from '../types/security.js';
 import { analyzeFile } from '../../lib/security/analyze.js';
+import { createTaint } from '../../lib/security/taint/index.js';
 
 const RULE_ID = 'prisma-raw-unsafe-dynamic';
 const prelude = 'declare const prisma: any;\n';
@@ -30,6 +31,20 @@ function taintedLines(fileName: string, body: string, files: Record<string, stri
 function massAssignmentLines(fileName: string, body: string) {
   return findingsIn(fileName, body, {})
     .filter((finding: LocatedFinding) => finding.ruleId === 'mass-assignment')
+    .map((finding: LocatedFinding) => finding.line - preludeLines);
+}
+
+// The source label of the argument of the first `sink(...)` call, traced for one sink kind.
+function tracedLabel(fileName: string, body: string, sinkKind: SinkKind) {
+  const source = 'declare function sink(value: unknown): void;\n' + body;
+  return withProgram('', { [fileName]: source }, (program: ProgramAdapter) =>
+    createTaint(program).trace(sinkArgument(sourceFileNamed(program, fileName)), sinkKind),
+  )?.label;
+}
+
+function ruleLines(ruleId: string, fileName: string, body: string) {
+  return findingsIn(fileName, body, {})
+    .filter((finding: LocatedFinding) => finding.ruleId === ruleId)
     .map((finding: LocatedFinding) => finding.line - preludeLines);
 }
 
@@ -181,4 +196,90 @@ test('an AdonisJS request.only allowlist is not a whole-body write, request.all 
     '}',
   ].join('\n');
   assert.deepEqual(massAssignmentLines('app/controllers/items_controller.ts', body), [3]);
+});
+
+test('a universal SvelteKit load is request data only for URL and redirect sinks', () => {
+  const load = "export async function load({ url }: any) { sink(url.searchParams.get('next')); }";
+  for (const fileName of ['src/routes/items/+page.ts', 'src/routes/+layout.js']) {
+    assert.equal(tracedLabel(fileName, load, 'url'), "url.searchParams.get('next')");
+    assert.equal(tracedLabel(fileName, load, 'redirect'), "url.searchParams.get('next')");
+    assert.equal(tracedLabel(fileName, load, 'sql'), undefined);
+    assert.equal(tracedLabel(fileName, load, 'path'), undefined);
+  }
+  assert.equal(tracedLabel('src/lib/items.ts', load, 'url'), undefined);
+  const helper = 'export function helper({ params }: any) { sink(params.id); }';
+  assert.equal(tracedLabel('src/routes/items/+page.ts', helper, 'url'), undefined);
+  const listed = 'const read = ({ params }: any) => sink(params.id);\nexport { read as load };';
+  assert.equal(tracedLabel('src/routes/items/+page.ts', listed, 'redirect'), 'params.id');
+  const fetched = 'export async function load({ params }: any) { return fetch(`https://${params.host}/api`); }';
+  assert.deepEqual(ruleLines('ssrf-request-url', 'src/routes/items/+page.ts', fetched), [1]);
+  assert.deepEqual(ruleLines('ssrf-request-url', 'src/lib/items.ts', fetched), []);
+});
+
+test('SvelteKit url.href is request data, url.origin and url.host are not', () => {
+  const read = (field: string) => `export function GET({ url }: any) { sink(url.${field}); }`;
+  assert.equal(tracedLabel('src/routes/api/+server.ts', read('href'), 'url'), 'url.href');
+  assert.equal(tracedLabel('src/routes/api/+server.ts', read('origin'), 'url'), undefined);
+  assert.equal(tracedLabel('src/routes/api/+server.ts', read('host'), 'url'), undefined);
+  const universal = 'export function load({ url }: any) { sink(url.origin); }';
+  assert.equal(tracedLabel('src/routes/+page.ts', universal, 'redirect'), undefined);
+});
+
+test('SvelteKit handlers exported through an export list or named in actions are request data', () => {
+  const endpoints = [
+    "async function handle({ url }: any) { return prisma.$queryRawUnsafe(`SELECT ${url.searchParams.get('a')}`); }",
+    'function read({ params }: any) { return prisma.$queryRawUnsafe(`SELECT ${params.b}`); }',
+    'function helper({ params }: any) { return prisma.$queryRawUnsafe(`SELECT ${params.c}`); }',
+    'export { handle as GET, read as fallback, helper };',
+  ].join('\n');
+  assert.deepEqual(taintedLines('src/routes/api/+server.ts', endpoints), [1, 2]);
+  assert.deepEqual(taintedLines('src/lib/api.ts', endpoints), []);
+  const actions = [
+    'const save = async ({ request }: any) => prisma.$queryRawUnsafe(await request.text());',
+    'async function rename(event: any) { return prisma.$queryRawUnsafe(`SELECT ${event.params.id}`); }',
+    'function unrelated(event: any) { return prisma.$queryRawUnsafe(`SELECT ${event.params.x}`); }',
+    'export const actions = { default: save, rename };',
+    'export const others = { unrelated };',
+  ].join('\n');
+  assert.deepEqual(taintedLines('src/routes/items/+page.server.ts', actions), [1, 2]);
+  assert.deepEqual(taintedLines('src/routes/items/+layout.server.ts', actions), []);
+  const listed = [
+    'const save = async ({ request }: any) => prisma.$queryRawUnsafe(await request.text());',
+    'const handlers = { default: save };',
+    'export { handlers as actions };',
+  ].join('\n');
+  assert.deepEqual(taintedLines('src/routes/items/+page.server.ts', listed), [1]);
+});
+
+test('a Nuxt event handler declared apart and passed by name reads auto-imported h3 helpers', () => {
+  const body = [
+    'const handler = async (event: any) => prisma.$queryRawUnsafe(`SELECT ${getQuery(event).a}`);',
+    'async function other(event: any) { return prisma.$queryRawUnsafe(`SELECT ${getQuery(event).b}`); }',
+    'function plain(event: any) { return prisma.$queryRawUnsafe(`SELECT ${getQuery(event).c}`); }',
+    'export default defineEventHandler(handler);',
+    'export const second = eventHandler(other);',
+    'export const third = wrap(plain);',
+  ].join('\n');
+  assert.deepEqual(taintedLines('server/api/items.ts', body), [1, 2]);
+  assert.deepEqual(taintedLines('server/utils/items.ts', body), []);
+});
+
+test('h3 helpers called through a namespace import, and getRequestURL, are request data', () => {
+  const body = [
+    "import * as h3 from 'h3';",
+    "import * as local from './query';",
+    'export function read(event: any) { return prisma.$queryRawUnsafe(`SELECT ${h3.getQuery(event).a}`); }',
+    'export function mine(event: any) { return prisma.$queryRawUnsafe(`SELECT ${local.getQuery(event).b}`); }',
+    'export function path(event: any) { return prisma.$queryRawUnsafe(`SELECT ${h3.getRequestURL(event).pathname}`); }',
+    'export function host(event: any) { return prisma.$queryRawUnsafe(`SELECT ${h3.getRequestURL(event).host}`); }',
+  ].join('\n');
+  assert.deepEqual(taintedLines('src/handlers/items.ts', body), [3, 5]);
+  const redirect = [
+    "import { getRequestURL } from 'h3';",
+    "export function go(event: any) { sink(getRequestURL(event).searchParams.get('next')); }",
+  ].join('\n');
+  assert.equal(tracedLabel('server/api/go.ts', redirect, 'redirect'), "getRequestURL(event).searchParams.get('next')");
+  const origin =
+    "import { getRequestURL } from 'h3';\nexport function go(event: any) { sink(getRequestURL(event).origin); }";
+  assert.equal(tracedLabel('server/api/go.ts', origin, 'redirect'), undefined);
 });
