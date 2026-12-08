@@ -25,6 +25,7 @@ import { trustedBindingAt, withBindingGuidance } from '../trusted-bindings.js';
 import { isUrlConstructor } from '../taint/url-parts.js';
 import { queryOnlyRedirect } from './open-redirect-query.js';
 import { isParsedHostAllowlisted } from './parsed-host-guard.js';
+import { frameworkRedirectTarget } from './open-redirect-frameworks.js';
 import type {
   CallExpression,
   Expression,
@@ -498,7 +499,7 @@ function reportTarget(node: Node, target: Expression, context: SecurityRuleConte
 }
 
 function checkRedirectCall(call: CallExpression, context: SecurityRuleContext) {
-  const target = targetOf(call, context);
+  const target = targetOf(call, context) ?? frameworkRedirectTarget(call, context);
   if (target) reportTarget(call, target, context);
 }
 

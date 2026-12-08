@@ -1,0 +1,25 @@
+{
+  "failures": [],
+  "inventory": {
+    "mongodb-uncast-id": {
+      "expect": ["detection-backend-db-misc/accounts.ts:15"],
+      "clean": ["detection-backend-db-misc/accounts.ts:19", "detection-backend-db-misc/accounts.ts:23"]
+    },
+    "mysql-last-insert-id-on-pool": {
+      "expect": [
+        "detection-backend-db-misc/orders.ts:14",
+        "detection-backend-db-misc/orders.ts:25",
+        "detection-backend-db-misc/orders.ts:39"
+      ],
+      "clean": [
+        "detection-backend-db-misc/orders.ts:20",
+        "detection-backend-db-misc/orders.ts:32",
+        "detection-backend-db-misc/orders.ts:45"
+      ]
+    },
+    "orm-load-then-save": {
+      "expect": ["detection-backend-db-misc/profiles.ts:24", "detection-backend-db-misc/profiles.ts:36"],
+      "clean": ["detection-backend-db-misc/profiles.ts:28", "detection-backend-db-misc/profiles.ts:43"]
+    }
+  }
+}

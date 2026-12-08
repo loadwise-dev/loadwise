@@ -12,6 +12,21 @@ fixable: manual
 
 A webhook route inserts rows without visible atomic deduplication by event ID.
 
+A route is a webhook when its path contains `webhook`. The rule looks at the handler's own body for an insert (`create`, `insert`, `insertMany`, `bulkCreate` and similar, or raw `INSERT` SQL) through Mongoose, Sequelize, TypeORM, Drizzle, MongoDB, Prisma, Knex, pg, mysql2 or AdonisJS Lucid, with no prior atomic claim on the event id. A lookup before the insert does not count, since concurrent deliveries can both pass it. It recognizes these handlers:
+
+- **Express, Fastify, Hono and Koa Router**: `app.post('/webhooks/...', handler)` on a typed router.
+- **NestJS**: a `@Post()` method of a `@Controller()` class, both imported from `@nestjs/common`, when the joined controller and method path names a webhook.
+- **Next.js**: `POST` exported from `app/**/webhook*/**/route.ts`, and the default export of a `pages/api` webhook route.
+- **Remix and React Router**: `action` exported from an `app/routes` webhook module.
+- **SvelteKit**: `POST` exported from a webhook `src/routes/**/+server.ts`.
+- **Nuxt and Nitro**: the `defineEventHandler` default export of a `server/api` or `server/routes` webhook file with no method suffix or a `.post` suffix.
+- **AdonisJS**: `router.post('/webhooks/...', handler)`, inline or as a `[Controller, 'method']` tuple (a direct class or the lazy `() => import(...)` form). A controller action in another file is reported at the route line.
+
+Left out:
+
+- Routes whose webhook path comes from a prefix (`router.group(...).prefix('/webhooks')`, Nest `RouterModule` paths, Express `app.use('/webhooks', router)`): the path is not on the handler.
+- Inserts made by a helper the handler calls: the rule reads the handler's own body only.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

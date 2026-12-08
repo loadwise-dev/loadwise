@@ -33,6 +33,7 @@ import { check as checkAsyncErrors } from './async/async-errors.js';
 import { check as checkMongoosePatterns } from './orm/mongoose-patterns.js';
 import { check as checkRequestHeavyWork } from './request/request-heavy-work.js';
 import { check as checkBackendMastery } from './request/backend-mastery.js';
+import { checkLibraryTransactionEscape } from './query-loops/library-transaction-escape.js';
 import {
   check as checkUnfilteredWrites,
   checkTemplate as checkUnfilteredWriteTemplate,
@@ -73,6 +74,9 @@ import { checkReturnNewline } from './async/return-newline.js';
 import { checkFrontendFile, checkFrontendNode } from './frontend/frontend-perf.js';
 import { checkPhase5PerfNode, collectPhase5PerfFindings, phase5CliReason } from './request/phase5-rules.js';
 import { checkLastInsertId } from './orm/last-insert-id.js';
+import { check as checkPoolLastInsertId } from './orm/pool-last-insert-id.js';
+import { check as checkMongodbUncastId } from './orm/mongodb-uncast-id.js';
+import { check as checkInstanceLoadThenSave } from './orm/instance-load-then-save.js';
 import { checkWorkbookDecodes } from './collections/workbook-decodes.js';
 import { isVendoredMinified } from '../shared/analysis/execution-context.js';
 import { hotPathOf } from '../shared/analysis/hot-path-graph.js';
@@ -124,8 +128,12 @@ const callRules: CallRule[] = [
   checkAsyncErrors,
   checkStreamErrors,
   checkMongoosePatterns,
+  checkMongodbUncastId,
+  checkPoolLastInsertId,
+  checkInstanceLoadThenSave,
   checkRequestHeavyWork,
   checkBackendMastery,
+  checkLibraryTransactionEscape,
   checkUnfilteredWrites,
 ];
 
@@ -249,6 +257,7 @@ function scanFile(
       checkStreamErrors(node, context);
     } else if (ts.isTaggedTemplateExpression(node)) {
       checkPrismaRawTemplate(node, context);
+      checkLibraryTransactionEscape(node, context);
       checkOrmTaggedQuery(node, context);
       checkPostgresJsPaging(node, context);
       checkUnfilteredWriteTemplate(node, context);

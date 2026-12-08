@@ -1,0 +1,12 @@
+{
+  "rules": [
+    { "ruleId": "orm-load-then-save", "pillar": "perf", "projects": ["detection-backend-db-misc"] },
+    { "ruleId": "mongodb-uncast-id", "pillar": "rel", "highImpact": true, "projects": ["detection-backend-db-misc"] },
+    {
+      "ruleId": "mysql-last-insert-id-on-pool",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-backend-db-misc"]
+    }
+  ]
+}
