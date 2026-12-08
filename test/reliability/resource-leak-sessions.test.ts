@@ -127,3 +127,20 @@ test('transactions, reservations and sessions ended on every path or handed on s
     [],
   );
 });
+
+test('a Kysely commit or rollback that is never executed does not end the transaction', () => {
+  assert.deepEqual(
+    leakLines(
+      'export async function a() {',
+      '  const trx = await db.startTransaction().execute();',
+      '  await trx.commit();',
+      '}',
+      'export async function b() {',
+      '  const trx = await db.startTransaction().execute();',
+      "  try { await trx.selectFrom('orders').execute(); await trx.commit().execute(); }",
+      '  catch (error) { await trx.rollback().execute(); throw error; }',
+      '}',
+    ),
+    [2],
+  );
+});

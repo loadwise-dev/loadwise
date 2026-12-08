@@ -88,7 +88,7 @@ const examples: Record<string, { before: string; code: string; note: string }> =
   },
   'mysql-session-on-pool': {
     before: "await pool.query('START TRANSACTION');\nawait updateOrders(pool);\nawait pool.query('COMMIT');",
-    code: "const connection = await pool.getConnection();\ntry {\n  await connection.query('START TRANSACTION'); await updateOrders(connection); await connection.query('COMMIT');\n} catch (error) { await connection.query('ROLLBACK'); throw error; }\nfinally { connection.release(); }",
+    code: "const connection = await pool.getConnection();\nlet reusable = true;\ntry {\n  await connection.query('START TRANSACTION'); await updateOrders(connection); await connection.query('COMMIT');\n} catch (error) { await connection.query('ROLLBACK').catch(() => { reusable = false; }); throw error; }\nfinally { if (reusable) connection.release(); else connection.destroy(); }",
     note: 'Run the whole transaction on one checked-out connection; destroy it instead if the rollback fails.',
   },
   'nan-comparison': {

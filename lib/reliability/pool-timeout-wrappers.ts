@@ -31,10 +31,14 @@ function typeormLacksTimeout(creation: NewExpression, checker: CheckerAdapter): 
   if (!type || type === 'unknown' || !ts.isPropertyAssignment(type)) return false;
   const kind = unwrapExpression(type.initializer);
   if (!ts.isStringLiteralLike(kind) || kind.text !== 'postgres') return false;
-  if (isEffectivelySet(options, 'connectTimeoutMS', checker) !== false) return false;
+  // `extra` is merged last, so a `connectionTimeoutMillis` written there wins over `connectTimeoutMS`.
   const extra = effectiveProperty(options, 'extra');
-  if (extra === undefined) return true;
-  return extra !== 'unknown' && ts.isPropertyAssignment(extra) && pgOptionsLackTimeout(extra.initializer, checker);
+  if (extra === 'unknown' || (extra && !ts.isPropertyAssignment(extra))) return false;
+  const extraOptions = extra && literalOptions(extra.initializer);
+  if (extra && !extraOptions) return false;
+  if (extraOptions && effectiveProperty(extraOptions, pgTimeout) !== undefined)
+    return isEffectivelySet(extraOptions, pgTimeout, checker) === false;
+  return isEffectivelySet(options, 'connectTimeoutMS', checker) === false;
 }
 
 // `drizzle(url)` and `drizzle({ connection })` from drizzle-orm/node-postgres create the pool themselves; given a
@@ -46,9 +50,10 @@ function drizzleLacksTimeout(creation: CallExpression, checker: CheckerAdapter):
   const options = literalOptions(value);
   if (!options) return Boolean(checker.getTypeAtLocation(value).flags & ts.TypeFlags.StringLike);
   const connection = effectiveProperty(options, 'connection');
-  if (!connection || connection === 'unknown' || !ts.isPropertyAssignment(connection)) return false;
+  if (!connection || connection === 'unknown') return false;
+  if (!ts.isPropertyAssignment(connection) && !ts.isShorthandPropertyAssignment(connection)) return false;
   if (effectiveProperty(options, 'client') !== undefined) return false;
-  const target = unwrapExpression(connection.initializer);
+  const target = ts.isPropertyAssignment(connection) ? unwrapExpression(connection.initializer) : connection.name;
   if (checker.getTypeAtLocation(target).flags & ts.TypeFlags.StringLike) return true;
   return pgOptionsLackTimeout(target, checker);
 }

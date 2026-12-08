@@ -52,3 +52,15 @@ test('a set or hidden timeout, another database or an existing pool stays quiet'
     [],
   );
 });
+
+test('a zero timeout, an overriding extra and a shorthand connection are still reported', () => {
+  assert.deepEqual(
+    timeoutLines(
+      "export const a = new DataSource({ type: 'postgres', url, connectTimeoutMS: 5000, extra: { connectionTimeoutMillis: 0 } });",
+      'export const b = drizzle({ connection: { connectionString: url, connectionTimeoutMillis: 0 } });',
+      'export function c(connection: string) { return drizzle({ connection }); }',
+      "export const d = new DataSource({ type: 'postgres', url, connectTimeoutMS: 0, extra: { connectionTimeoutMillis: 5000 } });",
+    ),
+    [1, 2, 3],
+  );
+});

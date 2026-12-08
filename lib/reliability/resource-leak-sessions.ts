@@ -134,6 +134,19 @@ function sequelizeTransaction(call: CallExpression, checker: CheckerAdapter): Se
   };
 }
 
+// Kysely's `trx.commit()` and `trx.rollback()` only build the statement; without `.execute()` nothing ends the
+// transaction, so such a call is an ordinary use rather than a release.
+function unexecutedEnd(reference: Identifier): boolean {
+  const access = outerReference(reference).parent;
+  if (!ts.isPropertyAccessExpression(access) || !transactionEnd.has(access.name.text)) return false;
+  const call = access.parent;
+  if (!ts.isCallExpression(call) || call.expression !== access) return false;
+  const execute = outerReference(call).parent;
+  return (
+    !ts.isPropertyAccessExpression(execute) || execute.name.text !== 'execute' || !ts.isCallExpression(execute.parent)
+  );
+}
+
 // `await db.startTransaction().execute()` is a Kysely controlled transaction.
 function kyselyTransaction(call: CallExpression, checker: CheckerAdapter): SessionCheckout | undefined {
   const callee = ts.skipOuterExpressions(call.expression);
@@ -145,7 +158,7 @@ function kyselyTransaction(call: CallExpression, checker: CheckerAdapter): Sessi
     ...transactionMessage,
     what: 'a Kysely controlled transaction',
     remedy: 'Run `commit().execute()` on success and `rollback().execute()` in a catch or finally block.',
-    borrows: () => false,
+    borrows: unexecutedEnd,
   };
 }
 
