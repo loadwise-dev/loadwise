@@ -203,3 +203,26 @@ export class ReachabilityGuard implements CanActivate {
     [21],
   );
 });
+
+test('tracks stored builders and MongoDB cursors while skipping unconsumed callbacks and IIFEs', () => {
+  const source = `
+export class DeferredAndCursorGuard implements CanActivate {
+  async canActivate() {
+    const q = knex('sessions').where({ id: userId });
+    const row = await q;
+    const cursor = sessions.find({ id: userId });
+    const list = await cursor.toArray();
+    const iterCursor = sessions.find({ id: userId });
+    for await (const doc of iterCursor) {
+      if (doc) break;
+    }
+    const returned = () => () => knex('sessions').where({ id: userId });
+    (() => knex('sessions').where({ id: userId }))();
+    return Boolean(row && list && returned);
+  }
+}`;
+  assert.deepEqual(
+    findings(source, 'DeferredAndCursorGuard').map(({ line }) => line),
+    [15, 17, 19],
+  );
+});

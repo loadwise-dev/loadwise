@@ -5,6 +5,7 @@ import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { awaitedPromiseGroupInput, outerParentheses } from '../analysis/call-syntax.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
+import { bindingUses } from '../request/http-options-writes.js';
 import type { CallExpression, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
@@ -109,29 +110,75 @@ function invokesPromiseCallback(consumer: CallExpression, checker: CheckerAdapte
   );
 }
 
+function localBuilderRuns(value: Node, checker: CheckerAdapter): boolean {
+  const declaration = value.parent;
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    declaration.initializer !== value ||
+    !ts.isIdentifier(declaration.name)
+  ) {
+    return false;
+  }
+  return bindingUses(declaration, checker).some((reference) => {
+    const use = outerParentheses(reference);
+    const parent = use.parent;
+    if (ts.isAwaitExpression(parent) || ts.isReturnStatement(parent)) return true;
+    if (ts.isExpression(use) && awaitedPromiseGroupInput(use, checker)) return true;
+    return ts.isPropertyAccessExpression(parent) && parent.expression === use && parent.name.text === 'then';
+  });
+}
+
 // A builder runs when the whole chain is awaited or returned, so `knex('users').where(...)` stays
 // quiet when `.first()` follows or when the builder is only stored.
 function runsChain(call: CallExpression, checker: CheckerAdapter): boolean {
   const value = outerParentheses(call);
   const user = value.parent;
-  if (ts.isAwaitExpression(user) || ts.isReturnStatement(user) || awaitedPromiseGroupInput(call, checker)) return true;
+  if (
+    ts.isAwaitExpression(user) ||
+    ts.isReturnStatement(user) ||
+    awaitedPromiseGroupInput(call, checker) ||
+    localBuilderRuns(value, checker)
+  ) {
+    return true;
+  }
   if (!ts.isArrowFunction(user) || user.body !== value) return false;
   const callback = outerParentheses(user);
   const consumer = callback.parent;
-  // A helper may store that callback or ignore its returned builder.
-  if (!ts.isCallExpression(consumer) || !consumer.arguments.some((argument) => argument === callback)) return true;
+  if (ts.isReturnStatement(consumer)) return false;
+  if (!ts.isCallExpression(consumer)) return true;
+  if (consumer.expression === callback) return runsChain(consumer, checker);
+  if (!consumer.arguments.some((argument) => argument === callback)) return true;
   return consumer.arguments[0] === callback && invokesPromiseCallback(consumer, checker);
 }
 
 // A MongoDB cursor runs its query only when read, as in `collection.find(filter).limit(1).toArray()`.
-function readsCursor(access: PropertyAccessExpression): boolean {
-  for (let call: Node = access.parent; ts.isPropertyAccessExpression(call.parent);) {
+function readsCursor(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
+  let tail: Node = access.parent;
+  for (let call: Node = tail; ts.isPropertyAccessExpression(call.parent);) {
     const next = call.parent;
     if (!ts.isCallExpression(next.parent) || next.parent.expression !== next) return false;
     if (CURSOR_READS.has(next.name.text)) return true;
+    tail = next.parent;
     call = next.parent;
   }
-  return false;
+  const outer = outerParentheses(tail);
+  const declaration = outer.parent;
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    declaration.initializer !== outer ||
+    !ts.isIdentifier(declaration.name)
+  ) {
+    return false;
+  }
+  return bindingUses(declaration, checker).some((reference) => {
+    const use = outerParentheses(reference);
+    const parent = use.parent;
+    if (ts.isForOfStatement(parent) && parent.awaitModifier !== undefined && parent.expression === use) return true;
+    if (!ts.isPropertyAccessExpression(parent) || parent.expression !== use) return false;
+    return CURSOR_READS.has(parent.name.text) || readsCursor(parent, checker);
+  });
 }
 
 function executes(
@@ -141,7 +188,7 @@ function executes(
   checker: CheckerAdapter,
 ): boolean {
   if (execution === 'awaited-chain') return runsChain(call, checker);
-  return execution === 'read-cursor' ? readsCursor(access) : true;
+  return execution === 'read-cursor' ? readsCursor(access, checker) : true;
 }
 
 function isLibraryQuery(call: CallExpression, context: PerformanceRuleContext): boolean {

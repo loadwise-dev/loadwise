@@ -1,9 +1,10 @@
 // list-count-per-request count sites for MikroORM, Knex, Kysely, Objection, mysql2 and the MongoDB
 // driver. Each needs type evidence that the call belongs to the library.
 import { ts } from '../engine/compiler.js';
-import { declaredInPackage, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
+import { declaredInPackage, propertyName, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
 import { awaitedPromiseGroupInput, outerParentheses } from '../analysis/call-syntax.js';
 import { isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
+import { bindingUses } from '../request/http-options-writes.js';
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { RuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
@@ -21,6 +22,8 @@ interface CountSite {
   slots?: ResultSlot[];
   // The same call or handler already proves that the endpoint pages rows.
   listsRows?: boolean;
+  // The builder or SQL query already filters by a parent ID column.
+  hasParentFilter?: boolean;
   // Which package must own a separate list call when the count does not include rows.
   pagePackages?: readonly string[] | 'prisma' | 'mikro-orm';
   pageTable?: string;
@@ -51,6 +54,9 @@ const TOTAL_INDEX = 1;
 const ROWS_INDEX = 0;
 const FIRST_ROW = 0;
 const KNEX_COUNT_ALIAS = /^(?:[\w.]+|\*)\s+as\s+(\w+)$/i;
+const PARENT_FILTER_KEY = /^(?:_?id|\w+Id|\w+_id)$/;
+const SQL_PARENT_WHERE = /\bwhere\b[\s\S]*?\b(?:_?id|\w+Id|\w+_id)\s*=/i;
+const BUILDER_WHERE_METHODS = new Set(['where', 'andWhere']);
 
 function argument(call: CallExpression, index: number): Expression | undefined {
   const value = call.arguments[index];
@@ -111,16 +117,43 @@ function pageQueryExecutes(
   );
 }
 
+function builderChainFilter(end: CallExpression): { filter?: Expression; hasParentFilter?: boolean } {
+  let filter: Expression | undefined;
+  let hasParentFilter = false;
+  for (let current: Expression = end; ts.isCallExpression(current);) {
+    const callee = ts.skipOuterExpressions(current.expression);
+    if (!ts.isPropertyAccessExpression(callee)) break;
+    if (BUILDER_WHERE_METHODS.has(callee.name.text)) {
+      const arg0 = argument(current, 0);
+      if (arg0 && ts.isObjectLiteralExpression(arg0)) {
+        filter ??= arg0;
+      } else {
+        const column = stringValue(arg0)?.split('.').pop();
+        if (column && PARENT_FILTER_KEY.test(column)) hasParentFilter = true;
+      }
+    }
+    current = ts.skipOuterExpressions(callee.expression);
+  }
+  return { filter, hasParentFilter: hasParentFilter || undefined };
+}
+
+function isEntityManagerMethod(method: Expression, checker: RuleContext['checker']): boolean {
+  return Boolean(
+    resolvedSymbol(method, checker)?.declarations?.some((declaration) => {
+      const owner = declaration.parent;
+      return (
+        (ts.isClassDeclaration(owner) || ts.isInterfaceDeclaration(owner)) && owner.name?.text.endsWith('EntityManager')
+      );
+    }),
+  );
+}
+
 function mikroPageTarget(call: CallExpression, context: RuleContext): Expression | undefined {
   const method = call.expression;
   if (!ts.isPropertyAccessExpression(method)) return;
-  const fromEntityManager = resolvedSymbol(method, context.checker)?.declarations?.some((declaration) => {
-    const owner = declaration.parent;
-    return (
-      (ts.isClassDeclaration(owner) || ts.isInterfaceDeclaration(owner)) && owner.name?.text.endsWith('EntityManager')
-    );
-  });
-  return fromEntityManager ? argument(call, 0) : ts.skipOuterExpressions(method.expression);
+  return isEntityManagerMethod(method, context.checker)
+    ? argument(call, 0)
+    : ts.skipOuterExpressions(method.expression);
 }
 
 function objectionPageTarget(call: CallExpression, context: RuleContext): Expression | undefined {
@@ -170,8 +203,7 @@ function isGrouped(end: CallExpression): boolean {
 function mikroOrmCount(call: CallExpression, method: string, context: RuleContext): CountSite | undefined {
   if (method !== 'count' && method !== 'findAndCount') return;
   if (!isMikroOrmQueryMethod(call.expression, context.checker)) return;
-  const first = argument(call, 0);
-  const filter = first && ts.isObjectLiteralExpression(first) ? first : argument(call, 1);
+  const filter = isEntityManagerMethod(call.expression, context.checker) ? argument(call, 1) : argument(call, 0);
   return method === 'count' ? { filter, pagePackages: 'mikro-orm' } : { filter, slots: [TOTAL_INDEX], listsRows: true };
 }
 
@@ -180,7 +212,20 @@ function objectionCount(call: CallExpression, method: string, context: RuleConte
   const isPage = OBJECTION_PAGES.has(method) && call.arguments.length > 0;
   if (method !== 'resultSize' && !isPage) return;
   if (!declaredInPackage(call.expression, context.checker, OBJECTION)) return;
-  return isPage ? { slots: [TOTAL_FIELD], listsRows: true } : { pagePackages: OBJECTION };
+  const { filter, hasParentFilter } = builderChainFilter(chainEnd(call));
+  return isPage
+    ? { filter, hasParentFilter, slots: [TOTAL_FIELD], listsRows: true }
+    : { filter, hasParentFilter, pagePackages: OBJECTION };
+}
+
+function knexCountAliases(call: CallExpression): string[] {
+  if (call.arguments.length !== 1) return [];
+  const arg0 = argument(call, 0);
+  if (!arg0) return [];
+  const textAlias = KNEX_COUNT_ALIAS.exec(stringValue(arg0) ?? '')?.[1];
+  if (textAlias) return [textAlias];
+  if (!ts.isObjectLiteralExpression(arg0)) return [];
+  return arg0.properties.map((property) => propertyName(property)).filter((name): name is string => name !== undefined);
 }
 
 // `knex('users').count('* as total')`, whose rows hold the total; a grouped count is not a total.
@@ -192,13 +237,14 @@ function knexCount(call: CallExpression, method: string, context: RuleContext): 
   const methods = chainMethods(end);
   if (isGrouped(end) || methods.some((name) => KNEX_COLUMN_METHODS.has(name))) return;
   if (methods.filter((name) => KNEX_COUNTS.has(name)).length !== 1) return;
-  const alias =
-    call.arguments.length === 1 ? KNEX_COUNT_ALIAS.exec(stringValue(call.arguments[0]) ?? '')?.[1] : undefined;
   const firstRow = methods[0] === 'first';
   if (methods.includes('first') && (!firstRow || end.arguments.length)) return;
   const slots: ResultSlot[] = firstRow ? [] : [FIRST_ROW];
-  if (alias) slots.push(alias);
+  slots.push(...knexCountAliases(call));
+  const { filter, hasParentFilter } = builderChainFilter(end);
   return {
+    filter,
+    hasParentFilter,
     resultCall: end,
     slots,
     pagePackages,
@@ -251,7 +297,8 @@ function kyselyCount(call: CallExpression, method: string, context: RuleContext)
       : undefined;
   const slots: ResultSlot[] = callee.name.text === 'execute' ? [FIRST_ROW] : [];
   if (alias) slots.push(alias);
-  return { resultCall: end, slots, pagePackages: KYSELY, pageTable: literalBuilderTable(end) };
+  const { filter, hasParentFilter } = builderChainFilter(end);
+  return { filter, hasParentFilter, resultCall: end, slots, pagePackages: KYSELY, pageTable: literalBuilderTable(end) };
 }
 
 function sqlText(call: CallExpression): string | undefined {
@@ -294,6 +341,26 @@ function pagesWithSql(handler: FunctionWithBody, countText: string, context: Rul
   });
 }
 
+function mongoCursorIsRead(call: CallExpression, checker: RuleContext['checker']): boolean {
+  const end = chainEnd(call);
+  const method = end.expression;
+  if (ts.isPropertyAccessExpression(method) && method.name.text === 'toArray') return true;
+  const declaration = outerParentheses(end).parent;
+  if (
+    !ts.isVariableDeclaration(declaration) ||
+    declaration.initializer !== outerParentheses(end) ||
+    !ts.isIdentifier(declaration.name)
+  ) {
+    return false;
+  }
+  return bindingUses(declaration, checker).some((use) => {
+    const outer = outerParentheses(use);
+    const parent = outer.parent;
+    if (ts.isForOfStatement(parent) && parent.awaitModifier !== undefined && parent.expression === outer) return true;
+    return ts.isPropertyAccessExpression(parent) && parent.expression === outer && parent.name.text === 'toArray';
+  });
+}
+
 function readsMongoList(handler: FunctionWithBody, collection: Expression, context: RuleContext): boolean {
   const { checker } = context;
   const symbol = checker.getSymbolAtLocation(collection);
@@ -307,8 +374,7 @@ function readsMongoList(handler: FunctionWithBody, collection: Expression, conte
       !declaredInPackage(method, checker, MONGODB)
     )
       return false;
-    const end = chainEnd(call).expression;
-    return ts.isPropertyAccessExpression(end) && end.name.text === 'toArray';
+    return mongoCursorIsRead(call, checker);
   });
 }
 
@@ -326,7 +392,11 @@ function mysqlCount(
   const alias = count[1]?.replaceAll(/^[\x60"]|[\x60"]$/g, '');
   const slots: ResultSlot[] = [ROWS_INDEX, FIRST_ROW];
   if (alias) slots.push(alias);
-  return { slots, listsRows: pagesWithSql(handler, text, context) };
+  return {
+    slots,
+    hasParentFilter: SQL_PARENT_WHERE.test(text) || undefined,
+    listsRows: pagesWithSql(handler, text, context),
+  };
 }
 
 // A count call of one of these libraries, or undefined for any other call.
@@ -350,5 +420,5 @@ function libraryCountSite(
   );
 }
 
-export { libraryCountSite, literalBuilderTable, pageQueryExecutes, pagesSameLibraryModel };
+export { chainEnd, libraryCountSite, literalBuilderTable, pageQueryExecutes, pagesSameLibraryModel };
 export type { CountSite, ResultSlot };

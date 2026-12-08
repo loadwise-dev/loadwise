@@ -44,7 +44,7 @@ function outerParentheses(node: Node): Node {
 }
 
 // A direct input to a built-in Promise.all or allSettled whose result is awaited or returned.
-function awaitedPromiseGroupInput(call: CallExpression, checker: CheckerAdapter): boolean {
+function awaitedPromiseGroupInput(call: Node, checker: CheckerAdapter): boolean {
   const element = outerParentheses(call);
   const list = element.parent;
   if (!ts.isArrayLiteralExpression(list)) return false;

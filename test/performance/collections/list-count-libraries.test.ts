@@ -10,6 +10,10 @@ const files = {
       find<T extends object>(entity: new () => T, where: object, options?: object): Promise<T[]>;
       findAndCount<T extends object>(entity: new () => T, where: object, options?: object): Promise<[T[], number]>;
       count<T extends object>(entity: new () => T, where?: object): Promise<number>;
+    }
+    export declare class EntityRepository<T extends object> {
+      find(where: object, options?: object): Promise<T[]>;
+      count(where?: object): Promise<number>;
     }`,
   'node_modules/mongodb/index.d.ts': `export declare class FindCursor<T> { limit(size: number): this; toArray(): Promise<T[]>; }
     export declare class Collection<T> {
@@ -334,5 +338,45 @@ export async function served(req: Request, res: typeof response) {
   assert.deepEqual(
     found.map(({ line }) => line),
     [34],
+  );
+});
+
+test('handles object-aliased Knex counts, parent filters, repository filter variables, stored Mongo cursors, and excludes count-chain limits', () => {
+  const found = findings(`
+import { EntityRepository } from '@mikro-orm/core';
+declare const invoiceRepo: EntityRepository<Invoice>;
+export async function objectAliasedAndFiltered(req: Request, res: typeof response) {
+  const [{ total }] = await knex('users').where('org_id', req.params.orgId).count({ total: '*' });
+  const rows = await knex('users').limit(20);
+  res.json({ rows, total });
+}
+export async function ownChainLimit(req: Request, res: typeof response) {
+  const [{ total }] = await knex('users').limit(20).count('* as total');
+  res.json({ total });
+}
+export async function repoFilterVar(req: Request, res: typeof response) {
+  const whereVar = { orgId: req.params.orgId };
+  const [rows, total] = await Promise.all([invoiceRepo.find(whereVar, { limit: 20 }), invoiceRepo.count(whereVar)]);
+  res.json({ rows, total });
+}
+export async function storedMongoCursor(req: Request, res: typeof response) {
+  const cursor = orders.find({}).limit(20);
+  const rows = await cursor.toArray();
+  const total = await orders.countDocuments({});
+  res.json({ rows, total });
+}
+export async function filteredMysql(req: Request, res: typeof response) {
+  const [rows] = await pool.query('SELECT id FROM users WHERE org_id = ? LIMIT 20');
+  const [[{ total }]] = await pool.query('SELECT COUNT(*) AS total FROM users WHERE org_id = ?');
+  res.json({ rows, total });
+}`);
+  assert.deepEqual(
+    found.map(({ line, contextualReason }) => ({ line, hasContext: Boolean(contextualReason) })),
+    [
+      { line: 16, hasContext: true },
+      { line: 26, hasContext: true },
+      { line: 32, hasContext: false },
+      { line: 37, hasContext: true },
+    ],
   );
 });

@@ -9,6 +9,7 @@ import { declaredInPackage, initializerOf, propertyName } from '../schema/ts-hel
 import { enclosingRequestHandler, reachesResponse } from '../request/request-handlers.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
 import {
+  chainEnd,
   libraryCountSite,
   literalBuilderTable,
   pageQueryExecutes,
@@ -188,8 +189,10 @@ function pageOwnedBy(
 function pagesRows(handler: FunctionWithBody, count: CallExpression, site: CountSite, context: RuleContext): boolean {
   const packages = site.pagePackages;
   if (!packages) return false;
+  const countEnd = site.resultCall ?? chainEnd(count);
   const visit = (node: Node): true | undefined => {
     if (node === count || ts.isFunctionLike(node)) return;
+    if (ts.isCallExpression(node) && chainEnd(node) === countEnd) return;
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
       const access = node.expression;
       if (
@@ -398,7 +401,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (guard === 'skip') return;
   const reason =
     (guard && CONDITION_REASON) ||
-    (filtersByParentId(site.filter, context) && PARENT_FILTER_REASON) ||
+    ((site.hasParentFilter || filtersByParentId(site.filter, context)) && PARENT_FILTER_REASON) ||
     (hasPagedListWithSameWhere(handler, site.filter) && PAGED_SAME_WHERE_REASON) ||
     undefined;
   context.report(reportNodeOf(call), RULE_ID, MESSAGE, reason);
