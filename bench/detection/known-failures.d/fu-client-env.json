@@ -1,0 +1,16 @@
+{
+  "failures": [],
+  "inventory": {
+    "client-env-secret-exposed": {
+      "expect": ["detection-frontend-client-env/expo/app/settings.tsx:3"],
+      "clean": []
+    },
+    "expo-env-missing-prefix": {
+      "expect": [
+        "detection-frontend-client-env/expo/app/settings.tsx:4",
+        "detection-frontend-client-env/expo/app/settings.tsx:5"
+      ],
+      "clean": ["detection-frontend-client-env/expo/app/settings.tsx:6"]
+    }
+  }
+}

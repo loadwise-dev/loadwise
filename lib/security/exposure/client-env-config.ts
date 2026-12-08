@@ -6,8 +6,18 @@ import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { isSecretEnvName } from './client-env.js';
 import { projectDeclares } from './package-manifest.js';
-import type { Expression, Node, ObjectLiteralExpression, PropertyAssignment, PropertyName } from 'typescript';
+import type {
+  Expression,
+  Node,
+  ObjectLiteralExpression,
+  PropertyAssignment,
+  PropertyName,
+  ShorthandPropertyAssignment,
+  SourceFile,
+} from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
+
+type ConfigProperty = PropertyAssignment | ShorthandPropertyAssignment;
 
 interface KeyPath {
   keys: string[];
@@ -47,13 +57,23 @@ const valuelessKinds = new Set([
   ts.SyntaxKind.FunctionExpression,
 ]);
 
+// `-1` and `+1` are numbers too.
+function isSignedNumber(value: Expression): boolean {
+  return (
+    ts.isPrefixUnaryExpression(value) &&
+    (value.operator === ts.SyntaxKind.MinusToken || value.operator === ts.SyntaxKind.PlusToken) &&
+    ts.isNumericLiteral(unwrapExpression(value.operand))
+  );
+}
+
 function keyName(name: PropertyName): string | undefined {
   return ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
 }
 
-// `stripeSecretKey` and `stripe-secret-key` read as `STRIPE_SECRET_KEY`.
+// `stripeSecretKey` and `stripe-secret-key` read as `STRIPE_SECRET_KEY`, `clientIDSecret` as `CLIENT_ID_SECRET`.
 function envStyleName(key: string): string {
   return key
+    .replaceAll(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
     .replaceAll(/([a-z0-9])([A-Z])/g, '$1_$2')
     .replaceAll(/[-.]/g, '_')
     .toUpperCase();
@@ -66,9 +86,9 @@ function holderOf(object: ObjectLiteralExpression): Node {
   return node.parent;
 }
 
-function keyPathOf(property: PropertyAssignment): KeyPath | undefined {
+function keyPathOf(property: ConfigProperty): KeyPath | undefined {
   const keys: string[] = [];
-  let current = property;
+  let current: ConfigProperty = property;
   for (;;) {
     const key = keyName(current.name);
     if (key === undefined) return;
@@ -88,15 +108,28 @@ function isDefaultExport(root: ObjectLiteralExpression): boolean {
   return ts.isExportAssignment(holderOf(root));
 }
 
+// `export { environment }` and `export { environment as env }` export a constant declared without `export`.
+function isListedExport(sourceFile: SourceFile, name: string): boolean {
+  return sourceFile.statements.some(
+    (statement) =>
+      ts.isExportDeclaration(statement) &&
+      !statement.isTypeOnly &&
+      !statement.moduleSpecifier &&
+      statement.exportClause !== undefined &&
+      ts.isNamedExports(statement.exportClause) &&
+      statement.exportClause.elements.some(
+        (element) => !element.isTypeOnly && (element.propertyName ?? element.name).text === name,
+      ),
+  );
+}
+
 function isExportedConstant(root: ObjectLiteralExpression): boolean {
   const declaration = holderOf(root);
   if (!ts.isVariableDeclaration(declaration)) return false;
   const statement = declaration.parent.parent;
-  return (
-    ts.isVariableStatement(statement) &&
-    ts.isSourceFile(statement.parent) &&
-    (ts.getModifiers(statement) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
-  );
+  if (!ts.isVariableStatement(statement) || !ts.isSourceFile(statement.parent)) return false;
+  if ((ts.getModifiers(statement) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) return true;
+  return ts.isIdentifier(declaration.name) && isListedExport(statement.parent, declaration.name.text);
 }
 
 // `runtimeConfig.public.<key>`, at the top level or under an environment override such as `$production`.
@@ -126,18 +159,31 @@ function shippedConfig(located: KeyPath, fileName: string): ShippedConfig | unde
 // A key that names a section, a flag or a number holds no secret.
 function holdsValue(initializer: Expression, emptyIsPlaceholder: boolean): boolean {
   const value = unwrapExpression(initializer);
-  if (valuelessKinds.has(value.kind) || (ts.isIdentifier(value) && value.text === 'undefined')) return false;
+  if (valuelessKinds.has(value.kind) || isSignedNumber(value)) return false;
+  if (ts.isIdentifier(value) && value.text === 'undefined') return false;
   return emptyIsPlaceholder || !ts.isStringLiteralLike(value) || value.text.trim() !== '';
 }
 
-function checkConfigProperty(node: PropertyAssignment, context: SecurityRuleContext) {
+// The value a shorthand key copies: the initializer of a variable in this file, or unknown (an import
+// or a parameter), which still ships whatever it holds.
+function shorthandHoldsValue(node: ShorthandPropertyAssignment, config: ShippedConfig, context: SecurityRuleContext) {
+  const declaration = context.checker.getShorthandAssignmentValueSymbol(node)?.declarations?.[0];
+  if (declaration === undefined || !ts.isVariableDeclaration(declaration)) return true;
+  return declaration.initializer === undefined || holdsValue(declaration.initializer, config.emptyIsPlaceholder);
+}
+
+function checkConfigProperty(node: ConfigProperty, context: SecurityRuleContext) {
   const key = keyName(node.name);
   if (key === undefined || !isSecretEnvName(envStyleName(key))) return;
   const fileName = context.sourceFile.fileName;
   if (!/(?:nuxt|app)\.config\.[cm]?[jt]s$|environment[\w.-]*\.ts$/.test(fileName)) return;
   const located = keyPathOf(node);
   const config = located && shippedConfig(located, fileName);
-  if (!config || !holdsValue(node.initializer, config.emptyIsPlaceholder)) return;
+  if (!config) return;
+  const hasValue = ts.isShorthandPropertyAssignment(node)
+    ? shorthandHoldsValue(node, config, context)
+    : holdsValue(node.initializer, config.emptyIsPlaceholder);
+  if (!hasValue) return;
   context.report(
     node,
     ruleId,

@@ -117,11 +117,19 @@ function checkEnvRead(node: PropertyAccessExpression | ElementAccessExpression, 
   const prefixes = prefixesFor(receiver, context);
   const prefix = prefixes && exposedPrefix(name, prefixes);
   if (!prefix) return;
-  // Expo inlines only the dot form; `process.env['EXPO_PUBLIC_X']` stays undefined in the app.
-  if (prefix === expoPrefix && ts.isElementAccessExpression(node)) return;
+  if (prefix === expoPrefix && !expoInlines(node)) return;
   if (prefixes === importMetaEnvPrefixes && !exposedByBuildTool(prefix, context)) return;
   if (prefixes === processEnvPrefixes && !inlinedOutsideVite(prefix, context)) return;
   report(node, name, prefix, context);
+}
+
+// babel-preset-expo inlines `process.env.EXPO_PUBLIC_X` and `process.env['EXPO_PUBLIC_X']`, but not a
+// template key, which stays undefined in the app.
+function expoInlines(node: PropertyAccessExpression | ElementAccessExpression) {
+  if (ts.isPropertyAccessExpression(node)) return true;
+  let key = node.argumentExpression;
+  while (ts.isParenthesizedExpression(key)) key = key.expression;
+  return ts.isStringLiteral(key);
 }
 
 function inlinedOutsideVite(prefix: string, context: SecurityRuleContext) {

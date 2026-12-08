@@ -100,3 +100,48 @@ test('client-env-secret-exposed: a custom ngxEnv prefix that excludes NG_APP_ ke
   assert.equal(scan('(NG|ORG)_'), 1);
   assert.equal(scan('(unclosed'), 0);
 });
+
+test('client-env-secret-exposed: shorthand keys, export lists and acronym keys', (context) => {
+  const environment = 'src/environments/environment.ts';
+  const shorthand = "const stripeSecretKey = 'sk_live_x';\nexport const environment = { stripeSecretKey };";
+  assert.deepEqual(exposedKeys(context, angular, environment, shorthand), ['stripeSecretKey']);
+  const emptyShorthand = "const stripeSecretKey = '';\nexport const environment = { stripeSecretKey };";
+  assert.deepEqual(exposedKeys(context, angular, environment, emptyShorthand), []);
+  const listed = "const environment = { apiSecret: 'x' };\nexport { environment };";
+  assert.deepEqual(exposedKeys(context, angular, environment, listed), ['apiSecret']);
+  const typeOnly = "const environment = { apiSecret: 'x' };\nexport type { environment };";
+  assert.deepEqual(exposedKeys(context, angular, environment, typeOnly), []);
+  const acronym = "export const environment = { auth: { clientIDSecret: 'x', clientID: 'y' } };";
+  assert.deepEqual(exposedKeys(context, angular, environment, acronym), ['clientIDSecret']);
+  const nuxtShorthand =
+    'const apiSecret = process.env.API_SECRET;\nexport default defineNuxtConfig({ runtimeConfig: { public: { apiSecret } } });';
+  assert.deepEqual(exposedKeys(context, nuxt, 'nuxt.config.ts', nuxtShorthand), ['apiSecret']);
+});
+
+test('client-env-secret-exposed: signed numbers hold no secret', (context) => {
+  const source = 'export const environment = { sessionSecret: -1, adminPassword: +0 };';
+  assert.deepEqual(exposedKeys(context, angular, 'src/environments/environment.ts', source), []);
+});
+
+test('client-env-secret-exposed: ngxEnv prefix of the project that owns the file', (context) => {
+  const read = `${processDeclaration}export const secret = process.env.NG_APP_STRIPE_SECRET_KEY;`;
+  const project = (root: string, prefix: string) => ({
+    root,
+    architect: { build: { options: { ngxEnv: { prefix } } } },
+  });
+  const scan = (prefixes: { shop: string; admin: string }, fileName: string) => {
+    const workspace = JSON.stringify({
+      projects: { shop: project('', prefixes.shop), admin: project('projects/admin', prefixes.admin) },
+    });
+    const root = tempProject(context, { 'package.json': ngxEnv, 'angular.json': workspace, [fileName]: read });
+    const sourcePath = path.join(root, fileName);
+    const program = ts.createProgram([sourcePath], { module: ts.ModuleKind.ESNext, types: [], noEmit: true });
+    const sourceFile = program.getSourceFile(sourcePath);
+    assert.ok(sourceFile);
+    return analyzeFile(program, sourceFile).filter((finding) => finding.ruleId === ruleId).length;
+  };
+  assert.equal(scan({ shop: 'NG_APP_', admin: 'ADMIN_' }, 'src/main.ts'), 1);
+  assert.equal(scan({ shop: 'NG_APP_', admin: 'ADMIN_' }, 'projects/admin/src/main.ts'), 0);
+  assert.equal(scan({ shop: 'SHOP_', admin: 'NG_APP_' }, 'projects/admin/src/main.ts'), 1);
+  assert.equal(scan({ shop: `NG_APP_|${'X'.repeat(120)}`, admin: 'ADMIN_' }, 'src/main.ts'), 0);
+});

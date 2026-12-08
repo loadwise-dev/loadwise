@@ -1,0 +1,79 @@
+// What a vite.config tells vite-env-missing-prefix about `import.meta.env`: the `envPrefix` list and
+// the names `define` publishes. The config is parsed with bundled TypeScript, which native scans lack
+// a parser for.
+import bundled from 'typescript';
+import type { Node, ObjectLiteralElementLike, PropertyAssignment, ShorthandPropertyAssignment } from 'typescript';
+
+interface ViteEnvConfig {
+  prefixes: string[];
+  definedNames: Set<string>;
+}
+
+const defaultVitePrefix = 'VITE_';
+const definedEnvMember = /^import\.meta\.env\.([\w$]+)$/;
+
+function isSettingNamed(node: Node, name: string): node is PropertyAssignment | ShorthandPropertyAssignment {
+  if (!bundled.isPropertyAssignment(node) && !bundled.isShorthandPropertyAssignment(node)) return false;
+  const key = node.name;
+  return (bundled.isIdentifier(key) || bundled.isStringLiteralLike(key)) && key.text === name;
+}
+
+function settingsNamed(source: Node, name: string): (PropertyAssignment | ShorthandPropertyAssignment)[] {
+  const settings: (PropertyAssignment | ShorthandPropertyAssignment)[] = [];
+  const visit = (node: Node): void => {
+    if (isSettingNamed(node, name)) settings.push(node);
+    bundled.forEachChild(node, visit);
+  };
+  visit(source);
+  return settings;
+}
+
+// An `envPrefix` in a nested option object or inside `plugins` configures a plugin, not Vite.
+function isViteSetting(setting: ObjectLiteralElementLike): boolean {
+  let holder: Node = setting.parent;
+  while (bundled.isOuterExpression(holder.parent)) holder = holder.parent;
+  if (bundled.isPropertyAssignment(holder.parent)) return false;
+  return !bundled.findAncestor(setting.parent, (node) => isSettingNamed(node, 'plugins'));
+}
+
+// The `envPrefix` the config sets: undefined when it is computed or set more than once.
+function configuredPrefixes(source: Node): string[] | undefined {
+  const settings = settingsNamed(source, 'envPrefix').filter(isViteSetting);
+  if (settings.length === 0) return [defaultVitePrefix];
+  const [setting] = settings;
+  if (settings.length > 1 || !bundled.isPropertyAssignment(setting)) return;
+  const value = bundled.skipOuterExpressions(setting.initializer);
+  const items = bundled.isArrayLiteralExpression(value) ? [...value.elements] : [value];
+  const literals = items.filter((item) => bundled.isStringLiteralLike(item));
+  // Tauri documents `TAURI_ENV_*`; Vite matches the text as a plain prefix.
+  return literals.length === items.length ? literals.map(({ text }) => text.replace(/\*$/, '')) : undefined;
+}
+
+// The `import.meta.env.NAME` keys of every `define` object: undefined when one is computed, spread or
+// defines the whole `import.meta.env`, so any name may be published.
+function definedEnvNames(source: Node): Set<string> | undefined {
+  const names = new Set<string>();
+  for (const setting of settingsNamed(source, 'define')) {
+    if (!bundled.isPropertyAssignment(setting)) return;
+    const value = bundled.skipOuterExpressions(setting.initializer);
+    if (!bundled.isObjectLiteralExpression(value)) return;
+    for (const entry of value.properties) {
+      if (!bundled.isPropertyAssignment(entry)) return;
+      const key = entry.name;
+      if (!bundled.isIdentifier(key) && !bundled.isStringLiteralLike(key)) return;
+      const member = definedEnvMember.exec(key.text);
+      if (member) names.add(member[1]);
+      else if (key.text.startsWith('import.meta.env')) return;
+    }
+  }
+  return names;
+}
+
+function readViteEnvConfig(config: string): ViteEnvConfig | undefined {
+  const source = bundled.createSourceFile('vite.config.ts', config, bundled.ScriptTarget.Latest, true);
+  const prefixes = configuredPrefixes(source);
+  const definedNames = prefixes && definedEnvNames(source);
+  return definedNames && { prefixes, definedNames };
+}
+
+export { readViteEnvConfig };

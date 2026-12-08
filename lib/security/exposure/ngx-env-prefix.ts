@@ -1,15 +1,29 @@
 // Whether @ngx-env/builder still embeds an `NG_APP_` variable. A custom `ngxEnv.prefix` in angular.json
 // is a regular expression that replaces the default, so `NG_APP_` reads count only when it matches them.
+// Only the project that owns the file counts, by its `root`; a file outside every project root is
+// held to every prefix in the workspace.
 import path from 'node:path';
 import { parseJsonFile } from '../../shared/system/read-json.js';
+import { normalizeSlashes } from '../../shared/system/posix-path.js';
+
+interface Workspace {
+  config: unknown;
+  directory: string;
+}
 
 const maximumDepth = 12;
+// A longer pattern is not evaluated: it confirms nothing, and a hand-written regex can backtrack badly.
+const maximumPrefixLength = 100;
 
-function readAngularWorkspace(fileName: string): unknown {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function readAngularWorkspace(fileName: string): Workspace | undefined {
   let directory = path.dirname(path.resolve(fileName));
   for (;;) {
     try {
-      return parseJsonFile(path.join(directory, 'angular.json'));
+      return { config: parseJsonFile(path.join(directory, 'angular.json')), directory };
     } catch {
       // No readable angular.json here; the workspace may sit higher up.
     }
@@ -38,7 +52,27 @@ function configuredPrefixes(value: unknown, depth = 0): string[] | undefined {
   return found;
 }
 
+// The project whose `root` holds the file, the deepest one when roots nest.
+function owningProject(workspace: Workspace, fileName: string): unknown {
+  const projects = isRecord(workspace.config) ? workspace.config.projects : undefined;
+  if (!isRecord(projects)) return workspace.config;
+  const relative = normalizeSlashes(path.relative(workspace.directory, path.resolve(fileName)));
+  let owner: unknown;
+  let ownerRootLength = -1;
+  for (const project of Object.values(projects)) {
+    if (!isRecord(project) || typeof project.root !== 'string') continue;
+    const root = normalizeSlashes(project.root).replace(/^\.\//, '').replace(/\/+$/, '');
+    const holdsFile = root === '' || root === '.' || relative.startsWith(`${root}/`);
+    if (holdsFile && root.length > ownerRootLength) {
+      owner = project;
+      ownerRootLength = root.length;
+    }
+  }
+  return owner ?? workspace.config;
+}
+
 function matchesPrefix(name: string, prefix: string): boolean {
+  if (prefix.length > maximumPrefixLength) return false;
   try {
     return new RegExp(`^(?:${prefix})`).test(name);
   } catch {
@@ -48,7 +82,9 @@ function matchesPrefix(name: string, prefix: string): boolean {
 }
 
 function ngxEnvEmbeds(fileName: string, name: string): boolean {
-  const prefixes = configuredPrefixes(readAngularWorkspace(fileName));
+  const workspace = readAngularWorkspace(fileName);
+  if (!workspace) return true;
+  const prefixes = configuredPrefixes(owningProject(workspace, fileName));
   if (!prefixes) return false;
   return prefixes.every((prefix) => matchesPrefix(name, prefix));
 }

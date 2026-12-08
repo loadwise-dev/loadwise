@@ -59,7 +59,6 @@ test('vite-env-missing-prefix keeps prefixed names, built-ins and writes quiet',
     'export const url = import.meta.env.VITE_API_URL;',
     'export const flags = [import.meta.env.MODE, import.meta.env.DEV, import.meta.env.PROD, import.meta.env.SSR];',
     'export const base = import.meta.env.BASE_URL;',
-    'export const testing = import.meta.env.VITEST;',
     'import.meta.env.API_URL = "x";',
   ];
   for (const source of sources) assert.deepEqual(viteRead(context, source), [], source);
@@ -145,4 +144,75 @@ test('expo-env-missing-prefix reads every Babel config file Expo loads', (contex
   const babel = JSON.stringify({ plugins: ['transform-inline-environment-variables'] });
   for (const name of ['.babelrc.json', 'babel.config.json'])
     assert.deepEqual(expoRead(context, 'export const url = process.env.API_URL;', { [name]: babel }), [], name);
+});
+
+test('vite-env-missing-prefix allows tool names only when the tool is installed', (context) => {
+  const tools = [
+    ['LEGACY', '@vitejs/plugin-legacy'],
+    ['VITEST', 'vitest'],
+    ['VITEST_POOL_ID', 'vitest'],
+    ['STORYBOOK_THEME', '@storybook/react-vite'],
+  ];
+  for (const [name, tool] of tools) {
+    const source = `export const value = import.meta.env.${name};`;
+    assert.deepEqual(viteRead(context, source), ['vite-env-missing-prefix'], name);
+    const manifest = JSON.stringify({ devDependencies: { vite: '^6.0.0', [tool]: '*' } });
+    const files = { 'package.json': manifest, 'src/api.ts': metaDeclaration + source };
+    assert.deepEqual(ruleIdsIn(context, files, 'src/api.ts'), [], name);
+  }
+});
+
+test('vite-env-missing-prefix reads vite.config.cts and only the top-level envPrefix', (context) => {
+  const read = 'export const url = import.meta.env.APP_URL;';
+  assert.deepEqual(viteRead(context, read, { 'vite.config.cts': "export default { envPrefix: 'APP_' };" }), []);
+  const plugin = "export default { envPrefix: 'APP_', plugins: [inject({ envPrefix: 'OTHER_' })] };";
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': plugin }), []);
+  const nested = "export default defineConfig({ envPrefix: 'APP_', server: { proxy: { envPrefix: 'X_' } } });";
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': nested }), []);
+  const pluginOnly = "export default { plugins: [inject({ envPrefix: 'APP_' })] };";
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': pluginOnly }), ['vite-env-missing-prefix']);
+});
+
+test('vite-env-missing-prefix trusts define keys, not other config text', (context) => {
+  const read = 'export const url = import.meta.env.API_URL;';
+  const mentioned = 'const API_URL = process.env.API_URL;\nexport default { server: { origin: API_URL } };';
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': mentioned }), ['vite-env-missing-prefix']);
+  const defined = "export default { define: { 'import.meta.env.API_URL': JSON.stringify('/api') } };";
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': defined }), []);
+  const computed = 'export default { define: { ...defines } };';
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': computed }), []);
+  const whole = "export default { define: { 'import.meta.env': {} } };";
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': whole }), []);
+  const unrelated = 'export default { define: { __APP_VERSION__: \'"1.0"\' } };';
+  assert.deepEqual(viteRead(context, read, { 'vite.config.ts': unrelated }), ['vite-env-missing-prefix']);
+});
+
+test('expo-env-missing-prefix reports custom EXPO_ names and destructured public names', (context) => {
+  assert.deepEqual(expoRead(context, 'export const flag = process.env.EXPO_FEATURE_FLAG;'), [
+    'expo-env-missing-prefix',
+  ]);
+  const destructured = 'const { EXPO_PUBLIC_API_URL } = process.env;\nexport { EXPO_PUBLIC_API_URL };';
+  assert.deepEqual(expoRead(context, destructured), ['expo-env-missing-prefix']);
+  const quiet = [
+    "export const url = process.env['EXPO_PUBLIC_API_URL'];",
+    'export const url = process.env[`EXPO_PUBLIC_API_URL`];',
+    'export const server = process.env.EXPO_SERVER;',
+    'export const base = process.env.EXPO_BASE_URL;',
+    'export const root = process.env.EXPO_ROUTER_APP_ROOT;',
+  ];
+  for (const source of quiet) assert.deepEqual(expoRead(context, source), [], source);
+});
+
+test('expo-env-missing-prefix reads every Babel config at once and the package.json babel key', (context) => {
+  const read = 'export const url = process.env.API_URL;';
+  const plugin = JSON.stringify({ plugins: ['transform-inline-environment-variables'] });
+  const files = { 'babel.config.js': "module.exports = { presets: ['babel-preset-expo'] };", '.babelrc': plugin };
+  assert.deepEqual(expoRead(context, read, files), []);
+  assert.deepEqual(expoRead(context, read, { 'babel.config.cts': `export default ${plugin};` }), []);
+  const header = "import { Text } from 'react-native';\n" + processDeclaration;
+  const manifest = JSON.stringify({ dependencies: { expo: '^53.0.0' }, babel: JSON.parse(plugin) });
+  assert.deepEqual(
+    ruleIdsIn(context, { 'package.json': manifest, 'app/index.tsx': header + read }, 'app/index.tsx'),
+    [],
+  );
 });
