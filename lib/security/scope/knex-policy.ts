@@ -13,7 +13,16 @@ import { typeFromPackage } from '../../performance/analysis/package-types.js';
 import { declaredInPackage, stringValue } from '../../performance/schema/ts-helpers.js';
 import { tokenizeRange } from '../../performance/sql/mysql-tokens.js';
 import { plainSyntax, resolvedDeclaration, scopeMessage, scopedDocument, scopedFilter } from './object-filter.js';
-import type { CallExpression, Expression, Identifier, Node, ObjectLiteralExpression } from 'typescript';
+import type {
+  ArrowFunction,
+  CallExpression,
+  Expression,
+  FunctionExpression,
+  Identifier,
+  Node,
+  ObjectLiteralExpression,
+  VariableDeclaration,
+} from 'typescript';
 import type { MysqlToken } from '../../performance/types/mysql-statements.js';
 import type { CheckerAdapter, ScopePolicy, SecurityRuleContext } from '../../shared/types.js';
 import type { SecurityCheckModule } from '../types/security-check.js';
@@ -161,27 +170,55 @@ function readQuery(top: CallExpression, checker: CheckerAdapter): KnexQuery | un
 }
 
 // The chain ends here and its result is awaited, returned or chained with `then`.
-function returnedFromJoinGetter(statement: Node, checker: CheckerAdapter): boolean {
-  const owner = ts.findAncestor(statement, ts.isFunctionLike);
-  if (!owner || !ts.isGetAccessorDeclaration(owner) || !ts.isObjectLiteralExpression(owner.parent)) return false;
-  let argument = outermostExpression(owner.parent);
-  while (ts.isSpreadAssignment(argument.parent) && ts.isObjectLiteralExpression(argument.parent.parent))
-    argument = outermostExpression(argument.parent.parent);
-  const join = argument.parent;
-  return (
-    ts.isCallExpression(join) &&
-    join.arguments[0] === argument &&
-    ts.isPropertyAccessExpression(join.expression) &&
-    joins.test(join.expression.name.text) &&
-    declaredInPackage(join.expression.name, checker, packages)
-  );
+function isComposedArgument(expression: Expression, checker: CheckerAdapter): boolean {
+  let argument = outermostExpression(expression);
+  while (true) {
+    const parent = argument.parent;
+    if (
+      (ts.isSpreadAssignment(parent) || ts.isPropertyAssignment(parent)) &&
+      ts.isObjectLiteralExpression(parent.parent)
+    )
+      argument = outermostExpression(parent.parent);
+    else if (ts.isSpreadElement(parent) && ts.isArrayLiteralExpression(parent.parent))
+      argument = outermostExpression(parent.parent);
+    else if (ts.isArrayLiteralExpression(parent)) argument = outermostExpression(parent);
+    else if (ts.isConditionalExpression(parent) && (argument === parent.whenTrue || argument === parent.whenFalse))
+      argument = outermostExpression(parent);
+    else if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name) && parent.initializer === argument) {
+      const use = singleLocalReference(parent, checker);
+      if (!use) return false;
+      argument = outermostExpression(use);
+    } else break;
+  }
+  const composition = argument.parent;
+  if (
+    !ts.isCallExpression(composition) ||
+    !ts.isPropertyAccessExpression(composition.expression) ||
+    !declaredInPackage(composition.expression.name, checker, packages)
+  )
+    return false;
+  const method = composition.expression.name.text;
+  if (method === 'union' || method === 'unionAll') return composition.arguments.some((item) => item === argument);
+  return method !== 'joinRaw' && joins.test(method) && composition.arguments[0] === argument;
 }
 
 function executedTop(call: CallExpression, checker: CheckerAdapter): boolean {
   const node = outermostExpression(call);
   const parent = node.parent;
-  // The consuming join checks the returned builder, including its effective alias.
-  if (ts.isReturnStatement(parent) && returnedFromJoinGetter(parent, checker)) return false;
+  // The composition checks callback-owned builders and getter results where they are consumed.
+  if (ts.isReturnStatement(parent)) {
+    const owner = ts.findAncestor(parent, ts.isFunctionLike);
+    if (
+      owner &&
+      ts.isGetAccessorDeclaration(owner) &&
+      ts.isObjectLiteralExpression(owner.parent) &&
+      isComposedArgument(owner.parent, checker)
+    )
+      return false;
+    if (owner && (ts.isFunctionExpression(owner) || ts.isArrowFunction(owner)) && isComposedArgument(owner, checker))
+      return false;
+  }
+  if (ts.isArrowFunction(parent) && isComposedArgument(parent, checker)) return false;
   if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return parent.name.text === 'then';
   return (
     ts.isAwaitExpression(parent) || ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body === node)
@@ -209,7 +246,13 @@ function scopedPredicate(
   return scalar(checker.getTypeAtLocation(value), false) && trustedValue(value, scope, checker);
 }
 
-function missingEvidence(query: KnexQuery, target: TableTarget, scope: ScopePolicy, context: SecurityRuleContext) {
+function missingEvidence(
+  query: KnexQuery,
+  target: TableTarget,
+  scope: ScopePolicy,
+  context: SecurityRuleContext,
+  insideComposition: boolean,
+) {
   const checker = context.checker;
   if (!context.strictNullChecks) return { detail: 'Enable strictNullChecks to verify the scope value.' };
   const names = query.steps.map((step) => step.name);
@@ -234,7 +277,7 @@ function missingEvidence(query: KnexQuery, target: TableTarget, scope: ScopePoli
       scopingSteps.has(step.name) && scopedPredicate(step, target, scope, checker, target.requireQualifier === true),
   );
   const widened = query.steps.some(widensScope);
-  const joined = names.some((name) => joins.test(name));
+  const joined = !insideComposition && names.some((name) => joins.test(name));
   if (verified && !widened && !joined) return;
   return {
     detail:
@@ -351,29 +394,73 @@ function opaqueJoin(step: Step, scope: ScopePolicy): boolean {
   );
 }
 
-function singleUseInitializer(name: Identifier, checker: CheckerAdapter): Expression | undefined {
-  const declaration = resolvedDeclaration(name, checker);
-  const initializer = constInitializer(name, checker);
+function builderDeclaration(name: Identifier, checker: CheckerAdapter): Node | undefined {
+  if (ts.isShorthandPropertyAssignment(name.parent))
+    return checker.getShorthandAssignmentValueSymbol(name.parent)?.valueDeclaration;
+  return resolvedDeclaration(name, checker);
+}
+
+function singleLocalReference(declaration: VariableDeclaration, checker: CheckerAdapter): Identifier | undefined {
+  const source = declaration.getSourceFile();
+  const statement = declaration.parent.parent;
   if (
-    !initializer ||
-    !declaration ||
-    !ts.isVariableDeclaration(declaration) ||
-    declaration.getSourceFile() !== name.getSourceFile() ||
-    declaration.pos >= name.pos
+    !ts.isIdentifier(declaration.name) ||
+    !ts.isVariableStatement(statement) ||
+    !(statement.declarationList.flags & ts.NodeFlags.Const) ||
+    ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ||
+    (ts.isSourceFile(statement.parent) && !ts.isExternalModule(source))
   )
     return;
-  const usedElsewhere = (node: Node): true | undefined => {
+  const name = declaration.name;
+  let use: Identifier | undefined;
+  const visit = (node: Node): true | undefined => {
     if (
       node !== name &&
-      node !== declaration.name &&
       ts.isIdentifier(node) &&
       node.text === name.text &&
-      resolvedDeclaration(node, checker) === declaration
-    )
-      return true;
-    return ts.forEachChild(node, usedElsewhere);
+      builderDeclaration(node, checker) === declaration
+    ) {
+      if (use) return true;
+      use = node;
+    }
+    return ts.forEachChild(node, visit);
   };
-  if (!usedElsewhere(name.getSourceFile())) return initializer;
+  if (!visit(source)) return use;
+}
+
+function singleUseInitializer(name: Identifier, checker: CheckerAdapter): Expression | undefined {
+  const declaration = builderDeclaration(name, checker);
+  if (
+    declaration &&
+    ts.isVariableDeclaration(declaration) &&
+    declaration.getSourceFile() === name.getSourceFile() &&
+    declaration.pos < name.pos &&
+    singleLocalReference(declaration, checker) === name
+  )
+    return declaration.initializer;
+}
+
+function callbackBuilder(
+  callback: ArrowFunction | FunctionExpression,
+  checker: CheckerAdapter,
+): CallExpression | undefined {
+  const body = callback.body;
+  const statement = ts.isBlock(body) && body.statements.length === 1 ? body.statements[0] : undefined;
+  const expression = ts.isBlock(body)
+    ? statement && (ts.isExpressionStatement(statement) || ts.isReturnStatement(statement))
+      ? statement.expression
+      : undefined
+    : body;
+  const call = expression && plain(expression);
+  if (!call || !ts.isCallExpression(call)) return;
+  let root: Expression = call;
+  while (ts.isCallExpression(root) && ts.isPropertyAccessExpression(root.expression))
+    root = plain(root.expression.expression);
+  if (root.kind === ts.SyntaxKind.ThisKeyword && ts.isFunctionExpression(callback)) return call;
+  const parameter = callback.parameters.find(
+    (candidate) => !(ts.isIdentifier(candidate.name) && candidate.name.text === 'this'),
+  );
+  if (parameter && ts.isIdentifier(root) && resolvedDeclaration(root, checker) === parameter) return call;
 }
 
 function composedBuilders(argument: Expression | undefined, checker: CheckerAdapter): CallExpression[] {
@@ -383,6 +470,8 @@ function composedBuilders(argument: Expression | undefined, checker: CheckerAdap
     if (!candidate) return;
     if (ts.isCallExpression(candidate)) builders.push(candidate);
     else if (ts.isIdentifier(candidate)) addBuilder(singleUseInitializer(candidate, checker));
+    else if (ts.isArrowFunction(candidate) || ts.isFunctionExpression(candidate))
+      addBuilder(callbackBuilder(candidate, checker));
     else if (ts.isConditionalExpression(candidate)) {
       const condition = ts.skipOuterExpressions(candidate.condition);
       if (condition.kind !== ts.SyntaxKind.FalseKeyword) addBuilder(candidate.whenTrue);
@@ -408,6 +497,7 @@ function composedBuilders(argument: Expression | undefined, checker: CheckerAdap
       const selected = name === undefined ? undefined : effectiveProperty(root, name);
       if (name !== undefined && selected !== property && selected !== 'unknown') continue;
       if (ts.isPropertyAssignment(property)) addBuilder(property.initializer);
+      if (ts.isShorthandPropertyAssignment(property)) addBuilder(singleUseInitializer(property.name, checker));
       if (ts.isGetAccessorDeclaration(property) && property.body) visitReturn(property.body);
     }
   };
@@ -451,7 +541,7 @@ function checkQuery(
   );
   for (const target of query.tables) {
     for (const name of policyNames(scopes, target.table, schema)) {
-      const evidence = missingEvidence(query, target, scopes[name], context);
+      const evidence = missingEvidence(query, target, scopes[name], context, insideComposition);
       if (!evidence) continue;
       const reason = uncertainTable(target, name, schema)
         ? 'Verify the effective table alias and schema selected by the query.'

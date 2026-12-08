@@ -167,8 +167,8 @@ test('Knex queries must pin the configured column before they run', () => {
           into(table: string | Record<string, string>): QueryBuilder;
           fromRaw(statement: string): QueryBuilder;
           as(alias: string): QueryBuilder;
-          union(queries: QueryBuilder[]): QueryBuilder;
-          leftJoin(table: string | QueryBuilder | Record<string, QueryBuilder>, first: string | (() => void), second?: string): QueryBuilder;
+          union(queries: (QueryBuilder | ((builder: QueryBuilder) => unknown))[]): QueryBuilder;
+          leftJoin(table: string | QueryBuilder | Record<string, QueryBuilder> | ((builder: QueryBuilder) => unknown), first: string | (() => void), second?: string): QueryBuilder;
           joinRaw(statement: string): QueryBuilder;
           withSchema(schema: string): QueryBuilder;
           whereRaw(predicate: string): QueryBuilder;
@@ -190,6 +190,7 @@ test('Knex queries must pin the configured column before they run', () => {
   const source = `import { Knex } from 'knex';
 import { requireOrg } from '@app/auth';
 declare const db: Knex;
+export const exportedBuilder = db('invoice').select('id');
 async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('invoice').where({ organization_id: requireOrg() });
   await db('invoice').where('organization_id', requireOrg());
@@ -209,6 +210,16 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').leftJoin({ i: true ? db('catalog').select('id') : db('invoice').select('id') }, 'i.id', 'note.invoice_id');
   const nestedInvoice = db('invoice').select('id'); // contextual
   await db('note').leftJoin(nestedInvoice, 'i.id', 'note.invoice_id');
+  const shorthandInvoice = db('invoice').select('id'); // contextual
+  await db('note').leftJoin({ shorthandInvoice }, 'i.id', 'note.invoice_id');
+  await db('note').leftJoin((builder) => builder.from('invoice').as('i'), 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin((builder) => builder.from('invoice').where('organization_id', requireOrg()).as('i'), 'i.id', 'note.invoice_id');
+  await db('note').leftJoin(() => db('invoice').select('id'), 'i.id', 'note.invoice_id');
+  const storedGetter = { get i() { return db('invoice').select('id'); } }; // contextual
+  await db('note').leftJoin(exportedBuilder, 'i.id', 'note.invoice_id');
+  await db('note').leftJoin({ ...storedGetter }, 'i.id', 'note.invoice_id');
+  await db('note').leftJoin(dynamicTable ? { get i() { return db('invoice').select('id'); } } : { i: db('catalog').select('id') }, 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin(db('invoice').where('organization_id', requireOrg()).leftJoin('catalog', 'catalog.id', 'invoice.id').as('i'), 'i.id', 'note.invoice_id');
   const storedAlias = { i: db('invoice').select('id') }; // contextual
   await db('note').leftJoin({ ...storedAlias }, 'i.id', 'note.invoice_id');
   const movedBuilder = db('invoice').select('id');
