@@ -2,12 +2,14 @@
 // configured column to the trusted authorization helper with `.where({ column: value })`,
 // `.where(column, value)` or `.where(column, '=', value)`. Needs resolved knex types.
 import { ts } from '../../performance/engine/compiler.js';
-import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, effectiveProperty, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { typeFromPackage } from '../../performance/analysis/package-types.js';
-import { declaredInPackage, propertyName, stringValue } from '../../performance/schema/ts-helpers.js';
+import { declaredInPackage, stringValue } from '../../performance/schema/ts-helpers.js';
+import { tokenizeRange } from '../../performance/sql/mysql-tokens.js';
 import { plainSyntax, scopeMessage, scopedDocument, scopedFilter } from './object-filter.js';
-import type { CallExpression, Expression, Node } from 'typescript';
+import type { CallExpression, Expression, Node, ObjectLiteralExpression } from 'typescript';
+import type { MysqlToken } from '../../performance/types/mysql-statements.js';
 import type { CheckerAdapter, ScopePolicy, SecurityRuleContext } from '../../shared/types.js';
 import type { SecurityCheckModule } from '../types/security-check.js';
 
@@ -16,8 +18,7 @@ const ruleId = 'knex-scope-unverified';
 const packages = ['knex'];
 // `'invoice'` or `'invoice as i'`: the table and its optional alias.
 const tableReference = /^([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s+as\s+([a-z_]\w*))?$/i;
-const rawJoinReference =
-  /^\s*(?:(?:inner|cross|(?:left|right|full)(?:\s+outer)?)\s+)?join\s+([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s+(?:as\s+)?(?!on\b|using\b)([a-z_]\w*))?(?=\s+(?:on|using)\b|\s*$)/i;
+const dollarQuote = /\$(?:[a-z_]\w*)?\$/i;
 const identifier = /^[a-z_]\w*$/i;
 const tableSteps = new Set(['from', 'table', 'into', 'fromRaw']);
 const scopingSteps = new Set(['where', 'andWhere']);
@@ -46,6 +47,18 @@ function isKnexInstance(node: Expression, checker: CheckerAdapter): boolean {
   return typeFromPackage(checker.getTypeAtLocation(node), packages, ['Knex', 'Transaction']);
 }
 
+function literalAliases(object: ObjectLiteralExpression, aliases: Set<string>): void {
+  for (const property of object.properties) {
+    if (ts.isSpreadAssignment(property)) {
+      const spread = ts.skipOuterExpressions(property.expression);
+      if (ts.isObjectLiteralExpression(spread)) literalAliases(spread, aliases);
+    } else {
+      const name = staticPropertyName(property.name);
+      if (name && identifier.test(name)) aliases.add(name);
+    }
+  }
+}
+
 // Knex accepts literal table references and object maps of aliases to tables.
 function readTableReferences(argument: Expression | undefined): TableTarget[] {
   if (!argument) return [];
@@ -56,17 +69,18 @@ function readTableReferences(argument: Expression | undefined): TableTarget[] {
     return match ? [{ table: match[1], alias: match[2] }] : [];
   }
   if (!ts.isObjectLiteralExpression(value)) return [];
-  const targets = new Map<string, TableTarget>();
-  for (const property of value.properties) {
-    if (!ts.isPropertyAssignment(property)) continue;
-    const alias = propertyName(property);
+  const aliases = new Set<string>();
+  literalAliases(value, aliases);
+  const targets: TableTarget[] = [];
+  for (const alias of aliases) {
+    const property = effectiveProperty(value, alias);
+    if (!property || property === 'unknown' || !ts.isPropertyAssignment(property)) continue;
     const table = stringValue(ts.skipOuterExpressions(property.initializer));
     const match = table && tableReference.exec(table);
-    if (!alias || !identifier.test(alias) || !match || match[2] || effectiveProperty(value, alias) !== property)
-      continue;
-    targets.set(alias, { table: match[1], alias, requireQualifier: value.properties.length > 1 });
+    if (match && !match[2])
+      targets.push({ table: match[1], alias, requireQualifier: value.properties.length > 1 || aliases.size > 1 });
   }
-  return [...targets.values()];
+  return targets;
 }
 
 // Walks from the outermost call down to `db('invoice')` or `db.from('invoice')`.
@@ -167,23 +181,54 @@ function unqualifiedTable(table: string): string {
   return table.slice(table.lastIndexOf('.') + 1);
 }
 
-function selectedSchema(step: Step | undefined): string | undefined {
-  const schema = stringValue(step?.call.arguments[0]);
-  if (schema && identifier.test(schema)) return schema;
+// Undefined means no explicit schema. Null means a withSchema argument could not be resolved.
+type SelectedSchema = string | null | undefined;
+
+function selectedSchema(step: Step | undefined, checker: CheckerAdapter): SelectedSchema {
+  if (!step) return;
+  const argument = step.call.arguments[0] && ts.skipOuterExpressions(step.call.arguments[0]);
+  const value = argument && ts.isIdentifier(argument) ? constInitializer(argument, checker) : argument;
+  const schema = stringValue(value);
+  return schema && identifier.test(schema) ? schema : null;
 }
 
-function tablePolicy(scopes: Readonly<Record<string, ScopePolicy>>, table: string, schema: string | undefined) {
+function policyNames(scopes: Readonly<Record<string, ScopePolicy>>, table: string, schema: SelectedSchema): string[] {
   const exact = schema && !table.includes('.') ? schema + '.' + table : table;
-  const name = Object.hasOwn(scopes, exact) ? exact : unqualifiedTable(table);
-  if (Object.hasOwn(scopes, name)) return { name, scope: scopes[name] };
+  if (schema !== null || table.includes('.')) {
+    const selected = Object.hasOwn(scopes, exact) ? exact : unqualifiedTable(table);
+    return Object.hasOwn(scopes, selected) ? [selected] : [];
+  }
+  return Object.keys(scopes).filter((name) => name === table || name.endsWith('.' + table));
+}
+
+function rawTableName(token: MysqlToken | undefined): string | undefined {
+  if (!token) return;
+  if (token.type === 'word' || token.type === 'ident') return token.value;
+  if (token.type === 'string' && token.value.startsWith('"') && token.value.endsWith('"'))
+    return token.value.slice(1, -1).replaceAll('""', '"');
 }
 
 function directlyJoinedTables(step: Step): TableTarget[] {
   if (step.name !== 'joinRaw') return readTableReferences(step.call.arguments[0]);
   const sql = stringValue(step.call.arguments[0]);
-  // One literal JOIN target is contextual evidence. The raw clause can contain additional SQL.
-  const match = sql && rawJoinReference.exec(sql);
-  return match ? [{ table: match[1], alias: match[2] }] : [];
+  if (!sql || dollarQuote.test(sql)) return [];
+  const targets: TableTarget[] = [];
+  const tokens = tokenizeRange(sql, 0, sql.length);
+  let depth = 0;
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (token.type === 'punct' && token.value === '(') depth++;
+    if (token.type === 'punct' && token.value === ')') depth--;
+    if (depth !== 0 || token.type !== 'word' || token.upper !== 'JOIN') continue;
+    const first = rawTableName(tokens[index + 1]);
+    if (!first || !identifier.test(first)) continue;
+    const qualified = tokens[index + 2]?.value === '.';
+    const second = qualified ? rawTableName(tokens[index + 3]) : undefined;
+    if (qualified && (!second || !identifier.test(second))) continue;
+    if (tokens[index + (qualified ? 4 : 2)]?.value === '(') continue;
+    targets.push({ table: second ? first + '.' + second : first, alias: undefined });
+  }
+  return targets;
 }
 
 function opaqueJoin(step: Step, scope: ScopePolicy): boolean {
@@ -208,41 +253,46 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   if (!scopes || ts.isOptionalChain(call) || !executedTop(call)) return;
   const query = readQuery(call, context.checker);
   if (!query) return;
-  const schema = selectedSchema(query.steps.findLast((step) => step.name === 'withSchema'));
+  const { checker } = context;
+  const schema = selectedSchema(
+    query.steps.findLast((step) => step.name === 'withSchema'),
+    checker,
+  );
   for (const target of query.tables) {
-    const policy = tablePolicy(scopes, target.table, schema);
-    if (!policy) continue;
-    const evidence = missingEvidence(query, target, policy.scope, context);
-    if (evidence)
-      context.report(query.site, ruleId, scopeMessage(policy.name, evidence.detail), evidence.contextualReason);
+    for (const name of policyNames(scopes, target.table, schema)) {
+      const evidence = missingEvidence(query, target, scopes[name], context);
+      if (!evidence) continue;
+      const reason =
+        schema === null && name.includes('.') ? 'Verify which configured schema the query selects.' : undefined;
+      context.report(query.site, ruleId, scopeMessage(name, evidence.detail), evidence.contextualReason ?? reason);
+    }
   }
   const widened = query.steps.some((step) => widening.test(step.name) || step.name === 'joinRaw');
-  let joinSchema: string | undefined;
+  let joinSchema: SelectedSchema;
   for (const join of query.steps) {
-    if (join.name === 'withSchema') joinSchema = selectedSchema(join);
+    if (join.name === 'withSchema') joinSchema = selectedSchema(join, checker);
     if (!joins.test(join.name)) continue;
     for (const target of directlyJoinedTables(join)) {
-      const policy = tablePolicy(scopes, target.table, join.name === 'joinRaw' ? undefined : joinSchema);
-      if (!policy) continue;
-      const { name, scope } = policy;
-      if (
-        context.strictNullChecks &&
-        !widened &&
-        query.steps.some(
-          (step) => scopingSteps.has(step.name) && scopedPredicate(step, target, scope, context.checker, true),
+      const schemaForJoin = join.name === 'joinRaw' ? undefined : joinSchema;
+      for (const name of policyNames(scopes, target.table, schemaForJoin)) {
+        const scope = scopes[name];
+        if (
+          context.strictNullChecks &&
+          !widened &&
+          query.steps.some((step) => scopingSteps.has(step.name) && scopedPredicate(step, target, scope, checker, true))
         )
-      )
-        continue;
-      const contextual = widened || opaqueJoin(join, scope);
-      context.report(
-        query.site,
-        ruleId,
-        scopeMessage(
-          name,
-          'Constrain the joined table ' + (target.alias ?? target.table) + ' to the configured scope.',
-        ),
-        contextual ? 'Review raw, composed and scope-dependent join conditions separately.' : undefined,
-      );
+          continue;
+        const contextual = widened || opaqueJoin(join, scope) || (schemaForJoin === null && name.includes('.'));
+        context.report(
+          query.site,
+          ruleId,
+          scopeMessage(
+            name,
+            'Constrain the joined table ' + (target.alias ?? target.table) + ' to the configured scope.',
+          ),
+          contextual ? 'Review raw, composed, or scope-dependent join conditions and schemas separately.' : undefined,
+        );
+      }
     }
   }
 }

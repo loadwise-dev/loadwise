@@ -229,6 +229,17 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').leftJoin('invoice as i', 'i.organization_id', 'note.organization_id'); // contextual
   await db('note').joinRaw('left join billing.invoice as i on i.note_id = note.id'); // contextual
   await db('note').joinRaw('left join billing.invoices_archive as i on i.note_id = note.id');
+  await db({ ...{ i: 'invoice' } }).where({ id: 1 }); // report
+  await db({ ...{ i: 'invoice' }, i: 'note' }).where({ id: 1 });
+  await db({ ['i']: 'invoice' }).where({ id: 1 }); // report
+  const schema = 'billing';
+  await db('invoice').withSchema(schema).where('organization_id', requireOrg()); // report
+  await db('invoice').withSchema(dynamicTable).where('organization_id', requireOrg()); // contextual
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').withSchema('billing').where('i.organization_id', requireOrg());
+  await db('note').withSchema('billing').leftJoin('invoice as i', 'i.note_id', 'note.id').withSchema('audit').where('i.organization_id', requireOrg()); // report
+  await db('note').joinRaw('join catalog as c on c.id = note.id join "billing"."invoice" as i on i.note_id = note.id'); // contextual
+  await db('note').joinRaw("join catalog on catalog.caption = 'join billing.invoice as i on true'");
+  await db('note').joinRaw('join catalog on catalog.id = note.id /* join billing.invoice as i on true */');
   const pending = db('invoice').where({ id: 1 });
   return pending;
 }
