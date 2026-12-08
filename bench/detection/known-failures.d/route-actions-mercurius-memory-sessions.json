@@ -1,0 +1,23 @@
+{
+  "failures": [],
+  "inventory": {
+    "graphql-batching-unbounded": {
+      "expect": ["detection-sec-route-actions/server.ts:7"],
+      "clean": ["detection-sec-route-actions/server.ts:10"]
+    },
+    "server-action-missing-auth": {
+      "expect": [
+        "detection-sec-route-actions/app/routes/notes.$noteId.ts:13",
+        "detection-sec-route-actions/src/routes/notes/[id]/+page.server.ts:7"
+      ],
+      "clean": [
+        "detection-sec-route-actions/app/routes/projects.$projectId.ts:8",
+        "detection-sec-route-actions/src/routes/notes/[id]/+page.server.ts:11"
+      ]
+    },
+    "session-memory-store": {
+      "expect": ["detection-backend-sessions/config/session.ts:6", "detection-backend-sessions/sessions.server.ts:5"],
+      "clean": ["detection-backend-sessions/config/session-env.ts:7", "detection-backend-sessions/sessions.server.ts:9"]
+    }
+  }
+}
