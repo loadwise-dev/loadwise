@@ -181,6 +181,11 @@ test('MongoDB driver and better-sqlite3 reads', () => {
       const either = sqlite.prepare('select * from users where id = ? or status = ?').all(1, 'active')[0]; // first
       const nestedKey = sqlite.prepare('select * from users where exists (select id from teams where id = ?)').all(1)[0]; // first
       const pinned = sqlite.prepare('select * from users where id = ? and (status = ? or status is null)').all(1, 'active')[0];
+      const groupedKey = sqlite.prepare('select * from users where (status = ? and id = ?)').all('active', 1)[0];
+      const caseFilter = sqlite.prepare('select * from users where id = ? and case when status = ? or status is null then 1 else 0 end').all(1, 'active')[0];
+      const groupedEither = sqlite.prepare('select * from users where ((id = ?) or status = ?)').all(1, 'active')[0]; // first
+      const negatedKey = sqlite.prepare('select * from users where not (id = ?)').all(1)[0]; // first
+      const nestedBetween = sqlite.prepare('select * from users where score between 0 and id = id').all()[0]; // first
       const outerLimit = sqlite.prepare('select * from users where team in (select id from teams) limit 1').all()[0];
       const [first] = unbounded.all('a'); // first
       const [one] = limitedStatement.all('a');
