@@ -23,6 +23,8 @@ Not reported:
 - A method call when the value is not an array, Map or Set: the type decides, and without a type the initial value must be an array literal or `new Map()`/`new Set()` (for a value nested below the signal, only the type decides).
 - Stores (`createStore`, `produce`), whose proxies are meant to be changed through their setter.
 
+A stable same-file setter updater passed by name also qualifies when it mutates its parameter directly and returns the same reference.
+
 ## How to review or fix
 
 Set a new value, as in `setItems([...items(), item])`, or keep mutable collections in a store.

@@ -19,11 +19,15 @@ import {
 } from './signal-sources.js';
 import { findingAt, isAssignmentOperator } from './source-helpers.js';
 import type {
+  ArrowFunction,
+  Block,
   CallExpression,
   ConciseBody,
   Decorator,
   ElementAccessExpression,
   Expression,
+  FunctionDeclaration,
+  FunctionExpression,
   Node,
   PostfixUnaryExpression,
   PropertyAccessExpression,
@@ -33,6 +37,7 @@ import type {
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 
 type MutationRule = 'angular-signal-mutated-in-place' | 'lit-state-mutated-in-place' | 'solid-signal-mutated-in-place';
+type SignalUpdater = ArrowFunction | FunctionExpression | FunctionDeclaration;
 type ValuePathStep = PropertyAccessExpression | ElementAccessExpression;
 
 interface Mutation {
@@ -99,7 +104,7 @@ function solidTarget(receiver: Expression, checker: CheckerAdapter): ReactiveTar
   const callee = getterCallee(receiver);
   const binding =
     callee && ts.isIdentifier(callee) ? solidSignalBinding(declarationOf(callee, checker), checker) : undefined;
-  if (binding?.index !== 0 || !keepsDefaultEquality(binding.call, 'equals')) return;
+  if (binding?.index !== 0 || !keepsDefaultEquality(binding.call, 'equals', checker)) return;
   return {
     ruleId: 'solid-signal-mutated-in-place',
     base: receiver,
@@ -113,7 +118,12 @@ function angularTarget(receiver: Expression, checker: CheckerAdapter): ReactiveT
   const call = angularSignalCall(receiver, checker);
   const callee = getterCallee(receiver);
   const declaration = callee && declarationOf(callee, checker);
-  if (!call || !declaration || angularFactory(call, checker) !== 'signal' || !keepsDefaultEquality(call, 'equal'))
+  if (
+    !call ||
+    !declaration ||
+    angularFactory(call, checker) !== 'signal' ||
+    !keepsDefaultEquality(call, 'equal', checker)
+  )
     return;
   return { ruleId: 'angular-signal-mutated-in-place', base: receiver, declaration, initial: call.arguments[0] };
 }
@@ -399,7 +409,7 @@ function updaterTarget(call: CallExpression, checker: CheckerAdapter): ReactiveT
   const callee = ts.skipOuterExpressions(call.expression);
   const setter = ts.isIdentifier(callee) ? solidSignalBinding(declarationOf(callee, checker), checker) : undefined;
   if (setter) {
-    if (setter.index !== 1 || !keepsDefaultEquality(setter.call, 'equals')) return;
+    if (setter.index !== 1 || !keepsDefaultEquality(setter.call, 'equals', checker)) return;
     return {
       ruleId: 'solid-signal-mutated-in-place',
       base: callee,
@@ -411,7 +421,7 @@ function updaterTarget(call: CallExpression, checker: CheckerAdapter): ReactiveT
   const declaration = declarationNamed(callee.expression, checker);
   const signalCall = initializerCall(declaration);
   if (!declaration || !signalCall || angularFactory(signalCall, checker) !== 'signal') return;
-  if (!keepsDefaultEquality(signalCall, 'equal')) return;
+  if (!keepsDefaultEquality(signalCall, 'equal', checker)) return;
   return { ruleId: 'angular-signal-mutated-in-place', base: callee.expression, declaration };
 }
 
@@ -436,9 +446,34 @@ function returnsParameter(body: ConciseBody, parameter: Node, checker: CheckerAd
   return same;
 }
 
-function resolveUpdater(argument: Expression, checker: CheckerAdapter): Node | undefined {
+function isSignalUpdater(node: Node): node is SignalUpdater {
+  return ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node);
+}
+
+function hasDirectMutation(body: Block): boolean {
+  const [statement, returned] = body.statements;
+  if (body.statements.length !== 2 || !ts.isExpressionStatement(statement) || !ts.isReturnStatement(returned))
+    return false;
+  const expression = ts.skipOuterExpressions(statement.expression);
+  if (!mutationOf(expression)) return false;
+  let callsOtherCode = false;
+  walkSkippingFunctions(expression, (node) => {
+    if (
+      node !== expression &&
+      (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node))
+    )
+      callsOtherCode = true;
+  });
+  return !callsOtherCode;
+}
+
+function resolveUpdater(
+  argument: Expression,
+  checker: CheckerAdapter,
+  inspectMutation = false,
+): SignalUpdater | undefined {
   const value = ts.skipOuterExpressions(argument);
-  if (!ts.isIdentifier(value)) return value;
+  if (!ts.isIdentifier(value)) return isSignalUpdater(value) ? value : undefined;
   const symbol = checker.getSymbolAtLocation(value);
   const declaration = symbol?.valueDeclaration;
   if (declaration?.getSourceFile() !== value.getSourceFile()) return;
@@ -447,22 +482,15 @@ function resolveUpdater(argument: Expression, checker: CheckerAdapter): Node | u
     callback = declaration.initializer && ts.skipOuterExpressions(declaration.initializer);
   else if (symbol && ts.isFunctionDeclaration(declaration) && !isReassigned(value.getSourceFile(), symbol, checker))
     callback = declaration;
-  if (
-    !callback ||
-    !(ts.isArrowFunction(callback) || ts.isFunctionExpression(callback) || ts.isFunctionDeclaration(callback))
-  )
-    return;
-  // A named updater can call another setter before returning. Follow only a direct return.
-  if (callback.body && (!ts.isBlock(callback.body) || callback.body.statements.length === 1)) return callback;
+  if (!callback || !isSignalUpdater(callback) || !callback.body) return;
+  const body = callback.body;
+  // An opaque callback can notify the signal before returning. Follow direct returns or a single proven mutation.
+  if (!ts.isBlock(body) || body.statements.length === 1 || (inspectMutation && hasDirectMutation(body)))
+    return callback;
 }
 
-function sameValueUpdater(updater: Node | undefined, checker: CheckerAdapter) {
-  if (
-    !updater ||
-    !(ts.isArrowFunction(updater) || ts.isFunctionExpression(updater) || ts.isFunctionDeclaration(updater))
-  )
-    return;
-  if (!updater.body || isAsyncFunction(updater) || (!ts.isArrowFunction(updater) && updater.asteriskToken)) return;
+function sameValueUpdater(updater: SignalUpdater | undefined, checker: CheckerAdapter) {
+  if (!updater?.body || isAsyncFunction(updater) || (!ts.isArrowFunction(updater) && updater.asteriskToken)) return;
   const parameter = updater.parameters[0];
   if (!parameter || !ts.isIdentifier(parameter.name) || parameter.dotDotDotToken || parameter.initializer) return;
   const symbol = checker.getSymbolAtLocation(parameter.name);
@@ -477,8 +505,10 @@ function updaterMutations(
   checker: CheckerAdapter,
 ): { site: Node; rule: MutationRule; receiver: Expression }[] {
   if (call.arguments.length !== 1) return [];
-  const updater = ts.skipOuterExpressions(call.arguments[0]);
-  if (!(ts.isArrowFunction(updater) || ts.isFunctionExpression(updater))) return [];
+  const argument = ts.skipOuterExpressions(call.arguments[0]);
+  const updater = resolveUpdater(argument, checker, true);
+  if (!updater?.body) return [];
+  const body = updater.body;
   const parameter = sameValueUpdater(updater, checker);
   if (!parameter) return [];
   const target = updaterTarget(call, checker);
@@ -490,17 +520,17 @@ function updaterMutations(
   const visit = (node: Node): void => {
     if (ts.isFunctionLike(node)) return;
     const mutation = mutationOf(node);
-    if (mutation && !isUnreachableAfter(node, updater, updater.body.pos)) {
+    if (mutation && !isUnreachableAfter(node, updater, body.pos)) {
       const path = valuePath(
         mutation.receiver,
         (base) => ts.isIdentifier(base) && declarationOf(base, checker) === parameter,
       );
       if (path && isPlainValuePath(path, checker) && (!mutation.method || isCollectionType(mutation.receiver, checker)))
-        found.push({ site: node, rule: target.ruleId, receiver: mutation.receiver });
+        found.push({ site: ts.isIdentifier(argument) ? call : node, rule: target.ruleId, receiver: mutation.receiver });
     }
     ts.forEachChild(node, visit);
   };
-  ts.forEachChild(updater.body, visit);
+  ts.forEachChild(body, visit);
   return found;
 }
 

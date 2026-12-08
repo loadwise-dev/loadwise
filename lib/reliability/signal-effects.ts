@@ -213,12 +213,16 @@ function firstSuspension(body: Node): Suspension[] {
   return [{ scope: body, end: earliest }, ...branchScopes];
 }
 
+function afterSuspension(node: Node, suspensions: readonly Suspension[]): boolean {
+  return suspensions.some(({ scope, end }) => node.pos >= end && node.end <= scope.end);
+}
+
 function untrackedRead(effect: Effect, checker: CheckerAdapter): Node | undefined {
   const suspensions = firstSuspension(effect.callback.body);
   if (suspensions.length === 0) return;
   let read: Node | undefined;
   walkSkippingFunctions(effect.callback.body, (node) => {
-    if (read || !suspensions.some(({ scope, end }) => node.pos >= end && node.end <= scope.end)) return;
+    if (read || !afterSuspension(node, suspensions)) return;
     if (isReactiveRead(node, effect.framework, checker)) read = node;
   });
   return read;
@@ -404,7 +408,7 @@ function memoInputs(declaration: Node, checker: CheckerAdapter, getters: Set<Nod
   const compute = call?.arguments[0] && asUpdater(call.arguments[0]);
   // The second argument is the memo's initial value. Equality options are third.
   const memoOptionsIndex = 2;
-  if (!call || !compute || !keepsDefaultEquality(call, 'equals', memoOptionsIndex)) return;
+  if (!call || !compute || !keepsDefaultEquality(call, 'equals', checker, memoOptionsIndex)) return;
   const values = returnedValues(compute, checker)?.map((value) => ts.skipOuterExpressions(value));
   if (values?.length && values.every((value) => isNewReference(value) && !ts.isNewExpression(value))) {
     collectGetters(compute.body, checker, getters);
@@ -414,8 +418,14 @@ function memoInputs(declaration: Node, checker: CheckerAdapter, getters: Set<Nod
   }
 }
 
-function collectGetters(root: Node, checker: CheckerAdapter, getters: Set<Node>): void {
+function collectGetters(
+  root: Node,
+  checker: CheckerAdapter,
+  getters: Set<Node>,
+  suspensions: readonly Suspension[] = [],
+): void {
   walkSkippingFunctions(root, (node) => {
+    if (afterSuspension(node, suspensions)) return;
     const declaration = getterDeclaration(node, checker);
     if (!declaration || getters.has(declaration)) return;
     getters.add(declaration);
@@ -430,7 +440,9 @@ function trackedGetters(effect: Effect, writes: CallExpression[], checker: Check
   collectGetters(effect.callback.body, checker, getters);
   for (const write of writes) {
     const updater = write.arguments[0] && asUpdater(write.arguments[0]);
-    if (updater) collectGetters(updater.body, checker, getters);
+    if (!updater) continue;
+    const suspensions = isAsyncFunction(updater) ? firstSuspension(updater.body) : [];
+    collectGetters(updater.body, checker, getters, suspensions);
   }
   return getters;
 }
@@ -450,7 +462,7 @@ function selfTriggeringWrite(effect: Effect, checker: CheckerAdapter): CallExpre
   if (getters.size === 0) return;
   return writes.find(({ call, setter }) => {
     // Options may set a custom `equals` that lets the write settle; a name alone does not.
-    if (!keepsDefaultEquality(setter.call, 'equals')) return false;
+    if (!keepsDefaultEquality(setter.call, 'equals', checker)) return false;
     const getter = setter.pattern.elements[0];
     if (!getters.has(getter)) return false;
     if (!isFreshValue(call.arguments[0], checker) && !isToggle(call.arguments[0], getter, checker)) return false;

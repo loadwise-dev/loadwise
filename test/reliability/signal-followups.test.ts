@@ -123,6 +123,20 @@ test('signal rules treat name-only options as default equality', () => {
   assert.deepEqual(ruleIds(angular, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
 });
 
+test('only Angular keeps default signal equality when the equality option is undefined', () => {
+  const angular = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([], { equal: undefined });
+    add(item: string) { this.items().push(item); }
+  }`;
+  assert.deepEqual(ruleIds(angular, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
+  const solid = `${solidImport}export function Cart() {
+    const [items] = createSignal<string[]>([], { equals: undefined });
+    const add = (item: string) => { items().push(item); };
+    return { add };
+  }`;
+  assert.deepEqual(ruleIds(solid, 'cart.tsx'), []);
+});
+
 test('signal effect rules read named effect callbacks', () => {
   const source = `${solidImport}const [count, setCount] = createSignal(0);
     function bump() { setCount(count() + 1); }
@@ -364,6 +378,31 @@ test('Angular signal mutations remain stale when update receives an identity upd
   assert.deepEqual(scan('this.items.set([...this.items()])'), []);
 });
 
+test('signal mutation rules inspect stable named updaters that mutate and return their parameter', () => {
+  const solid = `${solidImport}export function Board() {
+    const [items, setItems] = createSignal<string[]>([]);
+    const append = (previous: string[]) => { previous.push('solid'); return previous; };
+    const appendAndNotify = (previous: string[]) => { previous.push('solid'); setItems([...previous]); return previous; };
+    let dynamic = append;
+    const add = () => setItems(append);
+    const addUnknown = () => setItems(dynamic);
+    const addReplaced = () => { setItems(append); setItems([]); };
+    const addWithNotification = () => setItems(appendAndNotify);
+    return { add, addUnknown, addReplaced, addWithNotification };
+  }`;
+  assert.deepEqual(ruleIds(solid, 'board.tsx'), ['solid-signal-mutated-in-place']);
+  const angular = `${angularImport}
+    function append(previous: string[]) { previous.push('angular'); return previous; }
+    function replaced(previous: string[]) { previous.push('unused'); return previous; }
+    replaced = (previous) => [...previous];
+    export class Cart {
+      readonly items = signal<string[]>([]);
+      add() { this.items.update(append); }
+      addUnknown() { this.items.update(replaced); }
+    }`;
+  assert.deepEqual(ruleIds(angular, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
+});
+
 test('signal mutation rules require evidence of plain data for nested mutations', () => {
   const solid = `${solidImport}export function Board() {
     const [user, setUser] = createSignal({ anchor: document.createElement('div'), info: {} as any });
@@ -496,6 +535,20 @@ test('solid-effect-writes-read-signal ignores reads in untracked or deferred cal
     createEffect(() => { queueMicrotask(() => count()); setCount((value) => value + 1); });
     createEffect(() => { untrack(() => count()); setCount((value) => value + 1); });`;
   assert.deepEqual(ruleIds(source), []);
+});
+
+test('Solid tracks async updater reads only before their first await', () => {
+  const source = `${solidImport}const [count, setCount] = createSignal(Promise.resolve(0));
+    createEffect(() => setCount(async () => {
+      await Promise.resolve();
+      return (await count()) + 1;
+    }));
+    createEffect(() => setCount(async () => {
+      const previous = count();
+      await Promise.resolve();
+      return (await previous) + 1;
+    }));`;
+  assert.deepEqual(ruleIds(source), [loop]);
 });
 
 test('Solid effect rules recognize memo options and quoted or numeric initial-value keys', () => {

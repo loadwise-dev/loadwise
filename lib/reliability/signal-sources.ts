@@ -139,14 +139,24 @@ function propertyNameText(name: Node): string | undefined {
 
 // A signal keeps the default reference equality unless its options may change it: options that only name the signal
 // (`{ name }`, `{ debugName }`) keep it, while `equals: false`, a custom `equal`, a spread or a variable may not.
-function keepsDefaultEquality(call: CallExpression, equalityKey: 'equal' | 'equals', optionsIndex = 1): boolean {
+function keepsDefaultEquality(
+  call: CallExpression,
+  equalityKey: 'equal' | 'equals',
+  checker: CheckerAdapter,
+  optionsIndex = 1,
+): boolean {
   const argument = call.arguments[optionsIndex];
   if (!argument) return true;
   const options = ts.skipOuterExpressions(argument);
   if (!ts.isObjectLiteralExpression(options)) return false;
   return options.properties.every((property) => {
     const name = property.name && propertyNameText(property.name);
-    return name !== undefined && name !== equalityKey;
+    if (name === undefined) return false;
+    if (name !== equalityKey) return true;
+    if (equalityKey !== 'equal' || !ts.isPropertyAssignment(property)) return false;
+    // Angular keeps its default comparator for undefined. Solid uses an explicitly undefined comparator as-is.
+    const value = ts.skipOuterExpressions(property.initializer);
+    return ts.isIdentifier(value) && value.text === 'undefined' && isGlobalIdentifier(value, checker);
   });
 }
 
