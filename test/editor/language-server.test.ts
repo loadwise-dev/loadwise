@@ -30,7 +30,10 @@ const ordersText = 'one();\ntwo();\nthree();\n';
 
 // Stands in for bin/loadwise.js: it prints the report saved for the checker, and in watch mode
 // stays running and prints the watch report again whenever it changes.
-const fakeCli = `const fs = require('node:fs');
+// The fixture only uses built-ins and is outside the coverage report. A rescan can terminate it
+// during the V8 profile write, leaving an empty file that prevents CI from reporting coverage.
+const fakeCli = `require('node:v8').stopCoverage();
+const fs = require('node:fs');
 const path = require('node:path');
 const [checker, ...rest] = process.argv.slice(2);
 const reports = path.join(__dirname, path.basename(process.cwd()));
