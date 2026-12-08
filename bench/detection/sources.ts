@@ -1,6 +1,7 @@
 // Reads the detection bench's shared manifests and known-failures file together with their `.d` fragment
-// directories, so a pull request adds its entries in a file of its own instead of editing lines that every
-// other open branch edits too. Files load in sorted name order, and a rule or failure defined twice fails.
+// directories, so a pull request adds rules, projects and cases in a file of its own instead of editing lines
+// that every other open branch edits too. Files load in sorted name order. A fragment may extend a rule another
+// file lists, but the same project, case or failure listed twice fails, naming both files.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,10 +23,19 @@ export interface RuleCases {
 export interface Baseline {
   failures: Set<string>;
   inventory: Record<string, RuleCases>;
-  // The file that lists each failure and each rule's inventory, so a message names the file to edit.
+  // The file that lists each failure, each `<rule> <case>` and each rule's inventory, so a message names the
+  // file to edit.
   failureSources: Map<string, string>;
-  inventorySources: Map<string, string>;
+  caseSources: Map<string, string>;
+  ruleSources: Map<string, string[]>;
   fragmentDirectory: string;
+}
+
+export interface InventoryChange {
+  ruleId: string;
+  // The `<project>/<file>:<line>` case the change is about, when it is about one.
+  location?: string;
+  message: string;
 }
 
 // manifest.json holds the performance rules; each other checker keeps its rules in manifest-<checker>.json.
@@ -56,6 +66,13 @@ function claim(owners: Map<string, string>, key: string, file: string, descripti
   owners.set(key, file);
 }
 
+// A rule another file already lists may only gain projects, with the same pillar and impact.
+function assertSameRule(rule: RuleEntry, entry: RuleEntry, file: string, ruleFile: string | undefined): void {
+  if (entry.pillar === rule.pillar && (entry.highImpact ?? rule.highImpact === true) === (rule.highImpact === true))
+    return;
+  throw new Error(`Detection rule ${rule.ruleId} in ${file} differs in pillar or highImpact from ${ruleFile}.`);
+}
+
 // Every rule entry of manifest*.json in the directory, then of each manifest.d/*.json fragment.
 export function readManifest(directory: string): RuleEntry[] {
   const sharedFiles = fs
@@ -63,13 +80,25 @@ export function readManifest(directory: string): RuleEntry[] {
     .filter((name) => MANIFEST_NAME.test(name))
     .sort()
     .map((name) => path.join(directory, name));
-  const owners = new Map<string, string>();
-  return [...sharedFiles, ...fragmentFiles(path.join(directory, 'manifest.d'))].flatMap((file): RuleEntry[] => {
-    const { rules } = readJson(file);
-    if (!Array.isArray(rules)) throw new Error(`${file} must hold a "rules" array.`);
-    for (const rule of rules) claim(owners, rule.ruleId, file, `Detection rule ${rule.ruleId}`);
-    return rules;
-  });
+  const rules = new Map<string, RuleEntry>();
+  const ruleFiles = new Map<string, string>();
+  const projectFiles = new Map<string, string>();
+  for (const file of [...sharedFiles, ...fragmentFiles(path.join(directory, 'manifest.d'))]) {
+    const entries: RuleEntry[] = readJson(file).rules;
+    if (!Array.isArray(entries)) throw new Error(`${file} must hold a "rules" array.`);
+    for (const entry of entries) {
+      const listed = rules.get(entry.ruleId);
+      if (listed) assertSameRule(listed, entry, file, ruleFiles.get(entry.ruleId));
+      const rule = listed ?? { ...entry, projects: [] };
+      rules.set(entry.ruleId, rule);
+      ruleFiles.set(entry.ruleId, ruleFiles.get(entry.ruleId) ?? file);
+      for (const project of entry.projects) {
+        claim(projectFiles, `${entry.ruleId} ${project}`, file, `Project ${project} of detection rule ${entry.ruleId}`);
+        rule.projects.push(project);
+      }
+    }
+  }
+  return [...rules.values()];
 }
 
 function isInventory(value: unknown): value is Record<string, RuleCases> {
@@ -99,7 +128,8 @@ export function readBaseline(file: string): Baseline {
     failures: new Set(),
     inventory: {},
     failureSources: new Map(),
-    inventorySources: new Map(),
+    caseSources: new Map(),
+    ruleSources: new Map(),
     fragmentDirectory: fragmentDirectoryOf(file),
   };
   for (const source of [file, ...fragmentFiles(baseline.fragmentDirectory)]) {
@@ -108,17 +138,27 @@ export function readBaseline(file: string): Baseline {
       claim(baseline.failureSources, failure, source, `Known failure "${failure}"`);
       baseline.failures.add(failure);
     }
-    for (const [ruleId, cases] of Object.entries(inventory)) {
-      claim(baseline.inventorySources, ruleId, source, `The inventory of ${ruleId}`);
-      baseline.inventory[ruleId] = cases;
-    }
+    for (const [ruleId, cases] of Object.entries(inventory)) addInventory(baseline, ruleId, cases, source);
   }
   return baseline;
 }
 
-// The file that already lists the rule's inventory, or a new fragment for a rule that has none yet.
-export function inventoryFile(baseline: Baseline, ruleId: string): string {
-  return (
-    baseline.inventorySources.get(ruleId) ?? `a new fragment ${path.join(baseline.fragmentDirectory, '<change>.json')}`
-  );
+// Unions a rule's expect and clean cases with what earlier files listed; one case in two places fails.
+function addInventory(baseline: Baseline, ruleId: string, cases: RuleCases, source: string): void {
+  const listed = (baseline.inventory[ruleId] ??= { expect: [], clean: [] });
+  baseline.ruleSources.set(ruleId, [...(baseline.ruleSources.get(ruleId) ?? []), source]);
+  for (const kind of ['expect', 'clean'] as const) {
+    for (const location of cases[kind]) {
+      claim(baseline.caseSources, `${ruleId} ${location}`, source, `Inventory case ${location} of ${ruleId}`);
+      listed[kind].push(location);
+    }
+  }
+}
+
+// The file that holds the case, or the rule's inventory, that a change is about; otherwise a fragment to add.
+export function inventoryFile(baseline: Baseline, change: Omit<InventoryChange, 'message'>): string {
+  const holder = change.location
+    ? baseline.caseSources.get(`${change.ruleId} ${change.location}`)
+    : baseline.ruleSources.get(change.ruleId)?.join(' and ');
+  return holder ?? `a fragment ${path.join(baseline.fragmentDirectory, '<change>.json')}`;
 }

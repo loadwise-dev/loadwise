@@ -11,7 +11,14 @@ import ts from 'typescript';
 import type { Finding, Pillar } from '../../lib/shared/types.js';
 import { openingTagEnd } from '../../lib/accessibility/template-file.js';
 import { packagePath } from '../../lib/shared/package-root.js';
-import { type RuleCases, type RuleEntry, inventoryFile, readBaseline, readManifest } from './sources.js';
+import {
+  type InventoryChange,
+  type RuleCases,
+  type RuleEntry,
+  inventoryFile,
+  readBaseline,
+  readManifest,
+} from './sources.js';
 
 interface Marker {
   kind: 'expect' | 'clean';
@@ -90,29 +97,33 @@ function failureKey(ruleId: string, location: Location): string {
 
 const CASE_KINDS: Marker['kind'][] = ['expect', 'clean'];
 
-function inventoryChanges(results: RuleResult[], inventory: Record<string, RuleCases>, fullRun: boolean): string[] {
-  const changes: string[] = [];
+function inventoryChanges(
+  results: RuleResult[],
+  inventory: Record<string, RuleCases>,
+  fullRun: boolean,
+): InventoryChange[] {
+  const changes: InventoryChange[] = [];
+  const change = (ruleId: string, text: string, location?: string) =>
+    changes.push({ ruleId, location, message: `INVENTORY ${ruleId}: ${text}` });
   for (const result of results) {
     const listed = inventory[result.ruleId];
     if (!listed) {
-      changes.push(`INVENTORY ${result.ruleId}: not in the baseline inventory.`);
+      change(result.ruleId, 'not in the baseline inventory.');
       continue;
     }
     for (const kind of CASE_KINDS) {
       const baselineCases = new Set(listed[kind]);
       const currentCases = new Set(result.cases[kind]);
       for (const added of currentCases)
-        if (!baselineCases.has(added))
-          changes.push(`INVENTORY ${result.ruleId}: ${kind} case ${added} is not in the baseline.`);
+        if (!baselineCases.has(added)) change(result.ruleId, `${kind} case ${added} is not in the baseline.`, added);
       for (const removed of baselineCases)
-        if (!currentCases.has(removed))
-          changes.push(`INVENTORY ${result.ruleId}: baseline ${kind} case ${removed} is gone.`);
+        if (!currentCases.has(removed)) change(result.ruleId, `baseline ${kind} case ${removed} is gone.`, removed);
     }
   }
   if (fullRun) {
     const evaluated = new Set(results.map((result) => result.ruleId));
     for (const ruleId of Object.keys(inventory))
-      if (!evaluated.has(ruleId)) changes.push(`INVENTORY ${ruleId}: in the baseline inventory but in no manifest.`);
+      if (!evaluated.has(ruleId)) change(ruleId, 'in the baseline inventory but in no manifest.');
   }
   return changes;
 }
@@ -545,7 +556,7 @@ async function main(argv: readonly string[]): Promise<number> {
           failingRules: failing.map((result) => result.ruleId),
           unexpected,
           fixed,
-          inventory,
+          inventory: inventory.map((change) => change.message),
         },
         null,
         2,
@@ -576,10 +587,8 @@ async function main(argv: readonly string[]): Promise<number> {
     if (baseline) {
       for (const failure of fixed)
         console.log(`FIXED ${failure}: remove it from ${baseline.failureSources.get(failure)}.`);
-      for (const change of inventory) {
-        const ruleId = change.slice('INVENTORY '.length, change.indexOf(':'));
-        console.log(`${change} Update the inventory in ${inventoryFile(baseline, ruleId)}.`);
-      }
+      for (const change of inventory)
+        console.log(`${change.message} Update the inventory in ${inventoryFile(baseline, change)}.`);
     }
     for (const rule of belowFloor)
       console.log(`BELOW FLOOR ${rule.ruleId}: precision ${rule.precision.toFixed(3)} < ${PRECISION_FLOOR}.`);
