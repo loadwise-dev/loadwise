@@ -29,14 +29,52 @@ function statementText(argument: Expression | undefined): string | undefined {
   return ts.isStringLiteralLike(sql) ? sql.text : undefined;
 }
 
-// One statement with comments and a trailing semicolon removed; a batch keeps its own connection, so it is skipped.
+function quotedEnd(text: string, start: number): number | undefined {
+  const quote = text[start];
+  for (let index = start + 1; index < text.length; index++) {
+    const character = text[index];
+    if (character === '\\' && quote !== '\x60') {
+      index++;
+    } else if (character === quote) {
+      if (text[index + 1] !== quote) return index + 1;
+      index++;
+    }
+  }
+}
+
+// Keep only the SQL syntax used by the session matcher. Quoted comments, semicolons and function
+// names are data, while executable comments require a separate dialect-aware statement analysis.
 function singleStatement(text: string): string | undefined {
-  const statement = text
-    .replaceAll(/--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\//g, ' ')
-    .trim()
-    .replace(/;$/, '')
-    .trim()
-    .replaceAll(/\s+/g, ' ');
+  let code = '';
+  for (let index = 0; index < text.length;) {
+    const character = text[index];
+    if (character === "'" || character === '"' || character === '\x60') {
+      const end = quotedEnd(text, index);
+      if (end === undefined) return;
+      code += '?';
+      index = end;
+      continue;
+    }
+    const afterDash = text.charCodeAt(index + 2);
+    const lineComment = text.startsWith('--', index) && (afterDash <= 32 || afterDash === 127);
+    if (character === '#' || lineComment) {
+      while (index < text.length && text[index] !== '\r' && text[index] !== '\n') index++;
+      code += ' ';
+      continue;
+    }
+    if (text.startsWith('/*', index)) {
+      const start = index + 2;
+      if (text.startsWith('!', start) || text.startsWith('M!', start)) return;
+      const end = text.indexOf('*/', start);
+      if (end === -1) return;
+      code += ' ';
+      index = end + 2;
+      continue;
+    }
+    code += character;
+    index++;
+  }
+  const statement = code.trim().replace(/;$/, '').trim().replaceAll(/\s+/g, ' ');
   return statement.includes(';') ? undefined : statement;
 }
 

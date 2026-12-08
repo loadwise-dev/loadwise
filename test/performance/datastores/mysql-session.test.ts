@@ -72,3 +72,19 @@ test('recognizes session autocommit assignments with either operator', () => {
     [1, 2],
   );
 });
+
+test('recognizes one session statement with quotes and comments', () => {
+  assert.deepEqual(
+    sessionLines(
+      'pool.query("SELECT GET_LOCK(\'report; archive\', 10)");',
+      "pool.query(\"SELECT 'label -- note', GET_LOCK('report', 10);\");",
+      "pool.query(\"SELECT 'label # note', GET_LOCK('report', 10)\");",
+      "pool.query(\"SELECT GET_LOCK('report''s archive; old', 10) /* note */;\");",
+      "pool.query('LOCK TABLES `audit; archive` WRITE');",
+      "pool.query('/* start */ START TRANSACTION; # trailing');",
+      'pool.query("SELECT \'GET_LOCK(\' AS label");',
+      'pool.query("SELECT \'label; archive\'; SELECT 1");',
+    ),
+    [1, 2, 3, 4, 5, 6],
+  );
+});
