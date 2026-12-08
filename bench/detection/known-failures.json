@@ -1023,6 +1023,22 @@
         "detection-sec-auth/passwords.ts:31",
         "detection-sec-auth/passwords.ts:35"
       ]
+    },
+    "webhook-body-without-verification": {
+      "expect": [
+        "detection-sec-webhooks/webhooks.ts:16",
+        "detection-sec-webhooks/webhooks.ts:29",
+        "detection-sec-webhooks/webhooks.ts:47",
+        "detection-sec-webhooks/webhooks.ts:60",
+        "detection-sec-webhooks/webhooks.ts:73"
+      ],
+      "clean": [
+        "detection-sec-webhooks/webhooks.ts:23",
+        "detection-sec-webhooks/webhooks.ts:41",
+        "detection-sec-webhooks/webhooks.ts:54",
+        "detection-sec-webhooks/webhooks.ts:67",
+        "detection-sec-webhooks/webhooks.ts:82"
+      ]
     }
   }
 }
