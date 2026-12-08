@@ -16,6 +16,7 @@ import type { MethodCall } from '../types/method-call.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { isMemberCall } from '../../shared/analysis/ast-helpers.js';
+import { libraryLoopMessage, libraryTransactionName, spanTransactionName } from './library-transaction-loops.js';
 
 type MethodWithBody = MethodDeclaration & { body: Block };
 
@@ -24,6 +25,13 @@ interface TransactionLoopTarget {
   access: PropertyAccessExpression;
   owner: RepeatOwner;
   savepointManager: string | undefined;
+  library: string;
+}
+
+/** The transaction a helper runs: a TypeORM `transaction()` call, or another library's. */
+interface ExecutedTransaction {
+  typeorm: MethodCall | undefined;
+  library: string;
 }
 
 function isMethodWithBody(node: Node): node is MethodWithBody {
@@ -56,18 +64,23 @@ function isTypeormTransaction(expression: Expression, checker: CheckerAdapter): 
   return typeormTransactionCall(expression, checker) !== undefined;
 }
 
-// The `transaction()` call a method runs as its work, if it only wraps one.
-function executedTransaction(method: MethodWithBody, checker: CheckerAdapter): MethodCall | undefined {
+// The transaction a method runs as its work, if it only wraps one, or an unmanaged transaction it
+// opens and commits.
+function executedTransaction(method: MethodWithBody, checker: CheckerAdapter): ExecutedTransaction | undefined {
   for (const statement of method.body.statements) {
     if (ts.isReturnStatement(statement) || ts.isExpressionStatement(statement)) {
       let expression = statement.expression && ts.skipOuterExpressions(statement.expression);
       if (expression && ts.isAwaitExpression(expression)) expression = expression.expression;
       const transaction = expression && typeormTransactionCall(expression, checker);
-      if (transaction) return transaction;
+      if (transaction) return { typeorm: transaction, library: 'TypeORM' };
+      const library = expression && libraryTransactionName(expression, checker);
+      if (library) return { typeorm: undefined, library };
       if (ts.isReturnStatement(statement)) return;
     }
     if (ts.isThrowStatement(statement)) return;
   }
+  const library = spanTransactionName(method, checker);
+  return library ? { typeorm: undefined, library } : undefined;
 }
 
 // `manager.transaction()` on a manager parameter that the loop fills with the manager of an
@@ -104,7 +117,7 @@ function receivesBatch(argument: Expression, owner: RepeatOwner, checker: Checke
   );
 }
 
-const transactionWrappers = new WeakMap<MethodWithBody, MethodCall | undefined>();
+const transactionWrappers = new WeakMap<MethodWithBody, ExecutedTransaction | undefined>();
 
 // The private same-class method a per-item loop calls when that method only runs a TypeORM
 // transaction.
@@ -135,7 +148,8 @@ function transactionLoopTarget(call: CallExpression, checker: CheckerAdapter): T
   if (!transactionWrappers.has(method)) transactionWrappers.set(method, executedTransaction(method, checker));
   const transaction = transactionWrappers.get(method);
   if (!transaction || call.arguments.some((argument) => receivesBatch(argument, owner, checker))) return;
-  return { access, owner, savepointManager: nestedManager(call, method, transaction, checker) };
+  const savepointManager = transaction.typeorm && nestedManager(call, method, transaction.typeorm, checker);
+  return { access, owner, savepointManager, library: transaction.library };
 }
 
 function loopMessage(name: string, isolated: boolean, savepointManager: string | undefined): string {
@@ -157,12 +171,21 @@ function createTransactionLoopCheck(
   checker: CheckerAdapter,
 ): ((call: CallExpression, context: PerformanceRuleContext) => void) | undefined {
   // The call and the implementation must occur in this file.
-  if (!sourceFile.text.includes('transaction')) return;
+  if (!/transaction|begin/i.test(sourceFile.text)) return;
   return (call: CallExpression, context: PerformanceRuleContext) => {
     const target = transactionLoopTarget(call, checker);
     if (!target) return;
-    const message = loopMessage(target.access.name.text, isolatesEachItem(call, target.owner), target.savepointManager);
-    context.report(target.access.name, 'typeorm-transaction-in-loop', message);
+    const name = target.access.name.text;
+    const isolated = isolatesEachItem(call, target.owner);
+    if (target.library !== 'TypeORM') {
+      context.report(target.access.name, 'orm-transaction-in-loop', libraryLoopMessage(name, target.library, isolated));
+      return;
+    }
+    context.report(
+      target.access.name,
+      'typeorm-transaction-in-loop',
+      loopMessage(name, isolated, target.savepointManager),
+    );
   };
 }
 

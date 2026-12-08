@@ -1,0 +1,9 @@
+{
+  "name": "detection-rel-uploads",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "busboy": "^1.6.0",
+    "h3": "^1.15.11"
+  }
+}

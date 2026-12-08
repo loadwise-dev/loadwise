@@ -1,0 +1,11 @@
+{
+  "name": "detection-sec-uploads",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@adonisjs/bodyparser": "^11.1.1",
+    "@fastify/multipart": "^10.1.9",
+    "busboy": "^1.6.0",
+    "formidable": "^3.5.4"
+  }
+}

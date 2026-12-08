@@ -12,6 +12,12 @@ fixable: inline
 
 A 5xx response sends a raw database error, or its message, caught from a database call. Driver messages reveal table, column and constraint names; log the error and return a generic message. Express error middleware is contextual.
 
+A response with no status counts as well (it is sent as 200). It covers the same response writers as [`error-stack-in-response`](error-stack-in-response.md): Express, Fastify, Nest, `Response`/`NextResponse`, Hono `c.json`/`c.text`, SvelteKit `json` and `error`, Remix and React Router `json` and `data`, objects an h3 `defineEventHandler` returns, and values a `'use server'` action returns. A status passed as a literal 4xx, or as a computed value, is treated as a mapped error and skipped.
+
+GraphQL Yoga with `maskedErrors: false` is contextual when the project depends on a database driver: Yoga then sends every resolver error message to the client.
+
+Left out: h3 `createError({ statusMessage: err.message })`, because setting the status message from the error is h3's documented pattern and reporting it would flag most Nuxt error handlers (a known gap); Apollo and Mercurius, which do not mask resolver errors by default, so there is no setting to flag.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

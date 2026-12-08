@@ -1,0 +1,12 @@
+{
+  "name": "detection-sec-error-responses",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@apollo/server": "^5.5.4",
+    "@prisma/client": "^7.10.1",
+    "@sveltejs/kit": "^3.5.1",
+    "h3": "^1.15.11",
+    "hono": "^4.13.23"
+  }
+}

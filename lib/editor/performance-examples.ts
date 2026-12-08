@@ -92,6 +92,14 @@ const examples: Record<string, ExampleEntry> = {
     'values.sort((left, right) => left - right);',
     'This sorts numbers in ascending order. Keep toSorted if the original leaves the array unchanged, and define how to order NaN when it can occur.',
   ],
+  'orm-transaction-client-escape': [
+    "await knex.transaction(async (trx) => {\n  await trx('orders').insert(order);\n  await trx('audit_log').insert(entry);\n});",
+    'Both writes now commit or roll back together. Move a write that must survive a rollback after the transaction instead.',
+  ],
+  'orm-transaction-in-loop': [
+    "await knex.transaction(async (trx) => {\n  await trx('rows').insert(rows);\n});",
+    'One transaction writes every row. Keep a transaction per item only where one failed row must not roll back the others.',
+  ],
   'orm-unfiltered-write': [
     'await prisma.order.updateMany({ where: { customerId }, data: { archived: true } });',
     'Use the intended filter for this operation. Confirm explicitly if a whole-table mutation is intentional.',
@@ -179,6 +187,10 @@ const examples: Record<string, ExampleEntry> = {
   'repeated-workbook-decode': [
     'const workbook = new Workbook();\nawait workbook.xlsx.load(bytes);\nconst rows = readRows(workbook);\nconst images = readImages(workbook);',
     'Share a workbook only when both readers can use the same decoded data and preserve each other’s view of the sheets.',
+  ],
+  'sequelize-missing-raw': [
+    'const users = await User.findAll({ where: { active: true }, raw: true });',
+    'Add raw: true on read-only queries when getters, virtuals, instance methods and the model toJSON are not needed.',
   ],
   'typeorm-unused-count': [
     'const orders = await orderRepository.find({ where, order, skip, take });',

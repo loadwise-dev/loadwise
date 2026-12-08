@@ -17,6 +17,7 @@ const protectedRules = new Set([
   'drizzle-scope-unverified',
   'prisma-transaction-client-escape',
   'typeorm-transaction-client-escape',
+  'orm-transaction-client-escape',
   'prisma-read-modify-write',
 ]);
 const testWriteRules = new Set(['prisma-dependent-writes', 'drizzle-unfiltered-write', 'orm-unfiltered-write']);
@@ -126,6 +127,7 @@ const setupContextRules = new Set([
   'password-hash-pure-js',
   'queue-add-in-loop',
   'typeorm-transaction-in-loop',
+  'orm-transaction-in-loop',
   'typeorm-unused-count',
   'orm-unused-count',
   'repeated-workbook-decode',
@@ -148,6 +150,7 @@ const loopRules = new Set([
   'orm-query-in-loop',
   'service-query-in-loop',
   'typeorm-transaction-in-loop',
+  'orm-transaction-in-loop',
   'queue-add-in-loop',
 ]);
 const clientSourcePattern = /\.[jt]sx$/i;
