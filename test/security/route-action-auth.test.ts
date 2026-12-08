@@ -218,7 +218,10 @@ test('route action auth examines later writes outside the guarded branch', () =>
     '  records.deleteOne({});',
     '}',
   ].join('\n');
-  assert.equal(scanRoute('app/routes/notes.ts', source).length, 1);
+  const target = 'app/routes/notes.ts';
+  assert.equal(scanRoute(target, source).length, 1);
+  assert.equal(scanRoute(target, source.replace('records.updateOne({});', '')).length, 1);
+  assert.deepEqual(scanRoute(target, source.replace('  records.deleteOne({});', '')), []);
 });
 
 test('route action auth retains checks on all paths that reach a write', () => {
@@ -255,7 +258,10 @@ test('route action auth follows aliases without trusting conditional or asynchro
   const helper = 'async function guard() { await initialize(); requireUser(); }';
   assert.equal(scanRoute(target, route(call + helper)).length, 1);
   assert.equal(scanRoute(target, route(call + 'async function guard() { requireUser(); }')).length, 1);
-  assert.deepEqual(scanRoute(target, route('await (guard()); records.updateOne({});' + helper)), []);
+  assert.deepEqual(
+    scanRoute(target, route('await loadData(); records.updateOne({});' + helper.replace('guard', 'loadData'))),
+    [],
+  );
   assert.deepEqual(
     scanRoute(
       target,
@@ -272,7 +278,8 @@ test('route action auth reads static property keys and direct Knex delete calls'
   const target = 'app/routes/notes.ts';
   assert.equal(scanRoute(target, route("records['update']({ ['where']: {} });")).length, 1);
   assert.equal(scanRoute(target, route("records.delete({ 'where': {} });")).length, 1);
-  assert.equal(scanRoute(target, "import knex from 'knex'; " + route("knex('notes').del();")).length, 1);
+  const configured = "import knex from 'knex'; const db = knex({});";
+  assert.equal(scanRoute(target, configured + route("db('notes').del();")).length, 1);
   assert.deepEqual(scanRoute(target, route("cache('notes').del();")), []);
 });
 
@@ -440,4 +447,49 @@ test('route action auth retains checks executed on the way to the next statement
     [],
   );
   assert.equal(scanRoute(target, route('switch (flag) { case 1: requireUser(); break; }')).length, 1);
+});
+
+test('route action auth keeps conditionally evaluated helper guards separate', () => {
+  const target = 'app/routes/notes.ts';
+  const route = (guard: string) => 'export function action() { ' + guard + ' records.updateOne({}); }';
+  for (const assignment of ['||=', '&&=', '??=']) {
+    assert.equal(scanRoute(target, route('flag ' + assignment + ' requireUser();')).length, 1);
+  }
+  const helper = 'function accept({ current = requireUser() }) {}';
+  assert.equal(scanRoute(target, helper + route('accept({ current: profile });')).length, 1);
+  assert.equal(
+    scanRoute(target, route('requireUser(); function requireUser() { if (flag) return; check(); }')).length,
+    1,
+  );
+});
+
+test('route action auth resolves final unconditional module-level function replacements', () => {
+  const target = 'app/routes/notes.ts';
+  const initial = 'function handler() { requireUser(); records.updateOne({}); }';
+  const replacement = 'const persist = () => records.updateOne({});';
+  assert.equal(scanRoute(target, initial + replacement + 'handler = persist; export { handler as action };').length, 1);
+  assert.equal(
+    scanRoute(target, initial.replace('function handler', 'export function action') + replacement + 'action = persist;')
+      .length,
+    1,
+  );
+  assert.deepEqual(
+    scanRoute(target, initial + replacement + 'const action = handler; handler = persist; export { action };'),
+    [],
+  );
+  assert.deepEqual(
+    scanRoute(target, initial + replacement + 'if (flag) handler = persist; export { handler as action };'),
+    [],
+  );
+});
+
+test('route action auth traces stored Knex chains and CommonJS client factories', () => {
+  const target = 'app/routes/notes.ts';
+  const factory = "import createKnex from 'knex'; const db = createKnex({});";
+  const cjs = "const db = require('knex')({});";
+  const remove = "export function action() { const builder = db('notes').where('id', id); builder.del(); }";
+  assert.equal(scanRoute(target, factory + remove).length, 1);
+  assert.equal(scanRoute(target, factory + remove.replace('.del()', '.delete()')).length, 1);
+  assert.equal(scanRoute(target, cjs + "export function action() { db('notes').del(); }").length, 1);
+  assert.deepEqual(scanRoute(target, "const db = require('cache')({});" + remove), []);
 });

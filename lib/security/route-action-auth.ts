@@ -7,6 +7,7 @@ import {
   neverEvaluatesRight,
   outermostExpression,
   resolveImportedBinding,
+  resolveRequiredModule,
   staticFalsy,
   staticMemberName,
   staticNullish,
@@ -117,14 +118,25 @@ function hasWhereObject(call: CallExpression): boolean {
   });
 }
 
+function isKnexFactory(value: Node, checker: CheckerAdapter): boolean {
+  return (resolveImportedBinding(value, checker) ?? resolveRequiredModule(value, checker))?.module === 'knex';
+}
+
 function isKnexDelete(receiver: CallExpression, checker: CheckerAdapter): boolean {
-  const builder = unwrapExpression(receiver.expression);
-  if (resolveImportedBinding(builder, checker)?.module === 'knex') return true;
-  const initializer = resolveRouteValue(builder, checker, false);
-  return (
-    ts.isCallExpression(initializer) &&
-    resolveImportedBinding(unwrapExpression(initializer.expression), checker)?.module === 'knex'
-  );
+  let builder: Node = receiver;
+  const seen = new Set<Node>();
+  while (ts.isCallExpression(builder) && !seen.has(builder)) {
+    seen.add(builder);
+    const callee = unwrapExpression(builder.expression);
+    if (isKnexFactory(callee, checker)) return true;
+    const initializer = resolveRouteValue(callee, checker, false);
+    if (ts.isCallExpression(initializer) && isKnexFactory(unwrapExpression(initializer.expression), checker))
+      return true;
+    if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
+    if (!KNEX_FILTERS.has(staticMemberName(callee) ?? '')) return false;
+    builder = resolveRouteValue(callee.expression, checker, false);
+  }
+  return false;
 }
 
 function isChainedWrite(call: CallExpression, method: string, checker: CheckerAdapter): boolean {
@@ -230,6 +242,17 @@ function shortCircuits(operator: number): boolean {
   );
 }
 
+function declaresFailureBranch(handler: ActionFunction, checker: CheckerAdapter): boolean {
+  const body = handler.body;
+  const first = body && ts.isBlock(body) ? body.statements[0] : undefined;
+  if (!first || !ts.isIfStatement(first) || staticFalsy(first.expression, checker)) return false;
+  const failure = first.thenStatement;
+  return (
+    ts.isThrowStatement(failure) ||
+    (ts.isBlock(failure) && failure.statements.length === 1 && ts.isThrowStatement(failure.statements[0]))
+  );
+}
+
 // Walk the executed expressions in order. Auth found solely on an optional path must not
 // carry forward to unrelated writes. A resolved helper is visited where it is called.
 function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boolean {
@@ -287,7 +310,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       );
       const required = !isAsync || isAwaited(call);
       inspectFunction(helper, required, call);
-      authSeen ||= required && LOCAL_AUTH_GUARD.test(callName(call) ?? '');
+      authSeen ||= required && LOCAL_AUTH_GUARD.test(callName(call) ?? '') && declaresFailureBranch(helper, checker);
     } else {
       authSeen ||= isAuthCall(call);
     }
@@ -386,6 +409,18 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       else visitBranch(node.right);
       return false;
     }
+    if (ts.isBinaryExpression(node)) {
+      const operator = node.operatorToken.kind;
+      if (
+        operator === ts.SyntaxKind.AmpersandAmpersandEqualsToken ||
+        operator === ts.SyntaxKind.BarBarEqualsToken ||
+        operator === ts.SyntaxKind.QuestionQuestionEqualsToken
+      ) {
+        visit(node.left);
+        visitBranch(node.right);
+        return false;
+      }
+    }
     if (visitLoop(node)) return false;
     if (ts.isSwitchStatement(node)) {
       visitSwitch(node);
@@ -408,6 +443,11 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     if (ts.isCallExpression(node)) {
       visitCall(node);
       return false;
+    }
+    if (ts.isBindingElement(node)) {
+      if (node.propertyName) visit(node.propertyName);
+      if (node.initializer) visitBranch(node.initializer);
+      return visit(node.name);
     }
     if (ts.isBlock(node)) return node.statements.some(visit);
     if (ts.isCatchClause(node)) {
@@ -456,7 +496,7 @@ function routeExports(sourceFile: SourceFile): Map<string, Node> {
   const exports = new Map<string, Node>();
   for (const statement of sourceFile.statements) {
     if (ts.isFunctionDeclaration(statement) && statement.name && isExported(statement)) {
-      exports.set(statement.name.text, statement);
+      exports.set(statement.name.text, statement.name);
     } else if (ts.isVariableStatement(statement)) {
       recordVariableExports(statement, exports);
     } else if (ts.isExportDeclaration(statement)) {
