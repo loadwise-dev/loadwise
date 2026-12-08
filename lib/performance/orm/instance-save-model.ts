@@ -9,7 +9,7 @@ import {
   staticMemberName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
-import type { Expression, Node, ObjectLiteralExpression, SourceFile, SyntaxKind } from 'typescript';
+import type { CallExpression, Expression, Node, ObjectLiteralExpression, SourceFile, SyntaxKind } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter } from '../../shared/types.js';
 
 const sequelizePackages = ['sequelize', 'sequelize-typescript', '@sequelize/core'];
@@ -65,9 +65,35 @@ function environmentUrl(expression: Expression, checker: CheckerAdapter): boolea
   );
 }
 
-function hasOpaqueOrGlobalDefaults(receiver: Expression, checker: CheckerAdapter): boolean {
+function writesGlobalDefaults(creation: Node, initialization: CallExpression, checker: CheckerAdapter): boolean {
+  const statement = ts.findAncestor(initialization, ts.isStatement);
+  const block = statement?.parent;
+  if (!block || (!ts.isBlock(block) && !ts.isSourceFile(block))) return false;
+  for (const earlier of block.statements) {
+    if (earlier === statement) break;
+    if (!ts.isExpressionStatement(earlier)) continue;
+    const assignment = unwrapExpression(earlier.expression);
+    if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) continue;
+    const path: (string | undefined)[] = [];
+    let receiver = unwrapExpression(assignment.left);
+    while (ts.isPropertyAccessExpression(receiver) || ts.isElementAccessExpression(receiver)) {
+      path.unshift(staticMemberName(receiver));
+      receiver = unwrapExpression(receiver.expression);
+    }
+    if (path[0] !== 'options') continue;
+    if (path.length > 1 && path[1] !== undefined && path[1] !== 'define' && path[1] !== 'hooks') continue;
+    if (initializerOf(receiver, checker) === creation) return true;
+  }
+  return false;
+}
+
+function hasOpaqueOrGlobalDefaults(
+  receiver: Expression,
+  initialization: CallExpression,
+  checker: CheckerAdapter,
+): boolean {
   const creation = sequelizeConstructor(receiver, checker);
-  if (!creation) return true;
+  if (!creation || writesGlobalDefaults(creation, initialization, checker)) return true;
   const args = creation.arguments;
   // The older three-argument constructor takes database, username and password.
   if (!args?.length || args.length === 3) return false;
@@ -135,7 +161,7 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
     if (
       declaration.expression.name.text !== 'define' ||
       !declaredInPackage(declaration.expression, checker, sequelizePackages) ||
-      hasOpaqueOrGlobalDefaults(declaration.expression.expression, checker)
+      hasOpaqueOrGlobalDefaults(declaration.expression.expression, declaration, checker)
     )
       return;
     const attributes = unwrapExpression(declaration.arguments[1]);
@@ -167,7 +193,7 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
       (shorthand && ts.isVariableDeclaration(shorthand) ? unwrapExpression(shorthand.initializer) : undefined);
     if (
       definition ||
-      (owner && (!instance || hasOpaqueOrGlobalDefaults(instance, checker))) ||
+      (owner && (!instance || hasOpaqueOrGlobalDefaults(instance, call, checker))) ||
       !declaredInPackage(call.expression, checker, sequelizePackages) ||
       !attributes ||
       !ts.isObjectLiteralExpression(attributes)

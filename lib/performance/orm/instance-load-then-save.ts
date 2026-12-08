@@ -161,6 +161,15 @@ function stepAllowed(
 ): boolean {
   const { checker } = context;
   const declarations = resolvedSymbol(step.access.name, checker)?.declarations ?? [];
+  if (
+    flavor === sequelize &&
+    declarations.some(
+      (declaration) =>
+        ts.isPropertyDeclaration(declaration) &&
+        !(ts.getCombinedModifierFlags(declaration) & (ts.ModifierFlags.Ambient | ts.ModifierFlags.Abstract)),
+    )
+  )
+    return false;
   const typed = declarations.some(
     (declaration) => ts.isPropertyDeclaration(declaration) || ts.isPropertySignature(declaration),
   );
@@ -337,18 +346,18 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
     flavor === mongoose
       ? ['updateOne']
       : [...new Set(steps.map((step) => (step.kind === 'set' ? 'update' : 'increment')))];
+  const involvedMethods = new Set([shape.method, ...staticWrites]);
+  if (shape.method === 'findByPk' || shape.method === 'findById') involvedMethods.add('findOne');
+  if (flavor === sequelize) involvedMethods.add('findAll');
   const modelType = checker.getTypeAtLocation(model);
   if (
-    staticWrites.some((method) =>
+    [...involvedMethods].some((method) =>
       modelType
         .getProperty(method)
         ?.declarations?.some((declaration) => !flavor.packages.includes(packageOf(declaration) ?? '')),
     )
   )
     return;
-  const involvedMethods = new Set([shape.method, ...staticWrites]);
-  if (shape.method === 'findByPk' || shape.method === 'findById') involvedMethods.add('findOne');
-  if (flavor === sequelize) involvedMethods.add('findAll');
   if (hasRuntimeModelOverrides(model, checker, program, flavor.packages, involvedMethods)) return;
   let singlePrimaryKey = false;
   let timestampsDisabled = false;

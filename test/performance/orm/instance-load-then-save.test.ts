@@ -819,6 +819,27 @@ export async function rename(id: string, name: string) {
   assert.deepEqual(reported(mongoose + mongooseWriteBody), []);
 });
 
+test('keeps runtime Sequelize defaults on the owning instance', () => {
+  const owner = sequelizeHeader
+    .replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize }')
+    .replace('class User', 'const database = new Sequelize();\nclass User')
+    .replace('User.init(', 'database.options.define.version = true;\nUser.init(')
+    .replace('timestamps: false', 'timestamps: false, sequelize: database');
+  assert.deepEqual(reported(owner + sequelizeWrite('user.name = inputName;')), []);
+  const other = owner.replace('database.options.define.version', 'new Sequelize().options.define.version');
+  assert.equal(reported(other + sequelizeWrite('user.name = inputName;')).length, 1);
+});
+
+test('keeps inherited Sequelize selector methods and emitted class fields out of direct advice', () => {
+  const finder = sequelizeHeader.replace(
+    'declare id: number;',
+    'declare id: number; static async findOne() { return null; }',
+  );
+  const field = sequelizeHeader.replace('declare name: string;', 'name = String();');
+  assert.deepEqual(reported(finder + sequelizeWrite('user.name = inputName;')), []);
+  assert.deepEqual(reported(field + sequelizeWrite('user.name = inputName;')), []);
+});
+
 test('covers invoked global Mongoose plugin methods', () => {
   const header = mongooseHeader.replace('{ model }', '{ model, plugin }');
   const write = `
