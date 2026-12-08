@@ -156,7 +156,7 @@ const descriptionByRule = {
   'secret-in-url-query': 'A password, token or API key is passed in a URL query string.',
   'sequelize-dynamic-query-text': 'Dynamic SQL text reaches Sequelize without parameter binding.',
   'server-action-missing-auth':
-    'An exported Next.js Server Action performs work without verifying authentication or session state.',
+    'A Next.js Server Action or a Remix or SvelteKit form action changes data without verifying authentication.',
   'sqlite-dynamic-query-text': 'Dynamic SQL text reaches a SQLite client without parameter binding.',
   'ssrf-redirect-bypass':
     'An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.',
@@ -165,6 +165,8 @@ const descriptionByRule = {
     'A storage call makes a bucket or its objects publicly readable, or turns off a public-access guardrail.',
   'template-autoescape-disabled': 'A template engine is configured to render values without HTML escaping.',
   'template-injection': 'Request data is interpreted as template source rather than a template value.',
+  'template-javascript-url':
+    'A Vue or Svelte template binds a value at the start of a link, form action or iframe src (javascript: XSS).',
   'template-raw-html-binding': 'A Vue, Svelte or server-side template inserts a dynamic value as raw HTML.',
   'terraform-admin-port-open-to-world':
     'A Terraform firewall rule opens an SSH, RDP or database port to every internet address.',
