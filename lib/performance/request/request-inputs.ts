@@ -100,10 +100,17 @@ function parameterDeclaring(scope: FunctionWithBody, identifier: Identifier): Pa
   );
 }
 
-function localDeclarations(scope: FunctionWithBody, name: string): VariableDeclaration[] {
+function localDeclarations(scope: FunctionWithBody, target: Identifier): VariableDeclaration[] {
+  const ownerScope = bindingScopeOf(target);
+  if (!ownerScope) return [];
   const found: VariableDeclaration[] = [];
   (function visit(node: Node): void {
-    if (ts.isVariableDeclaration(node) && declaredNames(node.name).some((declared) => declared.text === name)) {
+    if (
+      ts.isVariableDeclaration(node) &&
+      declaredNames(node.name).some(
+        (declared) => declared.text === target.text && bindingScopeOf(declared) === ownerScope,
+      )
+    ) {
       found.push(node);
     }
     if (node === scope.body || !ts.isFunctionLike(node)) ts.forEachChild(node, visit);
@@ -166,7 +173,7 @@ function traceInputs<Extra extends object = object>(
       return;
     }
     if (depth >= MAX_ALIAS_DEPTH || isClampedByReassignment(scope, root.text)) return;
-    for (const declaration of localDeclarations(scope, root.text)) {
+    for (const declaration of localDeclarations(scope, root)) {
       if (!declaration.initializer) continue;
       const element = bindingElementFor(declaration, root.text);
       visit(declaration.initializer, depth + 1, element ? bindingFieldName(element) : name, schema, nextNodes);

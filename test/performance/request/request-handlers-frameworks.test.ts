@@ -562,3 +562,19 @@ test('request-number-unvalidated ignores shadowed local bindings of destructured
   ].join('\n');
   assert.deepEqual(numberLines('src/routes/items/+server.ts', body), [9]);
 });
+
+test('request-number-unvalidated does not mix same-named local declarations across sibling blocks', () => {
+  const body = [
+    'export function GET({ params, url }: any) {',
+    '  {',
+    "    const params = url.searchParams.get('index');",
+    '    console.log(params);',
+    '  }',
+    '  {',
+    '    const params = { index: 0 };',
+    '    return items[Number(params.index)];',
+    '  }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(numberLines('src/routes/items/+server.ts', body), []);
+});
