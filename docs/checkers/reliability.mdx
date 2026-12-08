@@ -96,7 +96,7 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`unchecked-json-cast`](/rules/reliability/unchecked-json-cast) (medium): Parsed JSON, a response body or a request body is cast to a type without a schema check or type guard.
 - [`unguarded-boundary-access`](/rules/reliability/unguarded-boundary-access) (medium): A nested property is read from outside input or a lookup that can be missing, so absent data throws a TypeError.
 - [`unreachable-code`](/rules/reliability/unreachable-code) (medium): Statements follow a return, throw, break or continue in the same block and never run.
-- [`upload-without-size-limit`](/rules/reliability/upload-without-size-limit) (high): A multer or Nest upload interceptor has no file size limit.
+- [`upload-without-size-limit`](/rules/reliability/upload-without-size-limit) (high): A multer, Nest, busboy or h3 upload parser has no file size limit.
 - [`vite-env-missing-prefix`](/rules/reliability/vite-env-missing-prefix) (high): Code reads an import.meta.env variable without the VITE\_ prefix, so Vite leaves it undefined.
 - [`webhook-missing-idempotency-check`](/rules/reliability/webhook-missing-idempotency-check) (medium): A webhook route inserts rows without visible atomic deduplication by event ID.
 
