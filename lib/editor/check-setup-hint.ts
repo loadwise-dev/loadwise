@@ -18,9 +18,7 @@ export async function editorSetupHint(
   const editor = editorFromTerminal(env);
   if (editor && isProduct(editor)) {
     const configured = await configuredDirectory(directory, true);
-    if (configured === directory || configured === terminalDirectory) return;
-    if (configured)
-      return 'A parent folder has Loadwise diagnostics. If this folder is open on its own, run npx loadwise editor setup --no-extension';
+    if (configured) return;
     return 'Show findings in Problems with no extension: npx loadwise editor setup --no-extension';
   }
   if (

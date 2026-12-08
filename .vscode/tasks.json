@@ -26,7 +26,6 @@
         "panel": "dedicated"
       },
       "problemMatcher": {
-        "owner": "loadwise-c3af6069-fd6d-40bd-9980-0db73e07daed",
         "source": "Loadwise",
         "fileLocation": "absolute",
         "pattern": {

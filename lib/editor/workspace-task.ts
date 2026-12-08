@@ -40,7 +40,7 @@ function workspaceOwner(directory: string): string {
   return ownerPrefix + createHash('sha256').update(canonical).digest('hex');
 }
 
-const workspaceTask = (directory: string, owner: string, cli = workspaceCli(directory)) => ({
+const workspaceTask = (directory: string, owner: string | undefined, cli = workspaceCli(directory)) => ({
   label,
   type: 'process',
   command: 'node',
@@ -57,7 +57,7 @@ const workspaceTask = (directory: string, owner: string, cli = workspaceCli(dire
   runOptions: { runOn: 'folderOpen' },
   presentation: { revealProblems: 'always', panel: 'dedicated' },
   problemMatcher: {
-    owner,
+    ...(owner === undefined ? {} : { owner }),
     source: 'Loadwise',
     fileLocation: 'absolute',
     pattern: { regexp: editorProblemPattern, line: 1, column: 2, severity: 3, code: 4, message: 5, file: 6 },
@@ -69,7 +69,12 @@ function generatedWorkspaceCli(directory: string, entry: unknown): string | unde
   if (!isRecord(entry) || !isRecord(entry.problemMatcher) || !Array.isArray(entry.args)) return;
   const owner = entry.problemMatcher.owner;
   const cli = entry.args[0];
-  if (typeof owner !== 'string' || !owner.startsWith(ownerPrefix) || typeof cli !== 'string') return;
+  if (typeof cli !== 'string') return;
+  if (owner === undefined) {
+    // The shared contributor task is parsed separately for each folder. Its editor-generated owner
+    // keeps two checkouts open in the same window from clearing each other's Problems.
+    if (!isLoadwiseCheckout(directory)) return;
+  } else if (typeof owner !== 'string' || !owner.startsWith(ownerPrefix)) return;
   if (isDeepStrictEqual(entry, workspaceTask(directory, owner, cli))) return cli;
 }
 

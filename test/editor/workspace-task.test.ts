@@ -9,6 +9,7 @@ import { hasWorkspaceTask, setupWorkspaceTask } from '../../lib/editor/workspace
 import { editorSetupHint } from '../../lib/editor/check-setup-hint.js';
 import { listenForEditorRefresh } from '../../lib/performance/cli/editor-signal.js';
 import { signalDirectory } from '../../lib/shared/agent/notify-editor.js';
+import { packageRoot } from '../../lib/shared/package-root.js';
 import { tempDirectory, tempProject } from '../shared/temp-project.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
@@ -75,11 +76,15 @@ test('a valid ancestor task covers nested terminals while a task with only the l
   fs.writeFileSync(file, '{}');
   setupWorkspaceTask(directory);
   assert.equal(await editorSetupHint(nested, env, directory), undefined);
-  assert.match((await editorSetupHint(nested, env, nested)) ?? '', /if this folder is open on its own/i);
+  assert.doesNotMatch((await editorSetupHint(nested, env, nested)) ?? '', /editor setup/);
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   config.tasks[0].problemMatcher.pattern.file = 100;
   fs.writeFileSync(file, JSON.stringify(config));
   assert.match((await editorSetupHint(nested, env, nested)) ?? '', /editor setup/);
+});
+
+test('setup recognizes the checked-in contributor task with an editor-assigned owner', () => {
+  assert.equal(hasWorkspaceTask(packageRoot), true);
 });
 
 test('regenerating a task keeps its matcher owner local to the workspace', (context) => {
@@ -157,7 +162,7 @@ test('editor hints distinguish live workspace listeners from stale registrations
     assert.equal(fs.readFileSync(path.join(signal, live[0]), 'utf8'), '');
     assert.equal(await editorSetupHint(directory, env, directory), undefined);
     assert.equal(await editorSetupHint(nested, env, directory), undefined);
-    assert.match((await editorSetupHint(nested, env, nested)) ?? '', /if this folder is open on its own/i);
+    assert.doesNotMatch((await editorSetupHint(nested, env, nested)) ?? '', /editor setup/);
     assert.equal(await editorSetupHint(nested, { NVIM: 'running' }, nested), undefined);
     assert.equal(refreshCount, 4);
   } finally {

@@ -21,13 +21,14 @@ function formatEditor(entries: readonly ReportEntry[]): string {
   return entries
     .flatMap(({ root, pillar, report }) =>
       (report?.findings ?? []).flatMap((finding) => {
-        if (!finding.file) return [];
-        const file = path.resolve(root, finding.file);
         const message = singleLine(finding.message);
+        const ruleId = singleLine(finding.ruleId);
+        if (!finding.file) return [`Loadwise (${ruleId}): ${message}`];
+        const file = path.resolve(root, finding.file);
         // The built-in matcher trims paths and gives the terminal no way to escape control characters.
         if (singleLine(file) !== file || file !== file.trimEnd() || (path.sep === '/' && file.includes('\\'))) {
           return [
-            `Loadwise cannot link ${terminalSafe(JSON.stringify(file))}:${positivePosition(finding.line)} (${singleLine(finding.ruleId)}): ${message}`,
+            `Loadwise cannot link ${terminalSafe(JSON.stringify(file))}:${positivePosition(finding.line)} (${ruleId}): ${message}`,
           ];
         }
         const level = findingLevel(pillar, finding);
@@ -37,7 +38,7 @@ function formatEditor(entries: readonly ReportEntry[]): string {
             positivePosition(finding.line),
             positivePosition(finding.column),
             level === 'note' ? 'info' : level,
-            singleLine(finding.ruleId),
+            ruleId,
             message.replaceAll(separator, ' |\u2009'),
             file,
           ].join(separator),
