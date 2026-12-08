@@ -1,7 +1,7 @@
 // nuxt-fetch-waterfall: a Nuxt component's `<script setup>` awaits one `useFetch`/`useAsyncData` and only then starts
 // another whose arguments do not depend on the first, so server rendering pays both round trips in a row.
 import { ts } from '../../engine/compiler.js';
-import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
 import type { CallExpression, Expression, Node, ObjectLiteralElementLike, SourceFile, Statement } from 'typescript';
 import { isGetRequest } from './client-fetched-content.js';
@@ -46,10 +46,35 @@ function blocksOnServer(call: CallExpression): boolean {
   });
 }
 
+// useAsyncData can wrap writes or an arbitrary side effect. Only a directly returned GET is
+// suitable for the concurrency advice.
+function asyncDataReads(call: CallExpression, checker: CheckerAdapter): boolean {
+  const handler = call.arguments
+    .slice(0, 2)
+    .map((argument) => unwrapExpression(argument))
+    .find((argument) => argument && (ts.isArrowFunction(argument) || ts.isFunctionExpression(argument)));
+  if (!handler) return false;
+  let result: Expression | undefined;
+  if (ts.isBlock(handler.body)) {
+    const [statement] = handler.body.statements;
+    if (handler.body.statements.length !== 1 || !ts.isReturnStatement(statement)) return false;
+    result = unwrapExpression(statement.expression);
+  } else result = unwrapExpression(handler.body);
+  if (result && ts.isAwaitExpression(result)) result = unwrapExpression(result.expression);
+  if (!result || !ts.isCallExpression(result)) return false;
+  const callee = unwrapExpression(result.expression);
+  return (
+    (isUnshadowedGlobal(callee, 'fetch', checker) || isNuxtGlobal(callee, checker, '$fetch')) &&
+    isGetRequest(result, checker)
+  );
+}
+
 function dataCall(expression: Expression | undefined, checker: CheckerAdapter): CallExpression | undefined {
   if (!expression || !ts.isCallExpression(expression)) return;
   const composable = DATA_COMPOSABLES.find((name) => isNuxtGlobal(expression.expression, checker, name));
-  if (!composable || (composable === 'useFetch' && !isGetRequest(expression, checker))) return;
+  if (!composable) return;
+  const isRead = composable === 'useFetch' ? isGetRequest(expression, checker) : asyncDataReads(expression, checker);
+  if (!isRead) return;
   // After the URL or key, only a handler function or an options literal: options built elsewhere (a variable, a
   // factory call) may set `lazy` or `server`.
   const optionsAreLiteral = expression.arguments.slice(1).every((argument) => {

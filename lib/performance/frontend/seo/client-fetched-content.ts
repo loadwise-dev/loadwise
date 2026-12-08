@@ -5,10 +5,11 @@ import {
   constInitializer,
   isUnshadowedGlobal,
   staticPropertyName,
+  symbolOf,
   unwrapExpression,
 } from '../../../shared/analysis/ast-semantics.js';
 import { hasUseClientDirective } from '../../../shared/analysis/execution-context.js';
-import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../../shared/types.js';
 import type {
   ArrayBindingPattern,
   AwaitExpression,
@@ -214,9 +215,14 @@ function readsResponse(
     const initializer = ts.isIdentifier(node) ? constInitializer(node, checker) : undefined;
     if (initializer && initializer.end <= node.pos && enclosingFunction(initializer) === scope)
       pending.push(initializer);
-    ts.forEachChild(node, (child) => {
-      pending.push(child);
-    });
+    // A test can depend on the response while neither selected value contains it.
+    if (ts.isConditionalExpression(node)) pending.push(node.whenTrue, node.whenFalse);
+    else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.CommaToken)
+      pending.push(node.right);
+    else
+      ts.forEachChild(node, (child) => {
+        pending.push(child);
+      });
   }
   return false;
 }
@@ -258,6 +264,41 @@ function runsAfterResponse(
 // A write that stores `value` into component state: a React setter call, a Svelte `let` assignment, a Vue ref's `.value`.
 type StateWrite = (node: Node) => { state: string; value: Expression } | undefined;
 
+// Both framework reactivity checks use the receiver and added value of a single array push.
+function componentWrite(node: Node) {
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken)
+    return { target: unwrapExpression(node.left), value: node.right, append: false };
+  if (!ts.isCallExpression(node) || node.arguments.length !== 1) return;
+  const method = unwrapExpression(node.expression);
+  if (!ts.isPropertyAccessExpression(method) || method.name.text !== 'push') return;
+  const [argument] = node.arguments;
+  return {
+    target: unwrapExpression(method.expression),
+    value: ts.isSpreadElement(argument) ? argument.expression : argument,
+    append: true,
+  };
+}
+
+function localFunctionName(node: Node): Node | undefined {
+  if (ts.isFunctionDeclaration(node)) return node.name;
+  if ((ts.isArrowFunction(node) || ts.isFunctionExpression(node)) && ts.isVariableDeclaration(node.parent))
+    return node.parent.name;
+}
+
+function insideUnreferencedFunction(
+  node: Node,
+  boundary: Node,
+  references: ReadonlySet<SymbolAdapter>,
+  checker: CheckerAdapter,
+): boolean {
+  for (let scope = enclosingFunction(node); scope && scope !== boundary; scope = enclosingFunction(scope)) {
+    const name = localFunctionName(scope);
+    const symbol = name && checker.getSymbolAtLocation(name);
+    if (symbol && !references.has(symbol)) return true;
+  }
+  return false;
+}
+
 // The GET fetch inside an effect or mount callback whose response is stored into rendered component state.
 function contentFetch(
   effectBody: Block,
@@ -267,7 +308,15 @@ function contentFetch(
 ) {
   const fetchCalls: CallExpression[] = [];
   const writes: RenderedWrite[] = [];
+  const references = new Set<SymbolAdapter>();
   walkAll(effectBody, (node) => {
+    if (
+      ts.isIdentifier(node) &&
+      !((ts.isFunctionDeclaration(node.parent) || ts.isVariableDeclaration(node.parent)) && node.parent.name === node)
+    ) {
+      const symbol = symbolOf(node, checker);
+      if (symbol) references.add(symbol);
+    }
     if (ts.isCallExpression(node) && isFetch(unwrapExpression(node.expression))) {
       if (isGetRequest(node, checker)) fetchCalls.push(node);
       return;
@@ -277,6 +326,7 @@ function contentFetch(
     if (write && !isLiteralValue(write.value) && !inErrorHandler(node, effectBody)) writes.push({ node, ...write });
   });
   for (const fetchCall of fetchCalls) {
+    if (insideUnreferencedFunction(fetchCall, effectBody.parent, references, checker)) continue;
     const parameters = chainedResponseParameters(fetchCall, checker);
     const awaited = awaitOf(fetchCall);
     const filledStates = new Set(
@@ -315,4 +365,12 @@ function checkClientFetchedContent(sourceFile: SourceFile, { checker, report }: 
   });
 }
 
-export { CLIENT_FETCH_REASON, checkClientFetchedContent, contentFetch, isCredentialName, isGetRequest, isLiteralValue };
+export {
+  CLIENT_FETCH_REASON,
+  checkClientFetchedContent,
+  componentWrite,
+  contentFetch,
+  isCredentialName,
+  isGetRequest,
+  isLiteralValue,
+};

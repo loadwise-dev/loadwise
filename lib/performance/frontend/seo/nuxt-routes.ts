@@ -18,7 +18,7 @@ import {
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../../shared/types.js';
 import type { Expression, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
 import { importedName, isVueImport, walkAll } from '../frontend-helpers.js';
-import { CLIENT_FETCH_REASON, contentFetch, isCredentialName } from './client-fetched-content.js';
+import { CLIENT_FETCH_REASON, componentWrite, contentFetch, isCredentialName } from './client-fetched-content.js';
 import {
   componentMarkup,
   excludeSetupPopulated,
@@ -259,28 +259,32 @@ function checkNuxtRouteMetadata(sourceFile: SourceFile, page: NuxtPage, context:
 
 // `ref(...)` or `shallowRef(...)` from Vue, imported or auto-imported, that starts without content, such as `ref([])`;
 // `ref(await $fetch(url))` already renders its content on the server.
-function isEmptyRefCall(expression: Expression | undefined, checker: CheckerAdapter): boolean {
+function emptyRefKind(expression: Expression | undefined, checker: CheckerAdapter): 'value' | 'array' | undefined {
   const call = unwrapExpression(expression);
-  if (!call || !ts.isCallExpression(call) || !startsEmpty(call.arguments[0])) return false;
-  return ['ref', 'shallowRef'].some(
-    (name) => isVueImport(call.expression, checker, name) || isNuxtGlobal(call.expression, checker, name),
-  );
+  if (!call || !ts.isCallExpression(call) || !startsEmpty(call.arguments[0])) return;
+  const isRef = isVueImport(call.expression, checker, 'ref') || isNuxtGlobal(call.expression, checker, 'ref');
+  const first = call.arguments[0] && unwrapExpression(call.arguments[0]);
+  if (isRef && first && ts.isArrayLiteralExpression(first)) return 'array';
+  if (
+    isRef ||
+    isVueImport(call.expression, checker, 'shallowRef') ||
+    isNuxtGlobal(call.expression, checker, 'shallowRef')
+  )
+    return 'value';
 }
 
 // Top-level `const items = ref([])` names of the page script.
-function refNames(sourceFile: SourceFile, checker: CheckerAdapter): Set<string> {
-  const names = new Set<string>();
+function refNames(sourceFile: SourceFile, checker: CheckerAdapter) {
+  const refs = new Map<string, 'value' | 'array'>();
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement)) continue;
-    for (const declaration of statement.declarationList.declarations)
-      if (
-        ts.isIdentifier(declaration.name) &&
-        !isCredentialName(declaration.name.text) &&
-        isEmptyRefCall(declaration.initializer, checker)
-      )
-        names.add(declaration.name.text);
+    for (const declaration of statement.declarationList.declarations) {
+      if (!ts.isIdentifier(declaration.name) || isCredentialName(declaration.name.text)) continue;
+      const kind = emptyRefKind(declaration.initializer, checker);
+      if (kind) refs.set(declaration.name.text, kind);
+    }
   }
-  return names;
+  return refs;
 }
 
 function onMountedBody(node: Node, checker: CheckerAdapter) {
@@ -291,17 +295,19 @@ function onMountedBody(node: Node, checker: CheckerAdapter) {
 }
 
 function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker, report }: PerformanceRuleContext) {
-  const refs = refNames(sourceFile, checker);
+  const refKinds = refNames(sourceFile, checker);
+  const refs = new Set(refKinds.keys());
   if (!refs.size || configDisablesServerRendering(page.root)) return;
   const markup = componentMarkup(page.component);
   if (!markup) return;
-  // `items.value = ...` on a top-level ref.
   const refWrite = (node: Node) => {
-    if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
-    const target = unwrapExpression(node.left);
+    const write = componentWrite(node);
+    if (!write) return;
+    const { target, value, append } = write;
     if (!ts.isPropertyAccessExpression(target) || target.name.text !== 'value') return;
     const owner = unwrapExpression(target.expression);
-    return ts.isIdentifier(owner) && refs.has(owner.text) ? { state: owner.text, value: node.right } : undefined;
+    if (ts.isIdentifier(owner) && refs.has(owner.text) && (!append || refKinds.get(owner.text) === 'array'))
+      return { state: owner.text, value };
   };
   const isFetch = (callee: Node) =>
     isUnshadowedGlobal(callee, 'fetch', checker) || isNuxtGlobal(callee, checker, '$fetch');
