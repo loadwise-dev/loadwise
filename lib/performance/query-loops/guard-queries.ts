@@ -413,11 +413,10 @@ function insideUnusedLocalFunction(
     const symbol = checker.getSymbolAtLocation(name);
     if (!symbol) continue;
     const used = (candidate: Node): true | undefined => {
-      if (ts.isIdentifier(candidate) && candidate !== name && candidate.text === name.text) {
-        const referenced = ts.isShorthandPropertyAssignment(candidate.parent)
-          ? checker.getShorthandAssignmentValueSymbol(candidate.parent)
-          : checker.getSymbolAtLocation(candidate);
-        if (referenced === symbol) return true;
+      if (ts.isCallExpression(candidate)) {
+        const callee = ts.skipOuterExpressions(candidate.expression);
+        if (ts.isIdentifier(callee) && callee.text === name.text && checker.getSymbolAtLocation(callee) === symbol)
+          return true;
       }
       return ts.forEachChild(candidate, used);
     };

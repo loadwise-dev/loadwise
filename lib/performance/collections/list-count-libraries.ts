@@ -35,6 +35,8 @@ const SQL_METHODS = new Set(['query', 'execute']);
 // Only the count is selected, so the first row's one field is the total.
 const SQL_COUNT_ONLY = /^\s*select\s+count\s*\([^)]*\)(?:\s+(?:as\s+)?([\w`"]+))?\s+from\b/i;
 const SQL_GROUP_BY = /\bgroup\s+by\b/i;
+const SQL_SELECT = /^\s*select\s/i;
+const SQL_TABLE = /\sfrom\s+((?:\w+|[\x60"]\w+[\x60"])(?:\.(?:\w+|[\x60"]\w+[\x60"]))?)/i;
 const SQL_LIMIT = /\blimit\b/i;
 // Grouping turns the total into per-group counts, and a promise callback replaces the result.
 const GROUPING_METHODS = new Set(['groupBy', 'groupByRaw', 'then', 'catch', 'finally']);
@@ -167,23 +169,53 @@ function sqlText(call: CallExpression): string | undefined {
   return text && ts.isStringLiteralLike(text) ? text.text : undefined;
 }
 
-// The handler also runs a mysql2 query whose SQL text limits the rows to one page.
-function pagesWithSql(handler: FunctionWithBody, context: RuleContext): boolean {
-  let pages = false;
-  (function visit(node: Node): void {
-    if (pages) return;
+function handlerRunsCall(handler: FunctionWithBody, matches: (call: CallExpression) => boolean): boolean {
+  const visit = (node: Node): true | undefined => {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isCallExpression(node) && matches(node)) return true;
+    return ts.forEachChild(node, visit);
+  };
+  return Boolean(visit(handler.body));
+}
+
+// A separate mysql2 read of the counted table limits its rows to one page.
+function pagesWithSql(handler: FunctionWithBody, countText: string, context: RuleContext): boolean {
+  const table = SQL_TABLE.exec(countText)?.[1];
+  if (!table) return false;
+  return handlerRunsCall(handler, (call) => {
+    const method = call.expression;
+    if (!ts.isPropertyAccessExpression(method) || !SQL_METHODS.has(method.name.text)) return false;
+    let result: Node = call;
+    while (ts.isParenthesizedExpression(result.parent)) result = result.parent;
+    if (!ts.isAwaitExpression(result.parent) && !ts.isReturnStatement(result.parent)) return false;
+    const text = sqlText(call);
+    return Boolean(
+      text &&
+      SQL_SELECT.test(text) &&
+      SQL_LIMIT.test(text) &&
+      !SQL_COUNT_ONLY.test(text) &&
+      SQL_TABLE.exec(text)?.[1] === table &&
+      declaredInPackage(method, context.checker, MYSQL2),
+    );
+  });
+}
+
+function readsMongoList(handler: FunctionWithBody, collection: Expression, context: RuleContext): boolean {
+  const { checker } = context;
+  const symbol = checker.getSymbolAtLocation(collection);
+  if (!symbol) return false;
+  return handlerRunsCall(handler, (call) => {
+    const method = call.expression;
     if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      SQL_METHODS.has(node.expression.name.text) &&
-      SQL_LIMIT.test(sqlText(node) ?? '') &&
-      !SQL_COUNT_ONLY.test(sqlText(node) ?? '') &&
-      declaredInPackage(node.expression, context.checker, MYSQL2)
+      !ts.isPropertyAccessExpression(method) ||
+      method.name.text !== 'find' ||
+      checker.getSymbolAtLocation(method.expression) !== symbol ||
+      !declaredInPackage(method, checker, MONGODB)
     )
-      pages = true;
-    else ts.forEachChild(node, visit);
-  })(handler.body);
-  return pages;
+      return false;
+    const end = chainEnd(call).expression;
+    return ts.isPropertyAccessExpression(end) && end.name.text === 'toArray';
+  });
 }
 
 // `pool.query('SELECT COUNT(*) AS total FROM users')`, which resolves to `[rows, fields]`.
@@ -200,7 +232,7 @@ function mysqlCount(
   const alias = count[1]?.replaceAll(/^[\x60"]|[\x60"]$/g, '');
   const slots: ResultSlot[] = [ROWS_INDEX, FIRST_ROW];
   if (alias) slots.push(alias);
-  return { slots, listsRows: pagesWithSql(handler, context) };
+  return { slots, listsRows: pagesWithSql(handler, text, context) };
 }
 
 // A count call of one of these libraries, or undefined for any other call.
@@ -213,7 +245,7 @@ function libraryCountSite(
   if (!ts.isPropertyAccessExpression(callee)) return;
   const method = callee.name.text;
   if (method === 'countDocuments' && declaredInPackage(callee, context.checker, MONGODB)) {
-    return { filter: argument(call, 0) };
+    return { filter: argument(call, 0), listsRows: readsMongoList(handler, callee.expression, context) };
   }
   return (
     mikroOrmCount(call, method, context) ??

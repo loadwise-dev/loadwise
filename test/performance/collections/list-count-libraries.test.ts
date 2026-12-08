@@ -241,3 +241,29 @@ export async function singleton(req: Request, res: typeof response) {
     [14, 24],
   );
 });
+
+test('requires list evidence separate from a library count', () => {
+  assert.deepEqual(
+    findings(`
+export async function deferredMysql(req: Request, res: typeof response) {
+  const onlyDeclared = () => pool.query('SELECT id FROM users LIMIT 20');
+  const [[{ total }]] = await pool.query('SELECT COUNT(*) AS total FROM users');
+  res.json({ total, onlyDeclared });
+}
+export async function unrelatedMysql(req: Request, res: typeof response) {
+  await pool.query('SELECT id FROM audit LIMIT 20');
+  const [[{ total }]] = await pool.query('SELECT COUNT(*) AS total FROM users');
+  res.json({ total });
+}
+export async function inMemoryMongo(req: Request, res: typeof response) {
+  const featured = [1, 2].find((value) => value > 1);
+  const total = await orders.countDocuments({});
+  res.json({ total, featured });
+}
+export async function limitedCount(req: Request, res: typeof response) {
+  const [{ total }] = await knex('users').count('* as total').limit(20);
+  res.json({ total });
+}`),
+    [],
+  );
+});

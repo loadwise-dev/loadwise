@@ -163,9 +163,10 @@ function hasPagedListWithSameWhere(handler: FunctionWithBody, countFilter: Expre
 }
 
 // The handler pages rows too: a handler that only counts is a statistics endpoint, not a list.
-function pagesRows(handler: FunctionWithBody): boolean {
+function pagesRows(handler: FunctionWithBody, count: CallExpression): boolean {
   let pages = false;
   (function visit(node: Node): void {
+    if (pages || node === count) return;
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
       if (PAGE_QUERY_METHODS.has(node.expression.name.text)) pages = true;
     }
@@ -355,8 +356,10 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const site = countSite(call, context) ?? libraryCountSite(call, handler, context);
   if (!site) return;
   const method = ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : COUNT_FIELD;
-  const listsRows = site.listsRows ?? (TUPLE_COUNTS.has(method) || OBJECT_COUNTS.has(method));
-  if (!listsRows && !pagesRows(handler)) return;
+  const listsRows =
+    site.listsRows ??
+    (TUPLE_COUNTS.has(method) || OBJECT_COUNTS.has(method) || pagesRows(handler, site.resultCall ?? call));
+  if (!listsRows) return;
   if (isReportedAsSerialPair(call) || !totalReachesResponse(call, method, handler, site)) return;
   const guard = guardOf(call, handler);
   if (guard === 'skip') return;

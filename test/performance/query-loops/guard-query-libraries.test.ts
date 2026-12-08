@@ -108,7 +108,7 @@ export class DeferredGuard implements CanActivate {
     const callbacks: (() => unknown)[] = [];
     callbacks.push(() => knex('sessions').where({ id: userId }));
     const active = () => Person.query().findById(userId);
-    return Boolean(await active());
+    return Boolean(deferred) && Boolean(await active());
   }
 }`;
   const found = findings(source, 'DeferredGuard');
