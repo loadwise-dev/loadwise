@@ -8,36 +8,46 @@ import {
   neverEvaluatesRight,
   outermostExpression,
   staticFalsy,
-  staticMemberName,
   staticNullish,
   staticPropertyName,
   staticTruthy,
   symbolOf,
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
-import { identifierReceiver, transactionOpener } from '../performance/query-loops/library-transactions.js';
+import { transactionOpener } from '../performance/query-loops/library-transactions.js';
 import { containsMatchingNode } from '../performance/request/phase5-ast.js';
+import {
+  callName,
+  chainMentionsLocals,
+  declaresFailureBranch,
+  isAuthCall,
+  isAwaited,
+  isDataWrite,
+  isLocalsAuthRead,
+  isLogicalAssignment,
+  LOCAL_AUTH_GUARD,
+  shortCircuits,
+} from './route-action-predicates.js';
 import {
   actionFunction,
   forwardedExport,
-  isKnexBuilder,
-  KNEX_FILTERS,
   resolveRouteValue,
   routeExports,
   routeLocalsArgument,
 } from './route-action-values.js';
 import type {
+  BinaryExpression,
   BindingElement,
   CallExpression,
   Expression,
-  Identifier,
   Node,
   ParameterDeclaration,
   SourceFile,
   SwitchStatement,
+  TryStatement,
 } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext } from '../shared/types.js';
-
+import type { LocalParameters } from './route-action-predicates.js';
 import type { ActionFunction } from './route-action-values.js';
 
 const RULE_ID = 'server-action-missing-auth';
@@ -67,33 +77,8 @@ const PUBLIC_ROUTE_WORDS = new Set([
 ]);
 // `sign-in`, `sign_up` and the like; a bare `sign` segment (document signing) is not public.
 const SPLIT_SIGN_IN_UP = /sign[-_.](?:in|up)(?![a-z0-9])/i;
-// A call or receiver with one of these names is taken as an auth, session or signature check.
-const AUTH_NAME = /auth|session|user|login|permission|guard|protect|verify|signature|constructEvent|^require|^ensure/i;
-const LOCAL_AUTH_GUARD =
-  /^(?:auth|authenticate|authorize|(?:require|ensure|assert|check|verify|authenticate|authorize)(?:Current)?(?:User|UserId|Session|Auth|Authorization|Permission|Permissions|Signature))$/i;
-const LOCALS_AUTH_NAME = /user|session|auth/i;
 // Middleware exported by a React Router route runs before its action.
 const ROUTE_MIDDLEWARE_EXPORTS = new Set(['middleware', 'unstable_middleware']);
-// Unambiguous ORM and driver write methods (Mongoose, MongoDB, Prisma bulk, Kysely).
-const NAMED_WRITE_METHODS = new Set([
-  'updateMany',
-  'deleteMany',
-  'updateOne',
-  'deleteOne',
-  'replaceOne',
-  'findByIdAndUpdate',
-  'findByIdAndDelete',
-  'findOneAndUpdate',
-  'findOneAndDelete',
-  'findOneAndReplace',
-  'updateTable',
-  'deleteFrom',
-]);
-// Writes that need a `where` object to tell them apart from `Map#delete` and the like (Prisma, Sequelize).
-const WHERE_WRITE_METHODS = new Set(['update', 'delete', 'upsert', 'destroy']);
-// `db.update(table).set(...)` (Drizzle) and `knex('t').where(...).del()`.
-const CHAINED_WRITE_METHODS = new Set(['update', 'delete', 'del']);
-const DRIZZLE_CHAIN_NEXT = new Set(['set', 'where', 'returning']);
 const MESSAGE =
   'Route action updates or deletes data without an authentication or session check. A parent loader does not protect an action: check the session (for example `requireUser(request)` or `locals.user`) in the action itself.';
 const MIDDLEWARE_REASON =
@@ -105,229 +90,22 @@ const HOOKS_REASON =
 
 const hooksAuthByProgram = new WeakMap<ProgramAdapter, boolean>();
 
-function callName(call: CallExpression): string | undefined {
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (ts.isIdentifier(callee)) return callee.text;
-  return ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)
-    ? staticMemberName(callee)
-    : undefined;
-}
-
-function hasWhereObject(call: CallExpression): boolean {
-  return call.arguments.some((argument) => {
-    const value = ts.skipOuterExpressions(argument);
-    return (
-      ts.isObjectLiteralExpression(value) &&
-      value.properties.some((property) => staticPropertyName(property.name) === 'where')
-    );
-  });
-}
-
-function isChainedWrite(call: CallExpression, method: string, checker: CheckerAdapter): boolean {
-  if (!CHAINED_WRITE_METHODS.has(method)) return false;
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
-  const receiver = ts.skipOuterExpressions(callee.expression);
-  if (ts.isCallExpression(receiver) && KNEX_FILTERS.has(callName(receiver) ?? '')) return true;
-  if (method === 'delete' || method === 'del') {
-    const builder = resolveRouteValue(receiver, checker, false);
-    if (ts.isCallExpression(builder) && isKnexBuilder(builder, checker)) return true;
-  }
-  const next = call.parent;
-  return (
-    method !== 'del' &&
-    call.arguments.length === 1 &&
-    (ts.isPropertyAccessExpression(next) || ts.isElementAccessExpression(next)) &&
-    next.expression === call &&
-    DRIZZLE_CHAIN_NEXT.has(staticMemberName(next) ?? '')
+function reassignedParameters(handler: ActionFunction, checker: CheckerAdapter): Set<ParameterDeclaration> {
+  const reassigned = new Set<ParameterDeclaration>();
+  if (!handler.body || handler.parameters.length === 0) return reassigned;
+  const parameters = new Set<Node>(handler.parameters);
+  containsMatchingNode(
+    handler.body,
+    (node) => {
+      if (ts.isIdentifier(node) && ts.isAssignmentTarget(outermostExpression(node))) {
+        const declaration = symbolOf(node, checker)?.valueDeclaration;
+        if (declaration && ts.isParameter(declaration) && parameters.has(declaration)) reassigned.add(declaration);
+      }
+      return false;
+    },
+    false,
   );
-}
-
-function isDataWrite(call: CallExpression, checker: CheckerAdapter): boolean {
-  const callee = unwrapExpression(call.expression);
-  if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
-  const method = staticMemberName(callee);
-  if (!method) return false;
-  if (NAMED_WRITE_METHODS.has(method)) return true;
-  if (WHERE_WRITE_METHODS.has(method) && hasWhereObject(call)) return true;
-  return isChainedWrite(call, method, checker);
-}
-
-type LocalParameters = ReadonlySet<ParameterDeclaration> | undefined;
-
-function isActionLocalsBinding(declaration: Node | undefined, action: ActionFunction): boolean {
-  let current = declaration;
-  while (current && ts.isBindingElement(current)) current = current.parent.parent;
-  return Boolean(current && ts.isParameter(current) && current.parent === action);
-}
-
-function isLocalsRootIdentifier(
-  identifier: Identifier,
-  declaration: Node | undefined,
-  action: ActionFunction,
-): boolean {
-  if (identifier.text === 'locals') return true;
-  return Boolean(
-    declaration &&
-    ts.isBindingElement(declaration) &&
-    isActionLocalsBinding(declaration, action) &&
-    (declaration.propertyName ?? declaration.name).getText() === 'locals',
-  );
-}
-
-function chainMentionsLocals(
-  expression: Expression,
-  checker: CheckerAdapter,
-  trusted: LocalParameters,
-  action: ActionFunction,
-): boolean {
-  let current: Expression = ts.skipOuterExpressions(expression);
-  let sawLocalsMember = false;
-  while (
-    ts.isPropertyAccessExpression(current) ||
-    ts.isElementAccessExpression(current) ||
-    ts.isCallExpression(current)
-  ) {
-    if (!ts.isCallExpression(current) && staticMemberName(current) === 'locals') sawLocalsMember = true;
-    current = ts.skipOuterExpressions(current.expression);
-  }
-  if (!ts.isIdentifier(current)) return false;
-  if (!trusted) return sawLocalsMember || current.text === 'locals';
-  const declaration = checker.getSymbolAtLocation(current)?.valueDeclaration;
-  if (declaration && ts.isParameter(declaration) && trusted.has(declaration)) return true;
-  if (!isActionLocalsBinding(declaration, action)) return false;
-  return sawLocalsMember || isLocalsRootIdentifier(current, declaration, action);
-}
-
-function destructuresLocals(
-  holder: Node,
-  checker: CheckerAdapter,
-  trusted: LocalParameters,
-  action: ActionFunction,
-): boolean {
-  if (ts.isBindingElement(holder)) {
-    if ((holder.propertyName ?? holder.name).getText() !== 'locals') return false;
-    return !trusted || isActionLocalsBinding(holder, action);
-  }
-  if (ts.isParameter(holder)) return trusted?.has(holder) ?? false;
-  return (
-    ts.isVariableDeclaration(holder) &&
-    holder.initializer !== undefined &&
-    chainMentionsLocals(holder.initializer, checker, trusted, action)
-  );
-}
-
-function isMemberWriteTarget(node: Node): boolean {
-  let target = outermostExpression(node);
-  while (
-    (ts.isPropertyAccessExpression(target.parent) || ts.isElementAccessExpression(target.parent)) &&
-    target.parent.expression === target
-  ) {
-    target = outermostExpression(target.parent);
-  }
-  return ts.isAssignmentTarget(target) || ts.isDeleteExpression(target.parent);
-}
-
-// `locals.user`, `locals['user']`, `event.locals.session`, `locals.pb.authStore`, or a destructured
-// `user` from `locals`.
-function isLocalsAuthRead(
-  node: Node,
-  checker: CheckerAdapter,
-  trusted: LocalParameters,
-  action: ActionFunction,
-): boolean {
-  if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
-    const member = staticMemberName(node);
-    return Boolean(
-      member &&
-      LOCALS_AUTH_NAME.test(member) &&
-      chainMentionsLocals(node.expression, checker, trusted, action) &&
-      !isMemberWriteTarget(node),
-    );
-  }
-  if (!ts.isBindingElement(node) || !ts.isObjectBindingPattern(node.parent)) return false;
-  const ownName = node.propertyName ?? node.name;
-  return (
-    destructuresLocals(node.parent.parent, checker, trusted, action) &&
-    !ts.isObjectBindingPattern(ownName) &&
-    !ts.isArrayBindingPattern(ownName) &&
-    LOCALS_AUTH_NAME.test(ownName.getText())
-  );
-}
-
-function isAuthCall(call: CallExpression): boolean {
-  const name = callName(call);
-  if (name === 'require') return false;
-  const receiver = identifierReceiver(call);
-  return Boolean((name && AUTH_NAME.test(name)) || (receiver && AUTH_NAME.test(receiver)));
-}
-
-function isAwaited(call: CallExpression): boolean {
-  let outer: Node = call;
-  while (outer.parent && unwrapExpression(outer.parent) === call) outer = outer.parent;
-  return Boolean(outer.parent && ts.isAwaitExpression(outer.parent));
-}
-
-function shortCircuits(operator: number): boolean {
-  return (
-    operator === ts.SyntaxKind.AmpersandAmpersandToken ||
-    operator === ts.SyntaxKind.BarBarToken ||
-    operator === ts.SyntaxKind.QuestionQuestionToken
-  );
-}
-
-function isAuthIdentifierNode(node: Node): boolean {
-  return containsMatchingNode(node, (child) => ts.isIdentifier(child) && LOCALS_AUTH_NAME.test(child.text));
-}
-
-function isNullishCheck(left: Expression, right: Expression, checker: CheckerAdapter): boolean {
-  const lhs = ts.skipOuterExpressions(left);
-  const rhs = ts.skipOuterExpressions(right);
-  if (staticNullish(rhs, checker) && isAuthIdentifierNode(lhs)) return true;
-  if (staticNullish(lhs, checker) && isAuthIdentifierNode(rhs)) return true;
-  if (
-    ts.isTypeOfExpression(lhs) &&
-    ts.isStringLiteral(rhs) &&
-    rhs.text === 'undefined' &&
-    isAuthIdentifierNode(lhs.expression)
-  )
-    return true;
-  return (
-    ts.isTypeOfExpression(rhs) &&
-    ts.isStringLiteral(lhs) &&
-    lhs.text === 'undefined' &&
-    isAuthIdentifierNode(rhs.expression)
-  );
-}
-
-function rejectsMissingCredential(expression: Expression, checker: CheckerAdapter): boolean {
-  const current = ts.skipOuterExpressions(expression);
-  if (ts.isPrefixUnaryExpression(current) && current.operator === ts.SyntaxKind.ExclamationToken) {
-    const operand = ts.skipOuterExpressions(current.operand);
-    if (ts.isPrefixUnaryExpression(operand) && operand.operator === ts.SyntaxKind.ExclamationToken) return false;
-    return isAuthIdentifierNode(operand);
-  }
-  if (!ts.isBinaryExpression(current)) return false;
-  const operator = current.operatorToken.kind;
-  if (operator === ts.SyntaxKind.BarBarToken) {
-    return rejectsMissingCredential(current.left, checker) || rejectsMissingCredential(current.right, checker);
-  }
-  if (operator === ts.SyntaxKind.EqualsEqualsEqualsToken || operator === ts.SyntaxKind.EqualsEqualsToken) {
-    return isNullishCheck(current.left, current.right, checker);
-  }
-  return false;
-}
-
-function declaresFailureBranch(handler: ActionFunction, checker: CheckerAdapter): boolean {
-  const body = handler.body;
-  const first = body && ts.isBlock(body) ? body.statements[0] : undefined;
-  if (!first || !ts.isIfStatement(first) || staticFalsy(first.expression, checker)) return false;
-  if (!rejectsMissingCredential(first.expression, checker)) return false;
-  const failure = first.thenStatement;
-  return (
-    ts.isThrowStatement(failure) ||
-    (ts.isBlock(failure) && failure.statements.length === 1 && ts.isThrowStatement(failure.statements[0]))
-  );
+  return reassigned;
 }
 
 type KnownArgument = Expression | 'unknown' | undefined;
@@ -424,7 +202,9 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     );
     if (call) {
       boundCallbacks = new Map(previousCallbacks);
+      const reassigned = reassignedParameters(handler, checker);
       handler.parameters.forEach((parameter, index) => {
+        if (reassigned.has(parameter)) return;
         const actual = argumentsByParameter[index];
         if (!actual || actual === 'unknown') return;
         const callback = resolveRouteValue(actual, checker, false);
@@ -593,6 +373,34 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     authSeen ||= allPathsChecked;
   }
 
+  function visitShortCircuit(node: BinaryExpression): boolean {
+    visit(node.left);
+    if (neverEvaluatesRight(node, checker)) return false;
+    const operator = node.operatorToken.kind;
+    const required =
+      (operator === ts.SyntaxKind.AmpersandAmpersandToken && staticTruthy(node.left, checker)) ||
+      (operator === ts.SyntaxKind.BarBarToken && staticFalsy(node.left, checker)) ||
+      (operator === ts.SyntaxKind.QuestionQuestionToken && staticNullish(node.left, checker));
+    if (required) visit(node.right);
+    else visitBranch(node.right);
+    return false;
+  }
+
+  function visitTryStatement(node: TryStatement): boolean {
+    const previousReturned = returnedWithoutAuth;
+    if (node.finallyBlock) returnedWithoutAuth = false;
+    const attempt = visitBranch(node.tryBlock);
+    const recovered = node.catchClause ? visitBranch(node.catchClause) : undefined;
+    const checked = (attempt.exits || attempt.checked) && (!recovered || recovered.exits || recovered.checked);
+    const tryOrCatchReturnedWithoutAuth = returnedWithoutAuth;
+    if (node.finallyBlock) returnedWithoutAuth = previousReturned;
+    // A finally block can also run after an exception before a guard in the try block.
+    const finallyExits = node.finallyBlock ? visit(node.finallyBlock) : false;
+    if (node.finallyBlock && tryOrCatchReturnedWithoutAuth && !authSeen) returnedWithoutAuth = true;
+    authSeen ||= checked;
+    return finallyExits || (attempt.exits && (!recovered || recovered.exits));
+  }
+
   function visitBranches(node: Node): boolean | undefined {
     if (ts.isIfStatement(node)) {
       visit(node.expression);
@@ -608,49 +416,19 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       authSeen = yes.checked && no.checked;
       return false;
     }
-    if (ts.isBinaryExpression(node) && shortCircuits(node.operatorToken.kind)) {
+    if (ts.isBinaryExpression(node) && shortCircuits(node.operatorToken.kind)) return visitShortCircuit(node);
+    if (ts.isBinaryExpression(node) && isLogicalAssignment(node.operatorToken.kind)) {
       visit(node.left);
-      if (neverEvaluatesRight(node, checker)) return false;
-      const operator = node.operatorToken.kind;
-      const required =
-        (operator === ts.SyntaxKind.AmpersandAmpersandToken && staticTruthy(node.left, checker)) ||
-        (operator === ts.SyntaxKind.BarBarToken && staticFalsy(node.left, checker)) ||
-        (operator === ts.SyntaxKind.QuestionQuestionToken && staticNullish(node.left, checker));
-      if (required) visit(node.right);
-      else visitBranch(node.right);
+      visitBranch(node.right);
       return false;
-    }
-    if (ts.isBinaryExpression(node)) {
-      const operator = node.operatorToken.kind;
-      if (
-        operator === ts.SyntaxKind.AmpersandAmpersandEqualsToken ||
-        operator === ts.SyntaxKind.BarBarEqualsToken ||
-        operator === ts.SyntaxKind.QuestionQuestionEqualsToken
-      ) {
-        visit(node.left);
-        visitBranch(node.right);
-        return false;
-      }
     }
     if (visitLoop(node)) return false;
     if (ts.isSwitchStatement(node)) {
       visitSwitch(node);
       return false;
     }
-    if (ts.isTryStatement(node)) {
-      const previousReturned = returnedWithoutAuth;
-      if (node.finallyBlock) returnedWithoutAuth = false;
-      const attempt = visitBranch(node.tryBlock);
-      const recovered = node.catchClause ? visitBranch(node.catchClause) : undefined;
-      const checked = (attempt.exits || attempt.checked) && (!recovered || recovered.exits || recovered.checked);
-      const tryOrCatchReturnedWithoutAuth = returnedWithoutAuth;
-      if (node.finallyBlock) returnedWithoutAuth = previousReturned;
-      // A finally block can also run after an exception before a guard in the try block.
-      const finallyExits = node.finallyBlock ? visit(node.finallyBlock) : false;
-      if (node.finallyBlock && tryOrCatchReturnedWithoutAuth && !authSeen) returnedWithoutAuth = true;
-      authSeen ||= checked;
-      return finallyExits || (attempt.exits && (!recovered || recovered.exits));
-    }
+    if (ts.isTryStatement(node)) return visitTryStatement(node);
+    return undefined;
   }
 
   function visit(node: Node): boolean {

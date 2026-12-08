@@ -749,3 +749,24 @@ test('route action auth snapshots assignment RHS values and ignores named defaul
   const files = { 'app/routes/default-only.ts': 'export default function action() { records.updateOne({}); }' };
   assert.deepEqual(scanRoute(target, "export * from './default-only';", files), []);
 });
+
+test('route action auth drops callback bindings for reassigned parameters', () => {
+  const target = 'app/routes/notes.ts';
+  const reassigned = [
+    'function run(fn) {',
+    '  fn = () => {};',
+    '  return fn();',
+    '}',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action() { run(callback); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, reassigned), []);
+  const unchanged = [
+    'function run(fn) {',
+    '  return fn();',
+    '}',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action() { run(callback); }',
+  ].join('\n');
+  assert.equal(scanRoute(target, unchanged).length, 1);
+});
