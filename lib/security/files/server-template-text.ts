@@ -2,6 +2,7 @@
 // malformed template stays linear: a missing closer ends the scan instead of rescanning the rest of the file.
 
 type TemplateComment = (pos: number, end: number) => void;
+type IncompleteTemplate = (offset: number) => void;
 
 interface RawOutput {
   offset: number;
@@ -71,4 +72,4 @@ function withoutStrings(expression: string): string {
 }
 
 export { blank, closingQuote, delimited, unquotedIndexOf, withoutStrings };
-export type { RawOutput, TemplateComment };
+export type { IncompleteTemplate, RawOutput, TemplateComment };
