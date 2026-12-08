@@ -165,7 +165,7 @@ function isAuthEvidence(node: Node): boolean {
   if (isLocalsAuthRead(node)) return true;
   if (!ts.isCallExpression(node)) return false;
   const name = callName(node);
-  const receiver = identifierReceiver(node);
+  const receiver = identifierReceiver(node)?.text;
   return Boolean((name && AUTH_NAME.test(name)) || (receiver && AUTH_NAME.test(receiver)));
 }
 
