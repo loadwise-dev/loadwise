@@ -6,6 +6,7 @@ import * as mysqlObjectPlaceholder from './mysql-object-placeholder.js';
 import * as prismaOperators from './prisma-operators.js';
 import * as ldap from './ldap.js';
 import * as command from './command.js';
+import { checkTemplate as checkCommandTemplate } from './command-template.js';
 import { checkCode, checkDeserialization, checkTemplate } from './code.js';
 import { checkCall as checkRegex, checkRegexOperator } from './regex.js';
 import * as redos from './redos.js';
@@ -32,4 +33,5 @@ export const checks: SecurityCheckModule['checks'] = {
   ],
   NewExpression: [checkCode, checkRegex],
   PropertyAssignment: [checkRegexOperator],
+  TaggedTemplateExpression: [checkCommandTemplate],
 };
