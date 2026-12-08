@@ -21,7 +21,7 @@ const tableReference = /^([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s+as\s+([a-z_$][\w$]*))?
 const sqlQuotedParts =
   /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:\\[\s\S]|""|[^"\\])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/g;
 const standardQuotedParts =
-  /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|\bE'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/gi;
+  /--[^\r\n]*|#>>?|#[^\r\n]*|\/\*[\s\S]*?\*\/|\bE'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/gi;
 const identifier = /^[a-z_]\w*$/i;
 const tableSteps = new Set(['from', 'table', 'into', 'fromRaw']);
 const scopingSteps = new Set(['where', 'andWhere']);
@@ -268,18 +268,20 @@ function rawIdentifier(tokens: readonly MysqlToken[], index: number) {
 }
 
 function rawTokens(sql: string): MysqlToken[] {
-  const code = sql.replaceAll(sqlQuotedParts, (part: string, delimiter: string | undefined) =>
-    delimiter ? ' ' : part,
-  );
+  const code = sql.replaceAll(sqlQuotedParts, (part: string, delimiter: string | undefined) => {
+    if (delimiter) return ' ';
+    if (part.startsWith('/*!')) return ' ' + part.slice(3, -2).replace(/^[0-9]{5,6}/, '') + ' ';
+    return part;
+  });
   return tokenizeRange(code, 0, code.length);
 }
 
 function rawTokenizations(sql: string): MysqlToken[][] {
   const primary = rawTokens(sql);
   // Knex builders need not expose the client. Inspect ordinary PostgreSQL-style quotes as a possible interpretation.
-  if (!sql.includes("\\'")) return [primary];
+  if (!sql.includes("\\'") && !sql.includes('#>')) return [primary];
   const standard = sql.replaceAll(standardQuotedParts, (part: string, delimiter: string | undefined) =>
-    delimiter || /^e?'/i.test(part) || part.startsWith('--') ? ' ' : part,
+    delimiter || /^e?'/i.test(part) || part.startsWith('--') ? ' ' : part === '#>' || part === '#>>' ? '>' : part,
   );
   const alternative = tokenizeRange(standard, 0, standard.length);
   // Complete single-quoted strings were masked. A remaining quote makes this interpretation incomplete.
@@ -292,15 +294,20 @@ function widensScope(step: Step): boolean {
   if (step.name !== 'whereRaw' && step.name !== 'andWhereRaw') return false;
   const sql = stringValue(step.call.arguments[0]);
   if (sql === undefined || sql.includes('/*!')) return true;
-  return rawTokenizations(sql).some((tokens) => {
-    let depth = 0;
-    for (const token of tokens) {
-      if (token.type === 'punct' && token.value === '(') depth++;
-      if (token.type === 'punct' && token.value === ')') depth--;
-      if (depth <= 0 && token.type === 'word' && token.upper === 'OR') return true;
-    }
-    return depth !== 0;
-  });
+  const variants = rawTokenizations(sql).map(topLevelRawOr);
+  return variants.includes(true) || variants.every((value) => value === undefined);
+}
+
+function topLevelRawOr(tokens: readonly MysqlToken[]): boolean | undefined {
+  let depth = 0;
+  let hasOr = false;
+  for (const token of tokens) {
+    if (token.type === 'punct' && token.value === '(') depth++;
+    if (token.type === 'punct' && token.value === ')') depth--;
+    if (depth < 0) return;
+    if (depth === 0 && token.type === 'word' && token.upper === 'OR') hasOr = true;
+  }
+  return depth === 0 ? hasOr : undefined;
 }
 
 function directlyJoinedTables(step: Step): TableTarget[] {

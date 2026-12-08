@@ -272,6 +272,10 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db({ 'invoice copy': 'invoice' }).where({ id: 1 }); // report
   await db('note').leftJoin('billing.invoice', 'billing.invoice.note_id', 'note.id').where('billing.invoice.billing_org', requireOrg());
   await db('note').joinRaw('join [billing].[invoice] as i on i.note_id = note.id'); // contextual
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw("i.details #>> '{name}' = ? OR i.id = 2"); // contextual
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw("(i.details #>> '{name}' = ? OR i.id = 2)");
+  await db('note').joinRaw('/*!50000 JOIN billing.invoice as i on i.note_id = note.id */'); // contextual
+  await db('note').joinRaw("join catalog on catalog.caption = 'ordinary text /*!50000 JOIN billing.invoice */'");
   await db('note').joinRaw("join catalog on catalog.caption = 'tail\\\\' join billing.invoice as i on i.note_id = note.id"); // contextual
   await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw("i.caption = 'tail\\\\' OR i.id = 2"); // contextual
   await db('note').joinRaw("join catalog on catalog.caption = E'quote\\\\' join billing.invoice as i on i.note_id = note.id'");

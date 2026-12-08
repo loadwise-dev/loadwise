@@ -18,7 +18,7 @@ An awaited, returned or `then`-chained Knex query on a table named in `knexScope
 
 A builder stored in a variable and run later is not checked, and neither is `knex.raw` SQL.
 
-When a quoted value contains a backslash before a single quote, raw clauses are checked under both ordinary PostgreSQL string quoting and backslash-escaping quoting. Findings from either interpretation remain contextual.
+When a quoted value contains a backslash before a single quote, raw clauses are checked under both ordinary PostgreSQL string quoting and backslash-escaping quoting. Findings from either interpretation remain contextual. Raw checks also consider PostgreSQL JSON path operators and executable MySQL versioned comments.
 
 Contextual findings are excluded from the default security exit status. Use `--include-contextual` to include them in the report and apply the configured failure threshold.
 
