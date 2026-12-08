@@ -3,12 +3,21 @@
 // middleware, custom validators, optimistic versioning and virtual fields make `save()` do more than
 // the write, so any of them in the project keeps the rule quiet.
 import { ts } from '../engine/compiler.js';
-import { declaredInPackage, propertyName } from '../schema/ts-helpers.js';
+import { declaredInPackage, decoratorsOf, propertyName, resolvedSymbol } from '../schema/ts-helpers.js';
+import { effectiveProperty, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { escapeRegExp } from '../../shared/system/text-helpers.js';
 import { enclosingIteration } from '../site-fixes/helpers.js';
+import {
+  isScalarAttribute,
+  isVirtualAttribute,
+  mongooseVirtuals,
+  sequelizeAttributes,
+  sequelizePackages,
+} from './instance-save-model.js';
 import { programSourceMatches } from './mongoose-patterns.js';
 import { containerOf, isNumeric, isScalarValue, mentions, nullGuardOf, stepOf } from './typeorm-updates.js';
-import type { CallExpression, Expression, Statement } from 'typescript';
-import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import type { CallExpression, Expression, ObjectLiteralExpression, Statement } from 'typescript';
+import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { UpdateStep } from '../types/typeorm-save-shape.js';
 
 const RULE = 'orm-load-then-save';
@@ -18,60 +27,41 @@ interface OrmFlavor {
   readonly loads: ReadonlySet<string>;
   // Anything in the project that makes `save()` differ from a plain update.
   readonly saveExtras: RegExp;
-  readonly virtualField: (field: string) => RegExp;
-  // `counters` are `field: by` or `field: -by` entries.
-  readonly rewrite: (model: string, sets: readonly string[], counters: readonly string[]) => string;
-  // Mongoose update validators skip `$inc`, so a counter rewrite would drop min/max checks.
-  readonly countersAllowed: boolean;
   readonly skipped: string;
 }
 
 const sequelize: OrmFlavor = {
-  packages: ['sequelize', 'sequelize-typescript', '@sequelize/core'],
+  packages: sequelizePackages,
   loads: new Set(['findByPk', 'findOne']),
-  saveExtras: /\b(?:before|after)(?:Save|Update|Upsert|Validate)\b|\baddHook\s*\(|\bhooks\s*:|\bversion\s*:\s*true/i,
-  virtualField: (field) =>
-    new RegExp(
-      `\\b${field}\\s*:\\s*(?:\\{[^{}]*)?\\b(?:DataTypes|DataType|Sequelize)\\.VIRTUAL\\b|\\bVIRTUAL\\b[^;{}]*\\)\\s*(?:(?:declare|public|readonly)\\s+)*${field}\\b`,
-    ),
-  rewrite: (model, sets, counters) =>
-    [
-      sets.length ? `\`${model}.update({ ${sets.join(', ')} }, { where })\`` : '',
-      counters.length ? `\`${model}.increment({ ${counters.join(', ')} }, { where })\`` : '',
-    ]
-      .filter(Boolean)
-      .join(' and ') + ' writes without the read',
+  saveExtras:
+    /\b(?:before|after)(?:Save|Update|BulkUpdate|Upsert|Validate|Find(?:AfterExpandIncludeAll|AfterOptions)?)\b|\baddHook\s*\(|\bhooks\s*:|\bversion\s*:\s*(?:true\b|['"])/i,
   skipped: 'Instance hooks such as beforeUpdate and beforeSave will not run.',
-  countersAllowed: true,
 };
 
 const mongoose: OrmFlavor = {
   packages: ['mongoose'],
   loads: new Set(['findById', 'findOne']),
   saveExtras:
-    /\.(?:pre|post)\(\s*(?:\[[^\]]*)?['"](?:save|validate)['"]|\bvalidate\s*:|\brequired\s*:\s*(?:function\b|\()|\boptimisticConcurrency\s*:\s*true/,
-  virtualField: (field) => new RegExp(`\\.virtual\\(\\s*['"\`]${field}['"\`]`),
-  rewrite: (model, sets) =>
-    `\`${model}.updateOne(filter, { $set: { ${sets.join(', ')} } }, { runValidators: true })\` is one write`,
+    /\.(?:pre|post)\(\s*(?:\[[^\]]*?)?['"](?:save|validate|find(?:One)?|update(?:One|Many))['"]|\.path\s*\([^)]*\)\s*\.validate\s*\(|\bvalidate\s*:|\brequired\s*:\s*(?:function\b|\()|\boptimisticConcurrency\s*:\s*(?:true\b|\[)/,
   skipped: 'save() middleware will not run.',
-  countersAllowed: false,
 };
 
 const virtualPatterns = new Map<string, RegExp>();
 
-function virtualPattern(flavor: OrmFlavor, field: string): RegExp {
-  const key = flavor.packages[0] + ':' + field;
-  const known = virtualPatterns.get(key);
-  if (known) return known;
-  const pattern = flavor.virtualField(field);
-  virtualPatterns.set(key, pattern);
+function virtualPattern(field: string): RegExp {
+  let pattern = virtualPatterns.get(field);
+  if (!pattern) {
+    pattern = new RegExp(`\\.\\s*virtual\\(\\s*['"\\x60]${escapeRegExp(field)}['"\\x60]`);
+    virtualPatterns.set(field, pattern);
+  }
   return pattern;
 }
 
 interface RecordLoad {
   readonly flavor: OrmFlavor;
-  readonly model: string;
-  readonly statement: Statement;
+  readonly model: Expression;
+  readonly argument: Expression;
+  readonly method: string;
 }
 
 function onlyWhere(options: Expression): boolean {
@@ -101,7 +91,24 @@ function loadOf(statement: Statement, name: string, checker: CheckerAdapter): Re
   );
   // A Sequelize findOne with options beyond `where` (a lock, a transaction) loads on purpose.
   if (flavor === sequelize && callee.name.text === 'findOne' && !onlyWhere(call.arguments[0])) return;
-  if (flavor) return { flavor, model: callee.expression.text, statement };
+  if (flavor) return { flavor, model: callee.expression, argument: call.arguments[0], method: callee.name.text };
+}
+
+function isRecordGuard(statement: Statement, record: string): boolean {
+  if (nullGuardOf(statement, record)) return true;
+  if (!ts.isIfStatement(statement) || statement.elseStatement) return false;
+  const condition = ts.skipOuterExpressions(statement.expression);
+  if (!ts.isBinaryExpression(condition) || condition.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsToken)
+    return false;
+  const left = ts.skipOuterExpressions(condition.left);
+  const right = ts.skipOuterExpressions(condition.right);
+  const identifier = left.kind === ts.SyntaxKind.NullKeyword ? right : left;
+  const other = identifier === left ? right : left;
+  if (!ts.isIdentifier(identifier) || identifier.text !== record || other.kind !== ts.SyntaxKind.NullKeyword)
+    return false;
+  const block = statement.thenStatement;
+  const exit = ts.isBlock(block) && block.statements.length === 1 ? block.statements[0] : block;
+  return ts.isThrowStatement(exit) || ts.isReturnStatement(exit);
 }
 
 // `const x = await Model.load(..); guards and field writes; await x.save();`, with `x` used nowhere
@@ -129,49 +136,124 @@ function loadThenSave(call: CallExpression, checker: CheckerAdapter) {
     const step = stepOf(statement, record.text);
     if (mentions(statement, record.text) !== 1) return;
     if (step) steps.push(step);
-    else if (nullGuardOf(statement, record.text)) guards++;
+    else if (isRecordGuard(statement, record.text)) guards++;
     else return;
   }
 }
 
-// A plain stored field: declared as a property (not an accessor or method) and given a scalar.
-function stepAllowed(step: UpdateStep, flavor: OrmFlavor, context: PerformanceRuleContext): boolean {
-  const { checker } = context;
-  const declaration = checker.getSymbolAtLocation(step.access.name)?.valueDeclaration;
-  if (!declaration || !(ts.isPropertyDeclaration(declaration) || ts.isPropertySignature(declaration))) return false;
-  if (programSourceMatches(context.program, virtualPattern(flavor, step.field))) return false;
-  const value: Expression | undefined = step.value;
-  if (step.kind === 'set') return value !== undefined && isScalarValue(checker.getTypeAtLocation(value));
-  return isNumeric(checker.getTypeAtLocation(step.access)) && (!value || isNumeric(checker.getTypeAtLocation(value)));
+// A value that Mongoose can omit from an update must not be rendered as a $set.
+function mayBeUndefined(type: TypeAdapter): boolean {
+  if (type.isUnion()) return type.types?.some(mayBeUndefined) ?? true;
+  return Boolean(type.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void));
 }
 
-// `field: by` for `+=`/`++` and `field: -by` for `-=`/`--`; undefined when one field moves both ways.
-function counterEntries(steps: readonly UpdateStep[]): string[] | undefined {
-  const directions = new Map<string, string>();
-  for (const step of steps) {
-    if (step.kind === 'set') continue;
-    const amount = step.kind === 'decrement' ? '-by' : 'by';
-    if ((directions.get(step.field) ?? amount) !== amount) return;
-    directions.set(step.field, amount);
+function stepAllowed(
+  step: UpdateStep,
+  flavor: OrmFlavor,
+  attributes: ObjectLiteralExpression | undefined,
+  virtuals: ReadonlySet<string> | undefined,
+  context: PerformanceRuleContext,
+): boolean {
+  const { checker } = context;
+  const declaration = resolvedSymbol(step.access.name, checker)?.valueDeclaration;
+  const typed = declaration && (ts.isPropertyDeclaration(declaration) || ts.isPropertySignature(declaration));
+  const counter = step.kind !== 'set';
+  if (flavor === mongoose) {
+    if (!typed || counter) return false;
+    if (virtuals?.has(step.field) ?? programSourceMatches(context.program, virtualPattern(step.field))) return false;
+  } else {
+    const property = attributes && effectiveProperty(attributes, step.field);
+    if (property && (property === 'unknown' || !ts.isPropertyAssignment(property))) return false;
+    const attribute = property && unwrapExpression(property.initializer);
+    if (!typed && !isScalarAttribute(attribute, counter, checker)) return false;
+    if (
+      isVirtualAttribute(attribute, checker) ||
+      (typed && decoratorsOf(declaration).some((decorator) => /\b(?:VIRTUAL|Virtual)\b/.test(decorator.getText())))
+    )
+      return false;
+    if (attribute && ts.isObjectLiteralExpression(attribute)) {
+      if (effectiveProperty(attribute, 'set') || effectiveProperty(attribute, 'get')) return false;
+      if (counter && effectiveProperty(attribute, 'validate')) return false;
+    }
+    if (counter && typed && !isNumeric(checker.getTypeAtLocation(step.access))) return false;
   }
-  return [...directions].map(([field, amount]) => `${field}: ${amount}`);
+  const value = step.value && checker.getTypeAtLocation(step.value);
+  if (counter) return !value || isNumeric(value);
+  return Boolean(value && isScalarValue(value) && (flavor !== mongoose || !mayBeUndefined(value)));
+}
+
+function updateEntries(steps: readonly UpdateStep[]) {
+  const assignments = new Map<string, string>();
+  const adjustments = new Map<string, { kind: UpdateStep['kind']; amounts: string[] }>();
+  for (const step of steps) {
+    if (assignments.has(step.field)) return;
+    const previous = adjustments.get(step.field);
+    if (step.kind === 'set' && step.value) {
+      if (previous) return;
+      const value = step.value.getText();
+      assignments.set(step.field, value === step.field ? value : `${step.field}: ${value}`);
+    } else {
+      if (previous && previous.kind !== step.kind) return;
+      const amount = step.value?.getText() ?? '1';
+      const adjustment = previous ?? { kind: step.kind, amounts: [] };
+      adjustment.amounts.push(amount);
+      adjustments.set(step.field, adjustment);
+    }
+  }
+  const counters = [...adjustments].map(([field, adjustment]) => {
+    const amount =
+      adjustment.amounts.length === 1
+        ? adjustment.amounts[0]
+        : adjustment.amounts.map((value) => `(${value})`).join(' + ');
+    return `${field}: ${adjustment.kind === 'decrement' ? (amount === '1' ? '-1' : `-(${amount})`) : amount}`;
+  });
+  return { sets: [...assignments.values()], counters };
+}
+
+function rewrite(
+  load: RecordLoad,
+  entries: NonNullable<ReturnType<typeof updateEntries>>,
+  checker: CheckerAdapter,
+): string | undefined {
+  const model = load.model.getText();
+  const input = load.argument.getText();
+  const { sets, counters } = entries;
+  if (load.flavor === mongoose) {
+    const filter = load.method === 'findById' ? `{ _id: ${input} }` : input;
+    return `\`${model}.updateOne(${filter}, { $set: { ${sets.join(', ')} } }, { runValidators: true })\` is one write`;
+  }
+
+  if (load.method === 'findOne') {
+    return `keep the lookup \`${model}.findOne(${input})\` unless its filter identifies one row by primary key. Scope any replacement write to the primary key of the selected row`;
+  }
+  if (!isScalarValue(checker.getTypeAtLocation(load.argument))) return;
+  const where = `{ where: { [${model}.primaryKeyAttribute]: ${input} } }`;
+  const update = sets.length ? `\`${model}.update({ ${sets.join(', ')} }, ${where})\`` : undefined;
+  const increment = counters.length ? `\`${model}.increment({ ${counters.join(', ')} }, ${where})\`` : undefined;
+  if (update && increment)
+    return `${update} and ${increment} must run in the same transaction to keep these changes atomic`;
+  return `${update ?? increment} writes without the read`;
 }
 
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const shape = loadThenSave(call, context.checker);
   if (!shape?.steps.length || enclosingIteration(call)) return;
-  const { flavor, steps } = shape;
+  const { flavor, model, steps } = shape;
   if (programSourceMatches(context.program, flavor.saveExtras)) return;
-  if (!steps.every((step) => stepAllowed(step, flavor, context))) return;
+  const attributes = flavor === sequelize ? sequelizeAttributes(model, context.checker) : undefined;
+  const virtuals = flavor === mongoose ? mongooseVirtuals(model, context.checker, context.program) : undefined;
+  if (!steps.every((step) => stepAllowed(step, flavor, attributes, virtuals, context))) return;
+  const entries = updateEntries(steps);
+  const replacement = entries && rewrite(shape, entries, context.checker);
+  if (!replacement) return;
   const fields = [...new Set(steps.map((step) => step.field))];
-  const sets = [...new Set(steps.filter((step) => step.kind === 'set').map((step) => step.field))];
-  const counters = counterEntries(steps);
-  if (!counters || (counters.length && !flavor.countersAllowed)) return;
-  const raceNote = counters.length ? ' The `+=` on a loaded value can also lose concurrent updates.' : '';
+  const raceNote = entries?.counters.length
+    ? ' The counter change on a loaded value can also lose concurrent updates.'
+    : '';
   context.report(
     shape.saveName,
     RULE,
-    `This record is loaded only to change ${fields.join(', ')} and saved, which costs a read and a write; ${flavor.rewrite(shape.model, sets, counters)}. ${flavor.skipped}${raceNote}`,
+    `This record is loaded only to change ${fields.join(', ')} and saved, which costs a read and a write; ${replacement}. ${flavor.skipped}${raceNote}`,
   );
 }
 

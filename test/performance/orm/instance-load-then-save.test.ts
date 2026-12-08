@@ -6,13 +6,17 @@ import type { FileMap } from '../../types/project-files.js';
 
 const files = {
   'node_modules/sequelize/index.d.ts': `
+    export declare class Sequelize { define(name: string, attributes: object): typeof Model }
+    export declare const DataTypes: { STRING: unknown; INTEGER: unknown; VIRTUAL: unknown };
     export declare class Model {
+      static init(attributes: object, options: object): void;
       static findByPk<M extends Model>(this: new () => M, id: unknown, options?: object): Promise<M | null>;
       static findOne<M extends Model>(this: new () => M, options: object): Promise<M | null>;
       static update(values: object, options: object): Promise<[number]>;
       save(): Promise<this>;
     }`,
   'node_modules/mongoose/index.d.ts': `
+    export declare class Schema { constructor(definition: object); virtual(path: string): void }
     export interface Query<T> extends PromiseLike<T> { select(fields: string): Query<T> }
     export type HydratedDocument<T> = T & { save(): Promise<unknown> };
     export interface Model<T> {
@@ -52,7 +56,10 @@ test('reports a Sequelize findByPk that is only assigned to and saved', () => {
 }`,
   );
   assert.equal(finding.line, 12);
-  assert.match(finding.message, /`User\.update\(\{ name \}, \{ where \}\)` writes without the read/);
+  assert.match(
+    finding.message,
+    /`User\.update\(\{ name \}, \{ where: \{ \[User\.primaryKeyAttribute\]: id \} \}\)` writes without the read/,
+  );
 });
 
 test('reports a Mongoose findById field change with the $set rewrite', () => {
@@ -65,7 +72,10 @@ test('reports a Mongoose findById field change with the $set rewrite', () => {
   await account.save();
 }`,
   );
-  assert.match(finding.message, /`Account\.updateOne\(filter, \{ \$set: \{ name \} \}, \{ runValidators: true \}\)`/);
+  assert.match(
+    finding.message,
+    /`Account\.updateOne\(\{ _id: id \}, \{ \$set: \{ name \} \}, \{ runValidators: true \}\)`/,
+  );
 });
 
 test('keeps the sign of a Sequelize decrement in the increment rewrite', () => {
@@ -78,7 +88,10 @@ test('keeps the sign of a Sequelize decrement in the increment rewrite', () => {
   await user.save();
 }`,
   );
-  assert.match(finding.message, /`User\.increment\(\{ logins: -by \}, \{ where \}\)`/);
+  assert.match(
+    finding.message,
+    /`User\.increment\(\{ logins: -1 \}, \{ where: \{ \[User\.primaryKeyAttribute\]: id \} \}\)`/,
+  );
   assert.match(finding.message, /lose concurrent updates/);
 });
 
@@ -166,4 +179,132 @@ export async function rename(id: number, name: string) {
 }`,
   );
   assert.deepEqual([...sequelizeHook, ...mongooseHook, ...arrayField], []);
+});
+
+const untypedSequelize = `import { Model, DataTypes } from 'sequelize';
+class User extends Model {}
+User.init({ name: DataTypes.STRING, logins: DataTypes.INTEGER }, {});
+`;
+
+function sequelizeWrite(writes: string, options = { load: 'User.findByPk(id)', guard: '!user' }) {
+  return `export async function changeUser(id: number, inputName: string, amount: number) {
+  const user = await ${options.load};
+  if (${options.guard}) return;
+  ${writes}
+  await user.save();
+}`;
+}
+
+test('reports known scalar init attributes behind a nullish guard', () => {
+  const [finding] = reported(
+    untypedSequelize + sequelizeWrite('user.name = inputName;', { load: 'User.findByPk(id)', guard: 'user == null' }),
+  );
+  assert.match(finding?.message ?? '', /name: inputName/);
+  const unsupported = reported(untypedSequelize + sequelizeWrite('user.missing = inputName;'));
+  assert.deepEqual(unsupported, []);
+});
+
+test('does not turn a Sequelize findOne predicate into a bulk update', () => {
+  const [finding] = reported(
+    sequelizeHeader +
+      sequelizeWrite('user.name = inputName;', {
+        load: 'User.findOne({ where: { name: inputName } })',
+        guard: '!user',
+      }),
+  );
+  assert.match(finding?.message ?? '', /primary key of the selected row/);
+  assert.doesNotMatch(finding.message, /\{ where \}/);
+});
+
+test('prints actual values, keys, and amounts and requires atomic mixed writes', () => {
+  const [finding] = reported(sequelizeHeader + sequelizeWrite('user.name = inputName;\n  user.logins -= amount;'));
+  assert.match(finding.message, /name: inputName/);
+  assert.match(finding.message, /logins: -\(amount\)/);
+  assert.match(finding.message, /primaryKeyAttribute\]: id/);
+  assert.match(finding.message, /same transaction/);
+  const [mongoose] = reported(
+    mongooseHeader +
+      `export async function rename(id: string, inputName: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = inputName;
+  await account.save();
+}`,
+  );
+  assert.match(mongoose.message, /updateOne\(\{ _id: id \}, \{ \$set: \{ name: inputName \}/);
+});
+
+test('does not recommend regrouping an assignment and a counter on one field', () => {
+  const findings = reported(sequelizeHeader + sequelizeWrite('user.logins = amount;\n  user.logins++;'));
+  assert.deepEqual(findings, []);
+});
+
+test('does not replace reads or saves with different hooks, validators or version checks', () => {
+  const sequelize = sequelizeHeader + sequelizeWrite('user.logins += amount;');
+  for (const declaration of [
+    "User.init({}, { version: 'revision' });",
+    'User.beforeFind(() => {});',
+    'User.beforeBulkUpdate(() => {});',
+    'User.init({ logins: { type: DataTypes.INTEGER, validate: { min: 1 } } }, {});',
+  ])
+    assert.deepEqual(reported(sequelize + declaration), [], declaration);
+  const mongoose =
+    mongooseHeader +
+    `export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`;
+  for (const declaration of [
+    "new Schema({}, { optimisticConcurrency: ['name'] });",
+    "schema.pre(['save', 'validate'], () => {});",
+    "schema.pre('find', () => {});",
+    "schema.pre('updateMany', () => {});",
+    "schema.path('name').validate(() => true);",
+  ])
+    assert.deepEqual(reported(mongoose + declaration), [], declaration);
+  assert.deepEqual(reported(mongoose.replace('name: string) {', 'name: string | undefined) {')), []);
+});
+
+test('an unrelated model virtual does not hide a stored field', () => {
+  const other = 'Other.init({ name: DataTypes.VIRTUAL }, {});';
+  assert.equal(reported(untypedSequelize + other + sequelizeWrite('user.name = inputName;')).length, 1);
+  const virtual = untypedSequelize.replace('DataTypes.STRING', 'DataTypes.VIRTUAL');
+  assert.deepEqual(reported(virtual + sequelizeWrite('user.name = inputName;')), []);
+});
+
+test('reports a Sequelize define model only when the effective attribute is known and stored', () => {
+  const header = `import { Sequelize, DataTypes } from 'sequelize';
+const db = new Sequelize();
+const User = db.define('User', { name: DataTypes.STRING });
+`;
+  const write = sequelizeWrite('user.name = inputName;');
+  assert.equal(reported(header + write).length, 1);
+  const overridden = header.replace('DataTypes.STRING', 'DataTypes.STRING, name: DataTypes.VIRTUAL');
+  assert.deepEqual(reported(overridden + write), []);
+});
+
+test('uses the loaded Mongoose model schema when checking virtuals', () => {
+  const source =
+    mongooseHeader.replace('{ model }', '{ model, Schema }').replace(
+      "const Account = model<Account>('Account', {});",
+      `const schema = new Schema({});
+const other = new Schema({});
+other.virtual('name');
+const Account = model<Account>('Account', schema);`,
+    ) +
+    `export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`;
+  assert.equal(reported(source).length, 1);
+  assert.deepEqual(reported(source.replace("other.virtual('name')", "schema.virtual('name')")), []);
+});
+
+test('combines repeated increments without dropping their operands', () => {
+  const [finding] = reported(sequelizeHeader + sequelizeWrite('user.logins += amount;\n  user.logins++;'));
+  assert.match(finding.message, /logins: \(amount\) \+ \(1\)/);
 });
