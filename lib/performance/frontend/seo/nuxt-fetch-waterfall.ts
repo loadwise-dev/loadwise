@@ -4,6 +4,7 @@ import { ts } from '../../engine/compiler.js';
 import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
 import type { CallExpression, Expression, Node, ObjectLiteralElementLike, SourceFile, Statement } from 'typescript';
+import { isGetRequest } from './client-fetched-content.js';
 import { packageDependsOn, scriptComponent } from './component-pages.js';
 import { isNuxtGlobal } from './nuxt-globals.js';
 
@@ -47,14 +48,15 @@ function blocksOnServer(call: CallExpression): boolean {
 
 function dataCall(expression: Expression | undefined, checker: CheckerAdapter): CallExpression | undefined {
   if (!expression || !ts.isCallExpression(expression)) return;
-  const isComposable = DATA_COMPOSABLES.some((name) => isNuxtGlobal(expression.expression, checker, name));
+  const composable = DATA_COMPOSABLES.find((name) => isNuxtGlobal(expression.expression, checker, name));
+  if (!composable || (composable === 'useFetch' && !isGetRequest(expression, checker))) return;
   // After the URL or key, only a handler function or an options literal: options built elsewhere (a variable, a
   // factory call) may set `lazy` or `server`.
   const optionsAreLiteral = expression.arguments.slice(1).every((argument) => {
     const value = unwrapExpression(argument);
     return ts.isObjectLiteralExpression(value) || ts.isArrowFunction(value) || ts.isFunctionExpression(value);
   });
-  return isComposable && optionsAreLiteral && blocksOnServer(expression) ? expression : undefined;
+  return optionsAreLiteral && blocksOnServer(expression) ? expression : undefined;
 }
 
 // True when the call reads a name declared between `from` and `to`, such as the earlier call's result.
@@ -90,8 +92,8 @@ function checkNuxtFetchWaterfall(sourceFile: SourceFile, { checker, report }: Pe
       report(
         call,
         RULE_ID,
-        "This component waits for one `useFetch`/`useAsyncData` before starting another that does not depend on it, so server rendering pays both round trips in a row. Fetch both in one call, for example `useAsyncData('key', () => Promise.all([$fetch(urlA), $fetch(urlB)]))`.",
-        'Check ordering, abort and error-handling requirements before starting the requests concurrently.',
+        "This component waits for one `useFetch`/`useAsyncData` before starting another that does not depend on it, so server rendering pays both round trips in a row. If both operations are independent reads, start them together with `useAsyncData('key', () => Promise.all([$fetch(urlA), $fetch(urlB)]))`.",
+        'Keep writes sequential when ordering matters. Check abort and error-handling requirements before starting reads concurrently.',
       );
     // Any other awaited step in between may be what the next request needs.
     previous = call ? statement : undefined;

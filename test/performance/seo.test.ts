@@ -305,6 +305,10 @@ test('next-client-fetched-page-content needs the setter to run with the GET resp
       'app/unrelated/page.tsx': clientPage(
         "async function load() {\n      const response = await fetch('/api/items');\n      console.log(response.ok);\n      setItems(window.location.hash);\n    }\n    void load();",
       ),
+      'app/unrelated-callback/page.tsx': clientPage("fetch('/api/items').then(() => setItems(window.location.hash));"),
+      'app/unrelated-chain/page.tsx': clientPage(
+        "fetch('/api/items').then(() => window.location.hash).then((value) => setItems(value));",
+      ),
       'app/accessor/page.tsx': clientPage(
         "fetch('/api/items', { get method() { return 'POST'; } }).then((response) => response.json()).then((rows) => setItems(rows));",
       ),

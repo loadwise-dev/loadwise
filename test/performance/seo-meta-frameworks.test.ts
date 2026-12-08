@@ -110,6 +110,10 @@ test('nuxt-client-fetched-page-content reports rendered refs filled in onMounted
       "const receipt = ref(null);\nonMounted(async () => {\n  receipt.value = await $fetch('/api/visit', { method: 'POST' });\n});",
       '<p>{{ receipt }}</p>',
     ),
+    'pages/with-body.vue': vuePage(
+      "const receipt = ref(null);\nonMounted(async () => {\n  receipt.value = await $fetch('/api/visit', { body: { flow: 'test' } });\n});",
+      '<p>{{ receipt }}</p>',
+    ),
     'pages/served.vue': vuePage("const { data: items } = await useFetch('/api/items');", '<p>{{ items }}</p>'),
     'pages/setup.vue': vuePage(
       "const products = ref([]);\nproducts.value = ['Staged item'];\nonMounted(async () => {\n  products.value = await $fetch('/api/products');\n});",
@@ -168,6 +172,9 @@ test('nuxt-fetch-waterfall reports independent awaited data calls in a row', (co
     'pages/together.vue': vuePage(
       "const [{ data: posts }, { data: tags }] = await Promise.all([useFetch('/api/posts'), useFetch('/api/tags')]);",
     ),
+    'pages/mutations.vue': vuePage(
+      "const first = await useFetch('/api/change', { method: 'POST' });\nconst second = await useFetch('/api/update', { method: 'PATCH' });",
+    ),
     'pages/vueuse.vue': vuePage(
       "import { useFetch } from '@vueuse/core';\nconst first = await useFetch('/api/posts');\nconst second = await useFetch('/api/tags');",
     ),
@@ -203,6 +210,14 @@ export default defineNuxtConfig({
   const schema = "export default defineNuxtConfig({ $schema: './config.schema.json', site: { indexable: false } });\n";
   assert.deepEqual(findings(context, robotsPackage, { 'nuxt.config.ts': schema }, 'nuxt-sitewide-noindex'), [
     ['nuxt.config.ts', 1],
+  ]);
+  const productionNoindex = `export default defineNuxtConfig({
+  app: { head: { meta: [{ name: 'robots', content: 'noindex' }] } },
+  $production: { app: { head: { meta: [{ name: 'robots', content: 'noindex, nofollow' }] } } },
+});
+`;
+  assert.deepEqual(findings(context, nuxtPackage, { 'nuxt.config.ts': productionNoindex }, 'nuxt-sitewide-noindex'), [
+    ['nuxt.config.ts', 2],
   ]);
 });
 
@@ -287,12 +302,15 @@ test('svelte-load-fetch-waterfall reports independent sequential fetches in load
       "export const load = async (event) => {\n  const post = await event.fetch('/api/post');\n  const body = await post.json();\n  const author = await event.fetch(`/api/authors/${body.authorId}`);\n  return { body, author: await author.json() };\n};\n",
     'src/routes/alias/+page.ts':
       "async function loadPosts({ fetch }) {\n  const posts = await fetch('/api/posts');\n  const tags = await fetch('/api/tags');\n  return { posts, tags };\n}\nexport { loadPosts as load };\n",
+    'src/routes/variable/+page.ts':
+      "export const load = async ({ fetch }) => {\n  const posts = await fetch('/api/posts');\n  const tags = await fetch('/api/tags');\n  return { posts, tags };\n};\n",
     'src/lib/client.ts':
       "export async function load({ fetch }) {\n  const posts = await fetch('/api/posts');\n  const tags = await fetch('/api/tags');\n  return [posts, tags];\n}\n",
   };
   assert.deepEqual(findings(context, kitPackage, files, 'svelte-load-fetch-waterfall'), [
     ['src/routes/+page.ts', 3],
     ['src/routes/alias/+page.ts', 3],
+    ['src/routes/variable/+page.ts', 3],
   ]);
   // SvelteKit runs only the exported `load`; a top-level helper of the same name is never a route's load.
   const helper = {

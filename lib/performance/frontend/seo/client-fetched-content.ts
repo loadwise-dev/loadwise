@@ -15,7 +15,11 @@ import type {
   Block,
   CallExpression,
   Expression,
+  FunctionExpression,
+  ArrowFunction,
   Node,
+  ObjectLiteralElementLike,
+  ParameterDeclaration,
   SourceFile,
 } from 'typescript';
 import { REACT_MODULES, effectCallback, importedName, walkAll } from '../frontend-helpers.js';
@@ -105,7 +109,13 @@ function isLiteralValue(expression: Node): boolean {
 // A `method` other than a literal GET makes the request a write (tracking, a form post), not page content. Options
 // built elsewhere (a variable, a call, a spread) may set one, as may a shorthand `{ method }` or a computed key, so
 // only a literal whose method is absent or a literal GET counts as a GET.
-function isGetRequest(fetchCall: CallExpression): boolean {
+function emptyRequestBody(property: ObjectLiteralElementLike, checker: CheckerAdapter): boolean {
+  if (!ts.isPropertyAssignment(property)) return false;
+  const value = unwrapExpression(property.initializer);
+  return value.kind === ts.SyntaxKind.NullKeyword || isUnshadowedGlobal(value, 'undefined', checker);
+}
+
+function isGetRequest(fetchCall: CallExpression, checker: CheckerAdapter): boolean {
   const options = unwrapExpression(fetchCall.arguments[1]);
   if (!options) return true;
   if (!ts.isObjectLiteralExpression(options)) return false;
@@ -118,6 +128,8 @@ function isGetRequest(fetchCall: CallExpression): boolean {
       (property.name !== undefined && staticPropertyName(property.name) === undefined),
   );
   if (methodUnknown) return false;
+  const body = options.properties.findLast((property) => property.name && staticPropertyName(property.name) === 'body');
+  if (body && !emptyRequestBody(body, checker)) return false;
   const method = options.properties.findLast(
     (property) => ts.isPropertyAssignment(property) && staticPropertyName(property.name) === 'method',
   );
@@ -126,19 +138,35 @@ function isGetRequest(fetchCall: CallExpression): boolean {
   return ts.isStringLiteralLike(value) && value.text.toUpperCase() === 'GET';
 }
 
-// The callbacks of `fetch(url).then(...).catch(...)`, which run only once the response arrives.
-function chainedCallbacks(fetchCall: CallExpression): Node[] {
-  const callbacks: Node[] = [];
+function preservesResponse(
+  callback: ArrowFunction | FunctionExpression,
+  parameter: ParameterDeclaration,
+  checker: CheckerAdapter,
+): boolean {
+  const body = callback.body;
+  const returned = ts.isBlock(body) ? body.statements.findLast(ts.isReturnStatement)?.expression : body;
+  return returned !== undefined && readsResponseParameter(returned, parameter, checker);
+}
+
+// A `.then` parameter is response-backed only while the preceding callbacks return response-backed values.
+function chainedResponseParameters(fetchCall: CallExpression, checker: CheckerAdapter): ParameterDeclaration[] {
+  const parameters: ParameterDeclaration[] = [];
   let current: Node = fetchCall;
   for (;;) {
     const access = current.parent;
     const call = access?.parent;
     if (!ts.isPropertyAccessExpression(access) || access.expression !== current) break;
     if (!PROMISE_CHAIN_METHODS.has(access.name.text) || !ts.isCallExpression(call) || call.expression !== access) break;
-    callbacks.push(...call.arguments);
     current = call;
+    if (access.name.text !== 'then') continue;
+    const callback = unwrapExpression(call.arguments[0]);
+    if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) break;
+    const parameter = callback.parameters[0];
+    if (!parameter || !ts.isIdentifier(parameter.name)) break;
+    parameters.push(parameter);
+    if (!preservesResponse(callback, parameter, checker)) break;
   }
-  return callbacks;
+  return parameters;
 }
 
 // The `await` this fetch is read through, such as `await fetch(url)` or `(await fetch(url)).json()`.
@@ -170,13 +198,18 @@ function inErrorHandler(node: Node, boundary: Node): boolean {
 
 // Follow the stored value and preceding local const initializers back to this await. Skip deferred callbacks and
 // consts belonging to other functions.
-function readsAwaited(value: Expression, awaited: AwaitExpression, checker: CheckerAdapter): boolean {
-  const scope = enclosingFunction(awaited);
+function readsResponse(
+  value: Expression,
+  scope: Node | undefined,
+  source: Node,
+  matches: (node: Node) => boolean,
+  checker: CheckerAdapter,
+): boolean {
   const visited = new Set<Node>();
   const pending: Node[] = [value];
   for (let node = pending.pop(); node; node = pending.pop()) {
-    if (node === awaited) return true;
-    if (visited.has(node) || ts.isFunctionLike(node) || node.end < awaited.end) continue;
+    if (matches(node)) return true;
+    if (visited.has(node) || ts.isFunctionLike(node) || node.end < source.end) continue;
     visited.add(node);
     const initializer = ts.isIdentifier(node) ? constInitializer(node, checker) : undefined;
     if (initializer && initializer.end <= node.pos && enclosingFunction(initializer) === scope)
@@ -188,25 +221,37 @@ function readsAwaited(value: Expression, awaited: AwaitExpression, checker: Chec
   return false;
 }
 
+function readsResponseParameter(value: Expression, parameter: ParameterDeclaration, checker: CheckerAdapter): boolean {
+  const matches = (node: Node): boolean => {
+    if (!ts.isIdentifier(node)) return false;
+    const symbol = ts.isShorthandPropertyAssignment(node.parent)
+      ? checker.getShorthandAssignmentValueSymbol(node.parent)
+      : checker.getSymbolAtLocation(node);
+    return symbol?.valueDeclaration === parameter;
+  };
+  return readsResponse(value, parameter.parent, parameter, matches, checker);
+}
+
 interface RenderedWrite {
   node: Node;
   state: string;
   value: Expression;
 }
 
-// Promise-chain callbacks run with the response. An await also needs to supply the written value.
+// The response must reach the stored value through an await or a promise-chain parameter.
 function runsAfterResponse(
   { node: setterCall, value }: RenderedWrite,
-  fetchCall: CallExpression,
+  parameters: readonly ParameterDeclaration[],
+  awaited: AwaitExpression | undefined,
   checker: CheckerAdapter,
 ): boolean {
-  const inside = (container: Node) => setterCall.pos >= container.pos && setterCall.end <= container.end;
-  if (chainedCallbacks(fetchCall).some(inside)) return true;
-  const awaited = awaitOf(fetchCall);
+  const scope = enclosingFunction(setterCall);
+  if (parameters.some((parameter) => parameter.parent === scope && readsResponseParameter(value, parameter, checker)))
+    return true;
   return (
     awaited !== undefined &&
-    enclosingFunction(setterCall) === enclosingFunction(awaited) &&
-    readsAwaited(value, awaited, checker)
+    scope === enclosingFunction(awaited) &&
+    readsResponse(value, scope, awaited, (node) => node === awaited, checker)
   );
 }
 
@@ -224,7 +269,7 @@ function contentFetch(
   const writes: RenderedWrite[] = [];
   walkAll(effectBody, (node) => {
     if (ts.isCallExpression(node) && isFetch(unwrapExpression(node.expression))) {
-      if (isGetRequest(node)) fetchCalls.push(node);
+      if (isGetRequest(node, checker)) fetchCalls.push(node);
       return;
     }
     const write = stateWrite(node);
@@ -232,8 +277,10 @@ function contentFetch(
     if (write && !isLiteralValue(write.value) && !inErrorHandler(node, effectBody)) writes.push({ node, ...write });
   });
   for (const fetchCall of fetchCalls) {
+    const parameters = chainedResponseParameters(fetchCall, checker);
+    const awaited = awaitOf(fetchCall);
     const filledStates = new Set(
-      writes.filter((write) => runsAfterResponse(write, fetchCall, checker)).map(({ state }) => state),
+      writes.filter((write) => runsAfterResponse(write, parameters, awaited, checker)).map(({ state }) => state),
     );
     if (filledStates.size) return { fetchCall, filledStates };
   }
@@ -268,4 +315,4 @@ function checkClientFetchedContent(sourceFile: SourceFile, { checker, report }: 
   });
 }
 
-export { CLIENT_FETCH_REASON, checkClientFetchedContent, contentFetch, isCredentialName, isLiteralValue };
+export { CLIENT_FETCH_REASON, checkClientFetchedContent, contentFetch, isCredentialName, isGetRequest, isLiteralValue };

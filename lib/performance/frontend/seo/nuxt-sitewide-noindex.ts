@@ -48,9 +48,8 @@ function configObject(sourceFile: SourceFile): ObjectLiteralExpression | undefin
   }
 }
 
-function robotsMetaTags(config: ObjectLiteralExpression): Node[] {
-  const meta = configValue(config, META_PATH);
-  if (!meta || meta === 'unknown' || !ts.isArrayLiteralExpression(meta)) return [];
+function robotsMetaTags(meta: Expression | 'unknown' | undefined): Node[] {
+  if (meta === undefined || meta === 'unknown' || !ts.isArrayLiteralExpression(meta)) return [];
   return meta.elements.filter((element) => {
     const tag = unwrapExpression(element);
     const nameValue = configValue(tag, ['name']);
@@ -87,7 +86,7 @@ function overriddenInProduction(config: ObjectLiteralExpression, keys: readonly 
   if (value === 'unknown') return true;
   if (keys === ROBOTS_PATH) return !robotsExclude(value);
   if (keys === INDEXABLE_PATH) return value.kind !== ts.SyntaxKind.FalseKeyword;
-  return true;
+  return robotsMetaTags(value).length === 0;
 }
 
 function checkNuxtSitewideNoindex(sourceFile: SourceFile, { report }: PerformanceRuleContext): void {
@@ -101,7 +100,7 @@ function checkNuxtSitewideNoindex(sourceFile: SourceFile, { report }: Performanc
   const robotsModule = ROBOTS_MODULES.some((name) => packageDependsOn(sourceFile.fileName, name));
   // Each finding with the key an environment override must set again to change it.
   const findings: [readonly string[], Node | undefined][] = [
-    ...robotsMetaTags(config).map((tag): [readonly string[], Node] => [META_PATH, tag]),
+    ...robotsMetaTags(configValue(config, META_PATH)).map((tag): [readonly string[], Node] => [META_PATH, tag]),
     [ROBOTS_PATH, robotsModule ? allRoutesRobots(config) : undefined],
     [INDEXABLE_PATH, robotsModule ? siteNotIndexable(config) : undefined],
   ];
