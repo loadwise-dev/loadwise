@@ -45,8 +45,8 @@ jobs:
     needs: current-head
     if: needs.current-head.outputs.current == 'true'
     runs-on: ubuntu-latest
-    # 90 minutes of reviewer time plus setup; the script stops asking new reviewers when its own budget is spent.
-    timeout-minutes: 100
+    # Up to three enabled reviewers at 15 minutes each, plus setup.
+    timeout-minutes: 50
     # One rotation per PR at a time: a newer push cancels the run for the older commit. Other PRs stay independent.
     concurrency:
       group: ai-review-rotation-${{ github.event.workflow_run.pull_requests[0].number }}

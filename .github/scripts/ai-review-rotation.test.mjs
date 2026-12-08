@@ -1174,6 +1174,13 @@ test('a running state with no attempt yet still renders', () => {
   assert.match(statusLine({ sha: SHA, status: 'running', attempts: [] }), /commit aaaaaaa: starting\./);
 });
 
+test('the rotation job reserves time for every enabled reviewer plus setup', () => {
+  const jobTimeout = workflow.match(/\n  rotate:\n[\s\S]*?\n    timeout-minutes: (\d+)/);
+  const reviewMinutes = enabledReviewers().reduce((minutes, reviewer) => minutes + reviewer.timeoutMinutes, 0);
+  const setupMinutes = 5;
+  assert.equal(Number(jobTimeout?.[1]), reviewMinutes + setupMinutes);
+});
+
 test('the workflow keeps the security-sensitive shape', () => {
   assert.match(workflow, /workflow_run:\s*\n\s*workflows: \[check\]\s*\n\s*types: \[requested\]/);
   assert.doesNotMatch(workflow, /pull_request_target/);
