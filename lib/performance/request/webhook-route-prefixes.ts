@@ -270,6 +270,30 @@ function isNestRouterModule(expression: Expression, checker: CheckerAdapter): bo
   return binding?.module === nestCore && binding.exported === 'RouterModule';
 }
 
+function targetModuleClass(target: Expression | undefined, checker: CheckerAdapter): ClassDeclaration | undefined {
+  if (!target) return;
+  if (ts.isIdentifier(target) && ts.isShorthandPropertyAssignment(target.parent) && target.parent.name === target) {
+    let symbol = checker.getShorthandAssignmentValueSymbol(target.parent);
+    if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+    const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+    if (!declaration) return;
+    if (ts.isClassDeclaration(declaration)) return declaration;
+    if (
+      ts.isVariableDeclaration(declaration) &&
+      declaration.initializer &&
+      declaration.parent.flags & ts.NodeFlags.Const
+    ) {
+      const value = ts.skipOuterExpressions(declaration.initializer);
+      const resolved =
+        ts.isIdentifier(value) || ts.isPropertyAccessExpression(value) ? initializerOf(value, checker) : value;
+      return resolved && ts.isClassDeclaration(resolved) ? resolved : undefined;
+    }
+    return;
+  }
+  const module = initializerOf(target, checker);
+  return module && ts.isClassDeclaration(module) ? module : undefined;
+}
+
 // Nest assigns module-path metadata in flattened declaration order. Later entries for the
 // same class replace earlier paths, including a later path that cannot be resolved statically.
 function nestModulePrefixes(routes: ArrayLiteralExpression, checker: CheckerAdapter) {
@@ -290,9 +314,8 @@ function nestModulePrefixes(routes: ArrayLiteralExpression, checker: CheckerAdap
     const constant = pathNode && ts.isIdentifier(pathNode) ? initializerOf(pathNode, checker) : undefined;
     const path = stringValue(constant ?? pathNode);
     const combined = prefix !== undefined && path !== undefined ? joinPaths(prefix, path) : undefined;
-    const target = literalProperty(route, 'module');
-    const module = target && initializerOf(target, checker);
-    if (module && ts.isClassDeclaration(module) && (prefix !== '' || path !== '')) prefixes.set(module, combined);
+    const module = targetModuleClass(literalProperty(route, 'module'), checker);
+    if (module && (prefix !== '' || path !== '')) prefixes.set(module, combined);
     const children = literalProperty(route, 'children');
     if (!children) continue;
     if (!ts.isArrayLiteralExpression(children)) return;
@@ -301,17 +324,100 @@ function nestModulePrefixes(routes: ArrayLiteralExpression, checker: CheckerAdap
   return prefixes;
 }
 
+function isNestRouterRegisterCall(node: Node, checker: CheckerAdapter): node is CallExpression {
+  const register = memberCall(node);
+  return Boolean(
+    register && register.callee.name.text === 'register' && isNestRouterModule(register.callee.expression, checker),
+  );
+}
+
+function nestRouterPrefixes(call: CallExpression, checker: CheckerAdapter) {
+  const routes = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
+  return routes && ts.isArrayLiteralExpression(routes) ? nestModulePrefixes(routes, checker) : undefined;
+}
+
+function nestModuleImportsArray(
+  metadata: ObjectLiteralExpression,
+  checker: CheckerAdapter,
+): ArrayLiteralExpression | undefined {
+  const imports = literalProperty(metadata, 'imports');
+  if (!imports) return;
+  if (ts.isArrayLiteralExpression(imports)) return imports;
+  if (!ts.isIdentifier(imports)) return;
+  const resolved = initializerOf(imports, checker);
+  return resolved && ts.isArrayLiteralExpression(resolved) ? resolved : undefined;
+}
+
+function nestLoadedModules(metadata: ObjectLiteralExpression, checker: CheckerAdapter): Set<ClassDeclaration> {
+  const loaded = new Set<ClassDeclaration>();
+  const pending: ObjectLiteralExpression[] = [metadata];
+  const visitedMetadata = new Set<ObjectLiteralExpression>([metadata]);
+  for (let current = pending.pop(); current; current = pending.pop()) {
+    const imports = nestModuleImportsArray(current, checker);
+    if (!imports) continue;
+    for (const element of imports.elements) {
+      if (ts.isSpreadElement(element) || isNestRouterRegisterCall(element, checker)) continue;
+      const imported = initializerOf(element, checker);
+      if (!imported || !ts.isClassDeclaration(imported) || loaded.has(imported)) continue;
+      loaded.add(imported);
+      for (const modifier of imported.modifiers ?? []) {
+        if (!ts.isDecorator(modifier)) continue;
+        const childMeta = nestModuleMetadata(modifier.expression, checker);
+        if (childMeta && !visitedMetadata.has(childMeta)) {
+          visitedMetadata.add(childMeta);
+          pending.push(childMeta);
+        }
+      }
+    }
+  }
+  return loaded;
+}
+
+function collectOtherNestRouterCalls(
+  sources: ReadonlySet<SourceFile>,
+  ownImports: Node,
+  checker: CheckerAdapter,
+): CallExpression[] {
+  const calls: CallExpression[] = [];
+  const visit = (node: Node): void => {
+    if (isNestRouterRegisterCall(node, checker) && node.parent !== ownImports && isNestRouterImport(node, checker)) {
+      calls.push(node);
+    }
+    ts.forEachChild(node, visit);
+  };
+  for (const source of sources) visit(source);
+  return calls;
+}
+
 // Only consider registrations in effective Nest @Module imports.
 function nestMountedControllers(call: CallExpression, checker: CheckerAdapter): MountedController[] {
-  const register = memberCall(call);
-  if (!register || register.callee.name.text !== 'register') return [];
-  if (!isNestRouterModule(register.callee.expression, checker) || !isNestRouterImport(call, checker)) return [];
-  const routes = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
-  if (!routes || !ts.isArrayLiteralExpression(routes)) return [];
-  const prefixes = nestModulePrefixes(routes, checker);
+  if (!isNestRouterRegisterCall(call, checker) || !isNestRouterImport(call, checker)) return [];
+  const prefixes = nestRouterPrefixes(call, checker);
   if (!prefixes) return [];
+  const imports = call.parent;
+  if (!ts.isArrayLiteralExpression(imports) || !ts.isPropertyAssignment(imports.parent)) return [];
+  const metadata = imports.parent.parent;
+  if (!ts.isObjectLiteralExpression(metadata)) return [];
+  const loadedModules = nestLoadedModules(metadata, checker);
+  const callIndex = imports.elements.indexOf(call);
+  const overridden = new Set<ClassDeclaration>();
+  for (const element of imports.elements.slice(callIndex + 1)) {
+    if (!isNestRouterRegisterCall(element, checker)) continue;
+    const laterPrefixes = nestRouterPrefixes(element, checker);
+    if (!laterPrefixes) return [];
+    for (const module of laterPrefixes.keys()) overridden.add(module);
+  }
+  const relevantSources = new Set<SourceFile>([call.getSourceFile()]);
+  for (const module of loadedModules) relevantSources.add(module.getSourceFile());
+  for (const otherCall of collectOtherNestRouterCalls(relevantSources, imports, checker)) {
+    const otherPrefixes = nestRouterPrefixes(otherCall, checker);
+    if (!otherPrefixes) return [];
+    for (const [module, otherPrefix] of otherPrefixes) {
+      if (prefixes.has(module) && prefixes.get(module) !== otherPrefix) overridden.add(module);
+    }
+  }
   return [...prefixes].flatMap(([module, prefix]) =>
-    prefix && webhookSegment.test(prefix)
+    prefix && webhookSegment.test(prefix) && loadedModules.has(module) && !overridden.has(module)
       ? nestModuleControllers(module, checker).map((controller) => ({ controller, prefix }))
       : [],
   );
@@ -333,12 +439,18 @@ function directWebhook(call: CallExpression, checker: CheckerAdapter): WebhookRe
   if (!registration || !declaredInPackage(registration.callee, checker, routePackages)) return;
   const path = stringValue(call.arguments[0]);
   if (path === undefined) return;
-  const route = webhookSegment.test(path)
-    ? path
-    : adonisGroupedPath(call, registration.callee.expression, path, checker);
+  const route = adonisGroupedPath(call, registration.callee.expression, path, checker);
   if (!webhookSegment.test(route)) return;
   const handler = webhookHandler(call, checker);
   return handler && { handler, route };
+}
+
+function identifierBindingSymbol(node: Identifier, checker: CheckerAdapter) {
+  const parent = node.parent;
+  if (ts.isShorthandPropertyAssignment(parent) && parent.name === node) {
+    return checker.getShorthandAssignmentValueSymbol(parent);
+  }
+  return checker.getSymbolAtLocation(node);
 }
 
 // Avoid following a declaration across a possible mutation or escape before registration.
@@ -363,19 +475,26 @@ function unchangedBindingBefore(
   const precedingStart = ts.isFunctionDeclaration(declaration) ? 0 : start + 1;
   if (finish < precedingStart) return false;
   const position = selection.getStart(source);
-  const references = (node: Node): true | undefined => {
+  const references = (node: Node, checkPosition: boolean): true | undefined => {
+    if (ts.isExportDeclaration(node)) return undefined;
     if (
       ts.isIdentifier(node) &&
       node.text === identifier.text &&
-      node.getStart(source) < position &&
-      checker.getSymbolAtLocation(node) === symbol
+      (!checkPosition || node.getStart(source) < position) &&
+      identifierBindingSymbol(node, checker) === symbol
     )
       return true;
-    return ts.forEachChild(node, references);
+    return ts.forEachChild(node, (child) => references(child, checkPosition));
   };
-  return !source.statements
-    .slice(precedingStart, finish + 1)
-    .some((statement) => statement !== declaration && references(statement));
+  if (
+    source.statements
+      .slice(precedingStart, finish + 1)
+      .some((statement) => statement !== declaration && references(statement, true))
+  )
+    return false;
+  return !source.statements.some(
+    (statement) => statement !== declaration && ts.isFunctionDeclaration(statement) && references(statement, false),
+  );
 }
 
 function unchangedExpressCallback(
@@ -393,6 +512,7 @@ function unchangedExpressCallback(
   if (!ts.isVariableStatement(statement) || !unchangedBindingBefore(receiver, statement, access, checker)) return;
   const property = effectiveProperty(object, access.name.text, { guardSpreadGetters: true });
   if (!property || property === 'unknown') return;
+  if (ts.isGetAccessorDeclaration(property) || ts.isSetAccessorDeclaration(property)) return;
   const handler = ts.isPropertyAssignment(property) ? ts.skipOuterExpressions(property.initializer) : property;
   return isFunctionWithBody(handler) ? handler : undefined;
 }
@@ -410,15 +530,18 @@ function isUnchangedCrossFileFunction(
   const name = handler.name.text;
   const references = (node: Node): true | undefined => {
     if (ts.isExportDeclaration(node)) return undefined;
-    if (ts.isIdentifier(node) && node.text === name && checker.getSymbolAtLocation(node) === symbol) return true;
+    if (ts.isIdentifier(node) && node.text === name && identifierBindingSymbol(node, checker) === symbol) return true;
     return ts.forEachChild(node, references);
   };
   return !source.statements.some((statement) => statement !== handler && references(statement));
 }
 
-function expressCallbacks(call: CallExpression, checker: CheckerAdapter): FunctionWithBody[] {
+function expressCallbacksForArguments(
+  argumentsList: readonly Expression[],
+  checker: CheckerAdapter,
+): FunctionWithBody[] {
   const callbacks: FunctionWithBody[] = [];
-  for (const value of literalItems(call.arguments.slice(1))) {
+  for (const value of literalItems(argumentsList)) {
     if (isFunctionWithBody(value)) {
       callbacks.push(value);
       continue;
@@ -447,10 +570,26 @@ function expressCallbacks(call: CallExpression, checker: CheckerAdapter): Functi
   return callbacks;
 }
 
-function mountedWebhooks(call: CallExpression, method: string, checker: CheckerAdapter): WebhookRegistration[] {
+function expressCallbacks(
+  call: CallExpression,
+  checker: CheckerAdapter,
+  hasIdempotencyGuard?: (handler: FunctionWithBody) => boolean,
+): FunctionWithBody[] {
+  const callbacks = expressCallbacksForArguments(call.arguments.slice(1), checker);
+  if (!hasIdempotencyGuard) return callbacks;
+  const guardIndex = callbacks.findIndex(hasIdempotencyGuard);
+  return guardIndex >= 0 ? callbacks.slice(0, guardIndex) : callbacks;
+}
+
+function mountedWebhooks(
+  call: CallExpression,
+  method: string,
+  checker: CheckerAdapter,
+  hasIdempotencyGuard?: (handler: FunctionWithBody) => boolean,
+): WebhookRegistration[] {
   if (method === 'use') {
     return expressMountedRoutes(call, checker).flatMap(({ call, path }) =>
-      expressCallbacks(call, checker).map((handler) => ({ handler, route: path })),
+      expressCallbacks(call, checker, hasIdempotencyGuard).map((handler) => ({ handler, route: path })),
     );
   }
   if (method === 'register') {
@@ -465,13 +604,20 @@ function checkWebhookIdempotency(
   call: CallExpression,
   context: PerformanceRuleContext,
   findUnguardedInsert: (handler: FunctionWithBody) => CallExpression | undefined,
+  hasIdempotencyGuard?: (handler: FunctionWithBody) => boolean,
 ): void {
   const method = memberCall(call)?.callee.name.text;
   if (!method) return;
   if (method === 'post') {
     const registration = directWebhook(call, context.checker);
-    const insert = registration && findUnguardedInsert(registration.handler);
-    if (!registration || !insert) return;
+    if (!registration) return;
+    if (
+      hasIdempotencyGuard &&
+      expressCallbacksForArguments(call.arguments.slice(1, -1), context.checker).some(hasIdempotencyGuard)
+    )
+      return;
+    const insert = findUnguardedInsert(registration.handler);
+    if (!insert) return;
     // A controller action in another file is reported at the route that names it.
     const location = insert.getSourceFile() === call.getSourceFile() ? insert : call;
     reportWebhookInsert(location, registration.route, context);
@@ -479,7 +625,7 @@ function checkWebhookIdempotency(
   }
   if (method !== 'use' && method !== 'register') return;
   const reportedRoutes = new Set<string>();
-  for (const webhook of mountedWebhooks(call, method, context.checker)) {
+  for (const webhook of mountedWebhooks(call, method, context.checker, hasIdempotencyGuard)) {
     if (reportedRoutes.has(webhook.route) || !findUnguardedInsert(webhook.handler)) continue;
     reportedRoutes.add(webhook.route);
     reportWebhookInsert(call, webhook.route, context);

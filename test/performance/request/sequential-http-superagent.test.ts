@@ -71,3 +71,26 @@ export async function run(urls: string[]) {
 }`;
   assert.deepEqual(httpLines(source), [5, 8]);
 });
+
+test('recognizes typed SuperAgent receivers from superagent packages', () => {
+  const files = {
+    'node_modules/superagent/index.d.ts': `export interface SuperAgent<T = unknown> {
+      get(url: string): Promise<T>;
+    }
+    declare const request: {
+      agent(): SuperAgent;
+    };
+    export = request;`,
+  };
+  const source = `import superagent from 'superagent';
+export async function fetchAll(urls: string[]) {
+  for (const url of urls) {
+    const client = superagent.agent();
+    await client.get(url);
+  }
+}`;
+  const findings = (native?.lint ?? lint)(source, files)
+    .filter((finding) => finding.ruleId === httpRule)
+    .map((finding) => finding.line);
+  assert.deepEqual(findings, [5]);
+});

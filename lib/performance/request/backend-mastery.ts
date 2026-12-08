@@ -76,7 +76,7 @@ const HTTP_MODULES = new Set(['got', 'ky', 'undici', 'node-fetch', 'axios', 'sup
 const HTTP_CLIENT_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'del', 'request', 'head', 'options']);
 const AXIOS_TYPES = ['AxiosInstance', 'AxiosStatic'];
 const SUPERAGENT_PACKAGES = ['superagent', '@types/superagent'];
-const SUPERAGENT_AGENT_TYPES = ['Agent', 'SAgent'];
+const SUPERAGENT_AGENT_TYPES = ['Agent', 'SAgent', 'SuperAgent'];
 const JSX_FILE_RE = /\.[jt]sx$/i;
 
 const TRANSACTION_CALLBACK_METHODS = new Set(['transaction', 'transactional', 'withTransaction']);
@@ -665,6 +665,23 @@ function unguardedInsert(handler: FunctionWithBody, context: PerformanceRuleCont
   return visit(handler.body);
 }
 
+function hasIdempotencyClaim(handler: FunctionWithBody, context: PerformanceRuleContext): boolean {
+  function visit(node: Node): boolean {
+    if (ts.isFunctionLike(node)) return false;
+    if (ts.isBlock(node)) {
+      for (let index = 0; index < node.statements.length; index++) {
+        const claimed = claimedEventVariable(node.statements[index], context);
+        if (claimed && node.statements[index + 1] && returnsWhenClaimEmpty(node.statements[index + 1], claimed))
+          return true;
+        if (visit(node.statements[index])) return true;
+      }
+      return false;
+    }
+    return Boolean(ts.forEachChild(node, visit));
+  }
+  return visit(handler.body);
+}
+
 // Nest controllers and file-routed handlers take their route from a decorator or the file path, so
 // the check starts at the insert.
 function checkFrameworkWebhookInsert(call: CallExpression, context: PerformanceRuleContext): void {
@@ -680,7 +697,12 @@ function checkBackendMasteryCall(call: CallExpression, context: PerformanceRuleC
   checkSelectStar(call, context);
   checkCheckThenUpdateRace(call, context);
   checkPaymentIdempotency(call, context);
-  checkWebhookIdempotency(call, context, (handler) => unguardedInsert(handler, context));
+  checkWebhookIdempotency(
+    call,
+    context,
+    (handler) => unguardedInsert(handler, context),
+    (handler) => hasIdempotencyClaim(handler, context),
+  );
   checkFrameworkWebhookInsert(call, context);
 }
 

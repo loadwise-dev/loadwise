@@ -455,7 +455,7 @@ class Billing {
 }
 @Module({ controllers: [Billing] })
 class BillingModule {}
-@Module({ imports: [NestCore.RouterModule.register([{ path: 'webhooks', module: BillingModule }])] })
+@Module({ imports: [BillingModule, NestCore.RouterModule.register([{ path: 'webhooks', module: BillingModule }])] })
 class Root {}
 const fake = { RouterModule: { register: (term: unknown) => term } };
 @Module({ imports: [fake.RouterModule.register([{ path: 'webhooks', module: BillingModule }])] })
@@ -531,7 +531,7 @@ class Billing {
 const controllers = [Billing];
 @Module({ controllers })
 class BillingModule {}
-@Module({ imports: [RouterModule.register([{ path: 'webhooks', module: BillingModule }])] })
+@Module({ imports: [BillingModule, RouterModule.register([{ path: 'webhooks', module: BillingModule }])] })
 class Root {}`,
   };
   assert.deepEqual(webhookLines('main.ts', files), [12]);
@@ -564,7 +564,7 @@ export class BillingModule {}`,
   const root = (paths: string) => `import { Module } from '@nestjs/common';
 import { RouterModule } from '@nestjs/core';
 import { BillingModule } from './billing';
-@Module({ imports: [RouterModule.register([${paths}])] })
+@Module({ imports: [BillingModule, RouterModule.register([${paths}])] })
 class Root {}`;
 
   const overwritten = root(
@@ -666,4 +666,127 @@ app.use('/webhooks', stable);
 app.use('/webhooks', mutable);`,
   };
   assert.deepEqual(webhookLines('main.ts', files), [7]);
+});
+
+test('Nest RouterModule resolves shorthand module bindings, requires loaded modules, and resolves registration conflicts', () => {
+  const files = {
+    'node_modules/@nestjs/core/index.d.ts':
+      'export declare class RouterModule { static register(routes: unknown[]): unknown; }',
+    'billing.ts': `import { Controller, Module, Post } from '@nestjs/common';
+import { Payment } from './models';
+@Controller('billing')
+class Billing {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+}
+@Module({ controllers: [Billing] })
+export class BillingModule {}`,
+  };
+  const notLoaded = `import { Module } from '@nestjs/common';
+import { RouterModule } from '@nestjs/core';
+import { BillingModule } from './billing';
+@Module({ imports: [RouterModule.register([{ path: 'webhooks', module: BillingModule }])] })
+class Root {}`;
+  assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': notLoaded }), []);
+
+  const shorthandOverride = `import { Module } from '@nestjs/common';
+import { RouterModule } from '@nestjs/core';
+import { BillingModule } from './billing';
+const module = BillingModule;
+@Module({
+  imports: [
+    BillingModule,
+    RouterModule.register([{ path: 'webhooks', module: BillingModule }, { path: 'orders', module }]),
+  ],
+})
+class Root {}`;
+  assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': shorthandOverride }), []);
+
+  const sameModuleConflict = `import { Module } from '@nestjs/common';
+import { RouterModule } from '@nestjs/core';
+import { BillingModule } from './billing';
+@Module({
+  imports: [
+    BillingModule,
+    RouterModule.register([{ path: 'webhooks/v1', module: BillingModule }]),
+    RouterModule.register([{ path: 'webhooks/v2', module: BillingModule }]),
+  ],
+})
+class Root {}`;
+  assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': sameModuleConflict }), [8]);
+
+  const crossModuleConflict = `import { Module } from '@nestjs/common';
+import { RouterModule } from '@nestjs/core';
+import { BillingModule } from './billing';
+@Module({ imports: [BillingModule, RouterModule.register([{ path: 'webhooks/v1', module: BillingModule }])] })
+class AppA {}
+@Module({ imports: [BillingModule, RouterModule.register([{ path: 'webhooks/v2', module: BillingModule }])] })
+class AppB {}`;
+  assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': crossModuleConflict }), []);
+});
+
+test('Express callback checks ignore hoisted mutations, getters, destructuring writes, and guarded middleware', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'node_modules/drizzle-orm/index.d.ts': `export class PgTable { readonly eventId = {}; }
+export declare class PgDatabase {
+  insert(table: unknown): {
+    values(v: unknown): {
+      onConflictDoNothing(opts: unknown): {
+        returning(): Promise<unknown[]>;
+      };
+    };
+  };
+}`,
+    'db.ts': `import { PgDatabase, PgTable } from 'drizzle-orm';
+export const events = new PgTable();
+export declare const db: PgDatabase;`,
+    'handlers.ts': `import { Payment } from './models';
+export async function stableHandler() { await Payment.create({}); }
+export async function destructuredHandler() { await Payment.create({}); }
+({ destructuredHandler } = { destructuredHandler: async () => {} });`,
+    'main.ts': `import express, { Router } from 'express';
+import { Payment } from './models';
+import { db, events } from './db';
+import { destructuredHandler, stableHandler } from './handlers';
+const app = express();
+const rHoisted = Router(), rGetter = Router(), rDestructured = Router(), rGuarded = Router(), rStable = Router();
+async function hoistedTarget() { await Payment.create({}); }
+replace();
+rHoisted.post('/stripe', hoistedTarget);
+function replace() { hoistedTarget = async () => {}; }
+const actions = { get receive() { void Payment.create({}); return () => {}; } };
+rGetter.post('/stripe', actions.receive);
+rDestructured.post('/stripe', destructuredHandler);
+async function claimMiddleware(req: { id: string }) {
+  const claimed = await db.insert(events).values({ eventId: req.id }).onConflictDoNothing({ target: events.eventId }).returning();
+  if (!claimed.length) return;
+}
+rGuarded.post('/stripe', claimMiddleware, async () => { await Payment.create({}); });
+rStable.post('/stripe', stableHandler);
+app.use('/webhooks', rHoisted);
+app.use('/webhooks', rGetter);
+app.use('/webhooks', rDestructured);
+app.use('/webhooks', rGuarded);
+app.use('/webhooks', rStable);`,
+  };
+  assert.deepEqual(webhookLines('main.ts', files), [24]);
+});
+
+test('Adonis grouped webhook route preserves group prefix when route path already contains webhook', () => {
+  const files = {
+    'main.ts': `import router from '@adonisjs/core/services/router';
+import { Payment } from './models';
+router.group(() => {
+  router.post('/webhooks', async () => { await Payment.create({}); });
+}).prefix('/api/v1');`,
+  };
+  const findings = webhookFindings('main.ts', files);
+  assert.equal(findings.length, 1);
+  assert.match(findings[0].message, /\/api\/v1\/webhooks/);
 });
