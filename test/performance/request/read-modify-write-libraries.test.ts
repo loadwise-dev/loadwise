@@ -312,7 +312,7 @@ export async function pay(id: string, amount: number) {
   assert.deepEqual(raceLines(source, mongodbFiles), [5]);
 });
 
-test('mongodb: $inc or a session read is quiet', () => {
+test('mongodb: $inc is quiet and a session without a transaction is insufficient', () => {
   const source = `import type { Collection } from 'mongodb';
 declare const wallets: Collection<{ _id: string; balance: number }>;
 declare const session: object;
@@ -323,7 +323,7 @@ export async function inSession(id: string, amount: number) {
   const wallet = await wallets.findOne({ _id: id }, { session });
   await wallets.updateOne({ _id: id }, { $set: { balance: wallet.balance - amount } });
 }`;
-  assert.deepEqual(raceLines(source, mongodbFiles), []);
+  assert.deepEqual(raceLines(source, mongodbFiles), [9]);
 });
 
 const redisFiles = {
@@ -511,16 +511,22 @@ export async function otherOrmFlush(id: string, amount: number) {
   assert.deepEqual(raceLines(source, files), [8, 13, 18]);
 });
 
-test('mongodb: a session passed through a const options object is quiet', () => {
+test('mongodb: a parameter with a session is only protected in a transaction', () => {
   const source = `import type { Collection } from 'mongodb';
 declare const wallets: Collection<{ _id: string; balance: number }>;
-declare const session: object;
-export async function inSession(id: string, amount: number) {
-  const options = { session };
-  const wallet = await wallets.findOne({ _id: id }, options);
-  await wallets.updateOne({ _id: id }, { $set: { balance: wallet.balance - amount } });
+type Options = { session: { withTransaction(run: () => Promise<void>): Promise<void> } };
+export async function sessionOnly(id: string, amount: number, options: Options) {
+  const alias = options;
+  const wallet = await wallets.findOne({ _id: id }, alias);
+  await wallets.updateOne({ _id: id }, { $set: { balance: wallet.balance - amount } }, alias);
+}
+export async function inTransaction(id: string, amount: number, options: Options) {
+  await options.session.withTransaction(async () => {
+    const wallet = await wallets.findOne({ _id: id }, options);
+    await wallets.updateOne({ _id: id }, { $set: { balance: wallet.balance - amount } }, options);
+  });
 }`;
-  assert.deepEqual(raceLines(source, mongodbFiles), []);
+  assert.deepEqual(raceLines(source, mongodbFiles), [7]);
 });
 
 test('Redis: a write queued in multi() is reported, a reassigned GET result is quiet', () => {
@@ -734,4 +740,64 @@ export async function requiredValue(id: string, amount: number, options: { where
     ),
   };
   assert.deepEqual(raceLines(source, files), [10, 15, 19, 25, 31, 41]);
+});
+
+test('TypeORM follows live option and lock aliases, enclosing blocks and loop clears', () => {
+  const source = `import { Repository } from 'typeorm';
+class Wallet { id = ''; balance = 0; }
+declare const wallets: Repository<Wallet>;
+type Options = { where: object; lock?: { mode: string } };
+export async function aliasCleared(id: string, amount: number) {
+  const options: Options = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  const alias = options;
+  options.lock = undefined;
+  const wallet = await wallets.findOne(alias);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function aliasedMode(id: string, amount: number) {
+  const options = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  const lock = options.lock;
+  lock.mode = 'optimistic';
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function loopCleared(id: string, amount: number, clear: boolean) {
+  const options: Options = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  while (clear) { options.lock = undefined; break; }
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function outerClear(id: string, amount: number, include: boolean) {
+  const options: Options = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  options.lock = undefined;
+  if (include) {
+    const wallet = await wallets.findOne(options);
+    await wallets.update(id, { balance: wallet.balance - amount });
+  }
+}
+export async function unrelatedWrite(id: string, amount: number, include: boolean) {
+  const options: Options = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  const alias = options;
+  const unrelated: Options = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  if (include) {
+    unrelated.lock = undefined;
+    const wallet = await wallets.findOne(alias);
+    await wallets.update(id, { balance: wallet.balance - amount });
+  }
+}
+export async function oldLock(id: string, amount: number) {
+  const options = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  const previous = options.lock;
+  options.lock = { mode: 'pessimistic_write' };
+  previous.mode = 'optimistic';
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}
+export async function neverClears(id: string, amount: number) {
+  const options: Options = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  while (false) { options.lock = undefined; }
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - amount });
+}`;
+  assert.deepEqual(raceLines(source, typeormFiles), [10, 17, 23, 30]);
 });

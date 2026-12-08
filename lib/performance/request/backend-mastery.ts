@@ -268,7 +268,7 @@ function chainBase(expression: Expression): CallExpression | undefined {
 }
 
 // `const account = await Account.findById(id)`, `const row = await knex('accounts').first()` and
-// the like: one record read outside any session, transaction or lock, from an entity without an
+// the like: one record read outside an evidenced transaction or lock, from an entity without an
 // optimistic version column.
 function unlockedReadLibrary(identifier: Identifier, checker: CheckerAdapter): ReadModifyWriteLibrary | undefined {
   const record = declarationOfIdentifier(identifier, checker);

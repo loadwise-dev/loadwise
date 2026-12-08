@@ -265,7 +265,7 @@ export async function withdraw(id: string, amount: number) {
   assert.equal(findings(source, mongooseFiles, raceRule).length, 1);
 });
 
-test('a session, a transaction callback or a non-numeric edit is quiet', () => {
+test('a bare session reports while a transaction callback or a non-numeric edit is quiet', () => {
   const source = `import { Account } from './models';
 declare const session: object;
 declare const connection: { transaction(run: () => Promise<void>): Promise<void> };
@@ -300,7 +300,10 @@ export async function d(id: string, amount: number) {
   const account = await Account.findById(id);
   await Account.updateOne({ _id: id }, { balance: amount });
 }`;
-  assert.deepEqual(findings(source, mongooseFiles, raceRule), []);
+  assert.deepEqual(
+    findings(source, mongooseFiles, raceRule).map(({ line }) => line),
+    [7, 12],
+  );
 });
 
 test('a spread only counts as a transaction option when its source provides the key', () => {
@@ -309,8 +312,8 @@ test('a spread only counts as a transaction option when its source provides the 
     'declare const tx:object; declare const unknown:object;',
     'export async function update(id:string) {',
     '  const account = await Account.findById(id);',
-    "  account.balance -= 1; await account.save({...{'session': tx}});",
-    "  account.balance -= 1; await account.save({session: tx, ...{'session': undefined}});",
+    "  account.balance -= 1; await account.save({...{'transaction': tx}});",
+    "  account.balance -= 1; await account.save({transaction: tx, ...{'transaction': undefined}});",
     '  account.balance -= 1; await account.save({...{other: 1}});',
     '}',
   ].join('\n');

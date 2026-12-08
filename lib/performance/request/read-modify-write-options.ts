@@ -1,7 +1,8 @@
-// Whether an options argument of a `check-then-update-race` read or write runs it on a transaction,
-// a session or a pessimistic lock, written inline or held in a variable.
+// Whether an options argument of a `check-then-update-race` read or write runs it on a transaction
+// or holds a pessimistic lock, written inline or held in a variable.
 import { ts } from '../engine/compiler.js';
 import {
+  constInitializer,
   effectiveProperty,
   isEffectivelySet,
   isUnshadowedGlobal,
@@ -12,7 +13,7 @@ import { initializerOf, objectProperty } from '../schema/ts-helpers.js';
 import type { Expression, Identifier, IfStatement, Node, ObjectLiteralExpression, Statement } from 'typescript';
 import type { CheckerAdapter, TypeAdapter } from '../../shared/types.js';
 
-const TRANSACTION_OPTIONS = ['session', 'transaction', 'lock', 'lockMode'];
+const TRANSACTION_OPTIONS = ['transaction', 'lock', 'lockMode'];
 // TypeORM's optimistic lock only compares the version while reading; the later write is unguarded.
 const OPTIMISTIC_LOCK_MODE = 'optimistic';
 
@@ -70,11 +71,61 @@ function activeOptions(value: Expression, checker: CheckerAdapter): Set<string> 
   );
 }
 
-function targetsLockMode(target: Expression, isVariable: (node: Expression) => boolean): boolean {
+function variableDeclaration(value: Identifier, checker: CheckerAdapter) {
+  const declaration = checker.getSymbolAtLocation(value)?.valueDeclaration;
+  return declaration && ts.isVariableDeclaration(declaration) ? declaration : undefined;
+}
+
+function aliasedValue(expression: Expression, checker: CheckerAdapter): Expression {
+  let value = ts.skipOuterExpressions(expression);
+  const seen = new Set<Node>();
+  while (ts.isIdentifier(value)) {
+    const initializer = constInitializer(value, checker);
+    if (!initializer || seen.has(initializer)) break;
+    const target = ts.skipOuterExpressions(initializer);
+    if (!ts.isIdentifier(target) && staticMemberName(target) === undefined) break;
+    // An alias of a reassignable binding can retain an older object when the binding changes.
+    if (ts.isIdentifier(target) && !constInitializer(target, checker)) break;
+    seen.add(initializer);
+    value = target;
+  }
+  return value;
+}
+
+function optionsLockAccess(node: Expression, isVariable: (node: Expression) => boolean): boolean {
+  return (
+    (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+    staticMemberName(node) === 'lock' &&
+    isVariable(node.expression)
+  );
+}
+
+function replacedLock(
+  statement: Statement,
+  original: Expression,
+  isVariable: (node: Expression) => boolean,
+  checker: CheckerAdapter,
+): boolean {
+  if (statement.end <= original.end || !ts.isExpressionStatement(statement)) return false;
+  const write = ts.skipOuterExpressions(statement.expression);
+  if (!ts.isBinaryExpression(write) || write.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return false;
+  if (!optionsLockAccess(ts.skipOuterExpressions(write.left), isVariable)) return false;
+  return aliasedValue(write.right, checker) !== original;
+}
+
+function targetsLockMode(
+  target: Expression,
+  isVariable: (node: Expression) => boolean,
+  checker: CheckerAdapter,
+): boolean {
   if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) return false;
-  const lock = ts.skipOuterExpressions(target.expression);
-  if (!ts.isPropertyAccessExpression(lock) && !ts.isElementAccessExpression(lock)) return false;
-  return staticMemberName(target) === 'mode' && staticMemberName(lock) === 'lock' && isVariable(lock.expression);
+  if (staticMemberName(target) !== 'mode') return false;
+  const receiver = ts.skipOuterExpressions(target.expression);
+  const lock = aliasedValue(receiver, checker);
+  if (!optionsLockAccess(lock, isVariable)) return false;
+  return (
+    lock === receiver || !guardHistory(target).some((statement) => replacedLock(statement, lock, isVariable, checker))
+  );
 }
 
 function updateOption(
@@ -84,7 +135,7 @@ function updateOption(
   checker: CheckerAdapter,
   assigned?: Expression,
 ): void {
-  if (targetsLockMode(target, isVariable)) {
+  if (targetsLockMode(target, isVariable, checker)) {
     if (!assigned || isOptimisticMode(assigned, checker)) active.delete('lock');
     return;
   }
@@ -158,6 +209,26 @@ function afterGuardBranch(
   return new Set([...whenTrue].filter((key) => whenFalse.has(key)));
 }
 
+function afterGuardLoop(
+  statement: Statement,
+  active: Set<string>,
+  isVariable: (node: Expression) => boolean,
+  checker: CheckerAdapter,
+): Set<string> {
+  if (ts.isWhileStatement(statement) && staticFalsy(statement.expression, checker)) return active;
+  const guaranteed = new Set(active);
+  const visit = (node: Node): void => {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isBinaryExpression(node) || ts.isDeleteExpression(node) || ts.isCallExpression(node)) {
+      const updated = afterGuardExpression(node, new Set(active), isVariable, checker);
+      for (const key of guaranteed) if (!updated.has(key)) guaranteed.delete(key);
+    }
+    if (guaranteed.size) ts.forEachChild(node, visit);
+  };
+  visit(statement);
+  return guaranteed;
+}
+
 function afterGuardStatement(
   statement: Statement,
   active: Set<string>,
@@ -168,6 +239,7 @@ function afterGuardStatement(
   if (ts.isIfStatement(statement)) return afterGuardBranch(statement, active, isVariable, checker);
   if (ts.isExpressionStatement(statement))
     return afterGuardExpression(statement.expression, active, isVariable, checker);
+  if (ts.isIterationStatement(statement, false)) return afterGuardLoop(statement, active, isVariable, checker);
   if (!ts.isBlock(statement)) return active;
   let next: Set<string> | undefined = active;
   for (const nested of statement.statements) {
@@ -175,6 +247,14 @@ function afterGuardStatement(
     if (!next) return;
   }
   return next;
+}
+
+function guardHistory(target: Node): Statement[] {
+  const groups: Statement[][] = [];
+  for (let node = target; node.parent && !ts.isFunctionLike(node.parent); node = node.parent) {
+    if (ts.isBlock(node.parent)) groups.push(node.parent.statements.filter((statement) => statement.end <= node.pos));
+  }
+  return groups.reverse().flat();
 }
 
 // Follow direct reassignments and writes to the options up to the call. Later changes cannot protect
@@ -186,15 +266,14 @@ function hasActiveOptions(
   checker: CheckerAdapter,
 ): boolean {
   let active = activeOptions(initial, checker);
-  const block = ts.findAncestor(variable, ts.isBlock);
-  const symbol = checker.getSymbolAtLocation(variable);
-  if (!block || !symbol) return active.size > 0;
+  const binding = aliasedValue(variable, checker);
+  const symbol = ts.isIdentifier(binding) && checker.getSymbolAtLocation(binding);
+  if (!symbol) return active.size > 0;
   const isVariable = (node: Expression) => {
-    const target = ts.skipOuterExpressions(node);
+    const target = aliasedValue(node, checker);
     return ts.isIdentifier(target) && checker.getSymbolAtLocation(target) === symbol;
   };
-  for (const statement of block.statements) {
-    if (statement.end > variable.pos) break;
+  for (const statement of guardHistory(variable)) {
     if (declaration && statement.end <= declaration.end) continue;
     const next = afterGuardStatement(statement, active, isVariable, checker);
     if (!next) return false;
@@ -208,8 +287,9 @@ function hasTransactionOption(argument: Expression, checker: CheckerAdapter): bo
   const value = ts.skipOuterExpressions(argument);
   if (ts.isObjectLiteralExpression(value)) return activeOptions(value, checker).size > 0;
   if (!ts.isIdentifier(value)) return false;
-  const declaration = checker.getSymbolAtLocation(value)?.valueDeclaration;
-  const directInitializer = declaration && ts.isVariableDeclaration(declaration) && declaration.initializer;
+  const root = aliasedValue(value, checker);
+  const declaration = ts.isIdentifier(root) ? variableDeclaration(root, checker) : undefined;
+  const directInitializer = declaration?.initializer;
   const literal = initializerOf(value, checker);
   const initial =
     literal && ts.isObjectLiteralExpression(literal)

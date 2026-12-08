@@ -42,14 +42,13 @@ interface ReadModifyWriteLibrary {
 }
 
 // Chain methods that lock the row read (`.forUpdate()`, Drizzle `.for('update')`, TypeORM
-// `.setLock()`) or run it on a transaction (`.transacting(trx)`, Mongoose `.session(session)`).
+// `.setLock()`) or run it on a transaction (`.transacting(trx)`).
 const LOCKING_CHAIN_METHODS = new Set([
   'for',
   'forKeyShare',
   'forNoKeyUpdate',
   'forShare',
   'forUpdate',
-  'session',
   'setLock',
   'transacting',
 ]);
