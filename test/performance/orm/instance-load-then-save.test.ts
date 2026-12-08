@@ -997,6 +997,25 @@ test('keeps owner escapes, transitive setup changes, and reassigned owners out o
   );
 });
 
+test('keeps Mongoose document identity when the loaded id is assigned', () => {
+  const header = mongooseHeader
+    .replace('interface Account {', 'interface Account { _id: string;')
+    .replace('{ name: String,', '{ _id: String, name: String,');
+  const findings = reported(
+    header +
+      [
+        'async function move(name: string, selectedId: string) {',
+        '  const account = await Account.findOne({ name });',
+        '  if (!account) return;',
+        '  account._id = selectedId;',
+        '  account.name = name;',
+        '  await account.save();',
+        '}',
+      ].join('\n'),
+  );
+  assert.deepEqual(findings, []);
+});
+
 test('keeps base model discriminator behavior out of direct advice', () => {
   const write = `
 export async function rename(id: string, name: string) {
