@@ -123,6 +123,8 @@ export const server = new ApolloServer({ typeDefs, ${options} });`;
   assert.equal(defaultFindingsOf(stackRule, apollo('includeStacktraceInErrorResponses: true')).length, 1);
   const formatter = 'formatError: (formatted, error: any) => ({ ...formatted, stack: error.stack })';
   assert.equal(defaultFindingsOf(stackRule, apollo(formatter)).length, 1);
+  const branch = "formatError: (formatted, error: any) => ({ message: error.extensions ? error.stack : 'Failed' })";
+  assert.equal(defaultFindingsOf(stackRule, apollo(branch)).length, 1);
   const mercurius = `import mercurius from 'mercurius';
 declare const app: any; declare const schema: string;
 app.register(mercurius, { schema, errorFormatter: (execution: any) => ({ statusCode: 500, response: { errors: execution.errors.map((e: any) => ({ message: e.message, stack: e.stack })) } }) });`;
@@ -132,6 +134,9 @@ app.register(mercurius, { schema, errorFormatter: (execution: any) => ({ statusC
     "includeStacktraceInErrorResponses: process.env.NODE_ENV !== 'production'",
     'formatError: (formatted, error: any) => { logger.error(error.stack); return formatted; }',
     'formatError: (formatted: any) => { delete formatted.stack; return formatted; }',
+    "formatError: (formatted, error: any) => ({ message: error.stack ? 'Failed' : 'Unavailable' })",
+    "formatError: (formatted, error: any) => { const stack = error.stack; logger.error(stack); return { message: 'Internal server error' }; }",
+    "formatError: (formatted) => { const labels = { stack: 'Try again' }; return { message: labels.stack }; }",
   ];
   for (const options of clean) assert.equal(findingsOf(stackRule, apollo(options)).length, 0, options);
 });

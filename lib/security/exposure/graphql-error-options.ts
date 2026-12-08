@@ -37,16 +37,39 @@ function isLoggedArgument(parent: Node, child: Node) {
   return !resultBuilders.has(methodName(parent) ?? '');
 }
 
-// The stack read reaches the formatter's result rather than a condition or an argument of some
-// other call (a logger).
+// `child` is tested by an `if` or a `?:` rather than placed in the result.
+function isCondition(parent: Node, child: Node) {
+  if (ts.isIfStatement(parent)) return parent.expression === child;
+  return ts.isConditionalExpression(parent) && parent.condition === child;
+}
+
+// The stack read reaches the formatter's result rather than a condition, an argument of some other
+// call (a logger) or a local variable whose later use is not followed.
 function reachesResult(read: PropertyAccessExpression, formatter: SignatureDeclaration) {
   if (isRemoval(read)) return false;
   let child: Node = read;
   for (let parent = read.parent; parent && parent !== formatter; child = parent, parent = parent.parent) {
-    if (ts.isIfStatement(parent) && parent.expression === child) return false;
-    if (isLoggedArgument(parent, child)) return false;
+    if (isCondition(parent, child) || isLoggedArgument(parent, child)) return false;
+    if (ts.isVariableDeclaration(parent)) return false;
   }
   return true;
+}
+
+// `error.stack`, `error.originalError.stack` or `e.stack` in `errors.map((e) => ...)`: the chain
+// starts at a parameter of the formatter or of a callback inside it, which holds the GraphQL error.
+function readsErrorParameter(
+  read: PropertyAccessExpression,
+  formatter: SignatureDeclaration,
+  context: SecurityRuleContext,
+) {
+  let receiver = unwrap(read.expression);
+  while (ts.isPropertyAccessExpression(receiver) || ts.isElementAccessExpression(receiver))
+    receiver = unwrap(receiver.expression);
+  if (!ts.isIdentifier(receiver)) return false;
+  const declaration = context.checker.getSymbolAtLocation(receiver)?.valueDeclaration;
+  return Boolean(
+    declaration && ts.isParameter(declaration) && ts.findAncestor(declaration, (node) => node === formatter),
+  );
 }
 
 function stackReads(node: Node, found: PropertyAccessExpression[] = []) {
@@ -60,7 +83,11 @@ function stackReads(node: Node, found: PropertyAccessExpression[] = []) {
 function checkFormatter(formatter: Node, context: SecurityRuleContext) {
   if (!ts.isArrowFunction(formatter) && !ts.isFunctionExpression(formatter)) return;
   for (const read of stackReads(formatter.body))
-    if (reachesResult(read, formatter) && !underNonProductionGuard(read))
+    if (
+      readsErrorParameter(read, formatter, context) &&
+      reachesResult(read, formatter) &&
+      !underNonProductionGuard(read)
+    )
       context.report(read, stackRuleId, stackMessage);
 }
 
