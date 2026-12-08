@@ -1,6 +1,15 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { isEditorListening } from '../shared/agent/notify-editor.js';
 import { editorFromTerminal, isProduct } from './editor-launcher.js';
-import { workspaceTaskDirectory } from './workspace-task.js';
+import { hasWorkspaceTask } from './workspace-task.js';
+
+function configuredDirectory(directory: string): string | undefined {
+  for (let folder = directory; ; folder = path.dirname(folder)) {
+    if (hasWorkspaceTask(folder) || isEditorListening(folder)) return folder;
+    if (folder === path.dirname(folder) || fs.existsSync(path.join(folder, '.git'))) return;
+  }
+}
 
 export function editorSetupHint(
   directory: string,
@@ -10,10 +19,10 @@ export function editorSetupHint(
   if (isEditorListening(directory) || (directory !== terminalDirectory && isEditorListening(terminalDirectory))) return;
   const editor = editorFromTerminal(env);
   if (editor && isProduct(editor)) {
-    const configured = workspaceTaskDirectory(directory);
+    const configured = configuredDirectory(directory);
     if (configured === directory || configured === terminalDirectory) return;
     if (configured)
-      return 'A parent folder has a Loadwise task. If this folder is open on its own, run npx loadwise editor setup --no-extension';
+      return 'A parent folder has Loadwise diagnostics. If this folder is open on its own, run npx loadwise editor setup --no-extension';
     return 'Show findings in Problems with no extension: npx loadwise editor setup --no-extension';
   }
   if (editor === 'nvim' || editor === 'helix' || editor === 'emacs')

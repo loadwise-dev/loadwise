@@ -9,6 +9,7 @@ function listenForEditorRefresh(root: string, onRequest: () => void): { close():
   let directory: string | undefined;
   let registration: string | undefined;
   const name = 'watch-' + randomUUID().replaceAll('-', '');
+  const listener = process.pid + '\n';
   function close() {
     watcher?.close();
     watcher = undefined;
@@ -32,7 +33,7 @@ function listenForEditorRefresh(root: string, onRequest: () => void): { close():
         if (!isPrivateDirectory(signalFolder)) return close();
         // A removed registration is one request. Re-arm before scanning to coalesce concurrent
         // CLIs.
-        fs.writeFileSync(file, '', { flag: 'wx', mode: 0o600 });
+        fs.writeFileSync(file, listener, { flag: 'wx', mode: 0o600 });
       } catch (error) {
         if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) close();
         return;
@@ -40,7 +41,7 @@ function listenForEditorRefresh(root: string, onRequest: () => void): { close():
       onRequest();
     });
     watcher.on('error', close);
-    fs.writeFileSync(file, '', { flag: 'wx', mode: 0o600 });
+    fs.writeFileSync(file, listener, { flag: 'wx', mode: 0o600 });
     registration = file;
   } catch {
     close();

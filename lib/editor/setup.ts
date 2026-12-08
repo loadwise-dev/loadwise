@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { packageManifest } from '../shared/package-root.js';
+import { terminalSafe } from '../shared/system/terminal-safe.js';
 import { setupNativeEditor } from './native-setup.js';
 import { setupJetBrains } from './jetbrains-setup.js';
 import { setupVim } from './setup-vim.js';
@@ -89,7 +90,8 @@ export async function runEditor(args: readonly string[]): Promise<number> {
     const editor = canonicalEditor(values.editor ?? editorFromTerminal() ?? 'code');
     if (isProduct(editor)) {
       const { setupWorkspaceTask } = await import('./workspace-task.js');
-      console.log(`Configured ${setupWorkspaceTask(process.cwd())}.`);
+      const taskFile = terminalSafe(setupWorkspaceTask(process.cwd())).replaceAll(/[\r\n\t]/g, ' ');
+      console.log(`Configured ${taskFile}.`);
       console.log(
         'Open the trusted workspace and allow automatic tasks. The task uses the project’s local Loadwise CLI.',
       );

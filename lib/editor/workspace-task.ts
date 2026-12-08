@@ -211,10 +211,3 @@ export function hasWorkspaceTask(directory: string): boolean {
     return false;
   }
 }
-
-export function workspaceTaskDirectory(directory: string): string | undefined {
-  for (let folder = directory; ; folder = path.dirname(folder)) {
-    if (hasWorkspaceTask(folder)) return folder;
-    if (folder === path.dirname(folder) || fs.existsSync(path.join(folder, '.git'))) return;
-  }
-}

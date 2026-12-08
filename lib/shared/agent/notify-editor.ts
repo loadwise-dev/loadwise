@@ -3,8 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { isEditorScan } from '../system/environment.js';
+import { errorCode } from '../system/error-code.js';
 
-// Both standalone CLIs use the same empty-file refresh protocol.
+const maximumRegistrationBytes = 24;
+const maximumProcessId = 0x7fffffff;
+
+// Both standalone CLIs refresh the editor by deleting a registered signal file.
 function signalDirectory(root: string) {
   let canonical = fs.realpathSync.native(root);
   if (process.platform === 'win32') canonical = canonical.toLowerCase();
@@ -27,9 +31,33 @@ function registeredSignals(directory: string): string[] {
     );
 }
 
+function listenerPid(file: string): number | undefined {
+  try {
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat?.isFile() || stat.size > maximumRegistrationBytes) return;
+    const content = fs.readFileSync(file, 'utf8').trim();
+    if (!/^[1-9]\d{0,9}$/.test(content)) return;
+    const pid = Number(content);
+    if (pid <= maximumProcessId) return pid;
+  } catch {
+    // A refresh or editor shutdown can remove the registration between stat and read.
+  }
+}
+
+function isLiveRegistration(file: string): boolean {
+  const pid = listenerPid(file);
+  if (pid === undefined) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return errorCode(error) === 'EPERM';
+  }
+}
+
 function isEditorListening(root: string): boolean {
   try {
-    return registeredSignals(signalDirectory(root)).length > 0;
+    return registeredSignals(signalDirectory(root)).some(isLiveRegistration);
   } catch {
     return false;
   }

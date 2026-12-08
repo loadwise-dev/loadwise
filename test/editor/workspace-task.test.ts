@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import * as ts from 'typescript';
 import { hasWorkspaceTask, setupWorkspaceTask } from '../../lib/editor/workspace-task.js';
 import { editorSetupHint } from '../../lib/editor/check-setup-hint.js';
@@ -99,6 +100,48 @@ test('an empty private signal directory does not hide setup help', (context) => 
   fs.mkdirSync(signal, { mode: 0o700 });
   context.after(() => fs.rmdirSync(signal));
   assert.match(editorSetupHint(directory, { TERM_PROGRAM: 'vscode' }, directory) ?? '', /editor setup/);
+});
+
+test('editor hints distinguish live workspace listeners from stale registrations', (context) => {
+  const directory = tempProject(context, { 'src/nested/fixture.html': '<img src="photo.png">' });
+  const nested = path.join(directory, 'src', 'nested');
+  const signal = signalDirectory(directory);
+  fs.mkdirSync(signal, { mode: 0o700 });
+  const registration = path.join(signal, 'watch-' + 'a'.repeat(32));
+  fs.writeFileSync(registration, '2147483647\n');
+  context.after(() => {
+    fs.unlinkSync(registration);
+    fs.rmdirSync(signal);
+  });
+  const env = { TERM_PROGRAM: 'vscode' };
+  assert.match(editorSetupHint(directory, env, directory) ?? '', /editor setup/);
+  fs.writeFileSync(registration, process.pid + '\n');
+  assert.equal(editorSetupHint(directory, env, directory), undefined);
+  assert.equal(editorSetupHint(nested, env, directory), undefined);
+  assert.match(editorSetupHint(nested, env, nested) ?? '', /if this folder is open on its own/i);
+});
+
+test('an interactive CLI check prints setup guidance before a workspace task is configured', (context) => {
+  const directory = tempProject(context, {
+    'photo.html': '<img src="photo.png">',
+    'tty.mjs': 'process.stdout.isTTY = true; process.stderr.isTTY = true;',
+  });
+  const tty = pathToFileURL(path.join(directory, 'tty.mjs')).href;
+  const env = {
+    ...process.env,
+    CI: '',
+    NVIM: '',
+    TERM_PROGRAM: 'vscode',
+    LOADWISE_AGENT: '0',
+    LOADWISE_EDITOR_SCAN: '0',
+  };
+  const result = spawnSync(process.execPath, ['--import', tty, cli, 'check', '--only', 'a11y'], {
+    cwd: directory,
+    encoding: 'utf8',
+    env,
+  });
+  assert.ok(result.status === 0 || result.status === 1, result.stderr);
+  assert.match(result.stderr, /npx loadwise editor setup --no-extension/);
 });
 
 test('setup inserts the version without rewriting existing comments or task text', (context) => {
