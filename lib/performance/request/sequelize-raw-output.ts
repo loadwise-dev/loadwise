@@ -3,7 +3,7 @@
 // projection or a `.then` callback. Any other use that could need a model instance keeps the rule quiet.
 import { ts } from '../engine/compiler.js';
 import { outsideWrappers } from '../query-loops/query-results.js';
-import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { bindingUses } from './http-options-writes.js';
 import {
   RESPONSE_RECEIVERS,
@@ -129,20 +129,33 @@ function resultScope(node: Node): Node {
 }
 
 function isReturnedClosure(scope: Node, checker: CheckerAdapter): boolean {
-  if (ts.isArrowFunction(scope) || ts.isFunctionExpression(scope)) return isReturnPosition(outsideWrappers(scope));
-  if (!ts.isFunctionDeclaration(scope) || !scope.name) return false;
+  if (!ts.isArrowFunction(scope) && !ts.isFunctionExpression(scope) && !ts.isFunctionDeclaration(scope)) return false;
   const enclosing = ts.findAncestor(scope.parent, ts.isFunctionLike);
-  const symbol = checker.getSymbolAtLocation(scope.name);
-  if (!enclosing || !symbol) return false;
+  if (!enclosing) return false;
+  const symbol = ts.isFunctionDeclaration(scope) && scope.name && checker.getSymbolAtLocation(scope.name);
+
+  function returnsValue(expression: Expression, depth = 0): boolean {
+    const value = unwrapExpression(expression);
+    if (value === scope) return true;
+    if (depth >= MAX_FOLLOW_DEPTH) return false;
+    if (ts.isConditionalExpression(value)) {
+      return returnsValue(value.whenTrue, depth + 1) || returnsValue(value.whenFalse, depth + 1);
+    }
+    if (!ts.isIdentifier(value)) return false;
+    if (symbol && checker.getSymbolAtLocation(value) === symbol) return true;
+    const initializer = constInitializer(value, checker);
+    return !!initializer && returnsValue(initializer, depth + 1);
+  }
+
   function returnsClosure(node: Node): boolean {
     if (ts.isFunctionLike(node)) return false;
-    if (ts.isReturnStatement(node) && node.expression) {
-      const value = unwrapExpression(node.expression);
-      return ts.isIdentifier(value) && checker.getSymbolAtLocation(value) === symbol;
-    }
+    if (ts.isReturnStatement(node) && node.expression) return returnsValue(node.expression);
     return !!ts.forEachChild(node, (child) => returnsClosure(child) || undefined);
   }
-  return !!ts.forEachChild(enclosing, (child) => returnsClosure(child) || undefined);
+
+  if (ts.isArrowFunction(enclosing) && !ts.isBlock(enclosing.body)) return returnsValue(enclosing.body);
+  const body = 'body' in enclosing ? enclosing.body : undefined;
+  return !!body && returnsClosure(body);
 }
 
 // A result returned from a `.then` or `.catch` callback becomes the chain's value, which is followed;
@@ -192,24 +205,24 @@ function isPlainFieldRead(reference: Node, { checker, isAttribute }: ProjectionE
   );
 }
 
-function isSafeFallbackUse(value: Node, evidence: ProjectionEvidence): boolean {
-  return (
-    ts.isExpressionStatement(value.parent) ||
-    isSafeTruthinessCheck(value, value.parent) ||
-    isPlainFieldRead(value, evidence)
-  );
-}
-
 function fallbackVerdict(value: Node, evidence: ProjectionEvidence, depth: number, scope: Node): ResultUseVerdict {
+  if (depth > MAX_FOLLOW_DEPTH) return 'unsafe';
+  const container = outputContainer(value);
+  if (container) return containerVerdict(container, SINGLE_READ, evidence, depth, scope);
+  if (isPlainFieldRead(value, evidence)) {
+    const fieldOutput = outputContainer(outsideWrappers(value.parent));
+    return fieldOutput ? containerVerdict(fieldOutput, SINGLE_READ, evidence, depth, scope) : 'safe';
+  }
+  if (ts.isExpressionStatement(value.parent) || isSafeTruthinessCheck(value, value.parent)) return 'safe';
   const alias = constAlias(value);
-  if (!alias) return isSafeFallbackUse(value, evidence) ? 'safe' : 'unsafe';
-  if (shorthandUses(alias, evidence.checker).length) return 'unsafe';
+  if (!alias) return 'unsafe';
+  const references = bindingUses(alias, evidence.checker);
+  const shorthandNames = shorthandUses(alias, evidence.checker).map(({ name }) => name);
   let output = false;
-  for (const use of bindingUses(alias, evidence.checker)) {
-    const reference = outsideWrappers(use);
-    const container = outputContainer(reference);
-    if (container && containerVerdict(container, SINGLE_READ, evidence, depth + 1, scope) === 'output') output = true;
-    else if (!isSafeFallbackUse(reference, evidence)) return 'unsafe';
+  for (const use of [...references, ...shorthandNames]) {
+    const verdict = fallbackVerdict(outsideWrappers(use), evidence, depth + 1, scope);
+    if (verdict === 'unsafe') return verdict;
+    if (verdict === 'output') output = true;
   }
   return output ? 'output' : 'safe';
 }

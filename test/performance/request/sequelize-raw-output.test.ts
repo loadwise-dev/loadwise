@@ -220,6 +220,19 @@ export const endpoint = () => User.findAll();`),
   );
 });
 
+test('returned closure aliases and conditional branches keep deferred reads quiet', () => {
+  for (const body of [
+    'const read = () => User.findAll(); return read;',
+    'const read = () => User.findAll(); return choose ? read : () => [];',
+    'function read() { return User.findAll(); } const alias = read; return alias;',
+    'return choose ? () => User.findAll() : () => [];',
+    'function read() { return User.findAll(); } res.json(read()); return read;',
+  ]) {
+    assert.deepEqual(rawWarnings(`${MODEL}export function factory(choose: boolean, res: any) { ${body} }`), [], body);
+  }
+  assert.deepEqual(rawWarnings(`${MODEL}export const endpoint = () => User.findAll();`), [4]);
+});
+
 test('a returned or serialized nullish fallback still outputs the indexed row', () => {
   assert.deepEqual(
     rawWarnings(`${MODEL}export async function result() {
@@ -254,6 +267,31 @@ export async function plainFieldUse() {
   );
 });
 
+test('known fallback aliases and plain field outputs are followed without hiding instance uses', () => {
+  for (const body of [
+    'const row = users[0] ?? null; return { row };',
+    'const row = users[0] ?? null; const alias = row; return alias;',
+    'const row = users[0] ?? null; return row?.name;',
+    'return (users[0] ?? null)?.name;',
+  ]) {
+    const source = `${MODEL}export async function endpoint() {
+  const users = await User.findAll();
+  ${body}
+}`;
+    assert.deepEqual(rawWarnings(source), [5], body);
+  }
+  assert.deepEqual(
+    rawWarnings(`${MODEL}export async function endpoint() {
+  const users = await User.findAll();
+  const row = users[0] ?? null;
+  const alias = row;
+  await alias?.save();
+  return { alias };
+}`),
+    [],
+  );
+});
+
 test('const-backed customizations apply to their proven model without hiding unrelated reads', () => {
   const source = `${MODEL}class Other extends Model {}
 const attributes = { label: { type: DataTypes.VIRTUAL } };
@@ -273,6 +311,19 @@ export async function endpoint() { return await User.findAll(); }`;
     ),
     [],
   );
+});
+
+test('single inline configuration wrappers retain their proven Sequelize model owner', () => {
+  for (const attributes of ['{ ...attributes }', '{ wrapped: attributes }', '{ attributes }', 'attributes']) {
+    const source = `${MODEL}class Other extends Model { init() {} }
+const attributes = { label: { type: DataTypes.VIRTUAL } };
+Other.init(${attributes}, { modelName: 'other' });
+export async function endpoint() { return await User.findAll(); }`;
+    assert.deepEqual(rawWarnings(source), [7], attributes);
+    assert.deepEqual(rawWarnings(source.replace('Other.init(', 'User.init(')), []);
+    assert.deepEqual(rawWarnings(source.replace('Other.init(', 'consume(')), []);
+    assert.deepEqual(rawWarnings(source + '\nconsume(attributes);'), []);
+  }
 });
 
 test('sequelize-missing-raw stays quiet when a projection holds an instance method', () => {

@@ -154,19 +154,41 @@ function isLocalConstant(declaration: VariableDeclaration): boolean {
 // A local const used only as a model-definition argument gives the customization one owner.
 function usedByOtherModel(declaration: VariableDeclaration, model: Node, checker: CheckerAdapter): boolean {
   if (!isLocalConstant(declaration)) return false;
-  const references = bindingUses(declaration, checker);
+  const references = [
+    ...bindingUses(declaration, checker),
+    ...shorthandUses(declaration, checker).map(({ name }) => name),
+  ];
   if (references.length !== 1) return false;
   let argument: Node = references[0];
-  while (isExpressionWrapper(argument.parent)) argument = argument.parent;
+  for (;;) {
+    const parent = argument.parent;
+    if (isExpressionWrapper(parent)) {
+      argument = parent;
+    } else if (
+      ts.isObjectLiteralExpression(parent.parent) &&
+      ((ts.isPropertyAssignment(parent) && parent.initializer === argument) ||
+        (ts.isSpreadAssignment(parent) && parent.expression === argument) ||
+        (ts.isShorthandPropertyAssignment(parent) && parent.name === argument))
+    ) {
+      argument = parent.parent;
+    } else {
+      break;
+    }
+  }
   const call = argument.parent;
   if (!ts.isCallExpression(call) || !call.arguments.some((value) => value === argument)) return false;
-  if (shorthandUses(declaration, checker).length) return false;
   const owner = initializedClass(call, checker);
   if (owner && ts.isClassDeclaration(owner)) {
     return (
       owner !== model &&
       extendsSequelizeModel(owner, checker) &&
-      !owner.members.some((member) => member.name && staticPropertyName(member.name) === INIT_METHOD)
+      !owner.members.some(
+        (member) =>
+          member.name &&
+          staticPropertyName(member.name) === INIT_METHOD &&
+          ts.canHaveModifiers(member) &&
+          ts.getModifiers(member)?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword),
+      )
     );
   }
   const defined = definedVariable(call);
