@@ -19,6 +19,8 @@ const primaryKeyDecorators = new Set([
 ]);
 const columnDecorators = new Set(['Column', 'Property']);
 const uniqueColumnOptions = new Set(['unique', 'primary']);
+// Builders whose explicit selection can be an aggregate (`count()`) that returns one row.
+const aggregatingBuilders = new Set<RowLibrary>(['Knex', 'Kysely', 'Drizzle', 'Objection']);
 
 const firstAdvice: Record<RowLibrary, string> = {
   TypeORM:
@@ -150,6 +152,13 @@ function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker:
   return false;
 }
 
+// The query's own filter already names the field, so the JavaScript test may repeat or narrow it.
+function filtersField(source: RowSource, field: string): boolean {
+  return source.filters.some((term) =>
+    term.kind === 'object' ? !!objectKeys(term.node)?.includes(field) : term.kind === 'column' && term.name === field,
+  );
+}
+
 // A field JavaScript reads from the loaded row that the database also stores: not a getter or method.
 function storedField(row: TypeAdapter | undefined, field: string, checker: CheckerAdapter): boolean {
   if (!row || row.flags & ts.TypeFlags.Any) return true;
@@ -191,6 +200,7 @@ function reportClientSide(
   const { library } = source;
   if (source.projected || !storedField(rowType(result, context.checker), clientSide.field, context.checker)) return;
   if (clientSide.method.text === 'filter') {
+    if (filtersField(source, clientSide.field)) return;
     context.report(
       clientSide.method,
       'orm-filter-materialization',
@@ -223,7 +233,12 @@ function reportRowReads(call: CallExpression, result: Expression, context: Perfo
       `This ${source.library} query loads every matching record only to read its length. ${counting} so the database counts; check that scopes and the numeric result type still match.`,
     );
   }
-  if (first && (sqlite || pinsUniqueKey(source, rowType(result, context.checker), context.checker) === false)) {
+  const aggregate = source.projected && aggregatingBuilders.has(source.library);
+  if (
+    first &&
+    !aggregate &&
+    (sqlite || pinsUniqueKey(source, rowType(result, context.checker), context.checker) === false)
+  ) {
     context.report(
       source.method,
       'orm-first-materialization',

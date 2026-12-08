@@ -22,12 +22,15 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
       const paged = (await users.find({ take: 5 }))[0];
       const [one, two] = await users.findBy({ status });
       const active = (await users.find()).filter((user) => user.status === 'active'); // filter
+      const again = (await users.find({ where: { status: 'active' } })).filter((user) => user.status === 'active');
       const top = (await users.find()).sort((a, b) => b.score - a.score).slice(0, 3); // top-k
       const lowest = (await users.find()).sort((a, b) => a.score - b.score)[0]; // top-k
       const labelled = (await users.find()).filter((user) => user.label === 'x');
       const selected = (await users.find({ select: { status: true } })).filter((user) => user.status === 'a');
       if ((await users.count({ where: { status } })) > 0) return; // exists
       if ((await users.countBy({ status })) === 0) return; // exists
+      if (0 < (await users.countBy({ status }))) return; // exists
+      if (1 > (await users.countBy({ status }))) return; // exists
       if ((await users.count({ where: { status }, take: 1 })) > 0) return;
       return (await users.count()) > 5;
     }`);
@@ -97,6 +100,8 @@ test('Knex, Kysely, Drizzle and Objection builder chains', () => {
       const rowLimited = (await db.select().from(users).where(eq(users.status, 'a')).limit(1))[0];
       const rows = (await db.select().from(users)).length; // count
       const totals = (await db.select({ total: count() }).from(users)).length;
+      const [summary] = await db.select({ total: count() }).from(users);
+      const [selectedRow] = await knex('users').select('status');
       const ids = (await db.select({ id: users.id }).from(users)).filter((entry) => entry.id === 1);
       const jen = (await Person.query().where('firstName', 'Jen'))[0]; // first
       const people = (await Person.query().where({ lastName: 'x' })).length; // count

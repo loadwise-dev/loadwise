@@ -26,7 +26,7 @@ Covered list reads, each recognised from the library's types:
 - Objection `Model.query()` chains;
 - better-sqlite3 `statement.all()`.
 
-The query must be a plain filter and order: a limit, offset, grouping, distinct or an option the rule does not know keeps it quiet. A filter that pins a key (`id`, `_id`, or a column declared primary or unique with TypeORM, MikroORM or sequelize-typescript decorators) already returns one row, so it is skipped, and so is a filter the rule cannot read (a variable or a callback). For better-sqlite3, the `prepare(sql)` call must be inline or a `const` binding with literal SQL; a statement with a `LIMIT` or `id =` equality, or whose SQL is not visible, is skipped.
+The query must be a plain filter and order: a limit, offset, grouping, distinct or an option the rule does not know keeps it quiet. A Knex, Kysely, Drizzle or Objection query that selects explicit columns is skipped too, since the selection may be an aggregate that returns one row. A filter that pins a key (`id`, `_id`, or a column declared primary or unique with TypeORM, MikroORM or sequelize-typescript decorators) already returns one row, so it is skipped, and so is a filter the rule cannot read (a variable or a callback). For better-sqlite3, the `prepare(sql)` call must be inline or a `const` binding with literal SQL; a statement with a `LIMIT` or `id =` equality, or whose SQL is not visible, is skipped.
 
 Prisma and pg have their own rules, [`prisma-first-materialization`](prisma-first-materialization.md) and [`pg-first-materialization`](pg-first-materialization.md); postgres.js tagged queries are reported by the pg rule.
 
