@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import { assertScopeFindings, scope } from './scope-policy-helpers.js';
 
-test('Mongoose models must pin the configured path unless schema middleware applies', () => {
+test('Mongoose models must pin the configured path unless query middleware proves it', () => {
   const files = {
     'node_modules/mongoose/index.d.ts': `
       export declare class Schema<T = unknown> {
         constructor(definition: object);
-        pre(hook: string, fn: () => void): this;
+        pre(hook: string, fn: (this: Query<unknown>) => void): this;
+        plugin(callback: () => void): this;
       }
       export interface Query<R> {
         where(filter: object): Query<R>;
@@ -30,6 +31,24 @@ const Invoice = model('Invoice', InvoiceSchema);
 const AccountSchema = new Schema({});
 AccountSchema.pre('find', () => undefined);
 const Account = model('Account', AccountSchema);
+const ScopedSchema = new Schema({});
+ScopedSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
+const Scoped = model('Scoped', ScopedSchema);
+const LateSchema = new Schema({});
+const Late = model('Late', LateSchema);
+LateSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
+const AuditSchema = new Schema({});
+AuditSchema.pre('save', () => undefined);
+const Audit = model('Audit', AuditSchema);
+const PluginSchema = new Schema({});
+PluginSchema.plugin(() => undefined);
+PluginSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
+const Plugin = model('Plugin', PluginSchema);
+declare function configure(schema: Schema): void;
+const ExternalSchema = new Schema({});
+configure(ExternalSchema);
+ExternalSchema.pre('find', function () { this.where({ organizationId: requireOrg() }); });
+const External = model('External', ExternalSchema);
 Invoice.find({ organizationId: requireOrg() }).lean();
 Invoice.find({ _id: '1' }); // report
 Invoice.find().where({ organizationId: requireOrg() }); // contextual
@@ -45,10 +64,25 @@ Invoice.find({ organizationId: requireOrg() }).populate('lines'); // contextual
 Invoice.aggregate([{ $match: { organizationId: requireOrg() } }]);
 Invoice.aggregate([{ $match: { organizationId: requireOrg() } }, { $lookup: { from: 'lines' } }]); // contextual
 Invoice.aggregate([{ $group: { _id: null } }]); // report
-Account.find({});
+Account.find({}); // report
+Account.create({ total: 1 }); // report
+Scoped.find({});
+Scoped.create({ total: 1 }); // report
+Late.find({}); // report
+Audit.find({}); // report
+Plugin.find({}); // report
+External.find({}); // report
 `;
   assertScopeFindings('mongoose-scope-unverified', source, files, {
-    mongooseScopes: { Invoice: scope, Account: scope },
+    mongooseScopes: {
+      Invoice: scope,
+      Account: scope,
+      Scoped: scope,
+      Late: scope,
+      Audit: scope,
+      Plugin: scope,
+      External: scope,
+    },
   });
 });
 

@@ -17,7 +17,7 @@ A Mongoose model call on a model named in `mongooseScopes` must pin the configur
 - `findById`, `findByIdAndUpdate` and `findByIdAndDelete` report: an `_id` lookup does not prove the scope. `estimatedDocumentCount` counts every document.
 - `aggregate` needs a first `$match` stage with the scope; `$lookup`, `$graphLookup` and `$unionWith` stages, `populate()` and filter conditions chained after the call, such as `.where(...)`, make the finding contextual.
 
-A schema with `pre(...)` query middleware or a `plugin(...)` in its file is trusted to apply the scope. The helper must return a scalar such as a string, so an `ObjectId` scope value is not verified.
+For a direct `find` or `findOne`, the checker accepts a single unconditional `pre` hook registered in the same file before compiling the model when its body applies the configured scope with `this.where(...)`. Other middleware and plugins do not establish scope. Creates still need an explicit scoped document. The helper must return a scalar such as a string, so an `ObjectId` scope value is not verified.
 
 Contextual findings are excluded from the default security exit status. Use `--include-contextual` to include them in the report and apply the configured failure threshold.
 
