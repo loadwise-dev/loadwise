@@ -7,7 +7,7 @@ import {
   methodOwner,
 } from './orm-owners.js';
 import { declaringType, onlyOptionKeys } from './row-sources.js';
-import type { AwaitExpression, CallExpression, PropertyAccessExpression } from 'typescript';
+import type { AwaitExpression, CallExpression, Expression, PropertyAccessExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 
 const MONGODB_PACKAGES = ['mongodb'];
@@ -62,6 +62,15 @@ function receiverHas(access: PropertyAccessExpression, member: string, context: 
   return !!context.checker.getTypeAtLocation(access.expression).getProperty(member);
 }
 
+function mikroCountFilter(where: Expression | undefined, checker: PerformanceRuleContext['checker']): string {
+  if (!where) return '{}';
+  const filterType = checker.getTypeAtLocation(where);
+  if (filterType.flags & ts.TypeFlags.Undefined) return '{}';
+  if (filterType.isUnion() && filterType.types?.some((member) => member.flags & ts.TypeFlags.Undefined))
+    return 'where ?? {}';
+  return 'where';
+}
+
 function mikroCountAdvice(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   const { checker } = context;
   const args = call.arguments;
@@ -69,8 +78,7 @@ function mikroCountAdvice(call: CallExpression, access: PropertyAccessExpression
   const receiver = declaringType(access.name, checker) ?? declaredMikroOrmReceiverName(access.expression, checker);
   if (receiver?.endsWith('EntityManager')) {
     if (!args.length || args.length > 2) return;
-    const where = args[1];
-    const filter = where && !(checker.getTypeAtLocation(where).flags & ts.TypeFlags.Undefined) ? 'where' : '{}';
+    const filter = mikroCountFilter(args[1], checker);
     return `Use \`em.find(Entity, ${filter}, { limit: 1, fields: [primaryKey] })\` with the same entity, then test for an empty result.`;
   }
   if (args.length > 1) return;

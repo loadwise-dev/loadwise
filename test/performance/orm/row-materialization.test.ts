@@ -102,15 +102,17 @@ test('MikroORM source-only manager counts retain the entity and filter in the ad
     class Book {}
     type LocalManager = Manager;
     declare const em: LocalManager;
-    export async function reads(title: string) {
+    export async function reads(title: string, where?: { title: string }) {
       if ((await em.count(Book, { title })) > 0) return;
       if ((await em.count(Book)) === 0) return;
       if ((await em.count(Book, undefined)) === 0) return;
+      if ((await em.count(Book, where)) === 0) return;
     }`).filter((finding) => finding.ruleId === 'orm-count-for-existence');
-  assert.equal(findings.length, 3);
+  assert.equal(findings.length, 4);
   assert.match(findings[0].message, /find\(Entity, where, \{ limit: 1, fields: \[primaryKey\] \}\)/);
   assert.match(findings[1].message, /find\(Entity, \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
   assert.match(findings[2].message, /find\(Entity, \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[3].message, /find\(Entity, where \?\? \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
 });
 
 test('first-row advice preserves Sequelize raw output and top-k requires a subtraction comparator', () => {
