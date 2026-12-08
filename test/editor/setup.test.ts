@@ -24,7 +24,10 @@ function fakeEditor(root: string, product: 'code' | 'codium'): string {
       script,
       `const args = process.argv.slice(2);
 require('node:fs').appendFileSync(process.env.EDITOR_TEST_LOG, ['${product}', ...args, ''].join('\\n'));
-if (args[0] === '--list-extensions') console.log(process.env.EDITOR_TEST_EXTENSIONS ?? '');
+if (args[0] === '--list-extensions') {
+  console.log(process.env.EDITOR_TEST_EXTENSIONS ?? '');
+  process.exitCode = Number(process.env.EDITOR_TEST_LIST_STATUS ?? 0);
+}
 if (args[0] === '--uninstall-extension') process.exitCode = Number(process.env.EDITOR_TEST_UNINSTALL_STATUS ?? 0);`,
     );
     fs.writeFileSync(
@@ -36,7 +39,7 @@ if (args[0] === '--uninstall-extension') process.exitCode = Number(process.env.E
       path.join(bin, product),
       `#!/bin/sh
 printf "%s\\n" ${product} "$@" >> "$EDITOR_TEST_LOG"
-[ "$1" = --list-extensions ] && printf "%s\\n" "$EDITOR_TEST_EXTENSIONS"
+[ "$1" = --list-extensions ] && { printf "%s\\n" "$EDITOR_TEST_EXTENSIONS"; exit "\${EDITOR_TEST_LIST_STATUS:-0}"; }
 [ "$1" = --uninstall-extension ] && exit "\${EDITOR_TEST_UNINSTALL_STATUS:-0}"
 exit 0
 `,
@@ -158,10 +161,22 @@ test('editor setup removes the old IbrahimHafez1.loadwise extension and only war
   env.EDITOR_TEST_UNINSTALL_STATUS = '1';
   const failed = run();
   assert.equal(failed.status, 0, failed.stderr);
-  assert.match(
-    failed.stderr,
-    /Could not remove the old IbrahimHafez1\.loadwise extension\. Run: code --uninstall-extension IbrahimHafez1\.loadwise/,
-  );
+  assert.match(failed.stderr, /Could not remove the old IbrahimHafez1\.loadwise extension.*Extensions view/);
+  fs.unlinkSync(log);
+  env.EDITOR_TEST_LIST_STATUS = '1';
+  const failedListing = run();
+  assert.equal(failedListing.status, 0, failedListing.stderr);
+  assert.match(failedListing.stderr, /Could not verify the installed extensions/);
+  assert.match(failedListing.stderr, /IbrahimHafez1\.loadwise.*only if loadwise\.loadwise is installed/);
+  assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /--uninstall-extension/);
+
+  fs.unlinkSync(log);
+  env.EDITOR_TEST_LIST_STATUS = '0';
+  env.EDITOR_TEST_EXTENSIONS = '';
+  const emptyListing = run();
+  assert.equal(emptyListing.status, 0, emptyListing.stderr);
+  assert.match(emptyListing.stderr, /Could not verify the installed extensions/);
+  assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /--uninstall-extension/);
 });
 
 test('windsurf setup finds the renamed Devin launcher, accepts devin as an alias and reports a missing editor as usage', (context) => {

@@ -74,8 +74,14 @@ function removeLegacyExtension(launcher: EditorLauncher): void {
     windowsHide: true,
     timeout: 15_000,
   });
-  if (listed.status !== 0 || !listed.stdout) return;
-  const installed = new Set(listed.stdout.split(/\r?\n/).map((line) => line.trim().toLowerCase()));
+  const listing = listed.stdout?.trim();
+  if (listed.error || listed.status !== 0 || !listing) {
+    console.error(
+      `Could not verify the installed extensions. In the editor's Extensions view, uninstall ${legacyExtensionId} only if ${extensionId} is installed.`,
+    );
+    return;
+  }
+  const installed = new Set(listing.split(/\r?\n/).map((line) => line.trim().toLowerCase()));
   if (!installed.has(extensionId) || !installed.has(legacyExtensionId.toLowerCase())) return;
   const removed = spawnSync(launcher.executable, [...launcher.args, '--uninstall-extension', legacyExtensionId], {
     env: editorEnvironment(),
@@ -85,7 +91,7 @@ function removeLegacyExtension(launcher: EditorLauncher): void {
   });
   if (removed.status !== 0)
     console.error(
-      `Could not remove the old ${legacyExtensionId} extension. Run: ${launcher.product} --uninstall-extension ${legacyExtensionId}`,
+      `Could not remove the old ${legacyExtensionId} extension. Uninstall it from the editor's Extensions view.`,
     );
 }
 
