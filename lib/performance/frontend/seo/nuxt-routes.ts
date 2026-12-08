@@ -155,10 +155,23 @@ function configDisablesServerRendering(root: string): boolean {
   });
 }
 
+function couldContainChildPages(directory: string): boolean {
+  try {
+    return fs
+      .readdirSync(directory, { withFileTypes: true })
+      .some((entry) => entry.isDirectory() || entry.isSymbolicLink() || /\.(?:vue|[cm]?[jt]sx?)$/i.test(entry.name));
+  } catch (error) {
+    return !(error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR'));
+  }
+}
+
 function leafPageRoute(page: NuxtPage, sourceFile: SourceFile, checker: CheckerAdapter): string | undefined {
-  // A parent page can also render on its child routes. A rule for the parent's URL does not cover those routes.
-  if (fs.existsSync(path.join(page.pagesDirectory, ...page.segments))) return;
-  if (!page.segments.every((segment) => /^[\w-]+$/.test(segment))) return;
+  // A route parent can render on child pages. The index file itself fills the default child route.
+  const leaf = page.segments.at(-1);
+  if (leaf !== 'index' && couldContainChildPages(path.join(page.pagesDirectory, ...page.segments))) return;
+  if (!leaf || /\.(?:client|server)$/.test(leaf) || !/^[\w.-]+$/.test(leaf)) return;
+  const folders = page.segments.slice(0, -1).filter((segment) => !/^\([\w-]+\)$/.test(segment));
+  if (folders.some((segment) => !/^[\w.-]+$/.test(segment))) return;
   for (const statement of sourceFile.statements) {
     if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) continue;
     const call = statement.expression;
@@ -169,8 +182,7 @@ function leafPageRoute(page: NuxtPage, sourceFile: SourceFile, checker: CheckerA
     if (['alias', 'path'].some((key) => effectiveProperty(options, key, { guardSpreadGetters: true }) !== undefined))
       return;
   }
-  const segments = page.segments.at(-1) === 'index' ? page.segments.slice(0, -1) : page.segments;
-  return '/' + segments.join('/');
+  return '/' + (leaf === 'index' ? folders : [...folders, leaf]).join('/');
 }
 
 function staticConfigValue(object: ObjectLiteralExpression, key: string): Expression | undefined {
@@ -179,12 +191,20 @@ function staticConfigValue(object: ObjectLiteralExpression, key: string): Expres
     return unwrapExpression(property.initializer);
 }
 
+function configMayOverrideRouteRendering(config: ObjectLiteralExpression): boolean {
+  const overrides = ['extends', 'extensions', 'hooks', 'nitro', 'router'];
+  if (overrides.some((key) => effectiveProperty(config, key, { guardSpreadGetters: true }) !== undefined)) return true;
+  if (config.properties.some((property) => staticPropertyName(property.name)?.startsWith('$'))) return true;
+  const modules = effectiveProperty(config, 'modules', { guardSpreadGetters: true });
+  if (!modules) return false;
+  const list =
+    modules !== 'unknown' && ts.isPropertyAssignment(modules) ? unwrapExpression(modules.initializer) : undefined;
+  return list === undefined || !ts.isArrayLiteralExpression(list) || list.elements.length > 0;
+}
+
 function routeDisablesServerRendering(root: string, route: string): boolean {
   return someNuxtConfig(root, (config) => {
-    // These options can change the effective route, its rule or the renderer during loading.
-    const overrides = ['$env', '$production', 'extends', 'hooks', 'nitro', 'router'];
-    if (overrides.some((key) => effectiveProperty(config, key, { guardSpreadGetters: true }) !== undefined))
-      return false;
+    if (configMayOverrideRouteRendering(config)) return false;
     const rules = staticConfigValue(config, 'routeRules');
     const rule = rules && ts.isObjectLiteralExpression(rules) ? staticConfigValue(rules, route) : undefined;
     return (

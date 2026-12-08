@@ -228,6 +228,9 @@ test('Nuxt route-level SSR applies only to the statically matched leaf page', (c
         '/docs': { ssr: false },
         '/shared': { ssr: false },
         '/renamed': { ssr: false },
+        '/docs-api.v2': { ssr: false },
+        '/grouped': { ssr: false },
+        '/leaf': { ssr: false },
       },
     });`,
     'pages/preview.vue': vuePage(content, '<p>{{ products }}</p>'),
@@ -236,24 +239,37 @@ test('Nuxt route-level SSR applies only to the statically matched leaf page', (c
     'pages/shared.vue': vuePage(content, '<p>{{ products }}</p><NuxtPage />'),
     'pages/shared/child.vue': vuePage('const heading = "Shared";', '<p>{{ heading }}</p>'),
     'pages/renamed.vue': vuePage("definePageMeta({ path: '/other' }); " + content, '<p>{{ products }}</p>'),
+    'pages/docs-api.v2.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/(marketing)/grouped.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/docs/child.vue': vuePage('const heading = "Child";', '<p>{{ heading }}</p>'),
+    'pages/leaf.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/leaf/readme.md': 'Asset notes',
   };
   assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
     ['pages/products.vue', 2],
     ['pages/renamed.vue', 2],
     ['pages/shared.vue', 2],
   ]);
-  const overridden = {
-    ...files,
-    'nuxt.config.ts': `export default defineNuxtConfig({
-      routeRules: { '/preview': { ssr: false } },
-      $production: { routeRules: { '/preview': { ssr: true } } },
-    });`,
-  };
-  assert.ok(
-    findings(context, nuxtPackage, overridden, 'nuxt-client-fetched-page-content').some(
-      ([file]) => file === 'pages/preview.vue',
-    ),
-  );
+  for (const override of [
+    "$production: { routeRules: { '/preview': { ssr: true } } }",
+    "$development: { routeRules: { '/preview': { ssr: true } } }",
+    "$staging: { routeRules: { '/preview': { ssr: true } } }",
+    "modules: ['./modules/custom-routes']",
+  ]) {
+    const overridden = {
+      ...files,
+      'nuxt.config.ts': `export default defineNuxtConfig({
+        routeRules: { '/preview': { ssr: false } },
+        ${override},
+      });`,
+    };
+    assert.ok(
+      findings(context, nuxtPackage, overridden, 'nuxt-client-fetched-page-content').some(
+        ([file]) => file === 'pages/preview.vue',
+      ),
+      override,
+    );
+  }
 });
 
 test('nuxt-fetch-waterfall reports independent awaited data calls in a row', (context) => {
