@@ -188,6 +188,61 @@ test('frontend-navigation-without-link reports handlers that only navigate to an
   ]);
 });
 
+const routerNavigation = (imports: string, setup: string, handler: string, tag = 'button') => `${imports}
+export function Nav() {
+  ${setup}
+  return <${tag} onClick={${handler}}>Go</${tag}>;
+}
+`;
+
+test('frontend-navigation-without-link reports Solid and Preact router navigation', (context) => {
+  const solid = "import { useNavigate } from '@solidjs/router';";
+  const iso = "import { useLocation } from 'preact-iso';";
+  const files = {
+    'solid.tsx': routerNavigation(solid, 'const navigate = useNavigate();', "() => navigate('/pricing')"),
+    'solid-link.tsx': routerNavigation(
+      "import { A, useNavigate } from '@solidjs/router';",
+      'const navigate = useNavigate();',
+      "() => navigate('/pricing')",
+      'A',
+    ),
+    'solid-other.tsx': routerNavigation(
+      "import { useNavigate } from './navigation';",
+      'const navigate = useNavigate();',
+      "() => navigate('/pricing')",
+    ),
+    'iso-destructured.tsx': routerNavigation(iso, 'const { route } = useLocation();', "() => route('/pricing')"),
+    'iso-method.tsx': routerNavigation(iso, 'const location = useLocation();', "() => location.route('/pricing')"),
+    'iso-back.tsx': routerNavigation(iso, 'const { back } = useLocation();', '() => back()'),
+    'iso-renamed.tsx': routerNavigation(iso, 'const { url: route } = useLocation();', "() => route('/pricing')"),
+    'iso-let.tsx': routerNavigation(iso, 'let { route } = useLocation();', "() => route('/pricing')"),
+    'preact-router.tsx': routerNavigation("import { route } from 'preact-router';", '', "() => route('/pricing')"),
+    'preact-router-link.tsx': routerNavigation(
+      "import { Link, route } from 'preact-router';",
+      '',
+      "() => route('/pricing')",
+      'Link',
+    ),
+    'local-route.tsx': routerNavigation('declare function route(path: string): void;', '', "() => route('/pricing')"),
+  };
+  assert.deepEqual(findings(context, files, 'frontend-navigation-without-link'), [
+    { at: ['iso-destructured.tsx', 4], contextual: false },
+    { at: ['iso-method.tsx', 4], contextual: false },
+    { at: ['preact-router.tsx', 4], contextual: false },
+    { at: ['solid.tsx', 4], contextual: false },
+  ]);
+  const root = tempProject(context, { 'tsconfig.json': config, 'package.json': nextPackage, ...files });
+  const output = analyze({ project: path.join(root, 'tsconfig.json'), files: [] });
+  assert.ok('findings' in output);
+  const messages = output.findings
+    .filter((finding) => finding.ruleId === 'frontend-navigation-without-link')
+    .map((finding) => `${path.basename(finding.file ?? '')} ${finding.message}`);
+  assert.ok(messages.some((message) => message.startsWith('solid.tsx') && message.includes("<A href={'/pricing'}>")));
+  assert.ok(
+    messages.some((message) => message.startsWith('preact-router.tsx') && message.includes("<a href={'/pricing'}>")),
+  );
+});
+
 test('next-sitewide-noindex reads whole robots directives, not values such as max-image-preview:none', (context) => {
   const files = {
     'app/layout.tsx': "export const metadata = { robots: 'index, follow, max-image-preview:none' };\n" + plainLayout,
