@@ -401,7 +401,12 @@ function supportedSequelizeWrite(shape: SaveShape, context: PerformanceRuleConte
 function supportedMongooseWrite(shape: SaveShape, context: PerformanceRuleContext) {
   const { model, steps, flavor } = shape;
   const definition = mongooseDefinition(model, context.checker, context.program);
-  if (!definition || !steps.every((step) => stepAllowed(step, flavor, definition.fields, definition.virtuals, context)))
+  if (
+    !definition ||
+    !steps.every(
+      (step) => step.field !== '_id' && stepAllowed(step, flavor, definition.fields, definition.virtuals, context),
+    )
+  )
     return;
   return { singlePrimaryKey: false, timestampsDisabled: !definition.timestampsEnabled };
 }
