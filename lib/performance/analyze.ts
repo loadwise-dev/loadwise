@@ -20,6 +20,7 @@ import { check as checkFindThenCreate } from './orm/find-then-create.js';
 import { check as checkUnboundedListQueries } from './orm/unbounded-list-queries.js';
 import { checkAssignment as checkCacheAssignment, check as checkMemoryGrowth } from './collections/memory-growth.js';
 import { check as checkListOverfetch } from './collections/list-overfetch.js';
+import { check as checkPrismaWideProjection } from './orm/prisma-wide-projection.js';
 import { check as checkOffsetPagination } from './orm/offset-pagination.js';
 import { check as checkListCounts } from './collections/list-counts.js';
 import { check as checkNotificationLoops } from './query-loops/notification-loops.js';
@@ -41,7 +42,7 @@ import { checkPrismaIntegrity } from './orm/prisma-integrity.js';
 import { checkDependentWrites } from './query-loops/dependent-writes.js';
 import { checkDrizzleCall } from './orm/drizzle.js';
 import { checkWritePreflight } from './orm/drizzle-write-preflight.js';
-import { checkOrmQuery } from './orm/orm-queries.js';
+import { checkOrmQuery, checkOrmTaggedQuery } from './orm/orm-queries.js';
 import { createTransactionLoopCheck } from './orm/typeorm-transaction-loops.js';
 import { checkPromiseAwait } from './async/awaits.js';
 import { checkSortExtreme } from './collections/sort-extreme.js';
@@ -106,6 +107,7 @@ const callRules: CallRule[] = [
   checkUnboundedListQueries,
   checkMemoryGrowth,
   checkListOverfetch,
+  checkPrismaWideProjection,
   checkOffsetPagination,
   checkListCounts,
   checkNotificationLoops,
@@ -241,6 +243,7 @@ function scanFile(
       checkStreamErrors(node, context);
     } else if (ts.isTaggedTemplateExpression(node)) {
       checkPrismaRawTemplate(node, context);
+      checkOrmTaggedQuery(node, context);
     } else if (ts.isReturnStatement(node)) {
       checkPromiseReturnEscapesCatch(node, context);
       checkReturnInFinally(node, context);
