@@ -25,6 +25,7 @@ const rowLibraryFiles: Record<string, string> = {
     sort(spec: object): Query<T>;
     limit(n: number): Query<T>;
     select(fields: string): Query<T>;
+    populate(field: string): Query<T>;
   }
   export interface Model<T> {
     find(filter?: object, projection?: object): Query<T[]>;

@@ -58,7 +58,7 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
     import { EntityManager, EntityRepository, PrimaryKey, Property } from '@mikro-orm/core';
     class Post extends Model { declare status: string; declare score: number; }
     class Book { @PrimaryKey() uuid!: string; @Property() title!: string; @Property() rating!: number; }
-    declare const Order: MongooseModel<{ status: string; total: number }>;
+    declare const Order: MongooseModel<{ status: string; total: number; author: string }>;
     declare const em: EntityManager, books: EntityRepository<Book>, id: string;
     declare function fn(name: string, column: string): unknown;
     export async function reads(status: string, title: string) {
@@ -71,6 +71,7 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
       const byId = (await Order.find({ _id: id }))[0];
       const limited = (await Order.find({ status }).limit(5))[0];
       const paid = (await Order.find()).filter((row) => row.status === 'paid'); // filter
+      const populated = (await Order.find().populate('author')).filter((row) => row.author === 'a');
       const projected = (await Order.find({}, { status: 1 })).filter((row) => row.status === 'paid');
       if ((await Order.countDocuments({ status })) > 0) return; // exists
       const book = (await em.find(Book, { title: 'x' }, { orderBy: { rating: 'desc' } }))[0]; // first

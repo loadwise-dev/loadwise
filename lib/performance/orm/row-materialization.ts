@@ -202,7 +202,12 @@ function reportClientSide(
   context: PerformanceRuleContext,
 ) {
   const { library } = source;
-  if (source.projected || !storedField(rowType(result, context.checker), clientSide.field, context.checker)) return;
+  if (
+    source.projected ||
+    source.joined ||
+    !storedField(rowType(result, context.checker), clientSide.field, context.checker)
+  )
+    return;
   if (clientSide.method.text === 'filter') {
     if (filtersField(source, clientSide.field)) return;
     context.report(
