@@ -10,6 +10,7 @@ import {
   SERIALIZATION_METHODS,
   initializedVariable,
   isDirectReadReturnOrSerialize,
+  isSafeTruthinessCheck,
   resultUseVerdict,
 } from './read-result-uses.js';
 import type {
@@ -127,6 +128,23 @@ function resultScope(node: Node): Node {
   return ts.findAncestor(node.parent, ts.isFunctionLike) ?? node.getSourceFile();
 }
 
+function isReturnedClosure(scope: Node, checker: CheckerAdapter): boolean {
+  if (ts.isArrowFunction(scope) || ts.isFunctionExpression(scope)) return isReturnPosition(outsideWrappers(scope));
+  if (!ts.isFunctionDeclaration(scope) || !scope.name) return false;
+  const enclosing = ts.findAncestor(scope.parent, ts.isFunctionLike);
+  const symbol = checker.getSymbolAtLocation(scope.name);
+  if (!enclosing || !symbol) return false;
+  function returnsClosure(node: Node): boolean {
+    if (ts.isFunctionLike(node)) return false;
+    if (ts.isReturnStatement(node) && node.expression) {
+      const value = unwrapExpression(node.expression);
+      return ts.isIdentifier(value) && checker.getSymbolAtLocation(value) === symbol;
+    }
+    return !!ts.forEachChild(node, (child) => returnsClosure(child) || undefined);
+  }
+  return !!ts.forEachChild(enclosing, (child) => returnsClosure(child) || undefined);
+}
+
 // A result returned from a `.then` or `.catch` callback becomes the chain's value, which is followed;
 // one returned from an array callback, `.finally` or `forEach` goes back to code this rule does not
 // follow. Scoped returns retain the original read's function boundary through aliases and callbacks.
@@ -139,11 +157,8 @@ function containerVerdict(
 ): ResultUseVerdict {
   if (!isReturnPosition(container)) return 'output';
   const callback = resultCallbackCall(container);
-  if (!callback) {
-    const returnedClosure =
-      (ts.isArrowFunction(scope) || ts.isFunctionExpression(scope)) && isReturnPosition(outsideWrappers(scope));
-    return resultScope(container) === scope && !returnedClosure ? 'output' : 'unsafe';
-  }
+  if (!callback)
+    return resultScope(container) === scope && !isReturnedClosure(scope, evidence.checker) ? 'output' : 'unsafe';
   if (!CHAINED_RESULT_METHODS.has(callback.method)) return 'unsafe';
   const chainScope = resultScope(container) === scope ? resultScope(callback.call) : scope;
   return readReachesOutput(settledValue(callback.call), method, evidence, depth + 1, chainScope) ? 'output' : 'unsafe';
@@ -155,6 +170,48 @@ function constAlias(value: Node): VariableDeclaration | undefined {
   if (!declaration || !ts.isIdentifier(declaration.name)) return;
   const list = declaration.parent;
   return ts.isVariableDeclarationList(list) && list.flags & ts.NodeFlags.Const ? declaration : undefined;
+}
+
+function isPlainFieldRead(reference: Node, { checker, isAttribute }: ProjectionEvidence): boolean {
+  const access = reference.parent;
+  if (!ts.isPropertyAccessExpression(access) || access.expression !== reference) return false;
+  const field = access.name.text;
+  if (!isAttribute(field) || INSTANCE_ONLY_MEMBERS.has(field) || field.startsWith('_')) return false;
+  const type = checker.getTypeAtLocation(access);
+  if (
+    type.getCallSignatures().length ||
+    (type.isUnion() && type.types?.some((member) => member.getCallSignatures().length))
+  )
+    return false;
+  const member = outsideWrappers(access);
+  const consumer = member.parent;
+  return (
+    !ts.isAssignmentTarget(member) &&
+    !ts.isDeleteExpression(consumer) &&
+    !(ts.isCallExpression(consumer) && consumer.expression === member)
+  );
+}
+
+function isSafeFallbackUse(value: Node, evidence: ProjectionEvidence): boolean {
+  return (
+    ts.isExpressionStatement(value.parent) ||
+    isSafeTruthinessCheck(value, value.parent) ||
+    isPlainFieldRead(value, evidence)
+  );
+}
+
+function fallbackVerdict(value: Node, evidence: ProjectionEvidence, depth: number, scope: Node): ResultUseVerdict {
+  const alias = constAlias(value);
+  if (!alias) return isSafeFallbackUse(value, evidence) ? 'safe' : 'unsafe';
+  if (shorthandUses(alias, evidence.checker).length) return 'unsafe';
+  let output = false;
+  for (const use of bindingUses(alias, evidence.checker)) {
+    const reference = outsideWrappers(use);
+    const container = outputContainer(reference);
+    if (container && containerVerdict(container, SINGLE_READ, evidence, depth + 1, scope) === 'output') output = true;
+    else if (!isSafeFallbackUse(reference, evidence)) return 'unsafe';
+  }
+  return output ? 'output' : 'safe';
 }
 
 // `const first = users[0]` that is itself output, `res.json(users[0])`, or an element handed to another
@@ -174,7 +231,7 @@ function elementVerdict(
     value = outsideWrappers(value.parent);
   const container = outputContainer(value);
   if (container) return containerVerdict(container, SINGLE_READ, evidence, depth, scope);
-  if (value !== element) return 'unsafe';
+  if (value !== element) return fallbackVerdict(value, evidence, depth, scope);
   const alias = constAlias(element);
   if (alias) return bindingReachesOutput(alias, SINGLE_READ, evidence, depth + 1, scope) ? 'output' : 'unsafe';
   const consumer = element.parent;
@@ -189,31 +246,12 @@ function elementVerdict(
 
 // `(user) => ({ id: user.id })`: one parameter read only through plain fields that raw rows also carry.
 function readsOnlyRowFields(callback: Expression, evidence: ProjectionEvidence): boolean {
-  const { checker, isAttribute } = evidence;
+  const { checker } = evidence;
   const fn = unwrapExpression(callback);
   if (!ts.isArrowFunction(fn) || fn.parameters.length !== 1) return false;
   const [row] = fn.parameters;
   if (!ts.isIdentifier(row.name) || shorthandUses(row, checker).length > 0) return false;
-  return bindingUses(row, checker).every((use) => {
-    const reference = outsideWrappers(use);
-    const access = reference.parent;
-    if (!ts.isPropertyAccessExpression(access) || access.expression !== reference) return false;
-    const field = access.name.text;
-    if (!isAttribute(field) || INSTANCE_ONLY_MEMBERS.has(field) || field.startsWith('_')) return false;
-    const type = checker.getTypeAtLocation(access);
-    if (
-      type.getCallSignatures().length ||
-      (type.isUnion() && type.types?.some((member) => member.getCallSignatures().length))
-    )
-      return false;
-    const member = outsideWrappers(access);
-    const consumer = member.parent;
-    return (
-      !ts.isAssignmentTarget(member) &&
-      !ts.isDeleteExpression(consumer) &&
-      !(ts.isCallExpression(consumer) && consumer.expression === member)
-    );
-  });
+  return bindingUses(row, checker).every((use) => isPlainFieldRead(outsideWrappers(use), evidence));
 }
 
 // `res.json(users.map((user) => ({ id: user.id })))`: a field projection of every row that is output.

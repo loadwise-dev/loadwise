@@ -211,8 +211,12 @@ export const nested = () => () => User.findAll();
 export function namedFactory() {
   return function closure() { return User.findAll(); };
 }
+export function declaredFactory() {
+  function closure() { return User.findAll(); }
+  return closure;
+}
 export const endpoint = () => User.findAll();`),
-    [11],
+    [15],
   );
 });
 
@@ -234,8 +238,19 @@ export async function consumedThenReturned() {
   const users = await User.findAll();
   await (users[0] ?? null)?.save();
   return users;
+}
+export async function unusedFallback() {
+  const users = await User.findAll();
+  const row = users[0] ?? null;
+  return users;
+}
+export async function plainFieldUse() {
+  const users = await User.findAll();
+  const row = users[0] ?? null;
+  const name = row?.name;
+  return users;
 }`),
-    [5, 9],
+    [5, 9, 22, 27],
   );
 });
 
