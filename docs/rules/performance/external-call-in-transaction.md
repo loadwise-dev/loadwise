@@ -12,7 +12,7 @@ fixable: inline
 
 An external call is awaited inside a database transaction callback, holding the connection and locks until it returns.
 
-The transaction can be a callback (`$transaction`, TypeORM, Sequelize, Knex, Objection and Drizzle `transaction`, Kysely `transaction().execute`, postgres.js `sql.begin`, Mongoose `connection.transaction`, `withTransaction`, MikroORM `transactional`) or the range between an unmanaged start and its commit in one function: a TypeORM QueryRunner, pg `BEGIN` and `COMMIT`, mysql2 `beginTransaction()` and `commit()`, or a Knex or Sequelize transaction object. Code in a `catch` or `finally` block, after an earlier commit on another branch, or in a function the callback returns is not counted as inside the transaction.
+The transaction can be a callback (`$transaction`, TypeORM, Sequelize, Knex, Objection and Drizzle `transaction`, Kysely `transaction().execute`, postgres.js `sql.begin`, Mongoose `connection.transaction`, `withTransaction`, MikroORM `transactional`) or the range between an unmanaged start and its commit in one function: a TypeORM QueryRunner, pg `BEGIN` and `COMMIT`, mysql2 `beginTransaction()` and `commit()` or `rollback()`, or a Knex or Sequelize transaction object committed or rolled back. In an unmanaged range, code in a `catch` or `finally` block or after an earlier commit or rollback on another branch is not counted as inside the transaction. Inside a callback, a function the callback returns is not counted either.
 
 ## How to review or fix
 

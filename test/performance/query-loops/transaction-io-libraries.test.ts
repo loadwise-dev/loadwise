@@ -92,6 +92,22 @@ test('ignores an HTTP call after an early commit on another branch', () => {
     }`);
 });
 
+test('ignores an HTTP call after an early rollback of an unmanaged transaction', () => {
+  assertExternalCalls(`import got from 'got';
+    import { Sequelize } from 'sequelize';
+    declare const sequelize: Sequelize;
+    export async function run(invalid: boolean) {
+      const t = await sequelize.transaction();
+      if (invalid) {
+        await t.rollback();
+        await got.post('https://after.test');
+        return;
+      }
+      await got.post('https://inside.test'); // report
+      await t.commit();
+    }`);
+});
+
 test('ignores an HTTP call in a function the transaction callback returns', () => {
   assertExternalCalls(`import got from 'got';
     import postgres from 'postgres';

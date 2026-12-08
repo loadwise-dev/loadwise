@@ -139,9 +139,11 @@ function libraryTransactionStart(node: Node, checker: CheckerAdapter): string | 
   return family && UNMANAGED_START_FAMILIES.has(family) ? awaitedDeclarationName(node) : undefined;
 }
 
-/** The client name an unmanaged Knex, Sequelize or mysql2 transaction commits on. */
+/** The client name an unmanaged Knex, Sequelize or mysql2 transaction commits or rolls back on. */
 function libraryTransactionEnd(node: Node, checker: CheckerAdapter): string | undefined {
-  if (!ts.isCallExpression(node) || methodName(node) !== 'commit') return;
+  if (!ts.isCallExpression(node)) return;
+  const name = methodName(node);
+  if (name !== 'commit' && name !== 'rollback') return;
   const family = libraryOf(node, checker)?.family;
   return family && COMMIT_FAMILIES.has(family) ? identifierReceiver(node) : undefined;
 }
