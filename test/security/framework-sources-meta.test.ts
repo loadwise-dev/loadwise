@@ -251,6 +251,24 @@ test('SvelteKit handlers exported through an export list or named in actions are
   assert.deepEqual(taintedLines('src/routes/items/+page.server.ts', listed), [1]);
 });
 
+test('SvelteKit ignores type-only handler exports', () => {
+  const endpoint = 'function handle({ params }: any) { sink(params.id); }';
+  assert.equal(tracedLabel('src/routes/+server.ts', endpoint + '\nexport { type handle as GET };', 'url'), undefined);
+});
+
+test('named SvelteKit actions and Nuxt handlers allow TypeScript registration wrappers', () => {
+  const action = [
+    'function save({ params }: any) { sink(params.id); }',
+    'export const actions = { default: (save! satisfies typeof save) };',
+  ].join('\n');
+  assert.equal(tracedLabel('src/routes/+page.server.ts', action, 'url'), 'params.id');
+  const handler = [
+    'function read(event: unknown) { sink(getQuery(event).id); }',
+    'export default defineEventHandler((read! satisfies typeof read));',
+  ].join('\n');
+  assert.equal(tracedLabel('server/api/items.ts', handler, 'url'), 'getQuery(event).id');
+});
+
 test('a Nuxt event handler declared apart and passed by name reads auto-imported h3 helpers', () => {
   const body = [
     'const handler = async (event: any) => prisma.$queryRawUnsafe(`SELECT ${getQuery(event).a}`);',

@@ -27,6 +27,7 @@ function listedExportNames(name: Identifier, declaration: Node, checker: Checker
     const clause = statement.exportClause;
     if (!clause || !ts.isNamedExports(clause)) continue;
     for (const element of clause.elements) {
+      if (element.isTypeOnly) continue;
       const local = element.propertyName ?? element.name;
       if (
         ts.isIdentifier(local) &&
@@ -72,6 +73,13 @@ function isActionsObject(literal: Node, checker: CheckerAdapter): boolean {
   return listedExportNames(declaration.name, declaration, checker).includes('actions');
 }
 
+// Follow a named handler through expression wrappers without changing the referenced binding.
+function wrappedReference(reference: Identifier): Node {
+  let value: Node = reference;
+  while (value.parent && ts.skipOuterExpressions(value.parent) === reference) value = value.parent;
+  return value;
+}
+
 // An entry of the `actions` export: written inline, or a function declared apart and named there
 // (`{ default: save }` or `{ save }`).
 function isSvelteKitAction(fn: SignatureDeclaration, checker: CheckerAdapter): boolean {
@@ -82,9 +90,10 @@ function isSvelteKitAction(fn: SignatureDeclaration, checker: CheckerAdapter): b
   return (
     !!binding &&
     someReference(binding, (reference) => {
-      const parent = reference.parent;
+      const value = wrappedReference(reference);
+      const parent = value.parent;
       const shorthand = ts.isShorthandPropertyAssignment(parent);
-      if (!shorthand && !(ts.isPropertyAssignment(parent) && parent.initializer === reference)) return false;
+      if (!shorthand && !(ts.isPropertyAssignment(parent) && parent.initializer === value)) return false;
       const symbol = shorthand
         ? checker.getShorthandAssignmentValueSymbol(parent)
         : checker.getSymbolAtLocation(reference);
@@ -158,9 +167,7 @@ function isPassedToEventHandler(fn: SignatureDeclaration, checker: CheckerAdapte
   return (
     !!binding &&
     someReference(binding, (reference) => {
-      let argument: Node = reference;
-      while (ts.isParenthesizedExpression(argument.parent) || ts.isAsExpression(argument.parent))
-        argument = argument.parent;
+      const argument = wrappedReference(reference);
       const call = argument.parent;
       return (
         isEventHandlerCall(call, checker) &&
