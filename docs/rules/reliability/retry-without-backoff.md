@@ -20,7 +20,7 @@ It also flags job queue retry options that retry immediately:
 
 Only literal options are checked: a spread, a dynamic computed key, a non-literal count or `attempts: 1` stays quiet. Quoted keys such as `'backoff'` are read like plain ones. These findings get no automatic fix: the retry-loop fix adds a wait in a catch block, which does not change a job's options. agenda has no built-in job retry, and SQS and kafkajs leave retry timing to the broker or the consumer, so they are not covered.
 
-superagent's own `.retry(count)` on a request such as `superagent.get(url)` is reported too: superagent resends a failed request at once and has no delay option. `.retry(0)` and a count the rule cannot read stay quiet. got, ky and undici's `RetryAgent` retry with backoff by default, so their built-in retry options are not reported.
+superagent's own `.retry(count)` on a request such as `superagent.get(url)`, or one made on an agent from `superagent.agent()`, is reported too: superagent resends a failed request at once and has no delay option. `.retry(0)` and a count the rule cannot read stay quiet; a literal count may use numeric separators (`1_000`) or come from a `const`. A retry loop around a static bracket call such as `ky['get'](url)` counts as a network call. got, ky and undici's `RetryAgent` retry with backoff by default, so their built-in retry options are not reported.
 
 ## How to review or fix
 

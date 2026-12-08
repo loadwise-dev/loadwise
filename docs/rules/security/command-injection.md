@@ -12,7 +12,9 @@ fixable: manual
 
 Request data reaches a command line a shell parses: `exec`, or `spawn`/`execFile`/execa with `shell` or `sh -c`. An interpolated parameter with no traced caller is contextual.
 
-Libraries covered: Node `child_process`, execa, shelljs `exec`, cross-spawn (`spawn`, `spawn.sync` and `spawnSync`, with `shell` or `sh -c`, the same shapes as `child_process.spawn`), and the execa and zx `$` templates. Those templates pass each interpolated value as one quoted argument, so `` $`ls ${dir}` `` is not reported. They are reported only when a value lands in the script of `sh -c`, `bash -c` or `cmd /c` (`` $`sh -c ${script}` ``), or, for execa, when `$({ shell: true })` joins the arguments into one shell command line. zx always quotes, so its `shell` option does not count, and a zx `$` used as a global without an import is not checked.
+With an explicit shell program, a POSIX shell (`sh`, `bash`, `zsh`, `dash`, `ksh`) runs only the argument after `-c`; later arguments are `$0`, `$1`, ... and stay quiet. `cmd /c` (any case) and PowerShell `-Command` (`powershell`, `pwsh`; any case and any prefix such as `-c` or `-Com`) join every later argument into the command, so each of them counts.
+
+Libraries covered: Node `child_process`, execa, shelljs `exec`, cross-spawn (`spawn`, `spawn.sync` and `spawnSync`, with `shell` or `sh -c`, the same shapes as `child_process.spawn`, also when bound as `const spawn = require('cross-spawn').spawn`), and the execa and zx `$` templates, including `require('execa').$` and `const` aliases such as `const run = $` or `const shell = $({ shell: true })`. Those templates pass each interpolated value as one quoted argument, so `` $`ls ${dir}` `` is not reported. They are reported only when a value lands in the script of `sh -c` or `bash -c` (`` $`sh -c ${script}` ``), in any argument after `cmd /c` or PowerShell `-Command`, or, for execa, when `$({ shell: true })` joins the arguments into one shell command line. zx always quotes, so its `shell` option does not count, and a zx `$` used as a global without an import is not checked.
 
 ## Configuration
 

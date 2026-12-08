@@ -1,0 +1,13 @@
+{
+  "failures": [],
+  "inventory": {
+    "upload-client-filename": {
+      "expect": ["detection-sec-uploads/fileupload.ts:9"],
+      "clean": ["detection-sec-uploads/fileupload.ts:13"]
+    },
+    "upload-without-size-limit": {
+      "expect": ["detection-rel-uploads/fileupload.ts:7", "detection-rel-uploads/fileupload.ts:12"],
+      "clean": ["detection-rel-uploads/fileupload.ts:9"]
+    }
+  }
+}
