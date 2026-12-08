@@ -9,7 +9,13 @@ import { isTestSource } from '../analysis/review-context.js';
 import { effectiveProperty, isEffectivelySet } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { enclosingRequestHandler } from './request-handlers.js';
-import { controllerAction, enclosingWebhookHandler, reportWebhookInsert } from './webhook-frameworks.js';
+import {
+  controllerAction,
+  enclosingWebhookHandler,
+  fileRouteWebhooks,
+  reportWebhookInsert,
+} from './webhook-frameworks.js';
+import { returnsWhenClaimEmpty } from './webhook-claims.js';
 import { findRepeatOwner } from '../collections/repeated.js';
 import { describeCall, isDefaultAxios, isGlobalFetch } from './http-timeouts.js';
 import { isSequentialByDesign, iteratesArrayLiteral, loopReviewReason } from '../query-loops/sequential-loops.js';
@@ -19,6 +25,7 @@ import { calleeName, isFunctionWithBody } from '../analysis/call-syntax.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
 import { topLevelSelectStar } from './sql-select-star.js';
 import { checkPaymentIdempotency } from './payment-idempotency.js';
+import { checkRawHttpPaymentIdempotency } from './payment-raw-http.js';
 import {
   flushedLibrary,
   hasVersionColumn,
@@ -40,6 +47,7 @@ import type {
   ObjectLiteralExpression,
   PropertyAccessExpression,
   PropertyAssignment,
+  SourceFile,
   VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
@@ -68,7 +76,7 @@ const SQL_QUERY_PACKAGES = [
   '@prisma/client',
   '.prisma',
 ];
-const SQL_QUERY_METHODS = new Set(['query', 'execute', 'raw', '$queryRawUnsafe']);
+const SQL_QUERY_METHODS = new Set(['query', 'execute', 'raw', '$queryRawUnsafe', 'rawQuery']);
 const SINGLE_ROW_RE = /\bwhere\b[\s\S]*\bid\s*=|\blimit\s+1\b/i;
 
 const HTTP_MODULES = new Set(['got', 'ky', 'undici', 'node-fetch', 'axios', 'superagent']);
@@ -104,7 +112,18 @@ const DATABASE_PACKAGES = [
   '@adonisjs/lucid',
 ];
 const WEBHOOK_PATH_RE = /webhook/i;
-const INSERT_METHODS = new Set(['create', 'createMany', 'insert', 'insertOne', 'insertMany', 'bulkCreate']);
+// Lucid's `firstOrCreate` and `updateOrCreate` look the row up before inserting it, so concurrent
+// deliveries can both pass the lookup.
+const INSERT_METHODS = new Set([
+  'create',
+  'createMany',
+  'insert',
+  'insertOne',
+  'insertMany',
+  'bulkCreate',
+  'firstOrCreate',
+  'updateOrCreate',
+]);
 const INSERT_SQL_RE = /^\s*insert\b/i;
 const IDEMPOTENT_INSERT_SQL_RE = /\bon\s+conflict\s*\(\s*"?event_?id"?\s*\)\s+do\s+nothing\b/i;
 const eventIdFields = new Set(['eventId', 'event_id']);
@@ -595,41 +614,6 @@ function claimedEventVariable(statement: Node, context: PerformanceRuleContext):
   }
 }
 
-// True for `if (!claimed.length) return`, `if (claimed.length === 0) return` and `if (!claimed[0]) return`.
-function returnsWhenClaimEmpty(statement: Node, claimed: string): boolean {
-  if (!ts.isIfStatement(statement) || statement.elseStatement) return false;
-  const exits = (branch: Node): boolean =>
-    ts.isReturnStatement(branch) ||
-    (ts.isBlock(branch) && branch.statements.length > 0 && exits(branch.statements[branch.statements.length - 1]));
-  if (!exits(statement.thenStatement)) return false;
-  const condition = ts.skipOuterExpressions(statement.expression);
-  const isClaimLength = (node: Expression): boolean => {
-    const inner = ts.skipOuterExpressions(node);
-    return (
-      ts.isPropertyAccessExpression(inner) &&
-      inner.name.text === 'length' &&
-      ts.isIdentifier(inner.expression) &&
-      inner.expression.text === claimed
-    );
-  };
-  if (ts.isPrefixUnaryExpression(condition) && condition.operator === ts.SyntaxKind.ExclamationToken) {
-    const operand = ts.skipOuterExpressions(condition.operand);
-    return (
-      isClaimLength(operand) ||
-      (ts.isElementAccessExpression(operand) &&
-        ts.isIdentifier(operand.expression) &&
-        operand.expression.text === claimed)
-    );
-  }
-  return (
-    ts.isBinaryExpression(condition) &&
-    condition.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
-    isClaimLength(condition.left) &&
-    ts.isNumericLiteral(condition.right) &&
-    condition.right.text === '0'
-  );
-}
-
 // A prior lookup cannot enforce uniqueness across concurrent deliveries; an atomic claim that returns early when empty can.
 function unguardedInsert(handler: FunctionWithBody, context: PerformanceRuleContext): CallExpression | undefined {
   function visitStatements(statements: readonly Node[]): CallExpression | undefined {
@@ -672,8 +656,7 @@ function checkWebhookIdempotency(call: CallExpression, context: PerformanceRuleC
   if (insert) reportWebhookInsert(insert.getSourceFile() === call.getSourceFile() ? insert : call, route.text, context);
 }
 
-// Nest controllers and file-routed handlers take their route from a decorator or the file path, so
-// the check starts at the insert.
+// Nest controllers take their route from decorators, so the check starts at the insert.
 function checkFrameworkWebhookInsert(call: CallExpression, context: PerformanceRuleContext): void {
   const callee = propertyAccessCallee(call);
   if (!callee || !(INSERT_METHODS.has(callee.name.text) || SQL_QUERY_METHODS.has(callee.name.text))) return;
@@ -687,8 +670,22 @@ function checkBackendMasteryCall(call: CallExpression, context: PerformanceRuleC
   checkSelectStar(call, context);
   checkCheckThenUpdateRace(call, context);
   checkPaymentIdempotency(call, context);
+  checkRawHttpPaymentIdempotency(call, context);
   checkWebhookIdempotency(call, context);
   checkFrameworkWebhookInsert(call, context);
 }
 
-export { checkBackendMasteryCall as check };
+// File-routed handlers take their route from the file path. A handler exported from another module
+// is reported at the export that routes it.
+function checkFileRouteWebhooks(source: SourceFile, context: PerformanceRuleContext): void {
+  const reported = new Set<Node>();
+  for (const webhook of fileRouteWebhooks(source, context.checker)) {
+    const insert = unguardedInsert(webhook.handler, context);
+    const at = insert && (insert.getSourceFile() === source ? insert : webhook.at);
+    if (!at || reported.has(at)) continue;
+    reported.add(at);
+    reportWebhookInsert(at, webhook.route, context);
+  }
+}
+
+export { checkBackendMasteryCall as check, checkFileRouteWebhooks };
