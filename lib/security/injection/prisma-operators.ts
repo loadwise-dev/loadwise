@@ -3,6 +3,7 @@
 // lookup by a secret value can match any row.
 import { ts } from '../../performance/engine/compiler.js';
 import { effectiveProperty, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import { referencesOf } from '../auth-crypto/shared.js';
 import {
   reportTraced,
   methodName,
@@ -14,6 +15,7 @@ import {
 } from './shared.js';
 import { objectValueTrace, wholeObjectTrace, valueLeaves } from './nosql.js';
 import type {
+  ArrayLiteralExpression,
   BinaryExpression,
   CallExpression,
   Expression,
@@ -75,7 +77,7 @@ const maxNestingDepth = 4;
 
 interface WhereTraversal {
   query: CallExpression;
-  active: Set<ObjectLiteralExpression>;
+  active: Set<ObjectLiteralExpression | ArrayLiteralExpression>;
 }
 
 function message(label: string) {
@@ -123,17 +125,44 @@ function reportValue(node: Expression, context: SecurityRuleContext) {
   }
 }
 
-// `AND: [...]`, `OR: [...]` and `NOT: {...}` hold nested `where` objects, also through a local
-// `const` array; a request array spread into them supplies whole `where` objects.
+// A spread can be inspected as an authored array when its local binding has no other use that could
+// mutate or share it before the spread.
+function authoredSpread(value: Expression, context: SecurityRuleContext): ArrayLiteralExpression | undefined {
+  const node = ts.skipOuterExpressions(value);
+  if (ts.isArrayLiteralExpression(node)) return node;
+  if (!ts.isIdentifier(node)) return;
+  const declaration = context.checker.getSymbolAtLocation(node)?.valueDeclaration;
+  const stored = initializerOf(node, context.checker);
+  if (
+    !stored ||
+    !ts.isArrayLiteralExpression(stored) ||
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    !ts.isIdentifier(declaration.name) ||
+    declaration.getSourceFile() !== node.getSourceFile()
+  )
+    return;
+  if (referencesOf(declaration.name, node.getSourceFile(), context.checker).every((use) => use === node)) return stored;
+}
+
+// Authored arrays hold individual filter objects. A spread we cannot resolve can supply whole filters.
 function checkLogical(value: Expression, context: SecurityRuleContext, traversal: WhereTraversal, depth: number) {
   let node = ts.skipOuterExpressions(value);
   const saved = ts.isIdentifier(node) ? initializerOf(node, context.checker) : undefined;
   if (saved && ts.isArrayLiteralExpression(ts.skipOuterExpressions(saved))) node = ts.skipOuterExpressions(saved);
-  const branches = ts.isArrayLiteralExpression(node) ? node.elements : [node];
-  for (const branch of branches) {
-    if (ts.isSpreadElement(branch)) reportWhole(branch.expression, context);
-    else checkWhere(branch, context, traversal, depth);
+  if (!ts.isArrayLiteralExpression(node)) return checkWhere(node, context, traversal, depth);
+  if (traversal.active.has(node)) return;
+  traversal.active.add(node);
+  for (const branch of node.elements) {
+    if (!ts.isSpreadElement(branch)) {
+      checkWhere(branch, context, traversal, depth);
+      continue;
+    }
+    const authored = authoredSpread(branch.expression, context);
+    if (authored) checkLogical(authored, context, traversal, depth);
+    else reportWhole(branch.expression, context);
   }
+  traversal.active.delete(node);
 }
 
 // A filter object the code wrote under a field: its operators (`{ equals: email }`) are validated

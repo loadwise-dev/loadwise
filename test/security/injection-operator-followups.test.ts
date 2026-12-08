@@ -164,6 +164,22 @@ test('Prisma checks computed names in explicit where filters', () => {
   assert.deepEqual(lines(source), [[6, 'prisma-operator-injection']]);
 });
 
+test('Prisma inspects authored logical spreads at field level', () => {
+  const source = route(
+    prismaImports,
+    'const filters = [{ category: { equals: req.body.category } }];',
+    'await prisma.user.findMany({ where: { AND: [...filters] } });',
+    'await prisma.user.findMany({ where: { AND: [...[{ category: { equals: req.body.category } }]] } });',
+    'const direct = [{ category: req.body.category }];',
+    'await prisma.user.findMany({ where: { AND: [...direct] } });',
+    'await prisma.user.findMany({ where: { AND: [...req.body.filters] } });',
+  );
+  assert.deepEqual(lines(source), [
+    [9, 'prisma-operator-injection'],
+    [11, 'prisma-operator-injection'],
+  ]);
+});
+
 test('Prisma can inspect a shared local filter again on a separate branch', () => {
   const source = route(
     prismaImports,
@@ -259,6 +275,25 @@ test('TypeORM Mongo preserves optional object options and checks unrelated filte
   assert.ok(!findingLines.includes(7));
   assert.ok(findingLines.includes(8));
   assert.ok(findingLines.includes(9));
+});
+
+test('TypeORM Mongo accepts order option or scalar alternatives without hiding other fields', () => {
+  const source = route(
+    ["import { MongoRepository } from 'typeorm';", 'declare const inventory: MongoRepository<unknown>;'],
+    'const order = req.body.order as Record<string, unknown> | string;',
+    'await inventory.find({ order });',
+    'await inventory.find({',
+    '  order,',
+    '  category: req.body.category,',
+    '});',
+    'const options = { order };',
+    'await inventory.find(options);',
+    'await inventory.find({ order, where: { category: req.body.category } });',
+  );
+  assert.deepEqual(lines(source), [
+    [10, 'nosql-operator-injection'],
+    [14, 'nosql-operator-injection'],
+  ]);
 });
 
 test('mysql2 uses the effective stringifyObjects flag when an options object is updated', () => {

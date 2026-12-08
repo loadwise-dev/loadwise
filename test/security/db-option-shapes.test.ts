@@ -67,7 +67,7 @@ test('a TypeORM Mongo field with a non-option value stays in the filter', () => 
       (context, sourceFile) => {
         const call = sinkArgument(sourceFile, 'inspect');
         if (!ts.isCallExpression(call)) throw new Error('Missing find call');
-        return ormFilterArguments(call, 'find', context)?.map((argument) => argument.getText());
+        return ormFilterArguments(call, 'find', context)?.map(({ filter }) => filter.getText());
       },
     );
   assert.deepEqual(filters("{ 'take': { label: 'north' } }"), ["{ 'take': { label: 'north' } }"]);

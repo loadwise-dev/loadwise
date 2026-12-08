@@ -316,8 +316,10 @@ function checkFilterObject(
   context: SecurityRuleContext,
   contextualReason?: string,
   elementPredicate = false,
+  ignoredFields?: ReadonlySet<ObjectLiteralElementLike>,
 ) {
   for (const property of filter.properties) {
+    if (ignoredFields?.has(property)) continue;
     const key = propertyKey(property);
     // A scalar element comparison such as $eq binds a value rather than interpreting it as a filter.
     if (elementPredicate && key?.startsWith('$') && !logicalOperators.has(key)) continue;
@@ -395,15 +397,19 @@ function checkLogicalFilterBranches(
   }
 }
 
-function checkFilter(filter: Expression, context: SecurityRuleContext) {
+function checkFilter(
+  filter: Expression,
+  context: SecurityRuleContext,
+  ignoredFields?: ReadonlySet<ObjectLiteralElementLike>,
+) {
   if (!filter || ts.isSpreadElement(filter)) return;
   const reason = sanitizerReason(context);
   const value = ts.skipOuterExpressions(filter);
-  if (ts.isObjectLiteralExpression(value)) return checkFilterObject(value, context, reason);
+  if (ts.isObjectLiteralExpression(value)) return checkFilterObject(value, context, reason, false, ignoredFields);
   const local = ts.isIdentifier(value) ? initializerOf(value, context.checker) : undefined;
   const localFilter = local && ts.skipOuterExpressions(local);
   if (localFilter && ts.isObjectLiteralExpression(localFilter) && ts.isIdentifier(value)) {
-    checkFilterObject(localFilter, context, reason);
+    checkFilterObject(localFilter, context, reason, false, ignoredFields);
     for (const { name, assignment } of fieldWritesOf(value, context.checker))
       checkFilterField(name, assignment.right, context, reason);
   }
@@ -454,7 +460,7 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   const method = methodName(call);
   if (!method) return;
   const ormFilters = ormFilterArguments(call, method, context);
-  if (ormFilters) return ormFilters.forEach((filter) => checkFilter(filter, context));
+  if (ormFilters) return ormFilters.forEach(({ filter, ignoredFields }) => checkFilter(filter, context, ignoredFields));
   const filters = filterArguments(call, method, context.checker).filter(
     (filter): filter is Expression => filter !== undefined,
   );

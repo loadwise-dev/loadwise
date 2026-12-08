@@ -61,6 +61,11 @@ const typeormPaginationOption = ts.TypeFlags.NumberLike | ts.TypeFlags.StringLik
 const typeormSingleResultMethods = new Set(['findOne', 'findOneOrFail']);
 const typeormMongoTypes = new Set(['MongoRepository', 'MongoEntityManager']);
 
+interface OrmFilterArgument {
+  filter: Expression;
+  ignoredFields?: ReadonlySet<ObjectLiteralElementLike>;
+}
+
 function receiverOf(call: CallExpression): Expression | undefined {
   const callee = ts.skipOuterExpressions(call.expression);
   return ts.isPropertyAccessExpression(callee) ? callee.expression : undefined;
@@ -81,14 +86,18 @@ function filterIndex(typeNames: readonly string[], entityManager: RegExp, reposi
   if (typeNames.some((name) => entityManager.test(name))) return 1;
 }
 
-function mikroOrmFilters(call: CallExpression, method: string, context: SecurityRuleContext) {
+function mikroOrmFilters(
+  call: CallExpression,
+  method: string,
+  context: SecurityRuleContext,
+): OrmFilterArgument[] | undefined {
   if (!mikroOrmFilterMethods.has(method)) return;
   const library = context.libraryCall(call);
   if (!library?.module?.startsWith('@mikro-orm/')) return;
   const index = filterIndex(receiverTypeNames(call, context, library.exported), /EntityManager$/, /Repository$/);
   if (index === undefined) return;
   const filter = call.arguments[index];
-  return filter ? [filter] : [];
+  return filter ? [{ filter }] : [];
 }
 
 function optionKey(property: ObjectLiteralElementLike): string | undefined {
@@ -123,25 +132,39 @@ function typeormOptionShape(property: ObjectLiteralElementLike, method: string, 
   const defined = parts?.filter((part) => !(part.flags & ts.TypeFlags.Undefined));
   if (defined?.length && defined.length !== parts?.length && defined.every((part) => matchesOptionShape(part, flags)))
     return 'optional';
+  // An object-valued order is an option. If it is a string instead, it is a scalar field value.
+  if (
+    key === 'order' &&
+    defined?.some((part) => matchesOptionShape(part, flags)) &&
+    defined.every((part) => matchesOptionShape(part, flags) || !!(part.flags & ts.TypeFlags.StringLike))
+  )
+    return 'scalar-or-option';
 }
 
 // `find({ where: { email } })` filters with `where` only, so `order` or `take` from the request is
 // not a filter; `find({ email })` is the filter itself. Options held in a local `const` count too.
-function whereOrFilter(argument: Expression, method: string, context: SecurityRuleContext): Expression[] {
+function whereOrFilter(argument: Expression, method: string, context: SecurityRuleContext): OrmFilterArgument[] {
   const value = localLiteral(argument, context);
-  if (!value) return [argument];
+  if (!value) return [{ filter: argument }];
   const shapes = value.properties.map((property) => typeormOptionShape(property, method, context));
   // With only optional keys, TypeORM may see a filter when every option is absent. Other fields
   // may still be meaningful in that filter, so only exclude an options-only object.
   const isOptions = shapes.includes('definite') || (shapes.length > 0 && shapes.every((shape) => shape === 'optional'));
-  if (!isOptions) return [argument];
+  if (!isOptions) {
+    const ignored = value.properties.filter((_property, index) => shapes[index] === 'scalar-or-option');
+    return [{ filter: argument, ignoredFields: ignored.length ? new Set(ignored) : undefined }];
+  }
   const where = value.properties.find((property) => optionKey(property) === 'where');
   // The Mongo driver receives where as one filter document. Only its logical operators introduce branches.
-  if (where && ts.isPropertyAssignment(where)) return [where.initializer];
-  return where && ts.isShorthandPropertyAssignment(where) ? [where.name] : [];
+  if (where && ts.isPropertyAssignment(where)) return [{ filter: where.initializer }];
+  return where && ts.isShorthandPropertyAssignment(where) ? [{ filter: where.name }] : [];
 }
 
-function typeormMongoFilters(call: CallExpression, method: string, context: SecurityRuleContext) {
+function typeormMongoFilters(
+  call: CallExpression,
+  method: string,
+  context: SecurityRuleContext,
+): OrmFilterArgument[] | undefined {
   if (!typeormMongoFilterMethods.has(method)) return;
   const library = context.libraryCall(call);
   if (library?.module !== 'typeorm') return;
@@ -150,7 +173,7 @@ function typeormMongoFilters(call: CallExpression, method: string, context: Secu
   if (index === undefined) return;
   const filter = call.arguments[index];
   if (!filter) return [];
-  return typeormOptionsMethods.has(method) ? whereOrFilter(filter, method, context) : [filter];
+  return typeormOptionsMethods.has(method) ? whereOrFilter(filter, method, context) : [{ filter }];
 }
 
 // The filter arguments of a MikroORM or TypeORM Mongo call, or undefined for any other receiver.
