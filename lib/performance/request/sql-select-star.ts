@@ -39,6 +39,15 @@ function endOfBlockComment(sql: string, start: number): number {
   return sql.length;
 }
 
+// MySQL treats adjacent minus operators as SQL unless the second dash precedes whitespace or a control character.
+function startsLineComment(text: string, mysql: boolean): boolean {
+  if (mysql && text.startsWith('#')) return true;
+  if (!text.startsWith('--')) return false;
+  if (!mysql || text.length === 2) return true;
+  const next = text.charCodeAt(2);
+  return next <= 0x20 || next === 0x7f;
+}
+
 // Comments become a space; string literals, dollar-quoted bodies and quoted identifiers become empty
 // quotes so their commas, stars and keywords are never read as SQL.
 export function stripSqlCommentsAndLiterals(sql: string, mysql = false): string {
@@ -50,7 +59,7 @@ export function stripSqlCommentsAndLiterals(sql: string, mysql = false): string 
     if (rest.startsWith('/*')) {
       index = endOfBlockComment(sql, index);
       output += ' ';
-    } else if (rest.startsWith('--') || (mysql && rest.startsWith('#'))) {
+    } else if (startsLineComment(rest, mysql)) {
       const lineEnd = rest.search(/[\r\n]/);
       index = lineEnd === -1 ? sql.length : index + lineEnd;
       output += ' ';

@@ -484,3 +484,13 @@ export async function run() {
 }`;
   assert.deepEqual(reportedLines(source, driverFiles), [4, 6]);
 });
+
+test('MySQL adjacent minus operators preserve a following WHERE', () => {
+  const source = `import type { Connection } from 'mysql2/promise';
+declare const connection: Connection;
+export async function run(id: number) {
+  await connection.query('UPDATE users SET score = score--1 WHERE id = ?', [id]);
+  await connection.query('UPDATE users SET score = score -- WHERE id = ?', [id]);
+}`;
+  assert.deepEqual(reportedLines(source, driverFiles), [5]);
+});

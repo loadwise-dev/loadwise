@@ -8,6 +8,8 @@ export const paginationStubs = {
       from(table: string): QueryBuilder<T>;
       where(...conditions: unknown[]): QueryBuilder<T>;
       whereIn(column: string, values: unknown[]): QueryBuilder<T>;
+      orWhere(...conditions: unknown[]): QueryBuilder<T>;
+      orWhereIn(column: string, values: unknown[]): QueryBuilder<T>;
       whereNot(...conditions: unknown[]): QueryBuilder<T>;
       orderBy(column: string): QueryBuilder<T>;
       limit(count: number): QueryBuilder<T>;

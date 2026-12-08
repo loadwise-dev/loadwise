@@ -52,6 +52,7 @@ const KNEX_LIST_STEPS = new Set([
   'where',
   'andWhere',
   'orWhere',
+  'orWhereIn',
   'whereNot',
   'whereIn',
   'whereNotIn',
@@ -103,12 +104,13 @@ const SQL_LIMIT = /\blimit\b|\bfetch\s+(?:first|next)\b/i;
 const SQL_FROM = /\bfrom\b/i;
 const SUBQUERY_START = /^\s*(?:select|with)\b/i;
 const DERIVED_FROM = /\bfrom\s*$/i;
+const SOLE_DERIVED_SOURCE =
+  /\bfrom\s*\(\)(?:\s+(?:as\s+)?(?:\w+|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|;?\s*$)/i;
 const SQL_AGGREGATE = /\b(?:count|sum|avg|min|max)\s*\(|\bgroup\s+by\b|\bdistinct\s+on\b/i;
 const SQL_PINNED_ROW = /\bwhere\s+(?:\w+\.)?id\s*=\s*(?:\$\d+|\?|[:@$]\w+)/i;
 
-// A filter or projection subquery does not bound the outer SELECT. Keep a derived table in
-// the outer FROM available to the existing bounded-source checks.
-function withoutInnerQueries(sql: string): string {
+// A subquery's row bound is relevant only when it is the outer SELECT's sole source.
+function withoutInnerQueries(sql: string, preserveDerivedSource = false): string {
   let depth = 0;
   let hiddenAt = 0;
   let output = '';
@@ -116,9 +118,10 @@ function withoutInnerQueries(sql: string): string {
     const character = sql[index];
     if (character === '(') {
       depth++;
-      if (!hiddenAt && SUBQUERY_START.test(sql.slice(index + 1)) && !(depth === 1 && DERIVED_FROM.test(output))) {
+      const isPreserved = preserveDerivedSource && depth === 1 && DERIVED_FROM.test(output);
+      if (!hiddenAt && !isPreserved && SUBQUERY_START.test(sql.slice(index + 1))) {
         hiddenAt = depth;
-        output += ' ';
+        output += '()';
       }
     } else if (character === ')') {
       const closesInnerQuery = hiddenAt === depth;
@@ -141,7 +144,13 @@ function isUnboundedSelect(text: string, mysql = false): boolean {
   const main = SQL_WITH.test(code) ? mainStatement(code, true) : code;
   if (main === undefined || !SQL_SELECT.test(main)) return false;
   const outer = withoutInnerQueries(main);
-  return SQL_FROM.test(outer) && !SQL_LIMIT.test(outer) && !SQL_AGGREGATE.test(outer) && !SQL_PINNED_ROW.test(outer);
+  const boundScope = SOLE_DERIVED_SOURCE.test(outer) ? withoutInnerQueries(main, true) : outer;
+  return (
+    SQL_FROM.test(outer) &&
+    !SQL_LIMIT.test(boundScope) &&
+    !SQL_AGGREGATE.test(boundScope) &&
+    !SQL_PINNED_ROW.test(boundScope)
+  );
 }
 
 // The call is the last one of its chain, so its result is what the code awaits or returns.
@@ -227,9 +236,12 @@ function builderQuery(
 ): BuilderListQuery | undefined {
   const idLists = steps.map(builderIdList).filter((value) => value !== undefined);
   const query = listQuery(label, top, reportNode);
+  const alternatives = steps.filter((step) => step.name === 'orWhere' || step.name === 'orWhereIn');
+  // Multiple disjunctive ID lists do not have the same bound as intersecting lists.
+  if (alternatives.length && idLists.length > 1) return;
+  if (alternatives.some((step) => !pinsIdRow({ ...step, name: step.name === 'orWhereIn' ? 'whereIn' : 'where' })))
+    return query;
   if (idLists.length <= 1) return { ...query, idList: idLists[0] };
-  // A disjunction does not have the same bound as intersecting lists.
-  if (steps.some((step) => step.name === 'orWhere')) return;
   return { ...query, intersectingIdLists: idLists };
 }
 
@@ -307,17 +319,22 @@ function mongoIdList(filter: Expression | undefined): Expression | undefined {
   if (!ts.isArrayLiteralExpression(array) || array.elements.some(ts.isSpreadElement)) return operator.initializer;
 }
 
-// MongoDB reads a limit of 0 as no limit at all, including const aliases and typed alternatives.
-function includesZero(type: TypeAdapter): boolean {
-  if (type.isUnion()) return type.types?.some(includesZero) ?? false;
+// A zero limit is unlimited. An undefined find option omits the limit.
+function includesUnboundedMongoLimit(type: TypeAdapter, optional: boolean): boolean {
+  if (type.isUnion()) return type.types?.some((member) => includesUnboundedMongoLimit(member, optional)) ?? false;
+  if (optional && type.flags & ts.TypeFlags.Undefined) return true;
   return type.isNumberLiteral() && type.value === 0;
 }
 
-function isZero(expression: Expression | undefined, checker: CheckerAdapter): boolean {
+function hasUnboundedMongoLimit(
+  expression: Expression | undefined,
+  checker: CheckerAdapter,
+  optional = false,
+): boolean {
   const value = unwrap(expression);
   if (!value) return false;
   const initializer = ts.isIdentifier(value) ? constInitializer(value, checker) : undefined;
-  return includesZero(checker.getTypeAtLocation(initializer ?? value));
+  return includesUnboundedMongoLimit(checker.getTypeAtLocation(initializer ?? value), optional);
 }
 
 function lacksMongoLimit(options: Expression | undefined, checker: CheckerAdapter): boolean {
@@ -326,8 +343,8 @@ function lacksMongoLimit(options: Expression | undefined, checker: CheckerAdapte
   if (!ts.isObjectLiteralExpression(literal) || literal.properties.some(ts.isSpreadAssignment)) return false;
   const limit = literal.properties.findLast((property) => propertyName(property) === 'limit');
   if (!limit) return true;
-  if (ts.isShorthandPropertyAssignment(limit)) return isZero(limit.name, checker);
-  return ts.isPropertyAssignment(limit) && isZero(limit.initializer, checker);
+  if (ts.isShorthandPropertyAssignment(limit)) return hasUnboundedMongoLimit(limit.name, checker, true);
+  return ts.isPropertyAssignment(limit) && hasUnboundedMongoLimit(limit.initializer, checker, true);
 }
 
 // `collection.find(filter).sort(...).toArray()`.
@@ -342,7 +359,12 @@ const mongodbList: BuilderListRecogniser = (call, access, context) => {
   const [filter, options] = find.call.arguments;
   const idList = mongoIdList(filter);
   const limit = modifiers.find((step) => step.name === 'limit');
-  if (limit ? !isZero(limit.call.arguments[0], context.checker) : !lacksMongoLimit(options, context.checker)) return;
+  if (
+    limit
+      ? !hasUnboundedMongoLimit(limit.call.arguments[0], context.checker)
+      : !lacksMongoLimit(options, context.checker)
+  )
+    return;
   if (filter && !idList && filtersById(filter)) return;
   return { ...listQuery('find().toArray()', call, access.name), idList };
 };
