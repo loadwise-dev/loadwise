@@ -9,6 +9,7 @@ import { effectiveProperty, unwrapExpression } from '../../shared/analysis/ast-s
 import { enclosingIteration } from '../site-fixes/helpers.js';
 import {
   changesOption,
+  hasOpaqueSequelizeValidation,
   hasSinglePrimaryKey,
   isPlainMongooseAttribute,
   isScalarAttribute,
@@ -259,6 +260,16 @@ function updateEntries(steps: readonly UpdateStep[], checker: CheckerAdapter) {
   return { sets, counters, exactValues };
 }
 
+function reusableKey(type: TypeAdapter): boolean {
+  if (type.isUnion()) return type.types?.every(reusableKey) ?? false;
+  const primitive =
+    ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.BooleanLike;
+  return Boolean(type.flags & primitive);
+}
+
+const writeConditions =
+  'A direct write matches at write time. Use a changed-value predicate for no-op behavior, or retain the lookup and save when behavior depends on the row observed at load time.';
+
 function rewrite(
   load: RecordLoad & { record: string },
   entries: NonNullable<ReturnType<typeof updateEntries>>,
@@ -267,15 +278,14 @@ function rewrite(
   timestampsDisabled: boolean,
 ): string | undefined {
   const model = load.model.getText();
-  const argumentType = checker.getTypeAtLocation(load.argument);
-  const input = mayHaveType(argumentType, ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void)
-    ? undefined
-    : displayValue(load.argument, checker);
+  const input = reusableKey(checker.getTypeAtLocation(load.argument))
+    ? displayValue(load.argument, checker)
+    : undefined;
   const { sets, counters, exactValues } = entries;
   if (load.flavor === mongoose) {
     if (!timestampsDisabled)
       return 'retain the lookup and save to preserve the timestamp behavior of unchanged and concurrently modified documents';
-    const missingRow = 'Check matchedCount and preserve the original handling when the document is missing';
+    const missingRow = 'Check matchedCount when the document is missing. ' + writeConditions;
     const keepLookup = load.method === 'findOne' || !input || !exactValues;
     const id = keepLookup ? `${load.record}._id` : input;
     if (!exactValues)
@@ -289,15 +299,11 @@ function rewrite(
   if (load.method === 'findOne' || !input || !singlePrimaryKey) {
     return 'retain the lookup and scope any replacement write to the primary key of the selected row. Use its complete primary key';
   }
-  const missingRow =
-    'Preserve the original missing-row handling using a reliable matched-row count, or keep the lookup';
-  if (!isScalarValue(argumentType)) return;
+  const missingRow = 'Check missing rows using a reliable matched-row count. ' + writeConditions;
   if (!exactValues) {
     return `review a single primary-key write using the existing values and preserving their evaluation order. ${missingRow}`;
   }
   const where = `{ where: { [${model}.primaryKeyAttribute]: ${input} } }`;
-  if (sets.length && counters.length)
-    return `review one database update with the assignments { ${sets.join(', ')} } and signed adjustments { ${counters.join(', ')} } using ${where}. ${missingRow}`;
   if (!timestampsDisabled)
     return (
       'consider a write using ' +
@@ -305,6 +311,8 @@ function rewrite(
       ' with a changed-value predicate only if write-time comparison is appropriate. To preserve load-time timestamp behavior, retain the lookup and save. ' +
       missingRow
     );
+  if (sets.length && counters.length)
+    return `review one database update with the assignments { ${sets.join(', ')} } and signed adjustments { ${counters.join(', ')} } using ${where}. ${missingRow}`;
   const update = sets.length ? `\`${model}.update({ ${sets.join(', ')} }, ${where})\`` : undefined;
   const increment = counters.length ? `\`${model}.increment({ ${counters.join(', ')} }, ${where})\`` : undefined;
   return `${update ?? increment} writes without the read. ${missingRow}`;
@@ -346,7 +354,11 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
       ts.isPropertyAssignment(timestamps) &&
       unwrapExpression(timestamps.initializer)?.kind === ts.SyntaxKind.FalseKeyword;
     singlePrimaryKey = hasSinglePrimaryKey(attributes, checker);
-    if (!steps.every((step) => stepAllowed(step, flavor, attributes, undefined, context))) return;
+    if (
+      hasOpaqueSequelizeValidation(attributes) ||
+      !steps.every((step) => stepAllowed(step, flavor, attributes, undefined, context))
+    )
+      return;
   } else {
     const definition = mongooseDefinition(model, checker, program);
     if (
