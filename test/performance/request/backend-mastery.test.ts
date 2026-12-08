@@ -302,11 +302,32 @@ export async function d(id: string, amount: number) {
 }`;
   assert.deepEqual(
     findings(source, mongooseFiles, raceRule).map(({ line }) => line),
-    [7, 12],
+    [7, 12, 17],
   );
 });
 
-test('a spread only counts as a transaction option when its source provides the key', () => {
+test('the transaction callback needs to include the original read', () => {
+  const source = `import { Account } from './models';
+declare const connection: { transaction(run: () => Promise<void>): Promise<void> };
+export async function outside(id: string, amount: number) {
+  const account = await Account.findById(id);
+  await connection.transaction(async () => {
+    await Account.updateOne({ _id: id }, { balance: account.balance - amount });
+  });
+}
+export async function inside(id: string, amount: number) {
+  await connection.transaction(async () => {
+    const account = await Account.findById(id);
+    await Account.updateOne({ _id: id }, { balance: account.balance - amount });
+  });
+}`;
+  assert.deepEqual(
+    findings(source, mongooseFiles, raceRule).map(({ line }) => line),
+    [6],
+  );
+});
+
+test('a write-only transaction option cannot protect the earlier read', () => {
   const source = [
     "import {Account} from './models';",
     'declare const tx:object; declare const unknown:object;',
@@ -319,7 +340,7 @@ test('a spread only counts as a transaction option when its source provides the 
   ].join('\n');
   assert.deepEqual(
     findings(source, mongooseFiles, raceRule).map(({ line }) => line),
-    [6, 7],
+    [5, 6, 7],
   );
 });
 

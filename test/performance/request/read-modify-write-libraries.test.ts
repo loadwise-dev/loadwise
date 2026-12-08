@@ -158,7 +158,7 @@ export async function pay(id: string, amount: number) {
   assert.deepEqual(raceLines(source, knexFiles), [5]);
 });
 
-test('Knex: a locked read, a transacting write or another column is quiet', () => {
+test('Knex: a locked read stays quiet and a transaction on the write alone reports', () => {
   const source = `import type { Knex } from 'knex';
 declare const knex: Knex;
 declare const trx: unknown;
@@ -174,7 +174,7 @@ export async function otherColumn(id: string, amount: number) {
   const row = await knex('accounts').where({ id }).first();
   await knex('accounts').where({ id }).update({ label: row.balance - amount });
 }`;
-  assert.deepEqual(raceLines(source, knexFiles), []);
+  assert.deepEqual(raceLines(source, knexFiles), [10]);
 });
 
 const objectionFiles = {
@@ -511,6 +511,41 @@ export async function otherOrmFlush(id: string, amount: number) {
   assert.deepEqual(raceLines(source, files), [8, 13, 18]);
 });
 
+test('MikroORM flush resolves stable local manager and repository aliases', () => {
+  const source = `import { EntityManager } from '@mikro-orm/core';
+class Wallet { id = ''; balance = 0; }
+declare const orm: { em: EntityManager };
+declare const otherOrm: { em: EntityManager };
+export async function fromManager(id: string) {
+  const manager = orm.em;
+  const wallet = await manager.findOne(Wallet, { id });
+  wallet.balance -= 1;
+  await orm.em.flush();
+}
+export async function fromRepository(id: string) {
+  const repository = orm.em.getRepository(Wallet);
+  const wallet = await repository.findOne({ id });
+  wallet.balance -= 1;
+  await orm.em.flush();
+}
+export async function distinctManager(id: string) {
+  const repository = orm.em.getRepository(Wallet);
+  const wallet = await repository.findOne({ id });
+  wallet.balance -= 1;
+  await otherOrm.em.flush();
+}`;
+  const files = {
+    'node_modules/@mikro-orm/core/index.d.ts': `
+      export interface EntityRepository<T> { findOne(where: object): Promise<T> }
+      export interface EntityManager {
+        findOne<T>(entity: new () => T, where: object): Promise<T>;
+        getRepository<T>(entity: new () => T): EntityRepository<T>;
+        flush(): Promise<void>;
+      }`,
+  };
+  assert.deepEqual(raceLines(source, files), [9, 15]);
+});
+
 test('mongodb: a parameter with a session is only protected in a transaction', () => {
   const source = `import type { Collection } from 'mongodb';
 declare const wallets: Collection<{ _id: string; balance: number }>;
@@ -812,7 +847,7 @@ export async function requiredValue(id: string, amount: number, options: { where
       'where(condition: string): SelectQueryBuilder<T>; setLock(mode: string, version?: number): SelectQueryBuilder<T>;',
     ),
   };
-  assert.deepEqual(raceLines(source, files), [10, 15, 19, 25, 31, 41]);
+  assert.deepEqual(raceLines(source, files), [10, 15, 19, 25, 31, 41, 45]);
 });
 
 test('TypeORM follows live option and lock aliases, enclosing blocks and loop clears', () => {
@@ -873,4 +908,58 @@ export async function neverClears(id: string, amount: number) {
   await wallets.update(id, { balance: wallet.balance - amount });
 }`;
   assert.deepEqual(raceLines(source, typeormFiles), [10, 17, 23, 30]);
+});
+
+test('TypeORM guards require a proven mode and preserve object identity across aliases', () => {
+  const source = `import { Repository } from 'typeorm';
+class Wallet { id = ''; balance = 0; }
+declare const wallets: Repository<Wallet>;
+type Options = { where: object; lock?: { mode: string }; transaction?: boolean };
+export async function widened(id: string, mode: string) {
+  const wallet = await wallets.findOne({ where: { id }, lock: { mode } });
+  await wallets.update(id, { balance: wallet.balance - 1 });
+}
+export async function mixed(id: string, options: { lock: { mode: 'pessimistic_write' | 'optimistic' } }) {
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - 1 });
+}
+export async function protectedRead(id: string, options: { lock: { mode: 'pessimistic_write' } }) {
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - 1 });
+}
+export async function switched(id: string, action: string) {
+  const options: Options = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  switch (action) { case 'clear': options.lock = undefined; break; }
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - 1 });
+}
+export async function mutableOriginal(id: string) {
+  let options: Options = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  const alias = options;
+  options.lock = undefined;
+  options = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  const wallet = await wallets.findOne(alias);
+  await wallets.update(id, { balance: wallet.balance - 1 });
+}
+export async function reboundOriginal(id: string) {
+  let options: Options = { where: { id }, lock: { mode: 'pessimistic_write' } };
+  const alias = options;
+  options = { where: { id } };
+  options.lock = undefined;
+  const wallet = await wallets.findOne(alias);
+  await wallets.update(id, { balance: wallet.balance - 1 });
+}
+export async function compoundClear(id: string) {
+  const options: Options = { where: { id }, transaction: true };
+  options.transaction &&= undefined;
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - 1 });
+}
+export async function modeUpgrade(id: string) {
+  const options = { where: { id }, lock: { mode: 'optimistic' } };
+  options.lock.mode = 'pessimistic_write';
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - 1 });
+}`;
+  assert.deepEqual(raceLines(source, typeormFiles), [7, 11, 21, 29, 43]);
 });

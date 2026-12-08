@@ -11,7 +11,7 @@ import {
   symbolDeclarations,
 } from '../schema/ts-helpers.js';
 import { isTypeormPackage } from '../orm/orm-owners.js';
-import { hasTransactionOption, isOptimisticMode } from './read-modify-write-options.js';
+import { hasTransactionOption, isPessimisticMode } from './read-modify-write-options.js';
 import type {
   CallExpression,
   ClassDeclaration,
@@ -205,7 +205,7 @@ function chainLocksOrScopes(calls: readonly CallExpression[], checker: CheckerAd
   return calls.some((call) => {
     const callee = propertyAccessCallee(call);
     if (!callee || !LOCKING_CHAIN_METHODS.has(callee.name.text)) return false;
-    return !(callee.name.text === 'setLock' && isOptimisticMode(call.arguments[0], checker));
+    return callee.name.text !== 'setLock' || isPessimisticMode(call.arguments[0], checker);
   });
 }
 
@@ -251,23 +251,6 @@ function readLibrary(
   if (destructuredFirst) return isDrizzleFirstRow(calls, checker) ? DRIZZLE : undefined;
   const callee = propertyAccessCallee(outermost);
   return callee && libraryFor(callee, checker, (library) => library.readMethods);
-}
-
-// The outermost call of the chain `call` sits in: `update` in `knex(t).update(v).transacting(trx)`
-// reaches `transacting`.
-function outermostChainCall(call: CallExpression): CallExpression {
-  let current = call;
-  for (;;) {
-    const access = current.parent;
-    if (!ts.isPropertyAccessExpression(access) || access.expression !== current) return current;
-    const outer = access.parent;
-    if (!ts.isCallExpression(outer) || outer.expression !== access) return current;
-    current = outer;
-  }
-}
-
-function writesThroughTransaction(call: CallExpression, checker: CheckerAdapter): boolean {
-  return chainLocksOrScopes(chainCalls(outermostChainCall(call)), checker);
 }
 
 function ownerName(callee: PropertyAccessExpression, checker: CheckerAdapter): string {
@@ -338,22 +321,30 @@ function hasVersionColumn(record: Identifier, checker: CheckerAdapter): boolean 
 }
 
 // `em`, `this.em` or `orm.em` as the variable or `this` it starts from and the property names after.
-function managerPath(expression: Expression, checker: CheckerAdapter): unknown[] | undefined {
-  const value = ts.skipOuterExpressions(expression);
+function managerPath(
+  expression: Expression,
+  checker: CheckerAdapter,
+  visited = new Set<Node>(),
+): unknown[] | undefined {
+  const value = managerOf(expression);
+  if (visited.has(value)) return;
+  visited.add(value);
   if (value.kind === ts.SyntaxKind.ThisKeyword) return ['this'];
   if (ts.isIdentifier(value)) {
+    const initializer = constInitializer(value, checker);
+    const path = initializer && managerPath(initializer, checker, visited);
     const symbol = checker.getSymbolAtLocation(value);
-    return symbol && [symbol];
+    return path ?? (symbol && [symbol]);
   }
   if (!ts.isPropertyAccessExpression(value)) return;
-  const base = managerPath(value.expression, checker);
+  const base = managerPath(value.expression, checker, visited);
   return base && [...base, value.name.text];
 }
 
 // `em` and `em`, `this.em` and `this.em`, or `orm.em` and `orm.em`; anything else (`em.fork()`, two
 // managers) is not proven to be the same unit of work.
 function sameManager(left: Expression | undefined, right: Expression, checker: CheckerAdapter): boolean {
-  const leftPath = left && managerPath(managerOf(left), checker);
+  const leftPath = left && managerPath(left, checker);
   const rightPath = managerPath(right, checker);
   if (!leftPath || !rightPath || leftPath.length !== rightPath.length) return false;
   return leftPath.every((part, index) => part === rightPath[index]);
@@ -396,7 +387,6 @@ export {
   readLibrary,
   sameManager,
   savedEntityArguments,
-  writesThroughTransaction,
   writtenProperties,
   writtenValue,
 };

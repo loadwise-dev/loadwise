@@ -31,7 +31,6 @@ import {
   readLibrary,
   sameManager,
   savedEntityArguments,
-  writesThroughTransaction,
   writtenProperties,
   writtenValue,
   type ReadModifyWriteLibrary,
@@ -293,22 +292,20 @@ function isTransactionCallbackCall(call: CallExpression): boolean {
   );
 }
 
-function isInsideTransactionCallback(node: Node): boolean {
-  return !!ts.findAncestor(node, (ancestor) => {
-    if (!ts.isCallExpression(ancestor)) return false;
-    return (
-      isTransactionCallbackCall(ancestor) &&
-      ancestor.arguments.some((argument) => ts.isFunctionLike(ts.skipOuterExpressions(argument)))
-    );
-  });
+function transactionCallback(node: Node): Node | undefined {
+  const callback = ts.findAncestor(node, ts.isFunctionLike);
+  if (!callback) return;
+  let argument: Node = callback;
+  while (argument.parent && ts.skipOuterExpressions(argument.parent) === callback) argument = argument.parent;
+  const call = argument.parent;
+  if (ts.isCallExpression(call) && call.arguments.some((item) => item === argument) && isTransactionCallbackCall(call))
+    return callback;
 }
 
-function isTransactionalWrite(call: CallExpression, checker: CheckerAdapter): boolean {
-  return (
-    call.arguments.some((argument) => hasTransactionOption(argument, checker)) ||
-    writesThroughTransaction(call, checker) ||
-    isInsideTransactionCallback(call)
-  );
+function sharesTransactionCallback(record: Identifier, write: CallExpression, checker: CheckerAdapter): boolean {
+  const callback = transactionCallback(write);
+  const read = declarationOfIdentifier(record, checker)?.declaration.initializer;
+  return !!callback && !!read && transactionCallback(read) === callback;
 }
 
 // `account!.balance` and `account.balance` both read the field of the variable `account`.
@@ -427,14 +424,18 @@ function checkSavedAfterNumericEdit(
   context: PerformanceRuleContext,
 ): boolean {
   const records = savedRecords(callee, call, context.checker);
-  if (!records || isTransactionalWrite(call, context.checker)) return false;
-  return modifiesNumericFieldBefore(call, records, context.checker);
+  if (!records) return false;
+  return modifiesNumericFieldBefore(
+    call,
+    (record) => records(record) && !sharesTransactionCallback(record, call, context.checker),
+    context.checker,
+  );
 }
 
 // `{ balance: row.balance - amount }` writes back arithmetic on the same numeric field it read; a
 // value derived into another column (`{ previousBalance: row.balance - amount }`) loses nothing. An
 // untyped row (plain Knex) counts when the other operand is a number.
-function writesArithmeticOnRead(property: WrittenProperty, checker: CheckerAdapter): boolean {
+function writesArithmeticOnRead(property: WrittenProperty, write: CallExpression, checker: CheckerAdapter): boolean {
   const value = writtenValue(property, checker);
   if (!ts.isBinaryExpression(value) || !arithmetic().has(value.operatorToken.kind)) return false;
   return [
@@ -445,6 +446,8 @@ function writesArithmeticOnRead(property: WrittenProperty, checker: CheckerAdapt
     const name = property.name;
     const sameColumn = !!field && (ts.isIdentifier(name) || ts.isStringLiteral(name)) && name.text === field.name.text;
     if (!field || !sameColumn) return false;
+    const record = receiverOf(field);
+    if (record && sharesTransactionCallback(record, write, checker)) return false;
     return isNumberType(field, checker) || (isAnyType(field, checker) && isNumberType(other, checker));
   });
 }
@@ -458,8 +461,8 @@ function checkWriteFromReadValue(
 ): boolean {
   const valueIndex = writtenValueIndex(callee, context.checker);
   const values = valueIndex === undefined ? undefined : call.arguments[valueIndex];
-  if (!values || isTransactionalWrite(call, context.checker)) return false;
-  return writtenProperties(values).some((property) => writesArithmeticOnRead(property, context.checker));
+  if (!values) return false;
+  return writtenProperties(values).some((property) => writesArithmeticOnRead(property, call, context.checker));
 }
 
 const RACE_MESSAGE =
