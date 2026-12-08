@@ -18,6 +18,7 @@ import {
   svelteKitEndpoint,
 } from '../../security/auth-crypto/file-route-rate-limits.js';
 import type {
+  BinaryExpression,
   CallExpression,
   ClassDeclaration,
   Expression,
@@ -48,6 +49,7 @@ const eventHandlerFactories = new Set(['defineEventHandler', 'eventHandler']);
 const eventHandlerModules = new Set(['h3', 'nitropack', 'nitropack/runtime', '#imports']);
 // AdonisJS calls `handle` when a controller tuple names no method.
 const adonisDefaultAction = 'handle';
+const arrayMutators = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin']);
 // Route segments that are not part of the URL: Next.js and SvelteKit `(group)` folders.
 const groupSegment = /^\(.*\)$/;
 const privateNextSegment = /(?:^|\/)_/;
@@ -74,6 +76,51 @@ function literalStrings(type: TypeAdapter): string[] | undefined {
   const members = type.isUnion() ? (type.types ?? []) : [type];
   const values = members.map((member) => member.value);
   return values.length > 0 && values.every((value) => typeof value === 'string') ? values : undefined;
+}
+
+function isAssignmentExpression(node: Node): node is BinaryExpression {
+  return (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+    node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+  );
+}
+
+function isMutatedArrayBinding(declaration: Node, checker: CheckerAdapter): boolean {
+  if (!ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return false;
+  const symbol = checker.getSymbolAtLocation(declaration.name);
+  if (!symbol) return false;
+  let mutated = false;
+  const visit = (node: Node): void => {
+    if (mutated) return;
+    if (ts.isIdentifier(node) && checker.getSymbolAtLocation(node) === symbol) {
+      const parent = node.parent;
+      if (ts.isElementAccessExpression(parent) && parent.expression === node) {
+        const outer = parent.parent;
+        if (
+          (isAssignmentExpression(outer) && outer.left === parent) ||
+          ts.isDeleteExpression(outer) ||
+          ((ts.isPrefixUnaryExpression(outer) || ts.isPostfixUnaryExpression(outer)) &&
+            (outer.operator === ts.SyntaxKind.PlusPlusToken || outer.operator === ts.SyntaxKind.MinusMinusToken))
+        ) {
+          mutated = true;
+          return;
+        }
+      } else if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
+        const outer = parent.parent;
+        if (
+          (arrayMutators.has(parent.name.text) && ts.isCallExpression(outer) && outer.expression === parent) ||
+          (parent.name.text === 'length' && isAssignmentExpression(outer) && outer.left === parent)
+        ) {
+          mutated = true;
+          return;
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(declaration.getSourceFile());
+  return mutated;
 }
 
 // The paths a Nest decorator argument names: a string, an array of strings, a constant holding them,
@@ -109,7 +156,8 @@ function nestPaths(node: Expression | undefined, checker: CheckerAdapter): strin
       declaration &&
       ts.isVariableDeclaration(declaration) &&
       declaration.parent.flags & ts.NodeFlags.Const &&
-      declaration.initializer
+      declaration.initializer &&
+      !isMutatedArrayBinding(declaration, checker)
     ) {
       pending.push({
         expression: declaration.initializer,
@@ -183,7 +231,12 @@ function isEventHandlerFactory(callee: Expression, checker: CheckerAdapter): boo
 }
 
 function handlerTarget(node: Node, checker: CheckerAdapter): Node | undefined {
-  if (ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node)) return node.initializer;
+  if (ts.isVariableDeclaration(node)) {
+    return ts.isVariableDeclarationList(node.parent) && node.parent.flags & ts.NodeFlags.Const
+      ? node.initializer
+      : undefined;
+  }
+  if (ts.isPropertyAssignment(node)) return node.initializer;
   if (ts.isExportSpecifier(node)) return declarationOf(checker.getSymbolAtLocation(node.name), checker);
   if (ts.isShorthandPropertyAssignment(node))
     return declarationOf(checker.getShorthandAssignmentValueSymbol(node), checker);

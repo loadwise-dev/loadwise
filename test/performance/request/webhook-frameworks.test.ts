@@ -619,6 +619,40 @@ router.post('/webhooks/generated-quoted', async () => {
 });
 router.post('/webhooks/generated-other-field', async (request) => {
   await db.rawQuery('INSERT INTO events (row_id, event_id) VALUES (gen_random_uuid(), ?) ON CONFLICT (event_id) DO NOTHING', [request.eventId]);
+});
+router.post('/webhooks/generated-non-target-eventid', async (request) => {
+  await db.rawQuery('INSERT INTO events (eventid, event_id) VALUES (gen_random_uuid(), ?) ON CONFLICT (event_id) DO NOTHING', [request.eventId]);
 });`;
   assert.deepEqual(webhookLines('start/routes.ts', { 'start/routes.ts': source }), [4, 10]);
+});
+
+test('mutated local Nest path arrays and reassigned let route handlers are skipped', () => {
+  const nestSource = `import { Controller, Post } from '@nestjs/common';
+import { Payment } from './models';
+const paths = ['webhooks'];
+paths[0] = 'orders';
+@Controller(paths)
+class ReassignedOrders {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+}
+const stable = ['webhooks'];
+@Controller(stable)
+class StableWebhook {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+}`;
+  assert.deepEqual(webhookLines('controllers.ts', { 'controllers.ts': nestSource }), [14]);
+
+  const mutableHandler = `import { Payment } from './models';
+export let receive = async () => { await Payment.create({}); };
+receive = async () => {};`;
+  const reexportRoute = `export { receive as POST } from './mutable';`;
+  assert.deepEqual(
+    webhookLines('app/api/webhooks/stripe/route.ts', {
+      'app/api/webhooks/stripe/route.ts': reexportRoute,
+      'app/api/webhooks/stripe/mutable.ts': mutableHandler,
+    }),
+    [],
+  );
 });

@@ -29,6 +29,7 @@ const transferReversal = /^transfers\//;
 // Stands in for a template substitution. It holds no `/`, so a substituted id stays one path segment.
 const substitution = 'id';
 const axiosConfigMethods = new Set(['request']);
+const axiosHeaderBuckets = new Set(['common', 'post']);
 const cryptoModules = new Set(['node:crypto', 'crypto']);
 
 function constantValue(expression: Expression, checker: CheckerAdapter): Expression | undefined {
@@ -91,6 +92,33 @@ function tupleMayCarryKey(tuple: Expression): boolean {
   return name === undefined || name.toLowerCase() === idempotencyKeyHeader;
 }
 
+function objectCarriesIdempotencyKey(
+  values: ObjectLiteralExpression,
+  transport: 'fetch' | 'axios',
+  checker: CheckerAdapter,
+  checkAxiosBuckets: boolean,
+): boolean | string | undefined {
+  for (const property of values.properties.toReversed()) {
+    const name = ts.isSpreadAssignment(property) ? undefined : staticPropertyName(property.name);
+    if (name === undefined) return true;
+    if (name.toLowerCase() === idempotencyKeyHeader) {
+      return transport === 'axios' &&
+        ts.isPropertyAssignment(property) &&
+        axiosOmitsHeader(property.initializer, checker)
+        ? false
+        : name;
+    }
+    if (checkAxiosBuckets && axiosHeaderBuckets.has(name)) {
+      if (!ts.isPropertyAssignment(property)) return true;
+      if (axiosOmitsHeader(property.initializer, checker)) continue;
+      const bucket = ts.skipOuterExpressions(property.initializer);
+      if (!ts.isObjectLiteralExpression(bucket)) return true;
+      const nested = objectCarriesIdempotencyKey(bucket, transport, checker, false);
+      if (nested) return nested;
+    }
+  }
+}
+
 // Options with dynamic header declarations may carry the key. Axios skips certain explicit
 // values when serializing headers, while Fetch accepts a tuple array for its header names.
 // Undefined means no request header overrides the key; false means the request leaves it unset
@@ -109,16 +137,7 @@ function idempotencyHeader(post: StripePost, checker: CheckerAdapter): boolean |
     if (ts.isArrayLiteralExpression(values)) return values.elements.some(tupleMayCarryKey) || undefined;
   }
   if (!ts.isObjectLiteralExpression(values)) return true;
-  for (const property of values.properties.toReversed()) {
-    const name = ts.isSpreadAssignment(property) ? undefined : staticPropertyName(property.name);
-    if (name === undefined) return true;
-    if (name.toLowerCase() !== idempotencyKeyHeader) continue;
-    return post.transport === 'axios' &&
-      ts.isPropertyAssignment(property) &&
-      axiosOmitsHeader(property.initializer, checker)
-      ? false
-      : name;
-  }
+  return objectCarriesIdempotencyKey(values, post.transport, checker, post.transport === 'axios');
 }
 
 // The endpoint and options of a POST to a money-moving Stripe endpoint, from the call's syntax only.

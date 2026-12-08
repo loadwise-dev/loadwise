@@ -298,3 +298,17 @@ test('recognizes a case-variant Stripe authority and preserves path case', () =>
 }`;
   assert.deepEqual(paymentLines(source), [2]);
 });
+
+test('inspects Axios common and post header buckets while keeping empty buckets reportable', () => {
+  const source = `import axios from 'axios';
+const endpoint = 'https://api.stripe.com/v1/charges';
+export async function buckets() {
+  await axios.post(endpoint, {}, { headers: { post: { 'Idempotency-Key': 'order-1' } } });
+  await axios.post(endpoint, {}, { headers: { common: { 'Idempotency-Key': 'order-2' } } });
+  await axios.post(endpoint, {}, { headers: { post: {}, common: { Accept: 'application/json' } } }); // finding
+  await axios.post(endpoint, {}, { headers: { post: { 'Idempotency-Key': undefined } } }); // finding
+  await fetch(endpoint, { method: 'POST', headers: { post: { 'Idempotency-Key': 'order-3' } } as any }); // finding
+}`;
+  const expected = source.split('\n').flatMap((line, index) => (line.endsWith('// finding') ? [index + 1] : []));
+  assert.deepEqual(paymentLines(source), expected);
+});
