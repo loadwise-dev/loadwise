@@ -61,6 +61,12 @@
     { "ruleId": "orm-filter-materialization", "pillar": "perf", "projects": ["detection-backend-row-reads"] },
     { "ruleId": "orm-top-k-materialization", "pillar": "perf", "projects": ["detection-backend-row-reads"] },
     { "ruleId": "orm-count-for-existence", "pillar": "perf", "projects": ["detection-backend-row-reads"] },
-    { "ruleId": "pg-first-materialization", "pillar": "perf", "projects": ["detection-backend-row-reads"] }
+    { "ruleId": "pg-first-materialization", "pillar": "perf", "projects": ["detection-backend-row-reads"] },
+    {
+      "ruleId": "queue-add-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-backend-queues"]
+    }
   ]
 }

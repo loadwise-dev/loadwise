@@ -185,11 +185,11 @@ function rejectsNonMember(condition: Expression, originText: string): boolean {
 
 // The echoed origin sits in the true branch of a membership test, or after an early-exit guard
 // that rejects non-members.
-function isAllowlistedOrigin(call: CallExpression, originText: string) {
-  for (const { condition, branch } of enclosingBranches(call)) {
+function isAllowlistedOrigin(node: Node, originText: string) {
+  for (const { condition, branch } of enclosingBranches(node)) {
     if (branch === 'true' && testsMembership(condition, originText)) return true;
   }
-  for (const condition of precedingExitGuards(call)) {
+  for (const condition of precedingExitGuards(node)) {
     if (rejectsNonMember(condition, originText)) return true;
   }
   return false;
@@ -269,4 +269,4 @@ function checkCorsProperty(property: PropertyAssignment, context: SecurityRuleCo
   if (ts.isIdentifier(property.name) && property.name.text === 'cors') checkOptions(property.initializer, context);
 }
 
-export { checkCall, checkCorsProperty };
+export { ruleId, message, checkCall, checkCorsProperty, underDevelopmentGuard, isAllowlistedOrigin };
