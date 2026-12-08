@@ -266,7 +266,7 @@ function reportRowReads(call: CallExpression, result: Expression, context: Perfo
   const awaited = ts.isAwaitExpression(result) ? result : undefined;
   const length = awaited && lengthRead(awaited);
   const first = firstElementRead(result) ?? destructuredFirst(result);
-  const clientSide = awaited && clientSideQuery(result);
+  const clientSide = awaited && clientSideQuery(result, context.checker);
   if (!length && !first && !clientSide) return;
   const source = rowSource(call, context);
   if (!source) return;

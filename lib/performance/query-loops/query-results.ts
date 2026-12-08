@@ -196,7 +196,19 @@ function equalityFilter(call: CallExpression): Pick<ClientSideQuery, 'field' | '
   }
 }
 
-function topKSort(call: CallExpression): string | undefined {
+function positiveSafeInteger(value: unknown): boolean {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function knownTopKLimit(expression: Expression, checker: CheckerAdapter | undefined): boolean {
+  if (ts.isNumericLiteral(expression)) return positiveSafeInteger(Number(expression.text));
+  if (!checker) return false;
+  const type = checker.getTypeAtLocation(expression);
+  const members = type.isUnion() ? (type.types ?? []) : [type];
+  return members.length > 0 && members.every((member) => member.isNumberLiteral() && positiveSafeInteger(member.value));
+}
+
+function topKSort(call: CallExpression, checker: CheckerAdapter | undefined): string | undefined {
   const slice = chainedMethod(call);
   if (
     !firstElementRead(call) &&
@@ -206,9 +218,7 @@ function topKSort(call: CallExpression): string | undefined {
       slice.arguments.length === 2 &&
       ts.isNumericLiteral(slice.arguments[0]) &&
       slice.arguments[0].text === '0' &&
-      ts.isNumericLiteral(slice.arguments[1]) &&
-      Number.isSafeInteger(Number(slice.arguments[1].text)) &&
-      Number(slice.arguments[1].text) > 0
+      knownTopKLimit(slice.arguments[1], checker)
     )
   )
     return;
@@ -226,7 +236,7 @@ function topKSort(call: CallExpression): string | undefined {
   }
 }
 
-function clientSideQuery(receiver: Expression): ClientSideQuery | undefined {
+function clientSideQuery(receiver: Expression, checker?: CheckerAdapter): ClientSideQuery | undefined {
   const call = chainedMethod(receiver);
   if (!call || isDiscardedValue(call)) return;
   const method = call.expression.name;
@@ -234,7 +244,7 @@ function clientSideQuery(receiver: Expression): ClientSideQuery | undefined {
     const predicate = equalityFilter(call);
     return predicate && { method, ...predicate };
   }
-  const field = method.text === 'sort' && topKSort(call);
+  const field = method.text === 'sort' && topKSort(call, checker);
   if (field) return { method, field };
 }
 
