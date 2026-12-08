@@ -409,6 +409,27 @@ function hasStableBindings(key: Node, checker: CheckerAdapter): boolean {
   return !ts.forEachChild(key, (child) => !hasStableBindings(child, checker) || undefined);
 }
 
+// The variables an expression reads, in order; property names (`config.prefix`) are not variables.
+function referencedVariables(node: Node, found: Identifier[] = []): Identifier[] {
+  if (ts.isIdentifier(node)) found.push(node);
+  else if (ts.isPropertyAccessExpression(node)) referencedVariables(node.expression, found);
+  else ts.forEachChild(node, (child) => void referencedVariables(child, found));
+  return found;
+}
+
+// Same text and every variable resolving to the same declaration, so a shadowing `key` in an inner
+// block or a second client named alike does not match.
+function sameExpression(left: Expression, right: Expression, checker: CheckerAdapter): boolean {
+  const leftValue = ts.skipOuterExpressions(left);
+  const rightValue = ts.skipOuterExpressions(right);
+  if (leftValue.getText() !== rightValue.getText()) return false;
+  const leftVariables = referencedVariables(leftValue);
+  const rightVariables = referencedVariables(rightValue);
+  return leftVariables.every(
+    (variable, index) => checker.getSymbolAtLocation(variable) === checker.getSymbolAtLocation(rightVariables[index]),
+  );
+}
+
 function sameKeys(
   left: readonly Expression[],
   right: readonly Expression[],
@@ -418,8 +439,7 @@ function sameKeys(
   if (left.length < count || right.length < count) return false;
   for (let index = 0; index < count; index++) {
     const leftKey = ts.skipOuterExpressions(left[index]);
-    const rightKey = ts.skipOuterExpressions(right[index]);
-    if (containsCall(leftKey) || leftKey.getText() !== rightKey.getText()) return false;
+    if (containsCall(leftKey) || !sameExpression(leftKey, right[index], checker)) return false;
     if (!hasStableBindings(leftKey, checker)) return false;
   }
   return true;
@@ -472,6 +492,7 @@ function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): 
       !!readCallee &&
       readCallee.name.text.toLowerCase() === command.read &&
       isRedisCommand(readCallee, checker) &&
+      sameExpression(readCallee.expression, callee.expression, checker) &&
       sameKeys(read.arguments, call.arguments, command.keyCount, checker)
     );
   });

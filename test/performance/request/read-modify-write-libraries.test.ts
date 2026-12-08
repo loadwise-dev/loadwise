@@ -365,7 +365,7 @@ export async function addVisit(page: string) {
   assert.deepEqual(raceLines(source, redisFiles), [8, 12, 16]);
 });
 
-test('Redis: another key, a key built by a call or a WATCH-guarded write is quiet', () => {
+test('Redis: another key or client, a shadowed or call-built key, or a WATCH-guarded write is quiet', () => {
   const source = `import Redis from 'ioredis';
 const redis = new Redis();
 export async function copyPoints(from: string, to: string, points: number) {
@@ -382,6 +382,18 @@ export async function copyToSnapshot(points: number) {
   const current = await redis.get(key);
   key = 'snapshot';
   await redis.set(key, Number(current) + points);
+}
+const cache = new Redis();
+export async function otherClient(key: string, points: number) {
+  const current = await redis.get(key);
+  await cache.set(key, Number(current) + points);
+}
+export async function shadowedKey(key: string, points: number) {
+  const current = await redis.get(key);
+  {
+    const key = 'snapshot';
+    await redis.set(key, Number(current) + points);
+  }
 }
 export async function guarded(key: string, points: number) {
   await redis.watch(key);
