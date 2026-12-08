@@ -43,7 +43,7 @@ const descriptionByRule = {
   'dockerfile-secret-in-build': 'A Dockerfile exposes a secret through a build argument or environment variable.',
   'dockerfile-unpinned-base-image': 'A Dockerfile uses a base image reference that can change between builds.',
   'dom-xss-sink':
-    'Untrusted or dynamic HTML reaches innerHTML, outerHTML, insertAdjacentHTML, document.write or createContextualFragment (DOM XSS).',
+    'Untrusted or dynamic HTML reaches an innerHTML-style DOM sink or a framework raw-HTML API (DOM XSS).',
   'drizzle-scope-unverified': 'A Drizzle operation lacks the row scope required by the declared policy.',
   'drizzle-sql-raw-dynamic': 'A dynamic SQL fragment reaches Drizzle without parameter binding.',
   'error-stack-in-response': 'An HTTP response includes an internal error stack.',
@@ -54,7 +54,7 @@ const descriptionByRule = {
   'express-missing-helmet':
     'The Express or NestJS server starts without helmet security headers middleware (contextual: a proxy may set them).',
   'frontend-storage-secret-token':
-    'A token, JWT, password or API key is stored in localStorage or sessionStorage, readable by any script on the page.',
+    'A token, JWT, password or API key is stored in web storage or React Native AsyncStorage, where scripts or device backups can read it.',
   'github-actions-pull-request-target-checkout':
     'A pull_request_target or workflow_run workflow checks out the pull request code with the base repository secrets.',
   'github-actions-script-injection':
@@ -92,7 +92,7 @@ const descriptionByRule = {
     'A Jenkinsfile shell step interpolates a branch name, pull request field or build parameter into its script.',
   'js-yaml-unsafe-schema': 'A resolved js-yaml loader enables JavaScript-specific YAML constructors.',
   'jsx-javascript-url':
-    'In React 18 and older or Preact, a URL search parameter or location hash starts a JSX href, action or iframe src (javascript: XSS).',
+    'In React 18 and older, Preact or Solid, a URL search parameter or location hash starts a JSX href, action or iframe src (javascript: XSS).',
   'jwt-decode-for-auth': 'Authentication uses decoded JWT claims without verifying the token signature.',
   'jwt-none-algorithm': 'JWT signing or verification allows an unsigned token.',
   'jwt-sign-without-expiry': 'A signed JWT has no explicit expiration.',
@@ -159,7 +159,8 @@ const descriptionByRule = {
   'ssrf-redirect-bypass':
     'An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.',
   'ssrf-request-url': 'Request data controls the destination of a server-side network request.',
-  'storage-object-public-acl': 'A storage upload makes the object publicly readable.',
+  'storage-object-public-acl':
+    'A storage call makes a bucket or its objects publicly readable, or turns off a public-access guardrail.',
   'template-autoescape-disabled': 'A template engine is configured to render values without HTML escaping.',
   'template-injection': 'Request data is interpreted as template source rather than a template value.',
   'template-raw-html-binding': 'A Vue or Svelte template inserts a dynamic value as raw HTML.',
@@ -183,7 +184,7 @@ const descriptionByRule = {
   'web-server-legacy-tls': 'An Nginx or Apache config enables SSLv3, TLSv1 or TLSv1.1.',
   'web-server-version-exposed': 'An Nginx or Apache config explicitly adds the server version to response headers.',
   'webhook-body-without-verification':
-    'A Stripe webhook writes request-body data before visible signature verification.',
+    'A signed webhook (Stripe, PayPal, GitHub and others) writes request-body data before visible verification.',
   'xml-external-entities': 'An XML parser allows processing of external entities.',
   'xpath-injection': 'Request data is concatenated into an XPath expression.',
   'zip-slip-extraction': 'An archive entry controls an extraction path without a recognized containment check.',

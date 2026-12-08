@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import type * as TypeScript from 'typescript';
 import type { Node, SourceFile } from 'typescript';
+import { extractComponentScript, isComponentFile } from './component-scripts.js';
 
 type DeclarationPathReader = (absoluteFile: string, line: number | undefined) => readonly string[];
 type Compiler = typeof TypeScript;
@@ -81,13 +82,22 @@ function createDeclarationPathReader(requestedLines: ReadonlyMap<string, Readonl
   const paths = new Map<string, Map<number, readonly string[]>>();
   let bundled: Compiler | undefined;
   for (const [absoluteFile, lines] of requestedLines) {
-    if (!scriptFile.test(absoluteFile)) continue;
+    const isComponent = isComponentFile(absoluteFile);
+    if (!isComponent && !scriptFile.test(absoluteFile)) continue;
     let sourceFile: SourceFile;
     let compiler: Compiler;
     try {
-      const text = fs.readFileSync(absoluteFile, 'utf8');
+      let text = fs.readFileSync(absoluteFile, 'utf8');
+      let parsedName = absoluteFile;
+      // A component's script blocks keep their offsets in the extracted script, so its lines name the same code.
+      if (isComponent) {
+        const script = extractComponentScript(absoluteFile, text);
+        if (!script) continue;
+        text = script.text;
+        parsedName = absoluteFile + script.extension;
+      }
       compiler = bundled ??= requireModule('typescript');
-      sourceFile = compiler.createSourceFile(absoluteFile, text, compiler.ScriptTarget.Latest, false);
+      sourceFile = compiler.createSourceFile(parsedName, text, compiler.ScriptTarget.Latest, false);
     } catch {
       // An unreadable file has no names; its identical lines keep their ordinal suffixes.
       continue;
