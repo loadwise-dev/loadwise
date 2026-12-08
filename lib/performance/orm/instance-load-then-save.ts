@@ -273,7 +273,7 @@ function reusableKey(type: TypeAdapter): boolean {
 }
 
 const writeConditions =
-  'A direct write matches at write time. Use a changed-value predicate for no-op behavior, or retain the lookup and save when behavior depends on the row observed at load time';
+  'Use a changed-value predicate only when no-op behavior may be decided at write time. Retain the lookup and save when a no-op must preserve concurrent changes after the row was loaded';
 
 function rewrite(
   load: RecordLoad & { record: string },
@@ -377,7 +377,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
       timestamps !== 'unknown' &&
       ts.isPropertyAssignment(timestamps) &&
       unwrapExpression(timestamps.initializer)?.kind === ts.SyntaxKind.FalseKeyword;
-    singlePrimaryKey = definition.knownOwner && hasSinglePrimaryKey(attributes, checker);
+    singlePrimaryKey = hasSinglePrimaryKey(attributes, checker);
     if (
       hasOpaqueSequelizeValidation(attributes, checker) ||
       !steps.every((step) => stepAllowed(step, flavor, attributes, undefined, context))

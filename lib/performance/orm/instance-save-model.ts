@@ -46,14 +46,35 @@ function sequelizeConstructor(receiver: Expression, checker: CheckerAdapter) {
     return creation;
 }
 
-function hasGlobalModelDefaults(receiver: Expression, checker: CheckerAdapter): boolean {
+function environmentUrl(expression: Expression, checker: CheckerAdapter): boolean {
+  const value = unwrapExpression(expression);
+  if (ts.isBinaryExpression(value)) {
+    const operator = value.operatorToken.kind;
+    return (
+      (operator === ts.SyntaxKind.QuestionQuestionToken || operator === ts.SyntaxKind.BarBarToken) &&
+      stringValue(unwrapExpression(value.right)) !== undefined &&
+      environmentUrl(value.left, checker)
+    );
+  }
+  if (!ts.isPropertyAccessExpression(value) && !ts.isElementAccessExpression(value)) return false;
+  const environment = unwrapExpression(value.expression);
+  return (
+    (ts.isPropertyAccessExpression(environment) || ts.isElementAccessExpression(environment)) &&
+    staticMemberName(environment) === 'env' &&
+    isUnshadowedGlobal(unwrapExpression(environment.expression), 'process', checker)
+  );
+}
+
+function hasOpaqueOrGlobalDefaults(receiver: Expression, checker: CheckerAdapter): boolean {
   const creation = sequelizeConstructor(receiver, checker);
-  if (!creation) return false;
+  if (!creation) return true;
   const args = creation.arguments;
   // The older three-argument constructor takes database, username and password.
   if (!args?.length || args.length === 3) return false;
   const options = unwrapExpression(args.at(-1));
   if (!options || stringValue(options) !== undefined) return false;
+  const type = checker.getTypeAtLocation(options);
+  if (type.flags & ts.TypeFlags.StringLike || environmentUrl(options, checker)) return false;
   if (!ts.isObjectLiteralExpression(options)) return true;
   if (effectiveProperty(options, 'hooks')) return true;
   const defaults = effectiveProperty(options, 'define');
@@ -114,22 +135,16 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
     if (
       declaration.expression.name.text !== 'define' ||
       !declaredInPackage(declaration.expression, checker, sequelizePackages) ||
-      hasGlobalModelDefaults(declaration.expression.expression, checker)
+      hasOpaqueOrGlobalDefaults(declaration.expression.expression, checker)
     )
       return;
     const attributes = unwrapExpression(declaration.arguments[1]);
     const options = unwrapExpression(declaration.arguments[2]);
-    if (attributes && ts.isObjectLiteralExpression(attributes))
-      return {
-        attributes,
-        options,
-        knownOwner: Boolean(sequelizeConstructor(declaration.expression.expression, checker)),
-      };
+    if (attributes && ts.isObjectLiteralExpression(attributes)) return { attributes, options };
     return;
   }
   if (decoratorsOf(declaration).length) return;
-  let definition:
-    { attributes: ObjectLiteralExpression; options: Expression | undefined; knownOwner: boolean } | undefined;
+  let definition: { attributes: ObjectLiteralExpression; options: Expression | undefined } | undefined;
   const sources = sourcesWithSetup([declaration.getSourceFile(), model.getSourceFile()], checker);
   for (const statement of [...sources].flatMap((source) => source.statements)) {
     if (!ts.isExpressionStatement(statement)) continue;
@@ -145,24 +160,20 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
       owner && owner !== 'unknown' && ts.isPropertyAssignment(owner) ? unwrapExpression(owner.initializer) : undefined;
     const shorthand =
       owner && owner !== 'unknown' && ts.isShorthandPropertyAssignment(owner)
-        ? checker.getShorthandAssignmentValueSymbol(owner.name)?.valueDeclaration
+        ? checker.getShorthandAssignmentValueSymbol(owner)?.valueDeclaration
         : undefined;
     const instance =
       assigned ??
       (shorthand && ts.isVariableDeclaration(shorthand) ? unwrapExpression(shorthand.initializer) : undefined);
     if (
       definition ||
-      (instance && hasGlobalModelDefaults(instance, checker)) ||
+      (owner && (!instance || hasOpaqueOrGlobalDefaults(instance, checker))) ||
       !declaredInPackage(call.expression, checker, sequelizePackages) ||
       !attributes ||
       !ts.isObjectLiteralExpression(attributes)
     )
       return;
-    definition = {
-      attributes,
-      options,
-      knownOwner: !owner || Boolean(instance && sequelizeConstructor(instance, checker)),
-    };
+    definition = { attributes, options };
   }
   return definition;
 }
@@ -327,7 +338,16 @@ function hasGlobalMongoosePlugins(program: ProgramAdapter, checker: CheckerAdapt
   if (cached !== undefined) return cached;
   const register = (node: Node): true | undefined => {
     if (ts.isCallExpression(node)) {
-      const callee = unwrapExpression(node.expression);
+      const invocation = unwrapExpression(node.expression);
+      const method =
+        ts.isPropertyAccessExpression(invocation) || ts.isElementAccessExpression(invocation)
+          ? staticMemberName(invocation)
+          : undefined;
+      const callee =
+        (method === 'call' || method === 'apply') &&
+        (ts.isPropertyAccessExpression(invocation) || ts.isElementAccessExpression(invocation))
+          ? unwrapExpression(invocation.expression)
+          : invocation;
       if (mongoosePlugin(callee, checker)) return true;
       const alias = ts.isIdentifier(callee) ? constInitializer(callee, checker) : undefined;
       if (alias && mongoosePlugin(alias, checker)) return true;

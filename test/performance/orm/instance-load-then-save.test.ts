@@ -92,6 +92,7 @@ test('keeps the sign of a Sequelize decrement in the increment rewrite', () => {
 }`,
   );
   assert.match(finding.message, /`User\.increment\(.*\[User\.primaryKeyAttribute\]: id.*changedValuePredicate.*\)`/);
+  assert.match(finding.message, /logins: -1(?:[ ,}])/);
   assert.match(finding.message, /lose concurrent updates/);
 });
 
@@ -736,9 +737,7 @@ test('does not bypass custom prototype methods installed through Object or Refle
 test('keeps opaque Sequelize owners and new prototype writers out of direct advice', () => {
   const owner = sequelizeHeader.replace('timestamps: false', 'timestamps: false, sequelize: owner');
   const factory = 'declare function makeOwner(): object;\nconst owner = makeOwner();\n';
-  const [finding] = reported(factory + owner + sequelizeWrite('user.name = inputName;'));
-  assert.match(finding?.message ?? '', /retain the lookup/);
-  assert.doesNotMatch(finding.message, /User\.update\(/);
+  assert.deepEqual(reported(factory + owner + sequelizeWrite('user.name = inputName;')), []);
   for (const mutation of [
     "Reflect.set(User.prototype, 'save', async function () {});",
     "Object.defineProperty(User.prototype, 'name', { set(value) {} });",
@@ -793,6 +792,10 @@ test('preserves shorthand global hooks on a known Sequelize owner', () => {
     )
     .replace('timestamps: false', 'timestamps: false, sequelize: database');
   assert.deepEqual(reported(source + sequelizeWrite('user.name = inputName;')), []);
+  const shorthand = source
+    .replace('database = new Sequelize', 'sequelize = new Sequelize')
+    .replace('sequelize: database', 'sequelize');
+  assert.deepEqual(reported(shorthand + sequelizeWrite('user.name = inputName;')), []);
 });
 
 test('looks through literal attribute spreads for unchanged ORM validation', () => {
@@ -814,4 +817,35 @@ export async function rename(id: string, name: string) {
       '{ ...extraPaths, name: String, logins: Number, tags: [String] }',
     );
   assert.deepEqual(reported(mongoose + mongooseWriteBody), []);
+});
+
+test('covers invoked global Mongoose plugin methods', () => {
+  const header = mongooseHeader.replace('{ model }', '{ model, plugin }');
+  const write = `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`;
+  for (const registration of [
+    'plugin.call(undefined, () => {});',
+    'const configure = plugin; configure.apply(undefined, [() => {}]);',
+  ])
+    assert.deepEqual(reported(header + registration + write), []);
+});
+
+test('distinguishes a Mongoose alias from its declared stored path', () => {
+  const header = mongooseHeader
+    .replace('name: string;', 'name: string; displayName: string;')
+    .replace('name: String', 'name: { type: String, alias: "displayName" }');
+  const write = `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`;
+  assert.equal(reported(header + write).length, 1);
+  assert.deepEqual(reported(header + write.replace('account.name', 'account.displayName')), []);
 });
