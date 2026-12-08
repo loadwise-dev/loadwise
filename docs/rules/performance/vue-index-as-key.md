@@ -16,6 +16,8 @@ With two aliases, `(value, key) in object` binds the second to a property name, 
 
 Not reported: rows with only plain elements, text and components without `v-model` (most components rendered in lists are presentational), loops over a literal array or a number range (`n in 10`), loops whose item is named as unused (`(_, index) in urls`), a `v-model` on state indexed by the position itself (`v-model="openTabs[index]"`), keys derived from the index such as `` `row-${index}` ``, and keys on a `<template v-for>`.
 
+The number-range exemption also covers a local `<script setup>` constant initialized with an integer literal. An enclosing loop or slot binding with the same name prevents that exemption.
+
 ## How to review or fix
 
 Key the row by a stable identifier from the item: `:key="todo.id"`.

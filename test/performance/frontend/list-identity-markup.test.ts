@@ -97,6 +97,27 @@ test('vue-index-as-key ignores object keys, presentational rows, stable keys, ra
   assert.deepEqual(ruleFindings('List.vue', text, 'vue-index-as-key'), []);
 });
 
+test('vue-index-as-key exempts numeric setup constants only where template bindings do not shadow them', () => {
+  const text = [
+    '<script setup lang="ts">',
+    'const count: number = 5;',
+    'const mutableRows = getRows();',
+    '</script>',
+    '<template>',
+    '  <input v-for="(n, index) in count" :key="index" />',
+    '  <template v-for="count in groups">',
+    '    <input v-for="(row, index) in count" :key="index" />',
+    '  </template>',
+    '  <Rows v-slot="{ count }">',
+    '    <input v-for="(row, index) in count" :key="index" />',
+    '  </Rows>',
+    '  <input v-for="(row, index) in mutableRows" :key="index" />',
+    '  <input v-for="(count, index) in count" :key="index" />',
+    '</template>',
+  ].join('\n');
+  assert.deepEqual(lines('List.vue', text, 'vue-index-as-key'), [8, 11, 13]);
+});
+
 test('frontend-render-blocking-script reads HTML shells and svelte:head', () => {
   const shell = [
     '<!doctype html>',

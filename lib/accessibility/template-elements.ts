@@ -1,7 +1,8 @@
 // Reads HTML files and Vue, Svelte and Angular templates into the element model with a tolerant tokenizer: it never
 // throws, ignores end tags that match nothing and closes elements left open at the end of the region.
 import { intrinsicTagPattern } from './markup.js';
-import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';
+import type { MarkupAttribute, MarkupDocument, MarkupElement, TemplateObservers } from './markup.js';
+export type { RawHtmlBinding, TemplateObservers } from './markup.js';
 import { normalizeAttribute } from './template-attributes.js';
 import type { TemplateDialect } from './template-attributes.js';
 import { bindingNames, decodeVueExpression, svelteScopeNames, vueScopeNames } from './template-binding-scope.js';
@@ -53,6 +54,7 @@ interface OpenElement {
   isConditional: boolean;
   vuePre?: boolean;
   vueLiteral: boolean;
+  vueLoop?: true;
   scopedNames: Set<string>;
   staticText?: string;
   hasPossibleDirectText?: true;
@@ -81,21 +83,8 @@ interface ParsedAttributes {
   vuePre?: boolean;
   next: number;
   scopedNames?: string[];
+  vueLoop?: true;
   rawHtml?: { expression: string | undefined; offset: number }[];
-}
-
-export interface RawHtmlBinding {
-  expression: string | undefined;
-  line: number;
-  column: number;
-  scopes: readonly ReadonlySet<string>[];
-}
-
-interface TemplateObservers {
-  rawHtml?: (binding: RawHtmlBinding) => void;
-  script?: (source: string, attributes: readonly MarkupAttribute[]) => void;
-  /** Each Svelte `{...}` tag in markup text, such as `{#each items as item (item.id)}`, with its offsets. */
-  svelteTag?: (tag: { content: string; start: number; end: number }) => void;
 }
 
 function lineStartOffsets(text: string): number[] {
@@ -157,6 +146,7 @@ class TemplateParser {
   private readonly svelteRootNames = new Set<string>();
   private svelteConditionalDepth = 0;
   private braceWorkLeft: number;
+  private truncatedVueScopes = false;
 
   constructor(
     private readonly text: string,
@@ -400,7 +390,7 @@ class TemplateParser {
   private closeTop(): void {
     const frame = this.stack.pop();
     if (!frame || frame.isTransparent) return;
-    this.top().children.push({
+    const element: MarkupElement = {
       tagName: frame.tagName,
       isIntrinsic: frame.isIntrinsic,
       attributes: frame.attributes,
@@ -412,7 +402,13 @@ class TemplateParser {
       children: frame.children,
       line: frame.line,
       column: frame.column,
-    });
+    };
+    this.top().children.push(element);
+    if (frame.vueLoop && !this.truncatedVueScopes)
+      this.observers?.vueLoopScope?.(
+        element,
+        this.stack.map((ancestor) => ancestor.scopedNames),
+      );
   }
 
   private notifyRawHtml(
@@ -458,6 +454,8 @@ class TemplateParser {
     const selfCloses = selfClosesTag(this.dialect, this.stack, tagName, parsed.isSelfClosing);
     const hasNoChildren = selfCloses || (isIntrinsicLower && voidElements.has(tagName));
     const isTooDeep = this.stack.length > maxOpenElements;
+    if (parsed.vueLoop) frame.vueLoop = true;
+    if (isTooDeep && this.observers?.vueLoopScope) this.truncatedVueScopes = true;
     if (isTooDeep && !hasNoChildren && this.observers?.rawHtml) throw new TemplateNestingLimitError();
     this.notifyRawHtml(frame, parsed.rawHtml);
     this.setFrameStaticText(frame, tagName, parsed.next, selfCloses, parsed.isSelfClosing);
@@ -564,8 +562,9 @@ class TemplateParser {
     const rawName = this.text.slice(index, nameEnd);
     if (this.dialect === 'vue' && rawName === 'v-pre') parsed.vuePre = true;
     const { value, isBraced, next } = this.readAttributeValue(nameEnd);
-    if (this.dialect === 'vue' && this.observers?.rawHtml) {
-      if (rawName === 'v-html' && value) {
+    if (this.dialect === 'vue' && (this.observers?.rawHtml || this.observers?.vueLoopScope)) {
+      if (rawName === 'v-for' && this.observers.vueLoopScope) parsed.vueLoop = true;
+      if (rawName === 'v-html' && value && this.observers.rawHtml) {
         (parsed.rawHtml ??= []).push({ expression: decodeVueExpression(value), offset: index });
       } else {
         const names = vueScopeNames(rawName, value);

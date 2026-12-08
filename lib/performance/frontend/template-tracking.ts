@@ -3,7 +3,7 @@ import { readVueTemplate, withReviewedReasons } from '../../accessibility/templa
 import { templateDocument } from '../../accessibility/template-elements.js';
 import type { MarkupDocument, MarkupElement } from '../../accessibility/markup.js';
 import type { Finding } from '../../shared/types.js';
-import { vueIndexKeyFindings } from './vue-index-key.js';
+import { readVueNumericConstants, vueIndexKeyFindings } from './vue-index-key.js';
 
 type Attribute = { name: string; value?: string; start: number; end: number };
 
@@ -167,7 +167,13 @@ const vueRule = 'vue-v-for-missing-key';
 const vueFilterRule = 'vue-v-if-with-v-for';
 
 function scanVueTracking(file: string, text: string): { findings: Finding[] } {
-  const document = readVueTemplate(file, text);
+  const numeric = readVueNumericConstants(file, text);
+  const scopes = new WeakMap<MarkupElement, readonly ReadonlySet<string>[]>();
+  const document = readVueTemplate(
+    file,
+    text,
+    numeric.size ? { vueLoopScope: (element, names) => scopes.set(element, names) } : undefined,
+  );
   if (!document) return { findings: [] };
   const starts = lineStarts(text);
   const findings: Finding[] = Array.from(vueLoops(document, document.roots, starts), ({ line, column }) => ({
@@ -190,7 +196,7 @@ function scanVueTracking(file: string, text: string): { findings: Finding[] } {
   }
   const readAttributes = (element: MarkupElement) => openingAttributes(document, element, starts);
   const at = (element: MarkupElement, attribute: Attribute) => attributePosition(element, attribute, starts);
-  findings.push(...vueIndexKeyFindings(document, readAttributes, at));
+  findings.push(...vueIndexKeyFindings(document, readAttributes, at, numeric, scopes));
   return { findings: withReviewedReasons(text, findings) };
 }
 

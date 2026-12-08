@@ -1,11 +1,15 @@
 // vue-index-as-key: `<li v-for="(row, index) in rows" :key="index"><input v-model="row.name"></li>`. An index key
 // ties each rendered row to its position, so Vue patches rows in place when items are inserted, removed or reordered,
 // and form input, bound values and transitions stay with the position. Reported only when the row holds such state.
+import ts from 'typescript';
+import { unknownVueBinding } from '../../accessibility/template-binding-scope.js';
+import { templateDocument } from '../../accessibility/template-elements.js';
 import type { MarkupDocument, MarkupElement } from '../../accessibility/markup.js';
 import type { Finding } from '../../shared/types.js';
 import { isFixedList, isFormControl, isUnusedAlias, splitTopLevel } from './list-identity.js';
 
 type Attribute = { name: string; value?: string; start: number; end: number };
+type VueLoopScopes = WeakMap<MarkupElement, readonly ReadonlySet<string>[]>;
 type ReadAttributes = (element: MarkupElement) => Attribute[];
 type Position = (element: MarkupElement, attribute: Attribute) => { line: number; column: number };
 
@@ -23,10 +27,46 @@ const TRANSITION_GROUPS: ReadonlySet<string> = new Set(['transition-group', 'Tra
 
 const vueIndexKeyRule = 'vue-index-as-key';
 
-function indexAlias(loop: string | undefined): string | undefined {
+function readVueNumericConstants(file: string, text: string): Set<string> {
+  const numeric = new Set<string>();
+  if (!text.includes('v-for') || !text.includes('setup') || !text.includes('<script')) return numeric;
+  const setupScripts: (string | undefined)[] = [];
+  templateDocument(file, text, 'vue', {
+    observers: {
+      script(source, attributes) {
+        if (!attributes.some(({ name, value }) => name === 'setup' && value.kind === 'static')) return;
+        const language = attributes.find(({ name }) => name === 'lang')?.value;
+        const external = attributes.some(({ name }) => name === 'src');
+        const supported = !language || (language.kind === 'static' && ['js', 'ts'].includes(language.text ?? ''));
+        setupScripts.push(external || !supported ? undefined : source);
+      },
+    },
+  });
+  if (setupScripts.length !== 1 || !setupScripts[0]) return numeric;
+  const script = ts.createSourceFile('setup.ts', setupScripts[0], ts.ScriptTarget.Latest);
+  if (script.parseDiagnostics?.length) return numeric;
+  for (const statement of script.statements) {
+    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+    for (const { name, initializer } of statement.declarationList.declarations) {
+      if (!ts.isIdentifier(name) || !initializer) continue;
+      const value = ts.skipOuterExpressions(initializer);
+      if (ts.isNumericLiteral(value) && Number.isSafeInteger(Number(value.text))) numeric.add(name.text);
+    }
+  }
+  return numeric;
+}
+
+function indexAlias(
+  loop: string | undefined,
+  numeric: ReadonlySet<string>,
+  ancestors: readonly ReadonlySet<string>[] | undefined,
+): string | undefined {
   const match = loop && LOOP.exec(loop);
   const aliases = match ? splitTopLevel(match[1]) : undefined;
   if (!match || !aliases || isFixedList(match[2]) || isUnusedAlias(aliases[0])) return;
+  const source = match[2].trim();
+  if (numeric.has(source) && ancestors && !ancestors.some((scope) => scope.has(source) || scope.has(unknownVueBinding)))
+    return;
   if (aliases.length === 3 && IDENTIFIER.test(aliases[2])) return aliases[2];
   if (aliases.length === 2 && INDEX_NAME.test(aliases[1])) return aliases[1];
 }
@@ -53,26 +93,35 @@ function* indexKeys(
   elements: readonly MarkupElement[],
   readAttributes: ReadAttributes,
   inTransitionGroup: boolean,
+  numeric: ReadonlySet<string>,
+  scopes: VueLoopScopes,
 ): Generator<{ element: MarkupElement; key: Attribute; index: string }> {
   for (const element of elements) {
     if (element.vuePre) continue;
     const attributes = readAttributes(element);
     const loops = attributes.filter(({ name }) => name === 'v-for');
     const keys = attributes.filter(({ name }) => KEY_BINDINGS.has(name));
-    const index = loops.length === 1 && keys.length === 1 ? indexAlias(loops[0].value) : undefined;
+    const index =
+      loops.length === 1 && keys.length === 1 ? indexAlias(loops[0].value, numeric, scopes.get(element)) : undefined;
     if (
       index &&
       keys[0].value?.trim() === index &&
       (inTransitionGroup || holdsRowState(element, readAttributes, index))
     )
       yield { element, key: keys[0], index };
-    yield* indexKeys(element.children, readAttributes, TRANSITION_GROUPS.has(element.tagName));
+    yield* indexKeys(element.children, readAttributes, TRANSITION_GROUPS.has(element.tagName), numeric, scopes);
   }
 }
 
 /** The vue-index-as-key findings of a Vue template. */
-function vueIndexKeyFindings(document: MarkupDocument, readAttributes: ReadAttributes, at: Position): Finding[] {
-  return Array.from(indexKeys(document.roots, readAttributes, false), ({ element, key, index }) => ({
+function vueIndexKeyFindings(
+  document: MarkupDocument,
+  readAttributes: ReadAttributes,
+  at: Position,
+  numeric: ReadonlySet<string>,
+  scopes: VueLoopScopes,
+): Finding[] {
+  return Array.from(indexKeys(document.roots, readAttributes, false, numeric, scopes), ({ element, key, index }) => ({
     file: document.file,
     ...at(element, key),
     ruleId: vueIndexKeyRule,
@@ -80,4 +129,4 @@ function vueIndexKeyFindings(document: MarkupDocument, readAttributes: ReadAttri
   }));
 }
 
-export { vueIndexKeyFindings };
+export { readVueNumericConstants, vueIndexKeyFindings };
