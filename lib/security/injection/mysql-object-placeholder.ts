@@ -3,7 +3,9 @@
 // `` `key` = 'value' `` pairs, so `WHERE password = ?` given `{ "password": 1 }` compares a column
 // with itself and matches every row.
 import { ts } from '../../performance/engine/compiler.js';
-import { reportTraced, methodName, createdBy, initializerOf, localLiteral, fieldWritesOf } from './shared.js';
+import { mayWriteLimit } from '../../performance/request/http-options-writes.js';
+import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import { reportTraced, methodName, createdBy, initializerOf, localLiteral } from './shared.js';
 import { objectValueTrace, valueLeaves, wholeObjectTrace } from './nosql.js';
 import type {
   ArrayLiteralExpression,
@@ -32,14 +34,10 @@ function isMysqlModule(module: string | undefined) {
 }
 
 function propertyValue(literal: ObjectLiteralExpression, name: string): Expression | undefined {
-  for (const property of literal.properties) {
-    const named =
-      ts.isPropertyAssignment(property) &&
-      (ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name)) &&
-      property.name.text === name;
-    if (named) return property.initializer;
-    if (ts.isShorthandPropertyAssignment(property) && property.name.text === name) return property.name;
-  }
+  const property = effectiveProperty(literal, name);
+  if (!property || property === 'unknown') return;
+  if (ts.isPropertyAssignment(property)) return property.initializer;
+  if (ts.isShorthandPropertyAssignment(property)) return property.name;
 }
 
 function isMysqlFactory(created: CallExpression | NewExpression, context: SecurityRuleContext) {
@@ -52,14 +50,11 @@ function stringifiesObjects(created: CallExpression | NewExpression, context: Se
   if (!isMysqlFactory(created, context)) return false;
   const argument = created.arguments?.[0];
   const options = argument && localLiteral(argument, context);
-  const flag = options && propertyValue(options, 'stringifyObjects');
+  const key = 'stringifyObjects';
+  const flag = options && propertyValue(options, key);
   if (!options || !flag || flag.kind !== ts.SyntaxKind.TrueKeyword) return false;
-  const overridden = options.properties.some((property) => ts.isSpreadAssignment(property) && property.pos > flag.end);
-  if (overridden) return false;
   const named = ts.skipOuterExpressions(argument);
-  return !(
-    ts.isIdentifier(named) && fieldWritesOf(named, context.checker).some(({ name }) => name === 'stringifyObjects')
-  );
+  return !ts.isIdentifier(named) || !mayWriteLimit(options, named, [key], [key], context.checker);
 }
 
 // `execute()` sends a prepared statement, which binds an object as one value, so only `query()`

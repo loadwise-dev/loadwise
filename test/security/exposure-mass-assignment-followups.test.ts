@@ -69,11 +69,14 @@ const cases: ShapeCase[] = [
     reported: [
       'await users.updateOne({ _id: 1 }, { ...req.body });',
       'await users.updateOne({ _id: 1 }, { $inc: req.body });',
+      'await users.updateOne({ _id: 1 }, { $bit: req.body });',
+      "await users.updateOne({ _id: 1 }, { ['$inc']: req.body });",
       'await users.findOneAndUpdate({ _id: 1 }, { $set: { updatedAt: 1 }, $unset: req.body });',
       'await users.insertMany(req.body);',
     ],
     clean: [
       'await users.updateOne({ _id: 1 }, { $inc: { visits: 1 } });',
+      'await users.updateOne({ _id: 1 }, { $inc: req.body, $inc: { visits: 1 } });',
       'await users.updateOne({ _id: 1 }, { $set: { name: req.body.name }, ...{ $inc: { visits: 1 } } });',
       'await users.insertMany([{ name: req.body.name }]);',
     ],
@@ -83,6 +86,7 @@ const cases: ShapeCase[] = [
     preamble: "import { Model } from 'mongoose';\ndeclare const User: Model<{ name: string }>;",
     reported: [
       'await User.updateOne({ _id: 1 }, { $set: req.body });',
+      'await User.updateOne({ _id: 1 }, { $bit: req.body });',
       'await User.findByIdAndUpdate(req.params.id, { $inc: req.body });',
       'await User.updateOne({ _id: 1 }, { ...req.body });',
       'await User.insertMany(req.body);',

@@ -54,7 +54,7 @@ function lines(source: string) {
 const prismaImports = ["import { PrismaClient } from '@prisma/client';", 'const prisma = new PrismaClient();'];
 const mysqlImports = ["import * as mysql from 'mysql2/promise';", "const pool = mysql.createPool({ host: 'db' });"];
 
-test('Prisma aggregate, groupBy, request options and option spreads are reported', () => {
+test('Prisma aggregate and groupBy check explicit where filters', () => {
   const source = route(
     prismaImports,
     'await prisma.user.aggregate({ where: { resetToken: req.body.token }, _count: true });',
@@ -67,8 +67,6 @@ test('Prisma aggregate, groupBy, request options and option spreads are reported
   assert.deepEqual(lines(source), [
     [6, 'prisma-operator-injection'],
     [7, 'prisma-operator-injection'],
-    [8, 'prisma-operator-injection'],
-    [9, 'prisma-operator-injection'],
   ]);
 });
 
@@ -110,6 +108,35 @@ test('Prisma relation filters are checked as nested where objects; scalar operat
     [7, 'prisma-operator-injection'],
     [8, 'prisma-operator-injection'],
   ]);
+});
+
+test('Prisma considers the effective where and writes that precede each query', () => {
+  const earlierQuery = route(
+    prismaImports,
+    'const where: Record<string, unknown> = {};',
+    'const options = { where };',
+    'await prisma.user.findMany(options);',
+    'where.email = req.body.email;',
+  );
+  assert.deepEqual(lines(earlierQuery), []);
+  const source = route(
+    prismaImports,
+    'const where: Record<string, unknown> = {};',
+    'const options = { where };',
+    'await prisma.user.findMany(options);',
+    'where.email = req.body.email;',
+    'await prisma.user.findMany(options);',
+    'await prisma.user.findMany({ where: { email: req.body.email }, where: { email: String(req.body.email) } });',
+  );
+  assert.deepEqual(lines(source), [[9, 'prisma-operator-injection']]);
+});
+
+test('Prisma checks computed names in explicit where filters', () => {
+  const source = route(
+    prismaImports,
+    "await prisma.user.findFirst({ ['where']: { ['profile']: { ['is']: { email: req.body.email } } } });",
+  );
+  assert.deepEqual(lines(source), [[6, 'prisma-operator-injection']]);
 });
 
 test('mysql2 bindings after a spread, request binding arrays and request keys spread into a bound object are reported', () => {
@@ -179,6 +206,34 @@ test('TypeORM Mongo shorthand, quoted and array where options are read as filter
     [8, 'nosql-operator-injection'],
     [9, 'nosql-operator-injection'],
   ]);
+});
+
+test('mysql2 uses the effective stringifyObjects flag when an options object is updated', () => {
+  const source = route(
+    [
+      "import * as mysql from 'mysql2/promise';",
+      "const computedPool = mysql.createPool({ stringifyObjects: true, ['stringifyObjects']: false });",
+      'const mutable = { stringifyObjects: true };',
+      'Object.assign(mutable, { stringifyObjects: false });',
+      'const mutatedPool = mysql.createPool(mutable);',
+    ],
+    "await computedPool.query('SELECT id FROM users WHERE email = ?', [req.body.email]);",
+    "await mutatedPool.query('SELECT id FROM users WHERE email = ?', [req.body.email]);",
+  );
+  assert.deepEqual(lines(source), [
+    [9, 'mysql-object-placeholder-injection'],
+    [10, 'mysql-object-placeholder-injection'],
+  ]);
+});
+
+test('mysql2 resolves static computed keys, duplicate values and literal spreads in SQL options', () => {
+  const source = route(
+    mysqlImports,
+    "await pool.query({ sql: 'SELECT id FROM users WHERE email = ?', ['values']: [req.body.email], values: ['fixed'] });",
+    "await pool.query({ sql: 'SELECT id FROM users WHERE email = ?', values: [req.body.email], ...{ values: ['fixed'] } });",
+    "await pool.query({ sql: 'SELECT id FROM users WHERE email = ?', values: ['fixed'], ...{ values: [req.body.email] } });",
+  );
+  assert.deepEqual(lines(source), [[8, 'mysql-object-placeholder-injection']]);
 });
 
 test('a value assigned again after its typeof check is not treated as checked', () => {

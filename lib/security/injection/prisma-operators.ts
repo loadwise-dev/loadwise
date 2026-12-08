@@ -2,6 +2,7 @@
 // Prisma `where`. Prisma reads `{ "not": "" }` or `{ "startsWith": "" }` there as a filter, so a
 // lookup by a secret value can match any row.
 import { ts } from '../../performance/engine/compiler.js';
+import { effectiveProperty, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import {
   reportTraced,
   methodName,
@@ -12,7 +13,7 @@ import {
   fieldWritesOf,
 } from './shared.js';
 import { objectValueTrace, wholeObjectTrace, valueLeaves } from './nosql.js';
-import type { CallExpression, Expression, NewExpression, ObjectLiteralElementLike } from 'typescript';
+import type { CallExpression, Expression, NewExpression } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
 
 const ruleId = 'prisma-operator-injection';
@@ -95,11 +96,6 @@ function isPrismaDelegateCall(call: CallExpression, context: SecurityRuleContext
   return createdBy(delegate.expression, (created) => isPrismaClientFactory(created, context), context.checker);
 }
 
-function propertyKey(property: ObjectLiteralElementLike): string | undefined {
-  const name = property.name;
-  return name && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) ? name.text : undefined;
-}
-
 // `where: req.body` or `where: req.body.filter`: a request object or any request value that can be one.
 function reportWhole(node: Expression, context: SecurityRuleContext) {
   const trace = wholeObjectTrace(node, context) ?? objectValueTrace(node, context);
@@ -117,28 +113,28 @@ function reportValue(node: Expression, context: SecurityRuleContext) {
 
 // `AND: [...]`, `OR: [...]` and `NOT: {...}` hold nested `where` objects, also through a local
 // `const` array; a request array spread into them supplies whole `where` objects.
-function checkLogical(value: Expression, context: SecurityRuleContext, depth: number) {
+function checkLogical(value: Expression, context: SecurityRuleContext, query: CallExpression, depth: number) {
   let node = ts.skipOuterExpressions(value);
   const saved = ts.isIdentifier(node) ? initializerOf(node, context.checker) : undefined;
   if (saved && ts.isArrayLiteralExpression(ts.skipOuterExpressions(saved))) node = ts.skipOuterExpressions(saved);
   const branches = ts.isArrayLiteralExpression(node) ? node.elements : [node];
   for (const branch of branches) {
     if (ts.isSpreadElement(branch)) reportWhole(branch.expression, context);
-    else checkWhere(branch, context, depth);
+    else checkWhere(branch, context, query, depth);
   }
 }
 
 // A filter object the code wrote under a field: its operators (`{ equals: email }`) are validated
 // by Prisma, a relation filter (`{ some: {...} }`) or a related field (`author: { email }`) is
 // checked as a nested `where`, and a request object spread into it adds operators.
-function checkNestedFilter(node: Expression, context: SecurityRuleContext, depth: number) {
+function checkNestedFilter(node: Expression, context: SecurityRuleContext, query: CallExpression, depth: number) {
   if (!ts.isObjectLiteralExpression(node)) return;
   for (const property of node.properties) {
     if (ts.isSpreadAssignment(property)) {
       reportWhole(property.expression, context);
       continue;
     }
-    const key = propertyKey(property);
+    const key = staticPropertyName(property.name);
     if (depth >= maxNestingDepth || key === undefined || scalarFilterKeys.has(key)) continue;
     const value = ts.isShorthandPropertyAssignment(property)
       ? property.name
@@ -146,31 +142,40 @@ function checkNestedFilter(node: Expression, context: SecurityRuleContext, depth
         ? property.initializer
         : undefined;
     if (!value) continue;
-    if (relationFilterKeys.has(key)) checkWhere(value, context, depth + 1);
-    else checkField(key, value, context, depth + 1);
+    if (relationFilterKeys.has(key)) checkWhere(value, context, query, depth + 1);
+    else checkField(key, value, context, query, depth + 1);
   }
 }
 
-function checkField(key: string | undefined, value: Expression, context: SecurityRuleContext, depth: number) {
-  if (key !== undefined && logicalKeys.has(key)) return checkLogical(value, context, depth);
+function checkField(
+  key: string | undefined,
+  value: Expression,
+  context: SecurityRuleContext,
+  query: CallExpression,
+  depth: number,
+) {
+  if (key !== undefined && logicalKeys.has(key)) return checkLogical(value, context, query, depth);
   const node = ts.skipOuterExpressions(value);
-  if (ts.isObjectLiteralExpression(node)) return checkNestedFilter(node, context, depth);
+  if (ts.isObjectLiteralExpression(node)) return checkNestedFilter(node, context, query, depth);
   reportValue(node, context);
 }
 
-function checkWhere(where: Expression, context: SecurityRuleContext, depth = 0) {
+function checkWhere(where: Expression, context: SecurityRuleContext, query: CallExpression, depth = 0) {
   const literal = localLiteral(where, context);
   if (!literal) return reportWhole(where, context);
   for (const property of literal.properties) {
     if (ts.isSpreadAssignment(property)) reportWhole(property.expression, context);
-    else if (ts.isShorthandPropertyAssignment(property)) checkField(property.name.text, property.name, context, depth);
-    else if (ts.isPropertyAssignment(property)) checkField(propertyKey(property), property.initializer, context, depth);
+    else if (ts.isShorthandPropertyAssignment(property))
+      checkField(property.name.text, property.name, context, query, depth);
+    else if (ts.isPropertyAssignment(property))
+      checkField(staticPropertyName(property.name), property.initializer, context, query, depth);
   }
   // `const where = {}; where.email = req.body.email`: fields written after the literal.
   const named = ts.skipOuterExpressions(where);
   if (!ts.isIdentifier(named)) return;
   for (const { name, assignment } of fieldWritesOf(named, context.checker))
-    checkField(name, assignment.right, context, depth);
+    if (assignment.getSourceFile() === query.getSourceFile() && assignment.end <= query.pos)
+      checkField(name, assignment.right, context, query, depth);
 }
 
 function check(call: CallExpression, context: SecurityRuleContext) {
@@ -178,13 +183,11 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   if (!method || !filterMethods.has(method) || !call.arguments.length) return;
   if (!isPrismaDelegateCall(call, context)) return;
   const options = localLiteral(call.arguments[0], context);
-  // `findMany(req.body)`: the request writes the `where` itself.
-  if (!options) return reportWhole(call.arguments[0], context);
-  for (const property of options.properties)
-    if (ts.isSpreadAssignment(property)) reportWhole(property.expression, context);
-  const where = options.properties.find((property) => propertyKey(property) === 'where');
-  if (where && ts.isPropertyAssignment(where)) checkWhere(where.initializer, context);
-  else if (where && ts.isShorthandPropertyAssignment(where)) checkWhere(where.name, context);
+  if (!options) return;
+  const where = effectiveProperty(options, 'where');
+  if (!where || where === 'unknown') return;
+  if (ts.isPropertyAssignment(where)) checkWhere(where.initializer, context, call);
+  else if (ts.isShorthandPropertyAssignment(where)) checkWhere(where.name, context, call);
 }
 
 export { check };

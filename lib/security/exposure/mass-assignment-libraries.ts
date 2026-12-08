@@ -4,10 +4,11 @@
 // types.
 import { ts } from '../../performance/engine/compiler.js';
 import { tokenizeRange } from '../../performance/sql/mysql-tokens.js';
+import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
 import { initializerOf } from '../injection/shared.js';
 import { sqlAndValues, boundList, listBindings } from '../injection/mysql-object-placeholder.js';
-import { unwrapAwaited, objectLiteralOf, findProperty, methodName } from './literals.js';
+import { unwrapAwaited, objectLiteralOf, methodName } from './literals.js';
 import type {
   CallExpression,
   Expression,
@@ -50,6 +51,7 @@ const mongodbFieldOperators = [
   '$set',
   '$setOnInsert',
   '$inc',
+  '$bit',
   '$mul',
   '$min',
   '$max',
@@ -201,9 +203,12 @@ function mikroOrmData(call: CallExpression, method: string, context: SecurityRul
 // `$inc: data`) and any object spread into the document, whose keys pick the operators.
 function updateDocumentData(update: ObjectLiteralExpression): Expression[] {
   const spreads = update.properties.filter(ts.isSpreadAssignment).map((property) => property.expression);
-  const operands = mongodbFieldOperators
-    .map((operator) => findProperty(update, operator)?.value)
-    .filter((value): value is Expression => value !== undefined);
+  const operands = mongodbFieldOperators.flatMap((operator) => {
+    const property = effectiveProperty(update, operator);
+    if (!property || property === 'unknown') return [];
+    if (ts.isPropertyAssignment(property)) return [property.initializer];
+    return ts.isShorthandPropertyAssignment(property) ? [property.name] : [];
+  });
   return [...operands, ...spreads];
 }
 

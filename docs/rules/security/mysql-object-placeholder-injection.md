@@ -12,7 +12,7 @@ fixable: manual
 
 A `mysql` or `mysql2` `query()` binds request data that can arrive as an object (`req.body`, `req.query`, a parsed JSON body) to a `?` placeholder. Their escaping expands an object into `` `key` = 'value' `` pairs, so `SELECT * FROM users WHERE email = ? AND password = ?` given `{ "password": 1 }` as the password compares the column with itself and matches every row.
 
-The connection or pool must come from `mysql` or `mysql2`, by its type or by the `createConnection`/`createPool` call that created it. The SQL text must be a literal (or a `const` holding one), so each value can be matched to its placeholder. Values are read from `query(sql, [values])`, `query(sql, value)` and `query({ sql, values })`, with the options or the values array also held in a local `const`. Around one spread in the values array, the elements before it bind the first placeholders and the elements after it the last ones. A values array that is itself request data (`query(sql, req.body.values)`) is reported when the SQL has more than one placeholder, and an object literal bound to `?` is reported when request keys are spread into it (`[{ ...req.body }]`).
+The connection or pool must come from `mysql` or `mysql2`, by its type or by the `createConnection`/`createPool` call that created it. The SQL text must be a literal (or a `const` holding one), so each value can be matched to its placeholder. Values are read from `query(sql, [values])`, `query(sql, value)` and `query({ sql, values })`, with the options or the values array also held in a local `const`. The scanner honors duplicate property order, literal object spreads and statically known computed option keys. Around one spread in the values array, the elements before it bind the first placeholders and the elements after it the last ones. A values array that is itself request data (`query(sql, req.body.values)`) is reported when the SQL has more than one placeholder, and an object literal bound to `?` is reported when request keys are spread into it (`[{ ...req.body }]`).
 
 The driver fills `?` inside quoted strings and comments too, so those placeholders count like any other.
 
@@ -22,7 +22,7 @@ It stays quiet when:
 - the placeholder follows `SET`, also past a `/* */`, `--` or `#` comment, which takes an object of columns on purpose (whether its keys are allowed is `mass-assignment`);
 - the placeholder is `??`, which binds an identifier;
 - the call is `execute()`, a prepared statement that binds an object as one value;
-- the connection was created with `stringifyObjects: true`, and no spread after the flag or later write to the options object can turn it off.
+- the connection was created with `stringifyObjects: true`, and the effective option stays enabled. Later computed keys and calls such as `Object.assign` can change it.
 
 ## How to review or fix
 
