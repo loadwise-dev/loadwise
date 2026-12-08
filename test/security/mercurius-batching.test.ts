@@ -139,3 +139,58 @@ app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: !(flag || tr
     [4, 5, 6, 11, 12],
   );
 });
+
+test('reads computed own properties and known batching flags without trusting prototypes', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+const enabled = !false;
+app.register(mercurius, { ['__proto__']: null, allowBatchedQueries: true });
+app.register(mercurius, { __proto__: { queryDepth: 5 }, allowBatchedQueries: true });
+app.register(mercurius, { allowBatchedQueries: enabled });
+app.register(mercurius, { allowBatchedQueries: flag });
+app.register(mercurius, { allowBatchedQueries: false });`),
+    [3, 5],
+  );
+});
+
+test('evaluates signed, BigInt and coerced primitive persisted flags', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: -1 === 1 });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: -1n >= 0n });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: 1 == '2' });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: 1 != '1' });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: 1n == '1' });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: 1n == '1.5' });`),
+    [2, 3, 4, 5, 7],
+  );
+});
+
+test('reads local plain validation functions without trusting opaque factories', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+const normalize = () => ({});
+const rules = [normalize];
+app.register(mercurius, { allowBatchedQueries: true, validationRules: rules });
+const opaque = createRule();
+const unknownRules = [opaque];
+app.register(mercurius, { allowBatchedQueries: true, validationRules: unknownRules });`),
+    [4],
+  );
+});
+
+test('reads single-use const spreads while leaving escaped objects and getters opaque', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+const absent = { queryDepth: null };
+app.register(mercurius, { allowBatchedQueries: true, ...absent });
+const depth = { queryDepth: 5 };
+app.register(mercurius, { allowBatchedQueries: true, ...depth });
+const changed = { queryDepth: null };
+mutateOptions(changed);
+app.register(mercurius, { allowBatchedQueries: true, ...changed });
+const getter = { queryDepth: null, get other() { this.queryDepth = 5; return true; } };
+app.register(mercurius, { allowBatchedQueries: true, ...getter });`),
+    [3],
+  );
+});

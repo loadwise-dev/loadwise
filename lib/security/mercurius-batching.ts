@@ -6,6 +6,7 @@ import {
   constInitializer,
   effectiveProperty,
   isUnshadowedGlobal,
+  literalKey,
   resolveImportedBinding,
   resolveRequiredModule,
   staticFalsy,
@@ -22,12 +23,19 @@ const MERCURIUS = 'mercurius';
 const LIMIT_TEXT = /(?:depth|complexity|cost)/i;
 const MAX_FLAG_DEPTH = 8;
 const UNKNOWN_LITERAL = Symbol('unknown literal');
-type LiteralValue = string | number | boolean | null | undefined | typeof UNKNOWN_LITERAL;
+type LiteralValue = string | number | bigint | boolean | null | undefined | typeof UNKNOWN_LITERAL;
 const MESSAGE =
   'Mercurius accepts batched queries without a `queryDepth`, a depth or cost validation rule, or a persisted-query allowlist, so one request can carry any number of expensive queries.';
 
-function propertyValue(options: ObjectLiteralExpression, name: string): Expression | 'unknown' | undefined {
-  const property = effectiveProperty(options, name, { guardSpreadGetters: true });
+function propertyValue(
+  options: ObjectLiteralExpression,
+  name: string,
+  checker: CheckerAdapter,
+): Expression | 'unknown' | undefined {
+  const property = effectiveProperty(options, name, {
+    guardSpreadGetters: true,
+    resolveSpread: (expression) => singleUseConstValue(expression, checker),
+  });
   if (!property || property === 'unknown') return property;
   if (ts.isPropertyAssignment(property)) return unwrapExpression(property.initializer);
   return ts.isShorthandPropertyAssignment(property) ? property.name : 'unknown';
@@ -47,6 +55,19 @@ function literalValue(expression: Expression, checker: CheckerAdapter): LiteralV
   const value = resolveConstExpression(expression, checker);
   if (ts.isStringLiteralLike(value)) return value.text;
   if (ts.isNumericLiteral(value)) return Number(value.text.replaceAll('_', ''));
+  if (ts.isBigIntLiteral(value)) {
+    const key = literalKey(value);
+    return key === undefined ? UNKNOWN_LITERAL : BigInt(key);
+  }
+  if (ts.isPrefixUnaryExpression(value)) {
+    const operand = unwrapExpression(value.operand);
+    if (ts.isNumericLiteral(operand) || ts.isBigIntLiteral(operand)) {
+      const numeric = literalValue(operand, checker);
+      if (value.operator === ts.SyntaxKind.PlusToken && typeof numeric === 'number') return numeric;
+      if (value.operator === ts.SyntaxKind.MinusToken && (typeof numeric === 'number' || typeof numeric === 'bigint'))
+        return -numeric;
+    }
+  }
   if (value.kind === ts.SyntaxKind.TrueKeyword) return true;
   if (value.kind === ts.SyntaxKind.FalseKeyword) return false;
   if (value.kind === ts.SyntaxKind.NullKeyword) return null;
@@ -62,12 +83,15 @@ function comparisonValue(expression: BinaryExpression, checker: CheckerAdapter):
   if (left === UNKNOWN_LITERAL || right === UNKNOWN_LITERAL) return;
   if (operator === ts.SyntaxKind.EqualsEqualsEqualsToken) return left === right;
   if (operator === ts.SyntaxKind.ExclamationEqualsEqualsToken) return left !== right;
-  // Limit non-strict comparisons to same-type primitives so no object or string coercion is assumed.
+  if (operator === ts.SyntaxKind.EqualsEqualsToken || operator === ts.SyntaxKind.ExclamationEqualsToken) {
+    // Both operands are proven primitive literals. Apply the coercion of the analyzed operator.
+    // oxlint-disable-next-line eqeqeq
+    const coercedEqual = left == right;
+    return operator === ts.SyntaxKind.EqualsEqualsToken ? coercedEqual : !coercedEqual;
+  }
   if (typeof left !== typeof right) return;
-  if (operator === ts.SyntaxKind.EqualsEqualsToken) return left === right;
-  if (operator === ts.SyntaxKind.ExclamationEqualsToken) return left !== right;
-  if (typeof left !== 'number' && typeof left !== 'string') return;
-  if (typeof right !== 'number' && typeof right !== 'string') return;
+  if (typeof left !== 'number' && typeof left !== 'string' && typeof left !== 'bigint') return;
+  if (typeof right !== 'number' && typeof right !== 'string' && typeof right !== 'bigint') return;
   if (operator === ts.SyntaxKind.LessThanToken) return left < right;
   if (operator === ts.SyntaxKind.LessThanEqualsToken) return left <= right;
   if (operator === ts.SyntaxKind.GreaterThanToken) return left > right;
@@ -114,25 +138,28 @@ function hasNullishValue(expression: Expression, checker: CheckerAdapter): boole
 // A depth limit, persisted queries only, or validation rules that name a depth, complexity or cost
 // rule. Leave unreadable limits and rules alone.
 function hasLimit(options: ObjectLiteralExpression, context: SecurityRuleContext): boolean {
-  const depth = propertyValue(options, 'queryDepth');
+  const depth = propertyValue(options, 'queryDepth', context.checker);
   if (depth === 'unknown' || (depth !== undefined && !hasNullishValue(depth, context.checker))) return true;
-  const persisted = propertyValue(options, 'onlyPersisted');
+  const persisted = propertyValue(options, 'onlyPersisted', context.checker);
   if (persisted === 'unknown' || (persisted !== undefined && flagValue(persisted, context.checker) !== false))
     return true;
-  const rules = propertyValue(options, 'validationRules');
+  const rules = propertyValue(options, 'validationRules', context.checker);
   if (rules === 'unknown') return true;
   if (rules === undefined || hasNullishValue(rules, context.checker)) return false;
   const array = singleUseConstValue(rules, context.checker);
   if (!array || !ts.isArrayLiteralExpression(array)) return true;
   // For a stored array, an opaque entry could be a prebuilt limit rule.
   const storedArray = array !== rules;
-  return array.elements.some(
-    (element) =>
-      ts.isSpreadElement(element) ||
-      (storedArray && !ts.isFunctionLike(unwrapExpression(element))) ||
+  return array.elements.some((element) => {
+    if (ts.isSpreadElement(element)) return true;
+    const rule = resolveConstExpression(element, context.checker);
+    return (
+      (storedArray && !ts.isFunctionLike(rule)) ||
       LIMIT_TEXT.test(element.getText()) ||
-      usesLimitImport(element, context),
-  );
+      LIMIT_TEXT.test(rule.getText()) ||
+      usesLimitImport(element, context)
+    );
+  });
 }
 
 // A rule imported from a depth, complexity or cost package under any local name:
@@ -169,12 +196,21 @@ function checkMercuriusBatching(call: CallExpression, context: SecurityRuleConte
   if (!options || !ts.isObjectLiteralExpression(options)) return;
   if (
     options.properties.some(
-      (property) => ts.isGetAccessorDeclaration(property) || staticPropertyName(property.name) === '__proto__',
+      (property) =>
+        ts.isGetAccessorDeclaration(property) ||
+        (ts.isPropertyAssignment(property) &&
+          !ts.isComputedPropertyName(property.name) &&
+          staticPropertyName(property.name) === '__proto__'),
     )
   )
     return;
-  const batching = propertyValue(options, 'allowBatchedQueries');
-  if (!batching || batching === 'unknown' || batching.kind !== ts.SyntaxKind.TrueKeyword || hasLimit(options, context))
+  const batching = propertyValue(options, 'allowBatchedQueries', context.checker);
+  if (
+    !batching ||
+    batching === 'unknown' ||
+    flagValue(batching, context.checker) !== true ||
+    hasLimit(options, context)
+  )
     return;
   context.report(call, RULE_ID, MESSAGE);
 }

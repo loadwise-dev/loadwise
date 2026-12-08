@@ -144,3 +144,18 @@ defineConfig({ store: 'memory', enabled: true });`;
     [3],
   );
 });
+
+test('reads a local Adonis spread when options cannot escape or invoke getters', () => {
+  const source = `import { defineConfig } from '@adonisjs/session';
+const memory = { store: 'memory' };
+defineConfig({ ...memory });
+const changed = { store: 'memory' };
+mutateOptions(changed);
+defineConfig({ ...changed });
+const getter = { store: 'memory', get other() { this.store = 'cookie'; return true; } };
+defineConfig({ ...getter });`;
+  assert.deepEqual(
+    check(source).map(({ line }) => line),
+    [2],
+  );
+});

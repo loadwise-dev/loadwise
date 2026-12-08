@@ -456,14 +456,16 @@ function isPrimitiveGetter(property: ObjectLiteralElementLike): boolean {
 function effectiveProperty(
   object: ObjectLiteralExpression,
   key: string,
-  options?: { guardSpreadGetters: boolean },
+  options?: { guardSpreadGetters: boolean; resolveSpread?: (expression: Expression) => Expression | undefined },
   spreadDepth = 0,
 ): ObjectLiteralElementLike | 'unknown' | undefined {
   let setter: ObjectLiteralElementLike | undefined;
   for (const property of object.properties.toReversed()) {
     if (ts.isSpreadAssignment(property)) {
-      const spread = unwrapExpression(property.expression);
-      if (spreadDepth >= maxSpreadDepth || !ts.isObjectLiteralExpression(spread)) return 'unknown';
+      const spread = options?.resolveSpread
+        ? options.resolveSpread(property.expression)
+        : unwrapExpression(property.expression);
+      if (spreadDepth >= maxSpreadDepth || !spread || !ts.isObjectLiteralExpression(spread)) return 'unknown';
       // Spreading reads getters, which can change a different property before its value is copied. Callers that guard
       // spread getters treat any getter this way, including one for the requested key.
       if (

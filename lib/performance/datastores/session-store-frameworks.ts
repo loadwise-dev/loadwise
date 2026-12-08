@@ -93,7 +93,10 @@ function adonisMemoryStore(call: CallExpression, context: PerformanceRuleContext
   const options = argument && singleUseConstValue(argument, context.checker);
   if (!options || !ts.isObjectLiteralExpression(options)) return;
   if (options.properties.some(ts.isGetAccessorDeclaration)) return;
-  const store = effectiveProperty(options, 'store', { guardSpreadGetters: true });
+  const store = effectiveProperty(options, 'store', {
+    guardSpreadGetters: true,
+    resolveSpread: (expression) => singleUseConstValue(expression, context.checker),
+  });
   if (!store || store === 'unknown' || !ts.isPropertyAssignment(store)) return;
   const value = unwrapExpression(store.initializer);
   return ts.isStringLiteralLike(value) && value.text === 'memory' ? store : undefined;
