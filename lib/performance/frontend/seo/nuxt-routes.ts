@@ -40,6 +40,7 @@ import { propertyValue } from './sitewide-noindex.js';
 
 const PAGE = /^(?:app\/)?pages\/(.+)\.vue$/i;
 const SOURCE_PAGE = /^pages\/(.+)\.vue$/i;
+const NESTED_SOURCE_PAGE = /^app\/pages\/(.+)\.vue$/i;
 const PAGES_DIRECTORY = /(?:^|\/)pages\//i;
 const HEAD_CALL = /\buse(?:Server)?(?:Head|SeoMeta)(?:Safe)?\s*\(|\buseContentHead\s*\(/;
 const HEAD_CALLS = new Set([
@@ -54,13 +55,15 @@ const HEAD_CALLS = new Set([
 const TITLE_COMPONENT = /<(?:Title|Head)[\s>/]/;
 // Modules that give every route a title from the site config.
 const SEO_MODULES = new Set(['@nuxtjs/seo', 'nuxt-seo-utils', 'nuxt-seo-kit', '@nuxtjs/seo-kit']);
-const CONFIG_NAMES = ['nuxt.config.ts', 'nuxt.config.js', 'nuxt.config.mjs', 'nuxt.config.mts'];
+// c12 resolves only the first matching config, in its supported extension order.
+const CONFIG_EXTENSIONS = ['js', 'ts', 'mjs', 'cjs', 'mts', 'cts', 'json', 'jsonc', 'json5', 'yaml', 'yml', 'toml'];
 const CLIENT_PLUGIN = /\.client\.[cm]?[jt]sx?$/i;
 const sourcesByProgram = new WeakMap<ProgramAdapter, Map<string, SourceFile>>();
 
 interface NuxtPage {
   component: string;
   root: string;
+  configFile?: string;
   sourceDirectory?: string;
   // The `pages` directory and the page's path segments under it.
   pagesDirectory: string;
@@ -72,15 +75,19 @@ function nuxtPage(sourceFile: SourceFile): NuxtPage | undefined {
   if (!page || !PAGES_DIRECTORY.test(page.scoped)) return undefined;
   const root = packageRootOf(page.component);
   if (!root || !packageDependsOn(page.component, 'nuxt')) return undefined;
-  const sourceDirectory = configuredSourceDirectory(root);
+  const configFile = CONFIG_EXTENSIONS.map((extension) => path.join(root, `nuxt.config.${extension}`)).find(
+    fs.existsSync,
+  );
+  const sourceDirectory = configuredSourceDirectory(root, configFile);
+  if (sourceDirectory === null) return;
   const match = sourceDirectory
-    ? SOURCE_PAGE.exec(normalizeSlashes(path.relative(sourceDirectory, page.component)))
+    ? configuredPagesPattern(configFile).exec(normalizeSlashes(path.relative(sourceDirectory, page.component)))
     : PAGE.exec(page.scoped);
   if (!match) return undefined;
   const segments = match[1].split('/');
   if (hasPrivateSegment(segments) || inPrivatePackage(page.component)) return undefined;
   const pagesDirectory = page.component.slice(0, page.component.length - match[1].length - '.vue'.length - 1);
-  return { component: page.component, root, sourceDirectory, pagesDirectory, segments };
+  return { component: page.component, root, configFile, sourceDirectory, pagesDirectory, segments };
 }
 
 function folderFiles(folder: string): string[] {
@@ -91,40 +98,64 @@ function folderFiles(folder: string): string[] {
   }
 }
 
-function findNuxtConfigValue<Result>(
-  root: string,
-  read: (config: ObjectLiteralExpression) => Result | undefined,
+function nuxtConfigValue<Result>(
+  configFile: string | undefined,
+  read: (config: ObjectLiteralExpression, sourceFile: SourceFile) => Result,
 ): Result | undefined {
-  for (const name of CONFIG_NAMES) {
-    const file = path.join(root, name);
-    const text = readText(file);
-    if (!text) continue;
-    const value = withSyntax(bundled, () => {
-      const config = configObject(bundled.createSourceFile(file, text, bundled.ScriptTarget.Latest, true));
-      return config && read(config);
-    });
-    if (value !== undefined) return value;
-  }
+  if (!configFile) return;
+  const text = readText(configFile);
+  if (!text) return;
+  return withSyntax(bundled, () => {
+    const sourceFile = bundled.createSourceFile(configFile, text, bundled.ScriptTarget.Latest, true);
+    const config = configObject(sourceFile);
+    return config && read(config, sourceFile);
+  });
 }
 
-function someNuxtConfig(root: string, matches: (config: ObjectLiteralExpression) => boolean): boolean {
-  return findNuxtConfigValue(root, (config) => (matches(config) ? true : undefined)) === true;
-}
-
-function configuredSourceDirectory(root: string): string | undefined {
-  const name = findNuxtConfigValue(root, (config) => {
+function configuredSourceDirectory(root: string, configFile: string | undefined): string | null | undefined {
+  if (!configFile) return;
+  const name = nuxtConfigValue(configFile, (config) => {
     const option = effectiveProperty(config, 'srcDir', { guardSpreadGetters: true });
-    if (!option || option === 'unknown' || !ts.isPropertyAssignment(option)) return;
+    if (!option) return false;
+    if (option === 'unknown' || !ts.isPropertyAssignment(option)) return;
     const value = unwrapExpression(option.initializer);
     if (ts.isStringLiteralLike(value)) return value.text;
   });
-  if (name === undefined) return;
+  if (name === false) return;
+  if (typeof name !== 'string') return null;
   const directory = path.resolve(root, name);
   const relative = path.relative(root, directory);
-  if (!path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..') return directory;
+  return !path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..' ? directory : null;
 }
 
-function configuredSeoModule(config: ObjectLiteralExpression): boolean {
+function configuredPagesPattern(configFile: string | undefined): RegExp {
+  const nested = nuxtConfigValue(configFile, (config) => {
+    const directories = propertyValue(config, 'dir');
+    const pages = directories && propertyValue(directories, 'pages');
+    return pages !== undefined && ts.isStringLiteralLike(pages) && pages.text === 'app/pages';
+  });
+  return nested ? NESTED_SOURCE_PAGE : SOURCE_PAGE;
+}
+
+function importedDefaultModule(name: string, sourceFile: SourceFile): string | undefined {
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+    const clause = statement.importClause;
+    if (!clause || clause.isTypeOnly) continue;
+    if (clause.name?.text === name) return statement.moduleSpecifier.text;
+    const bindings = clause.namedBindings;
+    if (
+      bindings &&
+      ts.isNamedImports(bindings) &&
+      bindings.elements.some(
+        (entry) => !entry.isTypeOnly && entry.name.text === name && entry.propertyName?.text === 'default',
+      )
+    )
+      return statement.moduleSpecifier.text;
+  }
+}
+
+function configuredSeoModule(config: ObjectLiteralExpression, sourceFile: SourceFile): boolean {
   const property = effectiveProperty(config, 'modules', { guardSpreadGetters: true });
   if (!property || property === 'unknown' || !ts.isPropertyAssignment(property)) return false;
   const modules = unwrapExpression(property.initializer);
@@ -132,28 +163,35 @@ function configuredSeoModule(config: ObjectLiteralExpression): boolean {
   return modules.elements.some((entry) => {
     const value = unwrapExpression(entry);
     const name = ts.isArrayLiteralExpression(value) ? unwrapExpression(value.elements[0]) : value;
-    return name !== undefined && ts.isStringLiteralLike(name) && SEO_MODULES.has(name.text);
+    if (!name) return false;
+    if (ts.isStringLiteralLike(name)) return SEO_MODULES.has(name.text);
+    const imported = ts.isIdentifier(name) ? importedDefaultModule(name.text, sourceFile) : undefined;
+    return imported !== undefined && SEO_MODULES.has(imported);
   });
 }
 
-function configWritesTitle(root: string): boolean {
-  return someNuxtConfig(root, (config) => {
-    const app = propertyValue(config, 'app');
-    const head = app && propertyValue(app, 'head');
-    return (head !== undefined && canWriteTitle(head)) || configuredSeoModule(config);
-  });
+function configWritesTitle(configFile: string | undefined): boolean {
+  return (
+    nuxtConfigValue(configFile, (config, sourceFile) => {
+      const app = propertyValue(config, 'app');
+      const head = app && propertyValue(app, 'head');
+      return (head !== undefined && canWriteTitle(head)) || configuredSeoModule(config, sourceFile);
+    }) === true
+  );
 }
 
-function configDisablesServerRendering(root: string): boolean {
-  return someNuxtConfig(root, (config) => {
-    const option = effectiveProperty(config, 'ssr', { guardSpreadGetters: true });
-    return (
-      option !== undefined &&
-      option !== 'unknown' &&
-      ts.isPropertyAssignment(option) &&
-      unwrapExpression(option.initializer).kind === ts.SyntaxKind.FalseKeyword
-    );
-  });
+function configDisablesServerRendering(configFile: string | undefined): boolean {
+  return (
+    nuxtConfigValue(configFile, (config) => {
+      const option = effectiveProperty(config, 'ssr', { guardSpreadGetters: true });
+      return (
+        option !== undefined &&
+        option !== 'unknown' &&
+        ts.isPropertyAssignment(option) &&
+        unwrapExpression(option.initializer).kind === ts.SyntaxKind.FalseKeyword
+      );
+    }) === true
+  );
 }
 
 function selectedLayout(sourceFile: SourceFile, checker: CheckerAdapter): string | undefined {
@@ -171,11 +209,11 @@ function selectedLayout(sourceFile: SourceFile, checker: CheckerAdapter): string
 
 // The app shell and plugins apply globally. Layouts contribute only when the page selects them.
 function setsHeadSiteWide(
-  { root, sourceDirectory }: NuxtPage,
+  { root, configFile, sourceDirectory }: NuxtPage,
   layout: string | undefined,
   context: PerformanceRuleContext,
 ): boolean {
-  if (configWritesTitle(root)) return true;
+  if (configWritesTitle(configFile)) return true;
   const roots = sourceDirectory ? [sourceDirectory] : [root, path.join(root, 'app')];
   const files = roots.flatMap((directory) => [
     path.join(directory, 'app.vue'),
@@ -298,7 +336,7 @@ function onMountedBody(node: Node, checker: CheckerAdapter) {
 function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker, report }: PerformanceRuleContext) {
   const refKinds = refNames(sourceFile, checker);
   const refs = new Set(refKinds.keys());
-  if (!refs.size || configDisablesServerRendering(page.root)) return;
+  if (!refs.size || configDisablesServerRendering(page.configFile)) return;
   const markup = renderedComponentMarkup(page.component, 'vue');
   if (!markup) return;
   const refWrite = (node: Node) => {

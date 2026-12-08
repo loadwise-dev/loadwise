@@ -113,6 +113,50 @@ test('nuxt-missing-route-metadata counts only active SEO modules and server-rend
   assert.deepEqual(findings(context, nuxtPackage, configured, rule), []);
 });
 
+test('Nuxt selects one config file and does not use inactive settings', (context) => {
+  const files = {
+    'nuxt.config.js': 'export default defineNuxtConfig({});',
+    'nuxt.config.ts': "export default defineNuxtConfig({ ssr: false, srcDir: 'legacy', modules: ['@nuxtjs/seo'] });",
+    'pages/products.vue': vuePage(
+      "const products = ref([]); onMounted(async () => { products.value = await $fetch('/api/products'); });",
+      '<p>{{ products }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
+    ['pages/products.vue', 2],
+  ]);
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [['pages/products.vue', 2]]);
+  for (const directory of ['resolveAppDirectory()', "'../elsewhere'"]) {
+    const configured = {
+      ...files,
+      'nuxt.config.js': 'export default defineNuxtConfig({ srcDir: ' + directory + ' });',
+    };
+    assert.deepEqual(findings(context, nuxtPackage, configured, 'nuxt-client-fetched-page-content'), []);
+    assert.deepEqual(findings(context, nuxtPackage, configured, 'nuxt-missing-route-metadata'), []);
+  }
+});
+
+test('Nuxt recognizes a configured app/pages directory and a default-imported SEO module', (context) => {
+  const nested = {
+    'nuxt.config.ts': "export default defineNuxtConfig({ srcDir: 'frontend', dir: { pages: 'app/pages' } });",
+    'frontend/app/pages/products.vue': vuePage('const heading = "Products";'),
+    'frontend/pages/inactive.vue': vuePage('const heading = "Inactive";'),
+  };
+  const rule = 'nuxt-missing-route-metadata';
+  assert.deepEqual(findings(context, nuxtPackage, nested, rule), [['frontend/app/pages/products.vue', 2]]);
+  const imported = {
+    ...nested,
+    'nuxt.config.ts':
+      "import seo from '@nuxtjs/seo'; export default defineNuxtConfig({ srcDir: 'frontend', dir: { pages: 'app/pages' }, modules: [seo] });",
+  };
+  assert.deepEqual(findings(context, nuxtPackage, imported, rule), []);
+  const ordinary = {
+    ...nested,
+    'nuxt.config.ts': "export default defineNuxtConfig({ srcDir: 'frontend' });",
+  };
+  assert.deepEqual(findings(context, nuxtPackage, ordinary, rule), [['frontend/pages/inactive.vue', 2]]);
+});
+
 test('Nuxt SEO rules recognize pages and shells in a declared source directory', (context) => {
   const project = {
     'nuxt.config.ts': "export default defineNuxtConfig({ srcDir: 'src/' });\n",
