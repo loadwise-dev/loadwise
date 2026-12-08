@@ -113,6 +113,18 @@ test('MongoDB connection strings: uppercase scheme, percent-encoding and literal
   assert.deepEqual(lines(upperOnly, 'tls-verification-disabled'), [1]);
 });
 
+test('a named MongoDB TLS option spread requires a known override', () => {
+  const source = [
+    "import { MongoClient } from 'mongodb';",
+    'declare const verify: boolean;',
+    'const unknown = { tlsInsecure: true };',
+    'const safe = { tlsInsecure: true };',
+    "new MongoClient('mongodb://fixture.invalid', { ...unknown, tlsInsecure: verify });",
+    "new MongoClient('mongodb://fixture.invalid', { ...safe, tlsInsecure: false });",
+  ].join('\n');
+  assertBothWays(source, 'tls-verification-disabled', [3]);
+});
+
 test('MongoDB TLS options under computed keys and member assignments are reported', () => {
   const source = [
     "import { MongoClient, type MongoClientOptions } from 'mongodb';",
@@ -293,6 +305,15 @@ test('Math.random choosing between fixed literals for a secret is reported as co
     ].join('\n'),
   );
   assert.deepEqual(summary(findings, 'insecure-random-for-secret'), [[1, true]]);
+});
+
+test('a negated random condition still chooses between fixed secret literals', () => {
+  const source = [
+    "const accessToken = !Math.random() ? 'alpha' : 'beta';",
+    "const itemName = !Math.random() ? 'first' : 'second';",
+  ].join('\n');
+  assertBothWays(source, 'insecure-random-for-secret', [1]);
+  assert.deepEqual(summary(lint(source), 'insecure-random-for-secret'), [[1, true]]);
 });
 
 test('a local module loader does not identify a crypto dependency', () => {

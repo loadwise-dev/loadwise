@@ -78,7 +78,7 @@ function checkMongoTlsOption(property: PropertyAssignment | ShorthandPropertyAss
   if (settingValue(property, context.checker) !== disabledValue) return;
   if (effectiveProperty(property.parent, key) !== property || isReplacedByEnclosingObject(property, key, context))
     return;
-  if (isOverriddenAtEveryUse(property, key, context)) return;
+  if (isOverriddenAtEveryUse(property, key, context, (effective) => isKnownSetting(effective, context.checker))) return;
   if (key === legacyValidateOption && !usesMongo(context)) return;
   reportTlsOverride(property, context, message(key, usesMongo(context)));
 }

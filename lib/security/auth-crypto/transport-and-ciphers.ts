@@ -390,11 +390,20 @@ function isExported(declaration: VariableDeclaration) {
 }
 
 // `{ ...base, rejectUnauthorized: true }`: the spread object sets the key itself after `base`.
-function overridesSpread(reference: Identifier, key: string) {
+function overridesSpread(
+  reference: Identifier,
+  key: string,
+  acceptsOverride?: (property: ReturnType<typeof effectiveProperty>) => boolean,
+) {
   const spread = reference.parent;
   if (!ts.isSpreadAssignment(spread) || spread.expression !== reference) return false;
   const effective = effectiveProperty(spread.parent, key);
-  return effective !== undefined && effective !== 'unknown' && effective.parent === spread.parent;
+  return (
+    effective !== undefined &&
+    effective !== 'unknown' &&
+    effective.parent === spread.parent &&
+    (acceptsOverride?.(effective) ?? true)
+  );
 }
 
 // `const base = { rejectUnauthorized: false }` whose every use is a spread that sets the option
@@ -403,6 +412,7 @@ function isOverriddenAtEveryUse(
   property: PropertyAssignment | ShorthandPropertyAssignment,
   key: string,
   context: SecurityRuleContext,
+  acceptsOverride?: (property: ReturnType<typeof effectiveProperty>) => boolean,
 ) {
   const object = property.parent;
   if (effectiveProperty(object, key) !== property) return false;
@@ -418,7 +428,7 @@ function isOverriddenAtEveryUse(
   )
     return false;
   const references = referencesOf(declaration.name, context.sourceFile, context.checker);
-  return references.length > 0 && references.every((reference) => overridesSpread(reference, key));
+  return references.length > 0 && references.every((reference) => overridesSpread(reference, key, acceptsOverride));
 }
 
 function isTlsServerCall(call: CallExpression, context: SecurityRuleContext): boolean {

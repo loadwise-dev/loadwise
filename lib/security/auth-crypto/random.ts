@@ -155,7 +155,12 @@ function landingNames(start: Node, context: SecurityRuleContext, depth = 0): (st
 // one of two values anyone can read in the source.
 function literalChoice(call: CallExpression) {
   let current: Node = call;
-  while (ts.isOuterExpression(current.parent) || ts.isBinaryExpression(current.parent)) current = current.parent;
+  for (;;) {
+    const parent = current.parent;
+    const isNegation = ts.isPrefixUnaryExpression(parent) && parent.operator === ts.SyntaxKind.ExclamationToken;
+    if (!ts.isOuterExpression(parent) && !ts.isBinaryExpression(parent) && !isNegation) break;
+    current = parent;
+  }
   const choice = current.parent;
   if (!ts.isConditionalExpression(choice) || choice.condition !== current) return;
   const isLiteral = (branch: Expression) => {
