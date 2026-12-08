@@ -17,6 +17,10 @@ function singleLine(text: string): string {
   return terminalSafe(text).replaceAll(/[\r\n\t\u2028\u2029]/g, ' ');
 }
 
+function matcherField(value: string): string {
+  return value.replaceAll(separator, ' |\u2009');
+}
+
 function formatEditor(entries: readonly ReportEntry[]): string {
   return entries
     .flatMap(({ root, pillar, report }) =>
@@ -38,8 +42,8 @@ function formatEditor(entries: readonly ReportEntry[]): string {
             positivePosition(finding.line),
             positivePosition(finding.column),
             level === 'note' ? 'info' : level,
-            ruleId,
-            message.replaceAll(separator, ' |\u2009'),
+            matcherField(ruleId),
+            matcherField(message),
             file,
           ].join(separator),
         ];

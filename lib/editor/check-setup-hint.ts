@@ -15,11 +15,12 @@ export async function editorSetupHint(
   directory: string,
   env: NodeJS.ProcessEnv = process.env,
   checkStartedAt?: number,
+  showSetup = true,
 ): Promise<string | undefined> {
-  const editor = editorFromTerminal(env);
   const ancestors = workspaceAncestors(directory);
   const active = await Promise.all(ancestors.map((folder) => refreshListeningEditor(folder, checkStartedAt)));
-  if (active.some(Boolean)) return;
+  if (active.some(Boolean) || !showSetup) return;
+  const editor = editorFromTerminal(env);
   if (editor && isProduct(editor)) {
     const configured = ancestors.find(hasWorkspaceTask);
     if (configured === directory)

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -320,6 +321,59 @@ test('an interactive CLI check prints setup guidance before a workspace task is 
   assert.ok(result.status === 0 || result.status === 1, result.stderr);
   assert.match(result.stderr, /npx loadwise editor setup --no-extension/);
 });
+
+for (const format of ['json', 'text'] as const) {
+  test(`interactive ${format} checks request editor refresh without setup guidance`, async (context) => {
+    const directory = tempProject(context, {
+      'page.html': '<p>Home</p>',
+      'terminal.mjs': `
+        import childProcess from 'node:child_process';
+        import { syncBuiltinESMExports } from 'node:module';
+        process.stdout.isTTY = true;
+        process.stderr.isTTY = true;
+        const spawn = childProcess.spawn;
+        const script = process.env.LOADWISE_TEST_CHECK_FORMAT === 'json'
+          ? 'console.log(JSON.stringify({ findings: [] }))'
+          : 'process.exit(2)';
+        childProcess.spawn = (file, args, options) => spawn(file, ['-e', script], options);
+        syncBuiltinESMExports();
+      `,
+    });
+    let requests = 0;
+    const listener = listenForEditorRefresh(directory, () => requests++);
+    context.after(() => listener.close());
+    const preload = pathToFileURL(path.join(directory, 'terminal.mjs')).href;
+    const env = {
+      ...process.env,
+      CI: '',
+      LOADWISE_AGENT: '0',
+      LOADWISE_EDITOR_SCAN: '0',
+      LOADWISE_NO_CACHE: '1',
+      LOADWISE_TEST_CHECK_FORMAT: format,
+    };
+    const run = promisify(execFile)(
+      process.execPath,
+      ['--import', preload, cli, 'check', '--only', 'a11y', '--format', format],
+      {
+        cwd: directory,
+        encoding: 'utf8',
+        env,
+      },
+    );
+    if (format === 'json') {
+      const result = await run;
+      assert.ok(JSON.parse(result.stdout).accessibility);
+      assert.doesNotMatch(result.stderr, /editor setup/);
+    } else {
+      await assert.rejects(run, (error: { code?: number; stderr?: string }) => {
+        assert.equal(error.code, 2);
+        assert.doesNotMatch(error.stderr ?? '', /editor setup/);
+        return true;
+      });
+    }
+    assert.equal(requests, 1);
+  });
+}
 
 test('setup inserts the version without rewriting existing comments or task text', (context) => {
   const directory = tempProject(context, {
