@@ -205,12 +205,10 @@ function modelUniqueKeys(row: TypeAdapter | undefined, checker: CheckerAdapter):
     }
     entity = baseEntityClass(entity, checker);
   }
-  if (primaryKeys.length) {
-    uniqueSets.push(primaryKeys);
-    if (primaryKeys.length > 1) {
-      for (const key of primaryKeys) {
-        if (!uniqueSets.some((set) => set.length === 1 && set[0] === key)) nonUniqueColumns.add(key);
-      }
+  if (primaryKeys.length) uniqueSets.push(primaryKeys);
+  if (primaryKeys.length > 1) {
+    for (const key of primaryKeys) {
+      if (!uniqueSets.some((set) => set.length === 1 && set[0] === key)) nonUniqueColumns.add(key);
     }
   }
   return { uniqueSets, nonUniqueColumns };
@@ -219,17 +217,59 @@ function modelUniqueKeys(row: TypeAdapter | undefined, checker: CheckerAdapter):
 const SCALAR_TYPE_FLAGS =
   ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.BooleanLike;
 
-function isScalarType(type: TypeAdapter): boolean {
-  if (type.flags & SCALAR_TYPE_FLAGS) return true;
-  if (type.isUnion() && type.types?.length) return type.types.every(isScalarType);
-  if (type.flags & ts.TypeFlags.Intersection && type.types?.length) return type.types.some(isScalarType);
-  return false;
+const SINGLE_VALUE_OBJECT_TYPES = new Set([
+  'ObjectId',
+  'UUID',
+  'Date',
+  'Binary',
+  'Decimal128',
+  'Long',
+  'Int32',
+  'Double',
+  'Timestamp',
+  'BSONRegExp',
+  'Buffer',
+  'Uint8Array',
+]);
+
+const OPERATOR_PROPERTIES = ['$in', '$nin', '$ne', '$gt', '$gte', '$lt', '$lte', '$regex', '$exists'];
+
+type PredicateValueKind = 'single' | 'multi' | 'unknown';
+
+function classifyPredicateType(type: TypeAdapter, checker: CheckerAdapter): PredicateValueKind {
+  if (type.flags & SCALAR_TYPE_FLAGS) return 'single';
+  if (type.isUnion() && type.types?.length) {
+    const kinds = type.types.map((member) => classifyPredicateType(member, checker));
+    if (kinds.every((kind) => kind === 'single')) return 'single';
+    if (kinds.some((kind) => kind === 'multi')) return 'multi';
+    return 'unknown';
+  }
+  if (type.flags & ts.TypeFlags.Intersection && type.types?.length) {
+    const kinds = type.types.map((member) => classifyPredicateType(member, checker));
+    if (kinds.some((kind) => kind === 'single')) return 'single';
+    if (kinds.some((kind) => kind === 'multi')) return 'multi';
+    return 'unknown';
+  }
+  if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Undefined | ts.TypeFlags.Null)) {
+    return 'multi';
+  }
+  if (type.flags & ts.TypeFlags.TypeParameter) return 'unknown';
+  const symbolName = type.getSymbol()?.name ?? type.aliasSymbol?.name;
+  if (symbolName && SINGLE_VALUE_OBJECT_TYPES.has(symbolName)) return 'single';
+  if (checker.isArrayType(type) || Boolean(checker.isTupleType?.(type))) return 'multi';
+  if (
+    type.flags & ts.TypeFlags.Object &&
+    (symbolName === '__type' || OPERATOR_PROPERTIES.some((prop) => Boolean(type.getProperty(prop))))
+  ) {
+    return 'multi';
+  }
+  return 'unknown';
 }
 
-function isSingleValuePredicate(expression: Expression, checker: CheckerAdapter): boolean {
+function classifyPredicateValue(expression: Expression, checker: CheckerAdapter): PredicateValueKind {
   const value = ts.skipOuterExpressions(expression);
-  if (ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value)) return false;
-  return isScalarType(checker.getTypeAtLocation(value));
+  if (ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value)) return 'multi';
+  return classifyPredicateType(checker.getTypeAtLocation(value), checker);
 }
 
 function objectEqualityKeys(filter: ObjectLiteralExpression, checker: CheckerAdapter): Set<string> | undefined {
@@ -238,7 +278,9 @@ function objectEqualityKeys(filter: ObjectLiteralExpression, checker: CheckerAda
     if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return;
     if (ts.isComputedPropertyName(property.name)) return;
     const value = ts.isPropertyAssignment(property) ? property.initializer : property.name;
-    if (isSingleValuePredicate(value, checker)) keys.add(property.name.text);
+    const kind = classifyPredicateValue(value, checker);
+    if (kind === 'unknown') return;
+    if (kind === 'single') keys.add(property.name.text);
   }
   return keys;
 }
@@ -323,7 +365,7 @@ function objectFiltersField(
     if (ts.isComputedPropertyName(property.name)) return true;
     if (property.name.text !== field) continue;
     const value = ts.isPropertyAssignment(property) ? property.initializer : property.name;
-    if (!isSingleValuePredicate(value, checker)) return false;
+    if (classifyPredicateValue(value, checker) !== 'single') return false;
     const literal = literalEqualityValue(value);
     if (expectedValue !== undefined && literal !== expectedValue) return false;
     matched = true;
@@ -387,23 +429,32 @@ function mikroOrmReadableColumn(row: TypeAdapter, field: string, checker: Checke
       const info = decoratorInfo(modifier);
       if (!info) continue;
       if (mikroOrmKeyDecorators.has(info.name)) return true;
-      if (info.name === 'Property') {
-        const options = info.call?.arguments.find(ts.isObjectLiteralExpression);
-        const persistProp = options?.properties.find(
-          (property) =>
-            ts.isPropertyAssignment(property) && ts.isIdentifier(property.name) && property.name.text === 'persist',
-        );
-        if (
-          persistProp &&
-          ts.isPropertyAssignment(persistProp) &&
-          persistProp.initializer.kind === ts.SyntaxKind.FalseKeyword
-        )
-          return false;
-        return true;
-      }
+      if (info.name !== 'Property') continue;
+      const options = info.call?.arguments.find(ts.isObjectLiteralExpression);
+      const persistProp = options?.properties.find(
+        (property) =>
+          ts.isPropertyAssignment(property) && ts.isIdentifier(property.name) && property.name.text === 'persist',
+      );
+      return !(
+        persistProp &&
+        ts.isPropertyAssignment(persistProp) &&
+        persistProp.initializer.kind === ts.SyntaxKind.FalseKeyword
+      );
     }
   }
   return false;
+}
+
+function hasSequelizeRawTrue(call: CallExpression): boolean {
+  const arg = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
+  if (!arg || !ts.isObjectLiteralExpression(arg)) return false;
+  return arg.properties.some(
+    (property) =>
+      ts.isPropertyAssignment(property) &&
+      ts.isIdentifier(property.name) &&
+      property.name.text === 'raw' &&
+      ts.skipOuterExpressions(property.initializer).kind === ts.SyntaxKind.TrueKeyword,
+  );
 }
 
 function sequelizeReadableColumn(call: CallExpression, field: string, checker: CheckerAdapter): boolean | undefined {
@@ -412,6 +463,7 @@ function sequelizeReadableColumn(call: CallExpression, field: string, checker: C
   if (!table) return undefined;
   const column = table.columns.get(field);
   if (column?.type === 'virtual') return false;
+  if (column?.getter && !hasSequelizeRawTrue(call)) return false;
   if (table.complete && !column) return false;
   return !!column;
 }

@@ -346,3 +346,44 @@ test('sourcery review fixes: comparator validation, transient/virtual fields, ne
     }`);
   assert.equal(findings.length, 11);
 });
+
+test('coderabbit r2 fixes: ObjectId unique keys, Sequelize custom getters, and Drizzle aggregate projection identifiers', () => {
+  const findings = assertRowFindings(`import type { Collection } from 'mongodb';
+    import { Model } from 'sequelize';
+    import type { Database } from 'drizzle-orm/pg-core/db';
+    declare class ObjectId { toHexString(): string; }
+    declare const DataTypes: { STRING: unknown; INTEGER: unknown };
+    declare function count(): unknown;
+    class Post extends Model {
+      declare status: string;
+      declare plain: string;
+      declare rank: number;
+    }
+    Post.init({
+      status: { type: DataTypes.STRING, get() { return 'visible'; } },
+      plain: DataTypes.STRING,
+      rank: { type: DataTypes.INTEGER, get: () => 1 },
+    }, {});
+    declare const docs: Collection<{ _id: ObjectId; status: string }>;
+    declare const objectId: ObjectId, objectIds: ObjectId[];
+    declare const db: Database, users: { id: unknown; status: unknown };
+    export async function reads() {
+      const byObjectId = (await docs.find({ _id: objectId }).toArray())[0];
+      const byObjectIdIn = (await docs.find({ _id: { $in: [objectId] } }).toArray())[0]; // first
+      const byObjectIdArray = (await docs.find({ _id: objectIds }).toArray())[0]; // first
+      const seqGetterFilter = (await Post.findAll()).filter((p) => p.status === 'visible');
+      const seqGetterTopK = (await Post.findAll()).sort((a, b) => a.rank - b.rank).slice(0, 5);
+      const seqRawGetterFilter = (await Post.findAll({ raw: true })).filter((p) => p.status === 'visible'); // filter
+      const seqPlainFilter = (await Post.findAll()).filter((p) => p.plain === 'ok'); // filter
+      const total = count();
+      const drizzleAliasAgg = (await db.select({ total: total }).from(users)).length;
+      const drizzleShorthandAgg = (await db.select({ total }).from(users)).length;
+      const drizzleColCount = (await db.select({ id: users.id }).from(users)).length; // count
+      return {
+        byObjectId, byObjectIdIn, byObjectIdArray,
+        seqGetterFilter, seqGetterTopK, seqRawGetterFilter, seqPlainFilter,
+        drizzleAliasAgg, drizzleShorthandAgg, drizzleColCount,
+      };
+    }`);
+  assert.equal(findings.length, 5);
+});

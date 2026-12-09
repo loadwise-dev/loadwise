@@ -4,7 +4,7 @@ import { executedQuery } from './drizzle.js';
 import { knexDatabaseTypes } from './knex-loop-operations.js';
 import { declaredMikroOrmOwner, declaredTypeormOwner, methodOwner } from './orm-owners.js';
 import type { CallExpression, Expression, MemberName, PropertyAccessExpression } from 'typescript';
-import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { FilterTerm, RowLibrary, RowSource } from '../types/row-source.js';
 
 const KNEX_PACKAGES = ['knex'];
@@ -186,17 +186,78 @@ function isPlainBuilderSelect(args: readonly Expression[]): boolean {
   );
 }
 
-function isPlainDrizzleSelect(args: readonly Expression[]): boolean {
+const DRIZZLE_COLUMN_TYPES = /(?:^|Pg|MySql|SQLite|Any|AnyPg|AnyMySql|AnySQLite)Column$/;
+
+function isDrizzleColumnType(type: TypeAdapter, checker: CheckerAdapter): boolean {
+  const symbolName = type.getSymbol()?.name ?? type.aliasSymbol?.name;
+  if (symbolName && DRIZZLE_COLUMN_TYPES.test(symbolName)) return true;
+  if (type.flags & ts.TypeFlags.Object) {
+    return checker.getBaseTypes(type).some((base) => {
+      const baseName = base.getSymbol()?.name ?? base.aliasSymbol?.name;
+      return Boolean(baseName && DRIZZLE_COLUMN_TYPES.test(baseName));
+    });
+  }
+  return false;
+}
+
+function isSqlOrAggregateType(type: TypeAdapter, checker: CheckerAdapter): boolean {
+  const symbolName = type.getSymbol()?.name ?? type.aliasSymbol?.name;
+  if (symbolName === 'SQL' || symbolName === 'Aliased') return true;
+  if (type.getCallSignatures().length > 0) return true;
+  if (type.flags & ts.TypeFlags.Object) {
+    return checker.getBaseTypes(type).some((base) => {
+      const baseName = base.getSymbol()?.name ?? base.aliasSymbol?.name;
+      return baseName === 'SQL' || baseName === 'Aliased';
+    });
+  }
+  return false;
+}
+
+function isDrizzleColumnExpression(
+  expression: Expression,
+  fromTables: ReadonlySet<string>,
+  fromSymbols: ReadonlySet<object>,
+  checker: CheckerAdapter,
+): boolean {
+  let expr = ts.skipOuterExpressions(expression);
+  if (ts.isIdentifier(expr)) {
+    const type = checker.getTypeAtLocation(expr);
+    if (isDrizzleColumnType(type, checker)) return true;
+    const resolved = constInitializer(expr, checker);
+    if (!resolved) return false;
+    expr = ts.skipOuterExpressions(resolved);
+  }
+  if (!ts.isPropertyAccessExpression(expr)) return false;
+  const type = checker.getTypeAtLocation(expr);
+  if (isDrizzleColumnType(type, checker)) return true;
+  if (isSqlOrAggregateType(type, checker)) return false;
+  const target = ts.skipOuterExpressions(expr.expression);
+  const targetSymbol = checker.getSymbolAtLocation(target);
+  return (
+    (targetSymbol !== undefined && fromSymbols.has(targetSymbol)) ||
+    (ts.isIdentifier(target) && fromTables.has(target.text))
+  );
+}
+
+function isPlainDrizzleSelect(
+  args: readonly Expression[],
+  fromTables: ReadonlySet<string>,
+  fromSymbols: ReadonlySet<object>,
+  checker: CheckerAdapter,
+): boolean {
   if (args.length === 0) return true;
   if (args.length !== 1) return false;
   const value = ts.skipOuterExpressions(args[0]);
   if (!ts.isObjectLiteralExpression(value)) return false;
-  return value.properties.every(
-    (property) =>
-      ts.isPropertyAssignment(property) &&
-      (ts.isPropertyAccessExpression(ts.skipOuterExpressions(property.initializer)) ||
-        ts.isIdentifier(ts.skipOuterExpressions(property.initializer))),
-  );
+  return value.properties.every((property) => {
+    if (ts.isPropertyAssignment(property)) {
+      return isDrizzleColumnExpression(property.initializer, fromTables, fromSymbols, checker);
+    }
+    if (ts.isShorthandPropertyAssignment(property)) {
+      return isDrizzleColumnExpression(property.name, fromTables, fromSymbols, checker);
+    }
+    return false;
+  });
 }
 
 function sequelizeSource(call: CallExpression, access: PropertyAccessExpression, checker: CheckerAdapter) {
@@ -355,14 +416,22 @@ function drizzleSource(call: CallExpression, checker: CheckerAdapter) {
   const query = executedQuery(call, checker);
   if (!query || query.root.text !== 'select' || query.hasSetOperation) return;
   const state = emptyState();
+  const fromTables = new Set<string>();
+  const fromSymbols = new Set<object>();
   for (const step of query.steps) {
     if (!drizzleSteps.has(step.name)) return;
     if (builderJoins.has(step.name)) state.joined = true;
+    if (step.name === 'from' && step.call.arguments[0]) {
+      const table = ts.skipOuterExpressions(step.call.arguments[0]);
+      if (ts.isIdentifier(table)) fromTables.add(table.text);
+      const symbol = checker.getSymbolAtLocation(table);
+      if (symbol) fromSymbols.add(symbol);
+    }
     if (step.name === 'where' && step.call.arguments[0]) drizzleFilter(step.call.arguments[0], state.filters);
   }
   const selectArgs = query.root.parent.parent.arguments;
   state.projected = selectArgs.length > 0;
-  state.aggregated = state.projected && !isPlainDrizzleSelect(selectArgs);
+  state.aggregated = state.projected && !isPlainDrizzleSelect(selectArgs, fromTables, fromSymbols, checker);
   return source('Drizzle', query.root, state);
 }
 
