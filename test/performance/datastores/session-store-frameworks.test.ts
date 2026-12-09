@@ -181,3 +181,18 @@ const options = {
 defineConfig(options);`;
   assert.deepEqual(check(source), []);
 });
+
+test('resolves deep single-use Adonis option aliases and overwritten setters', () => {
+  const source = `import { defineConfig } from '@adonisjs/session';
+const opt1 = { store: 'memory' };
+const opt2 = opt1;
+const opt3 = opt2;
+const opt4 = opt3;
+const opt5 = opt4;
+defineConfig(opt5);
+defineConfig({ set store(_v: string) {}, store: 'memory' });`;
+  assert.deepEqual(
+    check(source).map(({ line }) => line),
+    [2, 8],
+  );
+});

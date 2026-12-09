@@ -23,7 +23,7 @@ import type { CheckerAdapter, ModuleBinding } from '../types.js';
 
 const maxAliasDepth = 8;
 const maxMemberDepth = 8;
-const maxSingleUseDepth = 3;
+const maxSingleUseDepth = 8;
 const maxSpreadDepth = 8;
 
 // Parentheses, `as`, `satisfies`, `!` and `<T>x`. `await` stays: it changes the value.
@@ -612,13 +612,22 @@ function referenceSymbol(reference: Identifier, checker: CheckerAdapter) {
 }
 
 // A local const object or array can still change through another reference or a module export.
-function singleUseConstValue(expression: Expression, checker: CheckerAdapter, depth = 0): Expression | undefined {
+function singleUseConstValue(
+  expression: Expression,
+  checker: CheckerAdapter,
+  seen = new Set<VariableDeclaration>(),
+): Expression | undefined {
   const value = unwrapExpression(expression);
   if (!ts.isIdentifier(value)) return value;
-  if (depth >= maxSingleUseDepth) return;
   const symbol = symbolOf(value, checker);
   const declaration = symbol?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.getSourceFile() !== value.getSourceFile())
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    declaration.getSourceFile() !== value.getSourceFile() ||
+    seen.has(declaration) ||
+    seen.size >= maxSingleUseDepth
+  )
     return;
   const initializer = constInitializer(value, checker);
   if (!initializer || (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) !== 0) return;
@@ -630,7 +639,8 @@ function singleUseConstValue(expression: Expression, checker: CheckerAdapter, de
     )
   )
     return;
-  return singleUseConstValue(initializer, checker, depth + 1);
+  seen.add(declaration);
+  return singleUseConstValue(initializer, checker, seen);
 }
 
 export {

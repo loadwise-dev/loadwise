@@ -185,6 +185,8 @@ function flagValue(expression: Expression, checker: CheckerAdapter, depth = 0): 
     const yes = flagValue(current.whenTrue, checker, nextDepth);
     if (yes === flagValue(current.whenFalse, checker, nextDepth)) return yes;
   }
+  const literal = literalValue(current, checker, depth);
+  if (literal !== UNKNOWN_LITERAL) return Boolean(literal);
 }
 
 function hasNullishValue(expression: Expression, checker: CheckerAdapter): boolean {
@@ -233,26 +235,15 @@ function functionMayLimit(node: Node, context: SecurityRuleContext, seen = new S
   return visit(node) === true;
 }
 
-function validationMayLimit(
-  array: ArrayLiteralExpression,
-  stored: boolean,
-  context: SecurityRuleContext,
-  depth = 0,
-): boolean {
+function validationMayLimit(array: ArrayLiteralExpression, context: SecurityRuleContext, depth = 0): boolean {
   return array.elements.some((element) => {
     if (ts.isSpreadElement(element)) {
       const spread = singleUseConstValue(element.expression, context.checker);
       if (depth >= MAX_RESOLUTION_DEPTH || !spread || !ts.isArrayLiteralExpression(spread)) return true;
-      return validationMayLimit(spread, true, context, depth + 1);
+      return validationMayLimit(spread, context, depth + 1);
     }
     const rule = localValidationRule(element, context.checker);
-    return (
-      (stored && !ts.isFunctionLike(rule)) ||
-      (ts.isFunctionLike(rule) && functionMayLimit(rule, context)) ||
-      LIMIT_TEXT.test(element.getText()) ||
-      LIMIT_TEXT.test(rule.getText()) ||
-      usesLimitImport(rule, context)
-    );
+    return !ts.isFunctionLike(rule) || functionMayLimit(rule, context) || LIMIT_TEXT.test(element.getText());
   });
 }
 
@@ -269,7 +260,7 @@ function hasLimit(options: ObjectLiteralExpression, context: SecurityRuleContext
   if (rules === undefined || hasNullishValue(rules, context.checker)) return false;
   const array = singleUseConstValue(rules, context.checker);
   if (!array || !ts.isArrayLiteralExpression(array)) return true;
-  return validationMayLimit(array, array !== rules, context);
+  return validationMayLimit(array, context);
 }
 
 // A rule imported from a depth, complexity or cost package under any local name:

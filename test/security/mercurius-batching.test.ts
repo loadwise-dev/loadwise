@@ -296,3 +296,21 @@ app.register(mercurius, { allowBatchedQueries: true, queryDepth: negDepth });`),
     [5],
   );
 });
+
+test('resolves deep single-use option aliases, Number.NaN persisted flags, opaque inline rules, and overwritten setters', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+const opt1 = { allowBatchedQueries: true };
+const opt2 = opt1;
+const opt3 = opt2;
+const opt4 = opt3;
+const opt5 = opt4;
+app.register(mercurius, opt5);
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: Number.NaN });
+app.register(mercurius, { allowBatchedQueries: true, onlyPersisted: Number.POSITIVE_INFINITY });
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [getRule()] });
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [opaqueValidator] });
+app.register(mercurius, { set queryDepth(_v: number) {}, queryDepth: undefined, allowBatchedQueries: true });`),
+    [7, 8, 12],
+  );
+});
