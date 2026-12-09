@@ -372,6 +372,13 @@ function isThrowBranch(node: Node | undefined): boolean {
     return false;
   }
   if (ts.isIfStatement(node)) return isThrowBranch(node.thenStatement) && isThrowBranch(node.elseStatement);
+  if (ts.isTryStatement(node)) {
+    // A `finally` that only cleans up lets the throw escape, but one that returns or jumps out
+    // replaces it. A `catch` clause also decides whether the throw can leave the branch at all.
+    if (node.finallyBlock && bypassesBranch(node.finallyBlock, node)) return false;
+    if (!isThrowBranch(node.tryBlock)) return false;
+    return node.catchClause ? isThrowBranch(node.catchClause.block) : true;
+  }
   return false;
 }
 
@@ -393,7 +400,13 @@ function isBooleanAuthCall(call: CallExpression, checker: CheckerAdapter): boole
   const cases = result.isUnion() ? (result.types ?? []) : [result];
   if (cases.some((type) => (type.flags & ts.TypeFlags.BooleanLike) !== 0)) return true;
   const name = callName(call);
-  return Boolean(name && BOOLEAN_AUTH_NAME.test(name));
+  if (!name || !BOOLEAN_AUTH_NAME.test(name)) return false;
+  // The name fallback covers predicates the checker cannot classify: unresolved, `any` or `unknown`
+  // results and thenables, where `BooleanLike` does not see through the promise. A resolved
+  // synchronous non-Boolean result is ordinary evidence, so its name cannot make it Boolean-only.
+  return cases.some(
+    (type) => type.getProperty('then') !== undefined || (type.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.Any)) !== 0,
+  );
 }
 
 function collectOwnLabels(node: Node): Set<string> {

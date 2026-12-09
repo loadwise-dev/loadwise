@@ -870,6 +870,63 @@ test('route action auth retains a do-loop body guard before its first possible j
   );
 });
 
+test('route action auth recognizes a do-loop predicate that rejects through try/finally', () => {
+  const target = 'app/routes/notes.ts';
+  const attempt = (branch: string) =>
+    [
+      'declare function isAuthenticated(): boolean;',
+      'declare function cleanup(): void;',
+      'declare const flag: boolean;',
+      `function checkAccess() { if (!isAuthenticated()) { ${branch} } return false; }`,
+      'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+    ].join('\n');
+  // A cleanup-only finally still lets the throw escape, so the branch proves the rejection.
+  assert.deepEqual(scanRoute(target, attempt('try { throw new Error(); } finally { cleanup(); }')), []);
+  assert.deepEqual(
+    scanRoute(target, attempt('try { throw new Error(); } catch { throw new Error(); } finally { cleanup(); }')),
+    [],
+  );
+  // A catch that swallows the throw or a finally that returns completes the branch normally.
+  assert.equal(
+    scanRoute(target, attempt('try { throw new Error(); } catch { cleanup(); } finally { cleanup(); }')).length,
+    1,
+  );
+  assert.equal(scanRoute(target, attempt('try { throw new Error(); } finally { return false; }')).length, 1);
+  assert.equal(scanRoute(target, attempt('try { if (flag) throw new Error(); } finally { cleanup(); }')).length, 1);
+});
+
+test('route action auth keeps resolved non-Boolean results out of the Boolean-only name fallback', () => {
+  const target = 'app/routes/notes.ts';
+  const synchronous = (type: string) =>
+    [
+      'declare class Session { user: string }',
+      `declare function hasSession(): ${type};`,
+      'export function action() { do {} while (hasSession()); records.updateOne({}); }',
+    ].join('\n');
+  // A resolved synchronous non-Boolean result is ordinary evidence, like `getSession()`.
+  assert.deepEqual(scanRoute(target, synchronous('Session')), []);
+  assert.deepEqual(scanRoute(target, synchronous('Session | undefined')), []);
+  assert.equal(scanRoute(target, synchronous('boolean')).length, 1);
+  assert.equal(scanRoute(target, synchronous('unknown')).length, 1);
+  assert.equal(
+    scanRoute(
+      target,
+      [
+        'declare function hasSession(): Promise<boolean>;',
+        'export async function action() { do {} while (await hasSession()); records.updateOne({}); }',
+      ].join('\n'),
+    ).length,
+    1,
+  );
+  assert.equal(
+    scanRoute(
+      target,
+      'declare function hasSession(); export function action() { do {} while (hasSession()); records.updateOne({}); }',
+    ).length,
+    1,
+  );
+});
+
 test('route action auth evaluates helper returns after finally runs', () => {
   const target = 'app/routes/notes.ts';
   const guarded =
