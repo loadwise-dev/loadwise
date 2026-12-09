@@ -4,7 +4,7 @@ import { ts } from '../engine/compiler.js';
 import { testRelativePath } from '../request/node-fs-context.js';
 import { awaitedTransactions, enclosingTransactions, isSharedReceiver, mentions } from './transaction-io.js';
 import { handleTexts, libraryOf, methodName } from './library-transactions.js';
-import { isContextRouted } from './transaction-context-routing.js';
+import { isContextRouted, usesSeparateMongooseInstance } from './transaction-context-routing.js';
 import { isAmbient, isWriteSql, propertyKey } from './transaction-flow.js';
 import type { CallExpression, Expression, Node, TaggedTemplateExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
@@ -320,6 +320,12 @@ function escapesOnChain(
   if (write.sameHandle) {
     if (!runsOnOpenerHandle(node, chain, checker)) return false;
   } else if (!isSharedReceiver(node, checker) && !isClassReference(node, checker)) return false;
+  // The package default's setting does not route a separate Mongoose instance's writes.
+  if (
+    write.library.name === 'Mongoose' &&
+    usesSeparateMongooseInstance([node, ...chain.map(({ opener }) => opener)], checker)
+  )
+    return true;
   return !isContextRouted(write.library.name, context, node.getSourceFile());
 }
 

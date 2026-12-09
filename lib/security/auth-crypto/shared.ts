@@ -2,6 +2,7 @@
 // matching.
 import { ts } from '../../performance/engine/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
+import { referencesOf } from '../../shared/analysis/references.js';
 import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
 import type {
   CallExpression,
@@ -153,25 +154,6 @@ function functionName(fn: SignatureDeclaration): string | undefined {
   if (parent && ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) return parent.name.text;
   if (parent && (ts.isPropertyAssignment(parent) || ts.isPropertyDeclaration(parent)))
     return propertyKeyName(parent.name);
-}
-
-// Every other identifier under `scope` that resolves to the same symbol as `identifier`.
-function referencesOf(identifier: Identifier, scope: Node, checker: CheckerAdapter): Identifier[] {
-  const symbol = checker.getSymbolAtLocation(identifier);
-  const references: Identifier[] = [];
-  (function visit(node: Node): void {
-    if (
-      ts.isIdentifier(node) &&
-      node !== identifier &&
-      node.text === identifier.text &&
-      (ts.isShorthandPropertyAssignment(node.parent)
-        ? checker.getShorthandAssignmentValueSymbol(node.parent)
-        : checker.getSymbolAtLocation(node)) === symbol
-    )
-      references.push(node);
-    ts.forEachChild(node, visit);
-  })(scope);
-  return references;
 }
 
 function isFunctionExpressionLike(node: Node) {

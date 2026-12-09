@@ -1,5 +1,5 @@
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
-import { referencesOf } from '../../security/auth-crypto/shared.js';
+import { referencesOf } from '../../shared/analysis/references.js';
 import { isStandardArrayCall } from '../collections/repeated.js';
 import { ts } from '../engine/compiler.js';
 import { stripSqlCommentsAndLiterals } from '../request/sql-select-star.js';
@@ -298,11 +298,16 @@ function awaitedThroughLocal(
   node: Node,
   checker: CheckerAdapter,
   isReturnedFromTransaction: (node: Node) => boolean,
+  visited: Set<Node>,
 ): Node | undefined {
   const current = outermostWrapper(node);
+  // One consumer search per binding: a shared promise tree such as `Promise.all([p, p])` chains is
+  // searched once per node instead of once per reference, which otherwise grows exponentially.
+  if (visited.has(current)) return;
   const declaration = current.parent;
   if (!ts.isVariableDeclaration(declaration) || declaration.initializer !== current) return;
   if (!ts.isIdentifier(declaration.name) || !(declaration.parent.flags & ts.NodeFlags.Const)) return;
+  visited.add(current);
   const symbol = checker.getSymbolAtLocation(declaration.name);
   const scope = ts.findAncestor(declaration, (ancestor) => ts.isFunctionLike(ancestor) || ts.isSourceFile(ancestor));
   if (!symbol || !scope) return;
@@ -317,11 +322,35 @@ function awaitedThroughLocal(
     ) {
       if (isAwaited(child)) return outermostWrapper(child).parent;
       if (isReturned(child) && isReturnedFromTransaction(child)) return child;
-      const joined = joinedAggregateConsumer(child, checker, isReturnedFromTransaction);
+      const chained = promiseChainConsumer(child, checker, isReturnedFromTransaction, visited);
+      if (chained) return chained;
+      const joined = joinedAggregateConsumer(child, checker, isReturnedFromTransaction, visited);
       if (joined) return joined;
     }
     return ts.forEachChild(child, visit);
   })(scope);
+}
+
+// The caller of a promise-chain step on the local: `await pending.catch(...)` waits through the
+// chain's own result, which is the promise the caller holds.
+function promiseChainConsumer(
+  identifier: Node,
+  checker: CheckerAdapter,
+  isReturnedFromTransaction: (node: Node) => boolean,
+  visited: Set<Node>,
+): Node | undefined {
+  const receiver = outermostWrapper(identifier);
+  const access = receiver.parent;
+  if (
+    !ts.isPropertyAccessExpression(access) ||
+    receiver !== access.expression ||
+    !PROMISE_CHAIN_METHODS.has(access.name.text)
+  )
+    return;
+  const callee = outermostWrapper(access);
+  const invocation = callee.parent;
+  if (!ts.isCallExpression(invocation) || callee !== invocation.expression) return;
+  return awaitedWorkConsumer(promiseChainResult(invocation), checker, isReturnedFromTransaction, visited);
 }
 
 // Promise chaining keeps the aggregate's outcome in the promise that the caller waits for.
@@ -347,9 +376,10 @@ function joinedAggregateConsumer(
   node: Node,
   checker: CheckerAdapter,
   isReturnedFromTransaction: (node: Node) => boolean,
+  visited: Set<Node>,
 ): Node | undefined {
   const aggregate = joiningAggregate(node, checker);
-  return aggregate && awaitedWorkConsumer(promiseChainResult(aggregate), checker, isReturnedFromTransaction);
+  return aggregate && awaitedWorkConsumer(promiseChainResult(aggregate), checker, isReturnedFromTransaction, visited);
 }
 
 /**
@@ -361,12 +391,13 @@ function awaitedWorkConsumer(
   node: Node,
   checker: CheckerAdapter,
   isReturnedFromTransaction: (node: Node) => boolean,
+  visited: Set<Node> = new Set(),
 ): Node | undefined {
   if (isAwaited(node)) return outermostWrapper(node).parent;
   if (isReturned(node) && isReturnedFromTransaction(node)) return node;
   return (
-    joinedAggregateConsumer(node, checker, isReturnedFromTransaction) ??
-    awaitedThroughLocal(node, checker, isReturnedFromTransaction)
+    joinedAggregateConsumer(node, checker, isReturnedFromTransaction, visited) ??
+    awaitedThroughLocal(node, checker, isReturnedFromTransaction, visited)
   );
 }
 
@@ -444,24 +475,39 @@ function localBindingName(fn: SignatureDeclaration): Identifier | undefined {
 }
 
 // Module-level functions may be invoked by consumers. A local function can only be reached through a
-// reference to its binding, and a self-reference does not supply that initial entry.
+// reference to its binding, a self-reference does not supply that initial entry, and a reference from
+// an unused local function is not reachable either: `dead` mentioning `inner` does not make it used.
+const unusedLocalInProgress = new WeakSet<Node>();
+
+function referenceInUnusedFunction(reference: Node, checker: CheckerAdapter): boolean {
+  const owner = ts.findAncestor(reference.parent, (ancestor) => ts.isFunctionLike(ancestor));
+  return !!owner && isUnusedLocalFunction(owner, checker);
+}
+
 function isUnusedLocalFunction(fn: SignatureDeclaration, checker: CheckerAdapter): boolean {
   const known = unusedLocalFunctions.get(fn);
   if (known !== undefined) return known;
+  // Mutually referencing local functions: assume the cycle is reachable rather than recurse forever.
+  if (unusedLocalInProgress.has(fn)) return false;
+  unusedLocalInProgress.add(fn);
   const name = localBindingName(fn);
   const scope = name && ts.findAncestor(outermostWrapper(fn).parent, ts.isBlock);
   const unused = !!(
     name &&
     scope &&
     checker.getSymbolAtLocation(name) &&
-    referencesOf(name, scope, checker).every((reference) => reference.pos >= fn.pos && reference.end <= fn.end)
+    referencesOf(name, scope, checker).every(
+      (reference) =>
+        (reference.pos >= fn.pos && reference.end <= fn.end) || referenceInUnusedFunction(reference, checker),
+    )
   );
+  unusedLocalInProgress.delete(fn);
   unusedLocalFunctions.set(fn, unused);
   return unused;
 }
 
 function isInUnusedLocalFunction(call: CallExpression, checker: CheckerAdapter): boolean {
-  const owner = ts.findAncestor(call.parent, ts.isFunctionLike);
+  const owner = ts.findAncestor(call.parent, (ancestor) => ts.isFunctionLike(ancestor));
   return !!owner && isUnusedLocalFunction(owner, checker);
 }
 
@@ -493,12 +539,24 @@ function callsPassingFunction(fn: FunctionLikeDeclaration, checker: CheckerAdapt
   return calls;
 }
 
+// A template span's contribution to the SQL text: a literal interpolation is joined as its own text, so
+// a quoted comment marker such as ${'--'} masks the rest of the statement the way the database reads it.
+// An unresolved value stays a parameter placeholder: the checker cannot know what text it supplies.
+function spanSqlText(expression: Expression): string {
+  const value = ts.skipOuterExpressions(expression);
+  if (ts.isStringLiteralLike(value)) return value.text;
+  return (ts.isTemplateExpression(value) ? staticSqlText(value) : undefined) ?? '$1';
+}
+
 function staticSqlText(expression: Expression | undefined): string | undefined {
   if (!expression) return;
   const value = ts.skipOuterExpressions(expression);
   if (ts.isStringLiteralLike(value)) return value.text;
   if (ts.isTemplateExpression(value)) {
-    return value.head.text + value.templateSpans.map((span) => `$1${span.literal.text}`).join('');
+    return (
+      value.head.text +
+      value.templateSpans.map((span) => `${spanSqlText(span.expression)}${span.literal.text}`).join('')
+    );
   }
 }
 
@@ -511,6 +569,7 @@ export {
   isReturnedFunction,
   isUnusedLocalFunction,
   isWriteSql,
+  localBindingName,
   maskSql,
   namedFunction,
   outermostWrapper,

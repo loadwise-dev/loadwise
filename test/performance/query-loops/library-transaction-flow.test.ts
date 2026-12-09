@@ -635,3 +635,236 @@ test('analyzes a file whose transaction holds a deeply nested read-only CTE', ()
       await client.query('COMMIT');
     }`);
 });
+
+// Trimmed TypeORM shapes for the transaction-boundary and raw-SQL tests below.
+const typeormFiles = {
+  'node_modules/typeorm/index.d.ts': `
+    export class EntityManager {
+      query(sql: string): Promise<unknown>;
+      transaction<T>(run: (manager: EntityManager) => Promise<T>): Promise<T>;
+    }
+    export class DataSource extends EntityManager {}
+    export class QueryRunner {
+      manager: EntityManager;
+      startTransaction(): Promise<void>;
+      commitTransaction(): Promise<void>;
+      rollbackTransaction(): Promise<void>;
+    }
+  `,
+};
+
+test('classifies writes after non-empty quoted CTE names in every dialect', () => {
+  // The masked text keeps a quoted CTE name as an empty quoted identifier, so the following
+  // statement is still found in both the MySQL and the other dialect masking paths.
+  for (const mysql of [false, true]) {
+    assert.equal(isWriteSql('WITH "cte one" AS (INSERT INTO audit VALUES (1)) SELECT 1', mysql), true);
+    assert.equal(isWriteSql('WITH `cte one` AS (DELETE FROM audit) SELECT 1', mysql), true);
+    assert.equal(isWriteSql('WITH "cte one" AS (SELECT 1) SELECT * FROM "cte one"', mysql), false);
+  }
+});
+
+test('follows a local promise through a catch or finally chain', () => {
+  assertEscapes(`import { knex as connect } from 'knex';
+    const knex = connect({});
+    export async function run(row: object) {
+      await knex.transaction(async () => {
+        const pending = knex('audit').insert(row); // report
+        await pending.catch(() => {});
+        const settled = knex('audit').insert(row); // report
+        await settled.finally(() => {});
+      });
+    }`);
+});
+
+test('searches a shared promise tree once per node when resolving const consumers', () => {
+  // Each promise joins its predecessor twice; without a visited set the consumer search doubles at
+  // every level (over a million lookups at this depth) instead of walking each node once.
+  const declarations = Array.from(
+    { length: 20 },
+    (_, index) => `        const p${index + 1} = Promise.all([p${index}, p${index}]);`,
+  );
+  assertEscapes(`import { knex as connect } from 'knex';
+    const knex = connect({});
+    export async function run(row: object) {
+      await knex.transaction(async () => {
+        const p0 = knex('audit').insert(row);
+${declarations.join('\n')}
+        void p20;
+      });
+    }`);
+});
+
+test('ends a reassigned transaction handle at its own commit and keeps the first one open', () => {
+  assertEscapes(`import { knex as connect, Knex } from 'knex';
+    const knex = connect({});
+    export async function run(row: object) {
+      let trx: Knex.Transaction;
+      trx = await knex.transaction();
+      const first = trx;
+      trx = await knex.transaction();
+      await trx.commit();
+      await knex('audit').insert(row); // report
+      await first.commit();
+    }`);
+});
+
+test('keeps the outer QueryRunner window open after an inner savepoint rollback', () => {
+  assertRuleReports(
+    'external-call-in-transaction',
+    `import got from 'got';
+    import { QueryRunner } from 'typeorm';
+    declare const runner: QueryRunner;
+    export async function run() {
+      await runner.startTransaction();
+      await runner.startTransaction();
+      await runner.rollbackTransaction();
+      await got.post('https://inside-outer.test'); // report
+      await runner.commitTransaction();
+    }`,
+    typeormFiles,
+  );
+});
+
+test('ignores generator callback bodies that the transaction libraries never run', () => {
+  assertExternalCalls(`import got from 'got';
+    import postgres from 'postgres';
+    const sql = postgres();
+    async function* namedWork() {
+      await got.post('https://named-generator.test');
+    }
+    export async function run() {
+      await sql.begin(namedWork);
+      await sql.begin(function* () {
+        await got.post('https://inline-generator.test');
+      });
+      await sql.begin(async () => {
+        await got.post('https://real-callback.test'); // report
+      });
+    }`);
+});
+
+test('does not attribute work when only an uncalled helper passes it to the transaction', () => {
+  assertExternalCalls(`import got from 'got';
+    import postgres from 'postgres';
+    const sql = postgres();
+    export async function run() {
+      const work = async () => {
+        await got.post('https://outside.test');
+      };
+      function start() {
+        return sql.begin(work);
+      }
+      function dead() {
+        return start;
+      }
+      await work();
+    }`);
+});
+
+test('reports a write in a helper the callback awaits and also returns', () => {
+  assertEscapes(`import { knex as connect } from 'knex';
+    const knex = connect({});
+    export async function run(row: object) {
+      await knex.transaction(async () => {
+        const helper = async () => {
+          await knex('audit').insert(row); // report
+        };
+        await helper();
+        return helper;
+      });
+    }`);
+});
+
+test('resolves literal template interpolations in raw TypeORM SQL', () => {
+  assertRuleReports(
+    'typeorm-transaction-client-escape',
+    `import { DataSource } from 'typeorm';
+    declare const dataSource: DataSource;
+    export async function run() {
+      await dataSource.transaction(async () => {
+        await dataSource.query(\`SELECT 1 \${'--'}; UPDATE audit SET seen = true\`);
+        await dataSource.query(\`DELETE FROM audit WHERE id = \${1}\`); // report
+      });
+    }`,
+    typeormFiles,
+  );
+});
+
+test('checks the write against every plausible SQL dialect when drivers are mixed', () => {
+  const mysqlSource = {
+    'mysql-data-source.ts': `import { DataSource } from 'typeorm';
+      export const mysqlDataSource = new DataSource({ type: 'mysql' });`,
+  };
+  const source = (sql: string, extra = '', marker = '') => `import { DataSource } from 'typeorm';
+    import { mysqlDataSource } from './mysql-data-source';
+    declare const dataSource: DataSource;
+    ${extra}
+    export async function run() {
+      await dataSource.transaction(async () => {
+        await mysqlDataSource.query(${JSON.stringify(sql)});${marker}
+      });
+    }`;
+  // MySQL reads `#` to the end of the line; the other dialect reads an operator, so the write only
+  // exists under one reading and is not reported.
+  assertRuleReports(
+    'typeorm-transaction-client-escape',
+    source(
+      'SELECT 1 # note; UPDATE audit SET seen = true',
+      "export const postgresDataSource = new DataSource({ type: 'postgres' });",
+    ),
+    { ...typeormFiles, ...mysqlSource },
+  );
+  // A write both readings agree on is still reported.
+  assertRuleReports(
+    'typeorm-transaction-client-escape',
+    source(
+      'DELETE FROM audit',
+      "export const postgresDataSource = new DataSource({ type: 'postgres' });",
+      ' // report',
+    ),
+    { ...typeormFiles, ...mysqlSource },
+  );
+  // A proven MySQL driver masks the hash comment instead of reporting a write only MySQL would not run.
+  assertRuleReports('typeorm-transaction-client-escape', source('SELECT 1 # note; UPDATE audit SET seen = true'), {
+    ...typeormFiles,
+    ...mysqlSource,
+  });
+});
+
+test('keeps work after a braced conditional commit on the transaction-open path', () => {
+  assertExternalCalls(`import got from 'got';
+    import { Pool } from 'mysql2/promise';
+    declare const pool: Pool;
+    export async function run(done: boolean) {
+      const conn = await pool.getConnection();
+      await conn.beginTransaction();
+      if (done) {
+        await conn.commit();
+      }
+      await got.post('https://maybe-inside.test'); // report
+      await conn.commit();
+    }`);
+});
+
+test('reports work in a switch case that can be entered with the transaction open', () => {
+  // The next case is reached directly without running the previous case's commit, so its call runs
+  // inside the transaction on that path even though fallthrough also reaches it after the commit.
+  assertExternalCalls(`import got from 'got';
+    import { Pool } from 'mysql2/promise';
+    declare const pool: Pool;
+    export async function run(mode: string) {
+      const conn = await pool.getConnection();
+      await conn.beginTransaction();
+      switch (mode) {
+        case 'finish':
+          await conn.commit();
+        case 'next':
+          if (mode === 'finish') {
+            await got.post('https://after-commit.test'); // report
+          }
+          break;
+        default:
+          await conn.commit();
+      }
+    }`);
+});

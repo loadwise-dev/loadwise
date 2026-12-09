@@ -139,6 +139,7 @@ test('stays quiet for Sequelize when the project enables CLS', () => {
 test('Sequelize CLS requires the setter to belong to the package class', () => {
   assertReports(
     `import { Model, Sequelize } from 'sequelize';
+      import './settings';
       class Order extends Model {}
       declare const sequelize: Sequelize;
       export async function run(row: object) {
@@ -147,6 +148,7 @@ test('Sequelize CLS requires the setter to belong to the package class', () => {
         });
       }`,
     {
+      // Loaded at startup, but its useCLS belongs to a local object, not the Sequelize class.
       'settings.ts': `const elsewhere = { useCLS(value: object) { return value; } };
         elsewhere.useCLS({});`,
     },
@@ -533,6 +535,8 @@ test('a test entry adds no runtime path that has to load routing setup', (contex
   assert.equal(analyzeWith(['src/app.ts', 'test/service.test.ts']), 0);
   // A second production entry starts the module without routing, so the write can still escape.
   assert.equal(analyzeWith(['src/app.ts', 'src/worker.ts', 'test/service.test.ts']), 1);
+  // No production entry reaches the module: test-only setup is no proof of the startup configuration.
+  assert.equal(analyzeWith(['test/service.test.ts']), 1);
 });
 
 test('does not attribute work in an uncalled local helper to the transaction', () => {
@@ -608,6 +612,194 @@ test('does not treat a transaction binding used as a computed element-access key
     export async function run(payload: Record<string, object>) {
       await knex.transaction(async (trx) => {
         await knex('audit').insert(payload[trx as unknown as string]); // report
+      });
+    }`);
+});
+
+test('a computed setting name cannot preserve a proven enabled value', () => {
+  assertReports(
+    `import { connection, model } from 'mongoose';
+    import './settings';
+    const Order = model('Order');
+    export async function run(row: object) {
+      await connection.transaction(async () => {
+        await Order.create(row); // report
+      });
+    }`,
+    {
+      'settings.ts': `import * as mongoose from 'mongoose';
+        const key = 'transactionAsyncLocalStorage';
+        mongoose.set('transactionAsyncLocalStorage', true);
+        mongoose.set(key, false);`,
+    },
+  );
+});
+
+test('type-only imports and re-exports do not count as startup loads', () => {
+  const settings = {
+    'settings.ts': `import { set } from 'mongoose';
+      set('transactionAsyncLocalStorage', true);
+      export interface Config { value: number }`,
+  };
+  assertReports(
+    `import { connection, model } from 'mongoose';
+    import { type Config } from './settings';
+    declare const config: Config;
+    const Order = model('Order');
+    export async function run(row: object) {
+      await connection.transaction(async () => {
+        await Order.create(row); // report
+      });
+      return config;
+    }`,
+    settings,
+  );
+  assertReports(
+    `import { connection, model } from 'mongoose';
+    export { type Config } from './settings';
+    const Order = model('Order');
+    export async function run(row: object) {
+      await connection.transaction(async () => {
+        await Order.create(row); // report
+      });
+    }`,
+    settings,
+  );
+});
+
+test('imports used only in type positions do not count as startup loads', () => {
+  const loading = (declaration: string) => ({
+    'settings.ts': `import { set } from 'mongoose';
+      set('transactionAsyncLocalStorage', true);
+      ${declaration}`,
+  });
+  const source = `import { connection, model } from 'mongoose';
+    import { Config } from './settings';
+    declare const config: Config;
+    const Order = model('Order');
+    export async function run(row: object) {
+      await connection.transaction(async () => {
+        await Order.create(row); // report
+      });
+      return config;
+    }`;
+  // An interface is erased at emit; a class used only as a type is erased with it.
+  assertReports(source, loading('export interface Config { value: number }'));
+  assertReports(source, loading('export class Config { value = 1 }'));
+});
+
+test('awaited startup dynamic imports count as startup loads', () => {
+  const settings = {
+    'settings.ts': `import { set } from 'mongoose'; set('transactionAsyncLocalStorage', true);`,
+  };
+  for (const loader of [
+    `await import('./settings');`,
+    `const loaded = await import('./settings'); void loaded;`,
+    `void import('./settings');`,
+  ]) {
+    assertReports(
+      `import { connection, model } from 'mongoose';
+      const Order = model('Order');
+      ${loader}
+      export async function run(row: object) {
+        await connection.transaction(async () => {
+          await Order.create(row);
+        });
+      }`,
+      settings,
+    );
+  }
+});
+
+test('test-only startup paths do not prove routing', (context: TestContext) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-routing-test-only-'));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+  const files: Record<string, string> = {
+    'package.json': '{"name":"routing-test-only-fixture"}',
+    'src/service.ts': `import { Model, Sequelize } from 'sequelize';
+      class Order extends Model {}
+      declare const sequelize: Sequelize;
+      export async function run(row: object) {
+        await sequelize.transaction(async () => {
+          await Order.create(row);
+        });
+      }`,
+    'src/settings.ts': `import { Sequelize } from 'sequelize'; Sequelize.useCLS({});`,
+    'test/service.test.ts': `import '../src/service'; import '../src/settings';`,
+    'node_modules/sequelize/index.d.ts': libraryTransactionFiles['node_modules/sequelize/index.d.ts'],
+    'node_modules/mongodb/index.d.ts': libraryTransactionFiles['node_modules/mongodb/index.d.ts'],
+  };
+  for (const [name, text] of Object.entries(files)) {
+    const filename = path.join(root, name);
+    fs.mkdirSync(path.dirname(filename), { recursive: true });
+    fs.writeFileSync(filename, text);
+  }
+  const program = ts.createProgram([path.join(root, 'test/service.test.ts')], {
+    types: [],
+    module: ts.ModuleKind.CommonJS,
+    moduleResolution: ts.ModuleResolutionKind.Node10,
+  });
+  const sourceFile = program.getSourceFile(path.join(root, 'src/service.ts'));
+  assert.ok(sourceFile);
+  // Only a test entry reaches the module, so its setup cannot prove the startup configuration.
+  assert.equal(
+    analyzeFile(program, sourceFile).filter((finding) => finding.ruleId === 'orm-transaction-client-escape').length,
+    1,
+  );
+});
+
+test('every startup entry evaluates its own Mongoose setting closure', (context: TestContext) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-routing-entries-'));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+  const files: Record<string, string> = {
+    'package.json': '{"name":"routing-entries-fixture"}',
+    'src/service.ts': `import { connection, model } from 'mongoose';
+      const Order = model('Order');
+      export async function run(row: object) {
+        await connection.transaction(async () => {
+          await Order.create(row);
+        });
+      }`,
+    'src/bootstrap.ts': `import { set } from 'mongoose'; set('transactionAsyncLocalStorage', true);`,
+    'src/disable.ts': `import { set } from 'mongoose'; set('transactionAsyncLocalStorage', false);`,
+    'src/app.ts': `import './bootstrap';\nimport './service';`,
+    'src/worker.ts': `import './bootstrap';\nimport './disable';\nimport './service';`,
+    'node_modules/mongoose/index.d.ts': libraryTransactionFiles['node_modules/mongoose/index.d.ts'],
+    'node_modules/mongodb/index.d.ts': libraryTransactionFiles['node_modules/mongodb/index.d.ts'],
+  };
+  for (const [name, text] of Object.entries(files)) {
+    const filename = path.join(root, name);
+    fs.mkdirSync(path.dirname(filename), { recursive: true });
+    fs.writeFileSync(filename, text);
+  }
+  const analyzeWith = (entries: string[]): number => {
+    const program = ts.createProgram(
+      entries.map((name) => path.join(root, name)),
+      { types: [], module: ts.ModuleKind.CommonJS, moduleResolution: ts.ModuleResolutionKind.Node10 },
+    );
+    const sourceFile = program.getSourceFile(path.join(root, 'src/service.ts'));
+    assert.ok(sourceFile);
+    return analyzeFile(program, sourceFile).filter((finding) => finding.ruleId === 'orm-transaction-client-escape')
+      .length;
+  };
+  // The shared bootstrap enables routing on every entry.
+  assert.equal(analyzeWith(['src/app.ts']), 0);
+  // The worker loads a later module that disables it: the shared enable does not prove the worker.
+  assert.equal(analyzeWith(['src/app.ts', 'src/worker.ts']), 1);
+});
+
+test('a separately constructed Mongoose instance is not routed by the default setting', () => {
+  assertReports(`import { Mongoose, connection, model, set } from 'mongoose';
+    set('transactionAsyncLocalStorage', true);
+    const Order = model('Order');
+    const custom = new Mongoose();
+    const CustomOrder = custom.model('CustomOrder');
+    export async function run(row: object) {
+      await connection.transaction(async () => {
+        await Order.create(row);
+      });
+      await custom.connection.transaction(async () => {
+        await CustomOrder.updateOne({ id: 1 }, row); // report
       });
     }`);
 });

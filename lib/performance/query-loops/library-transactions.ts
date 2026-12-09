@@ -83,6 +83,23 @@ function isKyselyTransactionBuilder(declaration: Node | undefined): boolean {
 }
 
 /**
+ * A generator function called as a transaction callback returns an unstarted iterator, and the
+ * libraries that take a callback await that value instead of iterating it: the body never runs, so
+ * its work is not transaction work. Ordinary and async callbacks do run their bodies.
+ */
+function isGeneratorCallback(callback: TransactionCallback): boolean {
+  return (
+    (ts.isFunctionDeclaration(callback) || ts.isFunctionExpression(callback)) && callback.asteriskToken !== undefined
+  );
+}
+
+function callbackOf(argument: Expression, checker: CheckerAdapter): TransactionCallback | undefined {
+  const inline = ts.isArrowFunction(argument) || ts.isFunctionExpression(argument) ? argument : undefined;
+  const callback = inline ?? namedFunction(argument, checker);
+  return callback && !isGeneratorCallback(callback) ? callback : undefined;
+}
+
+/**
  * The library and callback of a transaction opened with a callback: Knex, Objection, Drizzle and
  * Sequelize `transaction(cb)`, Kysely `transaction().execute(cb)`, postgres.js `begin(cb)`, Mongoose
  * `connection.transaction(cb)`, `session.withTransaction(cb)`, MikroORM `transactional(cb)` and
@@ -92,12 +109,8 @@ function transactionOpener(call: CallExpression, checker: CheckerAdapter): Trans
   const name = methodName(call);
   const families = name === undefined ? undefined : OPENER_FAMILIES[name];
   if (!families) return;
-  // An inline callback, or a local function passed by name.
-  const callback = call.arguments
-    .map((argument) =>
-      ts.isArrowFunction(argument) || ts.isFunctionExpression(argument) ? argument : namedFunction(argument, checker),
-    )
-    .find((candidate) => candidate !== undefined);
+  // An inline callback, or a local function passed by name; a generator body never runs.
+  const callback = call.arguments.map((argument) => callbackOf(argument, checker)).find((candidate) => candidate);
   if (!callback) return;
   const declaration = resolvedDeclaration(call, checker);
   const library = libraryOfDeclaration(declaration);
