@@ -410,6 +410,10 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw('join (WITH "invoice" AS (SELECT id FROM catalog) SELECT id FROM "invoice") AS q ON true');
   await db('note').joinRaw('join (WITH "Invoice" AS (SELECT id FROM catalog) SELECT id FROM invoice) AS q ON true'); // contextual
   await db('note').joinRaw('join (WITH RECURSIVE invoice AS (SELECT id FROM invoice) SELECT id FROM invoice) AS q ON true');
+  await db('note').joinRaw('join (WITH invoice(id) AS (SELECT 1 UNION ALL SELECT id+1 FROM invoice WHERE id < 3) SELECT * FROM invoice) AS q ON 1=1');
+  await db('note').joinRaw('join (WITH invoice AS (SELECT id FROM note UNION ALL SELECT id FROM invoice) SELECT id FROM invoice) AS q ON true');
+  await db('note').joinRaw('join (WITH invoice AS (SELECT id FROM invoice) SELECT id FROM invoice) AS q ON true'); // contextual
+  await db('note').joinRaw('join (WITH invoice AS (SELECT id FROM invoice WHERE id IN (SELECT 1 UNION ALL SELECT 2)) SELECT id FROM invoice) AS q ON true'); // contextual
   await db('note').joinRaw('join (WITH a AS (SELECT id FROM invoice), invoice AS (SELECT id FROM note) SELECT id FROM a) AS q ON true'); // contextual
   await db('note').joinRaw('join (WITH c AS ((SELECT id FROM billing.invoice)) SELECT id FROM c) AS q ON true'); // contextual
   await db('note').joinRaw('join (WITH c AS ((TABLE billing.invoice)) SELECT id FROM c) AS q ON true'); // contextual

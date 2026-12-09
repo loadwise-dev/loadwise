@@ -251,10 +251,19 @@ function cteBodyStart(tokens: readonly MysqlToken[], afterName: number): number 
   if (tokens[index]?.value === '(') return index;
 }
 
-// Token index of the body's closing `)`, after which the declaration's name becomes visible.
-function cteBodyEnd(tokens: readonly MysqlToken[], afterName: number): number | undefined {
-  const start = cteBodyStart(tokens, afterName);
-  if (start !== undefined) return parenGroupEnd(tokens, start);
+// A non-recursive body that names its own CTE is ambiguous: PostgreSQL and MySQL read the physical
+// table, while SQLite and SQL Server recurse without the `RECURSIVE` keyword. Those dialects only
+// accept that recursion as a top-level compound `UNION`, so a compound body counts as the CTE and a
+// bare body keeps its physical-table detection. A `UNION` inside a nested subquery never qualifies.
+function topLevelUnion(tokens: readonly MysqlToken[], start: number, close: number): boolean {
+  let depth = 0;
+  for (let index = start + 1; index < close; index++) {
+    const token = tokens[index];
+    if (token.type === 'punct' && token.value === '(') depth++;
+    else if (token.type === 'punct' && token.value === ')') depth--;
+    else if (depth === 0 && token.type === 'word' && token.upper === 'UNION') return true;
+  }
+  return false;
 }
 
 interface RawCteName {
@@ -272,9 +281,11 @@ function rawCteName(tokens: readonly MysqlToken[], index: number): RawCteName | 
     return { name: identifierKey(identifier.name, identifier.quoted), next: identifier.next };
 }
 
-// Names bound by `WITH [RECURSIVE] name [(columns)] AS body`. A non-recursive binding only hides a
+// Names bound by `WITH [RECURSIVE] name [(columns)] AS body`. A non-recursive binding hides a
 // physical table from the statement after the list and from later bodies, so an earlier body still
-// reads the table it names; `RECURSIVE` bindings are visible to every body, including their own.
+// reads the table it names; a compound body that names its own CTE hides it there too because SQLite
+// and SQL Server read it recursively. `RECURSIVE` bindings are visible to every body, including
+// their own.
 function rawCteBindings(tokens: readonly MysqlToken[], start: number): RawCteBinding[] {
   const first = tokens[start + 1];
   if (first?.type === 'word' && nonCteModifier.has(first.upper)) return [];
@@ -283,9 +294,11 @@ function rawCteBindings(tokens: readonly MysqlToken[], start: number): RawCteBin
   let index = recursive ? start + 2 : start + 1;
   while (index < tokens.length) {
     const declaration = rawCteName(tokens, index);
-    const close = declaration && cteBodyEnd(tokens, declaration.next);
-    if (!declaration || close === undefined) return [];
-    bindings.push({ name: declaration.name, from: recursive ? start : close + 1 });
+    const body = declaration && cteBodyStart(tokens, declaration.next);
+    const close = body === undefined ? undefined : parenGroupEnd(tokens, body);
+    if (!declaration || body === undefined || close === undefined) return [];
+    const from = recursive ? start : topLevelUnion(tokens, body, close) ? body : close + 1;
+    bindings.push({ name: declaration.name, from });
     index = close + 2;
     const comma = tokens[close + 1];
     if (comma?.type !== 'punct' || comma.value !== ',') break;
