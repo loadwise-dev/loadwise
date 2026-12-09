@@ -349,6 +349,9 @@ test('secret-in-log checks each readable Pino option branch and honors child ove
       1,
     ],
     ["const parentOptions = { redact: ['token'] }; pino({ ...parentOptions }).child({ token });", 0],
+    // A computed key held in a readable const still names the redact option.
+    ["const key = 'redact'; pino({ [key]: { paths: ['other'] } }).child({ token });", 1],
+    ["const key = 'redact'; pino({ [key]: ['token'] }).child({ token });", 0],
     ["const settings = { redact: ['elsewhere'] }; settings.redact = ['token']; pino(settings).child({ token });", 0],
     ['pino({ redact: { paths } }).child({ token });', 1],
     ['pino({ redact: { paths } }).child({ password });', 0],

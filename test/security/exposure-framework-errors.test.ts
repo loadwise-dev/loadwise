@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findingsOf, defaultFindingsOf } from './exposure-helpers.js';
+import { lint } from './helpers.js';
 import { scanWithFixes, withSecurity } from '../performance/site-fix-helpers.js';
 
 const stackRule = 'error-stack-in-response';
@@ -166,13 +167,14 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
     'const data = { error: err.message }; throw createError({ statusCode: 503, data });',
     'const options = { statusCode: 500, data: { error: err.message } }; throw createError(options);',
     "const base = { statusCode: 500, data: { error: err.message } }; throw createError({ ...base, statusMessage: 'Failed' });",
+    // A computed status may be a 5xx at runtime, so only a literal 4xx proves the error is mapped.
+    'declare const status: number; throw createError({ statusCode: status, data: { error: err.message } });',
   ];
   for (const body of reported)
     assert.equal(defaultFindingsOf(databaseRule, h3(inCatch('prisma.user.create({})', body))).length, 1, body);
   const clean = [
     'throw createError({ statusCode: 422, data: { error: err.message } });',
     'throw createError({ status: 409, data: { error: err.message } });',
-    'declare const status: number; throw createError({ statusCode: status, data: { error: err.message } });',
     'throw createError({ ...{ statusCode: 400 }, data: { error: err.message } });',
   ];
   for (const body of clean)
@@ -309,6 +311,12 @@ export const server = new ApolloServer({ typeDefs, ${options} });`;
   assert.equal(findingsOf(stackRule, apollo(leaking, overriddenShorthand)).length, 0);
   const elsewhere = 'const options = { formatError(formatted: any, error: any) { return { stack: error.stack }; } };';
   assert.equal(findingsOf(stackRule, apollo(elsewhere, 'resolvers: {}')).length, 0);
+  // An unreadable later spread cannot be proven to replace the visible formatter or stack option.
+  const opaque = 'declare const opaqueOptions: object;\n';
+  const opaqueFormatter = `${method}, ...opaqueOptions`;
+  assert.equal(defaultFindingsOf(stackRule, apollo(opaque, opaqueFormatter)).length, 1);
+  const opaqueStack = 'includeStacktraceInErrorResponses: true, ...opaqueOptions';
+  assert.equal(defaultFindingsOf(stackRule, apollo(opaque, opaqueStack)).length, 1);
 });
 
 test('local payload aliases still respect definite overwrites and abort on alias writes', () => {
@@ -495,6 +503,8 @@ test('conflicting h3 status aliases follow the resolved h3 error class', () => {
 ${declarations}export default defineEventHandler(async () => {
   ${inCatch('prisma.user.findMany()', 'throw createError({ statusCode: 503, status: 422, data: { error: err.message } });')}
 });`;
+  // Without the resolved class the alias precedence is unknown, so the possible 5xx keeps the check.
+  assert.equal(defaultFindingsOf(databaseRule, source).length, 1);
   for (const [errorClass, count] of [
     ['H3Error', 1],
     ['HTTPError', 0],
@@ -505,7 +515,9 @@ ${declarations}export default defineEventHandler(async () => {
 export declare function createError(options: object): ${errorClass};
 export declare function defineEventHandler(handler: () => Promise<unknown>): unknown;`,
     };
-    assert.equal(defaultFindingsOf(databaseRule, source, packages).length, count);
+    // The chosen alias comes from the installed types, which an untyped scan cannot see.
+    const findings = lint(source, packages).filter((finding) => finding.ruleId === databaseRule);
+    assert.equal(findings.length, count, errorClass);
   }
 });
 
@@ -722,15 +734,15 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
       'const key = "data"; const opts = { ...{ get [key]() { return { stack: "Hidden" }; } }, data: { stack: err.stack } }; opts.data = { stack: "Hidden" }; throw createError(opts);',
       0,
     ],
-    // Nothing replaces the retained value, so the spread copy still leaks.
+    // The constant key resolves, so the spread copies its hidden value over the earlier data.
     [
       'const key = "data"; const opts = { data: { stack: err.stack }, ...{ get [key]() { return { stack: "Hidden" }; } } }; throw createError(opts);',
-      1,
+      0,
     ],
-    // A direct computed accessor still hides the field, so the later write cannot replace it.
+    // A direct computed accessor still hides the field, and its getter returns the safe payload.
     [
       'const key = "data"; const opts = { data: { stack: err.stack }, get [key]() { return { message: "Internal error" }; } }; opts.data = { stack: "Hidden" }; throw createError(opts);',
-      1,
+      0,
     ],
   ] as const;
   for (const [body, count] of cases)
@@ -801,4 +813,84 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
     ).length,
     1,
   );
+});
+
+// A write on a loop, logical or initializer path reaches the call, so replay keeps the state before the
+// write and the state it produces. A loop that never runs and a truthy `||=` keep the safe value.
+test('h3 createError replays loop, logical and initializer writes', () => {
+  const h3 = (body: string) => `import { defineEventHandler, createError } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  const cases = [
+    [
+      "const opts = { data: { stack: 'Hidden' } }; for (const kind of ['a', 'b']) { opts.data = { stack: err.stack }; } throw createError(opts);",
+      1,
+    ],
+    [
+      "const opts = { data: { stack: 'Hidden' } }; while (load) { opts.data = { stack: err.stack }; } throw createError(opts);",
+      1,
+    ],
+    [
+      "const opts = { data: { stack: 'Hidden' } }; while (false) { opts.data = { stack: err.stack }; } throw createError(opts);",
+      0,
+    ],
+    [
+      "const opts = { data: { stack: 'Hidden' } }; for (const kind of []) { opts.data = { stack: err.stack }; } throw createError(opts);",
+      0,
+    ],
+    ['const opts = { data: undefined as unknown }; opts.data ||= { stack: err.stack }; throw createError(opts);', 1],
+    [
+      "const opts = { data: { message: 'Internal error' } }; opts.data ||= { stack: err.stack }; throw createError(opts);",
+      0,
+    ],
+    [
+      "const opts = { data: { message: 'Internal error' } }; const written = (opts.data = { stack: err.stack }); throw createError(opts);",
+      1,
+    ],
+  ] as const;
+  for (const [body, count] of cases)
+    assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', body))).length, count, body);
+});
+
+// A conditional break leaves the switch before the rest of the clause runs, so the data the clause
+// started with still reaches the call.
+test('h3 createError keeps states a conditional switch break preserves', () => {
+  const h3 = (body: string) => `import { defineEventHandler, createError } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  const conditional =
+    "declare const kind: string; declare const flag: boolean; const opts = { data: { stack: err.stack } }; switch (kind) { case 'a': if (flag) break; opts.data = { stack: 'Hidden' }; break; default: opts.data = { stack: 'Hidden' }; break; } throw createError(opts);";
+  assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', conditional))).length, 1);
+  const definite =
+    "declare const kind: string; const opts = { data: { stack: err.stack } }; switch (kind) { case 'a': opts.data = { stack: 'Hidden' }; break; default: opts.data = { stack: 'Hidden' }; break; } throw createError(opts);";
+  assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', definite))).length, 0);
+});
+
+// A `const` declared directly in a switch clause is still replayed, like one declared in a block.
+test('h3 createError replays options declared in a switch clause', () => {
+  const h3 = (body: string) => `import { defineEventHandler, createError } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  const cases = [
+    [
+      "declare const kind: string; switch (kind) { case 'a': const opts = { data: { stack: 'Hidden' } }; opts.data = { stack: err.stack }; throw createError(opts); default: break; }",
+      1,
+    ],
+    [
+      "declare const kind: string; switch (kind) { case 'a': const opts = { data: { stack: err.stack } }; opts.data = { stack: 'Hidden' }; throw createError(opts); default: break; }",
+      0,
+    ],
+  ] as const;
+  for (const [body, count] of cases)
+    assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', body))).length, count, body);
+});
+
+// A computed key held in a readable const names the option it resolves to, so the data and status
+// checks follow it.
+test('h3 createError resolves computed option keys', () => {
+  const h3 = (body: string) => `import { defineEventHandler, createError } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  const stack = 'const key = "data"; throw createError({ statusCode: 500, [key]: { stack: err.stack } });';
+  assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', stack))).length, 1);
+  const database = 'const key = "data"; throw createError({ statusCode: 500, [key]: { error: err.message } });';
+  assert.equal(defaultFindingsOf(databaseRule, h3(inCatch('prisma.user.findMany()', database))).length, 1);
+  const mapped = 'const key = "statusCode"; throw createError({ [key]: 400, data: { error: err.message } });';
+  assert.equal(findingsOf(databaseRule, h3(inCatch('prisma.user.findMany()', mapped))).length, 0);
 });

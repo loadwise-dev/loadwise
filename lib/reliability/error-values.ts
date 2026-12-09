@@ -578,14 +578,27 @@ function isCaughtStackString(node: Node, ctx: StackSearchContext, depth = 0, vis
 
 // Object-serializing Pino placeholders (`%j`, `%o`, `%O`) write the argument's own properties
 // into `msg`, so an object literal that serializes the caught error's `.stack` preserves it there;
-// `%s` preserves a direct `.stack` string.
+// `%s` preserves a direct `.stack` string. A stable message or a template expression evaluates to the
+// same format string, and a `${error.stack}` substitution already writes the stack into `msg`.
 function hasInterpolatedStack(args: readonly Expression[], ctx: StackSearchContext): boolean {
   const message = args[0];
   if (!message) return false;
-  const textNode = unwrapExpression(message);
-  if (!ts.isStringLiteralLike(textNode)) return false;
+  let node = unwrapExpression(message);
+  for (let depth = 0; depth < 6 && ts.isIdentifier(node); depth++) {
+    const resolved = constInitializer(node, ctx.checker);
+    if (!resolved) break;
+    node = unwrapExpression(resolved);
+  }
+  if (ts.isTemplateExpression(node) && node.templateSpans.some((span) => isCaughtStackString(span.expression, ctx)))
+    return true;
+  const text = ts.isTemplateExpression(node)
+    ? node.head.text + node.templateSpans.map((span) => span.literal.text).join('')
+    : ts.isStringLiteralLike(node)
+      ? node.text
+      : undefined;
+  if (text === undefined) return false;
   let placeholderIndex = 0;
-  for (const match of textNode.text.matchAll(/%([%sdifjoO])/g)) {
+  for (const match of text.matchAll(/%([%sdifjoO])/g)) {
     const specifier = match[1];
     if (specifier === '%') continue;
     placeholderIndex++;

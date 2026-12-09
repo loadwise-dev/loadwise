@@ -162,7 +162,7 @@ function lookupEffectiveProperty(
         if (nested.kind !== 'absent') return nested;
         continue;
       }
-      const name = staticPropertyName(property.name);
+      const name = staticPropertyName(property.name, context.checker);
       if (name === undefined) {
         if (property.name && ts.isComputedPropertyName(property.name)) return { kind: 'unknown' };
         continue;

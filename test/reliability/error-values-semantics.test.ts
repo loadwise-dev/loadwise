@@ -837,6 +837,8 @@ test('error-logged-without-stack reports a pino error after any string message, 
     "const extra = {}; appLog.error('payment failed', { ...{ err }, ...extra });",
     "appLog.error('payment failed: %j', { err, stack: undefined });",
     "appLog.error('payment failed: %j', { err, stack: 'unrelated' });",
+    // A computed key held in a readable const still names the hooks option, so an unset hook is read.
+    "const key = 'hooks'; pino({ [key]: undefined }).error('payment failed', err);",
   ])
     assert.deepEqual(pinoShapeRules(body), logged, body);
   for (const body of [
@@ -956,4 +958,30 @@ test('error-logged-without-stack understands an unset Pino hook and string union
   );
   assert.deepEqual(pinoShapeRules("appLog.error('failed: %s\\n%s', err, err.stack);"), []);
   assert.deepEqual(pinoShapeRules("appLog.error('failed: %s', err, err.stack);"), logged);
+  // A stable message or template evaluates to the same format string as a literal one.
+  assert.deepEqual(pinoShapeRules("const msg = 'failed: %s\\n%s'; appLog.error(msg, err, err.stack);"), []);
+  assert.deepEqual(pinoShapeRules('appLog.error(`failed: %s\\n%s`, err, err.stack);'), []);
+  assert.deepEqual(pinoShapeRules("const msg = 'failed: %s'; appLog.error(msg, err);"), logged);
+  assert.deepEqual(pinoShapeRules('appLog.error(`failed: ${err.stack}`);'), []);
+});
+
+// A private method nothing references cannot run before the log site, so its configured logger does not
+// hide the plain logger's lost stack. A called method still counts.
+test('error-logged-without-stack ignores a logger written by an uncalled private method', () => {
+  const source = [
+    "import pino from 'pino';",
+    'declare function work(): void;',
+    'const hooks = { logMethod(args: unknown[], method: Function) { method(...args); } };',
+    'class Svc {',
+    '  private log = pino();',
+    '  private configure() { this.log = pino({ hooks }); }',
+    "  run() { try { work(); } catch (err) { this.log.error('failed', err); } }",
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    withProgram(source, exportedLoggers, (program, sourceFile) =>
+      checkErrorValues(sourceFile, 'main.ts', program.getTypeChecker()),
+    ).map(({ ruleId }) => ruleId),
+    logged,
+  );
 });

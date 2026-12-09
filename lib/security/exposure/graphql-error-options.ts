@@ -9,6 +9,7 @@ import { unwrap, isTrue, isFalse, methodName, underNonProductionGuard } from './
 import type {
   MethodDeclaration,
   Node,
+  ObjectLiteralExpression,
   PropertyAccessExpression,
   PropertyAssignment,
   ShorthandPropertyAssignment,
@@ -37,6 +38,13 @@ function isRemoval(read: PropertyAccessExpression) {
   return (
     ts.isBinaryExpression(parent) && parent.left === read && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
   );
+}
+
+// A later readable property replaces `property`; an unreadable spread or computed key cannot be proven
+// to replace it, so the visible definition stays effective.
+function isEffective(object: ObjectLiteralExpression, name: string, property: Node): boolean {
+  const effective = effectiveProperty(object, name);
+  return effective === property || effective === 'unknown';
 }
 
 // `child` is an argument of a call other than a result builder such as `map`.
@@ -125,13 +133,13 @@ function checkFormatter(value: Node, context: SecurityRuleContext) {
 function checkMethod(method: MethodDeclaration, context: SecurityRuleContext) {
   if (!ts.isIdentifier(method.name) || !formatterOptions.has(method.name.text)) return;
   if (!ts.isObjectLiteralExpression(method.parent) || !isServerOptions(method.parent, context)) return;
-  if (effectiveProperty(method.parent, method.name.text) !== method) return;
+  if (!isEffective(method.parent, method.name.text, method)) return;
   if (!underNonProductionGuard(method)) checkFormatter(method, context);
 }
 
 function checkShorthand(property: ShorthandPropertyAssignment, context: SecurityRuleContext) {
   if (!formatterOptions.has(property.name.text) || !ts.isObjectLiteralExpression(property.parent)) return;
-  if (effectiveProperty(property.parent, property.name.text) !== property) return;
+  if (!isEffective(property.parent, property.name.text, property)) return;
   if (isServerOptions(property.parent, context) && !underNonProductionGuard(property))
     checkFormatter(property.name, context);
 }
@@ -143,7 +151,7 @@ function checkProperty(property: PropertyAssignment, context: SecurityRuleContex
   const isStackOption = name === stacktraceOption && isTrue(value);
   const isMaskingOff = name === maskingOption && isFalse(value);
   if (!isStackOption && !isMaskingOff && !formatterOptions.has(name)) return;
-  if (effectiveProperty(property.parent, name) !== property) return;
+  if (!isEffective(property.parent, name, property)) return;
   if (!isServerOptions(property.parent, context) || underNonProductionGuard(property)) return;
   if (isStackOption) context.report(property, stackRuleId, stackMessage);
   else if (isMaskingOff) {

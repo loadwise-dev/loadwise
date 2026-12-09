@@ -7,6 +7,7 @@ import {
   effectiveProperty,
   importedMember,
   isUnshadowedGlobal,
+  referencesOf,
   staticPropertyName,
   unwrapExpression,
 } from './ast-semantics.js';
@@ -59,6 +60,7 @@ function readOption(argument: Expression, option: string, checker: CheckerAdapte
   const property = effectiveProperty(options, option, {
     guardSpreadGetters: true,
     resolveSpread: (expression) => optionSpread(expression, checker),
+    checker,
   });
   if (!property) return;
   if (property === 'unknown') return property;
@@ -159,6 +161,18 @@ function shareEnclosingLoop(a: Node, b: Node, limit: Node): boolean {
   return Boolean(ts.findAncestor(b, (node) => node === loop));
 }
 
+// A private method that nothing in the class references never runs, so its write cannot execute before
+// the log site. A method that any code can call is left as a possible earlier write.
+function isDormantMethod(
+  writeFn: Node | undefined,
+  declaration: PropertyDeclaration,
+  checker: CheckerAdapter,
+): boolean {
+  if (!writeFn || !ts.isMethodDeclaration(writeFn) || !ts.isIdentifier(writeFn.name)) return false;
+  if (!(ts.getCombinedModifierFlags(writeFn) & ts.ModifierFlags.Private)) return false;
+  return referencesOf(writeFn.name, declaration.parent, checker).length === 0;
+}
+
 // The initializer and every `this.<name> = ...` write inside the class that may execute before
 // `callSite`.
 function searchProperty(declaration: PropertyDeclaration, depth: number, ctx: LoggerSearchContext): void {
@@ -173,6 +187,7 @@ function searchProperty(declaration: PropertyDeclaration, depth: number, ctx: Lo
         ctx.checker.getSymbolAtLocation(target.name)?.valueDeclaration === declaration
       ) {
         const writeFn = ts.findAncestor(node, ts.isFunctionLike);
+        if (isDormantMethod(writeFn, declaration, ctx.checker)) return;
         if (
           ctx.callSite &&
           callerFn &&
@@ -222,7 +237,7 @@ function searchBinding(
     if (element.initializer) searchLogger(element.initializer, depth + 1, { option, checker, search });
     return;
   }
-  const key = element.propertyName ? staticPropertyName(element.propertyName) : element.name.getText();
+  const key = element.propertyName ? staticPropertyName(element.propertyName, checker) : element.name.getText();
   const source = ts.isVariableDeclaration(holder) ? holder.initializer : undefined;
   const propertySymbol =
     key !== undefined && source && !element.dotDotDotToken && ts.isObjectBindingPattern(element.parent)

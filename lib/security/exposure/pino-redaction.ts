@@ -42,6 +42,7 @@ function isSafeCensor(redact: ObjectLiteralExpression, checker: CheckerAdapter):
   const spreadOptions = {
     guardSpreadGetters: true,
     resolveSpread: (expression: Expression) => optionSpread(expression, checker),
+    checker,
   };
   const remove = effectiveProperty(redact, 'remove', spreadOptions);
   if (remove && remove !== 'unknown' && propertyValue(remove, checker)?.kind === ts.SyntaxKind.TrueKeyword) return true;
@@ -69,6 +70,7 @@ function redactPaths(value: Expression, checker: CheckerAdapter): Expression | u
   const property = effectiveProperty(redact, 'paths', {
     guardSpreadGetters: true,
     resolveSpread: (expression) => optionSpread(expression, checker),
+    checker,
   });
   if (!property || property === 'unknown') return;
   return propertyValue(property, checker);

@@ -1,19 +1,24 @@
-// h3 `createError` option inspection and control-flow replay for `error-stack-in-response` and
+// h3 `createError` option control-flow replay for `error-stack-in-response` and
 // `database-error-in-response`.
 import { ts } from '../../performance/engine/compiler.js';
 import {
   constInitializer,
-  directGetterValue,
-  isPrimitiveGetter,
   referencesOf,
   staticFalsy,
   staticMemberName,
-  staticPropertyName,
+  staticNullish,
+  staticTruthy,
   symbolOf,
 } from '../../shared/analysis/ast-semantics.js';
 import { declaringPackage } from '../../shared/analysis/logger-libraries.js';
 import { stableConstValue } from '../../shared/analysis/stable-const-value.js';
 import { checkBody, checkDatabaseBody, checkStackReads, underNonProductionGuard } from './error-responses.js';
+import {
+  h3DataProperty,
+  h3ServerOnlyProperty,
+  h3StatusProperties,
+  inspectCreateErrorOptions,
+} from './h3-create-error-options.js';
 import { unwrap } from './literals.js';
 import { localResponseContext } from './local-response-payload.js';
 import type {
@@ -21,89 +26,20 @@ import type {
   Expression,
   Identifier,
   IfStatement,
+  IterationStatement,
   Node,
-  ObjectLiteralElementLike,
-  ObjectLiteralExpression,
   Statement,
   SwitchStatement,
 } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 
-// h3 serializes `data` only; `cause` stays on the server.
-const h3DataProperty = 'data';
-const h3ServerOnlyProperty = 'cause';
-const h3StatusProperties = ['statusCode', 'status'];
-const maxPayloadDepth = 6;
+const serverErrorStatusMinimum = 500;
 const maxCreateErrorStates = 64;
 
 interface CreateErrorHelpers {
-  isServerErrorOrUnset: (status: Expression | undefined) => boolean;
   localConst: (value: Expression, context: SecurityRuleContext) => Expression;
   localPayload: (value: Expression, context: SecurityRuleContext) => Expression;
   checkScalarInitializers: (body: Expression, checkDatabase: boolean, context: SecurityRuleContext) => void;
-}
-
-// Reading a local const, a primitive literal, or a direct inline object/array cannot invoke other
-// accessors before the copy.
-function isReadableSpreadProperty(property: ObjectLiteralElementLike, checker: CheckerAdapter): boolean {
-  if (!ts.isGetAccessorDeclaration(property) || isPrimitiveGetter(property)) return true;
-  const result = directGetterValue(property);
-  const value = result && unwrap(result);
-  if (!value) return false;
-  if (ts.isIdentifier(value)) return constInitializer(value, checker) !== undefined;
-  if (ts.isObjectLiteralExpression(value))
-    return value.properties.every((entry) => isReadableSpreadProperty(entry, checker));
-  return ts.isArrayLiteralExpression(value);
-}
-
-interface CreateErrorProperty {
-  property: ObjectLiteralElementLike;
-  // Object spread copies own enumerable values through the source accessors into writable data
-  // properties, so a spread getter is a data write rather than an accessor on the options object.
-  fromSpread: boolean;
-}
-
-// The spread's source object literal when every entry is safe to read, so the copy can be replayed entry
-// by entry.
-function readableSpread(
-  property: ObjectLiteralElementLike,
-  context: SecurityRuleContext,
-  depth: number,
-): ObjectLiteralExpression | undefined {
-  if (!ts.isSpreadAssignment(property) || depth >= maxPayloadDepth) return;
-  const spread = stableConstValue(property.expression, context.checker);
-  if (!spread || !ts.isObjectLiteralExpression(spread)) return;
-  if (!spread.properties.every((entry) => isReadableSpreadProperty(entry, context.checker))) return;
-  return spread;
-}
-
-function* createErrorProperties(
-  options: ObjectLiteralExpression,
-  context: SecurityRuleContext,
-  depth = 0,
-  visited = new Set<ObjectLiteralExpression>(),
-): Generator<CreateErrorProperty> {
-  if (visited.has(options)) return;
-  visited.add(options);
-  try {
-    for (const property of options.properties.toReversed()) {
-      const spread = readableSpread(property, context, depth);
-      if (!spread) {
-        yield { property, fromSpread: false };
-        continue;
-      }
-      for (const inner of createErrorProperties(spread, context, depth + 1, visited))
-        yield { property: inner.property, fromSpread: true };
-    }
-  } finally {
-    visited.delete(options);
-  }
-}
-
-function optionValue(property: ObjectLiteralElementLike): Expression | undefined {
-  if (ts.isPropertyAssignment(property)) return property.initializer;
-  if (ts.isShorthandPropertyAssignment(property)) return property.name;
-  return directGetterValue(property);
 }
 
 function primaryH3Status(call: CallExpression, checker: CheckerAdapter): string | undefined {
@@ -116,119 +52,6 @@ function primaryH3Status(call: CallExpression, checker: CheckerAdapter): string 
   if (result.name === 'HTTPError') return 'status';
 }
 
-function h3OptionsCanOverwrite(property: ObjectLiteralElementLike, key: string | undefined): boolean {
-  return (
-    ts.isSpreadAssignment(property) ||
-    (key === undefined && !!property.name && ts.isComputedPropertyName(property.name))
-  );
-}
-
-// A spread and a computed key write data properties, both of which stay writable, so neither can make
-// a later `options.data = ...` a no-op. Only a direct accessor under an unresolved computed key could be
-// `get data()`/`set data()`, which no assignment can replace; a spread copies the accessor's value into
-// a writable data property whatever the source key syntax was.
-function h3OptionsCanHideDataAccessor(
-  property: ObjectLiteralElementLike,
-  key: string | undefined,
-  fromSpread: boolean,
-): boolean {
-  if (fromSpread || key !== undefined || !property.name || !ts.isComputedPropertyName(property.name)) return false;
-  return ts.isGetAccessorDeclaration(property) || ts.isSetAccessorDeclaration(property);
-}
-
-interface InspectedDataState {
-  data: Expression | undefined;
-  dataWritable: boolean | undefined;
-  dataAccessorOnly: boolean;
-}
-
-function inspectDataProperty(
-  property: ObjectLiteralElementLike,
-  writtenKeys: Set<string>,
-  state: InspectedDataState,
-  fromSpread: boolean,
-): void {
-  if (fromSpread) {
-    // The spread copies the source value (the getter result, or `undefined` for a bare setter) into a
-    // writable data property of the options object.
-    writtenKeys.add(h3DataProperty);
-    state.dataWritable ??= true;
-    if (!state.dataAccessorOnly) state.data = optionValue(property);
-    return;
-  }
-  if (ts.isSetAccessorDeclaration(property)) {
-    state.dataWritable ??= false;
-    state.dataAccessorOnly = true;
-    return;
-  }
-  writtenKeys.add(h3DataProperty);
-  if (ts.isGetAccessorDeclaration(property)) {
-    state.dataWritable ??= false;
-    state.data = optionValue(property);
-    return;
-  }
-  if (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) {
-    if (state.dataAccessorOnly) return;
-    state.dataWritable ??= true;
-    state.data = optionValue(property);
-    return;
-  }
-  state.dataWritable ??= false;
-}
-
-function inspectCreateErrorOptions(
-  options: ObjectLiteralExpression,
-  context: SecurityRuleContext,
-  helpers: CreateErrorHelpers,
-) {
-  const writtenKeys = new Set<string>();
-  const statuses = new Map<string, Expression | 'unknown'>();
-  const keyedOptions = new Map<string, Expression>();
-  const unkeyedOptions: Expression[] = [];
-  const dataState: InspectedDataState = { data: undefined, dataWritable: undefined, dataAccessorOnly: false };
-  for (const { property, fromSpread } of createErrorProperties(options, context)) {
-    const key = staticPropertyName(property.name);
-    // An unreadable spread or computed key can override either status alias, but cannot be proven
-    // to overwrite an earlier `data` field. Only a direct computed accessor can leave `data` read-only.
-    if (h3OptionsCanOverwrite(property, key)) {
-      if (h3OptionsCanHideDataAccessor(property, key, fromSpread)) dataState.dataWritable ??= false;
-      for (const name of h3StatusProperties.filter((name) => !writtenKeys.has(name))) {
-        statuses.set(name, 'unknown');
-        writtenKeys.add(name);
-      }
-    }
-    if (key === h3DataProperty && !writtenKeys.has(key)) {
-      inspectDataProperty(property, writtenKeys, dataState, fromSpread);
-      continue;
-    }
-    if (key !== undefined) {
-      if (writtenKeys.has(key)) continue;
-      writtenKeys.add(key);
-    }
-    const value = optionValue(property);
-    if (key !== undefined && h3StatusProperties.includes(key)) {
-      const status = value && helpers.localConst(value, context);
-      if (!status || !staticFalsy(status, context.checker)) statuses.set(key, status ?? 'unknown');
-    } else if (
-      key !== h3ServerOnlyProperty &&
-      (ts.isPropertyAssignment(property) ||
-        ts.isShorthandPropertyAssignment(property) ||
-        ts.isGetAccessorDeclaration(property)) &&
-      value
-    ) {
-      if (key !== undefined) keyedOptions.set(key, value);
-      else unkeyedOptions.push(value);
-    }
-  }
-  return {
-    data: dataState.data,
-    dataWritable: dataState.dataWritable ?? true,
-    statuses,
-    keyedOptions,
-    unkeyedOptions,
-  };
-}
-
 // Two guards on the same immutable binding always read the same value, so replay can keep their outcomes
 // consistent. A mutable binding can change between the guards, so its outcomes stay independent.
 interface GuardPredicate {
@@ -238,14 +61,27 @@ interface GuardPredicate {
   truth: boolean;
 }
 
+interface OptionAssignStep {
+  kind: 'assign';
+  key: string;
+  value: Expression;
+  // A logical or initializer write runs only on some paths, so replay keeps the unchanged state too.
+  optional?: boolean;
+  // `||=`, `&&=` and `??=` write only when the current value meets the operator's condition.
+  logical?: 'or' | 'and' | 'nullish';
+}
+
 type OptionWriteStep =
-  | { kind: 'assign'; key: string; value: Expression }
+  | OptionAssignStep
   | { kind: 'exit' }
   | { kind: 'if'; thenSteps: OptionWriteStep[]; elseSteps: OptionWriteStep[]; guard?: GuardPredicate }
-  | { kind: 'switch'; clauses: Array<{ steps: OptionWriteStep[]; breaks: boolean; isDefault: boolean }> };
+  | {
+      kind: 'switch';
+      clauses: Array<{ steps: OptionWriteStep[]; breaks: boolean; isDefault: boolean; mayBreakEarly: boolean }>;
+    };
 
 interface LocalCreateErrorOptions {
-  options: ObjectLiteralExpression;
+  options: Expression;
   steps: OptionWriteStep[];
 }
 
@@ -255,9 +91,19 @@ interface WriteCollector {
   checker: CheckerAdapter;
 }
 
-function recordAssignmentStep(node: Expression, collector: WriteCollector): OptionWriteStep | undefined {
+function recordAssignmentStep(node: Expression, collector: WriteCollector): OptionAssignStep | undefined {
   const assignment = unwrap(node);
-  if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
+  if (!ts.isBinaryExpression(assignment)) return;
+  const operator = assignment.operatorToken.kind;
+  const logical =
+    operator === ts.SyntaxKind.BarBarEqualsToken
+      ? 'or'
+      : operator === ts.SyntaxKind.AmpersandAmpersandEqualsToken
+        ? 'and'
+        : operator === ts.SyntaxKind.QuestionQuestionEqualsToken
+          ? 'nullish'
+          : undefined;
+  if (operator !== ts.SyntaxKind.EqualsToken && !logical) return;
   const target = unwrap(assignment.left);
   if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) return;
   const object = unwrap(target.expression);
@@ -267,7 +113,7 @@ function recordAssignmentStep(node: Expression, collector: WriteCollector): Opti
   const key = staticMemberName(target);
   if (!key || key === '__proto__') return;
   collector.writeRefs.add(object);
-  return { kind: 'assign', key, value: assignment.right };
+  return { kind: 'assign', key, value: assignment.right, optional: logical !== undefined, logical };
 }
 
 function clauseTerminates(statements: readonly Statement[]): boolean {
@@ -329,11 +175,65 @@ function collectIfSteps(node: IfStatement, collector: WriteCollector): OptionWri
     : [];
 }
 
+function isLoopStatement(node: Node): node is IterationStatement {
+  return (
+    ts.isWhileStatement(node) ||
+    ts.isDoStatement(node) ||
+    ts.isForStatement(node) ||
+    ts.isForInStatement(node) ||
+    ts.isForOfStatement(node)
+  );
+}
+
+// A loop writes only on some paths, so replay keeps the state before it and the state one iteration
+// produces. A statically false condition or an iteration over an empty array literal never runs.
+function loopNeverRuns(node: IterationStatement, checker: CheckerAdapter): boolean {
+  if (ts.isWhileStatement(node)) return staticFalsy(node.expression, checker);
+  if (ts.isForStatement(node)) return Boolean(node.condition && staticFalsy(node.condition, checker));
+  if (!ts.isForOfStatement(node)) return false;
+  const values = unwrap(node.expression);
+  return ts.isArrayLiteralExpression(values) && values.elements.length === 0;
+}
+
+function collectLoopSteps(node: IterationStatement, collector: WriteCollector): OptionWriteStep[] {
+  if (loopNeverRuns(node, collector.checker)) return [];
+  const body = collectOptionSteps(node.statement, collector);
+  return body.length ? [{ kind: 'if', thenSteps: body, elseSteps: [] }] : [];
+}
+
+// Writes inside a variable initializer, such as `const written = (options.data = value)`.
+function collectInitializerWrites(expression: Expression, collector: WriteCollector): OptionWriteStep[] {
+  const steps: OptionWriteStep[] = [];
+  (function visit(node: Node): void {
+    if (ts.isFunctionLike(node)) return;
+    const step = ts.isExpression(node) ? recordAssignmentStep(node, collector) : undefined;
+    if (step) steps.push({ ...step, optional: true });
+    ts.forEachChild(node, visit);
+  })(expression);
+  return steps;
+}
+
+function containsBreak(node: Node): boolean {
+  if (ts.isBreakStatement(node)) return true;
+  if (ts.isFunctionLike(node) || isLoopStatement(node) || ts.isSwitchStatement(node)) return false;
+  return Boolean(ts.forEachChild(node, containsBreak));
+}
+
+// A `break` that only some paths reach leaves the switch before the clause finishes, so the states the
+// clause started with can still reach the call after the switch.
+function mayBreakEarly(statements: readonly Statement[]): boolean {
+  return statements.some(
+    (statement, index) =>
+      !(index === statements.length - 1 && ts.isBreakStatement(statement)) && containsBreak(statement),
+  );
+}
+
 function collectSwitchSteps(node: SwitchStatement, collector: WriteCollector): OptionWriteStep[] {
   const clauses = node.caseBlock.clauses.map((clause) => ({
     steps: collectStatementListSteps(clause.statements, collector),
     breaks: clauseTerminates(clause.statements),
     isDefault: ts.isDefaultClause(clause),
+    mayBreakEarly: mayBreakEarly(clause.statements),
   }));
   return clauses.some((clause) => clause.steps.length > 0) ? [{ kind: 'switch', clauses }] : [];
 }
@@ -348,10 +248,16 @@ function collectOptionSteps(node: Node, collector: WriteCollector): OptionWriteS
     const step = recordAssignmentStep(node.expression, collector);
     return step ? [step] : [];
   }
+  if (ts.isVariableStatement(node)) {
+    return node.declarationList.declarations.flatMap((declaration) =>
+      declaration.initializer ? collectInitializerWrites(declaration.initializer, collector) : [],
+    );
+  }
   if (ts.isBlock(node)) return collectStatementListSteps(node.statements, collector);
   if (ts.isLabeledStatement(node)) return collectOptionSteps(node.statement, collector);
   if (ts.isIfStatement(node)) return collectIfSteps(node, collector);
   if (ts.isSwitchStatement(node)) return collectSwitchSteps(node, collector);
+  if (isLoopStatement(node)) return collectLoopSteps(node, collector);
   return [];
 }
 
@@ -377,6 +283,13 @@ function collectAliasDeclarations(
   return aliasHandled;
 }
 
+// The statements of the block or switch clause that holds a declaration.
+function statementListOf(declared: Statement): readonly Statement[] | undefined {
+  const container = declared.parent;
+  if (ts.isBlock(container)) return container.statements;
+  if (ts.isCaseClause(container) || ts.isDefaultClause(container)) return container.statements;
+}
+
 function resolveLocalCreateErrorOptions(
   input: Expression,
   call: CallExpression,
@@ -392,12 +305,13 @@ function resolveLocalCreateErrorOptions(
   const list = declaration.parent;
   if (!ts.isVariableDeclarationList(list) || !(list.flags & ts.NodeFlags.Const)) return;
   const declared = list.parent;
-  if (!ts.isVariableStatement(declared) || !ts.isBlock(declared.parent)) return;
+  if (!ts.isVariableStatement(declared)) return;
+  const statements = statementListOf(declared);
+  if (!statements) return;
   const used = ts.findAncestor(call, (node: Node) => node.parent === declared.parent);
   if (!used) return;
   const options = stableConstValue(declaration.initializer, context.checker);
   if (!options || !ts.isObjectLiteralExpression(options)) return;
-  const statements = declared.parent.statements;
   const start = statements.indexOf(declared) + 1;
   const end = statements.findIndex((statement) => statement === used);
   if (start < 1 || end < start) return;
@@ -443,10 +357,31 @@ function cloneCreateErrorState(state: CreateErrorState): CreateErrorState {
   };
 }
 
+// A reference that only reads or passes the payload along keeps its literal valid; a definite write to
+// the payload replaces it.
+function isNonMutatingRead(reference: Identifier): boolean {
+  let node: Node = reference;
+  while (
+    (ts.isPropertyAccessExpression(node.parent) || ts.isElementAccessExpression(node.parent)) &&
+    node.parent.expression === node
+  )
+    node = node.parent;
+  const parent = node.parent;
+  if (ts.isDeleteExpression(parent)) return false;
+  if (ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent))
+    return parent.operator !== ts.SyntaxKind.PlusPlusToken && parent.operator !== ts.SyntaxKind.MinusMinusToken;
+  return !(
+    ts.isBinaryExpression(parent) &&
+    parent.left === node &&
+    parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+    parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+  );
+}
+
 function assignedCreateErrorData(value: Expression, checker: CheckerAdapter): Expression | undefined {
   const candidate = unwrap(value);
   if (!ts.isIdentifier(candidate) || !constInitializer(candidate, checker)) return value;
-  return stableConstValue(candidate, checker);
+  return stableConstValue(candidate, checker, isNonMutatingRead);
 }
 
 function applyCreateErrorAssign(
@@ -470,7 +405,7 @@ function applyCreateErrorAssign(
 }
 
 function executeSwitchStep(
-  clauses: readonly { steps: OptionWriteStep[]; breaks: boolean; isDefault: boolean }[],
+  clauses: readonly { steps: OptionWriteStep[]; breaks: boolean; isDefault: boolean; mayBreakEarly: boolean }[],
   states: CreateErrorState[],
   context: SecurityRuleContext,
   helpers: CreateErrorHelpers,
@@ -482,6 +417,7 @@ function executeSwitchStep(
     if (clause.isDefault) hasDefault = true;
     const entryStates = [...states.map(cloneCreateErrorState), ...fallthroughStates];
     if (entryStates.length > maxCreateErrorStates) return;
+    if (clause.mayBreakEarly) resultStates.push(...entryStates.map(cloneCreateErrorState));
     const nextStates = executeOptionSteps(clause.steps, entryStates, context, helpers);
     if (!nextStates) return;
     if (clause.breaks) {
@@ -516,6 +452,26 @@ function armStates(
   return chosen;
 }
 
+// The value the options object holds for `key` on this path, before a logical assignment reads it.
+function currentOptionValue(key: string, state: CreateErrorState): Expression | undefined {
+  if (key === h3DataProperty) return state.data;
+  if (!h3StatusProperties.includes(key)) return state.keyedOptions.get(key);
+  const status = state.statuses.get(key);
+  return status === 'unknown' ? undefined : status;
+}
+
+// Whether a logical assignment on the current value can write at all.
+function logicalCanWrite(
+  value: Expression | undefined,
+  logical: NonNullable<OptionAssignStep['logical']>,
+  checker: CheckerAdapter,
+): boolean {
+  if (!value) return logical !== 'and';
+  if (logical === 'or') return !staticTruthy(value, checker);
+  if (logical === 'and') return !staticFalsy(value, checker);
+  return !staticTruthy(value, checker) && !(staticFalsy(value, checker) && !staticNullish(value, checker));
+}
+
 function executeOptionSteps(
   steps: readonly OptionWriteStep[],
   initialStates: CreateErrorState[],
@@ -526,7 +482,13 @@ function executeOptionSteps(
   for (const step of steps) {
     if (step.kind === 'exit') return [];
     if (step.kind === 'assign') {
-      for (const state of states) applyCreateErrorAssign(step.key, step.value, state, context, helpers);
+      const { logical } = step;
+      const targets = logical
+        ? states.filter((state) => logicalCanWrite(currentOptionValue(step.key, state), logical, context.checker))
+        : states;
+      const written = step.optional ? targets.map(cloneCreateErrorState) : targets;
+      for (const state of written) applyCreateErrorAssign(step.key, step.value, state, context, helpers);
+      if (step.optional) states = [...states, ...written];
       continue;
     }
     if (step.kind === 'if') {
@@ -544,17 +506,26 @@ function executeOptionSteps(
   return states;
 }
 
+// h3 defaults the status to 500. Only a literal 4xx proves the error is mapped: an unset, computed or
+// conflicting alias can still be a 5xx at runtime, so it keeps the database check.
+function provenMappedStatus(status: Expression | 'unknown'): boolean {
+  if (status === 'unknown') return false;
+  const node = unwrap(status);
+  return ts.isNumericLiteral(node) && Number(node.text) < serverErrorStatusMinimum;
+}
+
 function isServerErrorState(
   call: CallExpression,
   statuses: Map<string, Expression | 'unknown'>,
   checker: CheckerAdapter,
-  helpers: CreateErrorHelpers,
 ): boolean {
-  // The default is 500. The preferred alias differs between h3's two error implementations.
+  // The preferred alias differs between h3's two error implementations.
   const primary = statuses.size > 1 ? primaryH3Status(call, checker) : undefined;
   const effective = primary ? statuses.get(primary) : undefined;
-  const candidates = effective === undefined ? statuses.values() : [effective];
-  return [...candidates].every((status) => status !== 'unknown' && helpers.isServerErrorOrUnset(status));
+  const candidates = effective === undefined ? [...statuses.values()] : [effective];
+  // A possible effective alias that is a literal 5xx keeps the database check, rather than requiring
+  // every alias to be one.
+  return candidates.length === 0 || candidates.some((status) => !provenMappedStatus(status));
 }
 
 function checkCreateErrorData(
@@ -594,11 +565,12 @@ function checkCreateErrorData(
 
 function checkCreateErrorOptions(
   call: CallExpression,
-  options: ObjectLiteralExpression,
+  options: Expression,
   context: SecurityRuleContext,
   helpers: CreateErrorHelpers,
   steps: OptionWriteStep[] = [],
 ) {
+  if (!ts.isObjectLiteralExpression(options)) return;
   const inspected = inspectCreateErrorOptions(options, context, helpers);
   const initialState: CreateErrorState = {
     data: inspected.data,
@@ -621,7 +593,7 @@ function checkCreateErrorOptions(
   const checkedData = new Map<Expression, Set<boolean>>();
   for (const state of states) {
     if (!state.data) continue;
-    const checkDatabase = isServerErrorState(call, state.statuses, context.checker, helpers);
+    const checkDatabase = isServerErrorState(call, state.statuses, context.checker);
     let seenFlags = checkedData.get(state.data);
     if (!seenFlags) {
       seenFlags = new Set<boolean>();

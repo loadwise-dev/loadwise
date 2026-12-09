@@ -521,7 +521,8 @@ function effectiveProperty(
         spread.properties.some(
           (entry) =>
             ts.isGetAccessorDeclaration(entry) &&
-            (options?.guardSpreadGetters || (staticPropertyName(entry.name) !== key && !isPrimitiveGetter(entry))),
+            (options?.guardSpreadGetters ||
+              (staticPropertyName(entry.name, options?.checker) !== key && !isPrimitiveGetter(entry))),
         )
       )
         return 'unknown';
@@ -613,6 +614,7 @@ export {
   staticMemberName,
   staticNullish,
   staticPropertyName,
+  staticTruthy,
   symbolOf,
   unwrapExpression,
 };
