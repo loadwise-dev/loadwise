@@ -24,6 +24,7 @@ const files = {
   'node_modules/objection/index.d.ts': `export declare class QueryBuilder<M> {
       withGraphJoined(expression: unknown): this;
       withGraphFetched(expression: unknown): this;
+      clearWithGraph(): this;
       where(column: string, value: unknown): this;
     }
     export interface RelationType {}
@@ -256,5 +257,24 @@ test('a literal computed MikroORM strategy and Objection string constant are sti
 export const known = () => em.find(User, {}, { populate: ['posts', 'tags'], ['strategy']: 'joined' });
 const graph = '[pets, movies]';
 export const stored = () => Person.query().withGraphJoined(graph);`);
+  assert.equal(found.length, 2);
+});
+
+test('resolves aliased MikroORM options, extracted populates, effective overrides, and Objection clearWithGraph', () => {
+  const found = findings(`
+declare const dynamicKey: string;
+const opts = { populate: ['posts', 'tags'], strategy: 'joined' };
+const pop = ['posts', 'tags'];
+export const aliasedOpts = () => em.find(User, {}, opts);
+export const extractedPop = () => em.find(User, {}, { populate: pop, strategy: 'joined' });
+export const overriddenPop = () => em.find(User, {}, { populate: ['posts', 'tags'], [dynamicKey]: ['posts'], strategy: 'joined' });
+export const clearedObjection = () => Person.query().withGraphJoined('[pets, movies]').clearWithGraph();
+class OverriddenMapping extends Model {
+  static relationMappings = {
+    pets: { relation: Model.HasManyRelation, ...{ relation: Model.BelongsToOneRelation }, modelClass: Animal },
+    movies: { relation: Model.HasManyRelation, modelClass: Movie },
+  };
+}
+export const overriddenMapping = () => OverriddenMapping.query().withGraphJoined('[pets, movies]');`);
   assert.equal(found.length, 2);
 });

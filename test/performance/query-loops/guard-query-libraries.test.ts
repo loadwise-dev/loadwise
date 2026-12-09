@@ -98,6 +98,7 @@ export class RoleGuard implements CanActivate {
 }`;
   const found = findings(source, 'RoleGuard');
   assert.equal(found.length, 1);
+  assert.equal(found[0].line, 17);
   assert.match(found[0].message, /RoleGuard/);
 });
 
@@ -225,4 +226,26 @@ export class DeferredAndCursorGuard implements CanActivate {
     findings(source, 'DeferredAndCursorGuard').map(({ line }) => line),
     [15, 17, 19],
   );
+});
+
+test('handles direct async cursor iteration and skips uncalled methods, unreachable uses, and discarded callbacks', () => {
+  const source = `
+export class EdgeGuard implements CanActivate {
+  async canActivate() {
+    const q = knex('sessions').where({ id: userId });
+    const thenFn = q.then;
+    const uncalled = async () => await q;
+    const cursor = sessions.find({ id: userId });
+    const toArrayFn = cursor.toArray;
+    const build = () => knex('sessions').where({ id: userId });
+    build();
+    for await (const doc of sessions.find({ id: userId })) {
+      if (doc) break;
+    }
+    return Boolean(thenFn && uncalled && toArrayFn);
+  }
+}`;
+  const found = findings(source, 'EdgeGuard');
+  assert.equal(found.length, 1);
+  assert.equal(found[0].line, 22);
 });

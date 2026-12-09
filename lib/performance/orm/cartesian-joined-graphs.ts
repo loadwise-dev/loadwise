@@ -5,14 +5,8 @@
 // cardinality comes from the entity metadata: MikroORM relation decorators and Objection
 // `relationMappings`.
 import { ts } from '../engine/compiler.js';
-import {
-  declaredInPackage,
-  decoratorsOf,
-  initializerOf,
-  objectProperty,
-  propertyName,
-  resolvedSymbol,
-} from '../schema/ts-helpers.js';
+import { declaredInPackage, decoratorsOf, initializerOf, propertyName, resolvedSymbol } from '../schema/ts-helpers.js';
+import { outerParentheses } from '../analysis/call-syntax.js';
 import { effectiveProperty, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import {
   classSymbolOf,
@@ -200,6 +194,15 @@ function usesJoinedStrategy(options: ObjectLiteralExpression, checker: CheckerAd
   );
 }
 
+function effectivePropertyValue(object: Expression | undefined, name: string): Expression | undefined {
+  const literal = object && ts.skipOuterExpressions(object);
+  if (!literal || !ts.isObjectLiteralExpression(literal)) return;
+  const property = effectiveProperty(literal, name, { guardSpreadGetters: true });
+  if (!property || property === 'unknown') return;
+  if (ts.isPropertyAssignment(property)) return ts.skipOuterExpressions(property.initializer);
+  if (ts.isShorthandPropertyAssignment(property)) return property.name;
+}
+
 function checkMikroOrmPopulate(call: MethodCall, context: PerformanceRuleContext): void {
   const index = MIKRO_ORM_OPTIONS_INDEX.get(call.expression.name.text);
   if (index === undefined || !declaredInPackage(call.expression, context.checker, MIKRO_ORM)) return;
@@ -208,7 +211,8 @@ function checkMikroOrmPopulate(call: MethodCall, context: PerformanceRuleContext
   const entityArgument = firstArgument && classSymbolOf(firstArgument, context.checker);
   const entityClass = entityArgument ?? repositoryEntity(call.expression.expression, context.checker);
   const optionsArgument = call.arguments[entityArgument ? index : index - 1];
-  const options = optionsArgument && ts.skipOuterExpressions(optionsArgument);
+  const rawOptions = optionsArgument && ts.skipOuterExpressions(optionsArgument);
+  const options = rawOptions && ts.isIdentifier(rawOptions) ? initializerOf(rawOptions, context.checker) : rawOptions;
   if (
     !entityClass ||
     !options ||
@@ -216,11 +220,14 @@ function checkMikroOrmPopulate(call: MethodCall, context: PerformanceRuleContext
     !usesJoinedStrategy(options, context.checker)
   )
     return;
-  const populate = objectProperty(options, 'populate');
+  const rawPopulate = effectivePropertyValue(options, 'populate');
+  const populateInit =
+    rawPopulate && ts.isIdentifier(rawPopulate) ? initializerOf(rawPopulate, context.checker) : undefined;
+  const populate = populateInit && ts.isExpression(populateInit) ? populateInit : rawPopulate;
   const pathText: typeof stringLiteralValue = (node) => {
     const value = node && ts.skipOuterExpressions(node);
     const initializer = value && ts.isIdentifier(value) ? initializerOf(value, context.checker) : undefined;
-    return stringLiteralValue(initializer ?? value);
+    return stringLiteralValue((initializer && ts.isExpression(initializer) ? initializer : undefined) ?? value);
   };
   if (unsupportedPopulatePath(populate, pathText)) return;
   const tree = relationTree(populate, pathText);
@@ -320,13 +327,13 @@ function relationMappings(declaration: ClassLikeDeclaration): Expression | undef
 // `pets: { relation: Model.HasManyRelation, modelClass: Animal }` in the model's own mappings.
 function objectionRelation(classSymbol: SymbolAdapter | undefined, name: string, checker: CheckerAdapter) {
   for (const declaration of (classSymbol?.declarations ?? []).filter(ts.isClassLike)) {
-    const mapping = objectProperty(relationMappings(declaration), name);
-    const relation = objectProperty(mapping, 'relation');
+    const mapping = effectivePropertyValue(relationMappings(declaration), name);
+    const relation = effectivePropertyValue(mapping, 'relation');
     const kind = relation && ts.isPropertyAccessExpression(relation) ? relation.name : relation;
     if (!kind || !ts.isIdentifier(kind) || !declaredInPackage(kind, checker, OBJECTION)) continue;
     const isCollection = OBJECTION_COLLECTIONS.has(kind.text);
     if (!isCollection && !OBJECTION_SINGLES.has(kind.text)) continue;
-    const modelClass = objectProperty(mapping, 'modelClass');
+    const modelClass = effectivePropertyValue(mapping, 'modelClass');
     const targetSymbol = modelClass && (classSymbolOf(modelClass, checker) ?? arrowTarget(modelClass, checker));
     return { isCollection, targetSymbol };
   }
@@ -343,9 +350,23 @@ function queryRootModel(receiver: Expression, checker: CheckerAdapter): SymbolAd
   }
 }
 
+function clearsGraphAfter(call: CallExpression, checker: CheckerAdapter): boolean {
+  for (let current: CallExpression = call; ;) {
+    const outer = outerParentheses(current);
+    const parent = outer.parent;
+    if (!ts.isPropertyAccessExpression(parent) || parent.expression !== outer) return false;
+    const accessOuter = outerParentheses(parent);
+    const next = accessOuter.parent;
+    if (!ts.isCallExpression(next) || next.expression !== accessOuter) return false;
+    if (parent.name.text === 'clearWithGraph' && declaredInPackage(parent, checker, OBJECTION)) return true;
+    current = next;
+  }
+}
+
 function checkObjectionGraph(call: MethodCall, context: PerformanceRuleContext): void {
   const expression = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
   if (!expression || !declaredInPackage(call.expression, context.checker, OBJECTION)) return;
+  if (clearsGraphAfter(call, context.checker)) return;
   const initializer = ts.isIdentifier(expression) ? initializerOf(expression, context.checker) : undefined;
   const text = stringLiteralValue(initializer ?? expression);
   const tree = text === undefined ? objectRelationTree(expression) : parseRelationExpression(text);

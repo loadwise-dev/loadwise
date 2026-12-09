@@ -3,9 +3,10 @@
 import { ts } from '../engine/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { awaitedPromiseGroupInput, outerParentheses } from '../analysis/call-syntax.js';
-import { declaredInPackage } from '../schema/ts-helpers.js';
+import { declaredInPackage, propertyName } from '../schema/ts-helpers.js';
 import { isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
 import { bindingUses } from '../request/http-options-writes.js';
+import { insideUnusedLocalFunction } from './guard-queries.js';
 import type { CallExpression, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
@@ -120,13 +121,59 @@ function localBuilderRuns(value: Node, checker: CheckerAdapter): boolean {
   ) {
     return false;
   }
+  const enclosingMethod = ts.findAncestor(declaration, ts.isMethodDeclaration);
   return bindingUses(declaration, checker).some((reference) => {
+    if (enclosingMethod && insideUnusedLocalFunction(reference, enclosingMethod, checker)) return false;
     const use = outerParentheses(reference);
     const parent = use.parent;
     if (ts.isAwaitExpression(parent) || ts.isReturnStatement(parent)) return true;
     if (ts.isExpression(use) && awaitedPromiseGroupInput(use, checker)) return true;
-    return ts.isPropertyAccessExpression(parent) && parent.expression === use && parent.name.text === 'then';
+    if (!ts.isPropertyAccessExpression(parent) || parent.expression !== use || parent.name.text !== 'then')
+      return false;
+    const accessOuter = outerParentheses(parent);
+    return ts.isCallExpression(accessOuter.parent) && accessOuter.parent.expression === accessOuter;
   });
+}
+
+function callbackUseConsumesResult(useExpr: Node, checker: CheckerAdapter): boolean {
+  const outer = outerParentheses(useExpr);
+  const parent = outer.parent;
+  if (!ts.isCallExpression(parent)) return false;
+  if (parent.expression === outer) return runsChain(parent, checker);
+  return parent.arguments[0] === outer && invokesPromiseCallback(parent, checker);
+}
+
+function storedCallbackConsumesResult(consumer: Node, callback: Node, checker: CheckerAdapter): boolean {
+  if (ts.isVariableDeclaration(consumer) && consumer.initializer === callback && ts.isIdentifier(consumer.name)) {
+    return bindingUses(consumer, checker).some((ref) => callbackUseConsumesResult(ref, checker));
+  }
+  if (ts.isPropertyAssignment(consumer) && consumer.initializer === callback) {
+    const key = propertyName(consumer);
+    const obj = consumer.parent;
+    const decl = key && ts.isObjectLiteralExpression(obj) ? outerParentheses(obj).parent : undefined;
+    if (!decl || !ts.isVariableDeclaration(decl) || !ts.isIdentifier(decl.name)) return false;
+    return bindingUses(decl, checker).some((ref) => {
+      const parent = outerParentheses(ref).parent;
+      return (
+        ts.isPropertyAccessExpression(parent) && parent.name.text === key && callbackUseConsumesResult(parent, checker)
+      );
+    });
+  }
+  if (ts.isArrayLiteralExpression(consumer) && ts.isExpression(callback)) {
+    const index = consumer.elements.indexOf(callback);
+    const decl = index >= 0 ? outerParentheses(consumer).parent : undefined;
+    if (!decl || !ts.isVariableDeclaration(decl) || !ts.isIdentifier(decl.name)) return false;
+    return bindingUses(decl, checker).some((ref) => {
+      const parent = outerParentheses(ref).parent;
+      return (
+        ts.isElementAccessExpression(parent) &&
+        ts.isNumericLiteral(parent.argumentExpression) &&
+        Number(parent.argumentExpression.text) === index &&
+        callbackUseConsumesResult(parent, checker)
+      );
+    });
+  }
+  return false;
 }
 
 // A builder runs when the whole chain is awaited or returned, so `knex('users').where(...)` stays
@@ -146,7 +193,7 @@ function runsChain(call: CallExpression, checker: CheckerAdapter): boolean {
   const callback = outerParentheses(user);
   const consumer = callback.parent;
   if (ts.isReturnStatement(consumer)) return false;
-  if (!ts.isCallExpression(consumer)) return true;
+  if (!ts.isCallExpression(consumer)) return storedCallbackConsumesResult(consumer, callback, checker);
   if (consumer.expression === callback) return runsChain(consumer, checker);
   if (!consumer.arguments.some((argument) => argument === callback)) return true;
   return consumer.arguments[0] === callback && invokesPromiseCallback(consumer, checker);
@@ -163,7 +210,11 @@ function readsCursor(access: PropertyAccessExpression, checker: CheckerAdapter):
     call = next.parent;
   }
   const outer = outerParentheses(tail);
-  const declaration = outer.parent;
+  const outerParent = outer.parent;
+  if (ts.isForOfStatement(outerParent) && outerParent.awaitModifier !== undefined && outerParent.expression === outer) {
+    return true;
+  }
+  const declaration = outerParent;
   if (
     !declaration ||
     !ts.isVariableDeclaration(declaration) ||
@@ -177,6 +228,8 @@ function readsCursor(access: PropertyAccessExpression, checker: CheckerAdapter):
     const parent = use.parent;
     if (ts.isForOfStatement(parent) && parent.awaitModifier !== undefined && parent.expression === use) return true;
     if (!ts.isPropertyAccessExpression(parent) || parent.expression !== use) return false;
+    const accessOuter = outerParentheses(parent);
+    if (!ts.isCallExpression(accessOuter.parent) || accessOuter.parent.expression !== accessOuter) return false;
     return CURSOR_READS.has(parent.name.text) || readsCursor(parent, checker);
   });
 }

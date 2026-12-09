@@ -6,10 +6,13 @@ import { isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
 import { prismaModelName } from '../orm/prisma.js';
 import { createPairMatcher } from '../orm/page-counts.js';
 import { declaredInPackage, initializerOf, propertyName } from '../schema/ts-helpers.js';
+import { awaitedPromiseGroupInput, outerParentheses } from '../analysis/call-syntax.js';
+import { bindingUses } from '../request/http-options-writes.js';
 import { enclosingRequestHandler, reachesResponse } from '../request/request-handlers.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
 import {
   chainEnd,
+  isAggregateCountChain,
   libraryCountSite,
   literalBuilderTable,
   pageQueryExecutes,
@@ -39,6 +42,7 @@ const SQL_COUNT_ALL = /^\s*select\s+count\s*\(/i;
 const SQL_GROUP_BY = /\bgroup\s+by\b/i;
 const TYPEORM_COUNTS = new Set(['count', 'countBy', 'findAndCount', 'findAndCountBy', 'getCount', 'getManyAndCount']);
 const SEQUELIZE_COUNTS = new Set(['count', 'findAndCountAll']);
+const SEQUELIZE_PACKAGES = ['sequelize', 'sequelize-typescript', '@sequelize/core'];
 // Methods that return the rows together with the total: `[rows, total]`, or `{ rows, count }` for
 // Sequelize.
 const TUPLE_COUNTS = new Set(['findAndCount', 'findAndCountBy', 'getManyAndCount']);
@@ -55,6 +59,12 @@ const PAGE_QUERY_METHODS = new Set([
   'take',
   'skip',
   'offset',
+  'execute',
+  'select',
+  'where',
+  'andWhere',
+  'orderBy',
+  'query',
 ]);
 // Conditions that mean the total is optional or only worked out once.
 const OPTIONAL_TOTAL_CONDITION =
@@ -121,11 +131,8 @@ function countSite(call: CallExpression, context: RuleContext): CountSite | unde
       pagePackages: ['typeorm'],
     };
   }
-  if (
-    SEQUELIZE_COUNTS.has(method) &&
-    declaredInPackage(callee, context.checker, ['sequelize', 'sequelize-typescript'])
-  ) {
-    return { filter: where(), pagePackages: ['sequelize', 'sequelize-typescript'] };
+  if (SEQUELIZE_COUNTS.has(method) && declaredInPackage(callee, context.checker, SEQUELIZE_PACKAGES)) {
+    return { filter: where(), pagePackages: SEQUELIZE_PACKAGES };
   }
   if (method === 'countDocuments' && declaredInPackage(callee, context.checker, ['mongoose'])) {
     return { filter: call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]), pagePackages: ['mongoose'] };
@@ -195,10 +202,12 @@ function pagesRows(handler: FunctionWithBody, count: CallExpression, site: Count
     if (ts.isCallExpression(node) && chainEnd(node) === countEnd) return;
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
       const access = node.expression;
+      const end = chainEnd(node);
       if (
         PAGE_QUERY_METHODS.has(access.name.text) &&
         pageOwnedBy(access, packages, context) &&
-        (site.pageTable === undefined || site.pageTable === literalBuilderTable(node)) &&
+        !isAggregateCountChain(end, packages, context) &&
+        (site.pageTable === undefined || site.pageTable === literalBuilderTable(end)) &&
         pageQueryExecutes(node, packages, context) &&
         pagesSameLibraryModel(count, node, packages, context)
       )
@@ -286,15 +295,23 @@ function elementNamed(
   });
 }
 
-function declaredCountName(declaration: VariableDeclaration, slots: readonly ResultSlot[]): Identifier | undefined {
+interface ResolvedCountBinding {
+  name: Identifier;
+  remainingSlots: readonly ResultSlot[];
+}
+
+function declaredCountName(
+  declaration: VariableDeclaration,
+  slots: readonly ResultSlot[],
+): ResolvedCountBinding | undefined {
   let name = declaration.name;
-  for (const slot of slots) {
-    if (ts.isIdentifier(name)) return name;
-    const element = elementNamed(name, slot);
+  for (let i = 0; i < slots.length; i += 1) {
+    if (ts.isIdentifier(name)) return { name, remainingSlots: slots.slice(i) };
+    const element = elementNamed(name, slots[i]);
     if (!element || ts.isOmittedExpression(element) || element.dotDotDotToken) return;
     name = element.name;
   }
-  return ts.isIdentifier(name) ? name : undefined;
+  return ts.isIdentifier(name) ? { name, remainingSlots: [] } : undefined;
 }
 
 function usesOf(handler: FunctionWithBody, name: Identifier): Identifier[] {
@@ -327,6 +344,50 @@ function flowsToResponse(use: Node, handler: FunctionWithBody, depth: number): b
   return usesOf(handler, declaration.name).some((use) => flowsToResponse(use, handler, depth + 1));
 }
 
+function matchesNumericSlot(node: Expression, slot: number): boolean {
+  const value = ts.skipOuterExpressions(node);
+  return ts.isNumericLiteral(value) && Number(value.text) === slot;
+}
+
+function flowsWithSlots(
+  use: Node,
+  remainingSlots: readonly ResultSlot[],
+  handler: FunctionWithBody,
+  depth: number,
+): boolean {
+  let current: Node = use;
+  let slotIndex = 0;
+  while (slotIndex < remainingSlots.length) {
+    const outer = outerParentheses(current);
+    const parent = outer.parent;
+    const slot = remainingSlots[slotIndex];
+    if (typeof slot === 'string' && ts.isPropertyAccessExpression(parent) && parent.expression === outer) {
+      if (parent.name.text !== slot) return false;
+      current = parent;
+      slotIndex += 1;
+      continue;
+    }
+    if (typeof slot === 'number' && ts.isElementAccessExpression(parent) && parent.expression === outer) {
+      if (!matchesNumericSlot(parent.argumentExpression, slot)) return false;
+      current = parent;
+      slotIndex += 1;
+      continue;
+    }
+    if (parent && ts.isVariableDeclaration(parent) && parent.initializer === outer) {
+      if (depth >= MAX_ALIAS_DEPTH) return false;
+      const resolved = declaredCountName(parent, remainingSlots.slice(slotIndex));
+      return (
+        !!resolved &&
+        usesOf(handler, resolved.name).some((nextUse) =>
+          flowsWithSlots(nextUse, resolved.remainingSlots, handler, depth + 1),
+        )
+      );
+    }
+    break;
+  }
+  return flowsToResponse(current, handler, depth);
+}
+
 function totalReachesResponse(
   call: CallExpression,
   method: string,
@@ -338,8 +399,44 @@ function totalReachesResponse(
   if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.initializer !== value) {
     return reachesResponse(value, handler);
   }
-  const name = declaredCountName(declaration, slots);
-  return !!name && usesOf(handler, name).some((use) => flowsToResponse(use, handler, 0));
+  const resolved = declaredCountName(declaration, slots);
+  return (
+    !!resolved && usesOf(handler, resolved.name).some((use) => flowsWithSlots(use, resolved.remainingSlots, handler, 0))
+  );
+}
+
+function isThenCall(outer: Node, parent: Node | undefined): boolean {
+  if (!parent || !ts.isPropertyAccessExpression(parent) || parent.expression !== outer || parent.name.text !== 'then')
+    return false;
+  const accessOuter = outerParentheses(parent);
+  return ts.isCallExpression(accessOuter.parent) && accessOuter.parent.expression === accessOuter;
+}
+
+function lazyCountExecutes(
+  target: CallExpression,
+  handler: FunctionWithBody,
+  checker: RuleContext['checker'],
+): boolean {
+  const outer = outerParentheses(target);
+  const parent = outer.parent;
+  if (
+    ts.isAwaitExpression(parent) ||
+    ts.isReturnStatement(parent) ||
+    awaitedPromiseGroupInput(target, checker) ||
+    isThenCall(outer, parent)
+  ) {
+    return true;
+  }
+  if (!parent || !ts.isVariableDeclaration(parent) || parent.initializer !== outer || !ts.isIdentifier(parent.name)) {
+    return false;
+  }
+  return bindingUses(parent, checker).some((reference) => {
+    if (ts.findAncestor(reference, ts.isFunctionLike) !== handler) return false;
+    const use = outerParentheses(reference);
+    const useParent = use.parent;
+    if (ts.isAwaitExpression(useParent) || ts.isReturnStatement(useParent) || isThenCall(use, useParent)) return true;
+    return ts.isExpression(use) && awaitedPromiseGroupInput(use, checker);
+  });
 }
 
 function isCachedBy(ancestor: Node, handler: Node): boolean {
@@ -396,6 +493,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
       OBJECT_COUNTS.has(method) ||
       pagesRows(handler, site.resultCall ?? call, site, context));
   if (!listsRows) return;
+  if (site.isLazyBuilder && !lazyCountExecutes(site.resultCall ?? call, handler, context.checker)) return;
   if (isReportedAsSerialPair(call) || !totalReachesResponse(call, method, handler, site)) return;
   const guard = guardOf(call, handler);
   if (guard === 'skip') return;

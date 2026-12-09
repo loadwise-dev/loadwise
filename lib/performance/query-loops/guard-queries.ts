@@ -16,7 +16,7 @@ import type {
   Node,
   SourceFile,
 } from 'typescript';
-import type { PerformanceRuleContext, ProgramAdapter, SymbolAdapter } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter, SymbolAdapter } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 
 const RULE_ID = 'guard-query-per-request';
@@ -444,44 +444,78 @@ function localCallbackTarget(
   return containerCallbackTarget(object, name, checker);
 }
 
-function insideUnusedLocalFunction(
-  call: CallExpression,
-  method: MethodWithBody,
-  context: PerformanceRuleContext,
-): boolean {
-  const active = new Set<Node>();
-  const reached = new Set<Node>();
-  const checker = context.checker;
-  function callerRuns(invocation: Node): boolean {
-    const caller = ts.findAncestor(invocation.parent, ts.isFunctionLike);
-    return caller === method || Boolean(caller && callbackRuns(caller));
+function collectDirectCalls(body: Node): CallExpression[] {
+  const calls: CallExpression[] = [];
+  const visit = (node: Node): void => {
+    if (ts.isCallExpression(node)) calls.push(node);
+    if (!ts.isFunctionLike(node)) ts.forEachChild(node, visit);
+  };
+  visit(body);
+  return calls;
+}
+
+interface LocalCallbackEntry {
+  node: Node;
+  body: Node | undefined;
+  target: (callee: Expression) => boolean;
+}
+
+function callbackBody(node: Node): Node | undefined {
+  if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node)) return node.body;
+}
+
+function collectLocalCallbacks(body: Node, checker: CheckerAdapter): LocalCallbackEntry[] {
+  const entries: LocalCallbackEntry[] = [];
+  const visit = (node: Node): void => {
+    const target = localCallbackTarget(node, checker);
+    if (target) entries.push({ node, body: callbackBody(node), target });
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(body, visit);
+  return entries;
+}
+
+function markInvokedTargets(
+  expr: Expression,
+  callbacks: LocalCallbackEntry[],
+  reached: Set<Node>,
+  nextFrontier: Node[],
+): void {
+  const value = ts.skipOuterExpressions(expr);
+  for (const entry of callbacks) {
+    if (reached.has(entry.node) || !entry.target(value)) continue;
+    reached.add(entry.node);
+    if (entry.body) nextFrontier.push(entry.body);
   }
-  function callbackRuns(callback: Node): boolean {
-    if (reached.has(callback)) return true;
-    if (active.has(callback) || active.size >= MAX_LOCAL_CALLBACK_HOPS) return false;
-    active.add(callback);
-    const targets = localCallbackTarget(callback, checker);
-    const used = (candidate: Node): true | undefined => {
-      if (ts.isCallExpression(candidate)) {
-        const invokes = (expression: Expression) => {
-          const value = ts.skipOuterExpressions(expression);
-          return targets ? targets(value) : value === callback;
-        };
-        const callbackInput = candidate.arguments[0];
-        const invokesCallback =
-          invokes(candidate.expression) ||
-          (callbackInput && invokes(callbackInput) && invokesPromiseCallback(candidate, checker));
-        if (invokesCallback && callerRuns(candidate)) return true;
-      }
-      return ts.forEachChild(candidate, used);
-    };
-    const runs = Boolean(used(method.body));
-    if (runs) reached.add(callback);
-    active.delete(callback);
-    return runs;
+}
+
+function markReachedCallbacks(
+  body: Node,
+  callbacks: LocalCallbackEntry[],
+  reached: Set<Node>,
+  nextFrontier: Node[],
+  checker: CheckerAdapter,
+): void {
+  for (const candidate of collectDirectCalls(body)) {
+    markInvokedTargets(candidate.expression, callbacks, reached, nextFrontier);
+    if (candidate.arguments[0] && invokesPromiseCallback(candidate, checker)) {
+      markInvokedTargets(candidate.arguments[0], callbacks, reached, nextFrontier);
+    }
+  }
+}
+
+function insideUnusedLocalFunction(call: Node, method: MethodDeclaration, checker: CheckerAdapter): boolean {
+  if (!method.body) return false;
+  const callbacks = collectLocalCallbacks(method.body, checker);
+  const reached = new Set<Node>();
+  let frontier: Node[] = [method.body];
+  for (let depth = 0; depth < MAX_LOCAL_CALLBACK_HOPS && frontier.length > 0; depth += 1) {
+    const nextFrontier: Node[] = [];
+    for (const body of frontier) markReachedCallbacks(body, callbacks, reached, nextFrontier, checker);
+    frontier = nextFrontier;
   }
   for (let node: Node = call.parent; node !== method; node = node.parent) {
-    if (localCallbackTarget(node, checker) && !callbackRuns(node)) return true;
+    if (localCallbackTarget(node, checker) && !reached.has(node)) return true;
   }
   return false;
 }
@@ -502,7 +536,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
     !classNode.members.some((member) => ts.isMethodDeclaration(member) && ENTRY_INTERFACES.has(member.name.getText()))
   )
     return;
-  if (insideCacheWrapper(call) || insideUnusedLocalFunction(call, method, context)) return;
+  if (insideCacheWrapper(call) || insideUnusedLocalFunction(call, method, context.checker)) return;
   const entry = uncachedEntry(call, method, classNode);
   if (!entry) return;
   const className = classNode.name.text;
@@ -517,4 +551,4 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   );
 }
 
-export { check };
+export { check, insideUnusedLocalFunction };

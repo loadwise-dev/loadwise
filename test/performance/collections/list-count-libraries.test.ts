@@ -380,3 +380,43 @@ export async function filteredMysql(req: Request, res: typeof response) {
     ],
   );
 });
+
+test('handles nested SQL counts, default Knex counts, aliased Kysely builders, unbounded lists, and guards against false positives', () => {
+  const found = findings(`
+export async function nestedMysql(req: Request, res: typeof response) {
+  const [rows] = await pool.query('SELECT id FROM users');
+  const [[{ total }]] = await pool.query('SELECT COUNT(COALESCE(id, 0)) AS total FROM users');
+  res.json({ rows, total });
+}
+export async function defaultKnex(req: Request, res: typeof response) {
+  const [{ count }] = await knex('users').count('*');
+  const rows = await knex('users').select('id');
+  res.json({ rows, count });
+}
+export async function aliasedKysely(req: Request, res: typeof response) {
+  const q = db.selectFrom('users').select((eb) => eb.fn.countAll().as('total'));
+  const { total } = await q.executeTakeFirstOrThrow();
+  const rows = await db.selectFrom('users').selectAll().execute();
+  res.json({ rows, total });
+}
+export async function lazyUnawaitedKnex(req: Request, res: typeof response) {
+  const q = knex('users').count('* as total');
+  const rows = await knex('users').limit(20);
+  res.json({ rows, pending: q !== undefined });
+}
+export async function pageResultsOnly(req: Request, res: typeof response) {
+  const page = await Person.query().page(0, 20);
+  res.json(page.results);
+}
+export async function limitedAggregateNotList(req: Request, res: typeof response) {
+  const [{ total }] = await knex('users').count('* as total');
+  const [{ other }] = await knex('users').count('* as other').limit(20);
+  res.json({ total, other });
+}
+export async function sqlFromLiteralMismatch(req: Request, res: typeof response) {
+  const [rows] = await pool.query("SELECT ' from users ' AS label FROM audit LIMIT 20");
+  const [[{ total }]] = await pool.query('SELECT COUNT(*) AS total FROM users');
+  res.json({ rows, total });
+}`);
+  assert.equal(found.length, 3);
+});

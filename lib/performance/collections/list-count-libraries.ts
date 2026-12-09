@@ -24,6 +24,8 @@ interface CountSite {
   listsRows?: boolean;
   // The builder or SQL query already filters by a parent ID column.
   hasParentFilter?: boolean;
+  // The count site is a lazy query builder whose SQL runs only when awaited/consumed.
+  isLazyBuilder?: boolean;
   // Which package must own a separate list call when the count does not include rows.
   pagePackages?: readonly string[] | 'prisma' | 'mikro-orm';
   pageTable?: string;
@@ -39,12 +41,89 @@ const KYSELY_COUNTS = new Set(['count', 'countAll']);
 const KYSELY_EXECUTES = new Set(['execute', 'executeTakeFirst', 'executeTakeFirstOrThrow']);
 const OBJECTION_PAGES = new Set(['page', 'range']);
 const SQL_METHODS = new Set(['query', 'execute']);
-// Only the count is selected, so the first row's one field is the total.
-const SQL_COUNT_ONLY = /^\s*select\s+count\s*\([^)]*\)(?:\s+(?:as\s+)?([\w`"]+))?\s+from\b/i;
 const SQL_GROUP_BY = /\bgroup\s+by\b/i;
 const SQL_SELECT = /^\s*select\s/i;
-const SQL_TABLE = /\sfrom\s+((?:\w+|[\x60"]\w+[\x60"])(?:\.(?:\w+|[\x60"]\w+[\x60"]))?)/i;
-const SQL_LIMIT = /\blimit\b/i;
+const SQL_FROM_TABLE = /^from\s+((?:\w+|[\x60"]\w+[\x60"])(?:\.(?:\w+|[\x60"]\w+[\x60"]))?)/i;
+const SQL_SELECT_COUNT_START = /^\s*select\s+count\s*\(/i;
+const SQL_COUNT_FROM_TAIL = /^(?:\s+(?:as\s+)?([\w`"]+))?\s+from\b/i;
+
+function skipSqlQuoted(text: string, index: number, quote: string): number {
+  let i = index + 1;
+  while (i < text.length) {
+    if (text[i] === '\\' || (text[i] === quote && text[i + 1] === quote)) {
+      i += 2;
+      continue;
+    }
+    if (text[i] === quote) return i + 1;
+    i += 1;
+  }
+  return text.length;
+}
+
+function skipSqlStringOrComment(text: string, index: number): number | undefined {
+  const ch = text[index];
+  if (ch === "'" || ch === '"' || ch === '`') return skipSqlQuoted(text, index, ch);
+  if (ch === '-' && text[index + 1] === '-') {
+    const newline = text.indexOf('\n', index + 2);
+    return newline === -1 ? text.length : newline + 1;
+  }
+  if (ch === '/' && text[index + 1] === '*') {
+    const end = text.indexOf('*/', index + 2);
+    return end === -1 ? text.length : end + 2;
+  }
+  return undefined;
+}
+
+// Matches `SELECT COUNT(...) [AS alias] FROM ...` with balanced parentheses.
+function sqlCountOnly(text: string): { alias?: string } | undefined {
+  const start = SQL_SELECT_COUNT_START.exec(text);
+  if (!start) return;
+  let depth = 1;
+  let i = start[0].length;
+  while (i < text.length && depth > 0) {
+    const skipped = skipSqlStringOrComment(text, i);
+    if (skipped !== undefined) {
+      i = skipped;
+      continue;
+    }
+    if (text[i] === '(') depth += 1;
+    else if (text[i] === ')') depth -= 1;
+    i += 1;
+  }
+  if (depth !== 0) return;
+  const tail = SQL_COUNT_FROM_TAIL.exec(text.slice(i));
+  if (!tail) return;
+  return { alias: tail[1]?.replaceAll(/^[\x60"]|[\x60"]$/g, '') };
+}
+
+// Reads the table name from the top-level FROM clause, ignoring literals, comments, and subqueries.
+function sqlFromTable(text: string): string | undefined {
+  let depth = 0;
+  for (let i = 0; i < text.length;) {
+    const skipped = skipSqlStringOrComment(text, i);
+    if (skipped !== undefined) {
+      i = skipped;
+      continue;
+    }
+    const ch = text[i];
+    if (ch === '(') {
+      depth += 1;
+      i += 1;
+      continue;
+    }
+    if (ch === ')') {
+      if (depth > 0) depth -= 1;
+      i += 1;
+      continue;
+    }
+    if (depth === 0 && (i === 0 || !/[\w$"`]/.test(text[i - 1]))) {
+      const match = SQL_FROM_TABLE.exec(text.slice(i));
+      if (match) return match[1];
+    }
+    i += 1;
+  }
+  return undefined;
+}
 // Grouping turns the total into per-group counts, and a promise callback replaces the result.
 const GROUPING_METHODS = new Set(['groupBy', 'groupByRaw', 'then', 'catch', 'finally']);
 // Extra selected columns mean the first row's field may not be the count.
@@ -213,16 +292,17 @@ function objectionCount(call: CallExpression, method: string, context: RuleConte
   if (!declaredInPackage(call.expression, context.checker, OBJECTION)) return;
   const { filter, hasParentFilter } = builderChainFilter(chainEnd(call));
   return isPage
-    ? { filter, hasParentFilter, slots: [TOTAL_FIELD], listsRows: true }
-    : { filter, hasParentFilter, pagePackages: OBJECTION };
+    ? { filter, hasParentFilter, slots: [TOTAL_FIELD], listsRows: true, isLazyBuilder: true }
+    : { filter, hasParentFilter, pagePackages: OBJECTION, isLazyBuilder: true };
 }
 
 function knexCountAliases(call: CallExpression): string[] {
+  if (call.arguments.length === 0) return ['count'];
   if (call.arguments.length !== 1) return [];
   const arg0 = argument(call, 0);
   if (!arg0) return [];
-  const textAlias = KNEX_COUNT_ALIAS.exec(stringValue(arg0) ?? '')?.[1];
-  if (textAlias) return [textAlias];
+  const text = stringValue(arg0);
+  if (text !== undefined) return [KNEX_COUNT_ALIAS.exec(text)?.[1] ?? 'count'];
   if (!ts.isObjectLiteralExpression(arg0)) return [];
   return arg0.properties.map((property) => propertyName(property)).filter((name): name is string => name !== undefined);
 }
@@ -248,6 +328,7 @@ function knexCount(call: CallExpression, method: string, context: RuleContext): 
     slots,
     pagePackages,
     pageTable: pagePackages === KNEX ? literalBuilderTable(end) : undefined,
+    isLazyBuilder: true,
   };
 }
 
@@ -265,6 +346,43 @@ function selectsOnlyCount(select: CallExpression, count: CallExpression): boolea
   );
 }
 
+function kyselyExecuteEnd(end: CallExpression, checker: RuleContext['checker']): CallExpression | undefined {
+  const callee = end.expression;
+  if (
+    ts.isPropertyAccessExpression(callee) &&
+    KYSELY_EXECUTES.has(callee.name.text) &&
+    declaredInPackage(callee, checker, KYSELY)
+  ) {
+    return end;
+  }
+  const outer = outerParentheses(end);
+  const declaration = outer.parent;
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    declaration.initializer !== outer ||
+    !ts.isIdentifier(declaration.name)
+  ) {
+    return;
+  }
+  for (const use of bindingUses(declaration, checker)) {
+    const useOuter = outerParentheses(use);
+    const parent = useOuter.parent;
+    if (!ts.isPropertyAccessExpression(parent) || parent.expression !== useOuter) continue;
+    const next = outerParentheses(parent).parent;
+    if (!ts.isCallExpression(next) || next.expression !== outerParentheses(parent)) continue;
+    const useEnd = chainEnd(next);
+    const endCallee = useEnd.expression;
+    if (
+      ts.isPropertyAccessExpression(endCallee) &&
+      KYSELY_EXECUTES.has(endCallee.name.text) &&
+      declaredInPackage(endCallee, checker, KYSELY)
+    ) {
+      return useEnd;
+    }
+  }
+}
+
 // `eb.fn.countAll()` selected by a query that ends in `execute*()`. A count inside a subquery belongs
 // to that subquery's own `select`, whose chain does not end in an execute call.
 function kyselyCount(call: CallExpression, method: string, context: RuleContext): CountSite | undefined {
@@ -275,17 +393,15 @@ function kyselyCount(call: CallExpression, method: string, context: RuleContext)
   });
   if (!select || !ts.isCallExpression(select)) return;
   if (!selectsOnlyCount(select, call)) return;
-  const end = chainEnd(select);
-  const methods = chainMethods(end);
+  const builderEnd = chainEnd(select);
+  const methods = chainMethods(builderEnd);
   if (methods.at(-1) !== 'selectFrom' || methods.filter((name) => name === 'select').length !== 1) return;
   if (methods.some((name) => name === 'selectAll' || name === 'clearSelect' || name === '$if' || name === '$call'))
     return;
+  const end = kyselyExecuteEnd(builderEnd, context.checker);
+  if (!end || isGrouped(end) || isGrouped(builderEnd)) return;
   const callee = end.expression;
-  const executes =
-    ts.isPropertyAccessExpression(callee) &&
-    KYSELY_EXECUTES.has(callee.name.text) &&
-    declaredInPackage(callee, context.checker, KYSELY);
-  if (!executes || isGrouped(end)) return;
+  if (!ts.isPropertyAccessExpression(callee)) return;
   const aliasCall = call.parent.parent;
   const alias =
     ts.isCallExpression(aliasCall) &&
@@ -297,7 +413,14 @@ function kyselyCount(call: CallExpression, method: string, context: RuleContext)
   const slots: ResultSlot[] = callee.name.text === 'execute' ? [FIRST_ROW] : [];
   if (alias) slots.push(alias);
   const { filter, hasParentFilter } = builderChainFilter(end);
-  return { filter, hasParentFilter, resultCall: end, slots, pagePackages: KYSELY, pageTable: literalBuilderTable(end) };
+  return {
+    filter,
+    hasParentFilter,
+    resultCall: end,
+    slots,
+    pagePackages: KYSELY,
+    pageTable: literalBuilderTable(builderEnd),
+  };
 }
 
 function sqlText(call: CallExpression): string | undefined {
@@ -316,7 +439,7 @@ function handlerRunsCall(handler: FunctionWithBody, matches: (call: CallExpressi
 
 // A separate mysql2 read of the counted table limits its rows to one page.
 function pagesWithSql(handler: FunctionWithBody, countText: string, context: RuleContext): boolean {
-  const table = SQL_TABLE.exec(countText)?.[1];
+  const table = sqlFromTable(countText);
   if (!table) return false;
   return handlerRunsCall(handler, (call) => {
     const method = call.expression;
@@ -332,9 +455,9 @@ function pagesWithSql(handler: FunctionWithBody, countText: string, context: Rul
     return Boolean(
       text &&
       SQL_SELECT.test(text) &&
-      SQL_LIMIT.test(text) &&
-      !SQL_COUNT_ONLY.test(text) &&
-      SQL_TABLE.exec(text)?.[1] === table &&
+      !sqlCountOnly(text) &&
+      !SQL_GROUP_BY.test(text) &&
+      sqlFromTable(text) === table &&
       declaredInPackage(method, context.checker, MYSQL2),
     );
   });
@@ -356,7 +479,10 @@ function mongoCursorIsRead(call: CallExpression, checker: RuleContext['checker']
     const outer = outerParentheses(use);
     const parent = outer.parent;
     if (ts.isForOfStatement(parent) && parent.awaitModifier !== undefined && parent.expression === outer) return true;
-    return ts.isPropertyAccessExpression(parent) && parent.expression === outer && parent.name.text === 'toArray';
+    if (!ts.isPropertyAccessExpression(parent) || parent.expression !== outer || parent.name.text !== 'toArray')
+      return false;
+    const accessOuter = outerParentheses(parent);
+    return ts.isCallExpression(accessOuter.parent) && accessOuter.parent.expression === accessOuter;
   });
 }
 
@@ -385,12 +511,11 @@ function mysqlCount(
   context: RuleContext,
 ): CountSite | undefined {
   const text = SQL_METHODS.has(method) ? sqlText(call) : undefined;
-  const count = text && SQL_COUNT_ONLY.exec(text);
+  const count = text ? sqlCountOnly(text) : undefined;
   if (!text || !count || SQL_GROUP_BY.test(text)) return;
   if (!declaredInPackage(call.expression, context.checker, MYSQL2)) return;
-  const alias = count[1]?.replaceAll(/^[\x60"]|[\x60"]$/g, '');
   const slots: ResultSlot[] = [ROWS_INDEX, FIRST_ROW];
-  if (alias) slots.push(alias);
+  if (count.alias) slots.push(count.alias);
   return {
     slots,
     hasParentFilter: SQL_PARENT_WHERE.test(text) || undefined,
@@ -419,5 +544,54 @@ function libraryCountSite(
   );
 }
 
-export { chainEnd, libraryCountSite, literalBuilderTable, pageQueryExecutes, pagesSameLibraryModel };
+function kyselySelectsOnlyCount(selectCall: CallExpression, checker: RuleContext['checker']): boolean {
+  let hasCount = false;
+  const findCount = (node: Node): void => {
+    if (hasCount) return;
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      KYSELY_COUNTS.has(node.expression.name.text) &&
+      declaredInPackage(node.expression, checker, KYSELY) &&
+      selectsOnlyCount(selectCall, node)
+    ) {
+      hasCount = true;
+      return;
+    }
+    ts.forEachChild(node, findCount);
+  };
+  findCount(selectCall);
+  return hasCount;
+}
+
+function isAggregateCountChain(
+  end: CallExpression,
+  packages: NonNullable<CountSite['pagePackages']>,
+  context: RuleContext,
+): boolean {
+  if (!Array.isArray(packages)) return false;
+  const methods = chainMethods(end);
+  if (packages.includes('knex') || packages.includes('objection')) {
+    if (methods.includes('first') || methods.includes('resultSize')) return true;
+    return methods.some((name) => KNEX_COUNTS.has(name)) && !methods.some((name) => KNEX_COLUMN_METHODS.has(name));
+  }
+  if (!packages.includes('kysely')) return false;
+  if (methods.some((name) => name === 'selectAll' || name === 'clearSelect')) return false;
+  for (let current: Expression = end; ts.isCallExpression(current);) {
+    const callee = ts.skipOuterExpressions(current.expression);
+    if (!ts.isPropertyAccessExpression(callee)) break;
+    if (callee.name.text === 'select' && kyselySelectsOnlyCount(current, context.checker)) return true;
+    current = ts.skipOuterExpressions(callee.expression);
+  }
+  return false;
+}
+
+export {
+  chainEnd,
+  isAggregateCountChain,
+  libraryCountSite,
+  literalBuilderTable,
+  pageQueryExecutes,
+  pagesSameLibraryModel,
+};
 export type { CountSite, ResultSlot };
