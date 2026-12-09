@@ -524,4 +524,4 @@ function rowSource(call: CallExpression, context: PerformanceRuleContext): RowSo
   );
 }
 
-export { declaringType, maskOuterSql, onlyOptionKeys, rowSource };
+export { declaringType, maskOuterSql, maskSqlLiteralsAndComments, onlyOptionKeys, rowSource };
