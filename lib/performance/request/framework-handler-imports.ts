@@ -117,10 +117,56 @@ function redeclaresName(node: Node, name: string, scope: Node, afterPos: number)
   });
 }
 
+// The name a function value is declared with, when one declares it statically.
+function declaredFunctionName(node: Node): string | undefined {
+  if (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node)) return node.name?.text;
+  if (!ts.isArrowFunction(node)) return undefined;
+  let value: Node = node;
+  while (value.parent && ts.isOuterExpression(value.parent)) value = value.parent;
+  const declaration = value.parent;
+  return ts.isVariableDeclaration(declaration) && declaration.initializer === value && ts.isIdentifier(declaration.name)
+    ? declaration.name.text
+    : undefined;
+}
+
+// A call to `name` in the scope that is evaluated before the read. Calls inside nested function
+// bodies are not visited, since those bodies may not have run yet.
+function calledBefore(scope: Node, name: string, beforePos: number): boolean {
+  let called = false;
+  (function visit(node: Node): void {
+    if (called || node.getStart() >= beforePos) return;
+    if (node !== scope && ts.isFunctionLike(node)) return;
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === name &&
+      bindingScopeOf(node.expression) === scope
+    ) {
+      called = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  })(scope);
+  return called;
+}
+
+// A nested function body runs only once something invokes it, so a write there is deferred. An
+// immediately invoked function or a local function called before the read does run.
+function runsBeforeRead(node: Node, scope: Node, beforePos: number): boolean {
+  let outer: Node = node;
+  while (outer.parent && ts.isOuterExpression(outer.parent)) outer = outer.parent;
+  const call = outer.parent;
+  if (call && ts.isCallExpression(call) && call.expression === outer && call.getStart() < beforePos) return true;
+  const name = declaredFunctionName(node);
+  return !!name && calledBefore(scope, name, beforePos);
+}
+
 function hasReassignmentBetween(scope: Node, name: string, afterPos: number, beforePos: number): boolean {
   let reassigned = false;
   (function visit(node: Node): void {
     if (reassigned || node.getStart() >= beforePos || node.getEnd() <= afterPos) return;
+    // Deferred writes say nothing about the value the read sees.
+    if (node !== scope && ts.isFunctionLike(node) && !runsBeforeRead(node, scope, beforePos)) return;
     if (redeclaresName(node, name, scope, afterPos)) {
       reassigned = true;
       return;
@@ -239,6 +285,8 @@ function hasMemberWriteBetween(
   let written = false;
   (function visit(node: Node): void {
     if (written || node.getStart() >= beforePos || node.getEnd() <= afterPos) return;
+    // A member write in a function body that has not run does not replace the callback.
+    if (node !== scope && ts.isFunctionLike(node) && !runsBeforeRead(node, scope, beforePos)) return;
     if (
       ts.isBinaryExpression(node) &&
       isAssignmentOperator(node.operatorToken.kind) &&
@@ -293,6 +341,12 @@ function recordNamedHandler(argument: Expression | undefined, handlers: HandlerB
     return;
   }
   if (!ts.isIdentifier(value)) return;
+  // A local array of callbacks reaches the registration through its elements.
+  const initializer = nonReassignedInitializer(value);
+  if (initializer && ts.isArrayLiteralExpression(initializer)) {
+    for (const element of initializer.elements) recordNamedHandler(element, handlers);
+    return;
+  }
   const scope = bindingScopeOf(value);
   if (!scope) return;
   const names = handlers.byName.get(scope) ?? new Map<string, Identifier[]>();
@@ -327,13 +381,11 @@ function isRegisteredLocal(fn: FunctionLikeDeclaration, bindings: HandlerBinding
   const refs = scope ? bindings.byName.get(scope)?.get(name.text) : undefined;
   if (!scope || !refs?.length) return false;
   // A function declaration can be reassigned or replaced by a `var` of the same name like a
-  // variable. A registration that runs before the declaration only sees the hoisted function.
+  // variable. The declaration hoists to the start of the scope, so any write that runs between the
+  // scope entry and the registration replaces the callback it reaches, whether it is written above
+  // or below the declaration.
   if (ts.isFunctionDeclaration(declaration))
-    return refs.some(
-      (ref) =>
-        ref.getStart() < declaration.getStart() ||
-        !hasReassignmentBetween(scope, name.text, declaration.getEnd(), ref.getStart()),
-    );
+    return refs.some((ref) => !hasReassignmentBetween(scope, name.text, scope.getStart() - 1, ref.getStart()));
   if (!ts.isVariableDeclaration(declaration) || declaration.parent.flags & ts.NodeFlags.Const) return true;
   return refs.some(
     (ref) =>
@@ -505,5 +557,6 @@ export {
   namedHandlerBindings,
   nonReassignedInitializer,
   recordNamedHandler,
+  staticPropertyName,
 };
 export type { HandlerBindings };

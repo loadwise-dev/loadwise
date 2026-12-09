@@ -252,11 +252,11 @@ function responseThroughCall(
   const argumentIndex = call.arguments.findIndex((argument) => argument === value);
   if (argumentIndex < 0) return false;
   if (isFrameworkResponseCall(call)) return argumentIndex === 0 ? undefined : false;
-  if (isH3SendCall(call, value)) return true;
-  if (
-    isResponseCall(call) ||
-    (handler !== undefined && isFunctionLikeDeclaration(handler) && isAdonisResponseCall(call, handler))
-  )
+  // A sender that runs inside a closure the handler never invokes does not send this value.
+  const direct =
+    handler !== undefined && ts.isFunctionLike(handler) && ts.findAncestor(call, ts.isFunctionLike) === handler;
+  if (isH3SendCall(call, value)) return direct;
+  if (isResponseCall(call) || (direct && isFunctionLikeDeclaration(handler) && isAdonisResponseCall(call, handler)))
     return true;
   if (depth < maxAliasDepth && helperPreservesValue(call, argumentIndex, checker)) return;
   return false;

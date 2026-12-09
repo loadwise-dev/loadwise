@@ -19,6 +19,7 @@ import {
   namedHandlerBindings,
   nonReassignedInitializer,
   recordNamedHandler,
+  staticPropertyName,
 } from './framework-handler-imports.js';
 import type { HandlerBindings } from './framework-handler-imports.js';
 import type {
@@ -28,9 +29,12 @@ import type {
   Expression,
   FunctionLikeDeclaration,
   Identifier,
+  MethodDeclaration,
   Node,
+  ObjectLiteralElementLike,
   ObjectLiteralExpression,
   PropertyAccessExpression,
+  PropertyAssignment,
   SourceFile,
   TypeNode,
 } from 'typescript';
@@ -77,7 +81,6 @@ const ADONIS_CONTEXT_FIELDS = new Set(['request', 'response', 'params']);
 // `response.ok(rows)` and its siblings are the AdonisJS senders that carry the body they are given.
 const ADONIS_RESPONSE_METHODS = new Set(['ok', 'created', 'accepted']);
 const ADONIS_RESPONSE_FIELD = 'response';
-const ADONIS_RESPONSE_RECEIVER = /^(?:res|response|reply)$/;
 // `json(rows)` and React Router's `data(rows)` wrap the rows in the response.
 const RESPONSE_HELPERS: Record<string, RegExp> = {
   json: /^(?:@sveltejs\/kit|@remix-run\/(?:node|cloudflare|deno|server-runtime))$/,
@@ -305,18 +308,43 @@ function isExportedSvelteKitActionsObject(objectLiteral: ObjectLiteralExpression
 
 function collectNamedSvelteKitActions(node: Node, handlers: HandlerBindings): void {
   if (!ts.isObjectLiteralExpression(node) || !isExportedSvelteKitActionsObject(node)) return;
-  for (const prop of node.properties) {
+  // Only the members a read actually gets are actions: a later duplicate replaces an earlier one,
+  // and a spread may replace any member written before it, which this file cannot resolve.
+  const effective = new Set<ObjectLiteralElementLike>();
+  const seen = new Set<string>();
+  for (let index = node.properties.length - 1; index >= 0; index -= 1) {
+    const property = node.properties[index];
+    if (ts.isSpreadAssignment(property)) break;
+    const key = staticPropertyName(property.name);
+    if (key === undefined) break;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    effective.add(property);
+  }
+  for (const prop of effective) {
     if (ts.isShorthandPropertyAssignment(prop)) recordNamedHandler(prop.name, handlers);
     else if (ts.isPropertyAssignment(prop)) recordNamedHandler(prop.initializer, handlers);
   }
 }
 
+// The action a reader of the exported object gets for this member's name, not an overridden one.
+function isEffectiveSvelteKitActionMember(
+  object: ObjectLiteralExpression,
+  member: MethodDeclaration | PropertyAssignment,
+): boolean {
+  const key = staticPropertyName(member.name);
+  return key !== undefined && effectiveProperty(object, key) === member;
+}
+
 // `export const actions = { default: async (event) => … }`, possibly with `satisfies Actions`.
 function isSvelteKitAction(fn: FunctionLikeDeclaration): boolean {
-  const member = ts.isMethodDeclaration(fn) ? fn : fn.parent;
-  const isMember = ts.isMethodDeclaration(member) || (ts.isPropertyAssignment(member) && member.initializer === fn);
-  if (isMember && ts.isObjectLiteralExpression(member.parent) && isExportedSvelteKitActionsObject(member.parent)) {
-    return true;
+  const member = ts.isMethodDeclaration(fn)
+    ? fn
+    : ts.isPropertyAssignment(fn.parent) && fn.parent.initializer === fn
+      ? fn.parent
+      : undefined;
+  if (member && ts.isObjectLiteralExpression(member.parent) && isExportedSvelteKitActionsObject(member.parent)) {
+    return isEffectiveSvelteKitActionMember(member.parent, member);
   }
   const file = fn.getSourceFile();
   return isRegisteredHandler(fn, namedHandlerBindings(file, namedSvelteKitActions, collectNamedSvelteKitActions));
@@ -527,6 +555,28 @@ function isH3SendCall(call: CallExpression, value: Node): boolean {
   return !!imported && !imported.typeOnly && imported.imported === H3_SEND && H3_MODULES.has(imported.module);
 }
 
+// The response object an AdonisJS action receives: the `response` member of its destructured
+// context parameter, whether or not it is aliased.
+function destructuredAdonisResponses(handler: FunctionLikeDeclaration): Identifier[] {
+  const found: Identifier[] = [];
+  for (const parameter of handler.parameters) {
+    if (!ts.isObjectBindingPattern(parameter.name)) continue;
+    for (const element of parameter.name.elements) {
+      if (ts.isOmittedExpression(element) || element.dotDotDotToken) continue;
+      const key = element.propertyName ?? element.name;
+      if (ts.isIdentifier(key) && key.text === ADONIS_RESPONSE_FIELD && ts.isIdentifier(element.name))
+        found.push(element.name);
+    }
+  }
+  return found;
+}
+
+function isDirectParameter(identifier: Identifier, handler: FunctionLikeDeclaration): boolean {
+  return handler.parameters.some(
+    (parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === identifier.text,
+  );
+}
+
 /** `response.ok(rows)` in an Adonis controller, or the same sender reached as `ctx.response.ok(rows)`. */
 function isAdonisResponseCall(call: CallExpression, handler: FunctionLikeDeclaration): boolean {
   if (frameworkHandlerKind(handler) !== 'adonis') return false;
@@ -535,10 +585,14 @@ function isAdonisResponseCall(call: CallExpression, handler: FunctionLikeDeclara
   const receiver = ts.skipOuterExpressions(callee.expression);
   if (ts.isPropertyAccessExpression(receiver) && receiver.name.text === ADONIS_RESPONSE_FIELD) {
     const context = ts.skipOuterExpressions(receiver.expression);
-    return ts.isIdentifier(context) && bindingScopeOf(context) === handler;
+    return ts.isIdentifier(context) && bindingScopeOf(context) === handler && isDirectParameter(context, handler);
   }
+  // Any other receiver has to be the context's response binding, not an unrelated local or object
+  // that happens to be named `response`, `res` or `reply`.
   return (
-    ts.isIdentifier(receiver) && ADONIS_RESPONSE_RECEIVER.test(receiver.text) && bindingScopeOf(receiver) === handler
+    ts.isIdentifier(receiver) &&
+    bindingScopeOf(receiver) === handler &&
+    destructuredAdonisResponses(handler).some((response) => response.text === receiver.text)
   );
 }
 

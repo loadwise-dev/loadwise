@@ -325,3 +325,56 @@ test('an h3 send sink and the Adonis response senders carry the whole record', (
   );
   assert.deepEqual(passwordLines('app/controllers/selected_controller.ts', selected, adonisFiles), []);
 });
+
+test('a sender inside a closure the handler never calls does not send the record', () => {
+  const h3Files = {
+    'node_modules/h3/index.d.ts':
+      'export declare function defineEventHandler(handler: unknown): unknown;\nexport declare function send(event: unknown, data: unknown): unknown;',
+  };
+  const h3Closure = [
+    prismaClient,
+    "import { defineEventHandler, send } from 'h3';",
+    'export default defineEventHandler(async (event: any) => {',
+    '  const user = await prisma.user.findUnique({ where: {} });',
+    '  const unused = () => send(event, user);',
+    '  return { ok: true };',
+    '});',
+  ].join('\n');
+  assert.deepEqual(passwordLines('src/h3-closure.ts', h3Closure, h3Files), []);
+
+  const adonisFiles = {
+    'node_modules/@adonisjs/core/http.d.ts':
+      'export interface HttpContext { response: any; request: any; params: any }',
+  };
+  const adonisClosure = [
+    prismaClient,
+    "import type { HttpContext } from '@adonisjs/core/http';",
+    'export default class UsersController {',
+    '  async show({ response }: HttpContext) {',
+    '    const user = await prisma.user.findUnique({ where: {} });',
+    '    const unused = () => response.ok(user);',
+    '    return { ok: true };',
+    '  }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(passwordLines('app/controllers/users_controller.ts', adonisClosure, adonisFiles), []);
+});
+
+test('an Adonis sender on an unrelated local does not carry the record to the response', () => {
+  const adonisFiles = {
+    'node_modules/@adonisjs/core/http.d.ts':
+      'export interface HttpContext { response: any; request: any; params: any }',
+  };
+  const localVar = [
+    prismaClient,
+    "import type { HttpContext } from '@adonisjs/core/http';",
+    'export default class UsersController {',
+    '  async show({ request }: HttpContext) {',
+    '    const user = await prisma.user.findUnique({ where: {} });',
+    '    var response = { ok: (value: unknown) => value };',
+    '    return response.ok(user);',
+    '  }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(passwordLines('app/controllers/items_controller.ts', localVar, adonisFiles), []);
+});

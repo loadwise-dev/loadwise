@@ -2,6 +2,7 @@
 import { ts } from '../engine/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { enclosingRequestHandler } from '../request/request-handlers.js';
+import { frameworkHandlerKind } from '../request/framework-request-handlers.js';
 import { destructuredRequestBindings } from '../request/request-input-frameworks.js';
 import { valueSymbol } from '../request/phase5-ast.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
@@ -93,6 +94,67 @@ function mentionsAnySymbol(node: Node, symbols: ReadonlySet<SymbolAdapter>, chec
   return mentioned;
 }
 
+// Koa's context exposes the request input under these members. `ctx.state`, `ctx.app` and the
+// response are server-side, so a path read through them is not chosen by the request.
+const KOA_REQUEST_FIELDS = new Set([
+  'query',
+  'params',
+  'request',
+  'headers',
+  'cookies',
+  'url',
+  'path',
+  'querystring',
+  'originalUrl',
+  'href',
+  'host',
+  'hostname',
+  'ip',
+  'ips',
+  'protocol',
+  'secure',
+  'method',
+]);
+
+type Mentions = (node: Node, symbols: ReadonlySet<SymbolAdapter>) => boolean;
+
+// Whether a read of the context identifier touches a request member; reading the context whole
+// stays conservative.
+function isKoaRequestField(identifier: Identifier): boolean {
+  const access = identifier.parent;
+  if (!ts.isPropertyAccessExpression(access) || access.expression !== identifier) return true;
+  return KOA_REQUEST_FIELDS.has(access.name.text);
+}
+
+// A Koa handler's request-derived symbols only count when the context is read through a request
+// member, so `ctx.state.filePath` is not treated as a request-chosen path.
+function koaMentions(handler: FunctionWithBody, checker: CheckerAdapter): Mentions | undefined {
+  if (frameworkHandlerKind(handler) !== 'koa') return;
+  const parameter = handler.parameters[0];
+  const context =
+    parameter && ts.isIdentifier(parameter.name) ? checker.getSymbolAtLocation(parameter.name) : undefined;
+  if (!context) return;
+  return (node, symbols) => {
+    let mentioned = false;
+    (function visit(child: Node): void {
+      if (mentioned) return;
+      if (ts.isIdentifier(child)) {
+        if (!isPropertyNameIdentifier(child)) {
+          const symbol = valueSymbol(child, checker);
+          if (symbol && symbols.has(symbol) && (symbol !== context || isKoaRequestField(child))) mentioned = true;
+        }
+        return;
+      }
+      ts.forEachChild(child, visit);
+    })(node);
+    return mentioned;
+  };
+}
+
+function requestMentions(handler: FunctionWithBody, checker: CheckerAdapter): Mentions {
+  return koaMentions(handler, checker) ?? ((node, symbols) => mentionsAnySymbol(node, symbols, checker));
+}
+
 function propertyKeyName(node: PropertyName): string | undefined {
   if (ts.isIdentifier(node) || ts.isStringLiteralLike(node) || ts.isNumericLiteral(node)) return node.text;
   return undefined;
@@ -103,17 +165,18 @@ function objectPropertyExpression(
   keyName: string,
   symbols: ReadonlySet<SymbolAdapter>,
   checker: CheckerAdapter,
+  mentions: Mentions,
 ): Expression | 'unknown' | undefined {
   for (let i = object.properties.length - 1; i >= 0; i -= 1) {
     const prop = object.properties[i];
     if (ts.isPropertyAssignment(prop)) {
       const propKey = propertyKeyName(prop.name);
       if (propKey === keyName) return prop.initializer;
-      if (propKey === undefined && mentionsAnySymbol(prop, symbols, checker)) return 'unknown';
+      if (propKey === undefined && mentions(prop, symbols)) return 'unknown';
     } else if (ts.isShorthandPropertyAssignment(prop)) {
       if (prop.name.text === keyName) return prop.name;
     } else if (ts.isSpreadAssignment(prop)) {
-      if (mentionsAnySymbol(prop.expression, symbols, checker)) return 'unknown';
+      if (mentions(prop.expression, symbols)) return 'unknown';
     }
   }
   return undefined;
@@ -135,8 +198,9 @@ function addObjectBindingSymbols(
   value: ObjectLiteralExpression,
   symbols: Set<SymbolAdapter>,
   checker: CheckerAdapter,
+  mentions: Mentions,
 ): void {
-  const anyMentioned = mentionsAnySymbol(value, symbols, checker);
+  const anyMentioned = mentions(value, symbols);
   for (const element of name.elements) {
     if (element.dotDotDotToken) {
       if (anyMentioned) addAllBindingSymbols(element.name, symbols, checker);
@@ -149,12 +213,12 @@ function addObjectBindingSymbols(
       if (anyMentioned) addAllBindingSymbols(element.name, symbols, checker);
       continue;
     }
-    const selected = objectPropertyExpression(value, keyName, symbols, checker);
+    const selected = objectPropertyExpression(value, keyName, symbols, checker, mentions);
     if (selected === 'unknown') {
       addAllBindingSymbols(element.name, symbols, checker);
     } else if (selected) {
-      addBindingSymbols(element.name, selected, symbols, checker);
-    } else if (element.initializer && mentionsAnySymbol(element.initializer, symbols, checker)) {
+      addBindingSymbols(element.name, selected, symbols, checker, mentions);
+    } else if (element.initializer && mentions(element.initializer, symbols)) {
       addAllBindingSymbols(element.name, symbols, checker);
     }
   }
@@ -165,8 +229,9 @@ function addArrayBindingSymbols(
   value: ArrayLiteralExpression,
   symbols: Set<SymbolAdapter>,
   checker: CheckerAdapter,
+  mentions: Mentions,
 ): void {
-  const anyMentioned = mentionsAnySymbol(value, symbols, checker);
+  const anyMentioned = mentions(value, symbols);
   let spreadSeen = false;
   for (let i = 0; i < name.elements.length; i += 1) {
     const literalEl = value.elements[i];
@@ -175,7 +240,7 @@ function addArrayBindingSymbols(
     if (ts.isOmittedExpression(element)) continue;
     if (element.dotDotDotToken) {
       const rest = spreadSeen ? value.elements : value.elements.slice(i);
-      if (rest.some((el) => mentionsAnySymbol(el, symbols, checker))) {
+      if (rest.some((el) => mentions(el, symbols))) {
         addAllBindingSymbols(element.name, symbols, checker);
       }
       continue;
@@ -185,8 +250,8 @@ function addArrayBindingSymbols(
       continue;
     }
     if (literalEl) {
-      addBindingSymbols(element.name, literalEl, symbols, checker);
-    } else if (element.initializer && mentionsAnySymbol(element.initializer, symbols, checker)) {
+      addBindingSymbols(element.name, literalEl, symbols, checker, mentions);
+    } else if (element.initializer && mentions(element.initializer, symbols)) {
       addAllBindingSymbols(element.name, symbols, checker);
     }
   }
@@ -197,9 +262,10 @@ function addBindingSymbols(
   initializer: Expression,
   symbols: Set<SymbolAdapter>,
   checker: CheckerAdapter,
+  mentions: Mentions,
 ): void {
   if (ts.isIdentifier(name)) {
-    if (mentionsAnySymbol(initializer, symbols, checker)) {
+    if (mentions(initializer, symbols)) {
       const symbol = checker.getSymbolAtLocation(name);
       if (symbol) symbols.add(symbol);
     }
@@ -207,18 +273,22 @@ function addBindingSymbols(
   }
   const value = unwrap(initializer);
   if (ts.isObjectBindingPattern(name) && ts.isObjectLiteralExpression(value)) {
-    addObjectBindingSymbols(name, value, symbols, checker);
+    addObjectBindingSymbols(name, value, symbols, checker, mentions);
     return;
   }
   if (ts.isArrayBindingPattern(name) && ts.isArrayLiteralExpression(value)) {
-    addArrayBindingSymbols(name, value, symbols, checker);
+    addArrayBindingSymbols(name, value, symbols, checker, mentions);
     return;
   }
-  if (mentionsAnySymbol(initializer, symbols, checker)) addAllBindingSymbols(name, symbols, checker);
+  if (mentions(initializer, symbols)) addAllBindingSymbols(name, symbols, checker);
 }
 
 // Handler parameters (minus the response objects) and locals computed from them.
-function requestDerivedSymbols(handler: FunctionWithBody, checker: CheckerAdapter): Set<SymbolAdapter> {
+function requestDerivedSymbols(
+  handler: FunctionWithBody,
+  checker: CheckerAdapter,
+  mentions: Mentions,
+): Set<SymbolAdapter> {
   const symbols = new Set<SymbolAdapter>();
   for (const [index, parameter] of handler.parameters.entries()) {
     // Only a later parameter can be a response object; the first one carries the request or event,
@@ -232,8 +302,8 @@ function requestDerivedSymbols(handler: FunctionWithBody, checker: CheckerAdapte
     if (symbol) symbols.add(symbol);
   }
   (function visit(node: Node): void {
-    if (ts.isVariableDeclaration(node) && node.initializer && mentionsAnySymbol(node.initializer, symbols, checker)) {
-      addBindingSymbols(node.name, node.initializer, symbols, checker);
+    if (ts.isVariableDeclaration(node) && node.initializer && mentions(node.initializer, symbols)) {
+      addBindingSymbols(node.name, node.initializer, symbols, checker, mentions);
     }
     ts.forEachChild(node, visit);
   })(handler.body);
@@ -267,7 +337,8 @@ function checkRequestFileRead(call: CallExpression, context: PerformanceRuleCont
     isParsedOrTransformedRead(call)
   )
     return;
-  if (!mentionsAnySymbol(path, requestDerivedSymbols(handler, context.checker), context.checker)) return;
+  const mentions = requestMentions(handler, context.checker);
+  if (!mentions(path, requestDerivedSymbols(handler, context.checker, mentions))) return;
   const handlerText = handler.body.getText();
   if (/\.endsWith\(\s*['"]\.(?:ya?ml|tf|json|md)['"]/.test(handlerText) && /\.split\(/.test(handlerText)) return;
   context.report(

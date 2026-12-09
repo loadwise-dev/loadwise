@@ -517,9 +517,11 @@ function responseCallUse(
   if (isFrameworkResponseCall(call)) {
     return call.arguments[0] === value ? 'wrapped' : undefined;
   }
-  if (isH3SendCall(call, value)) return 'sent';
+  // A sender that runs inside a closure the handler never invokes does not send this value.
+  const direct = ts.findAncestor(call, ts.isFunctionLike) === handler;
+  if (isH3SendCall(call, value)) return direct ? 'sent' : undefined;
   const hasValue = call.arguments.some((argument) => argument === value);
-  if (hasValue && (isResponseCall(call) || isAdonisResponseCall(call, handler) || isExportHelperCall(call)))
+  if (hasValue && (isResponseCall(call) || (direct && isAdonisResponseCall(call, handler)) || isExportHelperCall(call)))
     return 'sent';
 }
 

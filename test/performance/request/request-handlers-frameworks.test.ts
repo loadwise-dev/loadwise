@@ -991,3 +991,159 @@ test('whole-payload-in-memory treats the first handler parameter as request-deri
   // The response object in second position stays excluded.
   assert.deepEqual(reportedLines('src/routes/reports/+server.ts', body, files, '', 'whole-payload-in-memory'), [3]);
 });
+
+test('an Adonis response sender must come from the context, not an unrelated local', () => {
+  const adonisFiles = {
+    'node_modules/@adonisjs/core/http.d.ts':
+      'export interface HttpContext { response: any; request: any; params: any }',
+  };
+  // A function-scoped local named `response` is not the context response object.
+  const localVar = [
+    "import type { HttpContext } from '@adonisjs/core/http';",
+    'export default class UsersController {',
+    '  async show({ request }: HttpContext) {',
+    '    var response = { ok: (value: unknown) => value };',
+    '    return response.ok(prisma.user.findMany());',
+    '  }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(reportedLines('app/controllers/users_controller.ts', localVar, adonisFiles), []);
+
+  // The destructured context response may be aliased, and still sends its argument.
+  const aliased = [
+    "import type { HttpContext } from '@adonisjs/core/http';",
+    'export default class ItemsController {',
+    '  async show({ response: res }: HttpContext) { return res.ok(prisma.user.findMany()); }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(reportedLines('app/controllers/items_controller.ts', aliased, adonisFiles), [3]);
+});
+
+test('only the effective SvelteKit action member is a handler', () => {
+  // A later duplicate replaces the action an earlier property writes.
+  const duplicate = [
+    'export const actions = {',
+    '  list: async () => ({ users: await prisma.user.findMany() }),',
+    '  list: async () => ({ users: [] }),',
+    '};',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes/users/+page.server.ts', duplicate), []);
+
+  // A later spread may replace the property written before it.
+  const spreadOverride = [
+    'const overrides = { list: async () => ({ users: [] }) };',
+    'export const actions = {',
+    '  list: async () => ({ users: await prisma.user.findMany() }),',
+    '  ...overrides,',
+    '};',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes/users/+page.server.ts', spreadOverride), []);
+
+  // A property written after the last spread is the action a read gets.
+  const spreadBefore = [
+    'const shared = { other: async () => ({ ok: true }) };',
+    'export const actions = {',
+    '  ...shared,',
+    '  list: async () => ({ users: await prisma.user.findMany() }),',
+    '};',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes/users/+page.server.ts', spreadBefore), [4]);
+});
+
+test('a local array of middleware passed to router.register reaches its callbacks', () => {
+  const array = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    'const list = async (ctx: any) => { ctx.body = await prisma.user.findMany(); };',
+    'const handlers = [list];',
+    "router.register('/x', ['get'], handlers);",
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes.ts', array), [3]);
+});
+
+test('a function declaration replaced before its registration is not the registered handler', () => {
+  const h3Files = {
+    'node_modules/h3/index.d.ts': 'export declare function defineEventHandler(handler: unknown): unknown;',
+  };
+  // The assignment runs before the registration, and hoisting does not undo it.
+  const registrationBeforeDeclaration = [
+    "import { defineEventHandler } from 'h3';",
+    'handler = () => [];',
+    'export default defineEventHandler(handler);',
+    'function handler() { return prisma.user.findMany(); }',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3.ts', registrationBeforeDeclaration, h3Files), []);
+
+  const writeBeforeDeclaration = [
+    "import { defineEventHandler } from 'h3';",
+    'handler = () => [];',
+    'function handler() { return prisma.user.findMany(); }',
+    'export default defineEventHandler(handler);',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3.ts', writeBeforeDeclaration, h3Files), []);
+});
+
+test('only writes that run before the registration replace the callback', () => {
+  const h3Files = {
+    'node_modules/h3/index.d.ts': 'export declare function defineEventHandler(handler: unknown): unknown;',
+  };
+  // A write in a function that never runs does not replace the registered callback.
+  const uncalled = [
+    "import { defineEventHandler } from 'h3';",
+    'function handler() { return prisma.user.findMany(); }',
+    'function reset() { handler = () => []; }',
+    'export default defineEventHandler(handler);',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3.ts', uncalled, h3Files), [2]);
+
+  // A function called before the registration does replace it.
+  const called = [
+    "import { defineEventHandler } from 'h3';",
+    'function handler() { return prisma.user.findMany(); }',
+    'function reset() { handler = () => []; }',
+    'reset();',
+    'export default defineEventHandler(handler);',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3.ts', called, h3Files), []);
+
+  // So does an immediately invoked function expression.
+  const invoked = [
+    "import { defineEventHandler } from 'h3';",
+    'let handler = () => prisma.user.findMany();',
+    '(() => { handler = () => []; })();',
+    'export default defineEventHandler(handler);',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3.ts', invoked, h3Files), []);
+
+  // A member write in a function that never runs leaves the registered member in place.
+  const memberUncalled = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    'const handlers = { list: async (ctx) => { ctx.body = await prisma.user.findMany(); } };',
+    'function reset() { handlers.list = async (ctx) => { ctx.body = []; }; }',
+    "router.get('/users', handlers.list);",
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes.ts', memberUncalled), [3]);
+});
+
+test('whole-payload-in-memory reads request-chosen Koa paths, not server state', () => {
+  const body = [
+    "import Router from '@koa/router';",
+    "import { readFile } from 'node:fs/promises';",
+    'const router = new Router();',
+    "router.get('/state', async (ctx) => {",
+    '  ctx.body = await readFile(ctx.state.filePath);',
+    '});',
+    "router.get('/query', async (ctx) => {",
+    '  ctx.body = await readFile(ctx.query.filePath);',
+    '});',
+    "router.get('/request', async (ctx) => {",
+    '  ctx.body = await readFile(ctx.request.body.path);',
+    '});',
+  ].join('\n');
+  const files = {
+    'node_modules/@types/node/index.d.ts':
+      "declare module 'node:fs/promises' { export function readFile(path: string): Promise<Buffer>; }",
+  };
+  assert.deepEqual(reportedLines('src/koa-paths.ts', body, files, '', 'whole-payload-in-memory'), [8, 11]);
+});
