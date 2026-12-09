@@ -170,3 +170,14 @@ defineConfig(options);`;
     [2],
   );
 });
+
+test('counts instantiation expressions as value references to local Adonis session options', () => {
+  const source = `import { defineConfig } from '@adonisjs/session';
+const options = {
+  store: 'memory',
+  useRedis<T>() { this.store = 'redis'; },
+};
+(options.useRedis<string>)();
+defineConfig(options);`;
+  assert.deepEqual(check(source), []);
+});

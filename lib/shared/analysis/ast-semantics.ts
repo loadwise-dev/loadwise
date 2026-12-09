@@ -586,11 +586,17 @@ function isTypeOnlyReference(reference: Identifier): boolean {
   for (let node: Node | undefined = reference.parent; node; node = node.parent) {
     if (ts.isTypeQueryNode(node)) return true;
     if (ts.isTypeNode(node)) {
-      return (
-        !ts.isExpressionWithTypeArguments(node) ||
-        !ts.isHeritageClause(node.parent) ||
-        !ts.isClassLike(node.parent.parent)
-      );
+      if (ts.isExpressionWithTypeArguments(node)) {
+        // Instantiation expressions (`fn<T>`) and class `extends` clauses are runtime references.
+        if (
+          ts.isHeritageClause(node.parent) &&
+          (node.parent.token === ts.SyntaxKind.ImplementsKeyword || !ts.isClassLike(node.parent.parent))
+        ) {
+          return true;
+        }
+        continue;
+      }
+      return true;
     }
     if (ts.isBlock(node) || ts.isSourceFile(node)) return false;
   }
