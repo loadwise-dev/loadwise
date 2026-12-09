@@ -1,6 +1,6 @@
 // The values the template parser reads one element into: the frame of an element that is still open, the attributes
 // of one start tag, and the observers a caller can supply while the region is parsed.
-import type { MarkupAttribute, MarkupElement } from './markup.js';
+import type { MarkupAttribute, MarkupElement, RawHtmlBinding, TemplateObservers } from './markup.js';
 
 // Rules and the tree walks recurse once per nesting level; deeper tags of a pathological file become siblings so the
 // recursion stays shallow.
@@ -26,6 +26,7 @@ interface OpenElement {
   isConditional: boolean;
   vuePre?: boolean;
   vueLiteral: boolean;
+  vueLoop?: true;
   scopedNames: Set<string>;
   templateScopes?: ReadonlySet<string>;
   staticText?: string;
@@ -55,19 +56,8 @@ interface ParsedAttributes {
   vuePre?: boolean;
   next: number;
   scopedNames?: string[];
+  vueLoop?: true;
   rawHtml?: { expression: string | undefined; offset: number }[];
-}
-
-interface RawHtmlBinding {
-  expression: string | undefined;
-  line: number;
-  column: number;
-  scopes: readonly ReadonlySet<string>[];
-}
-
-interface TemplateObservers {
-  rawHtml?: (binding: RawHtmlBinding) => void;
-  script?: (source: string, attributes: readonly MarkupAttribute[]) => void;
 }
 
 export { maxOpenElements, TemplateNestingLimitError, textTrackedTags };

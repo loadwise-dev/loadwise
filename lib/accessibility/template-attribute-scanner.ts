@@ -20,6 +20,8 @@ class AttributeScanner {
     private readonly source: TemplateSource,
     private readonly scanBrace: (open: number) => number,
     private readonly collectRawHtml: boolean,
+    // `<li v-for="item in items">` is recorded only when the caller consumes the per-loop scopes.
+    private readonly collectVueLoops: boolean,
   ) {}
 
   /** Reads the attributes from `from` to the end of the tag, or to the region end when the tag never closes. */
@@ -70,6 +72,7 @@ class AttributeScanner {
   // Vue directives and Svelte `let:` declarations bind names the element's subtree can use.
   private recordScopeNames(parsed: ParsedAttributes, index: number, rawName: string, value: string | undefined): void {
     if (this.dialect === 'vue') {
+      if (rawName === 'v-for' && this.collectVueLoops) parsed.vueLoop = true;
       if (rawName === 'v-html' && value && this.collectRawHtml) {
         (parsed.rawHtml ??= []).push({ expression: decodeVueExpression(value), offset: index });
       } else {

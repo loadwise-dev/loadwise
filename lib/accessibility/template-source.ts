@@ -61,4 +61,4 @@ class TemplateSource {
   }
 }
 
-export { isWhitespace, TemplateSource };
+export { isWhitespace, lineStartOffsets, TemplateSource };

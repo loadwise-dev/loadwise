@@ -6,7 +6,13 @@ import { AttributeScanner } from './template-attribute-scanner.js';
 import type { TemplateDialect } from './template-attributes.js';
 import { TemplateBraceBudgetError, svelteBraceEnd } from './template-braces.js';
 import { maxOpenElements, TemplateNestingLimitError, textTrackedTags } from './template-element-model.js';
-import type { OpenElement, OpenElementInit, PositionAt, TemplateObservers } from './template-element-model.js';
+import type {
+  OpenElement,
+  OpenElementInit,
+  ParsedAttributes,
+  PositionAt,
+  TemplateObservers,
+} from './template-element-model.js';
 import { isWhitespace, TemplateSource } from './template-source.js';
 import { SvelteScopeTracker } from './template-svelte-scopes.js';
 import type { SvelteBraceContext } from './template-svelte-scopes.js';
@@ -72,6 +78,7 @@ class TemplateParser {
   // over-depth region, so the URL analysis keeps their names until the enclosing element closes.
   private readonly deepScopedNames = new Set<string>();
   private braceWorkLeft: number;
+  private truncatedVueScopes = false;
 
   constructor(
     text: string,
@@ -100,6 +107,7 @@ class TemplateParser {
       this.source,
       (open) => this.closingBrace(open),
       Boolean(observers?.rawHtml),
+      Boolean(observers?.vueLoopScope),
     );
     this.braceContext = { stack: this.stack, lineAndColumn: (offset) => this.source.lineAndColumn(offset), observers };
   }
@@ -207,6 +215,7 @@ class TemplateParser {
       if (end !== -1) {
         const content = this.source.text.slice(at + 1, end - 1);
         this.scopes.trackConditional(content);
+        this.observers?.svelteTag?.({ content, start: at, end });
         this.scopes.observeBrace(at, content, this.braceContext);
       }
       return end;
@@ -255,7 +264,7 @@ class TemplateParser {
     if (this.deepScopedNames.size > 0 && this.stack.length <= maxOpenElements) this.deepScopedNames.clear();
     if (frame.scopedNames.size > 0) this.scopes.markScopeChanged();
     if (frame.isTransparent) return;
-    this.top().children.push({
+    const element: MarkupElement = {
       tagName: frame.tagName,
       isIntrinsic: frame.isIntrinsic,
       attributes: frame.attributes,
@@ -268,7 +277,13 @@ class TemplateParser {
       children: frame.children,
       line: frame.line,
       column: frame.column,
-    });
+    };
+    this.top().children.push(element);
+    if (frame.vueLoop && !this.truncatedVueScopes)
+      this.observers?.vueLoopScope?.(
+        element,
+        this.stack.map((ancestor) => ancestor.scopedNames),
+      );
   }
 
   private notifyRawHtml(
@@ -320,6 +335,7 @@ class TemplateParser {
     const selfCloses = selfClosesTag(this.dialect, this.stack, tagName, parsed.isSelfClosing);
     const hasNoChildren = selfCloses || (isIntrinsicLower && voidElements.has(tagName));
     const isTooDeep = this.stack.length > maxOpenElements;
+    this.trackVueLoop(frame, parsed, isTooDeep);
     if (isTooDeep && !hasNoChildren && this.observers?.rawHtml) throw new TemplateNestingLimitError();
     this.notifyRawHtml(frame, parsed.rawHtml);
     this.setFrameStaticText(frame, tagName, parsed.next, selfCloses, parsed.isSelfClosing);
@@ -337,6 +353,12 @@ class TemplateParser {
     this.stack.push(frame);
     if (frame.scopedNames.size > 0) this.scopes.markScopeChanged();
     return parsed.next;
+  }
+
+  /** Records `<li v-for>` for the per-loop scope observer, and stops reporting once the nesting limit truncates it. */
+  private trackVueLoop(frame: OpenElement, parsed: ParsedAttributes, isTooDeep: boolean): void {
+    if (parsed.vueLoop) frame.vueLoop = true;
+    if (isTooDeep && this.observers?.vueLoopScope) this.truncatedVueScopes = true;
   }
 
   private setFrameStaticText(
