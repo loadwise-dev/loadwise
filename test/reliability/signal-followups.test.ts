@@ -770,3 +770,130 @@ test('signal mutation rules bound recursive helper analysis for shared helper gr
   }`;
   assert.deepEqual(ruleIds(source, 'board.tsx'), []);
 });
+
+test('signal mutation rules require notifications on every continuing updater path', () => {
+  const solid = `${solidImport}export function Board(cond: boolean) {
+    const [items, setItems] = createSignal<string[]>([]);
+    const conditional = () => setItems((previous) => {
+      previous.push('a');
+      if (cond) setItems([...previous]);
+      return previous;
+    });
+    const siblingBranch = () => setItems((previous) => {
+      if (cond) previous.push('b');
+      else setItems([...previous]);
+      return previous;
+    });
+    const caughtThrow = () => setItems((previous) => {
+      previous.push('c');
+      try {
+        if (cond) throw new Error('skip');
+        setItems([...previous]);
+      } catch {}
+      return previous;
+    });
+    const bothBranches = () => setItems((previous) => {
+      previous.push('d');
+      if (cond) {
+        setItems([...previous]);
+        return previous;
+      }
+      setItems([...previous]);
+      return previous;
+    });
+    const viaFinally = () => setItems((previous) => {
+      previous.push('e');
+      try {
+        if (cond) throw new Error('abort');
+      } catch {} finally {
+        setItems([...previous]);
+      }
+      return previous;
+    });
+    return { conditional, siblingBranch, caughtThrow, bothBranches, viaFinally };
+  }`;
+  assert.deepEqual(ruleIds(solid, 'board.tsx'), [
+    'solid-signal-mutated-in-place',
+    'solid-signal-mutated-in-place',
+    'solid-signal-mutated-in-place',
+  ]);
+});
+
+test('signal mutation rules do not treat passing the updater parameter back to set() as a notification', () => {
+  const solid = `${solidImport}export function Board() {
+    const [items, setItems] = createSignal<string[]>([]);
+    const direct = () => setItems((previous) => {
+      previous.push('a');
+      setItems(previous);
+      return previous;
+    });
+    const outer = () => {
+      items().push('b');
+      setItems((previous) => {
+        setItems(previous);
+        return previous;
+      });
+    };
+    return { direct, outer };
+  }`;
+  assert.deepEqual(ruleIds(solid, 'board.tsx'), ['solid-signal-mutated-in-place', 'solid-signal-mutated-in-place']);
+  const angular = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([]);
+    add() {
+      this.items.update((items) => {
+        items.push('x');
+        this.items.set(items);
+        return items;
+      });
+    }
+  }`;
+  assert.deepEqual(ruleIds(angular, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
+});
+
+test('signal mutation rules recognize imported deferred calls, method updaters, uncalled closures, and sync wrappers', () => {
+  const solid = `${solidImport}import { nextTick } from 'node:process';
+  import { batch } from 'solid-js';
+  export function Board() {
+    const [items, setItems] = createSignal<string[]>([]);
+    const deferred = () => {
+      items().push('a');
+      setItems((previous) => {
+        nextTick(() => setItems([...previous]));
+        return previous;
+      });
+    };
+    const uncalledClosure = () => setItems((previous) => {
+      const unused = () => { previous = [...previous]; };
+      previous.push('b');
+      return previous;
+    });
+    const batched = () => setItems((previous) => {
+      previous.push('c');
+      batch(() => setItems([...previous]));
+      return previous;
+    });
+    const iterated = () => {
+      items().push('d');
+      setItems((previous) => {
+        [1].forEach(() => setItems([...previous]));
+        return previous;
+      });
+    };
+    return { deferred, uncalledClosure, batched, iterated };
+  }`;
+  assert.deepEqual(ruleIds(solid, 'board.tsx'), ['solid-signal-mutated-in-place', 'solid-signal-mutated-in-place']);
+  const angular = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([]);
+    private flush() { this.items.set([...this.items()]); }
+    private append(items: string[]) { items.push('x'); return items; }
+    addByMethod() { this.items.update(this.append); }
+    addWithPrivateFlush() {
+      this.items.update((items) => {
+        items.push('y');
+        this.flush();
+        return items;
+      });
+    }
+  }`;
+  assert.deepEqual(ruleIds(angular, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
+});
