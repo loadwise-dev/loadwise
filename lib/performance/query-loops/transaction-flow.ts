@@ -24,7 +24,7 @@ const MYSQL_SQL_NOISE =
 
 function maskSql(sql: string, mysql = false): string {
   // Raw SQL may use MySQL identifiers even when the TypeORM driver is unknown.
-  if (!mysql) return stripSqlCommentsAndLiterals(sql, true);
+  if (!mysql) return stripSqlCommentsAndLiterals(sql, false, false, true);
   return sql.replaceAll(MYSQL_SQL_NOISE, (token) => {
     if (token.startsWith('"')) return '""';
     if (token.startsWith('`')) return '``';

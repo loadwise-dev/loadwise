@@ -140,3 +140,31 @@ export async function mikroOtherEntity() {
   );
   assert.deepEqual(names, []);
 });
+
+test('leaves Sequelize pages with having or an effectful filter alone', (context) => {
+  const { names } = reportedFunctions(
+    context,
+    `declare function nextFilter(): object;
+export async function sequelizeHaving() {
+  const total = await User.count({ where });
+  const rows = await User.findAll({ where, offset, limit, having: { total: 2 } });
+  return { rows, total };
+}
+export async function sequelizeEffectfulFilter() {
+  const total = await User.count({ where: nextFilter() });
+  const rows = await User.findAll({ where: nextFilter(), offset, limit });
+  return { rows, total };
+}
+export async function sequelizeEffectfulRowsOnly() {
+  const total = await User.count({ where });
+  const rows = await User.findAll({ where: nextFilter(), offset, limit });
+  return { rows, total };
+}
+export async function sequelizePair() {
+  const total = await User.count({ where });
+  const rows = await User.findAll({ where, offset, limit });
+  return { rows, total };
+}`,
+  );
+  assert.deepEqual(names, ['sequelizePair']);
+});

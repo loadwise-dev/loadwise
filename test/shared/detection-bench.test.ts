@@ -321,3 +321,23 @@ test('an inventory case or known failure listed twice across known-failures file
   writeJson(fragment, { failures: ['MISS perf-rule p/a.ts:1'], inventory: {} });
   assert.throws(() => readBaseline(sharedFile), /Known failure "MISS perf-rule p\/a\.ts:1" is defined in both/);
 });
+
+test('template marker discovery rejects an incomplete tag scan with the fixture location', () => {
+  const files = {
+    'views/page.hbs': [
+      '{{! clean: template-raw-html-binding }}',
+      '{{helper "unfinished',
+      '{{! expect: template-raw-html-binding }}',
+    ],
+    'views/page.njk': [
+      '{# clean: template-raw-html-binding #}',
+      '{% set name = "unfinished',
+      '{# expect: template-raw-html-binding #}',
+    ],
+  };
+  for (const [file, lines] of Object.entries(files)) {
+    assert.throws(() => markersInSource('templates', file, lines.join('\n')), {
+      message: `templates/${file}:2: Unclosed or unsupported template tag while reading detection markers.`,
+    });
+  }
+});

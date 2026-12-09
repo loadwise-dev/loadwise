@@ -164,7 +164,7 @@ test('tracked components without other file checks are admitted only when a temp
   assert.equal(enabled.skippedFiles?.length, 1);
 });
 
-test('oversized components are reported only where raw HTML analysis is enabled', (context) => {
+test('oversized components are reported when a component template check is enabled', (context) => {
   const oneMiB = 1 << 20;
   const largeText = ' '.repeat(oneMiB + 1);
   const root = tempProject(
