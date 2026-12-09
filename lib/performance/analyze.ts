@@ -13,6 +13,7 @@ import { check as checkTransactionIo } from './query-loops/transaction-io.js';
 import { check as checkPureJsHashing } from './request/pure-js-hashing.js';
 import { check as checkPageCounts } from './orm/page-counts.js';
 import { check as checkTypeormUnusedCount } from './orm/typeorm-unused-count.js';
+import { check as checkOrmUnusedCount } from './orm/orm-unused-count.js';
 import { check as checkRedisKeys } from './datastores/redis-keys.js';
 import { check as checkGuardQueries } from './query-loops/guard-queries.js';
 import { check as checkAwaitBeforeEarlyExit } from './async/await-before-early-exit.js';
@@ -27,6 +28,7 @@ import { check as checkListCounts } from './collections/list-counts.js';
 import { check as checkNotificationLoops } from './query-loops/notification-loops.js';
 import { check as checkSessionStore } from './datastores/session-store.js';
 import { check as checkCartesianIncludes } from './orm/cartesian-includes.js';
+import { check as checkJoinedGraphs } from './orm/cartesian-joined-graphs.js';
 import { check as checkRetryBackoff } from './async/retry-backoff.js';
 import { check as checkJsonClone } from './collections/json-clone.js';
 import { check as checkAsyncErrors } from './async/async-errors.js';
@@ -108,6 +110,7 @@ const callRules: CallRule[] = [
   checkPureJsHashing,
   checkPageCounts,
   checkTypeormUnusedCount,
+  checkOrmUnusedCount,
   checkRedisKeys,
   checkGuardQueries,
   checkAwaitBeforeEarlyExit,
@@ -123,6 +126,7 @@ const callRules: CallRule[] = [
   checkLlmMaxTokens,
   checkSessionStore,
   checkCartesianIncludes,
+  checkJoinedGraphs,
   checkRetryBackoff,
   checkJsonClone,
   checkAsyncErrors,

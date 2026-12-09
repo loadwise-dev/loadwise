@@ -55,6 +55,7 @@ const sourceRules = [
   'orm-load-then-save',
   'orm-query-in-loop',
   'orm-transaction-in-loop',
+  'orm-unused-count',
   'password-hash-pure-js',
   'password-hash-sync-in-async',
   'pg-count-materialization',
@@ -248,6 +249,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'orm-load-then-save': 'medium',
   'orm-query-in-loop': 'high',
   'orm-transaction-in-loop': 'high',
+  'orm-unused-count': 'medium',
   'password-hash-pure-js': 'medium',
   'password-hash-sync-in-async': 'high',
   'pg-count-materialization': 'medium',
@@ -427,7 +429,7 @@ const descriptionByRule = {
   'notification-send-in-loop':
     'A push, email or Firebase message is sent once per loop iteration instead of in one batch.',
   'numeric-sort-for-extreme': 'A numeric sort is used only to read the smallest or largest value.',
-  'orm-cartesian-include': 'One query joins two or more one-to-many relations, so the returned rows multiply.',
+  'orm-cartesian-include': 'One query joins multiple collection relations, so the returned rows multiply.',
   'orm-count-materialization': 'A TypeORM, Sequelize, Mongoose, Knex or Kysely query loads rows only to count them.',
   'orm-deep-offset':
     'A list query pages with a large or unbounded offset, so the database reads and discards every skipped row.',
@@ -435,6 +437,7 @@ const descriptionByRule = {
   'orm-query-in-loop':
     'An ORM, query builder or driver call (TypeORM, Sequelize, Mongoose, Knex, mysql2, MongoDB and more) runs once per loop item.',
   'orm-transaction-in-loop': 'A loop calls a helper that opens one database transaction per item.',
+  'orm-unused-count': 'A Sequelize, MikroORM or Objection rows-plus-total query discards its total.',
   'password-hash-pure-js': 'bcryptjs hashes passwords in pure JavaScript on the main thread.',
   'password-hash-sync-in-async': 'A synchronous bcrypt or argon2 call blocks the event loop inside an async function.',
   'pg-count-materialization': 'A pg query loads rows only to count them.',

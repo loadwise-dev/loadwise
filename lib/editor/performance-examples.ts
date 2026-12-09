@@ -104,6 +104,10 @@ const examples: Record<string, ExampleEntry> = {
     'await prisma.order.updateMany({ where: { customerId }, data: { archived: true } });',
     'Use the intended filter for this operation. Confirm explicitly if a whole-table mutation is intentional.',
   ],
+  'orm-unused-count': [
+    'const orders = await Order.findAll({ where, order, offset, limit });',
+    'When only the rows are used, keep the original filters, ordering and pagination and choose the equivalent method that returns rows alone.',
+  ],
   'pg-count-materialization': [
     "const { rows } = await client.query(\n  'SELECT count(*) AS total FROM orders WHERE status = $1', [status]\n);\nconst total = BigInt(rows[0].total);",
     'PostgreSQL COUNT returns bigint. If your API returns a JavaScript number, convert only within its safe integer range.',
