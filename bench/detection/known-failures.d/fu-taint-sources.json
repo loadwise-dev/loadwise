@@ -1,0 +1,17 @@
+{
+  "failures": [],
+  "inventory": {
+    "ssrf-request-url": {
+      "expect": [
+        "detection-sec-frameworks/server/api/mirror.get.ts:6",
+        "detection-sec-frameworks/src/routes/feed/+page.ts:4",
+        "detection-sec-frameworks/src/server/preview.ts:6"
+      ],
+      "clean": [
+        "detection-sec-frameworks/server/api/mirror.get.ts:7",
+        "detection-sec-frameworks/src/routes/feed/+page.ts:5",
+        "detection-sec-frameworks/src/server/preview.ts:7"
+      ]
+    }
+  }
+}

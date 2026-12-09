@@ -10,23 +10,26 @@ fixable: manual
 
 ## What it flags
 
-A filter passed to a MongoDB driver (`mongodb`) collection method (`find`, `findOne`, `updateOne`, `updateMany`, `deleteOne`, `deleteMany`, `replaceOne`, `countDocuments`, the `findOneAnd*` methods, or an `aggregate()` `$match` stage) compares `_id` to a string variable, directly or through `$eq`, `$ne`, `$in` or `$nin` (array elements or a `string[]` operand). The driver never casts strings, so the filter matches nothing when the collection stores ObjectId ids.
+A filter passed to a MongoDB driver (`mongodb`) collection method (`find`, `findOne`, `updateOne`, `updateMany`, `deleteOne`, `deleteMany`, `replaceOne`, `countDocuments`, `distinct`, the `findOneAnd*` methods, or an `aggregate()` `$match` stage) compares `_id` to a string variable, directly or through `$eq`, `$ne`, `$in` or `$nin`. The rule checks mutable and readonly string arrays, nested `$and`, `$or` and `$nor` clauses, and single-use `const` filter, pipeline or logical-branch literals declared inside a function or kept private to the current module.
+
+The rule follows proven single-use stage and match objects, expands known pipeline and logical-filter array spreads, and checks the effective filter and comparison properties after object spreads. The driver does not cast strings to ObjectId. String operands of equality and inclusion comparisons cannot match ObjectId IDs. String operands of `$ne` or `$nin` fail to exclude the corresponding ObjectId IDs. Other operands and predicates can still constrain the query.
 
 The driver has no schema, so the rule reports only when the collection is known to store ObjectIds:
 
-- the collection is typed `Collection<{ _id: ObjectId }>`, or
-- another `_id` filter or `insertOne` document on the same collection in the same file builds an ObjectId (`new ObjectId(id)`, `ObjectId.createFromHexString(id)`). The same collection means the same name on the same database handle (`db.collection('name')`, directly or through a `const`), or the same variable binding.
+- the collection is typed `Collection<{ _id: ObjectId }>` or uses an alias for that ObjectId type, or
+- another `_id` filter or `insertOne` document on the same collection in the same file builds a MongoDB or BSON ObjectId (`new ObjectId(id)`, `ObjectId.createFromHexString(id)`). The same collection means the same name on the same database handle (`db.collection('name')`) or the same variable binding. Local `const` aliases share that identity when they preserve a stable handle. Reassigning a database variable cannot move evidence from a previously captured collection to the replacement handle.
 
 String literals are left alone, since a collection can hold a few documents with fixed string ids.
 
 ## How to review or fix
 
-Wrap the value in `new ObjectId(id)`, and reject ids that are not 24-character hex strings first (`ObjectId.isValid`). Mongoose casts `_id` in queries itself, except in `aggregate()`, which [`mongoose-aggregate-uncast-id`](mongoose-aggregate-uncast-id.md) covers.
+Validate the string as a 24-character hex ID with `ObjectId.isValid`, then convert it with `new ObjectId(id)`. Convert each string operand in `$in` and `$nin` arrays. Mongoose casts `_id` in queries itself, except in `aggregate()`, which [`mongoose-aggregate-uncast-id`](mongoose-aggregate-uncast-id.md) covers.
 
 ## Not covered
 
 - MikroORM casts `_id` from entity metadata.
 - Evidence in another file: a collection whose ObjectId filters all live in other files is not reported.
+- Named filters and pipelines with multiple references. A binding declared with `const` can still refer to an object or array changed by another reference.
 
 ## Configuration
 

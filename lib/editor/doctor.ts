@@ -13,11 +13,17 @@ import {
   selectWorkspaces,
   type WorkspaceDirectory,
 } from '../shared/workspaces.js';
-import { canonicalEditor, editorEnvironment, editorLauncher, isProduct } from './editor-launcher.js';
+import {
+  canonicalEditor,
+  editorEnvironment,
+  editorLauncher,
+  extensionId,
+  isProduct,
+  legacyExtensionId,
+} from './editor-launcher.js';
 import { relativePosix } from '../shared/system/posix-path.js';
 
 const usage = 'Usage: loadwise editor doctor [directory] [--workspace <name|path>] [--editor <name>] [--json]';
-const extensionId = 'ibrahimhafez1.loadwise';
 
 function displayPath(root: string, filename: string | undefined): string | null {
   if (!filename) return null;
@@ -98,11 +104,28 @@ export function nativeStatus(
   };
 }
 
+function installedVersion(lines: readonly string[], id: string): string | undefined {
+  const prefix = id.toLowerCase() + '@';
+  const version = lines.find((entry) => entry.toLowerCase().startsWith(prefix))?.slice(prefix.length);
+  return version && /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(version) ? version : undefined;
+}
+
 export function extensionStatus(output: string, expected: string) {
-  const prefix = extensionId + '@';
-  const line = output.split(/\r?\n/).find((entry) => entry.toLowerCase().startsWith(prefix));
-  const version = line?.slice(prefix.length);
-  if (!version || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(version)) {
+  const lines = output.split(/\r?\n/);
+  const version = installedVersion(lines, extensionId);
+  if (installedVersion(lines, legacyExtensionId)) {
+    return version
+      ? {
+          status: 'legacy',
+          version,
+          reason: `The old ${legacyExtensionId} extension is also installed and reports every finding twice. Run loadwise editor setup again, or uninstall ${legacyExtensionId}.`,
+        }
+      : {
+          status: 'legacy',
+          reason: `Only the old ${legacyExtensionId} extension is installed. Run loadwise editor setup again to replace it with ${extensionId}, or uninstall ${legacyExtensionId}.`,
+        };
+  }
+  if (!version) {
     return { status: 'missing', reason: 'Loadwise was not found in the installed extensions.' };
   }
   return version === expected

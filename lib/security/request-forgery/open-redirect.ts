@@ -499,7 +499,7 @@ function reportTarget(node: Node, target: Expression, context: SecurityRuleConte
 }
 
 function checkRedirectCall(call: CallExpression, context: SecurityRuleContext) {
-  const target = targetOf(call, context) ?? frameworkRedirectTarget(call, context);
+  const target = targetOf(call, context) ?? frameworkRedirectTarget(call, context.checker);
   if (target) reportTarget(call, target, context);
 }
 
