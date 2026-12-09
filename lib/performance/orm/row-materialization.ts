@@ -170,17 +170,33 @@ function groupPinsKey(group: readonly FilterCondition[], unique: (key: string) =
   return false;
 }
 
+function integerKeyEquality(term: FilterCondition): { name: string; value: number } | undefined {
+  let name: string | undefined;
+  let value: string | number | boolean | undefined;
+  if (term.kind === 'column') {
+    if (!term.equality) return;
+    name = term.name;
+    value = literalComparisonValue(term.value);
+  } else if (term.kind === 'object') {
+    const keys = objectKeys(term.node);
+    const [property] = term.node.properties;
+    if (keys?.length !== 1 || !property || !ts.isPropertyAssignment(property)) return;
+    [name] = keys;
+    value = literalComparisonValue(property.initializer);
+  }
+  if (name === undefined || typeof value !== 'number' || !Number.isSafeInteger(value)) return;
+  return { name, value };
+}
+
 function distinctIntegerKeyBranches(groups: readonly (readonly FilterCondition[])[]): boolean {
   // Other predicates may make a branch contradictory. Compare only a lone equality in each branch.
-  const key = groups[0]?.[0];
-  if (key?.kind !== 'column') return false;
+  const first = groups[0]?.length === 1 ? integerKeyEquality(groups[0][0]) : undefined;
+  if (!first) return false;
   const values = new Set<number>();
   for (const group of groups) {
-    const [term] = group;
-    if (group.length !== 1 || term.kind !== 'column' || !term.equality || term.name !== key.name) return false;
-    const value = literalComparisonValue(term.value);
-    if (typeof value !== 'number' || !Number.isSafeInteger(value)) return false;
-    values.add(value);
+    const entry = group.length === 1 ? integerKeyEquality(group[0]) : undefined;
+    if (!entry || entry.name !== first.name) return false;
+    values.add(entry.value);
   }
   return values.size > 1;
 }

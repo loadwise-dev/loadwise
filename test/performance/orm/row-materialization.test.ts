@@ -199,8 +199,13 @@ test('first-row advice distinguishes alternate branches pinning different intege
     class User extends Model { id!: number; }
     export async function reads(currentId: number) {
       const knexDistinct = (await knex('users').where('id', 1).orWhere('id', 2))[0]; // first
+      const knexObjectDistinct = (await knex('users').where({ id: 1 }).orWhere({ id: 2 }))[0]; // first
       const objectionDistinct = (await User.query().where('id', '=', 1).orWhere('id', 1).orWhere('id', 2))[0]; // first
+      const objectionObjectDistinct = (await User.query().where({ id: 1 }).orWhere({ id: 2 }))[0]; // first
+      const mixedDistinct = (await knex('users').where('id', 1).orWhere({ id: 2 }))[0]; // first
       const repeat = (await User.query().where('id', 1).orWhere('id', 1))[0];
+      const objectRepeat = (await knex('users').where({ id: 1 }).orWhere({ id: 1 }))[0];
+      const objectMultiKey = (await knex('users').where({ id: 1, status: 'a' }).orWhere({ id: 2 }))[0];
       const opaque = (await knex('users').where('id', 1).orWhere('id', currentId))[0];
       const contradictory = (await knex('users').where('id', 1).where('id', 2).orWhere('id', 3))[0];
       const differentKeys = (await knex('users').where('id', 1).orWhere('_id', 2))[0];
