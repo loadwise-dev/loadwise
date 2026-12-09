@@ -30,7 +30,7 @@ import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
 import { exportedLoadName } from './sveltekit-load.js';
 
 const PAGE = /^(src\/routes)\/(?:(.*)\/)?\+page(?:@([^/]*))?\.svelte$/i;
-const LAYOUT_FILE = /^\+layout(?:@([^.]*))?\.svelte$/i;
+const LAYOUT_FILE = /^\+layout(?:@([^/]*))?\.svelte$/i;
 const HEAD_TAGS = /<(\/?svelte:head|title)(?=[\s/>])/gi;
 const SCRIPT_EXTENSIONS = ['ts', 'js'];
 const SVELTE_MODULES = ['svelte'];
@@ -55,10 +55,15 @@ function svelteKitPage(sourceFile: SourceFile): SvelteKitPage | undefined {
   return { component: page.component, directory, routesDirectory, resetTarget: match[3] };
 }
 
-function jumpToResetTarget(fromDirectory: string, routesDirectory: string, target: string): string | undefined {
+function jumpToResetTarget(
+  fromDirectory: string,
+  routesDirectory: string,
+  target: string,
+  includeStart = false,
+): string | undefined {
   const rootResolved = path.resolve(routesDirectory);
   if (target === '') return routesDirectory;
-  for (let current = path.dirname(fromDirectory); ;) {
+  for (let current = includeStart ? fromDirectory : path.dirname(fromDirectory); ;) {
     if (path.basename(current) === target) return current;
     if (path.resolve(current) === rootResolved) return undefined;
     const parent = path.dirname(current);
@@ -86,7 +91,7 @@ function effectiveLayoutDirectories({ directory, routesDirectory, resetTarget }:
   const rootResolved = path.resolve(routesDirectory);
   const directories: string[] = [];
   let current: string | undefined =
-    resetTarget !== undefined ? jumpToResetTarget(directory, routesDirectory, resetTarget) : directory;
+    resetTarget !== undefined ? jumpToResetTarget(directory, routesDirectory, resetTarget, true) : directory;
   const visited = new Set<string>();
   while (current) {
     const resolved = path.resolve(current);

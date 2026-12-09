@@ -793,3 +793,52 @@ test('SvelteKit respects layout reset boundaries and re-exported ssr options', (
     ['src/routes/app/sub/+page.svelte', 5],
   ]);
 });
+
+test('Nuxt TOML config resists prototype pollution and preserves multiline string state', (context) => {
+  const files = {
+    'nuxt.config.toml': [
+      'srcDir = "src"',
+      'runtimeConfig.public.banner = """',
+      '[example]',
+      '"""',
+      'app.head.title = "Site"',
+      '[__proto__]',
+      'pollutedMarker = true',
+    ].join('\n'),
+    'src/pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  try {
+    assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), []);
+    assert.equal(Object.getOwnPropertyDescriptor(Object.prototype, 'pollutedMarker'), undefined);
+  } finally {
+    Reflect.deleteProperty(Object.prototype, 'pollutedMarker');
+  }
+});
+
+test('Nuxt inspects explicitly registered server plugins outside dir.plugins', (context) => {
+  const files = {
+    'nuxt.config.ts': "export default defineNuxtConfig({ srcDir: 'src', plugins: ['~/boot/title.ts'] });",
+    'src/boot/title.ts': "useHead({ title: 'Site' });",
+    'src/pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), []);
+});
+
+test('SvelteKit allows dots in layout reset targets and starts page resets at the page directory', (context) => {
+  const dottedLayoutReset = {
+    'src/routes/releases.v1/+layout.ts': 'export const ssr = false;',
+    'src/routes/releases.v1/section/+layout.ts': 'export const ssr = true;',
+    'src/routes/releases.v1/section/detail/+layout@releases.v1.svelte': sveltePage('', '<slot />'),
+    'src/routes/releases.v1/section/detail/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet items = [];\nonMount(async () => {\n  items = await (await fetch('/api/items')).json();\n});",
+      '<p>{items}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, kitPackage, dottedLayoutReset, 'svelte-client-fetched-page-content'), []);
+
+  const pageResetToSelfDir = {
+    'src/routes/catalog/+layout.svelte': sveltePage('', '<svelte:head><title>Catalog</title></svelte:head><slot />'),
+    'src/routes/catalog/+page@catalog.svelte': sveltePage('const heading = "Catalog";', '<h1>{heading}</h1>'),
+  };
+  assert.deepEqual(findings(context, kitPackage, pageResetToSelfDir, 'svelte-missing-route-metadata'), []);
+});

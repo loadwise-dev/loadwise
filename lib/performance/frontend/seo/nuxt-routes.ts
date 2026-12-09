@@ -255,9 +255,27 @@ function resolvePluginCandidates(src: string, roots: readonly string[]): string[
   return roots.map((root) => stripScriptExtension(path.resolve(root, normalized)));
 }
 
-function clientOnlyPluginPaths(configFile: string | undefined, roots: readonly string[]): Set<string> {
+function resolvePluginFiles(src: string, roots: readonly string[]): string[] {
+  const normalized = normalizeSlashes(src.trim())
+    .replace(ALIAS_PREFIX, '')
+    .replace(/^(?:\.\/)+/, '')
+    .replace(/^\/+/, '');
+  if (!normalized) return [];
+  const hasExtension = SCRIPT_EXTENSIONS.includes(path.extname(normalized).toLowerCase());
+  return roots.flatMap((root) => {
+    const candidate = path.resolve(root, normalized);
+    if (hasExtension) return [candidate];
+    return SCRIPT_EXTENSIONS.map((extension) => `${candidate}${extension}`).filter((file) => fs.existsSync(file));
+  });
+}
+
+function configuredPlugins(
+  configFile: string | undefined,
+  roots: readonly string[],
+): { clientOnly: Set<string>; registered: string[] } {
   const clientOnly = new Set<string>();
   const nonClient = new Set<string>();
+  const registered: string[] = [];
   nuxtConfigValue(configFile, (config) => {
     const property = effectiveConfigProperty(config, 'plugins');
     if (!property || property === 'unknown' || !ts.isPropertyAssignment(property)) return;
@@ -268,19 +286,21 @@ function clientOnlyPluginPaths(configFile: string | undefined, roots: readonly s
       if (!value) continue;
       if (ts.isStringLiteralLike(value)) {
         for (const resolved of resolvePluginCandidates(value.text, roots)) nonClient.add(resolved);
+        registered.push(...resolvePluginFiles(value.text, roots));
         continue;
       }
       if (!ts.isObjectLiteralExpression(value)) continue;
       const srcNode = propertyValue(value, 'src');
       if (!srcNode || !ts.isStringLiteralLike(srcNode)) continue;
       const modeNode = propertyValue(value, 'mode');
-      const target =
-        modeNode && ts.isStringLiteralLike(modeNode) && modeNode.text === 'client' ? clientOnly : nonClient;
+      const isClient = modeNode && ts.isStringLiteralLike(modeNode) && modeNode.text === 'client';
+      const target = isClient ? clientOnly : nonClient;
       for (const resolved of resolvePluginCandidates(srcNode.text, roots)) target.add(resolved);
+      if (!isClient) registered.push(...resolvePluginFiles(srcNode.text, roots));
     }
   });
   for (const active of nonClient) clientOnly.delete(active);
-  return clientOnly;
+  return { clientOnly, registered };
 }
 
 // The app shell and server/shared plugins apply globally. Layouts contribute only when the page selects them.
@@ -293,14 +313,19 @@ function setsHeadSiteWide(
   const roots = sourceDirectory ? [sourceDirectory] : [root, path.join(root, 'app')];
   const pluginsDir = configuredDirectoryOption(configFile, 'plugins') ?? 'plugins';
   const layoutsDir = configuredDirectoryOption(configFile, 'layouts') ?? 'layouts';
-  const clientOnly = clientOnlyPluginPaths(configFile, roots);
-  const files = roots.flatMap((directory) => [
-    path.join(directory, 'app.vue'),
-    ...folderFiles(path.join(directory, pluginsDir)).filter(
-      (file) => !CLIENT_PLUGIN.test(file) && !clientOnly.has(stripScriptExtension(path.resolve(file))),
-    ),
-    ...(layout ? [path.join(directory, layoutsDir, `${layout}.vue`)] : []),
-  ]);
+  const { clientOnly, registered } = configuredPlugins(configFile, roots);
+  const pluginFiles = [
+    ...roots.flatMap((directory) => folderFiles(path.join(directory, pluginsDir))),
+    ...registered,
+  ].filter((file) => !CLIENT_PLUGIN.test(file) && !clientOnly.has(stripScriptExtension(path.resolve(file))));
+  const uniquePluginFiles = [...new Set(pluginFiles.map((file) => path.resolve(file)))];
+  const files = [
+    ...roots.flatMap((directory) => [
+      path.join(directory, 'app.vue'),
+      ...(layout ? [path.join(directory, layoutsDir, `${layout}.vue`)] : []),
+    ]),
+    ...uniquePluginFiles,
+  ];
   return files.some((file) => writesHead(file, context));
 }
 

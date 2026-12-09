@@ -14,11 +14,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function nullProtoRecord(): Record<string, unknown> {
+  const record: Record<string, unknown> = Object.create(null);
+  return record;
+}
+
+function setOwnProperty(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
 function ensureNestedRecord(parent: Record<string, unknown>, key: string): Record<string, unknown> {
-  const existing = parent[key];
+  const existing = Object.prototype.hasOwnProperty.call(parent, key) ? parent[key] : undefined;
   if (isRecord(existing)) return existing;
-  const created: Record<string, unknown> = {};
-  parent[key] = created;
+  const created = nullProtoRecord();
+  setOwnProperty(parent, key, created);
   return created;
 }
 
@@ -51,6 +65,12 @@ function parseTomlValue(raw: string): unknown {
   if (trimmed === 'true') return true;
   if (trimmed === 'false') return false;
   if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
+  if (
+    (trimmed.startsWith('"""') && trimmed.endsWith('"""') && trimmed.length >= 6) ||
+    (trimmed.startsWith("'''") && trimmed.endsWith("'''") && trimmed.length >= 6)
+  ) {
+    return trimmed.slice(3, -3).replace(/^\r?\n/, '');
+  }
   if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
     return trimmed.slice(1, -1);
   }
@@ -62,22 +82,55 @@ function parseTomlValue(raw: string): unknown {
   return undefined;
 }
 
-function stripTomlComment(line: string): string {
-  let quote: string | undefined;
+function closingQuoteEnd(line: string, index: number, multilineQuote: '"""' | "'''"): number | undefined {
+  if (!line.startsWith(multilineQuote, index)) return undefined;
+  let end = index + 2;
+  const quoteChar = multilineQuote[0];
+  while (line[end + 1] === quoteChar) end++;
+  return end;
+}
+
+function scanTomlLine(
+  line: string,
+  multilineQuote: '"""' | "'''" | undefined,
+): { code: string; multilineQuote: '"""' | "'''" | undefined } {
+  let singleQuote: '"' | "'" | undefined;
   for (let index = 0; index < line.length; index++) {
     const char = line[index];
-    if (quote) {
-      if (char === '\\' && quote === '"') index++;
-      else if (char === quote) quote = undefined;
+    if (multilineQuote) {
+      if (multilineQuote === '"""' && char === '\\') {
+        index++;
+        continue;
+      }
+      const end = closingQuoteEnd(line, index, multilineQuote);
+      if (end !== undefined) {
+        index = end;
+        multilineQuote = undefined;
+      }
+      continue;
+    }
+    if (singleQuote) {
+      if (char === '\\' && singleQuote === '"') index++;
+      else if (char === singleQuote) singleQuote = undefined;
+      continue;
+    }
+    if (line.startsWith('"""', index)) {
+      multilineQuote = '"""';
+      index += 2;
+      continue;
+    }
+    if (line.startsWith("'''", index)) {
+      multilineQuote = "'''";
+      index += 2;
       continue;
     }
     if (char === '"' || char === "'") {
-      quote = char;
+      singleQuote = char;
       continue;
     }
-    if (char === '#') return line.slice(0, index);
+    if (char === '#') return { code: line.slice(0, index), multilineQuote: undefined };
   }
-  return line;
+  return { code: line, multilineQuote };
 }
 
 function splitTomlPath(pathText: string): string[] {
@@ -107,10 +160,26 @@ function splitTomlPath(pathText: string): string[] {
 }
 
 function parseSimpleToml(text: string): Record<string, unknown> | undefined {
-  const root: Record<string, unknown> = {};
+  const root = nullProtoRecord();
   let currentTarget = root;
+  let multilineQuote: '"""' | "'''" | undefined;
+  let pendingLine = '';
   for (const rawLine of text.split(/\r?\n/)) {
-    const line = stripTomlComment(rawLine).trim();
+    const scanned = scanTomlLine(rawLine, multilineQuote);
+    if (multilineQuote) {
+      pendingLine += `\n${scanned.code}`;
+      multilineQuote = scanned.multilineQuote;
+      if (multilineQuote) continue;
+    } else {
+      multilineQuote = scanned.multilineQuote;
+      if (multilineQuote) {
+        pendingLine = scanned.code;
+        continue;
+      }
+      pendingLine = scanned.code;
+    }
+    const line = pendingLine.trim();
+    pendingLine = '';
     if (!line) continue;
     if (line.startsWith('[') && line.endsWith(']')) {
       const sectionParts = splitTomlPath(line.slice(1, -1));
@@ -128,7 +197,7 @@ function parseSimpleToml(text: string): Record<string, unknown> | undefined {
     for (let index = 0; index < keyParts.length - 1; index++) {
       cursor = ensureNestedRecord(cursor, keyParts[index]);
     }
-    cursor[keyParts[keyParts.length - 1]] = value;
+    setOwnProperty(cursor, keyParts[keyParts.length - 1], value);
   }
   return root;
 }
