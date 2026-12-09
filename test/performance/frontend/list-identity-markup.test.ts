@@ -179,6 +179,7 @@ test('frontend-render-blocking-script reads HTML shells and svelte:head', () => 
     '    <script src="/empty.js" type=""></script>',
     '    <script src="/blank.js" type="   "></script>',
     '    <script src="/padded.js" type=" text/javascript "></script>',
+    '    <script src="/nbsp.js" type="\u00a0text/javascript"></script>',
     '    <script src="/data.js" type="text/javascript; charset=utf-8"></script>',
     '  </head>',
     '  <body><script src="/tail.js"></script></body>',

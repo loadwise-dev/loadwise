@@ -64,7 +64,9 @@ function isBlockingScript(element: MarkupElement, omittedAttribute: OmittedAttri
   const type = attributeNamed(element, 'type')?.value;
   return (
     type === undefined ||
-    (type.kind === 'static' && (type.text === '' || CLASSIC_SCRIPT_TYPES.has(type.text.trim().toLowerCase())))
+    (type.kind === 'static' &&
+      (type.text === '' ||
+        CLASSIC_SCRIPT_TYPES.has(type.text.replaceAll(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '').toLowerCase())))
   );
 }
 
