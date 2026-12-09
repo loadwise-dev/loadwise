@@ -14,18 +14,18 @@ The whole request body reaches a database write, or an entity that the ORM persi
 
 - Prisma `create`, `update`, `upsert` and the `*Many` writes, through `data`;
 - TypeORM `save`, `insert`, `create`, `upsert`, `update` and `merge`;
-- Mongoose `create`, `new Model(...)`, `set`, `Object.assign(document, ...)`, `findByIdAndUpdate`, `findOneAndUpdate`, `update`, `updateOne`, `updateMany` and `replaceOne`;
+- Mongoose `create`, `insertMany`, `new Model(...)`, `set`, `Object.assign(document, ...)`, `findByIdAndUpdate`, `findOneAndUpdate`, `update`, `updateOne`, `updateMany` and `replaceOne`, including the body under a field operator (`$set`, `$inc`, `$push` and the like) or spread into the update;
 - Sequelize `create`, `update` and `bulkCreate` without a `fields` option;
-- Drizzle `insert(t).values(...)` and `update(t).set(...)`;
+- Drizzle `insert(t).values(...)` and `update(t).set(...)`, also when the builder was stored in a `const` first;
 - Knex `insert`, `update` and `onConflict().merge(...)`;
-- Kysely `insertInto(t).values(...)` and `updateTable(t).set(...)`;
-- MikroORM `em.create(Entity, ...)`, `repository.create(...)`, `em.assign(entity, ...)` and `wrap(entity).assign(...)`;
+- Kysely `insertInto(t).values(...)` and `updateTable(t).set(...)`, also through a stored builder;
+- MikroORM `em.create(Entity, ...)`, `repository.create(...)`, `em.assign(entity, ...)` and `wrap(entity).assign(...)`, also with `wrap(entity)` stored in a `const`;
 - Objection `insert`, `patch`, `update`, `insertGraph`, `upsertGraph` and their `AndFetch` forms;
-- the MongoDB driver `insertOne`, `replaceOne`, `findOneAndReplace`, and `updateOne`, `updateMany` or `findOneAndUpdate` with the body as `$set`, `$setOnInsert` or the whole update;
-- mysql and mysql2 `query` with literal SQL text whose `SET ?` or `ON DUPLICATE KEY UPDATE ?` placeholder binds the body, since the driver expands an object into a column for each key;
-- postgres.js `` sql`insert into t ${sql(body)}` `` and `` sql`update t set ${sql(body)}` ``.
+- the MongoDB driver `insertOne`, `insertMany`, `replaceOne`, `findOneAndReplace`, and `updateOne`, `updateMany` or `findOneAndUpdate` with the body as the value of a field operator (`$set`, `$setOnInsert`, `$inc`, `$bit`, `$mul`, `$min`, `$max`, `$unset`, `$rename`, `$currentDate`, `$push`, `$addToSet`, `$pull`, `$pullAll`, `$pop`), spread into the update, or as the whole update. The scanner recognizes statically known computed operator keys, and applies the last value when an operator is repeated;
+- mysql and mysql2 `query` with literal SQL text (or a `const` holding it) whose `SET ?` or `ON DUPLICATE KEY UPDATE ?` placeholder (also with a comment before the `?`) binds the body, since the driver expands an object into a column for each key; `query({ sql, values })` and a local `const` values array count too. Quoted text and comments do not introduce write clauses, but their placeholders still count toward binding positions;
+- postgres.js `` sql`insert into t ${sql(body)}` `` and `` sql`update t set ${sql(body)}` ``, also with a table alias (`update t u set`, `insert into t as u`).
 
-Decorated DTO classes, schema parses and explicit field picks are clean, as are postgres.js `sql(body, 'name', 'email')` with named columns and mysql2 `execute`, which does not expand objects. A query builder or driver is recognised only through its import, a `const` created by its factory, or its installed types, so an untyped receiver stays quiet.
+Decorated DTO classes, schema parses and explicit field picks are clean, as are postgres.js `sql(body, 'name', 'email')` with named columns and mysql2 `execute`, which does not expand objects. A query builder or driver is recognised only through its import or `require()`, a `const` created by its factory, or its installed types, so an untyped receiver stays quiet.
 
 Not covered: node-postgres and better-sqlite3 bind only positional values or the named parameters a statement lists, so a body object never becomes a column list. Redis has no column model, so `hset(key, body)` is a different problem.
 

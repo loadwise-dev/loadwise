@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 export const MARKER_PREFIX = '<!-- ai-review-rotation:v1 ';
 const MARKER_SUFFIX = ' -->';
 const DEFAULT_TIMEOUT_MINUTES = 15;
+const GITHUB_READ_TIMEOUT_MS = 20_000;
 const TOTAL_BUDGET_MINUTES = 90;
 // Each poll makes four or more REST calls; a slower poll keeps several waiting PRs inside GITHUB_TOKEN's hourly limit.
 const POLL_INTERVAL_SECONDS = 60;
@@ -81,7 +82,8 @@ export const REVIEWERS = [
   {
     id: 'cubic',
     name: 'cubic',
-    enabled: true,
+    // Disabled while the repository's cubic trial review limit is exhausted.
+    enabled: false,
     trigger: { kind: 'comment', body: '@cubic-dev-ai review this PR' },
     timeoutMinutes: DEFAULT_TIMEOUT_MINUTES,
     botLogins: ['cubic-dev-ai[bot]'],
@@ -165,12 +167,15 @@ function laterThan(timestamp, sinceMs) {
   return Boolean(timestamp) && Date.parse(timestamp) >= sinceMs;
 }
 
-function reviewsSince(reviewer, evidence, sinceMs) {
+function reviewsSince(reviewer, evidence, sinceMs, headSha, requestedAtMs) {
   return evidence.reviews.filter(
     (review) =>
       reviewer.botLogins.includes(review.user?.login) &&
       review.state !== 'PENDING' &&
-      laterThan(review.submitted_at, sinceMs),
+      review.state !== 'DISMISSED' &&
+      (laterThan(review.submitted_at, sinceMs) ||
+        // GitHub timestamps have 1-second resolution; treat an exact-head review in the same second as post-request.
+        (review.commit_id === headSha && laterThan(review.submitted_at, requestedAtMs))),
   );
 }
 
@@ -182,8 +187,11 @@ function hasReviewSummaryOrVerdict(review) {
  * What one reviewer has done for commit `headSha` since `sinceMs`: 'success', 'failed' or 'pending'.
  * `evidence` is { issueComments, reviews, checkRuns } as returned by the GitHub REST API.
  */
-export function evaluateReviewer(reviewer, evidence, sinceMs, headSha) {
-  if (reviewer.reviewCountsAsSuccess && reviewsSince(reviewer, evidence, sinceMs).some(hasReviewSummaryOrVerdict))
+export function evaluateReviewer(reviewer, evidence, sinceMs, headSha, requestedAtMs) {
+  if (
+    reviewer.reviewCountsAsSuccess &&
+    reviewsSince(reviewer, evidence, sinceMs, headSha, requestedAtMs).some(hasReviewSummaryOrVerdict)
+  )
     return 'success';
 
   const comments = evidence.issueComments.filter(
@@ -254,26 +262,40 @@ export function renderState(state, reviewers = REVIEWERS) {
   return `${MARKER_PREFIX}${JSON.stringify(state)}${MARKER_SUFFIX}\n${statusLine(state, reviewers)}`;
 }
 
+function isTopLevelReviewComment(comment) {
+  return comment.in_reply_to_id === undefined || comment.in_reply_to_id === null;
+}
+
 export function createClient({ token, repository, fetchImplementation = fetch }) {
   const api = 'https://api.github.com';
   const base = `${api}/repos/${repository}`;
   async function send(method, url, body) {
-    const response = await fetchImplementation(url, {
-      method,
-      headers: {
-        authorization: `Bearer ${token}`,
-        accept: 'application/vnd.github+json',
-        'x-github-api-version': '2022-11-28',
-        'content-type': 'application/json',
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    if (!response.ok) {
-      const error = new Error(`${method} ${url.replace(base, '')} failed with ${response.status}`);
-      error.status = response.status;
+    // Limit reads without treating a write that timed out after submission as a trigger that never went out.
+    const signal = method === 'GET' ? AbortSignal.timeout(GITHUB_READ_TIMEOUT_MS) : undefined;
+    const endpoint = `${method} ${url.replace(base, '')}`;
+    try {
+      const response = await fetchImplementation(url, {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          accept: 'application/vnd.github+json',
+          'x-github-api-version': '2022-11-28',
+          'content-type': 'application/json',
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal,
+      });
+      if (!response.ok) {
+        const error = new Error(`${endpoint} failed with ${response.status}`);
+        error.status = response.status;
+        throw error;
+      }
+      return response.status === 204 ? undefined : await response.json();
+    } catch (error) {
+      if (signal?.aborted && signal.reason?.name === 'TimeoutError')
+        throw new Error(`${endpoint} timed out after ${GITHUB_READ_TIMEOUT_MS}ms`, { cause: error });
       throw error;
     }
-    return response.status === 204 ? undefined : response.json();
   }
   const request = (method, path, body) => send(method, `${base}${path}`, body);
   async function graphql(query, variables) {
@@ -281,20 +303,32 @@ export function createClient({ token, repository, fetchImplementation = fetch })
     if (payload.errors?.length) throw new Error(`GraphQL failed: ${payload.errors[0].message}`);
     return payload.data;
   }
-  async function paginate(path, pick = (page) => page) {
-    const items = [];
+  async function* pages(path, pick = (page) => page) {
+    const separator = path.includes('?') ? '&' : '?';
     for (let page = 1; ; page += 1) {
-      const separator = path.includes('?') ? '&' : '?';
       const batch = pick(await request('GET', `${path}${separator}per_page=100&page=${page}`));
-      items.push(...batch);
-      if (batch.length < 100) return items;
+      yield batch;
+      if (batch.length < 100) return;
     }
+  }
+  async function paginate(path, pick) {
+    const items = [];
+    for await (const batch of pages(path, pick)) items.push(...batch);
+    return items;
   }
   return {
     getPull: (number) => request('GET', `/pulls/${number}`),
     listIssueComments: (number) => paginate(`/issues/${number}/comments`),
     listReviews: (number) => paginate(`/pulls/${number}/reviews`),
-    listReviewComments: (number, reviewId) => paginate(`/pulls/${number}/reviews/${reviewId}/comments`),
+    async hasTopLevelReviewComment(number, reviewId) {
+      let hasReplies = false;
+      for await (const comments of pages(`/pulls/${number}/reviews/${reviewId}/comments`)) {
+        if (comments.some(isTopLevelReviewComment)) return true;
+        hasReplies ||= comments.length > 0;
+      }
+      // An empty result can precede visibility of the submitted comments.
+      return hasReplies ? false : undefined;
+    },
     listCheckRuns: (sha) => paginate(`/commits/${sha}/check-runs`, (page) => page.check_runs),
     createComment: (number, body) => request('POST', `/issues/${number}/comments`, { body }),
     updateComment: (commentId, body) => request('PATCH', `/issues/comments/${commentId}`, { body }),
@@ -349,6 +383,7 @@ export async function runRotation({
   triggerClient = client,
   prNumber,
   headSha,
+  workflowRequestedAt,
   retry = false,
   reviewers = REVIEWERS,
   now = () => Date.now(),
@@ -362,23 +397,36 @@ export async function runRotation({
   if (enabled.length === 0) throw new Error('No AI reviewer is enabled in REVIEWERS.');
   const reviewerOf = (attempt) => attempt && reviewers.find((candidate) => candidate.id === attempt.id);
 
-  // Submitted reviews' inline comment classifications are shared by all polls in this rotation.
+  const requestedAtMs = Date.parse(workflowRequestedAt);
+  // Submitted reviews' definitive comment classifications are shared by all polls in this rotation.
   const newInlineComments = new Map();
-  async function verdictFor(reviewer, evidence, sinceMs) {
-    const verdict = evaluateReviewer(reviewer, evidence, sinceMs, headSha);
-    if (verdict === 'success' || !reviewer.reviewCountsAsSuccess) return verdict;
-    for (const review of reviewsSince(reviewer, evidence, sinceMs)) {
+  const emptyCommentLookups = new Map();
+  const pollIntervalMs = pollIntervalSeconds * 1000;
+  async function verdictFor(reviewer, evidence, sinceMs, waitUntil) {
+    const verdict = evaluateReviewer(reviewer, evidence, sinceMs, headSha, requestedAtMs);
+    if (verdict !== 'pending' || !reviewer.reviewCountsAsSuccess) return verdict;
+    let waitingForComments = false;
+    for (const review of reviewsSince(reviewer, evidence, sinceMs, headSha, requestedAtMs)) {
       if (review.state !== 'COMMENTED' || !Number.isSafeInteger(review.id)) continue;
       if (!newInlineComments.has(review.id)) {
-        const comments = await client.listReviewComments(prNumber, review.id);
-        newInlineComments.set(
-          review.id,
-          comments.some((comment) => comment.in_reply_to_id === undefined || comment.in_reply_to_id === null),
-        );
+        const lookup = emptyCommentLookups.get(review.id);
+        const expiresAt = Math.min(waitUntil, lookup?.expiresAt ?? now() + reviewer.timeoutMinutes * 60_000);
+        if (lookup && now() < Math.min(lookup.retryAt, expiresAt)) {
+          waitingForComments = true;
+          continue;
+        }
+        const hasNewComment = await client.hasTopLevelReviewComment(prNumber, review.id);
+        if (hasNewComment === undefined && now() < expiresAt) {
+          emptyCommentLookups.set(review.id, { retryAt: now() + pollIntervalMs, expiresAt });
+          waitingForComments = true;
+          continue;
+        }
+        newInlineComments.set(review.id, hasNewComment ?? false);
+        emptyCommentLookups.delete(review.id);
       }
       if (newInlineComments.get(review.id)) return 'success';
     }
-    return verdict;
+    return waitingForComments ? 'pending-comments' : verdict;
   }
 
   // Every write first confirms this run's commit is still the PR head, so a superseded run never posts.
@@ -494,13 +542,20 @@ export async function runRotation({
         ),
         checkRuns: await client.listCheckRuns(headSha),
       };
-      // Reviews from before this rotation began (a manual review of a draft, say) do not cover the PR as it is now.
+      // Only a review with an explicit head commit can count from before this rotation started.
       const rotationStartMs = Date.parse(state.evidenceSince ?? state.startedAt) - CLOCK_SLACK_MS;
 
       // Never two: a completed review from any reviewer, including a manual request, ends the rotation.
+      let waitingForOtherReview = false;
       for (const reviewer of enabled) {
-        if (reviewer.id === current?.id || (await verdictFor(reviewer, evidence, rotationStartMs)) !== 'success')
-          continue;
+        if (reviewer.id === current?.id) continue;
+        const previous = state.attempts.find((attempt) => attempt.id === reviewer.id);
+        const waitUntil = previous
+          ? Math.min(deadline, Date.parse(previous.since) + CLOCK_SLACK_MS + reviewer.timeoutMinutes * 60_000)
+          : deadline;
+        const verdict = await verdictFor(reviewer, evidence, rotationStartMs, waitUntil);
+        waitingForOtherReview ||= verdict === 'pending-comments';
+        if (verdict !== 'success') continue;
         if (current) {
           current.outcome = 'superseded';
           await releaseAttempt(current);
@@ -512,15 +567,17 @@ export async function runRotation({
       // have gone out. It is waited out like a sent one: asking the next reviewer at once could post two reviews.
       if (current) {
         const reviewer = currentReviewer;
-        const verdict = await verdictFor(reviewer, evidence, Date.parse(current.since));
-        const timedOut = now() >= Date.parse(current.since) + CLOCK_SLACK_MS + reviewer.timeoutMinutes * 60_000;
+        const sinceMs = Date.parse(current.since);
+        const timeout = sinceMs + CLOCK_SLACK_MS + reviewer.timeoutMinutes * 60_000;
+        const verdict = await verdictFor(reviewer, evidence, sinceMs, Math.min(timeout, deadline));
+        const timedOut = now() >= timeout;
         if (verdict === 'success') {
           current.outcome = 'success';
           await releaseAttempt(current);
           return finish('reviewed', reviewer.id);
         }
-        if (verdict === 'pending' && !timedOut && now() < deadline) {
-          await sleep(pollIntervalSeconds * 1000);
+        if ((verdict === 'pending' || verdict === 'pending-comments') && !timedOut && now() < deadline) {
+          await sleep(pollIntervalMs);
           continue;
         }
         current.outcome = verdict === 'failed' ? 'failed' : 'timeout';
@@ -533,6 +590,10 @@ export async function runRotation({
         ? reviewers.filter((reviewer) => reviewer.reviewsBotAuthors !== false)
         : reviewers;
       const next = nextReviewer(prNumber, state.attempts, askable, state.askLast);
+      if (waitingForOtherReview && now() < deadline) {
+        await sleep(pollIntervalMs);
+        continue;
+      }
       if (!next || now() >= deadline) return finish(endStatus());
       // Record the attempt before triggering, so a rerun never triggers the same reviewer twice.
       const attempt = { id: next.id, since: new Date(now() - CLOCK_SLACK_MS).toISOString() };
@@ -584,6 +645,7 @@ async function main() {
     triggerClient,
     prNumber,
     headSha,
+    workflowRequestedAt: process.env.REVIEW_WORKFLOW_REQUESTED_AT,
     // A manual re-run of a deferred or failed rotation asks the reviewers again.
     retry: Number(process.env.GITHUB_RUN_ATTEMPT) > 1,
     log: (message) => console.log(message),

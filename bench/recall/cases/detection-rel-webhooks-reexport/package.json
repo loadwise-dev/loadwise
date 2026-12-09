@@ -1,0 +1,10 @@
+{
+  "name": "detection-rel-webhooks-reexport",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@sveltejs/kit": "^2.20.0",
+    "mongoose": "^9.13.2",
+    "next": "^16.5.1"
+  }
+}

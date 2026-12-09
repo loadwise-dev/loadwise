@@ -22,3 +22,16 @@ export async function findAccountById(id: string) {
 export async function defaultSettings() {
   return accounts.findOne({ _id: 'defaults' }); // clean: mongodb-uncast-id
 }
+
+type AccountId = ObjectId;
+const typedAccounts = db.collection<{ _id: AccountId }>('typedAccounts');
+
+export function matchAccountOutsideList(ids: readonly string[]) {
+  const filter = { $and: [{ _id: { $nin: ids } }] }; // expect: mongodb-uncast-id
+  return typedAccounts.findOne(filter);
+}
+
+export function matchAccountOutsideObjectIds(ids: readonly ObjectId[]) {
+  const filter = { $and: [{ _id: { $nin: ids } }] }; // clean: mongodb-uncast-id
+  return typedAccounts.findOne(filter);
+}

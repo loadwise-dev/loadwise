@@ -238,4 +238,4 @@ function mayWriteLimit(
   return isWrittenThrough(declaration, watch, checker);
 }
 
-export { bindingUses, mayWriteLimit };
+export { bindingUses, mayWriteLimit, orderBeforeRequest };

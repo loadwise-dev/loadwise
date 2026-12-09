@@ -60,7 +60,7 @@ function pipelineEvidence(pipeline: Expression | undefined, scope: ScopePolicy, 
 // What a collection call lacks to prove the scope; `bareFieldsAreSet` is Mongoose's update casting.
 function mongoEvidence(
   operation: string,
-  args: readonly Expression[],
+  args: readonly (Expression | undefined)[],
   scope: ScopePolicy,
   checker: CheckerAdapter,
   bareFieldsAreSet: boolean,
@@ -74,7 +74,8 @@ function mongoEvidence(
     const many = data && ts.isArrayLiteralExpression(data);
     if (operation === 'insertMany' && !many)
       return { detail: 'Insert a literal array so each document can be checked.' };
-    const rows = many ? data.elements : [data];
+    // Mongoose accepts either an array of documents followed by options, or positional documents.
+    const rows = many ? data.elements : operation === 'create' ? args : [data];
     if (!rows.length || !rows.every((row) => scopedDocument(row, scope, checker, true)))
       return {
         detail: 'Each inserted document needs ' + scope.field + ' set by the configured authorization function.',

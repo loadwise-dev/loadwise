@@ -372,6 +372,8 @@ type TaintKind = 'whole' | 'scalar';
 
 /** A request object whose listed fields, element and method results are client data. */
 export interface TaintContainer {
+  /** The object itself is a request-derived destination when a sink consumes it as a URL. */
+  urlTarget?: true;
   fields?: Readonly<Record<string, TaintField>>;
   element?: TaintField;
   calls?: Readonly<Record<string, TaintField>>;

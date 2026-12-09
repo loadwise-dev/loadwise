@@ -276,7 +276,7 @@ function vueCommentRanges(file: string, text: string): TextRange[] {
 function markersInSource(project: string, file: string, text: string): Marker[] {
   const ranges = /\.(?:vue|svelte)$/.test(file)
     ? vueCommentRanges(file, text)
-    : (templateCommentRanges(file, text) ?? scriptCommentRanges(file, text));
+    : (templateCommentRanges(path.posix.join(project, file), text) ?? scriptCommentRanges(file, text));
   const markers: Marker[] = [];
   for (const range of ranges) {
     for (const match of text.slice(range.pos, range.end).matchAll(MARKER)) {

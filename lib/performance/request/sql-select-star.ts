@@ -119,6 +119,18 @@ function splitTopLevelCommas(text: string): string[] {
   return items;
 }
 
+// A direct INSERT with a column list and one VALUES tuple. The list is intentionally literal.
+export function topLevelInsertValues(rawSql: string): { columns: string[]; values: string[] } | undefined {
+  const prefix = /^\s*insert\s+into\s+[\w$".]+\s*\(([\w$",\s]+)\)\s+values\s*(?=\()/i.exec(rawSql);
+  if (!prefix) return;
+  const rest = stripSqlCommentsAndLiterals(rawSql.slice(prefix[0].length));
+  const close = skipBalancedParens(rest, 0);
+  if (rest[close - 1] !== ')' || rest.slice(close).trimStart().startsWith(',')) return;
+  const columns = prefix[1].split(',').map((column) => column.trim().replaceAll(/^"|"$/g, '').toLowerCase());
+  const values = splitTopLevelCommas(rest.slice(1, close - 1)).map((value) => value.trim());
+  return columns.length === values.length ? { columns, values } : undefined;
+}
+
 export function topLevelSelectStar(rawSql: string): { isSelectStar: boolean; fromClause: string } | undefined {
   const sql = stripSqlCommentsAndLiterals(rawSql).trimStart();
   const cursor = /^with\b/i.test(sql) ? endOfWithClause(sql) : 0;

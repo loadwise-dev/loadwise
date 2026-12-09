@@ -5,8 +5,8 @@
 import { styleTerminalLine } from './terminal-style.js';
 
 // Every control character except a newline, a tab and the carriage return that ends a CRLF line. A carriage return
-// inside a line would let the rest of the line overwrite what precedes it.
-const controlCharacters = /\r(?!\n|$)|[^\P{Cc}\n\t\r]/gu;
+// inside a line would let the rest overwrite what precedes it. Bidi controls can reorder displayed locations.
+const controlCharacters = /\r(?!\n|$)|[^\P{Cc}\n\t\r]|\p{Bidi_Control}/gu;
 
 function terminalSafe(text: string): string {
   return text.replaceAll(controlCharacters, '\uFFFD');

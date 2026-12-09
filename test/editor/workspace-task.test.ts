@@ -1,0 +1,473 @@
+import assert from 'node:assert/strict';
+import { execFile, spawnSync } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
+import { promisify } from 'node:util';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import * as ts from 'typescript';
+import { hasWorkspaceTask, setupWorkspaceTask } from '../../lib/editor/workspace-task.js';
+import { editorSetupHint } from '../../lib/editor/check-setup-hint.js';
+import { listenForEditorRefresh } from '../../lib/shared/agent/editor-signal.js';
+import { signalDirectory } from '../../lib/shared/agent/notify-editor.js';
+import { temporarySibling } from '../../lib/shared/system/atomic-write.js';
+import { packageRoot } from '../../lib/shared/package-root.js';
+import { tempDirectory, tempProject } from '../shared/temp-project.js';
+
+const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
+
+test('interactive editor hints guide setup and starting an inactive task', async (context) => {
+  const directory = tempDirectory(context, 'loadwise-editor-hint-');
+  const code = { TERM_PROGRAM: 'vscode' };
+  const hint = (env: NodeJS.ProcessEnv) => editorSetupHint(directory, env);
+  assert.match((await hint(code)) ?? '', /editor setup --no-extension$/);
+  assert.match((await hint({ NVIM: 'running' })) ?? '', /--no-extension --editor nvim$/);
+  assert.match((await hint({ TERMINAL_EMULATOR: 'JetBrains-JediTerm' })) ?? '', /--editor jetbrains$/);
+  assert.match((await hint({})) ?? '', /editor setup --help$/);
+  setupWorkspaceTask(directory);
+  assert.match((await hint(code)) ?? '', /automatic tasks.*Loadwise: watch/);
+});
+
+test('extension-free setup uses the running CLI when there is no workspace installation', (context) => {
+  const directory = tempDirectory(context, 'loadwise task project ');
+  const setup = spawnSync(process.execPath, [cli, 'editor', 'setup', '--no-extension', '--editor', 'codium'], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: { ...process.env, LOADWISE_AGENT: '0' },
+  });
+  assert.equal(setup.status, 0, setup.stderr);
+  const file = path.join(directory, '.vscode', 'tasks.json');
+  const source = fs.readFileSync(file, 'utf8');
+  const config = JSON.parse(source);
+  assert.equal(config.version, '2.0.0');
+  assert.equal(config.tasks[0].command, 'node');
+  assert.deepEqual(config.tasks[0].args, [cli, 'check', '--watch', '--format', 'editor']);
+  assert.equal(config.tasks[0].options.cwd, '${workspaceFolder}');
+  assert.equal(config.tasks[0].runOptions.runOn, 'folderOpen');
+  assert.equal(config.tasks[0].presentation.revealProblems, 'always');
+  assert.equal(config.tasks[0].isBackground, true);
+  setupWorkspaceTask(directory);
+  assert.equal(fs.readFileSync(file, 'utf8'), source);
+});
+
+test('setup falls back to the running CLI when an installed version lacks editor format', (context) => {
+  const directory = tempProject(context, { 'node_modules/loadwise/dist/bin/loadwise.js': '' });
+  const file = setupWorkspaceTask(directory);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0].args[0], cli);
+});
+
+test('configured task uses a portable relative path to a hoisted CLI', (context) => {
+  const root = tempProject(context, {
+    'node_modules/loadwise/dist/bin/loadwise.js': 'console.log("hoisted CLI")',
+    'node_modules/loadwise/dist/lib/shared/formats/editor.js': '',
+    'packages/project/node_modules/loadwise/dist/bin/loadwise.js': 'console.log("older local CLI")',
+    'packages/project/package.json': '{}',
+  });
+  const directory = path.join(root, 'packages', 'project');
+  const file = setupWorkspaceTask(directory);
+  const task = JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0];
+  assert.equal(task.args[0], '../../node_modules/loadwise/dist/bin/loadwise.js');
+  const result = spawnSync(process.execPath, task.args, { cwd: directory, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /hoisted CLI/);
+});
+
+test('a valid ancestor task gives scoped guidance while a task with only the label does not', async (context) => {
+  const directory = tempProject(context, {
+    '.vscode/tasks.json': '{"version":"2.0.0","tasks":[{"label":"Loadwise: watch","command":"echo"}]}',
+    'src/.git/config': '',
+    'src/components/photo.html': '<img src="photo.png">',
+  });
+  const nested = path.join(directory, 'src', 'components');
+  const file = path.join(directory, '.vscode', 'tasks.json');
+  const env = { TERM_PROGRAM: 'vscode' };
+  assert.equal(hasWorkspaceTask(directory), false);
+  assert.match((await editorSetupHint(nested, env)) ?? '', /editor setup/);
+  fs.writeFileSync(file, '{}');
+  setupWorkspaceTask(directory);
+  assert.match(
+    (await editorSetupHint(nested, env)) ?? '',
+    /workspace open in your editor.*Loadwise: watch.*separate folder/,
+  );
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  config.tasks[0].problemMatcher.pattern.file = 100;
+  fs.writeFileSync(file, JSON.stringify(config));
+  assert.match((await editorSetupHint(nested, env)) ?? '', /editor setup/);
+});
+
+test('setup recognizes the checked-in contributor task with an editor-assigned owner', () => {
+  assert.equal(hasWorkspaceTask(packageRoot), true);
+});
+
+test('workspace setup recognizes the Loadwise checkout through a directory link', (context) => {
+  const temp = tempDirectory(context, 'loadwise-symlinked-checkout-');
+  const linked = path.join(temp, 'checkout');
+  fs.symlinkSync(packageRoot, linked, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal(hasWorkspaceTask(linked), true);
+});
+
+test('a generated task lets each editor folder allocate its own matcher owner', (context) => {
+  const directory = tempDirectory(context, 'loadwise-task-owner-');
+  const file = setupWorkspaceTask(directory);
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(Object.hasOwn(config.tasks[0].problemMatcher, 'owner'), false);
+  assert.equal(hasWorkspaceTask(directory), true);
+});
+
+test('setup repairs a moved generated CLI without rewriting the other task text', (context) => {
+  const home = tempProject(context, {
+    'node_modules/loadwise/dist/bin/loadwise.js': '',
+    'node_modules/loadwise/dist/lib/shared/formats/editor.js': '',
+    'packages/example/package.json': '{}',
+    'packages/example/node_modules/loadwise/dist/bin/loadwise.js': '',
+    'packages/example/node_modules/loadwise/dist/lib/shared/formats/editor.js': '',
+    'packages/example/.vscode/tasks.json': '{ "tasks": [{"label":"Build"}] }',
+  });
+  const directory = path.join(home, 'packages', 'example');
+  const file = setupWorkspaceTask(directory);
+  const getTask = () => JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0];
+  const originalText = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, originalText.replace('"problemMatcher": {', '"problemMatcher": {"owner":"loadwise-legacy",'));
+  assert.equal(hasWorkspaceTask(directory), true);
+  const original = getTask();
+  const abandoned = temporarySibling(file);
+  fs.linkSync(file, abandoned);
+  const unrelated = temporarySibling(file);
+  fs.writeFileSync(unrelated, 'unrelated staged data');
+  assert.equal(original.args[0], './node_modules/loadwise/dist/bin/loadwise.js');
+  fs.unlinkSync(path.join(directory, original.args[0]));
+  assert.equal(hasWorkspaceTask(directory), false);
+  assert.equal(setupWorkspaceTask(directory), file);
+  const repaired = getTask();
+  assert.equal(repaired.args[0], '../../node_modules/loadwise/dist/bin/loadwise.js');
+  assert.equal(repaired.problemMatcher.owner, 'loadwise-legacy');
+  assert.equal(fs.existsSync(abandoned), false);
+  assert.equal(fs.readFileSync(unrelated, 'utf8'), 'unrelated staged data');
+  assert.match(fs.readFileSync(file, 'utf8'), /\{"label":"Build"\}/);
+});
+
+test('a hoisted CLI outside the repository uses a machine-specific path', (context) => {
+  const root = tempProject(context, {
+    'node_modules/loadwise/dist/bin/loadwise.js': 'console.log("outside checkout")',
+    'node_modules/loadwise/dist/lib/shared/formats/editor.js': '',
+    'checkout/.git/config': '',
+    'checkout/packages/project/package.json': '{}',
+  });
+  const directory = path.join(root, 'checkout', 'packages', 'project');
+  const file = setupWorkspaceTask(directory);
+  assert.equal(
+    JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0].args[0],
+    path.join(root, 'node_modules', 'loadwise', 'dist', 'bin', 'loadwise.js'),
+  );
+});
+
+test('an empty private signal directory does not hide setup help', async (context) => {
+  const directory = tempDirectory(context, 'loadwise-editor-empty-signal-');
+  const signal = signalDirectory(directory);
+  fs.mkdirSync(signal, { mode: 0o700 });
+  context.after(() => fs.rmdirSync(signal));
+  assert.match((await editorSetupHint(directory, { TERM_PROGRAM: 'vscode' })) ?? '', /editor setup/);
+});
+
+test('editor hints distinguish live workspace listeners from stale registrations', async (context) => {
+  const directory = tempProject(context, { 'src/nested/fixture.html': '<img src="photo.png">' });
+  const nested = path.join(directory, 'src', 'nested');
+  const signal = signalDirectory(directory);
+  fs.mkdirSync(signal, { mode: 0o700 });
+  const registration = path.join(signal, 'watch-' + 'a'.repeat(32));
+  fs.writeFileSync(registration, process.pid + '\n');
+  context.after(() => fs.rmdirSync(signal));
+  const env = { TERM_PROGRAM: 'vscode' };
+  assert.match((await editorSetupHint(directory, env)) ?? '', /editor setup/);
+  assert.equal(fs.existsSync(registration), false);
+  let refreshCount = 0;
+  const listener = listenForEditorRefresh(directory, () => refreshCount++);
+  try {
+    // The on-disk protocol still supports older editor servers with empty registrations.
+    const live = fs.readdirSync(signal);
+    assert.equal(live.length, 1);
+    assert.equal(fs.readFileSync(path.join(signal, live[0]), 'utf8'), '');
+    assert.equal(await editorSetupHint(directory, env), undefined);
+    assert.equal(await editorSetupHint(nested, env), undefined);
+    assert.equal(await editorSetupHint(nested, { NVIM: 'running' }), undefined);
+    assert.equal(refreshCount, 3);
+  } finally {
+    listener.close();
+  }
+});
+
+test('a stale registration at the scan start time does not count as a refresh', async (context) => {
+  const directory = tempDirectory(context, 'loadwise-editor-equal-timestamp-');
+  const signal = signalDirectory(directory);
+  fs.mkdirSync(signal, { mode: 0o700 });
+  const file = path.join(signal, 'watch-' + 'd'.repeat(32));
+  fs.writeFileSync(file, '');
+  const seconds = Math.floor(Date.now() / 1000);
+  fs.utimesSync(file, seconds, seconds);
+  const start = fs.statSync(file).mtimeMs;
+  try {
+    assert.match((await editorSetupHint(directory, { NVIM: 'running' }, start)) ?? '', /--editor nvim/);
+  } finally {
+    fs.rmSync(file, { force: true });
+    fs.rmdirSync(signal);
+  }
+});
+
+test('a task plus an active listener refreshes once when the check has not notified it', async (context) => {
+  const directory = tempDirectory(context, 'loadwise-task-with-lsp-');
+  setupWorkspaceTask(directory);
+  const signal = signalDirectory(directory);
+  let refreshCount = 0;
+  const listener = listenForEditorRefresh(directory, () => refreshCount++);
+  try {
+    const env = { TERM_PROGRAM: 'vscode' };
+    assert.equal(await editorSetupHint(directory, env, Date.now() - 10_000), undefined);
+    assert.equal(refreshCount, 0);
+    assert.equal(await editorSetupHint(directory, env, Date.now() + 10_000), undefined);
+    assert.equal(refreshCount, 1);
+  } finally {
+    listener.close();
+    fs.rmdirSync(signal);
+  }
+});
+
+test('setup hint waits for an editor acknowledging an in-flight refresh', { timeout: 10_000 }, async (context) => {
+  const directory = tempDirectory(context, 'loadwise-editor-in-flight-');
+  const signal = signalDirectory(directory);
+  fs.mkdirSync(signal, { mode: 0o700 });
+  const registration = path.join(signal, 'watch-' + 'c'.repeat(32));
+  const events = new EventEmitter();
+  let requests = 0;
+  let elapsed = 0;
+  context.mock.method(performance, 'now', () => elapsed);
+  const unlink = fs.unlinkSync;
+  context.mock.method(fs, 'unlinkSync', (file: fs.PathLike) => {
+    unlink(file);
+    if (file !== registration) return;
+    requests++;
+    events.emit('request');
+  });
+  const requested = once(events, 'request', { signal: context.signal });
+  const hint = editorSetupHint(directory, { TERM_PROGRAM: 'vscode' });
+  try {
+    // Re-arm the previous request. The CLI can then make its own request.
+    fs.writeFileSync(registration, '');
+    await requested;
+    assert.equal(requests, 1);
+    assert.equal(fs.existsSync(registration), false);
+
+    fs.writeFileSync(registration, '');
+    assert.equal(await hint, undefined);
+    assert.equal(requests, 1);
+    assert.ok(fs.existsSync(registration));
+  } finally {
+    elapsed = 10_000;
+    await hint;
+    fs.rmSync(registration, { force: true });
+    fs.rmdirSync(signal);
+  }
+});
+
+test('a listener in the terminal workspace does not cover a different scan root', async (context) => {
+  const workspace = tempDirectory(context, 'loadwise-editor-workspace-');
+  const other = tempDirectory(context, 'loadwise-editor-unrelated-');
+  const signal = signalDirectory(workspace);
+  const listener = listenForEditorRefresh(workspace, () => {});
+  const previous = process.cwd();
+  try {
+    process.chdir(workspace);
+    assert.match((await editorSetupHint(other, { NVIM: 'running' })) ?? '', /--editor nvim/);
+  } finally {
+    process.chdir(previous);
+    listener.close();
+    fs.rmdirSync(signal);
+  }
+});
+
+test('nested stale registrations share one acknowledgment wait', async (context) => {
+  const root = tempProject(context, { 'sub/.keep': '' });
+  const sub = path.join(root, 'sub');
+  const registrations = [root, sub].map((directory) => {
+    const signal = signalDirectory(directory);
+    fs.mkdirSync(signal, { mode: 0o700 });
+    const file = path.join(signal, 'watch-' + 'b'.repeat(32));
+    fs.writeFileSync(file, '');
+    return { file, signal };
+  });
+  const hint = editorSetupHint(sub, { NVIM: 'running' });
+  try {
+    assert.ok(registrations.every(({ file }) => !fs.existsSync(file)));
+  } finally {
+    await hint;
+    for (const { signal } of registrations) fs.rmdirSync(signal);
+  }
+  assert.match((await hint) ?? '', /--editor nvim/);
+});
+
+test('an interactive CLI check prints setup guidance before a workspace task is configured', (context) => {
+  const directory = tempProject(context, {
+    'photo.html': '<img src="photo.png">',
+    'tty.mjs': 'process.stdout.isTTY = true; process.stderr.isTTY = true;',
+  });
+  const tty = pathToFileURL(path.join(directory, 'tty.mjs')).href;
+  const env = {
+    ...process.env,
+    CI: '',
+    NVIM: '',
+    TERM_PROGRAM: 'vscode',
+    LOADWISE_AGENT: '0',
+    LOADWISE_EDITOR_SCAN: '0',
+  };
+  const result = spawnSync(process.execPath, ['--import', tty, cli, 'check', '--only', 'a11y'], {
+    cwd: directory,
+    encoding: 'utf8',
+    env,
+  });
+  assert.ok(result.status === 0 || result.status === 1, result.stderr);
+  assert.match(result.stderr, /npx loadwise editor setup --no-extension/);
+});
+
+for (const format of ['json', 'text'] as const) {
+  test(`interactive ${format} checks request editor refresh without setup guidance`, async (context) => {
+    const directory = tempProject(context, {
+      'page.html': '<p>Home</p>',
+      'terminal.mjs': `
+        import childProcess from 'node:child_process';
+        import { syncBuiltinESMExports } from 'node:module';
+        process.stdout.isTTY = true;
+        process.stderr.isTTY = true;
+        const spawn = childProcess.spawn;
+        const script = process.env.LOADWISE_TEST_CHECK_FORMAT === 'json'
+          ? 'console.log(JSON.stringify({ findings: [] }))'
+          : 'process.exit(2)';
+        childProcess.spawn = (file, args, options) => spawn(file, ['-e', script], options);
+        syncBuiltinESMExports();
+      `,
+    });
+    let requests = 0;
+    const listener = listenForEditorRefresh(directory, () => requests++);
+    context.after(() => listener.close());
+    const preload = pathToFileURL(path.join(directory, 'terminal.mjs')).href;
+    const env = {
+      ...process.env,
+      CI: '',
+      LOADWISE_AGENT: '0',
+      LOADWISE_EDITOR_SCAN: '0',
+      LOADWISE_NO_CACHE: '1',
+      LOADWISE_TEST_CHECK_FORMAT: format,
+    };
+    const run = promisify(execFile)(
+      process.execPath,
+      ['--import', preload, cli, 'check', '--only', 'a11y', '--format', format],
+      {
+        cwd: directory,
+        encoding: 'utf8',
+        env,
+      },
+    );
+    if (format === 'json') {
+      const result = await run;
+      assert.ok(JSON.parse(result.stdout).accessibility);
+      assert.doesNotMatch(result.stderr, /editor setup/);
+    } else {
+      await assert.rejects(run, (error: { code?: number; stderr?: string }) => {
+        assert.equal(error.code, 2);
+        assert.doesNotMatch(error.stderr ?? '', /editor setup/);
+        return true;
+      });
+    }
+    assert.equal(requests, 1);
+  });
+}
+
+test('setup inserts the version without rewriting existing comments or task text', (context) => {
+  const directory = tempProject(context, {
+    '.vscode/tasks.json': '{\n  // Keep this\n  "tasks":[{"label":"Build"}]\n}\n',
+  });
+  const file = setupWorkspaceTask(directory);
+  const text = fs.readFileSync(file, 'utf8');
+  const { config, error } = ts.parseConfigFileTextToJson(file, text);
+  assert.equal(error, undefined);
+  assert.equal(config.version, '2.0.0');
+  assert.equal(config.tasks.length, 2);
+  assert.match(text, /  \/\/ Keep this/);
+  assert.match(text, /\{"label":"Build"\}/);
+});
+
+test('setup preserves an edit it detects before replacing the task file', (context) => {
+  const original = '{"version":"2.0.0","tasks":[{"label":"Build"}]}';
+  const edited = '{"version":"2.0.0","tasks":[{"label":"Saved by editor"}]}';
+  const directory = tempProject(context, { '.vscode/tasks.json': original });
+  const file = path.join(directory, '.vscode', 'tasks.json');
+  const read = fs.readFileSync;
+  let editedOnce = false;
+  context.mock.method(fs, 'readFileSync', (filename: unknown, ...args: unknown[]) => {
+    if (!editedOnce && filename === file && fs.readdirSync(path.dirname(file)).some((name) => name.endsWith('.tmp'))) {
+      editedOnce = true;
+      fs.writeFileSync(file, edited);
+    }
+    return Reflect.apply(read, fs, [filename, ...args]);
+  });
+  assert.throws(() => setupWorkspaceTask(directory), /changed during setup/);
+  assert.equal(fs.readFileSync(file, 'utf8'), edited);
+});
+
+test('an existing task file remains present through the atomic replacement', (context) => {
+  const original = '{"version":"2.0.0","tasks":[{"label":"Build"}]}';
+  const directory = tempProject(context, { '.vscode/tasks.json': original });
+  const file = path.join(directory, '.vscode', 'tasks.json');
+  const rename = fs.renameSync;
+  const snapshots: boolean[] = [];
+  context.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    if (to === file) snapshots.push(fs.existsSync(file));
+    rename(from, to);
+    if (to === file) snapshots.push(fs.existsSync(file));
+  });
+  setupWorkspaceTask(directory);
+  assert.deepEqual(snapshots, [true, true]);
+});
+
+test('a second setup succeeds after another invocation installs the same task', (context) => {
+  const directory = tempDirectory(context, 'loadwise-task-competing-');
+  const expectedFile = path.join(directory, '.vscode', 'tasks.json');
+  const link = fs.linkSync;
+  context.mock.method(fs, 'linkSync', (from: string, to: string) => {
+    if (to === expectedFile) fs.copyFileSync(from, to);
+    link(from, to);
+  });
+  assert.equal(setupWorkspaceTask(directory), expectedFile);
+  assert.ok(hasWorkspaceTask(directory));
+});
+
+test('repeating setup after an interrupted publish accepts the complete installed task', (context) => {
+  const directory = tempDirectory(context, 'loadwise-task-recover-');
+  const file = setupWorkspaceTask(directory);
+  const live = fs.readFileSync(file, 'utf8');
+  const abandoned = temporarySibling(file);
+  fs.linkSync(file, abandoned);
+  assert.equal(setupWorkspaceTask(directory), file);
+  assert.equal(fs.readFileSync(file, 'utf8'), live);
+  assert.equal(fs.existsSync(abandoned), false);
+});
+
+test('extension-free setup preserves existing JSONC tasks and customized tasks', (context) => {
+  const original =
+    '{\r\n  // Keep this comment\r\n  "version": "2.0.0",\r\n  "tasks": [\r\n    {"label":"Build"},\r\n  ],\r\n}\r\n';
+  const directory = tempProject(context, { '.vscode/tasks.json': original });
+  const file = setupWorkspaceTask(directory);
+  const source = fs.readFileSync(file, 'utf8');
+  assert.match(source, /  \/\/ Keep this comment\r\n/);
+  assert.match(source, /    \{"label":"Build"\},\r\n/);
+  assert.doesNotMatch(source, /(?<!\r)\n/);
+  const config = ts.parseConfigFileTextToJson(file, source);
+  assert.equal(config.error, undefined);
+  assert.deepEqual(
+    config.config.tasks.map(({ label }: { label: string }) => label),
+    ['Loadwise: watch', 'Build'],
+  );
+  const customized = source.replace('"command": "node"', '"command": "custom-node"');
+  fs.writeFileSync(file, customized);
+  assert.throws(() => setupWorkspaceTask(directory), /already exists/);
+  assert.equal(fs.readFileSync(file, 'utf8'), customized);
+});
