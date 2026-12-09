@@ -217,18 +217,27 @@ test('first-row advice distinguishes alternate branches pinning different intege
 
 test('row filters require the same literal equality before suppressing filter advice', () => {
   assertRowFindings(`import type { Knex } from 'knex';
+    import type { Kysely } from 'kysely';
     import type { Repository } from 'typeorm';
     import type { Collection } from 'mongodb';
     declare const knex: Knex;
+    declare const kysely: Kysely;
     declare const users: Repository<{ status: string }>;
-    declare const orders: Collection<{ status: string }>;
+    declare const orders: Collection<{ status: string; tags: string | string[]; meta: unknown }>;
     export async function reads() {
       const range = (await knex('scores').where('score', '>', 10)).filter((row) => row.score === 20); // filter
       const exact = (await knex('scores').where('score', '=', 20)).filter((row) => row.score === 20);
+      const sqliteEq = (await kysely.selectFrom('scores').selectAll().where('score', '==', 20).execute()).filter((row) => row.score === 20);
       const other = (await users.find({ where: { status: 'pending' } })).filter((row) => row.status === 'active'); // filter
       const repeat = (await users.find({ where: { status: 'active' } })).filter((row) => 'active' === row.status);
       const includes = (await orders.find({status: {$in: ['active', 'pending']}}).toArray()).filter((row) => row.status === 'active'); // filter
+      const mongoEq = (await orders.find({ status: { $eq: 'active' } }).toArray()).filter((row) => row.status === 'active');
+      const mongoCombinedEq = (await orders.find({ status: { $eq: 'active', $ne: 'deleted' } }).toArray()).filter((row) => row.status === 'active');
+      const mongoArray = (await orders.find({ tags: 'active' }).toArray()).filter((row) => row.tags === 'active'); // filter
+      const mongoArrayEq = (await orders.find({ tags: { $eq: 'active' } }).toArray()).filter((row) => row.tags === 'active'); // filter
+      const mongoUnknown = (await orders.find({ meta: 'active' }).toArray()).filter((row) => row.meta === 'active'); // filter
       const allBranches = (await knex('scores').where('score', 20).orWhere('score', 20)).filter((row) => row.score === 20);
       const oneBranch = (await knex('scores').where('score', 20).orWhere('score', '>', 10)).filter((row) => row.score === 20); // filter
+      const trailingMatchesAll = (await knex('scores').where('score', 20).orWhere('status', 'pending').where('score', 20)).filter((row) => row.score === 20);
     }`);
 });
