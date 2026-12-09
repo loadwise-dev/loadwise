@@ -185,10 +185,23 @@ function mongoEqualityValue(expression: Expression): string | number | boolean |
   const direct = literalComparisonValue(expression);
   if (direct !== undefined) return direct;
   const unwrapped = ts.skipOuterExpressions(expression);
-  if (!ts.isObjectLiteralExpression(unwrapped) || unwrapped.properties.length !== 1) return;
-  const [property] = unwrapped.properties;
-  if (ts.isPropertyAssignment(property) && !ts.isComputedPropertyName(property.name) && property.name.text === '$eq') {
-    return literalComparisonValue(property.initializer);
+  if (!ts.isObjectLiteralExpression(unwrapped)) return;
+  // Reject spreads or computed keys because they could override `$eq` at runtime.
+  if (
+    !unwrapped.properties.every(
+      (property) =>
+        (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
+        !ts.isComputedPropertyName(property.name),
+    )
+  ) {
+    return;
+  }
+  const eqProperty = unwrapped.properties.findLast(
+    (property) =>
+      ts.isPropertyAssignment(property) && !ts.isComputedPropertyName(property.name) && property.name.text === '$eq',
+  );
+  if (eqProperty && ts.isPropertyAssignment(eqProperty)) {
+    return literalComparisonValue(eqProperty.initializer);
   }
 }
 
@@ -220,7 +233,12 @@ function filtersField(source: RowSource, field: string, value: string | number |
 
 function isArrayLikeType(type: TypeAdapter, checker: CheckerAdapter): boolean {
   const members = type.isUnion() ? (type.types ?? [type]) : [type];
-  return members.some((member) => checker.isArrayType(member) || checker.isTupleType?.(member) === true);
+  return members.some(
+    (member) =>
+      Boolean(member.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) ||
+      checker.isArrayType(member) ||
+      checker.isTupleType?.(member) === true,
+  );
 }
 
 // A field JavaScript reads from the loaded row that the database also stores: not a getter or method.

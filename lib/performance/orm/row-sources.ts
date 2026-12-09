@@ -159,7 +159,7 @@ function builderFilter(where: CallExpression, name: string): FilterTerm | undefi
   return {
     kind: 'column',
     name: column.split('.').at(-1) ?? column,
-    equality: name !== 'whereIn' && operator === '=',
+    equality: name !== 'whereIn' && (operator === '=' || operator === '=='),
     value: where.arguments[where.arguments.length === 3 ? 2 : 1],
   };
 }
