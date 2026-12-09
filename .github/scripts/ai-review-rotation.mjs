@@ -181,6 +181,13 @@ function laterThan(timestamp, sinceMs) {
   return Boolean(timestamp) && Date.parse(timestamp) >= sinceMs;
 }
 
+function findTriggerComment(comments, reviewer, sinceMs) {
+  if (reviewer?.trigger.kind !== 'comment') return undefined;
+  return comments
+    .filter((comment) => comment.body === reviewer.trigger.body && laterThan(comment.created_at, sinceMs))
+    .at(-1);
+}
+
 function reviewsSince(reviewer, evidence, sinceMs, headSha, requestedAtMs) {
   return evidence.reviews.filter(
     (review) =>
@@ -456,13 +463,19 @@ export async function runRotation({
   }
   // Called once an attempt has settled: the reviewer has already read its request, and no verdict reads the request
   // comment, so deleting it only removes timeline noise. A failed delete is logged, never fatal.
-  async function releaseAttempt(attempt) {
+  async function releaseAttempt(attempt, issueComments) {
     const reviewer = reviewerOf(attempt);
     await releaseLabel(reviewer);
-    if (!attempt?.triggerCommentId) return;
+    if (reviewer?.trigger.kind !== 'comment') return;
+    let triggerCommentId = attempt?.triggerCommentId;
+    if (!triggerCommentId && attempt) {
+      const comments = issueComments ?? (await client.listIssueComments(prNumber));
+      triggerCommentId = findTriggerComment(comments, reviewer, Date.parse(attempt.since))?.id;
+    }
+    if (!triggerCommentId) return;
     await headPull();
     try {
-      await triggerClient.deleteComment(attempt.triggerCommentId);
+      await triggerClient.deleteComment(triggerCommentId);
     } catch (error) {
       log(`Deleting the request comment for ${reviewer.name} failed: ${error.message}`);
     }
@@ -494,7 +507,10 @@ export async function runRotation({
     }
     if (stored?.status === 'running') {
       // A cancelled run can leave its label behind (it would fire on an unrelated label event) or its request comment.
-      await releaseAttempt(stored.attempts.find((attempt) => !attempt.outcome));
+      await releaseAttempt(
+        stored.attempts.find((attempt) => !attempt.outcome),
+        comments,
+      );
     }
     return drive(
       {
@@ -560,7 +576,9 @@ export async function runRotation({
       const rotationStartMs = Date.parse(state.evidenceSince ?? state.startedAt) - CLOCK_SLACK_MS;
 
       // Never two: a completed review from any enabled or previously requested reviewer ends the rotation.
-      const attemptedIds = new Set(state.attempts.map((attempt) => attempt.id));
+      const attemptedIds = new Set(
+        state.attempts.filter((attempt) => attempt.outcome !== 'untriggered').map((attempt) => attempt.id),
+      );
       const scannable = reviewers.filter((reviewer) => reviewer.enabled || attemptedIds.has(reviewer.id));
       let waitingForOtherReview = false;
       for (const reviewer of scannable) {
@@ -574,7 +592,7 @@ export async function runRotation({
         if (verdict !== 'success') continue;
         if (current) {
           current.outcome = 'superseded';
-          await releaseAttempt(current);
+          await releaseAttempt(current, evidence.issueComments);
         }
         return finish('reviewed', reviewer.id);
       }
@@ -589,7 +607,7 @@ export async function runRotation({
         const timedOut = now() >= timeout;
         if (verdict === 'success') {
           current.outcome = 'success';
-          await releaseAttempt(current);
+          await releaseAttempt(current, evidence.issueComments);
           return finish('reviewed', reviewer.id);
         }
         if ((verdict === 'pending' || verdict === 'pending-comments') && !timedOut && now() < deadline) {
@@ -598,7 +616,7 @@ export async function runRotation({
         }
         current.outcome = verdict === 'failed' ? 'failed' : 'timeout';
         log(`${reviewer.name} ${current.outcome}.`);
-        await releaseAttempt(current);
+        await releaseAttempt(current, evidence.issueComments);
         await save();
       }
 
@@ -621,6 +639,20 @@ export async function runRotation({
       try {
         triggerCommentId = await trigger(triggerClient, prNumber, next);
       } catch (error) {
+        if (next.trigger.kind === 'comment') {
+          const accepted = findTriggerComment(
+            await client.listIssueComments(prNumber),
+            next,
+            Date.parse(attempt.since),
+          );
+          if (accepted) {
+            log(`Asking ${next.name} failed (${error.message}), but the request comment was posted.`);
+            attempt.triggered = true;
+            attempt.triggerCommentId = accepted.id;
+            await save();
+            continue;
+          }
+        }
         // The request is known not to have gone out, so the next pass asks the next reviewer without waiting.
         log(`Asking ${next.name} failed: ${error.message}`);
         attempt.outcome = 'untriggered';

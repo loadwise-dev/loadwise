@@ -393,6 +393,7 @@ function simulate({
   existing = [],
   manualReview,
   failingTriggers = [],
+  acceptedFailingTriggers = [],
   pullCreatedAtMs = -60_000,
   headAt = () => SHA,
   extraReviews = [],
@@ -516,9 +517,26 @@ function simulate({
     ...client,
     createComment: async (_number, body) => {
       record('trigger');
-      stampTrigger(REVIEWERS.find((candidate) => candidate.trigger.body === body).id);
+      const reviewerId = REVIEWERS.find((candidate) => candidate.trigger.body === body).id;
+      if (acceptedFailingTriggers.includes(reviewerId)) {
+        requested.push({ id: reviewerId, at: clock, sha: headAt(clock, pullCalls) });
+        nextId += 1;
+        comments.push({
+          id: nextId,
+          body,
+          user: { login: 'trigger-user' },
+          created_at: new Date(clock).toISOString(),
+        });
+        throw new Error('Socket hang up');
+      }
+      stampTrigger(reviewerId);
       nextId += 1;
-      const comment = { id: nextId, body, user: { login: 'trigger-user' } };
+      const comment = {
+        id: nextId,
+        body,
+        user: { login: 'trigger-user' },
+        created_at: new Date(clock).toISOString(),
+      };
       comments.push(comment);
       return comment;
     },
@@ -1342,6 +1360,88 @@ test('a late review from a previously requested disabled reviewer completes the 
   assert.equal(world.requested.includes('sourcery'), false);
 });
 
+test('an untriggered disabled reviewer attempt does not allow its unrequested review to end the rotation', async () => {
+  const world = simulate({
+    prNumber: 1200,
+    reviewers: REVIEWERS,
+    behaviours: {
+      coderabbit: succeeds('coderabbit'),
+    },
+    existing: [
+      {
+        id: 50,
+        node_id: 'IC_50',
+        user: { login: 'github-actions[bot]' },
+        body: renderState({
+          sha: SHA,
+          startedAt: new Date(START).toISOString(),
+          status: 'running',
+          attempts: [{ id: 'cubic', since: new Date(START).toISOString(), outcome: 'untriggered' }],
+          askLast: [],
+        }),
+      },
+    ],
+    manualReview: { login: 'cubic-dev-ai[bot]', afterMs: 60_000 },
+  });
+  const state = await world.run();
+  assert.equal(state.status, 'reviewed');
+  assert.equal(state.reviewedBy, 'coderabbit');
+});
+
+test('an accepted comment trigger whose response is lost reconciles without asking a second reviewer', async () => {
+  const world = simulate({
+    prNumber: 1202,
+    reviewers: REVIEWERS,
+    acceptedFailingTriggers: ['revix'],
+    behaviours: {
+      revix: succeeds('revix'),
+      coderabbit: succeeds('coderabbit'),
+    },
+  });
+  const state = await world.run();
+  assert.equal(state.status, 'reviewed');
+  assert.equal(state.reviewedBy, 'revix');
+  assert.deepEqual(
+    world.requested.map((request) => request.id),
+    ['revix'],
+  );
+  assert.equal(world.deleted.length, 1);
+  assert.deepEqual(triggerComments(world), []);
+});
+
+test('a resumed comment attempt without a saved triggerCommentId still deletes its request comment', async () => {
+  const world = simulate({
+    prNumber: 1202,
+    reviewers: REVIEWERS,
+    behaviours: {},
+    existing: [
+      {
+        id: 7,
+        node_id: 'IC_7',
+        body: renderState({
+          sha: SHA,
+          startedAt: isoAfter(-5 * 60_000),
+          status: 'running',
+          attempts: [{ id: 'revix', since: isoAfter(-5 * 60_000) }],
+        }),
+        user: { login: 'github-actions[bot]' },
+      },
+      {
+        id: 55,
+        body: '@revix-ai-review review',
+        user: { login: 'trigger-user' },
+        created_at: isoAfter(-4 * 60_000),
+      },
+    ],
+    manualReview: { login: 'revix-ai-review[bot]', afterMs: 60_000 },
+  });
+  const state = await world.run();
+  assert.equal(state.status, 'reviewed');
+  assert.equal(state.reviewedBy, 'revix');
+  assert.ok(world.deleted.includes(55));
+  assert.deepEqual(triggerComments(world), []);
+});
+
 test("cubic's request comment is deleted once its review is in", async () => {
   const world = simulate({ prNumber: 1202, behaviours: { cubic: succeeds('cubic') } });
   const state = await world.run();
@@ -1422,9 +1522,13 @@ test('a running state with no attempt yet still renders', () => {
 test('the rotation job reserves time for every enabled reviewer plus setup and polling overhead', () => {
   const jobTimeout = workflow.match(/\n  rotate:\n[\s\S]*?\n    timeout-minutes: (\d+)/);
   const reviewMinutes = enabledReviewers().reduce((minutes, reviewer) => minutes + reviewer.timeoutMinutes, 0);
+  const pendingDisabledMinutes = Math.max(
+    0,
+    ...REVIEWERS.filter((reviewer) => !reviewer.enabled).map((reviewer) => reviewer.timeoutMinutes),
+  );
   // Setup, settle wait, polling overshoot across reviewers, and final state cleanup.
   const overheadMinutes = 10;
-  assert.equal(Number(jobTimeout?.[1]), reviewMinutes + overheadMinutes);
+  assert.equal(Number(jobTimeout?.[1]), reviewMinutes + pendingDisabledMinutes + overheadMinutes);
 });
 
 test('the workflow keeps the security-sensitive shape', () => {
