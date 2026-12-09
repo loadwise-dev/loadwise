@@ -804,6 +804,39 @@ test('route action auth retains a do-loop body guard before its first possible j
     ).length,
     1,
   );
+  assert.equal(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'function checkAccess() { const ok = isAuthenticated(); return ok; }',
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ).length,
+    1,
+  );
+  assert.equal(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'function checkAccess() { if (!isAuthenticated()) return false; return true; }',
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ).length,
+    1,
+  );
+  assert.deepEqual(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'function checkAccess() { if (isAuthenticated()) return false; else throw new Error(); }',
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ),
+    [],
+  );
   assert.deepEqual(
     scanRoute(
       target,

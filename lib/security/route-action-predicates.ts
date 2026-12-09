@@ -272,6 +272,27 @@ function rejectsMissingCredential(expression: Expression, checker: CheckerAdapte
   return false;
 }
 
+function isThrowBranch(node: Node | undefined): boolean {
+  if (!node) return false;
+  if (ts.isThrowStatement(node)) return true;
+  if (ts.isBlock(node)) {
+    for (const statement of node.statements) {
+      if (isThrowBranch(statement)) return true;
+      if (
+        containsMatchingNode(
+          statement,
+          (child) => ts.isReturnStatement(child) || ts.isBreakStatement(child) || ts.isContinueStatement(child),
+        )
+      ) {
+        return false;
+      }
+    }
+    return false;
+  }
+  if (ts.isIfStatement(node)) return isThrowBranch(node.thenStatement) && isThrowBranch(node.elseStatement);
+  return false;
+}
+
 function declaresFailureBranch(handler: ActionFunction, checker: CheckerAdapter): boolean {
   const body = handler.body;
   const first = body && ts.isBlock(body) ? body.statements[0] : undefined;
@@ -431,6 +452,7 @@ export {
   isLocalsAuthRead,
   isLogicalAssignment,
   isPublicRoute,
+  isThrowBranch,
   LOCAL_AUTH_GUARD,
   recordDoLoopJump,
   shortCircuits,
