@@ -86,6 +86,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   let returnedWithoutAuth = false;
   let continueWithoutAuth = false;
   let ignoreBooleanAuthCalls = false;
+  let ignoreBooleanAuthReturns = false;
   const active = new Set<ActionFunction>();
   let helperVisits = 0;
   let trustedLocals: LocalParameters;
@@ -162,7 +163,11 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     helperVisits++;
     const before = authSeen;
     const previousReturn = returnedWithoutAuth;
+    const previousIgnoreBooleanAuthCalls = ignoreBooleanAuthCalls;
+    const previousIgnoreBooleanAuthReturns = ignoreBooleanAuthReturns;
     returnedWithoutAuth = false;
+    ignoreBooleanAuthReturns = ignoreBooleanAuthCalls;
+    ignoreBooleanAuthCalls = false;
     active.add(handler);
     const previousLocals = trustedLocals;
     const previousCallbacks = boundCallbacks;
@@ -193,13 +198,15 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
         : undefined;
     }
     handler.parameters.forEach((parameter, index) => inspectParameter(parameter, argumentsByParameter[index]));
-    if (handler.body) visit(handler.body);
+    if (handler.body) visitWithIgnoredBooleanAuth(handler.body, ignoreBooleanAuthReturns && !ts.isBlock(handler.body));
     active.delete(handler);
     trustedLocals = previousLocals;
     if (call && propagate) retainCallbacks(previousCallbacks, boundCallbacks);
     boundCallbacks = previousCallbacks;
     authSeen = propagate && !returnedWithoutAuth ? authSeen : before;
     returnedWithoutAuth = previousReturn;
+    ignoreBooleanAuthCalls = previousIgnoreBooleanAuthCalls;
+    ignoreBooleanAuthReturns = previousIgnoreBooleanAuthReturns;
   }
 
   function visitCall(call: CallExpression): void {
@@ -289,6 +296,17 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     return { exits, checked, callbacks };
   }
 
+  function visitWithIgnoredBooleanAuth(node: Node, ignore: boolean): boolean {
+    if (!ignore) return visit(node);
+    const previous = ignoreBooleanAuthCalls;
+    ignoreBooleanAuthCalls = true;
+    try {
+      return visit(node);
+    } finally {
+      ignoreBooleanAuthCalls = previous;
+    }
+  }
+
   function recordJump(jump: BreakStatement | ContinueStatement): void {
     if (ts.isContinueStatement(jump) && !authSeen) continueWithoutAuth = true;
     recordDoLoopJump(jump, activeDoLoops, authSeen);
@@ -314,13 +332,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     const reachesCondition = !bodyExits || ctx.continuedToLoop;
     if (reachesCondition) {
       authSeen = bodyExits ? !ctx.continueWithoutAuth : authSeen && !ctx.continueWithoutAuth;
-      const previousIgnoreBooleanAuthCalls = ignoreBooleanAuthCalls;
-      ignoreBooleanAuthCalls = true;
-      try {
-        visit(node.expression);
-      } finally {
-        ignoreBooleanAuthCalls = previousIgnoreBooleanAuthCalls;
-      }
+      visitWithIgnoredBooleanAuth(node.expression, true);
     }
     if (ctx.exitsLoop) {
       if (ctx.exitsWithoutAuth) authSeen = beforeBody;
@@ -532,7 +544,9 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       return visit(node.block);
     }
     if (ts.isReturnStatement(node) || ts.isThrowStatement(node)) {
-      if (node.expression) visit(node.expression);
+      if (node.expression) {
+        visitWithIgnoredBooleanAuth(node.expression, ts.isReturnStatement(node) && ignoreBooleanAuthReturns);
+      }
       if (ts.isReturnStatement(node) && !authSeen) returnedWithoutAuth = true;
       return true;
     }
