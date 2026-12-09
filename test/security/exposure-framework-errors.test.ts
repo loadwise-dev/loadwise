@@ -599,7 +599,55 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
       "const detail = err.stack; const payload = { detail }; payload.detail = 'Hidden'; const { marker = (payload.detail = detail) } = payload; return payload;",
       1,
     ],
+    ["const details = { message: err.stack }; details.message = 'Hidden'; return { message: details.message };", 0],
+    ['const details = { message: err.stack }; return { message: details.message };', 1],
+    ["const details = { a: err.stack, b: 'ok' }; return { a: details.a, b: details.b };", 1],
+    ["const details = { message: err.stack, ...{ message: 'Hidden' } }; return { message: details.message };", 0],
+    [
+      'const safe = { code: 500 }; const details = { ...safe, message: err.stack }; return { message: details.message };',
+      1,
+    ],
+    [
+      'const safe = { code: 500 }; const details = { message: err.stack, ...safe }; return { message: details.message };',
+      1,
+    ],
+    [
+      "const opts = { data: { message: 'Safe' } }; if (false) opts.data = { stack: err.stack }; throw createError(opts);",
+      0,
+    ],
+    [
+      "const opts = { data: { message: 'Safe' } }; if (true) opts.data = { stack: err.stack }; throw createError(opts);",
+      1,
+    ],
+    [
+      "const opts = { get data() { return { stack: 'Hidden' }; }, set data(_v: unknown) {} }; opts.data = { stack: err.stack }; throw createError(opts);",
+      0,
+    ],
+    ["const opts = { data: { stack: 'Hidden' } }; opts.data = { stack: err.stack }; throw createError(opts);", 1],
+    [
+      "const payload = { stack: err.stack }; const opts = { data: payload }; payload.stack = 'Hidden'; throw createError(opts);",
+      0,
+    ],
+    ['const payload = { stack: err.stack }; const opts = { data: payload }; throw createError(opts);', 1],
+    [
+      "const opts = { data: { stack: err.stack } }; if (process.env.NODE_ENV === 'development') throw createError(opts);",
+      0,
+    ],
+    ['const opts = { data: { stack: err.stack } }; throw createError(opts);', 1],
   ] as const;
   for (const [body, count] of r7StackCases)
     assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', body))).length, count, body);
+  assert.equal(
+    findingsOf(
+      stackRule,
+      'declare const unknownObj: Record<string, unknown>;\n' +
+        h3(
+          inCatch(
+            'load()',
+            'const details = { message: err.stack, ...unknownObj }; return { message: details.message };',
+          ),
+        ),
+    ).length,
+    0,
+  );
 });

@@ -13,17 +13,19 @@ import {
 } from '../../shared/analysis/ast-semantics.js';
 import { declaringPackage } from '../../shared/analysis/logger-libraries.js';
 import { stableConstValue } from '../../shared/analysis/stable-const-value.js';
-import { checkBody, checkDatabaseBody, checkStackReads } from './error-responses.js';
+import { checkBody, checkDatabaseBody, checkStackReads, underNonProductionGuard } from './error-responses.js';
 import { unwrap } from './literals.js';
 import { localResponseContext } from './local-response-payload.js';
 import type {
   CallExpression,
   Expression,
   Identifier,
+  IfStatement,
   Node,
   ObjectLiteralElementLike,
   ObjectLiteralExpression,
   Statement,
+  SwitchStatement,
 } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 
@@ -105,6 +107,37 @@ function h3OptionsCanOverwrite(property: ObjectLiteralElementLike, key: string |
   );
 }
 
+interface InspectedDataState {
+  data: Expression | undefined;
+  dataWritable: boolean | undefined;
+  dataAccessorOnly: boolean;
+}
+
+function inspectDataProperty(
+  property: ObjectLiteralElementLike,
+  writtenKeys: Set<string>,
+  state: InspectedDataState,
+): void {
+  if (ts.isSetAccessorDeclaration(property)) {
+    state.dataWritable ??= false;
+    state.dataAccessorOnly = true;
+    return;
+  }
+  writtenKeys.add(h3DataProperty);
+  if (ts.isGetAccessorDeclaration(property)) {
+    state.dataWritable ??= false;
+    state.data = optionValue(property);
+    return;
+  }
+  if (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) {
+    if (state.dataAccessorOnly) return;
+    state.dataWritable ??= true;
+    state.data = optionValue(property);
+    return;
+  }
+  state.dataWritable ??= false;
+}
+
 function inspectCreateErrorOptions(
   options: ObjectLiteralExpression,
   context: SecurityRuleContext,
@@ -114,24 +147,28 @@ function inspectCreateErrorOptions(
   const statuses = new Map<string, Expression | 'unknown'>();
   const keyedOptions = new Map<string, Expression>();
   const unkeyedOptions: Expression[] = [];
-  let data: Expression | undefined;
+  const dataState: InspectedDataState = { data: undefined, dataWritable: undefined, dataAccessorOnly: false };
   for (const property of createErrorProperties(options, context)) {
     const key = staticPropertyName(property.name);
     // An unreadable spread or computed key can override either status alias, but cannot be proven
     // to overwrite an earlier `data` field.
     if (h3OptionsCanOverwrite(property, key)) {
+      dataState.dataWritable ??= false;
       for (const name of h3StatusProperties.filter((name) => !writtenKeys.has(name))) {
         statuses.set(name, 'unknown');
         writtenKeys.add(name);
       }
+    }
+    if (key === h3DataProperty && !writtenKeys.has(key)) {
+      inspectDataProperty(property, writtenKeys, dataState);
+      continue;
     }
     if (key !== undefined) {
       if (writtenKeys.has(key)) continue;
       writtenKeys.add(key);
     }
     const value = optionValue(property);
-    if (key === h3DataProperty) data = value;
-    else if (key !== undefined && h3StatusProperties.includes(key)) {
+    if (key !== undefined && h3StatusProperties.includes(key)) {
       const status = value && helpers.localConst(value, context);
       if (!status || !staticFalsy(status, context.checker)) statuses.set(key, status ?? 'unknown');
     } else if (
@@ -145,7 +182,13 @@ function inspectCreateErrorOptions(
       else unkeyedOptions.push(value);
     }
   }
-  return { data, statuses, keyedOptions, unkeyedOptions };
+  return {
+    data: dataState.data,
+    dataWritable: dataState.dataWritable ?? true,
+    statuses,
+    keyedOptions,
+    unkeyedOptions,
+  };
 }
 
 type OptionWriteStep =
@@ -201,6 +244,25 @@ function collectStatementListSteps(statements: readonly Statement[], collector: 
   return steps;
 }
 
+function collectIfSteps(node: IfStatement, collector: WriteCollector): OptionWriteStep[] {
+  const condition = unwrap(node.expression);
+  if (condition.kind === ts.SyntaxKind.TrueKeyword) return collectOptionSteps(node.thenStatement, collector);
+  if (condition.kind === ts.SyntaxKind.FalseKeyword)
+    return node.elseStatement ? collectOptionSteps(node.elseStatement, collector) : [];
+  const thenSteps = collectOptionSteps(node.thenStatement, collector);
+  const elseSteps = node.elseStatement ? collectOptionSteps(node.elseStatement, collector) : [];
+  return thenSteps.length || elseSteps.length ? [{ kind: 'if', thenSteps, elseSteps }] : [];
+}
+
+function collectSwitchSteps(node: SwitchStatement, collector: WriteCollector): OptionWriteStep[] {
+  const clauses = node.caseBlock.clauses.map((clause) => ({
+    steps: collectStatementListSteps(clause.statements, collector),
+    breaks: clauseTerminates(clause.statements),
+    isDefault: ts.isDefaultClause(clause),
+  }));
+  return clauses.some((clause) => clause.steps.length > 0) ? [{ kind: 'switch', clauses }] : [];
+}
+
 function collectOptionSteps(node: Node, collector: WriteCollector): OptionWriteStep[] {
   if (ts.isFunctionLike(node)) return [];
   if (ts.isReturnStatement(node) || ts.isThrowStatement(node)) return [{ kind: 'exit' }];
@@ -208,25 +270,10 @@ function collectOptionSteps(node: Node, collector: WriteCollector): OptionWriteS
     const step = recordAssignmentStep(node.expression, collector);
     return step ? [step] : [];
   }
-  if (ts.isBlock(node)) {
-    return collectStatementListSteps(node.statements, collector);
-  }
-  if (ts.isLabeledStatement(node)) {
-    return collectOptionSteps(node.statement, collector);
-  }
-  if (ts.isIfStatement(node)) {
-    const thenSteps = collectOptionSteps(node.thenStatement, collector);
-    const elseSteps = node.elseStatement ? collectOptionSteps(node.elseStatement, collector) : [];
-    return thenSteps.length || elseSteps.length ? [{ kind: 'if', thenSteps, elseSteps }] : [];
-  }
-  if (ts.isSwitchStatement(node)) {
-    const clauses = node.caseBlock.clauses.map((clause) => ({
-      steps: collectStatementListSteps(clause.statements, collector),
-      breaks: clauseTerminates(clause.statements),
-      isDefault: ts.isDefaultClause(clause),
-    }));
-    return clauses.some((clause) => clause.steps.length > 0) ? [{ kind: 'switch', clauses }] : [];
-  }
+  if (ts.isBlock(node)) return collectStatementListSteps(node.statements, collector);
+  if (ts.isLabeledStatement(node)) return collectOptionSteps(node.statement, collector);
+  if (ts.isIfStatement(node)) return collectIfSteps(node, collector);
+  if (ts.isSwitchStatement(node)) return collectSwitchSteps(node, collector);
   return [];
 }
 
@@ -301,6 +348,7 @@ function resolveLocalCreateErrorOptions(
 
 interface CreateErrorState {
   data: Expression | undefined;
+  dataWritable: boolean;
   statuses: Map<string, Expression | 'unknown'>;
   keyedOptions: Map<string, Expression>;
 }
@@ -308,6 +356,7 @@ interface CreateErrorState {
 function cloneCreateErrorState(state: CreateErrorState): CreateErrorState {
   return {
     data: state.data,
+    dataWritable: state.dataWritable,
     statuses: new Map(state.statuses),
     keyedOptions: new Map(state.keyedOptions),
   };
@@ -327,7 +376,7 @@ function applyCreateErrorAssign(
   helpers: CreateErrorHelpers,
 ): void {
   if (key === h3DataProperty) {
-    state.data = assignedCreateErrorData(value, context.checker);
+    if (state.dataWritable) state.data = assignedCreateErrorData(value, context.checker);
     return;
   }
   if (h3StatusProperties.includes(key)) {
@@ -407,6 +456,41 @@ function isServerErrorState(
   return [...candidates].every((status) => status !== 'unknown' && helpers.isServerErrorOrUnset(status));
 }
 
+function checkCreateErrorData(
+  data: Expression,
+  checkDatabase: boolean,
+  context: SecurityRuleContext,
+  helpers: CreateErrorHelpers,
+): void {
+  const dataNode = unwrap(data);
+  if (!ts.isIdentifier(dataNode)) {
+    const body = helpers.localPayload(data, context);
+    const response = localResponseContext(body, data, context);
+    checkBody(body, response);
+    if (checkDatabase) checkDatabaseBody(body, response);
+    helpers.checkScalarInitializers(body, checkDatabase, response);
+    return;
+  }
+  const stable = stableConstValue(dataNode, context.checker);
+  if (stable) {
+    const body = ts.isObjectLiteralExpression(stable) || ts.isArrayLiteralExpression(stable) ? stable : dataNode;
+    checkBody(body, context);
+    if (checkDatabase) checkDatabaseBody(body, context);
+    helpers.checkScalarInitializers(body, checkDatabase, context);
+    return;
+  }
+  const candidate = helpers.localPayload(dataNode, context);
+  const response = localResponseContext(candidate, dataNode, context);
+  if (response !== context) {
+    checkBody(candidate, response);
+    if (checkDatabase) checkDatabaseBody(candidate, response);
+    helpers.checkScalarInitializers(candidate, checkDatabase, response);
+    return;
+  }
+  checkBody(dataNode, context);
+  if (checkDatabase) checkDatabaseBody(dataNode, context);
+}
+
 function checkCreateErrorOptions(
   call: CallExpression,
   options: ObjectLiteralExpression,
@@ -417,6 +501,7 @@ function checkCreateErrorOptions(
   const inspected = inspectCreateErrorOptions(options, context, helpers);
   const initialState: CreateErrorState = {
     data: inspected.data,
+    dataWritable: inspected.dataWritable,
     statuses: inspected.statuses,
     keyedOptions: inspected.keyedOptions,
   };
@@ -442,11 +527,7 @@ function checkCreateErrorOptions(
     }
     if (seenFlags.has(checkDatabase)) continue;
     seenFlags.add(checkDatabase);
-    const body = helpers.localPayload(state.data, context);
-    const response = localResponseContext(body, state.data, context);
-    checkBody(body, response);
-    if (checkDatabase) checkDatabaseBody(body, response);
-    helpers.checkScalarInitializers(body, checkDatabase, response);
+    checkCreateErrorData(state.data, checkDatabase, context, helpers);
   }
 }
 
@@ -458,7 +539,7 @@ function checkCreateError(
   context: SecurityRuleContext,
   helpers: CreateErrorHelpers,
 ) {
-  if (!input) return;
+  if (!input || underNonProductionGuard(call)) return;
   const stable = stableConstValue(input, context.checker);
   if (stable) {
     if (ts.isObjectLiteralExpression(stable)) return checkCreateErrorOptions(call, stable, context, helpers);

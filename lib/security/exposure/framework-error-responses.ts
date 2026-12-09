@@ -3,7 +3,13 @@
 // handler results, and values returned from Next server actions.
 import { ts } from '../../performance/engine/compiler.js';
 import { isHonoHandler, isServerAction } from '../../performance/request/request-handlers.js';
-import { constInitializer, staticMemberName } from '../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  directGetterValue,
+  staticMemberName,
+  staticPropertyName,
+} from '../../shared/analysis/ast-semantics.js';
+import { stableConstValue } from '../../shared/analysis/stable-const-value.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { importedFrom } from '../bindings.js';
 import { checkBody, checkDatabaseBody, checkStackReads, underNonProductionGuard } from './error-responses.js';
@@ -18,6 +24,7 @@ import type {
   Expression,
   Identifier,
   Node,
+  ObjectLiteralExpression,
   PropertyAccessExpression,
   ReturnStatement,
   ShorthandPropertyAssignment,
@@ -75,12 +82,113 @@ function checkResolvedScalar(
   return resolved;
 }
 
+function isInsideAssignmentTarget(node: Node): boolean {
+  let current = node;
+  while (current.parent) {
+    const parent = current.parent;
+    if (
+      ts.isParenthesizedExpression(parent) ||
+      ts.isArrayLiteralExpression(parent) ||
+      ts.isObjectLiteralExpression(parent) ||
+      ts.isSpreadAssignment(parent) ||
+      ts.isSpreadElement(parent) ||
+      (ts.isPropertyAssignment(parent) && parent.initializer === current)
+    ) {
+      current = parent;
+      continue;
+    }
+    if (
+      ts.isBinaryExpression(parent) &&
+      parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
+      parent.left === current
+    )
+      return true;
+    return (ts.isForInStatement(parent) || ts.isForOfStatement(parent)) && parent.initializer === current;
+  }
+  return false;
+}
+
+function isMemberRead(reference: Identifier): boolean {
+  let node: Node = reference;
+  if (
+    (!ts.isPropertyAccessExpression(node.parent) && !ts.isElementAccessExpression(node.parent)) ||
+    node.parent.expression !== node
+  )
+    return false;
+  while (
+    (ts.isPropertyAccessExpression(node.parent) || ts.isElementAccessExpression(node.parent)) &&
+    node.parent.expression === node
+  ) {
+    node = node.parent;
+    while (ts.isParenthesizedExpression(node.parent)) node = node.parent;
+  }
+  const outer = node.parent;
+  if (ts.isDeleteExpression(outer)) return false;
+  if (ts.isPrefixUnaryExpression(outer) || ts.isPostfixUnaryExpression(outer)) {
+    return outer.operator !== ts.SyntaxKind.PlusPlusToken && outer.operator !== ts.SyntaxKind.MinusMinusToken;
+  }
+  if (ts.isCallExpression(outer) && outer.expression === node) return false;
+  if (ts.isTaggedTemplateExpression(outer) && outer.tag === node) return false;
+  if ((ts.isForInStatement(outer) || ts.isForOfStatement(outer)) && outer.initializer === node) return false;
+  if (
+    ts.isBinaryExpression(outer) &&
+    outer.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+    outer.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
+    outer.left === node
+  )
+    return false;
+  return !isInsideAssignmentTarget(node);
+}
+
+type PropertyLookupResult = { kind: 'found'; value: Expression } | { kind: 'absent' } | { kind: 'unknown' };
+
+function lookupEffectiveProperty(
+  receiver: ObjectLiteralExpression,
+  key: string,
+  context: SecurityRuleContext,
+  depth: number,
+  visited: Set<ObjectLiteralExpression>,
+): PropertyLookupResult {
+  if (visited.has(receiver)) return { kind: 'unknown' };
+  visited.add(receiver);
+  try {
+    for (const property of receiver.properties.toReversed()) {
+      if (ts.isSpreadAssignment(property)) {
+        if (depth >= maxPayloadDepth) return { kind: 'unknown' };
+        const spread = resolveScalarObject(property.expression, context, depth + 1);
+        if (!spread || !ts.isObjectLiteralExpression(spread)) return { kind: 'unknown' };
+        const nested = lookupEffectiveProperty(spread, key, context, depth + 1, visited);
+        if (nested.kind !== 'absent') return nested;
+        continue;
+      }
+      const name = staticPropertyName(property.name);
+      if (name === undefined) {
+        if (property.name && ts.isComputedPropertyName(property.name)) return { kind: 'unknown' };
+        continue;
+      }
+      if (name !== key) continue;
+      if (ts.isPropertyAssignment(property)) return { kind: 'found', value: unwrap(property.initializer) };
+      if (ts.isShorthandPropertyAssignment(property)) return { kind: 'found', value: property.name };
+      if (ts.isGetAccessorDeclaration(property)) {
+        const getterValue = directGetterValue(property);
+        return getterValue ? { kind: 'found', value: unwrap(getterValue) } : { kind: 'unknown' };
+      }
+      return { kind: 'unknown' };
+    }
+    return { kind: 'absent' };
+  } finally {
+    visited.delete(receiver);
+  }
+}
+
 function resolveScalarObject(expression: Expression, context: SecurityRuleContext, depth = 0): Expression | undefined {
   if (depth >= maxPayloadDepth) return;
-  const resolved = localConst(expression, context);
+  const resolved = stableConstValue(expression, context.checker, isMemberRead);
+  if (!resolved) return;
   if (ts.isPropertyAccessExpression(resolved) || ts.isElementAccessExpression(resolved)) {
     const member = resolveScalarMember(resolved, context, depth + 1);
-    return member ? localConst(member, context) : undefined;
+    return member ? stableConstValue(member, context.checker, isMemberRead) : undefined;
   }
   return resolved;
 }
@@ -94,7 +202,8 @@ function resolveScalarMember(
   if (key === undefined) return;
   const receiver = resolveScalarObject(node.expression, context, depth);
   if (!receiver || !ts.isObjectLiteralExpression(receiver)) return;
-  return findProperty(receiver, key)?.value;
+  const result = lookupEffectiveProperty(receiver, key, context, depth, new Set());
+  return result.kind === 'found' ? result.value : undefined;
 }
 
 function visitScalarNode(
