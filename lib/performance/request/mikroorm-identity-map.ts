@@ -10,6 +10,7 @@ import { enclosingRequestHandler, isRequestHandler } from './request-handlers.js
 import {
   initializedVariable,
   isJsonSerializationCall,
+  isResponseBodyAssignment,
   isSafeMemberUse,
   isSafeTruthinessCheck,
 } from './read-result-uses.js';
@@ -94,36 +95,20 @@ function calledName(call: CallExpression): string | undefined {
   if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
 }
 
-// A built-in assign between fresh object literals with no getters or dynamic values cannot change an entity.
-function assignsOnlyFreshObjects(call: CallExpression, checker: CheckerAdapter): boolean {
+// `Object.assign(target, ...sources)` writes into `target` only, so a fresh object literal target
+// cannot change a loaded entity whatever the sources hold.
+function assignsIntoFreshLiteral(call: CallExpression, checker: CheckerAdapter): boolean {
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'assign') return false;
   if (!isUnshadowedGlobal(callee.expression, 'Object', checker)) return false;
-  return (
-    call.arguments.length > 0 &&
-    call.arguments.every((argument) => {
-      const object = ts.skipOuterExpressions(argument);
-      return (
-        ts.isObjectLiteralExpression(object) &&
-        object.properties.every((property) => {
-          if (!ts.isPropertyAssignment(property) || staticPropertyName(property.name) === undefined) return false;
-          const value = ts.skipOuterExpressions(property.initializer);
-          return (
-            ts.isLiteralExpression(value) ||
-            value.kind === ts.SyntaxKind.TrueKeyword ||
-            value.kind === ts.SyntaxKind.FalseKeyword ||
-            value.kind === ts.SyntaxKind.NullKeyword
-          );
-        })
-      );
-    })
-  );
+  const [target] = call.arguments;
+  return target !== undefined && ts.isObjectLiteralExpression(ts.skipOuterExpressions(target));
 }
 
 function isPersistenceCall(node: CallExpression, context: PerformanceRuleContext): boolean {
   const name = calledName(node);
   if (!name || !PERSISTENCE_CALLS.has(name)) return false;
-  if (name === 'assign' && assignsOnlyFreshObjects(node, context.checker)) return false;
+  if (name === 'assign' && assignsIntoFreshLiteral(node, context.checker)) return false;
   const callee = ts.skipOuterExpressions(node.expression);
   if (name === 'wrap') {
     return context.isPackageType(node, MIKRO_ORM_PACKAGES, ['WrappedEntity']);
@@ -160,7 +145,7 @@ function isSerializedExpression(node: Expression): boolean {
   let current = outsideWrappers(node);
   while (current.parent) {
     const parent = current.parent;
-    if (isJsonSerializationCall(parent, current)) return true;
+    if (isJsonSerializationCall(parent, current) || isResponseBodyAssignment(parent, current)) return true;
     if (
       (ts.isPropertyAssignment(parent) && parent.initializer === current) ||
       (ts.isShorthandPropertyAssignment(parent) && parent.name === current) ||
@@ -326,14 +311,21 @@ function awaitedResult(call: CallExpression): Expression {
   return outer;
 }
 
+// The `[rows, count]` tuple a `findAndCount` read returns: its rows binding when it is destructured,
+// otherwise the stored tuple whose entity rows still reach the response.
+function findAndCountUse(outer: Expression, context: PerformanceRuleContext): ReadOnlyUse | undefined {
+  const rows = destructuredFindAndCountRows(outer);
+  if (rows) return variableUseForDeclaration(rows, true, context, new Set([rows]));
+  const declaration = initializedVariable(outer);
+  if (!declaration) return;
+  return variableUseForDeclaration(declaration, true, context, new Set([declaration]));
+}
+
 function readUseKind(outer: Expression, method: string, context: PerformanceRuleContext): ReadOnlyUse | undefined {
   const direct = directUse(outer);
   if (direct === 'return') return returnsFromHandler(outer) ? 'return' : undefined;
   if (direct) return direct;
-  if (method === 'findAndCount') {
-    const rowsBinding = destructuredFindAndCountRows(outer);
-    return rowsBinding ? variableUseForDeclaration(rowsBinding, true, context, new Set([rowsBinding])) : undefined;
-  }
+  if (method === 'findAndCount') return findAndCountUse(outer, context);
   const storedUse = variableUse(outer, true, context);
   if (storedUse) return storedUse;
   if (

@@ -67,6 +67,16 @@ function isJsonSerializationCall(node: Node, argNode: Node): boolean {
   return SERIALIZATION_METHODS.has(callee.name.text) && root !== undefined && RESPONSE_RECEIVERS.test(root);
 }
 
+// `ctx.body = result` (Koa) hands the result to the framework, which serializes it as the response.
+function isResponseBodyAssignment(parent: Node, node: Node): boolean {
+  if (!ts.isBinaryExpression(parent) || parent.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return false;
+  if (parent.right !== node) return false;
+  const target = ts.skipOuterExpressions(parent.left);
+  if (!ts.isPropertyAccessExpression(target) || target.name.text !== 'body') return false;
+  const root = responseRootIdentifier(target.expression);
+  return root !== undefined && RESPONSE_RECEIVERS.test(root);
+}
+
 function isDirectReadReturnOrSerialize(outer: Node): boolean {
   const parent = outer.parent;
   if (!parent) return false;
@@ -119,6 +129,28 @@ function isSafeTruthinessCheck(result: Node, parent: Node | undefined): boolean 
   return false;
 }
 
+// The object or array literal that holds `node`, when `node` is one of its elements. A literal does not
+// copy a value, so an entity placed in one is still the loaded entity where the literal goes.
+function enclosingLiteral(node: Node): Node | undefined {
+  let current: Node = node;
+  for (;;) {
+    const parent = current.parent;
+    if (!parent || !holdsAsElement(parent, current)) return current === node ? undefined : current;
+    current = parent;
+  }
+}
+
+function holdsAsElement(parent: Node, child: Node): boolean {
+  return (
+    (ts.isPropertyAssignment(parent) && parent.initializer === child) ||
+    (ts.isShorthandPropertyAssignment(parent) && parent.name === child) ||
+    ts.isSpreadAssignment(parent) ||
+    ts.isSpreadElement(parent) ||
+    ts.isArrayLiteralExpression(parent) ||
+    ts.isObjectLiteralExpression(parent)
+  );
+}
+
 function isSafeMemberRead(
   access: PropertyAccessExpression | ElementAccessExpression,
   checker: CheckerAdapter,
@@ -137,6 +169,13 @@ function isSafeMemberRead(
       consumer.right === member)
   ) {
     return false;
+  }
+  const literal = enclosingLiteral(member);
+  if (literal) {
+    // A helper receives the reference the literal holds and may keep or change it; serialization
+    // reads the value and keeps nothing.
+    const holder = outsideWrappers(literal).parent;
+    return !ts.isCallExpression(holder) || isJsonSerializationCall(holder, literal);
   }
   if (!ts.isVariableDeclaration(consumer) || consumer.initializer !== member) return true;
   if (!ts.isIdentifier(consumer.name)) return false;
@@ -163,11 +202,23 @@ function bindingUsesSafeReads(
   return true;
 }
 
-function callbackUsesSafeElementReads(callback: Expression, method: string, checker: CheckerAdapter): boolean {
+// The callback parameters that receive a loaded entity: the element and the array; a reducer without
+// an initial value also passes the first element as its accumulator.
+function entityParameterIndices(method: string, hasInitialValue: boolean): number[] {
+  if (method !== 'reduce' && method !== 'reduceRight') return [0, 2];
+  return hasInitialValue ? [1, 3] : [0, 1, 3];
+}
+
+function callbackUsesSafeElementReads(
+  callback: Expression,
+  method: string,
+  call: CallExpression,
+  checker: CheckerAdapter,
+): boolean {
   const fn = ts.skipOuterExpressions(callback);
   if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return false;
   if (fn.parameters.length === 0) return false;
-  const entityParamIndices = method === 'reduce' || method === 'reduceRight' ? [1, 3] : [0, 2];
+  const entityParamIndices = entityParameterIndices(method, call.arguments.length > 1);
   return entityParamIndices.every((index) => {
     const parameter = fn.parameters[index];
     if (!parameter) return true;
@@ -227,7 +278,7 @@ function isSafeMemberUse(
   }
   if (!isArrayRead || method === undefined || !SAFE_ARRAY_METHODS.has(method)) return false;
   const [callback] = consumer.arguments;
-  if (callback && !callbackUsesSafeElementReads(callback, method, checker)) return false;
+  if (callback && !callbackUsesSafeElementReads(callback, method, consumer, checker)) return false;
   return !isUnsafeArrayCallResult(consumer, allowStoredResult);
 }
 
@@ -283,6 +334,7 @@ export {
   initializedVariable,
   isDirectReadReturnOrSerialize,
   isJsonSerializationCall,
+  isResponseBodyAssignment,
   isSafeMemberUse,
   isSafeTruthinessCheck,
   isVariableReturnedOrSerialized,

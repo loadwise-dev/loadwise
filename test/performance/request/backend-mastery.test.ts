@@ -945,3 +945,132 @@ const db = { create(doc: object) { return doc; } };
 app.post('/webhooks/stripe', () => { db.create({}); });`;
   assert.deepEqual(findings(source, {}, webhookRule), []);
 });
+
+test('Knex chain steps written as bracket access are followed like dot access', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function run() {
+  await db('orders').select('*')['clearSelect']().select('id');
+  const q = db('orders').select('*');
+  q['clearSelect']().select('id');
+  await q;
+  await db('orders')['select']('*');
+}`;
+  assert.deepEqual(
+    findings(source, knexFiles, selectStarRule).map(({ line }) => line),
+    [8],
+  );
+});
+
+test('Knex clear() resets the projection under both names and through a constant target', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+const projection = 'select';
+declare const dynamic: string;
+export async function run() {
+  await db('orders').select('*').clear('columns').select('id');
+  await db('orders').select('*').clear(projection).select('id');
+  await db('orders').select('*').clear(dynamic).select('id');
+  await db('orders').select('*').clear('where');
+}`;
+  assert.deepEqual(
+    findings(source, knexFiles, selectStarRule).map(({ line }) => line),
+    [9],
+  );
+});
+
+test('a builder stored in an object or array literal is quiet, while a plainly awaited one is reported', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function stored() {
+  const q = db('orders').select('*');
+  const holder = { query: q };
+  holder.query.clearSelect().select('id');
+  await q;
+}
+export async function awaited() {
+  const q = db('orders').select('*');
+  await q;
+}`;
+  assert.deepEqual(
+    findings(source, knexFiles, selectStarRule).map(({ line }) => line),
+    [10],
+  );
+});
+
+test('an empty .select() on a typed builder has no known projection history and stays quiet', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function narrowed() {
+  const q = db('orders').select('id');
+  q.where('status', 'open');
+  await q.select();
+}
+export async function typed(query: Knex.QueryBuilder) {
+  await query.select('*');
+}
+export async function fresh() {
+  await db('orders').select();
+}`;
+  assert.deepEqual(
+    findings(source, knexFiles, selectStarRule).map(({ line }) => line),
+    [9, 12],
+  );
+});
+
+test('Kysely $if and $call replace the projection only when the callback drops the builder it was given', () => {
+  const source = `import { Kysely } from 'kysely';
+declare const db: Kysely;
+export async function run() {
+  await db.selectFrom('orders').selectAll().$if(true, () => db.selectFrom('orders').select('id')).execute();
+  await db.selectFrom('orders').selectAll().$if(true, (qb) => qb.where('id', '=', 1)).execute();
+  await db.selectFrom('orders').selectAll().$call((qb: any) => qb.where('id', '=', 1)).execute();
+  await db.selectFrom('orders').selectAll().$call((qb: any) => qb.clearSelect().select('id')).execute();
+  await db.selectFrom('orders').selectAll().$call(() => db.selectFrom('orders').select('id')).execute();
+}`;
+  assert.deepEqual(
+    findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map(({ line }) => line),
+    [5, 6],
+  );
+});
+
+test('Knex distinct(*) and first(*) transfer every column while named columns stay quiet', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function run() {
+  await db('orders').distinct('*');
+  await db('orders').first('*');
+  await db('orders').first(['*']);
+  await db('orders').distinct('id');
+  await db('orders').first('id', 'total');
+}`;
+  const found = findings(source, knexFiles, selectStarRule);
+  assert.deepEqual(
+    found.map(({ line }) => line),
+    [4, 5, 6],
+  );
+  assert.match(found[0].message, /distinct\('\*'\)/);
+  assert.match(found[1].message, /first\('\*'\)/);
+});
+
+test('a Knex builder returned from an async function is executed by promise assimilation', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function bare() {
+  return db('orders');
+}
+export async function filtered() {
+  return db('orders').where('status', 'open');
+}
+export async function narrowed() {
+  return db('orders').select('id');
+}
+export function sync() {
+  return db('orders');
+}
+export const arrowed = async () => db('orders').where('id', 1);`;
+  assert.deepEqual(
+    findings(source, knexFiles, selectStarRule).map(({ line }) => line),
+    [4, 7, 15],
+  );
+});

@@ -110,7 +110,7 @@ test('an EntityManager is recognised from a typed @mikro-orm import without inst
   );
 });
 
-test('unshadowed Object.assign building an unrelated literal does not hide a read-only result', () => {
+test('an Object.assign into a fresh literal does not hide a read-only result, while an entity target keeps tracking', () => {
   assert.deepEqual(
     warnings(`app.get('/unrelated', async (req, res) => {
   const metadata = Object.assign({}, { label: 'orders' });
@@ -127,11 +127,11 @@ app.get('/unknown', async (req, res) => {
   Object.assign({}, req.body);
   res.json(orders);
 });`),
-    [9],
+    [9, 17],
   );
 });
 
-test('a stored findAndCount tuple is quiet, even when only serialized', () => {
+test('a stored findAndCount tuple is reported when serialized, while a mutated tuple keeps tracking', () => {
   assert.deepEqual(
     warnings(`app.get('/page', async (req, res) => {
   const page = await em.findAndCount(Order, {});
@@ -141,8 +141,12 @@ test('a stored findAndCount tuple is quiet, even when only serialized', () => {
 app.get('/count', async (req, res) => {
   const page = await em.findAndCount(Order, {});
   res.json(page);
+});
+app.get('/returned', async (req, res) => {
+  const page = await em.findAndCount(Order, {});
+  return page;
 });`),
-    [],
+    [12, 16],
   );
 });
 
@@ -316,8 +320,19 @@ app.get('/callback-nested-arg', async (req, res) => {
 app.get('/mapped-with-index', async (req, res) => {
   const orders = await em.find(Order, {});
   res.json(orders.map((order, index) => ({ id: order.id, index })));
+});
+app.get('/callback-literal-arg', async (req, res) => {
+  const orders = await em.find(Order, {});
+  orders.forEach((_order, _index, rows) => {
+    markPaid({ order: rows[0] });
+  });
+  res.json(orders);
+});
+app.get('/callback-literal-mapped', async (req, res) => {
+  const orders = await em.find(Order, {});
+  res.json(orders.map((order) => ({ id: order.id })));
 });`),
-    [22],
+    [22, 33],
   );
 });
 
@@ -342,5 +357,35 @@ app.get('/stored-element-serialized', async (req, res) => {
   res.json(first);
 });`),
     [15, 20],
+  );
+});
+
+test('a Koa response body serializes the read, so it keeps the identity-map finding', () => {
+  assert.deepEqual(
+    warnings(`app.get('/koa', async (ctx: any) => {
+  ctx.body = await em.find(Order, {});
+});
+app.get('/koa-chained', async (ctx: { status: number; body: unknown }) => {
+  const orders = await em.findAll(Order);
+  ctx.status = 200;
+  ctx.body = orders;
+});`),
+    [7, 10],
+  );
+});
+
+test('a reducer without an initial value can mutate the first element through its accumulator', () => {
+  assert.deepEqual(
+    warnings(`app.get('/reduce-write', async (req, res) => {
+  const orders = await em.find(Order, {});
+  orders.reduce((acc, order) => { acc.total = order.total; return acc; });
+  res.json(orders);
+});
+app.get('/reduce-initial', async (req, res) => {
+  const orders = await em.find(Order, {});
+  orders.reduce((acc, order) => acc, 0);
+  res.json(orders);
+});`),
+    [12],
   );
 });

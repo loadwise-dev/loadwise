@@ -5,9 +5,19 @@ import { ts } from '../engine/compiler.js';
 import { importedClient } from '../models/client-imports.js';
 import { knexDatabaseTypes } from '../orm/knex-loop-operations.js';
 import { symbolDeclarations } from '../schema/ts-helpers.js';
-import { outermostExpression } from '../../shared/analysis/ast-semantics.js';
+import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
+import { memberAccess, outermostExpression } from '../../shared/analysis/ast-semantics.js';
 import { bindingUses } from './http-options-writes.js';
-import type { CallExpression, Expression, Identifier, Node, VariableDeclaration } from 'typescript';
+import type {
+  ArrowFunction,
+  CallExpression,
+  Expression,
+  FunctionExpression,
+  Identifier,
+  Node,
+  ParameterDeclaration,
+  VariableDeclaration,
+} from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 interface ChainStep {
@@ -23,13 +33,18 @@ interface BuilderChain {
   fromBuilderType: boolean;
 }
 
+type Callback = ArrowFunction | FunctionExpression;
+
 const RULE_ID = 'sql-select-star-in-query';
 // A bare or table-qualified wildcard, matching the raw SQL check's `u.*`.
 const STAR_PROJECTION = /^(?:[\w$]+\.)?\*$/;
 const KNEX_PACKAGES = ['knex'];
 const KYSELY_PACKAGES = ['kysely'];
 const KYSELY_CLIENT_TYPES = ['Kysely', 'Transaction'];
-const KNEX_COLUMN_STEPS = new Set(['select', 'columns', 'column']);
+// Steps that write the query's column list; `.first(...)` forwards to `.select(...)`.
+const KNEX_PROJECTION_STEPS = new Set(['select', 'columns', 'column', 'first', 'distinct']);
+// Knex clears the projection under both names; `.clear('select')` is spelled `clear('columns')` inside.
+const PROJECTION_CLEAR_TARGETS = new Set(['select', 'columns']);
 // A Knex chain that only filters, joins, orders and pages keeps every column of its table.
 const KNEX_ROW_READ_STEPS = new Set([
   'where',
@@ -147,17 +162,30 @@ function isKyselyClient(expression: Expression, context: PerformanceRuleContext)
   );
 }
 
+// The token the finding points at: the method name when it is written as a property, else the callee.
+function calledName(callee: Expression): Node {
+  const value = ts.skipOuterExpressions(callee);
+  return ts.isPropertyAccessExpression(value) ? value.name : value;
+}
+
+// The next `receiver.step(...)` call of the chain `receiver` continues.
+function nextChainStep(receiver: Expression): { call: CallExpression; name: string } | undefined {
+  const outer = outermostExpression(receiver);
+  const access = memberAccess(outer.parent);
+  if (!access || access.receiver !== outer) return;
+  const call = outer.parent.parent;
+  if (!ts.isCallExpression(call) || call.expression !== outer.parent) return;
+  return { call, name: access.name };
+}
+
 // The outermost call of the method chain `call` belongs to.
 function chainTop(call: CallExpression): CallExpression {
   let top = call;
   for (;;) {
     // `(db('t').select()).select('id')` continues the same chain past the parentheses.
-    const outer = outermostExpression(top);
-    const access = outer.parent;
-    if (!ts.isPropertyAccessExpression(access) || access.expression !== outer) return top;
-    const next = access.parent;
-    if (!ts.isCallExpression(next) || next.expression !== access) return top;
-    top = next;
+    const next = nextChainStep(top);
+    if (!next) return top;
+    top = next.call;
   }
 }
 
@@ -205,9 +233,10 @@ function builderChain(
     if (ts.isCallExpression(current)) {
       const callee = ts.skipOuterExpressions(current.expression);
       if (isClient(callee)) return { top, steps, tableCall: true, fromBuilderType: false };
-      if (!ts.isPropertyAccessExpression(callee)) return;
-      steps.unshift({ call: current, name: callee.name.text });
-      current = ts.skipOuterExpressions(callee.expression);
+      const access = memberAccess(callee);
+      if (!access) return;
+      steps.unshift({ call: current, name: access.name });
+      current = ts.skipOuterExpressions(access.receiver);
       continue;
     }
     if (steps.length && isClient(current)) return { top, steps, tableCall: false, fromBuilderType: false };
@@ -241,12 +270,28 @@ function isNestedQuery(top: CallExpression, checker: CheckerAdapter): boolean {
   return uses.length > 0 && uses.every((use) => isCallArgument(use));
 }
 
-function isKnexClearSelect(step: ChainStep): boolean {
+// The text of a string literal, or of a variable initialised with one.
+function constantText(expression: Expression, checker: CheckerAdapter): string | undefined {
+  const value = ts.skipOuterExpressions(expression);
+  if (ts.isStringLiteralLike(value)) return value.text;
+  if (!ts.isIdentifier(value)) return;
+  for (const declaration of symbolDeclarations(value, checker)) {
+    if (ts.isVariableDeclaration(declaration) && declaration.initializer) {
+      const initializer = ts.skipOuterExpressions(declaration.initializer);
+      if (ts.isStringLiteralLike(initializer)) return initializer.text;
+    }
+  }
+}
+
+// `.clear('select')` and `.clear('columns')` empty the projection. An argument that cannot be read may
+// name either, so the wildcard may already be gone; `.clear('where')` leaves the projection alone.
+function isKnexClearSelect(step: ChainStep, checker: CheckerAdapter): boolean {
   if (step.name === 'clearSelect') return true;
   if (step.name !== 'clear') return false;
-  if (step.call.arguments.length === 0) return true;
-  const arg = ts.skipOuterExpressions(step.call.arguments[0]);
-  return ts.isStringLiteralLike(arg) && arg.text === 'select';
+  const [argument] = step.call.arguments;
+  if (!argument) return true;
+  const target = constantText(argument, checker);
+  return target === undefined || PROJECTION_CLEAR_TARGETS.has(target);
 }
 
 // Walks the method chain from one bound use. `hit` marks a step `matches` accepted; `end` is the
@@ -257,11 +302,11 @@ function downstreamChainEnd(
 ): { hit: boolean; end: Expression } {
   let current: Expression = outermostExpression(use);
   let hit = false;
-  while (!hit && ts.isPropertyAccessExpression(current.parent) && current.parent.expression === current) {
-    const nextCall = current.parent.parent;
-    if (!ts.isCallExpression(nextCall) || nextCall.expression !== current.parent) break;
-    hit = matches(current.parent.name.text, nextCall);
-    current = outermostExpression(nextCall);
+  while (!hit) {
+    const next = nextChainStep(current);
+    if (!next) break;
+    hit = matches(next.name, next.call);
+    current = outermostExpression(next.call);
   }
   return { hit, end: current };
 }
@@ -280,6 +325,18 @@ function queueBuilderAlias(
     queue.push(holder);
   }
   return true;
+}
+
+// An object or array literal holding the builder: the same mutable object is reached through the
+// container, which the walk cannot follow.
+function isContainerHolder(holder: Node): boolean {
+  return (
+    ts.isPropertyAssignment(holder) ||
+    ts.isShorthandPropertyAssignment(holder) ||
+    ts.isSpreadAssignment(holder) ||
+    ts.isSpreadElement(holder) ||
+    ts.isArrayLiteralExpression(holder)
+  );
 }
 
 function hasDownstreamStep(
@@ -301,6 +358,7 @@ function hasDownstreamStep(
       const holder = end.parent;
       if (queueBuilderAlias(holder, end, visited, queue)) continue;
       if (
+        isContainerHolder(holder) ||
         ts.isAssignmentTarget(end) ||
         (ts.isBinaryExpression(holder) &&
           holder.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
@@ -322,29 +380,29 @@ function starProjectionText(argument: Expression): string | undefined {
   if (ts.isStringLiteralLike(value) && STAR_PROJECTION.test(value.text.trim())) return value.text.trim();
 }
 
+// A step that names the columns to read with at least one argument narrows the projection.
 function picksColumns(step: ChainStep): boolean {
-  if (KNEX_COLUMN_STEPS.has(step.name) || step.name === 'distinct') return step.call.arguments.length > 0;
-  return step.name === 'first' && step.call.arguments.length > 0;
+  return KNEX_PROJECTION_STEPS.has(step.name) && step.call.arguments.length > 0;
 }
 
 function singleRowReason(steps: readonly ChainStep[]): string | undefined {
   return steps.some((step) => SINGLE_ROW_STEPS.has(step.name)) ? SINGLE_ROW_REASON : undefined;
 }
 
-// `.select('*')`, `.columns('*')`, or `.select()` with no other column list on the chain.
+// `.select('*')`, `.columns('*')`, `.distinct('*')`, `.first('*')`, or `.select()` with no other column
+// list on the chain.
 function knexStarProjection(call: CallExpression, steps: readonly ChainStep[]): string | undefined {
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isPropertyAccessExpression(callee) || !KNEX_COLUMN_STEPS.has(callee.name.text)) return;
-  const name = callee.name.text;
+  const access = memberAccess(ts.skipOuterExpressions(call.expression));
+  if (!access || !KNEX_PROJECTION_STEPS.has(access.name)) return;
   const star = call.arguments.map(starProjectionText).find(Boolean);
-  if (star) return `.${name}('${star}')`;
-  if (name !== 'select' || call.arguments.length) return;
+  if (star) return `.${access.name}('${star}')`;
+  if (access.name !== 'select' || call.arguments.length) return;
   return steps.some((step) => step.call !== call && picksColumns(step)) ? undefined : '.select()';
 }
 
 function checkKnexStarProjection(call: CallExpression, context: PerformanceRuleContext): boolean {
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isPropertyAccessExpression(callee) || !KNEX_COLUMN_STEPS.has(callee.name.text)) return false;
+  const access = memberAccess(ts.skipOuterExpressions(call.expression));
+  if (!access || !KNEX_PROJECTION_STEPS.has(access.name)) return false;
   const chain = builderChain(
     call,
     (expression) => isKnexClient(expression, context),
@@ -358,18 +416,18 @@ function checkKnexStarProjection(call: CallExpression, context: PerformanceRuleC
     chain.steps.some(
       (step) => KNEX_NON_ROW_STEPS.has(step.name) && step.name !== 'clearSelect' && step.name !== 'clear',
     ) ||
-    laterSteps.some(isKnexClearSelect) ||
+    laterSteps.some((step) => isKnexClearSelect(step, context.checker)) ||
     hasDownstreamStep(
       chain.top,
       context.checker,
-      (name, nextCall) => KNEX_NON_ROW_STEPS.has(name) || isKnexClearSelect({ call: nextCall, name }),
+      (name, nextCall) => KNEX_NON_ROW_STEPS.has(name) || isKnexClearSelect({ call: nextCall, name }, context.checker),
     )
   ) {
     return false;
   }
   let lastClearIndex = -1;
   for (let i = chain.steps.length - 1; i >= 0; i--) {
-    if (isKnexClearSelect(chain.steps[i])) {
+    if (isKnexClearSelect(chain.steps[i], context.checker)) {
       lastClearIndex = i;
       break;
     }
@@ -377,14 +435,16 @@ function checkKnexStarProjection(call: CallExpression, context: PerformanceRuleC
   const activeSteps = lastClearIndex === -1 ? chain.steps : chain.steps.slice(lastClearIndex + 1);
   const form = knexStarProjection(call, activeSteps);
   if (!form) return false;
-  if (
-    form === '.select()' &&
-    hasDownstreamStep(chain.top, context.checker, (name, nextCall) => picksColumns({ call: nextCall, name }))
-  ) {
-    return false;
+  // Knex ignores an empty `.select()`, so it only means `*` when nothing on the chain named columns. A
+  // typed builder hides those calls, so its projection is unknown and the wildcard is unproven.
+  if (form === '.select()') {
+    if (chain.fromBuilderType) return false;
+    if (hasDownstreamStep(chain.top, context.checker, (name, nextCall) => picksColumns({ call: nextCall, name }))) {
+      return false;
+    }
   }
   context.report(
-    callee.name,
+    calledName(call.expression),
     RULE_ID,
     `Knex query selects every column with \`${form}\`, ${SELECT_STAR_COST}`,
     singleRowReason(chain.steps),
@@ -394,6 +454,16 @@ function checkKnexStarProjection(call: CallExpression, context: PerformanceRuleC
 
 function isAwaited(node: Expression): boolean {
   return ts.isAwaitExpression(outermostExpression(node).parent);
+}
+
+// An async function adopts a returned thenable, so `return db('orders')` runs the read.
+function isReturnedFromAsync(expression: Expression): boolean {
+  const outer = outermostExpression(expression);
+  const parent = outer.parent;
+  if (ts.isArrowFunction(parent) && parent.body === outer) return isAsyncFunction(parent);
+  if (!ts.isReturnStatement(parent) || parent.expression !== outer) return false;
+  const owner = ts.findAncestor(parent, ts.isFunctionLike);
+  return owner !== undefined && isAsyncFunction(owner);
 }
 
 function isDeferredKnexExecution(call: CallExpression, checker: CheckerAdapter): boolean {
@@ -429,9 +499,15 @@ function isDeferredKnexExecution(call: CallExpression, checker: CheckerAdapter):
 // so Knex sends `SELECT *`.
 function checkKnexImplicitStar(call: CallExpression, context: PerformanceRuleContext): void {
   if (chainTop(call) !== call) return;
-  const callee = ts.skipOuterExpressions(call.expression);
-  const endsInPromiseStep = ts.isPropertyAccessExpression(callee) && PROMISE_STEPS.has(callee.name.text);
-  if (!endsInPromiseStep && !isAwaited(call) && !isDeferredKnexExecution(call, context.checker)) return;
+  const access = memberAccess(ts.skipOuterExpressions(call.expression));
+  const endsInPromiseStep = access !== undefined && PROMISE_STEPS.has(access.name);
+  if (
+    !endsInPromiseStep &&
+    !isAwaited(call) &&
+    !isReturnedFromAsync(call) &&
+    !isDeferredKnexExecution(call, context.checker)
+  )
+    return;
   const chain = builderChain(
     call,
     (expression) => isKnexClient(expression, context),
@@ -454,37 +530,78 @@ function checkKnexImplicitStar(call: CallExpression, context: PerformanceRuleCon
   );
 }
 
-function kyselyIfMayClearProjection(call: CallExpression): boolean {
-  const callback = call.arguments[1];
-  if (!callback) return false;
-  const fn = ts.skipOuterExpressions(callback);
-  if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return true;
+// The inline arrow or function expression a `$if`/`$call` call passes as its callback.
+function callbackOf(call: CallExpression): Callback | undefined {
+  const argument = call.arguments[call.arguments.length - 1];
+  if (!argument) return;
+  const value = ts.skipOuterExpressions(argument);
+  if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return value;
+}
+
+// The expression the callback returns; a concise arrow body returns itself.
+function callbackResult(callback: Callback): Expression | undefined {
+  if (!ts.isBlock(callback.body)) return callback.body;
+  const returned = callback.body.statements.find(ts.isReturnStatement);
+  return returned?.expression;
+}
+
+// Whether the returned builder is the one the callback was handed rather than a chain built elsewhere.
+function keepsParameterBuilder(expression: Expression, parameter: ParameterDeclaration | undefined): boolean {
+  if (!parameter || !ts.isIdentifier(parameter.name)) return false;
+  const name = parameter.name.text;
+  let current = ts.skipOuterExpressions(expression);
+  for (;;) {
+    if (ts.isIdentifier(current)) return current.text === name;
+    if (ts.isCallExpression(current)) {
+      current = ts.skipOuterExpressions(current.expression);
+      continue;
+    }
+    if (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current)) {
+      current = ts.skipOuterExpressions(current.expression);
+      continue;
+    }
+    return false;
+  }
+}
+
+function clearsProjectionCall(node: Node): boolean {
+  if (!ts.isCallExpression(node)) return false;
+  const access = memberAccess(ts.skipOuterExpressions(node.expression));
+  if (!access) return false;
+  if (access.name === 'clearSelect') return true;
+  return (access.name === '$if' || access.name === '$call') && kyselyCallbackReplacesProjection(node);
+}
+
+function callbackClearsProjection(callback: Callback): boolean {
   let clears = false;
   (function visit(node: Node): void {
     if (clears) return;
-    if (ts.isCallExpression(node)) {
-      const callee = ts.skipOuterExpressions(node.expression);
-      if (ts.isPropertyAccessExpression(callee)) {
-        const name = callee.name.text;
-        if (name === 'clearSelect' || name === '$call' || (name === '$if' && kyselyIfMayClearProjection(node))) {
-          clears = true;
-          return;
-        }
-      }
-    }
-    ts.forEachChild(node, visit);
-  })(fn.body);
+    clears = clearsProjectionCall(node);
+    if (!clears) ts.forEachChild(node, visit);
+  })(callback.body);
   return clears;
 }
 
+// `$if`/`$call` hand the builder to their callback and continue with what it returns: a callback that
+// clears the projection, or returns a chain built elsewhere, replaces the earlier `selectAll()`. One
+// that only narrows the builder it was given keeps it.
+function kyselyCallbackReplacesProjection(call: CallExpression): boolean {
+  const callback = callbackOf(call);
+  if (!callback) return true;
+  if (callbackClearsProjection(callback)) return true;
+  const result = callbackResult(callback);
+  return result !== undefined && !keepsParameterBuilder(result, callback.parameters[0]);
+}
+
 function isKyselyClearingOrTransformStep(name: string, call: CallExpression): boolean {
-  return name === 'clearSelect' || name === '$call' || (name === '$if' && kyselyIfMayClearProjection(call));
+  if (name === 'clearSelect') return true;
+  return (name === '$call' || name === '$if') && kyselyCallbackReplacesProjection(call);
 }
 
 // `db.selectFrom('users').selectAll()` or `.selectAll('users')`.
 function checkKyselySelectAll(call: CallExpression, context: PerformanceRuleContext): void {
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'selectAll') return;
+  const access = memberAccess(ts.skipOuterExpressions(call.expression));
+  if (!access || access.name !== 'selectAll') return;
   const chain = builderChain(
     call,
     (expression) => isKyselyClient(expression, context),
@@ -512,7 +629,7 @@ function checkKyselySelectAll(call: CallExpression, context: PerformanceRuleCont
     return;
   }
   context.report(
-    callee.name,
+    calledName(call.expression),
     RULE_ID,
     `Kysely query selects every column with \`.selectAll()\`, ${SELECT_STAR_COST}`,
     singleRowReason(chain.steps),

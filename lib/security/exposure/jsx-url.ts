@@ -2,7 +2,7 @@
 // decides its scheme, so a `javascript:` URL runs script. Only React 18 and older, Preact and Solid
 // render these URLs as written; react-version.ts reads the React or Preact version the project uses.
 import { ts, isDefaultLibrary } from '../../performance/engine/compiler.js';
-import { staticMemberName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { staticMemberName, unwrapExpression, memberAccess as memberRead } from '../../shared/analysis/ast-semantics.js';
 import { rendersJavaScriptUrls } from './react-version.js';
 import { isSolidJsxFile } from './framework-sinks.js';
 import {
@@ -103,13 +103,6 @@ function leavesSchemeOpen(text: string) {
 type TraceState = { transformed: boolean; prefixCut: boolean; decoded: boolean };
 
 const untouched: TraceState = { transformed: false, prefixCut: false, decoded: false };
-
-// `a.b` and `a['b']`: the receiver and the member name.
-function memberRead(node: Node) {
-  if (!ts.isPropertyAccessExpression(node) && !ts.isElementAccessExpression(node)) return;
-  const name = staticMemberName(node);
-  return name === undefined ? undefined : { receiver: node.expression, name };
-}
 
 function untrustedLabel(node: PropertyAccessExpression | ElementAccessExpression, context: SecurityRuleContext) {
   const urlLabel = urlControlledLabel(node, context, true);
