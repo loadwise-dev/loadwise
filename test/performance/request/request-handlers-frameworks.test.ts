@@ -733,3 +733,25 @@ test('Koa RegExp/array/variable routes, logical body assignments, and parenthesi
   };
   assert.deepEqual(reportedLines('src/h3-paren.ts', h3Body, h3Files), [2, 3]);
 });
+
+test('Koa cyclic route-array initializers do not overflow and repeated alias DAGs remain recognised', () => {
+  const koaBody = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    'const paths: unknown[] = [paths];',
+    'router.get(paths, async (ctx: any) => {',
+    '  ctx.body = await prisma.user.findMany();',
+    '});',
+    "const p0 = ['/a'];",
+    'const p1 = [p0, p0];',
+    'const p2 = [p1, p1];',
+    'const p3 = [p2, p2];',
+    'router.get(p3, async (ctx: any) => {',
+    '  ctx.body = await prisma.user.findMany();',
+    '});',
+  ].join('\n');
+  const koaFiles = {
+    'node_modules/@koa/router/index.d.ts': 'export default class Router { get(...args: unknown[]): this }',
+  };
+  assert.deepEqual(reportedLines('src/koa-cycles.ts', koaBody, koaFiles), [12]);
+});

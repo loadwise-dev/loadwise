@@ -150,17 +150,47 @@ function koaReceiverPackage(receiver: Expression): string | undefined {
   if (constructor && !constructor.typeOnly && KOA_PACKAGES.test(constructor.module)) return constructor.module;
 }
 
-function isKoaRoutePath(node: Node): boolean {
+function isKoaRoutePathNode(node: Node, active: Set<Node>, memo: Map<Node, boolean>): boolean {
   if (!ts.isExpression(node)) return false;
   const value = ts.skipOuterExpressions(node);
+  const cached = memo.get(value);
+  if (cached !== undefined) return cached;
+  if (active.has(value)) return false;
+
   const resolved = ts.isIdentifier(value) ? nonReassignedInitializer(value) : value;
-  if (!resolved) return ts.isIdentifier(value);
-  if (ts.isStringLiteralLike(resolved)) return resolved.text.startsWith('/');
-  if (ts.isRegularExpressionLiteral(resolved)) return true;
-  if (ts.isArrayLiteralExpression(resolved)) {
-    return resolved.elements.length > 0 && resolved.elements.every(isKoaRoutePath);
+  if (!resolved) {
+    const result = ts.isIdentifier(value);
+    memo.set(value, result);
+    return result;
   }
-  return false;
+
+  const resolvedCached = memo.get(resolved);
+  if (resolvedCached !== undefined) {
+    memo.set(value, resolvedCached);
+    return resolvedCached;
+  }
+  if (active.has(resolved)) return false;
+
+  active.add(value);
+  active.add(resolved);
+  let result = false;
+  if (ts.isStringLiteralLike(resolved)) {
+    result = resolved.text.startsWith('/');
+  } else if (ts.isRegularExpressionLiteral(resolved)) {
+    result = true;
+  } else if (ts.isArrayLiteralExpression(resolved)) {
+    result =
+      resolved.elements.length > 0 && resolved.elements.every((element) => isKoaRoutePathNode(element, active, memo));
+  }
+  active.delete(value);
+  active.delete(resolved);
+  memo.set(value, result);
+  memo.set(resolved, result);
+  return result;
+}
+
+function isKoaRoutePath(node: Node): boolean {
+  return isKoaRoutePathNode(node, new Set(), new Map());
 }
 
 function isKoaMethodList(node: Expression): boolean {
