@@ -402,3 +402,53 @@ test('recognizes destructured const INSERT aliases and ignores mutated options o
     ),
   );
 });
+
+test('declines mutated non-sql properties, helper calls, and mutated arrays before destructuring', () => {
+  const source = [
+    "import { createPool as callbackPool } from 'mysql2';",
+    "const writer = callbackPool('mysql://localhost/app');",
+    'declare function replaceSql(opts: unknown): void;',
+    "const texts = { text: 'INSERT INTO orders VALUES (?)' };",
+    "texts.text = 'UPDATE orders SET name = ?';",
+    'const { text: mutatedTextSql } = texts;',
+    'writer.query(mutatedTextSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS mutatedTextId', () => {});",
+    '});',
+    "const outer = { nested: { text: 'INSERT INTO orders VALUES (?)' } };",
+    "outer.nested = { text: 'UPDATE orders SET name = ?' };",
+    'const { nested: { text: mutatedNestedSql } } = outer;',
+    'writer.query(mutatedNestedSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS mutatedNestedId', () => {});",
+    '});',
+    "const helperOptions = { sql: 'INSERT INTO orders VALUES (?)' };",
+    'replaceSql(helperOptions);',
+    'const { sql: helperSql } = helperOptions;',
+    'writer.query(helperSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS helperId', () => {});",
+    '});',
+    "const frozenOptions = { sql: 'INSERT INTO orders VALUES (?)' };",
+    'Object.freeze(frozenOptions);',
+    "Object.defineProperty(frozenOptions, 'values', { value: ['draft'] });",
+    'const { sql: frozenSql } = frozenOptions;',
+    'writer.query(frozenSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS frozenId', () => {});",
+    '});',
+    "const arrayTexts = ['INSERT INTO orders VALUES (?)'];",
+    "arrayTexts[0] = 'UPDATE orders SET name = ?';",
+    'const [mutatedArraySql] = arrayTexts;',
+    'writer.query(mutatedArraySql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS mutatedArrayId', () => {});",
+    '});',
+    "const splicedTexts = ['INSERT INTO orders VALUES (?)'];",
+    "splicedTexts.splice(0, 1, 'UPDATE orders SET name = ?');",
+    'const [splicedSql] = splicedTexts;',
+    'writer.query(splicedSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS splicedId', () => {});",
+    '});',
+  ].join('\n');
+  const lines = (header + source).split('\n');
+  assert.deepEqual(
+    reported(source).map((finding) => finding.line),
+    [lines.findIndex((line) => line.includes('frozenId')) + 1],
+  );
+});
