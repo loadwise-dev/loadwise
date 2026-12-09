@@ -734,6 +734,38 @@ test('pairs a commit through an alias with the transaction that alias captured',
     }`);
 });
 
+test('pairs a later transaction on a persistent client with the alias that names it', () => {
+  // `alias` names the same pg client, so the second BEGIN on `client` is the transaction `alias`
+  // commits: the call between the two transactions runs outside both.
+  assertExternalCalls(`import { Pool } from 'pg';
+    import got from 'got';
+    declare const pool: Pool;
+    export async function run() {
+      const client = await pool.connect();
+      await client.query('BEGIN');
+      const alias = client;
+      try {
+        await client.query('COMMIT');
+      } finally {}
+      await got.post('https://between.test');
+      await client.query('BEGIN');
+      await alias.query('COMMIT');
+    }`);
+  // A mysql2 connection is one persistent handle the same way.
+  assertExternalCalls(`import { Pool } from 'mysql2/promise';
+    import got from 'got';
+    declare const pool: Pool;
+    export async function run() {
+      const conn = await pool.getConnection();
+      await conn.beginTransaction();
+      const alias = conn;
+      await conn.commit();
+      await got.post('https://between.test');
+      await conn.beginTransaction();
+      await alias.commit();
+    }`);
+});
+
 test('keeps the outer QueryRunner window open after an inner savepoint rollback', () => {
   assertRuleReports(
     'external-call-in-transaction',

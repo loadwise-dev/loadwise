@@ -661,6 +661,25 @@ test('analyzes all invocation contexts of a named callback across multiple trans
     }`);
 });
 
+test('keeps the outer transaction of a named callback declared before the transaction starts', () => {
+  // The callback body is declared before the transaction opens, but it runs inside it: a write on the
+  // outer handle stays inside, and only the root-handle write escapes.
+  assertReports(`import { knex as connect, Knex } from 'knex';
+    const knex = connect({});
+    declare const row: object;
+    let trx: Knex.Transaction;
+    const work = async (savepoint: Knex.Transaction) => {
+      await trx('audit').insert(row);
+      await savepoint('audit').insert(row);
+      await knex('audit').insert(row); // report
+    };
+    export async function run() {
+      trx = await knex.transaction();
+      await trx.transaction(work);
+      await trx.commit();
+    }`);
+});
+
 test('does not treat a transaction binding used as a computed element-access key as bound', () => {
   assertReports(`import { knex as connect } from 'knex';
     const knex = connect({});

@@ -50,12 +50,22 @@ function postgresControlCall(node: Node, checker: CheckerAdapter, statement: Reg
   return receiver;
 }
 
-function transactionStart(node: Node, checker: CheckerAdapter): Identifier | undefined {
-  return (
-    queryRunnerCall(node, checker, 'startTransaction') ??
-    postgresControlCall(node, checker, BEGIN_SQL) ??
-    libraryTransactionStart(node, checker)
-  );
+/** The client a start binds, and whether it is one persistent handle or a captured transaction object. */
+interface TransactionStart {
+  client: Identifier;
+  // A pg client, QueryRunner or mysql2 connection stays the same handle across transactions. A Knex
+  // or Sequelize `transaction()` returns a new object each time, so an alias captured the old one.
+  persistent: boolean;
+}
+
+function transactionStart(node: Node, checker: CheckerAdapter): TransactionStart | undefined {
+  const queryRunner = queryRunnerCall(node, checker, 'startTransaction');
+  if (queryRunner) return { client: queryRunner, persistent: true };
+  const postgres = postgresControlCall(node, checker, BEGIN_SQL);
+  if (postgres) return { client: postgres, persistent: true };
+  const client = libraryTransactionStart(node, checker);
+  if (!client) return;
+  return { client, persistent: ts.isCallExpression(node) && methodName(node) === 'beginTransaction' };
 }
 
 function transactionEnd(node: Node, checker: CheckerAdapter): { client: Identifier; rollback: boolean } | undefined {
@@ -123,6 +133,7 @@ function transactionSpans(owner: FunctionWithBody, checker: CheckerAdapter): Tra
   const starts: {
     client: string;
     binding: SymbolAdapter;
+    persistent: boolean;
     opener: CallExpression;
     start: number;
     committed: { from: number; to: number }[];
@@ -132,11 +143,12 @@ function transactionSpans(owner: FunctionWithBody, checker: CheckerAdapter): Tra
   (function visit(node: Node): void {
     if (node !== owner.body && ts.isFunctionLike(node)) return;
     const started = transactionStart(node, checker);
-    const startBinding = started && checker.getSymbolAtLocation(started);
+    const startBinding = started && checker.getSymbolAtLocation(started.client);
     if (started && startBinding && ts.isCallExpression(node))
       starts.push({
-        client: started.text,
+        client: started.client.text,
         binding: startBinding,
+        persistent: started.persistent,
         opener: node,
         start: node.end,
         committed: [],
@@ -146,11 +158,14 @@ function transactionSpans(owner: FunctionWithBody, checker: CheckerAdapter): Tra
     const handle = ended && handleBinding(ended.client, checker);
     // The innermost transaction this handle left open. When all its starts already ended, the latest
     // one pairs instead: a commit on one branch does not close another branch's transaction. A start
-    // after the alias captured the handle belongs to a later transaction the alias never held.
+    // after the alias captured the handle belongs to a later transaction the alias never held, but a
+    // persistent client is one handle, so the alias still names its later transaction.
     const startsOfHandle = handle ? starts.filter((span) => span.binding === handle.binding) : [];
     const captured = handle?.capturedAt;
     const capturedStarts =
-      captured === undefined ? startsOfHandle : startsOfHandle.filter((span) => span.opener.getStart() <= captured);
+      captured === undefined
+        ? startsOfHandle
+        : startsOfHandle.filter((span) => span.persistent || span.opener.getStart() <= captured);
     const pairing = capturedStarts.length > 0 ? capturedStarts : startsOfHandle;
     const open = pairing.findLast((span) => !span.ended);
     const paired = open ?? pairing[pairing.length - 1];

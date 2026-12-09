@@ -256,6 +256,15 @@ function message(write: LibraryWrite, transactionLibrary: TransactionLibrary, cl
   return `Awaiting \`${write.label}\` inside a ${transactionLibrary.name} transaction writes through ${write.library.name} without ${handle}, so it runs outside the transaction on another pooled connection or session. It is not rolled back when the transaction fails, it can wait on rows the transaction has locked, and each request holds two connections. ${FIXES[write.library.name]}`;
 }
 
+// Where the node sits in the caller: a named callback body runs at the transaction call that passes
+// it, not at the body's declaration position, so its parents are checked at that invocation. An
+// inline callback is part of the opening call, so its own position already orders it in the caller.
+function coverageNode(innermost: EnclosingTransaction, node: Node): Node {
+  const { callback, opener } = innermost;
+  if (!callback || (opener.getStart() <= callback.getStart() && callback.end <= opener.end)) return node;
+  return opener;
+}
+
 // The transaction paths around a node and the ones they nest in as savepoints, innermost first. A
 // transaction whose unmanaged range already ended before the node does not nest it: committing an
 // alias ends the transaction it captured, not a later one that the same binding was assigned.
@@ -265,10 +274,11 @@ function transactionChains(
   checker: CheckerAdapter,
 ): EnclosingTransaction[][] {
   const chains: EnclosingTransaction[][] = [];
+  const covered = coverageNode(innermost, node);
   function extend(chain: EnclosingTransaction[], visited: Set<CallExpression>): void {
     const current = chain[chain.length - 1];
     const parents = enclosingTransactions(current.opener, checker).filter(
-      (parent) => !visited.has(parent.opener) && stillCovers(node, parent),
+      (parent) => !visited.has(parent.opener) && stillCovers(covered, parent),
     );
     if (parents.length === 0) {
       chains.push(chain);
