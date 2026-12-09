@@ -5,6 +5,7 @@ const syntaxEntities: Readonly<Record<string, string>> = {
   amp: '&',
   apos: "'",
   bsol: '\\',
+  colon: ':',
   dollar: '$',
   grave: '`',
   gt: '>',
@@ -16,6 +17,7 @@ const syntaxEntities: Readonly<Record<string, string>> = {
   quot: '"',
   rbrace: '}',
   rcub: '}',
+  sol: '/',
   Tab: '\t',
 };
 const legacyEntities: ReadonlySet<string> = new Set(['amp', 'gt', 'lt', 'nbsp', 'quot']);
@@ -98,10 +100,9 @@ function decodeCodePoint(body: string): string {
   return String.fromCodePoint(code);
 }
 
-// An unrecognized named reference makes the security proof inconclusive. Decode only one pass, as HTML does.
-function decodeVueExpression(value: string): string | undefined {
-  let complete = true;
-  const decoded = value.replaceAll(
+// Decode only one pass, as HTML does.
+function decodeCharacterReferences(value: string, unknownReference?: () => void): string {
+  return value.replaceAll(
     /&(?:#([xX][0-9a-fA-F]+|\d+);?|([A-Za-z][A-Za-z0-9]*)(;?))/g,
     (reference: string, body: string | undefined, name: string | undefined, semicolon: string, offset: number) => {
       if (body) return decodeCodePoint(body);
@@ -110,11 +111,31 @@ function decodeVueExpression(value: string): string | undefined {
       const replacement = Object.hasOwn(syntaxEntities, canonical) ? syntaxEntities[canonical] : undefined;
       if (!semicolon && (!legacyEntities.has(canonical) || value[offset + reference.length] === '=')) return reference;
       if (replacement !== undefined) return replacement;
-      complete = false;
+      unknownReference?.();
       return reference;
     },
   );
+}
+
+function decodeVueExpression(value: string): string | undefined {
+  let complete = true;
+  const decoded = decodeCharacterReferences(value, () => {
+    complete = false;
+  });
   return complete ? decoded : undefined;
 }
 
-export { bindingNames, decodeVueExpression, svelteScopeNames, unknownVueBinding, vueScopeNames };
+// Svelte URL analysis only needs named references that can contribute to an active scheme.
+// All other names decode to text outside those schemes, or stay literal as an ampersand.
+function decodeSvelteAttributePrefix(value: string): string {
+  return decodeCharacterReferences(value);
+}
+
+export {
+  bindingNames,
+  decodeSvelteAttributePrefix,
+  decodeVueExpression,
+  svelteScopeNames,
+  unknownVueBinding,
+  vueScopeNames,
+};

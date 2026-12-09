@@ -23,6 +23,8 @@ The crypto-js and node-forge calls must come from the package's import or `requi
 
 A WebCrypto IV held in a variable that, before the call, is also passed to a call (such as `crypto.getRandomValues(iv)`), read through a member, copied to another variable, stored in an object property or array, or reassigned is treated as possibly random and not flagged, as is an algorithm object variable whose properties may be changed before the call. Uses after the call count only inside a loop around it or in another function, which may run first. Later properties and spreads that replace `iv` or `mode` are followed. Only `encrypt` is checked for WebCrypto, since decrypting needs the IV the message was sealed with. A fixed `Buffer` IV must come from the global `Buffer` or the one in `node:buffer`.
 
+A one-argument `.fill()` with a literal string or constant arithmetic value fixes every byte of a recognized buffer or typed array. An inline full fill replaces the original fill supplied to `Buffer.alloc`. A namespace import of `node:util` also identifies `TextEncoder`.
+
 Not checked:
 
 - crypto-js `AES.encrypt(message, 'passphrase')`: the passphrase goes through OpenSSL's one-round MD5 key derivation, but with a random salt per message; whether that is weak depends on the passphrase, which the source does not show.

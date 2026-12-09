@@ -4,6 +4,7 @@ import test from 'node:test';
 
 import {
   REVIEWERS,
+  createClient,
   enabledReviewers,
   evaluateReviewer,
   exitCodeFor,
@@ -29,6 +30,7 @@ const isoAfter = (milliseconds) => new Date(START + milliseconds).toISOString();
 test('the active reviewers exclude cubic, Qodo and Greptile', () => {
   assert.deepEqual(ids(REVIEWERS), ['coderabbit', 'qodo', 'cubic', 'sourcery', 'revix', 'greptile']);
   assert.equal(REVIEWERS.find((reviewer) => reviewer.id === 'qodo').enabled, false);
+  assert.equal(REVIEWERS.find((reviewer) => reviewer.id === 'cubic').enabled, false);
   assert.equal(REVIEWERS.find((reviewer) => reviewer.id === 'greptile').enabled, false);
   assert.deepEqual(ids(enabledReviewers()), ['coderabbit', 'sourcery', 'revix']);
 });
@@ -127,6 +129,26 @@ test('Revix checks distinguish a successful review from an inconclusive check', 
   });
   assert.equal(evaluateReviewer(reviewer('revix'), check('success'), START, SHA), 'success');
   assert.equal(evaluateReviewer(reviewer('revix'), check('neutral'), START, SHA), 'pending');
+  // A cooldown review takes precedence over a matching success check run.
+  assert.equal(
+    evaluateReviewer(
+      reviewer('revix'),
+      {
+        ...check('success'),
+        reviews: [
+          {
+            user: { login: 'revix-ai-review[bot]' },
+            state: 'COMMENTED',
+            submitted_at: isoAfter(1000),
+            body: '![](https://api.revix.ai/badges/free-quota-reached.svg)\n\nCooldown.',
+          },
+        ],
+      },
+      START,
+      SHA,
+    ),
+    'failed',
+  );
 });
 
 test("evaluation recognises each reviewer's success and failure signals", () => {
@@ -315,6 +337,52 @@ test('the state comment round-trips', () => {
   assert.deepEqual(parseState(body), state);
 });
 
+test('comment lookup stops after the first page containing a new inline comment', async () => {
+  const pages = [];
+  const replies = Array.from({ length: 100 }, (_, index) => ({ id: index + 1, in_reply_to_id: 418 }));
+  const client = createClient({
+    token: 'test-token',
+    repository: 'example/demo',
+    fetchImplementation: async (url) => {
+      const page = Number(new URL(url).searchParams.get('page'));
+      pages.push(page);
+      assert.ok(pages.length <= 2);
+      return Response.json(page === 1 ? replies : [{ id: 101 }]);
+    },
+  });
+  assert.equal(await client.hasTopLevelReviewComment(1, 42), true);
+  assert.deepEqual(pages, [1, 2]);
+
+  pages.length = 0;
+  replies[15] = { id: 16 };
+  assert.equal(await client.hasTopLevelReviewComment(1, 42), true);
+  assert.deepEqual(pages, [1]);
+});
+
+test('an expired GitHub read reports its endpoint even while consuming the response body', async ({ mock }) => {
+  const deadline = new AbortController();
+  mock.method(AbortSignal, 'timeout', (milliseconds) => {
+    assert.equal(milliseconds, 20_000);
+    return deadline.signal;
+  });
+  const client = createClient({
+    token: 'test-token',
+    repository: 'example/demo',
+    fetchImplementation: async (_url, { signal }) => {
+      assert.equal(signal, deadline.signal);
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          deadline.abort(new DOMException('Deadline elapsed', 'TimeoutError'));
+          signal.throwIfAborted();
+        },
+      };
+    },
+  });
+  await assert.rejects(client.getPull(1), /GET \/pulls\/1 timed out/);
+});
+
 // A fake GitHub: `script(reviewerId, minutesSinceRequest)` returns the evidence a reviewer produces. In a comment,
 // COMMIT_PLACEHOLDER becomes the PR head at the time the reviewer was asked.
 const COMMIT_PLACEHOLDER = '{commit}';
@@ -329,6 +397,7 @@ function simulate({
   headAt = () => SHA,
   extraReviews = [],
   reviewComments = new Map(),
+  workflowRequestedAt,
   failingReads = false,
   author = { login: 'author', type: 'User' },
   failingDeletes = false,
@@ -407,9 +476,11 @@ function simulate({
       }
       return evidenceNow().reviews;
     },
-    listReviewComments: async (_number, reviewId) => {
+    hasTopLevelReviewComment: async (_number, reviewId) => {
       reviewCommentReads.push(reviewId);
-      return reviewComments.get(reviewId) ?? [];
+      const source = reviewComments.get(reviewId);
+      const comments = typeof source === 'function' ? source() : source;
+      return comments?.length ? comments.some((comment) => comment.in_reply_to_id == null) : undefined;
     },
     listCheckRuns: async () => evidenceNow().checkRuns,
     createComment: async (_number, body) => {
@@ -478,6 +549,7 @@ function simulate({
       triggerClient,
       prNumber,
       headSha,
+      workflowRequestedAt,
       retry,
       reviewers,
       now: () => clock,
@@ -616,6 +688,55 @@ test('an empty-body review with a new top-level inline comment finishes the rota
   assert.deepEqual(world.requested, []);
 });
 
+test('transient empty comment pages delay fallback until a submitted review becomes visible', async () => {
+  const lookupMinutes = [];
+  const world = simulate({
+    prNumber: 1200,
+    behaviours: {},
+    extraReviews: [emptySourceryReview(22)],
+    reviewComments: new Map([
+      [
+        22,
+        () => {
+          lookupMinutes.push(world.minutes());
+          return lookupMinutes.length < 3 ? [] : [{ id: 101 }];
+        },
+      ],
+    ]),
+  });
+  assert.equal((await world.run()).reviewedBy, 'sourcery');
+  assert.deepEqual(world.reviewCommentReads, [22, 22, 22]);
+  assert.deepEqual(
+    lookupMinutes.map((minute) => minute - lookupMinutes[0]),
+    [0, 1, 2],
+  );
+  assert.deepEqual(world.requested, []);
+
+  let firstEmptyLookupMinutes;
+  const empty = simulate({
+    prNumber: 1200,
+    behaviours: { coderabbit: succeeds('coderabbit') },
+    extraReviews: [emptySourceryReview(22)],
+    reviewComments: new Map([
+      [
+        22,
+        () => {
+          firstEmptyLookupMinutes ??= empty.minutes();
+          return [];
+        },
+      ],
+    ]),
+  });
+  assert.equal((await empty.run()).reviewedBy, 'coderabbit');
+  const timeToFallback = (empty.requested[0].at - START) / 60_000 - firstEmptyLookupMinutes;
+  assert.equal(timeToFallback, reviewer('sourcery').timeoutMinutes);
+  assert.equal(empty.reviewCommentReads.length, timeToFallback + 1);
+  assert.deepEqual(
+    empty.requested.map((request) => request.id),
+    ['coderabbit'],
+  );
+});
+
 test('provider completion evidence still finishes after an inline reply', async () => {
   const world = simulate({
     prNumber: 1203,
@@ -630,6 +751,43 @@ test('provider completion evidence still finishes after an inline reply', async 
     ['sourcery'],
   );
   assert.deepEqual(world.reviewCommentReads, [22]);
+});
+
+test('failure evidence is not delayed by an empty inline comment lookup', async () => {
+  const existingState = {
+    sha: SHA,
+    startedAt: isoAfter(-60_000),
+    status: 'running',
+    attempts: [{ id: 'cubic', since: isoAfter(-60_000), triggered: true }],
+  };
+  const world = simulate({
+    prNumber: 1203,
+    behaviours: { sourcery: succeeds('sourcery') },
+    existing: [
+      { id: 1, user: { login: 'github-actions[bot]' }, body: renderState(existingState, SCENARIO_REVIEWERS) },
+      botComment('cubic-dev-ai[bot]', 'You have reached your monthly review limit', isoAfter(0)),
+    ],
+    extraReviews: [
+      {
+        id: 22,
+        user: { login: 'cubic-dev-ai[bot]' },
+        commit_id: SHA,
+        submitted_at: isoAfter(0),
+        state: 'COMMENTED',
+        body: '',
+      },
+    ],
+    reviewComments: new Map([[22, []]]),
+  });
+  const state = await world.run();
+  assert.equal(state.reviewedBy, 'sourcery');
+  assert.equal(state.attempts[0].outcome, 'failed');
+  assert.deepEqual(
+    world.requested.map((request) => request.id),
+    ['sourcery'],
+  );
+  assert.equal(world.requested[0].at, START);
+  assert.deepEqual(world.reviewCommentReads, []);
 });
 
 test('(e) when every reviewer is quota-limited the commit is deferred, not failed and not reviewed', async () => {
@@ -740,6 +898,64 @@ test('a review submitted before the rotation began does not end it', async () =>
     world.requested.map((request) => request.id),
     ['qodo'],
   );
+});
+
+test('a delayed rotation counts a completed exact-head review after the workflow request', async () => {
+  const workflowRequestedAt = isoAfter(-30 * 60_000);
+  const review = {
+    user: { login: 'cubic-dev-ai[bot]' },
+    commit_id: SHA,
+    submitted_at: isoAfter(-10 * 60_000),
+    state: 'COMMENTED',
+    body: 'Manually requested review',
+  };
+  const world = simulate({ prNumber: 1201, behaviours: {}, workflowRequestedAt, extraReviews: [review] });
+  const state = await world.run();
+  assert.equal(state.reviewedBy, 'cubic');
+  assert.deepEqual(world.requested, []);
+
+  const sameSecond = simulate({
+    prNumber: 1201,
+    behaviours: { qodo: succeeds('qodo') },
+    workflowRequestedAt,
+    extraReviews: [{ ...review, submitted_at: workflowRequestedAt }],
+  });
+  assert.equal((await sameSecond.run()).reviewedBy, 'cubic');
+  assert.deepEqual(sameSecond.requested, []);
+
+  for (const otherReview of [
+    { ...review, commit_id: NEXT_SHA },
+    { ...review, commit_id: undefined },
+    { ...review, submitted_at: isoAfter(-30 * 60_000 - 1000) },
+    { ...review, submitted_at: isoAfter(-31 * 60_000) },
+  ]) {
+    const stale = simulate({
+      prNumber: 1201,
+      behaviours: { qodo: succeeds('qodo') },
+      workflowRequestedAt,
+      extraReviews: [otherReview],
+    });
+    assert.equal((await stale.run()).reviewedBy, 'qodo');
+  }
+});
+
+test('dismissed reviews do not satisfy the qualifying review evidence requirement', async () => {
+  const dismissed = {
+    id: 42,
+    user: { login: 'cubic-dev-ai[bot]' },
+    commit_id: SHA,
+    submitted_at: isoAfter(20_000),
+    state: 'DISMISSED',
+    body: 'Dismissed review',
+  };
+  const world = simulate({
+    prNumber: 1201,
+    behaviours: { qodo: succeeds('qodo') },
+    extraReviews: [dismissed, { ...dismissed, id: 43, body: '' }],
+    reviewComments: new Map([[43, [{ id: 101 }]]]),
+  });
+  assert.equal((await world.run()).reviewedBy, 'qodo');
+  assert.deepEqual(world.reviewCommentReads, []);
 });
 
 test('an allowlisted bot pull request is reviewed without asking CodeRabbit', async () => {
@@ -1097,6 +1313,35 @@ test('Revix cooldown falls through to the next enabled reviewer and cleans up it
   assert.deepEqual(triggerComments(world), []);
 });
 
+test('a late review from a previously requested disabled reviewer completes the rotation', async () => {
+  const world = simulate({
+    prNumber: 1200,
+    reviewers: REVIEWERS,
+    behaviours: {
+      coderabbit: silent(),
+    },
+    existing: [
+      {
+        id: 50,
+        node_id: 'IC_50',
+        user: { login: 'github-actions[bot]' },
+        body: renderState({
+          sha: SHA,
+          startedAt: new Date(START).toISOString(),
+          status: 'running',
+          attempts: [{ id: 'cubic', since: new Date(START).toISOString(), outcome: 'timeout' }],
+          askLast: [],
+        }),
+      },
+    ],
+    manualReview: { login: 'cubic-dev-ai[bot]', afterMs: 120_000 },
+  });
+  const state = await world.run();
+  assert.equal(state.status, 'reviewed');
+  assert.equal(state.reviewedBy, 'cubic');
+  assert.equal(world.requested.includes('sourcery'), false);
+});
+
 test("cubic's request comment is deleted once its review is in", async () => {
   const world = simulate({ prNumber: 1202, behaviours: { cubic: succeeds('cubic') } });
   const state = await world.run();
@@ -1174,11 +1419,12 @@ test('a running state with no attempt yet still renders', () => {
   assert.match(statusLine({ sha: SHA, status: 'running', attempts: [] }), /commit aaaaaaa: starting\./);
 });
 
-test('the rotation job reserves time for every enabled reviewer plus setup', () => {
+test('the rotation job reserves time for every enabled reviewer plus setup and polling overhead', () => {
   const jobTimeout = workflow.match(/\n  rotate:\n[\s\S]*?\n    timeout-minutes: (\d+)/);
   const reviewMinutes = enabledReviewers().reduce((minutes, reviewer) => minutes + reviewer.timeoutMinutes, 0);
-  const setupMinutes = 5;
-  assert.equal(Number(jobTimeout?.[1]), reviewMinutes + setupMinutes);
+  // Setup, settle wait, polling overshoot across reviewers, and final state cleanup.
+  const overheadMinutes = 10;
+  assert.equal(Number(jobTimeout?.[1]), reviewMinutes + overheadMinutes);
 });
 
 test('the workflow keeps the security-sensitive shape', () => {

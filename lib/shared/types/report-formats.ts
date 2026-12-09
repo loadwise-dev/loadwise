@@ -8,7 +8,7 @@ export type FormatPillar = PillarName;
  * report.
  */
 export type OutputFormat =
-  'text' | 'json' | 'sarif' | 'github' | 'gitlab' | 'junit' | 'checkstyle' | 'markdown' | 'html';
+  'text' | 'json' | 'sarif' | 'github' | 'gitlab' | 'junit' | 'checkstyle' | 'markdown' | 'html' | 'editor';
 
 export type FindingLevel = 'error' | 'warning' | 'note';
 
