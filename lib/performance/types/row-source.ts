@@ -17,6 +17,7 @@ export type RowLibrary =
 export type FilterTerm =
   | { readonly kind: 'object'; readonly node: ObjectLiteralExpression }
   | { readonly kind: 'column'; readonly name: string; readonly equality: boolean; readonly value?: Expression }
+  | { readonly kind: 'nullTest'; readonly column: string | undefined; readonly notNull: boolean }
   | { readonly kind: 'or' }
   | { readonly kind: 'opaque' };
 
@@ -30,10 +31,4 @@ export interface RowSource {
   readonly projected: boolean;
   /** The query joins or populates relations, so its row count can differ from a plain count. */
   readonly joined: boolean;
-  /**
-   * Predicates the source cannot read, such as a `whereNull` test, each named by the last segment of
-   * the column it constrains. `undefined` marks a test whose column the source cannot name, so that
-   * test may constrain any column.
-   */
-  readonly omittedPredicates: readonly (string | undefined)[];
 }

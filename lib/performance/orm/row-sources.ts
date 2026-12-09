@@ -16,7 +16,17 @@ const builderJoins = new Set(['join', 'innerJoin', 'leftJoin']);
 const mongooseSteps = new Set(['lean', 'exec', 'sort', 'select', 'populate']);
 const drizzleSteps = new Set(['from', 'where', 'orderBy', 'execute', 'all', ...builderJoins]);
 const kyselySteps = new Set(['selectAll', 'select', 'where', 'orderBy', ...builderJoins]);
-const objectionSteps = new Set(['where', 'andWhere', 'orWhere', 'whereIn', 'orderBy', 'select', 'withGraphFetched']);
+const objectionSteps = new Set([
+  'where',
+  'andWhere',
+  'orWhere',
+  'whereIn',
+  'whereNull',
+  'whereNotNull',
+  'orderBy',
+  'select',
+  'withGraphFetched',
+]);
 // A LIMIT, or an equality on a key, already keeps the statement to one row.
 const singleRowSql = /\blimit\b|\b(?:where|and)\s+(?:\w+\.)?id\s*=/i;
 
@@ -24,7 +34,6 @@ interface ChainState {
   filters: FilterTerm[];
   projected: boolean;
   joined: boolean;
-  omittedPredicates: (string | undefined)[];
   method: MemberName | undefined;
 }
 
@@ -35,7 +44,6 @@ function source(library: RowLibrary, method: MemberName, state: Partial<ChainSta
     filters: state.filters ?? [],
     projected: state.projected ?? false,
     joined: state.joined ?? false,
-    omittedPredicates: state.omittedPredicates ?? [],
   };
 }
 
@@ -151,8 +159,10 @@ function literalText(argument: Expression | undefined): string | undefined {
 
 // A `where` call of Knex, Objection or Kysely: an object filter, `(column, value)`, or `(column, op,
 // value)`.
-function builderFilter(where: CallExpression, name: string): FilterTerm | undefined {
-  if (name === 'whereNull' || name === 'whereNotNull') return;
+function builderFilter(where: CallExpression, name: string): FilterTerm {
+  if (name === 'whereNull' || name === 'whereNotNull') {
+    return { kind: 'nullTest', column: columnSegment(where.arguments[0]), notNull: name === 'whereNotNull' };
+  }
   const [first] = where.arguments;
   const column = literalText(first);
   if (column === undefined)
@@ -176,11 +186,8 @@ function recordBuilderStep(state: ChainState, step: CallExpression, name: string
   if (builderFilters.has(name)) {
     const alternative = name === 'orWhere';
     const term = builderFilter(step, alternative ? 'where' : name);
-    if (alternative && (!term || term.kind === 'opaque')) return false;
-    if (term) state.filters.push(term);
-    // A null test adds no term, so keep the column it constrains: that test can contradict or narrow
-    // a branch comparing the same column, and cannot affect a branch on any other column.
-    else state.omittedPredicates.push(columnSegment(step.arguments[0]));
+    if (alternative && term.kind === 'opaque') return false;
+    state.filters.push(term);
     // Call chains are walked backwards. This separates the current group from earlier conditions.
     if (alternative) state.filters.push({ kind: 'or' });
   } else if (name === 'select') {
@@ -192,7 +199,7 @@ function recordBuilderStep(state: ChainState, step: CallExpression, name: string
 }
 
 function emptyState(): ChainState {
-  return { filters: [], projected: false, joined: false, omittedPredicates: [], method: undefined };
+  return { filters: [], projected: false, joined: false, method: undefined };
 }
 
 // `knex('table')...` or `knex.select(...).from('table')...`, awaited.

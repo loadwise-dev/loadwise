@@ -74,6 +74,8 @@ const rowLibraryFiles: Record<string, string> = {
     then: Promise<R>['then'];
     where(...args: unknown[]): QueryBuilder<M, R>;
     orWhere(...args: unknown[]): QueryBuilder<M, R>;
+    whereNull(column: string): QueryBuilder<M, R>;
+    whereNotNull(column: string): QueryBuilder<M, R>;
     orderBy(column: string, direction?: string): QueryBuilder<M, R>;
     limit(n: number): QueryBuilder<M, R>;
   }
