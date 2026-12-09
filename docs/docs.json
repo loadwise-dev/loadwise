@@ -175,6 +175,7 @@
                   "rules/performance/next-server-fetch-waterfall",
                   "rules/performance/numeric-sort-for-extreme",
                   "rules/performance/nuxt-fetch-waterfall",
+                  "rules/performance/orm-unused-count",
                   "rules/performance/prisma-count-for-existence",
                   "rules/performance/promise-combinator-serial-await",
                   "rules/performance/repeated-workbook-decode",
@@ -1780,6 +1781,10 @@
     {
       "source": "/rules/orm-unfiltered-write",
       "destination": "/rules/reliability/orm-unfiltered-write"
+    },
+    {
+      "source": "/rules/orm-unused-count",
+      "destination": "/rules/performance/orm-unused-count"
     },
     {
       "source": "/rules/package-script-remote-code",

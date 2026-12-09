@@ -22,14 +22,17 @@ import {
   isAssignmentOrDestructuringTarget,
   isAuthCall,
   isAwaited,
+  isBooleanAuthCall,
   isDataWrite,
   isLocalsAuthRead,
   isLogicalAssignment,
   isOptionalCall,
+  isThrowBranch,
   LOCAL_AUTH_GUARD,
   shortCircuits,
 } from './route-action-predicates.js';
 import { actionFunction, resolveRouteValue, routeLocalsArgument } from './route-action-values.js';
+import { RouteActionLoops } from './route-action-loops.js';
 import type {
   BinaryExpression,
   BindingElement,
@@ -60,13 +63,21 @@ function hasUnguardedWrite(
   let unguarded = false;
   let budgetExhausted = false;
   let returnedWithoutAuth = false;
-  let continueWithoutAuth = false;
   const active = new Set<ActionFunction>();
   let helperVisits = 0;
   let trustedLocals: LocalParameters;
   let boundCallbacks = new Map<Node, ActionFunction>();
   let exceptionalCallbacks: Map<Node, ActionFunction> | undefined;
   let invalidatedCallbacks: Set<Node> | undefined;
+  const loops = new RouteActionLoops({
+    visit: (node) => visit(node),
+    branch: (node) => visitBranch(node),
+    intersectCallbacks: (callbacks) => intersectCallbacks(callbacks),
+    authSeen: () => authSeen,
+    setAuthSeen: (value) => {
+      authSeen = value;
+    },
+  });
 
   function noteBudgetExhausted(): void {
     if (!authSeen) budgetExhausted = true;
@@ -149,7 +160,10 @@ function hasUnguardedWrite(
     helperVisits++;
     const before = authSeen;
     const previousReturn = returnedWithoutAuth;
+    const previousIgnoreBooleanAuthCalls = loops.ignoreBooleanAuthCalls;
+    const ignoreBooleanAuth = loops.ignoreBooleanAuthCalls;
     returnedWithoutAuth = false;
+    loops.ignoreBooleanAuthCalls = false;
     active.add(handler);
     const previousLocals = trustedLocals;
     const previousCallbacks = boundCallbacks;
@@ -198,7 +212,8 @@ function hasUnguardedWrite(
         }
       }
     }
-    if (handler.body) visit(handler.body);
+    const body = handler.body;
+    if (body) loops.withIgnoredBooleanAuth(ignoreBooleanAuth, () => visit(body));
     active.delete(handler);
     trustedLocals = previousLocals;
     if (call && propagate) retainCallbacks(previousCallbacks, boundCallbacks);
@@ -207,6 +222,7 @@ function hasUnguardedWrite(
     invalidatedCallbacks = previousInvalidated;
     authSeen = propagate && !returnedWithoutAuth ? authSeen : before;
     returnedWithoutAuth = previousReturn;
+    loops.ignoreBooleanAuthCalls = previousIgnoreBooleanAuthCalls;
   }
 
   function inspectInvokedCallbacks(call: CallExpression): void {
@@ -272,6 +288,7 @@ function hasUnguardedWrite(
       authSeen ||= required && LOCAL_AUTH_GUARD.test(callName(call) ?? '') && declaresFailureBranch(helper, checker);
     } else if (isAuthCall(call)) {
       if (optional) return;
+      if (loops.ignoreBooleanAuthCalls && isBooleanAuthCall(call, checker)) return;
       const signature = checker.getResolvedSignature(call)?.declaration;
       const result = checker.getTypeAtLocation(call);
       const cases = result.isUnion() ? (result.types ?? []) : [result];
@@ -354,52 +371,6 @@ function hasUnguardedWrite(
     authSeen = before;
     boundCallbacks = beforeCallbacks;
     return { exits, checked, callbacks };
-  }
-
-  function visitLoop(node: Node): boolean {
-    const previousContinue = continueWithoutAuth;
-    continueWithoutAuth = false;
-    try {
-      if (ts.isForStatement(node)) {
-        if (node.initializer) visit(node.initializer);
-        if (node.condition) visit(node.condition);
-        const beforeBody = authSeen;
-        const body = visitBranch(node.statement);
-        intersectCallbacks(body.callbacks);
-        const incrementorGuarded = !continueWithoutAuth && (body.exits || body.checked);
-        if (node.incrementor) {
-          if (incrementorGuarded) authSeen = true;
-          intersectCallbacks(visitBranch(node.incrementor).callbacks);
-          authSeen = beforeBody;
-        }
-        return true;
-      }
-      if (ts.isWhileStatement(node)) {
-        visit(node.expression);
-        intersectCallbacks(visitBranch(node.statement).callbacks);
-        return true;
-      }
-      if (ts.isForInStatement(node) || ts.isForOfStatement(node)) {
-        visit(node.expression);
-        intersectCallbacks(visitBranch(node.initializer).callbacks);
-        intersectCallbacks(visitBranch(node.statement).callbacks);
-        return true;
-      }
-      if (ts.isDoStatement(node)) {
-        if (
-          containsMatchingNode(node.statement, (child) => ts.isBreakStatement(child) || ts.isContinueStatement(child))
-        ) {
-          intersectCallbacks(visitBranch(node.statement).callbacks);
-          intersectCallbacks(visitBranch(node.expression).callbacks);
-        } else if (!visit(node.statement)) {
-          visit(node.expression);
-        }
-        return true;
-      }
-      return false;
-    } finally {
-      continueWithoutAuth = previousContinue;
-    }
   }
 
   function visitSwitch(node: SwitchStatement): void {
@@ -510,7 +481,9 @@ function hasUnguardedWrite(
 
   function visitBranches(node: Node): boolean | undefined {
     if (ts.isIfStatement(node)) {
-      visit(node.expression);
+      const failureBranch =
+        loops.ignoreBooleanAuthCalls && (isThrowBranch(node.thenStatement) || isThrowBranch(node.elseStatement));
+      loops.withIgnoredBooleanAuth(failureBranch ? false : loops.ignoreBooleanAuthCalls, () => visit(node.expression));
       const yes = visitBranch(node.thenStatement);
       const no = visitBranch(node.elseStatement);
       if (!yes.exits) intersectCallbacks(yes.callbacks);
@@ -538,7 +511,7 @@ function hasUnguardedWrite(
       }
       return false;
     }
-    if (visitLoop(node)) return false;
+    if (loops.visitLoop(node)) return false;
     if (ts.isSwitchStatement(node)) {
       visitSwitch(node);
       return false;
@@ -560,8 +533,8 @@ function hasUnguardedWrite(
   }
 
   function visitExitStatement(node: Node): boolean | undefined {
-    if (ts.isContinueStatement(node)) {
-      if (!authSeen) continueWithoutAuth = true;
+    if (ts.isContinueStatement(node) || ts.isBreakStatement(node)) {
+      loops.noteJump(node);
       return true;
     }
     if (ts.isReturnStatement(node) || ts.isThrowStatement(node)) {

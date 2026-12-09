@@ -88,7 +88,7 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`nuxt-client-fetched-page-content`](/rules/performance/nuxt-client-fetched-page-content) (medium): A public Nuxt page fetches the content it renders inside onMounted, so the server HTML lacks it.
 - [`nuxt-missing-route-metadata`](/rules/performance/nuxt-missing-route-metadata) (medium): A Nuxt page sets no title, and no app.vue, layout, plugin or nuxt.config sets one site-wide.
 - [`nuxt-sitewide-noindex`](/rules/performance/nuxt-sitewide-noindex) (high): A Nuxt config marks every route noindex unconditionally.
-- [`orm-cartesian-include`](/rules/performance/orm-cartesian-include) (high): One query joins two or more one-to-many relations, so the returned rows multiply.
+- [`orm-cartesian-include`](/rules/performance/orm-cartesian-include) (high): One query joins multiple collection relations, so the returned rows multiply.
 - [`orm-deep-offset`](/rules/performance/orm-deep-offset) (high): A list query pages with a large or unbounded offset, so the database reads and discards every skipped row.
 - [`password-hash-pure-js`](/rules/performance/password-hash-pure-js) (medium): bcryptjs hashes passwords in pure JavaScript on the main thread.
 - [`password-hash-sync-in-async`](/rules/performance/password-hash-sync-in-async) (high): A synchronous bcrypt or argon2 call blocks the event loop inside an async function.
@@ -175,6 +175,7 @@ Put the policy in the `performance` section of `loadwise.config.json` beside the
 - [`next-server-fetch-waterfall`](/rules/performance/next-server-fetch-waterfall) (medium): A Next.js page, layout or Pages Router data function awaits independent GET requests in sequence.
 - [`numeric-sort-for-extreme`](/rules/performance/numeric-sort-for-extreme) (low): A numeric sort is used only to read the smallest or largest value.
 - [`nuxt-fetch-waterfall`](/rules/performance/nuxt-fetch-waterfall) (medium): A Nuxt component awaits independent useFetch or useAsyncData calls in sequence during setup.
+- [`orm-unused-count`](/rules/performance/orm-unused-count) (medium): A Sequelize, MikroORM or Objection rows-plus-total query discards its total.
 - [`prisma-count-for-existence`](/rules/performance/prisma-count-for-existence) (medium): A Prisma query counts all matches only to check whether any row exists.
 - [`promise-combinator-serial-await`](/rules/performance/promise-combinator-serial-await) (medium): Promise.all receives calls that were already awaited one by one.
 - [`repeated-workbook-decode`](/rules/performance/repeated-workbook-decode) (medium): A workflow decodes the same input with ExcelJS more than once.

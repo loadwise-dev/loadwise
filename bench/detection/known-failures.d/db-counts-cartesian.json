@@ -1,0 +1,61 @@
+{
+  "failures": [],
+  "inventory": {
+    "guard-query-per-request": {
+      "expect": [
+        "detection-backend-db-counts/guards.ts:26",
+        "detection-backend-db-counts/guards.ts:27",
+        "detection-backend-db-counts/guards.ts:28",
+        "detection-backend-db-counts/guards.ts:29",
+        "detection-backend-db-counts/guards.ts:30",
+        "detection-backend-db-counts/guards.ts:31"
+      ],
+      "clean": [
+        "detection-backend-db-counts/guards.ts:38",
+        "detection-backend-db-counts/guards.ts:39",
+        "detection-backend-db-counts/guards.ts:40",
+        "detection-backend-db-counts/guards.ts:41",
+        "detection-backend-db-counts/guards.ts:42",
+        "detection-backend-db-counts/guards.ts:43"
+      ]
+    },
+    "list-count-per-request": {
+      "expect": [
+        "detection-backend-db-counts/counts.ts:25",
+        "detection-backend-db-counts/counts.ts:36",
+        "detection-backend-db-counts/counts.ts:47",
+        "detection-backend-db-counts/counts.ts:58",
+        "detection-backend-db-counts/counts.ts:72",
+        "detection-backend-db-counts/counts.ts:94"
+      ],
+      "clean": [
+        "detection-backend-db-counts/counts.ts:30",
+        "detection-backend-db-counts/counts.ts:42",
+        "detection-backend-db-counts/counts.ts:52",
+        "detection-backend-db-counts/counts.ts:64",
+        "detection-backend-db-counts/counts.ts:84",
+        "detection-backend-db-counts/counts.ts:99"
+      ]
+    },
+    "orm-cartesian-include": {
+      "expect": ["detection-backend-db-counts/graphs.ts:31", "detection-backend-db-counts/graphs.ts:34"],
+      "clean": [
+        "detection-backend-db-counts/graphs.ts:32",
+        "detection-backend-db-counts/graphs.ts:33",
+        "detection-backend-db-counts/graphs.ts:35"
+      ]
+    },
+    "orm-unused-count": {
+      "expect": [
+        "detection-backend-db-counts/unused.ts:19",
+        "detection-backend-db-counts/unused.ts:29",
+        "detection-backend-db-counts/unused.ts:39"
+      ],
+      "clean": [
+        "detection-backend-db-counts/unused.ts:24",
+        "detection-backend-db-counts/unused.ts:34",
+        "detection-backend-db-counts/unused.ts:44"
+      ]
+    }
+  }
+}
