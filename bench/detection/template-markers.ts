@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { readHandlebars } from '../../lib/security/files/server-template-handlebars.js';
 import { readNunjucks } from '../../lib/security/files/server-template-nunjucks.js';
-import type { TemplateComment } from '../../lib/security/files/server-template-text.js';
+import type { IncompleteTemplate, TemplateComment } from '../../lib/security/files/server-template-text.js';
 
 interface TextRange {
   pos: number;
@@ -11,7 +11,7 @@ interface TextRange {
 }
 
 const pugComment = /^[ \t]*\/\/-.*/gm;
-type CommentReader = (text: string, onComment: TemplateComment) => unknown;
+type CommentReader = (text: string, onComment: TemplateComment, onIncomplete: IncompleteTemplate) => unknown;
 
 const templateComments: Record<string, RegExp | CommentReader> = {
   '.ejs': /<%#[\s\S]*?%>/g,
@@ -39,7 +39,14 @@ function templateCommentRanges(file: string, text: string): TextRange[] | undefi
   const reader = templateComments[extension];
   if (typeof reader === 'function') {
     const ranges: TextRange[] = [];
-    reader(text, (pos, end) => ranges.push({ pos, end }));
+    reader(
+      text,
+      (pos, end) => ranges.push({ pos, end }),
+      (offset) => {
+        const line = text.slice(0, offset).split('\n').length;
+        throw new Error(`${file}:${line}: Unclosed or unsupported template tag while reading detection markers.`);
+      },
+    );
     return ranges;
   }
   return [...text.matchAll(reader)].map((match) => ({

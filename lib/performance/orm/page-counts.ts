@@ -30,8 +30,9 @@ const PRISMA_ROW_SET_OPTIONS = new Set(['distinct', 'cursor']);
 const SKIP_TAKE = ['skip', 'take'];
 const SEQUELIZE_FILTER_OPTIONS = ['where', 'include', 'paranoid'];
 const SEQUELIZE_PAGE_OPTIONS = ['offset', 'limit'];
-// `group` turns the count into one count per group.
-const SEQUELIZE_ROW_SET_OPTIONS = new Set(['group']);
+// `group` turns the count into one count per group; `having` filters the page's groups, which a
+// count cannot take.
+const SEQUELIZE_ROW_SET_OPTIONS = new Set(['group', 'having']);
 const SEQUELIZE_PACKAGES = ['sequelize', 'sequelize-typescript'];
 const MONGO_PACKAGES = ['mongoose', 'mongodb'];
 const MIKRO_ORM_PACKAGES = ['@mikro-orm/core'];
@@ -44,7 +45,7 @@ function createPairMatcher(ts: Syntax) {
   }
 
   const { isPlainReference, mentionsIdentifier } = createReferenceChecks(ts);
-  const { mongoPair, mikroOrmPair } = createLibraryPairs(ts, isPlainReference);
+  const { mongoPair, mikroOrmPair, hasEffects } = createLibraryPairs(ts, isPlainReference);
 
   // `const name = await receiver.method(args)` as { name, call, method, receiver }.
   function awaitedConstCall(statement: Statement): CountedCall | undefined {
@@ -133,6 +134,8 @@ function createPairMatcher(ts: Syntax) {
     if (!found) return;
     const [count, rows] = found;
     if (!isPlainReference(count.receiver) || textOf(count.receiver) !== textOf(rows.receiver)) return;
+    // A call or update in the filter (`where: nextFilter()`) can give the two queries different rows.
+    if (count.call.arguments.some(hasEffects)) return;
     const countEntries = countOptions(count.call, filterOptions);
     const rowEntries = optionsOf(rows.call);
     if (!countEntries || !rowEntries || !pageOptions.some((name) => rowEntries.has(name))) return;

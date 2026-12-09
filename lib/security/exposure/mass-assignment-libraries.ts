@@ -1,12 +1,23 @@
 // mass-assignment: the written data of query builders and drivers (Drizzle, Knex, Kysely, MikroORM,
 // Objection, the MongoDB driver, mysql/mysql2 and postgres.js). Each call is recognised from the
-// package its chain starts at, through imports, const initialisers or installed types.
+// package its chain starts at, through imports, require() calls, const initialisers or installed
+// types.
 import { ts } from '../../performance/engine/compiler.js';
-import { importedFrom } from '../bindings.js';
+import { tokenizeRange } from '../../performance/sql/mysql-tokens.js';
+import { effectiveProperty, importedMember } from '../../shared/analysis/ast-semantics.js';
+import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
 import { initializerOf } from '../injection/shared.js';
-import { unwrapAwaited, objectLiteralOf, findProperty, methodName } from './literals.js';
-import type { CallExpression, Expression, TaggedTemplateExpression, TemplateSpan } from 'typescript';
+import { sqlAndValues, boundList, listBindings } from '../injection/mysql-object-placeholder.js';
+import { unwrapAwaited, objectLiteralOf, methodName } from './literals.js';
+import type {
+  CallExpression,
+  Expression,
+  ObjectLiteralExpression,
+  TaggedTemplateExpression,
+  TemplateSpan,
+} from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
+import type { MysqlToken } from '../../performance/types/mysql-statements.js';
 
 type Family = 'drizzle' | 'knex' | 'kysely' | 'mikro-orm' | 'objection' | 'mongodb' | 'mysql' | 'postgres';
 
@@ -28,10 +39,31 @@ const objectionDataIndex: Record<string, number> = {
   patchAndFetchById: 1,
   updateAndFetchById: 1,
 };
-const mongodbReplaceIndex: Record<string, number> = { insertOne: 0, replaceOne: 1, findOneAndReplace: 1 };
+const mongodbReplaceIndex: Record<string, number> = {
+  insertOne: 0,
+  insertMany: 0,
+  replaceOne: 1,
+  findOneAndReplace: 1,
+};
 const mongodbUpdateMethods = new Set(['updateOne', 'updateMany', 'findOneAndUpdate']);
-// Update operators whose value is written field by field.
-const mongodbSetOperators = ['$set', '$setOnInsert'];
+// Update operators whose value names the fields it changes, so a request object there picks them.
+const mongodbFieldOperators = [
+  '$set',
+  '$setOnInsert',
+  '$inc',
+  '$bit',
+  '$mul',
+  '$min',
+  '$max',
+  '$unset',
+  '$rename',
+  '$currentDate',
+  '$push',
+  '$addToSet',
+  '$pull',
+  '$pullAll',
+  '$pop',
+];
 // The builder call that makes `.values()` or `.set()` an insert or update.
 const builderStarts: Record<'drizzle' | 'kysely', Record<string, ReadonlySet<string>>> = {
   drizzle: { values: new Set(['insert']), set: new Set(['update']) },
@@ -48,11 +80,12 @@ const dataMethods = new Set([
   'assign',
   'query',
 ]);
-// mysql and mysql2 expand an object bound to `SET ?` (or `ON DUPLICATE KEY UPDATE ?`) into
-// `col = value` pairs for every key it holds.
-const mysqlObjectPlaceholder = /\b(?:set|on\s+duplicate\s+key\s+update)\s+\?(?!\?)/gi;
+const mysqlPlaceholderPattern = /\?\??/g;
+const mysqlUpsertKeywords = ['ON', 'DUPLICATE', 'KEY', 'UPDATE'];
 // postgres.js `sql(object)` right after these becomes the column list and values of every key.
-const postgresWriteContext = /(?:\binsert\s+into\s+\S+|\bupdate\s+\S+\s+set)\s*$/i;
+// The table may carry an alias (`update users u set`, `insert into users as u`).
+const postgresWriteContext =
+  /(?:\binsert\s+into\s+\S+(?:\s+as\s+\w+)?|\bupdate\s+(?:only\s+)?\S+(?:\s+(?:as\s+)?\w+)?\s+set)\s*$/i;
 
 function familyOf(module: string | undefined): Family | undefined {
   if (!module) return;
@@ -84,6 +117,8 @@ function chainFamily(expression: Expression, context: SecurityRuleContext, depth
   if (depth > maxAliasDepth) return;
   let node = unwrapAwaited(expression);
   while (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isPropertyAccessExpression(node)) {
+    // `require('knex')({ client: 'pg' })`: the CommonJS form of an import.
+    if (isRequireCall(node)) return familyOf(moduleName(node.arguments[0].text));
     if (!ts.isPropertyAccessExpression(node)) {
       const family = familyOf(context.libraryCall(node)?.module);
       if (family) return family;
@@ -111,22 +146,38 @@ function dataAt(call: CallExpression, index: number): Expression[] {
   return argument ? [argument] : [];
 }
 
-// A method called earlier in the same chain: `insert` in `db.insert(t).values(body)`.
-function chainCalls(call: CallExpression, names: ReadonlySet<string>): boolean {
+// A method called earlier in the same chain: `insert` in `db.insert(t).values(body)`, also when the
+// builder was stored first (`const query = db.insert(t); query.values(body)`).
+function chainCalls(call: CallExpression, names: ReadonlySet<string>, context: SecurityRuleContext): boolean {
   let node = receiverOf(call);
-  while (node && (ts.isCallExpression(node) || ts.isPropertyAccessExpression(node))) {
-    if (ts.isCallExpression(node)) {
-      const name = methodName(node);
-      if (name && names.has(name)) return true;
-    }
-    node = unwrapAwaited(node.expression);
+  for (let aliases = 0; node && aliases <= maxAliasDepth; aliases++) {
+    const { found, root } = walkChain(node, names);
+    if (found) return true;
+    const stored = ts.isIdentifier(root) ? initializerOf(root, context.checker) : undefined;
+    node = stored && unwrapAwaited(stored);
   }
   return false;
 }
 
-function builderData(call: CallExpression, family: 'drizzle' | 'kysely', method: string): Expression[] {
+// Walks one call chain down to its root, noting whether it calls one of `names` on the way.
+function walkChain(start: Expression, names: ReadonlySet<string>): { found: boolean; root: Expression } {
+  let node = start;
+  while (ts.isCallExpression(node) || ts.isPropertyAccessExpression(node)) {
+    const name = ts.isCallExpression(node) ? methodName(node) : undefined;
+    if (name && names.has(name)) return { found: true, root: node };
+    node = unwrapAwaited(node.expression);
+  }
+  return { found: false, root: node };
+}
+
+function builderData(
+  call: CallExpression,
+  family: 'drizzle' | 'kysely',
+  method: string,
+  context: SecurityRuleContext,
+): Expression[] {
   const starts = builderStarts[family][method];
-  return starts && chainCalls(call, starts) ? dataAt(call, 0) : [];
+  return starts && chainCalls(call, starts, context) ? dataAt(call, 0) : [];
 }
 
 // `em.create(Entity, data)` and `repository.create(data)`; `em.assign(entity, data)` and
@@ -136,7 +187,24 @@ function mikroOrmData(call: CallExpression, method: string, context: SecurityRul
   if (method === 'create') return dataAt(call, library?.exported?.endsWith('Repository') ? 0 : 1);
   if (method !== 'assign') return [];
   const receiver = unwrapAwaited(receiverOf(call));
-  return dataAt(call, receiver && ts.isCallExpression(receiver) ? 0 : 1);
+  const stored = receiver && ts.isIdentifier(receiver) ? initializerOf(receiver, context.checker) : receiver;
+  const wrapped = stored && unwrapAwaited(stored);
+  const factory =
+    wrapped && ts.isCallExpression(wrapped) ? importedMember(wrapped.expression, context.checker) : undefined;
+  return dataAt(call, factory?.exported === 'wrap' && familyOf(factory.module) === 'mikro-orm' ? 0 : 1);
+}
+
+// The written data of an update document literal: the value of each field operator (`$set: data`,
+// `$inc: data`) and any object spread into the document, whose keys pick the operators.
+function updateDocumentData(update: ObjectLiteralExpression): Expression[] {
+  const spreads = update.properties.filter(ts.isSpreadAssignment).map((property) => property.expression);
+  const operands = mongodbFieldOperators.flatMap((operator) => {
+    const property = effectiveProperty(update, operator);
+    if (!property || property === 'unknown') return [];
+    if (ts.isPropertyAssignment(property)) return [property.initializer];
+    return ts.isShorthandPropertyAssignment(property) ? [property.name] : [];
+  });
+  return [...operands, ...spreads];
 }
 
 // `updateOne(filter, { $set: data })` writes `data`; `updateOne(filter, data)` lets the caller
@@ -145,35 +213,49 @@ function mongodbData(call: CallExpression, method: string, context: SecurityRule
   if (Object.hasOwn(mongodbReplaceIndex, method)) return dataAt(call, mongodbReplaceIndex[method]);
   if (!mongodbUpdateMethods.has(method)) return [];
   const update = objectLiteralOf(call.arguments[1], context.checker);
-  if (!update) return dataAt(call, 1);
-  return mongodbSetOperators
-    .map((operator) => findProperty(update, operator)?.value)
-    .filter((value): value is Expression => value !== undefined);
+  return update ? updateDocumentData(update) : dataAt(call, 1);
 }
 
-// The value positions of the `?` placeholders that bind an object as `col = value` pairs. The driver
-// takes one value for each `?` or `??` (identifier) placeholder.
+function followsMysqlObjectClause(token: MysqlToken, index: number, tokens: MysqlToken[]): boolean {
+  if (token.type !== 'punct' || token.value !== '?') return false;
+  const previous = tokens[index - 1];
+  if (previous?.type !== 'word' || previous.end === token.start) return false;
+  if (previous.upper === 'SET') return true;
+  const clauseStart = index - mysqlUpsertKeywords.length;
+  return (
+    clauseStart >= 0 &&
+    mysqlUpsertKeywords.every((word, offset) => {
+      const keyword = tokens[clauseStart + offset];
+      return keyword.type === 'word' && keyword.upper === word;
+    })
+  );
+}
+
+// SQL tokens identify actual clauses. The driver also counts placeholders in quoted strings and
+// comments when it formats query bindings, so compute binding positions from the original text.
 function objectPlaceholderPositions(text: string): number[] {
+  const tokens = tokenizeRange(text, 0, text.length);
+  const objectOffsets = new Set(tokens.filter(followsMysqlObjectClause).map((token) => token.start));
   const positions: number[] = [];
-  for (const match of text.matchAll(mysqlObjectPlaceholder)) {
-    const before = text.slice(0, (match.index ?? 0) + match[0].length - 1);
-    positions.push((before.match(/\?\??/g) ?? []).length);
+  let position = 0;
+  for (const match of text.matchAll(mysqlPlaceholderPattern)) {
+    if (match[0] === '?' && objectOffsets.has(match.index)) positions.push(position);
+    position += 1;
   }
   return positions;
 }
 
-// `conn.query('INSERT INTO t SET ?', [data])`. Only `query` expands objects (prepared `execute`
-// does not), and only literal SQL text is read.
-function mysqlData(call: CallExpression, method: string): Expression[] {
-  const [text, values] = call.arguments;
-  const literal = unwrapAwaited(text);
-  if (method !== 'query' || !values || !literal || !ts.isStringLiteralLike(literal)) return [];
-  const positions = objectPlaceholderPositions(literal.text);
-  const list = unwrapAwaited(values);
-  if (!ts.isArrayLiteralExpression(list)) return positions.includes(0) ? [values] : [];
-  return positions
-    .map((position) => list.elements[position])
-    .filter((element): element is Expression => element !== undefined && !ts.isSpreadElement(element));
+// `conn.query('INSERT INTO t SET ?', [data])` or `conn.query({ sql, values })`. Only `query` expands
+// objects (prepared `execute` does not), and only literal SQL text, also held in a `const`, is read.
+function mysqlData(call: CallExpression, method: string, context: SecurityRuleContext): Expression[] {
+  if (method !== 'query') return [];
+  const { sql, values } = sqlAndValues(call, context);
+  if (sql === undefined || !values) return [];
+  const positions = objectPlaceholderPositions(sql);
+  const list = boundList(values, context);
+  if (!list) return positions.includes(0) ? [values] : [];
+  const bound = listBindings(list, (sql.match(mysqlPlaceholderPattern) ?? []).length);
+  return positions.map((position) => bound[position]).filter((element): element is Expression => element !== undefined);
 }
 
 // The template text before `span`, with earlier substitutions stood in for by `x`.
@@ -208,14 +290,14 @@ function libraryWrites(call: CallExpression, context: SecurityRuleContext): Expr
   if (method === undefined) return postgresData(call, context);
   if (!dataMethods.has(method)) return [];
   const family = callFamily(call, context);
-  if (family === 'drizzle' || family === 'kysely') return builderData(call, family, method);
+  if (family === 'drizzle' || family === 'kysely') return builderData(call, family, method, context);
   if (family === 'knex' && Object.hasOwn(knexDataIndex, method)) return dataAt(call, knexDataIndex[method]);
   if (family === 'objection' && Object.hasOwn(objectionDataIndex, method))
     return dataAt(call, objectionDataIndex[method]);
   if (family === 'mikro-orm') return mikroOrmData(call, method, context);
   if (family === 'mongodb') return mongodbData(call, method, context);
-  if (family === 'mysql') return mysqlData(call, method);
+  if (family === 'mysql') return mysqlData(call, method, context);
   return [];
 }
 
-export { libraryWrites };
+export { libraryWrites, updateDocumentData };

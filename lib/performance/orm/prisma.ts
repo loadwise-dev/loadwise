@@ -24,6 +24,7 @@ import type {
   MemberName,
   Node,
   ObjectLiteralElementLike,
+  PropertyAccessExpression,
   PropertyAssignment,
   SourceFile,
   StringLiteral,
@@ -389,10 +390,23 @@ function checkPrismaRawTemplate(node: TaggedTemplateExpression, context: Perform
   );
 }
 
+function hasStrictUndefinedChecks(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
+  for (const owner of schemaOwnerDirectories(path.dirname(access.getSourceFile().fileName))) {
+    if (loadPrismaSchema(owner)?.strictUndefinedChecks) return true;
+  }
+  const declarationFile = checker.getSymbolAtLocation(access.name)?.declarations?.[0]?.getSourceFile();
+  return (
+    !!declarationFile &&
+    isGeneratedPrismaFile(declarationFile) &&
+    declarationFile.text.includes('"strictUndefinedChecks"')
+  );
+}
+
 export {
   checkPrismaCall,
   checkPrismaRawTemplate,
   consumesPrismaQuery,
+  hasStrictUndefinedChecks,
   isGeneratedPrismaFile,
   prismaModelName,
   prismaModelNameFromReceiver,
