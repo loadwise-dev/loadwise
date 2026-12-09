@@ -1,8 +1,8 @@
 // Signal and reactive-property values mutated in place: Solid `items().push(x)`, Angular `this.items().push(x)` and
 // Lit `this.items.push(x)` on a `@state`/`@property` field. Each framework compares the old and new value by
 // reference, so the change is never rendered unless a fresh value is written or an update is requested.
-import { ts } from '../performance/engine/compiler.js';
-import { walkSkippingFunctions } from '../performance/frontend/frontend-helpers.js';
+import { ts, isDefaultLibrary } from '../performance/engine/compiler.js';
+import { modulePathOf } from '../performance/analysis/call-syntax.js';
 import { importedFrom } from '../security/bindings.js';
 import { isReassigned } from '../security/taint/guards.js';
 import { enclosingFunction, isAsyncFunction } from '../shared/analysis/ast-helpers.js';
@@ -18,26 +18,33 @@ import {
   solidSignalBinding,
 } from './signal-sources.js';
 import { isBeforeRender } from './signal-mutation-lifecycle.js';
-import { resolveCallable, resolveUpdater, unwrapStableAlias } from './signal-callables.js';
-import { createNotificationState, isAnalyzableCallable, updaterNotifies } from './signal-updater-flow.js';
+import {
+  isIncrementOrDecrement,
+  resolveCallable,
+  resolveUpdater,
+  sameValueUpdater,
+  unwrapStableAlias,
+} from './signal-callables.js';
+import {
+  createNotificationState,
+  immediatelyInvokedCall,
+  isAnalyzableCallable,
+  updaterNotifies,
+} from './signal-updater-flow.js';
 import { findingAt, isAssignmentOperator } from './source-helpers.js';
 import type { Mutation, MutationRule, ReactiveTarget } from './signal-mutation-lifecycle.js';
 import type { CallableBody, NotificationState } from './signal-updater-flow.js';
 import type {
   CallExpression,
-  ConciseBody,
   Decorator,
   ElementAccessExpression,
   Expression,
   Node,
-  PostfixUnaryExpression,
   PropertyAccessExpression,
-  PrefixUnaryExpression,
   SourceFile,
 } from 'typescript';
-import type { CheckerAdapter, Finding, SymbolAdapter } from '../shared/types.js';
+import type { CheckerAdapter, Finding } from '../shared/types.js';
 
-type SignalUpdater = CallableBody;
 type ValuePathStep = PropertyAccessExpression | ElementAccessExpression;
 
 const litDecoratorModule =
@@ -53,11 +60,6 @@ const messages: Record<MutationRule, string> = {
   'solid-signal-mutated-in-place':
     'mutates the value held by a Solid signal in place, and the signal compares values by reference, so nothing that reads it updates. Set a new value (`setItems([...items(), item])`), or use a store.',
 };
-
-function isIncrementOrDecrement(node: Node): node is PrefixUnaryExpression | PostfixUnaryExpression {
-  if (!ts.isPrefixUnaryExpression(node) && !ts.isPostfixUnaryExpression(node)) return false;
-  return node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken;
-}
 
 function mutationOf(node: Node): Mutation | undefined {
   if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
@@ -321,23 +323,37 @@ function hoistedNotificationFollows(notification: Node, mutation: Node, owner: N
   });
 }
 
-// The call that runs a function expression immediately, past parentheses, `as`, `!` and `satisfies`.
-function immediatelyInvokedCall(node: Node): CallExpression | undefined {
-  let current = node;
-  let parent = current.parent;
-  while (
-    parent &&
-    (ts.isParenthesizedExpression(parent) ||
-      ts.isAsExpression(parent) ||
-      ts.isNonNullExpression(parent) ||
-      ts.isSatisfiesExpression(parent) ||
-      ts.isTypeAssertionExpression(parent))
-  ) {
-    current = parent;
-    parent = current.parent;
-  }
-  if (!parent || !ts.isCallExpression(parent) || ts.skipOuterExpressions(parent.expression) !== node) return;
-  return parent;
+// A generator body does not run when the function is called; only advancing the iterator starts it. `yield` inside
+// a plain function is a syntax error, so the asterisk carries the whole distinction.
+function isGeneratorFunction(node: Node): boolean {
+  return (
+    (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isMethodDeclaration(node)) &&
+    node.asteriskToken !== undefined
+  );
+}
+
+// The position of the first `await` or `yield` in an immediately invoked function: a write after it has not run
+// when the call returns, so it cannot protect readers from a mutation.
+function firstSuspendOffset(node: Node): number | undefined {
+  let earliest: number | undefined;
+  const visit = (child: Node): void => {
+    if (child !== node && ts.isFunctionLike(child)) return;
+    if (
+      (ts.isAwaitExpression(child) || ts.isYieldExpression(child)) &&
+      (earliest === undefined || child.pos < earliest)
+    )
+      earliest = child.pos;
+    ts.forEachChild(child, visit);
+  };
+  ts.forEachChild(node, visit);
+  return earliest;
+}
+
+// Keep the earliest suspension: a nested immediately invoked function inside an async one is deferred too.
+function earliestSuspend(outer: number | undefined, node: Node): number | undefined {
+  const own = firstSuspendOffset(node);
+  if (outer === undefined || own === undefined) return outer ?? own;
+  return Math.min(outer, own);
 }
 
 function isReported(mutation: Mutation, target: ReactiveTarget, checker: CheckerAdapter): boolean {
@@ -345,18 +361,20 @@ function isReported(mutation: Mutation, target: ReactiveTarget, checker: Checker
   const owner = enclosingFunction(mutation.site);
   if (!owner || isBeforeRender(owner, target, mutation)) return false;
   let notified = false;
-  // `anchor` is the call site of the immediately invoked function the visitor is inside: its writes run there.
-  const visit = (node: Node, anchor: Node | undefined): void => {
+  // `anchor` is the call site of the immediately invoked function the visitor is inside: its writes run there, and
+  // `suspendAt` is the first `await` or `yield` on the way in, which defers what follows it.
+  const visit = (node: Node, anchor: Node | undefined, suspendAt: number | undefined): void => {
     if (notified) return;
     if (node !== owner && ts.isFunctionLike(node)) {
-      const invoked = anchor === undefined ? immediatelyInvokedCall(node) : undefined;
-      if (invoked) {
-        ts.forEachChild(node, (child) => visit(child, invoked));
+      const invoked = immediatelyInvokedCall(node);
+      if (invoked && !isGeneratorFunction(node)) {
+        const suspend = isAsyncFunction(node) ? earliestSuspend(suspendAt, node) : suspendAt;
+        ts.forEachChild(node, (child) => visit(child, invoked, suspend));
         return;
       }
       if (!ts.isFunctionDeclaration(node) || anchor !== undefined) return;
     }
-    if (notifies(node, target, checker)) {
+    if ((suspendAt === undefined || node.pos < suspendAt) && notifies(node, target, checker)) {
       const site = anchor ?? node;
       const followsMutation = site.pos >= mutation.site.end && !isUnreachableAfter(site, owner, mutation.site.end);
       notified =
@@ -365,9 +383,9 @@ function isReported(mutation: Mutation, target: ReactiveTarget, checker: Checker
           : (enclosingFunction(node) === owner && followsMutation) ||
             hoistedNotificationFollows(node, mutation.site, owner, checker);
     }
-    if (!notified) ts.forEachChild(node, (child) => visit(child, anchor));
+    if (!notified) ts.forEachChild(node, (child) => visit(child, anchor, suspendAt));
   };
-  visit(owner, undefined);
+  visit(owner, undefined, undefined);
   return !notified;
 }
 
@@ -392,27 +410,6 @@ function updaterTarget(call: CallExpression, checker: CheckerAdapter): ReactiveT
   if (!declaration || !signalCall || angularFactory(signalCall, checker) !== 'signal') return;
   if (!keepsDefaultEquality(signalCall, 'equal', checker)) return;
   return { ruleId: 'angular-signal-mutated-in-place', base: callee.expression, declaration };
-}
-
-// A concise body is the parameter itself, or every `return` hands it back and the block ends with one.
-function returnsParameter(body: ConciseBody, parameter: Node, checker: CheckerAdapter): boolean {
-  const isParameter = (value: Expression) => {
-    const name = ts.skipOuterExpressions(value);
-    return ts.isIdentifier(name) && declarationOf(name, checker) === parameter;
-  };
-  if (!ts.isBlock(body)) return isParameter(body);
-  const last = body.statements.at(-1);
-  if (!last || !ts.isReturnStatement(last)) return false;
-  let same = true;
-  const visit = (node: Node): void => {
-    if (ts.isFunctionLike(node)) return;
-    if (ts.isReturnStatement(node)) {
-      same &&= node.expression !== undefined && isParameter(node.expression);
-    }
-    ts.forEachChild(node, visit);
-  };
-  ts.forEachChild(body, visit);
-  return same;
 }
 
 function hasUnsafeCallbackArg(
@@ -464,7 +461,13 @@ function isKnownSafeCall(
     : ts.isPropertyAccessExpression(callee)
       ? checker.getSymbolAtLocation(callee.name)
       : undefined;
-  if (symbol?.valueDeclaration?.getSourceFile().isDeclarationFile) {
+  // A dependency's declaration file describes an API that cannot reach the project's signals, but a declaration file
+  // the project ships only carries the types of JavaScript it also wrote, which can call the setter itself.
+  const declared = symbol?.valueDeclaration;
+  if (
+    declared?.getSourceFile().isDeclarationFile &&
+    (isDefaultLibrary(checker, declared.getSourceFile()) || modulePathOf(declared) !== undefined)
+  ) {
     return !hasUnsafeCallbackArg(call, target, checker, state);
   }
   if (ts.isPropertyAccessExpression(callee) && mutatingMethods.has(callee.name.text)) {
@@ -476,50 +479,6 @@ function isKnownSafeCall(
     );
   }
   return false;
-}
-
-function isParameterReassignedInBody(body: Node, symbol: SymbolAdapter, checker: CheckerAdapter): boolean {
-  let reassigned = false;
-  walkSkippingFunctions(body, (node) => {
-    if (reassigned) return;
-    if (ts.isIdentifier(node) && node.text === symbol.name && ts.isAssignmentTarget(node)) {
-      const assigned = ts.isShorthandPropertyAssignment(node.parent)
-        ? checker.getShorthandAssignmentValueSymbol(node.parent)
-        : checker.getSymbolAtLocation(node);
-      if (assigned === symbol) reassigned = true;
-      return;
-    }
-    if (
-      ts.isBinaryExpression(node) &&
-      isAssignmentOperator(node.operatorToken.kind) &&
-      ts.isIdentifier(ts.skipOuterExpressions(node.left)) &&
-      checker.getSymbolAtLocation(ts.skipOuterExpressions(node.left)) === symbol
-    ) {
-      reassigned = true;
-      return;
-    }
-    if (
-      isIncrementOrDecrement(node) &&
-      ts.isIdentifier(ts.skipOuterExpressions(node.operand)) &&
-      checker.getSymbolAtLocation(ts.skipOuterExpressions(node.operand)) === symbol
-    ) {
-      reassigned = true;
-    }
-  });
-  return reassigned;
-}
-
-function sameValueUpdater(updater: SignalUpdater | undefined, checker: CheckerAdapter) {
-  if (!updater?.body || !isAnalyzableCallable(updater)) return;
-  const parameter = updater.parameters[0];
-  if (!parameter || !ts.isIdentifier(parameter.name) || parameter.dotDotDotToken) return;
-  const symbol = checker.getSymbolAtLocation(parameter.name);
-  if (
-    symbol &&
-    returnsParameter(updater.body, parameter, checker) &&
-    !isParameterReassignedInBody(updater.body, symbol, checker)
-  )
-    return parameter;
 }
 
 // `setItems((items) => { items.push(item); return items; })`: the updater hands back the same reference, so the
@@ -542,11 +501,15 @@ function updaterMutations(
   if (!isReported({ site: call, receiver: target.base }, target, checker)) return [];
   const state = createNotificationState(updater);
   const found: { site: Node; rule: MutationRule; receiver: Expression }[] = [];
+  // A write to the same signal earlier in the body replaces the stored value, so the updater no longer returns the
+  // reference the signal holds and the mutation it makes cannot be proven stale.
+  let rewroteEarlier = false;
   const visit = (node: Node): void => {
     if (ts.isFunctionLike(node)) return;
     const mutation = mutationOf(node);
     if (
       mutation &&
+      !rewroteEarlier &&
       !isUnreachableAfter(node, updater, body.pos) &&
       updaterNotifies(
         {
@@ -572,6 +535,7 @@ function updaterMutations(
           receiver: mutation.receiver,
         });
     }
+    rewroteEarlier = notifies(node, target, checker, state) || rewroteEarlier;
     ts.forEachChild(node, visit);
   };
   ts.forEachChild(body, visit);

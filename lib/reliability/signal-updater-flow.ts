@@ -4,9 +4,11 @@ import { isAsyncFunction } from '../shared/analysis/ast-helpers.js';
 import type {
   ArrowFunction,
   CallExpression,
+  CaseOrDefaultClause,
   Expression,
   FunctionDeclaration,
   FunctionExpression,
+  IterationStatement,
   MethodDeclaration,
   Node,
   Statement,
@@ -18,7 +20,10 @@ import type { ReactiveTarget } from './signal-mutation-lifecycle.js';
 
 export type CallableBody = ArrowFunction | FunctionExpression | FunctionDeclaration | MethodDeclaration;
 export type NotificationStatus = 'notified' | 'quiet' | 'unknown';
-export type NotificationState = { seen: Set<Node>; remaining: number; sameValueUpdater?: CallableBody };
+// One mutable budget per analysis: every nested setter callback charges the same count, so sibling calls cannot
+// restart the limit.
+export type NotificationBudget = { remaining: number };
+export type NotificationState = { seen: Set<Node>; budget: NotificationBudget; sameValueUpdater?: CallableBody };
 
 export interface UpdaterFlowContext {
   updater: CallableBody;
@@ -78,7 +83,7 @@ const shortCircuitOperators = new Set([
 ]);
 
 export function createNotificationState(sameValueUpdater?: CallableBody): NotificationState {
-  return { seen: new Set(), remaining: MAX_UPDATER_HELPER_VISITS, sameValueUpdater };
+  return { seen: new Set(), budget: { remaining: MAX_UPDATER_HELPER_VISITS }, sameValueUpdater };
 }
 
 export function isAnalyzableCallable(callable: CallableBody | undefined): boolean {
@@ -90,10 +95,31 @@ export function isAnalyzableCallable(callable: CallableBody | undefined): boolea
   );
 }
 
+// The call that runs a function expression immediately, past parentheses, `as`, `!` and `satisfies`.
+export function immediatelyInvokedCall(node: Node): CallExpression | undefined {
+  let current = node;
+  let parent = current.parent;
+  while (
+    parent &&
+    (ts.isParenthesizedExpression(parent) ||
+      ts.isAsExpression(parent) ||
+      ts.isNonNullExpression(parent) ||
+      ts.isSatisfiesExpression(parent) ||
+      ts.isTypeAssertionExpression(parent))
+  ) {
+    current = parent;
+    parent = current.parent;
+  }
+  if (!parent || !ts.isCallExpression(parent) || ts.skipOuterExpressions(parent.expression) !== node) return;
+  return parent;
+}
+
+// A subclass can override any member that is not private, and a static method is no exception: `this.append`
+// inside an inherited static method resolves to the subclass member when the subclass owns the call.
 export function isOverridableMethod(node: CallableBody): boolean {
   if (!ts.isMethodDeclaration(node) || ts.isPrivateIdentifier(node.name)) return false;
   const flags = ts.getCombinedModifierFlags(node);
-  return (flags & (ts.ModifierFlags.Private | ts.ModifierFlags.Static)) === 0;
+  return (flags & ts.ModifierFlags.Private) === 0;
 }
 
 function isDeferredCall(call: CallExpression, checker: CheckerAdapter): boolean {
@@ -148,13 +174,20 @@ function branchFlow(left: FlowOutcome, right: FlowOutcome): FlowOutcome {
   };
 }
 
+// Every path that enters the `finally` block runs it, and its own `return` or `throw` replaces the completion the
+// body was carrying, so those exits count on every entered path and not only when the body falls through.
 function composeFinally(body: FlowOutcome, fin: FlowOutcome): FlowOutcome {
-  // The finalizer runs only on the paths that enter it, so its own exits count only when one of those falls through.
-  const reached = body.fallsThroughQuiet;
+  const resumes = fin.fallsThroughQuiet;
   return {
     fallsThroughQuiet: body.fallsThroughQuiet && fin.fallsThroughQuiet,
-    returnsQuiet: (body.returnsQuiet && fin.fallsThroughQuiet) || (reached && fin.returnsQuiet),
-    throwsQuiet: (body.throwsQuiet && fin.fallsThroughQuiet) || (reached && fin.throwsQuiet),
+    returnsQuiet:
+      (body.fallsThroughQuiet && fin.returnsQuiet) ||
+      (body.returnsQuiet && (resumes || fin.returnsQuiet)) ||
+      (body.throwsQuiet && fin.returnsQuiet),
+    throwsQuiet:
+      (body.fallsThroughQuiet && fin.throwsQuiet) ||
+      (body.returnsQuiet && fin.throwsQuiet) ||
+      (body.throwsQuiet && (resumes || fin.throwsQuiet)),
     hasUnknown: body.hasUnknown || fin.hasUnknown,
   };
 }
@@ -205,33 +238,63 @@ function analyzeChildrenFlow(node: Node, ctx: UpdaterFlowContext): FlowOutcome {
   return outcome;
 }
 
-function analyzeIterationFlow(node: Node, ctx: UpdaterFlowContext): FlowOutcome {
+function analyzeIterationFlow(node: IterationStatement, ctx: UpdaterFlowContext): FlowOutcome {
   // A `do` loop runs its body before the condition can exit, so its first iteration is not a path that skips it.
   if (ts.isDoStatement(node))
     return seqFlow(analyzeNodeFlow(node.statement, ctx), () => analyzeNodeFlow(node.expression, ctx));
+  // A `for` initializer, a loop condition and a `for…of`/`for…in` iterable run before the loop can exit, so a
+  // notification there holds for every path. The body may run zero times, and a `for` increment only runs after it.
   let outcome = quietFlow();
+  let skippable = quietFlow();
   ts.forEachChild(node, (child) => {
-    if (ts.isFunctionLike(child)) return;
-    const childFlow = analyzeNodeFlow(child, ctx);
-    outcome = {
+    if (child !== node.statement && !(ts.isForStatement(node) && child === node.incrementor)) {
+      outcome = seqFlow(outcome, () => analyzeNodeFlow(child, ctx));
+      return;
+    }
+    // The body and the `for` increment are unreachable once a mandatory part ends the path.
+    const childFlow = outcome.fallsThroughQuiet ? analyzeNodeFlow(child, ctx) : quietFlow();
+    skippable = {
       fallsThroughQuiet: true,
-      returnsQuiet: outcome.returnsQuiet || childFlow.returnsQuiet,
-      throwsQuiet: outcome.throwsQuiet || childFlow.throwsQuiet,
-      hasUnknown: outcome.hasUnknown || childFlow.hasUnknown,
+      returnsQuiet: skippable.returnsQuiet || childFlow.returnsQuiet,
+      throwsQuiet: skippable.throwsQuiet || childFlow.throwsQuiet,
+      hasUnknown: skippable.hasUnknown || childFlow.hasUnknown,
     };
   });
-  return outcome;
+  return outcome.fallsThroughQuiet ? branchFlow(outcome, skippable) : outcome;
+}
+
+// A `break` in a clause leaves the switch; one inside a nested loop or switch belongs to that statement.
+function breaksOutOfSwitch(clause: CaseOrDefaultClause): boolean {
+  let breaks = false;
+  const visit = (node: Node): void => {
+    if (breaks) return;
+    if (ts.isBreakStatement(node)) {
+      breaks = true;
+      return;
+    }
+    if (ts.isFunctionLike(node) || ts.isSwitchStatement(node) || ts.isIterationStatement(node, false)) return;
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(clause, visit);
+  return breaks;
 }
 
 function analyzeSwitchFlow(node: SwitchStatement, ctx: UpdaterFlowContext): FlowOutcome {
   return seqFlow(analyzeNodeFlow(node.expression, ctx), () => {
-    let outcome: FlowOutcome = { fallsThroughQuiet: false, returnsQuiet: false, throwsQuiet: false, hasUnknown: false };
+    const clauses = node.caseBlock.clauses;
+    const suffixes: FlowOutcome[] = [];
     let hasDefault = false;
-    for (const clause of node.caseBlock.clauses) {
+    for (let index = clauses.length - 1; index >= 0; index -= 1) {
+      const clause = clauses[index];
       if (ts.isDefaultClause(clause)) hasDefault = true;
-      outcome = branchFlow(outcome, analyzeStatementsFlow(clause.statements, 0, ctx));
+      const flow = analyzeStatementsFlow(clause.statements, 0, ctx);
+      const next = suffixes[index + 1];
+      // A clause that completes normally runs the next clause's statements, so a notification the clause falls into
+      // still runs on that path; an explicit `break` cannot.
+      suffixes[index] = next && flow.fallsThroughQuiet && !breaksOutOfSwitch(clause) ? seqFlow(flow, () => next) : flow;
     }
-    if (!hasDefault) outcome.fallsThroughQuiet = true;
+    let outcome: FlowOutcome = { ...quietFlow(), fallsThroughQuiet: !hasDefault };
+    for (const suffix of suffixes) outcome = branchFlow(outcome, suffix);
     return outcome;
   });
 }
@@ -332,12 +395,13 @@ function analyzeAfterNode(afterNode: Node, ctx: UpdaterFlowContext): FlowOutcome
 export function updaterNotifies(ctx: UpdaterFlowContext, afterNode?: Node): NotificationStatus {
   const { updater, state } = ctx;
   if (!updater.body || state.seen.has(updater)) return 'quiet';
-  if (state.remaining <= 0) return 'unknown';
-  state.remaining -= 1;
+  if (state.budget.remaining <= 0) return 'unknown';
+  state.budget.remaining -= 1;
   state.seen.add(updater);
   const outcome = afterNode ? analyzeAfterNode(afterNode, ctx) : analyzeNodeFlow(updater.body, ctx);
   state.seen.delete(updater);
-  if (!outcome.fallsThroughQuiet && !outcome.returnsQuiet) return 'notified';
+  // A path that throws or returns quietly never hands the setter a value, so only a path that notifies counts.
+  if (!outcome.fallsThroughQuiet && !outcome.returnsQuiet && !outcome.throwsQuiet) return 'notified';
   if (outcome.hasUnknown) return 'unknown';
   return 'quiet';
 }

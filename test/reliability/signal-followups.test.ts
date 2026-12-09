@@ -461,9 +461,11 @@ test('signal mutation rules inspect synchronous helper calls inside updaters whi
   const solid = `${solidImport}export function Board(externalFlush: () => void) {
     const [items, setItems] = createSignal<string[]>([]);
     function flush() { setItems([...items()]); }
+    function idle() { return 1; }
     let dynamicFlush = () => setItems([...items()]);
     dynamicFlush = () => undefined;
     const keepFlushing = (previous: string[]) => { flush(); return previous; };
+    const keepIdle = (previous: string[]) => { idle(); return previous; };
     const keepUnknown = (previous: string[]) => { externalFlush(); return previous; };
     const keepDynamic = (previous: string[]) => { dynamicFlush(); return previous; };
     const keepDeferred = (previous: string[]) => {
@@ -471,22 +473,29 @@ test('signal mutation rules inspect synchronous helper calls inside updaters whi
       return previous;
     };
     const addSynced = () => { items().push('a'); setItems(keepFlushing); };
+    const addIdle = () => { items().push('e'); setItems(keepIdle); };
     const addUnknown = () => { items().push('b'); setItems(keepUnknown); };
     const addDynamic = () => { items().push('c'); setItems(keepDynamic); };
     const addDeferred = () => { items().push('d'); setItems(keepDeferred); };
-    return { addSynced, addUnknown, addDynamic, addDeferred };
+    return { addSynced, addIdle, addUnknown, addDynamic, addDeferred };
   }`;
-  assert.deepEqual(ruleIds(solid, 'board.tsx'), ['solid-signal-mutated-in-place']);
+  // A helper that was read and found quiet still leaves the mutation stale; only an unread call suppresses it.
+  assert.deepEqual(ruleIds(solid, 'board.tsx'), ['solid-signal-mutated-in-place', 'solid-signal-mutated-in-place']);
 
   const angular = `${angularImport}export class Cart {
     readonly items = signal<string[]>([]);
-    flush() { this.items.set([...this.items()]); }
+    private flush() { this.items.set([...this.items()]); }
+    private idle() { return 1; }
     add() {
       this.items().push('x');
       this.items.update((previous) => { this.flush(); return previous; });
     }
+    addIdle() {
+      this.items().push('y');
+      this.items.update((previous) => { this.idle(); return previous; });
+    }
   }`;
-  assert.deepEqual(ruleIds(angular, 'cart.component.ts'), []);
+  assert.deepEqual(ruleIds(angular, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
 });
 
 test('signal mutation rules require evidence of plain data for nested mutations', () => {
@@ -888,6 +897,11 @@ test('signal mutation rules recognize imported deferred calls, method updaters, 
       batch(() => setItems([...previous]));
       return previous;
     });
+    const batchedIdle = () => setItems((previous) => {
+      previous.push('e');
+      batch(() => undefined);
+      return previous;
+    });
     const iterated = () => {
       items().push('d');
       setItems((previous) => {
@@ -895,9 +909,14 @@ test('signal mutation rules recognize imported deferred calls, method updaters, 
         return previous;
       });
     };
-    return { deferred, uncalledClosure, batched, iterated };
+    return { deferred, uncalledClosure, batched, batchedIdle, iterated };
   }`;
-  assert.deepEqual(ruleIds(solid, 'board.tsx'), ['solid-signal-mutated-in-place', 'solid-signal-mutated-in-place']);
+  // The batch wrapper was read, so an idle callback proves a notifying one is what keeps `batched` quiet.
+  assert.deepEqual(ruleIds(solid, 'board.tsx'), [
+    'solid-signal-mutated-in-place',
+    'solid-signal-mutated-in-place',
+    'solid-signal-mutated-in-place',
+  ]);
   const angular = `${angularImport}export class Cart {
     readonly items = signal<string[]>([]);
     private flush() { this.items.set([...this.items()]); }
@@ -1079,4 +1098,216 @@ test('signal mutation rules analyze the comma operand that follows a mutation', 
     'solid-signal-mutated-in-place',
     'solid-signal-mutated-in-place',
   ]);
+});
+
+test('signal mutation rules require a notification to run, not only to end the path', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${solidImport}export function Board(flag: boolean) {
+      const [items, setItems] = createSignal<string[]>([]);
+      function abort(): string[] { throw new Error('abort'); }
+      function guard(previous: string[]): string[] { try { return previous; } finally { throw new Error('abort'); } }
+      const add = (item: string) => {
+        items().push(item);
+        setItems((previous) => { ${body} });
+      };
+      return { add };
+    }`,
+      'board.tsx',
+    );
+
+  // A helper that always throws never hands the setter a value, so the mutation stays stale.
+  assert.deepEqual(scan(`previous.push('a'); abort(); return previous;`), [
+    'solid-signal-mutated-in-place',
+    'solid-signal-mutated-in-place',
+  ]);
+  // A finalizer that throws replaces the pending return instead of completing it.
+  assert.deepEqual(scan(`previous.push('a'); guard(previous); return previous;`), [
+    'solid-signal-mutated-in-place',
+    'solid-signal-mutated-in-place',
+  ]);
+  assert.deepEqual(scan(`previous.push('a'); return previous;`), [
+    'solid-signal-mutated-in-place',
+    'solid-signal-mutated-in-place',
+  ]);
+});
+
+test('signal mutation rules follow mandatory loop expressions and switch fallthrough', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${solidImport}export function Board(flag: boolean) {
+      const [items, setItems] = createSignal<string[]>([]);
+      const add = (item: string) => {
+        items().push(item);
+        setItems((previous) => { ${body} });
+      };
+      return { add };
+    }`,
+      'board.tsx',
+    );
+
+  // A `for` initializer runs before the body can be skipped, so it already notifies readers.
+  assert.deepEqual(scan(`for (setItems([...previous]); false; ) {} return previous;`), []);
+  // A clause that completes normally continues into the next one, which notifies.
+  assert.deepEqual(scan(`switch (flag) { case true: default: setItems([...previous]); } return previous;`), []);
+  // An explicit `break` still exits the switch before the notification.
+  assert.deepEqual(scan(`switch (flag) { case true: break; default: setItems([...previous]); } return previous;`), [
+    'solid-signal-mutated-in-place',
+  ]);
+  // A `for` increment that a `break` skips does not notify either.
+  assert.deepEqual(scan(`for (let i = 0; i < 2; i++, setItems([...previous])) { break; } return previous;`), [
+    'solid-signal-mutated-in-place',
+  ]);
+});
+
+test('signal mutation rules follow a parameter rewritten by an invoked closure', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${solidImport}export function Board() {
+      const [items, setItems] = createSignal<string[]>([]);
+      const add = (item: string) => {
+        items().push(item);
+        setItems((previous) => { ${body} });
+      };
+      return { add };
+    }`,
+      'board.tsx',
+    );
+
+  // The immediately invoked closure replaces the parameter with a copy before the push.
+  assert.deepEqual(scan(`(() => { previous = [...previous]; })(); previous.push('a'); return previous;`), []);
+  // A named helper the body calls runs the same way.
+  assert.deepEqual(
+    scan(`const swap = () => { previous = [...previous]; }; swap(); previous.push('a'); return previous;`),
+    [],
+  );
+  // A closure that is never called leaves the parameter alone.
+  assert.deepEqual(scan(`const unused = () => { previous = [...previous]; }; previous.push('a'); return previous;`), [
+    'solid-signal-mutated-in-place',
+    'solid-signal-mutated-in-place',
+  ]);
+});
+
+test('signal mutation rules count only immediately invoked writes that run synchronously', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${solidImport}export function Board() {
+      const [items, setItems] = createSignal<string[]>([]);
+      const add = (item: string) => {
+        items().push(item);
+        ${body}
+      };
+      return { add };
+    }`,
+      'board.tsx',
+    );
+
+  // A nested immediately invoked function still runs before the outer call returns.
+  assert.deepEqual(scan(`(() => { (() => setItems([...items()]))(); })();`), []);
+  // A generator body does not run until the iterator is advanced.
+  assert.deepEqual(scan(`(function* () { setItems([...items()]); })();`), ['solid-signal-mutated-in-place']);
+  // A write after an `await` has not run when the call returns.
+  assert.deepEqual(scan(`void (async () => { await Promise.resolve(); setItems([...items()]); })();`), [
+    'solid-signal-mutated-in-place',
+  ]);
+  assert.deepEqual(scan(`void (async () => { setItems([...items()]); await Promise.resolve(); })();`), []);
+});
+
+test('signal mutation rules trust only methods the class cannot replace or override', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${angularImport}export class Cart {
+      readonly items = signal<string[]>([]);
+      private stable(items: string[]) { items.push('y'); return items; }
+      ${body}
+    }`,
+      'cart.component.ts',
+    );
+
+  assert.deepEqual(scan(`add() { this.items.update(this.stable); }`), ['angular-signal-mutated-in-place']);
+  assert.deepEqual(
+    scan(`add() { this.stable = (items: string[]) => [...items, 'z']; this.items.update(this.stable); }`),
+    [],
+  );
+  // A statically named element access replaces the same member a dot assignment does.
+  assert.deepEqual(
+    scan(`add() { (this as any)['stable'] = (items: string[]) => [...items, 'z']; this.items.update(this.stable); }`),
+    [],
+  );
+  // So does an assignment through a stable alias of `this`.
+  assert.deepEqual(
+    scan(
+      `add() { const self: any = this; self.stable = (items: string[]) => [...items, 'z']; this.items.update(this.stable); }`,
+    ),
+    [],
+  );
+
+  // A subclass replaces a static method for `this` inside an inherited static method.
+  assert.deepEqual(
+    ruleIds(
+      `${angularImport}export class Cart {
+      static readonly items = signal<string[]>([]);
+      static append(items: string[]) { items.push('y'); return items; }
+      static add() { this.items.update(this.append); }
+    }
+    export class CustomCart extends Cart {
+      static override append(items: string[]) { return [...items, 'z']; }
+    }`,
+      'cart.component.ts',
+    ),
+    [],
+  );
+  // A private static member cannot be overridden, so it still describes the updater.
+  assert.deepEqual(
+    ruleIds(
+      `${angularImport}export class Cart {
+      static readonly items = signal<string[]>([]);
+      private static append(items: string[]) { items.push('y'); return items; }
+      static add() { this.items.update(this.append); }
+    }`,
+      'cart.component.ts',
+    ),
+    ['angular-signal-mutated-in-place'],
+  );
+});
+
+test('signal mutation rules leave an updater unknown when a write replaced the stored value', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${angularImport}export class Cart {
+      readonly items = signal<string[]>([]);
+      add() { this.items.update((previous) => { ${body} }); }
+    }`,
+      'cart.component.ts',
+    );
+
+  // The `.set([])` replaces the stored array, so the push changes a value the signal no longer holds.
+  assert.deepEqual(scan(`this.items.set([]); previous.push('x'); return previous;`), []);
+  // A write after the push cannot make the push itself stale.
+  assert.deepEqual(scan(`previous.push('x'); this.items.set([]); return previous;`), []);
+  assert.deepEqual(scan(`previous.push('x'); this.items.set([...previous]); return previous;`), []);
+  assert.deepEqual(scan(`previous.push('x'); return previous;`), ['angular-signal-mutated-in-place']);
+});
+
+test('signal mutation rules treat a project declaration file as opaque, not as a safe library call', () => {
+  const source = `${solidImport}import * as store from './store';
+  export function Board() {
+    const [items, setItems] = createSignal<string[]>([]);
+    const add = (item: string) => {
+      items().push(item);
+      setItems((previous) => { previous.push('b'); store.flush(); return previous; });
+    };
+    return { add };
+  }`;
+  assert.deepEqual(ruleIds(source, 'board.tsx', { 'store.d.ts': 'export declare function flush(): void;' }), []);
+  const control = `${solidImport}export function Board() {
+    const [items, setItems] = createSignal<string[]>([]);
+    const add = (item: string) => {
+      items().push(item);
+      setItems((previous) => { previous.push('b'); console.log(previous); return previous; });
+    };
+    return { add };
+  }`;
+  // A runtime library call still stays safe, so a read-only call does not hide the mutation.
+  assert.deepEqual(ruleIds(control, 'board.tsx'), ['solid-signal-mutated-in-place', 'solid-signal-mutated-in-place']);
 });

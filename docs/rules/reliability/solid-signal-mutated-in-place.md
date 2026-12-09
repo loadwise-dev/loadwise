@@ -23,7 +23,7 @@ Not reported:
 - A method call when the value is not an array, Map or Set: the type decides, and without a type the initial value must be an array literal or `new Map()`/`new Set()` (for a value nested below the signal, only the type decides).
 - Stores (`createStore`, `produce`), whose proxies are meant to be changed through their setter.
 
-A stable same-file setter updater passed by name also qualifies when it mutates its parameter directly and returns the same reference. A `this.method` updater qualifies only while the method is private or static and the class never assigns over it; a member a subclass can override, or that the class replaces with `this.method = ...`, is unknown.
+A stable same-file setter updater passed by name also qualifies when it mutates its parameter directly and returns the same reference. A `this.method` updater qualifies only while the method is private and the class never assigns over it. A method a subclass can override counts as unknown, static ones included because a subclass replaces them for `this` inside an inherited static method. So does a method the class replaces, whether through `this.method = ...`, `this['method'] = ...` or an alias of `this`, and an updater that writes the signal before it mutates the value.
 
 ## How to review or fix
 
