@@ -80,6 +80,8 @@ function existenceAdvice(call: CallExpression, access: PropertyAccessExpression,
   if (owner === 'MikroORM' && name === 'count') {
     const manager = declaringType(access.name, checker)?.endsWith('EntityManager');
     if (args.length > (manager ? 2 : 1)) return;
+    if (manager)
+      return 'Use `find(Entity, where, { limit: 1, fields })` with the same entity, filter, `limit: 1` and `fields` set to the primary key, then test for an empty result; it stops at the first match.';
     return 'Use `find()` with the same filter, `limit: 1` and `fields` set to the primary key, then test for an empty result; it stops at the first match.';
   }
   if (

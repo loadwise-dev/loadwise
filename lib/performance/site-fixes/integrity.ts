@@ -467,9 +467,11 @@ function moduleScopeAnchor(found: PoolCreation, sourceFile: SourceFile): Node | 
   return topLevel;
 }
 
-// A shared Redis or Mongo client cannot be connected again on each call.
+// A shared Redis, Mongo or MySQL client cannot be connected again on each call. A TypeORM data source cannot be
+// initialized twice, and a Drizzle instance is closed through `$client`, which the close removal does not see.
 function reconnectsSharedClient(message: string, scope: Node, name: string): boolean {
-  return /^(?:redis|@redis\/client|mongodb)\./.test(message) && connects(scope, name);
+  if (/^(?:typeorm|drizzle-orm\/[a-z0-9-]+)\./.test(message)) return true;
+  return /^(?:redis|@redis\/client|mongodb|ioredis|mysql2(?:\/promise)?)\./.test(message) && connects(scope, name);
 }
 
 // The whole-line removals for the statements, or undefined when any of them shares its lines.

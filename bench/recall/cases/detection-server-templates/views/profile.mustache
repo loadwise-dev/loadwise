@@ -1,0 +1,8 @@
+{{! Profile page rendered by Mustache: triple mustaches and ampersand tags are raw output. }}
+<p>{{{bio}}}</p> {{! expect: template-raw-html-binding }}
+
+<p>{{bio}}</p> {{! clean: template-raw-html-binding }}
+
+<p>{{& notes}}</p> {{! expect: template-raw-html-binding }}
+
+<main>{{{body}}}</main> {{! clean: template-raw-html-binding }}

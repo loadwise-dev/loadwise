@@ -6,10 +6,16 @@
 // - webhook-missing-idempotency-check
 import { ts } from '../engine/compiler.js';
 import { isTestSource } from '../analysis/review-context.js';
-import { effectiveProperty, isEffectivelySet } from '../../shared/analysis/ast-semantics.js';
+import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { enclosingRequestHandler } from './request-handlers.js';
-import { controllerAction, enclosingWebhookHandler, reportWebhookInsert } from './webhook-frameworks.js';
+import {
+  controllerAction,
+  enclosingWebhookHandler,
+  fileRouteWebhooks,
+  reportWebhookInsert,
+} from './webhook-frameworks.js';
+import { returnsWhenClaimEmpty } from './webhook-claims.js';
 import { findRepeatOwner } from '../collections/repeated.js';
 import { describeCall, isDefaultAxios, isGlobalFetch } from './http-timeouts.js';
 import { isSequentialByDesign, iteratesArrayLiteral, loopReviewReason } from '../query-loops/sequential-loops.js';
@@ -17,21 +23,26 @@ import { declaredInPackage } from '../schema/ts-helpers.js';
 import { importedFrom } from '../../security/bindings.js';
 import { calleeName, isFunctionWithBody } from '../analysis/call-syntax.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
-import { topLevelSelectStar } from './sql-select-star.js';
+import { topLevelInsertValues, topLevelSelectStar } from './sql-select-star.js';
 import { checkPaymentIdempotency } from './payment-idempotency.js';
+import { checkRawHttpPaymentIdempotency } from './payment-raw-http.js';
 import {
+  computedValue,
   flushedLibrary,
+  hasTransactionOption,
   hasVersionColumn,
   isAnyType,
   isEntityWrite,
-  isRedisReadModifyWrite,
+  propertyAccessCallee,
   writtenValueIndex,
   readLibrary,
   sameManager,
-  writesThroughTransaction,
+  savedEntityArguments,
   writtenProperties,
+  writtenValue,
   type ReadModifyWriteLibrary,
 } from './read-modify-write-libraries.js';
+import { isRedisReadModifyWrite } from './read-modify-write-redis.js';
 import type {
   CallExpression,
   Expression,
@@ -40,7 +51,9 @@ import type {
   ObjectLiteralExpression,
   PropertyAccessExpression,
   PropertyAssignment,
+  SourceFile,
   VariableDeclaration,
+  ShorthandPropertyAssignment,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
@@ -68,7 +81,7 @@ const SQL_QUERY_PACKAGES = [
   '@prisma/client',
   '.prisma',
 ];
-const SQL_QUERY_METHODS = new Set(['query', 'execute', 'raw', '$queryRawUnsafe']);
+const SQL_QUERY_METHODS = new Set(['query', 'execute', 'raw', '$queryRawUnsafe', 'rawQuery']);
 const SINGLE_ROW_RE = /\bwhere\b[\s\S]*\bid\s*=|\blimit\s+1\b/i;
 
 const HTTP_MODULES = new Set(['got', 'ky', 'undici', 'node-fetch', 'axios', 'superagent']);
@@ -77,7 +90,6 @@ const AXIOS_TYPES = ['AxiosInstance', 'AxiosStatic'];
 const JSX_FILE_RE = /\.[jt]sx$/i;
 
 const TRANSACTION_CALLBACK_METHODS = new Set(['transaction', 'transactional', 'withTransaction']);
-const TRANSACTION_OPTIONS = ['session', 'transaction', 'lock', 'lockMode'];
 const QUERY_CHAIN_PROXIES = new Set(['session', 'lean', 'select', 'exec', 'populate']);
 const compoundArithmetic = () => new Set([ts.SyntaxKind.PlusEqualsToken, ts.SyntaxKind.MinusEqualsToken]);
 const arithmetic = () => new Set([ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken]);
@@ -104,16 +116,23 @@ const DATABASE_PACKAGES = [
   '@adonisjs/lucid',
 ];
 const WEBHOOK_PATH_RE = /webhook/i;
-const INSERT_METHODS = new Set(['create', 'createMany', 'insert', 'insertOne', 'insertMany', 'bulkCreate']);
+// Lucid's `firstOrCreate` and `updateOrCreate` look the row up before inserting it, so concurrent
+// deliveries can both pass the lookup.
+const INSERT_METHODS = new Set([
+  'create',
+  'createMany',
+  'insert',
+  'insertOne',
+  'insertMany',
+  'bulkCreate',
+  'firstOrCreate',
+  'updateOrCreate',
+]);
 const INSERT_SQL_RE = /^\s*insert\b/i;
-const IDEMPOTENT_INSERT_SQL_RE = /\bon\s+conflict\s*\(\s*"?event_?id"?\s*\)\s+do\s+nothing\b/i;
+const IDEMPOTENT_INSERT_SQL_RE = /\bon\s+conflict\s*\(\s*"?(event_?id)"?\s*\)\s+do\s+nothing\b/i;
 const eventIdFields = new Set(['eventId', 'event_id']);
+const generatedSqlId = /^(?:pg_catalog\.)?(?:gen_random_uuid|uuid_generate_v4|uuidv4)\s*\(\s*\)$/i;
 const drizzlePackages = ['drizzle-orm'];
-
-function propertyAccessCallee(call: CallExpression): PropertyAccessExpression | undefined {
-  const callee = ts.skipOuterExpressions(call.expression);
-  return ts.isPropertyAccessExpression(callee) ? callee : undefined;
-}
 
 function staticSqlText(node: Node | undefined): string | undefined {
   if (!node) return;
@@ -264,16 +283,8 @@ function chainBase(expression: Expression): CallExpression | undefined {
   return ts.isCallExpression(current) ? current : undefined;
 }
 
-function hasTransactionOption(argument: Expression, checker: CheckerAdapter): boolean {
-  const options = ts.skipOuterExpressions(argument);
-  return (
-    ts.isObjectLiteralExpression(options) &&
-    TRANSACTION_OPTIONS.some((key) => isEffectivelySet(options, key, checker) !== false)
-  );
-}
-
 // `const account = await Account.findById(id)`, `const row = await knex('accounts').first()` and
-// the like: one record read outside any session, transaction or lock, from an entity without an
+// the like: one record read outside an evidenced transaction or lock, from an entity without an
 // optimistic version column.
 function unlockedReadLibrary(identifier: Identifier, checker: CheckerAdapter): ReadModifyWriteLibrary | undefined {
   const record = declarationOfIdentifier(identifier, checker);
@@ -302,22 +313,20 @@ function isTransactionCallbackCall(call: CallExpression): boolean {
   );
 }
 
-function isInsideTransactionCallback(node: Node): boolean {
-  return !!ts.findAncestor(node, (ancestor) => {
-    if (!ts.isCallExpression(ancestor)) return false;
-    return (
-      isTransactionCallbackCall(ancestor) &&
-      ancestor.arguments.some((argument) => ts.isFunctionLike(ts.skipOuterExpressions(argument)))
-    );
-  });
+function transactionCallback(node: Node): Node | undefined {
+  const callback = ts.findAncestor(node, ts.isFunctionLike);
+  if (!callback) return;
+  let argument: Node = callback;
+  while (argument.parent && ts.skipOuterExpressions(argument.parent) === callback) argument = argument.parent;
+  const call = argument.parent;
+  if (ts.isCallExpression(call) && call.arguments.some((item) => item === argument) && isTransactionCallbackCall(call))
+    return callback;
 }
 
-function isTransactionalWrite(call: CallExpression, checker: CheckerAdapter): boolean {
-  return (
-    call.arguments.some((argument) => hasTransactionOption(argument, checker)) ||
-    writesThroughTransaction(call) ||
-    isInsideTransactionCallback(call)
-  );
+function sharesTransactionCallback(record: Identifier, write: CallExpression, checker: CheckerAdapter): boolean {
+  const callback = transactionCallback(write);
+  const read = declarationOfIdentifier(record, checker)?.declaration.initializer;
+  return !!callback && !!read && transactionCallback(read) === callback;
 }
 
 // `account!.balance` and `account.balance` both read the field of the variable `account`.
@@ -349,7 +358,7 @@ function sameField(left: PropertyAccessExpression, right: PropertyAccessExpressi
 
 // `doc.balance - amount` or `amount + doc.balance`: arithmetic on the field that was read.
 function arithmeticOn(expression: Expression, field: PropertyAccessExpression, checker: CheckerAdapter): boolean {
-  const value = ts.skipOuterExpressions(expression);
+  const value = computedValue(expression, checker);
   if (!ts.isBinaryExpression(value) || !arithmetic().has(value.operatorToken.kind)) return false;
   return [value.left, value.right].some((operand) => {
     const access = ts.skipOuterExpressions(operand);
@@ -416,11 +425,9 @@ function savedRecords(
   )
     return sameSymbol(callee.expression, checker);
   if (isEntityWrite(callee, checker)) {
-    const records = call.arguments
-      .map((argument) => ts.skipOuterExpressions(argument))
-      .filter(
-        (argument): argument is Identifier => ts.isIdentifier(argument) && isUnlockedModelRead(argument, checker),
-      );
+    const records = savedEntityArguments(call).filter(
+      (argument): argument is Identifier => ts.isIdentifier(argument) && isUnlockedModelRead(argument, checker),
+    );
     if (records.length === 0) return;
     const matchers = records.map((record) => sameSymbol(record, checker));
     return (receiver) => matchers.some((matches) => matches(receiver));
@@ -438,15 +445,23 @@ function checkSavedAfterNumericEdit(
   context: PerformanceRuleContext,
 ): boolean {
   const records = savedRecords(callee, call, context.checker);
-  if (!records || isTransactionalWrite(call, context.checker)) return false;
-  return modifiesNumericFieldBefore(call, records, context.checker);
+  if (!records) return false;
+  return modifiesNumericFieldBefore(
+    call,
+    (record) => records(record) && !sharesTransactionCallback(record, call, context.checker),
+    context.checker,
+  );
 }
 
 // `{ balance: row.balance - amount }` writes back arithmetic on the same numeric field it read; a
 // value derived into another column (`{ previousBalance: row.balance - amount }`) loses nothing. An
 // untyped row (plain Knex) counts when the other operand is a number.
-function writesArithmeticOnRead(property: PropertyAssignment, checker: CheckerAdapter): boolean {
-  const value = ts.skipOuterExpressions(property.initializer);
+function writesArithmeticOnRead(
+  property: PropertyAssignment | ShorthandPropertyAssignment,
+  write: CallExpression,
+  checker: CheckerAdapter,
+): boolean {
+  const value = writtenValue(property, checker);
   if (!ts.isBinaryExpression(value) || !arithmetic().has(value.operatorToken.kind)) return false;
   return [
     [value.left, value.right],
@@ -456,6 +471,8 @@ function writesArithmeticOnRead(property: PropertyAssignment, checker: CheckerAd
     const name = property.name;
     const sameColumn = !!field && (ts.isIdentifier(name) || ts.isStringLiteral(name)) && name.text === field.name.text;
     if (!field || !sameColumn) return false;
+    const record = receiverOf(field);
+    if (record && sharesTransactionCallback(record, write, checker)) return false;
     return isNumberType(field, checker) || (isAnyType(field, checker) && isNumberType(other, checker));
   });
 }
@@ -469,8 +486,8 @@ function checkWriteFromReadValue(
 ): boolean {
   const valueIndex = writtenValueIndex(callee, context.checker);
   const values = valueIndex === undefined ? undefined : call.arguments[valueIndex];
-  if (!values || isTransactionalWrite(call, context.checker)) return false;
-  return writtenProperties(values).some((property) => writesArithmeticOnRead(property, context.checker));
+  if (!values) return false;
+  return writtenProperties(values).some((property) => writesArithmeticOnRead(property, call, context.checker));
 }
 
 const RACE_MESSAGE =
@@ -570,7 +587,14 @@ function isInsertWithoutConflictHandling(
     );
   if (!SQL_QUERY_METHODS.has(callee.name.text)) return false;
   const sql = staticSqlText(call.arguments[0]);
-  return !!sql && INSERT_SQL_RE.test(sql) && !IDEMPOTENT_INSERT_SQL_RE.test(sql);
+  if (!sql || !INSERT_SQL_RE.test(sql)) return false;
+  const conflictMatch = IDEMPOTENT_INSERT_SQL_RE.exec(sql);
+  if (!conflictMatch) return true;
+  if (callee.name.text !== 'rawQuery') return false;
+  const conflictTarget = conflictMatch[1].toLowerCase();
+  const insert = topLevelInsertValues(sql);
+  const eventId = insert?.columns.indexOf(conflictTarget) ?? -1;
+  return eventId >= 0 && generatedSqlId.test(insert?.values[eventId] ?? '');
 }
 
 // `const claimed = await db.insert(t).values(..).onConflictDoNothing({target: t.eventId}).returning(..)`
@@ -593,41 +617,6 @@ function claimedEventVariable(statement: Node, context: PerformanceRuleContext):
     }
     chain = ts.skipOuterExpressions(callee.expression);
   }
-}
-
-// True for `if (!claimed.length) return`, `if (claimed.length === 0) return` and `if (!claimed[0]) return`.
-function returnsWhenClaimEmpty(statement: Node, claimed: string): boolean {
-  if (!ts.isIfStatement(statement) || statement.elseStatement) return false;
-  const exits = (branch: Node): boolean =>
-    ts.isReturnStatement(branch) ||
-    (ts.isBlock(branch) && branch.statements.length > 0 && exits(branch.statements[branch.statements.length - 1]));
-  if (!exits(statement.thenStatement)) return false;
-  const condition = ts.skipOuterExpressions(statement.expression);
-  const isClaimLength = (node: Expression): boolean => {
-    const inner = ts.skipOuterExpressions(node);
-    return (
-      ts.isPropertyAccessExpression(inner) &&
-      inner.name.text === 'length' &&
-      ts.isIdentifier(inner.expression) &&
-      inner.expression.text === claimed
-    );
-  };
-  if (ts.isPrefixUnaryExpression(condition) && condition.operator === ts.SyntaxKind.ExclamationToken) {
-    const operand = ts.skipOuterExpressions(condition.operand);
-    return (
-      isClaimLength(operand) ||
-      (ts.isElementAccessExpression(operand) &&
-        ts.isIdentifier(operand.expression) &&
-        operand.expression.text === claimed)
-    );
-  }
-  return (
-    ts.isBinaryExpression(condition) &&
-    condition.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
-    isClaimLength(condition.left) &&
-    ts.isNumericLiteral(condition.right) &&
-    condition.right.text === '0'
-  );
 }
 
 // A prior lookup cannot enforce uniqueness across concurrent deliveries; an atomic claim that returns early when empty can.
@@ -672,8 +661,7 @@ function checkWebhookIdempotency(call: CallExpression, context: PerformanceRuleC
   if (insert) reportWebhookInsert(insert.getSourceFile() === call.getSourceFile() ? insert : call, route.text, context);
 }
 
-// Nest controllers and file-routed handlers take their route from a decorator or the file path, so
-// the check starts at the insert.
+// Nest controllers take their route from decorators, so the check starts at the insert.
 function checkFrameworkWebhookInsert(call: CallExpression, context: PerformanceRuleContext): void {
   const callee = propertyAccessCallee(call);
   if (!callee || !(INSERT_METHODS.has(callee.name.text) || SQL_QUERY_METHODS.has(callee.name.text))) return;
@@ -687,8 +675,22 @@ function checkBackendMasteryCall(call: CallExpression, context: PerformanceRuleC
   checkSelectStar(call, context);
   checkCheckThenUpdateRace(call, context);
   checkPaymentIdempotency(call, context);
+  checkRawHttpPaymentIdempotency(call, context);
   checkWebhookIdempotency(call, context);
   checkFrameworkWebhookInsert(call, context);
 }
 
-export { checkBackendMasteryCall as check };
+// File-routed handlers take their route from the file path. A handler exported from another module
+// is reported at the export that routes it.
+function checkFileRouteWebhooks(source: SourceFile, context: PerformanceRuleContext): void {
+  const reported = new Set<Node>();
+  for (const webhook of fileRouteWebhooks(source, context.checker)) {
+    const insert = unguardedInsert(webhook.handler, context);
+    const at = insert && (insert.getSourceFile() === source ? insert : webhook.at);
+    if (!at || reported.has(at)) continue;
+    reported.add(at);
+    reportWebhookInsert(at, webhook.route, context);
+  }
+}
+
+export { checkBackendMasteryCall as check, checkFileRouteWebhooks };
