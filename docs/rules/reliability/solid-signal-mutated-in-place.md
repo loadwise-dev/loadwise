@@ -16,12 +16,14 @@ Not reported:
 
 - Nested access through a computed getter that can return a copy of the stored value.
 - A signal created with options that set `equals`, spread or pass a variable; options that only set `name` keep the default check and are reported.
-- A later call in the same function that hands the setter a new value, such as `setItems([...items()])`. An updater that returns its parameter unchanged, a setter given the getter's own value, and a write skipped by a preceding `return` or `throw` do not count as notifications.
-- A direct call after the mutation to a local function that does one notification. The call determines when the notification happens, including when the function declaration appears below a return.
+- A later call in the same function that hands the setter a new value, such as `setItems([...items()])`. An inline updater or a stable local callback that directly returns its unchanged parameter, a setter given its paired getter or the getter's value, and a write skipped by a preceding `return` or `throw` do not count as notifications.
+- A direct call after the mutation to a local function that does one notification. The call determines when the notification happens, including when the function declaration appears below a return. A function expression invoked immediately at the call site, as in `(() => setItems([...items()]))()`, counts the same way.
 - Changes to a replacement value returned by an updater, such as an updater that assigns a new array to its parameter and then appends to it.
 - A change made directly in the function that creates the signal, including an updater called there before the first render. Updater calls or body statements made unreachable by a preceding `return` or `throw` also stay quiet.
 - A method call when the value is not an array, Map or Set: the type decides, and without a type the initial value must be an array literal or `new Map()`/`new Set()` (for a value nested below the signal, only the type decides).
 - Stores (`createStore`, `produce`), whose proxies are meant to be changed through their setter.
+
+A stable same-file setter updater passed by name also qualifies when it mutates its parameter directly and returns the same reference. A `this.method` updater qualifies only while the method is private and the class never assigns over it. A method a subclass can override counts as unknown, static ones included because a subclass replaces them for `this` inside an inherited static method. So does a method the class replaces, whether through `this.method = ...`, `this['method'] = ...` or an alias of `this`, and an updater that writes the signal before it mutates the value.
 
 ## How to review or fix
 

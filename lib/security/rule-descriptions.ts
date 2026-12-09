@@ -161,7 +161,7 @@ const descriptionByRule = {
   'sequelize-dynamic-query-text': 'Dynamic SQL text reaches Sequelize without parameter binding.',
   'sequelize-scope-unverified': 'A Sequelize model call lacks the row scope required by the declared policy.',
   'server-action-missing-auth':
-    'A Next.js Server Action or a Remix or SvelteKit form action changes data without verifying authentication.',
+    'A Next.js Server Action or a Remix, React Router, or SvelteKit form action changes data without verifying authentication.',
   'sqlite-dynamic-query-text': 'Dynamic SQL text reaches a SQLite client without parameter binding.',
   'ssrf-redirect-bypass':
     'An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.',

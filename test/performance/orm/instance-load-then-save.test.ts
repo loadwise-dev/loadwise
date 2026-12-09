@@ -6,15 +6,18 @@ import type { FileMap } from '../../types/project-files.js';
 
 const files = {
   'node_modules/sequelize/index.d.ts': `
-    export declare class Sequelize { define(name: string, attributes: object): typeof Model; addHook(name: string, hook: () => void): void }
-    export declare const DataTypes: { STRING: unknown; INTEGER: unknown; VIRTUAL: unknown };
+    interface IntegerType { (length: number): IntegerType; readonly UNSIGNED: IntegerType; readonly ZEROFILL: IntegerType }
+    export declare class Sequelize { static readonly DataTypes: typeof DataTypes; static readonly STRING: unknown; define(name: string, attributes: object): typeof Model; addHook(name: string, hook: () => void): void }
+    export declare const DataTypes: { STRING: unknown; INTEGER: IntegerType; DECIMAL: IntegerType; VIRTUAL: unknown };
     export declare class Model {
       static init(attributes: object, options: object): void;
       static findByPk<M extends Model>(this: new () => M, id: unknown, options?: object): Promise<M | null>;
       static findOne<M extends Model>(this: new () => M, options: object): Promise<M | null>;
       static update(values: object, options: object): Promise<[number]>;
       save(): Promise<this>;
-    }`,
+    }
+    export default Sequelize;`,
+  'node_modules/sequelize-typescript/index.d.ts': "export { Sequelize } from 'sequelize';",
   'node_modules/mongoose/index.d.ts': `
     export declare class Schema { constructor(definition: object, options?: object); virtual(path: string): void }
     export declare class Connection { plugin(handler: () => void): this }
@@ -49,6 +52,92 @@ function reported(source: string, extraFiles: FileMap = {}) {
     (finding: Finding) => finding.ruleId === 'orm-load-then-save',
   );
 }
+
+test('recognizes qualified Sequelize column data types through imported package identities', () => {
+  const named = sequelizeHeader.replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize as ORM }');
+  const namespace = "import * as orm from 'sequelize';\n" + named;
+  const defaultConstructor = "import ORM from 'sequelize';\n" + sequelizeHeader;
+  const commonJs = "const ORM = require('sequelize');\n" + sequelizeHeader;
+  const subclassConstructor = "import { Sequelize as ORM } from 'sequelize-typescript';\n" + sequelizeHeader;
+  for (const [header, type] of [
+    [named, 'ORM.DataTypes.STRING'],
+    [named, 'ORM.STRING'],
+    [defaultConstructor, 'ORM.DataTypes.STRING'],
+    [subclassConstructor, 'ORM.DataTypes.STRING'],
+    [namespace, 'orm.DataTypes.STRING'],
+    [namespace, "orm['DataTypes']['STRING']"],
+    [namespace, 'orm.Sequelize.DataTypes.STRING'],
+    [commonJs, 'ORM.STRING'],
+    [commonJs, 'ORM.DataTypes.STRING'],
+    [sequelizeHeader, "require('sequelize').Sequelize.STRING"],
+    [sequelizeHeader, "require('sequelize').Sequelize.DataTypes.STRING"],
+    [sequelizeHeader, "require('sequelize').DataTypes.STRING"],
+    [commonJs + 'const ImportAlias = ORM;\n', 'ImportAlias.STRING'],
+    [named + 'const Types = ORM.DataTypes;\n', 'Types.STRING'],
+    [named + 'const Types = ORM.DataTypes;\nconst Alias = Types;\n', 'Alias.STRING'],
+    [defaultConstructor + 'const Types = ORM.DataTypes;\n', 'Types.STRING'],
+    [subclassConstructor + 'const Types = ORM.DataTypes;\n', 'Types.STRING'],
+    [sequelizeHeader + "const Types = require('sequelize').Sequelize.DataTypes;\n", 'Types.STRING'],
+  ] as const) {
+    const source = header.replace('name: DataTypes.STRING', 'name: ' + type);
+    const [finding] = reported(source + sequelizeWrite('user.name = inputName;'));
+    assert.match(finding?.message ?? '', /User\.update\(/, type);
+  }
+});
+
+test('ignores a namespace-only constructor alias and a shadowed require', () => {
+  const usingType = sequelizeHeader.replace('name: DataTypes.STRING', 'name: ORM.STRING');
+  const write = sequelizeWrite('user.name = inputName;');
+  const namespace = "import * as ORM from 'sequelize';\n";
+  const fake = "const require = (module: string) => ({ STRING: module });\nconst ORM = require('sequelize');\n";
+  assert.deepEqual(reported(namespace + usingType + write), []);
+  assert.deepEqual(reported(fake + usingType + write), []);
+});
+
+test('bounds Sequelize DataTypes alias chain resolution depth', () => {
+  const named = sequelizeHeader.replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize as ORM }');
+  const aliases = Array.from({ length: 10 }, (_, index) =>
+    index === 0 ? 'const Types0 = ORM.DataTypes;\n' : `const Types${index} = Types${index - 1};\n`,
+  ).join('');
+  const source = (named + aliases).replace('name: DataTypes.STRING', 'name: Types9.STRING');
+  assert.deepEqual(reported(source + sequelizeWrite('user.name = inputName;')), []);
+});
+
+test('recognizes documented numeric Sequelize type modifiers only on real data types', () => {
+  const write = sequelizeWrite('user.logins += 1;');
+  const source = sequelizeHeader.replace(
+    'type: DataTypes.INTEGER, allowNull: false',
+    'type: DataTypes.INTEGER(10).UNSIGNED.ZEROFILL, allowNull: false',
+  );
+  assert.match(reported(source + write)[0]?.message ?? '', /User\.increment\(/);
+  const fake = 'const orm = { DataTypes: { INTEGER: { UNSIGNED: 1 } } };\n' + sequelizeHeader;
+  assert.deepEqual(
+    reported(
+      fake.replace(
+        'type: DataTypes.INTEGER, allowNull: false',
+        'type: orm.DataTypes.INTEGER.UNSIGNED, allowNull: false',
+      ) + write,
+    ),
+    [],
+  );
+  const unknown = sequelizeHeader.replace(
+    'type: DataTypes.INTEGER, allowNull: false',
+    'type: DataTypes.INTEGER.unproven, allowNull: false',
+  );
+  assert.deepEqual(reported(unknown + write), []);
+  const calledModifier = source.replace('INTEGER(10).UNSIGNED.ZEROFILL', 'INTEGER.UNSIGNED()');
+  assert.deepEqual(reported(calledModifier + write), []);
+});
+
+test('accepts unsigned decimal for assignment while declining decimal counter advice', () => {
+  const decimal = sequelizeHeader.replace('name: DataTypes.STRING', 'name: DataTypes.DECIMAL.UNSIGNED');
+  assert.match(reported(decimal + sequelizeWrite('user.name = inputName;'))[0]?.message ?? '', /User\.update\(/);
+  const counter = sequelizeHeader.replace(
+    'type: DataTypes.INTEGER, allowNull: false',
+    'type: DataTypes.DECIMAL.UNSIGNED, allowNull: false',
+  );
+  assert.deepEqual(reported(counter + sequelizeWrite('user.logins += 1;')), []);
+});
 
 test('reports a Sequelize findByPk that is only assigned to and saved', () => {
   const [finding] = reported(

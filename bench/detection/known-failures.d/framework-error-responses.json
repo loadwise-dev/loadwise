@@ -2,8 +2,12 @@
   "failures": [],
   "inventory": {
     "database-error-in-response": {
-      "expect": ["detection-sec-error-responses/api.ts:12", "detection-sec-error-responses/routes.ts:28"],
-      "clean": ["detection-sec-error-responses/api.ts:20"]
+      "expect": [
+        "detection-sec-error-responses/api.ts:12",
+        "detection-sec-error-responses/nitro-errors.ts:11",
+        "detection-sec-error-responses/routes.ts:28"
+      ],
+      "clean": ["detection-sec-error-responses/api.ts:20", "detection-sec-error-responses/nitro-errors.ts:19"]
     },
     "error-stack-in-response": {
       "expect": [

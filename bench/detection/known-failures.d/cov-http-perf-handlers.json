@@ -1,0 +1,21 @@
+{
+  "failures": [],
+  "inventory": {
+    "request-number-unvalidated": {
+      "expect": [
+        "detection-backend-meta-frameworks/app/controllers/items_controller.ts:9",
+        "detection-backend-meta-frameworks/koa-routes.ts:11",
+        "detection-backend-meta-frameworks/koa-routes.ts:18",
+        "detection-backend-meta-frameworks/server/api/items.get.ts:5",
+        "detection-backend-meta-frameworks/src/routes/items/+server.ts:6"
+      ],
+      "clean": [
+        "detection-backend-meta-frameworks/app/controllers/items_controller.ts:14",
+        "detection-backend-meta-frameworks/koa-routes.ts:15",
+        "detection-backend-meta-frameworks/koa-routes.ts:20",
+        "detection-backend-meta-frameworks/server/api/items.get.ts:6",
+        "detection-backend-meta-frameworks/src/routes/items/+server.ts:9"
+      ]
+    }
+  }
+}

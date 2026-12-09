@@ -97,7 +97,8 @@ function columnInfo(call: CallExpression): ColumnInfo | undefined {
       const key = property.name.text;
       if (key === 'transformer' || key === 'asExpression' || key === 'primary') return;
       if (key === 'type' && ts.isStringLiteralLike(property.initializer)) type = property.initializer.text;
-      if (key === 'select') selected = property.initializer.kind === ts.SyntaxKind.TrueKeyword;
+      // A wrapped literal such as `select: false as const` is the same option value.
+      if (key === 'select') selected = ts.skipOuterExpressions(property.initializer).kind === ts.SyntaxKind.TrueKeyword;
     }
   }
   return { selected, wide: type !== undefined && wideTypes.has(type) };
@@ -187,7 +188,7 @@ function isColumnOptionsSelected(options: ObjectLiteralExpression, current: bool
       return undefined;
     const key = property.name.text;
     if (key === 'transformer') return undefined;
-    if (key === 'select') selected = property.initializer.kind === ts.SyntaxKind.TrueKeyword;
+    if (key === 'select') selected = ts.skipOuterExpressions(property.initializer).kind === ts.SyntaxKind.TrueKeyword;
   }
   return selected;
 }
