@@ -100,16 +100,17 @@ function specialNumberValue(value: Expression, checker: CheckerAdapter): number 
   return UNKNOWN_LITERAL;
 }
 
-function prefixLiteralValue(value: Expression, checker: CheckerAdapter): LiteralValue {
+function prefixLiteralValue(value: Expression, checker: CheckerAdapter, depth = 0): LiteralValue {
   if (!ts.isPrefixUnaryExpression(value)) return UNKNOWN_LITERAL;
-  const numeric = literalValue(value.operand, checker);
+  const numeric = literalValue(value.operand, checker, depth + 1);
   if (value.operator === ts.SyntaxKind.PlusToken && typeof numeric === 'number') return numeric;
   if (value.operator === ts.SyntaxKind.MinusToken && (typeof numeric === 'number' || typeof numeric === 'bigint'))
     return -numeric;
   return UNKNOWN_LITERAL;
 }
 
-function literalValue(expression: Expression, checker: CheckerAdapter): LiteralValue {
+function literalValue(expression: Expression, checker: CheckerAdapter, depth = 0): LiteralValue {
+  if (depth >= MAX_RESOLUTION_DEPTH) return UNKNOWN_LITERAL;
   const value = resolveConstExpression(expression, checker);
   if (ts.isStringLiteralLike(value)) return value.text;
   if (ts.isNumericLiteral(value)) return Number(value.text.replaceAll('_', ''));
@@ -117,7 +118,7 @@ function literalValue(expression: Expression, checker: CheckerAdapter): LiteralV
     const key = literalKey(value);
     return key === undefined ? UNKNOWN_LITERAL : BigInt(key);
   }
-  if (ts.isPrefixUnaryExpression(value)) return prefixLiteralValue(value, checker);
+  if (ts.isPrefixUnaryExpression(value)) return prefixLiteralValue(value, checker, depth);
   if (value.kind === ts.SyntaxKind.TrueKeyword) return true;
   if (value.kind === ts.SyntaxKind.FalseKeyword) return false;
   if (value.kind === ts.SyntaxKind.NullKeyword) return null;

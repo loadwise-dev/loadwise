@@ -285,3 +285,14 @@ app.register(mercurius, { allowBatchedQueries: true, validationRules: [ctx => de
     [4, 5, 6, 7, 8, 9, 10, 14, 15],
   );
 });
+
+test('terminates on self-referencing prefix-unary constants', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+const depth: number = -depth;
+app.register(mercurius, { allowBatchedQueries: true, queryDepth: depth });
+const negDepth = -5;
+app.register(mercurius, { allowBatchedQueries: true, queryDepth: negDepth });`),
+    [5],
+  );
+});
