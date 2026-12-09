@@ -173,6 +173,14 @@ function hasReassignmentBetween(scope: Node, name: string, afterPos: number, bef
       reassigned = true;
       return;
     }
+    if (
+      (ts.isForOfStatement(node) || ts.isForInStatement(node)) &&
+      !ts.isVariableDeclarationList(node.initializer) &&
+      targetAssignsName(node.initializer, name, scope)
+    ) {
+      reassigned = true;
+      return;
+    }
     ts.forEachChild(node, visit);
   })(scope);
   return reassigned;
@@ -402,6 +410,7 @@ interface FrameworkImport {
   imported: string;
   typeOnly: boolean;
   isTopLevelDeclaration?: boolean;
+  declaration?: VariableDeclaration;
 }
 
 const fileImports = new WeakMap<SourceFile, Map<string, FrameworkImport>>();
@@ -414,25 +423,25 @@ function requireModuleSpecifier(node: Expression): string | undefined {
   if (ts.isStringLiteralLike(specifier)) return specifier.text;
 }
 
+function setRequireBinding(
+  found: Map<string, FrameworkImport>,
+  localName: string,
+  module: string,
+  imported: string,
+  declaration: VariableDeclaration,
+): void {
+  found.set(localName, { module, imported, typeOnly: false, isTopLevelDeclaration: true, declaration });
+}
+
 function recordRequireDeclaration(decl: VariableDeclaration, found: Map<string, FrameworkImport>): void {
   if (!decl.initializer) return;
   const init = ts.skipOuterExpressions(decl.initializer);
   if (ts.isIdentifier(decl.name)) {
     const direct = requireModuleSpecifier(init);
-    if (direct) {
-      found.set(decl.name.text, { module: direct, imported: '*', typeOnly: false, isTopLevelDeclaration: true });
-      return;
-    }
+    if (direct) return setRequireBinding(found, decl.name.text, direct, '*', decl);
     if (ts.isPropertyAccessExpression(init)) {
       const fromProp = requireModuleSpecifier(init.expression);
-      if (fromProp) {
-        found.set(decl.name.text, {
-          module: fromProp,
-          imported: init.name.text,
-          typeOnly: false,
-          isTopLevelDeclaration: true,
-        });
-      }
+      if (fromProp) setRequireBinding(found, decl.name.text, fromProp, init.name.text, decl);
     }
     return;
   }
@@ -442,14 +451,7 @@ function recordRequireDeclaration(decl: VariableDeclaration, found: Map<string, 
   for (const element of decl.name.elements) {
     if (element.dotDotDotToken || !ts.isIdentifier(element.name)) continue;
     const key = element.propertyName ?? element.name;
-    if (ts.isIdentifier(key)) {
-      found.set(element.name.text, {
-        module,
-        imported: key.text,
-        typeOnly: false,
-        isTopLevelDeclaration: true,
-      });
-    }
+    if (ts.isIdentifier(key)) setRequireBinding(found, element.name.text, module, key.text, decl);
   }
 }
 
@@ -516,8 +518,16 @@ function bindingOf(identifier: Identifier): FrameworkImport | undefined {
   const file = identifier.getSourceFile();
   const binding = importBindings(file).get(identifier.text);
   if (!binding) return;
-  if (binding.isTopLevelDeclaration) return bindingScopeOf(identifier) === file ? binding : undefined;
-  if (!findLexicalDeclaration(identifier)) return binding;
+  if (!binding.isTopLevelDeclaration) return findLexicalDeclaration(identifier) ? undefined : binding;
+  if (bindingScopeOf(identifier) !== file) return undefined;
+  const decl = binding.declaration;
+  if (decl) {
+    if (identifier.getStart() <= decl.getEnd()) return undefined;
+    const isConst = ts.isVariableDeclarationList(decl.parent) && (decl.parent.flags & ts.NodeFlags.Const) !== 0;
+    if (!isConst && hasReassignmentBetween(file, identifier.text, decl.getEnd(), identifier.getStart()))
+      return undefined;
+  }
+  return binding;
 }
 
 function memberOf(namespace: Node, name: string): FrameworkImport | undefined {

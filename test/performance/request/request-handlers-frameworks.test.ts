@@ -302,8 +302,13 @@ test('Koa route callbacks that use the context are handlers, and ctx.body sends 
     "import Koa from 'koa';",
     'const app = new Koa();',
     'app.use(async (ctx) => { ctx.body = await prisma.user.findMany(); });',
+    'let reassignedInForOf = async (ctx: any) => { ctx.body = await prisma.user.findMany(); };',
+    'for (reassignedInForOf of [async (ctx: any) => { ctx.body = []; }]) {}',
+    "router.get('/reassigned-loop', reassignedInForOf);",
+    'let keptMutable = async (ctx: any) => { ctx.body = await prisma.user.findMany(); };',
+    "router.get('/kept-mutable', keptMutable);",
   ].join('\n');
-  assert.deepEqual(reportedLines('src/routes.ts', body), [3, 4, 5, 9, 11, 20]);
+  assert.deepEqual(reportedLines('src/routes.ts', body), [3, 4, 5, 9, 11, 20, 24]);
 });
 
 test('SvelteKit server modules export handlers, loads and form actions; universal loads are not', () => {
@@ -409,6 +414,17 @@ test('Nuxt and h3 event handlers are handlers when imported or auto-imported in 
   const namedAuto = 'const render = () => prisma.user.findMany();\nexport default defineEventHandler(render);';
   assert.deepEqual(reportedLines('server/api/users.get.ts', namedAuto), [1]);
   assert.deepEqual(reportedLines('src/users.ts', namedAuto), []);
+  const cjsReassigned = [
+    "let h3 = require('h3');",
+    'h3 = { defineEventHandler: (fn: any) => fn };',
+    'const offline = h3.defineEventHandler(async () => prisma.user.findMany());',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/tool.ts', cjsReassigned), []);
+  const cjsUntouched = [
+    "let h3 = require('h3');",
+    'export default h3.defineEventHandler(async () => prisma.user.findMany());',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/users.ts', cjsUntouched), [2]);
 });
 
 test('Adonis controller actions are handlers; helpers and other folders are not', () => {
@@ -538,7 +554,10 @@ test('whole-payload-in-memory follows destructured SvelteKit request fields with
     '  const cached = await readFile(`cache/${locals.name}`);',
     "  const options = { params: '/srv/banner.bin' };",
     '  const banner = await readFile(options.params);',
-    '  return new Response(report.toString() + cached.toString() + banner.toString());',
+    "  const { filePath, requestParams } = { filePath: '/srv/banner.bin', requestParams: params };",
+    '  const mixedConst = await readFile(filePath);',
+    '  void requestParams;',
+    '  return new Response(report.toString() + cached.toString() + banner.toString() + mixedConst.toString());',
     '}',
   ].join('\n');
   const files = {

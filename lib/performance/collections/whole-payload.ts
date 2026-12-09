@@ -6,7 +6,19 @@ import { destructuredRequestBindings } from '../request/request-input-frameworks
 import { valueSymbol } from '../request/phase5-ast.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
 import { clientDownload, type ClientDownload } from './client-downloads.js';
-import type { BindingName, CallExpression, Expression, Identifier, Node, PropertyAccessExpression } from 'typescript';
+import type {
+  ArrayBindingPattern,
+  ArrayLiteralExpression,
+  BindingName,
+  CallExpression,
+  Expression,
+  Identifier,
+  Node,
+  ObjectBindingPattern,
+  ObjectLiteralExpression,
+  PropertyAccessExpression,
+  PropertyName,
+} from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 
@@ -81,15 +93,128 @@ function mentionsAnySymbol(node: Node, symbols: ReadonlySet<SymbolAdapter>, chec
   return mentioned;
 }
 
-function addBindingSymbols(name: BindingName, symbols: Set<SymbolAdapter>, checker: CheckerAdapter): void {
+function propertyKeyName(node: PropertyName): string | undefined {
+  if (ts.isIdentifier(node) || ts.isStringLiteralLike(node) || ts.isNumericLiteral(node)) return node.text;
+  return undefined;
+}
+
+function objectPropertyExpression(
+  object: ObjectLiteralExpression,
+  keyName: string,
+  symbols: ReadonlySet<SymbolAdapter>,
+  checker: CheckerAdapter,
+): Expression | 'unknown' | undefined {
+  for (let i = object.properties.length - 1; i >= 0; i -= 1) {
+    const prop = object.properties[i];
+    if (ts.isPropertyAssignment(prop)) {
+      const propKey = propertyKeyName(prop.name);
+      if (propKey === keyName) return prop.initializer;
+      if (propKey === undefined && mentionsAnySymbol(prop, symbols, checker)) return 'unknown';
+    } else if (ts.isShorthandPropertyAssignment(prop)) {
+      if (prop.name.text === keyName) return prop.name;
+    } else if (ts.isSpreadAssignment(prop)) {
+      if (mentionsAnySymbol(prop.expression, symbols, checker)) return 'unknown';
+    }
+  }
+  return undefined;
+}
+
+function addAllBindingSymbols(name: BindingName, symbols: Set<SymbolAdapter>, checker: CheckerAdapter): void {
   if (ts.isIdentifier(name)) {
     const symbol = checker.getSymbolAtLocation(name);
     if (symbol) symbols.add(symbol);
     return;
   }
   for (const element of name.elements) {
-    if (!ts.isOmittedExpression(element)) addBindingSymbols(element.name, symbols, checker);
+    if (!ts.isOmittedExpression(element)) addAllBindingSymbols(element.name, symbols, checker);
   }
+}
+
+function addObjectBindingSymbols(
+  name: ObjectBindingPattern,
+  value: ObjectLiteralExpression,
+  symbols: Set<SymbolAdapter>,
+  checker: CheckerAdapter,
+): void {
+  const anyMentioned = mentionsAnySymbol(value, symbols, checker);
+  for (const element of name.elements) {
+    if (element.dotDotDotToken) {
+      if (anyMentioned) addAllBindingSymbols(element.name, symbols, checker);
+      continue;
+    }
+    const keyNode = element.propertyName ?? element.name;
+    const keyName =
+      ts.isObjectBindingPattern(keyNode) || ts.isArrayBindingPattern(keyNode) ? undefined : propertyKeyName(keyNode);
+    if (keyName === undefined) {
+      if (anyMentioned) addAllBindingSymbols(element.name, symbols, checker);
+      continue;
+    }
+    const selected = objectPropertyExpression(value, keyName, symbols, checker);
+    if (selected === 'unknown') {
+      addAllBindingSymbols(element.name, symbols, checker);
+    } else if (selected) {
+      addBindingSymbols(element.name, selected, symbols, checker);
+    } else if (element.initializer && mentionsAnySymbol(element.initializer, symbols, checker)) {
+      addAllBindingSymbols(element.name, symbols, checker);
+    }
+  }
+}
+
+function addArrayBindingSymbols(
+  name: ArrayBindingPattern,
+  value: ArrayLiteralExpression,
+  symbols: Set<SymbolAdapter>,
+  checker: CheckerAdapter,
+): void {
+  const anyMentioned = mentionsAnySymbol(value, symbols, checker);
+  let spreadSeen = false;
+  for (let i = 0; i < name.elements.length; i += 1) {
+    const literalEl = value.elements[i];
+    if (literalEl && ts.isSpreadElement(literalEl)) spreadSeen = true;
+    const element = name.elements[i];
+    if (ts.isOmittedExpression(element)) continue;
+    if (element.dotDotDotToken) {
+      const rest = spreadSeen ? value.elements : value.elements.slice(i);
+      if (rest.some((el) => mentionsAnySymbol(el, symbols, checker))) {
+        addAllBindingSymbols(element.name, symbols, checker);
+      }
+      continue;
+    }
+    if (spreadSeen) {
+      if (anyMentioned) addAllBindingSymbols(element.name, symbols, checker);
+      continue;
+    }
+    if (literalEl) {
+      addBindingSymbols(element.name, literalEl, symbols, checker);
+    } else if (element.initializer && mentionsAnySymbol(element.initializer, symbols, checker)) {
+      addAllBindingSymbols(element.name, symbols, checker);
+    }
+  }
+}
+
+function addBindingSymbols(
+  name: BindingName,
+  initializer: Expression,
+  symbols: Set<SymbolAdapter>,
+  checker: CheckerAdapter,
+): void {
+  if (ts.isIdentifier(name)) {
+    if (mentionsAnySymbol(initializer, symbols, checker)) {
+      const symbol = checker.getSymbolAtLocation(name);
+      if (symbol) symbols.add(symbol);
+    }
+    return;
+  }
+  const value = unwrap(initializer);
+  if (ts.isObjectBindingPattern(name) && ts.isObjectLiteralExpression(value)) {
+    addObjectBindingSymbols(name, value, symbols, checker);
+    return;
+  }
+  if (ts.isArrayBindingPattern(name) && ts.isArrayLiteralExpression(value)) {
+    addArrayBindingSymbols(name, value, symbols, checker);
+    return;
+  }
+  if (mentionsAnySymbol(initializer, symbols, checker)) addAllBindingSymbols(name, symbols, checker);
 }
 
 // Handler parameters (minus the response objects) and locals computed from them.
@@ -107,7 +232,7 @@ function requestDerivedSymbols(handler: FunctionWithBody, checker: CheckerAdapte
   }
   (function visit(node: Node): void {
     if (ts.isVariableDeclaration(node) && node.initializer && mentionsAnySymbol(node.initializer, symbols, checker)) {
-      addBindingSymbols(node.name, symbols, checker);
+      addBindingSymbols(node.name, node.initializer, symbols, checker);
     }
     ts.forEachChild(node, visit);
   })(handler.body);
