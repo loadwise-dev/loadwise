@@ -15,10 +15,12 @@ import type {
   Node,
   PropertyAccessExpression,
   SourceFile,
+  Statement,
 } from 'typescript';
 import type { CheckerAdapter, SymbolAdapter } from '../../shared/types.js';
 import type { MethodCall } from '../types/method-call.js';
 const promiseConsumers = new Set(['all', 'allSettled', 'any', 'race']);
+const canonicalArrayIndex = /^(?:0|[1-9]\d*)$/;
 
 /**
  * The `receiver.method` name of a chained call that filters or sorts a query result, and the field
@@ -208,8 +210,39 @@ function positiveSafeInteger(value: unknown): boolean {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
+function hasUseStrictDirective(statements: readonly Statement[]): boolean {
+  for (const statement of statements) {
+    if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) return false;
+    if (statement.expression.text === 'use strict') return true;
+  }
+  return false;
+}
+
+// Strict-mode functions leave `arguments` unmapped, so writes to `arguments[i]` cannot mutate parameters.
+function isStrictScope(scope: Node): boolean {
+  const sourceFile = scope.getSourceFile();
+  if (ts.isExternalModule(sourceFile) || /\.m[jt]s$/i.test(sourceFile.fileName)) return true;
+  if (hasUseStrictDirective(sourceFile.statements)) return true;
+  let current: Node | undefined = scope;
+  while (current) {
+    if (ts.isClassLike(current)) return true;
+    if (
+      ts.isFunctionLike(current) &&
+      'body' in current &&
+      current.body &&
+      ts.isBlock(current.body) &&
+      hasUseStrictDirective(current.body.statements)
+    ) {
+      return true;
+    }
+    current = current.parent;
+  }
+  return false;
+}
+
 function mappedParameterIndex(binding: Node, scope: Node): number | undefined {
   if (!ts.isParameter(binding) || !ts.isFunctionLike(scope) || ts.isArrowFunction(scope)) return;
+  if (isStrictScope(scope)) return;
   const simple = scope.parameters.every(
     (parameter) => ts.isIdentifier(parameter.name) && !parameter.initializer && !parameter.dotDotDotToken,
   );
@@ -242,10 +275,21 @@ function isMappedArgumentsWrite(
   if (!isOwnArguments(ts.skipOuterExpressions(node.expression), sourceFile, checker)) return false;
   if (!ts.isAssignmentTarget(outsideWrappers(node))) return false;
   const index = node.argumentExpression && ts.skipOuterExpressions(node.argumentExpression);
-  if (index && (ts.isNumericLiteral(index) || ts.isStringLiteralLike(index))) {
-    return Number(index.text) === paramIndex;
+  if (index && ts.isNumericLiteral(index)) return Number(index.text) === paramIndex;
+  if (index && ts.isStringLiteralLike(index)) {
+    return canonicalArrayIndex.test(index.text) && Number(index.text) === paramIndex;
   }
   return true;
+}
+
+function isDirectEval(node: Node, sourceFile: SourceFile, checker: CheckerAdapter): boolean {
+  if (!ts.isCallExpression(node)) return false;
+  const callee = ts.skipOuterExpressions(node.expression);
+  return (
+    ts.isIdentifier(callee) &&
+    callee.text === 'eval' &&
+    !symbolOf(callee, checker)?.declarations?.some((decl) => decl.getSourceFile() === sourceFile)
+  );
 }
 
 // An `arguments` object used anywhere else can be aliased and written after the limit check, which
@@ -271,6 +315,10 @@ function hasAssignment(
   const sourceFile = scope.getSourceFile();
   function visit(node: Node, inOwnArgumentsScope: boolean): void {
     if (assigned) return;
+    if (isDirectEval(node, sourceFile, checker)) {
+      assigned = true;
+      return;
+    }
     if (
       ts.isIdentifier(node) &&
       node.text === name &&
