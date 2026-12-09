@@ -219,7 +219,12 @@ function isSafeMemberUse(
     // An indexed element is a Document, so follow its member uses (e.g. users[0]?.validate()).
     return isSafeMemberUse(consumer, false, checker, allowStoredResult);
   }
-  if (!ts.isCallExpression(consumer) || consumer.expression !== member) return true;
+  if (!ts.isCallExpression(consumer)) return true;
+  if (consumer.expression !== member) {
+    // A member handed to a call can be changed by the callee (e.g. a loaded relation), so a stored
+    // element is no longer read-only. Only serialization reads the argument without changing it.
+    return !allowStoredResult || isJsonSerializationCall(consumer, member);
+  }
   if (!isArrayRead || method === undefined || !SAFE_ARRAY_METHODS.has(method)) return false;
   const [callback] = consumer.arguments;
   if (callback && !callbackUsesSafeElementReads(callback, method, checker)) return false;

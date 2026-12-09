@@ -249,6 +249,39 @@ function isKnexClearSelect(step: ChainStep): boolean {
   return ts.isStringLiteralLike(arg) && arg.text === 'select';
 }
 
+// Walks the method chain from one bound use. `hit` marks a step `matches` accepted; `end` is the
+// innermost call the walk stopped at.
+function downstreamChainEnd(
+  use: Identifier,
+  matches: (name: string, call: CallExpression) => boolean,
+): { hit: boolean; end: Expression } {
+  let current: Expression = outermostExpression(use);
+  let hit = false;
+  while (!hit && ts.isPropertyAccessExpression(current.parent) && current.parent.expression === current) {
+    const nextCall = current.parent.parent;
+    if (!ts.isCallExpression(nextCall) || nextCall.expression !== current.parent) break;
+    hit = matches(current.parent.name.text, nextCall);
+    current = outermostExpression(nextCall);
+  }
+  return { hit, end: current };
+}
+
+// Queues a local builder variable the chain continues through, so its own uses are walked too.
+// Returns false when the holder is not such an alias.
+function queueBuilderAlias(
+  holder: Node,
+  end: Node,
+  visited: Set<VariableDeclaration>,
+  queue: VariableDeclaration[],
+): boolean {
+  if (!ts.isVariableDeclaration(holder) || holder.initializer !== end || !ts.isIdentifier(holder.name)) return false;
+  if (!visited.has(holder)) {
+    visited.add(holder);
+    queue.push(holder);
+  }
+  return true;
+}
+
 function hasDownstreamStep(
   top: CallExpression,
   checker: CheckerAdapter,
@@ -263,27 +296,16 @@ function hasDownstreamStep(
     const declaration = queue.pop();
     if (!declaration) continue;
     for (const use of bindingUses(declaration, checker)) {
-      let current = outermostExpression(use);
-      while (ts.isPropertyAccessExpression(current.parent) && current.parent.expression === current) {
-        const nextCall = current.parent.parent;
-        if (!ts.isCallExpression(nextCall) || nextCall.expression !== current.parent) break;
-        if (matches(current.parent.name.text, nextCall)) return true;
-        current = outermostExpression(nextCall);
-      }
-      const holder = current.parent;
-      if (ts.isVariableDeclaration(holder) && holder.initializer === current && ts.isIdentifier(holder.name)) {
-        if (!visited.has(holder)) {
-          visited.add(holder);
-          queue.push(holder);
-        }
-        continue;
-      }
+      const { hit, end } = downstreamChainEnd(use, matches);
+      if (hit) return true;
+      const holder = end.parent;
+      if (queueBuilderAlias(holder, end, visited, queue)) continue;
       if (
-        ts.isAssignmentTarget(current) ||
+        ts.isAssignmentTarget(end) ||
         (ts.isBinaryExpression(holder) &&
           holder.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-          holder.right === current) ||
-        (ts.isCallExpression(holder) && holder.expression !== current) ||
+          holder.right === end) ||
+        (ts.isCallExpression(holder) && holder.expression !== end) ||
         ts.isNewExpression(holder)
       ) {
         return true;

@@ -320,3 +320,27 @@ app.get('/mapped-with-index', async (req, res) => {
     [22],
   );
 });
+
+test('a helper call on a member of a stored element keeps the identity map', () => {
+  assert.deepEqual(
+    warnings(`declare function markPaid(target: unknown): Promise<void>;
+app.get('/stored-member-arg', async (req, res) => {
+  const orders = await em.find(Order, {});
+  const first = orders.find((order) => order.total > 0);
+  if (!first) return res.json([]);
+  markPaid(first.shipping);
+  res.json(first);
+});
+app.get('/stored-member-serialized', async (req, res) => {
+  const orders = await em.find(Order, {});
+  const first = orders.find((order) => order.total > 0);
+  if (first) res.json(first.shipping);
+});
+app.get('/stored-element-serialized', async (req, res) => {
+  const orders = await em.find(Order, {});
+  const first = orders.find((order) => order.total > 0);
+  res.json(first);
+});`),
+    [15, 20],
+  );
+});
