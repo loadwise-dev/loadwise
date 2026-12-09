@@ -1,6 +1,6 @@
 import { ts } from '../engine/compiler.js';
 import { isStandardArrayCall } from '../collections/repeated.js';
-import type { CallExpression, ClassDeclaration, Expression, Node } from 'typescript';
+import type { CallExpression, ClassDeclaration, Expression, Node, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 
@@ -176,21 +176,29 @@ function collectSelectedColumn(info: ColumnInfo, columns: Set<string>, memberNam
   }
 }
 
+function isColumnOptionsSelected(options: ObjectLiteralExpression, current: boolean): boolean | undefined {
+  let selected = current;
+  for (const property of options.properties) {
+    if (ts.isShorthandPropertyAssignment(property)) {
+      if (property.name.text === 'transformer' || property.name.text === 'select') return undefined;
+      continue;
+    }
+    if (!ts.isPropertyAssignment(property) || !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)))
+      continue;
+    const key = property.name.text;
+    if (key === 'transformer') return undefined;
+    if (key === 'select') selected = property.initializer.kind === ts.SyntaxKind.TrueKeyword;
+  }
+  return selected;
+}
+
 function isColumnSelected(call: CallExpression): boolean {
   let selected = true;
   for (const argument of call.arguments) {
     if (!ts.isObjectLiteralExpression(argument)) continue;
-    for (const property of argument.properties) {
-      if (ts.isShorthandPropertyAssignment(property)) {
-        if (property.name.text === 'transformer' || property.name.text === 'select') return false;
-        continue;
-      }
-      if (!ts.isPropertyAssignment(property) || !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)))
-        continue;
-      const key = property.name.text;
-      if (key === 'transformer') return false;
-      if (key === 'select') selected = property.initializer.kind === ts.SyntaxKind.TrueKeyword;
-    }
+    const next = isColumnOptionsSelected(argument, selected);
+    if (next === undefined) return false;
+    selected = next;
   }
   return selected;
 }
