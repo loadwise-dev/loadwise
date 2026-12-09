@@ -8,6 +8,7 @@ import type {
   ClassDeclaration,
   Expression,
   Identifier,
+  MethodDeclaration,
   Node,
   ObjectLiteralExpression,
   SourceFile,
@@ -227,26 +228,62 @@ function enqueueNestModuleMetadata(
   }
 }
 
-// `FeatureModule.forRoot()` is a dynamic module: Nest loads the class the static method belongs to,
-// along with the module's own controllers. A call that names a class resolves to that class; any
-// other call supplies no module evidence.
-function dynamicModuleClass(element: Expression, checker: CheckerAdapter): ClassDeclaration | undefined {
-  const call = ts.skipOuterExpressions(element);
-  if (!ts.isCallExpression(call)) return;
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isPropertyAccessExpression(callee)) return;
-  const module = initializerOf(callee.expression, checker);
-  return module && ts.isClassDeclaration(module) ? module : undefined;
+// A dynamic module supplies the module Nest actually loads: the class its returned object names, not
+// the static-method receiver. The returned object can also add controllers to that module. Only a
+// statically visible object-literal return is evidence; an unresolved return supplies nothing, so the
+// modules it might load are never assumed loaded (the documented single-file, static-only limit).
+interface DynamicModule {
+  module: ClassDeclaration;
+  controllers: ClassDeclaration[];
 }
 
-// One entry of an `imports` array and the modules it names: a class, the class of a dynamic-module
-// call, or every module of a statically resolvable spread array. An unresolved spread contributes
+function staticMethodReturn(call: CallExpression, checker: CheckerAdapter): Expression | undefined {
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (!ts.isPropertyAccessExpression(callee)) return;
+  const receiver = initializerOf(callee.expression, checker);
+  if (!receiver || !ts.isClassDeclaration(receiver)) return;
+  const method = receiver.members.find(
+    (member): member is MethodDeclaration =>
+      ts.isMethodDeclaration(member) &&
+      (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name)) &&
+      member.name.text === callee.name.text,
+  );
+  if (!method || !method.body || !ts.isBlock(method.body)) return;
+  const body: Node = method.body;
+  const returns: Expression[] = [];
+  const visit = (node: Node): void => {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isReturnStatement(node)) {
+      if (node.expression) returns.push(ts.skipOuterExpressions(node.expression));
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(body);
+  // Exactly one literal return is evidence; branches, helpers and absent values are not.
+  const [only] = returns;
+  return returns.length === 1 ? only : undefined;
+}
+
+function dynamicModule(element: Expression, checker: CheckerAdapter): DynamicModule | undefined {
+  const call = ts.skipOuterExpressions(element);
+  if (!ts.isCallExpression(call)) return;
+  const returned = staticMethodReturn(call, checker);
+  if (!returned || !ts.isObjectLiteralExpression(returned)) return;
+  const module = targetModuleClass(literalProperty(returned, 'module'), checker);
+  if (!module) return;
+  const controllers = literalProperty(returned, 'controllers');
+  return { module, controllers: controllers ? expandControllerList(controllers, checker) : [] };
+}
+
+// One entry of an `imports` array and the modules it loads: a class, the module a dynamic-module call
+// returns, or every module of a statically resolvable spread array. An unresolved spread contributes
 // nothing, so a module it might hold is never assumed loaded.
 function importedModules(
   element: Expression,
   checker: CheckerAdapter,
   visited: Set<ArrayLiteralExpression>,
-): ClassDeclaration[] {
+): DynamicModule[] {
   if (ts.isSpreadElement(element)) {
     const spread = staticControllerList(ts.skipOuterExpressions(element.expression), checker);
     if (!spread || !ts.isArrayLiteralExpression(spread) || visited.has(spread)) return [];
@@ -254,26 +291,33 @@ function importedModules(
     return spread.elements.flatMap((nested) => importedModules(nested, checker, visited));
   }
   if (isNestRouterRegisterCall(element, checker)) return [];
-  const dynamic = dynamicModuleClass(element, checker);
+  const dynamic = dynamicModule(element, checker);
   if (dynamic) return [dynamic];
   const imported = initializerOf(element, checker);
-  return imported && ts.isClassDeclaration(imported) ? [imported] : [];
+  return imported && ts.isClassDeclaration(imported) ? [{ module: imported, controllers: [] }] : [];
 }
 
 function enqueueImportedModule(
-  imported: ClassDeclaration,
+  imported: DynamicModule,
   checker: CheckerAdapter,
-  loaded: Set<ClassDeclaration>,
+  loaded: Map<ClassDeclaration, ClassDeclaration[]>,
   visitedMetadata: Set<ObjectLiteralExpression>,
   pending: ObjectLiteralExpression[],
 ): void {
-  if (loaded.has(imported)) return;
-  loaded.add(imported);
-  enqueueNestModuleMetadata(imported, checker, visitedMetadata, pending);
+  const controllers = loaded.get(imported.module);
+  if (controllers) {
+    for (const controller of imported.controllers) if (!controllers.includes(controller)) controllers.push(controller);
+    return;
+  }
+  loaded.set(imported.module, [...imported.controllers]);
+  enqueueNestModuleMetadata(imported.module, checker, visitedMetadata, pending);
 }
 
-function nestLoadedModules(metadata: ObjectLiteralExpression, checker: CheckerAdapter): Set<ClassDeclaration> {
-  const loaded = new Set<ClassDeclaration>();
+function nestLoadedModules(
+  metadata: ObjectLiteralExpression,
+  checker: CheckerAdapter,
+): Map<ClassDeclaration, ClassDeclaration[]> {
+  const loaded = new Map<ClassDeclaration, ClassDeclaration[]>();
   const pending: ObjectLiteralExpression[] = [metadata];
   const visitedMetadata = new Set<ObjectLiteralExpression>([metadata]);
   const visitedSpreads = new Set<ArrayLiteralExpression>();
@@ -323,7 +367,7 @@ export function nestMountedControllers(call: CallExpression, checker: CheckerAda
     for (const module of laterPrefixes.keys()) overridden.add(module);
   }
   const relevantSources = new Set<SourceFile>([call.getSourceFile()]);
-  for (const module of loadedModules) relevantSources.add(module.getSourceFile());
+  for (const module of loadedModules.keys()) relevantSources.add(module.getSourceFile());
   for (const otherCall of collectOtherNestRouterCalls(relevantSources, imports, checker)) {
     const otherPrefixes = nestRouterPrefixes(otherCall, checker);
     if (!otherPrefixes) return [];
@@ -331,9 +375,12 @@ export function nestMountedControllers(call: CallExpression, checker: CheckerAda
       if (prefixes.has(module) && prefixes.get(module) !== otherPrefix) overridden.add(module);
     }
   }
-  return [...prefixes].flatMap(([module, prefix]) =>
-    prefix && webhookSegment.test(prefix) && loadedModules.has(module) && !overridden.has(module)
-      ? nestModuleControllers(module, checker).map((controller) => ({ controller, prefix }))
-      : [],
-  );
+  return [...prefixes].flatMap(([module, prefix]) => {
+    if (!prefix || !webhookSegment.test(prefix) || !loadedModules.has(module) || overridden.has(module)) return [];
+    // The registered module's @Module controllers plus the controllers a dynamic-module return added.
+    const controllers = [...nestModuleControllers(module, checker)];
+    for (const controller of loadedModules.get(module) ?? [])
+      if (!controllers.includes(controller)) controllers.push(controller);
+    return controllers.map((controller) => ({ controller, prefix }));
+  });
 }

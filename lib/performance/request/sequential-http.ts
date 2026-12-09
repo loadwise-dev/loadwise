@@ -7,22 +7,19 @@ import { describeCall, isDefaultAxios, isGlobalFetch } from './http-timeouts.js'
 import { isSequentialByDesign, iteratesArrayLiteral, loopReviewReason } from '../query-loops/sequential-loops.js';
 import { initializerOf } from '../schema/ts-helpers.js';
 import { importedFrom } from '../../security/bindings.js';
+import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { assignmentTargetNames, memberPath, writeFeedsRead } from '../../shared/analysis/binding-names.js';
-import { createReferenceChecks } from '../engine/reference-checks.js';
-import type { BinaryExpression, CallExpression, Identifier, Node, PropertyAccessExpression } from 'typescript';
+import type {
+  BinaryExpression,
+  CallExpression,
+  Expression,
+  Identifier,
+  Node,
+  ObjectLiteralExpression,
+  PropertyAccessExpression,
+} from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
-
-let cachedRefChecksTs: typeof ts | undefined;
-let cachedRefChecks: ReturnType<typeof createReferenceChecks> | undefined;
-
-function mentionsIdentifier(node: Node, name: string): boolean {
-  if (cachedRefChecksTs !== ts || !cachedRefChecks) {
-    cachedRefChecksTs = ts;
-    cachedRefChecks = createReferenceChecks(ts);
-  }
-  return cachedRefChecks.mentionsIdentifier(node, name);
-}
 
 const HTTP_MODULES = new Set(['got', 'ky', 'undici', 'node-fetch', 'axios', 'superagent']);
 const HTTP_CLIENT_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'del', 'request', 'head', 'options']);
@@ -129,6 +126,13 @@ function rootIdentifier(node: Node): Identifier | undefined {
   return ts.isIdentifier(value) ? value : undefined;
 }
 
+// A written binding keeps its symbol, not only its spelling, so a shadowing local with the same name
+// is a different value. An unresolved binding keeps the textual match, the conservative choice.
+interface IdentifierWrite {
+  name: string;
+  symbol: SymbolAdapter | undefined;
+}
+
 // A member write keeps its root identifier so a read of the same path matches on the binding, not
 // only on the spelled path: a shadowing local can spell the same member without sharing the value.
 interface MemberWrite {
@@ -136,30 +140,48 @@ interface MemberWrite {
   root: Identifier;
 }
 
-function collectAssignmentTargets(target: Node, names: Set<string>, members: MemberWrite[]): void {
+function identifierBindingSymbol(node: Node, checker: CheckerAdapter | undefined): SymbolAdapter | undefined {
+  if (!checker || !ts.isIdentifier(node)) return undefined;
+  if (ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node)
+    return checker.getShorthandAssignmentValueSymbol(node.parent);
+  return checker.getSymbolAtLocation(node);
+}
+
+function collectAssignmentTargets(
+  target: Node,
+  identifiers: IdentifierWrite[],
+  members: MemberWrite[],
+  checker: CheckerAdapter | undefined,
+): void {
   const node = ts.skipOuterExpressions(target);
   if (ts.isIdentifier(node)) {
-    names.add(node.text);
+    identifiers.push({ name: node.text, symbol: identifierBindingSymbol(node, checker) });
     return;
   }
   if (ts.isObjectLiteralExpression(node)) {
     for (const property of node.properties) {
-      if (ts.isShorthandPropertyAssignment(property)) names.add(property.name.text);
-      else if (ts.isPropertyAssignment(property)) collectAssignmentTargets(property.initializer, names, members);
-      else if (ts.isSpreadAssignment(property)) collectAssignmentTargets(property.expression, names, members);
+      if (ts.isShorthandPropertyAssignment(property))
+        identifiers.push({
+          name: property.name.text,
+          symbol: checker ? checker.getShorthandAssignmentValueSymbol(property) : undefined,
+        });
+      else if (ts.isPropertyAssignment(property))
+        collectAssignmentTargets(property.initializer, identifiers, members, checker);
+      else if (ts.isSpreadAssignment(property))
+        collectAssignmentTargets(property.expression, identifiers, members, checker);
     }
     return;
   }
   if (ts.isArrayLiteralExpression(node)) {
     for (const element of node.elements) {
       if (ts.isOmittedExpression(element)) continue;
-      if (ts.isSpreadElement(element)) collectAssignmentTargets(element.expression, names, members);
-      else collectAssignmentTargets(element, names, members);
+      if (ts.isSpreadElement(element)) collectAssignmentTargets(element.expression, identifiers, members, checker);
+      else collectAssignmentTargets(element, identifiers, members, checker);
     }
     return;
   }
   if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-    collectAssignmentTargets(node.left, names, members);
+    collectAssignmentTargets(node.left, identifiers, members, checker);
     return;
   }
   const path = memberPath(node);
@@ -167,28 +189,61 @@ function collectAssignmentTargets(target: Node, names: Set<string>, members: Mem
   if (path !== undefined && root) members.push({ path, root });
 }
 
-// `const options = {}` declared inside the loop is allocated per iteration, so a later write to one
-// of its members cannot carry into the next iteration. A rebound variable can hold a shared object
-// on some iteration, so it stays unverified.
-function freshPerIterationMember(root: Identifier, loop: LoopStatement, checker: CheckerAdapter): boolean {
-  const symbol = checker.getSymbolAtLocation(root);
+function isFreshAllocation(value: Expression | undefined): boolean {
+  const expression = value && ts.skipOuterExpressions(value);
+  return (
+    !!expression &&
+    (ts.isObjectLiteralExpression(expression) ||
+      ts.isArrayLiteralExpression(expression) ||
+      ts.isNewExpression(expression))
+  );
+}
+
+function objectMemberInitializer(object: ObjectLiteralExpression, name: string): Expression | undefined {
+  const property = effectiveProperty(object, name, { guardSpreadGetters: true });
+  if (!property || property === 'unknown') return;
+  if (ts.isPropertyAssignment(property)) return ts.skipOuterExpressions(property.initializer);
+  if (ts.isShorthandPropertyAssignment(property)) return property.name;
+}
+
+// `const options = {}` declared inside the loop is allocated per iteration, so a write to one of its
+// own members cannot carry into the next iteration. A nested member write mutates its receiver
+// instead: `const options = { session: state }` is a fresh root, but `options.session` is shared, so
+// `options.session.token = ...` still carries. A rebound variable or receiver can hold a shared
+// object on some iteration, so it stays unverified.
+function freshPerIterationReceiver(target: MemberWrite, loop: LoopStatement, checker: CheckerAdapter): boolean {
+  const segments = target.path.split('.');
+  if (segments.length < 2) return false;
+  const symbol = checker.getSymbolAtLocation(target.root);
   const declaration = symbol?.valueDeclaration;
   if (!symbol || !declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return false;
   if (declaration.getStart() < loop.statement.getStart() || declaration.getEnd() > loop.statement.getEnd())
     return false;
-  const initializer = ts.skipOuterExpressions(declaration.initializer);
-  if (
-    !ts.isObjectLiteralExpression(initializer) &&
-    !ts.isArrayLiteralExpression(initializer) &&
-    !ts.isNewExpression(initializer)
-  )
-    return false;
+  let value: Expression | undefined = ts.skipOuterExpressions(declaration.initializer);
+  if (!isFreshAllocation(value)) return false;
+  // The last segment is the written member; every segment before it names a receiver that has to be
+  // proven fresh in this iteration as well.
+  for (let index = 1; index < segments.length - 1; index++) {
+    const object = value && ts.skipOuterExpressions(value);
+    if (!object || !ts.isObjectLiteralExpression(object)) return false;
+    const nested = objectMemberInitializer(object, segments[index]);
+    if (!isFreshAllocation(nested)) return false;
+    value = nested;
+  }
+  const receiver = segments.slice(0, -1).join('.');
   let rebound = false;
   const scan = (node: Node): void => {
     if (rebound) return;
     if (isAssignmentExpression(node)) {
-      const target = ts.skipOuterExpressions(node.left);
-      if (ts.isIdentifier(target) && checker.getSymbolAtLocation(target) === symbol) rebound = true;
+      const assigned = ts.skipOuterExpressions(node.left);
+      if (ts.isIdentifier(assigned)) {
+        if (checker.getSymbolAtLocation(assigned) === symbol) rebound = true;
+      } else {
+        const path = memberPath(assigned);
+        // Only a write that replaces the receiver itself breaks the proven-fresh chain; a write below
+        // it is the member write under consideration.
+        if (path !== undefined && path === receiver) rebound = true;
+      }
     }
     ts.forEachChild(node, scan);
   };
@@ -197,7 +252,7 @@ function freshPerIterationMember(root: Identifier, loop: LoopStatement, checker:
 }
 
 interface LoopWrites {
-  names: Set<string>;
+  identifiers: IdentifierWrite[];
   members: MemberWrite[];
 }
 
@@ -213,9 +268,9 @@ function collectLoopWrites(
 ): void {
   if (isAssignmentExpression(node)) {
     const targets: MemberWrite[] = [];
-    collectAssignmentTargets(node.left, writes.names, targets);
+    collectAssignmentTargets(node.left, writes.identifiers, targets, checker);
     for (const target of targets) {
-      if (loop && checker && freshPerIterationMember(target.root, loop, checker)) continue;
+      if (loop && checker && freshPerIterationReceiver(target, loop, checker)) continue;
       writes.members.push(target);
     }
   }
@@ -225,6 +280,23 @@ function collectLoopWrites(
 function collectLoopNames(node: Node, names: Set<string>): void {
   if (isAssignmentExpression(node)) assignmentTargetNames(node.left, names);
   ts.forEachChild(node, (child) => collectLoopNames(child, names));
+}
+
+function mentionsWrittenIdentifier(node: Node, written: IdentifierWrite, checker: CheckerAdapter): boolean {
+  let found = false;
+  const visit = (current: Node): void => {
+    if (found) return;
+    if (ts.isIdentifier(current) && current.text === written.name) {
+      const symbol = identifierBindingSymbol(current, checker);
+      if (written.symbol === undefined || symbol === undefined || symbol === written.symbol) {
+        found = true;
+        return;
+      }
+    }
+    ts.forEachChild(current, visit);
+  };
+  visit(node);
+  return found;
 }
 
 function mentionsBoundMember(node: Node, written: MemberWrite, checker: CheckerAdapter): boolean {
@@ -242,11 +314,13 @@ function mentionsBoundMember(node: Node, written: MemberWrite, checker: CheckerA
 // A variable or member the loop reassigns and the request reads (a cursor, a token) carries one
 // iteration into the next. The read can sit on a builder call chained after the request.
 function readsLoopCarriedValue(call: CallExpression, loop: LoopStatement, checker: CheckerAdapter): boolean {
-  const writes: LoopWrites = { names: new Set(), members: [] };
+  const writes: LoopWrites = { identifiers: [], members: [] };
   collectLoopWrites(loop.statement, writes, loop, checker);
   const argumentsList = requestChainArguments(call);
   return (
-    [...writes.names].some((name) => argumentsList.some((argument) => mentionsIdentifier(argument, name))) ||
+    writes.identifiers.some((written) =>
+      argumentsList.some((argument) => mentionsWrittenIdentifier(argument, written, checker)),
+    ) ||
     writes.members.some((member) => argumentsList.some((argument) => mentionsBoundMember(argument, member, checker)))
   );
 }

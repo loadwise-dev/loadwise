@@ -277,3 +277,43 @@ export async function run(state: { next?: string }, urls: string[]) {
 }`;
   assert.deepEqual(httpLines(source), [6]);
 });
+
+test('a write to a shadowing local does not hide an independent request', () => {
+  const source = `import superagent from 'superagent';
+export async function run(start: string, urls: string[]) {
+  const next = start;
+  for (const url of urls) {
+    {
+      let next: string | undefined;
+      next = start;
+      void next;
+    }
+    await superagent.get(url).set('X-Cursor', next);
+  }
+}`;
+  // The loop never reassigns the outer `next`, so the requests stay independent.
+  assert.deepEqual(httpLines(source), [10]);
+});
+
+test('a nested member of a shared object on a fresh per-iteration root stays loop-carried', () => {
+  const source = `import superagent from 'superagent';
+export async function run(state: { token: string }, urls: string[]) {
+  for (const url of urls) {
+    const options = { session: state };
+    const response = await superagent.get(url).set('Authorization', options.session.token);
+    options.session.token = String(response.body);
+  }
+}`;
+  // `options` is fresh, but `options.session` is shared, so the write carries into the next request.
+  assert.deepEqual(httpLines(source), []);
+  const fresh = `import superagent from 'superagent';
+export async function run(urls: string[]) {
+  for (const url of urls) {
+    const options = { session: { token: '' } };
+    const response = await superagent.get(url).set('Authorization', options.session.token);
+    options.session.token = String(response.body);
+  }
+}`;
+  // A nested object allocated in the loop is fresh, so the write stays per-iteration.
+  assert.deepEqual(httpLines(fresh), [5]);
+});

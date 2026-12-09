@@ -82,6 +82,11 @@ function webhookLines(fileName: string, files: FileMap): number[] {
   return webhookFindings(fileName, files).map((finding) => finding.line ?? 0);
 }
 
+// The complete route each finding names, so a wrong composition cannot pass a substring check.
+function webhookRoutes(findings: readonly { message: string }[]): string[] {
+  return findings.map((finding) => /Webhook route `([^`]+)`/.exec(finding.message)?.[1] ?? finding.message);
+}
+
 test('a Nest @Post webhook method that inserts is reported; GET methods and other controllers stay quiet', () => {
   const source = `import { Controller, Get, Post as HttpPost } from '@nestjs/common';
 import { Payment } from './models';
@@ -389,7 +394,7 @@ router.post('/stripe', async () => { await Payment.create({}); });`;
     findings.map((finding) => finding.line),
     [7],
   );
-  assert.match(findings[0].message, /billing\/webhooks\/stripe/);
+  assert.deepEqual(webhookRoutes(findings), ['/billing/webhooks/stripe']);
 });
 
 test('Express router registration follows a literal mount in the mounting file', () => {
@@ -419,7 +424,7 @@ local.use('/webhooks', orders);`,
     findings.map((finding) => finding.line),
     [4],
   );
-  assert.match(findings[0].message, /billing\/webhooks\/stripe/);
+  assert.deepEqual(webhookRoutes(findings), ['/billing/webhooks/stripe']);
 });
 
 test('Nest RouterModule prefixes belong to controllers of the registered module and its children', () => {
@@ -463,7 +468,7 @@ class Root {}`,
     findings.map((finding) => finding.line),
     [12],
   );
-  assert.match(findings[0].message, /webhooks\/incoming\/billing\/stripe/);
+  assert.deepEqual(webhookRoutes(findings), ['/webhooks/incoming/billing/stripe']);
 });
 
 test('multiple Adonis prefixes prepend in reverse call order', () => {
@@ -474,7 +479,7 @@ router.group(() => {
 }).prefix('/webhooks').prefix('/v1');`;
   const findings = webhookFindings('routes.ts', { 'routes.ts': source });
   assert.equal(findings.length, 1);
-  assert.match(findings[0].message, /v1\/webhooks\/stripe/);
+  assert.deepEqual(webhookRoutes(findings), ['/v1/webhooks/stripe']);
 });
 
 test('Express mounted webhook routes include earlier middleware and literal callback arrays', () => {
@@ -490,7 +495,7 @@ import { Payment } from './models';
 const app = express();
 const early = Router(), grouped = Router();
 early.post('/stripe', async () => { await Payment.create({}); }, () => {});
-grouped.post('/paddle', [() => {}, [async () => { await Payment.create({}); }]]);
+grouped.post('/paddle', [(_req: unknown, _res: unknown, next: () => void) => next(), [async () => { await Payment.create({}); }]]);
 app.use('/webhooks', early);
 app.use('/webhooks', grouped);`,
   };
@@ -499,6 +504,26 @@ app.use('/webhooks', grouped);`,
     findings.map((finding) => finding.line),
     [7, 8],
   );
+});
+
+test('an unreachable callback packed in an array does not report its insert', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'main.ts': `import express, { Router } from 'express';
+import { Payment } from './models';
+const app = express();
+const router = Router();
+router.post('/stripe', [async (_req: unknown, _res: unknown) => {}, async () => { await Payment.create({}); }]);
+app.use('/webhooks', router);
+app.post('/webhooks/direct-array', [async () => {}, async () => { await Payment.create({}); }]);`,
+  };
+  // A callback Express cannot pass `next` to never advances a route, so the inserts after it never run.
+  assert.deepEqual(webhookLines('main.ts', files), []);
 });
 
 test('Nest recognizes a namespace import for RouterModule in module metadata', () => {
@@ -852,7 +877,7 @@ router.group(() => {
   };
   const findings = webhookFindings('main.ts', files);
   assert.equal(findings.length, 1);
-  assert.match(findings[0].message, /\/api\/v1\/webhooks/);
+  assert.deepEqual(webhookRoutes(findings), ['/api/v1/webhooks']);
 });
 
 test('a leading underscore is a URL segment in SvelteKit, pathless only in Remix', () => {
@@ -1281,7 +1306,9 @@ test('Express array mounts, array routes, callback arrays, chained .route(), and
     app.use('/webhooks', rInsertBefore);`,
   };
   // Line 30 is the `/events` path of the array route: mounted under `/webhooks` it is a webhook too.
-  assert.deepEqual(webhookLines('main.ts', files), [8, 10, 29, 30, 31, 32, 33, 34]);
+  // The route at line 32 stays quiet: its claim callback cannot receive `next`, so the insert it
+  // packs after itself never runs.
+  assert.deepEqual(webhookLines('main.ts', files), [8, 10, 29, 30, 31, 33, 34]);
 });
 
 test('Nest RouterModule handles sibling precedence and conservative unresolved modules; Adonis handles aliased groups', () => {
@@ -1428,7 +1455,13 @@ test('webhook guards reject non-request conflict values, return next(), mutated 
   assert.deepEqual(webhookLines('drizzle-guards.ts', files), [7, 18]);
   assert.deepEqual(webhookLines('mutated-imports.ts', files), []);
   assert.deepEqual(webhookLines('adonis-mutable.ts', files), []);
-  assert.deepEqual(webhookLines('express-error-mw.ts', files), [21, 21]);
+  const errorMiddleware = webhookFindings('express-error-mw.ts', files);
+  assert.deepEqual(
+    errorMiddleware.map((finding) => finding.line),
+    [21, 21],
+  );
+  // Both findings sit on the shared mount, so their routes tell them apart.
+  assert.deepEqual(webhookRoutes(errorMiddleware), ['/webhooks/default-param', '/webhooks/rest-param']);
 });
 
 test('webhook guards follow event-ID aliases, skip empty-path Nest child prefixes, and exclude >3-param Express callbacks', () => {
@@ -1682,7 +1715,7 @@ test('a mixed Express route array still reports the path that only becomes a web
     findings.map((finding) => finding.line),
     [5, 6],
   );
-  assert.match(findings[1].message, /api\/webhooks\/events/);
+  assert.deepEqual(webhookRoutes(findings), ['/webhooks', '/api/webhooks/events']);
 });
 
 test('Nest RouterModule loads modules supplied through a static spread imports array', () => {
@@ -1712,7 +1745,7 @@ test('Nest RouterModule loads modules supplied through a static spread imports a
     'main.ts': root('const featureModules = [SpreadLoadedModule];'),
   });
   assert.equal(findings.length, 1);
-  assert.match(findings[0].message, /webhooks\/stripe/);
+  assert.deepEqual(webhookRoutes(findings), ['/webhooks/stripe']);
   const unresolved = { ...files, 'main.ts': root('declare const featureModules: unknown[];') };
   assert.deepEqual(webhookLines('main.ts', unresolved), []);
 });
@@ -1875,6 +1908,215 @@ class Billing {
 @Module({ controllers: [Billing] })
 export class BillingModule {
   static forRoot() { return { module: BillingModule }; }
+}`,
+    'main.ts': `import { Module } from '@nestjs/common';
+import { RouterModule } from '@nestjs/core';
+import { BillingModule } from './billing.module';
+@Module({ imports: [BillingModule.forRoot(), RouterModule.register([{ path: 'webhooks', module: BillingModule }])] })
+class Root {}`,
+  };
+  assert.deepEqual(webhookLines('main.ts', files), [4]);
+});
+
+test('a chained Express route with a webhook path is reported directly', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `interface RouteChain {
+      post(...handlers: unknown[]): RouteChain;
+    }
+    declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+      route(path: string): RouteChain;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'main.ts': `import express, { Router } from 'express';
+import { Payment } from './models';
+const app = express();
+const router = Router();
+router.route('/webhooks').post(async () => { await Payment.create({}); });
+router.route('/stripe').post(async () => { await Payment.create({}); });
+app.use('/api', router);
+app.use('/webhooks', router);`,
+  };
+  // The chained webhook path is reported at its own registration, and the chained non-webhook path
+  // only becomes a webhook under the mount.
+  assert.deepEqual(webhookLines('main.ts', files), [5, 8]);
+});
+
+test('passing next to a helper without calling it does not advance the middleware chain', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'node_modules/drizzle-orm/index.d.ts': `export class PgTable { readonly eventId = {}; }
+    export declare class PgDatabase {
+      insert(table: unknown): {
+        values(v: unknown): {
+          onConflictDoNothing(opts: unknown): { returning(cols?: unknown): Promise<unknown[]> };
+        };
+      };
+    }`,
+    'db.ts': `import { PgDatabase, PgTable } from 'drizzle-orm';
+    export const webhookEvents = new PgTable();
+    export declare const db: PgDatabase;`,
+    'main.ts': `import express from 'express';
+import { db, webhookEvents } from './db';
+import { Payment } from './models';
+const app = express();
+function forward(next: () => void) { void next; }
+app.post('/webhooks/pass-next', async (req: { body: { accountId: string; eventId: string } }, res: { sendStatus(code: number): void }, next: () => void) => {
+  forward(next);
+  const claimed = await db.insert(webhookEvents).values({ eventId: req.body.eventId, accountId: req.body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+  if (!claimed.length) return res.sendStatus(200);
+  return;
+}, async () => { await Payment.create({}); });`,
+  };
+  // The claim is after the helper call, which does not advance the chain, so the delivery is guarded.
+  assert.deepEqual(webhookLines('main.ts', files), []);
+});
+
+test('a request method that generates its result is not a stable claim key', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'node_modules/drizzle-orm/index.d.ts': `export class PgTable { readonly eventId = {}; }
+    export declare class PgDatabase {
+      insert(table: unknown): {
+        values(v: unknown): {
+          onConflictDoNothing(opts: unknown): { returning(cols?: unknown): Promise<unknown[]> };
+        };
+      };
+    }`,
+    'db.ts': `import { PgDatabase, PgTable } from 'drizzle-orm';
+    export const webhookEvents = new PgTable();
+    export declare const db: PgDatabase;`,
+    'main.ts': `import express from 'express';
+import { db, webhookEvents } from './db';
+import { Payment } from './models';
+const app = express();
+app.post('/webhooks/method-key', async (req: { makeEvent(): { eventId: string }; body: { accountId: string } }, res: { sendStatus(code: number): void }) => {
+  const claimed = await db.insert(webhookEvents).values({ eventId: req.makeEvent().eventId, accountId: req.body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+  if (!claimed.length) return res.sendStatus(200);
+  await Payment.create({});
+});`,
+  };
+  // `makeEvent` is not a request data accessor, so its event ID is generated per delivery.
+  assert.deepEqual(webhookLines('main.ts', files), [6]);
+});
+
+test('a generated object cannot stand in for a delivery event ID without a request parameter', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'node_modules/drizzle-orm/index.d.ts': `export class PgTable { readonly eventId = {}; }
+    export declare class PgDatabase {
+      insert(table: unknown): {
+        values(v: unknown): {
+          onConflictDoNothing(opts: unknown): { returning(cols?: unknown): Promise<unknown[]> };
+        };
+      };
+    }`,
+    'db.ts': `import { PgDatabase, PgTable } from 'drizzle-orm';
+    export const webhookEvents = new PgTable();
+    export declare const db: PgDatabase;`,
+    'main.ts': `import express from 'express';
+import { randomUUID } from 'crypto';
+import { db, webhookEvents } from './db';
+import { Payment } from './models';
+const app = express();
+app.post('/webhooks/generated-object', async ({ body }: { body: { accountId: string } }) => {
+  const event = { id: randomUUID() };
+  const claimed = await db.insert(webhookEvents).values({ eventId: event.id, accountId: body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+  if (!claimed.length) return;
+  await Payment.create({});
+});`,
+  };
+  // The handler's own object is generated per delivery, so its `id` cannot dedupe a redelivery.
+  assert.deepEqual(webhookLines('main.ts', files), [8]);
+});
+
+test('a dynamic-module call loads the module it returns, not the class the static method belongs to', () => {
+  const files = {
+    'node_modules/@nestjs/core/index.d.ts':
+      'export declare class RouterModule { static register(routes: unknown[]): unknown; }',
+    'billing.module.ts': `import { Controller, Module, Post } from '@nestjs/common';
+import { Payment } from './models';
+@Controller('billing')
+class Billing {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+}
+@Controller('empty')
+class Empty {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+}
+@Module({ controllers: [Billing] })
+export class BillingModule {
+  static forRoot() { return { module: EmptyModule }; }
+}
+@Module({ controllers: [Empty] })
+export class EmptyModule {}`,
+    'main.ts': `import { Module } from '@nestjs/common';
+import { RouterModule } from '@nestjs/core';
+import { BillingModule } from './billing.module';
+@Module({ imports: [BillingModule.forRoot(), RouterModule.register([{ path: 'webhooks', module: BillingModule }])] })
+class Root {}`,
+  };
+  // Nest loads `EmptyModule`, so BillingModule's controller never runs under `/webhooks`.
+  assert.deepEqual(webhookLines('main.ts', files), []);
+});
+
+test('a dynamic-module call with an unresolved return supplies no loaded module', () => {
+  const files = {
+    'node_modules/@nestjs/core/index.d.ts':
+      'export declare class RouterModule { static register(routes: unknown[]): unknown; }',
+    'billing.module.ts': `import { Controller, Module, Post } from '@nestjs/common';
+import { Payment } from './models';
+@Controller('billing')
+class Billing {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+}
+@Module({ controllers: [Billing] })
+export class BillingModule {
+  static forRoot() { return buildModule(); }
+}`,
+    'main.ts': `import { Module } from '@nestjs/common';
+import { RouterModule } from '@nestjs/core';
+import { BillingModule } from './billing.module';
+@Module({ imports: [BillingModule.forRoot(), RouterModule.register([{ path: 'webhooks', module: BillingModule }])] })
+class Root {}`,
+  };
+  // The receiver is not evidence: an unresolved dynamic module is never assumed loaded.
+  assert.deepEqual(webhookLines('main.ts', files), []);
+});
+
+test('a dynamic-module result adds its controllers to the loaded module', () => {
+  const files = {
+    'node_modules/@nestjs/core/index.d.ts':
+      'export declare class RouterModule { static register(routes: unknown[]): unknown; }',
+    'billing.module.ts': `import { Controller, Post } from '@nestjs/common';
+import { Payment } from './models';
+@Controller('stripe')
+class DynamicBilling {
+  @Post('receive')
+  async receive() { await Payment.create({}); }
+}
+export class BillingModule {
+  static forRoot() { return { module: BillingModule, controllers: [DynamicBilling] }; }
 }`,
     'main.ts': `import { Module } from '@nestjs/common';
 import { RouterModule } from '@nestjs/core';

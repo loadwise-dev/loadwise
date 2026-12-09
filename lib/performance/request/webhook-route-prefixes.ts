@@ -218,28 +218,47 @@ interface WebhookRegistration {
   route: string;
 }
 
-function webhookHandler(call: CallExpression, checker: CheckerAdapter): FunctionWithBody | undefined {
-  if (call.arguments.length < 2) return;
-  const lastArg = ts.skipOuterExpressions(call.arguments[call.arguments.length - 1]);
+// The chained `router.route('/webhooks')` call a `.post(...)` registration continues, when the
+// registration is a chained route rather than a direct `.post(path, ...)` call.
+function chainedRoutePath(call: CallExpression, checker: CheckerAdapter): Expression | undefined {
+  const registration = memberCall(call);
+  if (!registration) return;
+  const routeCall = memberCall(ts.skipOuterExpressions(registration.callee.expression));
+  if (!routeCall || routeCall.callee.name.text !== 'route') return;
+  if (!declaredInPackage(routeCall.callee, checker, expressPackages)) return;
+  return routeCall.call.arguments[0];
+}
+
+function webhookHandler(checker: CheckerAdapter, callbackArgs: readonly Expression[]): FunctionWithBody | undefined {
+  if (callbackArgs.length === 0) return;
+  const lastArg = ts.skipOuterExpressions(callbackArgs[callbackArgs.length - 1]);
   const action = controllerAction(lastArg, checker);
   if (action) return action;
-  const items = [...literalItems(call.arguments.slice(1))];
+  const items = [...literalItems(callbackArgs)];
   const last = items[items.length - 1];
   return isFunctionWithBody(last) ? last : undefined;
 }
 
-function directWebhook(call: CallExpression, checker: CheckerAdapter): WebhookRegistration | undefined {
+interface DirectWebhook extends WebhookRegistration {
+  callbackArgs: readonly Expression[];
+}
+
+function directWebhook(call: CallExpression, checker: CheckerAdapter): DirectWebhook | undefined {
   const registration = memberCall(call);
   if (!registration || !declaredInPackage(registration.callee, checker, routePackages)) return;
-  const pathArg = call.arguments[0];
+  // A chained `router.route('/path').post(...)` call reads its path from the `.route(...)` call: the
+  // `.post(...)` argument is the handler, not a path.
+  const chained = chainedRoutePath(call, checker);
+  const pathArg = chained ?? call.arguments[0];
   if (!pathArg) return;
+  const callbackArgs = chained === undefined ? call.arguments.slice(1) : call.arguments;
   for (const pathPart of literalItems([pathArg])) {
     const path = stringValue(pathPart);
     if (path === undefined) continue;
     const route = adonisGroupedPath(call, registration.callee.expression, path, checker);
     if (!webhookSegment.test(route)) continue;
-    const handler = webhookHandler(call, checker);
-    if (handler) return { handler, route };
+    const handler = webhookHandler(checker, callbackArgs);
+    if (handler) return { handler, route, callbackArgs };
   }
 }
 
@@ -388,15 +407,20 @@ function cannotContinueRoute(handler: FunctionWithBody): boolean {
   return effectiveArity(handler) <= 2;
 }
 
+// Only the callbacks Express can reach run: a callback that cannot receive `next` ends the chain, so
+// the callbacks packed after it (directly or in an array) never run. A recognized guard also stops
+// the search, because an insert after it is already guarded.
 function expressCallbacks(
   callbackArgs: readonly Expression[],
   checker: CheckerAdapter,
   hasIdempotencyGuard?: (handler: FunctionWithBody) => boolean,
 ): FunctionWithBody[] {
   const callbacks = expressCallbacksForArguments(callbackArgs, checker);
-  if (!hasIdempotencyGuard) return callbacks;
-  const guardIndex = callbacks.findIndex(hasIdempotencyGuard);
-  return guardIndex >= 0 ? callbacks.slice(0, guardIndex + 1) : callbacks;
+  const ended = callbacks.findIndex(cannotContinueRoute);
+  const reachable = ended >= 0 ? callbacks.slice(0, ended + 1) : callbacks;
+  if (!hasIdempotencyGuard) return reachable;
+  const guardIndex = reachable.findIndex(hasIdempotencyGuard);
+  return guardIndex >= 0 ? reachable.slice(0, guardIndex + 1) : reachable;
 }
 
 function mountedWebhooks(
@@ -426,12 +450,13 @@ function checkPostWebhook(
 ): void {
   const registration = directWebhook(call, context.checker);
   if (!registration) return;
-  const callbacks = expressCallbacksForArguments(call.arguments.slice(1), context.checker);
+  const callbacks = expressCallbacksForArguments(registration.callbackArgs, context.checker);
   // Inserts before a recognized guard are unguarded. Without a guard only callbacks on the delivery
   // path can insert: a recognized guard or an Express middleware chain callback that cannot receive
   // `next` stops the chain. A controller tuple such as Adonis' `[Controller, 'action']` is a single
-  // handler argument, not a middleware chain.
-  const middlewareChain = call.arguments.length > 2;
+  // handler argument, not a middleware chain, and a callback array is flattened first so its members
+  // count as the chain.
+  const middlewareChain = callbacks.length > 1;
   const inspected: FunctionWithBody[] = [];
   let guarded = false;
   let chainEnded = false;

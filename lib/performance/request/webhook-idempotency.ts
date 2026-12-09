@@ -1,7 +1,7 @@
 // webhook-missing-idempotency-check: a webhook handler that inserts a row has to claim the event
 // identity atomically and give up when the delivery is a duplicate.
 import { ts } from '../engine/compiler.js';
-import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import { effectiveProperty, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { enclosingWebhookHandler, fileRouteWebhooks, reportWebhookInsert } from './webhook-frameworks.js';
 import { checkWebhookIdempotency } from './webhook-route-prefixes.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
@@ -103,7 +103,7 @@ function hasEventConflictTarget(
     if (!value || value === 'unknown' || (!ts.isPropertyAssignment(value) && !ts.isShorthandPropertyAssignment(value)))
       return false;
     const written = ts.isPropertyAssignment(value) ? value.initializer : value.name;
-    if (!requestSymbol) return stableClaimKeyShape(written);
+    if (!requestSymbol) return stableClaimKeyShape(written, context.checker);
     return isStableRequestEventId(written, requestSymbol, context.checker);
   });
 }
@@ -199,22 +199,114 @@ function valueReferencesSymbol(
 const STABLE_EVENT_ID_NAME_RE =
   /^(?:id|(?:event|webhook|delivery|message|svix)[_-]?id|x-(?:github-delivery|webhook-id|event-id))$/i;
 
-// Without a request symbol there is no request read to verify against, so the claim key has to at
-// least name an event identity; a generated value such as `randomUUID()` cannot dedupe a redelivery.
-function stableClaimKeyShape(node: Node): boolean {
+// Request methods that hand back inbound data unchanged. A call to any other method can generate a
+// new value per delivery, so a field of its result cannot dedupe a redelivery.
+const REQUEST_DATA_ACCESSORS = new Set([
+  'json',
+  'text',
+  'body',
+  'query',
+  'params',
+  'headers',
+  'arrayBuffer',
+  'formData',
+]);
+
+// A parameter binding, including a destructured leaf such as `{ body }` in `({ body })`.
+function parameterBinding(declaration: Node): boolean {
+  if (ts.isParameter(declaration)) return true;
+  if (ts.isBindingElement(declaration)) return parameterBinding(declaration.parent);
+  if (ts.isObjectBindingPattern(declaration) || ts.isArrayBindingPattern(declaration))
+    return parameterBinding(declaration.parent);
+  return false;
+}
+
+// Without a request symbol there is no exact request read to verify against, so a claim key only has
+// to derive from the inbound handler parameters. An object allocated in the handler is generated per
+// delivery, so a field of it cannot dedupe a redelivery: `{ id: randomUUID() }` and `makeEvent()` stay
+// unguarded, while `body.eventId` and `await request.json()` are still accepted.
+function claimKeyDerivesFromRequest(
+  node: Node,
+  field: string | undefined,
+  checker: CheckerAdapter,
+  visited = new Set<SymbolAdapter>(),
+): boolean {
   const expr = ts.skipOuterExpressions(node);
-  if (ts.isIdentifier(expr)) return STABLE_EVENT_ID_NAME_RE.test(expr.text);
-  if (ts.isPropertyAccessExpression(expr)) return STABLE_EVENT_ID_NAME_RE.test(expr.name.text);
+  if (ts.isAwaitExpression(expr)) return claimKeyDerivesFromRequest(expr.expression, field, checker, visited);
+  if (ts.isIdentifier(expr)) {
+    const symbol = checker.getSymbolAtLocation(expr);
+    if (!symbol || visited.has(symbol)) return false;
+    const declaration = symbol.valueDeclaration ?? symbol.declarations?.[0];
+    if (!declaration) return false;
+    if (parameterBinding(declaration)) return true;
+    if (!ts.isVariableDeclaration(declaration) || !declaration.initializer) return false;
+    if (!(declaration.parent.flags & ts.NodeFlags.Const)) return false;
+    visited.add(symbol);
+    return claimKeyDerivesFromRequest(declaration.initializer, field, checker, visited);
+  }
+  if (ts.isObjectLiteralExpression(expr)) {
+    if (field === undefined) return false;
+    for (const property of expr.properties) {
+      if (ts.isSpreadAssignment(property)) {
+        if (claimKeyDerivesFromRequest(property.expression, undefined, checker, visited)) return true;
+        continue;
+      }
+      if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) continue;
+      if (staticPropertyName(property.name) !== field) continue;
+      return ts.isShorthandPropertyAssignment(property)
+        ? claimKeyDerivesFromRequest(property.name, undefined, checker, visited)
+        : claimKeyDerivesFromRequest(property.initializer, undefined, checker, visited);
+    }
+    return false;
+  }
+  if (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr))
+    return claimKeyDerivesFromRequest(expr.expression, undefined, checker, visited);
+  if (ts.isCallExpression(expr)) {
+    const callee = propertyAccessCallee(expr);
+    return (
+      !!callee &&
+      REQUEST_DATA_ACCESSORS.has(callee.name.text) &&
+      claimKeyDerivesFromRequest(callee.expression, undefined, checker, visited)
+    );
+  }
+  if (
+    ts.isBinaryExpression(expr) &&
+    (expr.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+      expr.operatorToken.kind === ts.SyntaxKind.BarBarToken)
+  ) {
+    // Each fallback operand is its own claim key.
+    return (
+      claimKeyDerivesFromRequest(expr.left, field, checker, new Set(visited)) &&
+      claimKeyDerivesFromRequest(expr.right, field, checker, new Set(visited))
+    );
+  }
+  return false;
+}
+
+function stableClaimKeyShape(node: Node, checker: CheckerAdapter): boolean {
+  const expr = ts.skipOuterExpressions(node);
+  if (ts.isIdentifier(expr))
+    return STABLE_EVENT_ID_NAME_RE.test(expr.text) && claimKeyDerivesFromRequest(expr, undefined, checker);
+  if (ts.isPropertyAccessExpression(expr))
+    return (
+      STABLE_EVENT_ID_NAME_RE.test(expr.name.text) &&
+      claimKeyDerivesFromRequest(expr.expression, expr.name.text, checker)
+    );
   if (ts.isElementAccessExpression(expr)) {
     const key = expr.argumentExpression && ts.skipOuterExpressions(expr.argumentExpression);
-    return !!key && ts.isStringLiteralLike(key) && STABLE_EVENT_ID_NAME_RE.test(key.text);
+    return (
+      !!key &&
+      ts.isStringLiteralLike(key) &&
+      STABLE_EVENT_ID_NAME_RE.test(key.text) &&
+      claimKeyDerivesFromRequest(expr.expression, key.text, checker)
+    );
   }
   if (
     ts.isBinaryExpression(expr) &&
     (expr.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
       expr.operatorToken.kind === ts.SyntaxKind.BarBarToken)
   )
-    return stableClaimKeyShape(expr.left) && stableClaimKeyShape(expr.right);
+    return stableClaimKeyShape(expr.left, checker) && stableClaimKeyShape(expr.right, checker);
   return false;
 }
 
@@ -289,8 +381,9 @@ function isUnshadowedJsonParse(call: CallExpression, checker: CheckerAdapter): b
 }
 
 // A value read from the inbound request itself: `req`, `req.body`, `(await req.json())`, `req.body()`
-// or a local constant holding one of those. A helper result such as `makeEvent(req).eventId` only
-// mentions the request, so it is not a stable claim key.
+// or a local constant holding one of those. Only a known request data accessor hands inbound data
+// back; a helper result such as `makeEvent(req).eventId` or `req.makeEvent().eventId` is generated
+// per call, so it is not a stable claim key.
 function requestValuePath(
   node: Node,
   requestSymbol: SymbolAdapter,
@@ -319,7 +412,11 @@ function requestValuePath(
       return input !== undefined && requestValuePath(input, requestSymbol, checker, visited);
     }
     const callee = propertyAccessCallee(expr);
-    return !!callee && requestValuePath(callee.expression, requestSymbol, checker, visited);
+    return (
+      !!callee &&
+      REQUEST_DATA_ACCESSORS.has(callee.name.text) &&
+      requestValuePath(callee.expression, requestSymbol, checker, visited)
+    );
   }
   return false;
 }
@@ -486,7 +583,9 @@ function declaresMiddlewareNext(statement: Node, next: MiddlewareNextNames, chec
   return !!symbol && (next.aliases.has(symbol) || next.wrappers.has(symbol));
 }
 
-// A statement advances the chain when it calls `next`, an alias of it, or a wrapper around it.
+// A statement advances the chain when it calls `next`, an alias of it, or a wrapper around it. Only a
+// call advances the chain: a statement that merely passes `next` to a helper it does not invoke keeps
+// the delivery in this callback, so a later atomic claim still guards it.
 function advancesMiddleware(
   node: Node,
   nextSymbol: SymbolAdapter,
@@ -496,10 +595,6 @@ function advancesMiddleware(
   let advanced = false;
   const visit = (current: Node): void => {
     if (advanced) return;
-    if (ts.isIdentifier(current) && checker.getSymbolAtLocation(current) === nextSymbol) {
-      advanced = true;
-      return;
-    }
     if (ts.isCallExpression(current)) {
       const callee = ts.skipOuterExpressions(current.expression);
       const symbol = ts.isIdentifier(callee) ? checker.getSymbolAtLocation(callee) : undefined;
