@@ -8,6 +8,9 @@ import { identifiersByName, valueSymbol } from '../request/phase5-ast.js';
 import { declaredInPackage, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
 import {
   constInitializer,
+  declaresGetter,
+  declaresIterator,
+  declaresSetter,
   effectiveProperty,
   immediateInvocation,
   isUnshadowedGlobal,
@@ -25,7 +28,6 @@ import type {
   NewExpression,
   Node,
   ObjectLiteralExpression,
-  PropertyName,
   Statement,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
@@ -104,36 +106,22 @@ const READONLY_REFLECT_METHODS = new Set([
   'getOwnPropertyDescriptor',
 ]);
 
-// An unknown or dynamic accessor name may be the watched key, so it never proves the write unrelated.
-function matchesAccessorKey(name: PropertyName, key: string | undefined): boolean {
-  const staticName = staticPropertyName(name);
-  return key === undefined || staticName === undefined || staticName === key;
-}
-
-// A getter declared in the literal runs when its key is read, and its body can rewrite the selected
-// property through `this`. A setter declared there runs the same way when its key is written.
-function declaresGetter(literal: TrackedLiteral, key?: string): boolean {
+// `Array.from` reads own values, so a getter the read invokes can rewrite the selection, it runs the
+// iterator the literal declares, and it calls its mapping callback with `thisArg`, which may be the
+// tracked object and rewrite it through `this`.
+function preservesFrom(
+  call: CallExpression,
+  argument: Expression,
+  method: string,
+  literal: TrackedLiteral,
+  checker: CheckerAdapter,
+): boolean {
   return (
-    ts.isObjectLiteralExpression(literal) &&
-    literal.properties.some(
-      (property) => ts.isGetAccessorDeclaration(property) && matchesAccessorKey(property.name, key),
-    )
+    method === 'from' &&
+    call.arguments[2] !== argument &&
+    !declaresGetter(literal) &&
+    !declaresIterator(literal, checker)
   );
-}
-
-function declaresSetter(literal: TrackedLiteral, key?: string): boolean {
-  return (
-    ts.isObjectLiteralExpression(literal) &&
-    literal.properties.some(
-      (property) => ts.isSetAccessorDeclaration(property) && matchesAccessorKey(property.name, key),
-    )
-  );
-}
-
-// `Array.from` reads own values, so a getter the read invokes can rewrite the selection, and it calls
-// its mapping callback with `thisArg`, which may be the tracked object and rewrite it through `this`.
-function preservesFrom(call: CallExpression, argument: Expression, method: string, literal: TrackedLiteral): boolean {
-  return method === 'from' && call.arguments[2] !== argument && !declaresGetter(literal);
 }
 
 function preservesProperty(
@@ -169,7 +157,7 @@ function preservesProperty(
     return method === 'deleteProperty' && preservesSelectedKey;
   }
   if (isUnshadowedGlobal(owner, 'Array', checker)) {
-    return method === 'isArray' || method === 'of' || preservesFrom(call, argument, method, literal);
+    return method === 'isArray' || method === 'of' || preservesFrom(call, argument, method, literal, checker);
   }
   return false;
 }
