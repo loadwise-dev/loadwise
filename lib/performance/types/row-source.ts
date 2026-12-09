@@ -30,6 +30,10 @@ export interface RowSource {
   readonly projected: boolean;
   /** The query joins or populates relations, so its row count can differ from a plain count. */
   readonly joined: boolean;
-  /** The query has a predicate the source cannot read, so the branches above are incomplete. */
-  readonly omittedPredicate: boolean;
+  /**
+   * Predicates the source cannot read, such as a `whereNull` test, each named by the last segment of
+   * the column it constrains. `undefined` marks a test whose column the source cannot name, so that
+   * test may constrain any column.
+   */
+  readonly omittedPredicates: readonly (string | undefined)[];
 }

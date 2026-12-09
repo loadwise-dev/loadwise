@@ -195,7 +195,7 @@ test('row materialization keeps alternate builder groups separate', () => {
 test('first-row advice distinguishes alternate branches pinning different integer keys', () => {
   assertRowFindings(`import type { Knex } from 'knex';
     import { Model } from 'objection';
-    declare const knex: Knex;
+    declare const knex: Knex, column: string;
     class User extends Model { id!: number; }
     export async function reads(currentId: number) {
       const knexDistinct = (await knex('users').where('id', 1).orWhere('id', 2))[0]; // first
@@ -214,6 +214,16 @@ test('first-row advice distinguishes alternate branches pinning different intege
       const joined = (await knex('users').join('posts', 'users.id', 'posts.userId').where('users.id', 1).orWhere('posts.id', 2))[0];
       const omittedNullKey = (await knex('users').where('id', 1).whereNull('id').orWhere('id', 2))[0];
       const omittedNotNullKey = (await knex('users').where('id', 1).whereNotNull('id').orWhere('id', 2))[0];
+      const omittedOtherColumn = (await knex('users').where('id', 1).orWhere('id', 2).whereNull('deleted_at'))[0]; // first
+      const omittedOtherNotNull = (await knex('users').where('id', 1).orWhere('id', 2).whereNotNull('email'))[0]; // first
+      const omittedQualifiedOther = (await knex('users').where('users.id', 1).orWhere('users.id', 2).whereNull('users.deleted_at'))[0]; // first
+      const omittedUnknownColumn = (await knex('users').where('id', 1).orWhere('id', 2).whereNull(column))[0];
+      const negativeDistinct = (await knex('users').where('id', -1).orWhere('id', -2))[0]; // first
+      const bigintDistinct = (await knex('users').where('id', 1n).orWhere('id', 2n))[0]; // first
+      const bigintNegative = (await knex('users').where('id', -1n).orWhere('id', -2n))[0]; // first
+      const bigintObjectDistinct = (await knex('users').where({ id: 1n }).orWhere({ id: 2n }))[0]; // first
+      const bigintRepeat = (await knex('users').where('id', 1n).orWhere('id', 1n))[0];
+      const numberMatchesBigint = (await knex('users').where('id', 1).orWhere('id', 1n))[0];
       const nullOnly = (await knex('users').whereNull('email'))[0]; // first
     }`);
 });

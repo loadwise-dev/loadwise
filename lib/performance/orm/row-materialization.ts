@@ -170,35 +170,57 @@ function groupPinsKey(group: readonly FilterCondition[], unique: (key: string) =
   return false;
 }
 
-function integerKeyEquality(term: FilterCondition): { name: string; value: number } | undefined {
+// A compared key value as text: `1` and `1n` name the same key, BigInt literals keep their precision,
+// and a fractional number does not pin a distinct integer key.
+function integerKeyValue(expression: Expression | undefined): string | undefined {
+  const value = expression && ts.skipOuterExpressions(expression);
+  if (!value) return;
+  const negative = ts.isPrefixUnaryExpression(value) && value.operator === ts.SyntaxKind.MinusToken;
+  const operand = negative ? value.operand : value;
+  if (ts.isBigIntLiteral(operand)) {
+    const digits = BigInt(operand.text.slice(0, -1).replaceAll('_', ''));
+    return (negative ? -digits : digits).toString();
+  }
+  const literal = literalComparisonValue(value);
+  return typeof literal === 'number' && Number.isSafeInteger(literal) ? String(literal) : undefined;
+}
+
+function integerKeyEquality(term: FilterCondition): { name: string; value: string } | undefined {
   let name: string | undefined;
-  let value: string | number | boolean | undefined;
+  let expression: Expression | undefined;
   if (term.kind === 'column') {
     if (!term.equality) return;
     name = term.name;
-    value = literalComparisonValue(term.value);
+    expression = term.value;
   } else if (term.kind === 'object') {
     const keys = objectKeys(term.node);
     const [property] = term.node.properties;
     if (keys?.length !== 1 || !property || !ts.isPropertyAssignment(property)) return;
     [name] = keys;
-    value = literalComparisonValue(property.initializer);
+    expression = property.initializer;
   }
-  if (name === undefined || typeof value !== 'number' || !Number.isSafeInteger(value)) return;
+  const value = name === undefined ? undefined : integerKeyValue(expression);
+  if (name === undefined || value === undefined) return;
   return { name, value };
 }
 
-function distinctIntegerKeyBranches(groups: readonly (readonly FilterCondition[])[]): boolean {
+// The key that simple readable branches compare against distinct integer values, if there is one.
+function distinctIntegerKey(groups: readonly (readonly FilterCondition[])[]): string | undefined {
   // Other predicates may make a branch contradictory. Compare only a lone equality in each branch.
   const first = groups[0]?.length === 1 ? integerKeyEquality(groups[0][0]) : undefined;
-  if (!first) return false;
-  const values = new Set<number>();
+  if (!first) return;
+  const values = new Set<string>();
   for (const group of groups) {
     const entry = group.length === 1 ? integerKeyEquality(group[0]) : undefined;
-    if (!entry || entry.name !== first.name) return false;
+    if (!entry || entry.name !== first.name) return;
     values.add(entry.value);
   }
-  return values.size > 1;
+  return values.size > 1 ? first.name : undefined;
+}
+
+// A predicate the source cannot read may narrow a branch unless it names another column.
+function omittedConstrains(source: RowSource, key: string): boolean {
+  return source.omittedPredicates.some((column) => column === undefined || column === key);
 }
 
 // A visible branch without a key restriction can return multiple rows. When all alternatives
@@ -210,9 +232,10 @@ function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker:
   if (!groups.length) return false;
   if (groups.length === 1) return groupPinsKey(groups[0], unique);
   if (groups.some((group) => groupPinsKey(group, unique) === false)) return false;
-  // A predicate the source omits can narrow its branch arbitrarily, so the visible branches are
-  // not the whole filter and their distinct keys prove nothing.
-  if (!source.joined && !source.omittedPredicate && distinctIntegerKeyBranches(groups)) return false;
+  // Distinct values on one key prove separate rows only while every branch is the whole filter, and
+  // a predicate the source omits can narrow the branch that compares that key.
+  const key = source.joined ? undefined : distinctIntegerKey(groups);
+  if (key !== undefined && !omittedConstrains(source, key)) return false;
 }
 
 function mongoEqualityValue(expression: Expression): string | number | boolean | undefined {
