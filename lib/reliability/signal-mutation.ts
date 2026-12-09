@@ -17,7 +17,9 @@ import {
   mutatingMethods,
   solidSignalBinding,
 } from './signal-sources.js';
+import { isBeforeRender } from './signal-mutation-lifecycle.js';
 import { findingAt, isAssignmentOperator } from './source-helpers.js';
+import type { Mutation, MutationRule, ReactiveTarget } from './signal-mutation-lifecycle.js';
 import type {
   ArrowFunction,
   CallExpression,
@@ -36,30 +38,11 @@ import type {
 } from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 
-type MutationRule = 'angular-signal-mutated-in-place' | 'lit-state-mutated-in-place' | 'solid-signal-mutated-in-place';
 type SignalUpdater = ArrowFunction | FunctionExpression | FunctionDeclaration;
 type CallableBody = SignalUpdater | MethodDeclaration;
 type NotificationStatus = 'notified' | 'quiet' | 'unknown';
+type NotificationState = { seen: Set<Node>; remaining: number };
 type ValuePathStep = PropertyAccessExpression | ElementAccessExpression;
-
-interface Mutation {
-  site: Node;
-  receiver: Expression;
-  // Set for a method call such as `push` or `add`, which only mutates when the value is a collection.
-  method?: string;
-}
-
-interface ReactiveTarget {
-  ruleId: MutationRule;
-  // The signal getter call or Lit field the mutation reaches through, possibly below it: `items()[0].tags`.
-  base: Expression;
-  // The declaration behind the signal or field, which a later write to it is matched against.
-  declaration: Node;
-  // The declaration of the paired Solid setter.
-  setter?: Node;
-  // The value the signal or field starts with.
-  initial?: Expression;
-}
 
 const litDecoratorModule =
   /^(?:lit|lit-element|@lit\/reactive-element)(?:\/decorators(?:\.js|\/(?:state|property)\.js)?)?$/;
@@ -77,12 +60,6 @@ const deferredCallNames = new Set([
   'catch',
   'finally',
 ]);
-// Methods that run before the next render applies, so a change made there is still rendered.
-const beforeRenderMethods: Record<MutationRule, ReadonlySet<string>> = {
-  'angular-signal-mutated-in-place': new Set(['constructor', 'ngOnChanges', 'ngOnInit']),
-  'lit-state-mutated-in-place': new Set(['constructor', 'willUpdate', 'update']),
-  'solid-signal-mutated-in-place': new Set(),
-};
 
 const messages: Record<MutationRule, string> = {
   'angular-signal-mutated-in-place':
@@ -286,12 +263,7 @@ function isPairedAccessor(argument: Expression, target: ReactiveTarget, checker:
 
 // A write after the mutation that hands the framework a new value, or asks it to render anyway. Reassigning the same
 // reference (`this.items = this.items`) passes Lit's identity check and renders nothing.
-function notifies(
-  node: Node,
-  target: ReactiveTarget,
-  checker: CheckerAdapter,
-  seenUpdaters: Set<Node> = new Set(),
-): boolean {
+function notifies(node: Node, target: ReactiveTarget, checker: CheckerAdapter, state?: NotificationState): boolean {
   if (target.ruleId === 'lit-state-mutated-in-place') {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken)
       return (
@@ -311,7 +283,7 @@ function notifies(
   const keepsValue = () => {
     const updater = resolveUpdater(argument, checker);
     if (!updater || sameValueUpdater(updater, checker) === undefined) return false;
-    return !updater.body || updaterNotifies(updater, target, checker, updater.body.pos, seenUpdaters) === 'quiet';
+    return !updater.body || updaterNotifies(updater, target, checker, updater.body.pos, state) === 'quiet';
   };
   if (target.setter)
     return (
@@ -323,61 +295,6 @@ function notifies(
   if (!ts.isPropertyAccessExpression(callee) || declarationNamed(callee.expression, checker) !== target.declaration)
     return false;
   return callee.name.text === 'set' || (callee.name.text === 'update' && !keepsValue());
-}
-
-function isSuperUpdate(node: Node): boolean {
-  if (!ts.isCallExpression(node)) return false;
-  const callee = ts.skipOuterExpressions(node.expression);
-  return (
-    ts.isPropertyAccessExpression(callee) &&
-    callee.expression.kind === ts.SyntaxKind.SuperKeyword &&
-    callee.name.text === 'update'
-  );
-}
-
-function superUpdateCanReach(call: Node, site: Node, owner: Node): boolean {
-  let exclusiveBranch = false;
-  let sharedLoop = false;
-  let crossesFinally = false;
-  let catchesThrow = false;
-  let exits: Node | undefined;
-  for (let child = call, parent = call.parent; parent && child !== owner; child = parent, parent = parent.parent) {
-    if (ts.isIfStatement(parent) && child === parent.thenStatement && parent.elseStatement) {
-      exclusiveBranch ||= site.pos >= parent.elseStatement.pos && site.end <= parent.elseStatement.end;
-    }
-    if (ts.isIterationStatement(parent, false)) sharedLoop ||= site.pos >= parent.pos && site.end <= parent.end;
-    if (ts.isTryStatement(parent)) {
-      crossesFinally ||= parent.finallyBlock !== undefined;
-      catchesThrow ||= child === parent.tryBlock && parent.catchClause !== undefined;
-    }
-    if (ts.isBlock(parent) && ts.isExpressionStatement(child) && child.expression === call && parent.end <= site.pos) {
-      exits = parent.statements[parent.statements.indexOf(child) + 1];
-    }
-  }
-  const terminates = exits && (ts.isReturnStatement(exits) || (ts.isThrowStatement(exits) && !catchesThrow));
-  // Different iterations can take different branches, and a finally block still runs on abrupt completion.
-  return (!exclusiveBranch || sharedLoop) && (!terminates || crossesFinally);
-}
-
-// Lit renders inside `super.update()`, so a change made after it in `update()` waits for an update nothing requests.
-function followsSuperUpdate(owner: Node, mutation: Mutation): boolean {
-  let found = false;
-  walkSkippingFunctions(owner, (node) => {
-    if (!found && node.end <= mutation.site.pos && isSuperUpdate(node))
-      found = superUpdateCanReach(node, mutation.site, owner);
-  });
-  return found;
-}
-
-function isBeforeRender(owner: Node, target: ReactiveTarget, mutation: Mutation): boolean {
-  const name = ts.isConstructorDeclaration(owner)
-    ? 'constructor'
-    : ts.isMethodDeclaration(owner) && owner.name.getText();
-  if (name === 'update' && target.ruleId === 'lit-state-mutated-in-place' && followsSuperUpdate(owner, mutation))
-    return false;
-  if (name && beforeRenderMethods[target.ruleId].has(name)) return true;
-  // Solid: code in the function that creates the signal runs once, before the first render reads it.
-  return target.setter !== undefined && enclosingFunction(target.declaration) === owner;
 }
 
 // A `return` or `throw` statement between the mutation and the node, in a block the node is in, means the node never
@@ -563,36 +480,49 @@ function resolveCallable(expression: Expression, checker: CheckerAdapter): Calla
   }
 }
 
+const MAX_UPDATER_HELPER_VISITS = 64;
+
+function isAnalyzableCallable(callable: CallableBody | undefined): boolean {
+  return (
+    callable?.body !== undefined &&
+    !isAsyncFunction(callable) &&
+    (ts.isArrowFunction(callable) || !callable.asteriskToken) &&
+    !callable.parameters.some((param) => param.initializer)
+  );
+}
+
 // Synchronous notifications on the updater's direct path protect readers from stale state; deferred callbacks do not.
 function updaterNotifies(
   updater: CallableBody,
   target: ReactiveTarget,
   checker: CheckerAdapter,
   afterPos: number,
-  seenUpdaters: Set<Node> = new Set(),
+  state: NotificationState = { seen: new Set(), remaining: MAX_UPDATER_HELPER_VISITS },
 ): NotificationStatus {
-  if (!updater.body || seenUpdaters.has(updater)) return 'quiet';
-  seenUpdaters.add(updater);
+  if (!updater.body || state.seen.has(updater)) return 'quiet';
+  if (state.remaining <= 0) return 'unknown';
+  state.remaining -= 1;
+  state.seen.add(updater);
   let status: NotificationStatus = 'quiet';
   walkSkippingFunctions(updater.body, (node) => {
     if (status === 'notified') return;
     if (node.pos < afterPos || isUnreachableAfter(node, updater, afterPos)) return;
-    if (notifies(node, target, checker, seenUpdaters)) {
+    if (notifies(node, target, checker, state)) {
       status = 'notified';
       return;
     }
     if (!ts.isCallExpression(node) || isDeferredCall(node, checker) || isKnownSafeCall(node, target, updater, checker))
       return;
     const helper = resolveCallable(node.expression, checker);
-    if (!helper || !helper.body || isAsyncFunction(helper) || (!ts.isArrowFunction(helper) && helper.asteriskToken)) {
+    if (!helper?.body || !isAnalyzableCallable(helper)) {
       status = 'unknown';
       return;
     }
-    const nested = updaterNotifies(helper, target, checker, helper.body.pos, seenUpdaters);
+    const nested = updaterNotifies(helper, target, checker, helper.body.pos, state);
     if (nested === 'notified') status = 'notified';
     else if (nested === 'unknown') status = 'unknown';
   });
-  seenUpdaters.delete(updater);
+  state.seen.delete(updater);
   return status;
 }
 
@@ -602,8 +532,7 @@ function resolveUpdater(argument: Expression, checker: CheckerAdapter): SignalUp
 }
 
 function sameValueUpdater(updater: SignalUpdater | undefined, checker: CheckerAdapter) {
-  if (!updater?.body || isAsyncFunction(updater) || (!ts.isArrowFunction(updater) && updater.asteriskToken)) return;
-  if (updater.parameters.some((param) => param.initializer)) return;
+  if (!updater?.body || !isAnalyzableCallable(updater)) return;
   const parameter = updater.parameters[0];
   if (!parameter || !ts.isIdentifier(parameter.name) || parameter.dotDotDotToken) return;
   const symbol = checker.getSymbolAtLocation(parameter.name);

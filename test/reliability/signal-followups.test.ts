@@ -709,3 +709,41 @@ test('signal effect rules only follow stable named declarations', () => {
   assert.deepEqual(ruleIds(vue), []);
   assert.deepEqual(ruleIds(shadowed), [loop]);
 });
+
+test('signal mutation rules treat helper parameter initializers as unknown notifications', () => {
+  const source = `${solidImport}export function Board() {
+    const [items, setItems] = createSignal<string[]>([]);
+    function flush(_notification = setItems([...items()])) {}
+    const keep = (previous: string[]) => {
+      flush();
+      return previous;
+    };
+    const add = () => {
+      items().push('x');
+      setItems(keep);
+    };
+    return add;
+  }`;
+  assert.deepEqual(ruleIds(source, 'board.tsx'), []);
+});
+
+test('signal mutation rules bound recursive helper analysis for shared helper graphs', () => {
+  const helpers = ['function f0() {}'];
+  for (let i = 1; i <= 24; i += 1) {
+    helpers.push(`function f${i}() { f${i - 1}(); f${i - 1}(); }`);
+  }
+  const source = `${solidImport}export function Board() {
+    const [items, setItems] = createSignal<string[]>([]);
+    ${helpers.join('\n    ')}
+    const keep = (previous: string[]) => {
+      f24();
+      return previous;
+    };
+    const add = () => {
+      items().push('x');
+      setItems(keep);
+    };
+    return add;
+  }`;
+  assert.deepEqual(ruleIds(source, 'board.tsx'), []);
+});
