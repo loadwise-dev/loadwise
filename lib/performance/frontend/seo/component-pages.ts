@@ -1,6 +1,7 @@
 // Shared by the Nuxt and SvelteKit route rules: where a component sits in its package, what its package depends on,
 // and the markup around its script blocks, which the virtual script blanks out.
 import path from 'node:path';
+import * as bundled from 'typescript';
 import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
 import { readBoundedSource } from '../../../shared/system/component-source.js';
 import { ts } from '../../engine/compiler.js';
@@ -181,14 +182,14 @@ function closingTagEnd(markup: string, tag: string, from: number): number {
 }
 
 function collectBindingInfo(name: BindingName, source: SourceFile, names: Set<string>, reads: string[]): void {
-  if (ts.isIdentifier(name)) {
+  if (bundled.isIdentifier(name)) {
     names.add(name.text);
     return;
   }
-  if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
+  if (bundled.isObjectBindingPattern(name) || bundled.isArrayBindingPattern(name)) {
     for (const element of name.elements) {
-      if (!ts.isBindingElement(element)) continue;
-      if (element.propertyName && ts.isComputedPropertyName(element.propertyName)) {
+      if (!bundled.isBindingElement(element)) continue;
+      if (element.propertyName && bundled.isComputedPropertyName(element.propertyName)) {
         reads.push(element.propertyName.expression.getText(source));
       }
       if (element.initializer) reads.push(element.initializer.getText(source));
@@ -197,12 +198,20 @@ function collectBindingInfo(name: BindingName, source: SourceFile, names: Set<st
   }
 }
 
+// A `v-for` or `#each` binding arrives as text in the component markup, not as part of the program, so
+// it is parsed on its own. The bundled compiler parses it because the native syntax adapter has no
+// parser: `ts.createSourceFile` is absent under `--engine native`.
 function analyzeBinding(binding: string): { names: Set<string>; reads: string[] } {
   const names = new Set<string>();
   const reads: string[] = [];
-  const source = ts.createSourceFile('binding.ts', `function _(${binding}) {}`, ts.ScriptTarget.Latest, false);
+  const source = bundled.createSourceFile(
+    'binding.ts',
+    `function _(${binding}) {}`,
+    bundled.ScriptTarget.Latest,
+    false,
+  );
   const [statement] = source.statements;
-  if (statement && ts.isFunctionDeclaration(statement)) {
+  if (statement && bundled.isFunctionDeclaration(statement)) {
     for (const parameter of statement.parameters) {
       if (parameter.initializer) reads.push(parameter.initializer.getText(source));
       collectBindingInfo(parameter.name, source, names, reads);
