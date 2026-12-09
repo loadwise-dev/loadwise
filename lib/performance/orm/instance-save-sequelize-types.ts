@@ -34,15 +34,21 @@ function legacyTypeConstructor(binding: ReturnType<typeof resolveImportedBinding
   );
 }
 
-function isRequiredSequelizeConstructor(owner: Expression, checker: CheckerAdapter): boolean {
-  let initializer: Expression | undefined = owner;
+function unwrapConstAlias(owner: Expression, checker: CheckerAdapter): Expression {
+  let current = unwrapExpression(owner);
   const visited = new Set<Expression>();
-  while (initializer && ts.isIdentifier(initializer)) {
-    if (visited.has(initializer)) return false;
-    visited.add(initializer);
-    initializer = constInitializer(initializer, checker);
+  while (ts.isIdentifier(current)) {
+    if (visited.has(current)) return current;
+    visited.add(current);
+    const initializer = constInitializer(current, checker);
+    if (!initializer) return current;
+    current = initializer;
   }
-  return !!initializer && resolveRequiredModule(initializer, checker)?.module === 'sequelize';
+  return current;
+}
+
+function isRequiredSequelizeConstructor(owner: Expression, checker: CheckerAdapter): boolean {
+  return resolveRequiredModule(unwrapConstAlias(owner, checker), checker)?.module === 'sequelize';
 }
 
 function sequelizeBinding(owner: Expression, checker: CheckerAdapter): ReturnType<typeof resolveImportedBinding> {
@@ -55,8 +61,10 @@ function sequelizeBinding(owner: Expression, checker: CheckerAdapter): ReturnTyp
 }
 
 function hasSequelizeDataTypes(owner: Expression, checker: CheckerAdapter): boolean {
-  const binding = sequelizeBinding(owner, checker);
-  if (legacyTypeConstructor(binding) || isRequiredSequelizeConstructor(owner, checker)) return true;
+  const resolved = unwrapConstAlias(owner, checker);
+  const binding =
+    sequelizeBinding(owner, checker) ?? (resolved !== owner ? sequelizeBinding(resolved, checker) : undefined);
+  if (legacyTypeConstructor(binding) || isRequiredSequelizeConstructor(resolved, checker)) return true;
   if (
     binding?.module &&
     sequelizePackages.includes(binding.module) &&
@@ -64,11 +72,11 @@ function hasSequelizeDataTypes(owner: Expression, checker: CheckerAdapter): bool
   )
     return true;
   if (
-    (!ts.isPropertyAccessExpression(owner) && !ts.isElementAccessExpression(owner)) ||
-    staticMemberName(owner) !== 'DataTypes'
+    (!ts.isPropertyAccessExpression(resolved) && !ts.isElementAccessExpression(resolved)) ||
+    staticMemberName(resolved) !== 'DataTypes'
   )
     return false;
-  const constructor = unwrapExpression(owner.expression);
+  const constructor = unwrapExpression(resolved.expression);
   const origin = sequelizeBinding(constructor, checker);
   return legacyTypeConstructor(origin) || isRequiredSequelizeConstructor(constructor, checker);
 }

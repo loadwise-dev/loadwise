@@ -73,6 +73,11 @@ test('recognizes qualified Sequelize column data types through imported package 
     [sequelizeHeader, "require('sequelize').Sequelize.DataTypes.STRING"],
     [sequelizeHeader, "require('sequelize').DataTypes.STRING"],
     [commonJs + 'const ImportAlias = ORM;\n', 'ImportAlias.STRING'],
+    [named + 'const Types = ORM.DataTypes;\n', 'Types.STRING'],
+    [named + 'const Types = ORM.DataTypes;\nconst Alias = Types;\n', 'Alias.STRING'],
+    [defaultConstructor + 'const Types = ORM.DataTypes;\n', 'Types.STRING'],
+    [subclassConstructor + 'const Types = ORM.DataTypes;\n', 'Types.STRING'],
+    [sequelizeHeader + "const Types = require('sequelize').Sequelize.DataTypes;\n", 'Types.STRING'],
   ] as const) {
     const source = header.replace('name: DataTypes.STRING', 'name: ' + type);
     const [finding] = reported(source + sequelizeWrite('user.name = inputName;'));
