@@ -3,7 +3,7 @@ import { loadSettings } from '../shared/config.js';
 import { extractBaselineFlags } from '../shared/reporting/baseline.js';
 import type { PolyglotScan } from './polyglot.js';
 import { formatImpact } from './cli/impact.js';
-import { notifyEditor } from '../shared/agent/notify-editor.js';
+import { notifyEditor } from './cli/editor-signal.js';
 import { runAgentCommand } from '../shared/agent/agent-init.js';
 import { parseCommand, readJsonFile, showHelp } from './cli/cli-arguments.js';
 import { printResult } from './cli/cli-output.js';

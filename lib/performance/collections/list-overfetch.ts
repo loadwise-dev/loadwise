@@ -276,13 +276,4 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   reportWideList(mikroOrmWideList(call, access, context.checker), context);
 }
 
-export {
-  check,
-  SMALL_JSON_REASON,
-  bodyUsesOnlyFields,
-  columnLabel,
-  identifierUses,
-  isSmallPage,
-  isWidePrismaColumn,
-  looksLikeSmallJson,
-};
+export { check, SMALL_JSON_REASON, columnLabel, identifierUses, isSmallPage, isWidePrismaColumn, looksLikeSmallJson };

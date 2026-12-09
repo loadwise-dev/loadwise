@@ -27,6 +27,10 @@ const products = {
 const productAliases: Record<string, string> = { devin: 'windsurf' };
 type Product = keyof typeof products;
 
+export const extensionId = 'loadwise.loadwise';
+// Earlier releases shipped the desktop extension under the maintainer's personal publisher.
+export const legacyExtensionId = 'IbrahimHafez1.loadwise';
+
 export interface EditorLauncher {
   product: Product;
   executable: string;

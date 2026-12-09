@@ -31,6 +31,7 @@ import { formatCheckText } from './reporting/check-text.js';
 import { relativePosix } from './system/posix-path.js';
 import { isAgentSession } from './agent/agent-session.js';
 import { isEditorScan } from './system/environment.js';
+import { skipEditorRefreshVariable } from './agent/notify-editor.js';
 
 /** The values `loadwise check` reads from its command line. */
 interface CheckValues {
@@ -520,18 +521,6 @@ async function runCheck(
   const report = Object.keys(coverage).length ? { ...reports, _coverage: coverage } : reports;
   if (format === 'text') {
     printCheckTextReport(options, runs, exitCode);
-    if (
-      exitCode !== invalidInputCode &&
-      process.stdout.isTTY &&
-      process.stderr.isTTY &&
-      !process.env.CI &&
-      !isAgentSession() &&
-      !isEditorScan()
-    ) {
-      const { editorSetupHint } = await import('../editor/check-setup-hint.js');
-      const hint = await editorSetupHint(directory, process.env, checkStartedAt);
-      if (hint) console.error(hint);
-    }
   } else {
     for (const run of runs) process.stderr.write(terminalSafe(run?.stderr ?? ''));
     noteMissingResults(selected, runs, format);
@@ -548,6 +537,19 @@ async function runCheck(
       const output = formatReports(format, entries);
       if (output) console.log(output);
     }
+  }
+  if (
+    process.stdout.isTTY &&
+    process.stderr.isTTY &&
+    !process.env.CI &&
+    !isAgentSession() &&
+    !isEditorScan() &&
+    process.env[skipEditorRefreshVariable] !== '1'
+  ) {
+    const { editorSetupHint } = await import('../editor/check-setup-hint.js');
+    const showSetup = format === 'text' && exitCode !== invalidInputCode;
+    const hint = await editorSetupHint(directory, process.env, checkStartedAt, showSetup);
+    if (hint) console.error(hint);
   }
   if (values.review)
     await writeReviewHandoff(directory, 'check', {

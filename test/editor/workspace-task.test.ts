@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
+import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -7,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import * as ts from 'typescript';
 import { hasWorkspaceTask, setupWorkspaceTask } from '../../lib/editor/workspace-task.js';
 import { editorSetupHint } from '../../lib/editor/check-setup-hint.js';
-import { listenForEditorRefresh } from '../../lib/performance/cli/editor-signal.js';
+import { listenForEditorRefresh } from '../../lib/shared/agent/editor-signal.js';
 import { signalDirectory } from '../../lib/shared/agent/notify-editor.js';
 import { temporarySibling } from '../../lib/shared/system/atomic-write.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
@@ -230,33 +232,38 @@ test('a task plus an active listener refreshes once when the check has not notif
   }
 });
 
-test('setup hint waits for an editor acknowledging an in-flight refresh', async (context) => {
+test('setup hint waits for an editor acknowledging an in-flight refresh', { timeout: 10_000 }, async (context) => {
   const directory = tempDirectory(context, 'loadwise-editor-in-flight-');
   const signal = signalDirectory(directory);
   fs.mkdirSync(signal, { mode: 0o700 });
   const registration = path.join(signal, 'watch-' + 'c'.repeat(32));
+  const events = new EventEmitter();
   let requests = 0;
-  let acknowledged = false;
-  let pendingAcknowledgment: ReturnType<typeof setTimeout> | undefined;
+  let elapsed = 0;
+  context.mock.method(performance, 'now', () => elapsed);
   const unlink = fs.unlinkSync;
   context.mock.method(fs, 'unlinkSync', (file: fs.PathLike) => {
     unlink(file);
     if (file !== registration) return;
     requests++;
-    pendingAcknowledgment = setTimeout(() => {
-      fs.writeFileSync(registration, '');
-      acknowledged = true;
-    }, 75);
+    events.emit('request');
   });
-  const reply = setTimeout(() => fs.writeFileSync(registration, ''), 450);
+  const requested = once(events, 'request', { signal: context.signal });
+  const hint = editorSetupHint(directory, { TERM_PROGRAM: 'vscode' });
   try {
-    assert.equal(await editorSetupHint(directory, { TERM_PROGRAM: 'vscode' }), undefined);
+    // Re-arm the previous request. The CLI can then make its own request.
+    fs.writeFileSync(registration, '');
+    await requested;
     assert.equal(requests, 1);
-    assert.equal(acknowledged, true);
+    assert.equal(fs.existsSync(registration), false);
+
+    fs.writeFileSync(registration, '');
+    assert.equal(await hint, undefined);
+    assert.equal(requests, 1);
     assert.ok(fs.existsSync(registration));
   } finally {
-    clearTimeout(reply);
-    clearTimeout(pendingAcknowledgment);
+    elapsed = 10_000;
+    await hint;
     fs.rmSync(registration, { force: true });
     fs.rmdirSync(signal);
   }
@@ -320,6 +327,59 @@ test('an interactive CLI check prints setup guidance before a workspace task is 
   assert.ok(result.status === 0 || result.status === 1, result.stderr);
   assert.match(result.stderr, /npx loadwise editor setup --no-extension/);
 });
+
+for (const format of ['json', 'text'] as const) {
+  test(`interactive ${format} checks request editor refresh without setup guidance`, async (context) => {
+    const directory = tempProject(context, {
+      'page.html': '<p>Home</p>',
+      'terminal.mjs': `
+        import childProcess from 'node:child_process';
+        import { syncBuiltinESMExports } from 'node:module';
+        process.stdout.isTTY = true;
+        process.stderr.isTTY = true;
+        const spawn = childProcess.spawn;
+        const script = process.env.LOADWISE_TEST_CHECK_FORMAT === 'json'
+          ? 'console.log(JSON.stringify({ findings: [] }))'
+          : 'process.exit(2)';
+        childProcess.spawn = (file, args, options) => spawn(file, ['-e', script], options);
+        syncBuiltinESMExports();
+      `,
+    });
+    let requests = 0;
+    const listener = listenForEditorRefresh(directory, () => requests++);
+    context.after(() => listener.close());
+    const preload = pathToFileURL(path.join(directory, 'terminal.mjs')).href;
+    const env = {
+      ...process.env,
+      CI: '',
+      LOADWISE_AGENT: '0',
+      LOADWISE_EDITOR_SCAN: '0',
+      LOADWISE_NO_CACHE: '1',
+      LOADWISE_TEST_CHECK_FORMAT: format,
+    };
+    const run = promisify(execFile)(
+      process.execPath,
+      ['--import', preload, cli, 'check', '--only', 'a11y', '--format', format],
+      {
+        cwd: directory,
+        encoding: 'utf8',
+        env,
+      },
+    );
+    if (format === 'json') {
+      const result = await run;
+      assert.ok(JSON.parse(result.stdout).accessibility);
+      assert.doesNotMatch(result.stderr, /editor setup/);
+    } else {
+      await assert.rejects(run, (error: { code?: number; stderr?: string }) => {
+        assert.equal(error.code, 2);
+        assert.doesNotMatch(error.stderr ?? '', /editor setup/);
+        return true;
+      });
+    }
+    assert.equal(requests, 1);
+  });
+}
 
 test('setup inserts the version without rewriting existing comments or task text', (context) => {
   const directory = tempProject(context, {
