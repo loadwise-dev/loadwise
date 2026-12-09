@@ -35,5 +35,8 @@ export async function addPointsWatched(userId: string, points: number) {
   const key = `points:${userId}`;
   await redis.watch(key);
   const current = await redis.get(key);
-  await redis.set(key, Number(current ?? 0) + points); // clean: check-then-update-race
+  await redis // clean: check-then-update-race
+    .multi()
+    .set(key, Number(current ?? 0) + points)
+    .exec();
 }

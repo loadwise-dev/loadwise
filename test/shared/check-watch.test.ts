@@ -6,7 +6,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { syncBuiltinESMExports } from 'node:module';
 import { PassThrough } from 'node:stream';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { watchCheckInputs } from '../../lib/shared/check-watch-inputs.js';
 import { stopWatchWorker, verifyClosedWatchWorker } from '../../lib/shared/check-watch-process.js';
@@ -573,6 +573,168 @@ test('watch holds a queued refresh until a closed worker process group is gone',
   } finally {
     Object.defineProperty(process, 'platform', platform);
     launch.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+async function verifyEditorWatchTimeout(context: TestContext, platformName: 'linux' | 'win32', queuedChange: boolean) {
+  const root = tempProject(context, { 'source.ts': 'export const count = 1;' });
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const first = Object.assign(new EventEmitter(), {
+    pid: 4321,
+    exitCode: null,
+    signalCode: null,
+    stdout: new PassThrough(),
+  });
+  const next = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+  let launches = 0;
+  let killed = false;
+  const recorded: { changed(event: string, file: string): void } = {
+    changed: () => assert.fail('Missing source watcher'),
+  };
+  context.mock.method(
+    fs,
+    'watch',
+    (
+      directory: string,
+      optionsOrChanged: fs.WatchOptions | typeof recorded.changed,
+      callback?: typeof recorded.changed,
+    ) => {
+      const changed = typeof optionsOrChanged === 'function' ? optionsOrChanged : callback;
+      if (directory === root && changed) recorded.changed = changed;
+      return Object.assign(new EventEmitter(), { close() {} });
+    },
+  );
+  const launch = context.mock.method(childProcess, 'spawn', () => (launches++ ? next : first));
+  const errors = context.mock.method(console, 'error', () => {});
+  function stopFirstWorker(): void {
+    if (killed) return;
+    killed = true;
+    setImmediate(() => first.emit('close', null, 'SIGKILL'));
+  }
+  const kill = context.mock.method(process, 'kill', (pid: number, signal: NodeJS.Signals | number) => {
+    assert.equal(pid, -first.pid);
+    if (killed) return false;
+    if (signal === 'SIGKILL') stopFirstWorker();
+    return true;
+  });
+  const terminate = context.mock.method(childProcess, 'spawnSync', (command: string, args: string[]) => {
+    assert.equal(path.basename(command), 'taskkill.exe');
+    assert.deepEqual(args, ['/pid', String(first.pid), '/t', '/f']);
+    stopFirstWorker();
+    return { status: 0 };
+  });
+  const written: string[] = [];
+  const write = process.stdout.write;
+  context.mock.method(process.stdout, 'write', (chunk: unknown, ...args: unknown[]) => {
+    if (typeof chunk !== 'string' || !chunk.startsWith('Loadwise'))
+      return Reflect.apply(write, process.stdout, [chunk, ...args]);
+    written.push(chunk);
+    return true;
+  });
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  assert.ok(platform);
+  Object.defineProperty(process, 'platform', { ...platform, value: platformName });
+  syncBuiltinESMExports();
+  const signals = new Set(process.rawListeners('SIGTERM'));
+  try {
+    const stopped = watchCheck({ args: [], directory: root, format: 'editor', dependencyFiles: [] });
+    const close = process.rawListeners('SIGTERM').find((listener) => !signals.has(listener));
+    assert.ok(close);
+    try {
+      if (queuedChange) recorded.changed('change', 'source.ts');
+      context.mock.timers.tick(10 * 60 * 1000);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(killed, true);
+      assert.ok(process.rawListeners('SIGTERM').includes(close));
+      assert.equal(terminate.mock.callCount(), platformName === 'win32' ? 1 : 0);
+      assert.match(String(errors.mock.calls[0]?.arguments[0]), /timed out/);
+      assert.match(written[0] ?? '', /^Loadwise watch ready /);
+      assert.equal(written.length, 1);
+      assert.doesNotMatch(written[0] ?? '', /Loadwise scan started/);
+      context.mock.timers.tick(150);
+      assert.equal(launches, queuedChange ? 2 : 1);
+      if (!queuedChange) return;
+      next.emit('close', 0, null);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(written[1], editorScanStart + '\n' + editorScanEnd + '\n');
+    } finally {
+      const stillWaiting = launches === 1 && !killed;
+      if (stillWaiting) killed = true;
+      close.call(process, 'SIGTERM');
+      if (stillWaiting) {
+        first.emit('close', 2, null);
+      } else if (launches > 1) {
+        next.emit('close', 0, null);
+      }
+      await stopped;
+    }
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    launch.mock.restore();
+    kill.mock.restore();
+    terminate.mock.restore();
+    context.mock.timers.reset();
+    syncBuiltinESMExports();
+  }
+}
+
+test('editor watch stops a stalled scan and retries a queued source change', (context) =>
+  verifyEditorWatchTimeout(context, 'linux', true));
+
+test('editor watch retries a queued Windows scan after taskkill closes the worker', (context) =>
+  verifyEditorWatchTimeout(context, 'win32', true));
+
+test('editor watch stays idle after a Windows scan timeout without a queued change', (context) =>
+  verifyEditorWatchTimeout(context, 'win32', false));
+
+test('editor watch exits and reports failure when a timed-out worker cannot be killed', async (context) => {
+  const root = tempProject(context, { 'source.ts': 'export const count = 1;' });
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const killSignals: (NodeJS.Signals | number | undefined)[] = [];
+  let unreffed = false;
+  const worker = Object.assign(new EventEmitter(), {
+    pid: 4321,
+    exitCode: null,
+    signalCode: null,
+    stdout: new PassThrough(),
+    kill(signal?: NodeJS.Signals | number) {
+      killSignals.push(signal);
+      return false;
+    },
+    unref() {
+      unreffed = true;
+    },
+  });
+  context.mock.method(fs, 'watch', () => Object.assign(new EventEmitter(), { close() {} }));
+  const launch = context.mock.method(childProcess, 'spawn', () => worker);
+  const terminate = context.mock.method(childProcess, 'spawnSync', () => ({ status: 1 }));
+  const errors = context.mock.method(console, 'error', () => {});
+  const write = process.stdout.write;
+  context.mock.method(process.stdout, 'write', (chunk: unknown, ...args: unknown[]) => {
+    if (typeof chunk === 'string' && chunk.startsWith('Loadwise')) return true;
+    return Reflect.apply(write, process.stdout, [chunk, ...args]);
+  });
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  assert.ok(platform);
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+  syncBuiltinESMExports();
+  try {
+    const stopped = watchCheck({ args: [], directory: root, format: 'editor', dependencyFiles: [] });
+    context.mock.timers.tick(10 * 60 * 1000);
+    assert.equal(await stopped, 2);
+    assert.deepEqual(killSignals, ['SIGKILL']);
+    assert.equal(unreffed, true);
+    assert.equal(worker.stdout.destroyed, true);
+    assert.equal(terminate.mock.callCount(), 1);
+    const errorText = String(errors.mock.calls[0]?.arguments[0]);
+    assert.match(errorText, /timed out/);
+    assert.match(errorText, /could not confirm that the checker process tree stopped/);
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    launch.mock.restore();
+    terminate.mock.restore();
+    context.mock.timers.reset();
     syncBuiltinESMExports();
   }
 });

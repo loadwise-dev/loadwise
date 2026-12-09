@@ -1,7 +1,7 @@
-// The libraries `check-then-update-race` recognizes: which calls read one row or document, which
-// calls write values back, which chain methods lock or scope the read, and how a Redis GET then SET
-// loses an increment. Each library is decided from the package that declares the called method.
+// Database read-modify-write shapes, including record reads, writes and transaction evidence.
+// The package declaring each method determines the library.
 import { ts } from '../engine/compiler.js';
+import { constInitializer } from '../../shared/analysis/ast-semantics.js';
 import {
   declaredInPackage,
   decoratorCall,
@@ -11,6 +11,7 @@ import {
   symbolDeclarations,
 } from '../schema/ts-helpers.js';
 import { isTypeormPackage } from '../orm/orm-owners.js';
+import { hasTransactionOption, isPessimisticMode } from './read-modify-write-options.js';
 import type {
   CallExpression,
   ClassDeclaration,
@@ -19,8 +20,9 @@ import type {
   Node,
   PropertyAccessExpression,
   PropertyAssignment,
+  ShorthandPropertyAssignment,
 } from 'typescript';
-import type { CheckerAdapter, SymbolAdapter, TypeAdapter } from '../../shared/types.js';
+import type { CheckerAdapter, TypeAdapter } from '../../shared/types.js';
 
 interface ReadModifyWriteLibrary {
   /** Whether the called method is declared by this library. */
@@ -39,14 +41,13 @@ interface ReadModifyWriteLibrary {
 }
 
 // Chain methods that lock the row read (`.forUpdate()`, Drizzle `.for('update')`, TypeORM
-// `.setLock()`) or run it on a transaction (`.transacting(trx)`, Mongoose `.session(session)`).
+// `.setLock()`) or run it on a transaction (`.transacting(trx)`).
 const LOCKING_CHAIN_METHODS = new Set([
   'for',
   'forKeyShare',
   'forNoKeyUpdate',
   'forShare',
   'forUpdate',
-  'session',
   'setLock',
   'transacting',
 ]);
@@ -57,15 +58,12 @@ const DRIZZLE_SELECT_METHODS = new Set(['select', 'selectDistinct']);
 const VERSION_DECORATORS = new Set(['Version']);
 const MAX_BASE_TYPE_DEPTH = 4;
 const MONGO_SET_OPERATOR = '$set';
-
-const REDIS_PACKAGES = ['ioredis', 'redis', '@redis/client'];
-// Write command -> read command, with the number of leading key arguments both take.
-const REDIS_WRITES = new Map([
-  ['set', { read: 'get', keyCount: 1 }],
-  ['hset', { read: 'hget', keyCount: 2 }],
-]);
-const NUMBER_PARSERS = new Set(['Number', 'parseInt', 'parseFloat']);
-const STRING_CONVERTERS = new Set(['String']);
+// Mongoose `document.updateOne(update)` takes the update first, unlike `Model.updateOne(filter,
+// update)`; a MikroORM repository's `nativeUpdate(where, data)` has no entity argument first.
+const OWNER_VALUE_INDEXES = [
+  { method: 'updateOne', owner: (name: string) => name === 'Document', index: 0 },
+  { method: 'nativeUpdate', owner: (name: string) => name.includes('Repository'), index: 1 },
+];
 
 function declaredInMatchingPackage(node: Node, checker: CheckerAdapter, matches: (name: string) => boolean): boolean {
   const declarations = symbolDeclarations(node, checker);
@@ -203,11 +201,29 @@ function chainCalls(expression: Expression): CallExpression[] {
   return calls;
 }
 
-function chainLocksOrScopes(calls: readonly CallExpression[]): boolean {
+function chainLocksOrScopes(calls: readonly CallExpression[], checker: CheckerAdapter): boolean {
   return calls.some((call) => {
     const callee = propertyAccessCallee(call);
-    return !!callee && LOCKING_CHAIN_METHODS.has(callee.name.text);
+    if (!callee || !LOCKING_CHAIN_METHODS.has(callee.name.text)) return false;
+    return callee.name.text !== 'setLock' || isPessimisticMode(call.arguments[0], checker);
   });
+}
+
+// `save(wallet)` and `save([wallet, ledger])` both write back the entities they name.
+function savedEntityArguments(call: CallExpression): Expression[] {
+  return call.arguments.flatMap((argument) => {
+    const value = ts.skipOuterExpressions(argument);
+    return ts.isArrayLiteralExpression(value)
+      ? value.elements.map((element) => ts.skipOuterExpressions(element))
+      : [value];
+  });
+}
+
+// `em.getRepository(Wallet).findOne(...)` reads through the unit of work of `em`.
+function managerOf(receiver: Expression): Expression {
+  const value = ts.skipOuterExpressions(receiver);
+  const callee = ts.isCallExpression(value) ? propertyAccessCallee(value) : undefined;
+  return callee?.name.text === 'getRepository' ? ts.skipOuterExpressions(callee.expression) : value;
 }
 
 // `const [row] = await db.select().from(accounts).where(...)`: a Drizzle select destructured to its
@@ -231,32 +247,24 @@ function readLibrary(
   checker: CheckerAdapter,
 ): ReadModifyWriteLibrary | undefined {
   const calls = chainCalls(initializer);
-  if (chainLocksOrScopes(calls)) return;
+  if (chainLocksOrScopes(calls, checker)) return;
   if (destructuredFirst) return isDrizzleFirstRow(calls, checker) ? DRIZZLE : undefined;
   const callee = propertyAccessCallee(outermost);
   return callee && libraryFor(callee, checker, (library) => library.readMethods);
 }
 
-// The outermost call of the chain `call` sits in: `update` in `knex(t).update(v).transacting(trx)`
-// reaches `transacting`.
-function outermostChainCall(call: CallExpression): CallExpression {
-  let current = call;
-  for (;;) {
-    const access = current.parent;
-    if (!ts.isPropertyAccessExpression(access) || access.expression !== current) return current;
-    const outer = access.parent;
-    if (!ts.isCallExpression(outer) || outer.expression !== access) return current;
-    current = outer;
-  }
-}
-
-function writesThroughTransaction(call: CallExpression): boolean {
-  return chainLocksOrScopes(chainCalls(outermostChainCall(call)));
+function ownerName(callee: PropertyAccessExpression, checker: CheckerAdapter): string {
+  const owner = symbolDeclarations(callee, checker)[0]?.parent;
+  return (owner && (ts.isClassLike(owner) || ts.isInterfaceDeclaration(owner)) && owner.name?.text) || '';
 }
 
 // The index of the argument holding the written values, or undefined when `callee` writes none.
 function writtenValueIndex(callee: PropertyAccessExpression, checker: CheckerAdapter): number | undefined {
-  return libraryFor(callee, checker, (library) => library.writeMethods)?.writeMethods.get(callee.name.text);
+  const method = callee.name.text;
+  const index = libraryFor(callee, checker, (library) => library.writeMethods)?.writeMethods.get(method);
+  if (index === undefined) return;
+  const owner = ownerName(callee, checker);
+  return OWNER_VALUE_INDEXES.find((entry) => entry.method === method && entry.owner(owner))?.index ?? index;
 }
 
 function isEntityWrite(callee: PropertyAccessExpression, checker: CheckerAdapter): boolean {
@@ -268,11 +276,15 @@ function flushedLibrary(callee: PropertyAccessExpression, checker: CheckerAdapte
   return libraryFor(callee, checker, (library) => library.flushMethods);
 }
 
+/** A written property: `balance: x` or the shorthand `balance`. */
+type WrittenProperty = PropertyAssignment | ShorthandPropertyAssignment;
+
 // `{ balance: x }` and MongoDB's `{ $set: { balance: x } }` both write `balance`.
-function writtenProperties(argument: Expression): readonly PropertyAssignment[] {
+function writtenProperties(argument: Expression): readonly WrittenProperty[] {
   const literal = ts.skipOuterExpressions(argument);
   if (!ts.isObjectLiteralExpression(literal)) return [];
   return literal.properties.flatMap((property) => {
+    if (ts.isShorthandPropertyAssignment(property)) return [property];
     if (!ts.isPropertyAssignment(property)) return [];
     const name = property.name;
     const isSetOperator = (ts.isIdentifier(name) || ts.isStringLiteral(name)) && name.text === MONGO_SET_OPERATOR;
@@ -308,21 +320,53 @@ function hasVersionColumn(record: Identifier, checker: CheckerAdapter): boolean 
   return classHasVersionColumn(checker.getNonNullableType(checker.getTypeAtLocation(record)), checker);
 }
 
-// `em` and `em`, or `this.em` and `this.em`; anything else (`em.fork()`, two managers) is not proven
-// to be the same unit of work.
+// `em`, `this.em` or `orm.em` as the variable or `this` it starts from and the property names after.
+function managerPath(
+  expression: Expression,
+  checker: CheckerAdapter,
+  visited = new Set<Node>(),
+): unknown[] | undefined {
+  const value = managerOf(expression);
+  if (visited.has(value)) return;
+  visited.add(value);
+  if (value.kind === ts.SyntaxKind.ThisKeyword) return ['this'];
+  if (ts.isIdentifier(value)) {
+    const initializer = constInitializer(value, checker);
+    const path = initializer && managerPath(initializer, checker, visited);
+    const symbol = checker.getSymbolAtLocation(value);
+    return path ?? (symbol && [symbol]);
+  }
+  if (!ts.isPropertyAccessExpression(value)) return;
+  const base = managerPath(value.expression, checker, visited);
+  return base && [...base, value.name.text];
+}
+
+// `em` and `em`, `this.em` and `this.em`, or `orm.em` and `orm.em`; anything else (`em.fork()`, two
+// managers) is not proven to be the same unit of work.
 function sameManager(left: Expression | undefined, right: Expression, checker: CheckerAdapter): boolean {
-  if (!left) return false;
-  const leftManager = ts.skipOuterExpressions(left);
-  const rightManager = ts.skipOuterExpressions(right);
-  if (ts.isIdentifier(leftManager) && ts.isIdentifier(rightManager))
-    return checker.getSymbolAtLocation(leftManager) === checker.getSymbolAtLocation(rightManager);
-  return (
-    ts.isPropertyAccessExpression(leftManager) &&
-    ts.isPropertyAccessExpression(rightManager) &&
-    leftManager.expression.kind === ts.SyntaxKind.ThisKeyword &&
-    rightManager.expression.kind === ts.SyntaxKind.ThisKeyword &&
-    leftManager.name.text === rightManager.name.text
-  );
+  const leftPath = left && managerPath(left, checker);
+  const rightPath = managerPath(right, checker);
+  if (!leftPath || !rightPath || leftPath.length !== rightPath.length) return false;
+  return leftPath.every((part, index) => part === rightPath[index]);
+}
+
+// `const next = wallet.balance - amount` later written as `balance: next` or `{ balance }`: the
+// expression a `const` local holds, or the value itself.
+function computedValue(expression: Expression, checker: CheckerAdapter): Expression {
+  let value = ts.skipOuterExpressions(expression);
+  if (!ts.isIdentifier(value)) return value;
+  const visited = new Set<Node>();
+  while (ts.isIdentifier(value) && !visited.has(value)) {
+    const initializer = constInitializer(value, checker);
+    if (!initializer) break;
+    visited.add(value);
+    value = initializer;
+  }
+  return value;
+}
+
+function writtenValue(property: WrittenProperty, checker: CheckerAdapter): Expression {
+  return computedValue(ts.isShorthandPropertyAssignment(property) ? property.name : property.initializer, checker);
 }
 
 // An untyped value, such as a column of a plain Knex row.
@@ -330,185 +374,20 @@ function isAnyType(node: Node, checker: CheckerAdapter): boolean {
   return (checker.getTypeAtLocation(node).flags & ts.TypeFlags.Any) !== 0;
 }
 
-// ---- Redis GET then SET ----
-
-function calledName(call: CallExpression): string | undefined {
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (ts.isIdentifier(callee)) return callee.text;
-}
-
-// `Number(v)`, `parseInt(v ?? '0', 10)` or `+v`: the variable a numeric conversion parses.
-function parsedVariable(expression: Expression): Identifier | undefined {
-  const value = ts.skipOuterExpressions(expression);
-  let parsed: Expression | undefined;
-  if (ts.isPrefixUnaryExpression(value) && value.operator === ts.SyntaxKind.PlusToken) parsed = value.operand;
-  else if (ts.isCallExpression(value) && NUMBER_PARSERS.has(calledName(value) ?? '')) parsed = value.arguments[0];
-  if (!parsed) return;
-  parsed = ts.skipOuterExpressions(parsed);
-  if (
-    ts.isBinaryExpression(parsed) &&
-    (parsed.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
-      parsed.operatorToken.kind === ts.SyntaxKind.BarBarToken)
-  )
-    parsed = ts.skipOuterExpressions(parsed.left);
-  return ts.isIdentifier(parsed) ? parsed : undefined;
-}
-
-// `String(n)` and `n.toString()` only format the number written.
-function unwrapStringConversion(expression: Expression): Expression {
-  const value = ts.skipOuterExpressions(expression);
-  if (!ts.isCallExpression(value)) return value;
-  if (STRING_CONVERTERS.has(calledName(value) ?? '') && value.arguments[0])
-    return ts.skipOuterExpressions(value.arguments[0]);
-  const callee = propertyAccessCallee(value);
-  if (callee?.name.text === 'toString' && value.arguments.length === 0)
-    return ts.skipOuterExpressions(callee.expression);
-  return value;
-}
-
-// A key with a call in it (`nextKey()`) may differ between the read and the write.
-function containsCall(node: Node): boolean {
-  return ts.isCallExpression(node) || !!ts.forEachChild(node, (child) => containsCall(child) || undefined);
-}
-
-function isAssignmentTo(node: Node, symbol: SymbolAdapter, checker: CheckerAdapter): boolean {
-  let target: Node | undefined;
-  if (
-    ts.isBinaryExpression(node) &&
-    node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-    node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
-  )
-    target = node.left;
-  else if (
-    (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
-    (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)
-  )
-    target = node.operand;
-  return !!target && ts.isIdentifier(target) && checker.getSymbolAtLocation(target) === symbol;
-}
-
-// A `const` or a parameter the function never reassigns names the same value at the read and the
-// write; a `let` such as `key = 'snapshot'` in between may not.
-function isStableBinding(identifier: Identifier, checker: CheckerAdapter): boolean {
-  const symbol = checker.getSymbolAtLocation(identifier);
-  const declaration = symbol?.valueDeclaration;
-  if (!symbol || !declaration) return false;
-  if (ts.isVariableDeclaration(declaration))
-    return ts.isVariableDeclarationList(declaration.parent) && (declaration.parent.flags & ts.NodeFlags.Const) !== 0;
-  if (!ts.isParameter(declaration)) return false;
-  return !(function reassigned(node: Node): boolean {
-    return isAssignmentTo(node, symbol, checker) || !!ts.forEachChild(node, (child) => reassigned(child) || undefined);
-  })(declaration.parent);
-}
-
-// Every variable in the key (`points:${userId}`) is stable; property names (`config.prefix`) are not
-// variables.
-function hasStableBindings(key: Node, checker: CheckerAdapter): boolean {
-  if (ts.isIdentifier(key)) return isStableBinding(key, checker);
-  if (ts.isPropertyAccessExpression(key)) return hasStableBindings(key.expression, checker);
-  return !ts.forEachChild(key, (child) => !hasStableBindings(child, checker) || undefined);
-}
-
-// The variables an expression reads, in order; property names (`config.prefix`) are not variables.
-function referencedVariables(node: Node, found: Identifier[] = []): Identifier[] {
-  if (ts.isIdentifier(node)) found.push(node);
-  else if (ts.isPropertyAccessExpression(node)) referencedVariables(node.expression, found);
-  else ts.forEachChild(node, (child) => void referencedVariables(child, found));
-  return found;
-}
-
-// Same text and every variable resolving to the same declaration, so a shadowing `key` in an inner
-// block or a second client named alike does not match.
-function sameExpression(left: Expression, right: Expression, checker: CheckerAdapter): boolean {
-  const leftValue = ts.skipOuterExpressions(left);
-  const rightValue = ts.skipOuterExpressions(right);
-  if (leftValue.getText() !== rightValue.getText()) return false;
-  const leftVariables = referencedVariables(leftValue);
-  const rightVariables = referencedVariables(rightValue);
-  return leftVariables.every(
-    (variable, index) => checker.getSymbolAtLocation(variable) === checker.getSymbolAtLocation(rightVariables[index]),
-  );
-}
-
-function sameKeys(
-  left: readonly Expression[],
-  right: readonly Expression[],
-  count: number,
-  checker: CheckerAdapter,
-): boolean {
-  if (left.length < count || right.length < count) return false;
-  for (let index = 0; index < count; index++) {
-    const leftKey = ts.skipOuterExpressions(left[index]);
-    if (containsCall(leftKey) || !sameExpression(leftKey, right[index], checker)) return false;
-    if (!hasStableBindings(leftKey, checker)) return false;
-  }
-  return true;
-}
-
-function isRedisCommand(callee: PropertyAccessExpression, checker: CheckerAdapter): boolean {
-  return declaredInMatchingPackage(callee, checker, (name) => REDIS_PACKAGES.includes(name));
-}
-
-// `const value = await redis.get(key)`, the read the write parsed.
-function redisReadOf(variable: Identifier, checker: CheckerAdapter): CallExpression | undefined {
-  const declaration = checker.getSymbolAtLocation(variable)?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return;
-  const initializer = ts.skipOuterExpressions(declaration.initializer);
-  if (!ts.isAwaitExpression(initializer)) return;
-  const read = ts.skipOuterExpressions(initializer.expression);
-  return ts.isCallExpression(read) ? read : undefined;
-}
-
-// WATCH makes the later EXEC fail when the key changed after the read.
-function watchesKeys(write: CallExpression, checker: CheckerAdapter): boolean {
-  const scope = ts.findAncestor(write, ts.isFunctionLike);
-  return (
-    !!scope &&
-    !!(function visit(node: Node): boolean | undefined {
-      if (ts.isCallExpression(node)) {
-        const callee = propertyAccessCallee(node);
-        if (callee && callee.name.text.toLowerCase() === 'watch' && isRedisCommand(callee, checker)) return true;
-      }
-      return ts.forEachChild(node, visit);
-    })(scope)
-  );
-}
-
-/** `redis.set(key, Number(await redis.get(key)) + amount)`: the new value is computed from the read. */
-function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): boolean {
-  const callee = propertyAccessCallee(call);
-  const command = callee && REDIS_WRITES.get(callee.name.text.toLowerCase());
-  if (!callee || !command || !isRedisCommand(callee, checker)) return false;
-  const written = call.arguments[command.keyCount];
-  const value = written && unwrapStringConversion(written);
-  if (!value || !ts.isBinaryExpression(value)) return false;
-  const operator = value.operatorToken.kind;
-  if (operator !== ts.SyntaxKind.PlusToken && operator !== ts.SyntaxKind.MinusToken) return false;
-  const matched = [value.left, value.right].some((operand) => {
-    const variable = parsedVariable(operand);
-    const read = variable && redisReadOf(variable, checker);
-    const readCallee = read && propertyAccessCallee(read);
-    return (
-      !!readCallee &&
-      readCallee.name.text.toLowerCase() === command.read &&
-      isRedisCommand(readCallee, checker) &&
-      sameExpression(readCallee.expression, callee.expression, checker) &&
-      sameKeys(read.arguments, call.arguments, command.keyCount, checker)
-    );
-  });
-  return matched && !watchesKeys(call, checker);
-}
-
 export {
+  computedValue,
   flushedLibrary,
+  hasTransactionOption,
   hasVersionColumn,
   isAnyType,
   isEntityWrite,
-  isRedisReadModifyWrite,
+  declaredInMatchingPackage,
+  propertyAccessCallee,
   writtenValueIndex,
   readLibrary,
   sameManager,
-  writesThroughTransaction,
+  savedEntityArguments,
   writtenProperties,
+  writtenValue,
 };
 export type { ReadModifyWriteLibrary };

@@ -4,6 +4,7 @@ import type { SchemaTable } from './schema-model.js';
 export interface PrismaSchema {
   dialect: string | undefined;
   provider: string | undefined;
+  strictUndefinedChecks?: boolean;
   models: Map<string, SchemaTable>;
   views: Set<string>;
   enums: Set<string>;

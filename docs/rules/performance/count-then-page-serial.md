@@ -12,7 +12,7 @@ fixable: inline
 
 A `count()` and a page query with the same filter run one after the other. Covered: TypeORM query builder or repository, Prisma, Sequelize `count()` with `findAll()` paged by `offset` or `limit`, Mongoose and MongoDB driver `countDocuments(filter)` with `find(filter)` paged by `skip()` or `limit()`, and MikroORM `count()` with `find()` paged by a `limit` or `offset` option on the same entity manager or repository.
 
-Knex, Kysely, Objection, Drizzle and raw SQL drivers are not checked: proving that a separate count query and a page query use the same filter would mean comparing whole builder chains or SQL texts, which cannot be done reliably. A Sequelize page with `group`, or a MikroORM page with options other than `limit`, `offset`, `orderBy`, `populate`, `fields` and `exclude`, is skipped because those can change which rows are counted.
+Knex, Kysely, Objection, Drizzle and raw SQL drivers are not checked: proving that a separate count query and a page query use the same filter would mean comparing whole builder chains or SQL texts, which cannot be done reliably. A Sequelize page with `group` or `having`, a count whose filter calls a function or updates a value (so the two queries may filter differently), or a MikroORM page with options other than `limit`, `offset`, `orderBy`, `populate`, `fields` and `exclude`, is skipped because those can change which rows are counted.
 
 ## How to review or fix
 
