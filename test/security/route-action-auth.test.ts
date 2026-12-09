@@ -931,4 +931,22 @@ test('route action auth drops callback bindings for reassigned parameters', () =
     'export function action() { run(check); }',
   ].join('\n');
   assert.equal(scanRoute(target, catchReturnBeforeReassigningFinally).length, 1);
+
+  const returningBranchInFinally = [
+    'declare function requireUser(): void;',
+    'declare const stop: boolean;',
+    'function check() { requireUser(); }',
+    'function run(fn) {',
+    '  try {} finally {',
+    '    if (stop) {',
+    '      fn = () => {};',
+    '      return;',
+    '    }',
+    '  }',
+    '  fn();',
+    '  records.updateOne({});',
+    '}',
+    'export function action() { run(check); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, returningBranchInFinally), []);
 });

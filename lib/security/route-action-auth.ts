@@ -436,8 +436,10 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       const finallyInvalidated = new Set<Node>();
       invalidatedCallbacks = finallyInvalidated;
       finallyExits = visit(node.finallyBlock);
+      const finallyContinuation = boundCallbacks;
       invalidatedCallbacks = previousInvalidated;
       for (const key of finallyInvalidated) {
+        if (finallyContinuation.has(key)) continue;
         postTryCallbacks.delete(key);
         previousInvalidated?.add(key);
       }
