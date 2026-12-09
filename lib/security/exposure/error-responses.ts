@@ -2,6 +2,7 @@
 import { ts } from '../../performance/engine/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { typeAnnotationOf } from '../declarations.js';
+import { isHonoErrorHandler } from './hono-apps.js';
 import { unwrap, chainRootName, underNonProductionGuard } from './literals.js';
 import { projectOrWorkspaceDeclares } from './package-manifest.js';
 import type {
@@ -373,8 +374,17 @@ function databaseErrorConfidence(use: Identifier, context: SecurityRuleContext) 
   if (isCatchVariable(declaration)) {
     return awaitsDatabaseCall(declaration.parent.parent.tryBlock, context) ? 'default' : undefined;
   }
-  if (!isErrorHandlerParameter(declaration)) return;
+  if (!isErrorHandlerParameter(declaration) && !isHonoErrorParameter(declaration, context)) return;
   return projectUsesDatabase(context) ? 'contextual' : undefined;
+}
+
+// `err` in a Hono `app.onError((err, c) => ...)` handler.
+function isHonoErrorParameter(declaration: Node, context: SecurityRuleContext) {
+  return (
+    ts.isParameter(declaration) &&
+    declaration.parent.parameters[0] === declaration &&
+    isHonoErrorHandler(declaration.parent, context)
+  );
 }
 
 // Workspace packages can use a driver declared at the root even when their own manifest omits it.
@@ -486,4 +496,13 @@ function checkAssignment(node: BinaryExpression, context: SecurityRuleContext) {
   if (isBody) checkBody(node.right, context);
 }
 
-export { checkCall, checkNew, checkAssignment, checkBody, checkStackReads, checkDatabaseBody, projectUsesDatabase };
+export {
+  checkCall,
+  checkNew,
+  checkAssignment,
+  checkBody,
+  checkStackReads,
+  checkDatabaseBody,
+  projectUsesDatabase,
+  underNonProductionGuard,
+};

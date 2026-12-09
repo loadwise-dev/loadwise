@@ -33,6 +33,8 @@ export interface Provider {
   file?: RegExp;
   batch: string;
   level: 'default' | 'contextual';
+  /** Why a contextual provider's loop may be fine, when the generic reason does not fit. */
+  contextualReason?: string;
 }
 
 // A project helper that makes one provider call per invocation.
@@ -199,6 +201,7 @@ function wrappedMessage(provider: Provider, callee: Node): string {
 }
 
 function contextualReason(provider: Provider): string {
+  if (provider.contextualReason) return provider.contextualReason;
   return `${provider.label} has no batch call that always fits: whether one request can replace the loop depends on whether the messages are identical, and a provider rate limit or per-recipient failure handling may make a loop intentional.`;
 }
 

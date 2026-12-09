@@ -77,8 +77,10 @@ export const checks = {
   ElementAccessExpression: [clientEnv.checkEnvRead],
   ImportSpecifier: [clientEnv.checkImportSpecifier],
   ReturnStatement: [frameworkErrorResponses.checkReturn, reflectedXssFrameworks.checkReturn],
+  ShorthandPropertyAssignment: [graphqlErrorOptions.checkShorthand, clientEnvConfig.checkConfigProperty],
   ArrowFunction: [frameworkErrorResponses.checkArrowBody],
   JsxAttribute: [frontend.checkJsxAttribute, jsxUrl.checkJsxUrlAttribute],
+  MethodDeclaration: [graphqlErrorOptions.checkMethod],
   PropertyAssignment: [
     cors.checkCorsProperty,
     graphql.checkProperty,
@@ -88,5 +90,4 @@ export const checks = {
     nextImageConfig.checkProperty,
     clientEnvConfig.checkConfigProperty,
   ],
-  ShorthandPropertyAssignment: [clientEnvConfig.checkConfigProperty],
 };
