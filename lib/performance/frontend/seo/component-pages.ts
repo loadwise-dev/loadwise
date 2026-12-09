@@ -5,7 +5,7 @@ import { componentOfScript } from '../../../shared/analysis/component-scripts.js
 import { readBoundedSource } from '../../../shared/system/component-source.js';
 import { ts } from '../../engine/compiler.js';
 import { unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
-import type { Block, CallExpression, Expression, Node, SourceFile } from 'typescript';
+import type { BindingName, Block, CallExpression, Expression, Node, SourceFile } from 'typescript';
 import { isLiteralValue } from './client-fetched-content.js';
 import { nearestPackageRoot, packagePath } from './next-routes.js';
 
@@ -180,13 +180,38 @@ function closingTagEnd(markup: string, tag: string, from: number): number {
   return from;
 }
 
-function unshadowedVueMarkup(markup: string, wordPattern: RegExp): string {
+function collectBindingNames(name: BindingName, into: Set<string>): void {
+  if (ts.isIdentifier(name)) {
+    into.add(name.text);
+    return;
+  }
+  if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
+    for (const element of name.elements) {
+      if (ts.isBindingElement(element)) collectBindingNames(element.name, into);
+    }
+  }
+}
+
+function boundIdentifiers(binding: string): Set<string> {
+  const names = new Set<string>();
+  const source = ts.createSourceFile('binding.ts', `function _(${binding}) {}`, ts.ScriptTarget.Latest, false);
+  const [statement] = source.statements;
+  if (statement && ts.isFunctionDeclaration(statement)) {
+    for (const parameter of statement.parameters) collectBindingNames(parameter.name, names);
+  }
+  return names;
+}
+
+function unshadowedVueMarkup(markup: string, name: string): string {
   let result = markup;
   const vFor = /<([A-Za-z][\w:-]*)\b[^>]*\bv-for\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>/g;
   for (let match = vFor.exec(result); match; match = vFor.exec(result)) {
     const expr = match[2] ?? match[3] ?? '';
     const sep = /\s+(?:in|of)\s+/.exec(expr);
-    if (!sep || !wordPattern.test(expr.slice(0, sep.index))) continue;
+    if (!sep) continue;
+    const lhs = expr.slice(0, sep.index).trim();
+    const binding = lhs.startsWith('(') && lhs.endsWith(')') ? lhs.slice(1, -1) : lhs;
+    if (!boundIdentifiers(binding).has(name)) continue;
     const rhs = expr.slice(sep.index + sep[0].length);
     const afterOpen = match.index + match[0].length;
     const end = match[0].endsWith('/>') ? afterOpen : closingTagEnd(result, match[1], afterOpen);
@@ -222,13 +247,13 @@ function splitEachClause(clause: string): { binding: string; key?: string } {
   return { binding: trimmed };
 }
 
-function unshadowedSvelteMarkup(markup: string, wordPattern: RegExp): string {
+function unshadowedSvelteMarkup(markup: string, name: string): string {
   let result = markup;
   const eachOpen = /\{#each\s+([\s\S]*?)\s+as\s+((?:[^{}]|\{[^{}]*\})+)\}/g;
   for (let match = eachOpen.exec(result); match; match = eachOpen.exec(result)) {
     const [, collection, clause] = match;
     const { binding } = splitEachClause(clause);
-    if (!wordPattern.test(binding)) continue;
+    if (!boundIdentifiers(binding).has(name)) continue;
     const end = closingEachEnd(result, match.index + match[0].length);
     result = `${result.slice(0, match.index)}{${collection}}${result.slice(end)}`;
     eachOpen.lastIndex = match.index + collection.length + 2;
@@ -236,9 +261,9 @@ function unshadowedSvelteMarkup(markup: string, wordPattern: RegExp): string {
   return result;
 }
 
-function unshadowedMarkup(markup: string, dialect: 'svelte' | 'vue', wordPattern: RegExp): string {
-  if (dialect === 'vue' && markup.includes('v-for')) return unshadowedVueMarkup(markup, wordPattern);
-  if (dialect === 'svelte' && markup.includes('{#each')) return unshadowedSvelteMarkup(markup, wordPattern);
+function unshadowedMarkup(markup: string, dialect: 'svelte' | 'vue', name: string): string {
+  if (dialect === 'vue' && markup.includes('v-for')) return unshadowedVueMarkup(markup, name);
+  if (dialect === 'svelte' && markup.includes('{#each')) return unshadowedSvelteMarkup(markup, name);
   return markup;
 }
 
@@ -247,7 +272,7 @@ function markupReads(markup: string, dialect: 'svelte' | 'vue', name: string, ig
   const word = `(?<![\\w$.])${name.replaceAll('$', '\\$')}(?![\\w$])`;
   const value = new RegExp(word);
   const count = ignoreCount ? new RegExp(`${word}\\s*(?:\\?\\.|\\.)\\s*length(?![\\w$])`, 'g') : undefined;
-  return markupExpressions(unshadowedMarkup(markup, dialect, value), dialect).some((expression) => {
+  return markupExpressions(unshadowedMarkup(markup, dialect, name), dialect).some((expression) => {
     const code = expression.replaceAll(QUOTED_STRING, "''");
     return value.test(count ? code.replaceAll(count, '') : code);
   });

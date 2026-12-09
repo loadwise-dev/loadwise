@@ -720,4 +720,22 @@ export { fastLoad as load };`,
   };
   assert.deepEqual(findings(context, kitPackage, svelteKeyedAndRootReset, 'svelte-missing-route-metadata'), []);
   assert.deepEqual(findings(context, kitPackage, svelteKeyedAndRootReset, 'svelte-client-fetched-page-content'), []);
+
+  // SvelteKit: destructuring `{ data: label }` binds `label` (not `data`), while `{ data }` genuinely shadows `data`.
+  const svelteDestructuredEach = {
+    'src/routes/+layout.svelte': '<svelte:head><title>Site</title></svelte:head><slot />',
+    'src/routes/alias/+page.ts': 'export function load() { return { title: "Alias" }; }',
+    'src/routes/alias/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nexport let data: { title: string };\nconst rows = [{ data: 'row' }];\nlet items: string[] = [];\nonMount(async () => { items = await (await fetch('/api/items')).json(); });",
+      '{#each rows as { data: label }}<h1>{data.title}</h1><span>{label}</span>{/each}<p>{items.length}</p>',
+    ),
+    'src/routes/shadowed/+page.ts': 'export function load() { return { title: "Shadowed" }; }',
+    'src/routes/shadowed/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nexport let data: { title: string };\nconst rows = [{ data: { title: 'row' } }];\nlet items: string[] = [];\nonMount(async () => { items = await (await fetch('/api/items')).json(); });",
+      '{#each rows as { data }}<h1>{data.title}</h1>{/each}<p>{items.length}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, kitPackage, svelteDestructuredEach, 'svelte-client-fetched-page-content'), [
+    ['src/routes/shadowed/+page.svelte', 6],
+  ]);
 });
