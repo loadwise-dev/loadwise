@@ -15,7 +15,6 @@ const HEAD_WORDS = new Set(['seo', 'meta', 'head', 'title']);
 const COMPONENT_WORD_BOUNDARY = /[._\d]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/;
 // Expressions in markup: Svelte `{…}` blocks, Vue `{{ … }}` interpolations and bound or directive attributes.
 const SVELTE_EXPRESSION = /\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g;
-const VUE_INTERPOLATION = /\{\{([\s\S]*?)\}\}/g;
 const VUE_BOUND_ATTRIBUTE = /\s(?::[\w.:-]+|v-[\w.:-]+|#[\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 // Quoted strings inside a markup expression, which render constant text rather than reading a name.
 const QUOTED_STRING = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g;
@@ -41,10 +40,16 @@ function manifestDependencies(root: string): Set<string> {
   return names;
 }
 
-/** Whether the package that holds `fileName` depends on `name`. */
+/** Whether the package that holds `fileName` (or an ancestor package) depends on `name`. */
 function packageDependsOn(fileName: string, name: string): boolean {
-  const root = nearestPackageRoot(path.dirname(path.resolve(fileName)));
-  return root !== undefined && manifestDependencies(root).has(name);
+  for (
+    let root = nearestPackageRoot(path.dirname(path.resolve(fileName)));
+    root !== undefined;
+    root = path.dirname(root) === root ? undefined : nearestPackageRoot(path.dirname(root))
+  ) {
+    if (manifestDependencies(root).has(name)) return true;
+  }
+  return false;
 }
 
 /** The package root of a file, for reading the package's config and shell files. */
@@ -59,12 +64,18 @@ function scriptComponent(sourceFile: SourceFile, extension: string): { component
   return { component, scoped: packagePath(component) };
 }
 
-function readText(fileName: string): string | undefined {
+function readTextOutcome(fileName: string): { status: 'ok'; text: string } | { status: 'missing' | 'unreadable' } {
   try {
-    return readBoundedSource(fileName, 'Project', true);
-  } catch {
-    return undefined;
+    return { status: 'ok', text: readBoundedSource(fileName, 'Project', true) };
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return { status: 'missing' };
+    return { status: 'unreadable' };
   }
+}
+
+function readText(fileName: string): string | undefined {
+  const outcome = readTextOutcome(fileName);
+  return outcome.status === 'ok' ? outcome.text : undefined;
 }
 
 function rawOpeningEnd(text: string, from: number): number {
@@ -78,13 +89,15 @@ function rawOpeningEnd(text: string, from: number): number {
   return -1;
 }
 
-/** A component's markup with its scripts, styles and comments removed, or undefined when it cannot be read. */
-function componentMarkup(fileName: string): string | undefined {
+function componentMarkupOutcome(
+  fileName: string,
+): { status: 'ok'; markup: string } | { status: 'missing' | 'unreadable' } {
   let text: string;
   try {
     text = readBoundedSource(fileName, fileName.toLowerCase().endsWith('.svelte') ? 'Svelte' : 'Vue', true);
-  } catch {
-    return undefined;
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return { status: 'missing' };
+    return { status: 'unreadable' };
   }
   const opener = /<!--|<(script|style)(?=[\s/>])/gi;
   const scriptEnd = /<\/script\s*>/gi;
@@ -96,7 +109,7 @@ function componentMarkup(fileName: string): string | undefined {
     markup.push(text.slice(cursor, start.index), ' ');
     if (start[1]) {
       const openingEnd = rawOpeningEnd(text, opener.lastIndex);
-      if (openingEnd === -1) return markup.join('');
+      if (openingEnd === -1) return { status: 'ok', markup: markup.join('') };
       opener.lastIndex = openingEnd + 1;
       if (text[openingEnd - 1] === '/') {
         cursor = opener.lastIndex;
@@ -105,11 +118,17 @@ function componentMarkup(fileName: string): string | undefined {
     }
     const closingTag = start[1]?.toLowerCase() === 'script' ? scriptEnd : start[1] ? styleEnd : commentEnd;
     closingTag.lastIndex = opener.lastIndex;
-    if (!closingTag.exec(text)) return markup.join('');
+    if (!closingTag.exec(text)) return { status: 'ok', markup: markup.join('') };
     cursor = opener.lastIndex = closingTag.lastIndex;
   }
   markup.push(text.slice(cursor));
-  return markup.join('');
+  return { status: 'ok', markup: markup.join('') };
+}
+
+/** A component's markup with its scripts, styles and comments removed, or undefined when it cannot be read. */
+function componentMarkup(fileName: string): string | undefined {
+  const outcome = componentMarkupOutcome(fileName);
+  return outcome.status === 'ok' ? outcome.markup : undefined;
 }
 
 function rendersHeadComponent(markup: string): boolean {
@@ -121,10 +140,21 @@ function rendersHeadComponent(markup: string): boolean {
   return false;
 }
 
+function vueInterpolations(markup: string): string[] {
+  const expressions: string[] = [];
+  for (let start = markup.indexOf('{{'); start !== -1; start = markup.indexOf('{{', start + 2)) {
+    const end = markup.indexOf('}}', start + 2);
+    if (end === -1) break;
+    expressions.push(markup.slice(start + 2, end));
+    start = end;
+  }
+  return expressions;
+}
+
 function markupExpressions(markup: string, dialect: 'svelte' | 'vue'): string[] {
   if (dialect === 'svelte') return [...markup.matchAll(SVELTE_EXPRESSION)].map(([, expression]) => expression);
   return [
-    ...[...markup.matchAll(VUE_INTERPOLATION)].map(([, expression]) => expression),
+    ...vueInterpolations(markup),
     ...[...markup.matchAll(VUE_BOUND_ATTRIBUTE)].map(([, double, single]) => double ?? single),
   ];
 }
@@ -167,11 +197,12 @@ function excludeSetupPopulated(
   for (const state of prefilled) states.delete(state);
 }
 
-/** The block body of a lifecycle hook's callback, such as `onMount(async () => { ... })`. */
-function hookCallbackBody(call: CallExpression): Block | undefined {
+/** The body of a lifecycle hook's callback, such as `onMount(async () => { ... })` or `onMounted(() => ...)`. */
+function hookCallbackBody(call: CallExpression): Block | Expression | undefined {
   const callback = unwrapExpression(call.arguments[0]);
-  if (callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) && ts.isBlock(callback.body))
-    return callback.body;
+  if (!callback) return;
+  if (ts.isArrowFunction(callback)) return callback.body;
+  if (ts.isFunctionExpression(callback)) return callback.body;
 }
 
 /** The node a finding about the whole component points at: its first script statement. */
@@ -182,14 +213,16 @@ function firstScriptStatement(sourceFile: SourceFile): Node | undefined {
 }
 
 export {
-  excludeSetupPopulated,
   componentMarkup,
+  componentMarkupOutcome,
+  excludeSetupPopulated,
   firstScriptStatement,
   hookCallbackBody,
   markupReads,
   packageDependsOn,
   packageRootOf,
   readText,
+  readTextOutcome,
   rendersHeadComponent,
   scriptComponent,
   startsEmpty,
