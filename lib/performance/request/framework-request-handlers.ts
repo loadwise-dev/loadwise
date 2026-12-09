@@ -8,13 +8,12 @@ import {
   bindingOf,
   exportedNames,
   findVariableDeclarationInScope,
-  handlerDeclaration,
   handlerExportNames,
   hasNamedExportModifier,
   importBindings,
   importsFrom,
   isFrameworkGlobal,
-  isRegisteredLocal,
+  isRegisteredHandler,
   memberOf,
   namedHandlerBindings,
   nonReassignedInitializer,
@@ -44,12 +43,10 @@ const KOA_ASSIGNED_FIELDS = new Set(['body', 'status', 'type']);
 const KOA_CONTEXT_CALLS = new Set(['redirect', 'throw', 'assert']);
 const KOA_CONTEXT_NAME = 'ctx';
 const RESPONSE_BODY = 'body';
-const VALUE_ASSIGNMENT_OPERATORS = new Set([
-  ts.SyntaxKind.EqualsToken,
-  ts.SyntaxKind.QuestionQuestionEqualsToken,
-  ts.SyntaxKind.BarBarEqualsToken,
-  ts.SyntaxKind.AmpersandAmpersandEqualsToken,
-]);
+// The native engine swaps the active `ts` module after this one loads, and its SyntaxKind numbering
+// differs from the bundled compiler's, so token kinds are read from the active module, not captured.
+let assignmentOperatorsFor: typeof ts.SyntaxKind | undefined;
+let assignmentOperators = new Set<number>();
 // SvelteKit server modules. A universal `+page.ts` load also runs in the browser, so it is not one.
 const SVELTEKIT_SERVER_FILE = /(?:^|[/\\])\+(server|page\.server|layout\.server)\.[cm]?[jt]s$/;
 const SVELTEKIT_ENDPOINT_MODULE = 'server';
@@ -66,6 +63,9 @@ const REACT_ROUTER_ROUTE = /(?:^|[/\\])app[/\\]routes[/\\]/;
 const REACT_ROUTER_PACKAGE = 'react-router';
 const H3_FACTORIES = new Set(['defineEventHandler', 'eventHandler', 'defineCachedEventHandler']);
 const H3_MODULES = new Set(['h3', 'nitropack', 'nitropack/runtime', '#imports']);
+const H3_HANDLER_MEMBER = 'handler';
+// h3's `send(event, data)` writes the data to the response itself.
+const H3_SEND = 'send';
 // Nuxt and Nitro auto-import the factories in these folders only.
 const NUXT_SERVER_FILE = /(?:^|[/\\])server[/\\](?:api|routes|middleware)[/\\]/;
 const ADONIS_CONTROLLER_FILE = /(?:^|[/\\])app[/\\]controllers[/\\]/;
@@ -79,6 +79,21 @@ const RESPONSE_HELPERS: Record<string, RegExp> = {
 };
 const UNROUTABLE_MODIFIERS = ts.ModifierFlags.Private | ts.ModifierFlags.Protected | ts.ModifierFlags.Static;
 
+// `=`, `??=`, `||=` and `&&=` write the assigned value into the response body.
+function isValueAssignmentOperator(kind: number): boolean {
+  const kinds = ts.SyntaxKind;
+  if (assignmentOperatorsFor !== kinds) {
+    assignmentOperatorsFor = kinds;
+    assignmentOperators = new Set<number>([
+      kinds.EqualsToken,
+      kinds.QuestionQuestionEqualsToken,
+      kinds.BarBarEqualsToken,
+      kinds.AmpersandAmpersandEqualsToken,
+    ]);
+  }
+  return assignmentOperators.has(kind);
+}
+
 function koaBodyReceiver(value: Node): Identifier | undefined {
   const node = ts.skipOuterExpressions(value);
   if (!ts.isPropertyAccessExpression(node) || node.name.text !== RESPONSE_BODY) return;
@@ -91,7 +106,7 @@ function isKoaOnlyUse(node: Node, handler: FunctionLikeDeclaration): boolean {
   if (!ts.isPropertyAccessExpression(node)) return false;
   const parent = node.parent;
   const isAssigned =
-    ts.isBinaryExpression(parent) && parent.left === node && VALUE_ASSIGNMENT_OPERATORS.has(parent.operatorToken.kind);
+    ts.isBinaryExpression(parent) && parent.left === node && isValueAssignmentOperator(parent.operatorToken.kind);
   const body = isAssigned && koaBodyReceiver(node);
   if (body) return bindingScopeOf(body) === handler;
   const receiver = node.expression;
@@ -253,7 +268,7 @@ function isKoaRegistration(fn: FunctionLikeDeclaration): boolean {
   const file = fn.getSourceFile();
   return (
     importsFrom(file, KOA_PACKAGES) &&
-    isRegisteredLocal(fn, namedHandlerBindings(file, namedKoaHandlers, collectNamedKoaHandlers))
+    isRegisteredHandler(fn, namedHandlerBindings(file, namedKoaHandlers, collectNamedKoaHandlers))
   );
 }
 
@@ -292,9 +307,8 @@ function isSvelteKitAction(fn: FunctionLikeDeclaration): boolean {
   if (isMember && ts.isObjectLiteralExpression(member.parent) && isExportedSvelteKitActionsObject(member.parent)) {
     return true;
   }
-  if (!handlerDeclaration(fn)) return false;
   const file = fn.getSourceFile();
-  return isRegisteredLocal(fn, namedHandlerBindings(file, namedSvelteKitActions, collectNamedSvelteKitActions));
+  return isRegisteredHandler(fn, namedHandlerBindings(file, namedSvelteKitActions, collectNamedSvelteKitActions));
 }
 
 function isSvelteKitHandler(fn: FunctionLikeDeclaration): boolean {
@@ -347,8 +361,46 @@ function isH3FactoryCall(call: CallExpression): boolean {
   return h3HelperName(ts.skipOuterExpressions(call.expression), H3_FACTORIES) !== undefined;
 }
 
+// `defineEventHandler({ handler: fn })` takes the callback in the options object's `handler` member.
+function h3OptionsCall(node: Node): CallExpression | undefined {
+  const property = node.parent;
+  if (
+    !ts.isPropertyAssignment(property) ||
+    property.initializer !== node ||
+    !ts.isIdentifier(property.name) ||
+    property.name.text !== H3_HANDLER_MEMBER
+  )
+    return;
+  const options = property.parent;
+  const call = ts.isObjectLiteralExpression(options) ? options.parent : undefined;
+  return call && ts.isCallExpression(call) && call.arguments[0] === options ? call : undefined;
+}
+
 function collectNamedH3Handlers(node: Node, handlers: HandlerBindings): void {
-  if (ts.isCallExpression(node) && isH3FactoryCall(node)) recordNamedHandler(node.arguments[0], handlers);
+  if (!ts.isCallExpression(node) || !isH3FactoryCall(node)) return;
+  const [argument] = node.arguments;
+  const options = argument && ts.skipOuterExpressions(argument);
+  if (options && ts.isObjectLiteralExpression(options)) {
+    for (const property of options.properties) {
+      if (!property.name || !ts.isIdentifier(property.name) || property.name.text !== H3_HANDLER_MEMBER) continue;
+      if (ts.isMethodDeclaration(property)) handlers.viaMember.add(property);
+      else if (ts.isPropertyAssignment(property)) recordNamedHandler(property.initializer, handlers);
+    }
+    return;
+  }
+  recordNamedHandler(argument, handlers);
+}
+
+const h3ImportFiles = new WeakMap<SourceFile, boolean>();
+
+function importsH3(file: SourceFile): boolean {
+  const known = h3ImportFiles.get(file);
+  if (known !== undefined) return known;
+  const found = [...importBindings(file).values()].some(
+    (binding) => !binding.typeOnly && H3_MODULES.has(binding.module),
+  );
+  h3ImportFiles.set(file, found);
+  return found;
 }
 
 // A proven h3 import or an unshadowed Nuxt auto-import in a server file.
@@ -357,17 +409,12 @@ function isH3EventHandler(fn: FunctionLikeDeclaration): boolean {
   while (node.parent && ts.skipOuterExpressions(node.parent) === fn) {
     node = node.parent;
   }
-  const call = node.parent;
-  if (ts.isCallExpression(call) && call.arguments[0] === node) return isH3FactoryCall(call);
-  if (!handlerDeclaration(fn)) return false;
+  const call =
+    ts.isCallExpression(node.parent) && node.parent.arguments[0] === node ? node.parent : h3OptionsCall(node);
+  if (call) return isH3FactoryCall(call);
   const file = fn.getSourceFile();
-  const hasH3Import = [...importBindings(file).values()].some(
-    (binding) => !binding.typeOnly && H3_MODULES.has(binding.module),
-  );
-  return (
-    (hasH3Import || NUXT_SERVER_FILE.test(file.fileName)) &&
-    isRegisteredLocal(fn, namedHandlerBindings(file, namedH3Handlers, collectNamedH3Handlers))
-  );
+  if (!importsH3(file) && !NUXT_SERVER_FILE.test(file.fileName)) return false;
+  return isRegisteredHandler(fn, namedHandlerBindings(file, namedH3Handlers, collectNamedH3Handlers));
 }
 
 function isAdonisContextType(type: TypeNode | undefined): boolean {
@@ -444,7 +491,7 @@ function frameworkHandlerKind(fn: FunctionLikeDeclaration): FrameworkHandlerKind
 
 /** `ctx.body = value` (or logical assignment) in a Koa handler sends `value`. */
 function isKoaBodyWrite(assignment: BinaryExpression, value: Node, handler: FunctionLikeDeclaration): boolean {
-  if (assignment.right !== value || !VALUE_ASSIGNMENT_OPERATORS.has(assignment.operatorToken.kind)) return false;
+  if (assignment.right !== value || !isValueAssignmentOperator(assignment.operatorToken.kind)) return false;
   const receiver = koaBodyReceiver(assignment.left);
   return (
     !!receiver &&
@@ -461,11 +508,19 @@ function isFrameworkResponseCall(call: CallExpression): boolean {
   return !!modules && !imported.typeOnly && modules.test(imported.module);
 }
 
+/** `send(event, rows)` from h3 answers the request with `rows`, so it is a response sink. */
+function isH3SendCall(call: CallExpression, value: Node): boolean {
+  if (call.arguments[1] !== value) return false;
+  const imported = apiImport(ts.skipOuterExpressions(call.expression));
+  return !!imported && !imported.typeOnly && imported.imported === H3_SEND && H3_MODULES.has(imported.module);
+}
+
 export {
   frameworkHandlerKind,
   h3HelperName,
   hasNamedExportModifier,
   isFrameworkGlobal,
+  isH3SendCall,
   isKoaBodyWrite,
   isFrameworkResponseCall,
 };

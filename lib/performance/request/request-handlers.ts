@@ -6,6 +6,7 @@ import {
   frameworkHandlerKind,
   hasNamedExportModifier,
   isFrameworkResponseCall,
+  isH3SendCall,
   isKoaBodyWrite,
 } from './framework-request-handlers.js';
 import type {
@@ -45,7 +46,8 @@ const HTTP_VERB_EXPORTS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEA
 const REQUEST_PARAMETER = /^_?req(?:uest)?$/;
 const RESPONSE_PARAMETER = /^(?:_?(?:res|response|reply)|h)$/;
 const RESPONSE_RECEIVER = /^(?:res|response|reply|ctx|c|NextResponse|Response)$/;
-const RESPONSE_METHODS = new Set(['json', 'send', 'jsonp', 'text', 'html']);
+// `ok`, `created` and `accepted` are the AdonisJS response methods that carry the body they are given.
+const RESPONSE_METHODS = new Set(['json', 'send', 'jsonp', 'text', 'html', 'ok', 'created', 'accepted']);
 // `exportToExcel(res, rows)`, `buildPdf(rows)`: a file generated from the rows is the response,
 // sized by the rows.
 const EXPORT_HELPER_NAME =
@@ -511,6 +513,7 @@ function responseCallUse(call: CallExpression, value: Node): 'wrapped' | 'sent' 
   if (isFrameworkResponseCall(call)) {
     return call.arguments[0] === value ? 'wrapped' : undefined;
   }
+  if (isH3SendCall(call, value)) return 'sent';
   const hasValue = call.arguments.some((argument) => argument === value);
   if (hasValue && (isResponseCall(call) || isExportHelperCall(call))) return 'sent';
 }

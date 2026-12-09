@@ -2,12 +2,14 @@
 import { ts } from '../engine/compiler.js';
 import { bindingScopeOf, findLexicalDeclaration } from '../../security/lexical-declaration.js';
 import type {
+  BindingName,
   Declaration,
   Expression,
   FunctionDeclaration,
   FunctionLikeDeclaration,
   Identifier,
   Node,
+  PropertyAccessExpression,
   SourceFile,
   VariableDeclaration,
 } from 'typescript';
@@ -20,7 +22,12 @@ interface FrameworkImport {
   declaration?: VariableDeclaration;
 }
 
-type HandlerBindings = Map<Node, Map<string, Identifier[]>>;
+interface HandlerBindings {
+  /** Handlers a registration names, keyed by the scope that owns the name. */
+  byName: Map<Node, Map<string, Identifier[]>>;
+  /** Handlers a registration reaches through a property access (`handlers.list`), which has no name. */
+  viaMember: Set<FunctionLikeDeclaration>;
+}
 
 const fileImports = new WeakMap<SourceFile, Map<string, FrameworkImport>>();
 
@@ -86,10 +93,33 @@ function targetAssignsName(target: Node, name: string, scope: Node): boolean {
   return false;
 }
 
+// A `var` may be declared again with a new value, which assigns to the same binding as `x = v`.
+function bindingIdentifier(name: BindingName, target: string): Identifier | undefined {
+  if (ts.isIdentifier(name)) return name.text === target ? name : undefined;
+  for (const element of name.elements) {
+    if (ts.isOmittedExpression(element)) continue;
+    const found = bindingIdentifier(element.name, target);
+    if (found) return found;
+  }
+}
+
+function redeclaresName(node: Node, name: string, scope: Node, afterPos: number): boolean {
+  if (!ts.isVariableDeclarationList(node) || node.flags & ts.NodeFlags.BlockScoped) return false;
+  return node.declarations.some((declaration) => {
+    const bound = declaration.initializer && bindingIdentifier(declaration.name, name);
+    // A nested function's `var` is a different binding, so it says nothing about this one.
+    return !!bound && declaration.getStart() >= afterPos && bindingScopeOf(bound) === scope;
+  });
+}
+
 function hasReassignmentBetween(scope: Node, name: string, afterPos: number, beforePos: number): boolean {
   let reassigned = false;
   (function visit(node: Node): void {
     if (reassigned || node.getStart() >= beforePos || node.getEnd() <= afterPos) return;
+    if (redeclaresName(node, name, scope, afterPos)) {
+      reassigned = true;
+      return;
+    }
     if (
       ts.isBinaryExpression(node) &&
       isAssignmentOperator(node.operatorToken.kind) &&
@@ -144,6 +174,30 @@ function nonReassignedInitializer(identifier: Identifier): Expression | undefine
   return ts.skipOuterExpressions(decl.initializer);
 }
 
+// `router.get('/users', handlers.list)`: the callback is a member of an object literal this module
+// declares. An imported object is another file's, so it stays unresolved.
+function recordMemberHandler(access: PropertyAccessExpression, handlers: HandlerBindings): void {
+  const owner = ts.isIdentifier(access.expression) ? nonReassignedInitializer(access.expression) : undefined;
+  if (!owner || !ts.isObjectLiteralExpression(owner)) return;
+  for (const property of owner.properties) {
+    if (!property.name || !ts.isIdentifier(property.name) || property.name.text !== access.name.text) continue;
+    if (ts.isMethodDeclaration(property)) {
+      handlers.viaMember.add(property);
+      return;
+    }
+    if (ts.isPropertyAssignment(property)) {
+      const initializer = ts.skipOuterExpressions(property.initializer);
+      if (ts.isIdentifier(initializer)) recordNamedHandler(initializer, handlers);
+      else if (ts.isFunctionLike(initializer)) handlers.viaMember.add(initializer);
+      return;
+    }
+    if (ts.isShorthandPropertyAssignment(property)) {
+      recordNamedHandler(property.name, handlers);
+      return;
+    }
+  }
+}
+
 function recordNamedHandler(argument: Expression | undefined, handlers: HandlerBindings): void {
   if (!argument) return;
   const value = ts.skipOuterExpressions(argument);
@@ -151,14 +205,18 @@ function recordNamedHandler(argument: Expression | undefined, handlers: HandlerB
     for (const element of value.elements) recordNamedHandler(element, handlers);
     return;
   }
+  if (ts.isPropertyAccessExpression(value)) {
+    recordMemberHandler(value, handlers);
+    return;
+  }
   if (!ts.isIdentifier(value)) return;
   const scope = bindingScopeOf(value);
   if (!scope) return;
-  const names = handlers.get(scope) ?? new Map<string, Identifier[]>();
+  const names = handlers.byName.get(scope) ?? new Map<string, Identifier[]>();
   const refs = names.get(value.text) ?? [];
   refs.push(value);
   names.set(value.text, refs);
-  handlers.set(scope, names);
+  handlers.byName.set(scope, names);
 }
 
 function namedHandlerBindings(
@@ -168,7 +226,7 @@ function namedHandlerBindings(
 ): HandlerBindings {
   const known = cache.get(file);
   if (known) return known;
-  const bindings: HandlerBindings = new Map();
+  const bindings: HandlerBindings = { byName: new Map(), viaMember: new Set() };
   const visit = (node: Node): void => {
     collect(node, bindings);
     ts.forEachChild(node, visit);
@@ -183,7 +241,7 @@ function isRegisteredLocal(fn: FunctionLikeDeclaration, bindings: HandlerBinding
   const name = declaration?.name;
   if (!name || !ts.isIdentifier(name)) return false;
   const scope = bindingScopeOf(name);
-  const refs = scope ? bindings.get(scope)?.get(name.text) : undefined;
+  const refs = scope ? bindings.byName.get(scope)?.get(name.text) : undefined;
   if (!scope || !refs?.length) return false;
   if (!ts.isVariableDeclaration(declaration) || declaration.parent.flags & ts.NodeFlags.Const) return true;
   return refs.some(
@@ -191,6 +249,11 @@ function isRegisteredLocal(fn: FunctionLikeDeclaration, bindings: HandlerBinding
       declaration.getStart() < ref.getStart() &&
       !hasReassignmentBetween(scope, name.text, declaration.getEnd(), ref.getStart()),
   );
+}
+
+/** Whether a registration in this file names `fn`, directly or through an object member. */
+function isRegisteredHandler(fn: FunctionLikeDeclaration, bindings: HandlerBindings): boolean {
+  return bindings.viaMember.has(fn) || isRegisteredLocal(fn, bindings);
 }
 
 function requireModuleSpecifier(node: Expression): string | undefined {
@@ -340,13 +403,12 @@ export {
   bindingOf,
   exportedNames,
   findVariableDeclarationInScope,
-  handlerDeclaration,
   handlerExportNames,
   hasNamedExportModifier,
   importBindings,
   importsFrom,
   isFrameworkGlobal,
-  isRegisteredLocal,
+  isRegisteredHandler,
   memberOf,
   namedHandlerBindings,
   nonReassignedInitializer,

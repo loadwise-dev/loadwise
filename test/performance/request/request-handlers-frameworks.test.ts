@@ -755,3 +755,115 @@ test('Koa cyclic route-array initializers do not overflow and repeated alias DAG
   };
   assert.deepEqual(reportedLines('src/koa-cycles.ts', koaBody, koaFiles), [12]);
 });
+
+test('a local object member passed to a registration is a handler', () => {
+  const koaBody = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    'const handlers = {',
+    '  list: async (ctx) => { ctx.body = await prisma.user.findMany(); },',
+    '};',
+    "router.get('/users', handlers.list);",
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes.ts', koaBody), [4]);
+
+  const h3Body = [
+    "import { defineEventHandler } from 'h3';",
+    'const handlers = {',
+    '  list: () => prisma.user.findMany(),',
+    '};',
+    'export default defineEventHandler(handlers.list);',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3-member.ts', h3Body), [3]);
+
+  // A member no registration names stays unresolved.
+  const unregistered = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    'const handlers = {',
+    '  list: async (ctx) => { ctx.body = await prisma.user.findMany(); },',
+    '};',
+    "router.get('/users', handlers.show);",
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes.ts', unregistered), []);
+});
+
+test('h3 object-form handlers take the callback from the options handler property', () => {
+  const inline = [
+    "import { defineEventHandler } from 'h3';",
+    'export default defineEventHandler({ handler: async () => prisma.user.findMany() });',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/users.ts', inline), [2]);
+
+  const named = [
+    "import { defineEventHandler } from 'h3';",
+    'const list = () => prisma.user.findMany();',
+    'export default defineEventHandler({ handler: list });',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/users.ts', named), [2]);
+
+  // Other options members are hooks, not the response callback.
+  const otherMember = [
+    "import { defineEventHandler } from 'h3';",
+    'export default defineEventHandler({ onRequest: () => prisma.user.findMany() });',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/users.ts', otherMember), []);
+});
+
+test('h3 send and the Adonis response senders carry the body to the response', () => {
+  const h3Body = [
+    "import { defineEventHandler, send } from 'h3';",
+    'export default defineEventHandler((event) => send(event, prisma.user.findMany()));',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/users.ts', h3Body), [2]);
+
+  const h3Alias = [
+    "import { defineEventHandler, send } from 'h3';",
+    'export default defineEventHandler(async (event) => {',
+    '  const rows = await prisma.user.findMany();',
+    '  return send(event, rows);',
+    '});',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/users.ts', h3Alias), [3]);
+
+  const adonis = [
+    "import type { HttpContext } from '@adonisjs/core/http';",
+    'export default class UsersController {',
+    '  async show({ response }: HttpContext) { return response.ok(prisma.user.findMany()); }',
+    '  async store({ response }: HttpContext) { return response.created(prisma.user.findMany()); }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(reportedLines('app/controllers/users_controller.ts', adonis), [3, 4]);
+
+  // A `send` that does not come from h3 is not a response sink.
+  const unrelated = [
+    "import { defineEventHandler } from 'h3';",
+    'declare const send: (channel: string, payload: unknown) => void;',
+    'export default defineEventHandler((event) => { send(String(event), prisma.user.findMany()); });',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/users.ts', unrelated), []);
+});
+
+test('a redeclared var handler replaces the callback registered before it', () => {
+  const redeclared = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    'var handler = async (ctx) => { ctx.body = await prisma.user.findMany(); };',
+    'var handler = async (ctx) => { ctx.body = []; };',
+    "router.get('/users', handler);",
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/redeclared.ts', redeclared), []);
+
+  // The same name inside a nested function is a different `var` binding.
+  const nested = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    'var handler = async (ctx) => { ctx.body = await prisma.user.findMany(); };',
+    'function reset() {',
+    '  var handler = async (ctx) => { ctx.body = []; };',
+    '  return handler;',
+    '}',
+    "router.get('/users', handler);",
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/nested.ts', nested), [3]);
+});
