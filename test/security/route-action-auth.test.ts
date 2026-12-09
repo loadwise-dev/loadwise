@@ -1240,4 +1240,28 @@ test('route action auth bounds locals alias chains, deduplicates cached spreads,
   assert.equal(postOverrideFindings.filter((finding) => finding.contextualReason === undefined).length, 0);
   assert.equal(postOverrideFindings.length, 1);
   assert.match(postOverrideFindings[0].contextualReason ?? '', /budget/);
+
+  const repeatedTruncatedSpreads = Array.from(
+    { length: 17 },
+    (_, index) => `const s${index + 1} = { ...s${index}, ...s${index}, ...s${index} };`,
+  ).join('\n');
+  const repeatedTruncatedSource = [
+    'const s0 = { save: () => { records.updateOne({}); } };',
+    repeatedTruncatedSpreads,
+    'export const actions = s17;',
+  ].join('\n');
+  const repeatedTruncatedFindings = scanRoute(svelteTarget, repeatedTruncatedSource);
+  assert.equal(repeatedTruncatedFindings.length, 1);
+  assert.match(repeatedTruncatedFindings[0].contextualReason ?? '', /budget/);
+
+  const repeatedTruncatedOverrideSource = [
+    'const guarded = () => { requireUser(); records.updateOne({}); };',
+    'const unsafe = () => { records.updateOne({}); };',
+    'const s0 = { save: unsafe };',
+    repeatedTruncatedSpreads,
+    'export const actions = { pre: unsafe, ...s17, ...s17, pre: guarded, extra: () => { records.updateOne({}); } };',
+  ].join('\n');
+  const repeatedTruncatedOverrideFindings = scanRoute(svelteTarget, repeatedTruncatedOverrideSource);
+  assert.equal(repeatedTruncatedOverrideFindings.filter((finding) => finding.contextualReason === undefined).length, 1);
+  assert.ok(repeatedTruncatedOverrideFindings.some((finding) => /budget/.test(finding.contextualReason ?? '')));
 });

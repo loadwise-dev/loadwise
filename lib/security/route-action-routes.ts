@@ -107,6 +107,7 @@ function hooksMayGateRoutes(program: ProgramAdapter): boolean {
 }
 
 const MAX_SPREAD_DEPTH = 16;
+const MAX_SPREAD_VISITS = 512;
 
 interface CollectedActions {
   named: Map<string, Node>;
@@ -124,6 +125,8 @@ function collectSvelteKitActions(
 ): CollectedActions {
   const active = new Set<ObjectLiteralExpression>();
   const cache = new Map<ObjectLiteralExpression, CollectedActions>();
+  const truncatedCache = new Map<ObjectLiteralExpression, Map<number, CollectedActions>>();
+  let visits = 0;
 
   function mergeSpread(property: SpreadAssignment, collected: CollectedActions, depth: number): void {
     const target = resolveRouteValue(property.expression, checker, true, noteBudget);
@@ -151,7 +154,7 @@ function collectSvelteKitActions(
   }
 
   function collect(object: ObjectLiteralExpression, depth: number): CollectedActions {
-    const cached = cache.get(object);
+    const cached = cache.get(object) ?? truncatedCache.get(object)?.get(depth);
     if (cached) return cached;
     const collected: CollectedActions = {
       named: new Map(),
@@ -162,11 +165,12 @@ function collectSvelteKitActions(
       truncated: false,
     };
     if (active.has(object)) return collected;
-    if (depth >= MAX_SPREAD_DEPTH) {
+    if (depth >= MAX_SPREAD_DEPTH || visits >= MAX_SPREAD_VISITS) {
       noteBudget();
       collected.truncated = true;
       return collected;
     }
+    visits += 1;
     active.add(object);
     try {
       for (const property of object.properties) {
@@ -195,7 +199,16 @@ function collectSvelteKitActions(
     } finally {
       active.delete(object);
     }
-    if (!collected.truncated) cache.set(object, collected);
+    if (!collected.truncated) {
+      cache.set(object, collected);
+    } else {
+      let byDepth = truncatedCache.get(object);
+      if (!byDepth) {
+        byDepth = new Map();
+        truncatedCache.set(object, byDepth);
+      }
+      byDepth.set(depth, collected);
+    }
     return collected;
   }
 
