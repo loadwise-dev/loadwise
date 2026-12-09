@@ -163,6 +163,7 @@ class TemplateParser {
   private readonly svelteScopes: { block: string; names: Set<string>; elementDepth: number }[] = [];
   private readonly svelteRootNames = new Set<string>();
   private svelteConditionalDepth = 0;
+  private overflowSvelteScopeDepth = 0;
   private braceWorkLeft: number;
 
   constructor(
@@ -341,16 +342,25 @@ class TemplateParser {
     if (!marker) return;
     const [, prefix, block, expression] = marker;
     if (prefix === '#') {
-      if (this.svelteScopes.length >= maxOpenElements) throw new TemplateBraceBudgetError();
+      if (this.svelteScopes.length >= maxOpenElements) {
+        if (this.observers?.rawHtml) throw new TemplateBraceBudgetError();
+        this.overflowSvelteScopeDepth++;
+        return;
+      }
       const names = new Set(svelteScopeNames(block, expression));
       this.svelteScopes.push({ block, names, elementDepth: this.stack.length });
     } else if (prefix === '/') {
+      if (this.overflowSvelteScopeDepth > 0) {
+        this.overflowSvelteScopeDepth--;
+        return;
+      }
       if (this.svelteScopes.at(-1)?.block === block) this.svelteScopes.pop();
     } else if (prefix === ':') {
+      if (this.overflowSvelteScopeDepth > 0) return;
       const scope = this.svelteScopes.at(-1);
       if (scope) scope.names = new Set(svelteScopeNames(block, expression));
     } else if (block === 'const') {
-      const blockScope = this.svelteScopes.at(-1);
+      const blockScope = this.overflowSvelteScopeDepth === 0 ? this.svelteScopes.at(-1) : undefined;
       const localScope = this.stack.length > 1 ? this.top().scopedNames : this.svelteRootNames;
       const names = blockScope?.elementDepth === this.stack.length ? blockScope.names : localScope;
       for (const name of bindingNames(expression)) names.add(name);

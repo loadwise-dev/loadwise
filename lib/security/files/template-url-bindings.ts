@@ -166,6 +166,13 @@ function scopeDeclaresIdentifier(node: ts.Node, target: string): boolean {
   if (ts.isBlock(node)) {
     return node.statements.some((statement) => statementDeclaresIdentifier(statement, target));
   }
+  if (ts.isForStatement(node) || ts.isForOfStatement(node) || ts.isForInStatement(node)) {
+    return Boolean(
+      node.initializer &&
+      ts.isVariableDeclarationList(node.initializer) &&
+      node.initializer.declarations.some((decl) => bindingDeclaresIdentifier(decl.name, target)),
+    );
+  }
   return Boolean(
     ts.isCatchClause(node) &&
     node.variableDeclaration &&
@@ -396,19 +403,27 @@ function urlBinding(attribute: RawAttribute, isSvelte: boolean): { name: string;
   return bound && attribute.value !== undefined ? { name: bound.toLowerCase(), value: attribute.value } : undefined;
 }
 
-function literalSpreadProperties(expression: ts.Expression): ReadonlyMap<string, ts.Expression> | undefined {
+function literalSpreadProperties(
+  expression: ts.Expression,
+): ReadonlyMap<string, ts.Expression | undefined> | undefined {
   const object = ts.skipOuterExpressions(expression);
   if (!ts.isObjectLiteralExpression(object)) return;
-  const properties = new Map<string, ts.Expression>();
+  const properties = new Map<string, ts.Expression | undefined>();
   const rawKeyByNormalized = new Map<string, string>();
   for (const property of object.properties) {
-    if (ts.isMethodDeclaration(property)) {
+    if (ts.isMethodDeclaration(property) || ts.isSetAccessorDeclaration(property)) {
       const key = property.name;
       if (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)) return;
       if (urlAttributeTags.has(key.text.toLowerCase())) return;
       continue;
     }
-    if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return;
+    if (
+      !ts.isPropertyAssignment(property) &&
+      !ts.isShorthandPropertyAssignment(property) &&
+      !ts.isGetAccessorDeclaration(property)
+    ) {
+      return;
+    }
     const key = property.name;
     if (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)) return;
     const normalized = key.text.toLowerCase();
@@ -417,7 +432,12 @@ function literalSpreadProperties(expression: ts.Expression): ReadonlyMap<string,
     const previousRawKey = rawKeyByNormalized.get(normalized);
     if (previousRawKey !== undefined && previousRawKey !== key.text) return;
     rawKeyByNormalized.set(normalized, key.text);
-    properties.set(normalized, ts.isPropertyAssignment(property) ? property.initializer : key);
+    const value = ts.isGetAccessorDeclaration(property)
+      ? undefined
+      : ts.isPropertyAssignment(property)
+        ? property.initializer
+        : key;
+    properties.set(normalized, value);
   }
   return properties;
 }
@@ -469,7 +489,7 @@ function spreadUrlFindings(
   for (const [name, expression] of spread.properties) {
     if (!urlAttributeTags.get(name)?.has(tagName)) continue;
     if (spreadCanBeOverridden(attributes, spread.attribute, name, evidence.isSvelte)) continue;
-    const source = leadingSource(expression, evidence, shadowed);
+    const source = expression ? leadingSource(expression, evidence, shadowed) : 'unknown';
     if (source !== 'safe') findings.push(finding(starts, spread.attribute, name, source));
   }
   return findings;

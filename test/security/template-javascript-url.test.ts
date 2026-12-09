@@ -420,8 +420,9 @@ test('shadowed SvelteKit path helpers and dynamic asset calls do not bypass URL 
       '  <a href={resolve(profile.website)}>Shadowed resolve</a>',
       '{/each}',
       '{#each items as base}',
-      '  <a href={base + profile.website}>Shadowed base</a>',
+      "  <a href={base + '/logo.png'}>Shadowed base</a>",
       '{/each}',
+      "<a href={base + '/logo.png'}>Unshadowed base</a>",
       '<a href={((resolve) => resolve(profile.website))(untrusted)}>Inline shadowed resolve</a>',
       '{@const asset = customAsset}',
       '<a href={asset("/logo.png")}>Const shadowed asset</a>',
@@ -430,8 +431,8 @@ test('shadowed SvelteKit path helpers and dynamic asset calls do not bypass URL 
       { line: 4, contextual: true },
       { line: 7, contextual: true },
       { line: 10, contextual: true },
-      { line: 12, contextual: true },
-      { line: 14, contextual: true },
+      { line: 13, contextual: true },
+      { line: 15, contextual: true },
     ],
   );
 });
@@ -566,12 +567,13 @@ test('Svelte trailing literal text, slot let: shadowing, module-script shadowing
   assert.deepEqual(
     reported('ModuleShadow.svelte', [
       '<script context="module">',
-      "  import { resolve } from '$app/paths';",
+      "  import { asset, resolve } from '$app/paths';",
       '</script>',
       '<script>',
       '  function resolve(value) { return value; }',
       '</script>',
-      '<a href={resolve(profile.website)}>Instance shadowed</a>',
+      "<a href={resolve('/help')}>Instance shadowed</a>",
+      "<a href={asset('/logo.png')}>Module unshadowed</a>",
     ]),
     [{ line: 7, contextual: true }],
   );
@@ -641,5 +643,57 @@ test('Vue dot-prefixed bindings compete with object spreads and deep concatenati
       '</template>',
     ]),
     [{ line: 3, contextual: true }],
+  );
+});
+
+test('loop-local declarations shadow SvelteKit helpers and literal spreads report URL getters', () => {
+  assert.deepEqual(
+    reported('LoopShadow.svelte', [
+      '<script>',
+      "  import { resolve } from '$app/paths';",
+      '</script>',
+      '<a href={(() => { for (const resolve of [customResolve]) return resolve("/help"); })()}>For-of shadowed</a>',
+      '<a href={(() => { for (let resolve = customResolve; ;) return resolve("/help"); })()}>For shadowed</a>',
+      '<a href={resolve("/help")}>Unshadowed</a>',
+    ]),
+    [
+      { line: 4, contextual: true },
+      { line: 5, contextual: true },
+    ],
+  );
+
+  assert.deepEqual(
+    reported('GetterSpread.vue', [
+      '<template>',
+      '  <a v-bind="{ get href() { return profile.website; }, get title() { return \'ok\'; } }">Getter</a>',
+      "  <a v-bind=\"{ href: '/help', get title() { return 'ok'; } }\">Non-URL getter</a>",
+      '</template>',
+    ]),
+    [{ line: 2, contextual: true }],
+  );
+
+  assert.deepEqual(
+    reported('GetterSpread.svelte', [
+      '<a {...{ get href() { return profile.website; }, get title() { return "ok"; } }}>Getter</a>',
+    ]),
+    [{ line: 1, contextual: true }],
+  );
+});
+
+test('deeply nested Svelte block directives do not suppress template findings', () => {
+  const depthBeyondLimit = 505;
+  const open = '{#if cond}\n'.repeat(depthBeyondLimit);
+  const close = '{/if}\n'.repeat(depthBeyondLimit);
+  const svelte = `${open}<img src="/hero.png" />\n<a href={profile.website}>Link</a>\n${close}`;
+  const a11y = analyzeTemplateFile('DeepBlocks.svelte', svelte);
+  assert.equal(a11y.skipReason, undefined);
+  assert.ok(a11y.findings.some((item) => item.line === depthBeyondLimit + 1));
+
+  const skipped: string[] = [];
+  const urlFindings = checkTemplateUrlBindings('DeepBlocks.svelte', svelte, (reason) => skipped.push(reason));
+  assert.deepEqual(skipped, []);
+  assert.deepEqual(
+    urlFindings.map(({ line }) => line),
+    [depthBeyondLimit + 2],
   );
 });
