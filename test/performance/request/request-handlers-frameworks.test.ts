@@ -307,8 +307,22 @@ test('Koa route callbacks that use the context are handlers, and ctx.body sends 
     "router.get('/reassigned-loop', reassignedInForOf);",
     'let keptMutable = async (ctx: any) => { ctx.body = await prisma.user.findMany(); };',
     "router.get('/kept-mutable', keptMutable);",
+    'router.use(async (ctx, proceed) => { ctx.body = await prisma.user.findMany(); await proceed(); });',
+    'router.use(async (ctx, proceed, extra) => { ctx.body = await prisma.user.findMany(); await proceed(); });',
+    "router.get('/deferred', async (ctx) => { const users = await prisma.user.findMany(); const deferred = () => { ctx.body = users; }; });",
   ].join('\n');
-  assert.deepEqual(reportedLines('src/routes.ts', body), [3, 4, 5, 9, 11, 20, 24]);
+  assert.deepEqual(reportedLines('src/routes.ts', body), [3, 4, 5, 9, 11, 20, 24, 26]);
+
+  const importedRouter = [
+    "import type Router from '@koa/router';",
+    "import { router as rawRouter } from './router';",
+    'const typedRouter: Router = rawRouter;',
+    "typedRouter.get('/typed', async (ctx) => { ctx.body = await prisma.user.findMany(); });",
+    "(rawRouter as Router).get('/cast', async (ctx) => { ctx.body = await prisma.user.findMany(); });",
+    "export function mount(r: Router) { r.get('/param', async (ctx) => { ctx.body = await prisma.user.findMany(); }); }",
+    "rawRouter.get('/untyped', async (ctx) => { ctx.body = await prisma.user.findMany(); });",
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/imported-routes.ts', importedRouter), [4, 5, 6]);
 });
 
 test('SvelteKit server modules export handlers, loads and form actions; universal loads are not', () => {
@@ -342,6 +356,14 @@ test('SvelteKit server modules export handlers, loads and form actions; universa
     'export { mutations as actions };',
   ].join('\n');
   assert.deepEqual(reportedLines('src/routes/users/+page.server.ts', aliasedActions), [1]);
+  const referencedActions = [
+    'const create = async () => ({ users: await prisma.user.findMany() });',
+    'async function update() { return { users: await prisma.user.findMany() }; }',
+    'const helper = async () => ({ users: await prisma.user.findMany() });',
+    'export const actions = { create, edit: update };',
+    'export const other = { helper };',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes/users/+page.server.ts', referencedActions), [1, 2]);
 });
 
 test('framework response options do not carry a query result into the response', () => {

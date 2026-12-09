@@ -1,0 +1,355 @@
+// Import, require, export, and local-binding resolution helpers for framework request handlers.
+import { ts } from '../engine/compiler.js';
+import { bindingScopeOf, findLexicalDeclaration } from '../../security/lexical-declaration.js';
+import type {
+  Declaration,
+  Expression,
+  FunctionDeclaration,
+  FunctionLikeDeclaration,
+  Identifier,
+  Node,
+  SourceFile,
+  VariableDeclaration,
+} from 'typescript';
+
+interface FrameworkImport {
+  module: string;
+  imported: string;
+  typeOnly: boolean;
+  isTopLevelDeclaration?: boolean;
+  declaration?: VariableDeclaration;
+}
+
+type HandlerBindings = Map<Node, Map<string, Identifier[]>>;
+
+const fileImports = new WeakMap<SourceFile, Map<string, FrameworkImport>>();
+
+function hasNamedExportModifier(declaration: Declaration): boolean {
+  const flags = ts.getCombinedModifierFlags(declaration);
+  return (flags & (ts.ModifierFlags.Export | ts.ModifierFlags.Default)) === ts.ModifierFlags.Export;
+}
+
+function handlerDeclaration(fn: FunctionLikeDeclaration): FunctionDeclaration | VariableDeclaration | undefined {
+  if (ts.isFunctionDeclaration(fn)) return fn;
+  let value: Node = fn;
+  while (value.parent && ts.skipOuterExpressions(value.parent) === fn) value = value.parent;
+  const declaration = value.parent;
+  if (ts.isVariableDeclaration(declaration) && declaration.initializer === value) return declaration;
+}
+
+// Value exports can use the local declaration name or publish it under an alias.
+function exportedNames(declaration: FunctionDeclaration | VariableDeclaration): string[] {
+  const name = declaration.name;
+  if (!name || !ts.isIdentifier(name)) return [];
+  const result = hasNamedExportModifier(declaration) ? [name.text] : [];
+  const statement = ts.isFunctionDeclaration(declaration) ? declaration : declaration.parent.parent;
+  const file = statement.parent;
+  if (!ts.isSourceFile(file)) return result;
+  for (const item of file.statements) {
+    if (!ts.isExportDeclaration(item) || item.isTypeOnly || item.moduleSpecifier) continue;
+    const clause = item.exportClause;
+    if (!clause || !ts.isNamedExports(clause)) continue;
+    for (const specifier of clause.elements) {
+      if (!specifier.isTypeOnly && (specifier.propertyName ?? specifier.name).text === name.text)
+        result.push(specifier.name.text);
+    }
+  }
+  return result;
+}
+
+function handlerExportNames(fn: FunctionLikeDeclaration): string[] {
+  const declaration = handlerDeclaration(fn);
+  return declaration ? exportedNames(declaration) : [];
+}
+
+function isAssignmentOperator(kind: number): boolean {
+  return kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
+}
+
+function targetAssignsName(target: Node, name: string, scope: Node): boolean {
+  const value = ts.skipOuterExpressions(target);
+  if (ts.isIdentifier(value)) return value.text === name && bindingScopeOf(value) === scope;
+  if (ts.isObjectLiteralExpression(value)) {
+    return value.properties.some((prop) => {
+      if (ts.isShorthandPropertyAssignment(prop)) return prop.name.text === name && bindingScopeOf(prop.name) === scope;
+      if (ts.isPropertyAssignment(prop)) return targetAssignsName(prop.initializer, name, scope);
+      return ts.isSpreadAssignment(prop) && targetAssignsName(prop.expression, name, scope);
+    });
+  }
+  if (ts.isArrayLiteralExpression(value)) {
+    return value.elements.some((element) =>
+      ts.isSpreadElement(element)
+        ? targetAssignsName(element.expression, name, scope)
+        : targetAssignsName(element, name, scope),
+    );
+  }
+  return false;
+}
+
+function hasReassignmentBetween(scope: Node, name: string, afterPos: number, beforePos: number): boolean {
+  let reassigned = false;
+  (function visit(node: Node): void {
+    if (reassigned || node.getStart() >= beforePos || node.getEnd() <= afterPos) return;
+    if (
+      ts.isBinaryExpression(node) &&
+      isAssignmentOperator(node.operatorToken.kind) &&
+      targetAssignsName(node.left, name, scope)
+    ) {
+      reassigned = true;
+      return;
+    }
+    if (
+      (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+      (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken) &&
+      targetAssignsName(node.operand, name, scope)
+    ) {
+      reassigned = true;
+      return;
+    }
+    if (
+      (ts.isForOfStatement(node) || ts.isForInStatement(node)) &&
+      !ts.isVariableDeclarationList(node.initializer) &&
+      targetAssignsName(node.initializer, name, scope)
+    ) {
+      reassigned = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  })(scope);
+  return reassigned;
+}
+
+function findVariableDeclarationInScope(scope: Node, name: string): VariableDeclaration | undefined {
+  const statements = ts.isCaseBlock(scope)
+    ? scope.clauses.flatMap((clause) => clause.statements)
+    : ts.isBlock(scope) || ts.isModuleBlock(scope) || ts.isSourceFile(scope)
+      ? scope.statements
+      : [];
+  for (const statement of statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const decl of statement.declarationList.declarations) {
+      if (ts.isIdentifier(decl.name) && decl.name.text === name) return decl;
+    }
+  }
+}
+
+function nonReassignedInitializer(identifier: Identifier): Expression | undefined {
+  const lexical = findLexicalDeclaration(identifier);
+  if (lexical?.kind === 'const') return ts.skipOuterExpressions(lexical.initializer);
+  const scope = bindingScopeOf(identifier);
+  if (!scope) return;
+  const decl = findVariableDeclarationInScope(scope, identifier.text);
+  if (!decl?.initializer || decl.getStart() >= identifier.getStart()) return;
+  if (hasReassignmentBetween(scope, identifier.text, decl.getEnd(), identifier.getStart())) return;
+  return ts.skipOuterExpressions(decl.initializer);
+}
+
+function recordNamedHandler(argument: Expression | undefined, handlers: HandlerBindings): void {
+  if (!argument) return;
+  const value = ts.skipOuterExpressions(argument);
+  if (ts.isArrayLiteralExpression(value)) {
+    for (const element of value.elements) recordNamedHandler(element, handlers);
+    return;
+  }
+  if (!ts.isIdentifier(value)) return;
+  const scope = bindingScopeOf(value);
+  if (!scope) return;
+  const names = handlers.get(scope) ?? new Map<string, Identifier[]>();
+  const refs = names.get(value.text) ?? [];
+  refs.push(value);
+  names.set(value.text, refs);
+  handlers.set(scope, names);
+}
+
+function namedHandlerBindings(
+  file: SourceFile,
+  cache: WeakMap<SourceFile, HandlerBindings>,
+  collect: (node: Node, bindings: HandlerBindings) => void,
+): HandlerBindings {
+  const known = cache.get(file);
+  if (known) return known;
+  const bindings: HandlerBindings = new Map();
+  const visit = (node: Node): void => {
+    collect(node, bindings);
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  cache.set(file, bindings);
+  return bindings;
+}
+
+function isRegisteredLocal(fn: FunctionLikeDeclaration, bindings: HandlerBindings): boolean {
+  const declaration = handlerDeclaration(fn);
+  const name = declaration?.name;
+  if (!name || !ts.isIdentifier(name)) return false;
+  const scope = bindingScopeOf(name);
+  const refs = scope ? bindings.get(scope)?.get(name.text) : undefined;
+  if (!scope || !refs?.length) return false;
+  if (!ts.isVariableDeclaration(declaration) || declaration.parent.flags & ts.NodeFlags.Const) return true;
+  return refs.some(
+    (ref) =>
+      declaration.getStart() < ref.getStart() &&
+      !hasReassignmentBetween(scope, name.text, declaration.getEnd(), ref.getStart()),
+  );
+}
+
+function requireModuleSpecifier(node: Expression): string | undefined {
+  const value = ts.skipOuterExpressions(node);
+  if (!ts.isCallExpression(value) || value.arguments.length !== 1) return;
+  if (!ts.isIdentifier(value.expression) || value.expression.text !== 'require') return;
+  const [specifier] = value.arguments;
+  if (ts.isStringLiteralLike(specifier)) return specifier.text;
+}
+
+function setRequireBinding(
+  found: Map<string, FrameworkImport>,
+  localName: string,
+  module: string,
+  imported: string,
+  declaration: VariableDeclaration,
+): void {
+  found.set(localName, { module, imported, typeOnly: false, isTopLevelDeclaration: true, declaration });
+}
+
+function recordRequireDeclaration(decl: VariableDeclaration, found: Map<string, FrameworkImport>): void {
+  if (!decl.initializer) return;
+  const init = ts.skipOuterExpressions(decl.initializer);
+  if (ts.isIdentifier(decl.name)) {
+    const direct = requireModuleSpecifier(init);
+    if (direct) return setRequireBinding(found, decl.name.text, direct, '*', decl);
+    if (ts.isPropertyAccessExpression(init)) {
+      const fromProp = requireModuleSpecifier(init.expression);
+      if (fromProp) setRequireBinding(found, decl.name.text, fromProp, init.name.text, decl);
+    }
+    return;
+  }
+  if (!ts.isObjectBindingPattern(decl.name)) return;
+  const module = requireModuleSpecifier(init);
+  if (!module) return;
+  for (const element of decl.name.elements) {
+    if (element.dotDotDotToken || !ts.isIdentifier(element.name)) continue;
+    const key = element.propertyName ?? element.name;
+    if (ts.isIdentifier(key)) setRequireBinding(found, element.name.text, module, key.text, decl);
+  }
+}
+
+function importBindings(file: SourceFile): Map<string, FrameworkImport> {
+  const cached = fileImports.get(file);
+  if (cached) return cached;
+  const found = new Map<string, FrameworkImport>();
+  for (const statement of file.statements) {
+    if (ts.isVariableStatement(statement)) {
+      for (const decl of statement.declarationList.declarations) recordRequireDeclaration(decl, found);
+      continue;
+    }
+    if (
+      ts.isImportEqualsDeclaration(statement) &&
+      ts.isExternalModuleReference(statement.moduleReference) &&
+      ts.isStringLiteralLike(statement.moduleReference.expression)
+    ) {
+      found.set(statement.name.text, {
+        module: statement.moduleReference.expression.text,
+        imported: '*',
+        typeOnly: statement.isTypeOnly,
+        isTopLevelDeclaration: true,
+      });
+      continue;
+    }
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+    const clause = statement.importClause;
+    if (!clause) continue;
+    const module = statement.moduleSpecifier.text;
+    const typeOnly = clause.isTypeOnly;
+    if (clause.name) found.set(clause.name.text, { module, typeOnly, imported: 'default' });
+    const bindings = clause.namedBindings;
+    if (!bindings) continue;
+    if (ts.isNamespaceImport(bindings)) {
+      found.set(bindings.name.text, { module, typeOnly, imported: '*' });
+      continue;
+    }
+    for (const entry of bindings.elements) {
+      found.set(entry.name.text, {
+        module,
+        imported: (entry.propertyName ?? entry.name).text,
+        typeOnly: typeOnly || entry.isTypeOnly,
+      });
+    }
+  }
+  fileImports.set(file, found);
+  return found;
+}
+
+function importsFrom(file: SourceFile, pattern: RegExp): boolean {
+  if (
+    file.statements.some(
+      (statement) =>
+        ts.isImportDeclaration(statement) &&
+        ts.isStringLiteralLike(statement.moduleSpecifier) &&
+        pattern.test(statement.moduleSpecifier.text),
+    )
+  )
+    return true;
+  for (const binding of importBindings(file).values()) {
+    if (pattern.test(binding.module)) return true;
+  }
+  return false;
+}
+
+function isFrameworkGlobal(identifier: Identifier): boolean {
+  const name = identifier.text;
+  if (importBindings(identifier.getSourceFile()).has(name) || findLexicalDeclaration(identifier)) return false;
+  // Class names also occupy the value namespace for a constructor expression.
+  for (let scope = identifier.parent; scope; scope = scope.parent) {
+    if (ts.isClassExpression(scope) && scope.name?.text === name) return false;
+    if (!ts.isSourceFile(scope) && !ts.isBlock(scope) && !ts.isModuleBlock(scope)) continue;
+    if (scope.statements.some((statement) => ts.isClassDeclaration(statement) && statement.name?.text === name))
+      return false;
+  }
+  return true;
+}
+
+function bindingOf(identifier: Identifier): FrameworkImport | undefined {
+  const file = identifier.getSourceFile();
+  const binding = importBindings(file).get(identifier.text);
+  if (!binding) return;
+  if (!binding.isTopLevelDeclaration) return findLexicalDeclaration(identifier) ? undefined : binding;
+  if (bindingScopeOf(identifier) !== file) return undefined;
+  const decl = binding.declaration;
+  if (decl) {
+    if (identifier.getStart() <= decl.getEnd()) return undefined;
+    const isConst = ts.isVariableDeclarationList(decl.parent) && (decl.parent.flags & ts.NodeFlags.Const) !== 0;
+    if (!isConst && hasReassignmentBetween(file, identifier.text, decl.getEnd(), identifier.getStart()))
+      return undefined;
+  }
+  return binding;
+}
+
+function memberOf(namespace: Node, name: string): FrameworkImport | undefined {
+  if (!ts.isIdentifier(namespace)) return;
+  const binding = bindingOf(namespace);
+  if (binding?.imported === '*') return { ...binding, imported: name };
+}
+
+function apiImport(callee: Expression): FrameworkImport | undefined {
+  if (ts.isIdentifier(callee)) return bindingOf(callee);
+  if (ts.isPropertyAccessExpression(callee)) return memberOf(callee.expression, callee.name.text);
+}
+
+export {
+  apiImport,
+  bindingOf,
+  exportedNames,
+  findVariableDeclarationInScope,
+  handlerDeclaration,
+  handlerExportNames,
+  hasNamedExportModifier,
+  importBindings,
+  importsFrom,
+  isFrameworkGlobal,
+  isRegisteredLocal,
+  memberOf,
+  namedHandlerBindings,
+  nonReassignedInitializer,
+  recordNamedHandler,
+};
+export type { HandlerBindings };
