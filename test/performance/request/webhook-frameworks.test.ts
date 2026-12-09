@@ -21,7 +21,10 @@ const packages = {
     export declare function Module(metadata: object): ClassDecorator;
     export declare function Controller(path?: string | string[] | { path?: string | string[] }): ClassDecorator;
     export declare function Post(path?: string | string[]): MethodDecorator;
-    export declare function Get(path?: string): MethodDecorator;`,
+    export declare function Get(path?: string): MethodDecorator;
+    export declare function Headers(name?: string): ParameterDecorator;
+    export declare function Body(): ParameterDecorator;
+    export declare function Req(): ParameterDecorator;`,
   'node_modules/@adonisjs/http-server/index.d.ts': `
     export declare class Router {
       post(pattern: string, handler: unknown): unknown;
@@ -106,6 +109,56 @@ export class BillingController {
   }
 }`;
   assert.deepEqual(webhookLines('webhooks.controller.ts', { 'webhooks.controller.ts': source }), [7, 19]);
+});
+
+test('a Nest @Headers event-ID parameter is a stable claim key while generated ids stay unguarded', () => {
+  const files = {
+    'node_modules/drizzle-orm/index.d.ts': `export class PgTable { readonly eventId = {}; }
+    export declare class PgDatabase {
+      insert(table: unknown): {
+        values(v: unknown): {
+          onConflictDoNothing(opts: unknown): { returning(cols?: unknown): Promise<unknown[]> };
+        };
+      };
+    }`,
+    'db.ts': `import { PgDatabase, PgTable } from 'drizzle-orm';
+    export const webhookEvents = new PgTable();
+    export declare const db: PgDatabase;`,
+    'header.controller.ts': `import { Body, Controller, Headers, Post } from '@nestjs/common';
+    import { randomUUID } from 'crypto';
+    import { db, webhookEvents } from './db';
+    import { Payment } from './models';
+    @Controller('webhooks')
+    export class HeaderController {
+      @Post('delivery')
+      async delivery(@Headers('x-github-delivery') deliveryId: string, @Body() body: { accountId: string }) {
+        const claimed = await db.insert(webhookEvents).values({ eventId: deliveryId, accountId: body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+        if (!claimed.length) return;
+        await Payment.create({ eventId: deliveryId });
+      }
+      @Post('later-delivery')
+      async laterDelivery(@Body() body: { accountId: string }, @Headers('x-github-delivery') deliveryId: string) {
+        const claimed = await db.insert(webhookEvents).values({ eventId: deliveryId, accountId: body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+        if (!claimed.length) return;
+        await Payment.create({ eventId: deliveryId });
+      }
+      @Post('generated')
+      async generated(@Headers('x-github-delivery') deliveryId: string, @Body() body: { accountId: string }) {
+        const claimed = await db.insert(webhookEvents).values({ eventId: randomUUID(), accountId: body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+        if (!claimed.length) return;
+        await Payment.create({ eventId: deliveryId });
+      }
+      @Post('other-header-value')
+      async otherHeader(@Headers('x-github-delivery') deliveryId: string, @Body() body: { accountId: string }) {
+        const claimed = await db.insert(webhookEvents).values({ eventId: body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+        if (!claimed.length) return;
+        await Payment.create({ eventId: deliveryId });
+      }
+    }`,
+  };
+  // The delivery ID is the claim key wherever the decorated parameter sits; a generated ID or an
+  // account-scoped value still leaves the later insert unguarded.
+  assert.deepEqual(webhookLines('header.controller.ts', files), [23, 29]);
 });
 
 test('Nest-looking decorators that are not imported from @nestjs/common stay quiet', () => {

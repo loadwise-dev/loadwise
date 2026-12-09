@@ -6,6 +6,7 @@ import { enclosingWebhookHandler, fileRouteWebhooks, reportWebhookInsert } from 
 import { checkWebhookIdempotency } from './webhook-route-prefixes.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { propertyAccessCallee } from './read-modify-write-libraries.js';
+import { calleeName } from '../analysis/call-syntax.js';
 import { returnsWhenClaimEmpty } from './webhook-claims.js';
 import { SQL_QUERY_METHODS, SQL_QUERY_PACKAGES, staticSqlText } from './sql-call-shapes.js';
 import { topLevelInsertValues } from './sql-select-star.js';
@@ -224,6 +225,23 @@ function isRequestEventIdHeader(
   return valueReferencesSymbol(callee.expression, requestSymbol, checker, visited);
 }
 
+// `@Headers('x-github-delivery') deliveryId` is the delivery identity itself: Nest injects the named
+// header, so a bare reference to that parameter is a stable claim key without a request member read.
+const EVENT_ID_HEADER_DECORATORS = new Set(['Headers', 'Header']);
+
+function eventIdHeaderParameter(symbol: SymbolAdapter): boolean {
+  const declaration = symbol.valueDeclaration ?? symbol.declarations?.[0];
+  if (!declaration || !ts.isParameter(declaration)) return false;
+  for (const modifier of declaration.modifiers ?? []) {
+    if (!ts.isDecorator(modifier) || !ts.isCallExpression(modifier.expression)) continue;
+    if (!EVENT_ID_HEADER_DECORATORS.has(calleeName(modifier.expression) ?? '')) continue;
+    const header = modifier.expression.arguments[0];
+    const name = header && ts.skipOuterExpressions(header);
+    if (name && ts.isStringLiteralLike(name) && STABLE_EVENT_ID_NAME_RE.test(name.text)) return true;
+  }
+  return false;
+}
+
 function isStableRequestEventId(
   node: Expression,
   requestSymbol: SymbolAdapter,
@@ -263,7 +281,9 @@ function isStableRequestEventId(
     ts.isShorthandPropertyAssignment(expr.parent) && expr.parent.name === expr
       ? checker.getShorthandAssignmentValueSymbol(expr.parent)
       : checker.getSymbolAtLocation(expr);
-  if (!symbol || symbol === requestSymbol || visited.has(symbol)) return false;
+  if (!symbol || visited.has(symbol)) return false;
+  if (eventIdHeaderParameter(symbol)) return true;
+  if (symbol === requestSymbol) return false;
   visited.add(symbol);
   const declaration = symbol.valueDeclaration ?? symbol.declarations?.[0];
   const boundName = declaration ? bindingPropertyName(declaration) : undefined;

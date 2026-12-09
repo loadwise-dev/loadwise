@@ -171,6 +171,27 @@ test('a shadowed fetch is quiet', () => {
   assert.deepEqual(findings(source, {}, httpRule), []);
 });
 
+test('cursor writes through destructured members and invoked closures keep a loop quiet', () => {
+  // `({ next: state.next } = ...)` writes the member the request reads, and an invoked closure that
+  // reassigns the cursor also carries the previous response into the next iteration.
+  const source = `export async function run(state: { next?: string }, urls: string[]) {
+  while (state.next) {
+    const response = await fetch(state.next);
+    ({ next: state.next } = { next: response.headers.get('x-next') ?? undefined });
+  }
+  let next: string | undefined = urls[0];
+  while (next) {
+    const response = await fetch(next);
+    (() => { next = response.headers.get('x-next') ?? undefined; })();
+  }
+  for (const url of urls) { await fetch(url); }
+}`;
+  assert.deepEqual(
+    findings(source, {}, httpRule).map(({ line }) => line),
+    [11],
+  );
+});
+
 test('a per-item try/catch makes the report contextual', () => {
   const source = `export async function run(urls: string[]) {
   for (const url of urls) { try { await fetch(url); } catch (error) { console.log(error); } }

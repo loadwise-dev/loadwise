@@ -11,7 +11,9 @@ function bindingNames(name: BindingName, names = new Set<string>()): Set<string>
   return names;
 }
 
-function assignmentTargetNames(target: Node, names = new Set<string>()): Set<string> {
+// A destructuring leaf that is a member access writes a path, not a bare name, so a caller that
+// tracks member writes passes `members` to collect leaves such as `({ next: state.next } = ...)`.
+function assignmentTargetNames(target: Node, names = new Set<string>(), members?: Set<string>): Set<string> {
   const node = ts.isExpression(target) ? ts.skipOuterExpressions(target) : target;
   if (ts.isIdentifier(node)) {
     names.add(node.text);
@@ -20,22 +22,25 @@ function assignmentTargetNames(target: Node, names = new Set<string>()): Set<str
   if (ts.isObjectLiteralExpression(node)) {
     for (const prop of node.properties) {
       if (ts.isShorthandPropertyAssignment(prop)) names.add(prop.name.text);
-      else if (ts.isPropertyAssignment(prop)) assignmentTargetNames(prop.initializer, names);
-      else if (ts.isSpreadAssignment(prop)) assignmentTargetNames(prop.expression, names);
+      else if (ts.isPropertyAssignment(prop)) assignmentTargetNames(prop.initializer, names, members);
+      else if (ts.isSpreadAssignment(prop)) assignmentTargetNames(prop.expression, names, members);
     }
     return names;
   }
   if (ts.isArrayLiteralExpression(node)) {
     for (const element of node.elements) {
       if (ts.isOmittedExpression(element)) continue;
-      if (ts.isSpreadElement(element)) assignmentTargetNames(element.expression, names);
-      else assignmentTargetNames(element, names);
+      if (ts.isSpreadElement(element)) assignmentTargetNames(element.expression, names, members);
+      else assignmentTargetNames(element, names, members);
     }
     return names;
   }
   if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-    assignmentTargetNames(node.left, names);
+    assignmentTargetNames(node.left, names, members);
+    return names;
   }
+  const path = memberPath(node);
+  if (path !== undefined) members?.add(path);
   return names;
 }
 

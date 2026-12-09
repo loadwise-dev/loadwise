@@ -91,18 +91,13 @@ function isAssignmentExpression(node: Node): node is BinaryExpression {
   );
 }
 
-// `next = ...` and `({ next } = ...)` reassign a binding; `state.next = ...` writes a member path,
-// which only carries when the request reads that same path (a for-of item's own field does not).
-// Captured writes count only for freshness checks, where a nested function can replace the receiver.
-function collectLoopWrites(node: Node, names: Set<string>, members: Set<string>, captured: boolean): void {
-  if (ts.isFunctionLike(node) && !captured) return;
-  if (isAssignmentExpression(node)) {
-    const target = ts.skipOuterExpressions(node.left);
-    const path = ts.isIdentifier(target) ? undefined : memberPath(target);
-    if (path === undefined) assignmentTargetNames(node.left, names);
-    else members.add(path);
-  }
-  ts.forEachChild(node, (child) => collectLoopWrites(child, names, members, captured));
+// `next = ...`, `({ next } = ...)` and `({ next: state.next } = ...)` all carry a value into the next
+// iteration: a binding is reassigned by name, a member by the path a request reads. Writes inside a
+// nested function count too, because it can run during the iteration (an invoked closure replacing
+// the cursor) and then the value is no longer provably per-item.
+function collectLoopWrites(node: Node, names: Set<string>, members: Set<string>): void {
+  if (isAssignmentExpression(node)) assignmentTargetNames(node.left, names, members);
+  ts.forEachChild(node, (child) => collectLoopWrites(child, names, members));
 }
 
 function mentionsMemberPath(node: Node, path: string): boolean {
@@ -116,7 +111,7 @@ function mentionsMemberPath(node: Node, path: string): boolean {
 function readsLoopCarriedValue(call: CallExpression, loop: LoopStatement): boolean {
   const assigned = new Set<string>();
   const members = new Set<string>();
-  collectLoopWrites(loop.statement, assigned, members, false);
+  collectLoopWrites(loop.statement, assigned, members);
   return (
     [...assigned].some((name) => call.arguments.some((argument) => mentionsIdentifier(argument, name))) ||
     [...members].some((path) => call.arguments.some((argument) => mentionsMemberPath(argument, path)))
@@ -139,9 +134,9 @@ function unReassignedLoopInitializer(expression: Node, loop: RepeatOwner | undef
   if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return undefined;
   if (findRepeatOwner(declaration, checker) !== loop) return undefined;
   const assigned = new Set<string>();
-  // A `let` rebound inside a nested function is not provably fresh for every iteration, so a captured
-  // write keeps the receiver unverified.
-  collectLoopWrites(loop.statement, assigned, new Set<string>(), true);
+  // A `let` rebound anywhere in the loop body is not provably fresh for every iteration, so the
+  // receiver stays unverified and the session check runs.
+  collectLoopWrites(loop.statement, assigned, new Set<string>());
   if (assigned.has(expression.text)) return undefined;
   return ts.skipOuterExpressions(declaration.initializer);
 }
