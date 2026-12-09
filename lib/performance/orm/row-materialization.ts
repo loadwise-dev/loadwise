@@ -515,12 +515,6 @@ function storedField(
   );
 }
 
-function numericSortOperand(operand: Expression, checker: CheckerAdapter): boolean {
-  const type = checker.getTypeAtLocation(operand);
-  const members = type.isUnion() ? (type.types ?? [type]) : [type];
-  return members.length > 0 && members.every((member) => Boolean(member.flags & ts.TypeFlags.NumberLike));
-}
-
 // `sort((a, b) => a.field - b.field)` sorts ascending; the mirrored comparator sorts descending.
 function sortDirection(sort: MemberName, checker: CheckerAdapter): 'ASC' | 'DESC' | undefined {
   const call = sort.parent.parent;

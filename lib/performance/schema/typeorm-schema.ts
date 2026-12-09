@@ -202,7 +202,7 @@ function readProperty(table: SchemaTable, property: ClassElement, checker: Check
     const primary =
       primaryDecorators.has(columnDecorator.name) || (!dynamicOptions && booleanOption(options, 'primary'));
     if (primary) table.indexes.push(createIndex({ keys: [{ column: name }], unique: true, primary, line: where.line }));
-    else if (!dynamicOptions && booleanOption(options, 'unique')) {
+    if (!dynamicOptions && booleanOption(options, 'unique')) {
       const index = createIndex({ keys: [{ column: name }], unique: true, line: where.line });
       table.indexes.push(withSource(index, 'unique: true', true));
     }
