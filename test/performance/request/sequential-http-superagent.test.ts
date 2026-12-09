@@ -143,3 +143,36 @@ export async function fetchAll(urls: string[]) {
     .map((finding) => finding.line);
   assert.deepEqual(findings, [3, 4, 7]);
 });
+
+test('member cursors and captured agent writes keep loops quiet while independent requests report', () => {
+  const source = `import superagent from 'superagent';
+export async function run(state: { next?: string }, urls: string[]) {
+  while (state.next) {
+    const client = superagent.agent();
+    const response = await client.get(state.next);
+    state.next = String(response.body);
+  }
+  for (const url of urls) {
+    const client = superagent.agent();
+    await client.get(url);
+  }
+}
+export async function shared(urls: string[]) {
+  const sharedAgent = superagent.agent();
+  for (const url of urls) {
+    let client = superagent.agent();
+    (() => {
+      client = sharedAgent;
+    })();
+    await client.get(url);
+  }
+}
+export async function items(entries: { url: string; attempts: number }[]) {
+  for (const entry of entries) {
+    entry.attempts = 1;
+    const client = superagent.agent();
+    await client.get(entry.url);
+  }
+}`;
+  assert.deepEqual(httpLines(source), [10, 27]);
+});

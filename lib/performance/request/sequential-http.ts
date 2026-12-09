@@ -7,9 +7,9 @@ import { describeCall, isDefaultAxios, isGlobalFetch } from './http-timeouts.js'
 import { isSequentialByDesign, iteratesArrayLiteral, loopReviewReason } from '../query-loops/sequential-loops.js';
 import { initializerOf } from '../schema/ts-helpers.js';
 import { importedFrom } from '../../security/bindings.js';
-import { assignmentTargetNames } from '../../shared/analysis/binding-names.js';
+import { assignmentTargetNames, memberPath, writeFeedsRead } from '../../shared/analysis/binding-names.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
-import type { CallExpression, Node, PropertyAccessExpression } from 'typescript';
+import type { BinaryExpression, CallExpression, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
 
@@ -83,23 +83,44 @@ function leavesLoopEarly(node: Node): boolean {
   return !!ts.forEachChild(node, (child) => leavesLoopEarly(child) || undefined);
 }
 
-function collectAssignedNames(node: Node, names: Set<string>): void {
-  if (ts.isFunctionLike(node)) return;
-  if (
+function isAssignmentExpression(node: Node): node is BinaryExpression {
+  return (
     ts.isBinaryExpression(node) &&
     node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
     node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
-  )
-    assignmentTargetNames(node.left, names);
-  ts.forEachChild(node, (child) => collectAssignedNames(child, names));
+  );
 }
 
-// A variable the loop reassigns and the request reads (a cursor, a token) carries one iteration
-// into the next.
+// `next = ...` and `({ next } = ...)` reassign a binding; `state.next = ...` writes a member path,
+// which only carries when the request reads that same path (a for-of item's own field does not).
+// Captured writes count only for freshness checks, where a nested function can replace the receiver.
+function collectLoopWrites(node: Node, names: Set<string>, members: Set<string>, captured: boolean): void {
+  if (ts.isFunctionLike(node) && !captured) return;
+  if (isAssignmentExpression(node)) {
+    const target = ts.skipOuterExpressions(node.left);
+    const path = ts.isIdentifier(target) ? undefined : memberPath(target);
+    if (path === undefined) assignmentTargetNames(node.left, names);
+    else members.add(path);
+  }
+  ts.forEachChild(node, (child) => collectLoopWrites(child, names, members, captured));
+}
+
+function mentionsMemberPath(node: Node, path: string): boolean {
+  const read = memberPath(node);
+  if (read !== undefined && writeFeedsRead(path, read)) return true;
+  return !!ts.forEachChild(node, (child) => mentionsMemberPath(child, path) || undefined);
+}
+
+// A variable or member the loop reassigns and the request reads (a cursor, a token) carries one
+// iteration into the next.
 function readsLoopCarriedValue(call: CallExpression, loop: LoopStatement): boolean {
   const assigned = new Set<string>();
-  collectAssignedNames(loop.statement, assigned);
-  return [...assigned].some((name) => call.arguments.some((argument) => mentionsIdentifier(argument, name)));
+  const members = new Set<string>();
+  collectLoopWrites(loop.statement, assigned, members, false);
+  return (
+    [...assigned].some((name) => call.arguments.some((argument) => mentionsIdentifier(argument, name))) ||
+    [...members].some((path) => call.arguments.some((argument) => mentionsMemberPath(argument, path)))
+  );
 }
 
 function isIndependentRequestLoop(call: CallExpression, loop: RepeatOwner | undefined): boolean {
@@ -118,7 +139,9 @@ function unReassignedLoopInitializer(expression: Node, loop: RepeatOwner | undef
   if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return undefined;
   if (findRepeatOwner(declaration, checker) !== loop) return undefined;
   const assigned = new Set<string>();
-  collectAssignedNames(loop.statement, assigned);
+  // A `let` rebound inside a nested function is not provably fresh for every iteration, so a captured
+  // write keeps the receiver unverified.
+  collectLoopWrites(loop.statement, assigned, new Set<string>(), true);
   if (assigned.has(expression.text)) return undefined;
   return ts.skipOuterExpressions(declaration.initializer);
 }

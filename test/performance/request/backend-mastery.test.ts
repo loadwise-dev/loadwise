@@ -551,10 +551,18 @@ export async function run(captureId: string, key: string) {
 
 const expressFiles = {
   'node_modules/express/index.d.ts': `
-    export interface Request { body: { id: string } }
+    export interface Request {
+      body: { id: string; eventId: string; accountId: string };
+      headers: Record<string, string>;
+      get(name: string): string;
+      header(name: string): string;
+    }
     export interface Response { sendStatus(code: number): void }
     export interface Application {
-      post(path: string, handler: (req: Request, res: Response) => unknown): void;
+      post(
+        path: string,
+        handler: (req: Request, res: Response, next: (err?: unknown) => void) => unknown,
+      ): void;
       get(path: string, handler: (req: Request, res: Response) => unknown): void;
     }
     declare function express(): Application;
@@ -690,5 +698,53 @@ test('non-stable claim keys and aliased next() calls do not guard later webhook 
   assert.deepEqual(
     findings(source, packages, webhookRule).map(({ line }) => line),
     [3, 4, 5, 6],
+  );
+});
+
+test('claim keys read through fallbacks and request header getters stay stable', () => {
+  const claim = (value: string): string =>
+    `const claimed = await db.insert(events).values({eventId:${value}}).onConflictDoNothing({target:events.eventId}).returning({eventId:events.eventId}); if (!claimed.length) return res.sendStatus(200); await Payment.create({eventId:req.body.id});`;
+  const source = [
+    "import express from 'express'; import crypto from 'node:crypto'; import {db, events} from 'drizzle-orm'; import { Payment } from './models';",
+    'const app = express();',
+    `app.post('/webhook', async (req,res) => { const body = req.body; ${claim('body.eventId ?? body.id')} });`,
+    `app.post('/webhook', async (req,res) => { ${claim("req.get('X-GitHub-Delivery')")} });`,
+    `app.post('/webhook', async (req,res) => { ${claim("req.get('X-Request-Id')")} });`,
+    `app.post('/webhook', async (req,res) => { const body = req.body; ${claim('body.eventId ?? crypto.randomUUID()')} });`,
+  ].join('\n');
+  const packages = {
+    ...expressFiles,
+    'node_modules/drizzle-orm/index.d.ts': [
+      'export declare const events: {eventId:string};',
+      'export declare const db: {query(s:string):unknown;',
+      'insert(table: typeof events): {values(row:unknown): {onConflictDoNothing(options:unknown):{returning(fields:unknown):Promise<unknown[]>}}}};',
+    ].join('\n'),
+  };
+  assert.deepEqual(
+    findings(source, packages, webhookRule).map(({ line }) => line),
+    [5, 6],
+  );
+});
+
+test('a declared next() wrapper is not treated as advancing the chain before the claim', () => {
+  const claim =
+    'const claimed = await db.insert(events).values({eventId:req.body.id}).onConflictDoNothing({target:events.eventId}).returning({eventId:events.eventId});';
+  const source = [
+    "import express from 'express'; import {db, events} from 'drizzle-orm'; import { Payment } from './models';",
+    'const app = express();',
+    `app.post('/webhook', async (req,res,next) => { const advance = () => next(); ${claim} if (!claimed.length) return res.sendStatus(200); advance(); }, async (req,res) => { await Payment.create({eventId:req.body.id}); });`,
+    `app.post('/webhook', async (req,res,next) => { const advance = next; ${claim} if (!claimed.length) return advance(); }, async (req,res) => { await Payment.create({eventId:req.body.id}); });`,
+  ].join('\n');
+  const packages = {
+    ...expressFiles,
+    'node_modules/drizzle-orm/index.d.ts': [
+      'export declare const events: {eventId:string};',
+      'export declare const db: {query(s:string):unknown;',
+      'insert(table: typeof events): {values(row:unknown): {onConflictDoNothing(options:unknown):{returning(fields:unknown):Promise<unknown[]>}}}};',
+    ].join('\n'),
+  };
+  assert.deepEqual(
+    findings(source, packages, webhookRule).map(({ line }) => line),
+    [4],
   );
 });

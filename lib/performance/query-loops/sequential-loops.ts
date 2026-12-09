@@ -1,6 +1,11 @@
 import { ts } from '../engine/compiler.js';
 import { findRepeatOwner, outerExpression, promiseCombinatorOf } from '../collections/repeated.js';
-import { assignmentTargetNames, bindingNames } from '../../shared/analysis/binding-names.js';
+import {
+  assignmentTargetNames,
+  bindingNames,
+  memberPath,
+  writeFeedsRead,
+} from '../../shared/analysis/binding-names.js';
 import type {
   CallExpression,
   Expression,
@@ -85,6 +90,22 @@ function conditionNamesOf(owner: ConditionalLoop): Set<string> {
     })(condition);
   }
   return names;
+}
+
+// `while (state.next)` reads a member cursor; a write to the same member path moves the loop.
+function conditionMemberPathsOf(owner: ConditionalLoop): Set<string> {
+  const paths = new Set<string>();
+  const condition = loopCondition(owner);
+  if (condition) {
+    (function collect(node: Node): void {
+      if (!ts.isIdentifier(node)) {
+        const path = memberPath(node);
+        if (path !== undefined) paths.add(path);
+      }
+      ts.forEachChild(node, collect);
+    })(condition);
+  }
+  return paths;
 }
 
 function isOpenEnded(owner: ConditionalLoop): boolean {
@@ -176,6 +197,7 @@ function resultDrivesLoop(call: Node, owner: IterationStatement): boolean {
   // match.
   if ([...tainted].every((name) => (identifierCounts(owner).get(name) ?? 0) <= 1)) return false;
   const conditionNames = conditionNamesOf(owner);
+  const conditionMembers = conditionMemberPathsOf(owner);
   // A counted loop whose counter never reaches the query is a bounded pass limit, not an item
   // iteration.
   const endsOnResult = isOpenEnded(owner) || ts.isForStatement(owner);
@@ -202,12 +224,12 @@ function resultDrivesLoop(call: Node, owner: IterationStatement): boolean {
       node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
       node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
     ) {
-      const targets = assignmentTargetNames(node.left);
-      if (
-        [...targets].some((name) => conditionNames.has(name)) &&
-        (underTaintedBranch || mentions(node.right, tainted))
-      )
-        return true;
+      const target = ts.skipOuterExpressions(node.left);
+      const member = ts.isIdentifier(target) ? undefined : memberPath(target);
+      const targetsCondition =
+        (member !== undefined && [...conditionMembers].some((path) => writeFeedsRead(member, path))) ||
+        [...assignmentTargetNames(node.left)].some((name) => conditionNames.has(name));
+      if (targetsCondition && (underTaintedBranch || mentions(node.right, tainted))) return true;
     }
     if (ts.isCallExpression(node) && node.arguments.some((argument: Expression) => mentions(argument, tainted))) {
       consumesResult = true;

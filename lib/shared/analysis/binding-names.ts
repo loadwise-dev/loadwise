@@ -39,4 +39,28 @@ function assignmentTargetNames(target: Node, names = new Set<string>()): Set<str
   return names;
 }
 
-export { assignmentTargetNames, bindingNames };
+// `state.next` and `state['next']` both name the member path `state.next`, so a write to a member and
+// a read of the same path are the same value. Bare identifiers are their own path.
+function memberPath(target: Node): string | undefined {
+  const node = ts.isExpression(target) ? ts.skipOuterExpressions(target) : target;
+  if (ts.isIdentifier(node)) return node.text;
+  if (ts.isPropertyAccessExpression(node)) {
+    const owner = memberPath(node.expression);
+    return owner === undefined ? undefined : `${owner}.${node.name.text}`;
+  }
+  if (ts.isElementAccessExpression(node)) {
+    const owner = memberPath(node.expression);
+    const key = node.argumentExpression && ts.skipOuterExpressions(node.argumentExpression);
+    if (owner === undefined || !key || !ts.isStringLiteralLike(key)) return undefined;
+    return `${owner}.${key.text}`;
+  }
+  return undefined;
+}
+
+// A write to a member path carries into a read of that exact path or of a deeper member of it, not
+// into a read of the object that owns it.
+function writeFeedsRead(written: string, read: string): boolean {
+  return written === read || read.startsWith(`${written}.`);
+}
+
+export { assignmentTargetNames, bindingNames, memberPath, writeFeedsRead };
