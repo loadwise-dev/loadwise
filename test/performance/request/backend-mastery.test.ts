@@ -304,6 +304,61 @@ export async function run() {
   );
 });
 
+test('projection clears only affect earlier Knex and Kysely selections', () => {
+  const source = `import type { Knex } from 'knex';
+import { Kysely } from 'kysely';
+declare const db: Knex;
+declare const kdb: Kysely;
+declare const other: any;
+export async function run() {
+  await db('orders').select('id').clearSelect();
+  await db('orders').select('id').clear('select').select('orders.*');
+  await db('orders').select('id').clear('columns').where('id', 1);
+  await db('orders').select('*').clearSelect().select('id');
+  db('orders').select('*').clearSelect();
+  await db('orders').select('id').clearSelect().update({ id: 1 });
+  await db('orders').select('id').clear('where');
+  await kdb.selectFrom('orders').select('id').clearSelect().selectAll().execute();
+  await kdb.selectFrom('orders').selectAll().clearSelect().select('id').execute();
+  await kdb.selectFrom('orders').select('id').clearSelect().execute();
+  await other('orders').select('id').clearSelect().select('*');
+  await db.select('id').from('orders').clearSelect();
+  await db('orders').select('*').clear('select').select('id');
+  await db('orders').select('id').clearSelect().distinct();
+  await db('orders').distinct();
+  await db('orders').distinct('id');
+}`;
+  assert.deepEqual(
+    findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map((finding) => finding.line),
+    [7, 8, 9, 14, 18, 20, 21],
+  );
+});
+
+test('a known Knex clause clear leaves an explicit or implicit projection intact', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function run(clause: string) {
+  await db('orders').clear('where').select('*');
+  await db('orders').select('*').clear('order');
+  await db('orders').where('id', 1).clear('where').clear('offset');
+  await db('orders').select('id').clearSelect().clear('limit');
+  await db('orders').select('id').clear('join');
+  await db('orders').select('id').clear('where');
+  await db('orders').select('id').clear('order');
+  await db('orders').select('*').clear('group');
+  await db('orders').select('*').clear('having');
+  await db('orders').select('id').clear('group');
+  await db('orders').clear(clause).select('*');
+  await db('orders').clear('unknown').select('*');
+  await db('orders').clear('where').update({ id: 1 });
+  db('orders').clear('where');
+}`;
+  assert.deepEqual(
+    findings(source, knexFiles, selectStarRule).map((finding) => finding.line),
+    [4, 5, 6, 7, 11, 12, 14],
+  );
+});
+
 test('uninstalled Knex and Kysely clients are recognised from their construction', () => {
   const source = `import knex from 'knex';
 import { Kysely } from 'kysely';
