@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { isDefaultLibrary, ts } from '../engine/compiler.js';
 import type { Expression } from 'typescript';
 import type { CheckerAdapter, TypeAdapter } from '../../shared/types.js';
 import type { FilterTerm } from '../types/row-source.js';
@@ -12,14 +12,26 @@ const scalarTypeormValues =
   ts.TypeFlags.BigIntLike |
   ts.TypeFlags.EnumLike;
 
-function isScalarType(type: TypeAdapter): boolean {
-  if (type.isUnion()) return (type.types ?? [type]).every(isScalarType);
-  if (type.flags & ts.TypeFlags.Intersection) return Boolean(type.types?.some(isScalarType));
-  return Boolean(type.flags & scalarTypeormValues) || type.getSymbol()?.name === 'Date';
+function isStandardDate(type: TypeAdapter, checker: CheckerAdapter): boolean {
+  const symbol = type.getSymbol();
+  if (symbol?.name !== 'Date') return false;
+  const declarations = symbol.declarations;
+  return (
+    !!declarations?.length &&
+    declarations.every((declaration) => isDefaultLibrary(checker, declaration.getSourceFile()))
+  );
+}
+
+function isScalarType(type: TypeAdapter, checker: CheckerAdapter): boolean {
+  if (type.isUnion()) return (type.types ?? [type]).every((member) => isScalarType(member, checker));
+  if (type.flags & ts.TypeFlags.Intersection) {
+    return Boolean(type.types?.some((member) => isScalarType(member, checker)));
+  }
+  return Boolean(type.flags & scalarTypeormValues) || isStandardDate(type, checker);
 }
 
 function provesScalar(value: Expression, checker: CheckerAdapter): boolean {
-  return isScalarType(checker.getTypeAtLocation(value));
+  return isScalarType(checker.getTypeAtLocation(value), checker);
 }
 
 function indexKeyProperties(table: SchemaTable, column: string | undefined): string[] {

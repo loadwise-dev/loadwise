@@ -3,7 +3,7 @@ import { awaitedResult, clientSideQuery, firstElementRead, outsideWrappers } fro
 import { checkCountForExistence } from './count-existence.js';
 import { lengthRead } from './orm-result-uses.js';
 import { rowSource } from './row-sources.js';
-import { typeormTable } from '../schema/typeorm-schema.js';
+import { hasTypeormEntityDecorator, typeormRowTable } from '../schema/typeorm-schema.js';
 import { pinsTypeormKey } from './typeorm-row-key.js';
 import type { CallExpression, Expression, MemberName, Node, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
@@ -169,11 +169,12 @@ function selectsMongoIdentity(filter: ObjectLiteralExpression): boolean | undefi
 function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker: CheckerAdapter) {
   if (source.library === 'TypeORM') {
     const entity = row?.getSymbol()?.declarations?.find(ts.isClassDeclaration);
-    const table = typeormTable(entity, checker);
+    const table = typeormRowTable(entity, checker);
     if (table) {
       const pinned = pinsTypeormKey(table, source.filters[0], checker);
       return pinned === false && !table.complete ? undefined : pinned;
     }
+    if (hasTypeormEntityDecorator(entity, checker)) return undefined;
   }
   const unique = (key: string) =>
     keyNames.has(key) || !!(row && checker.getPropertyOfType(row, key)?.declarations?.some(declaresUniqueColumn));

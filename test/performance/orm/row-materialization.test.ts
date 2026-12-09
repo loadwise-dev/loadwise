@@ -262,3 +262,39 @@ test('TypeORM accepts enum, branded, Date and OneToOne keys and stays inconclusi
       const deepInherited = (await deep.findBy({ id }))[0];
     }`);
 });
+
+test('TypeORM handles ChildEntity inheritance, composite JoinColumn, and non-standard Date', () => {
+  assertRowFindings(`import { Repository, Entity, ChildEntity, PrimaryColumn, Column, OneToOne, JoinColumn } from 'typeorm';
+    class Date { constructor(public readonly raw: string) {} }
+    class Profile { @PrimaryColumn() tenantId!: string; @PrimaryColumn() id!: number; }
+    @Entity()
+    class Content {
+      @PrimaryColumn() key!: number;
+      @Column() id!: number;
+    }
+    @ChildEntity()
+    class Photo extends Content {
+      @Column() url!: string;
+    }
+    @Entity()
+    class CompositeLink {
+      @PrimaryColumn() id!: number;
+      @OneToOne(() => Profile)
+      @JoinColumn([
+        { name: 'tenant_id', referencedColumnName: 'tenantId' },
+        { name: 'profile_id', referencedColumnName: 'id' },
+      ])
+      profile!: Profile;
+    }
+    @Entity()
+    class CustomDateEntity {
+      @PrimaryColumn() issuedAt!: Date;
+    }
+    declare const photos: Repository<Photo>, links: Repository<CompositeLink>, customDates: Repository<CustomDateEntity>;
+    export async function reads(profileId: number, issuedAt: Date) {
+      const childById = (await photos.findBy({ id: 7 }))[0]; // first
+      const childByKey = (await photos.findBy({ key: 7 }))[0];
+      const compositeRelationScalar = (await links.findBy({ profile: profileId }))[0]; // first
+      const appDateKey = (await customDates.findBy({ issuedAt }))[0];
+    }`);
+});

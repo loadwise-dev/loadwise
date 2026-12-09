@@ -13,13 +13,14 @@ const rowLibraryFiles: Record<string, string> = {
     existsBy(where: object): Promise<boolean>;
   }
   export declare function Entity(): ClassDecorator;
+  export declare function ChildEntity(): ClassDecorator;
   export declare function PrimaryGeneratedColumn(): PropertyDecorator;
   export declare function PrimaryColumn(): PropertyDecorator;
   export declare function Unique(columns: string[]): ClassDecorator;
   export declare function Index(columns: string[], options: object): ClassDecorator;
   export declare function Column(options?: object): PropertyDecorator;
   export declare function OneToOne(target: () => unknown): PropertyDecorator;
-  export declare function JoinColumn(options?: object): PropertyDecorator;`,
+  export declare function JoinColumn(options?: object | object[]): PropertyDecorator;`,
   'node_modules/sequelize/index.d.ts': `export class Model {
     static findAll<M extends Model>(this: new () => M, options?: object): Promise<M[]>;
     static count(options?: object): Promise<number>;

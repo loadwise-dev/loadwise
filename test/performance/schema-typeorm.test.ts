@@ -164,3 +164,65 @@ test('marks tables incomplete when class inheritance exceeds maxInheritanceDepth
     assert.equal(table.complete, false);
   });
 });
+
+test('marks tables incomplete on spread key options and models composite JoinColumn indexes', () => {
+  const spreadAndComposite = `import { Entity, PrimaryColumn, Column, Index, OneToOne, JoinColumn } from 'typeorm';
+    declare const extra: object;
+    @Entity()
+    @Index(['alias'], { unique: true, ...extra })
+    export class SpreadAccount {
+      @PrimaryColumn() id!: number;
+      @Column({ unique: true, ...extra })
+      email!: string;
+      @Column()
+      alias!: string;
+    }
+    @Entity()
+    export class Profile {
+      @PrimaryColumn() tenantId!: string;
+      @PrimaryColumn() id!: number;
+    }
+    @Entity()
+    export class CompositeOwner {
+      @PrimaryColumn() id!: number;
+      @OneToOne(() => Profile)
+      @JoinColumn([
+        { name: 'tenant_id', referencedColumnName: 'tenantId' },
+        { name: 'profile_id', referencedColumnName: 'id' },
+      ])
+      profile!: Profile;
+    }
+  `;
+  const files: FileMap = { [projectDirectory + 'spread.ts']: spreadAndComposite };
+  for (const [name, contents] of Object.entries(typeorm)) files[projectDirectory + name] = contents;
+  withProgram('export {};', files, (program: ProgramAdapter) => {
+    const checker = program.getTypeChecker();
+    const file = sourceFileAt(program, packagePath('test/performance/virtual-project', projectDirectory, 'spread.ts'));
+    const classes = new Map<string, ClassDeclaration>();
+    for (const declaration of file.statements.filter(ts.isClassDeclaration)) {
+      if (declaration.name) classes.set(declaration.name.text, declaration);
+    }
+    const spreadTable = typeormTable(classes.get('SpreadAccount'), checker);
+    assert.ok(spreadTable);
+    assert.equal(spreadTable.complete, false);
+    assert.equal(
+      spreadTable.indexes.some(
+        (index) => index.unique && index.keys.some((k) => k.column === 'email' || k.column === 'alias'),
+      ),
+      false,
+    );
+    const compositeTable = typeormTable(classes.get('CompositeOwner'), checker);
+    assert.ok(compositeTable);
+    assert.equal(compositeTable.complete, true);
+    assert.equal(
+      compositeTable.indexes.some(
+        (index) =>
+          index.unique &&
+          index.keys.length === 2 &&
+          index.keys[0].column === 'tenant_id' &&
+          index.keys[1].column === 'profile_id',
+      ),
+      true,
+    );
+  });
+});
