@@ -34,7 +34,6 @@ const HEAD_TAGS = /<(\/?svelte:head|title)(?=[\s/>])/gi;
 const SCRIPT_EXTENSIONS = ['ts', 'js'];
 const SVELTE_MODULES = ['svelte'];
 const TEMPLATE_TITLE = /<title\b[^>]*>\s*[^<\s]/i;
-const HTML_COMMENTS = /<!--[\s\S]*?-->/g;
 
 interface SvelteKitPage {
   component: string;
@@ -87,6 +86,22 @@ function writesTitle(markup: string | undefined): boolean {
   return rendersHeadComponent(markup);
 }
 
+function stripHtmlComments(text: string): string {
+  const parts: string[] = [];
+  let cursor = 0;
+  for (let start = text.indexOf('<!--'); start !== -1; start = text.indexOf('<!--', cursor)) {
+    parts.push(text.slice(cursor, start));
+    const end = text.indexOf('-->', start + 4);
+    if (end === -1) {
+      cursor = text.length;
+      break;
+    }
+    cursor = end + 3;
+  }
+  parts.push(text.slice(cursor));
+  return parts.join('');
+}
+
 function checkSvelteRouteMetadata(sourceFile: SourceFile, page: SvelteKitPage, { report }: PerformanceRuleContext) {
   const markup = componentMarkup(page.component);
   if (!markup?.trim() || writesTitle(markup)) return;
@@ -99,7 +114,7 @@ function checkSvelteRouteMetadata(sourceFile: SourceFile, page: SvelteKitPage, {
   // `src/app.html` is the template of every response, so a title there reaches each page.
   const appHtml = readTextOutcome(path.join(path.dirname(page.routesDirectory), 'app.html'));
   if (appHtml.status === 'unreadable') return;
-  if (appHtml.status === 'ok' && TEMPLATE_TITLE.test(appHtml.text.replaceAll(HTML_COMMENTS, ''))) return;
+  if (appHtml.status === 'ok' && TEMPLATE_TITLE.test(stripHtmlComments(appHtml.text))) return;
   const node = firstScriptStatement(sourceFile);
   if (node)
     report(
