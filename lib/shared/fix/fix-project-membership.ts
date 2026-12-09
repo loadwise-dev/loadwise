@@ -62,7 +62,9 @@ function projectInventory(root: string, storeDirectories = false) {
   }
   try {
     if (visit(root)) {
-      const hash = createHash('sha256').update(JSON.stringify(entries.sort())).digest('hex');
+      const hash = createHash('sha256')
+        .update(JSON.stringify(entries.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))))
+        .digest('hex');
       return { hash, directories };
     }
   } catch {

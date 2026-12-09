@@ -27,6 +27,7 @@ import type {
   TaintSummaries,
   TraceStep,
 } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 interface ShapeFlowContext {
   checker: CheckerAdapter;
@@ -142,7 +143,11 @@ export function createShapeFlows({ checker, summaries, resolve, step }: ShapeFlo
     const seen = new Set<Node>();
     while (callee && ts.isIdentifier(callee)) {
       const declaration = declarationOf(callee, checker);
-      if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
+      if (
+        !declaration ||
+        !ts.isVariableDeclaration(declaration) ||
+        !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)
+      )
         return;
       if (seen.has(declaration)) return;
       seen.add(declaration);

@@ -65,7 +65,7 @@ const viteEnvFrameworks = [
   'vite-plugin-ssr',
 ];
 // Plugins that copy more variables onto `import.meta.env` or `process.env`.
-const envInjectingDependency = /^(?:@[\w.-]+\/)?(?:vite-plugin|unplugin|babel-plugin)-[\w-]*env|import-meta-env/i;
+const envInjectingDependency = /(?:^(?:@[\w.-]+\/)?(?:vite-plugin|unplugin|babel-plugin)-[\w-]*env)|import-meta-env/i;
 // A config that defines the whole `import.meta.env` object can publish any name.
 // babel-preset-expo 58 inlines these itself; any other `EXPO_` name needs the public prefix.
 const expoBuiltInName = /^(?:EXPO_OS|EXPO_SERVER|EXPO_BASE_URL|EXPO_ROUTER_\w+)$/;

@@ -7,6 +7,7 @@ import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/typ
 import type { Expression, Identifier, JsxAttribute, JsxOpeningLikeElement } from 'typescript';
 import { importedName } from '../frontend-helpers.js';
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
+import { hasBitFlag } from '../../../shared/analysis/ast-helpers.js';
 
 const RULE_ID = 'frontend-navigation-without-link';
 /** The fix sentence for the message, naming the link component of the router in use. */
@@ -80,7 +81,7 @@ function destructuredHookMethod(identifier: Identifier, checker: CheckerAdapter)
   if (!element || !ts.isBindingElement(element) || element.dotDotDotToken) return;
   const declaration = element.parent.parent;
   if (!ts.isObjectBindingPattern(element.parent) || !ts.isVariableDeclaration(declaration)) return;
-  if (!(declaration.parent.flags & ts.NodeFlags.Const) || !declaration.initializer) return;
+  if (!hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) || !declaration.initializer) return;
   const property = element.propertyName ?? element.name;
   const router = routerHook(unwrapExpression(declaration.initializer), checker);
   return ts.isIdentifier(property) && router?.method === property.text ? router : undefined;

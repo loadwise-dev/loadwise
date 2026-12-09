@@ -14,6 +14,7 @@ import type {
 } from 'typescript';
 import { intrinsicTagPattern } from './markup.js';
 import type { MarkupAttribute, MarkupAttributeValue, MarkupDocument, MarkupElement } from './markup.js';
+import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
 
 const htmlNameByJsxProp: Readonly<Record<string, string>> = { htmlFor: 'for', className: 'class' };
 // Buttons, and the icon elements whose emptiness decides a button's name.
@@ -227,7 +228,7 @@ function passesChildrenThrough(opening: JsxElement['openingElement'], checker: C
     !declaration ||
     declaration.getSourceFile() !== tagName.getSourceFile() ||
     !ts.isVariableDeclaration(declaration) ||
-    (declaration.parent.flags & ts.NodeFlags.Const) === 0 ||
+    !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) ||
     !declaration.initializer
   )
     return false;

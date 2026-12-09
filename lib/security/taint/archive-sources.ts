@@ -2,6 +2,7 @@ import { ts } from '../../performance/engine/compiler.js';
 import { declaredTypeImport, importedFrom, libraryCall } from '../bindings.js';
 import type { CallExpression, Expression, Node, ParameterDeclaration, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter, ParameterSource } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const archiveFields = new Map([
   ['adm-zip', 'entryName'],
@@ -27,7 +28,11 @@ function unwrapped(expression: Expression | undefined): Expression | undefined {
 function constValue(node: Node, checker: CheckerAdapter): Expression | undefined {
   if (!ts.isIdentifier(node)) return;
   const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
-  if (declaration && ts.isVariableDeclaration(declaration) && declaration.parent.flags & ts.NodeFlags.Const) {
+  if (
+    declaration &&
+    ts.isVariableDeclaration(declaration) &&
+    hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)
+  ) {
     return declaration.initializer;
   }
 }

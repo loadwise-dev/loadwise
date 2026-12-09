@@ -23,6 +23,7 @@ import type {
   VariableStatement,
 } from 'typescript';
 import type { FixResult, SiteFixInput, TextEdit } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 /** What the scan rewrite reads from the finding and the file. */
 interface ScanContext {
@@ -234,7 +235,7 @@ function buildScan({ finding, node, sourceFile, text }: SiteFixInput): FixResult
   if (found.call !== call) return;
   const { declaration, name: keys } = found;
   const indentation = indentationAt(sourceFile.text, found.statement.getStart());
-  const keyword = declaration.parent.flags & ts.NodeFlags.Const ? 'const' : 'let';
+  const keyword = hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) ? 'const' : 'let';
   const collected = collectLines(context, parts, keys, keyword);
   if (!collected) return;
   return {

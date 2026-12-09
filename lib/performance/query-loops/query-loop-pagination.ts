@@ -5,6 +5,7 @@ import type { Expression, Identifier, Node } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { PageScan, QueryCall } from '../types/query-loops.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 function isPageScan(loop: Node): loop is PageScan {
   return (
@@ -132,7 +133,7 @@ function advancesPageCursor(call: QueryCall, owner: RepeatOwner, options: Expres
   if (!ts.isAwaitExpression(call.parent) || !ts.isVariableDeclaration(call.parent.parent)) return false;
   const declaration = call.parent.parent;
   const rows = declaration.name;
-  if (!(declaration.parent.flags & ts.NodeFlags.Const) || !ts.isIdentifier(rows)) return false;
+  if (!hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) || !ts.isIdentifier(rows)) return false;
   return owner.statement.statements.some((statement) => {
     if (statement.pos < call.end || !ts.isExpressionStatement(statement)) return false;
     const assignment = statement.expression;

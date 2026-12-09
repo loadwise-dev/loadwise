@@ -7,6 +7,7 @@ import { unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import { packageUsesNext } from '../../../shared/analysis/execution-context.js';
 import { normalizeSlashes } from '../../../shared/system/posix-path.js';
 import type { Expression, FunctionLikeDeclaration, SourceFile } from 'typescript';
+import { hasBitFlag } from '../../../shared/analysis/ast-helpers.js';
 
 const APP_PAGE = /^((?:src\/)?app)\/(?:(.*)\/)?page\.[cm]?[jt]sx?$/i;
 const APP_ROOT_LAYOUT = /^(?:src\/)?app\/layout\.[cm]?[jt]sx?$/i;
@@ -114,7 +115,8 @@ function topLevelFunction(sourceFile: SourceFile, name: string): FunctionLikeDec
 function defaultExportedComponent(sourceFile: SourceFile): FunctionLikeDeclaration | undefined {
   for (const statement of sourceFile.statements) {
     if (ts.isFunctionDeclaration(statement)) {
-      if (ts.getCombinedModifierFlags(statement) & ts.ModifierFlags.Default && statement.body) return statement;
+      if (hasBitFlag(ts.getCombinedModifierFlags(statement), ts.ModifierFlags.Default) && statement.body)
+        return statement;
       continue;
     }
     if (!ts.isExportAssignment(statement) || statement.isExportEquals) continue;

@@ -4,6 +4,7 @@ import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { nameText, unwrap } from './literals.js';
 import type { Expression, Identifier, Node, ObjectLiteralExpression, Statement, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 function isPrimitiveLiteral(expression: Expression): boolean {
   const value = unwrap(expression);
@@ -64,7 +65,7 @@ function assignedLiteralKey(
 function isAliasDeclaration(statement: Statement, declaration: VariableDeclaration, checker: CheckerAdapter): boolean {
   if (!ts.isVariableStatement(statement)) return false;
   const list = statement.declarationList;
-  if (!(list.flags & ts.NodeFlags.Const) || list.declarations.length !== 1) return false;
+  if (!hasBitFlag(list.flags, ts.NodeFlags.Const) || list.declarations.length !== 1) return false;
   const alias = list.declarations[0];
   if (!ts.isIdentifier(alias.name) || !alias.initializer) return false;
   const target = unwrap(alias.initializer);

@@ -25,7 +25,7 @@ function gitFileListing(topLevel: string): { names: Set<string>; tracked: Set<st
     paths.push(name);
     if (entry[0] !== '?') tracked.add(name);
   }
-  return { names: new Set(paths.sort()), tracked };
+  return { names: new Set(paths.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))), tracked };
 }
 
 // Git already compares its index with the working tree by stat data (and by content when timestamps are racy),

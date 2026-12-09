@@ -3,6 +3,7 @@ import { constInitializer, isUnshadowedGlobal } from '../../shared/analysis/ast-
 import { isGuardedByCondition } from '../taint/guards.js';
 import type { CallExpression, Expression, Identifier } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const maxAliases = 4;
 const fixedOutputPrefix = /^(?:echo|printf) +$/;
@@ -39,7 +40,7 @@ function firstSplitSource(identifier: Identifier, checker: CheckerAdapter) {
   const declaration = pattern.parent;
   if (
     !ts.isVariableDeclaration(declaration) ||
-    !(declaration.parent.flags & ts.NodeFlags.Const) ||
+    !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) ||
     !declaration.initializer
   )
     return;

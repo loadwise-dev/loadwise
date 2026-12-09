@@ -3,6 +3,7 @@ import { ts } from '../../performance/engine/compiler.js';
 import { unwrap, findProperty, isTrue, methodName } from './literals.js';
 import type { CallExpression, Expression, Node, ObjectLiteralExpression } from 'typescript';
 import type { FixResult, SecurityRuleContext, SiteFixInput } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const ruleId = 'cors-origin-regex-unanchored';
 const message =
@@ -127,7 +128,11 @@ function buildFix({ node, sourceFile }: SiteFixInput): FixResult | undefined {
 function constInitializer(node: Node, context: SecurityRuleContext): Expression | undefined {
   if (!ts.isIdentifier(node)) return;
   const declaration = context.checker.getSymbolAtLocation(node)?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)
+  )
     return;
   if (declaration.getSourceFile() !== context.sourceFile) return;
   return unwrap(declaration.initializer);

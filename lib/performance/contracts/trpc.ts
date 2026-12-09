@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import type { ContractFinding, ContractSide, ModuleReader } from '../types/contract-findings.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 type ObjectField = { value: Validator; optional: boolean };
 type Validator = { type: string; literal?: string; minimum?: number; fields?: Map<string, ObjectField> };
@@ -34,7 +35,7 @@ function collectExports(statement: ts.ExportDeclaration, exported: Scope['export
 }
 
 function collectConstants(statement: ts.VariableStatement, values: Scope['values'], exported: Scope['exported']): void {
-  if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) return;
+  if (!hasBitFlag(statement.declarationList.flags, ts.NodeFlags.Const)) return;
   const isExported = statement.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword);
   for (const declaration of statement.declarationList.declarations) {
     if (!ts.isIdentifier(declaration.name) || !declaration.initializer) continue;

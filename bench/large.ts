@@ -104,7 +104,7 @@ function makeCorpus() {
     'peak.cjs',
     `process.on('exit', () => process.stderr.write('\\n${peakRssMarker}' + process.resourceUsage().maxRSS + '\\n'));`,
   );
-  return { artifacts, expected: expected.sort() };
+  return { artifacts, expected: expected.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
 }
 
 function runCli(
@@ -129,7 +129,9 @@ function runCli(
   const { findings, scannedFiles }: { findings: CliFinding[]; scannedFiles: number } = JSON.parse(result.stdout);
   assert.equal(scannedFiles, sourceFileCount);
   assert.deepEqual(
-    findings.map(({ file, line, column, ruleId }) => [file, line, column, ruleId].join('|')).sort(),
+    findings
+      .map(({ file, line, column, ruleId }) => [file, line, column, ruleId].join('|'))
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
     expected,
   );
   // maxRSS is in KiB; the largest of the parent and any re-run child is the scan's peak.

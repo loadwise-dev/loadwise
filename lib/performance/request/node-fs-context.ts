@@ -22,7 +22,7 @@ const cliCommandDirectory = /\/src\/commands\//;
 const toolingPath = /(?:^|\/)(?:scripts?|tools?|tooling|bin|cli|e2e|startup|docker)\//;
 // Folders and files named as one-off tasks stay contextual even when the call sits in a loop.
 const oneOffTaskPath =
-  /(?:^|\/)(?:[\w.-]*(?:release|generator|scaffold)[\w.-]*|create-[\w-]+)\/|(?:^|\/)(?:export|generate|make|backup|migrate|seed|release)[A-Z_.-][^/]*$/;
+  /(?:(?:^|\/)(?:[\w.-]*(?:release|generator|scaffold)[\w.-]*|create-[\w-]+)\/)|(?:(?:^|\/)(?:export|generate|make|backup|migrate|seed|release)[A-Z_.-][^/]*$)/;
 const applicationType = /^(?:Nest\w*Application|INestApplication\w*)$/;
 const projectRootMarkers = ['package.json', 'tsconfig.json', 'jsconfig.json'];
 const rootRelativePaths = new Map<string, string | null>();

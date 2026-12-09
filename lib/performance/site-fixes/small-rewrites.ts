@@ -11,6 +11,7 @@ import type {
   Statement,
 } from 'typescript';
 import type { FixResult, SiteFixInput } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 // --- json-roundtrip-clone ---
 
@@ -146,7 +147,7 @@ function twoStepStringify(
   const index = siblings.indexOf(parseStatement);
   if (index <= 0) return;
   const previous = siblings[index - 1];
-  if (!ts.isVariableStatement(previous) || !(previous.declarationList.flags & ts.NodeFlags.Const)) return;
+  if (!ts.isVariableStatement(previous) || !hasBitFlag(previous.declarationList.flags, ts.NodeFlags.Const)) return;
   if (previous.declarationList.declarations.length !== 1) return;
   const [declaration] = previous.declarationList.declarations;
   if (!ts.isIdentifier(declaration.name) || declaration.name.text !== arg.text || !declaration.initializer) return;

@@ -3,6 +3,7 @@ import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import type { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import type { Expression } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 function configurationArgumentHasOwner(
   argument: Expression,
@@ -36,7 +37,7 @@ function configurationPropertyValue(
     (shorthand &&
     ts.isVariableDeclaration(shorthand) &&
     ts.isVariableDeclarationList(shorthand.parent) &&
-    shorthand.parent.flags & ts.NodeFlags.Const
+    hasBitFlag(shorthand.parent.flags, ts.NodeFlags.Const)
       ? unwrapExpression(shorthand.initializer)
       : undefined)
   );

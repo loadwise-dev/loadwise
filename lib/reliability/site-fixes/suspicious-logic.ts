@@ -3,6 +3,7 @@ import { closestTypeofName, containerStatements, nanComparedOperand, unreachable
 import { isEqualityOperator, isNegatedEquality } from '../source-helpers.js';
 import type { BinaryExpression, Node, Statement } from 'typescript';
 import type { FixResult, SiteFixBuilder, SiteFixInput, TextEdit } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 // The finding sits at the start of its expression, which nested operands share, so take the
 // innermost matching binary expression that starts there.
@@ -76,7 +77,7 @@ function deleteStatement(text: string, statement: Statement): TextEdit {
 // ReferenceError.
 function declaresVar(node: Node): boolean {
   if (ts.isFunctionLike(node)) return false;
-  if (ts.isVariableDeclarationList(node) && (node.flags & ts.NodeFlags.BlockScoped) === 0) return true;
+  if (ts.isVariableDeclarationList(node) && !hasBitFlag(node.flags, ts.NodeFlags.BlockScoped)) return true;
   return ts.forEachChild(node, (child) => declaresVar(child) || undefined) ?? false;
 }
 

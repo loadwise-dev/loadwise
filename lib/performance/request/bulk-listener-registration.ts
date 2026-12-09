@@ -10,6 +10,7 @@ import type {
   VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 // Follow the entries of a caller-supplied collection, including a scalar normalized to a singleton list.
 function fromBatchInput(
@@ -47,7 +48,7 @@ function fromBatchInput(
 }
 
 function iterationEntry(loop: ForOfStatement) {
-  if (ts.isVariableDeclarationList(loop.initializer) && loop.initializer.flags & ts.NodeFlags.Const)
+  if (ts.isVariableDeclarationList(loop.initializer) && hasBitFlag(loop.initializer.flags, ts.NodeFlags.Const))
     return loop.initializer.declarations[0];
 }
 

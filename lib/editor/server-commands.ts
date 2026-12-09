@@ -216,7 +216,7 @@ async function showDismissed(context: ServerContext): Promise<void> {
   const dismissed = allDismissed(context);
   if (!dismissed.length) return window.showInformationMessage('No Loadwise findings are dismissed.');
   const restoreAll = { title: 'Restore all (' + dismissed.length + ')' };
-  const message = ['Dismissed Loadwise findings:', ...dismissed.map(describe)].join('\n');
+  const message = ['Dismissed Loadwise findings:', ...dismissed.map((item, index) => describe(item, index))].join('\n');
   let offset = 0;
   for (;;) {
     const page = dismissed.slice(offset, offset + maxRestoreButtons);

@@ -7,6 +7,7 @@ import { templateDocument } from '../../accessibility/template-elements.js';
 import type { MarkupDocument, MarkupElement } from '../../accessibility/markup.js';
 import type { Finding } from '../../shared/types.js';
 import { isFixedList, isFormControl, isUnusedAlias, splitTopLevel } from './list-identity.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 type Attribute = { name: string; value?: string; start: number; end: number };
 type VueLoopScopes = WeakMap<MarkupElement, readonly ReadonlySet<string>[]>;
@@ -47,7 +48,8 @@ function readVueNumericConstants(file: string, text: string): Set<string> {
   const script = ts.createSourceFile('setup.ts', setupScripts[0], ts.ScriptTarget.Latest);
   if (script.parseDiagnostics?.length) return numeric;
   for (const statement of script.statements) {
-    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+    if (!ts.isVariableStatement(statement) || !hasBitFlag(statement.declarationList.flags, ts.NodeFlags.Const))
+      continue;
     for (const { name, initializer } of statement.declarationList.declarations) {
       if (!ts.isIdentifier(name) || !initializer) continue;
       const value = ts.skipOuterExpressions(initializer);

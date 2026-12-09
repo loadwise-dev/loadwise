@@ -11,6 +11,7 @@ import { referencesOf } from '../auth-crypto/shared.js';
 import { honoContext } from '../taint/sources.js';
 import type { Expression, Identifier, SignatureDeclaration } from 'typescript';
 import type { CheckerAdapter, TaintParameterModel } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const routeMethods = new Set(['get', 'post', 'put', 'patch', 'delete', 'options', 'head', 'all', 'on', 'use']);
 
@@ -20,7 +21,7 @@ function handlerName(handler: SignatureDeclaration): Identifier | undefined {
   const declaration = outermostExpression(handler).parent;
   if (
     ts.isVariableDeclaration(declaration) &&
-    declaration.parent.flags & ts.NodeFlags.Const &&
+    hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) &&
     ts.isIdentifier(declaration.name)
   )
     return declaration.name;

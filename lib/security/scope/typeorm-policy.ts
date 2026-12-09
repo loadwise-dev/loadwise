@@ -86,7 +86,7 @@ function repositoryEntity(type: TypeAdapter, checker: CheckerAdapter, depth = 0)
   if (!symbol || depth > 3) return;
   if (symbol.name === 'Repository' && declarations.length && declarations.every(inTypeorm))
     return checker.getTypeArguments(type)[0]?.getSymbol()?.name;
-  if (!declarations.some(ts.isClassDeclaration)) return;
+  if (!declarations.some((node) => ts.isClassDeclaration(node))) return;
   for (const base of checker.getBaseTypes(type)) {
     const entity = repositoryEntity(base, checker, depth + 1);
     if (entity) return entity;

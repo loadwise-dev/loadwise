@@ -2,6 +2,7 @@ import { ts } from '../performance/engine/compiler.js';
 import { walkNodes } from './walk.js';
 import type { SourceFile, Statement, WhileStatement } from 'typescript';
 import type { Finding } from '../shared/types.js';
+import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
 
 // Match a literal INSERT header followed by one bounded set of known wildcard forms.
 // A quoted-string alternative or a delimiter-aware parser must never match this grammar.
@@ -92,7 +93,11 @@ function checkInsertTerminators(source: SourceFile, file: string): Finding[] {
       );
       if (!declaration) continue;
       const regex = declaration.initializer;
-      if (!(previous.declarationList.flags & ts.NodeFlags.Const) || !regex || !ts.isRegularExpressionLiteral(regex))
+      if (
+        !hasBitFlag(previous.declarationList.flags, ts.NodeFlags.Const) ||
+        !regex ||
+        !ts.isRegularExpressionLiteral(regex)
+      )
         return;
       const capture = valuesCapture(regex.text);
       if (!capture || !consumesCapture(loop.statement, match.match, capture)) return;

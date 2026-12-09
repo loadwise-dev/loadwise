@@ -2,7 +2,7 @@
 import { ts } from '../performance/engine/compiler.js';
 import { testPathKind, testPathKindInProject } from '../shared/analysis/execution-context.js';
 import { generatedSource } from '../maintainability/quality/duplicates.js';
-import { withoutParentheses } from '../shared/analysis/ast-helpers.js';
+import { hasBitFlag, withoutParentheses } from '../shared/analysis/ast-helpers.js';
 import type { ElementAccessExpression, Expression, Node, PropertyAccessExpression, SourceFile } from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
@@ -55,7 +55,7 @@ function constInitializerOf(declaration: Node | undefined): Expression | undefin
   if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return;
   // The native compiler has no getCombinedNodeFlags; a const declaration's list carries the flag.
   const declarationList = declaration.parent;
-  if (!ts.isIdentifier(declaration.name) || !(declarationList.flags & ts.NodeFlags.Const)) return;
+  if (!ts.isIdentifier(declaration.name) || !hasBitFlag(declarationList.flags, ts.NodeFlags.Const)) return;
   return declaration.initializer;
 }
 

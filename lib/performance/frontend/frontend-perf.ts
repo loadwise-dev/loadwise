@@ -245,7 +245,7 @@ function isIndexDerived(expression: Expression, indexName: string, checker: Chec
     return target.templateSpans.every((span) => isIndexDerived(span.expression, indexName, checker));
   if (ts.isBinaryExpression(target) && target.operatorToken.kind === ts.SyntaxKind.PlusToken) {
     const parts = [target.left, target.right].map((part) => ts.skipOuterExpressions(part));
-    const literal = parts.find(ts.isStringLiteralLike);
+    const literal = parts.find((part) => ts.isStringLiteralLike(part));
     const other = parts.find((part) => part !== literal);
     return literal !== undefined && other !== undefined && isIndexDerived(other, indexName, checker);
   }
@@ -516,7 +516,7 @@ function checkVueListKey(call: CallExpression, context: PerformanceRuleContext) 
   if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'map') return;
   const callback = mapCallback(call);
   if (!callback) return;
-  const calls = returnedExpressions(callback).filter(ts.isCallExpression);
+  const calls = returnedExpressions(callback).filter((node) => ts.isCallExpression(node));
   if (!calls.length) return;
   if (!isArrayExpression(callee.expression, context.checker) || isStaticList(call, context.checker)) return;
   for (const item of calls) {

@@ -6,6 +6,7 @@ import type { CheckerAdapter, Finding, ProgramAdapter } from '../shared/types.js
 import { walkNodes } from '../reliability/walk.js';
 
 import { isFrameHead } from './frame-head.js';
+import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
 
 function defaultComponent(file: SourceFile, checker: CheckerAdapter): Node | undefined {
   for (const statement of file.statements) {
@@ -99,7 +100,7 @@ function headSource(value: Expression, checker: CheckerAdapter, sourceFile: Sour
     if (checker.getSymbolAtLocation(use)?.declarations?.includes(declaration)) shared = true;
   });
   if (shared) return;
-  if (ts.isVariableDeclaration(declaration) && declaration.parent.flags & ts.NodeFlags.Const)
+  if (ts.isVariableDeclaration(declaration) && hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const))
     return declaration.initializer;
   if (ts.isMethodDeclaration(declaration) || ts.isFunctionDeclaration(declaration)) {
     const returned = declaration.body?.statements.filter(ts.isReturnStatement);

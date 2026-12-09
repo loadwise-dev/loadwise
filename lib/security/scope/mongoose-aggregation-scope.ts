@@ -3,6 +3,7 @@ import { outermostExpression, staticMemberName } from '../../shared/analysis/ast
 import { methodName, resolvedDeclaration } from './object-filter.js';
 import type { CallExpression, Expression, Identifier, Node, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const primitivePipelineReaders = new Set(['includes', 'indexOf', 'lastIndexOf']);
 const referencePipelineReaders = new Set(['at', 'slice']);
@@ -54,7 +55,7 @@ function arrayResultExposed(value: Expression): boolean {
 function localPipelineExposed(declaration: VariableDeclaration, checker: CheckerAdapter): boolean {
   if (!ts.isIdentifier(declaration.name) || !ts.isVariableDeclarationList(declaration.parent)) return true;
   const statement = declaration.parent.parent;
-  if (!(declaration.parent.flags & ts.NodeFlags.Const) || !ts.isVariableStatement(statement)) return true;
+  if (!hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) || !ts.isVariableStatement(statement)) return true;
   const block = statement.parent;
   if (!ts.isBlock(block) && !ts.isSourceFile(block)) return true;
   const visit = (node: Node): true | undefined => {

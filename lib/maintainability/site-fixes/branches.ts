@@ -92,7 +92,7 @@ function jsonDecodeSites(
 function repeatedJsonDecode(fn: BlockBodiedFunction, sourceFile: SourceFile): FixResult | undefined {
   const helper = 'parseJsonIfString';
   if (!/\.[cm]?tsx?$/i.test(sourceFile.fileName) || nameUsed(fn, helper) || nameUsed(fn.body, 'eval')) return;
-  for (const block of ownNodes(fn.body).filter(ts.isBlock)) {
+  for (const block of ownNodes(fn.body).filter((node) => ts.isBlock(node))) {
     const { firstStatement, edits } = jsonDecodeSites(block, sourceFile, helper);
     if (!firstStatement || edits.length < minClearReduction) continue;
     // A project-specific JSON binding may accept narrower types than the standard parser.

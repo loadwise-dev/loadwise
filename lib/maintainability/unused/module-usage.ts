@@ -44,6 +44,7 @@ import type {
   UncertainTypeImport,
   UnresolvedImport,
 } from '../types/module-usage.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 const nodeShebang = /^#![ \t]*(?:\/[^\s]*\/env[ \t]+(?:-S[ \t]+)?node|\/(?:[^/\s]+\/)*node)(?=[ \t\r\n]|$)/;
 
 // What one file exports, and which names of which resolved project files it uses. Plain data, so a
@@ -174,7 +175,7 @@ function privateExportCandidates(sourceFile: SourceFile, file: string): Map<stri
     } else if (ts.isFunctionDeclaration(statement) && statement.body && !statement.asteriskToken) {
       name = statement.name;
       kind = 'function';
-    } else if (ts.isVariableStatement(statement) && statement.declarationList.flags & ts.NodeFlags.Const) {
+    } else if (ts.isVariableStatement(statement) && hasBitFlag(statement.declarationList.flags, ts.NodeFlags.Const)) {
       const declarations = statement.declarationList.declarations;
       if (declarations.length !== 1 || !declarations[0].initializer || !numericConstant(declarations[0].initializer))
         continue;

@@ -314,7 +314,7 @@ function isTypeormFreeText(property: PropertyDeclaration): boolean {
   const column = (ts.getDecorators(property) ?? []).find((decorator) => decoratorName(decorator) === 'Column');
   if (!column) return false;
   const args = ts.isCallExpression(column.expression) ? [...column.expression.arguments] : [];
-  const options = args.find(ts.isObjectLiteralExpression);
+  const options = args.find((node) => ts.isObjectLiteralExpression(node));
   const type = (
     args[0] && ts.isStringLiteralLike(args[0]) ? args[0].text : stringOption(options, 'type')
   )?.toLowerCase();

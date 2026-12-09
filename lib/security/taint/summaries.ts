@@ -21,6 +21,7 @@ import type {
   SinkKind,
   TaintSummaries,
 } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 interface ValidatedArgument extends ArgumentValidation {
   argument: Expression;
@@ -76,7 +77,7 @@ function functionOf(
   if (ts.isFunctionExpression(node)) return node;
   const name = ts.isPropertyAccessExpression(node) ? node.name : ts.isIdentifier(node) ? node : undefined;
   let symbol = name && checker.getSymbolAtLocation(name);
-  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  if (symbol && hasBitFlag(symbol.flags, ts.SymbolFlags.Alias)) symbol = checker.getAliasedSymbol(symbol);
   const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
   if (!declaration) return;
   if (ts.isFunctionDeclaration(declaration)) return declaration;

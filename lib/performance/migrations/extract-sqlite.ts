@@ -74,7 +74,7 @@ function sqliteCreate(tokens: Token[], index: number, temporary = false): Statem
     .slice(end)
     .map((token) => token.word ?? token.text)
     .join(' ');
-  if (!/^(?:|STRICT|WITHOUT ROWID|STRICT , WITHOUT ROWID|WITHOUT ROWID , STRICT)$/.test(tail)) return;
+  if (tail !== '' && !/^(?:STRICT|WITHOUT ROWID|STRICT , WITHOUT ROWID|WITHOUT ROWID , STRICT)$/.test(tail)) return;
   const sqliteMayDiscardRows = tokens.some(
     (_token, index) =>
       keyword(tokens, index, 'ON', 'CONFLICT', 'IGNORE') || keyword(tokens, index, 'ON', 'CONFLICT', 'REPLACE'),

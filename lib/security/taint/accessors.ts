@@ -393,7 +393,7 @@ function enclosingClass(node: Node): ClassLikeDeclaration | undefined {
 // property is plain data or declared outside the project.
 export function accessorRead(access: PropertyAccessExpression, checker: CheckerAdapter): AccessorRead | undefined {
   const declarations = checker.getSymbolAtLocation(access.name)?.declarations ?? [];
-  const getter = declarations.find(ts.isGetAccessorDeclaration);
+  const getter = declarations.find((node) => ts.isGetAccessorDeclaration(node));
   const declaration = getter ?? (declarations.length === 1 ? declarations[0] : undefined);
   if (!declaration || !isProjectSource(declaration.getSourceFile())) return;
   const classNode = declaringClass(declaration);

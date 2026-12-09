@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import type { ConciseBody, Expression, Node, VariableDeclaration } from 'typescript';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 function selectorKey(expression: Expression): string | undefined {
   const node = ts.skipOuterExpressions(expression);
@@ -88,7 +89,8 @@ function textChoiceContext(body: ConciseBody, score: number, threshold: number):
     const last = body.statements.at(-1);
     if (!last || !ts.isReturnStatement(last) || !last.expression) return;
     for (const statement of body.statements.slice(0, -1)) {
-      if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) return;
+      if (!ts.isVariableStatement(statement) || !hasBitFlag(statement.declarationList.flags, ts.NodeFlags.Const))
+        return;
       if (!statement.declarationList.declarations.every(acceptLocal)) return;
     }
     result = last.expression;

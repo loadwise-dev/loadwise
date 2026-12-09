@@ -65,11 +65,11 @@ function explicitSchemaKinds(document: OpenApiSources, schema: OpenApiNode) {
   if (!kinds.size || (Array.isArray(schema.type) && [...kinds].some((kind) => !jsonSchemaTypes.has(kind)))) {
     return ['any'];
   }
-  if (!Array.isArray(schema.enum)) return [...kinds].sort();
+  if (!Array.isArray(schema.enum)) return [...kinds].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const matching = schema.enum
     .map(jsonValueKind)
     .filter((kind) => kinds.has(kind) || (kind === 'integer' && kinds.has('number')));
-  return [...new Set(matching)].sort();
+  return [...new Set(matching)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 function schemaType(

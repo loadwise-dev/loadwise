@@ -105,7 +105,7 @@ function canReplaceWithOptions(options: Expression | undefined, stream: boolean,
   if (!property) return true;
   if (property === 'unknown' || !ts.isPropertyAssignment(property)) return false;
   const flag = unwrapExpression(property.initializer);
-  return ts.isStringLiteralLike(flag) && !/^[ar]|x/.test(flag.text);
+  return ts.isStringLiteralLike(flag) && !/(?:^[ar])|x/.test(flag.text);
 }
 
 function canReplaceWithCp(options: Expression | undefined, scan: Scan): boolean {

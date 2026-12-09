@@ -14,6 +14,7 @@ import { literalCount, superagentAgentDefaults } from '../performance/request/su
 import { referencesOf } from './auth-crypto/shared.js';
 import type { CallExpression, Node } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../shared/types.js';
+import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
 
 // superagent sends the request when one of these consumes the chain.
 const superagentConsumers = new Set(['then', 'catch', 'end', 'pipe']);
@@ -48,7 +49,7 @@ function returnedFromAsync(outer: Node): boolean {
 function sentLater(outer: Node, checker: CheckerAdapter): boolean {
   const holder = outer.parent;
   if (!ts.isVariableDeclaration(holder) || holder.initializer !== outer || !ts.isIdentifier(holder.name)) return false;
-  if (!(holder.parent.flags & ts.NodeFlags.Const)) return false;
+  if (!hasBitFlag(holder.parent.flags, ts.NodeFlags.Const)) return false;
   const uses = referencesOf(holder.name, holder.getSourceFile(), checker);
   return uses.length > 0 && uses.every(sends);
 }

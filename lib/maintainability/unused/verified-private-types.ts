@@ -49,7 +49,7 @@ function compilerConfig(directory: string): ParsedCommandLine | undefined {
   if (application.private !== true || entryFields.some((field) => field in application)) return;
   const filename = ['tsconfig.typecheck.json', 'tsconfig.json']
     .map((name) => path.join(directory, name))
-    .find(ts.sys.fileExists);
+    .find((filePath) => ts.sys.fileExists(filePath));
   if (!filename) return;
   const options = { noEmit: true, noCheck: false, declaration: true };
   const config = ts.getParsedCommandLineOfConfigFile(filename, options, {

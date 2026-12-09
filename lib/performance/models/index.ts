@@ -16,6 +16,7 @@ import type { ModelFallback, ModelFamily } from '../types/model-fallback.js';
 import { queryBuilderChainFamily } from './client-imports.js';
 import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { mayChange } from '../collections/collection-bindings.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 interface ImportReference {
   module: string;
@@ -167,7 +168,7 @@ function extendsFamilyBase(
     excludedStaticMembers &&
     declaration.members.some((member) => {
       if (ts.isClassStaticBlockDeclaration(member)) return true;
-      if (!(ts.getCombinedModifierFlags(member) & ts.ModifierFlags.Static)) return false;
+      if (!hasBitFlag(ts.getCombinedModifierFlags(member), ts.ModifierFlags.Static)) return false;
       const name = staticPropertyName(member.name);
       return name === undefined || excludedStaticMembers.has(name);
     })

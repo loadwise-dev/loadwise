@@ -49,7 +49,7 @@ const clientExtensions = /\.[jt]sx$/i;
 const clientOnlyDirectory = /\/client-only\//;
 // Narrower than a CLI path: a command-line client that calls a server can still hang on it.
 const toolingPath =
-  /(?:^|\/)(?:scripts?|tools?|tooling)\/|(?:^|\/)[\w.-]*(?:release|generator)[\w.-]*\/|(?:^|\/)(?:export|generate|make|backup|migrate|seed|release)[A-Z_.-][^/]*$/;
+  /(?:(?:^|\/)(?:scripts?|tools?|tooling)\/)|(?:(?:^|\/)[\w.-]*(?:release|generator)[\w.-]*\/)|(?:(?:^|\/)(?:export|generate|make|backup|migrate|seed|release)[A-Z_.-][^/]*$)/;
 const sdkPath = /(?:^|\/)(?:[\w.-]+-)?sdk\//;
 const loopbackUrl = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/i;
 // Fetch options that only the browser acts on; Node's fetch ignores them.

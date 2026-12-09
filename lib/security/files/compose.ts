@@ -124,7 +124,7 @@ function runsDatastoreImage(lines: readonly string[], headerIndex: number, heade
 }
 
 const localDevComposeFile =
-  /(?:^|\/)(?:e2e|tests?|__tests__|fixtures?|examples?|sandbox|local|dev)\/|[._-](?:dev|development|test|local)\.ya?ml$/i;
+  /(?:(?:^|\/)(?:e2e|tests?|__tests__|fixtures?|examples?|sandbox|local|dev)\/)|(?:[._-](?:dev|development|test|local)\.ya?ml$)/i;
 
 function contextualReasonFor(value: string, datastoreService: boolean, file?: string) {
   if (datastoreService) return localServiceReason;

@@ -23,6 +23,7 @@ import type {
 } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { ResultUseVerdict } from './read-result-uses.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 type ResultBinding = VariableDeclaration | ParameterDeclaration;
 
@@ -182,7 +183,7 @@ function constAlias(value: Node): VariableDeclaration | undefined {
   const declaration = initializedVariable(value);
   if (!declaration || !ts.isIdentifier(declaration.name)) return;
   const list = declaration.parent;
-  return ts.isVariableDeclarationList(list) && list.flags & ts.NodeFlags.Const ? declaration : undefined;
+  return ts.isVariableDeclarationList(list) && hasBitFlag(list.flags, ts.NodeFlags.Const) ? declaration : undefined;
 }
 
 function isPlainFieldRead(reference: Node, { checker, isAttribute }: ProjectionEvidence): boolean {

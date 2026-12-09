@@ -12,6 +12,7 @@ import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { mainStatement, sqlCode } from './sql-statement-text.js';
 import type { CallExpression, Expression, Node, PropertyAccessExpression, TaggedTemplateExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 /** What an unfiltered statement is reported as: the library, the operation and what it changes. */
 interface UnfilteredWrite {
@@ -133,7 +134,7 @@ const POSTGRES_JS_VALUE_SLOT = /(?:=|\bset)\s*$/i;
 const SQL_DOLLAR_QUOTE = /\$\w*\$/;
 const SQL_BACKSLASH_QUOTE = /\\['"]/;
 const SEED_OR_MIGRATION_PATH =
-  /\/(?:seeds?|seeders?|seeding|migrations?)\/|\/[^/]*(?:seed|migration)[^/]*\.[cm]?[jt]sx?$/i;
+  /(?:\/(?:seeds?|seeders?|seeding|migrations?)\/)|(?:\/[^/]*(?:seed|migration)[^/]*\.[cm]?[jt]sx?$)/i;
 
 function isEmptyObject(node: Node | undefined): boolean {
   if (!node) return false;
@@ -361,7 +362,11 @@ function queryConfigText(node: Node | undefined, checker: CheckerAdapter): strin
   if (ts.isPropertyAssignment(text)) return literalText(text.initializer);
   if (!ts.isShorthandPropertyAssignment(text)) return;
   const declaration = checker.getShorthandAssignmentValueSymbol(text)?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)
+  )
     return;
   return literalText(declaration.initializer);
 }

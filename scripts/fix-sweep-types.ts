@@ -186,7 +186,7 @@ function rulesForLine(line: number, hunks: readonly Hunk[], changes: readonly Ap
   const rules = changes
     .filter((change) => change.line <= oldLast && change.line + change.lineCount - 1 >= oldFirst)
     .map((change) => change.rule);
-  return [...new Set(rules)].sort();
+  return [...new Set(rules)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 // Groups the changed source files under their nearest tsconfig.json or jsconfig.json. Files with
@@ -261,7 +261,9 @@ function attributeNewErrors(
         if (!hunksByFile.has(file)) hunksByFile.set(file, diffHunks(originalOf(file), file));
         const fileChanges = changes.filter((change) => change.file === file);
         const rules = rulesForLine(diagnostic.line, hunksByFile.get(file) ?? [], fileChanges);
-        const fileRules = [...new Set(fileChanges.map((change) => change.rule))].sort();
+        const fileRules = [...new Set(fileChanges.map((change) => change.rule))].sort((a, b) =>
+          a < b ? -1 : a > b ? 1 : 0,
+        );
         // A created file's single insertion hunk overlaps no change, so an empty match means no changed line.
         const matched = rules !== undefined && rules.length > 0;
         return { ...diagnostic, rules: matched ? rules : fileRules, inChangedLine: matched };

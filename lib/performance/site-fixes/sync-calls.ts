@@ -16,6 +16,7 @@ import type {
 } from 'typescript';
 import type { FixResult, SiteFixInput, TextEdit } from '../../shared/types.js';
 import type { ModuleBindingStatement } from './types/module-binding.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 /**
  * What a top-level import or require binds a local name to: the whole module, or one named export
@@ -151,7 +152,7 @@ function bindingsOfImport(statement: ImportDeclaration, localName: string): Impo
 }
 
 function bindingsOfRequire(statement: VariableStatement, localName: string): ImportBinding | undefined {
-  if (!(statement.declarationList.flags & ts.NodeFlags.Const)) return;
+  if (!hasBitFlag(statement.declarationList.flags, ts.NodeFlags.Const)) return;
   for (const declaration of statement.declarationList.declarations) {
     const moduleName = requiredModuleName(declaration.initializer);
     if (!moduleName) continue;
@@ -415,7 +416,7 @@ function isPortableProcessOptions(argument: Expression): boolean {
 // call whose result is discarded, with options both forms treat alike, is rewritten.
 function hasPortableProcessArguments(call: CallExpression, method: string): boolean {
   const args = [...call.arguments];
-  if (args.some(ts.isSpreadElement) || args.length === 0) return false;
+  if (args.some((node) => ts.isSpreadElement(node)) || args.length === 0) return false;
   const last = args[args.length - 1];
   if (ts.isObjectLiteralExpression(last)) return isPortableProcessOptions(last);
   if (method === 'execSync') return args.length === 1;

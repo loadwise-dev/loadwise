@@ -76,7 +76,11 @@ function difference(left: ReadonlySet<string>, right: ReadonlySet<string>): Pars
 }
 
 const normalizeList = (value: unknown): string =>
-  JSON.stringify(Array.isArray(value) ? value.map((entry) => JSON.stringify(entry)).sort() : (value ?? null));
+  JSON.stringify(
+    Array.isArray(value)
+      ? value.map((entry) => JSON.stringify(entry)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      : (value ?? null),
+  );
 
 // The two engines word a parse failure differently, so skipped files are compared by file alone.
 const skippedFileNames = (value: unknown): unknown =>
@@ -148,7 +152,7 @@ function groupByRule(locations: readonly ParsedKey[]): Map<string, ParsedKey[]> 
 
 function formatGroups(label: string, locations: readonly ParsedKey[]): string[] {
   const lines: string[] = [];
-  for (const [ruleId, group] of [...groupByRule(locations)].sort()) {
+  for (const [ruleId, group] of [...groupByRule(locations)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     lines.push(`  ${label} ${ruleId}: ${group.length}`);
     for (const { file, line, column } of group.slice(0, MAX_EXAMPLES_PER_RULE)) {
       lines.push(`    ${file}:${line}:${column}`);

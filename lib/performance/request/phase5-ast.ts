@@ -8,7 +8,7 @@ import {
 } from '../../shared/analysis/ast-semantics.js';
 import type { Block, CallExpression, Expression, Identifier, Node, SourceFile } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
-import { isLoopStatement } from '../../shared/analysis/ast-helpers.js';
+import { hasBitMask, isLoopStatement } from '../../shared/analysis/ast-helpers.js';
 
 const ARRAY_LOOP_METHODS = new Set(['forEach', 'map', 'reduce', 'flatMap', 'filter']);
 const MAX_SOURCE_DEPTH = 3;
@@ -66,7 +66,7 @@ function constSource(identifier: Identifier, checker: CheckerAdapter): Expressio
       ? declaration.parent.parent
       : declaration;
   if (!ts.isVariableDeclaration(variable) || !ts.isVariableDeclarationList(variable.parent)) return;
-  if ((variable.parent.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const) return;
+  if (!hasBitMask(variable.parent.flags, ts.NodeFlags.BlockScoped, ts.NodeFlags.Const)) return;
   const initializer = unwrapExpression(variable.initializer);
   return initializer && !ts.isFunctionLike(initializer) ? initializer : undefined;
 }

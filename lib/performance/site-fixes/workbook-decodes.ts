@@ -4,6 +4,7 @@ import { ts, calleeCall, enclosingStatement, freshName, indentationAt, lineStart
 import type { Block, CallExpression, ClassDeclaration, MethodDeclaration, Node, SourceFile } from 'typescript';
 import type { RelatedLocation } from '../types/related-location.js';
 import type { Finding, FixResult, SiteFixInput, TextEdit } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 /** The edits that make one reader take the shared cache, and the worksheets it reads by name. */
 interface ReaderEdits {
@@ -60,7 +61,7 @@ function readerEdits(method: MethodDeclaration, cacheName: string, text: string)
       !ts.isIdentifier(namespace) ||
       !imported ||
       !ts.isVariableStatement(imported) ||
-      !(imported.declarationList.flags & ts.NodeFlags.Const)
+      !hasBitFlag(imported.declarationList.flags, ts.NodeFlags.Const)
     )
       continue;
     const binding = imported.declarationList.declarations[0];

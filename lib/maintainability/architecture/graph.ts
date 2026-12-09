@@ -163,7 +163,7 @@ function inlinedConstEnumImport(edge: ModuleEdge, constEnumSets: ReadonlyMap<str
 }
 
 function checkGraph({ files, edges, boundaries = [], constEnums = new Map() }: GraphInput): LocatedFinding[] {
-  const names = [...new Set(files)].sort();
+  const names = [...new Set(files)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const ids = new Map(names.map((name, index) => [name, index]));
   const adjacency: GraphEdge[][] = names.map(() => []);
   const reverse: number[][] = names.map(() => []);

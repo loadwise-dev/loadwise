@@ -14,6 +14,7 @@ import { walkNodes } from './walk.js';
 import type { CallExpression, Expression, NewExpression, Node, SourceFile } from 'typescript';
 import type { CheckerAdapter } from '../shared/types.js';
 import type { AccessExpression } from './source-helpers.js';
+import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
 
 const maxExpressionDepth = 12;
 
@@ -226,7 +227,9 @@ function storedExpressions(node: Node): readonly Expression[] {
   const exported =
     ts.isVariableStatement(parent) &&
     parent.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
-  return exported || !ts.isIdentifier(node.name) || !(node.parent.flags & ts.NodeFlags.Const) ? [node.initializer] : [];
+  return exported || !ts.isIdentifier(node.name) || !hasBitFlag(node.parent.flags, ts.NodeFlags.Const)
+    ? [node.initializer]
+    : [];
 }
 
 const nonMutatingMemberCalls = new Set([

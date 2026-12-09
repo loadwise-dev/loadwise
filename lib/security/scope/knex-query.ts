@@ -20,6 +20,7 @@ import type {
   VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const { plain } = scopeEvidence();
 
@@ -240,7 +241,7 @@ function singleLocalReference(declaration: VariableDeclaration, checker: Checker
   if (
     !ts.isIdentifier(declaration.name) ||
     !ts.isVariableStatement(statement) ||
-    !(statement.declarationList.flags & ts.NodeFlags.Const) ||
+    !hasBitFlag(statement.declarationList.flags, ts.NodeFlags.Const) ||
     ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ||
     (ts.isSourceFile(statement.parent) && !ts.isExternalModule(source))
   )

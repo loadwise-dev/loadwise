@@ -23,6 +23,7 @@ import type {
   SourceFile,
 } from 'typescript';
 import type { CheckerAdapter, ScopePolicy } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const { plain, trustedValue } = scopeEvidence();
 
@@ -54,7 +55,7 @@ function precedingReference(identifier: Identifier, block: Block, checker: Check
 
 function sameBlockInitializer(identifier: Identifier, binding: Node, checker: CheckerAdapter) {
   if (!ts.isVariableDeclaration(binding) || !ts.isVariableDeclarationList(binding.parent)) return;
-  if (!(binding.parent.flags & ts.NodeFlags.Let)) return;
+  if (!hasBitFlag(binding.parent.flags, ts.NodeFlags.Let)) return;
   const definition = binding.parent.parent;
   if (!ts.isVariableStatement(definition) || !ts.isBlock(definition.parent)) return;
   const preceding = precedingReference(

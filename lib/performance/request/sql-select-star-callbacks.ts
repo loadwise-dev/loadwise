@@ -17,6 +17,7 @@ import type {
   ParameterDeclaration,
 } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 type Callback = ArrowFunction | FunctionExpression;
 // `clearSelect` empties the projection; `$if`/`$call` hand the builder on to another callback.
@@ -32,7 +33,7 @@ function localInitializer(identifier: Identifier, checker: CheckerAdapter): Expr
       ts.isVariableDeclaration(declaration) &&
       declaration.initializer &&
       ts.isVariableDeclarationList(list) &&
-      (list.flags & ts.NodeFlags.Const) !== 0 &&
+      hasBitFlag(list.flags, ts.NodeFlags.Const) &&
       declaration.getSourceFile() === identifier.getSourceFile()
     ) {
       return ts.skipOuterExpressions(declaration.initializer);

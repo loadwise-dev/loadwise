@@ -15,7 +15,7 @@ const HEADER_MIDDLEWARE_PATTERN =
 // Headers set by hand count as handled; the usual pair that helmet exists to provide.
 const MANUAL_HEADER_PATTERN = /x-content-type-options|strict-transport-security/i;
 const registeredTestSource =
-  /(?:^|\/)(?:__tests__|__fixtures__|__mocks__|e2e|playwright|cypress)\/|\.(?:test|spec|e2e|e2e-spec|itest|e2e-test)\.[cm]?[jt]sx?$/;
+  /(?:(?:^|\/)(?:__tests__|__fixtures__|__mocks__|e2e|playwright|cypress)\/)|(?:\.(?:test|spec|e2e|e2e-spec|itest|e2e-test)\.[cm]?[jt]sx?$)/;
 const CONTEXTUAL_REASON =
   'Reverse proxies and CDNs (Nginx, Cloudflare, ALB) often set security headers outside Node; dismiss if headers are handled at the edge.';
 const HEADER_DEFAULTS = '`Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options` and other defaults';

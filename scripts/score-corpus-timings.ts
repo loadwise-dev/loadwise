@@ -28,10 +28,12 @@ export function formatTimings(timings: readonly UnitTiming[]): string {
     byPillar.set(pillar, ms);
     msByRepo.set(repo, byPillar);
   }
-  const rows = [...msByRepo.keys()].sort().map((repo) => {
-    const byPillar = msByRepo.get(repo) ?? new Map<string, number>();
-    const total = [...byPillar.values()].reduce((sum, ms) => sum + ms, 0);
-    return line(repo, [...pillars.map((pillar) => byPillar.get(pillar) ?? '-'), total]);
-  });
+  const rows = [...msByRepo.keys()]
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .map((repo) => {
+      const byPillar = msByRepo.get(repo) ?? new Map<string, number>();
+      const total = [...byPillar.values()].reduce((sum, ms) => sum + ms, 0);
+      return line(repo, [...pillars.map((pillar) => byPillar.get(pillar) ?? '-'), total]);
+    });
   return [line('wall ms', [...pillars, 'sum']), ...rows].join('\n');
 }

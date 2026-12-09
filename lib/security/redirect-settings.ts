@@ -12,6 +12,7 @@ import { importedFrom } from './bindings.js';
 import { agentRedirectClient, otherRedirectClient } from './redirect-clients.js';
 import type { CallExpression, Expression, ObjectLiteralExpression } from 'typescript';
 import type { SecurityRuleContext } from '../shared/types.js';
+import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
 
 const methods = new Set(['get', 'head', 'options', 'delete', 'post', 'put', 'patch', 'request']);
 const axiosBodyMethods = new Set(['post', 'put', 'patch', 'postForm', 'putForm', 'patchForm']);
@@ -44,7 +45,11 @@ function scalar(expression: Expression | undefined, context: SecurityRuleContext
     if (seen.has(value)) return;
     seen.add(value);
     const declaration = symbolOf(value, context.checker)?.valueDeclaration;
-    if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
+    if (
+      !declaration ||
+      !ts.isVariableDeclaration(declaration) ||
+      !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)
+    )
       return;
     value = declaration.initializer && unwrapExpression(declaration.initializer);
   }

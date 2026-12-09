@@ -15,6 +15,7 @@ import {
 import type { CallExpression, Expression, Node, ObjectLiteralExpression, PropertyName } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 import type { CookieDefaults, CookieWrite } from './cookie-frameworks.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const ruleId = 'cookie-missing-security-flags';
 const sensitiveNamePattern = /sess|sid|token|auth|jwt|refresh|access/i;
@@ -192,7 +193,11 @@ function isSerializedMetadata(expression: Expression | undefined, checker: Check
   const node = unwrap(expression);
   if (ts.isIdentifier(node)) {
     const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
-    if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const)) {
+    if (
+      !declaration ||
+      !ts.isVariableDeclaration(declaration) ||
+      !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)
+    ) {
       return false;
     }
     return isSerializedMetadata(declaration.initializer, checker, depth + 1);

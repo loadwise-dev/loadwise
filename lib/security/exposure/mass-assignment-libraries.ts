@@ -235,7 +235,9 @@ function followsMysqlObjectClause(token: MysqlToken, index: number, tokens: Mysq
 // comments when it formats query bindings, so compute binding positions from the original text.
 function objectPlaceholderPositions(text: string): number[] {
   const tokens = tokenizeRange(text, 0, text.length);
-  const objectOffsets = new Set(tokens.filter(followsMysqlObjectClause).map((token) => token.start));
+  const objectOffsets = new Set(
+    tokens.filter((token, index, items) => followsMysqlObjectClause(token, index, items)).map((token) => token.start),
+  );
   const positions: number[] = [];
   let position = 0;
   for (const match of text.matchAll(mysqlPlaceholderPattern)) {

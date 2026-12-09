@@ -29,6 +29,7 @@ import type { ForOfLoopBinding, LoopItemKey, LoopItemSource, LoopLookupSite } fr
 import type { MethodCall } from '../types/method-call.js';
 import type { LoopKeySite } from '../types/loop-key-site.js';
 import type { TextEdit } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 /** A for-of over a plain reference, with its single loop variable. */
 interface LoopVariableSite {
@@ -240,7 +241,8 @@ export function inlinedLocal(identifier: Identifier, site: LoopKeySite): Express
   if (!site.statement || !body || !ts.isBlock(body)) return;
   const index = body.statements.indexOf(site.statement);
   for (const statement of body.statements.slice(0, index)) {
-    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+    if (!ts.isVariableStatement(statement) || !hasBitFlag(statement.declarationList.flags, ts.NodeFlags.Const))
+      continue;
     const declaration = statement.declarationList.declarations.find(
       (candidate) => ts.isIdentifier(candidate.name) && candidate.name.text === identifier.text,
     );

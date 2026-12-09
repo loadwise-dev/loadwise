@@ -94,7 +94,7 @@ function labelledLines(label: string, text: string, indentation = '  '): string[
 
 // Keep line terminators while comparing so the preview also shows a missing final newline.
 function* previewDiff(before: string, after: string): Generator<string> {
-  const lines = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const lines = (text: string) => text.match(/(?:[^\n]*\n)|(?:[^\n]+$)/g) ?? [];
   const removed = lines(before);
   const added = lines(after);
   let hunks = lineHunks(removed, added);

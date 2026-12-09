@@ -5,6 +5,7 @@ import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { stripExpression as strip } from '../bindings.js';
 import type { CheckerAdapter, SymbolAdapter } from '../../shared/types.js';
 import type { Expression, Identifier, Node, Statement } from 'typescript';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 function writesFixedHref(statement: Statement, symbol: SymbolAdapter, checker: CheckerAdapter): boolean {
   if (!ts.isExpressionStatement(statement)) return false;
@@ -55,7 +56,8 @@ function hasFixedH3Url(expression: Expression, source: Node | undefined, checker
   const symbol = checker.getSymbolAtLocation(use);
   const declaration = symbol?.valueDeclaration;
   if (!symbol || !declaration || !ts.isVariableDeclaration(declaration)) return false;
-  if (!(declaration.parent.flags & ts.NodeFlags.Const) || strip(declaration.initializer) !== source) return false;
+  if (!hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) || strip(declaration.initializer) !== source)
+    return false;
 
   const scope = localBlock(declaration, use);
   if (!scope || capturesTarget(scope.block, use, symbol, checker)) return false;

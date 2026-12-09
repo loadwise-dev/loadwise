@@ -82,7 +82,7 @@ function propertyList(node: Node | undefined): string[] | undefined {
 }
 
 function optionsArgument(args: readonly Expression[]): ObjectLiteralExpression | undefined {
-  return args.map((argument) => ts.skipOuterExpressions(argument)).find(ts.isObjectLiteralExpression);
+  return args.map((argument) => ts.skipOuterExpressions(argument)).find((node) => ts.isObjectLiteralExpression(node));
 }
 
 function booleanOption(options: ObjectLiteralExpression | undefined, name: string): boolean {

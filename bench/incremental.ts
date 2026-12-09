@@ -228,8 +228,8 @@ function main() {
         findingsOf(scoped.report)
           .filter((finding) => !uncovered.has(finding.ruleId))
           .map(key)
-          .sort(),
-        comparable.map(key).sort(),
+          .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+        comparable.map(key).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
         `${step.name}: --uncommitted differs from the clean scan's findings on the changed lines`,
       );
       rows.push({

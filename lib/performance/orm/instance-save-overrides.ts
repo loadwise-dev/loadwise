@@ -82,7 +82,7 @@ export function hasRuntimeModelOverrides(
   modelOverrides.set(program, cache);
   const byMethod = cache.get(definition) ?? new Map<string, boolean>();
   cache.set(definition, byMethod);
-  const key = [...methods].sort().join(',');
+  const key = [...methods].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join(',');
   const prior = byMethod.get(key);
   if (prior !== undefined) return prior;
   const declarations = new Set<Node>([definition]);

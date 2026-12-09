@@ -68,7 +68,10 @@ function repositoryEntries(root: string, scope: string): RepositoryInventory | u
   const result = listWorkingTree(scope);
   // A warning can mean one directory was unreadable. Keep the original per-directory behavior.
   if (result.status === 0 && !result.stderr && (!result.stdout || result.stdout.endsWith('\0'))) {
-    const entries = result.stdout.split('\0').filter(Boolean).sort();
+    const entries = result.stdout
+      .split('\0')
+      .filter(Boolean)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     return { entries, directoryCases: directoryCases(entries) };
   }
 }
