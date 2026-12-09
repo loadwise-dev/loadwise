@@ -243,3 +243,22 @@ app.register(mercurius, options);`),
     [2, 5, 7, 8, 9, 14],
   );
 });
+
+test('treats validation functions with unresolved calls as opaque while still reporting inert functions', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+import limit from 'graphql-depth-limit';
+function install(check: (ctx: unknown) => unknown) {
+  const rules = [ctx => check(ctx)];
+  app.register(mercurius, { allowBatchedQueries: true, validationRules: rules });
+  app.register(mercurius, { allowBatchedQueries: true, validationRules: [ctx => check(ctx)] });
+  function forward(ctx: unknown) { return check(ctx); }
+  const wrapped = [forward];
+  app.register(mercurius, { allowBatchedQueries: true, validationRules: wrapped });
+}
+install(limit(5));
+const inert = [() => ({})];
+app.register(mercurius, { allowBatchedQueries: true, validationRules: inert });`),
+    [13],
+  );
+});

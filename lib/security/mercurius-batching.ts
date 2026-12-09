@@ -193,6 +193,14 @@ function localValidationRule(expression: Expression, checker: CheckerAdapter): N
   return reassigned ? value : declaration;
 }
 
+function containsCall(node: Node): boolean {
+  function visit(current: Node): boolean | undefined {
+    if (ts.isCallExpression(current) || ts.isNewExpression(current)) return true;
+    return ts.forEachChild(current, visit);
+  }
+  return visit(node) === true;
+}
+
 function validationMayLimit(
   array: ArrayLiteralExpression,
   stored: boolean,
@@ -208,6 +216,7 @@ function validationMayLimit(
     const rule = localValidationRule(element, context.checker);
     return (
       (stored && !ts.isFunctionLike(rule)) ||
+      (ts.isFunctionLike(rule) && containsCall(rule)) ||
       LIMIT_TEXT.test(element.getText()) ||
       LIMIT_TEXT.test(rule.getText()) ||
       usesLimitImport(rule, context)
