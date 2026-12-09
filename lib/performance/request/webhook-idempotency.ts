@@ -102,8 +102,8 @@ function hasEventConflictTarget(
     const value = effectiveProperty(row, column.name.text);
     if (!value || value === 'unknown' || (!ts.isPropertyAssignment(value) && !ts.isShorthandPropertyAssignment(value)))
       return false;
-    if (!requestSymbol) return true;
     const written = ts.isPropertyAssignment(value) ? value.initializer : value.name;
+    if (!requestSymbol) return stableClaimKeyShape(written);
     return isStableRequestEventId(written, requestSymbol, context.checker);
   });
 }
@@ -199,6 +199,25 @@ function valueReferencesSymbol(
 const STABLE_EVENT_ID_NAME_RE =
   /^(?:id|(?:event|webhook|delivery|message|svix)[_-]?id|x-(?:github-delivery|webhook-id|event-id))$/i;
 
+// Without a request symbol there is no request read to verify against, so the claim key has to at
+// least name an event identity; a generated value such as `randomUUID()` cannot dedupe a redelivery.
+function stableClaimKeyShape(node: Node): boolean {
+  const expr = ts.skipOuterExpressions(node);
+  if (ts.isIdentifier(expr)) return STABLE_EVENT_ID_NAME_RE.test(expr.text);
+  if (ts.isPropertyAccessExpression(expr)) return STABLE_EVENT_ID_NAME_RE.test(expr.name.text);
+  if (ts.isElementAccessExpression(expr)) {
+    const key = expr.argumentExpression && ts.skipOuterExpressions(expr.argumentExpression);
+    return !!key && ts.isStringLiteralLike(key) && STABLE_EVENT_ID_NAME_RE.test(key.text);
+  }
+  if (
+    ts.isBinaryExpression(expr) &&
+    (expr.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+      expr.operatorToken.kind === ts.SyntaxKind.BarBarToken)
+  )
+    return stableClaimKeyShape(expr.left) && stableClaimKeyShape(expr.right);
+  return false;
+}
+
 function bindingPropertyName(declaration: Node): string | undefined {
   if (!ts.isBindingElement(declaration)) return undefined;
   if (declaration.propertyName) {
@@ -229,8 +248,9 @@ function isRequestEventIdHeader(
 
 // `@Headers('x-github-delivery') deliveryId` is the delivery identity itself: Nest injects the named
 // header, so a bare reference to that parameter is a stable claim key without a request member read.
-// Only the framework decorator injects it, so a project look-alike by that name does not.
-const EVENT_ID_HEADER_DECORATORS = new Set(['Headers', 'Header']);
+// Only the framework decorator injects it, so a project look-alike by that name does not. `@Header`
+// is the method decorator that sets a response header, not an inbound parameter source.
+const EVENT_ID_HEADER_DECORATORS = new Set(['Headers']);
 const nestCommonPackages = ['@nestjs/common'];
 
 function nestEventIdHeaderDecorator(call: CallExpression, checker: CheckerAdapter): boolean {
@@ -253,6 +273,19 @@ function eventIdHeaderParameter(symbol: SymbolAdapter, checker: CheckerAdapter):
     if (name && ts.isStringLiteralLike(name) && STABLE_EVENT_ID_NAME_RE.test(name.text)) return true;
   }
   return false;
+}
+
+// `JSON.parse(req.body)` on a request-derived value without a reviver produces the same event ID on
+// a redelivery, so a field of the parsed object is still a stable claim key. A shadowing local
+// `JSON` or an arbitrary `parse` helper stays rejected.
+function isUnshadowedJsonParse(call: CallExpression, checker: CheckerAdapter): boolean {
+  const callee = propertyAccessCallee(call);
+  if (!callee || callee.name.text !== 'parse' || call.arguments.length !== 1) return false;
+  const receiver = ts.skipOuterExpressions(callee.expression);
+  if (!ts.isIdentifier(receiver) || receiver.text !== 'JSON') return false;
+  const symbol = checker.getSymbolAtLocation(receiver);
+  const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+  return !declaration || declaration.getSourceFile().isDeclarationFile;
 }
 
 // A value read from the inbound request itself: `req`, `req.body`, `(await req.json())`, `req.body()`
@@ -281,6 +314,10 @@ function requestValuePath(
   if (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr))
     return requestValuePath(expr.expression, requestSymbol, checker, visited);
   if (ts.isCallExpression(expr)) {
+    if (isUnshadowedJsonParse(expr, checker)) {
+      const input = expr.arguments[0];
+      return input !== undefined && requestValuePath(input, requestSymbol, checker, visited);
+    }
     const callee = propertyAccessCallee(expr);
     return !!callee && requestValuePath(callee.expression, requestSymbol, checker, visited);
   }

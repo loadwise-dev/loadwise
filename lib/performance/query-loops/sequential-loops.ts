@@ -245,9 +245,17 @@ function resultDrivesLoop(call: Node, owner: IterationStatement): boolean {
     ) {
       const target = ts.skipOuterExpressions(node.left);
       const member = ts.isIdentifier(target) ? undefined : memberPath(target);
+      const targetNames = new Set<string>();
+      const targetMembers = new Set<string>();
+      // A destructuring leaf writes a member path, so a copy into `state.next` reaches the loop
+      // condition even though the assignment target is an object pattern.
+      assignmentTargetNames(node.left, targetNames, targetMembers);
       const targetsCondition =
         (member !== undefined && [...conditionMembers].some((path) => writeFeedsRead(member, path))) ||
-        [...assignmentTargetNames(node.left)].some((name) => conditionNames.has(name));
+        [...targetMembers].some((path) =>
+          [...conditionMembers].some((conditionPath) => writeFeedsRead(path, conditionPath)),
+        ) ||
+        [...targetNames].some((name) => conditionNames.has(name));
       if (targetsCondition && (underTaintedBranch || mentions(node.right, tainted))) return true;
     }
     if (ts.isCallExpression(node) && node.arguments.some((argument: Expression) => mentions(argument, tainted))) {

@@ -165,3 +165,15 @@ test('a member cursor assigned directly from a query that reads it is a chain wa
     [3],
   );
 });
+
+test('a destructured member cursor written from the query result is a chain walk', () => {
+  assert.deepEqual(
+    reportedLines(`async function walk(state: { next: number | null }) {
+  while (state.next) {
+    const row = await repo.findOne({ where: { id: state.next } });
+    ({ next: state.next } = { next: row ? row.prevId : null });
+  }
+}`),
+    [],
+  );
+});

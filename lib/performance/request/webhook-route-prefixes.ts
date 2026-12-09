@@ -380,6 +380,14 @@ function expressCallbacksForArguments(
   return callbacks;
 }
 
+// A callback reaches the chain only when earlier middleware calls `next()`. An Express middleware
+// that cannot receive `next` (at most two parameters, no rest or default parameter) cannot pass the
+// request on, so the callbacks after it never run.
+function cannotContinueRoute(handler: FunctionWithBody): boolean {
+  if (handler.parameters.some((parameter) => parameter.dotDotDotToken || parameter.initializer)) return false;
+  return effectiveArity(handler) <= 2;
+}
+
 function expressCallbacks(
   callbackArgs: readonly Expression[],
   checker: CheckerAdapter,
@@ -419,10 +427,25 @@ function checkPostWebhook(
   const registration = directWebhook(call, context.checker);
   if (!registration) return;
   const callbacks = expressCallbacksForArguments(call.arguments.slice(1), context.checker);
-  const guardIndex = hasIdempotencyGuard ? callbacks.findIndex(hasIdempotencyGuard) : -1;
-  // Inserts before a recognized guard are unguarded, and with no guard every callback can insert: the
-  // final handler is not the only one on the delivery path.
-  const inspected = guardIndex >= 0 ? callbacks.slice(0, guardIndex + 1) : callbacks;
+  // Inserts before a recognized guard are unguarded. Without a guard only callbacks on the delivery
+  // path can insert: a recognized guard or an Express middleware chain callback that cannot receive
+  // `next` stops the chain. A controller tuple such as Adonis' `[Controller, 'action']` is a single
+  // handler argument, not a middleware chain.
+  const middlewareChain = call.arguments.length > 2;
+  const inspected: FunctionWithBody[] = [];
+  let guarded = false;
+  let chainEnded = false;
+  for (const callback of callbacks) {
+    inspected.push(callback);
+    if (hasIdempotencyGuard?.(callback)) {
+      guarded = true;
+      break;
+    }
+    if (middlewareChain && cannotContinueRoute(callback)) {
+      chainEnded = true;
+      break;
+    }
+  }
   for (const callback of inspected) {
     const insert = findUnguardedInsert(callback);
     if (!insert) continue;
@@ -430,7 +453,7 @@ function checkPostWebhook(
     reportWebhookInsert(location, registration.route, context);
     return;
   }
-  if (guardIndex >= 0) return;
+  if (guarded || chainEnded) return;
   const insert = findUnguardedInsert(registration.handler);
   if (!insert) return;
   // A controller action in another file is reported at the route that names it.

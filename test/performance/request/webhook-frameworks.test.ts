@@ -1716,3 +1716,171 @@ test('Nest RouterModule loads modules supplied through a static spread imports a
   const unresolved = { ...files, 'main.ts': root('declare const featureModules: unknown[];') };
   assert.deepEqual(webhookLines('main.ts', unresolved), []);
 });
+
+test('a JSON-parsed request body event id is a stable Drizzle claim key', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'node_modules/drizzle-orm/index.d.ts': `export class PgTable { readonly eventId = {}; }
+    export declare class PgDatabase {
+      insert(table: unknown): {
+        values(v: unknown): {
+          onConflictDoNothing(opts: unknown): { returning(cols?: unknown): Promise<unknown[]> };
+        };
+      };
+    }`,
+    'db.ts': `import { PgDatabase, PgTable } from 'drizzle-orm';
+    export const webhookEvents = new PgTable();
+    export declare const db: PgDatabase;`,
+    'main.ts': `import express from 'express';
+import { db, webhookEvents } from './db';
+import { Payment } from './models';
+const app = express();
+app.post('/webhooks/parsed', async (req: { body: string }, res: { sendStatus(code: number): void }) => {
+  const event = JSON.parse(req.body);
+  const claimed = await db.insert(webhookEvents).values({ eventId: event.id }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+  if (!claimed.length) return res.sendStatus(200);
+  await Payment.create({});
+  res.sendStatus(200);
+});
+app.post('/webhooks/shadowed-json', async (req: { body: string }, res: { sendStatus(code: number): void }) => {
+  const JSON = { parse: (value: string) => ({ id: value }) };
+  const event = JSON.parse(req.body);
+  const claimed = await db.insert(webhookEvents).values({ eventId: event.id }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+  if (!claimed.length) return res.sendStatus(200);
+  await Payment.create({});
+  res.sendStatus(200);
+});`,
+  };
+  // The built-in `JSON.parse` keeps the delivery's event id; a project look-alike does not.
+  assert.deepEqual(webhookLines('main.ts', files), [15]);
+});
+
+test('an Express callback that cannot receive next hides the callbacks after it', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'main.ts': `import express from 'express';
+import { Payment } from './models';
+const app = express();
+app.post('/webhooks/unreachable',
+  (_req: unknown, res: { sendStatus(code: number): void }) => res.sendStatus(204),
+  async () => { await Payment.create({}); },
+  async () => {},
+);
+app.post('/webhooks/reachable',
+  async () => { await Payment.create({}); },
+  (_req: unknown, res: { sendStatus(code: number): void }) => res.sendStatus(204),
+);`,
+  };
+  // Only the callbacks that run before the chain ends are on the delivery path.
+  assert.deepEqual(webhookLines('main.ts', files), [10]);
+});
+
+test('a generated claim key without a request parameter stays reported', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'node_modules/drizzle-orm/index.d.ts': `export class PgTable { readonly eventId = {}; }
+    export declare class PgDatabase {
+      insert(table: unknown): {
+        values(v: unknown): {
+          onConflictDoNothing(opts: unknown): { returning(cols?: unknown): Promise<unknown[]> };
+        };
+      };
+    }`,
+    'db.ts': `import { PgDatabase, PgTable } from 'drizzle-orm';
+    export const webhookEvents = new PgTable();
+    export declare const db: PgDatabase;`,
+    'main.ts': `import express from 'express';
+import { randomUUID } from 'crypto';
+import { db, webhookEvents } from './db';
+import { Payment } from './models';
+const app = express();
+app.post('/webhooks/generated', async ({ body }: { body: { accountId: string } }) => {
+  const claimed = await db.insert(webhookEvents).values({ eventId: randomUUID(), accountId: body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+  if (!claimed.length) return;
+  await Payment.create({});
+});
+app.post('/webhooks/destructured-body', async ({ body }: { body: { accountId: string; eventId: string } }) => {
+  const claimed = await db.insert(webhookEvents).values({ eventId: body.eventId, accountId: body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+  if (!claimed.length) return;
+  await Payment.create({});
+});`,
+  };
+  // A generated value cannot dedupe a redelivery, but an event-id-shaped destructured body field can.
+  assert.deepEqual(webhookLines('main.ts', files), [7]);
+});
+
+test('a Nest @Header method decorator on a parameter is not an inbound event id', () => {
+  const files = {
+    'node_modules/@nestjs/common/index.d.ts': `
+      export declare function Module(metadata: object): ClassDecorator;
+      export declare function Controller(path?: string | string[] | { path?: string | string[] }): ClassDecorator;
+      export declare function Post(path?: string | string[]): MethodDecorator;
+      export declare function Headers(name?: string): ParameterDecorator;
+      export declare function Header(name: string, value?: string): MethodDecorator;
+      export declare function Body(): ParameterDecorator;`,
+    'node_modules/drizzle-orm/index.d.ts': `export class PgTable { readonly eventId = {}; }
+    export declare class PgDatabase {
+      insert(table: unknown): {
+        values(v: unknown): {
+          onConflictDoNothing(opts: unknown): { returning(cols?: unknown): Promise<unknown[]> };
+        };
+      };
+    }`,
+    'db.ts': `import { PgDatabase, PgTable } from 'drizzle-orm';
+    export const webhookEvents = new PgTable();
+    export declare const db: PgDatabase;`,
+    'webhook.controller.ts': `import { Controller, Header, Post } from '@nestjs/common';
+import { db, webhookEvents } from './db';
+import { Payment } from './models';
+@Controller('webhooks')
+export class WebhooksController {
+  @Post('stripe')
+  async stripe(@Header('x-github-delivery') deliveryId: string) {
+    const claimed = await db.insert(webhookEvents).values({ eventId: deliveryId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+    if (!claimed.length) return;
+    await Payment.create({});
+  }
+}`,
+  };
+  // `@Header` sets a response header; only `@Headers` injects an inbound value.
+  assert.deepEqual(webhookLines('webhook.controller.ts', files), [8]);
+});
+
+test('a module imported through a dynamic-module call contributes its controllers', () => {
+  const files = {
+    'node_modules/@nestjs/core/index.d.ts':
+      'export declare class RouterModule { static register(routes: unknown[]): unknown; }',
+    'billing.module.ts': `import { Controller, Module, Post } from '@nestjs/common';
+import { Payment } from './models';
+@Controller('billing')
+class Billing {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+}
+@Module({ controllers: [Billing] })
+export class BillingModule {
+  static forRoot() { return { module: BillingModule }; }
+}`,
+    'main.ts': `import { Module } from '@nestjs/common';
+import { RouterModule } from '@nestjs/core';
+import { BillingModule } from './billing.module';
+@Module({ imports: [BillingModule.forRoot(), RouterModule.register([{ path: 'webhooks', module: BillingModule }])] })
+class Root {}`,
+  };
+  assert.deepEqual(webhookLines('main.ts', files), [4]);
+});

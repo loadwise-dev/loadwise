@@ -227,9 +227,21 @@ function enqueueNestModuleMetadata(
   }
 }
 
-// One entry of an `imports` array and the modules it names: a class, or every module of a statically
-// resolvable spread array. An unresolved spread contributes nothing, so a module it might hold is
-// never assumed loaded.
+// `FeatureModule.forRoot()` is a dynamic module: Nest loads the class the static method belongs to,
+// along with the module's own controllers. A call that names a class resolves to that class; any
+// other call supplies no module evidence.
+function dynamicModuleClass(element: Expression, checker: CheckerAdapter): ClassDeclaration | undefined {
+  const call = ts.skipOuterExpressions(element);
+  if (!ts.isCallExpression(call)) return;
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (!ts.isPropertyAccessExpression(callee)) return;
+  const module = initializerOf(callee.expression, checker);
+  return module && ts.isClassDeclaration(module) ? module : undefined;
+}
+
+// One entry of an `imports` array and the modules it names: a class, the class of a dynamic-module
+// call, or every module of a statically resolvable spread array. An unresolved spread contributes
+// nothing, so a module it might hold is never assumed loaded.
 function importedModules(
   element: Expression,
   checker: CheckerAdapter,
@@ -242,6 +254,8 @@ function importedModules(
     return spread.elements.flatMap((nested) => importedModules(nested, checker, visited));
   }
   if (isNestRouterRegisterCall(element, checker)) return [];
+  const dynamic = dynamicModuleClass(element, checker);
+  if (dynamic) return [dynamic];
   const imported = initializerOf(element, checker);
   return imported && ts.isClassDeclaration(imported) ? [imported] : [];
 }

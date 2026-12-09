@@ -211,3 +211,69 @@ export async function run(urls: string[]) {
 }`;
   assert.deepEqual(httpLines(source), [6]);
 });
+
+test('a destructured receiver write back to the shared agent keeps the loop quiet', () => {
+  const source = `import superagent from 'superagent';
+export async function run(urls: string[]) {
+  const shared = superagent.agent();
+  let client = shared;
+  for (const url of urls) {
+    client = superagent.agent();
+    ({ client } = { client: shared });
+    await client.get(url);
+  }
+}`;
+  assert.deepEqual(httpLines(source), []);
+});
+
+test('a fresh-agent assignment that contains the request does not establish freshness', () => {
+  const files = {
+    'node_modules/superagent/index.d.ts': `
+      declare namespace request {
+        interface Request extends Promise<{ body: unknown; text: string }> { set(field: string, value: string): Request }
+      }
+      interface Agent {
+        get(url: string): request.Request;
+      }
+      declare const request: {
+        agent(options?: { ca?: string }): Agent;
+        get(url: string): request.Request;
+      };
+      export = request;`,
+  };
+  const source = `import superagent from 'superagent';
+export async function run(urls: string[]) {
+  let client = superagent.agent();
+  for (const url of urls) {
+    client = superagent.agent({ ca: (await client.get(url)).text });
+  }
+}`;
+  const findings = (native?.lint ?? lint)(source, files)
+    .filter((finding) => finding.ruleId === httpRule)
+    .map((finding) => finding.line ?? 0);
+  assert.deepEqual(findings, []);
+});
+
+test('a member write on a per-item fresh object leaves independent requests reported', () => {
+  const source = `import superagent from 'superagent';
+export async function run(urls: string[]) {
+  for (const url of urls) {
+    const options: { token?: string } = {};
+    options.token = 'token';
+    await superagent.get(url).set('Authorization', options.token ?? '');
+  }
+}`;
+  assert.deepEqual(httpLines(source), [6]);
+});
+
+test('a shadowing per-item object cannot hide independent requests', () => {
+  const source = `import superagent from 'superagent';
+export async function run(state: { next?: string }, urls: string[]) {
+  while (state.next) {
+    const shadow = { next: 'fixed' };
+    shadow.next = 'constant';
+    await superagent.get(shadow.next);
+  }
+}`;
+  assert.deepEqual(httpLines(source), [6]);
+});
