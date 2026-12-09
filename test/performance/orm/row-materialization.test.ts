@@ -349,11 +349,12 @@ test('sourcery review fixes: comparator validation, transient/virtual fields, ne
 
 test('coderabbit r2 fixes: ObjectId unique keys, Sequelize custom getters, and Drizzle aggregate projection identifiers', () => {
   const findings = assertRowFindings(`import type { Collection } from 'mongodb';
-    import { Model } from 'sequelize';
+    import { Model, Sequelize } from 'sequelize';
+    import { Column, PrimaryKey, Table } from 'sequelize-typescript';
+    import { count } from 'drizzle-orm';
     import type { Database } from 'drizzle-orm/pg-core/db';
     declare class ObjectId { toHexString(): string; }
     declare const DataTypes: { STRING: unknown; INTEGER: unknown };
-    declare function count(): unknown;
     class Post extends Model {
       declare status: string;
       declare plain: string;
@@ -363,6 +364,18 @@ test('coderabbit r2 fixes: ObjectId unique keys, Sequelize custom getters, and D
       status: { type: DataTypes.STRING, get() { return 'visible'; } },
       plain: DataTypes.STRING,
       rank: { type: DataTypes.INTEGER, get: () => 1 },
+    }, {});
+    @Table
+    class DecoratedPost extends Model {
+      @PrimaryKey() key!: number;
+      @Column({ type: DataTypes.STRING, get() { return 'visible'; } }) status!: string;
+      @Column({ type: DataTypes.INTEGER, get: () => 1 }) rank!: number;
+      @Column(DataTypes.STRING) plain!: string;
+    }
+    declare const sequelize: Sequelize;
+    const DefinedPost = sequelize.define('DefinedPost', {
+      status: { type: DataTypes.STRING, get: () => 'visible' },
+      plain: DataTypes.STRING,
     }, {});
     declare const docs: Collection<{ _id: ObjectId; status: string }>;
     declare const objectId: ObjectId, objectIds: ObjectId[];
@@ -375,6 +388,12 @@ test('coderabbit r2 fixes: ObjectId unique keys, Sequelize custom getters, and D
       const seqGetterTopK = (await Post.findAll()).sort((a, b) => a.rank - b.rank).slice(0, 5);
       const seqRawGetterFilter = (await Post.findAll({ raw: true })).filter((p) => p.status === 'visible'); // filter
       const seqPlainFilter = (await Post.findAll()).filter((p) => p.plain === 'ok'); // filter
+      const decoratedGetterFilter = (await DecoratedPost.findAll()).filter((p) => p.status === 'visible');
+      const decoratedGetterTopK = (await DecoratedPost.findAll()).sort((a, b) => a.rank - b.rank).slice(0, 5);
+      const decoratedPlainFilter = (await DecoratedPost.findAll()).filter((p) => p.plain === 'ok'); // filter
+      const definedGetterFilter = (await DefinedPost.findAll()).filter((p) => p.status === 'visible');
+      const definedPlainFilter = (await DefinedPost.findAll()).filter((p) => p.plain === 'ok'); // filter
+      const inlineAgg = (await db.select({ total: count() }).from(users)).length;
       const total = count();
       const drizzleAliasAgg = (await db.select({ total: total }).from(users)).length;
       const drizzleShorthandAgg = (await db.select({ total }).from(users)).length;
@@ -382,8 +401,10 @@ test('coderabbit r2 fixes: ObjectId unique keys, Sequelize custom getters, and D
       return {
         byObjectId, byObjectIdIn, byObjectIdArray,
         seqGetterFilter, seqGetterTopK, seqRawGetterFilter, seqPlainFilter,
+        decoratedGetterFilter, decoratedGetterTopK, decoratedPlainFilter,
+        definedGetterFilter, definedPlainFilter, inlineAgg,
         drizzleAliasAgg, drizzleShorthandAgg, drizzleColCount,
       };
     }`);
-  assert.equal(findings.length, 5);
+  assert.equal(findings.length, 7);
 });

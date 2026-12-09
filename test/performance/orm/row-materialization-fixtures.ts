@@ -20,7 +20,14 @@ const rowLibraryFiles: Record<string, string> = {
   'node_modules/sequelize/index.d.ts': `export class Model {
     static findAll<M extends Model>(this: new () => M, options?: object): Promise<M[]>;
     static count(options?: object): Promise<number>;
+    static init(attributes: object, options: object): void;
+  }
+  export class Sequelize {
+    define(modelName: string, attributes: object, options?: object): typeof Model;
   }`,
+  'node_modules/sequelize-typescript/index.d.ts': `export declare function Table(options?: object): ClassDecorator;
+  export declare function Column(typeOrOptions?: unknown, options?: object): PropertyDecorator;
+  export declare function PrimaryKey(): PropertyDecorator;`,
   'node_modules/mongoose/index.d.ts': `export class Query<T> implements PromiseLike<T> {
     exec(): Promise<T>;
     then: Promise<T>['then'];
@@ -63,6 +70,7 @@ const rowLibraryFiles: Record<string, string> = {
     limit(n: number): SelectQueryBuilder;
     execute(): Promise<{ age: number }[]>;
   }`,
+  'node_modules/drizzle-orm/index.d.ts': `export declare function count(expression?: unknown): unknown;`,
   'node_modules/drizzle-orm/pg-core/db.d.ts': `import {Query} from './query-builders/select';
   export class Database { select(fields?: object): {from(table: unknown): Query}; }`,
   'node_modules/drizzle-orm/pg-core/query-builders/select.d.ts': `export class Query extends Promise<any[]> {
