@@ -8,6 +8,7 @@ import { typeFromPackage } from '../../performance/analysis/package-types.js';
 import { declaredInPackage, stringValue } from '../../performance/schema/ts-helpers.js';
 import { tokenizeRange } from '../../performance/sql/mysql-tokens.js';
 import { plainSyntax, scopeMessage, scopedDocument, scopedFilter } from './object-filter.js';
+import { rawJoinedTableNames, sqlIdentifier } from './knex-raw-relations.js';
 import type { CallExpression, Expression, Node, ObjectLiteralExpression } from 'typescript';
 import type { MysqlToken } from '../../performance/types/mysql-statements.js';
 import type { CheckerAdapter, ScopePolicy, SecurityRuleContext } from '../../shared/types.js';
@@ -22,7 +23,6 @@ const sqlQuotedParts =
   /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:\\[\s\S]|""|[^"\\])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/g;
 const standardQuotedParts =
   /--[^\r\n]*|#(?:>>?|-)|#(?=(?:\s|\/\*(?:(?!\*\/)[\s\S])*\*\/)*(?:[+~-]\s*)?(?:[0-9]|'[+-]?[0-9]+'|\?|:[a-zA-Z_]\w*\b|\(|[\p{L}_][\p{L}\p{N}_$.]*\s*(?:[<>=+\-*/&|^#(]|\b(?:AND|OR|IS|IN|BETWEEN)\b)))|#[^\r\n]*|\/\*[\s\S]*?\*\/|\b[Ee]'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/gu;
-const identifier = /^[a-z_]\w*$/i;
 const tableSteps = new Set(['from', 'table', 'into', 'fromRaw']);
 const scopingSteps = new Set(['where', 'andWhere']);
 // Steps that replace or widen the WHERE, or hand the builder to other code.
@@ -240,7 +240,7 @@ function selectedSchema(step: Step | undefined, checker: CheckerAdapter): Select
   const argument = step.call.arguments[0] && ts.skipOuterExpressions(step.call.arguments[0]);
   const value = argument && ts.isIdentifier(argument) ? constInitializer(argument, checker) : argument;
   const schema = stringValue(value);
-  return schema && identifier.test(schema) ? schema : null;
+  return schema && sqlIdentifier.test(schema) ? schema : null;
 }
 
 function policyNames(scopes: Readonly<Record<string, ScopePolicy>>, table: string, schema: SelectedSchema): string[] {
@@ -251,20 +251,6 @@ function policyNames(scopes: Readonly<Record<string, ScopePolicy>>, table: strin
     return Object.hasOwn(scopes, selected) ? [selected] : [];
   }
   return Object.keys(scopes).filter((name) => name === table || name.endsWith('.' + table));
-}
-
-function rawTableName(token: MysqlToken | undefined): string | undefined {
-  if (!token) return;
-  if (token.type === 'word' || token.type === 'ident') return token.value;
-  if (token.type === 'string' && token.value.startsWith('"') && token.value.endsWith('"'))
-    return token.value.slice(1, -1).replaceAll('""', '"');
-}
-
-function rawIdentifier(tokens: readonly MysqlToken[], index: number) {
-  const bracketed = tokens[index]?.type === 'punct' && tokens[index].value === '[';
-  if (bracketed && tokens[index + 2]?.value !== ']') return;
-  const name = rawTableName(tokens[index + (bracketed ? 1 : 0)]);
-  if (name && identifier.test(name)) return { name, next: index + (bracketed ? 3 : 1) };
 }
 
 function executableBody(part: string): string | undefined {
@@ -370,154 +356,6 @@ function directlyJoinedTables(step: Step): TableTarget[] {
   if (!sql) return [];
   const tables = new Set(rawTokenizations(sql).flatMap(rawJoinedTableNames));
   return [...tables].map((table) => ({ table, alias: undefined }));
-}
-
-function rawRelationName(tokens: readonly MysqlToken[], index: number): string | undefined {
-  const first = rawIdentifier(tokens, index);
-  if (!first) return;
-  const qualified = tokens[first.next]?.value === '.';
-  const second = qualified ? rawIdentifier(tokens, first.next + 1) : undefined;
-  if (qualified && !second) return;
-  if (tokens[second?.next ?? first.next]?.value === '(') return;
-  return second ? first.name + '.' + second.name : first.name;
-}
-
-type RelationGroup = 'projection' | 'from' | 'join';
-
-function readRawRelations(
-  tokens: readonly MysqlToken[],
-  start: number,
-  depth: number,
-  groups: Map<number, RelationGroup>,
-  tables: string[],
-): void {
-  let target = start;
-  let groupDepth = depth;
-  while (target < tokens.length) {
-    const token = tokens[target];
-    if (token.type === 'word' && ['LATERAL', 'ONLY'].includes(token.upper)) {
-      target++;
-      continue;
-    }
-    if (token.type !== 'punct' || token.value !== '(') break;
-    groupDepth++;
-    target++;
-    if (tokens[target]?.type === 'word') {
-      if (tokens[target].upper === 'SELECT' || tokens[target].upper === 'WITH') {
-        groups.set(groupDepth, 'projection');
-        return;
-      }
-      if (tokens[target].upper === 'TABLE') {
-        groups.set(groupDepth, 'projection');
-        target++;
-        continue;
-      }
-    }
-    groups.set(groupDepth, 'join');
-  }
-  const table = rawRelationName(tokens, target);
-  if (table) tables.push(table);
-}
-
-function entersRawRelation(
-  tokens: readonly MysqlToken[],
-  index: number,
-  depth: number,
-  groups: Map<number, RelationGroup>,
-): boolean {
-  const token = tokens[index];
-  const group = groups.get(depth);
-  if (depth !== 0 && !group) return false;
-  if (token.type === 'punct') return token.value === ',' && group !== 'projection';
-  if (token.type !== 'word') return false;
-  if (group !== undefined && group !== 'join' && token.upper === 'FROM') {
-    groups.set(depth, 'from');
-    return true;
-  }
-  if (
-    group === 'from' &&
-    /^(?:WHERE|GROUP|HAVING|WINDOW|ORDER|LIMIT|OFFSET|FETCH|UNION|INTERSECT|EXCEPT|FOR)$/.test(token.upper)
-  )
-    groups.set(depth, 'projection');
-  if (token.upper === 'APPLY') {
-    const modifier = tokens[index - 1];
-    return modifier?.type === 'word' && (modifier.upper === 'CROSS' || modifier.upper === 'OUTER');
-  }
-  return token.upper === 'JOIN' || token.upper === 'STRAIGHT_JOIN';
-}
-
-function escapedClosingBracket(token: MysqlToken, next: MysqlToken | undefined): boolean {
-  return next?.type === 'punct' && next.value === ']' && next.start === token.end;
-}
-
-function isBracketIdentifierStart(tokens: readonly MysqlToken[], index: number): boolean {
-  const token = tokens[index];
-  if (token?.type !== 'punct' || token.value !== '[') return false;
-  const previous = tokens[index - 1];
-  if (!previous) return true;
-  if (previous.end < token.start) return true;
-  return previous.type === 'punct' && previous.value !== ')' && previous.value !== ']';
-}
-
-function bracketIdentifierEnd(tokens: readonly MysqlToken[], start: number): number | undefined {
-  if (!isBracketIdentifierStart(tokens, start)) return;
-  for (let index = start + 1; index < tokens.length; index++) {
-    const token = tokens[index];
-    if (token.type !== 'punct' || token.value !== ']') continue;
-    if (!escapedClosingBracket(token, tokens[index + 1])) return index;
-    index++;
-  }
-}
-
-function enterRawParenGroup(
-  tokens: readonly MysqlToken[],
-  index: number,
-  depth: number,
-  groups: Map<number, RelationGroup>,
-  tables: string[],
-): number {
-  const inGroup = groups.has(depth);
-  const nextDepth = depth + 1;
-  const next = tokens[index + 1];
-  if (!inGroup || next?.type !== 'word') return nextDepth;
-  if (next.upper === 'SELECT' || next.upper === 'WITH') {
-    groups.set(nextDepth, 'projection');
-  } else if (next.upper === 'TABLE' && !groups.has(nextDepth)) {
-    groups.set(nextDepth, 'projection');
-    readRawRelations(tokens, index + 2, nextDepth, groups, tables);
-  }
-  return nextDepth;
-}
-
-function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
-  const tables: string[] = [];
-  const groups = new Map<number, RelationGroup>();
-  let depth = 0;
-  let brackets = 0;
-  for (let index = 0; index < tokens.length; index++) {
-    const token = tokens[index];
-    const identifierEnd = brackets === 0 ? bracketIdentifierEnd(tokens, index) : undefined;
-    if (identifierEnd !== undefined) {
-      index = identifierEnd;
-      continue;
-    }
-    if (token.type === 'punct' && token.value === '[') brackets++;
-    if (brackets && token.type === 'punct' && token.value === ']') {
-      if (brackets === 1 && escapedClosingBracket(token, tokens[index + 1])) index++;
-      else brackets--;
-      continue;
-    }
-    if (brackets) continue;
-    if (token.type === 'punct' && token.value === '(') {
-      depth = enterRawParenGroup(tokens, index, depth, groups, tables);
-    }
-    if (token.type === 'punct' && token.value === ')') {
-      groups.delete(depth);
-      depth--;
-    }
-    if (entersRawRelation(tokens, index, depth, groups)) readRawRelations(tokens, index + 1, depth, groups, tables);
-  }
-  return tables;
 }
 
 function opaqueJoin(step: Step, scope: ScopePolicy): boolean {

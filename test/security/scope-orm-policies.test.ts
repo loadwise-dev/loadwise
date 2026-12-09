@@ -344,6 +344,16 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw('join (with cte as (select note_id from billing.invoice) select * from cte) as i on i.note_id = note.id'); // contextual
   await db('note').joinRaw('join (billing.invoice as i join catalog on catalog.id = i.note_id) on true'); // contextual
   await db('note').joinRaw('join [foo[bar] on true join billing.invoice as i on i.note_id = note.id'); // contextual
+  await db('note').joinRaw('join (WITH invoice AS (SELECT id FROM catalog) SELECT id FROM (TABLE invoice) AS r) AS q ON q.id = note.id');
+  await db('note').joinRaw('join (WITH invoice AS (SELECT id FROM catalog) SELECT id FROM invoice) AS q ON q.id = note.id');
+  await db('note').joinRaw('join (WITH invoice AS (SELECT id FROM catalog) SELECT id, name FROM invoice) AS q ON q.id = note.id');
+  await db('note').joinRaw('join (WITH INVOICE AS (SELECT id FROM catalog) SELECT id FROM Invoice) AS q ON q.id = note.id');
+  await db('note').joinRaw('join (WITH a AS (SELECT id FROM catalog), invoice AS (SELECT id FROM a) SELECT id FROM invoice) AS q ON q.id = note.id');
+  await db('note').joinRaw('join (WITH invoice AS (SELECT id FROM catalog) SELECT id FROM billing.invoice) AS q ON q.id = note.id'); // contextual
+  await db('note').joinRaw('join (WITH c AS (SELECT billing_org FROM billing.invoice) SELECT c.billing_org, c.billing_org FROM c) as q on q.id = note.id'); // contextual
+  await db('note').joinRaw('join (TABLE catalog ORDER BY price IS DISTINCT FROM invoice) AS c ON c.id = note.id');
+  await db('note').joinRaw('join (TABLE catalog ORDER BY price IS NOT DISTINCT FROM invoice) AS c ON c.id = note.id');
+  await db('note').joinRaw('join catalog on note.price is distinct from invoice.price join billing.invoice as i on i.note_id = note.id'); // contextual
   const pending = db('invoice').where({ id: 1 });
   return pending;
 }
