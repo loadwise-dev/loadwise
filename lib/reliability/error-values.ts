@@ -445,9 +445,11 @@ function checkLoggedWithoutStack(
 }
 
 // The logged argument that carries `reference`: the reference itself, or an object or array
-// literal that holds it as a value (`{ err }`, `[err]`). `err.stack` hands over a string instead.
+// literal that holds it as a value (`{ err }`, `{ ...{ err } }`, `[err]`, `[...[err]]`).
 function loggedArgumentOf(reference: Identifier): Node {
-  let value = outermostWrapper(reference);
+  let value: Node = outermostWrapper(reference);
+  let activeProperty: ObjectLiteralElementLike | undefined;
+  let activeKey: string | undefined;
   for (;;) {
     const parent = value.parent;
     if ((ts.isPropertyAssignment(parent) && parent.initializer === value) || ts.isShorthandPropertyAssignment(parent)) {
@@ -455,9 +457,23 @@ function loggedArgumentOf(reference: Identifier): Node {
       const key = staticPropertyName(parent.name);
       const property = key === undefined ? undefined : effectiveProperty(object, key);
       if (property !== parent) return value;
+      activeProperty = parent;
+      activeKey = key;
       value = outermostWrapper(object);
-    } else if (ts.isArrayLiteralExpression(parent)) value = outermostWrapper(parent);
-    else return value;
+    } else if (ts.isSpreadAssignment(parent) && ts.isObjectLiteralExpression(parent.parent)) {
+      if (!activeProperty || activeKey === undefined) return value;
+      const outer = parent.parent;
+      const property = effectiveProperty(outer, activeKey);
+      if (property !== activeProperty) return value;
+      value = outermostWrapper(outer);
+    } else if (
+      ts.isArrayLiteralExpression(parent) ||
+      (ts.isSpreadElement(parent) && ts.isArrayLiteralExpression(parent.parent))
+    ) {
+      activeProperty = undefined;
+      activeKey = undefined;
+      value = outermostWrapper(ts.isSpreadElement(parent) ? parent.parent : parent);
+    } else return value;
   }
 }
 

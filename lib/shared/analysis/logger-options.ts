@@ -13,7 +13,7 @@ import {
 import { declaringPackage, loggerLibraryOf } from './logger-libraries.js';
 import { stableConstValue } from './stable-const-value.js';
 import type { BindingElement, CallExpression, Expression, NewExpression, Node, PropertyDeclaration } from 'typescript';
-import type { CheckerAdapter } from '../types.js';
+import type { CheckerAdapter, TypeAdapter } from '../types.js';
 
 // Aliases, parents, imports and destructurings followed before the creation is treated as unknown.
 const maxCreationDepth = 6;
@@ -82,8 +82,20 @@ function readOption(argument: Expression, option: string, checker: CheckerAdapte
   return value;
 }
 
+function isWritableOrPathType(type: TypeAdapter): boolean {
+  if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return false;
+  if (type.flags & (ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike)) return true;
+  return Boolean(type.getProperty('write'));
+}
+
 // Pino treats a destination passed by itself as a stream, so the logger receives its defaults.
 function isPinoDestination(argument: Expression, checker: CheckerAdapter): boolean {
+  const type = checker.getTypeAtLocation(argument);
+  const members =
+    type.isUnion() && type.types
+      ? type.types.filter((member) => !(member.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)))
+      : [type];
+  if (members.length > 0 && members.every(isWritableOrPathType)) return true;
   const value = optionObject(argument, checker);
   if (!value) return false;
   if (ts.isStringLiteralLike(value)) return true;
@@ -145,6 +157,7 @@ function searchProperty(
       const target = unwrapExpression(node.left);
       if (
         ts.isPropertyAccessExpression(target) &&
+        unwrapExpression(target.expression).kind === ts.SyntaxKind.ThisKeyword &&
         checker.getSymbolAtLocation(target.name)?.valueDeclaration === declaration
       )
         searchLogger(node.right, option, checker, depth + 1, search);
@@ -166,6 +179,7 @@ function searchBinding(
   // A destructured parameter, like a parameter, is a logger whose creation is not visible.
   if (ts.isParameter(holder)) {
     search.push(undefined);
+    if (element.initializer) searchLogger(element.initializer, option, checker, depth + 1, search);
     return;
   }
   const key = element.propertyName ? staticPropertyName(element.propertyName) : element.name.getText();
@@ -174,15 +188,22 @@ function searchBinding(
     key !== undefined && source && !element.dotDotDotToken && ts.isObjectBindingPattern(element.parent)
       ? checker.getPropertyOfType(checker.getTypeAtLocation(source), key)?.valueDeclaration
       : undefined;
+  if (element.initializer) searchLogger(element.initializer, option, checker, depth + 1, search);
   if (
     !source ||
     !(holder.parent.flags & ts.NodeFlags.Const) ||
     !property ||
     !(ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property))
   ) {
-    search.push('unknown');
+    if (!element.initializer || property !== undefined) search.push('unknown');
     return;
   }
+  if (
+    element.initializer &&
+    ts.isPropertyAssignment(property) &&
+    isUndefinedValue(unwrapExpression(property.initializer), checker)
+  )
+    return;
   searchDeclaration(property, option, checker, depth + 1, search);
 }
 

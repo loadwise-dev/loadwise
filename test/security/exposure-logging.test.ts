@@ -361,6 +361,11 @@ test('secret-in-log checks each readable Pino option branch and honors child ove
       "const pathsToKeep = ['token']; const pathsAlias = pathsToKeep; pino({ redact: { paths: pathsAlias } }).child({ token });",
       0,
     ],
+    ["pino({ redact: { paths: ['token'], censor: (value) => value } }).child({ token });", 1],
+    ["pino({ redact: { paths: ['token'], censor: () => '[REDACTED]' } }).child({ token });", 0],
+    ['pino().info(password);', 1],
+    ['pino().child(password);', 1],
+    ['const stream = { write(line: string) {} }; pino(stream).child({ token });', 1],
   ] as const;
   for (const [statement, count] of cases)
     assert.equal(defaultFindingsOf(ruleId, childSource(statement), loggerPackages).length, count, statement);

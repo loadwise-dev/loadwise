@@ -397,6 +397,41 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
   const retained = 'throw createError({ ...laterOptions, data: { stack: err.stack } });';
   assert.equal(defaultFindingsOf(stackRule, opaque + h3(inCatch('load()', replaced))).length, 0);
   assert.equal(defaultFindingsOf(stackRule, opaque + h3(inCatch('load()', retained))).length, 1);
+  assert.equal(
+    defaultFindingsOf(
+      stackRule,
+      h3(inCatch('load()', 'throw createError({ get statusMessage() { return err.stack; } });')),
+    ).length,
+    1,
+  );
+  assert.equal(
+    defaultFindingsOf(
+      stackRule,
+      h3(
+        inCatch(
+          'load()',
+          "const opts = { data: { stack: err.stack } }; opts.statusMessage = 'bad'; throw createError(opts);",
+        ),
+      ),
+    ).length,
+    1,
+  );
+  assert.equal(
+    findingsOf(
+      stackRule,
+      [
+        "import * as h3 from 'h3';",
+        declarations,
+        'export default h3.defineEventHandler(async () => {',
+        inCatch(
+          'load()',
+          "const payload = { stack: err.stack }; payload.stack = 'Hidden'; throw h3.createError({ data: payload });",
+        ),
+        '});',
+      ].join('\n'),
+    ).length,
+    0,
+  );
 });
 
 test('conflicting h3 status aliases follow the resolved h3 error class', () => {

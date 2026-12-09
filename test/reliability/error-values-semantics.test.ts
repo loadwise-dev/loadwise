@@ -832,6 +832,8 @@ test('error-logged-without-stack reports a pino error after any string message, 
     "appLog.error('payment failed', { cause: err, id });",
     "appLog.error('payment failed', [err]);",
     "appLog.error('payment failed', { err: 'earlier', err });",
+    "appLog.error('payment failed', { ...{ err } });",
+    "appLog.error('payment failed', [...[err]]);",
   ])
     assert.deepEqual(pinoShapeRules(body), logged, body);
   for (const body of [
@@ -840,6 +842,7 @@ test('error-logged-without-stack reports a pino error after any string message, 
     "const key = 'err'; appLog.error('payment failed', { err, [key]: 'redacted' });",
     "appLog.error('payment failed: %j', { err, stack: err.stack });",
     "appLog.error('payment failed', { nested: { message: err }, ...{ nested: { message: 'final' } } });",
+    "const extra = {}; appLog.error('payment failed', { ...{ err }, ...extra });",
     'appLog.error({ err }, `payment ${id} failed`);',
   ])
     assert.deepEqual(pinoShapeRules(body), [], body);
@@ -860,8 +863,10 @@ test('error-logged-without-stack reads pino options through destinations, childr
     "plainLog.error('payment failed', err);",
     "destructuredPlain.error('payment failed', err);",
     "const plainOptions = { level: 'info' }; pino({ ...plainOptions }).error('payment failed', err);",
+    "pino(destination).error('payment failed', err);",
+    "const { logger = pino({ hooks }) } = { logger: undefined }; logger.error('payment failed', err);",
   ])
-    assert.deepEqual(pinoShapeRules(body), logged, body);
+    assert.deepEqual(pinoShapeRules(body), body.includes('logger = pino({ hooks })') ? [] : logged, body);
   for (const body of [
     "hookedChild.error('payment failed', err);",
     "hookedLog.error('payment failed', err);",
@@ -896,5 +901,23 @@ test('error-logged-without-stack understands an unset Pino hook and string union
       checkErrorValues(sourceFile, 'main.ts', program.getTypeChecker()),
     ).map(({ ruleId }) => ruleId),
     [],
+  );
+  const otherInstanceSource = [
+    "import pino from 'pino';",
+    'declare function work(): void;',
+    'const hooks = { logMethod(args: unknown[], method: Function) { method(...args); } };',
+    'class Svc {',
+    '  private log = pino();',
+    '  run(other: Svc) {',
+    '    other.log = pino({ hooks });',
+    "    try { work(); } catch (err) { this.log.error('failed', err); }",
+    '  }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    withProgram(otherInstanceSource, exportedLoggers, (program, sourceFile) =>
+      checkErrorValues(sourceFile, 'main.ts', program.getTypeChecker()),
+    ).map(({ ruleId }) => ruleId),
+    logged,
   );
 });

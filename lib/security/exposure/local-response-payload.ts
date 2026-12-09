@@ -25,7 +25,13 @@ function payloadUseStatement(reference: Identifier): Statement | undefined {
   const options = property.parent;
   if (!ts.isObjectLiteralExpression(options)) return;
   const call = options.parent;
-  if (!ts.isCallExpression(call) || !ts.isIdentifier(call.expression) || call.arguments.length !== 1) return;
+  if (!ts.isCallExpression(call) || call.arguments.length !== 1) return;
+  const callee = unwrap(call.expression);
+  if (
+    !ts.isIdentifier(callee) &&
+    !(ts.isPropertyAccessExpression(callee) && ts.isIdentifier(unwrap(callee.expression)))
+  )
+    return;
   const statement = call.parent;
   if (!ts.isReturnStatement(statement) && !ts.isThrowStatement(statement)) return;
   if (

@@ -8,6 +8,7 @@ import {
   directGetterValue,
   isPrimitiveGetter,
   staticFalsy,
+  staticMemberName,
   staticPropertyName,
 } from '../../shared/analysis/ast-semantics.js';
 import { declaringPackage } from '../../shared/analysis/logger-libraries.js';
@@ -193,15 +194,60 @@ function inspectCreateErrorOptions(options: ObjectLiteralExpression, context: Se
     else if (key !== undefined && h3StatusProperties.includes(key)) {
       const status = value && localConst(value, context);
       if (!status || !staticFalsy(status, context.checker)) statuses.set(key, status ?? 'unknown');
-    } else if (key !== h3ServerOnlyProperty && ts.isPropertyAssignment(property) && value) {
+    } else if (
+      key !== h3ServerOnlyProperty &&
+      (ts.isPropertyAssignment(property) || ts.isGetAccessorDeclaration(property)) &&
+      value
+    ) {
       checkStackReads(value, context);
     }
   }
   return { data, statuses };
 }
 
-function checkCreateErrorOptions(call: CallExpression, options: ObjectLiteralExpression, context: SecurityRuleContext) {
+function applyLocalStatusWrites(
+  input: Expression,
+  call: CallExpression,
+  statuses: Map<string, Expression | 'unknown'>,
+  context: SecurityRuleContext,
+) {
+  const ref = unwrap(input);
+  if (!ts.isIdentifier(ref)) return;
+  const declaration = context.checker.getSymbolAtLocation(ref)?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration)) return;
+  const declared = declaration.parent.parent;
+  if (!ts.isVariableStatement(declared) || !ts.isBlock(declared.parent)) return;
+  const used = ts.findAncestor(call, (node: Node) => node.parent === declared.parent);
+  if (!used) return;
+  const statements = declared.parent.statements;
+  const start = statements.indexOf(declared) + 1;
+  const end = statements.findIndex((statement) => statement === used);
+  if (start < 1 || end <= start) return;
+  for (const statement of statements.slice(start, end)) {
+    if (!ts.isExpressionStatement(statement)) continue;
+    const assignment = unwrap(statement.expression);
+    if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) continue;
+    const target = unwrap(assignment.left);
+    if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) continue;
+    const object = unwrap(target.expression);
+    if (!ts.isIdentifier(object) || context.checker.getSymbolAtLocation(object)?.valueDeclaration !== declaration)
+      continue;
+    const key = staticMemberName(target);
+    if (!key || !h3StatusProperties.includes(key)) continue;
+    const status = localConst(assignment.right, context);
+    if (staticFalsy(status, context.checker)) statuses.delete(key);
+    else statuses.set(key, status);
+  }
+}
+
+function checkCreateErrorOptions(
+  call: CallExpression,
+  options: ObjectLiteralExpression,
+  context: SecurityRuleContext,
+  input?: Expression,
+) {
   const { data, statuses } = inspectCreateErrorOptions(options, context);
+  if (input) applyLocalStatusWrites(input, call, statuses, context);
   if (!data) return;
   const body = localPayload(data, context);
   const response = localResponseContext(body, data, context);
@@ -218,9 +264,10 @@ function checkCreateErrorOptions(call: CallExpression, options: ObjectLiteralExp
 // is a literal 4xx, a database error only in `data`.
 function checkCreateError(call: CallExpression, input: Expression | undefined, context: SecurityRuleContext) {
   if (!input) return;
-  const node = stableConstValue(input, context.checker);
-  if (!node) return;
-  if (ts.isObjectLiteralExpression(node)) return checkCreateErrorOptions(call, node, context);
+  const stable = stableConstValue(input, context.checker);
+  const node = stable ?? localConst(input, context);
+  if (ts.isObjectLiteralExpression(node))
+    return checkCreateErrorOptions(call, node, context, stable === undefined ? input : undefined);
   if (!ts.isIdentifier(node)) checkStackReads(node, context);
 }
 
