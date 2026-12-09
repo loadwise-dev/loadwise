@@ -110,7 +110,7 @@ function axiosImportRoot(receiver: Expression, checker: CheckerAdapter): Express
 }
 
 function sameAxiosInstance(left: Expression, right: Expression, checker: CheckerAdapter): boolean {
-  if (sameIdentifier(left, right, checker)) return true;
+  if (ts.isIdentifier(left) && sameIdentifier(left, right, checker) && !isMutableBinding(left, checker)) return true;
   const leftRoot = axiosImportRoot(left, checker);
   const rightRoot = axiosImportRoot(right, checker);
   return leftRoot !== undefined && rightRoot !== undefined && sameIdentifier(leftRoot, rightRoot, checker);

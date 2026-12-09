@@ -353,3 +353,23 @@ export async function buckets() {
   const expected = source.split('\n').flatMap((line, index) => (line.endsWith('// finding') ? [index + 1] : []));
   assert.deepEqual(paymentLines(source), expected);
 });
+
+test('Axios does not trust an interceptor registered on a mutable let receiver', () => {
+  const source = `import axios, { type AxiosStatic } from 'axios';
+const refund = 'https://api.stripe.com/v1/refunds';
+export async function reassignedBeforeRequest(next: AxiosStatic) {
+  let client = axios;
+  client.interceptors.request.use((config) => {
+    client = next;
+    config.headers.delete('idempotency-key');
+    return config;
+  });
+  return client.post(refund, {}, { headers: { 'Idempotency-Key': 'order-1' } });
+}
+export async function immutableClient() {
+  const client = axios;
+  client.interceptors.request.use((config) => { config.headers.delete('idempotency-key'); return config; });
+  return client.post(refund, {}, { headers: { 'Idempotency-Key': 'order-2' } });
+}`;
+  assert.deepEqual(paymentLines(source), [15]);
+});
