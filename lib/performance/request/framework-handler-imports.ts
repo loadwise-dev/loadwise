@@ -118,17 +118,23 @@ function redeclaresName(node: Node, name: string, scope: Node, afterPos: number)
   });
 }
 
-// The name a function value is declared with, when one declares it statically.
-function declaredFunctionName(node: Node): string | undefined {
-  if (ts.isFunctionDeclaration(node)) return node.name?.text;
+interface DeclaredFunction {
+  name: string;
+  /** The identifier that declares the binding a call has to reach to invoke the function. */
+  boundTo: Identifier;
+}
+
+// The name a function value is declared with, when a declaration outside it names what calls it. A
+// function expression's own name is visible only inside its body, so a call to it only recurses.
+function declaredFunction(node: Node): DeclaredFunction | undefined {
+  if (ts.isFunctionDeclaration(node)) return node.name ? { name: node.name.text, boundTo: node.name } : undefined;
   if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return undefined;
   // A function expression or arrow function bound to a variable is called by that variable's name.
   let value: Node = node;
   while (value.parent && ts.isOuterExpression(value.parent)) value = value.parent;
   const declaration = value.parent;
   if (ts.isVariableDeclaration(declaration) && declaration.initializer === value && ts.isIdentifier(declaration.name))
-    return declaration.name.text;
-  return ts.isFunctionExpression(node) ? node.name?.text : undefined;
+    return { name: declaration.name.text, boundTo: declaration.name };
 }
 
 // A call to `name` in the scope that is evaluated before the read. Calls inside nested function
@@ -159,8 +165,12 @@ function runsBeforeRead(node: Node, scope: Node, beforePos: number): boolean {
   while (outer.parent && ts.isOuterExpression(outer.parent)) outer = outer.parent;
   const call = outer.parent;
   if (call && ts.isCallExpression(call) && call.expression === outer && call.getStart() < beforePos) return true;
-  const name = declaredFunctionName(node);
-  return !!name && calledBefore(scope, name, beforePos);
+  const declared = declaredFunction(node);
+  if (!declared) return false;
+  // The call has to name the binding that declares the function, which is not the scanned scope when
+  // a block declares the function.
+  const bindingScope = bindingScopeOf(declared.boundTo) ?? scope;
+  return calledBefore(bindingScope, declared.name, beforePos);
 }
 
 function hasReassignmentBetween(scope: Node, name: string, afterPos: number, beforePos: number): boolean {
