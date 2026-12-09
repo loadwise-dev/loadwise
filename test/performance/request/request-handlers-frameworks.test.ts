@@ -1061,6 +1061,85 @@ test('a local array of middleware passed to router.register reaches its callback
   assert.deepEqual(reportedLines('src/routes.ts', array), [3]);
 });
 
+test('middleware arrays stop on cycles, expand once, and read element writes before the registration', () => {
+  // An element write the registration sees replaces the callback the initializer put there.
+  const elementWritten = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    'const list = async (ctx: any) => { ctx.body = await prisma.user.findMany(); };',
+    'const middleware = [list];',
+    'middleware[0] = async (ctx: any) => { ctx.body = []; };',
+    "router.register('/x', ['get'], middleware);",
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes.ts', elementWritten), []);
+
+  // A mutable binding's element write counts the same way.
+  const mutableElementWritten = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    'const list = async (ctx: any) => { ctx.body = await prisma.user.findMany(); };',
+    'let middleware = [list];',
+    'middleware[0] = async (ctx: any) => { ctx.body = []; };',
+    "router.register('/x', ['get'], middleware);",
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes.ts', mutableElementWritten), []);
+
+  // A write to a nested array before the registration replaces its callbacks too.
+  const nestedElementWritten = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    'const list = async (ctx: any) => { ctx.body = await prisma.user.findMany(); };',
+    'const inner = [list];',
+    'const outer = [inner];',
+    'inner[0] = async (ctx: any) => { ctx.body = []; };',
+    "router.register('/x', ['get'], outer);",
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes.ts', nestedElementWritten), []);
+
+  // A write after the registration does not replace the callback it reached.
+  const writtenAfter = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    'const list = async (ctx: any) => { ctx.body = await prisma.user.findMany(); };',
+    'const middleware = [list];',
+    "router.register('/x', ['get'], middleware);",
+    'middleware[0] = async (ctx: any) => { ctx.body = []; };',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes.ts', writtenAfter), [3]);
+
+  // Nor does a write in a function that never runs before the registration.
+  const uncalledElementWritten = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    'const list = async (ctx: any) => { ctx.body = await prisma.user.findMany(); };',
+    'const middleware = [list];',
+    'function reset() { middleware[0] = async (ctx: any) => { ctx.body = []; }; }',
+    "router.register('/x', ['get'], middleware);",
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes.ts', uncalledElementWritten), [3]);
+
+  // A repeated array expands once instead of once per reference, so this stays bounded.
+  const repeated = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    'const list = async (ctx: any) => { ctx.body = await prisma.user.findMany(); };',
+    'const a0 = [list];',
+  ];
+  for (let depth = 1; depth <= 24; depth += 1) repeated.push(`const a${depth} = [a${depth - 1}, a${depth - 1}];`);
+  repeated.push("router.register('/x', ['get'], a24);");
+  assert.deepEqual(reportedLines('src/routes.ts', repeated.join('\n')), [3]);
+
+  // A cyclic initializer stops instead of recursing without bound.
+  const cyclic = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    'const list = async (ctx: any) => { ctx.body = await prisma.user.findMany(); };',
+    'const middleware = [list, middleware];',
+    "router.register('/x', ['get'], middleware);",
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/routes.ts', cyclic), [3]);
+});
+
 test('a function declaration replaced before its registration is not the registered handler', () => {
   const h3Files = {
     'node_modules/h3/index.d.ts': 'export declare function defineEventHandler(handler: unknown): unknown;',
@@ -1124,6 +1203,34 @@ test('only writes that run before the registration replace the callback', () => 
     "router.get('/users', handlers.list);",
   ].join('\n');
   assert.deepEqual(reportedLines('src/routes.ts', memberUncalled), [3]);
+
+  // An anonymous function expression is called by the name of the variable that binds it.
+  const expressionMemberCalled = [
+    "import { defineEventHandler } from 'h3';",
+    'const handlers = { list: () => prisma.user.findMany() };',
+    'const reset = function () { handlers.list = () => []; };',
+    'reset();',
+    'export default defineEventHandler(handlers.list);',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3-expression.ts', expressionMemberCalled, h3Files), []);
+
+  const expressionReassigned = [
+    "import { defineEventHandler } from 'h3';",
+    'let handler = () => prisma.user.findMany();',
+    'const reset = function () { handler = () => []; };',
+    'reset();',
+    'export default defineEventHandler(handler);',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3-expression.ts', expressionReassigned, h3Files), []);
+
+  // Its body runs only when the binding is called, so an uncalled one leaves the callback in place.
+  const expressionMemberUncalled = [
+    "import { defineEventHandler } from 'h3';",
+    'const handlers = { list: () => prisma.user.findMany() };',
+    'const reset = function () { handlers.list = () => []; };',
+    'export default defineEventHandler(handlers.list);',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3-expression.ts', expressionMemberUncalled, h3Files), [2]);
 });
 
 test('whole-payload-in-memory reads request-chosen Koa paths, not server state', () => {

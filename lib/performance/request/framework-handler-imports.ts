@@ -2,6 +2,7 @@
 import { ts } from '../engine/compiler.js';
 import { bindingScopeOf, findLexicalDeclaration } from '../../security/lexical-declaration.js';
 import type {
+  ArrayLiteralExpression,
   BindingName,
   Declaration,
   Expression,
@@ -119,14 +120,15 @@ function redeclaresName(node: Node, name: string, scope: Node, afterPos: number)
 
 // The name a function value is declared with, when one declares it statically.
 function declaredFunctionName(node: Node): string | undefined {
-  if (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node)) return node.name?.text;
-  if (!ts.isArrowFunction(node)) return undefined;
+  if (ts.isFunctionDeclaration(node)) return node.name?.text;
+  if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return undefined;
+  // A function expression or arrow function bound to a variable is called by that variable's name.
   let value: Node = node;
   while (value.parent && ts.isOuterExpression(value.parent)) value = value.parent;
   const declaration = value.parent;
-  return ts.isVariableDeclaration(declaration) && declaration.initializer === value && ts.isIdentifier(declaration.name)
-    ? declaration.name.text
-    : undefined;
+  if (ts.isVariableDeclaration(declaration) && declaration.initializer === value && ts.isIdentifier(declaration.name))
+    return declaration.name.text;
+  return ts.isFunctionExpression(node) ? node.name?.text : undefined;
 }
 
 // A call to `name` in the scope that is evaluated before the read. Calls inside nested function
@@ -304,6 +306,40 @@ function hasMemberWriteBetween(
   return written;
 }
 
+// `middleware[0] = other`: a write to an element replaces a callback the shared array held.
+function elementWriteTarget(target: Node, owner: Identifier, scope: Node): boolean {
+  const value = ts.skipOuterExpressions(target);
+  return (
+    ts.isElementAccessExpression(value) &&
+    ts.isIdentifier(value.expression) &&
+    value.expression.text === owner.text &&
+    bindingScopeOf(value.expression) === scope
+  );
+}
+
+function hasElementWriteBetween(scope: Node, owner: Identifier, afterPos: number, beforePos: number): boolean {
+  let written = false;
+  (function visit(node: Node): void {
+    if (written || node.getStart() >= beforePos || node.getEnd() <= afterPos) return;
+    // A write in a function body that has not run does not replace the callback.
+    if (node !== scope && ts.isFunctionLike(node) && !runsBeforeRead(node, scope, beforePos)) return;
+    if (
+      ts.isBinaryExpression(node) &&
+      isAssignmentOperator(node.operatorToken.kind) &&
+      elementWriteTarget(node.left, owner, scope)
+    ) {
+      written = true;
+      return;
+    }
+    if (ts.isDeleteExpression(node) && elementWriteTarget(node.expression, owner, scope)) {
+      written = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  })(scope);
+  return written;
+}
+
 // `router.get('/users', handlers.list)`: the callback is a member of an object literal this module
 // declares. An imported object is another file's, so it stays unresolved.
 function recordMemberHandler(access: PropertyAccessExpression, handlers: HandlerBindings): void {
@@ -329,24 +365,81 @@ function recordMemberHandler(access: PropertyAccessExpression, handlers: Handler
   else if (ts.isFunctionLike(initializer)) handlers.viaMember.add(initializer);
 }
 
-function recordNamedHandler(argument: Expression | undefined, handlers: HandlerBindings): void {
+interface HandlerExpansion {
+  /** Array initializers whose elements are being read now, so a cyclic initializer stops. */
+  active: Set<Node>;
+  /** Array initializers already expanded to the values they reach, keyed by registration read. */
+  expanded: Map<Node, Map<number, Expression[]>>;
+}
+
+const handlerExpansions = new WeakMap<HandlerBindings, HandlerExpansion>();
+
+function handlerExpansionOf(handlers: HandlerBindings): HandlerExpansion {
+  let expansion = handlerExpansions.get(handlers);
+  if (!expansion) {
+    expansion = { active: new Set(), expanded: new Map() };
+    handlerExpansions.set(handlers, expansion);
+  }
+  return expansion;
+}
+
+// The handler values an array initializer reaches, expanded once however often a repeated array
+// shares its elements, and not at all once a cyclic initializer comes back to itself.
+function arrayHandlerValues(
+  array: ArrayLiteralExpression,
+  handlers: HandlerBindings,
+  readPos: number,
+): readonly Expression[] {
+  const expansion = handlerExpansionOf(handlers);
+  const cached = expansion.expanded.get(array)?.get(readPos);
+  if (cached) return cached;
+  if (expansion.active.has(array)) return [];
+  expansion.active.add(array);
+  const reached = new Set<Expression>();
+  for (const element of array.elements) collectHandlerValues(element, handlers, reached, readPos);
+  expansion.active.delete(array);
+  const values = [...reached];
+  const positions = expansion.expanded.get(array) ?? new Map<number, Expression[]>();
+  positions.set(readPos, values);
+  expansion.expanded.set(array, positions);
+  return values;
+}
+
+function collectHandlerValues(
+  argument: Expression | undefined,
+  handlers: HandlerBindings,
+  reached: Set<Expression>,
+  readPos: number,
+): void {
   if (!argument) return;
   const value = ts.skipOuterExpressions(argument);
   if (ts.isArrayLiteralExpression(value)) {
-    for (const element of value.elements) recordNamedHandler(element, handlers);
+    for (const element of arrayHandlerValues(value, handlers, readPos)) reached.add(element);
     return;
   }
+  if (ts.isPropertyAccessExpression(value)) {
+    reached.add(value);
+    return;
+  }
+  if (!ts.isIdentifier(value)) return;
+  // A local array of callbacks reaches the registration through its elements, unless a write the
+  // registration sees replaces them after the initializer ran.
+  const initializer = nonReassignedInitializer(value);
+  if (initializer && ts.isArrayLiteralExpression(initializer)) {
+    const scope = bindingScopeOf(value);
+    if (!scope || !hasElementWriteBetween(scope, value, initializer.getEnd(), readPos))
+      for (const element of arrayHandlerValues(initializer, handlers, readPos)) reached.add(element);
+    return;
+  }
+  reached.add(value);
+}
+
+function recordHandlerValue(value: Expression, handlers: HandlerBindings): void {
   if (ts.isPropertyAccessExpression(value)) {
     recordMemberHandler(value, handlers);
     return;
   }
   if (!ts.isIdentifier(value)) return;
-  // A local array of callbacks reaches the registration through its elements.
-  const initializer = nonReassignedInitializer(value);
-  if (initializer && ts.isArrayLiteralExpression(initializer)) {
-    for (const element of initializer.elements) recordNamedHandler(element, handlers);
-    return;
-  }
   const scope = bindingScopeOf(value);
   if (!scope) return;
   const names = handlers.byName.get(scope) ?? new Map<string, Identifier[]>();
@@ -354,6 +447,13 @@ function recordNamedHandler(argument: Expression | undefined, handlers: HandlerB
   refs.push(value);
   names.set(value.text, refs);
   handlers.byName.set(scope, names);
+}
+
+function recordNamedHandler(argument: Expression | undefined, handlers: HandlerBindings): void {
+  if (!argument) return;
+  const reached = new Set<Expression>();
+  collectHandlerValues(argument, handlers, reached, argument.getStart());
+  for (const value of reached) recordHandlerValue(value, handlers);
 }
 
 function namedHandlerBindings(
