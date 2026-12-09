@@ -22,11 +22,17 @@ A route is a webhook when its path contains `webhook`. The rule looks at the han
 - **Nuxt and Nitro**: the `defineEventHandler` or `eventHandler` default export of a `server/api` or `server/routes` webhook file with no method suffix or a `.post` suffix. The handler can be a function or `{ handler }` (a named or quoted property, shorthand or method). A runtime local function with the same name as the Nuxt factory stays quiet. The rule recognizes Nuxt auto-imports and imports from `h3`, `nitropack`, `nitropack/runtime` and `#imports`, including aliases.
 - **AdonisJS**: `router.post('/webhooks/...', handler)`, inline or as a `[Controller, 'method']` tuple (a direct class or the lazy `() => import(...)` form). A controller action in another file is reported at the route line.
 
+A literal prefix can also make the effective route a webhook:
+
+- **Express** follows direct `app.use('/webhooks', router)` mounts of a known `express.Router()` instance and its top-level POST registrations. Router imports, literal mount arrays, route path arrays, direct variable initializers and chained `router.route('/path').post(...)` registrations are recognized. It checks earlier middleware and literal arrays of callbacks, including unchanged methods on local object literals; a callback after one that cannot receive `next` is off the delivery path. The finding points to the mount, or to the chained route registration.
+- **NestJS** follows literal `RouterModule.register([...])` entries inside `@Module` imports, including namespace imports and nested child entries. Only controllers listed by the registered module qualify, including a local controller-list constant with no other references. A dynamic-module call (`FeatureModule.forRoot()`) loads the module its statically visible returned object names, not the class the static method belongs to, and controllers that object lists also qualify; an unresolved return supplies nothing. The last literal route for a repeated module determines its prefix within one registration. The finding points to the registration.
+- **AdonisJS** follows chained literal `.prefix()` calls on groups that directly enclose a POST registration on the same router, including nested groups and repeated prefixes applied in reverse call order.
+
 File-routed handlers may be declared in the route file, exported by name (`export { receive as POST }`), imported and exported again (`export const POST = receive`), or re-exported (`export { receive as POST } from './stripe'`). A handler from another module is reported at the export line of the route file.
 
 Left out:
 
-- Routes whose webhook path comes from a prefix (`router.group(...).prefix('/webhooks')`, Nest `RouterModule` paths, Express `app.use('/webhooks', router)`): the path is not on the handler.
+- Prefixes supplied at runtime, indirect router factories, and chained Express mounts.
 - Inserts made by a helper the handler calls: the rule reads the handler's own body only.
 
 ## Configuration
