@@ -79,6 +79,26 @@ function mongooseSetting(node: Node, checker: CheckerAdapter): MongooseSetting |
   return booleanSetting(value, checker);
 }
 
+// Whether a call runs while its module loads: a bare statement, a `void` or parenthesised call, or a
+// top-level variable initializer. A conditional branch, loop or function body may not run at load, so
+// it cannot prove routing; an identical-looking expression inside one is ignored.
+function runsWhileModuleLoads(node: Node, file: SourceFile): boolean {
+  let current: Node = node;
+  for (;;) {
+    const parent: Node | undefined = current.parent;
+    if (!parent) return false;
+    if (ts.isParenthesizedExpression(parent) || ts.isVoidExpression(parent)) {
+      current = parent;
+      continue;
+    }
+    if (ts.isVariableDeclaration(parent) && parent.initializer === current) {
+      const statement = parent.parent.parent;
+      return ts.isVariableStatement(statement) && statement.parent === file;
+    }
+    return ts.isExpressionStatement(parent) && parent.parent === file;
+  }
+}
+
 function fileMongooseSetting(file: SourceFile, checker: CheckerAdapter): MongooseSetting | undefined {
   if (file.isDeclarationFile || !file.text.includes(MONGOOSE_SETTING)) return;
   let effective: MongooseSetting | undefined;
@@ -86,8 +106,7 @@ function fileMongooseSetting(file: SourceFile, checker: CheckerAdapter): Mongoos
   (function visit(node: Node): void {
     const state = mongooseSetting(node, checker);
     if (state !== undefined) {
-      const parent = node.parent;
-      if (ts.isExpressionStatement(parent) && parent.parent === file) effective = state;
+      if (runsWhileModuleLoads(node, file)) effective = state;
       else if (state !== 'enabled') mayDisable = true;
     }
     ts.forEachChild(node, visit);
@@ -97,11 +116,18 @@ function fileMongooseSetting(file: SourceFile, checker: CheckerAdapter): Mongoos
 
 function enablesSequelizeRouting(file: SourceFile, checker: CheckerAdapter): boolean {
   if (file.isDeclarationFile || !file.text.includes('useCLS')) return false;
-  return file.statements.some(
-    (statement) =>
-      ts.isExpressionStatement(statement) &&
-      enablesSequelizeCls(ts.skipOuterExpressions(statement.expression), checker),
-  );
+  return file.statements.some((statement) => {
+    let enabled = false;
+    (function visit(node: Node): void {
+      if (enabled) return;
+      if (ts.isCallExpression(node) && enablesSequelizeCls(node, checker) && runsWhileModuleLoads(node, file)) {
+        enabled = true;
+        return;
+      }
+      ts.forEachChild(node, visit);
+    })(statement);
+    return enabled;
+  });
 }
 
 function resolveModuleFile(
@@ -292,28 +318,19 @@ function entryPath(graph: ImportGraph, entry: SourceFile): ReadonlySet<SourceFil
   return loaded;
 }
 
-// The files every non-test startup path loads, and the files each entry loads on its own.
+// The modules each non-test startup path loads.
 interface StartupPaths {
-  readonly common: readonly SourceFile[];
   readonly entryLoads: readonly (readonly SourceFile[])[];
 }
 
 // A test entry imports the module instead of starting the application, so it adds no runtime path.
-// Setup loaded on only some startup paths cannot prove routing for a transaction that can run under
-// any of them; without a non-test entry no startup path is proven at all.
+// Without a non-test entry no startup path is proven at all.
 function startupPathsFor(sourceFile: SourceFile, graph: ImportGraph): StartupPaths {
   const importers = reachableFiles([sourceFile], graph.importers);
   const entries = graph.entries.filter(
     (entry) => importers.has(entry) && classifyExecutionContext(entry).runtime !== 'test-fixture',
   );
-  if (entries.length === 0) return { common: [], entryLoads: [] };
-  const entryLoads = entries.map((entry) => [...entryPath(graph, entry)]);
-  const common = new Set(entryLoads[0]);
-  for (const loaded of entryLoads.slice(1)) {
-    for (const file of common) if (!loaded.includes(file)) common.delete(file);
-    if (common.size <= 1) break;
-  }
-  return { common: [...common], entryLoads };
+  return { entryLoads: entries.map((entry) => [...entryPath(graph, entry)]) };
 }
 
 // The effective Mongoose setting over the modules one startup path loads. Module order is unknown when
@@ -336,15 +353,17 @@ function isContextRouted(library: string, context: PerformanceRuleContext, sourc
   // One import graph per program: startup reachability is then a single traversal per source file
   // and one cached traversal per entry, rather than a graph rebuild for every candidate.
   const graph = importGraphFor(context.program, context.checker, sourceFile);
-  const { common, entryLoads } = startupPathsFor(sourceFile, graph);
-  let routed: boolean;
-  if (library === 'Mongoose') {
-    // Each entry evaluates its own startup closure: a worker that loads a later module disabling the
-    // setting runs without routing even when a shared module enabled it.
-    routed = entryLoads.length > 0 && entryLoads.every((files) => mongooseRoutingIn(files, context.checker));
-  } else {
-    routed = common.some((file) => enablesSequelizeRouting(file, context.checker));
-  }
+  const { entryLoads } = startupPathsFor(sourceFile, graph);
+  // Each entry evaluates its own startup closure: a worker that loads a later module disabling the
+  // setting runs without routing even when a shared module enabled it, and two entries that enable it
+  // in their own setup modules still route on every path.
+  const routed =
+    entryLoads.length > 0 &&
+    entryLoads.every((files) =>
+      library === 'Mongoose'
+        ? mongooseRoutingIn(files, context.checker)
+        : files.some((file) => enablesSequelizeRouting(file, context.checker)),
+    );
   cache.set(library, routed);
   return routed;
 }

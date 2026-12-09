@@ -452,6 +452,34 @@ test('unloaded Mongoose or Sequelize routing setup does not suppress escape find
   );
 });
 
+test('routing setup runs from a void expression or a top-level initializer', () => {
+  // Both statements execute while the module loads, exactly like a bare call statement.
+  const mongooseSource = (setup: string) => `import { connection, model, set } from 'mongoose';
+    ${setup}
+    const Order = model('Order');
+    export async function run(row: object) {
+      await connection.transaction(async () => {
+        await Order.create(row);
+      });
+    }`;
+  for (const setup of [
+    `void set('transactionAsyncLocalStorage', true);`,
+    `const ignored = set('transactionAsyncLocalStorage', true);`,
+  ])
+    assertReports(mongooseSource(setup));
+  const sequelizeSource = (setup: string) => `import { Model, Sequelize } from 'sequelize';
+    class Order extends Model {}
+    declare const sequelize: Sequelize;
+    ${setup}
+    export async function run(row: object) {
+      await sequelize.transaction(async () => {
+        await Order.create(row);
+      });
+    }`;
+  for (const setup of [`void Sequelize.useCLS({});`, `const ignored = Sequelize.useCLS({});`])
+    assertReports(sequelizeSource(setup));
+});
+
 test('routing setup must load on every entry that starts a shared transaction module', () => {
   const source = `import { Model, Sequelize } from 'sequelize';
     class Order extends Model {}
@@ -472,6 +500,33 @@ test('routing setup must load on every entry that starts a shared transaction mo
   assertReports(source.replace(' // report', ''), {
     ...setup,
     'app-with-cls.ts': `import './settings'; import './main';`,
+  });
+});
+
+test('each startup path can prove Sequelize CLS in its own setup module', () => {
+  const source = `import { Model, Sequelize } from 'sequelize';
+    class Order extends Model {}
+    declare const sequelize: Sequelize;
+    export async function run(row: object) {
+      await sequelize.transaction(async () => {
+        await Order.create(row);
+      });
+    }`;
+  const setup = (name: string) => ({
+    [name]: `import { Sequelize } from 'sequelize'; Sequelize.useCLS({});`,
+  });
+  // Every entry loads its own setup module, so every startup path enables CLS.
+  assertReports(source, {
+    ...setup('settings-a.ts'),
+    ...setup('settings-b.ts'),
+    'app-a.ts': `import './settings-a'; import './main';`,
+    'app-b.ts': `import './settings-b'; import './main';`,
+  });
+  // A path without a setup module still reports.
+  assertReports(source.replace('await Order.create(row);', 'await Order.create(row); // report'), {
+    ...setup('settings-a.ts'),
+    'app-a.ts': `import './settings-a'; import './main';`,
+    'app-b.ts': `import './main';`,
   });
 });
 

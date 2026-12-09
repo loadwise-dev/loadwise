@@ -708,6 +708,32 @@ test('ends a reassigned transaction handle at its own commit and keeps the first
     }`);
 });
 
+test('pairs a commit through an alias with the transaction that alias captured', () => {
+  // `first` captured `trx` while it held the transaction opened on `knexA`. Committing `first` ends
+  // that transaction, not the one later assigned to `trx` from `knexB`, so the root-handle write
+  // after the commit runs outside the captured transaction.
+  const before = `import { knex as connect, Knex } from 'knex';
+    const knexA = connect({});
+    const knexB = connect({});
+    export async function run(row: object) {
+      let trx: Knex.Transaction;
+      trx = await knexA.transaction();
+      const first = trx;
+      trx = await knexB.transaction();
+`;
+  // `knexA`'s transaction ended at `first.commit()`, so the write runs outside it.
+  assertEscapes(`${before}      await first.commit();
+      await knexA('audit').insert(row);
+      await trx.commit();
+    }`);
+  // Committing the assigned handle first leaves `knexA`'s transaction open, so the write still
+  // escapes it: the alias did not capture the later transaction.
+  assertEscapes(`${before}      await trx.commit();
+      await knexA('audit').insert(row); // report
+      await first.commit();
+    }`);
+});
+
 test('keeps the outer QueryRunner window open after an inner savepoint rollback', () => {
   assertRuleReports(
     'external-call-in-transaction',

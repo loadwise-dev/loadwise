@@ -256,12 +256,20 @@ function message(write: LibraryWrite, transactionLibrary: TransactionLibrary, cl
   return `Awaiting \`${write.label}\` inside a ${transactionLibrary.name} transaction writes through ${write.library.name} without ${handle}, so it runs outside the transaction on another pooled connection or session. It is not rolled back when the transaction fails, it can wait on rows the transaction has locked, and each request holds two connections. ${FIXES[write.library.name]}`;
 }
 
-// The transaction paths around a node and the ones they nest in as savepoints, innermost first.
-function transactionChains(innermost: EnclosingTransaction, checker: CheckerAdapter): EnclosingTransaction[][] {
+// The transaction paths around a node and the ones they nest in as savepoints, innermost first. A
+// transaction whose unmanaged range already ended before the node does not nest it: committing an
+// alias ends the transaction it captured, not a later one that the same binding was assigned.
+function transactionChains(
+  innermost: EnclosingTransaction,
+  node: CallExpression | TaggedTemplateExpression,
+  checker: CheckerAdapter,
+): EnclosingTransaction[][] {
   const chains: EnclosingTransaction[][] = [];
   function extend(chain: EnclosingTransaction[], visited: Set<CallExpression>): void {
     const current = chain[chain.length - 1];
-    const parents = enclosingTransactions(current.opener, checker).filter((parent) => !visited.has(parent.opener));
+    const parents = enclosingTransactions(current.opener, checker).filter(
+      (parent) => !visited.has(parent.opener) && stillCovers(node, parent),
+    );
     if (parents.length === 0) {
       chains.push(chain);
       return;
@@ -274,6 +282,19 @@ function transactionChains(innermost: EnclosingTransaction, checker: CheckerAdap
   }
   extend([innermost], new Set([innermost.opener]));
   return chains;
+}
+
+// An unmanaged range holds the node only while it is open: not after its end, and not in a stretch
+// that a commit on another branch already closed.
+function stillCovers(node: Node, transaction: EnclosingTransaction): boolean {
+  const { span } = transaction;
+  if (!span) return true;
+  const position = node.getStart();
+  return (
+    span.start <= position &&
+    node.end <= span.end &&
+    !span.committed.some(({ from, to }) => from <= position && node.end <= to)
+  );
 }
 
 // A builder write runs on the handle of one of the transactions it sits in, not on that transaction.
@@ -340,7 +361,7 @@ function escapingTransaction(
     if (transaction.beforeHandlerRollback) continue;
     const library = libraryOf(transaction.opener, checker);
     if (!library || write.library.family !== library.family) continue;
-    if (transactionChains(transaction, checker).some((chain) => escapesOnChain(node, write, chain, context))) {
+    if (transactionChains(transaction, node, checker).some((chain) => escapesOnChain(node, write, chain, context))) {
       return { transaction, library };
     }
   }

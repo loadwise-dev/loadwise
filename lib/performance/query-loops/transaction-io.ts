@@ -73,6 +73,8 @@ interface EnclosingTransaction {
   callback: FunctionLikeDeclaration | undefined;
   // The node sits in a catch or finally block that rolls back the transaction after it.
   beforeHandlerRollback: boolean;
+  // An unmanaged range: where it stays open, so an ended range is not a nesting parent later on.
+  span?: { start: number; end: number; committed: readonly { from: number; to: number }[] };
 }
 
 const AXIOS_PACKAGES = ['axios/'];
@@ -466,6 +468,7 @@ function enclosingTransactions(node: Node, checker: CheckerAdapter): EnclosingTr
       opener: span.opener,
       callback: undefined,
       beforeHandlerRollback: handlers.length > 0 && span.rollback,
+      span: { start: span.start, end: span.end, committed: span.committed },
     },
   ];
 }
@@ -495,9 +498,9 @@ function describeTarget(io: FoundWork, call: CallExpression): string {
 function message(work: FoundWork, call: CallExpression, manager: string | undefined): string {
   const target = describeTarget(work, call);
   if (work.kind === 'escape') {
-    const handle = manager ? `\`${manager}\`` : 'the transaction manager';
-    const example = manager ? `\`${manager}.getRepository(Entity)\`` : '`manager.getRepository(Entity)`';
-    return `Awaiting ${target} inside a database transaction writes through a TypeORM repository or manager that is not bound to the transaction, so the write autocommits on another pooled connection. It is not rolled back when the transaction fails, it can block on rows this transaction has locked, and each request holds two connections. Run it through ${handle} (for example ${example}), or pass ${handle} to the helper that writes.`;
+    const handle = manager ? `\`${manager}\`` : "the TypeORM transaction's manager";
+    const example = manager ? ` (for example \`${manager}.getRepository(Entity)\`)` : '';
+    return `Awaiting ${target} inside a database transaction writes through a TypeORM repository or manager that is not bound to the transaction, so the write autocommits on another pooled connection. It is not rolled back when the transaction fails, it can block on rows this transaction has locked, and each request holds two connections. Run it through ${handle}${example}, or pass ${handle} to the helper that writes.`;
   }
   if (work.kind === 'cpu') {
     return `Awaiting ${target} inside a database transaction callback keeps the transaction's pooled connection and its row or advisory locks held for the whole password hash, tens to hundreds of milliseconds of CPU. Concurrent writers queue on those locks and the pool drains under load. Compute the hash before opening the transaction and pass the result in.`;
@@ -522,6 +525,20 @@ function awaitedTransactions(node: Node, checker: CheckerAdapter): EnclosingTran
   if (consumer === node) return declared;
   const consumed = enclosingTransactions(consumer, checker);
   return consumed.filter((candidate) => declared.some((origin) => origin.opener === candidate.opener));
+}
+
+// The transaction's TypeORM manager, when the callback or the QueryRunner span really provides one.
+// Another library passes its own transaction object (postgres.js hands the callback a
+// `TransactionSql`), which has no `getRepository` or `withRepository`, so the manager fix cannot
+// target it.
+function typeormManager(transaction: EnclosingTransaction, checker: CheckerAdapter): string | undefined {
+  if (!transaction.callback) {
+    const declaration = declarationOf(transaction.opener, checker);
+    return declaration && isInPackages(declaration, TYPEORM_PACKAGES) ? transaction.manager : undefined;
+  }
+  const [parameter] = transaction.callback.parameters;
+  if (!parameter || !ts.isIdentifier(parameter.name)) return;
+  return typeFromPackages(checker.getTypeAtLocation(parameter), TYPEORM_PACKAGES) ? parameter.name.text : undefined;
 }
 
 function check(node: CallExpression, context: PerformanceRuleContext): void {
@@ -549,15 +566,12 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
           ));
     if (!work) continue;
     const rule = work.kind === 'escape' ? 'typeorm-transaction-client-escape' : 'external-call-in-transaction';
+    const manager = work.kind === 'escape' ? typeormManager(transaction, context.checker) : undefined;
     const receiverDetails: ReportDetails | undefined =
-      work.kind === 'escape' &&
-      work.via.length === 0 &&
-      work.receiverKind &&
-      transaction.manager &&
-      transaction.client === transaction.manager
-        ? { transactionReceiver: work.receiverKind, transactionManager: transaction.manager }
+      manager !== undefined && work.kind === 'escape' && work.via.length === 0 && work.receiverKind
+        ? { transactionReceiver: work.receiverKind, transactionManager: manager }
         : undefined;
-    context.report(reportNode, rule, message(work, node, transaction.manager), undefined, receiverDetails);
+    context.report(reportNode, rule, message(work, node, manager), undefined, receiverDetails);
     return;
   }
 }

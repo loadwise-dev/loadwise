@@ -90,20 +90,30 @@ function branchEnd(commit: Node): number | undefined {
   }
 }
 
-// A commit or rollback through `const alias = client` ends the transaction `client` started.
-function handleBinding(client: Identifier, checker: CheckerAdapter): SymbolAdapter | undefined {
+// A commit or rollback through `const alias = client` ends the transaction `client` started. The
+// alias keeps the handle value it captured: `capturedAt` is where it read that value, so a later
+// assignment to the original binding does not make the alias commit the new transaction.
+interface HandleBinding {
+  binding: SymbolAdapter;
+  capturedAt: number | undefined;
+}
+
+function handleBinding(client: Identifier, checker: CheckerAdapter): HandleBinding | undefined {
   let binding = checker.getSymbolAtLocation(client);
   const seen = new Set<SymbolAdapter>();
+  let capturedAt: number | undefined;
   while (binding && !seen.has(binding)) {
     seen.add(binding);
     const declaration = binding.valueDeclaration ?? binding.declarations?.[0];
     const initializer = declaration && ts.isVariableDeclaration(declaration) && declaration.initializer;
     const value = initializer && ts.skipOuterExpressions(initializer);
-    const target = value && ts.isIdentifier(value) ? checker.getSymbolAtLocation(value) : undefined;
+    if (!value || !ts.isIdentifier(value)) break;
+    const target = checker.getSymbolAtLocation(value);
     if (!target || target === binding) break;
+    capturedAt = value.getStart();
     binding = target;
   }
-  return binding;
+  return binding ? { binding, capturedAt } : undefined;
 }
 
 // Source ranges between the start and the commit of a transaction in one function body.
@@ -133,12 +143,18 @@ function transactionSpans(owner: FunctionWithBody, checker: CheckerAdapter): Tra
         ended: false,
       });
     const ended = transactionEnd(node, checker);
-    const endBinding = ended && handleBinding(ended.client, checker);
+    const handle = ended && handleBinding(ended.client, checker);
     // The innermost transaction this handle left open. When all its starts already ended, the latest
-    // one pairs instead: a commit on one branch does not close another branch's transaction.
-    const open = endBinding && starts.findLast((span) => span.binding === endBinding && !span.ended);
-    const paired = open ?? (endBinding && starts.findLast((span) => span.binding === endBinding));
-    if (ended && paired) {
+    // one pairs instead: a commit on one branch does not close another branch's transaction. A start
+    // after the alias captured the handle belongs to a later transaction the alias never held.
+    const startsOfHandle = handle ? starts.filter((span) => span.binding === handle.binding) : [];
+    const captured = handle?.capturedAt;
+    const capturedStarts =
+      captured === undefined ? startsOfHandle : startsOfHandle.filter((span) => span.opener.getStart() <= captured);
+    const pairing = capturedStarts.length > 0 ? capturedStarts : startsOfHandle;
+    const open = pairing.findLast((span) => !span.ended);
+    const paired = open ?? pairing[pairing.length - 1];
+    if (ended && handle && paired) {
       spans.push({
         client: paired.client,
         clientBinding: paired.binding,
@@ -152,7 +168,7 @@ function transactionSpans(owner: FunctionWithBody, checker: CheckerAdapter): Tra
       // A later commit of the same start sits on another branch; the rest of this commit's block runs
       // after the transaction ended. An outer start of the same handle is still open, so its window
       // keeps covering the work between the two ends (nesting savepoints or a reassigned handle).
-      const outerStillOpen = starts.some((span) => span.binding === endBinding && !span.ended);
+      const outerStillOpen = starts.some((span) => span.binding === handle.binding && !span.ended);
       const to = outerStillOpen ? undefined : branchEnd(node);
       if (to !== undefined) paired.committed.push({ from: node.end, to });
     }
