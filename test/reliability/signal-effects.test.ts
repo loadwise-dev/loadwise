@@ -73,6 +73,12 @@ test('vue-async-effect-callback reports a ref or reactive read after an await, n
       console.log(query.value, filters.page);
     });`;
   assert.deepEqual(ruleIds(reported, 'use-search.ts'), ['vue-async-effect-callback']);
+  const reactiveOnly = `${vueImport}const filters = reactive({ page: 1 });
+    watchEffect(async () => {
+      await fetch('/warm');
+      console.log(filters.page);
+    });`;
+  assert.deepEqual(ruleIds(reactiveOnly, 'use-search.ts'), ['vue-async-effect-callback']);
   const quiet = `${vueImport}const query = ref('');
     const results = ref<string[]>([]);
     watchEffect(async () => {

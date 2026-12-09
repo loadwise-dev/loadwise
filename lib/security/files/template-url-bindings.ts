@@ -11,7 +11,7 @@ import {
 } from '../../accessibility/template-binding-scope.js';
 import { TemplateBraceBudgetError, TemplateNestingLimitError } from '../../accessibility/template-elements.js';
 import { findLineIndex } from '../../performance/sql/locations.js';
-import { extractComponentScript } from '../../shared/analysis/component-scripts.js';
+import { componentEvidence, type ComponentEvidence } from './template-url-evidence.js';
 import { lineStartsOf } from '../../shared/fix/fix-hunks.js';
 import type { MarkupElement } from '../../accessibility/markup.js';
 import type { FileFinding } from '../types/file-finding.js';
@@ -44,8 +44,6 @@ const safeCallPattern = /^saniti[sz]e|^(?:localePath|localeRoute|switchLocalePat
 // key comes back as written, so the key decides the start.
 const translationCalls = new Set(['$t', 't', 'baseText']);
 const constantNamePattern = /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)+$/;
-const sveltePathExports = new Set(['asset', 'assets', 'base', 'resolve', 'resolveRoute']);
-const vueRouteDeclaration = /\b(?:const|let|var)\s+([$A-Z_a-z][$\w]*)\s*=\s*useRoute\s*\(\s*\)/g;
 
 type Source = 'safe' | 'query' | 'unknown';
 
@@ -53,15 +51,6 @@ interface RawAttribute {
   name: string;
   value: string | undefined;
   offset: number;
-}
-
-interface ComponentEvidence {
-  isSvelte: boolean;
-  routeNames: ReadonlySet<string>;
-  pathHelpers: ReadonlySet<string>;
-  svelteAssetNames: ReadonlySet<string>;
-  sveltePageNames: ReadonlySet<string>;
-  svelteBaseNames: ReadonlySet<string>;
 }
 
 // Where a sticky pattern's match at `index` ends, or -1 when it does not match there.
@@ -151,36 +140,42 @@ function rootAndPath(node: ts.Expression): { root: ts.Identifier; path: string[]
   return ts.isIdentifier(current) ? { root: current, path } : undefined;
 }
 
-function bindingNameContains(binding: ts.BindingName, target: string): boolean {
+function bindingDeclaresIdentifier(binding: ts.BindingName, target: string): boolean {
   if (ts.isIdentifier(binding)) return binding.text === target;
   if (ts.isObjectBindingPattern(binding)) {
-    return binding.elements.some((element) => bindingNameContains(element.name, target));
+    return binding.elements.some((element) => bindingDeclaresIdentifier(element.name, target));
   }
   return binding.elements.some(
-    (element) => !ts.isOmittedExpression(element) && bindingNameContains(element.name, target),
+    (element) => !ts.isOmittedExpression(element) && bindingDeclaresIdentifier(element.name, target),
+  );
+}
+
+function statementDeclaresIdentifier(statement: ts.Statement, target: string): boolean {
+  if (ts.isVariableStatement(statement)) {
+    return statement.declarationList.declarations.some((decl) => bindingDeclaresIdentifier(decl.name, target));
+  }
+  return (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name?.text === target;
+}
+
+function scopeDeclaresIdentifier(node: ts.Node, target: string): boolean {
+  if (ts.isFunctionLike(node)) {
+    if (node.parameters.some((parameter) => bindingDeclaresIdentifier(parameter.name, target))) return true;
+    return (ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node)) && node.name?.text === target;
+  }
+  if (ts.isBlock(node)) {
+    return node.statements.some((statement) => statementDeclaresIdentifier(statement, target));
+  }
+  return Boolean(
+    ts.isCatchClause(node) &&
+    node.variableDeclaration &&
+    bindingDeclaresIdentifier(node.variableDeclaration.name, target),
   );
 }
 
 function isShadowedInExpression(identifier: ts.Identifier): boolean {
   const target = identifier.text;
   for (let current: ts.Node | undefined = identifier.parent; current; current = current.parent) {
-    if (ts.isFunctionLike(current)) {
-      if (current.parameters.some((parameter) => bindingNameContains(parameter.name, target))) return true;
-      if ((ts.isFunctionExpression(current) || ts.isFunctionDeclaration(current)) && current.name?.text === target) {
-        return true;
-      }
-    } else if (ts.isBlock(current)) {
-      for (const statement of current.statements) {
-        if (ts.isVariableStatement(statement)) {
-          if (statement.declarationList.declarations.some((decl) => bindingNameContains(decl.name, target)))
-            return true;
-        } else if (ts.isFunctionDeclaration(statement) && statement.name?.text === target) {
-          return true;
-        }
-      }
-    } else if (ts.isCatchClause(current) && current.variableDeclaration) {
-      if (bindingNameContains(current.variableDeclaration.name, target)) return true;
-    }
+    if (scopeDeclaresIdentifier(current, target)) return true;
   }
   return false;
 }
@@ -256,7 +251,7 @@ function sourceAfterPrefixes(
   return prefixes.some(Boolean) ? combine(['unknown', source]) : source;
 }
 
-// A configured base starts with a slash, but the default base can be empty.
+// A configured base or assets prefix starts with a slash, but the default can be empty.
 function literalPrefixPiece(
   value: ts.Expression,
   evidence: ComponentEvidence,
@@ -383,7 +378,10 @@ function svelteSource(
     prefixes = openPrefixes(prefixes, literals);
     start = close + 1;
   }
-  return 'safe';
+  if (start < text.length) {
+    prefixes = openPrefixes(prefixes, [decodeSvelteAttributePrefix(text.slice(start))]);
+  }
+  return prefixes.some((prefix) => scriptUrlStarts.includes(prefix)) ? 'unknown' : 'safe';
 }
 
 function vueSource(value: string, evidence: ComponentEvidence, shadowed?: ReadonlySet<string>): Source | undefined {
@@ -434,7 +432,6 @@ function literalSpread(attributes: readonly RawAttribute[], isSvelte: boolean) {
   );
   if (spreads.length !== 1) return;
   const [attribute] = spreads;
-  if (!isSvelte && attribute.name !== 'v-bind') return;
   const text = isSvelte
     ? attribute.name.replace(svelteSpreadStart, '').slice(0, -1)
     : attribute.value && decodeVueExpression(unquoted(attribute.value));
@@ -473,60 +470,6 @@ function spreadUrlFindings(
     if (source !== 'safe') findings.push(finding(starts, spread.attribute, name, source));
   }
   return findings;
-}
-
-function* svelteNamedImports(file: string, text: string) {
-  if (!text.includes('$app/')) return;
-  let script;
-  try {
-    script = extractComponentScript(file, text);
-  } catch {
-    // Template URL findings can still be contextual when a component's script cannot be located.
-    return;
-  }
-  if (!script) return;
-  const source = ts.createSourceFile(file + script.extension, script.text, ts.ScriptTarget.Latest);
-  for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-    const { importClause, moduleSpecifier } = statement;
-    const bindings = importClause?.namedBindings;
-    if (importClause?.isTypeOnly || !bindings || !ts.isNamedImports(bindings)) continue;
-    for (const binding of bindings.elements) {
-      if (!binding.isTypeOnly) {
-        yield {
-          module: moduleSpecifier.text,
-          exported: (binding.propertyName ?? binding.name).text,
-          local: binding.name.text,
-        };
-      }
-    }
-  }
-}
-
-function componentEvidence(file: string, text: string): ComponentEvidence {
-  const isSvelte = file.toLowerCase().endsWith('.svelte');
-  const pathHelpers = new Set<string>();
-  const svelteAssetNames = new Set<string>();
-  const sveltePageNames = new Set<string>();
-  const svelteBaseNames = new Set<string>();
-  if (isSvelte) {
-    for (const imported of svelteNamedImports(file, text)) {
-      const { module, exported, local } = imported;
-      if (module === '$app/paths' && sveltePathExports.has(exported)) pathHelpers.add(local);
-      if (module === '$app/paths' && exported === 'asset') svelteAssetNames.add(local);
-      if (module === '$app/paths' && exported === 'base') svelteBaseNames.add(local);
-      if (exported === 'page' && module === '$app/state') sveltePageNames.add(local);
-      if (exported === 'page' && module === '$app/stores') sveltePageNames.add(`$${local}`);
-    }
-  }
-  return {
-    isSvelte,
-    routeNames: isSvelte ? new Set() : new Set(Array.from(text.matchAll(vueRouteDeclaration), (match) => match[1])),
-    pathHelpers,
-    svelteAssetNames,
-    sveltePageNames,
-    svelteBaseNames,
-  };
 }
 
 function lineAndColumn(starts: readonly number[], offset: number) {
@@ -601,7 +544,7 @@ function checkTemplateUrlBindings(file: string, text: string, noteSkip?: (reason
   } catch (error) {
     if (error instanceof TemplateBraceBudgetError) {
       noteSkip?.(error.message);
-      return [];
+      return findings;
     }
     throw error;
   }

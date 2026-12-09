@@ -1,5 +1,6 @@
 import { ts } from '../performance/engine/compiler.js';
-import { isUnshadowedGlobal, staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import { memberKeyText } from './constant-text.js';
+import { isUnshadowedGlobal, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter } from '../shared/types.js';
 import type { CallExpression, Expression, Node, ParameterDeclaration } from 'typescript';
 
@@ -160,7 +161,9 @@ function consumesCookieCredential(argument: Expression, checker: CheckerAdapter)
 }
 
 const sessionIdentityPattern = /^(?:user|userId|account|accountId|passport)$/i;
-const credentialCookiePattern = /^(?:session(?:id)?|sid|auth(?:token)?|(?:access|refresh)[_-]?token|jwt|token)$/i;
+// `__Host-` and `__Secure-` are browser-enforced prefixes that keep the name's meaning.
+const credentialCookiePattern =
+  /^(?:__(?:Host|Secure)-)?(?:session(?:id)?|sid|auth(?:token)?|(?:access|refresh)[_-]?token|jwt|token)$/i;
 
 function isExitsStatement(node: Node | undefined): boolean {
   if (!node) return false;
@@ -175,7 +178,7 @@ function cookieCredentialReadName(expression: Expression, request: ParameterDecl
   const access = unwrapExpression(expression);
   if (!requestCookie(access, request, checker)) return;
   if (!(ts.isPropertyAccessExpression(access) || ts.isElementAccessExpression(access))) return;
-  return staticMemberName(access);
+  return memberKeyText(access, checker);
 }
 
 // The value is the credential cookie itself or the direct result of a call that receives it, such
@@ -233,7 +236,7 @@ function guardsOnCookieIdentity(handlerArg: Expression | undefined, checker: Che
   const store = unwrapExpression(field.expression);
   if (!ts.isPropertyAccessExpression(store) || !ts.isIdentifier(store.expression)) return false;
   if (checker.getSymbolAtLocation(store.expression)?.valueDeclaration !== request) return false;
-  const name = staticMemberName(field) ?? '';
+  const name = memberKeyText(field, checker) ?? '';
   if (store.name.text === 'session') return sessionIdentityPattern.test(name);
   return ['cookies', 'signedCookies'].includes(store.name.text) && credentialCookiePattern.test(name);
 }

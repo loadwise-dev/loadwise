@@ -5,6 +5,7 @@ import test from 'node:test';
 
 import { assertUniqueMarkers, inventoryChanges, markersInSource } from '../../bench/detection/runner.js';
 import { inventoryFile, readBaseline, readManifest } from '../../bench/detection/sources.js';
+import { TEMPLATE_MARKER_EXTENSION } from '../../bench/detection/template-markers.js';
 import { tempDirectory } from './temp-project.js';
 
 const locations = (project: string, file: string, source: string) =>
@@ -114,6 +115,45 @@ test('server template markers count only inside the engine comments', () => {
   assert.deepEqual(locations('demo', 'views/a.pug', `//- expect-next: ${rule}\np!= a\np //- clean: ${rule}`), [
     `expect ${rule}:2`,
   ]);
+});
+
+test('Handlebars benchmark markers skip escaped tags, quoted arguments and raw blocks', () => {
+  const source = [
+    '{{link "}} {{! expect: wrong-rule }}"}}',
+    String.raw`\{{! clean: wrong-rule }}`,
+    '{{{{literal}}}}{{!-- expect: wrong-rule --}}{{{{/literal}}}}',
+    '{{~!-- expect-next: real-rule --~}}',
+    '{{page}}',
+  ].join('\n');
+  assert.deepEqual(locations('demo', 'views/a.handlebars', source), ['expect real-rule:5']);
+});
+
+test('Nunjucks benchmark markers skip quoted tags and literal blocks', () => {
+  const source = [
+    '{{ label("}} {# expect: wrong-rule #}") }}',
+    "{% set label = '%} {# clean: wrong-rule #}' %}",
+    '{% raw %}{# expect: wrong-rule #}{% endraw %}',
+    '{# clean-next: real-rule #}',
+    '{{ page }}',
+  ].join('\n');
+  assert.deepEqual(locations('demo', 'views/a.njk', source), ['clean real-rule:5']);
+});
+
+test('benchmark marker discovery accepts mixed-case template extensions', () => {
+  for (const [file, marker] of [
+    ['views/a.EJS', '<%# expect: real-rule %>'],
+    ['views/a.HbS', '{{! expect: real-rule }}'],
+    ['views/a.NJK', '{# expect: real-rule #}'],
+    ['views/a.PuG', '//- expect: real-rule'],
+  ]) {
+    assert.match(file, TEMPLATE_MARKER_EXTENSION);
+    assert.deepEqual(locations('demo', file, marker), ['expect real-rule:1']);
+  }
+});
+
+test('Pug benchmark fixtures keep literal-block marker lines in their existing grammar', () => {
+  const source = 'script.\n  //- expect-next: real-rule\n  label = "case";\n  label = "//- clean: ignored";';
+  assert.deepEqual(locations('demo', 'views/a.pug', source), ['expect real-rule:3']);
 });
 
 test('an unsupported Vue script language fails instead of dropping markers', () => {
@@ -280,4 +320,24 @@ test('an inventory case or known failure listed twice across known-failures file
   assert.throws(() => readBaseline(sharedFile), /Inventory case p\/a\.ts:1 of perf-rule is defined in both/);
   writeJson(fragment, { failures: ['MISS perf-rule p/a.ts:1'], inventory: {} });
   assert.throws(() => readBaseline(sharedFile), /Known failure "MISS perf-rule p\/a\.ts:1" is defined in both/);
+});
+
+test('template marker discovery rejects an incomplete tag scan with the fixture location', () => {
+  const files = {
+    'views/page.hbs': [
+      '{{! clean: template-raw-html-binding }}',
+      '{{helper "unfinished',
+      '{{! expect: template-raw-html-binding }}',
+    ],
+    'views/page.njk': [
+      '{# clean: template-raw-html-binding #}',
+      '{% set name = "unfinished',
+      '{# expect: template-raw-html-binding #}',
+    ],
+  };
+  for (const [file, lines] of Object.entries(files)) {
+    assert.throws(() => markersInSource('templates', file, lines.join('\n')), {
+      message: `templates/${file}:2: Unclosed or unsupported template tag while reading detection markers.`,
+    });
+  }
 });

@@ -142,6 +142,19 @@ const rawTextClosers = ['</script', '</style', '</textarea', '</title'];
 
 type PositionAt = (offset: number) => { line: number; column: number };
 
+function collectTemplateScopes(
+  svelteRootNames: ReadonlySet<string>,
+  stack: readonly OpenElement[],
+  frame: OpenElement,
+  svelteScopes: readonly { names: ReadonlySet<string> }[],
+): Set<string> | undefined {
+  const scopes = new Set<string>(svelteRootNames);
+  for (const ancestor of stack) ancestor.scopedNames.forEach((name) => scopes.add(name));
+  frame.scopedNames.forEach((name) => scopes.add(name));
+  for (const scope of svelteScopes) scope.names.forEach((name) => scopes.add(name));
+  return scopes.size > 0 ? scopes : undefined;
+}
+
 class TemplateParser {
   private position: number;
   private readonly lineStarts: number[];
@@ -441,16 +454,8 @@ class TemplateParser {
     // Rendered template wrappers disappear from the output, so carry v-pre into their children.
     // The SFC block itself is outside the compiled content.
     if (this.top().vuePre || (!sfcWrapper && parsed.vuePre)) frame.vuePre = true;
-    const inheritedScopes = new Set<string>();
-    for (const name of this.svelteRootNames) inheritedScopes.add(name);
-    for (const ancestor of this.stack) {
-      for (const name of ancestor.scopedNames) inheritedScopes.add(name);
-    }
-    for (const name of frame.scopedNames) inheritedScopes.add(name);
-    for (const scope of this.svelteScopes) {
-      for (const name of scope.names) inheritedScopes.add(name);
-    }
-    if (inheritedScopes.size > 0) frame.templateScopes = inheritedScopes;
+    const inheritedScopes = collectTemplateScopes(this.svelteRootNames, this.stack, frame, this.svelteScopes);
+    if (inheritedScopes) frame.templateScopes = inheritedScopes;
     const isIntrinsicLower = intrinsicTagPattern.test(tagName);
     const selfCloses = selfClosesTag(this.dialect, this.stack, tagName, parsed.isSelfClosing);
     const hasNoChildren = selfCloses || (isIntrinsicLower && voidElements.has(tagName));
@@ -561,14 +566,14 @@ class TemplateParser {
     const rawName = this.text.slice(index, nameEnd);
     if (this.dialect === 'vue' && rawName === 'v-pre') parsed.vuePre = true;
     const { value, isBraced, next } = this.readAttributeValue(nameEnd);
-    if (this.dialect === 'vue' && this.observers?.rawHtml) {
-      if (rawName === 'v-html' && value) {
+    if (this.dialect === 'vue') {
+      if (rawName === 'v-html' && value && this.observers?.rawHtml) {
         (parsed.rawHtml ??= []).push({ expression: decodeVueExpression(value), offset: index });
       } else {
         const names = vueScopeNames(rawName, value);
         if (names.length) (parsed.scopedNames ??= []).push(...names);
       }
-    } else if (this.dialect === 'svelte' && this.observers?.rawHtml && rawName.startsWith('let:')) {
+    } else if (this.dialect === 'svelte' && rawName.startsWith('let:')) {
       (parsed.scopedNames ??= []).push(...bindingNames(value ?? rawName.slice(4)));
     }
     this.record(parsed, index, normalizeAttribute(this.dialect, rawName, value, isBraced));

@@ -18,7 +18,7 @@ It also flags a password hashing function whose work factors are spelled out bel
 - `crypto.pbkdf2` and `pbkdf2Sync`: fewer than 1,300,000 iterations with sha1, 600,000 with sha256 or 210,000 with sha512.
 - `crypto.scrypt` and `scryptSync`: an `N` (or `cost`) below 2^15 (32768). Node's default 32 MiB `maxmem` only fits N up to 16384 at block size 8, so a higher N also needs `maxmem` raised above 128 × N × block size.
 
-Only literal values, constants and simple arithmetic such as `2 ** 16` count; values from configuration stay quiet, as do calls under a `NODE_ENV === 'test'` branch. PBKDF2 and scrypt also derive encryption keys, so they are judged only when the first argument is named like a password.
+Only literal values, constants (also through a shorthand option such as `{ memoryCost }`) and simple arithmetic such as `2 ** 16` count; values from configuration stay quiet, as do calls under a `NODE_ENV === 'test'` branch. PBKDF2 and scrypt also derive encryption keys, so they are judged only when the first argument is named like a password.
 
 Not covered: Web Crypto `subtle.deriveBits` with PBKDF2 and the crypto-js `PBKDF2` helper (their key-derivation use is hard to tell apart from password storage), and scrypt's block size and parallelization.
 

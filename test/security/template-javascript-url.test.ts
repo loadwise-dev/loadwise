@@ -533,3 +533,89 @@ test('repeated failed regex rescans in Svelte braces exhaust the budget and skip
   assert.equal(result.skippedFiles?.length, 1);
   assert.match(result.skippedFiles?.[0].reason ?? '', /processing budget/i);
 });
+
+test('Svelte trailing literal text, slot let: shadowing, module-script shadowing, assets, and brace-budget preservation', () => {
+  // Trailing literal text after an interpolation can complete a script URL scheme.
+  assert.deepEqual(
+    reported('Trailing.svelte', [
+      "<a href=\"{shown ? '' : 'x'}javascript:alert(1)\">Run</a>",
+      "<a href=\"java{shown ? '' : 'x'}script:alert(1)\">Split</a>",
+      "<a href=\"{shown ? '' : 'x'}/help\">Safe</a>",
+    ]),
+    [
+      { line: 1, contextual: true },
+      { line: 2, contextual: true },
+    ],
+  );
+
+  // Slot let: bindings shadow imported $app/paths helpers.
+  assert.deepEqual(
+    reported('SlotShadow.svelte', [
+      '<script>',
+      "  import { resolve } from '$app/paths';",
+      '</script>',
+      '<List let:resolve>',
+      '  <a href={resolve(profile.website)}>Slot shadowed</a>',
+      '</List>',
+      '<a href={resolve("/help")}>Unshadowed</a>',
+    ]),
+    [{ line: 5, contextual: true }],
+  );
+
+  // Instance <script> declarations shadow <script context="module"> imports.
+  assert.deepEqual(
+    reported('ModuleShadow.svelte', [
+      '<script context="module">',
+      "  import { resolve } from '$app/paths';",
+      '</script>',
+      '<script>',
+      '  function resolve(value) { return value; }',
+      '</script>',
+      '<a href={resolve(profile.website)}>Instance shadowed</a>',
+    ]),
+    [{ line: 7, contextual: true }],
+  );
+
+  // Imported $app/paths `assets` may be empty before a dynamic URL value.
+  assert.deepEqual(
+    reported('Assets.svelte', [
+      '<script>',
+      "  import { assets } from '$app/paths';",
+      "  import { page } from '$app/state';",
+      '</script>',
+      "<a href={assets + page.url.searchParams.get('next')}>Joined</a>",
+      "<a href={assets + '/logo.png'}>Static</a>",
+      '<a href={assets}>Base</a>',
+    ]),
+    [{ line: 5, contextual: false }],
+  );
+
+  // Earlier URL findings are preserved when a later expression exhausts the brace budget.
+  const skipped: string[] = [];
+  const findings = checkTemplateUrlBindings(
+    'PartialBudget.svelte',
+    `<a href={profile.website}>First</a>\n<a href="{${'(/['.repeat(16000)}}">Second</a>`,
+    (reason) => skipped.push(reason),
+  );
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [1],
+  );
+  assert.equal(skipped.length, 1);
+});
+
+test('Vue modified object spreads like v-bind.prop are analyzed for URL bindings', () => {
+  assert.deepEqual(
+    reported('ModifiedSpread.vue', [
+      '<template>',
+      '  <a v-bind.prop="{ href: profile.website }">Prop</a>',
+      '  <a v-bind.attr="{ href: profile.website }">Attr</a>',
+      '  <a v-bind.prop="{ href: \'/help\' }">Safe</a>',
+      '</template>',
+    ]),
+    [
+      { line: 2, contextual: true },
+      { line: 3, contextual: true },
+    ],
+  );
+});
