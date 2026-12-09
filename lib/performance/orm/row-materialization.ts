@@ -5,6 +5,7 @@ import { namesIdentity, selectsMongoIdentity } from './mongo-identity.js';
 import { lengthRead } from './orm-result-uses.js';
 import { rowSource } from './row-sources.js';
 import { hasTypeormEntityDecorator, typeormRowTable } from '../schema/typeorm-schema.js';
+import { classifyPredicateValue } from './predicate-values.js';
 import { sequelizeTableOf } from '../schema/sequelize-schema.js';
 import { pinsTypeormKey } from './typeorm-row-key.js';
 import { typeormReadableColumn } from './typeorm-projection.js';
@@ -218,64 +219,6 @@ function modelUniqueKeys(row: TypeAdapter | undefined, checker: CheckerAdapter):
   return { uniqueSets, nonUniqueColumns };
 }
 
-const SCALAR_TYPE_FLAGS =
-  ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.BooleanLike;
-
-const SINGLE_VALUE_OBJECT_TYPES = new Set([
-  'ObjectId',
-  'UUID',
-  'Date',
-  'Binary',
-  'Decimal128',
-  'Long',
-  'Int32',
-  'Double',
-  'Timestamp',
-  'BSONRegExp',
-  'Buffer',
-  'Uint8Array',
-]);
-
-const OPERATOR_PROPERTIES = ['$in', '$nin', '$ne', '$gt', '$gte', '$lt', '$lte', '$regex', '$exists'];
-
-type PredicateValueKind = 'single' | 'multi' | 'unknown';
-
-function classifyPredicateType(type: TypeAdapter, checker: CheckerAdapter): PredicateValueKind {
-  if (type.flags & SCALAR_TYPE_FLAGS) return 'single';
-  if (type.isUnion() && type.types?.length) {
-    const kinds = type.types.map((member) => classifyPredicateType(member, checker));
-    if (kinds.every((kind) => kind === 'single')) return 'single';
-    if (kinds.some((kind) => kind === 'multi')) return 'multi';
-    return 'unknown';
-  }
-  if (type.flags & ts.TypeFlags.Intersection && type.types?.length) {
-    const kinds = type.types.map((member) => classifyPredicateType(member, checker));
-    if (kinds.some((kind) => kind === 'single')) return 'single';
-    if (kinds.some((kind) => kind === 'multi')) return 'multi';
-    return 'unknown';
-  }
-  if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Undefined | ts.TypeFlags.Null)) {
-    return 'multi';
-  }
-  if (type.flags & ts.TypeFlags.TypeParameter) return 'unknown';
-  const symbolName = type.getSymbol()?.name ?? type.aliasSymbol?.name;
-  if (symbolName && SINGLE_VALUE_OBJECT_TYPES.has(symbolName)) return 'single';
-  if (checker.isArrayType(type) || Boolean(checker.isTupleType?.(type))) return 'multi';
-  if (
-    type.flags & ts.TypeFlags.Object &&
-    (symbolName === '__type' || OPERATOR_PROPERTIES.some((prop) => Boolean(type.getProperty(prop))))
-  ) {
-    return 'multi';
-  }
-  return 'unknown';
-}
-
-function classifyPredicateValue(expression: Expression, checker: CheckerAdapter): PredicateValueKind {
-  const value = ts.skipOuterExpressions(expression);
-  if (ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value)) return 'multi';
-  return classifyPredicateType(checker.getTypeAtLocation(value), checker);
-}
-
 function objectEqualityKeys(filter: ObjectLiteralExpression, checker: CheckerAdapter): Set<string> | undefined {
   const keys = new Set<string>();
   for (const property of filter.properties) {
@@ -329,18 +272,18 @@ function pinsTypeormFilters(
     const alternatives =
       term.kind === 'object' ? [term.node] : term.kind === 'opaque' ? term.readableAlternatives : undefined;
     if (!alternatives?.length) {
+      // A `where` this reader cannot see may pin the key.
       inconclusive = true;
       continue;
     }
-    // Any alternative can be the runtime filter, so every one of them has to pin a key.
-    let pinned = true;
-    for (const node of alternatives) {
-      const alternative = pinsTypeormKey(table, { kind: 'object', node }, checker);
-      if (alternative === true) continue;
-      pinned = false;
-      if (alternative === undefined) inconclusive = true;
+    if (alternatives.length > 1) {
+      // An OR over two keys can name two rows, so it does not pin one.
+      if (alternatives.some((node) => pinsTypeormKey(table, node, checker) === undefined)) inconclusive = true;
+      continue;
     }
-    if (pinned) return true;
+    const pinned = pinsTypeormKey(table, alternatives[0], checker);
+    if (pinned === true) return true;
+    if (pinned === undefined) inconclusive = true;
   }
   // A declaration the reader could not follow may hide the key that makes this a one-row read.
   return inconclusive || !table.complete ? undefined : false;

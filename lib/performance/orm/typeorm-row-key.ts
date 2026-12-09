@@ -1,39 +1,12 @@
-import { isDefaultLibrary, ts } from '../engine/compiler.js';
-import type { Expression } from 'typescript';
-import type { CheckerAdapter, TypeAdapter } from '../../shared/types.js';
-import type { FilterTerm } from '../types/row-source.js';
+import { ts } from '../engine/compiler.js';
+import { classifyPredicateValue } from './predicate-values.js';
+import type { ObjectLiteralExpression } from 'typescript';
+import type { CheckerAdapter } from '../../shared/types.js';
+import type { PredicateValueKind } from './predicate-values.js';
 import type { SchemaTable } from '../types/schema-model.js';
 
-const ignoredTypeormValues = ts.TypeFlags.Null | ts.TypeFlags.Undefined;
-const scalarTypeormValues =
-  ts.TypeFlags.StringLike |
-  ts.TypeFlags.NumberLike |
-  ts.TypeFlags.BooleanLike |
-  ts.TypeFlags.BigIntLike |
-  ts.TypeFlags.EnumLike;
-
-function isStandardDate(type: TypeAdapter, checker: CheckerAdapter): boolean {
-  const symbol = type.getSymbol();
-  if (symbol?.name !== 'Date') return false;
-  const declarations = symbol.declarations;
-  return (
-    !!declarations?.length &&
-    declarations.every((declaration) => isDefaultLibrary(checker, declaration.getSourceFile()))
-  );
-}
-
-function isScalarType(type: TypeAdapter, checker: CheckerAdapter): boolean {
-  if (type.isUnion()) return (type.types ?? [type]).every((member) => isScalarType(member, checker));
-  if (type.flags & ts.TypeFlags.Intersection) {
-    return Boolean(type.types?.some((member) => isScalarType(member, checker)));
-  }
-  return Boolean(type.flags & scalarTypeormValues) || isStandardDate(type, checker);
-}
-
-function provesScalar(value: Expression, checker: CheckerAdapter): boolean {
-  return isScalarType(checker.getTypeAtLocation(value), checker);
-}
-
+// The property names a filter can use for one index column: the relation it belongs to and the
+// foreign-key column itself.
 function indexKeyProperties(table: SchemaTable, column: string | undefined): string[] {
   if (!column) return [];
   const direct = table.columns.get(column);
@@ -47,37 +20,32 @@ function indexKeyProperties(table: SchemaTable, column: string | undefined): str
   return [];
 }
 
-// A primary or unconditional unique key needs one scalar equality for every constituent.
-// A filter operator on a whole key may still select one row, so leave that shape inconclusive.
+// A primary or unconditional unique key needs one single-value equality for every constituent.
+// A value that can be a list, an object or `undefined` does not pin its column, and a filter this
+// reader cannot follow leaves the whole answer open.
 export function pinsTypeormKey(
   table: SchemaTable,
-  filter: FilterTerm | undefined,
+  filter: ObjectLiteralExpression,
   checker: CheckerAdapter,
 ): boolean | undefined {
-  if (!filter) return false;
-  if (filter.kind !== 'object') return;
-  const values = new Map<string, Expression>();
-  for (const property of filter.node.properties) {
+  const values = new Map<string, PredicateValueKind>();
+  for (const property of filter.properties) {
     if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return;
     if (ts.isComputedPropertyName(property.name)) return;
-    values.set(property.name.text, ts.isPropertyAssignment(property) ? property.initializer : property.name);
+    const value = ts.isPropertyAssignment(property) ? property.initializer : property.name;
+    // A nested criterion reaches a relation's columns through the related entity, which this reader
+    // does not follow.
+    if (ts.isObjectLiteralExpression(ts.skipOuterExpressions(value))) return;
+    const kind = classifyPredicateValue(value, checker);
+    if (kind === 'unknown') return;
+    values.set(property.name.text, kind);
   }
-  let inconclusive = false;
   for (const index of table.indexes) {
-    if (!index.unique || index.predicate !== undefined || !index.keys.length) continue;
-    const components = index.keys.map(({ column }) => {
-      for (const property of indexKeyProperties(table, column)) {
-        if (values.has(property)) return values.get(property);
-      }
-      return undefined;
-    });
-    const present = components.filter(
-      (value): value is Expression =>
-        value !== undefined && !(checker.getTypeAtLocation(value).flags & ignoredTypeormValues),
+    if (!index.unique || index.unenforced || index.predicate !== undefined || !index.keys.length) continue;
+    const pinned = index.keys.every(({ column }) =>
+      indexKeyProperties(table, column).some((property) => values.get(property) === 'single'),
     );
-    if (present.length !== components.length) continue;
-    if (present.every((value) => provesScalar(value, checker))) return true;
-    inconclusive = true;
+    if (pinned) return true;
   }
-  return inconclusive ? undefined : false;
+  return false;
 }

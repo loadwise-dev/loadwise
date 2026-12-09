@@ -226,3 +226,74 @@ test('marks tables incomplete on spread key options and models composite JoinCol
     );
   });
 });
+
+test('treats unsynchronised indexes, computed key flags and unreadable bases as unproven', () => {
+  const tricky = `import { BaseEntity, Entity, PrimaryColumn, Column, Index } from 'typeorm';
+    declare const computed: boolean;
+    function mixin<T extends new () => object>(base: T) {
+      return class extends base {};
+    }
+    class Plain {}
+    @Entity()
+    class UnenforcedColumnIndex {
+      @PrimaryColumn() id!: number;
+      @Index({ unique: true, synchronize: false })
+      @Column() slug!: string;
+    }
+    @Entity()
+    @Index(['handle'], { unique: true, synchronize: false })
+    class UnenforcedClassIndex extends BaseEntity {
+      @PrimaryColumn() key!: number;
+      @Column() handle!: string;
+    }
+    @Entity()
+    @Index(['code'], { unique: computed })
+    class ComputedIndexFlag extends BaseEntity {
+      @PrimaryColumn() key!: number;
+      @Column() code!: string;
+    }
+    @Entity()
+    class ComputedColumnFlag extends BaseEntity {
+      @PrimaryColumn() key!: number;
+      @Column({ unique: computed }) email!: string;
+    }
+    @Entity()
+    class MixedBase extends mixin(Plain) {
+      @Column() name!: string;
+    }
+    @Entity()
+    class HelperBase extends BaseEntity {
+      @Column() name!: string;
+    }
+  `;
+  const files: FileMap = { [projectDirectory + 'tricky.ts']: tricky };
+  for (const [name, contents] of Object.entries(typeorm)) files[projectDirectory + name] = contents;
+  withProgram('export {};', files, (program: ProgramAdapter) => {
+    const checker = program.getTypeChecker();
+    const file = sourceFileAt(program, packagePath('test/performance/virtual-project', projectDirectory, 'tricky.ts'));
+    const classes = new Map<string, ClassDeclaration>();
+    for (const declaration of file.statements.filter(ts.isClassDeclaration)) {
+      if (declaration.name) classes.set(declaration.name.text, declaration);
+    }
+    const table = (name: string): SchemaTable => {
+      const found = typeormTable(classes.get(name), checker);
+      assert.ok(found, `expected ${name} to read as a TypeORM entity`);
+      return found;
+    };
+    const propertyIndex = requireIndex(table('UnenforcedColumnIndex'), (index) =>
+      index.keys.some((key) => key.column === 'slug'),
+    );
+    assert.equal(propertyIndex.unique, true);
+    assert.equal(propertyIndex.unenforced, true, '@Index({ synchronize: false }) is not enforced by sync');
+    assert.equal(table('UnenforcedColumnIndex').complete, true, 'the rest of the entity stays readable');
+    const classLevelIndex = requireIndex(table('UnenforcedClassIndex'), (index) =>
+      index.keys.some((key) => key.column === 'handle'),
+    );
+    assert.equal(classLevelIndex.unique, true);
+    assert.equal(classLevelIndex.unenforced, true, 'a class-level unsynchronised index is not enforced either');
+    assert.equal(table('ComputedIndexFlag').complete, false, 'a computed unique flag may be true at runtime');
+    assert.equal(table('ComputedColumnFlag').complete, false, 'a computed column flag may be true at runtime');
+    assert.equal(table('MixedBase').complete, false, 'a mixin base is not resolvable');
+    assert.equal(table('HelperBase').complete, true, "TypeORM's own BaseEntity declares no columns");
+  });
+});

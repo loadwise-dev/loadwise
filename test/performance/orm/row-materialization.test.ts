@@ -587,3 +587,43 @@ test('document equality advice needs a field that cannot hold an array', () => {
     }`);
   assert.equal(findings.length, 2);
 });
+
+test('TypeORM leaves nested criteria, unsynchronised indexes and computed flags open', () => {
+  assertRowFindings(`import { Repository, Entity, PrimaryColumn, Column, Index, OneToOne, JoinColumn, BaseEntity } from 'typeorm';
+    class Profile { @PrimaryColumn() tenantId!: string; @PrimaryColumn() id!: number; }
+    @Entity()
+    class CompositeLink {
+      @PrimaryColumn() id!: number;
+      @OneToOne(() => Profile)
+      @JoinColumn([
+        { name: 'tenant_id', referencedColumnName: 'tenantId' },
+        { name: 'profile_id', referencedColumnName: 'id' },
+      ])
+      profile!: Profile;
+    }
+    declare const computed: boolean;
+    @Entity()
+    @Index(['handle'], { unique: true, synchronize: false })
+    class Account {
+      @PrimaryColumn() id!: number;
+      @Column() handle!: string;
+    }
+    @Entity()
+    class ComputedAccount {
+      @PrimaryColumn() id!: number;
+      @Column({ unique: computed }) email!: string;
+    }
+    @Entity()
+    class Photo extends BaseEntity {
+      @PrimaryColumn() key!: number;
+      @Column() id!: number;
+    }
+    declare const links: Repository<CompositeLink>, accounts: Repository<Account>, computedAccounts: Repository<ComputedAccount>, photos: Repository<Photo>;
+    export async function reads(tenantId: string, profileId: number, id: number) {
+      const nestedComposite = (await links.findBy({ profile: { tenantId, id: profileId } }))[0];
+      const unsynchronisedIndex = (await accounts.findBy({ handle: 'a' }))[0]; // first
+      const computedUnique = (await computedAccounts.findBy({ email: 'a' }))[0];
+      const baseEntityId = (await photos.findBy({ id: 7 }))[0]; // first
+      const baseEntityKey = (await photos.findBy({ key: 7 }))[0];
+    }`);
+});

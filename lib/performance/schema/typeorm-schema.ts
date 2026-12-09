@@ -92,14 +92,19 @@ function hasDynamicProperties(options: ObjectLiteralExpression | undefined): boo
   );
 }
 
-function hasUnreadableOptionsArg(args: readonly Expression[], allowFunction = false): boolean {
-  return args.some((argument) => {
-    const value = ts.skipOuterExpressions(argument);
-    if (ts.isObjectLiteralExpression(value)) return hasDynamicProperties(value);
-    if (stringValue(value) !== undefined) return false;
-    if (allowFunction && (ts.isArrowFunction(value) || ts.isFunctionExpression(value))) return false;
-    return true;
+// Only a literal boolean proves a flag; a computed one may be false at runtime.
+function unreadableBoolean(options: ObjectLiteralExpression | undefined, names: readonly string[]): boolean {
+  return names.some((name) => {
+    const value = objectProperty(options, name);
+    return value !== undefined && value.kind !== ts.SyntaxKind.TrueKeyword && value.kind !== ts.SyntaxKind.FalseKeyword;
   });
+}
+
+// `synchronize: false` keeps the index out of schema synchronisation, so the database may not hold
+// the constraint this declaration describes.
+function syncedIndex(options: ObjectLiteralExpression | undefined): boolean {
+  const synchronize = objectProperty(options, 'synchronize');
+  return synchronize === undefined || synchronize.kind === ts.SyntaxKind.TrueKeyword;
 }
 
 function booleanOption(options: ObjectLiteralExpression | undefined, name: string): boolean {
@@ -132,6 +137,7 @@ function classIndex(decorator: DecoratorCall, line: number): SchemaIndex | undef
   if (
     decorator.name === 'Index' &&
     (hasDynamicProperties(options) ||
+      unreadableBoolean(options, ['unique']) ||
       (optionsArg !== undefined && !ts.isObjectLiteralExpression(ts.skipOuterExpressions(optionsArg))))
   ) {
     return;
@@ -144,6 +150,7 @@ function classIndex(decorator: DecoratorCall, line: number): SchemaIndex | undef
     predicate: decorator.name === 'Index' ? wherePredicate(options) : undefined,
     line,
   });
+  if (decorator.name === 'Index' && !syncedIndex(options)) index.unenforced = true;
   return withSource(index, `@${decorator.name}`, decorator.name === 'Unique');
 }
 
@@ -178,7 +185,7 @@ function readProperty(table: SchemaTable, property: ClassElement, checker: Check
   const joinColumn = decorators.find((decorator) => decorator.name === 'JoinColumn');
   if (columnDecorator) {
     const { options, typeName } = columnOptions(columnDecorator);
-    const dynamicOptions = hasUnreadableOptionsArg(columnDecorator.args, true);
+    const dynamicOptions = hasDynamicProperties(options) || unreadableBoolean(options, ['primary', 'unique']);
     if (dynamicOptions) table.complete = false;
     const column = createColumn({
       name,
@@ -207,6 +214,7 @@ function readProperty(table: SchemaTable, property: ClassElement, checker: Check
     const optionsArg = decorator.args.find((arg) => stringValue(arg) === undefined);
     if (
       hasDynamicProperties(options) ||
+      unreadableBoolean(options, ['unique']) ||
       (optionsArg !== undefined && !ts.isObjectLiteralExpression(ts.skipOuterExpressions(optionsArg)))
     ) {
       table.complete = false;
@@ -219,6 +227,7 @@ function readProperty(table: SchemaTable, property: ClassElement, checker: Check
       predicate: wherePredicate(options),
       line: where.line,
     });
+    if (!syncedIndex(options)) index.unenforced = true;
     table.indexes.push(withSource(index, '@Index'));
   }
 }
@@ -327,26 +336,34 @@ function readJoinColumn(table: SchemaTable, { name, where, relation, joinColumn 
   }
 }
 
-function baseClass(declaration: ClassDeclaration, checker: CheckerAdapter): ClassDeclaration | undefined {
+function extendsExpression(declaration: ClassDeclaration): Expression | undefined {
   const clause = declaration.heritageClauses?.find((heritage) => heritage.token === ts.SyntaxKind.ExtendsKeyword);
-  const expression = clause?.types[0]?.expression;
+  return clause?.types[0]?.expression;
+}
+
+function baseClass(declaration: ClassDeclaration, checker: CheckerAdapter): ClassDeclaration | undefined {
+  const expression = extendsExpression(declaration);
   if (!expression) return;
   const base = resolvedSymbol(expression, checker)?.declarations?.find(ts.isClassDeclaration);
   return base && !declaredInPackage(expression, checker, typeormPackages) ? base : undefined;
 }
 
-// Parents first, so the entity's own declarations replace inherited ones of the same name.
+// Parents first, so the entity's own declarations replace inherited ones of the same name. A base
+// this reader cannot resolve may declare keys, so the answers drawn from the chain stay open.
 function classChain(
   declaration: ClassDeclaration,
   checker: CheckerAdapter,
 ): { chain: ClassDeclaration[]; complete: boolean } {
   const chain = [declaration];
   for (let depth = 0; depth < maxInheritanceDepth; depth++) {
+    const parent = extendsExpression(chain[0]);
+    if (!parent) return { chain, complete: true };
     const base = baseClass(chain[0], checker);
-    if (!base) return { chain, complete: true };
+    // TypeORM's own base classes declare no entity columns; any other unreadable base may.
+    if (!base) return { chain, complete: declaredInPackage(parent, checker, typeormPackages) };
     chain.unshift(base);
   }
-  return { chain, complete: !baseClass(chain[0], checker) };
+  return { chain, complete: !extendsExpression(chain[0]) };
 }
 
 function entityDecorator(declaration: ClassDeclaration, checker: CheckerAdapter): DecoratorCall | undefined {

@@ -82,6 +82,7 @@ const typeorm = {
     'OneToMany',
     'JoinColumn',
   ])}
+export declare abstract class BaseEntity { save(): Promise<this> }
 export declare class FindOperator<T> { readonly value: T }
 export declare function In<T>(values: T[]): FindOperator<T>;
 export declare function MoreThan<T>(value: T): FindOperator<T>;
