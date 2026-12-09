@@ -219,7 +219,15 @@ function guardedBy(child: Node, parent: Node, accepted: ConditionTest, rejected:
   return ts.isBlock(parent) && precedingGuard(parent.statements, child, rejected);
 }
 
-function isReassigned(scope: Node, symbol: SymbolAdapter, checker: CheckerAdapter, properties = false): boolean {
+// `before` limits the check to writes that already happened at that source position, so a later reassignment does
+// not change what an earlier use denotes.
+function isReassigned(
+  scope: Node,
+  symbol: SymbolAdapter,
+  checker: CheckerAdapter,
+  properties = false,
+  before?: number,
+): boolean {
   function isSubject(node: Expression) {
     let value = unwrapExpression(node);
     while (properties && (ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value))) {
@@ -228,6 +236,7 @@ function isReassigned(scope: Node, symbol: SymbolAdapter, checker: CheckerAdapte
     return ts.isIdentifier(value) && checker.getSymbolAtLocation(value) === symbol;
   }
   return !!(function visit(node: Node): boolean | undefined {
+    if (before !== undefined && node.pos >= before) return;
     if (ts.isIdentifier(node) && node.text === symbol.name && ts.isAssignmentTarget(node)) {
       const assigned = ts.isShorthandPropertyAssignment(node.parent)
         ? checker.getShorthandAssignmentValueSymbol(node.parent)

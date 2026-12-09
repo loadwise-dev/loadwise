@@ -1,9 +1,27 @@
+import { symbolOf } from '../../shared/analysis/ast-semantics.js';
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import { ts } from '../engine/compiler.js';
 import { modulePathOf } from '../analysis/call-syntax.js';
 import { testRelativePath } from '../request/node-fs-context.js';
 import { isFunctionLikeDeclaration } from '../request/request-handlers.js';
-import { isLibraryTransactionCall, libraryTransactionEnd, libraryTransactionStart } from './library-transactions.js';
+import { isLibraryTransactionCall } from './library-transactions.js';
+import { declarationOf, isInPackages } from './package-declarations.js';
+import { typeormDriverDialect } from './transaction-context-routing.js';
+import type { TypeormDialect } from './transaction-context-routing.js';
+import { transactionSpans } from './transaction-spans.js';
+import {
+  awaitedWorkConsumer,
+  callsPassingFunction,
+  isAmbient,
+  isAwaited,
+  isReturned,
+  isReturnedFunction,
+  isUnusedLocalFunction,
+  isWriteSql,
+  localBindingName,
+  outermostWrapper,
+  staticSqlText,
+} from './transaction-flow.js';
 import type {
   CallExpression,
   Expression,
@@ -47,19 +65,16 @@ type WorkClassifier = (call: CallExpression, checker: CheckerAdapter) => Classif
  */
 interface EnclosingTransaction {
   client: string | undefined;
+  clientBinding: SymbolAdapter | undefined;
   manager: string | undefined;
   // The call that opened the transaction: the callback's `transaction(...)` or the span's start.
   opener: CallExpression;
-}
-
-/** The source range between `startTransaction()` and `commitTransaction()` on one client. */
-interface TransactionSpan {
-  client: string;
-  opener: CallExpression;
-  start: number;
-  end: number;
-  // Ranges after an earlier commit of the same start on another branch, up to the end of its block.
-  committed: readonly { from: number; to: number }[];
+  // The callback the transaction runs, when it was opened with one.
+  callback: FunctionLikeDeclaration | undefined;
+  // The node sits in a catch or finally block that rolls back the transaction after it.
+  beforeHandlerRollback: boolean;
+  // An unmanaged range: where it stays open, so an ended range is not a nesting parent later on.
+  span?: { start: number; end: number; committed: readonly { from: number; to: number }[] };
 }
 
 const AXIOS_PACKAGES = ['axios/'];
@@ -73,9 +88,6 @@ const HTTP_CLIENT_PACKAGES = [
   'superagent/',
   '@types/superagent/',
 ];
-const POSTGRES_PACKAGES = ['pg/', '@types/pg/'];
-const BEGIN_SQL = /^\s*(?:begin|start\s+transaction)\b/i;
-const COMMIT_SQL = /^\s*(?:commit|end)\b/i;
 // Callback-style transactions whose receiver type comes from the ORM or driver package.
 const MANAGED_TRANSACTION_METHODS: Readonly<Record<string, readonly string[]>> = {
   transaction: ['typeorm/', 'sequelize/', 'sequelize-typescript/', 'knex/', 'drizzle-orm/'],
@@ -122,19 +134,9 @@ const TYPEORM_WRITE_METHODS = new Set([
   'clear',
 ]);
 const RECEIVER_KINDS: Readonly<Record<string, string>> = { Repository: 'repository', EntityManager: 'manager' };
-const WRITE_SQL = /^\s*(?:insert|update|delete|merge)\b/i;
 // A project method that calls a project method that does the IO is the realistic service ->
 // provider shape.
 const PROJECT_RESOLUTION_DEPTH = 2;
-
-function declarationOf(call: CallExpression, checker: CheckerAdapter): Node | undefined {
-  return checker.getResolvedSignature(call)?.declaration;
-}
-
-function isInPackages(declaration: Node | undefined, packages: readonly string[]): boolean {
-  const modulePath = declaration && modulePathOf(declaration);
-  return !!modulePath && packages.some((name) => modulePath.startsWith(name));
-}
 
 function calledName(callee: Expression): Identifier | PrivateIdentifier | undefined {
   if (ts.isPropertyAccessExpression(callee)) return callee.name;
@@ -220,14 +222,26 @@ function isSharedReceiver(expression: Expression, checker: CheckerAdapter): bool
   );
 }
 
+// MySQL reads `#` to the end of the line and backslash escapes in strings while the other dialects
+// read operators there, so an unknown dialect reports a write only when both readings agree.
+function writesSql(sql: string, dialect: TypeormDialect): boolean {
+  if (dialect === 'mysql') return isWriteSql(sql, true);
+  if (dialect === 'other') return isWriteSql(sql, false);
+  return isWriteSql(sql, false) && isWriteSql(sql, true);
+}
+
 // A TypeORM write through a repository or manager that is not bound to the surrounding transaction.
-function escapedWrite(call: CallExpression, checker: CheckerAdapter): EscapedWrite | undefined {
+function escapedWrite(
+  call: CallExpression,
+  checker: CheckerAdapter,
+  dialect: TypeormDialect = 'other',
+): EscapedWrite | undefined {
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || !isSharedReceiver(callee.expression, checker)) return;
   const name = callee.name.text;
   if (name === 'query') {
-    const [sql] = call.arguments;
-    if (!sql || !ts.isStringLiteralLike(sql) || !WRITE_SQL.test(sql.text)) return;
+    const sql = staticSqlText(call.arguments[0]);
+    if (sql === undefined || !writesSql(sql, dialect)) return;
   } else if (!TYPEORM_WRITE_METHODS.has(name)) return;
   const declaration = declarationOf(call, checker);
   if (!declaration || !isInPackages(declaration, TYPEORM_PACKAGES)) return;
@@ -237,19 +251,6 @@ function escapedWrite(call: CallExpression, checker: CheckerAdapter): EscapedWri
   const ownerName = ts.isClassLike(owner) || ts.isInterfaceDeclaration(owner) ? owner.name?.text : undefined;
   const receiverKind = ownerName === undefined ? undefined : RECEIVER_KINDS[ownerName];
   return { label: `${callee.getText()}()`, kind: 'escape', receiverKind };
-}
-
-function isAwaited(call: Node): boolean {
-  let current: Node = call;
-  while (current.parent && (ts.isParenthesizedExpression(current.parent) || ts.isAsExpression(current.parent))) {
-    current = current.parent;
-  }
-  return !!current.parent && ts.isAwaitExpression(current.parent);
-}
-
-function isReturned(call: CallExpression): boolean {
-  const parent = call.parent;
-  return ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body === call);
 }
 
 function functionBodyOf(declaration: Node): Node | undefined {
@@ -338,89 +339,19 @@ function enclosingFunction(node: Node): FunctionLikeDeclaration | undefined {
   for (let parent = node.parent; parent; parent = parent.parent) if (isFunctionLikeDeclaration(parent)) return parent;
 }
 
-const queryRunnerSpans = new WeakMap<FunctionWithBody, TransactionSpan[]>();
-
-function queryRunnerCall(node: Node, checker: CheckerAdapter, method: string): string | undefined {
-  if (!ts.isCallExpression(node)) return;
-  const callee = ts.skipOuterExpressions(node.expression);
-  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== method) return;
-  const receiver = ts.skipOuterExpressions(callee.expression);
-  if (!ts.isIdentifier(receiver) || !isInPackages(declarationOf(node, checker), TYPEORM_PACKAGES)) return;
-  return receiver.text;
-}
-
-// `client.query('BEGIN')` or `client.query('COMMIT')` on a checked-out pg client.
-function postgresControlCall(node: Node, checker: CheckerAdapter, statement: RegExp): string | undefined {
-  if (!ts.isCallExpression(node)) return;
-  const callee = ts.skipOuterExpressions(node.expression);
-  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'query') return;
-  const receiver = ts.skipOuterExpressions(callee.expression);
-  const [sql] = node.arguments;
-  if (!ts.isIdentifier(receiver) || !sql || !ts.isStringLiteralLike(sql) || !statement.test(sql.text)) return;
-  if (!isInPackages(declarationOf(node, checker), POSTGRES_PACKAGES)) return;
-  return receiver.text;
-}
-
-function transactionStart(node: Node, checker: CheckerAdapter): string | undefined {
-  return (
-    queryRunnerCall(node, checker, 'startTransaction') ??
-    postgresControlCall(node, checker, BEGIN_SQL) ??
-    libraryTransactionStart(node, checker)
-  );
-}
-
-function transactionEnd(node: Node, checker: CheckerAdapter): string | undefined {
-  return (
-    queryRunnerCall(node, checker, 'commitTransaction') ??
-    postgresControlCall(node, checker, COMMIT_SQL) ??
-    libraryTransactionEnd(node, checker)
-  );
-}
-
-// Source ranges between the start and the commit of a transaction in one function body.
-function transactionSpans(owner: FunctionWithBody, checker: CheckerAdapter): TransactionSpan[] {
-  const known = queryRunnerSpans.get(owner);
-  if (known) return known;
-  const starts: { client: string; opener: CallExpression; start: number; committed: { from: number; to: number }[] }[] =
-    [];
-  const spans: TransactionSpan[] = [];
-  (function visit(node: Node): void {
-    if (node !== owner.body && ts.isFunctionLike(node)) return;
-    const started = transactionStart(node, checker);
-    if (started && ts.isCallExpression(node))
-      starts.push({ client: started, opener: node, start: node.end, committed: [] });
-    const committed = transactionEnd(node, checker);
-    const open = committed === undefined ? undefined : starts.findLast((span) => span.client === committed);
-    if (open) {
-      spans.push({ ...open, end: node.getStart(), committed: [...open.committed] });
-      // A later commit of the same start sits on another branch; the rest of this commit's block runs
-      // after the transaction ended.
-      const block = ts.findAncestor(node, ts.isBlock);
-      if (block) open.committed.push({ from: node.end, to: block.end });
-    }
-    ts.forEachChild(node, visit);
-  })(owner.body);
-  queryRunnerSpans.set(owner, spans);
-  return spans;
-}
-
-function inCatchOrFinally(node: Node, owner: Node): boolean {
+function enclosingHandlers(node: Node, owner: Node): Node[] {
+  const handlers: Node[] = [];
   for (
     let child: Node = node, parent: Node | undefined = node.parent;
     parent && parent !== owner;
     child = parent, parent = parent.parent
   ) {
-    if (ts.isCatchClause(parent) || (ts.isTryStatement(parent) && parent.finallyBlock === child)) return true;
+    if (ts.isCatchClause(parent) || (ts.isTryStatement(parent) && parent.finallyBlock === child)) handlers.push(child);
   }
-  return false;
+  return handlers;
 }
 
 const DEFERRING_SCHEDULERS = new Set(['setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask']);
-
-function isAmbient(name: Node, checker: CheckerAdapter): boolean {
-  const declarations = checker.getSymbolAtLocation(name)?.declarations;
-  return !!declarations?.length && declarations.every((declaration) => declaration.getSourceFile().isDeclarationFile);
-}
 
 // A callback handed to a timer or microtask scheduler runs after the transaction callback has
 // returned, so its work does not hold the transaction open.
@@ -437,47 +368,127 @@ function isDeferredCallback(callback: Node, checker: CheckerAdapter): boolean {
   return scheduled && isAmbient(callee.name, checker);
 }
 
-// A function the enclosing function returns runs after it, so outside its transaction.
-function isReturnedFunction(fn: Node): boolean {
-  let current = fn;
-  while (ts.isParenthesizedExpression(current.parent)) current = current.parent;
-  const parent = current.parent;
-  return ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body === current);
-}
-
 // The innermost transaction around `node`, with the name of its client: the callback parameter of a
 // `transaction(...)` call, or a TypeORM QueryRunner between startTransaction() and
 // commitTransaction().
-function enclosingTransaction(node: Node, checker: CheckerAdapter): EnclosingTransaction | undefined {
+// The transaction calls a callback runs in: passed inline, or by the name of a local function.
+function callbackOpeners(callback: FunctionLikeDeclaration, checker: CheckerAdapter): CallExpression[] {
+  const call = outermostWrapper(callback).parent;
+  if (ts.isCallExpression(call) && call.arguments.some((argument) => ts.skipOuterExpressions(argument) === callback))
+    return isTransactionCall(call, checker) ? [call] : [];
+  return callsPassingFunction(callback, checker).filter((candidate) => isTransactionCall(candidate, checker));
+}
+
+// The call that invokes the `name` binding at `node`: `work()` for the reference in an awaited call.
+function invocationOf(
+  node: Node,
+  name: Identifier,
+  symbol: SymbolAdapter,
+  checker: CheckerAdapter,
+): CallExpression | undefined {
+  if (!ts.isIdentifier(node) || node.text !== name.text || checker.getSymbolAtLocation(node) !== symbol) return;
+  let callee: Node = node;
+  while (callee.parent && ts.isOuterExpression(callee.parent)) callee = callee.parent;
+  const parent = callee.parent;
+  return parent && ts.isCallExpression(parent) && parent.expression === callee ? parent : undefined;
+}
+
+// A function the transaction callback returns can still run inside it: the callback awaits a call to
+// the same local helper. Work the helper awaits in that invocation is transaction work.
+function invokedInTransaction(fn: FunctionLikeDeclaration, checker: CheckerAdapter): boolean {
+  const name = localBindingName(fn);
+  const symbol = name && checker.getSymbolAtLocation(name);
+  const scope = name && ts.findAncestor(outermostWrapper(fn).parent, (ancestor) => ts.isFunctionLike(ancestor));
+  if (!name || !symbol || !scope) return false;
+  return !!(function visit(child: Node): true | undefined {
+    if (child !== scope && ts.isFunctionLike(child)) return;
+    const invocation = invocationOf(child, name, symbol, checker);
+    if (invocation && isAwaited(invocation) && calledInsideTransaction(invocation, checker)) return true;
+    return ts.forEachChild(child, visit);
+  })(scope);
+}
+
+// The awaited invocation of a helper the callback also returns reports the same work the helper body
+// holds; the project-call resolution reports it once, at that invocation.
+function reportedThroughInvocation(node: CallExpression, checker: CheckerAdapter): boolean {
+  const fn = enclosingFunction(node);
+  return !!fn && isReturnedFunction(fn, checker) && invokedInTransaction(fn, checker);
+}
+
+function calledInsideTransaction(call: CallExpression, checker: CheckerAdapter): boolean {
+  for (let parent = call.parent; parent; parent = parent.parent) {
+    if (isFunctionLikeDeclaration(parent) && callbackOpeners(parent, checker).length > 0) return true;
+  }
+  return false;
+}
+
+function enclosingTransactions(node: Node, checker: CheckerAdapter): EnclosingTransaction[] {
   for (let parent = node.parent; parent; parent = parent.parent) {
-    if (ts.isFunctionLike(parent) && (isDeferredCallback(parent, checker) || isReturnedFunction(parent))) return;
-    if (!ts.isFunctionLike(parent) || !parent.parent || !ts.isCallExpression(parent.parent)) continue;
-    if (!parent.parent.arguments.some((argument) => argument === parent) || !isTransactionCall(parent.parent, checker))
+    if (!isFunctionLikeDeclaration(parent)) continue;
+    if (isDeferredCallback(parent, checker)) return [];
+    // A returned function's body runs after the callback, unless the callback also awaits it.
+    if (isReturnedFunction(parent, checker) && !invokedInTransaction(parent, checker)) return [];
+    const openers = callbackOpeners(parent, checker);
+    if (openers.length === 0) {
+      // Work inside a nested function only runs on this path when something can invoke it there, so a
+      // local function no reference outside its own body reaches does not inherit the transaction.
+      if (isUnusedLocalFunction(parent, checker)) return [];
       continue;
-    const [client] = parent.parameters;
-    const name = client && ts.isIdentifier(client.name) ? client.name.text : undefined;
-    return { client: name, manager: name, opener: parent.parent };
+    }
+    const [parameter] = parent.parameters;
+    const client = parameter && ts.isIdentifier(parameter.name) ? parameter.name : undefined;
+    const clientBinding = client && symbolOf(client, checker);
+    return openers.map((opener) => ({
+      client: client?.text,
+      clientBinding,
+      manager: client?.text,
+      opener,
+      callback: parent,
+      beforeHandlerRollback: false,
+    }));
   }
   const owner = enclosingFunction(node);
-  if (!owner || !hasBody(owner) || inCatchOrFinally(node, owner)) return;
+  if (!owner || !hasBody(owner)) return [];
+  // In a catch or finally block, the transaction is still open only until a rollback or commit there.
+  const handlers = enclosingHandlers(node, owner);
   const position = node.getStart();
   const span = transactionSpans(owner, checker).find(
     ({ start, end, committed }) =>
-      start <= position && node.end <= end && !committed.some(({ from, to }) => from <= position && node.end <= to),
+      start <= position &&
+      node.end <= end &&
+      (!handlers.length || handlers.some((handler) => handler.pos <= end && end <= handler.end)) &&
+      !committed.some(({ from, to }) => from <= position && node.end <= to),
   );
-  if (span) return { client: span.client, manager: `${span.client}.manager`, opener: span.opener };
+  if (!span) return [];
+  return [
+    {
+      client: span.client,
+      clientBinding: span.clientBinding,
+      manager: `${span.client}.manager`,
+      opener: span.opener,
+      callback: undefined,
+      beforeHandlerRollback: handlers.length > 0 && span.rollback,
+      span: { start: span.start, end: span.end, committed: span.committed },
+    },
+  ];
 }
 
-function mentions(node: Node, name: string): boolean {
-  if (ts.isIdentifier(node) && node.text === name) return true;
-  return !!ts.forEachChild(node, (child) => mentions(child, name) || undefined);
+// Property keys and computed element-access indices do not refer to transaction bindings. Shorthand values do.
+function mentions(node: Node, bindings: ReadonlySet<SymbolAdapter>, checker: CheckerAdapter): boolean {
+  if (ts.isIdentifier(node)) {
+    const binding = symbolOf(node, checker);
+    return binding !== undefined && bindings.has(binding);
+  }
+  return !!ts.forEachChild(node, (child) => {
+    const isPropertyKey =
+      (ts.isPropertyAccessExpression(node) && child === node.name) ||
+      (ts.isElementAccessExpression(node) && child === node.argumentExpression) ||
+      (ts.isPropertyAssignment(node) && child === node.name);
+    return (!isPropertyKey && mentions(child, bindings, checker)) || undefined;
+  });
 }
 
 // A call handed the transaction client is DB work on that transaction, not an external call.
-function receivesClient(call: CallExpression, clientName: string | undefined): boolean {
-  return !!clientName && call.arguments.some((argument) => mentions(argument, clientName));
-}
-
 function describeTarget(io: FoundWork, call: CallExpression): string {
   if (io.via.length === 0) return `\`${io.label}\``;
   const written = ts.skipOuterExpressions(call.expression).getText();
@@ -487,9 +498,9 @@ function describeTarget(io: FoundWork, call: CallExpression): string {
 function message(work: FoundWork, call: CallExpression, manager: string | undefined): string {
   const target = describeTarget(work, call);
   if (work.kind === 'escape') {
-    const handle = manager ? `\`${manager}\`` : 'the transaction manager';
-    const example = manager ? `\`${manager}.getRepository(Entity)\`` : '`manager.getRepository(Entity)`';
-    return `Awaiting ${target} inside a database transaction writes through a TypeORM repository or manager that is not bound to the transaction, so the write autocommits on another pooled connection. It is not rolled back when the transaction fails, it can block on rows this transaction has locked, and each request holds two connections. Run it through ${handle} (for example ${example}), or pass ${handle} to the helper that writes.`;
+    const handle = manager ? `\`${manager}\`` : "the TypeORM transaction's manager";
+    const example = manager ? ` (for example \`${manager}.getRepository(Entity)\`)` : '';
+    return `Awaiting ${target} inside a database transaction writes through a TypeORM repository or manager that is not bound to the transaction, so the write autocommits on another pooled connection. It is not rolled back when the transaction fails, it can block on rows this transaction has locked, and each request holds two connections. Run it through ${handle}${example}, or pass ${handle} to the helper that writes.`;
   }
   if (work.kind === 'cpu') {
     return `Awaiting ${target} inside a database transaction callback keeps the transaction's pooled connection and its row or advisory locks held for the whole password hash, tens to hundreds of milliseconds of CPU. Concurrent writers queue on those locks and the pool drains under load. Compute the hash before opening the transaction and pass the result in.`;
@@ -497,25 +508,72 @@ function message(work: FoundWork, call: CallExpression, manager: string | undefi
   return `Awaiting ${target} inside a database transaction callback keeps the transaction's pooled connection and its row or advisory locks held until the external call returns. Slow upstreams exhaust the pool and serialize writers. Do the call before opening the transaction, or after commit (write an outbox row for side effects that must follow the data). Caveat: a side effect cannot roll back with the transaction, so a failure after it needs compensation.`;
 }
 
-function check(node: CallExpression, context: PerformanceRuleContext): void {
-  if (!isAwaited(node) || testPathKindInProject(node.getSourceFile().fileName, testRelativePath)) return;
-  const transaction = enclosingTransaction(node, context.checker);
-  if (!transaction || receivesClient(node, transaction.client)) return;
-  const work =
-    workOf(node, slowWork, context.checker, PROJECT_RESOLUTION_DEPTH, new Set()) ??
-    workOf(node, escapedWrite, context.checker, PROJECT_RESOLUTION_DEPTH, new Set());
-  if (!work) return;
-  const reportNode = calledName(ts.skipOuterExpressions(node.expression)) ?? node;
-  const rule = work.kind === 'escape' ? 'typeorm-transaction-client-escape' : 'external-call-in-transaction';
-  const receiverDetails: ReportDetails | undefined =
-    work.kind === 'escape' &&
-    work.via.length === 0 &&
-    work.receiverKind &&
-    transaction.manager &&
-    transaction.client === transaction.manager
-      ? { transactionReceiver: work.receiverKind, transactionManager: transaction.manager }
-      : undefined;
-  context.report(reportNode, rule, message(work, node, transaction.manager), undefined, receiverDetails);
+/**
+ * The transaction a call runs in when the transaction waits for it, including calls joined into
+ * an aggregate that the transaction callback awaits or returns.
+ */
+function awaitedTransactions(node: Node, checker: CheckerAdapter): EnclosingTransaction[] {
+  let transactions: EnclosingTransaction[] | undefined;
+  const isReturnedFromTransaction = (work: Node) => {
+    transactions = enclosingTransactions(node, checker);
+    return transactions.some((transaction) => transaction.callback && transaction.callback === enclosingFunction(work));
+  };
+  const consumer = awaitedWorkConsumer(node, checker, isReturnedFromTransaction);
+  if (!consumer) return [];
+  const declared = transactions ?? enclosingTransactions(node, checker);
+  if (declared.length === 0) return [];
+  if (consumer === node) return declared;
+  const consumed = enclosingTransactions(consumer, checker);
+  return consumed.filter((candidate) => declared.some((origin) => origin.opener === candidate.opener));
 }
 
-export { check, enclosingTransaction, isAwaited, isSharedReceiver, mentions, transactionSpans, WRITE_SQL };
+// The transaction's TypeORM manager, when the callback or the QueryRunner span really provides one.
+// Another library passes its own transaction object (postgres.js hands the callback a
+// `TransactionSql`), which has no `getRepository` or `withRepository`, so the manager fix cannot
+// target it.
+function typeormManager(transaction: EnclosingTransaction, checker: CheckerAdapter): string | undefined {
+  if (!transaction.callback) {
+    const declaration = declarationOf(transaction.opener, checker);
+    return declaration && isInPackages(declaration, TYPEORM_PACKAGES) ? transaction.manager : undefined;
+  }
+  const [parameter] = transaction.callback.parameters;
+  if (!parameter || !ts.isIdentifier(parameter.name)) return;
+  return typeFromPackages(checker.getTypeAtLocation(parameter), TYPEORM_PACKAGES) ? parameter.name.text : undefined;
+}
+
+function check(node: CallExpression, context: PerformanceRuleContext): void {
+  if (testPathKindInProject(node.getSourceFile().fileName, testRelativePath)) return;
+  if (reportedThroughInvocation(node, context.checker)) return;
+  const transactions = awaitedTransactions(node, context.checker);
+  if (transactions.length === 0) return;
+  const dialect = typeormDriverDialect(context.program, context.checker, node.getSourceFile());
+  const reportNode = calledName(ts.skipOuterExpressions(node.expression)) ?? node;
+  for (const transaction of transactions) {
+    if (transaction.clientBinding) {
+      const bindings = new Set([transaction.clientBinding]);
+      if (node.arguments.some((argument) => mentions(argument, bindings, context.checker))) continue;
+    }
+    const work =
+      workOf(node, slowWork, context.checker, PROJECT_RESOLUTION_DEPTH, new Set()) ??
+      (transaction.beforeHandlerRollback
+        ? undefined
+        : workOf(
+            node,
+            (call, checker) => escapedWrite(call, checker, dialect),
+            context.checker,
+            PROJECT_RESOLUTION_DEPTH,
+            new Set(),
+          ));
+    if (!work) continue;
+    const rule = work.kind === 'escape' ? 'typeorm-transaction-client-escape' : 'external-call-in-transaction';
+    const manager = work.kind === 'escape' ? typeormManager(transaction, context.checker) : undefined;
+    const receiverDetails: ReportDetails | undefined =
+      manager !== undefined && work.kind === 'escape' && work.via.length === 0 && work.receiverKind
+        ? { transactionReceiver: work.receiverKind, transactionManager: manager }
+        : undefined;
+    context.report(reportNode, rule, message(work, node, manager), undefined, receiverDetails);
+    return;
+  }
+}
+
+export { awaitedTransactions, check, enclosingTransactions, isSharedReceiver, mentions, transactionSpans };

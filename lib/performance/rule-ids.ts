@@ -37,6 +37,7 @@ const sourceRules = [
   'lit-missing-cleanup',
   'llm-call-without-max-tokens',
   'loop-copy-accumulator',
+  'mikroorm-missing-identity-map-bypass',
   'mongoose-hydrate-for-to-object',
   'mongoose-missing-lean',
   'next-client-fetched-page-content',
@@ -55,10 +56,14 @@ const sourceRules = [
   'nuxt-missing-route-metadata',
   'nuxt-sitewide-noindex',
   'orm-cartesian-include',
+  'orm-count-for-existence',
   'orm-count-materialization',
   'orm-deep-offset',
+  'orm-filter-materialization',
+  'orm-first-materialization',
   'orm-load-then-save',
   'orm-query-in-loop',
+  'orm-top-k-materialization',
   'orm-transaction-in-loop',
   'orm-unused-count',
   'password-hash-pure-js',
@@ -235,6 +240,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'lit-missing-cleanup': 'medium',
   'llm-call-without-max-tokens': 'medium',
   'loop-copy-accumulator': 'medium',
+  'mikroorm-missing-identity-map-bypass': 'medium',
   'mongo-collection-scan': 'high',
   'mongo-collection-scan-observed': 'high',
   'mongo-deep-skip': 'high',
@@ -257,10 +263,14 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'nuxt-missing-route-metadata': 'medium',
   'nuxt-sitewide-noindex': 'high',
   'orm-cartesian-include': 'high',
+  'orm-count-for-existence': 'medium',
   'orm-count-materialization': 'medium',
   'orm-deep-offset': 'high',
+  'orm-filter-materialization': 'medium',
+  'orm-first-materialization': 'medium',
   'orm-load-then-save': 'medium',
   'orm-query-in-loop': 'high',
+  'orm-top-k-materialization': 'medium',
   'orm-transaction-in-loop': 'high',
   'orm-unused-count': 'medium',
   'password-hash-pure-js': 'medium',
@@ -423,6 +433,8 @@ const descriptionByRule = {
     'A Lit element starts a socket, observer, subscription or global listener in connectedCallback or firstUpdated that nothing releases.',
   'llm-call-without-max-tokens': 'An LLM SDK call or chat model sets no output token limit.',
   'loop-copy-accumulator': 'A loop copies its growing result on every iteration.',
+  'mikroorm-missing-identity-map-bypass':
+    'A MikroORM EntityManager read is only returned or serialized but still tracks every entity in the identity map.',
   'mongo-collection-scan': 'A MongoDB plan scans many documents for each one it returns.',
   'mongo-collection-scan-observed': 'Profiled MongoDB operations scanned a whole collection.',
   'mongo-deep-skip': 'A MongoDB query skips past many documents to return a page.',
@@ -455,12 +467,19 @@ const descriptionByRule = {
     'A Nuxt page sets no title, and no app.vue, layout, plugin or nuxt.config sets one site-wide.',
   'nuxt-sitewide-noindex': 'A Nuxt config marks every route noindex unconditionally.',
   'orm-cartesian-include': 'One query joins multiple collection relations, so the returned rows multiply.',
-  'orm-count-materialization': 'A TypeORM, Sequelize, Mongoose, Knex or Kysely query loads rows only to count them.',
+  'orm-count-for-existence': 'An ORM or MongoDB query counts all matches only to check whether any row exists.',
+  'orm-count-materialization': 'An ORM, query builder or MongoDB query loads rows only to count them.',
   'orm-deep-offset':
     'A list query pages with a large or unbounded offset, so the database reads and discards every skipped row.',
+  'orm-filter-materialization':
+    'An ORM, query builder or MongoDB query loads rows that JavaScript then filters by one field.',
+  'orm-first-materialization':
+    'An ORM, query builder or driver query loads an unbounded result to read only its first row.',
   'orm-load-then-save': 'A Sequelize or Mongoose record is loaded only to change a few fields and save it back.',
   'orm-query-in-loop':
     'An ORM, query builder or driver call (TypeORM, Sequelize, Mongoose, Knex, mysql2, MongoDB and more) runs once per loop item.',
+  'orm-top-k-materialization':
+    'An ORM, query builder or MongoDB query loads all rows that JavaScript then sorts and truncates.',
   'orm-transaction-in-loop': 'A loop calls a helper that opens one database transaction per item.',
   'orm-unused-count': 'A Sequelize, MikroORM or Objection rows-plus-total query discards its total.',
   'password-hash-pure-js': 'bcryptjs hashes passwords in pure JavaScript on the main thread.',
@@ -532,7 +551,8 @@ const descriptionByRule = {
     'Session middleware or session storage keeps sessions in process memory instead of a shared store.',
   'solid-missing-cleanup':
     'A Solid onMount or effect starts a timer, socket, observer or subscription with no onCleanup that releases it.',
-  'sql-select-star-in-query': 'A raw SQL query selects every column with SELECT * instead of the columns it needs.',
+  'sql-select-star-in-query':
+    'A raw SQL query or a Knex or Kysely query builder selects every column instead of the columns it needs.',
   'svelte-client-fetched-page-content':
     'A public SvelteKit page fetches the content it renders inside onMount, so the server HTML lacks it.',
   'svelte-each-missing-key':

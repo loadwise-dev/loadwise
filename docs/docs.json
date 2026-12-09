@@ -84,6 +84,7 @@
                   "rules/performance/lit-missing-cleanup",
                   "rules/performance/llm-call-without-max-tokens",
                   "rules/performance/loop-copy-accumulator",
+                  "rules/performance/mikroorm-missing-identity-map-bypass",
                   "rules/performance/mongoose-hydrate-for-to-object",
                   "rules/performance/mongoose-missing-lean",
                   "rules/performance/next-client-fetched-page-content",
@@ -153,9 +154,13 @@
                 "pages": [
                   "rules/performance/drizzle-query-in-loop",
                   "rules/performance/guard-query-per-request",
+                  "rules/performance/orm-count-for-existence",
                   "rules/performance/orm-count-materialization",
+                  "rules/performance/orm-filter-materialization",
+                  "rules/performance/orm-first-materialization",
                   "rules/performance/orm-load-then-save",
                   "rules/performance/orm-query-in-loop",
+                  "rules/performance/orm-top-k-materialization",
                   "rules/performance/orm-transaction-in-loop",
                   "rules/performance/prisma-distinct-in-memory",
                   "rules/performance/prisma-relation-count-in-list",
@@ -1599,6 +1604,10 @@
       "destination": "/rules/security/mikro-orm-scope-unverified"
     },
     {
+      "source": "/rules/mikroorm-missing-identity-map-bypass",
+      "destination": "/rules/performance/mikroorm-missing-identity-map-bypass"
+    },
+    {
       "source": "/rules/mongo-collection-scan",
       "destination": "/rules/performance/mongo-collection-scan"
     },
@@ -1755,6 +1764,10 @@
       "destination": "/rules/performance/orm-cartesian-include"
     },
     {
+      "source": "/rules/orm-count-for-existence",
+      "destination": "/rules/performance/orm-count-for-existence"
+    },
+    {
       "source": "/rules/orm-count-materialization",
       "destination": "/rules/performance/orm-count-materialization"
     },
@@ -1763,12 +1776,24 @@
       "destination": "/rules/performance/orm-deep-offset"
     },
     {
+      "source": "/rules/orm-filter-materialization",
+      "destination": "/rules/performance/orm-filter-materialization"
+    },
+    {
+      "source": "/rules/orm-first-materialization",
+      "destination": "/rules/performance/orm-first-materialization"
+    },
+    {
       "source": "/rules/orm-load-then-save",
       "destination": "/rules/performance/orm-load-then-save"
     },
     {
       "source": "/rules/orm-query-in-loop",
       "destination": "/rules/performance/orm-query-in-loop"
+    },
+    {
+      "source": "/rules/orm-top-k-materialization",
+      "destination": "/rules/performance/orm-top-k-materialization"
     },
     {
       "source": "/rules/orm-transaction-client-escape",

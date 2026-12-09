@@ -23,7 +23,7 @@ import { declaredInPackage } from '../schema/ts-helpers.js';
 import { importedFrom } from '../../security/bindings.js';
 import { calleeName, isFunctionWithBody } from '../analysis/call-syntax.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
-import { topLevelInsertValues, topLevelSelectStar } from './sql-select-star.js';
+import { checkBuilderSelectStar, topLevelInsertValues, topLevelSelectStar } from './sql-select-star.js';
 import { checkPaymentIdempotency } from './payment-idempotency.js';
 import { checkRawHttpPaymentIdempotency } from './payment-raw-http.js';
 import {
@@ -673,6 +673,7 @@ function checkBackendMasteryCall(call: CallExpression, context: PerformanceRuleC
   checkSequentialHttp(call, context);
   if (isTestSource(call.getSourceFile().fileName)) return;
   checkSelectStar(call, context);
+  checkBuilderSelectStar(call, context);
   checkCheckThenUpdateRace(call, context);
   checkPaymentIdempotency(call, context);
   checkRawHttpPaymentIdempotency(call, context);

@@ -77,6 +77,13 @@ const libraryTransactionFiles = {
     export declare function model(name: string): Model;
     export declare const connection: Connection;
     export declare function set(key: string, value: unknown): void;
+    export declare function set(settings: Record<string, unknown>): void;
+    // A separately constructed instance keeps its own settings and connections.
+    export class Mongoose {
+      connection: Connection;
+      model(name: string): Model;
+      set(key: string, value: unknown): void;
+    }
   `,
   'node_modules/pg/index.d.ts': `
     export class PoolClient { query(sql: string, values?: unknown[]): Promise<unknown>; release(): void }
