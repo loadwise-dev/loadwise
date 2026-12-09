@@ -683,3 +683,31 @@ test('decorator option values wrapped in `as const` keep their boolean meaning',
     }`);
   assert.equal(findings.length, 1);
 });
+
+test('does not treat a null id equality as pinning a unique row in Knex', () => {
+  const findings = assertRowFindings(`
+    import type { Knex } from 'knex';
+    interface Book { id: number | null; title: string; }
+    declare const knex: Knex;
+    export async function load() {
+      return (await knex<Book>('books').where('id', null))[0]; // first
+    }`);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].ruleId, 'orm-first-materialization');
+});
+
+test('advises grouping OR branches before chaining where in Knex filter advice', () => {
+  const findings = assertRowFindings(`
+    import type { Knex } from 'knex';
+    interface Book { id: number; status: string; title: string; }
+    declare const knex: Knex;
+    export async function load() {
+      return (await knex<Book>('books').where('id', 1).orWhere('id', 2)).filter((b) => b.status === 'active'); // filter
+    }`);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].ruleId, 'orm-filter-materialization');
+  assert.match(
+    findings[0].message,
+    /group the existing `orWhere` branches before chaining `\.where\('status', value\)`/,
+  );
+});

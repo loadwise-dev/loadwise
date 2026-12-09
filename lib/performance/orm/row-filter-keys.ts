@@ -97,7 +97,9 @@ function groupPinsKey(
       if (pinsAnyUniqueKey(keys, keysModel.uniqueSets, keysModel.nonUniqueColumns, allowIdFallback)) return true;
       continue;
     }
-    if (term.equality) columnEqualities.add(term.name);
+    if (term.equality && term.value && classifyPredicateValue(term.value, checker) !== 'multi') {
+      columnEqualities.add(term.name);
+    }
   }
   return pinsAnyUniqueKey(columnEqualities, keysModel.uniqueSets, keysModel.nonUniqueColumns, allowIdFallback);
 }

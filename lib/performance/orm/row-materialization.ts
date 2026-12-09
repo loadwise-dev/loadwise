@@ -61,7 +61,7 @@ const countAdvice: Partial<Record<RowLibrary, string>> = {
   MongoDB: 'Use `collection.countDocuments(filter)` with the same filter',
 };
 
-function filterAdvice(library: RowLibrary, field: string, hasExistingFilter: boolean): string {
+function filterAdvice(library: RowLibrary, field: string, hasExistingFilter: boolean, hasOrFilter = false): string {
   switch (library) {
     case 'TypeORM':
       return `add \`${field}: value\` to every OR alternative when \`where\` is an array, and combine it with \`And()\` wherever the filter already constrains that field`;
@@ -73,7 +73,9 @@ function filterAdvice(library: RowLibrary, field: string, hasExistingFilter: boo
       return `\`.where('${field}', '=', value)\``;
     case 'Knex':
     case 'Objection':
-      return `\`.where('${field}', value)\``;
+      return hasOrFilter
+        ? `group the existing \`orWhere\` branches before chaining \`.where('${field}', value)\``
+        : `\`.where('${field}', value)\``;
     default:
       // A read with no filter has nothing to combine, so the direct document is the valid rewrite.
       return hasExistingFilter ? `\`{ $and: [filter, { ${field}: value }] }\`` : `\`{ ${field}: value }\``;
@@ -435,10 +437,11 @@ function reportClientSide(
     return;
   if (clientSide.method.text === 'filter') {
     if (filtersField(source, clientSide.field, clientSide.value, context.checker)) return;
+    const hasOrFilter = source.filters.some((term) => term.kind === 'or');
     context.report(
       clientSide.method,
       'orm-filter-materialization',
-      `This ${library} query loads rows that JavaScript then filters by one field. Move the test into the query, for example ${filterAdvice(library, clientSide.field, source.filters.length > 0)}; check NULL handling, collation and comparison semantics.`,
+      `This ${library} query loads rows that JavaScript then filters by one field. Move the test into the query, for example ${filterAdvice(library, clientSide.field, source.filters.length > 0, hasOrFilter)}; check NULL handling, collation and comparison semantics.`,
     );
     return;
   }
