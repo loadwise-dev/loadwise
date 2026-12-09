@@ -1,5 +1,5 @@
 import { ts } from '../engine/compiler.js';
-import { outermostExpression as outsideWrappers } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, outermostExpression as outsideWrappers } from '../../shared/analysis/ast-semantics.js';
 import { isStandardArrayCall, standardInterface } from '../collections/repeated.js';
 import type {
   AwaitExpression,
@@ -20,6 +20,7 @@ const promiseConsumers = new Set(['all', 'allSettled', 'any', 'race']);
 interface ClientSideQuery {
   method: MemberName;
   field: string;
+  value?: string | number | boolean;
 }
 
 /**
@@ -164,19 +165,24 @@ function fieldOn(expression: Expression, parameter: string): string | undefined 
     return expression.name.text;
 }
 
-function scalarLiteral(expression: Expression): boolean {
-  if (
-    ts.isStringLiteral(expression) ||
-    expression.kind === ts.SyntaxKind.TrueKeyword ||
-    expression.kind === ts.SyntaxKind.FalseKeyword
-  )
-    return true;
-  if (ts.isPrefixUnaryExpression(expression) && expression.operator === ts.SyntaxKind.MinusToken)
-    expression = expression.operand;
-  return ts.isNumericLiteral(expression) && Number.isFinite(Number(expression.text));
+function scalarLiteralValue(expression: Expression): string | number | boolean | undefined {
+  const value = ts.skipOuterExpressions(expression);
+  if (ts.isStringLiteral(value)) return value.text;
+  if (value.kind === ts.SyntaxKind.TrueKeyword) return true;
+  if (value.kind === ts.SyntaxKind.FalseKeyword) return false;
+  let negative = false;
+  let numeric = value;
+  if (ts.isPrefixUnaryExpression(numeric) && numeric.operator === ts.SyntaxKind.MinusToken) {
+    negative = true;
+    numeric = ts.skipOuterExpressions(numeric.operand);
+  }
+  if (ts.isNumericLiteral(numeric) && Number.isFinite(Number(numeric.text))) {
+    const parsed = Number(numeric.text);
+    return negative ? -parsed : parsed;
+  }
 }
 
-function equalityFilter(call: CallExpression): string | undefined {
+function equalityFilter(call: CallExpression): { field: string; value: string | number | boolean } | undefined {
   const callback = callbackResult(call, 1);
   if (
     !callback ||
@@ -185,11 +191,45 @@ function equalityFilter(call: CallExpression): string | undefined {
   )
     return;
   const { left, right } = callback.result;
-  if (scalarLiteral(right)) return fieldOn(left, callback.parameters[0]);
-  if (scalarLiteral(left)) return fieldOn(right, callback.parameters[0]);
+  const rightValue = scalarLiteralValue(right);
+  if (rightValue !== undefined) {
+    const field = fieldOn(left, callback.parameters[0]);
+    return field ? { field, value: rightValue } : undefined;
+  }
+  const leftValue = scalarLiteralValue(left);
+  if (leftValue !== undefined) {
+    const field = fieldOn(right, callback.parameters[0]);
+    return field ? { field, value: leftValue } : undefined;
+  }
 }
 
-function topKSort(call: CallExpression): string | undefined {
+function isPositiveIntegerLiteral(node: Expression): boolean {
+  return ts.isNumericLiteral(node) && Number.isSafeInteger(Number(node.text)) && Number(node.text) > 0;
+}
+
+function positiveLimit(bound: Expression, checker?: CheckerAdapter): boolean {
+  const value = ts.skipOuterExpressions(bound);
+  if (isPositiveIntegerLiteral(value)) return true;
+  if (!checker) return false;
+  if (ts.isIdentifier(value)) {
+    const initialized = constInitializer(value, checker);
+    if (initialized && isPositiveIntegerLiteral(initialized)) return true;
+  }
+  const type = checker.getTypeAtLocation(value);
+  const members = type.isUnion() ? (type.types ?? [type]) : [type];
+  return (
+    members.length > 0 &&
+    members.every(
+      (member) =>
+        member.isNumberLiteral() &&
+        typeof member.value === 'number' &&
+        Number.isSafeInteger(member.value) &&
+        member.value > 0,
+    )
+  );
+}
+
+function topKSort(call: CallExpression, checker?: CheckerAdapter): string | undefined {
   const slice = chainedMethod(call);
   if (
     !firstElementRead(call) &&
@@ -199,9 +239,7 @@ function topKSort(call: CallExpression): string | undefined {
       slice.arguments.length === 2 &&
       ts.isNumericLiteral(slice.arguments[0]) &&
       slice.arguments[0].text === '0' &&
-      ts.isNumericLiteral(slice.arguments[1]) &&
-      Number.isSafeInteger(Number(slice.arguments[1].text)) &&
-      Number(slice.arguments[1].text) > 0
+      positiveLimit(slice.arguments[1], checker)
     )
   )
     return;
@@ -219,12 +257,19 @@ function topKSort(call: CallExpression): string | undefined {
   }
 }
 
-function clientSideQuery(receiver: Expression): ClientSideQuery | undefined {
+function clientSideQuery(receiver: Expression, checker?: CheckerAdapter): ClientSideQuery | undefined {
   const call = chainedMethod(receiver);
   if (!call || isDiscardedValue(call)) return;
   const method = call.expression.name;
-  const field = method.text === 'filter' ? equalityFilter(call) : method.text === 'sort' && topKSort(call);
-  if (field) return { method, field };
+  if (method.text === 'filter') {
+    const equality = equalityFilter(call);
+    if (equality) return { method, field: equality.field, value: equality.value };
+    return;
+  }
+  if (method.text === 'sort') {
+    const field = topKSort(call, checker);
+    if (field) return { method, field };
+  }
 }
 
 export {

@@ -130,6 +130,7 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
   assert.match(messages[1], /\[Op\.and\]: \[where, \{ status: value \}\]/);
   assert.match(messages[4], /\$and: \[filter, \{ status: value \}\]/);
   assert.match(messages[6], /limit: 1/);
+  assert.match(messages.at(-2) ?? '', /find\(Entity, where, \{ limit: 1, fields \}\)/);
   assert.match(messages.at(-1) ?? '', /find\(\)` with the same filter, `limit: 1`/);
 });
 
@@ -231,4 +232,50 @@ test('TypeORM materialization stays quiet when an existing filter or stored fiel
       const storedButUntyped = (await users.find()).sort((left, right) => left.priority - right.priority)[0];
       const unknownSort = (await untypedUsers.find()).sort((left, right) => left.computedScore - right.computedScore)[0];
     }`);
+});
+
+test('review fixes: composite keys, class @Unique, non-unique id, multi-value/OR predicates, dynamic top-k, and SQLite joins/OR', () => {
+  const findings =
+    assertRowFindings(`import { Column, Entity, PrimaryColumn, PrimaryGeneratedColumn, Repository, Unique } from 'typeorm';
+    import type { Knex } from 'knex';
+    import type { Database } from 'better-sqlite3';
+    const hiddenOpts = { select: false };
+    @Entity()
+    @Unique(['email'])
+    class Account {
+      @PrimaryGeneratedColumn() key!: number;
+      @Column() id!: number;
+      @Column() email!: string;
+      @Column() status!: string;
+      @Column() score!: number;
+      @Column(hiddenOpts) hiddenScore!: number;
+    }
+    @Entity()
+    class Membership {
+      @PrimaryColumn() tenantId!: string;
+      @PrimaryColumn() userId!: string;
+      @Column() role!: string;
+    }
+    declare const accounts: Repository<Account>, memberships: Repository<Membership>, knex: Knex, sqlite: Database;
+    declare function In(values: number[]): unknown;
+    export async function reads() {
+      const limit = 3;
+      const byUnique = (await accounts.find({ where: { email: 'a@b.com' } }))[0];
+      const byNonUniqueId = (await accounts.find({ where: { id: 1 } }))[0]; // first
+      const byIn = (await accounts.find({ where: { key: In([1, 2]) } }))[0]; // first
+      const byOrKey = (await accounts.find({ where: [{ key: 1 }, { status: 'active' }] }))[0]; // first
+      const byTwoKeys = (await accounts.find({ where: [{ key: 1 }, { key: 2 }] }))[0]; // first
+      const partialComposite = (await memberships.find({ where: { tenantId: 't1' } }))[0]; // first
+      const fullComposite = (await memberships.find({ where: { tenantId: 't1', userId: 'u1' } }))[0];
+      const partialOrFilter = (await accounts.find({ where: [{ status: 'active' }, { score: 1 }] })).filter((a) => a.status === 'active'); // filter
+      const mismatchFilter = (await accounts.find({ where: { status: 'pending' } })).filter((a) => a.status === 'active'); // filter
+      const bothOrFilter = (await accounts.find({ where: [{ status: 'active' }, { status: 'active', score: 1 }] })).filter((a) => a.status === 'active');
+      const nonEqKnex = (await knex('accounts').where('status', '!=', 'active')).filter((a) => a.status === 'active'); // filter
+      const dynamicTopK = (await accounts.find()).sort((a, b) => b.score - a.score).slice(0, limit); // top-k
+      const unreadableCol = (await accounts.find()).filter((a) => a.hiddenScore === 1);
+      const sqliteOr = sqlite.prepare('select * from users where id = ? or status = ?').all(1, 'a')[0]; // first
+      const sqliteJoin = sqlite.prepare('select * from users join orders on orders.user_id = users.id where users.id = ?').all(1)[0]; // first
+      return { byUnique, byNonUniqueId, byIn, byOrKey, byTwoKeys, partialComposite, fullComposite, partialOrFilter, mismatchFilter, bothOrFilter, nonEqKnex, dynamicTopK, unreadableCol, sqliteOr, sqliteJoin };
+    }`);
+  assert.equal(findings.length, 11);
 });

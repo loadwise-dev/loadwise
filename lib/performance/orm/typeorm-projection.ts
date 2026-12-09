@@ -195,7 +195,8 @@ function isColumnOptionsSelected(options: ObjectLiteralExpression, current: bool
 function isColumnSelected(call: CallExpression): boolean {
   let selected = true;
   for (const argument of call.arguments) {
-    if (!ts.isObjectLiteralExpression(argument)) continue;
+    if (ts.isStringLiteralLike(argument)) continue;
+    if (!ts.isObjectLiteralExpression(argument)) return false;
     const next = isColumnOptionsSelected(argument, selected);
     if (next === undefined) return false;
     selected = next;

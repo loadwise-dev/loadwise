@@ -265,7 +265,7 @@ function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) 
   const readsCount = awaited && readsResultLength(awaited) && hasOnlyOptions(call, COUNT_OPTIONS);
   const readsFirst = awaited && firstElementRead(awaited) && hasOnlyOptions(call, FIRST_OPTIONS);
   const testsExistence = operation === 'count' && countForExistence(call);
-  const clientSide = awaited && clientSideQuery(awaited);
+  const clientSide = awaited && clientSideQuery(awaited, context.checker);
   const canPushDown = clientSide && projectsField(call, clientSide.field);
   const typedOwner = findRepeatOwner(call, context.checker);
   const untypedOwner = !typedOwner && untypedIterationCallback(call, context.checker);

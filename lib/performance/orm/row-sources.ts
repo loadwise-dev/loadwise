@@ -17,8 +17,14 @@ const mongooseSteps = new Set(['lean', 'exec', 'sort', 'select', 'populate']);
 const drizzleSteps = new Set(['from', 'where', 'orderBy', 'execute', 'all', ...builderJoins]);
 const kyselySteps = new Set(['selectAll', 'select', 'where', 'orderBy', ...builderJoins]);
 const objectionSteps = new Set(['where', 'andWhere', 'whereIn', 'orderBy', 'select', 'withGraphFetched']);
-// A LIMIT, or an equality on a key, already keeps the statement to one row.
-const singleRowSql = /\blimit\b|\b(?:where|and)\s+(?:\w+\.)?id\s*=/i;
+// A LIMIT, or an equality on a key without joins or OR branches, already keeps the statement to one row.
+const joinSql = /\bjoin\b|\bfrom\s+[a-z_][a-z0-9_$]*(?:\s+(?:as\s+)?[a-z_][a-z0-9_$]*)?\s*,/i;
+const orSql = /\bor\b/i;
+const keyEqualitySql = /\b(?:where|and)\s+(?:\w+\.)?id\s*=/i;
+
+function isSingleRowSql(sql: string): boolean {
+  return /\blimit\b/i.test(sql) || (!joinSql.test(sql) && !orSql.test(sql) && keyEqualitySql.test(sql));
+}
 
 interface ChainState {
   filters: FilterTerm[];
@@ -302,7 +308,7 @@ function sqliteSource(call: CallExpression, access: PropertyAccessExpression, co
     statement && ts.isCallExpression(statement) && ts.isPropertyAccessExpression(statement.expression)
       ? literalText(statement.arguments[0])
       : undefined;
-  if (sql === undefined || singleRowSql.test(sql)) return;
+  if (sql === undefined || isSingleRowSql(sql)) return;
   return source('better-sqlite3', access.name);
 }
 
