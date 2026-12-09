@@ -11,13 +11,17 @@ import {
 } from '../shared/analysis/ast-semantics.js';
 import { identifierReceiver } from '../performance/query-loops/library-transactions.js';
 import { containsMatchingNode } from '../performance/request/phase5-ast.js';
-import { isKnexBuilder, KNEX_FILTERS, resolveRouteValue } from './route-action-values.js';
+import { actionFunction, isKnexBuilder, KNEX_FILTERS, resolveRouteValue } from './route-action-values.js';
 import type {
+  BreakStatement,
   CallExpression,
+  ContinueStatement,
+  DoStatement,
   Expression,
   Identifier,
   Node,
   ParameterDeclaration,
+  SwitchStatement,
   VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter } from '../shared/types.js';
@@ -340,6 +344,153 @@ function declaresFailureBranch(handler: ActionFunction, checker: CheckerAdapter)
   );
 }
 
+// A jump only skips this branch's throw when it leaves the branch itself. A `break` or `continue`
+// that targets a loop, switch or label inside the branch falls through to the throw instead.
+function jumpBypassesBranch(jump: BreakStatement | ContinueStatement, branch: Node): boolean {
+  const target = resolveJumpTarget(jump);
+  return !target || !isDescendantOf(target, branch);
+}
+
+function bypassesBranch(node: Node, branch: Node): boolean {
+  if (ts.isFunctionLike(node)) return false;
+  if (ts.isReturnStatement(node)) return true;
+  if (ts.isBreakStatement(node) || ts.isContinueStatement(node)) return jumpBypassesBranch(node, branch);
+  let found = false;
+  node.forEachChild((child) => {
+    if (!found && bypassesBranch(child, branch)) found = true;
+  });
+  return found;
+}
+
+// A switch rejects every path only when it has a default and each clause it can enter reaches a
+// throw before a jump leaves the switch. Fall-through continues into the later clauses.
+function switchEntryRejects(node: SwitchStatement, entry: number): boolean {
+  const clauses = node.caseBlock.clauses;
+  for (let index = entry; index < clauses.length; index++) {
+    for (const statement of clauses[index].statements) {
+      if (isThrowBranch(statement)) return true;
+      if (bypassesBranch(statement, node)) return false;
+    }
+  }
+  return false;
+}
+
+function switchRejectsEveryPath(node: SwitchStatement): boolean {
+  const clauses = node.caseBlock.clauses;
+  return clauses.some(ts.isDefaultClause) && clauses.every((_clause, entry) => switchEntryRejects(node, entry));
+}
+
+function isThrowBranch(node: Node | undefined): boolean {
+  if (!node) return false;
+  if (ts.isThrowStatement(node)) return true;
+  if (ts.isBlock(node)) {
+    for (const statement of node.statements) {
+      if (isThrowBranch(statement)) return true;
+      if (bypassesBranch(statement, node)) return false;
+    }
+    return false;
+  }
+  if (ts.isIfStatement(node)) return isThrowBranch(node.thenStatement) && isThrowBranch(node.elseStatement);
+  if (ts.isSwitchStatement(node)) return switchRejectsEveryPath(node);
+  if (ts.isTryStatement(node)) {
+    // A `finally` that only cleans up lets the throw escape, but one that returns or jumps out
+    // replaces it. A `catch` clause also decides whether the throw can leave the branch at all.
+    if (node.finallyBlock && bypassesBranch(node.finallyBlock, node)) return false;
+    if (!isThrowBranch(node.tryBlock)) return false;
+    return node.catchClause ? isThrowBranch(node.catchClause.block) : true;
+  }
+  return false;
+}
+
+const BOOLEAN_AUTH_NAME = /^(?:is|has|can)(?=[A-Z_])/;
+
+type DoLoopContext = {
+  node: DoStatement;
+  ownLabels: Set<string>;
+  continuedToLoop: boolean;
+  continueWithoutAuth: boolean;
+  exitsLoop: boolean;
+  exitsWithoutAuth: boolean;
+};
+
+function isBooleanAuthCall(call: CallExpression, checker: CheckerAdapter): boolean {
+  const helper = resolveRouteValue(call.expression, checker, false);
+  if (actionFunction(helper) && declaresFailureBranch(helper, checker)) return false;
+  const result = checker.getTypeAtLocation(call);
+  const cases = result.isUnion() ? (result.types ?? []) : [result];
+  if (cases.some((type) => (type.flags & ts.TypeFlags.BooleanLike) !== 0)) return true;
+  const name = callName(call);
+  if (!name || !BOOLEAN_AUTH_NAME.test(name)) return false;
+  // The name fallback covers predicates the checker cannot classify: unresolved, `any` or `unknown`
+  // results and thenables, where `BooleanLike` does not see through the promise. A resolved
+  // synchronous non-Boolean result is ordinary evidence, so its name cannot make it Boolean-only.
+  return cases.some(
+    (type) => type.getProperty('then') !== undefined || (type.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.Any)) !== 0,
+  );
+}
+
+function collectOwnLabels(node: Node): Set<string> {
+  const labels = new Set<string>();
+  let current = node.parent;
+  while (current && ts.isLabeledStatement(current)) {
+    labels.add(current.label.text);
+    current = current.parent;
+  }
+  return labels;
+}
+
+function isDescendantOf(node: Node, ancestor: Node): boolean {
+  let current: Node | undefined = node.parent;
+  while (current) {
+    if (current === ancestor) return true;
+    current = current.parent;
+  }
+  return false;
+}
+
+function resolveJumpTarget(jump: BreakStatement | ContinueStatement): Node | undefined {
+  const label = jump.label?.text;
+  let current: Node | undefined = jump.parent;
+  while (current && !ts.isFunctionLike(current)) {
+    if (label) {
+      if (ts.isLabeledStatement(current) && current.label.text === label) return current;
+    } else if (
+      ts.isIterationStatement(current, false) ||
+      (ts.isBreakStatement(jump) && ts.isSwitchStatement(current))
+    ) {
+      return current;
+    }
+    current = current.parent;
+  }
+  return undefined;
+}
+
+// A `continue` re-runs the do-loop condition; a `break` (or a jump out of a nested loop to a
+// descendant of the do body) skips it. Track both so the condition guard is only credited when
+// every path that reaches it has run it.
+function recordDoLoopJump(
+  jump: BreakStatement | ContinueStatement,
+  activeDoLoops: readonly DoLoopContext[],
+  authSeen: boolean,
+): void {
+  const target = resolveJumpTarget(jump);
+  if (!target) return;
+  const isContinue = ts.isContinueStatement(jump);
+  for (const ctx of activeDoLoops) {
+    const targetsThisDo =
+      isContinue && (target === ctx.node || (ts.isLabeledStatement(target) && ctx.ownLabels.has(target.label.text)));
+    if (targetsThisDo) {
+      ctx.continuedToLoop = true;
+      if (!authSeen) ctx.continueWithoutAuth = true;
+      continue;
+    }
+    if (target === ctx.node || isDescendantOf(ctx.node, target)) {
+      ctx.exitsLoop = true;
+      if (!authSeen) ctx.exitsWithoutAuth = true;
+    }
+  }
+}
+
 const SVELTEKIT_PAGE_SERVER = /^\+page\.server\.[cm]?[jt]s$/;
 // Route name words for routes that are public by design, or authenticate by a signature or token
 // instead of a session.
@@ -474,18 +625,22 @@ function invokedCallbackIndexes(call: CallExpression, checker: CheckerAdapter): 
 export {
   callName,
   chainMentionsLocals,
+  collectOwnLabels,
   declaresFailureBranch,
   invokedCallbackIndexes,
   isAssignmentOrDestructuringTarget,
   isAuthCall,
   isAwaited,
+  isBooleanAuthCall,
   isDataWrite,
   isLocalsAuthRead,
   isLogicalAssignment,
   isOptionalCall,
   isPublicRoute,
+  isThrowBranch,
   LOCAL_AUTH_GUARD,
+  recordDoLoopJump,
   shortCircuits,
   SVELTEKIT_PAGE_SERVER,
 };
-export type { LocalParameters };
+export type { DoLoopContext, LocalParameters };
