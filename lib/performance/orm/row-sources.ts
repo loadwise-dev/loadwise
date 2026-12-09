@@ -1,9 +1,15 @@
 import { ts } from '../engine/compiler.js';
-import { constInitializer, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, isUnshadowedGlobal, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { executedQuery } from './drizzle.js';
 import { knexDatabaseTypes } from './knex-loop-operations.js';
 import { declaredMikroOrmOwner, declaredTypeormOwner, methodOwner } from './orm-owners.js';
-import type { CallExpression, Expression, MemberName, PropertyAccessExpression } from 'typescript';
+import type {
+  CallExpression,
+  Expression,
+  MemberName,
+  ObjectLiteralElementLike,
+  PropertyAccessExpression,
+} from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { FilterTerm, RowLibrary, RowSource } from '../types/row-source.js';
 
@@ -287,40 +293,28 @@ function mongoCountProjection(options: Expression): boolean {
   return modes.size <= 1;
 }
 
-function isSafeMongoCountValue(
-  expression: Expression,
+function isSafeMongoCountProperty(
+  property: ObjectLiteralElementLike,
   projected: boolean,
   checker: CheckerAdapter,
   seen: Set<Expression>,
-  fromAlias = false,
 ): boolean {
-  const value = ts.skipOuterExpressions(expression);
-  if (ts.isObjectLiteralExpression(value)) {
-    if (fromAlias) return false;
-    for (const property of value.properties) {
-      if (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) {
-        const name = staticPropertyName(property.name);
-        if (name === undefined ? projected : mongoCountUnsupportedOperators.has(name)) return false;
-        const next = ts.isPropertyAssignment(property) ? property.initializer : property.name;
-        if (!isSafeMongoCountValue(next, projected, checker, seen)) return false;
-      } else {
-        if (projected) return false;
-        if (!ts.isSpreadAssignment(property)) {
-          const name = staticPropertyName(property.name);
-          if (name !== undefined && mongoCountUnsupportedOperators.has(name)) return false;
-        }
-      }
-    }
-    return true;
+  if (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) {
+    const name = staticPropertyName(property.name);
+    if (name === undefined ? projected : mongoCountUnsupportedOperators.has(name)) return false;
+    const next = ts.isPropertyAssignment(property) ? property.initializer : property.name;
+    return isSafeMongoCountValue(next, projected, checker, seen);
   }
-  if (ts.isArrayLiteralExpression(value)) {
-    if (fromAlias) return false;
-    return value.elements.every((element) =>
-      ts.isSpreadElement(element) ? !projected : isSafeMongoCountValue(element, projected, checker, seen),
-    );
+  if (ts.isSpreadAssignment(property)) {
+    return !projected && isSafeMongoCountValue(property.expression, projected, checker, seen);
   }
-  if (!projected) return true;
-  if (
+  if (projected) return false;
+  const name = staticPropertyName(property.name);
+  return name === undefined || !mongoCountUnsupportedOperators.has(name);
+}
+
+function isSafeMongoCountPrimitive(value: Expression, fromAlias: boolean): boolean {
+  return (
     ts.isStringLiteral(value) ||
     ts.isNoSubstitutionTemplateLiteral(value) ||
     ts.isTemplateExpression(value) ||
@@ -330,20 +324,46 @@ function isSafeMongoCountValue(
     value.kind === ts.SyntaxKind.TrueKeyword ||
     value.kind === ts.SyntaxKind.FalseKeyword ||
     value.kind === ts.SyntaxKind.NullKeyword
-  ) {
-    return true;
+  );
+}
+
+function isSafeMongoCountValue(
+  expression: Expression,
+  projected: boolean,
+  checker: CheckerAdapter,
+  seen: Set<Expression>,
+  fromAlias = false,
+): boolean {
+  const value = ts.skipOuterExpressions(expression);
+  if (ts.isObjectLiteralExpression(value)) {
+    return (
+      (!fromAlias || !projected) &&
+      value.properties.every((property) => isSafeMongoCountProperty(property, projected, checker, seen))
+    );
   }
-  if (ts.isPrefixUnaryExpression(value)) {
-    return isSafeMongoCountValue(value.operand, projected, checker, seen, fromAlias);
+  if (ts.isArrayLiteralExpression(value)) {
+    return (
+      (!fromAlias || !projected) &&
+      value.elements.every((element) =>
+        ts.isSpreadElement(element)
+          ? !projected && isSafeMongoCountValue(element.expression, projected, checker, seen)
+          : isSafeMongoCountValue(element, projected, checker, seen),
+      )
+    );
   }
   if (ts.isIdentifier(value)) {
-    if (value.text === 'undefined') return true;
+    if (isUnshadowedGlobal(value, 'undefined', checker)) return true;
     const initializer = constInitializer(value, checker);
-    if (!initializer || seen.has(initializer)) return false;
+    if (!initializer || seen.has(initializer)) return !projected;
     seen.add(initializer);
     const safe = isSafeMongoCountValue(initializer, projected, checker, seen, true);
     seen.delete(initializer);
     return safe;
+  }
+  if (!projected) return true;
+  if (isSafeMongoCountPrimitive(value, fromAlias)) return true;
+  if (ts.isPrefixUnaryExpression(value)) {
+    return isSafeMongoCountValue(value.operand, projected, checker, seen, fromAlias);
   }
   return false;
 }

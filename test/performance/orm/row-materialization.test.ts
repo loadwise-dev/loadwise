@@ -208,10 +208,18 @@ test('MongoDB counts skip operators unsupported by countDocuments', () => {
       const accessor = (await orders.find({ get place() { return { $near: [1, 2] }; } }).project({ status: 1 }).toArray()).length;
       const nestedOpaque = (await orders.find({ place: nearFilter }).project({ status: 1 }).toArray()).length;
       const nestedConst = (await orders.find({ place: inlineNear }).project({ status: 1 }).toArray()).length;
+      const unprojectedAlias = (await orders.find(inlineNear).toArray()).length;
+      const unprojectedSpread = (await orders.find({ ...inlineNear }).toArray()).length;
+      const unprojectedArraySpread = (await orders.find({ $or: [...[inlineNear]] }).toArray()).length;
       const mutatedConst = (await orders.find(mutatedFilter, { projection: { status: 1 } }).toArray()).length;
       const mutatedArray = (await orders.find({ status: { $in: mutatedList } }).project({ status: 1 }).toArray()).length;
       const safeConst = (await orders.find({ status: safeStatus }).project({ status: 1 }).toArray()).length; // count
+      const globalUndefined = (await orders.find({ status: undefined }).project({ status: 1 }).toArray()).length; // count
       const word = (await orders.find({ status: '$near' }).toArray()).length; // count
+    }
+    export async function shadowedUndefined() {
+      const undefined = { $near: [1, 2] };
+      const shadowed = (await orders.find({ place: undefined }).project({ status: 1 }).toArray()).length;
     }`);
 });
 
