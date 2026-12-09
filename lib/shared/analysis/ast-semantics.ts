@@ -553,6 +553,72 @@ function effectiveProperty(
   return setter;
 }
 
+// An unknown or dynamic accessor name may be the watched key, so it never proves the write unrelated.
+function matchesAccessorKey(name: PropertyName, key: string | undefined): boolean {
+  const staticName = staticPropertyName(name);
+  return key === undefined || staticName === undefined || staticName === key;
+}
+
+// An explicit `__proto__: { ... }` sets the literal's prototype, so the prototype's accessors and
+// iterator answer later reads. A computed or shorthand `__proto__` stays an own property instead.
+function prototypeLiteral(object: ObjectLiteralExpression): ObjectLiteralExpression | undefined {
+  const property = object.properties.find(
+    (entry) =>
+      ts.isPropertyAssignment(entry) &&
+      !ts.isComputedPropertyName(entry.name) &&
+      staticPropertyName(entry.name) === '__proto__',
+  );
+  const value = property && ts.isPropertyAssignment(property) ? unwrapExpression(property.initializer) : undefined;
+  return value && ts.isObjectLiteralExpression(value) ? value : undefined;
+}
+
+function ownGetter(object: ObjectLiteralExpression, key?: string): boolean {
+  return object.properties.some(
+    (property) => ts.isGetAccessorDeclaration(property) && matchesAccessorKey(property.name, key),
+  );
+}
+
+function ownSetter(object: ObjectLiteralExpression, key?: string): boolean {
+  return object.properties.some(
+    (property) => ts.isSetAccessorDeclaration(property) && matchesAccessorKey(property.name, key),
+  );
+}
+
+// A getter declared in the literal or its prototype runs when its key is read, and its body can rewrite
+// the selected property through `this`. A setter runs the same way when its key is written.
+function declaresGetter(object: Node, key?: string): boolean {
+  if (!ts.isObjectLiteralExpression(object)) return false;
+  const prototype = prototypeLiteral(object);
+  return (prototype !== undefined && declaresGetter(prototype, key)) || ownGetter(object, key);
+}
+
+function declaresSetter(object: Node, key?: string): boolean {
+  if (!ts.isObjectLiteralExpression(object)) return false;
+  const prototype = prototypeLiteral(object);
+  return (prototype !== undefined && declaresSetter(prototype, key)) || ownSetter(object, key);
+}
+
+// Whether `Array.from(object)` can call an iterator the object literal or its prototype declares, or
+// copies from a spread, whose body can then rewrite the object through `this`. A computed key it
+// cannot resolve might be `Symbol.iterator`.
+function declaresIterator(object: Node, checker: CheckerAdapter): boolean {
+  const literal = ts.isObjectLiteralExpression(object) ? object : undefined;
+  const prototype = literal && prototypeLiteral(literal);
+  if (!literal) return false;
+  if (prototype !== undefined && declaresIterator(prototype, checker)) return true;
+  return literal.properties.some((property) => {
+    if (ts.isSpreadAssignment(property)) return true;
+    if (!ts.isComputedPropertyName(property.name) || staticPropertyName(property.name) !== undefined) {
+      return false;
+    }
+    const key = unwrapExpression(property.name.expression);
+    if (!ts.isPropertyAccessExpression(key) && !ts.isElementAccessExpression(key)) return true;
+    const member = staticMemberName(key);
+    // A known member of the global `Symbol` other than `iterator` cannot be the array iterator.
+    return member === undefined || member === 'iterator' || !isUnshadowedGlobal(key.expression, 'Symbol', checker);
+  });
+}
+
 // Whether `key` ends up set to a value that is not statically falsy: `{ timeout: 0 }`,
 // `{ timeout: undefined }` and `{ timeout: 1, ...{ timeout: void 0 } }` are not set. Undefined when
 // a spread or computed key hides the answer.
@@ -602,6 +668,9 @@ function importedMember(target: Expression, checker: CheckerAdapter): ModuleBind
 
 export {
   constInitializer,
+  declaresGetter,
+  declaresIterator,
+  declaresSetter,
   directGetterValue,
   effectiveProperty,
   forEachExecutedNode,
