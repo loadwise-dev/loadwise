@@ -166,7 +166,9 @@ test('Knex queries must pin the configured column before they run', () => {
           table(table: string | Record<string, string>): QueryBuilder;
           into(table: string | Record<string, string>): QueryBuilder;
           fromRaw(statement: string): QueryBuilder;
-          leftJoin(table: string, first: string | (() => void), second?: string): QueryBuilder;
+          as(alias: string): QueryBuilder;
+          union(queries: (QueryBuilder | ((builder: QueryBuilder) => unknown))[]): QueryBuilder;
+          leftJoin(table: string | QueryBuilder | Record<string, QueryBuilder> | ((builder: QueryBuilder) => unknown), first: string | (() => void), second?: string): QueryBuilder;
           joinRaw(statement: string): QueryBuilder;
           withSchema(schema: string): QueryBuilder;
           whereRaw(predicate: string): QueryBuilder;
@@ -177,6 +179,7 @@ test('Knex queries must pin the configured column before they run', () => {
         }
         interface Knex {
           (table: string | Record<string, string>): QueryBuilder;
+          queryBuilder(): QueryBuilder;
           select(...columns: string[]): QueryBuilder;
         }
       }
@@ -187,6 +190,7 @@ test('Knex queries must pin the configured column before they run', () => {
   const source = `import { Knex } from 'knex';
 import { requireOrg } from '@app/auth';
 declare const db: Knex;
+export const exportedBuilder = db('invoice').select('id');
 async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('invoice').where({ organization_id: requireOrg() });
   await db('invoice').where('organization_id', requireOrg());
@@ -195,7 +199,51 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('invoice as $i').where('$i.organization_id', requireOrg());
   await db('invoice').where({ id: 1 }); // report
   await db.select('id').from('invoice'); // report
+  const selectedTable = 'invoice';
+  const aliasesToSelected = selectedTable;
+  let dynamicDestination = 'invoice';
+  await db('note').from(selectedTable).where({ id: 1 }); // report
+  await db('note').from({ i: aliasesToSelected }).where({ id: 1 }); // report
+  await db({ selectedTable }).where('selectedTable.organization_id', requireOrg());
+  await db('note').from(dynamicDestination).where({ id: 1 });
   await db('invoice').where({ organization_id: requireOrg() }).orWhere({ id: 1 }); // contextual
+  await db('note').leftJoin(db('invoice').select('id').as('i'), 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin(db('invoice').where('organization_id', requireOrg()).select('id').as('i'), 'i.id', 'note.invoice_id');
+  await db('note').leftJoin(db('invoice').from('note').select('id').as('i'), 'i.id', 'note.invoice_id');
+  await db('note').leftJoin(db.queryBuilder().from('invoice').as('i'), 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ i: db('invoice').select('id') }, 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin(dynamicTable ? db('invoice').select('id') : db('catalog').select('id'), 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ i: dynamicTable ? db('invoice').select('id') : db('catalog').select('id') }, 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ i: true ? db('catalog').select('id') : db('invoice').select('id') }, 'i.id', 'note.invoice_id');
+  const nestedInvoice = db('invoice').select('id'); // contextual
+  await db('note').leftJoin(nestedInvoice, 'i.id', 'note.invoice_id');
+  const shorthandInvoice = db('invoice').select('id'); // contextual
+  await db('note').leftJoin({ shorthandInvoice }, 'i.id', 'note.invoice_id');
+  await db('note').leftJoin((builder) => builder.from('invoice').as('i'), 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin((builder) => builder.from('invoice').where('organization_id', requireOrg()).as('i'), 'i.id', 'note.invoice_id');
+  await db('note').leftJoin(() => db('invoice').select('id'), 'i.id', 'note.invoice_id');
+  const storedGetter = { get i() { return db('invoice').select('id'); } }; // contextual
+  await db('note').leftJoin(exportedBuilder, 'i.id', 'note.invoice_id');
+  await db('note').leftJoin({ ...storedGetter }, 'i.id', 'note.invoice_id');
+  await db('note').leftJoin(dynamicTable ? { get i() { return db('invoice').select('id'); } } : { i: db('catalog').select('id') }, 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin(db('invoice').where('organization_id', requireOrg()).leftJoin('catalog', 'catalog.id', 'invoice.id').as('i'), 'i.id', 'note.invoice_id');
+  const storedAlias = { i: db('invoice').select('id') }; // contextual
+  await db('note').leftJoin({ ...storedAlias }, 'i.id', 'note.invoice_id');
+  const movedBuilder = db('invoice').select('id');
+  movedBuilder.from('catalog');
+  await db('note').leftJoin(movedBuilder, 'i.id', 'note.invoice_id');
+  await db('note').leftJoin(db('catalog').union([db('invoice').select('id')]).as('i'), 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin(db('catalog').union([db('invoice').where('organization_id', requireOrg())]).as('i'), 'i.id', 'note.invoice_id');
+  await db('note').leftJoin({ [dynamicTable]: db('invoice').select('id') }, 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ i: db('invoice').select('id'), ...aliases }, 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ ...{ [dynamicTable]: db('invoice').select('id') } }, 'i.id', 'note.invoice_id'); // contextual
+  await db('note').leftJoin({ i: db('invoice').select('id'), ...{ i: db('catalog').select('id') } }, 'i.id', 'note.invoice_id');
+  await db('note').leftJoin({ get i() { return db('invoice').select('id'); } }, 'i.id', 'note.invoice_id'); // contextual
+  const detachedGetter = { get result() { return db('invoice').select('id'); } }; // report
+  await db('note').leftJoin({ get i() { return db('invoice').where('organization_id', requireOrg()).select('id'); } }, 'i.id', 'note.invoice_id');
+  await db('note').leftJoin({ i: db('invoice').where('organization_id', requireOrg()).select('id') }, 'i.id', 'note.invoice_id');
+  await db('note').leftJoin(db('catalog').leftJoin('invoice as inv', 'inv.note_id', 'catalog.id').as('i'), 'i.id', 'note.id'); // contextual
+  await db('note').leftJoin(db('catalog').leftJoin('invoice as inv', 'inv.note_id', 'catalog.id').where('inv.organization_id', requireOrg()).as('i'), 'i.id', 'note.id');
   await db('invoice').where('organization_id', requireOrg()).update({ total: 1 });
   await db('invoice').where('organization_id', requireOrg()).update({ total: 1 }, ['id']);
   await db('invoice').where('organization_id', requireOrg()).update({ organization_id: 'other' }, ['id']); // report
@@ -289,6 +337,7 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw('join ((billing.invoice as i inner join catalog as c on c.id = i.id) inner join record on record.id = i.id) on i.id = note.invoice_id'); // contextual
   await db('note').joinRaw('join (only billing.invoice as i inner join catalog as c on c.id = i.id) on i.id = note.invoice_id'); // contextual
   await db('note').joinRaw('join (generate_series(1, 2) as sequence inner join billing.invoice as i on i.id = sequence.value) on i.id = note.invoice_id'); // contextual
+  await db('note').joinRaw('join lateral (values (1), (invoice)) as v(id) on true');
   await db('note').joinRaw('cross apply (select id from billing.invoice) as i'); // contextual
   await db('note').joinRaw('outer apply (select id from [billing].[invoice]) as i'); // contextual
   await db('note').joinRaw('cross apply (select id from catalog) as c');
@@ -302,6 +351,7 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('invoice').where('organization_id', requireOrg()).whereRaw('(archived = true || flagged = true)');
   await db('invoice').where('organization_id', requireOrg()).whereRaw('archived = true XOR flagged = true'); // contextual
   await db('invoice').where('organization_id', requireOrg()).whereRaw('archived = true /*!50000 XOR flagged = true */'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('archived = true /*!50000 UNION SELECT * FROM invoice */'); // contextual
   await db('invoice').where('organization_id', requireOrg()).whereRaw('(archived = true XOR flagged = true)');
   await db('invoice').where('organization_id', requireOrg()).whereRaw('xor = true AND invoice.xor = true');
   await db('invoice').where('organization_id', requireOrg()).whereRaw("caption = 'XOR'");

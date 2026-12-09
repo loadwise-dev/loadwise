@@ -14,7 +14,7 @@ const descriptionByRule = {
   'circleci-unpinned-image': 'A CircleCI Docker executor image has no version tag or uses :latest.',
   'circleci-unpinned-orb': 'A CircleCI orb is used at the moving @volatile or a dev: version.',
   'client-env-secret-exposed':
-    'A secret-named env variable is read under a browser prefix (NEXT_PUBLIC_, VITE_, REACT_APP_...), so the build ships it to every visitor.',
+    'A secret-named env variable under a browser prefix (NEXT_PUBLIC_, VITE_...) or a key in a client config object ships to every visitor.',
   'code-injection': 'Request-controlled input becomes source code evaluated by the application.',
   'command-injection': 'Request-controlled input reaches a shell command string.',
   'committed-secret': 'A tracked file contains a value that appears to be a credential.',
@@ -161,7 +161,7 @@ const descriptionByRule = {
   'sequelize-dynamic-query-text': 'Dynamic SQL text reaches Sequelize without parameter binding.',
   'sequelize-scope-unverified': 'A Sequelize model call lacks the row scope required by the declared policy.',
   'server-action-missing-auth':
-    'A Next.js Server Action or a Remix or SvelteKit form action changes data without verifying authentication.',
+    'A Next.js Server Action or a Remix, React Router, or SvelteKit form action changes data without verifying authentication.',
   'sqlite-dynamic-query-text': 'Dynamic SQL text reaches a SQLite client without parameter binding.',
   'ssrf-redirect-bypass':
     'An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.',

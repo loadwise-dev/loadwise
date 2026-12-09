@@ -88,4 +88,5 @@ export const checks = {
     nextImageConfig.checkProperty,
     clientEnvConfig.checkConfigProperty,
   ],
+  ShorthandPropertyAssignment: [clientEnvConfig.checkConfigProperty],
 };

@@ -283,6 +283,8 @@ export interface PerformanceRuleContext extends RuleContext {
   ruleOptions?(ruleId: string): Readonly<RuleOptions> | undefined;
   isRepeated(node: ts.Node): boolean;
   ruleOption?: (ruleId: string, option: string) => RuleOptionValue | undefined;
+  /** False when the scan turns `ruleId` off for this file. */
+  isRuleEnabled?(ruleId: string): boolean;
 }
 
 /** What the security analyzer hands each rule. */
@@ -370,6 +372,8 @@ type TaintKind = 'whole' | 'scalar';
 
 /** A request object whose listed fields, element and method results are client data. */
 export interface TaintContainer {
+  /** The object itself is a request-derived destination when a sink consumes it as a URL. */
+  urlTarget?: true;
   fields?: Readonly<Record<string, TaintField>>;
   element?: TaintField;
   calls?: Readonly<Record<string, TaintField>>;
@@ -416,10 +420,17 @@ export interface TaintDefaultCall {
   outer?: TaintDefaultCall;
 }
 
+// Additional request evidence proved for a specific rule and trace.
+export interface TaintParameterModel {
+  declaration: ts.ParameterDeclaration;
+  container: TaintContainer;
+}
+
 export interface TaintState {
   sinkKind: SinkKind;
   hops: number;
   summary?: SummaryState;
+  parameterModel?: TaintParameterModel;
   defaultCall?: TaintDefaultCall;
   instance?: TaintInstance;
   /** A function whose own parameters a return summary already covered, so they read as clean. */
@@ -455,7 +466,7 @@ export interface UrlControl {
 
 /** The functions rule groups use to ask whether a sink argument traces to request data. */
 export interface TaintApi {
-  trace(expression: ts.Expression, sinkKind: SinkKind): Trace | undefined;
+  trace(expression: ts.Expression, sinkKind: SinkKind, parameterModel?: TaintParameterModel): Trace | undefined;
   isUntracedParameter(expression: ts.Expression): boolean;
   urlControl(expression: ts.Expression): UrlControl | undefined;
 }

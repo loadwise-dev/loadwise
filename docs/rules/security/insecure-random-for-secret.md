@@ -10,12 +10,14 @@ fixable: inline
 
 ## What it flags
 
-`Math.random()` feeds a token, code, nonce, session or secret.
+`Math.random()` feeds a token, code, nonce, session or secret. A `Math.random()` test that only picks between two fixed literals for a secret, such as `Math.random() < 0.5 ? 'alpha' : 'beta'`, is contextual.
 
 Predictable id generators are flagged only when their value lands in a token, code or secret name, since generating plain ids is what they are for:
 
 - `nanoid()` and `customAlphabet(...)` generators from `nanoid/non-secure`, which draw from `Math.random()`. The main `nanoid` entry is secure and not flagged.
 - `shortid()` and `shortid.generate()`: the id is a timestamp and counter with little randomness.
+
+Aliases such as `const makeId = nanoid` or `const generate = shortid.generate`, and `let` generators never reassigned, count too. A plain `code` name is not treated as a secret for these generators, since short URL and reference codes are their most common use.
 
 Not checked: `@faker-js/faker` and `chance` values, which belong in tests and seed data; a secret-named value from them in production code is rare enough that a name match would mostly find fixtures.
 

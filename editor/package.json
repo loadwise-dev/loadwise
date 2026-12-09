@@ -2,7 +2,7 @@
   "name": "loadwise",
   "displayName": "Loadwise",
   "description": "See Loadwise findings, explanations, and quick fixes as you edit.",
-  "publisher": "IbrahimHafez1",
+  "publisher": "loadwise",
   "version": "0.10.4",
   "icon": "icon.png",
   "license": "Apache-2.0",

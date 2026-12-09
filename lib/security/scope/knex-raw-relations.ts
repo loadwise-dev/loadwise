@@ -21,7 +21,7 @@ function rawIdentifier(tokens: readonly MysqlToken[], index: number) {
   if (name && sqlIdentifier.test(name)) return { name, next: index + (bracketed ? 3 : 1) };
 }
 
-type RelationGroup = 'projection' | 'from' | 'join';
+type RelationGroup = 'projection' | 'from' | 'join' | 'values';
 
 interface RawRelationState {
   readonly groups: Map<number, RelationGroup>;
@@ -75,6 +75,11 @@ function readRawRelations(tokens: readonly MysqlToken[], start: number, depth: n
         target++;
         continue;
       }
+      // `VALUES` rows hold expressions, so a row separator never introduces a relation.
+      if (tokens[target].upper === 'VALUES') {
+        state.groups.set(groupDepth, 'values');
+        return;
+      }
     }
     state.groups.set(groupDepth, 'join');
   }
@@ -93,7 +98,7 @@ function entersRawRelation(
   const token = tokens[index];
   const group = groups.get(depth);
   if (depth !== 0 && !group) return false;
-  if (token.type === 'punct') return token.value === ',' && group !== 'projection';
+  if (token.type === 'punct') return token.value === ',' && group !== 'projection' && group !== 'values';
   if (token.type !== 'word') return false;
   if (token.upper === 'FROM' && comparisonFrom(tokens, index)) return false;
   if (group !== undefined && group !== 'join' && token.upper === 'FROM') {

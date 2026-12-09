@@ -103,7 +103,7 @@ function createLibraryPairs(ts: Syntax, isPlainReference: (node: Node) => boolea
     return { kind: 'mikro-orm', count, rows, receiver: count.receiver };
   }
 
-  return { mongoPair, mikroOrmPair };
+  return { mongoPair, mikroOrmPair, hasEffects };
 }
 
 export { createLibraryPairs };
