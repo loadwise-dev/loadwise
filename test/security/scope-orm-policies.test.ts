@@ -424,6 +424,17 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw('join (WITH invoice AS NOT MATERIALIZED (SELECT id FROM catalog) SELECT id FROM invoice) AS q ON true');
   await db('note').joinRaw('join (WITH a AS (WITH invoice AS (SELECT id FROM note) SELECT id FROM invoice) SELECT id FROM a) AS q ON true');
   await db('note').joinRaw('join (WITH a AS (WITH b AS (SELECT id FROM invoice) SELECT id FROM b) SELECT id FROM a) AS q ON true'); // contextual
+  await db('note').joinRaw('join (SELECT id FROM [ invoice ]) AS q ON true');
+  await db('note').joinRaw('join (SELECT id FROM [invoice]) AS q ON true'); // contextual
+  await db('note').joinRaw('join (WITH [ invoice ] AS (SELECT id FROM catalog) SELECT id FROM invoice) AS q ON true'); // contextual
+  await db('note').joinRaw('join (WITH a AS (SELECT 1 AS [caption)]), invoice AS (SELECT id FROM catalog) SELECT id FROM invoice) AS q ON true');
+  await db('note').joinRaw('join (WITH a AS (SELECT 1 AS [caption)]), invoice AS (SELECT id FROM billing.invoice) SELECT id FROM invoice) AS q ON true'); // contextual
+  await db('note').joinRaw('join (WITH a AS (SELECT 1), invoice AS (SELECT id FROM catalog) SELECT id FROM invoice) AS q ON true');
+  await db('note').joinRaw('join (WITH ties AS (SELECT id FROM catalog) SELECT id FROM ties) AS q ON true');
+  await db('note').joinRaw('join (WITH ties(id) AS (SELECT id FROM catalog) SELECT id FROM ties) AS q ON true');
+  await db('note').joinRaw('join (WITH ties AS NOT MATERIALIZED (SELECT id FROM catalog) SELECT id FROM ties) AS q ON true');
+  await db('note').joinRaw('join (SELECT id FROM ties FETCH FIRST 1 ROWS WITH TIES) AS q ON true'); // contextual
+  await db('note').joinRaw('join (SELECT * FROM generate_series(1) WITH ORDINALITY AS t(id)) AS q ON true');
   const pending = db('invoice').where({ id: 1 });
   return pending;
 }
@@ -434,6 +445,7 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
       'billing.invoice': { ...scope, field: 'billing_org' },
       payment: { ...scope, field: 'organization_id' },
       'billing.charge': { ...scope, field: 'billing_org' },
+      ties: { ...scope, field: 'organization_id' },
     },
   });
   const lines = source.split('\n');

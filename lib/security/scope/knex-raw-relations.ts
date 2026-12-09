@@ -12,9 +12,19 @@ function rawTableName(token: MysqlToken | undefined): string | undefined {
     return token.value.slice(1, -1).replaceAll('""', '"');
 }
 
+// A bracket identifier names the exact text between its brackets, so only a token that spans the whole
+// interior names it: `[invoice]` stays `invoice`, while `[ invoice ]` names a table with spaces.
+function bracketedNameSpansInterior(tokens: readonly MysqlToken[], index: number): boolean {
+  const open = tokens[index];
+  const word = tokens[index + 1];
+  const close = tokens[index + 2];
+  if (!word || open?.value !== '[' || close?.value !== ']') return false;
+  return open.end === word.start && word.end === close.start;
+}
+
 function rawIdentifier(tokens: readonly MysqlToken[], index: number) {
   const bracketed = tokens[index]?.type === 'punct' && tokens[index].value === '[';
-  if (bracketed && tokens[index + 2]?.value !== ']') return;
+  if (bracketed && !bracketedNameSpansInterior(tokens, index)) return;
   const token = tokens[index + (bracketed ? 1 : 0)];
   const name = rawTableName(token);
   if (name && sqlIdentifier.test(name))
@@ -233,6 +243,14 @@ function parenGroupEnd(tokens: readonly MysqlToken[], start: number): number | u
   let depth = 0;
   for (let index = start; index < tokens.length; index++) {
     const token = tokens[index];
+    // A bracket identifier is opaque, so a `)` inside it cannot close the group.
+    if (token.type === 'punct' && token.value === '[') {
+      const end = bracketIdentifierEnd(tokens, index);
+      if (end !== undefined) {
+        index = end;
+        continue;
+      }
+    }
     if (token.type !== 'punct') continue;
     if (token.value === '(') depth++;
     else if (token.value === ')' && depth > 0) {
@@ -259,6 +277,14 @@ function topLevelUnion(tokens: readonly MysqlToken[], start: number, close: numb
   let depth = 0;
   for (let index = start + 1; index < close; index++) {
     const token = tokens[index];
+    // A bracket identifier is opaque, so its contents cannot change the nesting depth or add a `UNION`.
+    if (token.type === 'punct' && token.value === '[') {
+      const end = bracketIdentifierEnd(tokens, index);
+      if (end !== undefined) {
+        index = end;
+        continue;
+      }
+    }
     if (token.type === 'punct' && token.value === '(') depth++;
     else if (token.type === 'punct' && token.value === ')') depth--;
     else if (depth === 0 && token.type === 'word' && token.upper === 'UNION') return true;
@@ -281,6 +307,16 @@ function rawCteName(tokens: readonly MysqlToken[], index: number): RawCteName | 
     return { name: identifierKey(identifier.name, identifier.quoted), next: identifier.next };
 }
 
+// Each modifier spelling can still name a CTE (`WITH ties AS ...`). A declaration is `name [(columns)]
+// AS body`, while `WITH ORDINALITY AS alias(...)` and `WITH CHECK OPTION` do not open a query body.
+function cteDeclaration(tokens: readonly MysqlToken[], index: number): boolean {
+  const next = tokens[index + 1];
+  if (next?.value === '(') return true;
+  if (next?.type !== 'word' || next.upper !== 'AS') return false;
+  const body = tokens[index + 2];
+  return body?.value === '(' || (body?.type === 'word' && (body.upper === 'NOT' || body.upper === 'MATERIALIZED'));
+}
+
 // Names bound by `WITH [RECURSIVE] name [(columns)] AS body`. A non-recursive binding hides a
 // physical table from the statement after the list and from later bodies, so an earlier body still
 // reads the table it names; a compound body that names its own CTE hides it there too because SQLite
@@ -288,7 +324,7 @@ function rawCteName(tokens: readonly MysqlToken[], index: number): RawCteName | 
 // their own.
 function rawCteBindings(tokens: readonly MysqlToken[], start: number): RawCteBinding[] {
   const first = tokens[start + 1];
-  if (first?.type === 'word' && nonCteModifier.has(first.upper)) return [];
+  if (first?.type === 'word' && nonCteModifier.has(first.upper) && !cteDeclaration(tokens, start + 1)) return [];
   const recursive = first?.type === 'word' && first.upper === 'RECURSIVE';
   const bindings: RawCteBinding[] = [];
   let index = recursive ? start + 2 : start + 1;
