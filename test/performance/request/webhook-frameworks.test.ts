@@ -157,8 +157,9 @@ test('a Nest @Headers event-ID parameter is a stable claim key while generated i
     }`,
   };
   // The delivery ID is the claim key wherever the decorated parameter sits; a generated ID or an
-  // account-scoped value still leaves the later insert unguarded.
-  assert.deepEqual(webhookLines('header.controller.ts', files), [23, 29]);
+  // account-scoped value is reported at the claim insert itself, because that insert cannot dedupe
+  // a redelivery.
+  assert.deepEqual(webhookLines('header.controller.ts', files), [21, 27]);
 });
 
 test('Nest-looking decorators that are not imported from @nestjs/common stay quiet', () => {
@@ -1279,7 +1280,8 @@ test('Express array mounts, array routes, callback arrays, chained .route(), and
     app.use('/webhooks', rUnrelated);
     app.use('/webhooks', rInsertBefore);`,
   };
-  assert.deepEqual(webhookLines('main.ts', files), [8, 10, 29, 31, 32, 33, 34]);
+  // Line 30 is the `/events` path of the array route: mounted under `/webhooks` it is a webhook too.
+  assert.deepEqual(webhookLines('main.ts', files), [8, 10, 29, 30, 31, 32, 33, 34]);
 });
 
 test('Nest RouterModule handles sibling precedence and conservative unresolved modules; Adonis handles aliased groups', () => {
@@ -1422,7 +1424,8 @@ test('webhook guards reject non-request conflict values, return next(), mutated 
     });
     app.use('/webhooks', router);`,
   };
-  assert.deepEqual(webhookLines('drizzle-guards.ts', files), [11, 18]);
+  // Line 7 is the generated-key claim in earlier middleware; that insert cannot dedupe a redelivery.
+  assert.deepEqual(webhookLines('drizzle-guards.ts', files), [7, 18]);
   assert.deepEqual(webhookLines('mutated-imports.ts', files), []);
   assert.deepEqual(webhookLines('adonis-mutable.ts', files), []);
   assert.deepEqual(webhookLines('express-error-mw.ts', files), [21, 21]);
@@ -1524,7 +1527,8 @@ test('webhook guards follow event-ID aliases, skip empty-path Nest child prefixe
     });
     app.use('/webhooks', router);`,
   };
-  assert.deepEqual(webhookLines('drizzle-alias.ts', files), [20]);
+  // Line 16 is the aliased generated-key claim; its insert is reported instead of the later write.
+  assert.deepEqual(webhookLines('drizzle-alias.ts', files), [16]);
   assert.deepEqual(webhookLines('nest-empty-child.ts', files), []);
   assert.deepEqual(webhookLines('nest-empty-root.ts', files), [7]);
   assert.deepEqual(webhookLines('express-five-param.ts', files), []);
@@ -1555,4 +1559,160 @@ test('Nest RouterModule expands statically resolvable spread controller arrays',
     class AppModule {}`,
   };
   assert.deepEqual(webhookLines('nest-spread.ts', files), [7]);
+});
+
+test('a claim key must derive from the request, not from a generated or helper value', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'node_modules/drizzle-orm/index.d.ts': `export class PgTable { readonly eventId = {}; }
+    export declare class PgDatabase {
+      insert(table: unknown): {
+        values(v: unknown): {
+          onConflictDoNothing(opts: unknown): { returning(cols?: unknown): Promise<unknown[]> };
+        };
+      };
+    }`,
+    'db.ts': `import { PgDatabase, PgTable } from 'drizzle-orm';
+    export const webhookEvents = new PgTable();
+    export declare const db: PgDatabase;`,
+    'main.ts': `import express from 'express';
+    import { randomUUID } from 'crypto';
+    import { db, webhookEvents } from './db';
+    import { Payment } from './models';
+    declare function makeEvent(req: unknown): { eventId: string };
+    const app = express();
+    app.post('/webhooks/generated-only', async (req: { body: { accountId: string } }) => {
+      await db.insert(webhookEvents).values({ eventId: randomUUID(), accountId: req.body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId });
+    });
+    app.post('/webhooks/stable-only', async (req: { body: { accountId: string; eventId: string } }) => {
+      await db.insert(webhookEvents).values({ eventId: req.body.eventId, accountId: req.body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId });
+    });
+    app.post('/webhooks/helper-key', async (req: { body: { accountId: string } }, res: { sendStatus(code: number): void }) => {
+      const claimed = await db.insert(webhookEvents).values({ eventId: makeEvent(req).eventId, accountId: req.body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+      if (!claimed.length) return res.sendStatus(200);
+      await Payment.create({});
+    });
+    app.post('/webhooks/parsed-body', async (req: { json(): Promise<{ id: string }> }, res: { sendStatus(code: number): void }) => {
+      const event = await req.json();
+      const claimed = await db.insert(webhookEvents).values({ eventId: event.id }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+      if (!claimed.length) return res.sendStatus(200);
+      await Payment.create({});
+    });`,
+  };
+  // A generated or helper-built key cannot dedupe a redelivery; the request reads still guard.
+  assert.deepEqual(webhookLines('main.ts', files), [8, 14]);
+});
+
+test('a project Headers decorator that Nest does not supply cannot stand in for the delivery id', () => {
+  const files = {
+    'node_modules/drizzle-orm/index.d.ts': `export class PgTable { readonly eventId = {}; }
+    export declare class PgDatabase {
+      insert(table: unknown): {
+        values(v: unknown): {
+          onConflictDoNothing(opts: unknown): { returning(cols?: unknown): Promise<unknown[]> };
+        };
+      };
+    }`,
+    'db.ts': `import { PgDatabase, PgTable } from 'drizzle-orm';
+    export const webhookEvents = new PgTable();
+    export declare const db: PgDatabase;`,
+    'custom-header.controller.ts': `import { Body, Controller, Post } from '@nestjs/common';
+    import { db, webhookEvents } from './db';
+    import { Payment } from './models';
+    declare function Headers(name: string): ParameterDecorator;
+    @Controller('webhooks')
+    export class CustomHeaderController {
+      @Post('delivery')
+      async delivery(@Headers('x-github-delivery') deliveryId: string, @Body() body: { accountId: string }) {
+        const claimed = await db.insert(webhookEvents).values({ eventId: deliveryId, accountId: body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+        if (!claimed.length) return;
+        await Payment.create({ eventId: deliveryId });
+      }
+    }`,
+  };
+  assert.deepEqual(webhookLines('custom-header.controller.ts', files), [9]);
+});
+
+test('a direct Express webhook reports an insert in earlier middleware while a quiet chain stays quiet', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'main.ts': `import express from 'express';
+    import { Payment } from './models';
+    const app = express();
+    app.post('/webhooks/audited', async (req: { body: { id: string } }, res: { sendStatus(code: number): void }, next: () => void) => {
+      await Payment.create({ eventId: req.body.id });
+      next();
+    }, async (_req: unknown, res: { sendStatus(code: number): void }) => {
+      res.sendStatus(204);
+    });
+    app.post('/webhooks/quiet-middleware', async (_req: unknown, _res: unknown, next: () => void) => {
+      next();
+    }, async () => {});`,
+  };
+  assert.deepEqual(webhookLines('main.ts', files), [5]);
+});
+
+test('a mixed Express route array still reports the path that only becomes a webhook under its mount', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string | string[], ...handlers: unknown[]): void;
+      use(path: string | string[], ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'main.ts': `import express, { Router } from 'express';
+    import { Payment } from './models';
+    const app = express();
+    const router = Router();
+    router.post(['/webhooks', '/events'], async () => { await Payment.create({}); });
+    app.use('/api/webhooks', router);`,
+  };
+  const findings = webhookFindings('main.ts', files);
+  assert.deepEqual(
+    findings.map((finding) => finding.line),
+    [5, 6],
+  );
+  assert.match(findings[1].message, /api\/webhooks\/events/);
+});
+
+test('Nest RouterModule loads modules supplied through a static spread imports array', () => {
+  const files = {
+    'node_modules/@nestjs/core/index.d.ts':
+      'export declare class RouterModule { static register(routes: unknown[]): unknown; }',
+    'spread-loaded.ts': `import { Controller, Module, Post } from '@nestjs/common';
+    import { Payment } from './models';
+    @Controller('stripe')
+    export class SpreadLoadedController {
+      @Post()
+      async receive() { await Payment.create({}); }
+    }
+    @Module({ controllers: [SpreadLoadedController] })
+    export class SpreadLoadedModule {}`,
+  };
+  const root = (spread: string) => `import { Module } from '@nestjs/common';
+    import { RouterModule } from '@nestjs/core';
+    import { SpreadLoadedModule } from './spread-loaded';
+    ${spread}
+    @Module({
+      imports: [...featureModules, RouterModule.register([{ path: 'webhooks', module: SpreadLoadedModule }])],
+    })
+    class Root {}`;
+  const findings = webhookFindings('main.ts', {
+    ...files,
+    'main.ts': root('const featureModules = [SpreadLoadedModule];'),
+  });
+  assert.equal(findings.length, 1);
+  assert.match(findings[0].message, /webhooks\/stripe/);
+  const unresolved = { ...files, 'main.ts': root('declare const featureModules: unknown[];') };
+  assert.deepEqual(webhookLines('main.ts', unresolved), []);
 });

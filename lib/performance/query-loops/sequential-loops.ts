@@ -37,22 +37,37 @@ function mentions(node: Node, names: ReadonlySet<string>): boolean {
 }
 
 // `cursor = await repo.findOne({ where: { id: cursor.prevId } })` walks a chain only when the query
-// reads the variable it assigns; an unrelated assignment does not make the call depend on its
-// previous result.
-function assignedCursor(assignment: Node, expression: Node, call: Node): Set<string> | undefined {
+// reads the value it assigns; an unrelated assignment does not make the call depend on its previous
+// result. A member target such as `state.next` carries the same rule.
+interface CursorTargets {
+  names: Set<string>;
+  cursors: Set<string>;
+}
+
+function readsMemberPath(node: Node, written: string): boolean {
+  const read = memberPath(node);
+  if (read !== undefined && writeFeedsRead(written, read)) return true;
+  return !!ts.forEachChild(node, (child) => readsMemberPath(child, written) || undefined);
+}
+
+function assignedCursor(assignment: Node, expression: Node, call: Node): CursorTargets | undefined {
   if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
   if (assignment.right !== expression) return;
   const names = assignmentTargetNames(assignment.left);
-  return names.size > 0 && mentions(call, names) ? names : undefined;
+  if (names.size > 0 && mentions(call, names)) return { names, cursors: new Set() };
+  const members = new Set<string>();
+  assignmentTargetNames(assignment.left, new Set(), members);
+  const cursors = new Set([...members].filter((path) => readsMemberPath(call, path)));
+  return cursors.size > 0 ? { names: new Set(), cursors } : undefined;
 }
 
-function resultNames(call: Node): Set<string> {
+function resultNames(call: Node): CursorTargets {
   let expression = outerExpression(call);
   if (ts.isAwaitExpression(expression.parent)) expression = outerExpression(expression.parent);
   const declaration = expression.parent;
   if (ts.isVariableDeclaration(declaration) && declaration.initializer === expression)
-    return bindingNames(declaration.name);
-  return assignedCursor(declaration, expression, call) ?? new Set<string>();
+    return { names: bindingNames(declaration.name), cursors: new Set() };
+  return assignedCursor(declaration, expression, call) ?? { names: new Set(), cursors: new Set() };
 }
 
 function isBreakTarget(node: Node): boolean {
@@ -191,8 +206,12 @@ function isMutation(call: Node): boolean {
 // into one query.
 function resultDrivesLoop(call: Node, owner: IterationStatement): boolean {
   if (!ts.isWhileStatement(owner) && !ts.isDoStatement(owner) && !ts.isForStatement(owner)) return false;
-  const tainted = resultNames(call);
-  if (!tainted.size || usesLoopCounter(call, owner)) return false;
+  const result = resultNames(call);
+  if (!result.names.size && !result.cursors.size) return false;
+  if (usesLoopCounter(call, owner)) return false;
+  // A member cursor the query reads and then advances from its own result is a chain walk.
+  if (result.cursors.size) return true;
+  const tainted = result.names;
   // A result name seen only at its own binding is never read in the body, so the scan below cannot
   // match.
   if ([...tainted].every((name) => (identifierCounts(owner).get(name) ?? 0) <= 1)) return false;

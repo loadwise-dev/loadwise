@@ -9,7 +9,7 @@ import { initializerOf } from '../schema/ts-helpers.js';
 import { importedFrom } from '../../security/bindings.js';
 import { assignmentTargetNames, memberPath, writeFeedsRead } from '../../shared/analysis/binding-names.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
-import type { BinaryExpression, CallExpression, Node, PropertyAccessExpression } from 'typescript';
+import type { BinaryExpression, CallExpression, Identifier, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
 
@@ -75,6 +75,37 @@ function isAwaitedRequest(call: CallExpression): boolean {
   }
 }
 
+// The request builder calls chained after the request: `client.get(url).set('X-Cursor', next)`.
+// Their arguments carry values the request still depends on.
+function requestChainCalls(call: CallExpression): CallExpression[] {
+  const calls = [call];
+  let node: Node = call;
+  for (;;) {
+    const parent = node.parent;
+    if (ts.isParenthesizedExpression(parent)) {
+      node = parent;
+      continue;
+    }
+    if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
+      const outer = ts.skipOuterExpressions(parent.parent);
+      if (ts.isCallExpression(outer) && outer.expression === parent) {
+        calls.push(outer);
+        node = outer;
+        continue;
+      }
+      node = parent;
+      continue;
+    }
+    return calls;
+  }
+}
+
+function requestChainArguments(call: CallExpression): Node[] {
+  const argumentsList: Node[] = [];
+  for (const request of requestChainCalls(call)) argumentsList.push(...request.arguments);
+  return argumentsList;
+}
+
 // A return or break after one response is a fallback chain: the next request only runs if this one
 // fails.
 function leavesLoopEarly(node: Node): boolean {
@@ -107,14 +138,15 @@ function mentionsMemberPath(node: Node, path: string): boolean {
 }
 
 // A variable or member the loop reassigns and the request reads (a cursor, a token) carries one
-// iteration into the next.
+// iteration into the next. The read can sit on a builder call chained after the request.
 function readsLoopCarriedValue(call: CallExpression, loop: LoopStatement): boolean {
   const assigned = new Set<string>();
   const members = new Set<string>();
   collectLoopWrites(loop.statement, assigned, members);
+  const argumentsList = requestChainArguments(call);
   return (
-    [...assigned].some((name) => call.arguments.some((argument) => mentionsIdentifier(argument, name))) ||
-    [...members].some((path) => call.arguments.some((argument) => mentionsMemberPath(argument, path)))
+    [...assigned].some((name) => argumentsList.some((argument) => mentionsIdentifier(argument, name))) ||
+    [...members].some((path) => argumentsList.some((argument) => mentionsMemberPath(argument, path)))
   );
 }
 
@@ -152,6 +184,47 @@ function isSuperAgentFactoryCall(creation: CallExpression, checker: CheckerAdapt
   return binding?.module === 'superagent' && binding.exported === 'agent';
 }
 
+// `let client = superagent.agent()` declared outside a loop whose body assigns `client =
+// superagent.agent()` before the request: every iteration starts from a fresh agent, so the requests
+// do not share a session. Any other write leaves the receiver unverified.
+function loopEstablishesFreshAgent(
+  receiver: Identifier,
+  call: CallExpression,
+  loop: RepeatOwner | undefined,
+  checker: CheckerAdapter,
+): boolean {
+  if (!loop || !isLoopStatement(loop) || !ts.isBlock(loop.statement)) return false;
+  const symbol = checker.getSymbolAtLocation(receiver);
+  if (!symbol) return false;
+  const topLevelAssignments = new Set<Node>();
+  for (const statement of loop.statement.statements) {
+    if (!ts.isExpressionStatement(statement)) continue;
+    const assignment = ts.skipOuterExpressions(statement.expression);
+    if (!isAssignmentExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) continue;
+    const target = ts.skipOuterExpressions(assignment.left);
+    if (ts.isIdentifier(target) && checker.getSymbolAtLocation(target) === symbol) topLevelAssignments.add(assignment);
+  }
+  if (topLevelAssignments.size === 0) return false;
+  let otherWrite = false;
+  const scan = (node: Node): void => {
+    if (otherWrite) return;
+    if (isAssignmentExpression(node)) {
+      const target = ts.skipOuterExpressions(node.left);
+      if (ts.isIdentifier(target) && checker.getSymbolAtLocation(target) === symbol) {
+        const fresh = ts.skipOuterExpressions(node.right);
+        if (!topLevelAssignments.has(node) || !ts.isCallExpression(fresh) || !isSuperAgentFactoryCall(fresh, checker)) {
+          otherWrite = true;
+          return;
+        }
+      }
+    }
+    ts.forEachChild(node, scan);
+  };
+  scan(loop.statement);
+  if (otherWrite) return false;
+  return [...topLevelAssignments].some((assignment) => assignment.getStart() < call.getStart());
+}
+
 function sharesSuperAgentSession(
   call: CallExpression,
   loop: RepeatOwner | undefined,
@@ -165,7 +238,10 @@ function sharesSuperAgentSession(
     ? unReassignedLoopInitializer(expression, loop, context.checker)
     : expression;
   if (creation && importedFrom(creation, context.checker)?.module === 'superagent') return false;
-  if (!creation || !ts.isCallExpression(creation)) return true;
+  if (!creation) {
+    return !(ts.isIdentifier(expression) && loopEstablishesFreshAgent(expression, call, loop, context.checker));
+  }
+  if (!ts.isCallExpression(creation)) return true;
   const isFreshAgent =
     isSuperAgentFactoryCall(creation, context.checker) &&
     loop !== undefined &&

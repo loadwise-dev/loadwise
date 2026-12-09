@@ -5,6 +5,7 @@ import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { enclosingWebhookHandler, fileRouteWebhooks, reportWebhookInsert } from './webhook-frameworks.js';
 import { checkWebhookIdempotency } from './webhook-route-prefixes.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
+import { importedFrom } from '../../security/bindings.js';
 import { propertyAccessCallee } from './read-modify-write-libraries.js';
 import { calleeName } from '../analysis/call-syntax.js';
 import { returnsWhenClaimEmpty } from './webhook-claims.js';
@@ -117,13 +118,14 @@ function isInsertWithoutConflictHandling(
   call: CallExpression,
   callee: PropertyAccessExpression,
   context: PerformanceRuleContext,
+  requestSymbol?: SymbolAdapter,
 ): boolean {
   if (!isDatabaseCall(callee, context)) return false;
   if (INSERT_METHODS.has(callee.name.text))
     return !(
       callee.name.text === 'insert' &&
       declaredInPackage(callee, context.checker, drizzlePackages) &&
-      hasEventConflictTarget(call, context)
+      hasEventConflictTarget(call, context, requestSymbol)
     );
   if (!SQL_QUERY_METHODS.has(callee.name.text)) return false;
   const sql = staticSqlText(call.arguments[0]);
@@ -227,17 +229,60 @@ function isRequestEventIdHeader(
 
 // `@Headers('x-github-delivery') deliveryId` is the delivery identity itself: Nest injects the named
 // header, so a bare reference to that parameter is a stable claim key without a request member read.
+// Only the framework decorator injects it, so a project look-alike by that name does not.
 const EVENT_ID_HEADER_DECORATORS = new Set(['Headers', 'Header']);
+const nestCommonPackages = ['@nestjs/common'];
 
-function eventIdHeaderParameter(symbol: SymbolAdapter): boolean {
+function nestEventIdHeaderDecorator(call: CallExpression, checker: CheckerAdapter): boolean {
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (!declaredInPackage(callee, checker, nestCommonPackages)) return false;
+  const binding = ts.isIdentifier(callee) ? importedFrom(callee, checker) : undefined;
+  if (binding?.exported !== undefined && binding.exported !== '*')
+    return EVENT_ID_HEADER_DECORATORS.has(binding.exported);
+  return EVENT_ID_HEADER_DECORATORS.has(calleeName(call) ?? '');
+}
+
+function eventIdHeaderParameter(symbol: SymbolAdapter, checker: CheckerAdapter): boolean {
   const declaration = symbol.valueDeclaration ?? symbol.declarations?.[0];
   if (!declaration || !ts.isParameter(declaration)) return false;
   for (const modifier of declaration.modifiers ?? []) {
     if (!ts.isDecorator(modifier) || !ts.isCallExpression(modifier.expression)) continue;
-    if (!EVENT_ID_HEADER_DECORATORS.has(calleeName(modifier.expression) ?? '')) continue;
+    if (!nestEventIdHeaderDecorator(modifier.expression, checker)) continue;
     const header = modifier.expression.arguments[0];
     const name = header && ts.skipOuterExpressions(header);
     if (name && ts.isStringLiteralLike(name) && STABLE_EVENT_ID_NAME_RE.test(name.text)) return true;
+  }
+  return false;
+}
+
+// A value read from the inbound request itself: `req`, `req.body`, `(await req.json())`, `req.body()`
+// or a local constant holding one of those. A helper result such as `makeEvent(req).eventId` only
+// mentions the request, so it is not a stable claim key.
+function requestValuePath(
+  node: Node,
+  requestSymbol: SymbolAdapter,
+  checker: CheckerAdapter,
+  visited: Set<SymbolAdapter>,
+): boolean {
+  const expr = ts.skipOuterExpressions(node);
+  if (ts.isAwaitExpression(expr)) return requestValuePath(expr.expression, requestSymbol, checker, visited);
+  if (ts.isIdentifier(expr)) {
+    const symbol =
+      ts.isShorthandPropertyAssignment(expr.parent) && expr.parent.name === expr
+        ? checker.getShorthandAssignmentValueSymbol(expr.parent)
+        : checker.getSymbolAtLocation(expr);
+    if (!symbol) return false;
+    if (symbol === requestSymbol) return true;
+    if (visited.has(symbol)) return false;
+    visited.add(symbol);
+    const initializer = constVariableInitializer(symbol);
+    return initializer !== undefined && requestValuePath(initializer, requestSymbol, checker, visited);
+  }
+  if (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr))
+    return requestValuePath(expr.expression, requestSymbol, checker, visited);
+  if (ts.isCallExpression(expr)) {
+    const callee = propertyAccessCallee(expr);
+    return !!callee && requestValuePath(callee.expression, requestSymbol, checker, visited);
   }
   return false;
 }
@@ -263,8 +308,7 @@ function isStableRequestEventId(
   }
   if (ts.isPropertyAccessExpression(expr)) {
     return (
-      STABLE_EVENT_ID_NAME_RE.test(expr.name.text) &&
-      valueReferencesSymbol(expr.expression, requestSymbol, checker, visited)
+      STABLE_EVENT_ID_NAME_RE.test(expr.name.text) && requestValuePath(expr.expression, requestSymbol, checker, visited)
     );
   }
   if (ts.isElementAccessExpression(expr)) {
@@ -272,7 +316,7 @@ function isStableRequestEventId(
     return (
       ts.isStringLiteral(arg) &&
       STABLE_EVENT_ID_NAME_RE.test(arg.text) &&
-      valueReferencesSymbol(expr.expression, requestSymbol, checker, visited)
+      requestValuePath(expr.expression, requestSymbol, checker, visited)
     );
   }
   if (ts.isCallExpression(expr)) return isRequestEventIdHeader(expr, requestSymbol, checker, visited);
@@ -282,7 +326,7 @@ function isStableRequestEventId(
       ? checker.getShorthandAssignmentValueSymbol(expr.parent)
       : checker.getSymbolAtLocation(expr);
   if (!symbol || visited.has(symbol)) return false;
-  if (eventIdHeaderParameter(symbol)) return true;
+  if (eventIdHeaderParameter(symbol, checker)) return true;
   if (symbol === requestSymbol) return false;
   visited.add(symbol);
   const declaration = symbol.valueDeclaration ?? symbol.declarations?.[0];
@@ -292,7 +336,7 @@ function isStableRequestEventId(
     return (
       STABLE_EVENT_ID_NAME_RE.test(boundName) &&
       initializer !== undefined &&
-      valueReferencesSymbol(initializer, requestSymbol, checker, visited)
+      requestValuePath(initializer, requestSymbol, checker, visited)
     );
   }
   const initializer = constVariableInitializer(symbol);
@@ -359,7 +403,7 @@ function unguardedInsert(handler: FunctionWithBody, context: PerformanceRuleCont
     if (ts.isBlock(node)) return visitStatements(node.statements);
     if (ts.isCallExpression(node)) {
       const callee = propertyAccessCallee(node);
-      if (callee && isInsertWithoutConflictHandling(node, callee, context)) return node;
+      if (callee && isInsertWithoutConflictHandling(node, callee, context, requestSymbol)) return node;
     }
     return ts.forEachChild(node, visit);
   }

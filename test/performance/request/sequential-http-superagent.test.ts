@@ -176,3 +176,38 @@ export async function items(entries: { url: string; attempts: number }[]) {
 }`;
   assert.deepEqual(httpLines(source), [10, 27]);
 });
+
+test('a cursor carried on a request-builder call keeps the loop quiet while independent items report', () => {
+  const source = `import superagent from 'superagent';
+export async function run(endpoint: string, start: string | undefined, urls: string[]) {
+  let next: string | undefined = start;
+  while (next) {
+    const client = superagent.agent();
+    const response = await client.get(endpoint).set('X-Cursor', next);
+    next = String(response.body);
+  }
+  for (const url of urls) {
+    const client = superagent.agent();
+    await client.get(url).set('Accept', 'application/json');
+  }
+}`;
+  assert.deepEqual(httpLines(source), [11]);
+});
+
+test('a let receiver assigned a fresh agent every iteration reports while shared reassignment stays quiet', () => {
+  const source = `import superagent from 'superagent';
+export async function run(urls: string[]) {
+  let client = superagent.agent();
+  for (const url of urls) {
+    client = superagent.agent();
+    await client.get(url);
+  }
+  const shared = superagent.agent();
+  let reused = shared;
+  for (const url of urls) {
+    reused = shared;
+    await reused.get(url);
+  }
+}`;
+  assert.deepEqual(httpLines(source), [6]);
+});

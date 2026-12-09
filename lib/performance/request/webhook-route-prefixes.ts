@@ -179,10 +179,9 @@ function mountedRouterRoutes(
   checker: CheckerAdapter,
 ): MountedRoute[] {
   const routerRoutes = expressRoutes(router.getSourceFile(), checker).get(router) ?? [];
-  const directCalls = new Set(
-    routerRoutes.filter((route) => webhookSegment.test(route.path)).map((route) => route.call),
-  );
-  const nonDirect = routerRoutes.filter((route) => !directCalls.has(route.call));
+  // A route whose own path already names a webhook is reported as a direct registration. Every other
+  // path of the same call still gains the mounted prefix, so keep it here.
+  const nonDirect = routerRoutes.filter((route) => !webhookSegment.test(route.path));
   return prefixes.flatMap((prefix) =>
     nonDirect.map((route) => ({
       call: route.call,
@@ -419,18 +418,19 @@ function checkPostWebhook(
 ): void {
   const registration = directWebhook(call, context.checker);
   if (!registration) return;
-  const callbacks = hasIdempotencyGuard ? expressCallbacksForArguments(call.arguments.slice(1), context.checker) : [];
+  const callbacks = expressCallbacksForArguments(call.arguments.slice(1), context.checker);
   const guardIndex = hasIdempotencyGuard ? callbacks.findIndex(hasIdempotencyGuard) : -1;
-  if (guardIndex >= 0) {
-    for (const callback of callbacks.slice(0, guardIndex + 1)) {
-      const insert = findUnguardedInsert(callback);
-      if (!insert) continue;
-      const location = insert.getSourceFile() === call.getSourceFile() ? insert : call;
-      reportWebhookInsert(location, registration.route, context);
-      return;
-    }
+  // Inserts before a recognized guard are unguarded, and with no guard every callback can insert: the
+  // final handler is not the only one on the delivery path.
+  const inspected = guardIndex >= 0 ? callbacks.slice(0, guardIndex + 1) : callbacks;
+  for (const callback of inspected) {
+    const insert = findUnguardedInsert(callback);
+    if (!insert) continue;
+    const location = insert.getSourceFile() === call.getSourceFile() ? insert : call;
+    reportWebhookInsert(location, registration.route, context);
     return;
   }
+  if (guardIndex >= 0) return;
   const insert = findUnguardedInsert(registration.handler);
   if (!insert) return;
   // A controller action in another file is reported at the route that names it.

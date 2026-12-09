@@ -146,3 +146,22 @@ test('a member cursor written from the fetched row is a chain walk while an unre
     [7, 10],
   );
 });
+
+test('a member cursor assigned directly from a query that reads it is a chain walk', () => {
+  assert.deepEqual(
+    reportedLines(`async function walk(state: { next: number | null }) {
+  while (state.next) {
+    state.next = await repo.findOne({ where: { id: state.next } });
+  }
+}`),
+    [],
+  );
+  assert.deepEqual(
+    reportedLines(`async function poll(state: { next: number | null }) {
+  while (state.next) {
+    state.next = await repo.findOne({ where: { id: 2 } });
+  }
+}`),
+    [3],
+  );
+});

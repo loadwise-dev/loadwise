@@ -227,19 +227,48 @@ function enqueueNestModuleMetadata(
   }
 }
 
+// One entry of an `imports` array and the modules it names: a class, or every module of a statically
+// resolvable spread array. An unresolved spread contributes nothing, so a module it might hold is
+// never assumed loaded.
+function importedModules(
+  element: Expression,
+  checker: CheckerAdapter,
+  visited: Set<ArrayLiteralExpression>,
+): ClassDeclaration[] {
+  if (ts.isSpreadElement(element)) {
+    const spread = staticControllerList(ts.skipOuterExpressions(element.expression), checker);
+    if (!spread || !ts.isArrayLiteralExpression(spread) || visited.has(spread)) return [];
+    visited.add(spread);
+    return spread.elements.flatMap((nested) => importedModules(nested, checker, visited));
+  }
+  if (isNestRouterRegisterCall(element, checker)) return [];
+  const imported = initializerOf(element, checker);
+  return imported && ts.isClassDeclaration(imported) ? [imported] : [];
+}
+
+function enqueueImportedModule(
+  imported: ClassDeclaration,
+  checker: CheckerAdapter,
+  loaded: Set<ClassDeclaration>,
+  visitedMetadata: Set<ObjectLiteralExpression>,
+  pending: ObjectLiteralExpression[],
+): void {
+  if (loaded.has(imported)) return;
+  loaded.add(imported);
+  enqueueNestModuleMetadata(imported, checker, visitedMetadata, pending);
+}
+
 function nestLoadedModules(metadata: ObjectLiteralExpression, checker: CheckerAdapter): Set<ClassDeclaration> {
   const loaded = new Set<ClassDeclaration>();
   const pending: ObjectLiteralExpression[] = [metadata];
   const visitedMetadata = new Set<ObjectLiteralExpression>([metadata]);
+  const visitedSpreads = new Set<ArrayLiteralExpression>();
   for (let current = pending.pop(); current; current = pending.pop()) {
     const imports = nestModuleImportsArray(current, checker);
     if (!imports) continue;
     for (const element of imports.elements) {
-      if (ts.isSpreadElement(element) || isNestRouterRegisterCall(element, checker)) continue;
-      const imported = initializerOf(element, checker);
-      if (!imported || !ts.isClassDeclaration(imported) || loaded.has(imported)) continue;
-      loaded.add(imported);
-      enqueueNestModuleMetadata(imported, checker, visitedMetadata, pending);
+      for (const imported of importedModules(element, checker, visitedSpreads))
+        enqueueImportedModule(imported, checker, loaded, visitedMetadata, pending);
     }
   }
   return loaded;
