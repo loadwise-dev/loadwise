@@ -315,3 +315,17 @@ export async function postgresQuotedCteNotMatchedByUnquoted(req: Request, res: t
     'postgresQuotedCteNotMatchedByUnquoted',
   ]);
 });
+
+test('tracks CTE cycle detection by resolved definition rather than normalized name alone', () => {
+  const body = `
+export function sqliteNestedSameNormalizedCteBounded(req: Request, res: typeof response) { res.json(sqlite.prepare('WITH "Recent" AS (WITH recent AS (SELECT * FROM users LIMIT 10) SELECT * FROM recent) SELECT * FROM "Recent"').all()); }
+export function sqliteNestedSameNormalizedCteUnbounded(req: Request, res: typeof response) { res.json(sqlite.prepare('WITH "Recent" AS (WITH recent AS (SELECT * FROM users) SELECT * FROM recent) SELECT * FROM "Recent"').all()); }
+export function sqliteRecursiveCteCycle(req: Request, res: typeof response) { res.json(sqlite.prepare('WITH RECURSIVE recent AS (SELECT * FROM recent) SELECT * FROM recent').all()); }
+export function sqliteCrossScopeCteCycle(req: Request, res: typeof response) { res.json(sqlite.prepare('WITH a AS (WITH b AS (SELECT * FROM a) SELECT * FROM b) SELECT * FROM a').all()); }
+`;
+  assert.deepEqual(reportedHandlers(body), [
+    'sqliteNestedSameNormalizedCteUnbounded',
+    'sqliteRecursiveCteCycle',
+    'sqliteCrossScopeCteCycle',
+  ]);
+});

@@ -162,14 +162,18 @@ function balancedParenEnd(sql: string, openIndex: number): number | undefined {
   return undefined;
 }
 
+interface CteDefinition {
+  body: string;
+}
+
 function extractCtes(
   code: string,
   dialect: SqlDialect,
-): { ctes: Map<string, string>; main: string | undefined } | undefined {
+): { ctes: Map<string, CteDefinition>; main: string | undefined } | undefined {
   const startMatch = CTE_START.exec(code);
   if (!startMatch) return;
   let cursor = startMatch[0].length;
-  const ctes = new Map<string, string>();
+  const ctes = new Map<string, CteDefinition>();
   let duplicate = false;
   for (;;) {
     const nameMatch = CTE_NAME_AS.exec(code.slice(cursor));
@@ -179,7 +183,7 @@ function extractCtes(
     if (closeParen === undefined) return;
     const name = normalizeSqlIdentifier(nameMatch[1], dialect);
     if (ctes.has(name)) duplicate = true;
-    ctes.set(name, code.slice(openParen + 1, closeParen - 1));
+    ctes.set(name, { body: code.slice(openParen + 1, closeParen - 1) });
     cursor = closeParen;
     while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
     if (code[cursor] !== ',') break;
@@ -192,16 +196,16 @@ const SQL_WORK_BUDGET = 256;
 
 interface SqlAnalysisState {
   dialect: SqlDialect;
-  visited: Set<string>;
-  memo: WeakMap<ReadonlyMap<string, string>, Map<string, boolean>>;
+  visited: Set<CteDefinition>;
+  memo: WeakMap<ReadonlyMap<string, CteDefinition>, Map<string, boolean>>;
   remaining: number;
 }
 
 function resolveCtesAndMain(
   code: string,
-  outerCtes: ReadonlyMap<string, string>,
+  outerCtes: ReadonlyMap<string, CteDefinition>,
   dialect: SqlDialect,
-): { ctes: ReadonlyMap<string, string>; main: string | undefined } {
+): { ctes: ReadonlyMap<string, CteDefinition>; main: string | undefined } {
   if (!SQL_WITH.test(code)) return { ctes: outerCtes, main: code };
   const parsed = extractCtes(code, dialect);
   if (!parsed) return { ctes: outerCtes, main: mainStatement(code, true) };
@@ -214,7 +218,7 @@ function resolveCtesAndMain(
 function isBoundedByIdSubquery(
   main: string,
   outer: string,
-  ctes: ReadonlyMap<string, string>,
+  ctes: ReadonlyMap<string, CteDefinition>,
   state: SqlAnalysisState,
 ): boolean {
   if (/\bwhere\b[\s\S]*\bor\b/i.test(outer)) return false;
@@ -225,17 +229,17 @@ function isBoundedByIdSubquery(
   return closeParen !== undefined && !isUnboundedSql(main.slice(openParen + 1, closeParen - 1), ctes, state);
 }
 
-function isBoundedBySoleCte(outer: string, ctes: ReadonlyMap<string, string>, state: SqlAnalysisState): boolean {
+function isBoundedBySoleCte(outer: string, ctes: ReadonlyMap<string, CteDefinition>, state: SqlAnalysisState): boolean {
   const rawCteName = SOLE_CTE_SOURCE.exec(outer)?.[1];
   const cteName = rawCteName && normalizeSqlIdentifier(rawCteName, state.dialect);
-  const cteBody = cteName ? ctes.get(cteName) : undefined;
-  if (!cteName || cteBody === undefined || state.visited.has(cteName)) return false;
+  const cteDef = cteName ? ctes.get(cteName) : undefined;
+  if (!cteName || cteDef === undefined || state.visited.has(cteDef)) return false;
   let ctesMemo = state.memo.get(ctes);
   let unbounded = ctesMemo?.get(cteName);
   if (unbounded === undefined) {
-    state.visited.add(cteName);
-    unbounded = isUnboundedSql(cteBody, ctes, state);
-    state.visited.delete(cteName);
+    state.visited.add(cteDef);
+    unbounded = isUnboundedSql(cteDef.body, ctes, state);
+    state.visited.delete(cteDef);
     if (!ctesMemo) {
       ctesMemo = new Map();
       state.memo.set(ctes, ctesMemo);
@@ -245,7 +249,7 @@ function isBoundedBySoleCte(outer: string, ctes: ReadonlyMap<string, string>, st
   return !unbounded;
 }
 
-function isUnboundedSql(code: string, outerCtes: ReadonlyMap<string, string>, state: SqlAnalysisState): boolean {
+function isUnboundedSql(code: string, outerCtes: ReadonlyMap<string, CteDefinition>, state: SqlAnalysisState): boolean {
   if (state.remaining <= 0) return false;
   state.remaining--;
   const { ctes, main } = resolveCtesAndMain(code, outerCtes, state.dialect);
