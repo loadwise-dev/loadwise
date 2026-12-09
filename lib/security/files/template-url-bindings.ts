@@ -410,63 +410,82 @@ function urlBinding(attribute: RawAttribute, isSvelte: boolean): { name: string;
   return bound && attribute.value !== undefined ? { name: bound.toLowerCase(), value: attribute.value } : undefined;
 }
 
+// One own property of a literal attribute spread as the spread reads it: a data property carries its value, a method
+// copies as a function, and an accessor calls the getter its last definition keeps.
+interface LiteralDefinition {
+  kind: 'data' | 'method' | 'accessor';
+  value?: ts.Expression;
+  getter: boolean;
+  rawKey: string;
+  firstIndex: number;
+}
+
+function literalKeyName(name: ts.PropertyName): string | undefined {
+  if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) return name.text;
+  // A numeric key names the same own property as its decimal string, so `{ 0: value }` is readable.
+  return ts.isNumericLiteral(name) ? name.text : undefined;
+}
+
+function isArrayIndexKey(key: string): boolean {
+  return (key === '0' || /^[1-9]\d*$/.test(key)) && Number(key) < 0xffffffff;
+}
+
 function literalSpreadProperties(
   expression: ts.Expression,
 ): ReadonlyMap<string, ts.Expression | undefined> | undefined {
   const object = ts.skipOuterExpressions(expression);
   if (!ts.isObjectLiteralExpression(object)) return;
+  const definitions = new Map<string, LiteralDefinition>();
+  for (const property of object.properties) {
+    let kind: LiteralDefinition['kind'];
+    let value: ts.Expression | undefined;
+    if (ts.isMethodDeclaration(property)) kind = 'method';
+    else if (ts.isGetAccessorDeclaration(property) || ts.isSetAccessorDeclaration(property)) kind = 'accessor';
+    else if (ts.isPropertyAssignment(property)) {
+      kind = 'data';
+      value = property.initializer;
+    } else if (ts.isShorthandPropertyAssignment(property)) {
+      kind = 'data';
+      value = property.name;
+    } else return;
+    const key = literalKeyName(property.name);
+    if (key === undefined) return;
+    const previous = definitions.get(key);
+    // A key keeps the position of its first definition, which orders the own keys the spread reads. The last
+    // definition supplies the value: a data property or method replaces an accessor, while a getter and setter pair
+    // stays one accessor property, and a later getter or setter replaces only its own half.
+    const replacedGetter = previous?.kind === 'accessor' && previous.getter === true;
+    definitions.set(key, {
+      kind,
+      value,
+      getter: kind === 'accessor' && (ts.isGetAccessorDeclaration(property) || replacedGetter),
+      rawKey: key,
+      firstIndex: previous?.firstIndex ?? definitions.size,
+    });
+  }
+  // A spread calls a surviving getter as it reads the key, so a getter that runs before a URL property can replace
+  // its value before the spread copies it. Array-index keys are read first, in ascending order, then the string keys.
+  const getters = [...definitions].filter(([, definition]) => definition.kind === 'accessor' && definition.getter);
+  const indexGetterRead = getters.some(([key]) => isArrayIndexKey(key));
+  const stringGetterIndexes = getters
+    .filter(([key]) => !isArrayIndexKey(key))
+    .map(([, definition]) => definition.firstIndex);
   const properties = new Map<string, ts.Expression | undefined>();
   const rawKeyByNormalized = new Map<string, string>();
-  // The last definition of a key supplies the value a spread reads: a data property replaces a method or getter, a
-  // method replaces a data property or getter, and a setter only replaces a data property (a getter/setter pair still
-  // runs the getter). Track which keys the spread would read as a data property so a later definition can drop them.
-  const dataKeyByNormalized = new Map<string, string>();
-  // A spread reads each own key in order and calls a getter as it reads it, so a getter that runs before a URL
-  // property can replace that property's value before the spread copies it. Array-index keys are read before every
-  // string key, wherever they are written.
-  const indexKeyGetter = object.properties.some(
-    (property) =>
-      ts.isGetAccessorDeclaration(property) &&
-      ts.isStringLiteralLike(property.name) &&
-      String(Number(property.name.text)) === property.name.text &&
-      Number(property.name.text) >= 0,
-  );
-  let getterRead = indexKeyGetter;
-  for (const property of object.properties) {
-    if (ts.isMethodDeclaration(property) || ts.isSetAccessorDeclaration(property)) {
-      const key = property.name;
-      if (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)) return;
-      // A method or setter is copied as a function, not read as a URL, so it hides no other URL property. A later
-      // definition with the same key still replaces the value the spread would read from an earlier one.
-      const normalized = key.text.toLowerCase();
-      const replacesData = ts.isMethodDeclaration(property) || dataKeyByNormalized.get(normalized) === key.text;
-      if (replacesData && rawKeyByNormalized.get(normalized) === key.text) {
-        properties.delete(normalized);
-        rawKeyByNormalized.delete(normalized);
-        dataKeyByNormalized.delete(normalized);
-      }
-      continue;
-    }
-    if (
-      !ts.isPropertyAssignment(property) &&
-      !ts.isShorthandPropertyAssignment(property) &&
-      !ts.isGetAccessorDeclaration(property)
-    ) {
-      return;
-    }
-    const key = property.name;
-    if (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)) return;
-    if (ts.isGetAccessorDeclaration(property)) getterRead = true;
-    const normalized = key.text.toLowerCase();
+  for (const [key, definition] of definitions) {
+    const normalized = key.toLowerCase();
     if (!urlAttributeTags.has(normalized)) continue;
     // Different spellings of the same attribute can have framework-specific precedence.
     const previousRawKey = rawKeyByNormalized.get(normalized);
-    if (previousRawKey !== undefined && previousRawKey !== key.text) return;
-    rawKeyByNormalized.set(normalized, key.text);
-    if (ts.isGetAccessorDeclaration(property)) dataKeyByNormalized.delete(normalized);
-    else dataKeyByNormalized.set(normalized, key.text);
-    const value = getterRead ? undefined : ts.isPropertyAssignment(property) ? property.initializer : key;
-    properties.set(normalized, value);
+    if (previousRawKey !== undefined && previousRawKey !== definition.rawKey) return;
+    rawKeyByNormalized.set(normalized, definition.rawKey);
+    // A method copies as a function and a setter-only accessor reads as undefined, so neither supplies a URL.
+    if (definition.kind === 'method' || (definition.kind === 'accessor' && !definition.getter)) continue;
+    const getterRead =
+      definition.kind === 'accessor' ||
+      indexGetterRead ||
+      stringGetterIndexes.some((index) => index < definition.firstIndex);
+    properties.set(normalized, getterRead ? undefined : definition.value);
   }
   return properties;
 }

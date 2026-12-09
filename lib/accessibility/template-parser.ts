@@ -67,6 +67,13 @@ function selfClosesTag(
   return !stack.slice(rootIndex + 1).some((ancestor) => integrationPoints?.has(ancestor.tagName));
 }
 
+// An element past the nesting limit is emitted on its own, so the names it binds shadow the elements until its end
+// tag closes it, not the rest of the over-depth region.
+interface DeepElementScope {
+  matchKey: string;
+  names: readonly string[];
+}
+
 class TemplateParser {
   private position: number;
   private readonly source: TemplateSource;
@@ -74,9 +81,14 @@ class TemplateParser {
   private readonly attributes: AttributeScanner;
   private readonly scopes = new SvelteScopeTracker();
   private readonly braceContext: SvelteBraceContext;
-  // Bindings of elements past the nesting limit, which become siblings here: they still shadow for the rest of the
-  // over-depth region, so the URL analysis keeps their names until the enclosing element closes.
-  private readonly deepScopedNames = new Set<string>();
+  // The open elements past the nesting limit, which become siblings here: their bindings stay in scope until their end
+  // tag instead of the enclosing element closing. A self-closing element has no content, so it binds nothing.
+  private readonly deepScopes: DeepElementScope[] = [];
+  private readonly deepNameCounts = new Map<string, number>();
+  private deepNamesSnapshot: ReadonlySet<string> | undefined;
+  // Past the scope budget every name written in the over-depth region is retained until the region closes, which can
+  // only add contextual findings and keeps a pathological template from growing the per-element scopes.
+  private deepScopesRetained = false;
   private braceWorkLeft: number;
   private truncatedVueScopes = false;
 
@@ -246,11 +258,10 @@ class TemplateParser {
     const rawName = text.slice(at + 2, nameEnd);
     const matchKey = this.dialect === 'html' ? rawName.toLowerCase() : rawName;
     const close = this.source.indexWithin('>', nameEnd);
-    for (let index = this.stack.length - 1; index > 0; index--) {
-      if (this.stack[index].matchKey !== matchKey) continue;
-      this.closeDownTo(index);
-      break;
-    }
+    const openIndex = this.stack.findLastIndex((frame, index) => index > 0 && frame.matchKey === matchKey);
+    if (openIndex > 0) this.closeDownTo(openIndex);
+    // An end tag that matches nothing on the stack closes the over-depth element that opened it.
+    else this.closeDeepScope(matchKey);
     return close === -1 ? this.source.end : close + 1;
   }
 
@@ -261,7 +272,7 @@ class TemplateParser {
   private closeTop(): void {
     const frame = this.stack.pop();
     if (!frame) return;
-    if (this.deepScopedNames.size > 0 && this.stack.length <= maxOpenElements) this.deepScopedNames.clear();
+    if (this.stack.length <= maxOpenElements) this.closeDeepRegion();
     if (frame.scopedNames.size > 0) this.scopes.markScopeChanged();
     if (frame.isTransparent) return;
     const element: MarkupElement = {
@@ -284,6 +295,51 @@ class TemplateParser {
         element,
         this.stack.map((ancestor) => ancestor.scopedNames),
       );
+  }
+
+  /** The names the open over-depth elements bind, as one snapshot shared by their siblings. */
+  private currentDeepNames(): ReadonlySet<string> | undefined {
+    if (this.deepNameCounts.size === 0) return undefined;
+    this.deepNamesSnapshot ??= new Set(this.deepNameCounts.keys());
+    return this.deepNamesSnapshot;
+  }
+
+  private openDeepScope(matchKey: string, names: ReadonlySet<string>): void {
+    if (this.deepScopesRetained || this.deepScopes.length >= maxOpenElements) {
+      this.deepScopesRetained = true;
+      this.deepScopes.length = 0;
+    } else {
+      this.deepScopes.push({ matchKey, names: [...names] });
+    }
+    if (names.size === 0) return;
+    for (const name of names) this.deepNameCounts.set(name, (this.deepNameCounts.get(name) ?? 0) + 1);
+    this.deepNamesSnapshot = undefined;
+  }
+
+  /** Closes the innermost over-depth element this end tag names, and every element opened inside it. */
+  private closeDeepScope(matchKey: string): void {
+    const index = this.deepScopes.findLastIndex((scope) => scope.matchKey === matchKey);
+    if (index < 0) return;
+    while (this.deepScopes.length > index) this.popDeepScope();
+  }
+
+  private popDeepScope(): void {
+    const scope = this.deepScopes.pop();
+    if (!scope?.names.length) return;
+    for (const name of scope.names) {
+      const remaining = (this.deepNameCounts.get(name) ?? 1) - 1;
+      if (remaining > 0) this.deepNameCounts.set(name, remaining);
+      else this.deepNameCounts.delete(name);
+    }
+    this.deepNamesSnapshot = undefined;
+  }
+
+  private closeDeepRegion(): void {
+    if (this.deepScopes.length === 0 && !this.deepScopesRetained && this.deepNameCounts.size === 0) return;
+    this.deepScopes.length = 0;
+    this.deepScopesRetained = false;
+    this.deepNameCounts.clear();
+    this.deepNamesSnapshot = undefined;
   }
 
   private notifyRawHtml(
@@ -327,9 +383,8 @@ class TemplateParser {
     // The SFC block itself is outside the compiled content.
     if (this.top().vuePre || (!sfcWrapper && parsed.vuePre)) frame.vuePre = true;
     const inheritedScopes = this.scopes.elementScopes(frame, this.stack);
-    const scopes = this.deepScopedNames.size
-      ? new Set([...(inheritedScopes ?? []), ...this.deepScopedNames])
-      : inheritedScopes;
+    const deepNames = this.currentDeepNames();
+    const scopes = deepNames ? new Set([...(inheritedScopes ?? []), ...deepNames]) : inheritedScopes;
     if (scopes?.size) frame.templateScopes = scopes;
     const isIntrinsicLower = intrinsicTagPattern.test(tagName);
     const selfCloses = selfClosesTag(this.dialect, this.stack, tagName, parsed.isSelfClosing);
@@ -340,7 +395,7 @@ class TemplateParser {
     this.notifyRawHtml(frame, parsed.rawHtml);
     this.setFrameStaticText(frame, tagName, parsed.next, selfCloses, parsed.isSelfClosing);
     if (hasNoChildren || isTooDeep) {
-      if (isTooDeep) frame.scopedNames.forEach((name) => this.deepScopedNames.add(name));
+      if (isTooDeep && !hasNoChildren) this.openDeepScope(frame.matchKey, frame.scopedNames);
       this.stack.push(frame);
       this.closeTop();
       return parsed.next;

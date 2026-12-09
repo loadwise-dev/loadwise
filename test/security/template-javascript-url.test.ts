@@ -787,6 +787,33 @@ test('a later method or setter replaces the URL property a spread would read', (
   );
 });
 
+test('a numeric-keyed property keeps the literal spread analysis complete', () => {
+  assert.deepEqual(
+    reported('NumericKeySpread.svelte', [
+      '<a {...{ get 0() { this.href = profile.website; return "ok"; }, href: "/help" }}>Numeric index getter</a>',
+      "<a {...{ get '0'() { this.href = profile.website; return \"ok\"; }, href: '/help' }}>String index getter</a>",
+      '<a {...{ 0: "first", href: profile.website }}>Numeric data key</a>',
+      '<a {...{ 2: "first", href: "/help" }}>Static href</a>',
+    ]),
+    [
+      { line: 1, contextual: true },
+      { line: 2, contextual: true },
+      { line: 3, contextual: true },
+    ],
+  );
+});
+
+test('a later property replaces the getter a literal spread would read', () => {
+  assert.deepEqual(
+    reported('ReplacedGetter.svelte', [
+      '<a {...{ get href() { return profile.website; }, href: "/help" }}>Data replaces getter</a>',
+      '<a {...{ get title() { this.href = profile.website; return "ok"; }, title: "text", href: "/help" }}>Later data replaces tainting getter</a>',
+      '<a {...{ get title() { this.href = profile.website; return "ok"; }, href: "/help" }}>Surviving getter</a>',
+    ]),
+    [{ line: 3, contextual: true }],
+  );
+});
+
 test('Svelte overflow block bindings still shadow imported helpers in URL bindings', () => {
   const depthBeyondLimit = 505;
   const open = '{#if cond}\n'.repeat(depthBeyondLimit);
@@ -807,16 +834,24 @@ test('Svelte overflow block bindings still shadow imported helpers in URL bindin
     [svelte.split('\n').indexOf(shadowed) + 1],
   );
 
-  // Past the tracked-name budget every name counts as shadowed, so a URL binding is still reported.
+  // The scope tracker keeps 256 overflow names, so every binding after that budget reads as shadowed and reports.
+  const overflowNameBudget = 256;
   const manyNames = Array.from(
     { length: 300 },
     (_, index) => `{#each items as name${index}}\n<a href={resolve(profile.website)}>Many</a>\n{/each}\n`,
   ).join('');
-  const budgeted = checkTemplateUrlBindings(
-    'OverflowBudget.svelte',
-    ['<script>', "  import { resolve } from '$app/paths';", '</script>', open + manyNames + close].join('\n'),
+  const budgetedSource = [
+    '<script>',
+    "  import { resolve } from '$app/paths';",
+    '</script>',
+    open + manyNames + close,
+  ].join('\n');
+  const budgeted = checkTemplateUrlBindings('OverflowBudget.svelte', budgetedSource);
+  const firstBinding = budgetedSource.split('\n').indexOf('<a href={resolve(profile.website)}>Many</a>') + 1;
+  assert.deepEqual(
+    budgeted.map(({ line }) => line),
+    Array.from({ length: 300 - overflowNameBudget }, (_, index) => firstBinding + 3 * (overflowNameBudget + index)),
   );
-  assert.ok(budgeted.length > 0);
   assert.ok(budgeted.every(({ contextualReason }) => contextualReason !== undefined));
 });
 
@@ -837,6 +872,24 @@ test('Svelte elements past the nesting limit keep their slot bindings for URL an
     urlFindings.map(({ line }) => line),
     [svelte.split('\n').indexOf(shadowed) + 1],
   );
+});
+
+test('a slot binding past the nesting limit ends with its element', () => {
+  const depthBeyondLimit = 505;
+  const open = '<div>\n'.repeat(depthBeyondLimit);
+  const close = '</div>\n'.repeat(depthBeyondLimit);
+  const script = ['<script>', "  import { resolve } from '$app/paths';", '</script>'];
+  const child = '<a href={resolve(profile.website)}>Child</a>';
+  const sibling = "<a href={resolve('/help')}>Sibling</a>";
+  const bound = [...script, open + '<List let:resolve>\n' + child + '\n</List>\n' + sibling + '\n' + close].join('\n');
+  assert.deepEqual(
+    checkTemplateUrlBindings('OverflowSibling.svelte', bound).map(({ line }) => line),
+    [bound.split('\n').indexOf(child) + 1],
+  );
+
+  // A self-closing component has no child scope, so its binding shadows nothing after its own tag.
+  const selfClosing = [...script, open + '<List let:resolve />\n' + sibling + '\n' + close].join('\n');
+  assert.deepEqual(checkTemplateUrlBindings('OverflowSelfClosing.svelte', selfClosing), []);
 });
 
 test('deeply nested Svelte block directives do not suppress template findings', () => {
