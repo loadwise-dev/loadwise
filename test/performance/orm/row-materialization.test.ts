@@ -240,6 +240,13 @@ test('MongoDB first-row advice distinguishes key equality from multi-result oper
       const distinctLiterals = (await raw.find({_id: {$in: ['a', 'b']}}).toArray())[0]; // first
       const distinctLiteralsWithDynamic = (await raw.find({_id: {$in: ['a', 'b', id]}}).toArray())[0]; // first
       const distinctLiteralsMongoose = (await documents.find({_id: {$in: ['a', 'b']}}))[0]; // first
+      const caseVariants = (await raw.find({_id: {$in: ['a', 'A']}}).toArray())[0];
+      const caseVariantsMongoose = (await documents.find({_id: {$in: ['a', 'A']}}))[0];
+      const accentVariants = (await raw.find({_id: {$in: ['café', 'cafe']}}).toArray())[0];
+      const objectIds = ['507f1f77bcf86cd799439011', '507f1f77bcf86cd799439012'];
+      const distinctAcrossCase = (await raw.find({_id: {$in: ['a', 'B']}}).toArray())[0]; // first
+      const distinctNumbers = (await raw.find({_id: {$in: [1, 2]}}).toArray())[0]; // first
+      const distinctObjectIds = (await documents.find({_id: {$in: objectIds}}))[0]; // first
       const unreadable = (await raw.find({_id: {$in: dynamicIds}}).toArray())[0];
       const spread = (await raw.find({_id: {$in: [...dynamicIds]}}).toArray())[0];
       const mutatedIds = ['a', 'b'];

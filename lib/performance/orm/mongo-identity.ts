@@ -45,6 +45,16 @@ function isRegexExpression(node: Expression, checker: CheckerAdapter): boolean {
   return checker.getTypeAtLocation(inner).getSymbol()?.name === 'RegExp';
 }
 
+// A collection can inherit a default collation that the query does not name, and one such as
+// `{locale: 'en', strength: 2}` makes `['a', 'A']` one identity. Folding case and diacritics keeps the
+// distinctness claim to values that stay apart under any ordinary collation.
+function foldedIdentity(key: string): string {
+  return key
+    .normalize('NFD')
+    .replaceAll(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
 // True when the filter names the `_id`, so its identity predicate decides the row count.
 function namesIdentity(filter: ObjectLiteralExpression): boolean {
   return filterKeys(filter)?.includes('_id') ?? false;
@@ -88,9 +98,11 @@ function selectsMongoIdentity(
   if (resolved.elements.length <= 1) return true;
   const literalKeys = resolved.elements.map((element) => literalIdentityKey(element, mongoose));
   const definedKeys = literalKeys.filter((key): key is string => key !== undefined);
-  if (new Set(definedKeys).size > 1) return hasExcludingSibling ? undefined : false;
+  // Values the collation may fold together do not prove more than one identity.
+  if (new Set(definedKeys.map(foldedIdentity)).size > 1) return hasExcludingSibling ? undefined : false;
   if (definedKeys.length < literalKeys.length) return undefined;
-  return true;
+  // Identical values name one identity whatever the collation; case or accent variants do not.
+  return new Set(definedKeys).size === 1 ? true : undefined;
 }
 
 export { namesIdentity, selectsMongoIdentity };
