@@ -287,11 +287,12 @@ export async function run() {
   const star = db('orders').select('*');
   await star.select('id');
   await kdb.selectFrom('orders').selectAll().clearSelect().select('id').execute();
+  await kdb.selectFrom('orders').selectAll().$call((qb: any) => qb.clearSelect().select('id')).execute();
   await db('orders').distinct().select();
 }`;
   assert.deepEqual(
     findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map((f: Finding) => f.line),
-    [11, 14],
+    [11, 15],
   );
 });
 

@@ -165,9 +165,11 @@ function bindingUsesSafeReads(
 function callbackUsesSafeElementReads(callback: Expression, checker: CheckerAdapter): boolean {
   const fn = ts.skipOuterExpressions(callback);
   if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return false;
-  const firstParam = fn.parameters[0];
-  if (!firstParam || !ts.isIdentifier(firstParam.name)) return false;
-  return bindingUsesSafeReads(firstParam, checker, new Set([firstParam]));
+  if (fn.parameters.length === 0) return false;
+  return fn.parameters.every((parameter) => {
+    if (!ts.isIdentifier(parameter.name)) return false;
+    return bindingUsesSafeReads(parameter, checker, new Set([parameter]));
+  });
 }
 
 function isUnsafeArrayCallResult(call: CallExpression, allowStoredResult = false): boolean {

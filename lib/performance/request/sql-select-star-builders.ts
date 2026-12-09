@@ -421,8 +421,8 @@ function checkKyselySelectAll(call: CallExpression, context: PerformanceRuleCont
   const laterSteps = callIndex === -1 ? chain.steps : chain.steps.slice(callIndex + 1);
   if (
     chain.steps.some((step) => KYSELY_NON_ROW_STEPS.has(step.name) && step.name !== 'clearSelect') ||
-    laterSteps.some((step) => step.name === 'clearSelect') ||
-    hasDownstreamStep(chain.top, context.checker, (name) => KYSELY_NON_ROW_STEPS.has(name))
+    laterSteps.some((step) => step.name === 'clearSelect' || step.name === '$call') ||
+    hasDownstreamStep(chain.top, context.checker, (name) => KYSELY_NON_ROW_STEPS.has(name) || name === '$call')
   ) {
     return;
   }

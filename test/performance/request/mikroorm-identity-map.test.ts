@@ -223,6 +223,8 @@ test('nested entity calls and callback writes keep tracking while field reads st
     'orders.forEach((order) => { order.shipping.city = "X"; });',
     'orders.forEach((order) => { const shipping = order.shipping; shipping.city = "X"; });',
     'orders.map((order) => order.shipping.rename("X"));',
+    "orders.forEach((_o, _i, rows) => { rows[0].status = 'done'; });",
+    "orders.reduce((_t, order) => { order.status = 'done'; return 0; }, 0);",
   ]) {
     assert.deepEqual(
       warnings(`app.get('/changed', async (req, res) => {
