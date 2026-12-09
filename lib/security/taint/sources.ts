@@ -478,7 +478,7 @@ const h3WholeCalls = new Set([
   'readMultipartFormData',
 ]);
 const h3ScalarCalls = new Set(['getRouterParam', 'getHeader', 'getCookie', 'readRawBody']);
-const h3ContainerCalls: Record<string, TaintContainer> = { getRequestURL: requestUrl };
+const h3ContainerCalls: Record<string, TaintContainer> = { getRequestURL: { ...requestUrl, urlTarget: true } };
 
 // `getQuery(event)`, `readBody(event)` or `getRequestURL(event)` of h3, Nitro or Nuxt.
 function h3SourceCall(call: CallExpression, checker: CheckerAdapter): ParameterSource | undefined {
@@ -588,4 +588,4 @@ function parameterSource(
   return typedSource(parameter, checker) ?? shapeSource(parameter, fn, checker, sinkKind);
 }
 
-export { parameterSource, h3SourceCall };
+export { parameterSource, h3SourceCall, honoContext };

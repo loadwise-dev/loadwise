@@ -1,10 +1,11 @@
 // open-redirect targets of SvelteKit, h3/Nitro, Next's `permanentRedirect` and AdonisJS's redirect
 // builder.
 import { ts } from '../../performance/engine/compiler.js';
+import { importedMember, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { declaredTypeImport, importedFrom } from '../bindings.js';
 import { strip } from './shared.js';
 import type { CallExpression, Expression } from 'typescript';
-import type { CheckerAdapter, ModuleBinding, SecurityRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, ModuleBinding } from '../../shared/types.js';
 
 // Imported redirect functions and the position of their target argument.
 const redirectExports: Record<string, Record<string, number>> = {
@@ -18,6 +19,7 @@ const redirectExports: Record<string, Record<string, number>> = {
   '#imports': { sendRedirect: 1 },
 };
 // AdonisJS `Redirect` builder methods that return the builder.
+const redirectMembers = new Set(Object.values(redirectExports).flatMap(Object.keys));
 const adonisBuilderMethods = new Set(['withQs', 'clearQs', 'status']);
 // The AdonisJS HTTP context type of each module that exports one (v6+, and v5's IoC alias).
 const adonisContextTypes: Record<string, string> = {
@@ -51,11 +53,11 @@ function isAdonisResponse(receiver: Expression, checker: CheckerAdapter): boolea
   );
 }
 
-function importedRedirectTarget(callee: Expression, call: CallExpression, context: SecurityRuleContext) {
-  if (!ts.isIdentifier(callee)) return;
-  const binding = importedFrom(callee, context.checker);
-  const position = binding && redirectExports[binding.module]?.[binding.exported ?? callee.text];
-  return position === undefined ? undefined : call.arguments[position];
+function importedRedirectTarget(callee: Expression, call: CallExpression, checker: CheckerAdapter) {
+  if (!ts.isIdentifier(callee) && !redirectMembers.has(staticMemberName(callee) ?? '')) return;
+  const binding = importedMember(callee, checker);
+  const position = binding?.exported && redirectExports[binding.module]?.[binding.exported];
+  return typeof position === 'number' ? call.arguments[position] : undefined;
 }
 
 // `response.redirect().toPath(url)` and `response.redirect().withQs().toPath(url)`.
@@ -77,9 +79,9 @@ function adonisPathTarget(callee: Expression, call: CallExpression, checker: Che
   return isRedirectBuilder ? call.arguments[0] : undefined;
 }
 
-function frameworkRedirectTarget(call: CallExpression, context: SecurityRuleContext): Expression | undefined {
+function frameworkRedirectTarget(call: CallExpression, checker: CheckerAdapter): Expression | undefined {
   const callee = strip(call.expression);
-  return importedRedirectTarget(callee, call, context) ?? adonisPathTarget(callee, call, context.checker);
+  return importedRedirectTarget(callee, call, checker) ?? adonisPathTarget(callee, call, checker);
 }
 
 export { frameworkRedirectTarget };

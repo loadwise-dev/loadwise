@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ts } from '../../lib/performance/engine/compiler.js';
-import { isGuardedUse } from '../../lib/security/taint/guards.js';
+import { isGuardedUse, isPathRewrittenBetween } from '../../lib/security/taint/guards.js';
 import { withContext, sinkArgument, stubs } from './helpers.js';
 import type { SourceFile } from 'typescript';
 import type { SecurityRuleContext } from '../../lib/shared/types.js';
@@ -81,4 +81,28 @@ function parameterGuarded(rewrite: string) {
 test('a parameter rewritten by a sibling callback loses its guard', () => {
   assert.equal(parameterGuarded("p = 'other';"), false);
   assert.equal(parameterGuarded('console.log(p);'), true);
+});
+
+test('a guard expires only when the checked property or its parent is written before use', () => {
+  const written = (statements: string, later = '') =>
+    withContext(
+      `declare function sink(value: string): void;
+       declare let row: { details: { label: string; note: string } };
+       const observation = row.details.label;
+       ${statements}
+       sink(row.details.label);
+       ${later}`,
+      {},
+      (context, sourceFile) => {
+        const read = sinkArgument(sourceFile);
+        return isPathRewrittenBetween(read, sourceFile.statements[2], read, context.checker);
+      },
+    );
+  assert.equal(written("row.details.label = 'updated';"), true);
+  assert.equal(written("row.details = { label: 'updated', note: '' };"), true);
+  assert.equal(written("({ label: row.details.label } = { label: 'updated' });"), true);
+  assert.equal(written("const alias = row.details; [alias.label] = ['updated'];"), true);
+  assert.equal(written("row.details.note = 'updated';"), false);
+  assert.equal(written("({ label: row.details.note } = { label: 'updated' });"), false);
+  assert.equal(written('', "row.details.label = 'after the use';"), false);
 });
