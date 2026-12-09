@@ -1,5 +1,6 @@
-// Hono apps and their `app.onError((err, c) => ...)` error handlers.
+// Hono apps and their inline or locally declared error handlers.
 import { ts } from '../../performance/engine/compiler.js';
+import { outermostExpression, referencesOf } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../bindings.js';
 import { unwrap, methodName } from './literals.js';
 import type { Expression, Node } from 'typescript';
@@ -19,8 +20,8 @@ function isHonoApp(receiver: Expression, context: SecurityRuleContext) {
   return honoModule.test(importedFrom(constructor, context.checker)?.module ?? '');
 }
 
-// `handler` is the callback of `app.onError(handler)` on a Hono app.
-function isHonoErrorHandler(handler: Node, context: SecurityRuleContext) {
+function isHonoRegistration(candidate: Node, context: SecurityRuleContext) {
+  const handler = outermostExpression(candidate);
   const registration = handler.parent;
   return (
     ts.isCallExpression(registration) &&
@@ -28,6 +29,32 @@ function isHonoErrorHandler(handler: Node, context: SecurityRuleContext) {
     methodName(registration) === 'onError' &&
     ts.isPropertyAccessExpression(registration.expression) &&
     isHonoApp(registration.expression.expression, context)
+  );
+}
+
+function localHandlerName(handler: Node) {
+  if (ts.isFunctionDeclaration(handler)) return handler.name;
+  if (!ts.isArrowFunction(handler) && !ts.isFunctionExpression(handler)) return;
+  const value = outermostExpression(handler);
+  const parent = value.parent;
+  if (
+    ts.isVariableDeclaration(parent) &&
+    parent.initializer === value &&
+    parent.parent.flags & ts.NodeFlags.Const &&
+    ts.isIdentifier(parent.name)
+  )
+    return parent.name;
+}
+
+// A direct registration can pass the callback itself or a local immutable binding.
+function isHonoErrorHandler(handler: Node, context: SecurityRuleContext): boolean {
+  if (isHonoRegistration(handler, context)) return true;
+  const file = handler.getSourceFile();
+  if (!file.text.includes('onError')) return false;
+  const name = localHandlerName(handler);
+  return (
+    name !== undefined &&
+    referencesOf(name, file, context.checker).some((reference) => isHonoRegistration(reference, context))
   );
 }
 

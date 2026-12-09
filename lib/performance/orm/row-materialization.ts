@@ -10,12 +10,15 @@ import { checkCountForExistence } from './count-existence.js';
 import { lengthRead } from './orm-result-uses.js';
 import { filtersField, pinsUniqueKey } from './row-filter-keys.js';
 import { rowSource } from './row-sources.js';
+import { hasTypeormEntityDecorator, typeormRowTable } from '../schema/typeorm-schema.js';
 import { sequelizeTableOf } from '../schema/sequelize-schema.js';
+import { pinsTypeormKey } from './typeorm-row-key.js';
 import { typeormReadableColumn } from './typeorm-projection.js';
 import type { CallExpression, ClassDeclaration, Expression, MemberName, Node, PropertyDeclaration } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { ModelUniqueKeys } from './row-filter-keys.js';
-import type { RowLibrary, RowSource } from '../types/row-source.js';
+import type { SchemaTable } from '../types/schema-model.js';
+import type { FilterTerm, RowLibrary, RowSource } from '../types/row-source.js';
 
 const primaryKeyDecorators = new Set([
   'PrimaryGeneratedColumn',
@@ -206,6 +209,47 @@ function modelUniqueKeys(row: TypeAdapter | undefined, checker: CheckerAdapter):
     }
   }
   return { uniqueSets, nonUniqueColumns };
+}
+
+// TypeORM: the schema reader knows which columns a composite @JoinColumn or a partial index covers,
+// so the keys an entity declares decide. A term it cannot see leaves the answer open.
+function pinsTypeormFilters(
+  table: SchemaTable,
+  filters: readonly FilterTerm[],
+  checker: CheckerAdapter,
+): boolean | undefined {
+  let inconclusive = false;
+  for (const term of filters) {
+    const alternatives =
+      term.kind === 'object' ? [term.node] : term.kind === 'opaque' ? term.readableAlternatives : undefined;
+    if (!alternatives?.length) {
+      // A `where` this reader cannot see may pin the key.
+      inconclusive = true;
+      continue;
+    }
+    if (alternatives.length > 1) {
+      // An OR over two keys can name two rows, so it does not pin one.
+      if (alternatives.some((node) => pinsTypeormKey(table, node, checker) === undefined)) inconclusive = true;
+      continue;
+    }
+    const pinned = pinsTypeormKey(table, alternatives[0], checker);
+    if (pinned === true) return true;
+    if (pinned === undefined) inconclusive = true;
+  }
+  // A declaration the reader could not follow may hide the key that makes this a one-row read.
+  return inconclusive || !table.complete ? undefined : false;
+}
+
+function pinsTypeormRowKey(
+  source: RowSource,
+  row: TypeAdapter | undefined,
+  checker: CheckerAdapter,
+): boolean | undefined {
+  const entity = row?.getSymbol()?.declarations?.find(ts.isClassDeclaration);
+  const table = typeormRowTable(entity, checker);
+  if (table) return pinsTypeormFilters(table, source.filters, checker);
+  if (hasTypeormEntityDecorator(entity, checker)) return undefined;
+  return pinsUniqueKey(source, modelUniqueKeys(row, checker), checker);
 }
 
 const mikroOrmKeyDecorators = new Set(['PrimaryKey', 'SerializedPrimaryKey']);
@@ -430,8 +474,12 @@ function reportRowReads(call: CallExpression, result: Expression, context: Perfo
     first &&
     !aggregate &&
     (sqlite ||
-      pinsUniqueKey(source, modelUniqueKeys(rowType(result, context.checker), context.checker), context.checker) ===
-        false)
+      ((row) =>
+        source.library === 'TypeORM'
+          ? pinsTypeormRowKey(source, row, context.checker)
+          : pinsUniqueKey(source, modelUniqueKeys(row, context.checker), context.checker))(
+        rowType(result, context.checker),
+      ) === false)
   ) {
     context.report(
       source.method,
