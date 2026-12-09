@@ -26,9 +26,10 @@ const urlAttributeTags = new Map([
   ['src', new Set(['iframe', 'frame', 'embed'])],
 ]);
 const vueBindingPattern = /^(?::|v-bind:)([\w:-]+?)(?:\.[\w-]+)*$/i;
+const vuePropBindingPattern = /^\.([\w:-]+?)(?:\.[\w-]+)*$/i;
 const svelteSpreadStart = /^\{\s*\.\.\./;
 const vueObjectBinding = /^v-bind(?:\.[\w-]+)*$/;
-const vueDynamicBinding = /^(?::|v-bind:)\[/;
+const vueDynamicBinding = /^(?::|\.|v-bind:)\[/;
 // The parser errors that mean "this template cannot be read", not a bug: stay silent on them.
 const unreadableTemplateErrors = new Set(['UnsupportedVuePreprocessorError', 'UnterminatedVueComponentError']);
 // URL starts that run script: `javascript:`, legacy `vbscript:`, and an HTML document as a data URL
@@ -282,23 +283,18 @@ function concatenationSource(
   evidence: ComponentEvidence,
   shadowed?: ReadonlySet<string>,
 ): Source {
-  const parts: ts.Expression[] = [];
-  const collect = (expr: ts.Expression): void => {
-    const inner = ts.skipOuterExpressions(expr);
-    if (ts.isBinaryExpression(inner) && inner.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-      collect(inner.left);
-      collect(inner.right);
-    } else {
-      parts.push(inner);
-    }
-  };
-  collect(node);
+  const pending: ts.Expression[] = [node];
   let prefixes = [''];
-  for (const part of parts) {
-    if (!prefixes.length) return 'safe';
-    const literals = literalAlternatives(part, evidence, shadowed);
-    if (!literals) return sourceAfterPrefixes(prefixes, part, evidence, shadowed);
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    const inner = ts.skipOuterExpressions(next);
+    if (ts.isBinaryExpression(inner) && inner.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      pending.push(inner.right, inner.left);
+      continue;
+    }
+    const literals = literalAlternatives(inner, evidence, shadowed);
+    if (!literals) return sourceAfterPrefixes(prefixes, inner, evidence, shadowed);
     prefixes = openPrefixes(prefixes, literals);
+    if (!prefixes.length) return 'safe';
   }
   return 'safe';
 }
@@ -449,6 +445,13 @@ function spreadCanBeOverridden(
   return attributes.some((attribute) => {
     if (attribute === spread || (isSvelte && attribute.offset < spread.offset)) return false;
     if (!isSvelte && vueDynamicBinding.test(attribute.name)) return true;
+    if (
+      !isSvelte &&
+      attribute.value !== undefined &&
+      vuePropBindingPattern.exec(attribute.name)?.[1]?.toLowerCase() === name
+    ) {
+      return true;
+    }
     return attribute.name.toLowerCase() === name || urlBinding(attribute, isSvelte)?.name === name;
   });
 }

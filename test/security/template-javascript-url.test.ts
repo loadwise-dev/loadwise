@@ -619,3 +619,27 @@ test('Vue modified object spreads like v-bind.prop are analyzed for URL bindings
     ],
   );
 });
+
+test('Vue dot-prefixed bindings compete with object spreads and deep concatenations do not overflow', () => {
+  assert.deepEqual(
+    reported('DotPrefixedSpread.vue', [
+      '<template>',
+      '  <a v-bind="{ href: profile.website }" .href="\'/help\'">Dot</a>',
+      '  <a v-bind="{ href: profile.website }" .[attr]="\'/help\'">DynamicDot</a>',
+      '  <a v-bind="{ href: profile.website }" .title="\'tip\'">UnrelatedDot</a>',
+      '</template>',
+    ]),
+    [{ line: 4, contextual: true }],
+  );
+
+  const deepSuffix = Array.from({ length: 12000 }, () => 'x').join(' + ');
+  assert.deepEqual(
+    reported('DeepConcat.vue', [
+      '<template>',
+      `  <a :href="'/' + (${deepSuffix})">DeepSafe</a>`,
+      `  <a :href="'' + (${deepSuffix})">DeepEmptyPrefix</a>`,
+      '</template>',
+    ]),
+    [{ line: 3, contextual: true }],
+  );
+});
