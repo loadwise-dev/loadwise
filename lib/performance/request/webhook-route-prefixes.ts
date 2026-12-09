@@ -351,7 +351,7 @@ function expressCallbacksForArguments(
 ): FunctionWithBody[] {
   const callbacks: FunctionWithBody[] = [];
   const push = (handler: FunctionWithBody | undefined): void => {
-    if (handler && effectiveArity(handler) !== 4) callbacks.push(handler);
+    if (handler && effectiveArity(handler) <= 3) callbacks.push(handler);
   };
   for (const value of literalItems(argumentsList)) {
     if (isFunctionWithBody(value)) {

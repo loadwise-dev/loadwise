@@ -446,7 +446,7 @@ function hasEventConflictTarget(
       return false;
     if (!requestSymbol) return true;
     const written = ts.isPropertyAssignment(value) ? value.initializer : value.name;
-    return expressionReferencesSymbol(written, requestSymbol, context.checker);
+    return valueReferencesSymbol(written, requestSymbol, context.checker);
   });
 }
 
@@ -478,6 +478,63 @@ function isInsertWithoutConflictHandling(
   const insert = topLevelInsertValues(sql);
   const eventId = insert?.columns.indexOf(conflictTarget) ?? -1;
   return eventId >= 0 && generatedSqlId.test(insert?.values[eventId] ?? '');
+}
+
+function constVariableInitializer(symbol: SymbolAdapter): Expression | undefined {
+  let declaration: Node | undefined = symbol.valueDeclaration ?? symbol.declarations?.[0];
+  while (
+    declaration &&
+    (ts.isBindingElement(declaration) ||
+      ts.isObjectBindingPattern(declaration) ||
+      ts.isArrayBindingPattern(declaration))
+  ) {
+    declaration = declaration.parent;
+  }
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    !declaration.initializer ||
+    !(declaration.parent.flags & ts.NodeFlags.Const)
+  )
+    return;
+  return ts.skipOuterExpressions(declaration.initializer);
+}
+
+function identifierReferencesSymbol(
+  identifier: Identifier,
+  target: SymbolAdapter,
+  checker: CheckerAdapter,
+  visited: Set<SymbolAdapter>,
+): boolean {
+  const symbol =
+    ts.isShorthandPropertyAssignment(identifier.parent) && identifier.parent.name === identifier
+      ? checker.getShorthandAssignmentValueSymbol(identifier.parent)
+      : checker.getSymbolAtLocation(identifier);
+  if (symbol === target) return true;
+  if (!symbol || visited.has(symbol)) return false;
+  const initializer = constVariableInitializer(symbol);
+  if (!initializer) return false;
+  visited.add(symbol);
+  return valueReferencesSymbol(initializer, target, checker, visited);
+}
+
+function valueReferencesSymbol(
+  node: Node,
+  target: SymbolAdapter,
+  checker: CheckerAdapter,
+  visited = new Set<SymbolAdapter>(),
+): boolean {
+  let found = false;
+  const visit = (current: Node): void => {
+    if (found || ts.isFunctionLike(current)) return;
+    if (ts.isIdentifier(current) && identifierReferencesSymbol(current, target, checker, visited)) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(current, visit);
+  };
+  visit(node);
+  return found;
 }
 
 function expressionReferencesSymbol(node: Node, target: SymbolAdapter, checker: CheckerAdapter): boolean {

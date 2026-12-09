@@ -1374,3 +1374,105 @@ test('webhook guards reject non-request conflict values, return next(), mutated 
   assert.deepEqual(webhookLines('adonis-mutable.ts', files), []);
   assert.deepEqual(webhookLines('express-error-mw.ts', files), [21, 21]);
 });
+
+test('webhook guards follow event-ID aliases, skip empty-path Nest child prefixes, and exclude >3-param Express callbacks', () => {
+  const files = {
+    'node_modules/@nestjs/core/index.d.ts':
+      'export declare class RouterModule { static register(routes: unknown[]): unknown; }',
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'node_modules/drizzle-orm/index.d.ts': `export class PgTable { readonly eventId = {}; }
+    export declare class PgDatabase {
+      insert(table: unknown): {
+        values(v: unknown): {
+          onConflictDoNothing(opts: unknown): { returning(cols?: unknown): Promise<unknown[]> };
+        };
+      };
+    }`,
+    'db.ts': `import { PgDatabase, PgTable } from 'drizzle-orm';
+    export const webhookEvents = new PgTable();
+    export declare const db: PgDatabase;`,
+    'drizzle-alias.ts': `import express from 'express';
+    import { randomUUID } from 'crypto';
+    import { db, webhookEvents } from './db';
+    import { Payment } from './models';
+    const app = express();
+    app.post('/webhooks/aliased-id', async (req: { body: { accountId: string; eventId: string } }, res: { sendStatus(code: number): void }, next: () => void) => {
+      const eventId = req.body.eventId;
+      const claimed = await db.insert(webhookEvents).values({ eventId, accountId: req.body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+      if (!claimed.length) return res.sendStatus(200);
+      next();
+    }, async () => {
+      await Payment.create({});
+    });
+    app.post('/webhooks/aliased-generated-id', async (req: { body: { accountId: string } }, res: { sendStatus(code: number): void }, next: () => void) => {
+      const eventId = randomUUID();
+      const claimed = await db.insert(webhookEvents).values({ eventId, accountId: req.body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+      if (!claimed.length) return res.sendStatus(200);
+      next();
+    }, async () => {
+      await Payment.create({});
+    });`,
+    'billing.ts': `import { Controller, Module, Post } from '@nestjs/common';
+    import { Payment } from './models';
+    @Controller('stripe')
+    export class BillingController {
+      @Post()
+      async receive() { await Payment.create({}); }
+    }
+    @Module({ controllers: [BillingController] })
+    export class BillingModule {}`,
+    'nest-empty-child.ts': `import { Module } from '@nestjs/common';
+    import { RouterModule } from '@nestjs/core';
+    import { BillingModule } from './billing';
+    @Module({
+      imports: [
+        BillingModule,
+        RouterModule.register([
+          { path: 'webhooks', children: [{ path: '', children: [{ path: 'orders', module: BillingModule }] }] },
+        ]),
+      ],
+    })
+    class AppModule {}`,
+    'billing-root.ts': `import { Controller, Module, Post } from '@nestjs/common';
+    import { Payment } from './models';
+    @Controller('stripe')
+    export class BillingRootController {
+      @Post()
+      async receive() { await Payment.create({}); }
+    }
+    @Module({ controllers: [BillingRootController] })
+    export class BillingRootModule {}`,
+    'nest-empty-root.ts': `import { Module } from '@nestjs/common';
+    import { RouterModule } from '@nestjs/core';
+    import { BillingRootModule } from './billing-root';
+    @Module({
+      imports: [
+        BillingRootModule,
+        RouterModule.register([
+          { path: '', children: [{ path: 'webhooks', module: BillingRootModule }] },
+        ]),
+      ],
+    })
+    class AppModule {}`,
+    'express-five-param.ts': `import express, { Router } from 'express';
+    import { Payment } from './models';
+    const app = express();
+    const router = Router();
+    function fiveParam(a: unknown, b: unknown, c: unknown, d: unknown, e: unknown) {
+      return Payment.create({});
+    }
+    router.post('/stripe', fiveParam, async (req, res) => {
+      res.sendStatus(204);
+    });
+    app.use('/webhooks', router);`,
+  };
+  assert.deepEqual(webhookLines('drizzle-alias.ts', files), [20]);
+  assert.deepEqual(webhookLines('nest-empty-child.ts', files), []);
+  assert.deepEqual(webhookLines('nest-empty-root.ts', files), [7]);
+  assert.deepEqual(webhookLines('express-five-param.ts', files), []);
+});

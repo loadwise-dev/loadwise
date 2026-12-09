@@ -165,6 +165,7 @@ function nestModulePrefixes(routes: ArrayLiteralExpression, checker: CheckerAdap
     const constant = pathNode && ts.isIdentifier(pathNode) ? initializerOf(pathNode, checker) : undefined;
     const path = stringValue(constant ?? pathNode);
     const combined = prefix !== undefined && path !== undefined ? joinPaths(prefix, path) : undefined;
+    const childPrefix = path === '' && prefix !== '' ? undefined : combined;
     const moduleExpr = literalProperty(route, 'module');
     const module = targetModuleClass(moduleExpr, checker);
     if (moduleExpr !== undefined && !module) return;
@@ -172,7 +173,7 @@ function nestModulePrefixes(routes: ArrayLiteralExpression, checker: CheckerAdap
     const children = literalProperty(route, 'children');
     if (!children) continue;
     if (!ts.isArrayLiteralExpression(children)) return;
-    for (const child of children.elements.toReversed()) pending.push({ route: child, prefix: combined });
+    for (const child of children.elements.toReversed()) pending.push({ route: child, prefix: childPrefix });
   }
   return prefixes;
 }
