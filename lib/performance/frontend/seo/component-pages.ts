@@ -208,11 +208,26 @@ function closingEachEnd(markup: string, from: number): number {
   return markup.length;
 }
 
+function splitEachClause(clause: string): { binding: string; key?: string } {
+  const trimmed = clause.trimEnd();
+  if (!trimmed.endsWith(')')) return { binding: trimmed };
+  let depth = 0;
+  for (let i = trimmed.length - 1; i >= 0; i--) {
+    if (trimmed[i] === ')') depth++;
+    else if (trimmed[i] === '(') {
+      depth--;
+      if (depth === 0) return { binding: trimmed.slice(0, i).trimEnd(), key: trimmed.slice(i + 1, -1) };
+    }
+  }
+  return { binding: trimmed };
+}
+
 function unshadowedSvelteMarkup(markup: string, wordPattern: RegExp): string {
   let result = markup;
-  const eachOpen = /\{#each\s+([\s\S]*?)\s+as\s+([^{}]+)\}/g;
+  const eachOpen = /\{#each\s+([\s\S]*?)\s+as\s+((?:[^{}]|\{[^{}]*\})+)\}/g;
   for (let match = eachOpen.exec(result); match; match = eachOpen.exec(result)) {
-    const [, collection, binding] = match;
+    const [, collection, clause] = match;
+    const { binding } = splitEachClause(clause);
     if (!wordPattern.test(binding)) continue;
     const end = closingEachEnd(result, match.index + match[0].length);
     result = `${result.slice(0, match.index)}{${collection}}${result.slice(end)}`;

@@ -295,8 +295,8 @@ function canWriteTitle(options: Expression | undefined, checker?: CheckerAdapter
     if (name !== 'title' && name !== 'titleTemplate') return false;
     if (!ts.isPropertyAssignment(property)) return true;
     const initializer = unwrapExpression(property.initializer);
-    if (name === 'titleTemplate' && ts.isStringLiteralLike(initializer) && initializer.text.includes('%s')) {
-      return false;
+    if (name === 'titleTemplate' && ts.isStringLiteralLike(initializer)) {
+      return initializer.text.replaceAll(/%(?:s|separator)\b/gi, '').trim() !== '';
     }
     return isNonEmptyTitleValue(initializer, checker);
   });

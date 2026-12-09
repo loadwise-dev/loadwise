@@ -112,12 +112,15 @@ function checkSvelteRouteMetadata(sourceFile: SourceFile, page: SvelteKitPage, {
     if (!layout) continue;
     const outcome = componentMarkupOutcome(layout.file);
     if (outcome.status === 'unreadable' || (outcome.status === 'ok' && writesTitle(outcome.markup))) return;
-    if (layout.resetTarget !== undefined) {
-      if (layout.resetTarget === '') break;
-      const targetIndex = directories.findIndex((dir, idx) => idx > i && path.basename(dir) === layout.resetTarget);
-      if (targetIndex === -1) break;
-      i = targetIndex - 1;
+    if (layout.resetTarget === undefined) continue;
+    if (layout.resetTarget === '') {
+      if (i >= directories.length - 1) break;
+      i = directories.length - 2;
+      continue;
     }
+    const targetIndex = directories.findIndex((dir, idx) => idx > i && path.basename(dir) === layout.resetTarget);
+    if (targetIndex === -1) break;
+    i = targetIndex - 1;
   }
   // `src/app.html` is the template of every response, so a title there reaches each page.
   const appHtml = readTextOutcome(path.join(path.dirname(page.routesDirectory), 'app.html'));

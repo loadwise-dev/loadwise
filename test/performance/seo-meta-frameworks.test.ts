@@ -69,11 +69,16 @@ test('nuxt-missing-route-metadata accepts a site-wide title and ignores projects
   assert.deepEqual(findings(context, nuxtPackage, configTitle, 'nuxt-missing-route-metadata'), []);
   const templateOnly = {
     ...page,
-    'nuxt.config.ts': "export default defineNuxtConfig({ app: { head: { titleTemplate: '%s | Shop' } } });\n",
+    'nuxt.config.ts': "export default defineNuxtConfig({ app: { head: { titleTemplate: '%s %separator' } } });\n",
   };
   assert.deepEqual(findings(context, nuxtPackage, templateOnly, 'nuxt-missing-route-metadata'), [
     ['pages/index.vue', 2],
   ]);
+  const templateFallback = {
+    ...page,
+    'nuxt.config.ts': "export default defineNuxtConfig({ app: { head: { titleTemplate: '%s %separator Shop' } } });\n",
+  };
+  assert.deepEqual(findings(context, nuxtPackage, templateFallback, 'nuxt-missing-route-metadata'), []);
   const appTitle = { ...page, 'app.vue': vuePage("useHead({ titleTemplate: 'Shop' });", '<NuxtPage />') };
   assert.deepEqual(findings(context, nuxtPackage, appTitle, 'nuxt-missing-route-metadata'), []);
   const sharedDescription = { ...page, 'app.vue': vuePage("useSeoMeta({ description: 'Shop' });", '<NuxtPage />') };
@@ -701,4 +706,18 @@ export { fastLoad as load };`,
     ),
     [],
   );
+
+  // SvelteKit: keyed #each preserves outer `data` reads for server-data exception; +layout@.svelte retains root layout.
+  const svelteKeyedAndRootReset = {
+    'src/routes/+layout.svelte': '<svelte:head><title>Site</title></svelte:head><slot />',
+    'src/routes/shop/+layout.svelte': '<slot />',
+    'src/routes/shop/nested/+layout@.svelte': '<slot />',
+    'src/routes/shop/nested/+page.ts': 'export function load() { return { id: 1, title: "Shop" }; }',
+    'src/routes/shop/nested/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nexport let data: { id: number; title: string };\nlet items: string[] = [];\nonMount(async () => { items = await (await fetch('/api/items')).json(); });",
+      '{#each [1] as item (data.id + item)}<h1>{data.title}</h1>{/each}<p>{items.length}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, kitPackage, svelteKeyedAndRootReset, 'svelte-missing-route-metadata'), []);
+  assert.deepEqual(findings(context, kitPackage, svelteKeyedAndRootReset, 'svelte-client-fetched-page-content'), []);
 });
