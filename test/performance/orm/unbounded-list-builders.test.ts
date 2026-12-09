@@ -274,3 +274,20 @@ export async function broadOrWhereAfterCappedLists(req: Request, res: typeof res
 `;
   assert.deepEqual(reportedHandlers(body), ['repeatedUnboundedCte', 'broadOrWhereAfterCappedLists']);
 });
+
+test('handles CTE column lists, quoted identifiers, and multiple ID-list filters with OR branches', () => {
+  const body = `
+export async function cteWithColumnListBounded(req: Request, res: typeof response) { res.json(await sqlite.prepare('WITH recent (id, name) AS (SELECT id, name FROM users LIMIT 10) SELECT * FROM recent').all()); }
+export async function cteWithColumnListUnbounded(req: Request, res: typeof response) { res.json(await sqlite.prepare('WITH recent (id, name) AS (SELECT id, name FROM users) SELECT * FROM recent').all()); }
+export async function quotedCteBounded(req: Request, res: typeof response) { res.json(await sqlite.prepare('WITH "recent" AS (SELECT * FROM users LIMIT 10) SELECT * FROM "recent"').all()); }
+export async function quotedIdLookup(req: Request, res: typeof response) { res.json(await sqlite.prepare('SELECT * FROM users WHERE "id" = ?').all()); }
+export async function multiIdListWithBroadOr(req: Request, res: typeof response) { const a = Array.isArray(req.query.a) ? req.query.a.slice(0, 10) : []; const b = Array.isArray(req.query.b) ? req.query.b.slice(0, 10) : []; res.json(await db('users').whereIn('id', a).whereIn('id', b).orWhere('active', true)); }
+export async function multiIdListWithUncappedOr(req: Request, res: typeof response) { const a = Array.isArray(req.query.a) ? req.query.a.slice(0, 10) : []; const b = Array.isArray(req.query.b) ? req.query.b.slice(0, 10) : []; res.json(await db('users').whereIn('id', a).whereIn('id', b).orWhereIn('id', req.query.c)); }
+export async function multiIdListWithCappedOr(req: Request, res: typeof response) { const a = Array.isArray(req.query.a) ? req.query.a.slice(0, 10) : []; const b = Array.isArray(req.query.b) ? req.query.b.slice(0, 10) : []; const c = Array.isArray(req.query.c) ? req.query.c.slice(0, 10) : []; res.json(await db('users').whereIn('id', a).whereIn('id', b).orWhereIn('id', c)); }
+`;
+  assert.deepEqual(reportedHandlers(body), [
+    'cteWithColumnListUnbounded',
+    'multiIdListWithBroadOr',
+    'multiIdListWithUncappedOr',
+  ]);
+});

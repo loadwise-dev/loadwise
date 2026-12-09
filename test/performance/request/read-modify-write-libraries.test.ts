@@ -1098,3 +1098,77 @@ export async function diamondWatch(key: string, flag: boolean) {
   };
   assert.deepEqual(raceLines(source, ioredisFiles), []);
 });
+
+test('Redis: WATCH helper budget exhaustion does not suppress race finding', () => {
+  const helpers = Array.from({ length: 260 }, (_, i) => `function h${i}() { return 1; }`).join('\n');
+  const calls = Array.from({ length: 260 }, (_, i) => `h${i}();`).join('\n  ');
+  const source = `import Redis from 'ioredis';
+const redis = new Redis();
+${helpers}
+export async function budgetExceeded(key: string) {
+  await redis.watch(key);
+  const current = await redis.get(key);
+  ${calls}
+  await redis.multi().set(key, Number(current) + 1).exec();
+}`;
+  const ioredisFiles = {
+    'node_modules/ioredis/index.d.ts': `
+      declare class Pipeline {
+        set(key: string, value: string | number): Pipeline;
+        exec(): Promise<unknown[]>;
+      }
+      export default class Redis {
+        watch(...keys: string[]): Promise<'OK'>;
+        get(key: string): Promise<string | null>;
+        set(key: string, value: string | number): Promise<'OK'>;
+        multi(): Pipeline;
+      }`,
+  };
+  assert.deepEqual(raceLines(source, ioredisFiles), [526]);
+});
+
+test('TypeORM: any/unknown transaction, mutated shorthand lock, opaque helper call, and try/catch clear still report', () => {
+  const typeormFiles = {
+    'node_modules/typeorm/index.d.ts': `
+      export class Repository<T> {
+        findOne(options: any): Promise<T>;
+        update(id: string, partial: object): Promise<void>;
+      }`,
+  };
+  const source = `import { Repository } from 'typeorm';
+declare const wallets: Repository<{ balance: number }>;
+declare function mutate(opts: object): void;
+declare function mayThrow(): void;
+
+export async function anyTx(id: string, options: { transaction: any }) {
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - 1 });
+}
+export async function unknownTx(id: string, options: { transaction: unknown }) {
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - 1 });
+}
+export async function mutatedShorthandLock(id: string) {
+  const lock = { mode: 'pessimistic_write' };
+  const options = { lock };
+  lock.mode = 'optimistic';
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - 1 });
+}
+export async function opaqueHelperClear(id: string) {
+  const options = { lock: { mode: 'pessimistic_write' } };
+  mutate(options);
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - 1 });
+}
+export async function tryBlockClear(id: string) {
+  const options: { lock?: { mode: string } } = { lock: { mode: 'pessimistic_write' } };
+  try {
+    options.lock = undefined;
+    mayThrow();
+  } catch {}
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - 1 });
+}`;
+  assert.deepEqual(raceLines(source, typeormFiles), [8, 12, 19, 25, 34]);
+});

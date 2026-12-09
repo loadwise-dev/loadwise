@@ -344,8 +344,34 @@ interface WatchScan {
   alternatives: readonly CallExpression[];
 }
 
+function helperClearsWatch(node: CallExpression, scan: WatchScan): boolean {
+  const { checker, followed, helperClears } = scan;
+  const helper = localFunction(node, checker);
+  if (!helper?.body) return false;
+  const cached = helperClears.get(helper);
+  if (cached !== undefined) return cached;
+  if (followed.has(helper)) {
+    scan.hitCycle = true;
+    return false;
+  }
+  if (scan.remainingHelperScans <= 0) {
+    scan.budgetExceeded = true;
+    return false;
+  }
+  scan.remainingHelperScans--;
+  const prevHitCycle = scan.hitCycle;
+  scan.hitCycle = false;
+  followed.add(helper);
+  const clears = clearsWatch(helper.body, scan);
+  followed.delete(helper);
+  if (clears) helperClears.set(helper, true);
+  else if (!scan.hitCycle) helperClears.set(helper, false);
+  scan.hitCycle = prevHitCycle || (scan.hitCycle && !clears);
+  return clears;
+}
+
 function clearsWatch(node: Node, scan: WatchScan): boolean {
-  const { client, checker, execution, followed, helperClears, alternatives } = scan;
+  const { client, checker, execution, followed, alternatives } = scan;
   if (ts.isFunctionLike(node) || (followed.size === 0 && node.pos >= execution.end)) return false;
   if (ts.isIfStatement(node) && node.pos <= execution.pos && execution.end <= node.end) {
     const branch = execution.end <= node.thenStatement.end ? node.thenStatement : node.elseStatement;
@@ -355,27 +381,7 @@ function clearsWatch(node: Node, scan: WatchScan): boolean {
   if (ts.isCallExpression(node) && !alternatives.includes(node)) {
     const callee = propertyAccessCallee(node);
     if (callee && isRedisCommand(callee, checker) && clearsClientWatch(callee, client, checker)) return true;
-    const helper = localFunction(node, checker);
-    if (helper?.body) {
-      const cached = helperClears.get(helper);
-      if (cached !== undefined) return cached;
-      if (followed.has(helper)) {
-        scan.hitCycle = true;
-      } else if (scan.remainingHelperScans <= 0) {
-        scan.budgetExceeded = true;
-      } else {
-        scan.remainingHelperScans--;
-        const prevHitCycle = scan.hitCycle;
-        scan.hitCycle = false;
-        followed.add(helper);
-        const clears = clearsWatch(helper.body, scan);
-        followed.delete(helper);
-        if (clears) helperClears.set(helper, true);
-        else if (!scan.hitCycle) helperClears.set(helper, false);
-        scan.hitCycle = prevHitCycle || (scan.hitCycle && !clears);
-        if (clears) return true;
-      }
-    }
+    if (helperClearsWatch(node, scan)) return true;
   }
   return !!ts.forEachChild(node, (child) => clearsWatch(child, scan) || undefined);
 }
@@ -461,7 +467,7 @@ function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): 
       isRedisCommand(readCallee, checker) &&
       sameExpression(readCallee.expression, client, checker) &&
       sameKeys(read.arguments, call.arguments, command.keyCount, checker) &&
-      !(transaction && executions.every((commit) => watchesKeys(read, commit, client, checker, executions) !== false))
+      !(transaction && executions.every((commit) => watchesKeys(read, commit, client, checker, executions) === true))
     );
   });
 }

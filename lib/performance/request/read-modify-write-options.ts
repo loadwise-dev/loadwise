@@ -18,6 +18,7 @@ import type {
   Node,
   ObjectLiteralExpression,
   Statement,
+  TryStatement,
 } from 'typescript';
 import type { CheckerAdapter, SymbolAdapter, TypeAdapter } from '../../shared/types.js';
 
@@ -59,7 +60,11 @@ function pessimisticLockType(type: TypeAdapter, checker: CheckerAdapter): boolea
 }
 
 function mayBeNullish(type: TypeAdapter): boolean {
-  if (type.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void)) return true;
+  if (
+    type.flags &
+    (ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void | ts.TypeFlags.Any | ts.TypeFlags.Unknown)
+  )
+    return true;
   return type.isUnion() && type.types?.some(mayBeNullish) === true;
 }
 
@@ -149,11 +154,54 @@ function replacedLock(
   return aliasedValue(write.right, checker) !== original;
 }
 
-function targetsLockMode(target: Expression, isVariable: MatchesOptionBinding, checker: CheckerAdapter): boolean {
+interface GuardState {
+  active: Set<string>;
+  lockSymbol?: SymbolAdapter;
+}
+
+function cloneGuardState(state: GuardState): GuardState {
+  return { active: new Set(state.active), lockSymbol: state.lockSymbol };
+}
+
+function intersectGuardStates(a: GuardState, b: GuardState): GuardState {
+  return {
+    active: new Set([...a.active].filter((key) => b.active.has(key))),
+    lockSymbol: a.lockSymbol === b.lockSymbol ? a.lockSymbol : undefined,
+  };
+}
+
+function resolveLockSymbol(expression: Expression, checker: CheckerAdapter): SymbolAdapter | undefined {
+  const target = aliasedValue(expression, checker);
+  return ts.isIdentifier(target) ? checker.getSymbolAtLocation(target) : undefined;
+}
+
+function initialLockSymbol(initial: Expression, checker: CheckerAdapter): SymbolAdapter | undefined {
+  if (!ts.isObjectLiteralExpression(initial)) return;
+  const property = effectiveProperty(initial, 'lock');
+  if (!property || property === 'unknown') return;
+  if (ts.isShorthandPropertyAssignment(property)) {
+    return checker.getShorthandAssignmentValueSymbol(property);
+  }
+  return ts.isPropertyAssignment(property) ? resolveLockSymbol(property.initializer, checker) : undefined;
+}
+
+function isLockSymbolNode(node: Expression, lockSymbol: SymbolAdapter | undefined, checker: CheckerAdapter): boolean {
+  if (!lockSymbol) return false;
+  const target = aliasedValue(node, checker);
+  return ts.isIdentifier(target) && checker.getSymbolAtLocation(target) === lockSymbol;
+}
+
+function targetsLockMode(
+  target: Expression,
+  isVariable: MatchesOptionBinding,
+  lockSymbol: SymbolAdapter | undefined,
+  checker: CheckerAdapter,
+): boolean {
   if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) return false;
   if (staticMemberName(target) !== 'mode') return false;
   const receiver = ts.skipOuterExpressions(target.expression);
   const lock = aliasedValue(receiver, checker);
+  if (lockSymbol && ts.isIdentifier(lock) && checker.getSymbolAtLocation(lock) === lockSymbol) return true;
   if (!optionsLockAccess(lock, isVariable)) return false;
   return (
     lock === receiver || !guardHistory(target).some((statement) => replacedLock(statement, lock, isVariable, checker))
@@ -161,150 +209,213 @@ function targetsLockMode(target: Expression, isVariable: MatchesOptionBinding, c
 }
 
 function updateOption(
-  active: Set<string>,
+  state: GuardState,
   target: Expression,
   isVariable: MatchesOptionBinding,
   checker: CheckerAdapter,
   assigned?: Expression,
 ): void {
-  if (targetsLockMode(target, isVariable, checker)) {
-    if (isPessimisticMode(assigned, checker)) active.add('lock');
-    else active.delete('lock');
+  if (targetsLockMode(target, isVariable, state.lockSymbol, checker)) {
+    if (isPessimisticMode(assigned, checker)) state.active.add('lock');
+    else state.active.delete('lock');
     return;
   }
   if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) return;
   if (!isVariable(target.expression)) return;
   const key = staticMemberName(target);
-  if (key === undefined) return active.clear();
+  if (key === undefined) {
+    state.active.clear();
+    state.lockSymbol = undefined;
+    return;
+  }
   if (!TRANSACTION_OPTIONS.includes(key)) return;
-  if (assigned && isActiveGuard(assigned, key, checker)) active.add(key);
-  else active.delete(key);
+  if (assigned && isActiveGuard(assigned, key, checker)) {
+    state.active.add(key);
+    if (key === 'lock') state.lockSymbol = resolveLockSymbol(assigned, checker);
+  } else {
+    state.active.delete(key);
+    if (key === 'lock') state.lockSymbol = undefined;
+  }
 }
 
-function mergeOptionObject(active: Set<string>, source: Expression, checker: CheckerAdapter): void {
+function mergeOptionObject(state: GuardState, source: Expression, checker: CheckerAdapter): void {
   const value = ts.skipOuterExpressions(source);
-  if (!ts.isObjectLiteralExpression(value)) return active.clear();
+  if (!ts.isObjectLiteralExpression(value)) {
+    state.active.clear();
+    state.lockSymbol = undefined;
+    return;
+  }
   for (const key of TRANSACTION_OPTIONS) {
     if (!effectiveProperty(value, key)) continue;
-    if (optionIsSet(value, key, checker)) active.add(key);
-    else active.delete(key);
+    if (optionIsSet(value, key, checker)) {
+      state.active.add(key);
+      if (key === 'lock') state.lockSymbol = initialLockSymbol(value, checker);
+    } else {
+      state.active.delete(key);
+      if (key === 'lock') state.lockSymbol = undefined;
+    }
   }
 }
 
 function mergeAssignedOptions(
-  active: Set<string>,
+  state: GuardState,
   expression: Expression,
   isVariable: MatchesOptionBinding,
   checker: CheckerAdapter,
 ): void {
-  if (!ts.isCallExpression(expression) || !ts.isPropertyAccessExpression(expression.expression)) return;
+  if (!ts.isCallExpression(expression)) return;
   const callee = expression.expression;
-  if (callee.name.text !== 'assign' || !isUnshadowedGlobal(callee.expression, 'Object', checker)) return;
-  const [target, ...sources] = expression.arguments;
-  if (!target || !isVariable(target)) return;
-  for (const source of sources) mergeOptionObject(active, source, checker);
+  if (
+    ts.isPropertyAccessExpression(callee) &&
+    callee.name.text === 'assign' &&
+    isUnshadowedGlobal(callee.expression, 'Object', checker)
+  ) {
+    const [target, ...sources] = expression.arguments;
+    if (!target || !isVariable(target)) return;
+    for (const source of sources) mergeOptionObject(state, source, checker);
+    return;
+  }
+  const mutatesOptions =
+    (ts.isPropertyAccessExpression(callee) && isVariable(callee.expression)) ||
+    expression.arguments.some((argument) => isVariable(argument));
+  if (mutatesOptions) {
+    state.active.clear();
+    state.lockSymbol = undefined;
+    return;
+  }
+  const mutatesLock =
+    (ts.isPropertyAccessExpression(callee) && isLockSymbolNode(callee.expression, state.lockSymbol, checker)) ||
+    expression.arguments.some((argument) => isLockSymbolNode(argument, state.lockSymbol, checker));
+  if (mutatesLock) {
+    state.active.delete('lock');
+  }
 }
 
 function afterGuardAssignment(
   assignment: BinaryExpression,
-  active: Set<string>,
+  state: GuardState,
   isVariable: MatchesOptionBinding,
   checker: CheckerAdapter,
-): Set<string> {
+): GuardState {
   const operator = assignment.operatorToken.kind;
   if (operator === ts.SyntaxKind.BarBarEqualsToken || operator === ts.SyntaxKind.QuestionQuestionEqualsToken)
-    return active;
+    return state;
   const plain = operator === ts.SyntaxKind.EqualsToken;
   if (isVariable(assignment.left, true)) {
-    if (plain) return activeOptions(ts.skipOuterExpressions(assignment.right), checker);
-    return new Set();
+    if (!plain) return { active: new Set() };
+    const right = ts.skipOuterExpressions(assignment.right);
+    const active = activeOptions(right, checker);
+    return { active, lockSymbol: active.has('lock') ? initialLockSymbol(right, checker) : undefined };
   }
   const assigned = plain || operator === ts.SyntaxKind.AmpersandAmpersandEqualsToken ? assignment.right : undefined;
   if (plain) {
-    updateOption(active, assignment.left, isVariable, checker, assigned);
-    return active;
+    updateOption(state, assignment.left, isVariable, checker, assigned);
+    return state;
   }
   // A conditional assignment can invalidate an existing guard, but cannot establish a new one.
-  const revised = new Set(active);
+  const revised = cloneGuardState(state);
   updateOption(revised, assignment.left, isVariable, checker, assigned);
-  return new Set([...active].filter((key) => revised.has(key)));
+  return intersectGuardStates(state, revised);
 }
 
 function afterGuardExpression(
   expression: Expression,
-  active: Set<string>,
+  state: GuardState,
   isVariable: MatchesOptionBinding,
   checker: CheckerAdapter,
-): Set<string> {
+): GuardState {
   const value = ts.skipOuterExpressions(expression);
   if (
     ts.isBinaryExpression(value) &&
     value.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
     value.operatorToken.kind <= ts.SyntaxKind.LastAssignment
   ) {
-    return afterGuardAssignment(value, active, isVariable, checker);
+    return afterGuardAssignment(value, state, isVariable, checker);
   }
   if (ts.isDeleteExpression(value)) {
-    updateOption(active, ts.skipOuterExpressions(value.expression), isVariable, checker);
+    updateOption(state, ts.skipOuterExpressions(value.expression), isVariable, checker);
   } else {
-    mergeAssignedOptions(active, value, isVariable, checker);
+    mergeAssignedOptions(state, value, isVariable, checker);
   }
-  return active;
+  return state;
 }
 
 function afterGuardBranch(
   statement: IfStatement,
-  active: Set<string>,
+  state: GuardState,
   isVariable: MatchesOptionBinding,
   checker: CheckerAdapter,
-): Set<string> | undefined {
+): GuardState | undefined {
   const alternate = statement.elseStatement;
   if (ts.skipOuterExpressions(statement.expression).kind === ts.SyntaxKind.TrueKeyword)
-    return afterGuardStatement(statement.thenStatement, active, isVariable, checker);
+    return afterGuardStatement(statement.thenStatement, state, isVariable, checker);
   if (staticFalsy(statement.expression, checker))
-    return alternate ? afterGuardStatement(alternate, active, isVariable, checker) : active;
+    return alternate ? afterGuardStatement(alternate, state, isVariable, checker) : state;
 
-  const whenTrue = afterGuardStatement(statement.thenStatement, new Set(active), isVariable, checker);
-  const whenFalse = alternate ? afterGuardStatement(alternate, active, isVariable, checker) : active;
+  const whenTrue = afterGuardStatement(statement.thenStatement, cloneGuardState(state), isVariable, checker);
+  const whenFalse = alternate ? afterGuardStatement(alternate, cloneGuardState(state), isVariable, checker) : state;
   if (!whenTrue) return whenFalse;
   if (!whenFalse) return whenTrue;
-  return new Set([...whenTrue].filter((key) => whenFalse.has(key)));
+  return intersectGuardStates(whenTrue, whenFalse);
 }
 
 function afterPossibleGuardWrites(
   statement: Statement,
-  active: Set<string>,
+  state: GuardState,
   isVariable: MatchesOptionBinding,
   checker: CheckerAdapter,
-): Set<string> {
-  if (ts.isWhileStatement(statement) && staticFalsy(statement.expression, checker)) return active;
-  const guaranteed = new Set(active);
+): GuardState {
+  if (ts.isWhileStatement(statement) && staticFalsy(statement.expression, checker)) return state;
+  let guaranteed = cloneGuardState(state);
   const visit = (node: Node): void => {
     if (ts.isFunctionLike(node)) return;
     if (ts.isBinaryExpression(node) || ts.isDeleteExpression(node) || ts.isCallExpression(node)) {
-      const updated = afterGuardExpression(node, new Set(active), isVariable, checker);
-      for (const key of guaranteed) if (!updated.has(key)) guaranteed.delete(key);
+      const updated = afterGuardExpression(node, cloneGuardState(state), isVariable, checker);
+      guaranteed = intersectGuardStates(guaranteed, updated);
     }
-    if (guaranteed.size) ts.forEachChild(node, visit);
+    if (guaranteed.active.size) ts.forEachChild(node, visit);
   };
   visit(statement);
   return guaranteed;
 }
 
-function afterGuardStatement(
-  statement: Statement,
-  active: Set<string>,
+function afterGuardTry(
+  statement: TryStatement,
+  state: GuardState,
   isVariable: MatchesOptionBinding,
   checker: CheckerAdapter,
-): Set<string> | undefined {
+): GuardState | undefined {
+  const afterTry = afterGuardStatement(statement.tryBlock, cloneGuardState(state), isVariable, checker);
+  const afterCatch = statement.catchClause
+    ? afterGuardStatement(
+        statement.catchClause.block,
+        afterPossibleGuardWrites(statement.tryBlock, state, isVariable, checker),
+        isVariable,
+        checker,
+      )
+    : undefined;
+  const afterBody = afterTry && afterCatch ? intersectGuardStates(afterTry, afterCatch) : (afterTry ?? afterCatch);
+  if (!afterBody) return;
+  return statement.finallyBlock
+    ? afterGuardStatement(statement.finallyBlock, afterBody, isVariable, checker)
+    : afterBody;
+}
+
+function afterGuardStatement(
+  statement: Statement,
+  state: GuardState,
+  isVariable: MatchesOptionBinding,
+  checker: CheckerAdapter,
+): GuardState | undefined {
   if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) return;
-  if (ts.isIfStatement(statement)) return afterGuardBranch(statement, active, isVariable, checker);
+  if (ts.isIfStatement(statement)) return afterGuardBranch(statement, state, isVariable, checker);
+  if (ts.isTryStatement(statement)) return afterGuardTry(statement, state, isVariable, checker);
   if (ts.isExpressionStatement(statement))
-    return afterGuardExpression(statement.expression, active, isVariable, checker);
+    return afterGuardExpression(statement.expression, state, isVariable, checker);
   if (ts.isIterationStatement(statement, false) || ts.isSwitchStatement(statement))
-    return afterPossibleGuardWrites(statement, active, isVariable, checker);
-  if (!ts.isBlock(statement)) return active;
-  let next: Set<string> | undefined = active;
+    return afterPossibleGuardWrites(statement, state, isVariable, checker);
+  if (!ts.isBlock(statement)) return state;
+  let next: GuardState | undefined = state;
   for (const nested of statement.statements) {
     next = afterGuardStatement(nested, next, isVariable, checker);
     if (!next) return;
@@ -369,6 +480,25 @@ function optionBindingMatcher(
   };
 }
 
+function applyPreDeclarationLockWrites(
+  history: readonly Statement[],
+  declarationEnd: number,
+  state: GuardState,
+  checker: CheckerAdapter,
+): GuardState | undefined {
+  const lockSymbol = state.lockSymbol;
+  if (!lockSymbol) return state;
+  const lockDeclaration = lockSymbol.valueDeclaration;
+  let nextState: GuardState | undefined = state;
+  for (const statement of history) {
+    if (statement.end > declarationEnd) break;
+    if (lockDeclaration && statement.end <= lockDeclaration.end) continue;
+    nextState = afterGuardStatement(statement, nextState, () => false, checker);
+    if (!nextState) return;
+  }
+  return nextState;
+}
+
 // Follow direct reassignments and writes to the options up to the call. Later changes cannot protect
 // the call; a property the type merely permits does not establish a live guard.
 function hasActiveOptions(
@@ -386,16 +516,22 @@ function hasActiveOptions(
       : directInitializer
         ? ts.skipOuterExpressions(directInitializer)
         : value;
-  let active = activeOptions(initial, checker);
+  const active = activeOptions(initial, checker);
+  const lockSymbol = active.has('lock') ? initialLockSymbol(initial, checker) : undefined;
+  let state: GuardState | undefined = { active, lockSymbol };
   const history = guardHistory(value);
+  if (declaration) {
+    state = applyPreDeclarationLockWrites(history, declaration.end, state, checker);
+    if (!state) return false;
+  }
   const isVariable = optionBindingMatcher(alias, source, history, checker);
   for (const statement of history) {
     if (declaration && statement.end <= declaration.end) continue;
-    const next = afterGuardStatement(statement, active, isVariable, checker);
+    const next = afterGuardStatement(statement, state, isVariable, checker);
     if (!next) return false;
-    active = next;
+    state = next;
   }
-  return active.size > 0;
+  return state.active.size > 0;
 }
 
 // Inline options, a local options object, or options supplied by the caller.

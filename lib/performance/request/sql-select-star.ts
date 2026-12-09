@@ -51,7 +51,11 @@ function startsLineComment(text: string, mysql: boolean): boolean {
 
 // Comments become a space; string literals, dollar-quoted bodies and quoted identifiers become empty
 // quotes so their commas, stars and keywords are never read as SQL.
-export function stripSqlCommentsAndLiterals(sql: string, mysql = false): string {
+const SAFE_SQL_IDENT_RE = /^[\w$]+$/;
+const SQL_CLAUSE_KEYWORD_RE =
+  /^(?:select|with|from|where|limit|fetch|first|next|count|sum|avg|min|max|group|by|having|order|distinct|on|or|and|in|as|not|materialized|recursive)$/i;
+
+export function stripSqlCommentsAndLiterals(sql: string, mysql = false, preserveIdentifiers = false): string {
   let output = '';
   let index = 0;
   while (index < sql.length) {
@@ -64,11 +68,24 @@ export function stripSqlCommentsAndLiterals(sql: string, mysql = false): string 
       index = lineEnd === -1 ? sql.length : index + lineEnd;
       output += ' ';
     } else if (mysql && rest[0] === '`') {
-      index = endOfQuoted(sql, index, rest[0]);
-      output += '""';
+      const end = endOfQuoted(sql, index, rest[0]);
+      const inner = sql.slice(index + 1, end - 1);
+      output +=
+        preserveIdentifiers && SAFE_SQL_IDENT_RE.test(inner) && !SQL_CLAUSE_KEYWORD_RE.test(inner)
+          ? `"${inner}"`
+          : '""';
+      index = end;
     } else if (rest[0] === "'" || rest[0] === '"') {
-      index = endOfQuoted(sql, index, rest[0], mysql || (rest[0] === "'" && isEscapeStringPrefix(sql, index)));
-      output += rest[0] + rest[0];
+      const end = endOfQuoted(sql, index, rest[0], mysql || (rest[0] === "'" && isEscapeStringPrefix(sql, index)));
+      const inner = sql.slice(index + 1, end - 1);
+      const keepIdent =
+        preserveIdentifiers &&
+        !mysql &&
+        rest[0] === '"' &&
+        SAFE_SQL_IDENT_RE.test(inner) &&
+        !SQL_CLAUSE_KEYWORD_RE.test(inner);
+      output += keepIdent ? `"${inner}"` : rest[0] + rest[0];
+      index = end;
     } else {
       const ident = IDENTIFIER_RE.exec(rest)?.[0];
       if (ident) {

@@ -5,7 +5,7 @@ import { ts } from '../engine/compiler.js';
 import { constInitializer, unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage, initializerOf, propertyName } from '../schema/ts-helpers.js';
 import { identifiersNamed, reachesResponse } from '../request/request-handlers.js';
-import { mainStatement, sqlCode } from './sql-statement-text.js';
+import { mainStatement, sqlCodeWithIdentifiers } from './sql-statement-text.js';
 import type { CallExpression, Expression, Identifier, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { RequestHandlerFunction } from '../types/request-handler.js';
@@ -106,14 +106,18 @@ const SQL_FROM = /\bfrom\b/i;
 const SUBQUERY_START = /^\s*(?:select|with)\b/i;
 const DERIVED_FROM = /\bfrom\s*$/i;
 const CTE_START = /^\s*with\s+(?:recursive\s+)?/i;
-const CTE_NAME_AS = /^\s*([\w$]+|"")\s+as\s+(?:not\s+)?(?:materialized\s+)?\(/i;
+const CTE_NAME_AS = /^\s*([\w$]+|"[\w$]+"|"")\s*(?:\([^()]*\)\s*)?as\s+(?:not\s+)?(?:materialized\s+)?\(/i;
 const SOLE_CTE_SOURCE =
-  /\bfrom\s+([\w$]+)(?:\s+(?:as\s+)?(?:\w+|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|;?\s*$)/i;
+  /\bfrom\s+([\w$]+|"[\w$]+")(?:\s+(?:as\s+)?(?:[\w$]+|"[\w$]+"|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|;?\s*$)/i;
 const SOLE_DERIVED_SOURCE =
-  /\bfrom\s*\(\)(?:\s+(?:as\s+)?(?:\w+|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|;?\s*$)/i;
+  /\bfrom\s*\(\)(?:\s+(?:as\s+)?(?:[\w$]+|"[\w$]+"|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|;?\s*$)/i;
 const SQL_AGGREGATE = /\b(?:count|sum|avg|min|max)\s*\(|\bgroup\s+by\b|\bdistinct\s+on\b/i;
-const SQL_PINNED_ROW = /\bwhere\s+(?:\w+\.)?id\s*=\s*(?:\$\d+|\?|[:@$]\w+)/i;
-const SQL_ID_IN_SUBQUERY = /\bwhere\s+(?:\w+\.)?id\s+in\s*\(/i;
+const SQL_PINNED_ROW = /\bwhere\s+(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|"id")\s*=\s*(?:\$\d+|\?|[:@$]\w+)/i;
+const SQL_ID_IN_SUBQUERY = /\bwhere\s+(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|"id")\s+in\s*\(/i;
+
+function normalizeSqlIdentifier(identifier: string): string {
+  return identifier.replaceAll(/^"|"$/g, '').toLowerCase();
+}
 
 // A subquery's row bound is relevant only when it is the outer SELECT's sole source.
 function withoutInnerQueries(sql: string, preserveDerivedSource = false): string {
@@ -165,7 +169,7 @@ function extractCtes(code: string): { ctes: Map<string, string>; main: string } 
     const openParen = cursor + nameMatch[0].length - 1;
     const closeParen = balancedParenEnd(code, openParen);
     if (closeParen === undefined) return;
-    ctes.set(nameMatch[1].toLowerCase(), code.slice(openParen + 1, closeParen - 1));
+    ctes.set(normalizeSqlIdentifier(nameMatch[1]), code.slice(openParen + 1, closeParen - 1));
     cursor = closeParen;
     while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
     if (code[cursor] !== ',') break;
@@ -182,60 +186,71 @@ interface SqlAnalysisState {
   remaining: number;
 }
 
+function resolveCtesAndMain(
+  code: string,
+  outerCtes: ReadonlyMap<string, string>,
+): { ctes: ReadonlyMap<string, string>; main: string | undefined } {
+  if (!SQL_WITH.test(code)) return { ctes: outerCtes, main: code };
+  const parsed = extractCtes(code);
+  if (!parsed) return { ctes: outerCtes, main: mainStatement(code, true) };
+  return {
+    ctes: outerCtes.size ? new Map([...outerCtes, ...parsed.ctes]) : parsed.ctes,
+    main: parsed.main,
+  };
+}
+
+function isBoundedByIdSubquery(
+  main: string,
+  outer: string,
+  ctes: ReadonlyMap<string, string>,
+  state: SqlAnalysisState,
+): boolean {
+  if (/\bwhere\b[\s\S]*\bor\b/i.test(outer)) return false;
+  const idInMatch = SQL_ID_IN_SUBQUERY.exec(main);
+  if (!idInMatch) return false;
+  const openParen = idInMatch.index + idInMatch[0].length - 1;
+  const closeParen = balancedParenEnd(main, openParen);
+  return closeParen !== undefined && !isUnboundedSql(main.slice(openParen + 1, closeParen - 1), ctes, state);
+}
+
+function isBoundedBySoleCte(outer: string, ctes: ReadonlyMap<string, string>, state: SqlAnalysisState): boolean {
+  const rawCteName = SOLE_CTE_SOURCE.exec(outer)?.[1];
+  const cteName = rawCteName && normalizeSqlIdentifier(rawCteName);
+  const cteBody = cteName && !state.visited.has(cteName) ? ctes.get(cteName) : undefined;
+  if (!cteName || cteBody === undefined) return false;
+  let ctesMemo = state.memo.get(ctes);
+  let unbounded = ctesMemo?.get(cteName);
+  if (unbounded === undefined) {
+    state.visited.add(cteName);
+    unbounded = isUnboundedSql(cteBody, ctes, state);
+    state.visited.delete(cteName);
+    if (!ctesMemo) {
+      ctesMemo = new Map();
+      state.memo.set(ctes, ctesMemo);
+    }
+    ctesMemo.set(cteName, unbounded);
+  }
+  return !unbounded;
+}
+
 function isUnboundedSql(code: string, outerCtes: ReadonlyMap<string, string>, state: SqlAnalysisState): boolean {
   if (state.remaining <= 0) return false;
   state.remaining--;
-  let ctes = outerCtes;
-  let main: string | undefined = code;
-  if (SQL_WITH.test(code)) {
-    const parsed = extractCtes(code);
-    if (parsed) {
-      ctes = outerCtes.size ? new Map([...outerCtes, ...parsed.ctes]) : parsed.ctes;
-      main = parsed.main;
-    } else {
-      main = mainStatement(code, true);
-    }
-  }
+  const { ctes, main } = resolveCtesAndMain(code, outerCtes);
   if (main === undefined || !SQL_SELECT.test(main)) return false;
   const outer = withoutInnerQueries(main);
   if (!SQL_FROM.test(outer)) return false;
   const boundScope = SOLE_DERIVED_SOURCE.test(outer) ? withoutInnerQueries(main, true) : outer;
   if (SQL_LIMIT.test(boundScope) || SQL_AGGREGATE.test(boundScope) || SQL_PINNED_ROW.test(boundScope)) return false;
-  if (!/\bwhere\b[\s\S]*\bor\b/i.test(outer)) {
-    const idInMatch = SQL_ID_IN_SUBQUERY.exec(main);
-    if (idInMatch) {
-      const openParen = idInMatch.index + idInMatch[0].length - 1;
-      const closeParen = balancedParenEnd(main, openParen);
-      if (closeParen !== undefined && !isUnboundedSql(main.slice(openParen + 1, closeParen - 1), ctes, state)) {
-        return false;
-      }
-    }
-  }
-  const cteName = SOLE_CTE_SOURCE.exec(outer)?.[1].toLowerCase();
-  const cteBody = cteName && !state.visited.has(cteName) ? ctes.get(cteName) : undefined;
-  if (cteName && cteBody !== undefined) {
-    let ctesMemo = state.memo.get(ctes);
-    let unbounded = ctesMemo?.get(cteName);
-    if (unbounded === undefined) {
-      state.visited.add(cteName);
-      unbounded = isUnboundedSql(cteBody, ctes, state);
-      state.visited.delete(cteName);
-      if (!ctesMemo) {
-        ctesMemo = new Map();
-        state.memo.set(ctes, ctesMemo);
-      }
-      ctesMemo.set(cteName, unbounded);
-    }
-    if (!unbounded) return false;
-  }
-  return true;
+  if (isBoundedByIdSubquery(main, outer, ctes, state)) return false;
+  return !isBoundedBySoleCte(outer, ctes, state);
 }
 
 // A SELECT, or a `WITH ... SELECT`, whose code has no limit, no aggregate and no `where id = ?`.
 // Comments and quoted text are dropped first. A limit or aggregate inside an unused CTE body does
 // not bound the outer query, while a sole referenced CTE preserves its bound.
 function isUnboundedSelect(text: string, mysql = false): boolean {
-  return isUnboundedSql(sqlCode(text, mysql), new Map(), {
+  return isUnboundedSql(sqlCodeWithIdentifiers(text, mysql), new Map(), {
     visited: new Set(),
     memo: new WeakMap(),
     remaining: SQL_WORK_BUDGET,
@@ -326,15 +341,22 @@ function builderQuery(
   const idLists = steps.map(builderIdList).filter((value) => value !== undefined);
   const query = listQuery(label, top, reportNode);
   const alternatives = steps.filter((step) => step.name === 'orWhere' || step.name === 'orWhereIn');
-  // Multiple disjunctive ID lists do not have the same bound as intersecting lists.
-  if (alternatives.length && idLists.length > 1) return;
   if (alternatives.length) {
+    // `steps` is reversed (chain top to root); an ID list chained after `orWhere` is ambiguous.
+    const lastAltIndex = Math.max(...alternatives.map((step) => steps.indexOf(step)));
+    if (idLists.length > 1 && steps.some((step, index) => index < lastAltIndex && builderIdList(step) !== undefined)) {
+      return;
+    }
     const normalized = alternatives.map((step) => ({ ...step, name: step.name === 'orWhereIn' ? 'whereIn' : 'where' }));
     const rawAltIdLists = normalized.map(builderIdList);
     const allIdAlternatives = normalized.every((step, index) => pinsIdRow(step) || rawAltIdLists[index] !== undefined);
     if (!idLists.length || !allIdAlternatives) return query;
     const altIdLists = rawAltIdLists.filter((value) => value !== undefined);
-    if (altIdLists.length) return { ...query, alternativeIdLists: [...idLists, ...altIdLists] };
+    if (altIdLists.length) {
+      return idLists.length > 1
+        ? { ...query, intersectingIdLists: idLists, alternativeIdLists: altIdLists }
+        : { ...query, alternativeIdLists: [...idLists, ...altIdLists] };
+    }
   }
   if (idLists.length <= 1) return { ...query, idList: idLists[0] };
   return { ...query, intersectingIdLists: idLists };

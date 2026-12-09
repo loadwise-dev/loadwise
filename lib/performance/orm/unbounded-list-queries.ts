@@ -517,6 +517,28 @@ function serviceListIsUncapped({ call, method, handler, context }: ServiceIdList
   return false;
 }
 
+interface ServiceListQueryCheck {
+  node: CallExpression;
+  list: ListQuery;
+  call: CallExpression;
+  method: FunctionWithBody;
+  handler: RequestHandlerFunction;
+  context: PerformanceRuleContext;
+}
+
+function reportServiceListQuery({ node, list, call, method, handler, context }: ServiceListQueryCheck): void {
+  const altLists = list.alternativeIdLists;
+  const idLists = idListsOf(list);
+  if (!altLists?.length && !idLists.length) {
+    reportServiceQuery({ node, list, call, handler, context });
+    return;
+  }
+  const isUncapped = (idList: Expression) => serviceListIsUncapped({ call, method, handler, context }, idList);
+  if (altLists?.some(isUncapped) || (idLists.length > 0 && idLists.every(isUncapped))) {
+    context.report(call, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
+  }
+}
+
 function checkOneHop(call: CallExpression, handler: RequestHandlerFunction, context: PerformanceRuleContext): void {
   const method = calledProjectMethod(call, context.checker);
   if (!method || acceptsPaging(method) || !reachesResponse(call, handler)) return;
@@ -524,16 +546,7 @@ function checkOneHop(call: CallExpression, handler: RequestHandlerFunction, cont
     if (ts.isCallExpression(node) && !reportedServiceQueries.has(node)) {
       const list = recognised(node, context);
       if (list && reachesResponse(list.top, method)) {
-        const altLists = list.alternativeIdLists;
-        if (altLists?.length) {
-          if (altLists.some((idList) => serviceListIsUncapped({ call, method, handler, context }, idList)))
-            context.report(call, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
-        } else {
-          const idLists = idListsOf(list);
-          if (!idLists.length) reportServiceQuery({ node, list, call, handler, context });
-          else if (idLists.every((idList) => serviceListIsUncapped({ call, method, handler, context }, idList)))
-            context.report(call, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
-        }
+        reportServiceListQuery({ node, list, call, method, handler, context });
       }
     }
     // Callbacks inside the method do not return to the handler.
@@ -572,29 +585,59 @@ function requestListIsUncapped(
   );
 }
 
+function checkSupabaseRead(
+  call: CallExpression,
+  handler: RequestHandlerFunction,
+  context: PerformanceRuleContext,
+): boolean {
+  const read = supabaseRead(call, context);
+  if (!read) return false;
+  if (
+    !read.headOnly &&
+    !read.steps.has('range') &&
+    !read.steps.has('limit') &&
+    !read.steps.has('single') &&
+    !read.steps.has('maybeSingle') &&
+    consumesLazyQuery(call, context.checker) &&
+    reachesResponse(call, handler)
+  ) {
+    context.report(
+      call,
+      RULE_ID,
+      'This Supabase list response has no requested page size. The server row cap depends on deployment settings. Set a bounded range or limit and return pagination metadata.',
+    );
+  }
+  return true;
+}
+
+function reportHandlerListQuery(
+  call: CallExpression,
+  list: ListQuery,
+  handler: RequestHandlerFunction,
+  context: PerformanceRuleContext,
+): void {
+  const altLists = list.alternativeIdLists;
+  const idLists = idListsOf(list);
+  if (!altLists?.length && !idLists.length) {
+    context.report(
+      list.reportNode,
+      RULE_ID,
+      message(list.label, 'a request handler'),
+      list.reason ?? (isUserScopedQuery(call) ? USER_SCOPED_REASON : undefined),
+    );
+    return;
+  }
+  const isUncapped = (idList: Expression) => requestListIsUncapped(idList, handler, context);
+  if (altLists?.some(isUncapped) || (idLists.length > 0 && idLists.every(isUncapped))) {
+    context.report(list.reportNode, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
+  }
+}
+
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const handler = enclosingRequestHandler(call);
   if (!handler) return;
   if (checkSearchWindow(call, handler, context)) return;
-  const read = supabaseRead(call, context);
-  if (read) {
-    if (
-      !read.headOnly &&
-      !read.steps.has('range') &&
-      !read.steps.has('limit') &&
-      !read.steps.has('single') &&
-      !read.steps.has('maybeSingle') &&
-      consumesLazyQuery(call, context.checker) &&
-      reachesResponse(call, handler)
-    ) {
-      context.report(
-        call,
-        RULE_ID,
-        'This Supabase list response has no requested page size. The server row cap depends on deployment settings. Set a bounded range or limit and return pagination metadata.',
-      );
-    }
-    return;
-  }
+  if (checkSupabaseRead(call, handler, context)) return;
   const pageSize = limitValue(call, context);
   const access = call.expression;
   if (pageSize && ts.isPropertyAccessExpression(access)) return checkHandlerLimit(access, pageSize, handler, context);
@@ -602,24 +645,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const list = recognised(call, context);
   if (!list) return checkOneHop(call, handler, context);
   if (!(list.reaches ? list.reaches(handler) : reachesResponse(list.top, handler))) return;
-  const altLists = list.alternativeIdLists;
-  if (altLists?.length) {
-    if (altLists.some((idList) => requestListIsUncapped(idList, handler, context)))
-      context.report(list.reportNode, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
-    return;
-  }
-  const idLists = idListsOf(list);
-  if (idLists.length) {
-    if (idLists.every((idList) => requestListIsUncapped(idList, handler, context)))
-      context.report(list.reportNode, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
-    return;
-  }
-  context.report(
-    list.reportNode,
-    RULE_ID,
-    message(list.label, 'a request handler'),
-    list.reason ?? (isUserScopedQuery(call) ? USER_SCOPED_REASON : undefined),
-  );
+  reportHandlerListQuery(call, list, handler, context);
 }
 
 export { check, message };

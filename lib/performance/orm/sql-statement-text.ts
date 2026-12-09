@@ -3,7 +3,7 @@
 import { stripSqlCommentsAndLiterals } from '../request/sql-select-star.js';
 
 // `WITH recent AS , archived AS MATERIALIZED ` once the parenthesized bodies are dropped.
-const CTE_LIST = /^with\s+(?:recursive\s+)?(?:(?:[\w$]+|"")\s+as\s+(?:not\s+)?(?:materialized\s+)?,?\s*)+/i;
+const CTE_LIST = /^with\s+(?:recursive\s+)?(?:(?:[\w$]+|"[\w$]+"|"")\s+as\s+(?:not\s+)?(?:materialized\s+)?,?\s*)+/i;
 
 // The text outside parentheses, with parenthesized text replaced by spaces at the same offsets; undefined when
 // the parentheses do not balance.
@@ -33,4 +33,8 @@ function mainStatement(code: string, keepParentheses = false): string | undefine
   return (keepParentheses ? statement : outside).slice(cteLength).trim();
 }
 
-export { mainStatement, stripSqlCommentsAndLiterals as sqlCode };
+function sqlCodeWithIdentifiers(sql: string, mysql = false): string {
+  return stripSqlCommentsAndLiterals(sql, mysql, true);
+}
+
+export { mainStatement, stripSqlCommentsAndLiterals as sqlCode, sqlCodeWithIdentifiers };

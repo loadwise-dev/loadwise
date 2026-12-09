@@ -308,17 +308,17 @@ export async function d(id: string, amount: number) {
 
 test('the transaction callback needs to include the original read', () => {
   const source = `import { Account } from './models';
-declare const connection: { transaction(run: () => Promise<void>): Promise<void> };
+declare const connection: { transaction(run: (session: object) => Promise<void>): Promise<void> };
 export async function outside(id: string, amount: number) {
   const account = await Account.findById(id);
-  await connection.transaction(async () => {
-    await Account.updateOne({ _id: id }, { balance: account.balance - amount });
+  await connection.transaction(async (session) => {
+    await Account.updateOne({ _id: id }, { balance: account.balance - amount }, { session });
   });
 }
 export async function inside(id: string, amount: number) {
-  await connection.transaction(async () => {
-    const account = await Account.findById(id);
-    await Account.updateOne({ _id: id }, { balance: account.balance - amount });
+  await connection.transaction(async (session) => {
+    const account = await Account.findById(id).session(session);
+    await Account.updateOne({ _id: id }, { balance: account.balance - amount }, { session });
   });
 }`;
   assert.deepEqual(
