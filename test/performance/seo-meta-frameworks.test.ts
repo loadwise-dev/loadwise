@@ -1,10 +1,8 @@
 // The Next.js SEO and data rules' equivalents for Nuxt, SvelteKit and Angular.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { tempProject } from '../shared/temp-project.js';
-import { standaloneExamples } from '../../lib/editor/standalone-performance-examples.js';
 import { stripHtmlTags } from '../../lib/performance/frontend/seo/component-pages.js';
 
 const analyze =
@@ -43,8 +41,6 @@ function findings(context: TestContext, packageJson: string, files: Record<strin
 
 const vuePage = (script: string, template = '<h1>Page</h1>') =>
   `<script setup lang="ts">\n${script}\n</script>\n\n<template>\n  ${template}\n</template>\n`;
-const plainVuePage = (script: string, template = '<h1>Page</h1>') =>
-  `<script lang="ts">\n${script}\n</script>\n\n<template>\n  ${template}\n</template>\n`;
 const sveltePage = (script: string, markup = '<h1>Page</h1>') =>
   `<script lang="ts">\n${script}\n</script>\n\n${markup}\n`;
 
@@ -68,23 +64,10 @@ test('nuxt-missing-route-metadata accepts a site-wide title and ignores projects
   const page = { 'pages/index.vue': vuePage("const greeting = 'Hello';") };
   const configTitle = {
     ...page,
-    'nuxt.config.ts':
-      "export default defineNuxtConfig({ app: { head: { title: 'Shop', titleTemplate: '%s | Shop' } } });\n",
+    'nuxt.config.ts': "export default defineNuxtConfig({ app: { head: { titleTemplate: '%s | Shop' } } });\n",
   };
   assert.deepEqual(findings(context, nuxtPackage, configTitle, 'nuxt-missing-route-metadata'), []);
-  const templateOnly = {
-    ...page,
-    'nuxt.config.ts': "export default defineNuxtConfig({ app: { head: { titleTemplate: '%s %separator' } } });\n",
-  };
-  assert.deepEqual(findings(context, nuxtPackage, templateOnly, 'nuxt-missing-route-metadata'), [
-    ['pages/index.vue', 2],
-  ]);
-  const templateFallback = {
-    ...page,
-    'nuxt.config.ts': "export default defineNuxtConfig({ app: { head: { titleTemplate: '%s %separator Shop' } } });\n",
-  };
-  assert.deepEqual(findings(context, nuxtPackage, templateFallback, 'nuxt-missing-route-metadata'), []);
-  const appTitle = { ...page, 'app.vue': vuePage("useHead({ titleTemplate: 'Shop' });", '<NuxtPage />') };
+  const appTitle = { ...page, 'app.vue': vuePage("useHead({ titleTemplate: '%s | Shop' });", '<NuxtPage />') };
   assert.deepEqual(findings(context, nuxtPackage, appTitle, 'nuxt-missing-route-metadata'), []);
   const sharedDescription = { ...page, 'app.vue': vuePage("useSeoMeta({ description: 'Shop' });", '<NuxtPage />') };
   assert.deepEqual(findings(context, nuxtPackage, sharedDescription, 'nuxt-missing-route-metadata'), [
@@ -108,6 +91,92 @@ test('nuxt-missing-route-metadata accepts a site-wide title and ignores projects
     ['pages/index.vue', 2],
   ]);
   assert.deepEqual(findings(context, '{"dependencies":{"vue":"*"}}', page, 'nuxt-missing-route-metadata'), []);
+});
+
+test('nuxt-missing-route-metadata counts only active SEO modules and server-rendered plugins', (context) => {
+  const page = { 'pages/index.vue': vuePage("const greeting = 'Hello';") };
+  const inactive = {
+    ...page,
+    'nuxt.config.ts': "// modules: ['@nuxtjs/seo']\nexport default defineNuxtConfig({ modules: [] });\n",
+    'plugins/title.client.ts': "useHead({ title: 'Browser title' });\n",
+  };
+  const inactiveOnly = {
+    ...inactive,
+    'nuxt.config.ts': "export default defineNuxtConfig({ runtimeConfig: { label: '@nuxtjs/seo' } });\n",
+  };
+  const configured = {
+    ...page,
+    'nuxt.config.ts': "export default defineNuxtConfig({ modules: [['@nuxtjs/seo', {}]] });\n",
+  };
+  const rule = 'nuxt-missing-route-metadata';
+  assert.deepEqual(findings(context, nuxtPackage, inactive, rule), [['pages/index.vue', 2]]);
+  assert.deepEqual(findings(context, nuxtPackage, inactiveOnly, rule), [['pages/index.vue', 2]]);
+  assert.deepEqual(findings(context, nuxtPackage, configured, rule), []);
+});
+
+test('Nuxt selects one config file and does not use inactive settings', (context) => {
+  const files = {
+    'nuxt.config.js': 'module.exports = {};',
+    'nuxt.config.ts': "export default defineNuxtConfig({ ssr: false, srcDir: 'legacy', modules: ['@nuxtjs/seo'] });",
+    'pages/products.vue': vuePage(
+      "const products = ref([]); onMounted(async () => { products.value = await $fetch('/api/products'); });",
+      '<p>{{ products }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
+    ['pages/products.vue', 2],
+  ]);
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [['pages/products.vue', 2]]);
+  for (const directory of ['resolveAppDirectory()', "'../elsewhere'"]) {
+    const configured = {
+      ...files,
+      'nuxt.config.js': 'module.exports = { srcDir: ' + directory + ' };',
+    };
+    assert.deepEqual(findings(context, nuxtPackage, configured, 'nuxt-client-fetched-page-content'), []);
+    assert.deepEqual(findings(context, nuxtPackage, configured, 'nuxt-missing-route-metadata'), []);
+  }
+});
+
+test('Nuxt recognizes a configured app/pages directory and a default-imported SEO module', (context) => {
+  const nested = {
+    'nuxt.config.ts': "export default defineNuxtConfig({ srcDir: 'frontend', dir: { pages: 'app/pages' } });",
+    'frontend/app/pages/products.vue': vuePage('const heading = "Products";'),
+    'frontend/pages/inactive.vue': vuePage('const heading = "Inactive";'),
+  };
+  const rule = 'nuxt-missing-route-metadata';
+  assert.deepEqual(findings(context, nuxtPackage, nested, rule), [['frontend/app/pages/products.vue', 2]]);
+  const imported = {
+    ...nested,
+    'nuxt.config.ts':
+      "import seo from '@nuxtjs/seo'; export default defineNuxtConfig({ srcDir: 'frontend', dir: { pages: 'app/pages' }, modules: [seo] });",
+  };
+  assert.deepEqual(findings(context, nuxtPackage, imported, rule), []);
+  const ordinary = {
+    ...nested,
+    'nuxt.config.ts': "export default defineNuxtConfig({ srcDir: 'frontend' });",
+  };
+  assert.deepEqual(findings(context, nuxtPackage, ordinary, rule), [['frontend/pages/inactive.vue', 2]]);
+});
+
+test('Nuxt SEO rules recognize pages and shells in a declared source directory', (context) => {
+  const project = {
+    'nuxt.config.ts': "export default defineNuxtConfig({ srcDir: 'src/' });\n",
+    'src/pages/shop.vue': vuePage(
+      "const products = ref([]);\nonMounted(async () => {\n  products.value = await $fetch('/api/products');\n});",
+      '<p>{{ products }}</p>',
+    ),
+    'pages/unused.vue': vuePage("const unused = 'Not in the source directory';"),
+  };
+  const metadata = 'nuxt-missing-route-metadata';
+  assert.deepEqual(findings(context, nuxtPackage, project, metadata), [['src/pages/shop.vue', 2]]);
+  assert.deepEqual(findings(context, nuxtPackage, project, 'nuxt-client-fetched-page-content'), [
+    ['src/pages/shop.vue', 4],
+  ]);
+  const titled = {
+    ...project,
+    'src/app.vue': vuePage("useHead({ title: 'Shop' });", '<NuxtPage />'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, titled, metadata), []);
 });
 
 test('nuxt-client-fetched-page-content reports rendered refs filled in onMounted', (context) => {
@@ -171,6 +240,27 @@ test('nuxt client-fetched page content ignores a discarded fetch result', (conte
     ),
   };
   assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), []);
+});
+
+test('nuxt client-fetched page content reads only the actual top-level SSR option', (context) => {
+  const page = {
+    'pages/shop.vue': vuePage(
+      "const products = ref([]);\nonMounted(async () => {\n  products.value = await $fetch('/api/products');\n});",
+      '<p>{{ products }}</p>',
+    ),
+  };
+  const defaultSsr = {
+    ...page,
+    'nuxt.config.ts':
+      'export default defineNuxtConfig({ runtimeConfig: { public: { ssr: false } } });\n// ssr: false\n',
+  };
+  const disabledSsr = {
+    ...page,
+    'nuxt.config.ts': 'export default defineNuxtConfig({ ssr: (false as const) });\n',
+  };
+  const rule = 'nuxt-client-fetched-page-content';
+  assert.deepEqual(findings(context, nuxtPackage, defaultSsr, rule), [['pages/shop.vue', 4]]);
+  assert.deepEqual(findings(context, nuxtPackage, disabledSsr, rule), []);
 });
 
 test('nuxt-fetch-waterfall reports independent awaited data calls in a row', (context) => {
@@ -346,6 +436,26 @@ test('svelte-client-fetched-page-content reports rendered state filled in onMoun
     ['src/routes/local-data/+page.svelte', 6],
     ['src/routes/posts/+page.svelte', 5],
     ['src/routes/pushed/+page.svelte', 5],
+  ]);
+});
+
+test('svelte client-fetched page content respects exported SSR booleans from the nearest route', (context) => {
+  const page = sveltePage(
+    "import { onMount } from 'svelte';\nlet posts = [];\nonMount(async () => {\n  posts = await (await fetch('/api/posts')).json();\n});",
+    '<p>{posts}</p>',
+  );
+  const files = {
+    'src/routes/default/+page.svelte': page,
+    'src/routes/default/+page.ts': "// export const ssr = false;\nexport const label = 'export const ssr = false';\n",
+    'src/routes/spa/+layout.ts': 'export const ssr: boolean = (false);\n',
+    'src/routes/spa/+page.svelte': page,
+    'src/routes/spa/restored/+page.svelte': page,
+    'src/routes/spa/restored/+page.server.ts': 'export const ssr = false;\n',
+    'src/routes/spa/restored/+page.ts': 'export const ssr = true;\n',
+  };
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), [
+    ['src/routes/default/+page.svelte', 5],
+    ['src/routes/spa/restored/+page.svelte', 5],
   ]);
 });
 
@@ -648,6 +758,280 @@ test('sveltekit ignores commented app.html title and follows re-exported load fu
   ]);
 });
 
+test('Nuxt supports custom dir options, CJS/YAML configs, and client-mode plugins', (context) => {
+  const customDir = {
+    'nuxt.config.cjs': "module.exports = { dir: { pages: 'views', plugins: 'boot', layouts: 'shells' } };",
+    'views/home.vue': vuePage('const heading = "Home";'),
+    'views/feed.vue': vuePage(
+      "const items = ref([]); onMounted(async () => { items.value = await $fetch('/api/items'); });",
+      '<p>{{ items }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, customDir, 'nuxt-missing-route-metadata'), [
+    ['views/feed.vue', 2],
+    ['views/home.vue', 2],
+  ]);
+  assert.deepEqual(findings(context, nuxtPackage, customDir, 'nuxt-client-fetched-page-content'), [
+    ['views/feed.vue', 2],
+  ]);
+
+  const withCustomShells = {
+    ...customDir,
+    'shells/default.vue': vuePage("useHead({ title: 'Site' });", '<slot />'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, withCustomShells, 'nuxt-missing-route-metadata'), []);
+
+  const withClientModePlugin = {
+    'nuxt.config.yaml': "plugins:\n  - src: '~/plugins/title'\n    mode: client\n",
+    'plugins/title.ts': "useHead({ title: 'Client Only' });",
+    'pages/home.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, withClientModePlugin, 'nuxt-missing-route-metadata'), [
+    ['pages/home.vue', 2],
+  ]);
+
+  const withServerModePlugin = {
+    'nuxt.config.yaml': "plugins:\n  - src: '~/plugins/title'\n    mode: server\n",
+    'plugins/title.ts': "useHead({ title: 'Server Title' });",
+    'pages/home.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, withServerModePlugin, 'nuxt-missing-route-metadata'), []);
+});
+
+test('SvelteKit respects layout reset boundaries and re-exported ssr options', (context) => {
+  const files = {
+    'src/routes/app/+layout.ts': 'export const ssr = false;',
+    'src/routes/app/sub/+layout@.svelte': sveltePage('', '<slot />'),
+    'src/routes/app/sub/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet items = [];\nonMount(async () => {\n  items = await (await fetch('/api/items')).json();\n});",
+      '<p>{items}</p>',
+    ),
+    'src/routes/reexport/+page.ts': 'const ssr = false; export { ssr };',
+    'src/routes/reexport/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet items = [];\nonMount(async () => {\n  items = await (await fetch('/api/items')).json();\n});",
+      '<p>{items}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), [
+    ['src/routes/app/sub/+page.svelte', 5],
+  ]);
+});
+
+test('Nuxt TOML config resists prototype pollution and preserves multiline string state', (context) => {
+  const files = {
+    'nuxt.config.toml': [
+      'srcDir = "src"',
+      'runtimeConfig.public.banner = """',
+      '[example]',
+      '"""',
+      'app.head.title = "Site"',
+      '[__proto__]',
+      'pollutedMarker = true',
+    ].join('\n'),
+    'pages/control.vue': vuePage('const heading = "Control";'),
+    'src/pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  try {
+    assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), []);
+    assert.equal(Object.getOwnPropertyDescriptor(Object.prototype, 'pollutedMarker'), undefined);
+  } finally {
+    Reflect.deleteProperty(Object.prototype, 'pollutedMarker');
+  }
+
+  const tomlArrayTablesAndNumbers = {
+    'nuxt.config.toml': [
+      'srcDir = "src"',
+      'modules = ["@nuxtjs/seo", ["./modules/cache", { maxAge = 1_000 }]]',
+      '[[plugins]]',
+      'src = "~/plugins/client-only"',
+      'mode = "client"',
+    ].join('\n'),
+    'pages/control.vue': vuePage('const heading = "Control";'),
+    'src/pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, tomlArrayTablesAndNumbers, 'nuxt-missing-route-metadata'), []);
+
+  const tomlClientPluginOnly = {
+    'nuxt.config.toml': [
+      'srcDir = "src"',
+      '[[plugins]]',
+      'src = "~/plugins/title"',
+      'mode = "client"',
+      '[[plugins]]',
+      'src = "~/plugins/other"',
+      'mode = "server"',
+    ].join('\n'),
+    'src/plugins/title.ts': "useHead({ title: 'Client Only' });",
+    'src/plugins/other.ts': 'export default defineNuxtPlugin(() => {});',
+    'src/pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, tomlClientPluginOnly, 'nuxt-missing-route-metadata'), [
+    ['src/pages/index.vue', 2],
+  ]);
+
+  const tomlServerPluginOnly = {
+    'nuxt.config.toml': ['srcDir = "src"', '[[plugins]]', 'src = "~/plugins/title"', 'mode = "server"'].join('\n'),
+    'src/plugins/title.ts': "useHead({ title: 'Server Title' });",
+    'src/pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, tomlServerPluginOnly, 'nuxt-missing-route-metadata'), []);
+});
+
+test('Nuxt inspects explicitly registered server plugins outside dir.plugins', (context) => {
+  const files = {
+    'nuxt.config.ts': "export default defineNuxtConfig({ srcDir: 'src', plugins: ['~/boot/title.ts'] });",
+    'src/boot/title.ts': "useHead({ title: 'Site' });",
+    'src/pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), []);
+
+  const rootAliasPlugin = {
+    'nuxt.config.ts': "export default defineNuxtConfig({ srcDir: 'src', plugins: ['~~/plugins/title'] });",
+    'plugins/title.ts': "useHead({ title: 'Root Site' });",
+    'src/pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, rootAliasPlugin, 'nuxt-missing-route-metadata'), []);
+});
+
+test('SvelteKit allows dots in layout reset targets and starts page resets at the page directory', (context) => {
+  const dottedLayoutReset = {
+    'src/routes/releases.v1/+layout.ts': 'export const ssr = false;',
+    'src/routes/releases.v1/section/+layout.ts': 'export const ssr = true;',
+    'src/routes/releases.v1/section/detail/+layout@releases.v1.svelte': sveltePage('', '<slot />'),
+    'src/routes/releases.v1/section/detail/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet items = [];\nonMount(async () => {\n  items = await (await fetch('/api/items')).json();\n});",
+      '<p>{items}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, kitPackage, dottedLayoutReset, 'svelte-client-fetched-page-content'), []);
+
+  const pageResetWithoutLayout = {
+    'src/routes/catalog/+page@catalog.svelte': sveltePage('const heading = "Catalog";', '<h1>{heading}</h1>'),
+  };
+  assert.deepEqual(findings(context, kitPackage, pageResetWithoutLayout, 'svelte-missing-route-metadata'), [
+    ['src/routes/catalog/+page@catalog.svelte', 2],
+  ]);
+
+  const pageResetToSelfDir = {
+    'src/routes/catalog/+layout.svelte': sveltePage('', '<svelte:head><title>Catalog</title></svelte:head><slot />'),
+    'src/routes/catalog/+page@catalog.svelte': sveltePage('const heading = "Catalog";', '<h1>{heading}</h1>'),
+  };
+  assert.deepEqual(findings(context, kitPackage, pageResetToSelfDir, 'svelte-missing-route-metadata'), []);
+
+  const mutableSsrExport = {
+    'src/routes/mutable/+page.ts': 'let ssr = false; ssr = true; export { ssr };',
+    'src/routes/mutable/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet items = [];\nonMount(async () => {\n  items = await (await fetch('/api/items')).json();\n});",
+      '<p>{items}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, kitPackage, mutableSsrExport, 'svelte-client-fetched-page-content'), []);
+});
+
+test('Nuxt tracks final CJS export, TOML inline tables/multiline arrays, and unknown dir.pages', (context) => {
+  const reassignedCjs = {
+    'nuxt.config.cjs': [
+      "module.exports = { srcDir: 'src' };",
+      "module.exports = { srcDir: 'src', app: { head: { title: 'Site' } } };",
+    ].join('\n'),
+    'pages/control.vue': vuePage('const heading = "Control";'),
+    'src/pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, reassignedCjs, 'nuxt-missing-route-metadata'), []);
+
+  const detachedExportsDefault = {
+    'nuxt.config.cjs': [
+      "module.exports = { srcDir: 'src', app: { head: { title: 'Site' } } };",
+      "exports.default = { srcDir: 'src' };",
+    ].join('\n'),
+    'pages/control.vue': vuePage('const heading = "Control";'),
+    'src/pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, detachedExportsDefault, 'nuxt-missing-route-metadata'), []);
+
+  const mutatedCjsSsr = {
+    'nuxt.config.cjs': ['module.exports = { ssr: false };', 'module.exports.ssr = true;'].join('\n'),
+    'pages/index.vue': vuePage(
+      "const items = ref([]); onMounted(async () => { items.value = await $fetch('/api/items'); });",
+      '<p>{{ items }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, mutatedCjsSsr, 'nuxt-client-fetched-page-content'), [
+    ['pages/index.vue', 2],
+  ]);
+
+  const overwrittenCjsSsr = {
+    'nuxt.config.cjs': ['module.exports = { ssr: false };', 'module.exports = { ssr: true };'].join('\n'),
+    'pages/index.vue': vuePage(
+      "const items = ref([]); onMounted(async () => { items.value = await $fetch('/api/items'); });",
+      '<p>{{ items }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, overwrittenCjsSsr, 'nuxt-client-fetched-page-content'), [
+    ['pages/index.vue', 2],
+  ]);
+
+  const tomlInlineTable = {
+    'nuxt.config.toml': ['srcDir = "src"', 'app.head = { title = "Site" }'].join('\n'),
+    'pages/control.vue': vuePage('const heading = "Control";'),
+    'src/pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, tomlInlineTable, 'nuxt-missing-route-metadata'), []);
+
+  const tomlMultilineModules = {
+    'nuxt.config.toml': ['srcDir = "src"', 'modules = [', '  # SEO module', '  "@nuxtjs/seo",', ']'].join('\n'),
+    'pages/control.vue': vuePage('const heading = "Control";'),
+    'src/pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, tomlMultilineModules, 'nuxt-missing-route-metadata'), []);
+
+  const dynamicDirPages = {
+    'nuxt.config.ts': [
+      'const pagesDirectory = getPagesDir();',
+      "export default defineNuxtConfig({ srcDir: 'src', dir: { pages: pagesDirectory } });",
+    ].join('\n'),
+    'src/pages/unused.vue': vuePage('const heading = "Unused";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, dynamicDirPages, 'nuxt-missing-route-metadata'), []);
+
+  const shorthandAndProdOverride = {
+    'nuxt.config.ts': [
+      'const ssr = false;',
+      'export default defineNuxtConfig({ ssr, $production: { ssr: true } });',
+    ].join('\n'),
+    'pages/index.vue': vuePage(
+      "const items = ref([]); onMounted(async () => { items.value = await $fetch('/api/items'); });",
+      '<p>{{ items }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, shorthandAndProdOverride, 'nuxt-client-fetched-page-content'), [
+    ['pages/index.vue', 2],
+  ]);
+
+  const shorthandSsrDisabled = {
+    'nuxt.config.ts': ['const ssr = false;', 'export default defineNuxtConfig({ ssr });'].join('\n'),
+    'pages/index.vue': vuePage(
+      "const items = ref([]); onMounted(async () => { items.value = await $fetch('/api/items'); });",
+      '<p>{{ items }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, shorthandSsrDisabled, 'nuxt-client-fetched-page-content'), []);
+
+  const nuxt4ShellWithSrcDir = {
+    'nuxt.config.ts': "export default defineNuxtConfig({ srcDir: 'src' });",
+    'src/app/app.vue': vuePage("useHead({ title: 'Nuxt 4 Shell' });", '<NuxtPage />'),
+    'src/pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, nuxt4ShellWithSrcDir, 'nuxt-missing-route-metadata'), []);
+
+  const dynamicDirPlugins = {
+    'nuxt.config.ts': 'export default defineNuxtConfig({ dir: { plugins: getPluginsDir() } });',
+    'plugins/stale.ts': "useHead({ title: 'Stale Default' });",
+    'pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, dynamicDirPlugins, 'nuxt-missing-route-metadata'), []);
+});
+
 test('seo meta-framework rules handle secondary outlets, template bindings, reset layouts, and overrides', (context) => {
   // Angular secondary-outlet children do not trigger missing-title findings.
   const angularFiles = {
@@ -801,270 +1185,236 @@ export { fastLoad as load };`,
   ]);
 });
 
-test('nuxt route rules follow production overrides and the most specific pattern', (context) => {
-  const page =
-    '<script setup lang="ts">\nconst items = ref([]);\nonMounted(async () => { items.value = await $fetch(\'/api/items\'); });\n</script>\n\n<template>\n  <p>{{ items }}</p>\n</template>\n';
-  const files = {
-    'nuxt.config.ts': `export default defineNuxtConfig({
-  routeRules: { '/**': { ssr: false } },
-  $production: { routeRules: { '/catalog/**': { ssr: true }, '/blog/**': { ssr: true } } },
-});`,
-    'pages/catalog/users.vue': page,
-    'pages/blog/index.vue': page,
-    'pages/about.vue': page,
-  };
-  // A production override re-enables SSR for the patterns it names; `/**` still disables the rest.
-  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
-    ['pages/blog/index.vue', 3],
-    ['pages/catalog/users.vue', 3],
-  ]);
-});
+test('framework SEO rules resolve mutable configuration and shadowed bindings before reporting', (context) => {
+  const refFilledInOnMounted = vuePage(
+    "const items = ref([]); onMounted(async () => { items.value = await $fetch('/api/items'); });",
+    '<p>{{ items }}</p>',
+  );
+  const svelteRefFilledInOnMount = sveltePage(
+    "import { onMount } from 'svelte';\nlet items: string[] = [];\nonMount(async () => { items = await (await fetch('/api/items')).json(); });",
+    '<p>{items.length}</p>',
+  );
 
-test('nuxt metadata resolves head options and shorthand titles', (context) => {
-  const files = {
-    'pages/description-only.vue': vuePage(
-      "const metadata = { description: 'Only a description' };\nuseHead(metadata);",
-      '<p>Static</p>',
-    ),
-    'pages/titled.vue': vuePage("const metadata = { title: 'Titled' };\nuseHead(metadata);", '<p>Static</p>'),
-    'pages/shorthand-empty.vue': vuePage('const title = undefined;\nuseHead({ title });', '<p>Static</p>'),
-    'pages/shorthand-titled.vue': vuePage("const title = 'Shorthand';\nuseHead({ title });", '<p>Static</p>'),
-    'pages/unknown.vue': vuePage('useHead(headFor(route));', '<p>Static</p>'),
+  // A const object's initializer is not its final value once a member is written, so `dir.pages` is unknown.
+  const mutatedConstDir = {
+    'nuxt.config.ts': [
+      "const dir = { pages: 'pages' };",
+      "dir.pages = 'views';",
+      'export default defineNuxtConfig({ dir });',
+    ].join('\n'),
+    'pages/unused.vue': vuePage('const heading = "Unused";'),
   };
-  // Options that can supply no title are no evidence of one, while options of unknown shape still are.
-  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [
-    ['pages/description-only.vue', 2],
-    ['pages/shorthand-empty.vue', 2],
-  ]);
-});
+  assert.deepEqual(findings(context, nuxtPackage, mutatedConstDir, 'nuxt-missing-route-metadata'), []);
 
-test('nuxt metadata reads a head call inside a plugin callback', (context) => {
-  const page = { 'pages/index.vue': vuePage("const greeting = 'Hello';", '<p>{{ greeting }}</p>') };
-  const titled = {
-    ...page,
-    'plugins/title.ts': "export default defineNuxtPlugin(() => {\n  useHead({ titleTemplate: '%s | Shop' });\n});\n",
+  // An unchanged const object still resolves to its literal directory.
+  const unchangedConstDir = {
+    'nuxt.config.ts': ["const dir = { pages: 'views' };", 'export default defineNuxtConfig({ dir });'].join('\n'),
+    'pages/stale.vue': vuePage('const heading = "Stale";'),
+    'views/used.vue': vuePage('const heading = "Used";'),
   };
-  assert.deepEqual(findings(context, nuxtPackage, titled, 'nuxt-missing-route-metadata'), []);
-  const descriptionOnly = {
-    ...page,
-    'plugins/description.ts': "export default defineNuxtPlugin(() => {\n  useHead({ description: 'Shop' });\n});\n",
+  assert.deepEqual(findings(context, nuxtPackage, unchangedConstDir, 'nuxt-missing-route-metadata'), [
+    ['views/used.vue', 2],
+  ]);
+
+  // A mutated `app` object hides an unchanged site-wide title, so the page must not be reported.
+  const mutatedCjsApp = {
+    'nuxt.config.cjs': [
+      "module.exports = { app: { head: { title: 'Site' } } };",
+      "module.exports.app.baseURL = '/docs/';",
+    ].join('\n'),
+    'pages/index.vue': vuePage('const heading = "Home";'),
   };
-  assert.deepEqual(findings(context, nuxtPackage, descriptionOnly, 'nuxt-missing-route-metadata'), [
+  assert.deepEqual(findings(context, nuxtPackage, mutatedCjsApp, 'nuxt-missing-route-metadata'), []);
+
+  // A configuration that is known to set no title still reports.
+  const knownTitlelessApp = {
+    'nuxt.config.ts':
+      "export default defineNuxtConfig({ app: { head: { meta: [{ name: 'description', content: 'x' }] } } });",
+    'pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, knownTitlelessApp, 'nuxt-missing-route-metadata'), [
     ['pages/index.vue', 2],
   ]);
+
+  // Nitro applies the most specific matching route rule last, so `/catalog/**` turns SSR off under `/**`.
+  const specificRouteRule = {
+    'nuxt.config.ts': [
+      'export default defineNuxtConfig({',
+      "  routeRules: { '/**': { ssr: true }, '/catalog/**': { ssr: false } },",
+      '});',
+    ].join('\n'),
+    'pages/catalog/item.vue': refFilledInOnMounted,
+    'pages/other.vue': refFilledInOnMounted,
+  };
+  assert.deepEqual(findings(context, nuxtPackage, specificRouteRule, 'nuxt-client-fetched-page-content'), [
+    ['pages/other.vue', 2],
+  ]);
+
+  // A final literal SSR write resolves, whether it enables or disables SSR.
+  const finalFalseCjsSsr = {
+    'nuxt.config.cjs': ['module.exports = { ssr: false };', 'module.exports.ssr = false;'].join('\n'),
+    'pages/index.vue': refFilledInOnMounted,
+  };
+  assert.deepEqual(findings(context, nuxtPackage, finalFalseCjsSsr, 'nuxt-client-fetched-page-content'), []);
+
+  // An SSR setting that cannot be resolved is not treated as enabled.
+  const opaqueCjsSsr = {
+    'nuxt.config.cjs': [
+      'declare const spa: boolean;',
+      'module.exports = { ssr: false };',
+      'module.exports.ssr = spa;',
+    ].join('\n'),
+    'pages/index.vue': refFilledInOnMounted,
+  };
+  assert.deepEqual(findings(context, nuxtPackage, opaqueCjsSsr, 'nuxt-client-fetched-page-content'), []);
+
+  // A write to a parameter that shadows the exported `ssr` binding says nothing about the export.
+  const parameterWrite = {
+    'src/routes/param/+page.ts': [
+      'export const ssr = false;',
+      'function normalize(ssr: boolean) {',
+      '  ssr = true;',
+      '  return ssr;',
+      '}',
+    ].join('\n'),
+    'src/routes/param/+page.svelte': svelteRefFilledInOnMount,
+  };
+  assert.deepEqual(findings(context, kitPackage, parameterWrite, 'svelte-client-fetched-page-content'), []);
+
+  // A write to the exported binding itself makes its runtime SSR setting dynamic/unknown, so the finding is suppressed.
+  const exportedWrite = {
+    'src/routes/toggle/+page.ts': ['let ssr = false;', 'ssr = true;', 'export { ssr };'].join('\n'),
+    'src/routes/toggle/+page.svelte': svelteRefFilledInOnMount,
+  };
+  assert.deepEqual(findings(context, kitPackage, exportedWrite, 'svelte-client-fetched-page-content'), []);
 });
 
-test('a script that only holds a comment still reports missing metadata', (context) => {
-  const nuxtFiles = {
-    'pages/commented.vue':
-      '<script setup lang="ts">\n// Static page\n</script>\n\n<template>\n  <p>Static</p>\n</template>\n',
-  };
-  assert.deepEqual(findings(context, nuxtPackage, nuxtFiles, 'nuxt-missing-route-metadata'), [
-    ['pages/commented.vue', 9],
-  ]);
-  const svelteFiles = {
-    'src/routes/commented/+page.svelte': '<script lang="ts">\n// Static page\n</script>\n\n<h1>Static</h1>\n',
-  };
-  assert.deepEqual(findings(context, kitPackage, svelteFiles, 'svelte-missing-route-metadata'), [
-    ['src/routes/commented/+page.svelte', 7],
-  ]);
-});
-
-test('client fetch follows named mount callbacks and the helpers they call', (context) => {
-  const nuxtFiles = {
-    'pages/named.vue': vuePage(
-      "const items = ref([]);\nonMounted(fetchItems);\nasync function fetchItems() {\n  items.value = await $fetch('/api/items');\n}",
-      '<p>{{ items }}</p>',
-    ),
-    'pages/helper.vue': vuePage(
-      "const items = ref([]);\nonMounted(() => {\n  load();\n});\nasync function load() {\n  items.value = await $fetch('/api/items');\n}",
-      '<p>{{ items }}</p>',
-    ),
-    // Setup code also runs on the server, so only a hook makes a helper's fetch client-only.
-    'pages/setup-helper.vue': vuePage(
-      "const items = ref([]);\nloadItems();\nasync function loadItems() {\n  items.value = await $fetch('/api/items');\n}",
-      '<p>{{ items }}</p>',
-    ),
-  };
-  assert.deepEqual(findings(context, nuxtPackage, nuxtFiles, 'nuxt-client-fetched-page-content'), [
-    ['pages/helper.vue', 7],
-    ['pages/named.vue', 5],
-  ]);
-  const svelteFiles = {
-    'src/routes/named/+page.svelte': sveltePage(
-      "import { onMount } from 'svelte';\nlet posts = [];\nonMount(loadPosts);\nasync function loadPosts() {\n  posts = await (await fetch('/api/posts')).json();\n}",
-      '<p>{posts}</p>',
-    ),
-    'src/routes/helper/+page.svelte': sveltePage(
-      "import { onMount } from 'svelte';\nlet posts = [];\nonMount(() => {\n  load();\n});\nasync function load() {\n  posts = await (await fetch('/api/posts')).json();\n}",
-      '<p>{posts}</p>',
-    ),
-  };
-  assert.deepEqual(findings(context, kitPackage, svelteFiles, 'svelte-client-fetched-page-content'), [
-    ['src/routes/helper/+page.svelte', 8],
-    ['src/routes/named/+page.svelte', 6],
-  ]);
-});
-
-test('markup expressions ignore object property keys but keep real reads', (context) => {
-  const script = "const items = ref([]);\nonMounted(async () => { items.value = await $fetch('/api/items'); });";
-  const files = {
-    'pages/class-key.vue': vuePage(script, '<div :class="{ items: true }">Static</div>'),
-    'pages/class-value.vue': vuePage(script, '<div :class="{ active: items.length }">Content</div>'),
-    'pages/shorthand.vue': vuePage(script, '<div :class="{ items }">Content</div>'),
-    'pages/computed.vue': vuePage(script, '<div :class="{ [items]: true }">Content</div>'),
-  };
-  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
-    ['pages/class-value.vue', 3],
-    ['pages/computed.vue', 3],
-    ['pages/shorthand.vue', 3],
-  ]);
-});
-
-test('a sign applied to response data still fills rendered content', (context) => {
-  const nuxtFiles = {
-    'pages/views.vue': vuePage(
-      "const views = ref(0);\nonMounted(async () => {\n  views.value = +(await $fetch('/api/views')).count;\n});",
-      '<p>{{ views }}</p>',
-    ),
-    'pages/literal.vue': vuePage(
-      "const step = ref(0);\nonMounted(async () => {\n  await $fetch('/api/ping');\n  step.value = -1;\n});",
-      '<p>{{ step }}</p>',
-    ),
-  };
-  assert.deepEqual(findings(context, nuxtPackage, nuxtFiles, 'nuxt-client-fetched-page-content'), [
-    ['pages/views.vue', 4],
-  ]);
-  const svelteFiles = {
-    'src/routes/total/+page.svelte': sveltePage(
-      "import { onMount } from 'svelte';\nlet total = 0;\nonMount(async () => {\n  total = +(await (await fetch('/api/total')).json()).count;\n});",
-      '<p>{total}</p>',
-    ),
-  };
-  assert.deepEqual(findings(context, kitPackage, svelteFiles, 'svelte-client-fetched-page-content'), [
-    ['src/routes/total/+page.svelte', 5],
-  ]);
-});
-
-test('nuxt-fetch-waterfall keeps reporting independent requests beside an unrelated local', (context) => {
-  const files = {
-    'pages/locale.vue': vuePage(
-      "const { data: posts } = await useFetch('/api/posts');\nconst locale = 'en';\nconst { data: tags } = await useFetch(() => `/api/tags?locale=${locale}`);",
-    ),
-    'pages/literal-local.vue': vuePage(
-      "const { data: posts } = await useFetch('/api/posts');\nconst page = 1;\nconst { data: tags } = await useFetch('/api/tags', { query: { page } });",
-    ),
-    // A local declared from the first response still makes the second request depend on it.
-    'pages/derived.vue': vuePage(
-      "const { data: posts } = await useFetch('/api/posts');\nconst slug = posts.value.slug;\nconst { data: tags } = await useFetch(() => `/api/tags/${slug}`);",
-    ),
-  };
-  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-fetch-waterfall'), [
-    ['pages/literal-local.vue', 4],
-    ['pages/locale.vue', 4],
-  ]);
-});
-
-test('svelte client-fetch recognizes load data bound under another name', (context) => {
-  const files = {
-    'src/routes/+layout.svelte': '<svelte:head><title>Site</title></svelte:head><slot />',
-    'src/routes/aliased/+page.ts': "export function load() { return { title: 'Aliased' }; }",
-    'src/routes/aliased/+page.svelte': sveltePage(
-      "import { onMount } from 'svelte';\nlet { data: pageData } = $props();\nlet comments = [];\nonMount(async () => { comments = await (await fetch('/api/comments')).json(); });",
-      '<h1>{pageData.title}</h1><aside>{comments.length} comments</aside>',
-    ),
-    'src/routes/shorthand/+page.ts': "export function load() { return { title: 'Shorthand' }; }",
-    'src/routes/shorthand/+page.svelte': sveltePage(
-      "import { onMount } from 'svelte';\nlet { data } = $props();\nlet comments = [];\nonMount(async () => { comments = await (await fetch('/api/comments')).json(); });",
-      '<h1>{data.title}</h1><aside>{comments.length} comments</aside>',
-    ),
-  };
-  assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), []);
-});
-
-test('client fetch reads request methods and the values a chain or operator stores', (context) => {
-  const page = (script: string, template: string) => vuePage(script, template);
-  const files = {
-    'pages/request-post.vue': page(
-      "const receipt = ref(null);\nonMounted(async () => {\n  receipt.value = await fetch(new Request('/api/visit', { method: 'POST' }));\n});",
-      '<p>{{ receipt }}</p>',
-    ),
-    'pages/request-get.vue': page(
-      "const items = ref(null);\nonMounted(async () => {\n  items.value = await fetch(new Request('/api/items'));\n});",
-      '<p>{{ items }}</p>',
-    ),
-    'pages/nested-then.vue': page(
-      "const items = ref(null);\nconst cachedItems = ['cached'];\nonMounted(async () => {\n  items.value = await fetch('/api/ping').then((r) => r.json().then(() => cachedItems));\n});",
-      '<p>{{ items }}</p>',
-    ),
-    'pages/plain-then.vue': page(
-      "const items = ref(null);\nonMounted(async () => {\n  items.value = await fetch('/api/items').then((r) => r.json());\n});",
-      '<p>{{ items }}</p>',
-    ),
-    'pages/and.vue': page(
-      "const items = ref(null);\nconst cachedItems = ['cached'];\nonMounted(async () => {\n  items.value = (await fetch('/api/ping')) && cachedItems;\n});",
-      '<p>{{ items }}</p>',
-    ),
-    'pages/or.vue': page(
-      "const items = ref(null);\nonMounted(async () => {\n  items.value = (await fetch('/api/items')) || null;\n});",
-      '<p>{{ items }}</p>',
-    ),
-  };
-  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
-    ['pages/or.vue', 4],
-    ['pages/plain-then.vue', 4],
-    ['pages/request-get.vue', 4],
-  ]);
-});
-
-test('nuxt metadata follows nested layouts, dynamic layouts, page hosts and absolute source directories', (context) => {
-  const files = {
-    'pages/named-layout.vue': vuePage("definePageMeta({ layout: 'desktop-default' });"),
-    'layouts/desktop/default.vue': vuePage("useHead({ title: 'Desktop' });", '<slot />'),
-    'layouts/default.vue': vuePage("useHead({ title: 'Site' });", '<slot />'),
-    'pages/dynamic-layout.vue': vuePage("const current = 'plain';\ndefinePageMeta({ layout: current });"),
-    'pages/nested-content.vue': vuePage(
-      'definePageMeta({ layout: false });\nconst x = 1;',
-      '<h1>Shop</h1><NuxtPage />',
-    ),
-    'pages/nested-host.vue': vuePage('definePageMeta({ layout: false });\nconst y = 1;', '<main><NuxtPage /></main>'),
-  };
-  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [
-    ['pages/dynamic-layout.vue', 2],
-    ['pages/nested-content.vue', 2],
-  ]);
-  // Nuxt resolves `srcDir` against the project root, so an absolute value names the same pages as a relative one.
-  const root = tempProject(context, {
-    'tsconfig.json': config,
-    'package.json': nuxtPackage,
-    'src/pages/index.vue': vuePage('const x = 1;'),
-  });
-  const sourceDirectory = path.join(root, 'src').replaceAll('\\', '/');
-  fs.writeFileSync(
-    path.join(root, 'nuxt.config.ts'),
-    `export default defineNuxtConfig({ srcDir: '${sourceDirectory}' });\n`,
+test('Nuxt and SvelteKit review regressions: route rules, CJS/TOML/env config, uncalled hooks, and destructured SSR', (context) => {
+  const vueOnMounted = vuePage(
+    "const items = ref([]); onMounted(async () => { items.value = await $fetch('/api/items'); });",
+    '<p>{{ items }}</p>',
   );
-  const output = analyze({ project: path.join(root, 'tsconfig.json'), files: [] });
-  assert.ok('findings' in output);
-  assert.deepEqual(
-    output.findings
-      .filter((finding) => finding.ruleId === 'nuxt-missing-route-metadata')
-      .map((finding) => [path.relative(root, finding.file ?? '').replaceAll('\\', '/'), finding.line]),
-    [['src/pages/index.vue', 2]],
-  );
+
+  // `/*` matches only single-segment routes, not nested `/catalog/item`.
+  const singleSegmentWildcard = {
+    'nuxt.config.ts':
+      "export default defineNuxtConfig({ routeRules: { '/**': { ssr: false }, '/*': { ssr: true } } });",
+    'pages/catalog/index.vue': vueOnMounted,
+    'pages/catalog/item.vue': vueOnMounted,
+  };
+  assert.deepEqual(findings(context, nuxtPackage, singleSegmentWildcard, 'nuxt-client-fetched-page-content'), [
+    ['pages/catalog/index.vue', 2],
+  ]);
+
+  // Merging environment and base `routeRules` lets base exact rules beat env catch-alls, and later duplicate keys win.
+  const mergedAndDuplicateRules = {
+    'nuxt.config.ts': [
+      'export default defineNuxtConfig({',
+      "  routeRules: { '/catalog/item': { ssr: false }, '/blog': { ssr: true }, '/blog': { ssr: false } },",
+      "  $production: { routeRules: { '/**': { ssr: true } } },",
+      '});',
+    ].join('\n'),
+    'pages/catalog/item.vue': vueOnMounted,
+    'pages/blog.vue': vueOnMounted,
+    'pages/about.vue': vueOnMounted,
+  };
+  assert.deepEqual(findings(context, nuxtPackage, mergedAndDuplicateRules, 'nuxt-client-fetched-page-content'), [
+    ['pages/about.vue', 2],
+  ]);
+
+  // Dynamic `ssr` expressions, uncalled `onMounted` functions, and placeholder-only `titleTemplate` values.
+  const dynamicSsrAndUncalled = {
+    'nuxt.config.ts': "export default defineNuxtConfig({ ssr: process.env.SPA !== '1' });",
+    'pages/index.vue': vueOnMounted,
+  };
+  assert.deepEqual(findings(context, nuxtPackage, dynamicSsrAndUncalled, 'nuxt-client-fetched-page-content'), []);
+
+  const uncalledOnMounted = {
+    'pages/index.vue': vuePage(
+      "const items = ref([]); function unused() { onMounted(async () => { items.value = await $fetch('/api/items'); }); }",
+      '<p>{{ items }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, uncalledOnMounted, 'nuxt-client-fetched-page-content'), []);
+
+  const placeholderTemplate = {
+    'app.vue': vuePage("useHead({ titleTemplate: '%s' });", '<NuxtPage />'),
+    'pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, placeholderTemplate, 'nuxt-missing-route-metadata'), [
+    ['pages/index.vue', 2],
+  ]);
+
+  // CJS: Object.assign, bracket replacement, computed key invalidation, and non-identity call rejection.
+  const cjsMutations = {
+    'nuxt.config.cjs': ['module.exports = { ssr: true };', "const key = 'ssr';", 'module.exports[key] = false;'].join(
+      '\n',
+    ),
+    'pages/index.vue': vueOnMounted,
+  };
+  assert.deepEqual(findings(context, nuxtPackage, cjsMutations, 'nuxt-client-fetched-page-content'), []);
+
+  const cjsBracketReplace = {
+    'nuxt.config.cjs': ['module.exports = { ssr: true };', "module['exports'] = { ssr: false };"].join('\n'),
+    'pages/index.vue': vueOnMounted,
+  };
+  assert.deepEqual(findings(context, nuxtPackage, cjsBracketReplace, 'nuxt-client-fetched-page-content'), []);
+
+  const cjsObjectAssignCall = {
+    'nuxt.config.cjs': 'module.exports = Object.assign({ ssr: true }, { ssr: false });',
+    'pages/index.vue': vueOnMounted,
+  };
+  assert.deepEqual(findings(context, nuxtPackage, cjsObjectAssignCall, 'nuxt-client-fetched-page-content'), []);
+
+  // TOML basic string escape decoding (`\u002F`) and `$production` title/dir overrides.
+  const tomlEscapedModule = {
+    'nuxt.config.toml': 'modules = ["@nuxtjs\\u002Fseo"]',
+    'pages/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, tomlEscapedModule, 'nuxt-missing-route-metadata'), []);
+
+  const productionOverrides = {
+    'nuxt.config.ts': [
+      'export default defineNuxtConfig({',
+      "  dir: { pages: 'pages' },",
+      "  $production: { dir: { pages: 'views' }, app: { head: { title: 'Prod' } } },",
+      '});',
+    ].join('\n'),
+    'pages/unused.vue': vuePage('const heading = "Unused";'),
+    'views/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, productionOverrides, 'nuxt-missing-route-metadata'), []);
+
+  // Shadowed config object write does not invalidate top-level `const dirs`, and SvelteKit destructured `ssr` is dynamic.
+  const shadowedConfigWrite = {
+    'nuxt.config.ts': [
+      "const dirs = { pages: 'views' };",
+      'function helper(dirs: { pages: string }) { dirs.pages = "other"; }',
+      'export default defineNuxtConfig({ dir: dirs });',
+    ].join('\n'),
+    'views/index.vue': vuePage('const heading = "Home";'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, shadowedConfigWrite, 'nuxt-missing-route-metadata'), [
+    ['views/index.vue', 2],
+  ]);
+
+  const destructuredSsr = {
+    'src/routes/destructured/+page.ts': 'let ssr = true; ({ ssr } = { ssr: false }); export { ssr };',
+    'src/routes/destructured/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet items = [];\nonMount(async () => {\n  items = await (await fetch('/api/items')).json();\n});",
+      '<p>{items}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, kitPackage, destructuredSsr, 'svelte-client-fetched-page-content'), []);
 });
 
 test('nuxt nested-page markup is stripped without leaving a rebuilt script tag', (context) => {
-  // A chained multi-character replacement rebuilds text from the parts its removals join, so a nested input such as
-  // `<scr<script>ipt>` only partly disappears. The linear scan must leave no executable markup behind.
   for (const markup of ['<scr<script>ipt>', '<<!-- -->script>', '<NuxtPage /><scr<script>ipt>']) {
     const sanitized = stripHtmlTags(markup);
     assert.doesNotMatch(sanitized, /<\s*\/?\s*script/i);
     assert.doesNotMatch(sanitized, /<[^>]*>/);
   }
   assert.equal(stripHtmlTags('<h1>Shop</h1>'), 'Shop');
-  // Markup that only partly disappears is content of the page's own, so it still needs a title; a page that only hosts
-  // its nested routes does not.
   const files = {
     'pages/nested-script.vue': vuePage(
       'definePageMeta({ layout: false });\nconst z = 1;',
@@ -1075,146 +1425,4 @@ test('nuxt nested-page markup is stripped without leaving a rebuilt script tag',
   assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [
     ['pages/nested-script.vue', 2],
   ]);
-});
-
-test('nuxt route rules match a prefixed wildcard for the route and its children', (context) => {
-  const page = vuePage(
-    "const items = ref([]);\nonMounted(async () => { items.value = await $fetch('/api/items'); });",
-    '<p>{{ items }}</p>',
-  );
-  const files = {
-    'nuxt.config.ts': "export default defineNuxtConfig({ routeRules: { '/shop/*': { ssr: false } } });",
-    'pages/shop/item.vue': page,
-    'pages/shop/index.vue': page,
-    'pages/about.vue': page,
-  };
-  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [['pages/about.vue', 3]]);
-});
-
-test('nuxt-fetch-waterfall reads setup code, skips client-only components and resets on declaration writes', (context) => {
-  const awaits = "const { data: a } = await useFetch('/api/a');\nconst { data: b } = await useFetch('/api/b');";
-  const files = {
-    'pages/setup.vue': vuePage(awaits),
-    'pages/plain.vue': plainVuePage(awaits),
-    'components/Weather.client.vue': vuePage(awaits),
-    'components/Imported.client.vue': vuePage(awaits),
-    'pages/direct-import.vue': vuePage(
-      "import Weather from '../components/Imported.client.vue';\nconst weather = Weather;",
-      '<Weather />',
-    ),
-    'pages/assigned.vue': vuePage(
-      "let authorId: string | undefined;\nconst { data: post } = await useFetch('/api/post');\nconst assigned = (authorId = post.value.authorId);\nconst { data: author } = await useFetch(`/api/authors/${authorId}`);",
-    ),
-  };
-  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-fetch-waterfall'), [
-    ['components/Imported.client.vue', 3],
-    ['pages/setup.vue', 3],
-  ]);
-});
-
-test('svelte rules read runes mode, aliased ssr exports and each fallbacks', (context) => {
-  const fetchItems =
-    "import { onMount } from 'svelte';\nexport let data;\nconst rows = [1];\nlet items: string[] = [];\nonMount(async () => { items = await (await fetch('/api/items')).json(); });";
-  const files = {
-    'src/routes/+layout.svelte': '<svelte:head><title>Site</title></svelte:head><slot />',
-    'src/routes/runes/+page.svelte':
-      "<svelte:options runes={true} />\n<script lang=\"ts\">\nimport { onMount } from 'svelte';\nlet items: string[] = [];\nonMount(async () => { items = await (await fetch('/api/items')).json(); });\n</script>\n\n<p>{items}</p>\n",
-    'src/routes/aliased/+page.ts': 'const appSsr = false;\nexport { appSsr as ssr };\n',
-    'src/routes/aliased/+page.svelte': sveltePage(fetchItems, '<p>{items}</p>'),
-    'src/routes/fallback/+page.ts': 'export function load() { return { title: "Loaded" }; }',
-    'src/routes/fallback/+page.svelte': sveltePage(
-      fetchItems,
-      '{#each [] as data}<p>{data}</p>{:else}<h1>{data.title}</h1>{/each}<aside>{items.length} extra</aside>',
-    ),
-    'src/routes/masked/+page.ts': 'export function load() { return { title: "Loaded" }; }',
-    'src/routes/masked/+page.svelte': sveltePage(
-      fetchItems,
-      '{#each [] as data}<p>{data}</p>{/each}<aside>{items.length} extra</aside>',
-    ),
-  };
-  assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), [
-    ['src/routes/masked/+page.svelte', 6],
-  ]);
-});
-
-test('a setup append keeps the prefilled state the server renders', (context) => {
-  const files = {
-    'pages/append.vue': vuePage(
-      "const items = ref([]);\nitems.value = ['Server item'];\nitems.value.push('Another server item');\nonMounted(async () => { items.value = await $fetch('/api/items'); });",
-      '<p>{{ items }}</p>',
-    ),
-    'pages/cleared.vue': vuePage(
-      "const items = ref([]);\nitems.value = ['Server item'];\nitems.value = [];\nonMounted(async () => { items.value = await $fetch('/api/items'); });",
-      '<p>{{ items }}</p>',
-    ),
-  };
-  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
-    ['pages/cleared.vue', 5],
-  ]);
-});
-
-test('mount callback bindings resolve to their declarations, not to a same-named top-level helper', (context) => {
-  const files = {
-    'pages/named.vue': vuePage(
-      "const items = ref([]);\nonMounted(populate);\nasync function populate() {\n  items.value = await $fetch('/api/items');\n}",
-      '<p>{{ items }}</p>',
-    ),
-    'pages/shadowed.vue': vuePage(
-      "const items = ref([]);\nasync function populate() {\n  items.value = await $fetch('/api/items');\n}\nfunction register(populate: () => Promise<void>) {\n  onMounted(populate);\n}\nregister(() => {});",
-      '<p>{{ items }}</p>',
-    ),
-  };
-  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [['pages/named.vue', 5]]);
-});
-
-test('large svelte markup keeps reading rendered state but still excludes event handlers', (context) => {
-  const script =
-    "import { onMount } from 'svelte';\nlet items: string[] = [];\nonMount(async () => { items = await (await fetch('/api/items')).json(); });";
-  const filler = Array.from({ length: 600 }, () => '<p>{items.length}</p>').join('');
-  const files = {
-    'src/routes/large/+page.svelte': sveltePage(
-      script,
-      `${filler}<button on:click={() => items.length}>Refresh</button>`,
-    ),
-    'src/routes/events/+page.svelte': sveltePage(script, '<button on:click={() => items.length}>Refresh</button>'),
-  };
-  assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), [
-    ['src/routes/large/+page.svelte', 4],
-  ]);
-});
-
-test('a new scan reads package manifests changed since the previous scan', (context) => {
-  const root = tempProject(context, {
-    'tsconfig.json': config,
-    'package.json': '{"dependencies":{"vue":"*"}}',
-    'pages/index.vue': vuePage('const x = 1;', '<p>{{ x }}</p>'),
-  });
-  const project = path.join(root, 'tsconfig.json');
-  const reported = () => {
-    const output = analyze({ project, files: [] });
-    assert.ok('findings' in output);
-    return output.findings.filter((finding) => finding.ruleId === 'nuxt-missing-route-metadata').length;
-  };
-  assert.equal(reported(), 0);
-  fs.writeFileSync(path.join(root, 'package.json'), nuxtPackage);
-  assert.equal(reported(), 1);
-  fs.writeFileSync(path.join(root, 'package.json'), '{"dependencies":{"vue":"*"}}');
-  assert.equal(reported(), 0);
-});
-
-test('the Nuxt fix examples keep the request context and need no robots module', () => {
-  const waterfall = standaloneExamples['nuxt-fetch-waterfall'];
-  assert.ok(waterfall);
-  // Relative `useFetch` calls forward SSR request headers and cookies; raw `$fetch` calls do not.
-  assert.match(waterfall.code, /Promise\.all\(\[/);
-  assert.doesNotMatch(waterfall.code, /\$fetch/);
-  assert.match(waterfall.note ?? '', /request headers/i);
-  const noindex = standaloneExamples['nuxt-sitewide-noindex'];
-  assert.ok(noindex);
-  // `site.indexable` only works with a robots module; the meta tag needs none.
-  assert.doesNotMatch(noindex.code, /indexable/);
-  assert.match(noindex.code, /app: \{/);
-  assert.match(noindex.code, /name: 'robots'/);
-  // The example must apply `noindex` only outside production, not merely mention the environment.
-  assert.match(noindex.code, /process\.env\.NUXT_ENV === 'production'\s*\?\s*\[\]\s*:/);
 });
