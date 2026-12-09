@@ -182,6 +182,10 @@ test('MongoDB first-row advice distinguishes key equality from multi-result oper
       const singletonSibling = (await raw.find({_id: {$in: [id], $exists: true}}).toArray())[0];
       const singletonAlias = (await raw.find({_id: {$in: single}}).toArray())[0];
       const singletonMongoose = (await documents.find({_id: {$in: single}}))[0];
+      const duplicateLiteral = (await raw.find({_id: {$in: ['a', 'a']}}).toArray())[0];
+      const duplicateLiteralMongoose = (await documents.find({_id: {$in: ['a', 'a']}}))[0];
+      const distinctLiterals = (await raw.find({_id: {$in: ['a', 'b']}}).toArray())[0]; // first
+      const distinctLiteralsMongoose = (await documents.find({_id: {$in: ['a', 'b']}}))[0]; // first
       const unreadable = (await raw.find({_id: {$in: dynamicIds}}).toArray())[0];
       const spread = (await raw.find({_id: {$in: [...dynamicIds]}}).toArray())[0];
       const mutatedIds = ['a', 'b'];

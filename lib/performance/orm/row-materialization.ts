@@ -139,6 +139,24 @@ function objectKeys(filter: ObjectLiteralExpression): string[] | undefined {
   return keys;
 }
 
+function literalIdentityKey(node: Expression): string | undefined {
+  const inner = ts.skipOuterExpressions(node);
+  if (ts.isStringLiteral(inner) || ts.isNoSubstitutionTemplateLiteral(inner)) return `s:${inner.text}`;
+  if (ts.isNumericLiteral(inner)) return `n:${Number(inner.text)}`;
+  if (
+    ts.isPrefixUnaryExpression(inner) &&
+    inner.operator === ts.SyntaxKind.MinusToken &&
+    ts.isNumericLiteral(inner.operand)
+  ) {
+    return `n:${-Number(inner.operand.text)}`;
+  }
+  if (ts.isBigIntLiteral(inner)) return `b:${inner.text}`;
+  if (inner.kind === ts.SyntaxKind.TrueKeyword) return 'true';
+  if (inner.kind === ts.SyntaxKind.FalseKeyword) return 'false';
+  if (inner.kind === ts.SyntaxKind.NullKeyword) return 'null';
+  return undefined;
+}
+
 function selectsMongoIdentity(filter: ObjectLiteralExpression, checker: CheckerAdapter): boolean | undefined {
   const keys = objectKeys(filter);
   if (!keys) return;
@@ -165,8 +183,11 @@ function selectsMongoIdentity(filter: ObjectLiteralExpression, checker: CheckerA
   const resolved = initializer && ts.skipOuterExpressions(initializer);
   if (!resolved || !ts.isArrayLiteralExpression(resolved)) return undefined;
   if (resolved.elements.some(ts.isSpreadElement)) return undefined;
-  if (resolved.elements.length > 1) return false;
-  return !resolved.elements.some(ts.isRegularExpressionLiteral);
+  if (resolved.elements.some(ts.isRegularExpressionLiteral)) return false;
+  if (resolved.elements.length <= 1) return true;
+  const literalKeys = resolved.elements.map(literalIdentityKey);
+  if (literalKeys.some((key) => key === undefined)) return false;
+  return new Set(literalKeys).size <= 1;
 }
 
 // True when the filter fixes a key column, false when it visibly does not, and undefined when the
