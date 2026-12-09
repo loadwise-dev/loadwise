@@ -258,6 +258,12 @@ class TemplateParser {
     const rawName = text.slice(at + 2, nameEnd);
     const matchKey = this.dialect === 'html' ? rawName.toLowerCase() : rawName;
     const close = this.source.indexWithin('>', nameEnd);
+    // An over-depth element is opened inside every element on the stack, so an end tag that names one closes it and the
+    // over-depth scopes opened inside it before a same-named tracked ancestor, which stays open for its own end tag.
+    if (this.deepScopes.some((scope) => scope.matchKey === matchKey)) {
+      this.closeDeepScope(matchKey);
+      return close === -1 ? this.source.end : close + 1;
+    }
     const openIndex = this.stack.findLastIndex((frame, index) => index > 0 && frame.matchKey === matchKey);
     if (openIndex > 0) this.closeDownTo(openIndex);
     // An end tag that matches nothing on the stack closes the over-depth element that opened it.

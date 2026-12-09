@@ -11,9 +11,10 @@ import {
 } from '../../accessibility/template-binding-scope.js';
 import { TemplateBraceBudgetError, TemplateNestingLimitError } from '../../accessibility/template-elements.js';
 import { findLineIndex } from '../../performance/sql/locations.js';
-import { componentEvidence, type ComponentEvidence } from './template-url-evidence.js';
+import { componentEvidence, svelteScriptObserver } from './template-url-evidence.js';
+import type { ComponentEvidence, SvelteScriptBlock } from './template-url-evidence.js';
 import { lineStartsOf } from '../../shared/fix/fix-hunks.js';
-import type { MarkupElement } from '../../accessibility/markup.js';
+import type { MarkupElement, TemplateObservers } from '../../accessibility/markup.js';
 import type { FileFinding } from '../types/file-finding.js';
 
 const ruleId = 'template-javascript-url';
@@ -430,9 +431,13 @@ function isArrayIndexKey(key: string): boolean {
   return (key === '0' || /^[1-9]\d*$/.test(key)) && Number(key) < 0xffffffff;
 }
 
-function literalSpreadProperties(
-  expression: ts.Expression,
-): ReadonlyMap<string, ts.Expression | undefined> | undefined {
+// What a literal spread supplies: the URL values it copies and every URL key it defines, whichever value kind supplies it.
+interface LiteralSpreadProperties {
+  readonly properties: ReadonlyMap<string, ts.Expression | undefined>;
+  readonly definedKeys: ReadonlySet<string>;
+}
+
+function literalSpreadProperties(expression: ts.Expression): LiteralSpreadProperties | undefined {
   const object = ts.skipOuterExpressions(expression);
   if (!ts.isObjectLiteralExpression(object)) return;
   const definitions = new Map<string, LiteralDefinition>();
@@ -471,6 +476,7 @@ function literalSpreadProperties(
     .filter(([key]) => !isArrayIndexKey(key))
     .map(([, definition]) => definition.firstIndex);
   const properties = new Map<string, ts.Expression | undefined>();
+  const definedKeys = new Set<string>();
   const rawKeyByNormalized = new Map<string, string>();
   for (const [key, definition] of definitions) {
     const normalized = key.toLowerCase();
@@ -479,6 +485,9 @@ function literalSpreadProperties(
     const previousRawKey = rawKeyByNormalized.get(normalized);
     if (previousRawKey !== undefined && previousRawKey !== definition.rawKey) return;
     rawKeyByNormalized.set(normalized, definition.rawKey);
+    // The spread writes every key it defines, so a later spread replaces an earlier explicit attribute even when the
+    // value it copies is not a URL: a method copies as a function and a setter-only accessor reads as undefined.
+    definedKeys.add(normalized);
     // A method copies as a function and a setter-only accessor reads as undefined, so neither supplies a URL.
     if (definition.kind === 'method' || (definition.kind === 'accessor' && !definition.getter)) continue;
     const getterRead =
@@ -487,7 +496,7 @@ function literalSpreadProperties(
       stringGetterIndexes.some((index) => index < definition.firstIndex);
     properties.set(normalized, getterRead ? undefined : definition.value);
   }
-  return properties;
+  return { properties, definedKeys };
 }
 
 function literalSpread(attributes: readonly RawAttribute[], isSvelte: boolean) {
@@ -500,8 +509,8 @@ function literalSpread(attributes: readonly RawAttribute[], isSvelte: boolean) {
     ? attribute.name.replace(svelteSpreadStart, '').slice(0, -1)
     : attribute.value && decodeVueExpression(unquoted(attribute.value));
   const expression = text && parseExpression(text);
-  const properties = expression && literalSpreadProperties(expression);
-  return properties ? { attribute, properties } : undefined;
+  const spreadProperties = expression && literalSpreadProperties(expression);
+  return spreadProperties ? { attribute, ...spreadProperties } : undefined;
 }
 
 function spreadCanBeOverridden(
@@ -533,14 +542,15 @@ interface ElementUrlContext {
   readonly noteSkip?: (reason: string) => void;
 }
 
-// Svelte applies attributes in source order, so a literal spread written after an attribute replaces its value.
+// Svelte applies attributes in source order, so a literal spread written after an attribute replaces its value, even
+// when the spread defines the key as a method or a setter-only accessor instead of a URL value.
 function spreadCoversAttribute(
   spread: ReturnType<typeof literalSpread>,
   attribute: RawAttribute,
   name: string,
   isSvelte: boolean,
 ): boolean {
-  return Boolean(isSvelte && spread && spread.attribute.offset > attribute.offset && spread.properties.has(name));
+  return Boolean(isSvelte && spread && spread.attribute.offset > attribute.offset && spread.definedKeys.has(name));
 }
 
 function directUrlFindings({ element, attributes, evidence, starts, noteSkip }: ElementUrlContext): FileFinding[] {
@@ -619,9 +629,11 @@ function finding(starts: readonly number[], attribute: RawAttribute, name: strin
   };
 }
 
-function readDocument(file: string, text: string, noteSkip?: (reason: string) => void) {
+function readDocument(file: string, text: string, noteSkip?: (reason: string) => void, observers?: TemplateObservers) {
   try {
-    return file.toLowerCase().endsWith('.vue') ? readVueTemplate(file, text, true) : markupDocument(file, text);
+    return file.toLowerCase().endsWith('.vue')
+      ? readVueTemplate(file, text, true)
+      : markupDocument(file, text, observers);
   } catch (error) {
     const unreadable =
       error instanceof TemplateBraceBudgetError ||
@@ -637,9 +649,18 @@ function readDocument(file: string, text: string, noteSkip?: (reason: string) =>
 
 function checkTemplateUrlBindings(file: string, text: string, noteSkip?: (reason: string) => void): FileFinding[] {
   if (!/\b(?:href|src|action|formaction)\b/i.test(text)) return [];
-  const document = readDocument(file, text, noteSkip);
+  // A Svelte component that imports `$app/*` needs its script blocks for the path-helper evidence, so collect them
+  // during the markup parse the URL checks already need instead of tokenizing the file a second time.
+  const scriptBlocks: SvelteScriptBlock[] = [];
+  const collectsScripts = file.toLowerCase().endsWith('.svelte') && text.includes('$app/');
+  const document = readDocument(
+    file,
+    text,
+    noteSkip,
+    collectsScripts ? { script: svelteScriptObserver(scriptBlocks) } : undefined,
+  );
   if (!document) return [];
-  const evidence = componentEvidence(file, text);
+  const evidence = componentEvidence(file, text, collectsScripts ? scriptBlocks : undefined);
   const starts = lineStartsOf(text);
   const findings: FileFinding[] = [];
   try {

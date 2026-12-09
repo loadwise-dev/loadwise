@@ -184,10 +184,10 @@ function readVueTemplate(
   return start === undefined ? undefined : vueBlockDocument(file, text, start, observers);
 }
 
-export function markupDocument(file: string, text: string): MarkupDocument | undefined {
+export function markupDocument(file: string, text: string, observers?: TemplateObservers): MarkupDocument | undefined {
   const extension = path.extname(file).toLowerCase();
-  if (extension === '.svelte') return templateDocument(file, text, 'svelte');
-  if (extension === '.vue') return readVueTemplate(file, text);
+  if (extension === '.svelte') return templateDocument(file, text, 'svelte', { observers });
+  if (extension === '.vue') return readVueTemplate(file, text, observers);
   if (extension === '.html' || extension === '.htm') return templateDocument(file, text, htmlDialect(file));
   return undefined;
 }

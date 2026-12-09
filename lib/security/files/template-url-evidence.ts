@@ -2,6 +2,7 @@
 // (respecting module vs. instance script shadowing) and Vue `useRoute()` bindings.
 import ts from 'typescript';
 import { templateDocument } from '../../accessibility/template-elements.js';
+import type { MarkupAttribute, TemplateObservers } from '../../accessibility/markup.js';
 
 const sveltePathExports = new Set(['asset', 'assets', 'base', 'resolve', 'resolveRoute']);
 const vueRouteDeclaration = /\b(?:const|let|var)\s+([$A-Z_a-z][$\w]*)\s*=\s*useRoute\s*\(\s*\)/g;
@@ -13,6 +14,26 @@ interface ComponentEvidence {
   svelteAssetNames: ReadonlySet<string>;
   sveltePageNames: ReadonlySet<string>;
   svelteBaseNames: ReadonlySet<string>;
+}
+
+// One `<script>` block of a Svelte component, before the TypeScript parse that reads its imports and declarations.
+interface SvelteScriptBlock {
+  isModule: boolean;
+  body: string;
+}
+
+// Records the Svelte script blocks a template parse visits, so a caller that already parses the markup can hand the
+// evidence pass its blocks instead of tokenizing the file a second time.
+function svelteScriptObserver(blocks: SvelteScriptBlock[]): NonNullable<TemplateObservers['script']> {
+  return (body: string, attributes: readonly MarkupAttribute[]) => {
+    if (attributes.some(({ name }) => name === 'src')) return;
+    const isModule =
+      attributes.some(({ name }) => name === 'module') ||
+      attributes.some(
+        ({ name, value }) => name === 'context' && value.kind === 'static' && value.text.trim() === 'module',
+      );
+    blocks.push({ isModule, body });
+  };
 }
 
 function collectBindingNames(binding: ts.BindingName, names: Set<string>): void {
@@ -74,27 +95,13 @@ function* sourceNamedImports(source: ts.SourceFile) {
   }
 }
 
-function svelteScriptBlocks(file: string, text: string): { isModule: boolean; source: ts.SourceFile }[] {
+function svelteScriptBlocks(
+  file: string,
+  text: string,
+  collected?: readonly SvelteScriptBlock[],
+): { isModule: boolean; source: ts.SourceFile }[] {
   if (!text.includes('$app/')) return [];
-  const blocks: { isModule: boolean; body: string }[] = [];
-  try {
-    templateDocument(file, text, 'svelte', {
-      observers: {
-        script(body, attributes) {
-          if (attributes.some(({ name }) => name === 'src')) return;
-          const isModule =
-            attributes.some(({ name }) => name === 'module') ||
-            attributes.some(
-              ({ name, value }) => name === 'context' && value.kind === 'static' && value.text.trim() === 'module',
-            );
-          blocks.push({ isModule, body });
-        },
-      },
-    });
-  } catch {
-    // Template URL findings can still be contextual when a component's script cannot be parsed.
-    return [];
-  }
+  const blocks = collected ?? collectSvelteScriptBlocks(file, text);
   const moduleBlocks = blocks.filter((block) => block.isModule);
   const instanceBlocks = blocks.filter((block) => !block.isModule);
   return [...moduleBlocks, ...instanceBlocks].map((block, index) => ({
@@ -103,13 +110,24 @@ function svelteScriptBlocks(file: string, text: string): { isModule: boolean; so
   }));
 }
 
-function componentEvidence(file: string, text: string): ComponentEvidence {
+// Standalone fallback when the caller did not collect the blocks while parsing the markup.
+function collectSvelteScriptBlocks(file: string, text: string): SvelteScriptBlock[] {
+  const blocks: SvelteScriptBlock[] = [];
+  try {
+    templateDocument(file, text, 'svelte', { observers: { script: svelteScriptObserver(blocks) } });
+  } catch {
+    // Template URL findings can still be contextual when a component's script cannot be parsed.
+  }
+  return blocks;
+}
+
+function componentEvidence(file: string, text: string, scriptBlocks?: readonly SvelteScriptBlock[]): ComponentEvidence {
   const isSvelte = file.toLowerCase().endsWith('.svelte');
   const pathHelpers = new Set<string>();
   const svelteAssetNames = new Set<string>();
   const sveltePageNames = new Set<string>();
   const svelteBaseNames = new Set<string>();
-  for (const { isModule, source } of isSvelte ? svelteScriptBlocks(file, text) : []) {
+  for (const { isModule, source } of isSvelte ? svelteScriptBlocks(file, text, scriptBlocks) : []) {
     if (!isModule) {
       for (const name of scriptDeclaredNames(source)) {
         pathHelpers.delete(name);
@@ -137,4 +155,4 @@ function componentEvidence(file: string, text: string): ComponentEvidence {
   };
 }
 
-export { componentEvidence, type ComponentEvidence };
+export { componentEvidence, svelteScriptObserver, type ComponentEvidence, type SvelteScriptBlock };

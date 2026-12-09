@@ -787,6 +787,32 @@ test('a later method or setter replaces the URL property a spread would read', (
   );
 });
 
+test('a later method or setter key replaces an earlier explicit URL attribute', () => {
+  assert.deepEqual(
+    reported('OverrideEarlier.svelte', [
+      '<a href={profile.website} {...{ href() {} }}>Method replaces</a>',
+      '<a href={profile.website} {...{ set href(value) {} }}>Setter replaces</a>',
+      '<a href={profile.website} {...{ get href() { return "ok"; } }}>Getter still reads</a>',
+      '<a href={profile.website} {...{ href: "/help" }}>Data replaces</a>',
+      '<a href={profile.website} {...{ href() {}, onClick() {} }}>Method replaces href only</a>',
+      '<a {...{ href() {} }} href={profile.website}>Attribute wins</a>',
+    ]),
+    [
+      { line: 3, contextual: true },
+      { line: 6, contextual: true },
+    ],
+  );
+  // Vue keeps reporting the explicit binding: the spread only competes for its own URL property.
+  assert.deepEqual(
+    reported('OverrideEarlier.vue', [
+      '<template>',
+      '  <a :href="profile.website" v-bind="{ href() {} }">Method</a>',
+      '</template>',
+    ]),
+    [{ line: 2, contextual: true }],
+  );
+});
+
 test('a numeric-keyed property keeps the literal spread analysis complete', () => {
   assert.deepEqual(
     reported('NumericKeySpread.svelte', [
@@ -794,11 +820,21 @@ test('a numeric-keyed property keeps the literal spread analysis complete', () =
       "<a {...{ get '0'() { this.href = profile.website; return \"ok\"; }, href: '/help' }}>String index getter</a>",
       '<a {...{ 0: "first", href: profile.website }}>Numeric data key</a>',
       '<a {...{ 2: "first", href: "/help" }}>Static href</a>',
+      '<!-- Every numeric spelling names the same decimal property key, so an index getter written after the URL property -->',
+      '<!-- still runs before the spread copies it and taints the value. -->',
+      '<a {...{ href: "/help", get 0() { this.href = profile.website; return "ok"; } }}>Later index getter</a>',
+      '<a {...{ href: "/help", get 0x0() { this.href = profile.website; return "ok"; } }}>Hex index getter</a>',
+      '<a {...{ href: "/help", get 0.0() { this.href = profile.website; return "ok"; } }}>Float index getter</a>',
+      '<a {...{ href: "/help", get 1_0() { this.href = profile.website; return "ok"; } }}>Separated index getter</a>',
     ]),
     [
       { line: 1, contextual: true },
       { line: 2, contextual: true },
       { line: 3, contextual: true },
+      { line: 7, contextual: true },
+      { line: 8, contextual: true },
+      { line: 9, contextual: true },
+      { line: 10, contextual: true },
     ],
   );
 });
@@ -890,6 +926,26 @@ test('a slot binding past the nesting limit ends with its element', () => {
   // A self-closing component has no child scope, so its binding shadows nothing after its own tag.
   const selfClosing = [...script, open + '<List let:resolve />\n' + sibling + '\n' + close].join('\n');
   assert.deepEqual(checkTemplateUrlBindings('OverflowSelfClosing.svelte', selfClosing), []);
+});
+
+test('a same-named tracked ancestor keeps its elements when an over-depth element ends', () => {
+  const depth = 500;
+  const script = ['<script>', "  import { resolve } from '$app/paths';", '</script>'];
+  const open = '<span>\n'.repeat(depth);
+  const close = '</span>\n'.repeat(depth);
+  const child = '<a href={resolve(profile.website)}>Still inside the slot</a>';
+  // The end tag of the over-depth <div> closes that element only, so the <List let:resolve> around it keeps shadowing
+  // the imported helper for the binding that follows. The still-open tracked <div> closes at its own end tag.
+  const nested = [
+    ...script,
+    '<div>',
+    open + '<List let:resolve>\n<div>\n</div>\n' + child + '\n</List>\n' + close,
+    '</div>',
+  ].join('\n');
+  assert.deepEqual(
+    checkTemplateUrlBindings('OverflowEndTag.svelte', nested).map(({ line }) => line),
+    [nested.split('\n').indexOf(child) + 1],
+  );
 });
 
 test('deeply nested Svelte block directives do not suppress template findings', () => {
