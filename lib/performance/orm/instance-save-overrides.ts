@@ -10,14 +10,16 @@ import {
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter } from '../../shared/types.js';
 
-function writesModelConfiguration(
-  call: CallExpression,
-  targetsModel: (expression: Expression) => boolean,
-  targetsPrototype: (expression: Expression) => boolean,
-  targetsModelOptions: (expression: Expression) => boolean,
-  methods: ReadonlySet<string>,
-  checker: CheckerAdapter,
-): boolean {
+interface ModelOverrideContext {
+  targetsModel: (expression: Expression) => boolean;
+  targetsPrototype: (expression: Expression) => boolean;
+  targetsModelOptions: (expression: Expression) => boolean;
+  methods: ReadonlySet<string>;
+  checker: CheckerAdapter;
+}
+
+function writesModelConfiguration(call: CallExpression, context: ModelOverrideContext): boolean {
+  const { targetsModel, targetsPrototype, targetsModelOptions, methods, checker } = context;
   const callee = unwrapExpression(call.expression);
   if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
   const method = staticMemberName(callee);
@@ -118,6 +120,13 @@ export function hasRuntimeModelOverrides(
       targetsModel(options.expression)
     );
   };
+  const context: ModelOverrideContext = {
+    targetsModel,
+    targetsPrototype,
+    targetsModelOptions,
+    methods,
+    checker,
+  };
   const overrides = (node: Node): true | undefined => {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const member = unwrapExpression(node.left);
@@ -130,11 +139,7 @@ export function hasRuntimeModelOverrides(
       )
         return true;
     }
-    if (
-      ts.isCallExpression(node) &&
-      writesModelConfiguration(node, targetsModel, targetsPrototype, targetsModelOptions, methods, checker)
-    )
-      return true;
+    if (ts.isCallExpression(node) && writesModelConfiguration(node, context)) return true;
     return ts.forEachChild(node, overrides);
   };
   const sources = program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? [];
