@@ -1,5 +1,5 @@
 import { ts } from '../engine/compiler.js';
-import { constInitializer } from '../../shared/analysis/ast-semantics.js';
+import { unchangedConstant } from '../collections/collection-bindings.js';
 import { awaitedResult, clientSideQuery, firstElementRead, outsideWrappers } from '../query-loops/query-results.js';
 import { checkCountForExistence } from './count-existence.js';
 import { lengthRead } from './orm-result-uses.js';
@@ -159,7 +159,10 @@ function selectsMongoIdentity(filter: ObjectLiteralExpression, checker: CheckerA
   );
   if (!membership || !ts.isPropertyAssignment(membership)) return undefined;
   const rawValues = ts.skipOuterExpressions(membership.initializer);
-  const resolved = ts.isIdentifier(rawValues) ? constInitializer(rawValues, checker) : rawValues;
+  const initializer = ts.isIdentifier(rawValues)
+    ? unchangedConstant(rawValues, checker)?.binding.initializer
+    : rawValues;
+  const resolved = initializer && ts.skipOuterExpressions(initializer);
   if (!resolved || !ts.isArrayLiteralExpression(resolved)) return undefined;
   if (resolved.elements.some(ts.isSpreadElement)) return undefined;
   if (resolved.elements.length > 1) return false;

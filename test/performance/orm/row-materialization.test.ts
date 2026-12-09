@@ -184,6 +184,10 @@ test('MongoDB first-row advice distinguishes key equality from multi-result oper
       const singletonMongoose = (await documents.find({_id: {$in: single}}))[0];
       const unreadable = (await raw.find({_id: {$in: dynamicIds}}).toArray())[0];
       const spread = (await raw.find({_id: {$in: [...dynamicIds]}}).toArray())[0];
+      const mutatedIds = ['a', 'b'];
+      mutatedIds.pop();
+      const afterPop = (await raw.find({_id: {$in: mutatedIds}}).toArray())[0];
+      const afterPopMongoose = (await documents.find({_id: {$in: mutatedIds}}))[0];
       const compoundValue = (await raw.find({_id: {tenant: 'local', record: id}}).toArray())[0];
     }`);
 });
