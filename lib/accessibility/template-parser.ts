@@ -68,6 +68,9 @@ class TemplateParser {
   private readonly attributes: AttributeScanner;
   private readonly scopes = new SvelteScopeTracker();
   private readonly braceContext: SvelteBraceContext;
+  // Bindings of elements past the nesting limit, which become siblings here: they still shadow for the rest of the
+  // over-depth region, so the URL analysis keeps their names until the enclosing element closes.
+  private readonly deepScopedNames = new Set<string>();
   private braceWorkLeft: number;
 
   constructor(
@@ -249,6 +252,7 @@ class TemplateParser {
   private closeTop(): void {
     const frame = this.stack.pop();
     if (!frame) return;
+    if (this.deepScopedNames.size > 0 && this.stack.length <= maxOpenElements) this.deepScopedNames.clear();
     if (frame.scopedNames.size > 0) this.scopes.markScopeChanged();
     if (frame.isTransparent) return;
     this.top().children.push({
@@ -308,7 +312,10 @@ class TemplateParser {
     // The SFC block itself is outside the compiled content.
     if (this.top().vuePre || (!sfcWrapper && parsed.vuePre)) frame.vuePre = true;
     const inheritedScopes = this.scopes.elementScopes(frame, this.stack);
-    if (inheritedScopes) frame.templateScopes = inheritedScopes;
+    const scopes = this.deepScopedNames.size
+      ? new Set([...(inheritedScopes ?? []), ...this.deepScopedNames])
+      : inheritedScopes;
+    if (scopes?.size) frame.templateScopes = scopes;
     const isIntrinsicLower = intrinsicTagPattern.test(tagName);
     const selfCloses = selfClosesTag(this.dialect, this.stack, tagName, parsed.isSelfClosing);
     const hasNoChildren = selfCloses || (isIntrinsicLower && voidElements.has(tagName));
@@ -317,6 +324,7 @@ class TemplateParser {
     this.notifyRawHtml(frame, parsed.rawHtml);
     this.setFrameStaticText(frame, tagName, parsed.next, selfCloses, parsed.isSelfClosing);
     if (hasNoChildren || isTooDeep) {
+      if (isTooDeep) frame.scopedNames.forEach((name) => this.deepScopedNames.add(name));
       this.stack.push(frame);
       this.closeTop();
       return parsed.next;

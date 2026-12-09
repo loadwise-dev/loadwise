@@ -259,6 +259,12 @@ function sourceAfterPrefixes(
   return prefixes.some(Boolean) ? combine(['unknown', source]) : source;
 }
 
+// An empty SvelteKit base leaves the written text to decide the scheme, so a complete script scheme at the end of a
+// constant expression is still a script URL.
+function settledSource(prefixes: readonly string[]): Source {
+  return prefixes.some((prefix) => scriptUrlStarts.includes(prefix)) ? 'unknown' : 'safe';
+}
+
 // A configured base or assets prefix starts with a slash, but the default can be empty.
 function literalPrefixPiece(
   value: ts.Expression,
@@ -282,7 +288,7 @@ function templateSource(
     if (!literals) return sourceAfterPrefixes(prefixes, span.expression, evidence, shadowed);
     prefixes = openPrefixes(openPrefixes(prefixes, literals), [span.literal.text]);
   }
-  return 'safe';
+  return settledSource(prefixes);
 }
 
 function concatenationSource(
@@ -303,7 +309,7 @@ function concatenationSource(
     prefixes = openPrefixes(prefixes, literals);
     if (!prefixes.length) return 'safe';
   }
-  return 'safe';
+  return settledSource(prefixes);
 }
 
 // What decides the start of the bound value: a constant start, a route query read, or something unknown.
@@ -425,7 +431,7 @@ function literalSpreadProperties(
     if (ts.isMethodDeclaration(property) || ts.isSetAccessorDeclaration(property)) {
       const key = property.name;
       if (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)) return;
-      if (urlAttributeTags.has(key.text.toLowerCase())) return;
+      // A method or setter is copied as a function, not read as a URL, so it hides no other URL property.
       continue;
     }
     if (
@@ -484,23 +490,74 @@ function spreadCanBeOverridden(
   });
 }
 
-function spreadUrlFindings(
-  attributes: readonly RawAttribute[],
-  tagName: string,
-  evidence: ComponentEvidence,
-  starts: readonly number[],
-  shadowed?: ReadonlySet<string>,
-): FileFinding[] {
+// One element's attributes and the file evidence the URL checks read for it.
+interface ElementUrlContext {
+  readonly element: MarkupElement;
+  readonly attributes: readonly RawAttribute[];
+  readonly evidence: ComponentEvidence;
+  readonly starts: readonly number[];
+  readonly noteSkip?: (reason: string) => void;
+}
+
+// Svelte applies attributes in source order, so a literal spread written after an attribute replaces its value.
+function spreadCoversAttribute(
+  spread: ReturnType<typeof literalSpread>,
+  attribute: RawAttribute,
+  name: string,
+  isSvelte: boolean,
+): boolean {
+  return Boolean(isSvelte && spread && spread.attribute.offset > attribute.offset && spread.properties.has(name));
+}
+
+function directUrlFindings({ element, attributes, evidence, starts, noteSkip }: ElementUrlContext): FileFinding[] {
   const spread = literalSpread(attributes, evidence.isSvelte);
-  if (!spread) return [];
+  const findings: FileFinding[] = [];
+  for (const attribute of attributes) {
+    const binding = urlBinding(attribute, evidence.isSvelte);
+    if (!binding || !urlAttributeTags.get(binding.name)?.has(element.tagName)) continue;
+    if (spreadCoversAttribute(spread, attribute, binding.name, evidence.isSvelte)) continue;
+    const source = evidence.isSvelte
+      ? svelteSource(binding.value, evidence, element.scopedNames)
+      : vueSource(binding.value, evidence, element.scopedNames);
+    if (source === 'unreadable') {
+      noteSkip?.('Svelte URL binding contains an unreadable expression.');
+      continue;
+    }
+    if (source && source !== 'safe') findings.push(finding(starts, attribute, binding.name, source));
+  }
+  return findings;
+}
+
+function spreadUrlFindings(
+  spread: NonNullable<ReturnType<typeof literalSpread>>,
+  { element, attributes, evidence, starts }: ElementUrlContext,
+): FileFinding[] {
   const findings: FileFinding[] = [];
   for (const [name, expression] of spread.properties) {
-    if (!urlAttributeTags.get(name)?.has(tagName)) continue;
+    if (!urlAttributeTags.get(name)?.has(element.tagName)) continue;
     if (spreadCanBeOverridden(attributes, spread.attribute, name, evidence.isSvelte)) continue;
-    const source = expression ? leadingSource(expression, evidence, shadowed) : 'unknown';
+    const source = expression ? leadingSource(expression, evidence, element.scopedNames) : 'unknown';
     if (source !== 'safe') findings.push(finding(starts, spread.attribute, name, source));
   }
   return findings;
+}
+
+// The URL bindings of one element: its written attributes plus the URL properties of a single literal spread.
+function elementUrlFindings(
+  element: MarkupElement,
+  text: string,
+  evidence: ComponentEvidence,
+  starts: readonly number[],
+  noteSkip?: (reason: string) => void,
+): FileFinding[] {
+  const attributes = openingAttributes(text, starts[element.line - 1] + element.column - 1);
+  if (attributes === 'unclosed-brace') {
+    if (evidence.isSvelte) noteSkip?.('Unclosed Svelte attribute expression prevents URL binding analysis.');
+    return [];
+  }
+  const context: ElementUrlContext = { element, attributes, evidence, starts, noteSkip };
+  const spread = literalSpread(attributes, evidence.isSvelte);
+  return spread ? [...directUrlFindings(context), ...spreadUrlFindings(spread, context)] : directUrlFindings(context);
 }
 
 function lineAndColumn(starts: readonly number[], offset: number) {
@@ -553,24 +610,7 @@ function checkTemplateUrlBindings(file: string, text: string, noteSkip?: (reason
   const findings: FileFinding[] = [];
   try {
     for (const element of urlElements(document.roots)) {
-      const attributes = openingAttributes(text, starts[element.line - 1] + element.column - 1);
-      if (attributes === 'unclosed-brace') {
-        if (evidence.isSvelte) noteSkip?.('Unclosed Svelte attribute expression prevents URL binding analysis.');
-        continue;
-      }
-      for (const attribute of attributes) {
-        const binding = urlBinding(attribute, evidence.isSvelte);
-        if (!binding || !urlAttributeTags.get(binding.name)?.has(element.tagName)) continue;
-        const source = evidence.isSvelte
-          ? svelteSource(binding.value, evidence, element.scopedNames)
-          : vueSource(binding.value, evidence, element.scopedNames);
-        if (source === 'unreadable') {
-          noteSkip?.('Svelte URL binding contains an unreadable expression.');
-          continue;
-        }
-        if (source && source !== 'safe') findings.push(finding(starts, attribute, binding.name, source));
-      }
-      findings.push(...spreadUrlFindings(attributes, element.tagName, evidence, starts, element.scopedNames));
+      findings.push(...elementUrlFindings(element, text, evidence, starts, noteSkip));
     }
   } catch (error) {
     if (error instanceof TemplateBraceBudgetError) {

@@ -409,6 +409,26 @@ test('an imported SvelteKit base may be empty before a dynamic URL value', () =>
   );
 });
 
+test('an empty SvelteKit base leaves a terminal script scheme dangerous', () => {
+  assert.deepEqual(
+    reported('Links.svelte', [
+      '<script>',
+      "  import { base as appBase } from '$app/paths';",
+      '</script>',
+      "<a href={appBase + 'javascript:alert(1)'}>Concat</a>",
+      '<a href={`${appBase}javascript:alert(1)`}>Template</a>',
+      "<a href={appBase + 'data:text/html,x'}>Data</a>",
+      "<a href={appBase + '/help'}>Safe path</a>",
+      "<a href={appBase + 'java'}>Open but not a scheme</a>",
+    ]),
+    [
+      { line: 4, contextual: true },
+      { line: 5, contextual: true },
+      { line: 6, contextual: true },
+    ],
+  );
+});
+
 test('shadowed SvelteKit path helpers and dynamic asset calls do not bypass URL checks', () => {
   assert.deepEqual(
     reported('Links.svelte', [
@@ -456,6 +476,24 @@ test('literal spreads handle uppercase URL keys and ignore non-URL concise metho
   assert.deepEqual(
     reported('Links.svelte', ['<a {...{ Href: profile.website, onClick() {} }}>Mixed case and method</a>']),
     [{ line: 1, contextual: true }],
+  );
+});
+
+test('a literal spread URL method hides no other URL property', () => {
+  assert.deepEqual(
+    reported('Links.svelte', ["<a {...{ 'xlink:href'() {}, href: profile.website }}>Method plus href</a>"]),
+    [{ line: 1, contextual: true }],
+  );
+});
+
+test('a later Svelte literal spread replaces an earlier URL attribute', () => {
+  assert.deepEqual(
+    reported('Links.svelte', [
+      "<a href={profile.website} {...{ href: '/help' }}>Spread wins</a>",
+      '<a href={profile.website} {...{ href: profile.website }}>Spread dynamic</a>',
+      '<a {...{ href: profile.website }} href="/help">Attribute wins</a>',
+    ]),
+    [{ line: 2, contextual: true }],
   );
 });
 
@@ -734,6 +772,25 @@ test('Svelte overflow block bindings still shadow imported helpers in URL bindin
   );
   assert.ok(budgeted.length > 0);
   assert.ok(budgeted.every(({ contextualReason }) => contextualReason !== undefined));
+});
+
+test('Svelte elements past the nesting limit keep their slot bindings for URL analysis', () => {
+  const depthBeyondLimit = 505;
+  const open = '<div>\n'.repeat(depthBeyondLimit);
+  const close = '</div>\n'.repeat(depthBeyondLimit);
+  const shadowed = '<a href={resolve(profile.website)}>Deep shadow</a>';
+  const svelte = [
+    '<script>',
+    "  import { resolve } from '$app/paths';",
+    '</script>',
+    open + '<List let:resolve>\n' + shadowed + '\n</List>\n' + close,
+    "<a href={resolve('/help')}>Unshadowed after the region</a>",
+  ].join('\n');
+  const urlFindings = checkTemplateUrlBindings('OverflowElement.svelte', svelte);
+  assert.deepEqual(
+    urlFindings.map(({ line }) => line),
+    [svelte.split('\n').indexOf(shadowed) + 1],
+  );
 });
 
 test('deeply nested Svelte block directives do not suppress template findings', () => {
