@@ -156,6 +156,29 @@ function returnsFromHandler(returned: Node): boolean {
   return !!owner && isRequestHandler(owner);
 }
 
+function isSerializedExpression(node: Expression): boolean {
+  let current = outsideWrappers(node);
+  while (current.parent) {
+    const parent = current.parent;
+    if (isJsonSerializationCall(parent, current)) return true;
+    if (
+      (ts.isPropertyAssignment(parent) && parent.initializer === current) ||
+      (ts.isShorthandPropertyAssignment(parent) && parent.name === current) ||
+      ts.isSpreadAssignment(parent) ||
+      ts.isSpreadElement(parent)
+    ) {
+      current = outsideWrappers(parent.parent);
+      continue;
+    }
+    if (ts.isArrayLiteralExpression(parent)) {
+      current = outsideWrappers(parent);
+      continue;
+    }
+    return false;
+  }
+  return false;
+}
+
 function directUse(outer: Expression): ReadOnlyUse | undefined {
   const parent = outer.parent;
   if (
@@ -163,7 +186,17 @@ function directUse(outer: Expression): ReadOnlyUse | undefined {
     (ts.isArrowFunction(parent) && parent.body === outer)
   )
     return 'return';
-  if (isJsonSerializationCall(parent, outer)) return 'serialize';
+  if (isSerializedExpression(outer)) return 'serialize';
+}
+
+function memberChainEnd(access: PropertyAccessExpression | ElementAccessExpression): Expression {
+  let end = outsideWrappers(access);
+  while (
+    (ts.isPropertyAccessExpression(end.parent) || ts.isElementAccessExpression(end.parent)) &&
+    end.parent.expression === end
+  )
+    end = outsideWrappers(end.parent);
+  return end;
 }
 
 // `orders[0]` (or a member of it, however deep) written or deleted, stored in another variable,
@@ -171,19 +204,14 @@ function directUse(outer: Expression): ReadOnlyUse | undefined {
 // its later changes and flushes go unseen.
 function exposesEntity(access: Node): boolean {
   if (!ts.isElementAccessExpression(access)) return false;
-  let end = outsideWrappers(access);
-  while (
-    (ts.isPropertyAccessExpression(end.parent) || ts.isElementAccessExpression(end.parent)) &&
-    end.parent.expression === end
-  )
-    end = outsideWrappers(end.parent);
+  const end = memberChainEnd(access);
   const holder = end.parent;
   return (
     ts.isAssignmentTarget(end) ||
     ts.isDeleteExpression(holder) ||
     (ts.isVariableDeclaration(holder) && holder.initializer === end) ||
     (ts.isBinaryExpression(holder) && holder.right === end) ||
-    ts.isCallExpression(holder) ||
+    (ts.isCallExpression(holder) && !isJsonSerializationCall(holder, end)) ||
     ts.isNewExpression(holder) ||
     ts.isPropertyAssignment(holder) ||
     ts.isArrayLiteralExpression(holder) ||
@@ -244,6 +272,10 @@ function variableUseForDeclaration(
       parent.expression === result
     ) {
       if (exposesEntity(parent) || !isSafeMemberUse(parent, isArrayRead, context.checker, true)) return;
+      if (isJsonSerializationCall(memberChainEnd(parent).parent, memberChainEnd(parent))) {
+        use ??= 'serialize';
+        continue;
+      }
       const memberCall = safeMemberCallUse(parent, context, visited);
       if (!memberCall.ok) return;
       if (memberCall.use) use ??= memberCall.use;
@@ -254,7 +286,7 @@ function variableUseForDeclaration(
       use = 'return';
       continue;
     }
-    if (isJsonSerializationCall(parent, result)) {
+    if (isSerializedExpression(result)) {
       use ??= 'serialize';
       continue;
     }
@@ -294,6 +326,27 @@ function awaitedResult(call: CallExpression): Expression {
   return outer;
 }
 
+function readUseKind(outer: Expression, method: string, context: PerformanceRuleContext): ReadOnlyUse | undefined {
+  const direct = directUse(outer);
+  if (direct === 'return') return returnsFromHandler(outer) ? 'return' : undefined;
+  if (direct) return direct;
+  if (method === 'findAndCount') {
+    const rowsBinding = destructuredFindAndCountRows(outer);
+    return rowsBinding ? variableUseForDeclaration(rowsBinding, true, context, new Set([rowsBinding])) : undefined;
+  }
+  const storedUse = variableUse(outer, true, context);
+  if (storedUse) return storedUse;
+  if (
+    !ts.isPropertyAccessExpression(outer.parent) ||
+    outer.parent.expression !== outer ||
+    !isSafeMemberUse(outer.parent, true, context.checker, true)
+  ) {
+    return undefined;
+  }
+  const memberCall = safeMemberCallUse(outer.parent, context, new Set());
+  return memberCall.ok ? memberCall.use : undefined;
+}
+
 function checkMikroOrmIdentityMap(call: CallExpression, context: PerformanceRuleContext): void {
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee)) return;
@@ -302,20 +355,7 @@ function checkMikroOrmIdentityMap(call: CallExpression, context: PerformanceRule
   if (optionsIndex === undefined || call.arguments.length > optionsIndex + 1) return;
   if (!canBypassIdentityMap(call.arguments[optionsIndex])) return;
   if (!isEntityManager(callee.expression, context)) return;
-  const outer = awaitedResult(call);
-  const direct = directUse(outer);
-  if (direct === 'return' && !returnsFromHandler(outer)) return;
-  let use = direct;
-  if (!use) {
-    if (method === 'findAndCount') {
-      const rowsBinding = destructuredFindAndCountRows(outer);
-      if (rowsBinding) {
-        use = variableUseForDeclaration(rowsBinding, true, context, new Set([rowsBinding]));
-      }
-    } else {
-      use = variableUse(outer, true, context);
-    }
-  }
+  const use = readUseKind(awaitedResult(call), method, context);
   if (!use || persistsNearby(call, context)) return;
   context.report(
     call,

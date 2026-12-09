@@ -117,14 +117,18 @@ export async function run(id: string, cols: string) {
 
 const knexFiles = {
   'node_modules/knex/index.d.ts': `export interface Knex {
-      (table: string): QueryBuilder; select(...columns: string[]): QueryBuilder; from(table: string): QueryBuilder;
+      (table: string): Knex.QueryBuilder; select(...columns: string[]): Knex.QueryBuilder; from(table: string): Knex.QueryBuilder;
     }
-    interface QueryBuilder extends PromiseLike<object[]> {
-      select(...columns: string[]): QueryBuilder; columns(...columns: string[]): QueryBuilder;
-      from(table: string): QueryBuilder; where(...args: unknown[]): QueryBuilder; whereIn(column: string, values: unknown): QueryBuilder;
-      orderBy(column: string): QueryBuilder; first(...columns: string[]): QueryBuilder; insert(row: object): QueryBuilder;
-      update(row: object): QueryBuilder; del(): QueryBuilder; count(column?: string): QueryBuilder; toSQL(): object;
-      transacting(trx: unknown): QueryBuilder; distinct(...columns: string[]): QueryBuilder; clear(statement: string): QueryBuilder;
+    export namespace Knex {
+      export interface QueryBuilder extends PromiseLike<object[]> {
+        select(...columns: string[]): QueryBuilder; columns(...columns: string[]): QueryBuilder;
+        from(table: string): QueryBuilder; where(...args: unknown[]): QueryBuilder; whereIn(column: string, values: unknown): QueryBuilder;
+        andWhereIn(column: string, values: unknown): QueryBuilder; leftOuterJoin(table: string, first: string, second: string): QueryBuilder;
+        orderBy(column: string): QueryBuilder; first(...columns: string[]): QueryBuilder; insert(row: object): QueryBuilder;
+        update(row: object): QueryBuilder; del(): QueryBuilder; count(column?: string): QueryBuilder; toSQL(): object;
+        transacting(trx: unknown): QueryBuilder; distinct(...columns: string[]): QueryBuilder;
+        clear(statement: string): QueryBuilder; clearSelect(): QueryBuilder;
+      }
     }`,
 };
 const kyselyFiles = {
@@ -326,10 +330,50 @@ export async function narrowedStored() {
   const q = db('orders').where('status', 'open');
   q.select('id');
   return await q;
+}
+export async function mutatedBeforeWhere() {
+  const q = db('orders');
+  q.select('id');
+  await q.where('status', 'open');
+}
+export async function reassignedBeforeWhere() {
+  let q = db('orders');
+  q = db('orders').select('id');
+  await q.where('status', 'open');
+}
+export async function typedBuilderImplicit(query: Knex.QueryBuilder) {
+  await query.where('status', 'open');
+}
+export async function typedBuilderExplicit(query: Knex.QueryBuilder) {
+  await query.select('*');
 }`;
   assert.deepEqual(
     findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map((f: Finding) => f.line),
-    [6, 11, 15, 17],
+    [6, 11, 15, 17, 38],
+  );
+});
+
+test('Knex extended filters/joins, stored subqueries, and ordered clearSelect behavior', () => {
+  const source = `import type { Knex } from 'knex';
+import { Kysely } from 'kysely';
+declare const db: Knex;
+declare const kdb: Kysely;
+export async function run(ids: number[]) {
+  await db('orders').leftOuterJoin('users', 'users.id', 'orders.user_id').andWhereIn('orders.id', ids);
+  const sub = db('archived').select('*');
+  await db('orders').select('id').whereIn('id', sub);
+  const ksub = kdb.selectFrom('archived').selectAll();
+  await kdb.selectFrom('orders').select('id').where('id', 'in', ksub).execute();
+  const clearedKnex = db('orders').select('*');
+  clearedKnex.clearSelect().select('id');
+  await clearedKnex;
+  await kdb.selectFrom('orders').clearSelect().selectAll().execute();
+  const clearedKysely = kdb.selectFrom('orders').selectAll();
+  await clearedKysely.clearSelect().select('id').execute();
+}`;
+  assert.deepEqual(
+    findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map((f: Finding) => f.line),
+    [6, 14],
   );
 });
 

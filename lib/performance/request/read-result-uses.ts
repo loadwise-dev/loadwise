@@ -38,6 +38,7 @@ const SAFE_ARRAY_METHODS = new Set([
   'values',
 ]);
 const SERIALIZATION_METHODS = new Set(['json', 'send', 'jsonp']);
+const CHAINED_RESPONSE_SETTERS = new Set(['status', 'code', 'type', 'header', 'set']);
 const RESPONSE_RECEIVERS = /^(?:res|response|reply|ctx|c|NextResponse|Response)$/;
 
 function initializedVariable(initializer: Node) {
@@ -47,8 +48,10 @@ function initializedVariable(initializer: Node) {
 
 function responseRootIdentifier(expression: Expression): string | undefined {
   let current = ts.skipOuterExpressions(expression);
-  while (ts.isCallExpression(current) || ts.isPropertyAccessExpression(current)) {
-    current = ts.skipOuterExpressions(current.expression);
+  while (ts.isCallExpression(current)) {
+    const callee = ts.skipOuterExpressions(current.expression);
+    if (!ts.isPropertyAccessExpression(callee) || !CHAINED_RESPONSE_SETTERS.has(callee.name.text)) return undefined;
+    current = ts.skipOuterExpressions(callee.expression);
   }
   return ts.isIdentifier(current) ? current.text : undefined;
 }

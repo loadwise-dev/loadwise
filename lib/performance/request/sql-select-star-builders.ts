@@ -7,7 +7,7 @@ import { knexDatabaseTypes } from '../orm/knex-loop-operations.js';
 import { symbolDeclarations } from '../schema/ts-helpers.js';
 import { outermostExpression } from '../../shared/analysis/ast-semantics.js';
 import { bindingUses } from './http-options-writes.js';
-import type { CallExpression, Expression, Node } from 'typescript';
+import type { CallExpression, Expression, Identifier, Node, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 interface ChainStep {
@@ -36,25 +36,63 @@ const KNEX_ROW_READ_STEPS = new Set([
   'andWhere',
   'orWhere',
   'whereRaw',
+  'andWhereRaw',
   'orWhereRaw',
   'whereNot',
+  'andWhereNot',
+  'orWhereNot',
   'whereIn',
+  'andWhereIn',
+  'orWhereIn',
   'whereNotIn',
+  'andWhereNotIn',
+  'orWhereNotIn',
   'whereNull',
+  'andWhereNull',
+  'orWhereNull',
   'whereNotNull',
+  'andWhereNotNull',
+  'orWhereNotNull',
   'whereBetween',
+  'andWhereBetween',
+  'orWhereBetween',
   'whereNotBetween',
+  'andWhereNotBetween',
+  'orWhereNotBetween',
   'whereLike',
+  'andWhereLike',
+  'orWhereLike',
   'whereILike',
+  'andWhereILike',
+  'orWhereILike',
+  'whereExists',
+  'orWhereExists',
+  'whereNotExists',
+  'orWhereNotExists',
   'join',
   'innerJoin',
   'leftJoin',
   'leftOuterJoin',
   'rightJoin',
+  'rightOuterJoin',
+  'fullOuterJoin',
+  'crossJoin',
+  'joinRaw',
+  'groupBy',
+  'groupByRaw',
+  'having',
+  'havingRaw',
+  'distinct',
+  'distinctOn',
   'orderBy',
+  'orderByRaw',
   'limit',
   'offset',
   'first',
+  'forUpdate',
+  'forShare',
+  'skipLocked',
+  'noWait',
 ]);
 const KNEX_TABLE_ENTRY_STEPS = new Set(['from', 'table']);
 const PROMISE_STEPS = new Set(['then', 'catch', 'finally']);
@@ -131,13 +169,20 @@ function isKyselyBuilderType(expression: Expression, context: PerformanceRuleCon
   return context.isPackageType(expression, KYSELY_PACKAGES, ['SelectQueryBuilder']);
 }
 
+function hasOnlySafeBuilderUse(declaration: VariableDeclaration, target: Identifier, checker: CheckerAdapter): boolean {
+  if (!ts.isIdentifier(declaration.name)) return false;
+  const uses = bindingUses(declaration, checker);
+  return uses.length === 1 && uses[0] === target;
+}
+
 function localBuilderInitializer(expression: Expression, checker: CheckerAdapter): Expression | undefined {
   if (!ts.isIdentifier(expression)) return;
   for (const declaration of symbolDeclarations(expression, checker)) {
     if (
       ts.isVariableDeclaration(declaration) &&
       declaration.initializer &&
-      declaration.getSourceFile() === expression.getSourceFile()
+      declaration.getSourceFile() === expression.getSourceFile() &&
+      hasOnlySafeBuilderUse(declaration, expression, checker)
     ) {
       return ts.skipOuterExpressions(declaration.initializer);
     }
@@ -179,11 +224,49 @@ function builderChain(
   }
 }
 
-// A chain passed to another call is a subquery or an INSERT ... SELECT, not rows the code reads.
-function isNestedQuery(top: CallExpression): boolean {
-  const outer = outermostExpression(top);
+// A chain passed to another call (directly or via a local variable) is a subquery or an
+// INSERT ... SELECT, not rows the code reads.
+function isCallArgument(node: Expression): boolean {
+  const outer = outermostExpression(node);
   const parent = outer.parent;
   return (ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression !== outer;
+}
+
+function isNestedQuery(top: CallExpression, checker: CheckerAdapter): boolean {
+  if (isCallArgument(top)) return true;
+  const outer = outermostExpression(top);
+  const parent = outer.parent;
+  if (!ts.isVariableDeclaration(parent) || parent.initializer !== outer || !ts.isIdentifier(parent.name)) return false;
+  const uses = bindingUses(parent, checker);
+  return uses.length > 0 && uses.every((use) => isCallArgument(use));
+}
+
+function isKnexClearSelect(step: ChainStep): boolean {
+  if (step.name === 'clearSelect') return true;
+  if (step.name !== 'clear') return false;
+  if (step.call.arguments.length === 0) return true;
+  const arg = ts.skipOuterExpressions(step.call.arguments[0]);
+  return ts.isStringLiteralLike(arg) && arg.text === 'select';
+}
+
+function hasDownstreamStep(
+  top: CallExpression,
+  checker: CheckerAdapter,
+  matches: (name: string, call: CallExpression) => boolean,
+): boolean {
+  const outer = outermostExpression(top);
+  const parent = outer.parent;
+  if (!ts.isVariableDeclaration(parent) || parent.initializer !== outer || !ts.isIdentifier(parent.name)) return false;
+  for (const use of bindingUses(parent, checker)) {
+    let current = outermostExpression(use);
+    while (ts.isPropertyAccessExpression(current.parent) && current.parent.expression === current) {
+      const nextCall = current.parent.parent;
+      if (!ts.isCallExpression(nextCall) || nextCall.expression !== current.parent) break;
+      if (matches(current.parent.name.text, nextCall)) return true;
+      current = outermostExpression(nextCall);
+    }
+  }
+  return false;
 }
 
 // `'*'` or `'users.*'`, alone or inside an array argument such as `['*']`; returns the wildcard text.
@@ -222,7 +305,22 @@ function checkKnexStarProjection(call: CallExpression, context: PerformanceRuleC
     (expression) => isKnexBuilderType(expression, context),
     context.checker,
   );
-  if (!chain || isNestedQuery(chain.top) || chain.steps.some((step) => KNEX_NON_ROW_STEPS.has(step.name))) return false;
+  if (!chain || isNestedQuery(chain.top, context.checker)) return false;
+  const callIndex = chain.steps.findIndex((step) => step.call === call);
+  const laterSteps = callIndex === -1 ? chain.steps : chain.steps.slice(callIndex + 1);
+  if (
+    chain.steps.some(
+      (step) => KNEX_NON_ROW_STEPS.has(step.name) && step.name !== 'clearSelect' && step.name !== 'clear',
+    ) ||
+    laterSteps.some(isKnexClearSelect) ||
+    hasDownstreamStep(
+      chain.top,
+      context.checker,
+      (name, nextCall) => KNEX_NON_ROW_STEPS.has(name) || isKnexClearSelect({ call: nextCall, name }),
+    )
+  ) {
+    return false;
+  }
   const form = knexStarProjection(call, chain.steps);
   if (!form) return false;
   context.report(
@@ -280,14 +378,13 @@ function checkKnexImplicitStar(call: CallExpression, context: PerformanceRuleCon
     (expression) => isKnexBuilderType(expression, context),
     context.checker,
   );
-  if (!chain || isNestedQuery(chain.top)) return;
+  if (!chain || chain.fromBuilderType || isNestedQuery(chain.top, context.checker)) return;
   const promiseIndex = chain.steps.findIndex((step) => PROMISE_STEPS.has(step.name));
   const querySteps = promiseIndex === -1 ? chain.steps : chain.steps.slice(0, promiseIndex);
   const first = querySteps[0];
   const tableIndex = first?.name === 'queryBuilder' && first.call.arguments.length === 0 ? 1 : 0;
-  if (!chain.tableCall && !chain.fromBuilderType && !KNEX_TABLE_ENTRY_STEPS.has(querySteps[tableIndex]?.name ?? ''))
-    return;
-  const filterSteps = chain.tableCall || chain.fromBuilderType ? querySteps : querySteps.slice(tableIndex + 1);
+  if (!chain.tableCall && !KNEX_TABLE_ENTRY_STEPS.has(querySteps[tableIndex]?.name ?? '')) return;
+  const filterSteps = chain.tableCall ? querySteps : querySteps.slice(tableIndex + 1);
   if (filterSteps.some((step) => !KNEX_ROW_READ_STEPS.has(step.name) || picksColumns(step))) return;
   context.report(
     chain.top,
@@ -311,10 +408,18 @@ function checkKyselySelectAll(call: CallExpression, context: PerformanceRuleCont
     !chain ||
     chain.tableCall ||
     (!chain.fromBuilderType && chain.steps[0].name !== 'selectFrom') ||
-    isNestedQuery(chain.top)
+    isNestedQuery(chain.top, context.checker)
   )
     return;
-  if (chain.steps.some((step) => KYSELY_NON_ROW_STEPS.has(step.name))) return;
+  const callIndex = chain.steps.findIndex((step) => step.call === call);
+  const laterSteps = callIndex === -1 ? chain.steps : chain.steps.slice(callIndex + 1);
+  if (
+    chain.steps.some((step) => KYSELY_NON_ROW_STEPS.has(step.name) && step.name !== 'clearSelect') ||
+    laterSteps.some((step) => step.name === 'clearSelect') ||
+    hasDownstreamStep(chain.top, context.checker, (name) => KYSELY_NON_ROW_STEPS.has(name))
+  ) {
+    return;
+  }
   context.report(
     callee.name,
     RULE_ID,

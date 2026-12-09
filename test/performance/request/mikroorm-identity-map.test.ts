@@ -258,7 +258,29 @@ app.get('/mapped', async (req, res) => {
 app.get('/destructured', async (req, res) => {
   const [orders] = await em.findAndCount(Order, {});
   res.status(200).json(orders);
+});
+app.get('/non-response-helper', async (req, res) => {
+  const orders = await em.find(Order, {});
+  res.locals.processor.send(orders);
+});
+app.get('/non-response-call', async (req, res) => {
+  const orders = await em.find(Order, {});
+  res.getService().send(orders);
+});
+app.get('/first-element', async (req, res) => {
+  const orders = await em.find(Order, {});
+  res.json(orders[0]);
+});
+app.get('/wrapped-direct', async (req, res) => {
+  res.json({ orders: await em.find(Order, {}) });
+});
+app.get('/wrapped-var', async (req, res) => {
+  const orders = await em.find(Order, {});
+  res.json({ data: orders });
+});
+app.get('/inline-mapped', async (req, res) => {
+  res.json((await em.find(Order, {})).map((order) => order.id));
 });`),
-    [9, 12, 17],
+    [9, 12, 17, 29, 33, 36, 40],
   );
 });
