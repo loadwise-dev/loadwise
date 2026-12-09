@@ -1223,6 +1223,55 @@ test('only writes that run before the registration replace the callback', () => 
   ].join('\n');
   assert.deepEqual(reportedLines('src/h3-expression.ts', expressionReassigned, h3Files), []);
 
+  // A block-scoped function is called in the scope that binds it, not in the registration's scope.
+  const blockCalled = [
+    "import { defineEventHandler } from 'h3';",
+    'let handler = () => prisma.user.findMany();',
+    '{',
+    '  const reset = function () { handler = async () => []; };',
+    '  reset();',
+    '}',
+    'export default defineEventHandler(handler);',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3-expression.ts', blockCalled, h3Files), []);
+
+  const blockDeclarationCalled = [
+    "import { defineEventHandler } from 'h3';",
+    'let handler = () => prisma.user.findMany();',
+    '{',
+    '  function reset() { handler = async () => []; }',
+    '  reset();',
+    '}',
+    'export default defineEventHandler(handler);',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3-expression.ts', blockDeclarationCalled, h3Files), []);
+
+  // A same-named function in a deeper block is another binding, so its call does not run the writer.
+  const shadowedCall = [
+    "import { defineEventHandler } from 'h3';",
+    'let handler = () => prisma.user.findMany();',
+    '{',
+    '  const reset = function () { handler = async () => []; };',
+    '  {',
+    '    const reset = () => {};',
+    '    reset();',
+    '  }',
+    '}',
+    'export default defineEventHandler(handler);',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3-expression.ts', shadowedCall, h3Files), [2]);
+
+  // A block-scoped function the registration never calls leaves the callback it was declared with.
+  const blockUncalled = [
+    "import { defineEventHandler } from 'h3';",
+    'let handler = () => prisma.user.findMany();',
+    '{',
+    '  const reset = function () { handler = async () => []; };',
+    '}',
+    'export default defineEventHandler(handler);',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3-expression.ts', blockUncalled, h3Files), [2]);
+
   // Its body runs only when the binding is called, so an uncalled one leaves the callback in place.
   const expressionMemberUncalled = [
     "import { defineEventHandler } from 'h3';",
