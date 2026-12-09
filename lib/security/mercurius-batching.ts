@@ -29,7 +29,6 @@ import type { CheckerAdapter, SecurityRuleContext } from '../shared/types.js';
 
 const RULE_ID = 'graphql-batching-unbounded';
 const MERCURIUS = 'mercurius';
-const LIMIT_TEXT = /(?:depth|complexity|cost)/i;
 const MAX_RESOLUTION_DEPTH = 8;
 const UNKNOWN_LITERAL = Symbol('unknown literal');
 type LiteralValue = string | number | bigint | boolean | null | undefined | typeof UNKNOWN_LITERAL;
@@ -221,10 +220,12 @@ function hasDepthLimit(expression: Expression, checker: CheckerAdapter): boolean
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
+// A validation function that installs a limit calls a depth, complexity or cost rule, or a local helper
+// that does. A term in a comment, a message or an uncalled reference proves nothing, so it is not a
+// limit. A call this rule cannot resolve stays opaque, since it may install the limit itself.
 function functionMayLimit(node: Node, context: SecurityRuleContext, seen = new Set<Node>()): boolean {
   if (seen.has(node)) return false;
   seen.add(node);
-  if (LIMIT_TEXT.test(node.getText()) || usesLimitImport(node, context)) return true;
   function visit(current: Node): boolean | undefined {
     if (ts.isCallExpression(current) || ts.isNewExpression(current)) {
       const callee = localValidationRule(current.expression, context.checker);
@@ -243,11 +244,11 @@ function validationMayLimit(array: ArrayLiteralExpression, context: SecurityRule
       return validationMayLimit(spread, context, depth + 1);
     }
     const rule = localValidationRule(element, context.checker);
-    return !ts.isFunctionLike(rule) || functionMayLimit(rule, context) || LIMIT_TEXT.test(element.getText());
+    return !ts.isFunctionLike(rule) || functionMayLimit(rule, context);
   });
 }
 
-// A depth limit, persisted queries only, or validation rules that name a depth, complexity or cost
+// A depth limit, persisted queries only, or validation rules that apply a depth, complexity or cost
 // rule. Leave unreadable limits and rules alone.
 function hasLimit(options: ObjectLiteralExpression, context: SecurityRuleContext): boolean {
   const depth = propertyValue(options, 'queryDepth', context.checker);
@@ -261,24 +262,6 @@ function hasLimit(options: ObjectLiteralExpression, context: SecurityRuleContext
   const array = singleUseConstValue(rules, context.checker);
   if (!array || !ts.isArrayLiteralExpression(array)) return true;
   return validationMayLimit(array, context);
-}
-
-// A rule imported from a depth, complexity or cost package under any local name:
-// `import limit from 'graphql-depth-limit'` then `const guard = limit(5); validationRules: [guard]`.
-function usesLimitImport(rules: Node, context: SecurityRuleContext): boolean {
-  const seen = new Set<Node>();
-  function visit(node: Node): boolean | undefined {
-    if (seen.has(node)) return;
-    seen.add(node);
-    if (ts.isIdentifier(node)) {
-      const binding = resolveImportedBinding(node, context.checker);
-      if (binding && LIMIT_TEXT.test(binding.module)) return true;
-      const initializer = constInitializer(node, context.checker);
-      if (initializer && visit(initializer)) return true;
-    }
-    return ts.forEachChild(node, visit);
-  }
-  return visit(rules) === true;
 }
 
 // `mercurius` imported or required, or `require('mercurius')` inline.

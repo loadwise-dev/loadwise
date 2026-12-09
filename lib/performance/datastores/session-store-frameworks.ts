@@ -3,6 +3,7 @@
 import { ts } from '../engine/compiler.js';
 import { createFileContext } from '../../security/file-context.js';
 import {
+  constInitializer,
   effectiveProperty,
   importedMember,
   singleUseConstValue,
@@ -12,6 +13,7 @@ import type { CallExpression, Expression, Node } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 
 const RULE_ID = 'session-memory-store';
+const MAX_ALIAS_DEPTH = 8;
 const REMIX_SESSION_MODULES = new Set(['@remix-run/node', '@remix-run/cloudflare', '@remix-run/deno', 'react-router']);
 const ADONIS_SESSION = '@adonisjs/session';
 // Flags whose truth says the process is not production, or is production.
@@ -91,7 +93,18 @@ function isNonProductionBranch(node: Node): boolean {
   return false;
 }
 
-// `store: 'memory'` on the options of `defineConfig` from @adonisjs/session.
+// `store: 'memory'` on the options of `defineConfig` from @adonisjs/session. A const alias of the
+// string names the same store, because a const binding cannot change after it is read.
+function adonisStoreValue(expression: Expression, context: PerformanceRuleContext): Expression {
+  let value = unwrapExpression(expression);
+  for (let depth = 0; depth < MAX_ALIAS_DEPTH && ts.isIdentifier(value); depth++) {
+    const initializer = constInitializer(value, context.checker);
+    if (!initializer) break;
+    value = initializer;
+  }
+  return value;
+}
+
 function adonisMemoryStore(call: CallExpression, context: PerformanceRuleContext): Node | undefined {
   const argument = call.arguments[0];
   const options = argument && singleUseConstValue(argument, context.checker);
@@ -102,7 +115,7 @@ function adonisMemoryStore(call: CallExpression, context: PerformanceRuleContext
     resolveSpread: (expression) => singleUseConstValue(expression, context.checker),
   });
   if (!store || store === 'unknown' || !ts.isPropertyAssignment(store)) return;
-  const value = unwrapExpression(store.initializer);
+  const value = adonisStoreValue(store.initializer, context);
   return ts.isStringLiteralLike(value) && value.text === 'memory' ? store : undefined;
 }
 

@@ -182,6 +182,24 @@ defineConfig(options);`;
   assert.deepEqual(check(source), []);
 });
 
+test('resolves const aliases of the Adonis store value', () => {
+  const source = `import { defineConfig } from '@adonisjs/session';
+const memory = 'memory';
+defineConfig({ store: memory });
+const nested = memory;
+defineConfig({ store: nested });
+const shared = 'memory';
+log(shared);
+defineConfig({ store: shared });
+const dynamic = process.env.SESSION_DRIVER;
+defineConfig({ store: dynamic });
+defineConfig({ store: 'redis' });`;
+  assert.deepEqual(
+    check(source).map(({ line }) => line),
+    [3, 5, 8],
+  );
+});
+
 test('resolves deep single-use Adonis option aliases and overwritten setters', () => {
   const source = `import { defineConfig } from '@adonisjs/session';
 const opt1 = { store: 'memory' };

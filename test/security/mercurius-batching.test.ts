@@ -263,6 +263,37 @@ app.register(mercurius, { allowBatchedQueries: true, validationRules: inert });`
   );
 });
 
+test('reports a setter-only own depth above a readable prototype depth', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+app.register(mercurius, { __proto__: { queryDepth: 5 }, allowBatchedQueries: true, set queryDepth(_v: number) {} });
+const proto = { queryDepth: 5 };
+app.register(mercurius, { __proto__: proto, allowBatchedQueries: true, set queryDepth(_v: number) {} });
+app.register(mercurius, { __proto__: { queryDepth: 5 }, allowBatchedQueries: true });`),
+    [2, 4],
+  );
+});
+
+test('requires a validation function to apply a limit instead of mentioning one', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+import limit from 'graphql-depth-limit';
+declare const depthLimit: (n: number) => (ctx: unknown) => unknown;
+function mentionsInMessage() { return { message: 'query depth exceeded' }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [mentionsInMessage] });
+function mentionsInComment() { /* depth limit below */ return {}; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [mentionsInComment] });
+function mentionsImport() { return limit; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [mentionsImport] });
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [() => ({ message: 'cost exceeded' })] });
+function appliesImported(ctx: unknown) { return limit(5)(ctx); }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [ctx => appliesImported(ctx)] });
+function appliesNamed(ctx: unknown) { return depthLimit(5)(ctx); }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [appliesNamed] });`),
+    [5, 7, 9, 10],
+  );
+});
+
 test('reports primitive prototypes, non-finite depths, and local inert helper calls', () => {
   assert.deepEqual(
     findingLines(`import mercurius from 'mercurius';
