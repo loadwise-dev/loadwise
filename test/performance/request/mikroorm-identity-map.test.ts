@@ -221,6 +221,7 @@ test('nested entity calls and callback writes keep tracking while field reads st
   for (const use of [
     'orders[0].shipping.rename("X");',
     'orders.forEach((order) => { order.shipping.city = "X"; });',
+    'orders.forEach((order) => { const shipping = order.shipping; shipping.city = "X"; });',
     'orders.map((order) => order.shipping.rename("X"));',
   ]) {
     assert.deepEqual(
@@ -238,8 +239,16 @@ test('nested entity calls and callback writes keep tracking while field reads st
   const orders = await em.find(Order, {});
   orders.map((order) => order.shipping.city);
   res.json(orders);
+});
+app.get('/read-only-alias', async (req, res) => {
+  const orders = await em.find(Order, {});
+  orders.map((order) => {
+    const shipping = order.shipping;
+    return shipping.city;
+  });
+  res.json(orders);
 });`),
-    [7],
+    [7, 12],
   );
 });
 

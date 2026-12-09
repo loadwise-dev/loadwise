@@ -323,6 +323,12 @@ function checkKnexStarProjection(call: CallExpression, context: PerformanceRuleC
   }
   const form = knexStarProjection(call, chain.steps);
   if (!form) return false;
+  if (
+    form === '.select()' &&
+    hasDownstreamStep(chain.top, context.checker, (name, nextCall) => picksColumns({ call: nextCall, name }))
+  ) {
+    return false;
+  }
   context.report(
     callee.name,
     RULE_ID,

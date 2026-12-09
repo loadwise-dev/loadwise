@@ -282,12 +282,16 @@ export async function run() {
   await db('orders').distinct('id').select();
   await db('orders').select('*').clear('select').select('id');
   await (db('orders').select()).select('id');
+  const q = db('orders').select();
+  await q.select('id');
+  const star = db('orders').select('*');
+  await star.select('id');
   await kdb.selectFrom('orders').selectAll().clearSelect().select('id').execute();
   await db('orders').distinct().select();
 }`;
   assert.deepEqual(
     findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map((f: Finding) => f.line),
-    [10],
+    [11, 14],
   );
 });
 

@@ -119,34 +119,55 @@ function isSafeTruthinessCheck(result: Node, parent: Node | undefined): boolean 
   return false;
 }
 
-function callbackUsesSafeElementReads(callback: Expression, checker: CheckerAdapter): boolean {
-  const fn = ts.skipOuterExpressions(callback);
-  if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return false;
-  const firstParam = fn.parameters[0];
-  if (!firstParam || !ts.isIdentifier(firstParam.name)) return false;
-  for (const use of bindingUses(firstParam, checker)) {
+function isSafeMemberRead(
+  access: PropertyAccessExpression | ElementAccessExpression,
+  checker: CheckerAdapter,
+  visited: Set<Node>,
+): boolean {
+  let member = outsideWrappers(access);
+  while (isMemberAccessOn(member.parent, member)) member = outsideWrappers(member.parent);
+  const consumer = member.parent;
+  if (
+    ts.isAssignmentTarget(member) ||
+    ts.isDeleteExpression(consumer) ||
+    (ts.isCallExpression(consumer) && consumer.expression === member) ||
+    (ts.isBinaryExpression(consumer) &&
+      consumer.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      consumer.right === member)
+  ) {
+    return false;
+  }
+  if (!ts.isVariableDeclaration(consumer) || consumer.initializer !== member) return true;
+  if (!ts.isIdentifier(consumer.name)) return false;
+  if (visited.has(consumer)) return true;
+  visited.add(consumer);
+  return bindingUsesSafeReads(consumer, checker, visited);
+}
+
+function bindingUsesSafeReads(
+  binding: VariableDeclaration | ParameterDeclaration,
+  checker: CheckerAdapter,
+  visited: Set<Node>,
+): boolean {
+  for (const use of bindingUses(binding, checker)) {
     const result = outsideWrappers(use);
     const parent = result.parent;
     if (ts.isAssignmentTarget(result)) return false;
-    if (
-      (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
-      parent.expression === result
-    ) {
-      let member = outsideWrappers(parent);
-      while (isMemberAccessOn(member.parent, member)) member = outsideWrappers(member.parent);
-      const consumer = member.parent;
-      if (
-        ts.isAssignmentTarget(member) ||
-        ts.isDeleteExpression(consumer) ||
-        (ts.isCallExpression(consumer) && consumer.expression === member)
-      ) {
-        return false;
-      }
+    if (isMemberAccessOn(parent, result)) {
+      if (!isSafeMemberRead(parent, checker, visited)) return false;
       continue;
     }
     if (!isSafeTruthinessCheck(result, parent)) return false;
   }
   return true;
+}
+
+function callbackUsesSafeElementReads(callback: Expression, checker: CheckerAdapter): boolean {
+  const fn = ts.skipOuterExpressions(callback);
+  if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return false;
+  const firstParam = fn.parameters[0];
+  if (!firstParam || !ts.isIdentifier(firstParam.name)) return false;
+  return bindingUsesSafeReads(firstParam, checker, new Set([firstParam]));
 }
 
 function isUnsafeArrayCallResult(call: CallExpression, allowStoredResult = false): boolean {
