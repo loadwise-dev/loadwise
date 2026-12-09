@@ -7,3 +7,4 @@ section: Fixed
 - Transaction checks distinguish comments and quoted CTE text from raw SQL writes, follow named callback overload implementations, and keep shadowed bindings separate. A handler that commits can report an escaped pool write, and deeply nested savepoints still check the root transaction handle.
 
 - Named transaction callback lookup now ignores calls inside a local helper with no references outside its own body.
+- SQL write classification bounds parenthesis and CTE nesting so a machine-generated statement cannot exhaust the stack, while shallow CTE writes stay detectable.

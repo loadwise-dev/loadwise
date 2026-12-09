@@ -14,6 +14,10 @@ const WRITE_STATEMENT = /^(?:insert|update|delete|merge|replace)\b/i;
 const WRITE_KEYWORDS = new Set(['insert', 'update', 'delete', 'merge', 'replace']);
 const MYSQL_SQL_NOISE =
   /--(?=\s)[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:""|\\[\s\S]|[^"\\])*"|`(?:``|[^`])*`/g;
+// Parentheses and CTE bodies are decoded recursively, so machine-generated SQL could nest deep enough
+// to exhaust the JavaScript stack. Stop descending far past any real statement and leave the rest of a
+// pathological one unclassified rather than report a write the checker could not prove.
+const MAX_SQL_NESTING = 64;
 
 function maskSql(sql: string, mysql = false): string {
   // Raw SQL may use MySQL identifiers even when the TypeORM driver is unknown.
@@ -68,7 +72,8 @@ function skipToNextStatement(sql: string, pos: number, end: number): number {
   return end;
 }
 
-function isWithWrite(sql: string, start: number, end: number): boolean {
+function isWithWrite(sql: string, start: number, end: number, depth: number): boolean {
+  if (depth > MAX_SQL_NESTING) return false;
   let pos = skipWhitespace(sql, start, end);
   const maybeRecursive = readWord(sql, pos, end);
   if (maybeRecursive?.word === 'recursive') {
@@ -97,7 +102,7 @@ function isWithWrite(sql: string, start: number, end: number): boolean {
     if (pos >= end || sql[pos] !== '(') break;
     const closeBody = findMatchingParen(sql, pos, end);
     if (closeBody === -1) return false;
-    if (hasWriteStatement(sql, pos + 1, closeBody)) return true;
+    if (hasWriteStatement(sql, pos + 1, closeBody, depth + 1)) return true;
     pos = skipWhitespace(sql, closeBody + 1, end);
     if (pos < end && sql[pos] === ',') {
       pos = skipWhitespace(sql, pos + 1, end);
@@ -108,13 +113,14 @@ function isWithWrite(sql: string, start: number, end: number): boolean {
   pos = skipWhitespace(sql, pos, end);
   if (pos < end && sql[pos] === '(') {
     const closeMain = findMatchingParen(sql, pos, end);
-    return closeMain !== -1 && hasWriteStatement(sql, pos + 1, closeMain);
+    return closeMain !== -1 && hasWriteStatement(sql, pos + 1, closeMain, depth + 1);
   }
   const mainKeyword = readWord(sql, pos, end);
   return !!mainKeyword && WRITE_KEYWORDS.has(mainKeyword.word);
 }
 
-function hasWriteStatement(sql: string, start: number, end: number): boolean {
+function hasWriteStatement(sql: string, start: number, end: number, depth: number): boolean {
+  if (depth > MAX_SQL_NESTING) return false;
   let pos = start;
   while (pos < end) {
     while (pos < end && (/\s/.test(sql[pos]) || sql[pos] === ';')) pos++;
@@ -122,7 +128,7 @@ function hasWriteStatement(sql: string, start: number, end: number): boolean {
     if (sql[pos] === '(') {
       const closeParen = findMatchingParen(sql, pos, end);
       if (closeParen === -1) return false;
-      if (hasWriteStatement(sql, pos + 1, closeParen)) return true;
+      if (hasWriteStatement(sql, pos + 1, closeParen, depth + 1)) return true;
       pos = skipToNextStatement(sql, closeParen + 1, end);
       continue;
     }
@@ -132,7 +138,7 @@ function hasWriteStatement(sql: string, start: number, end: number): boolean {
       continue;
     }
     if (WRITE_KEYWORDS.has(keyword.word)) return true;
-    if (keyword.word === 'with' && isWithWrite(sql, keyword.next, end)) return true;
+    if (keyword.word === 'with' && isWithWrite(sql, keyword.next, end, depth + 1)) return true;
     pos = skipToNextStatement(sql, keyword.next, end);
   }
   return false;
@@ -149,7 +155,7 @@ function isWriteSql(sql: string, mysql = false): boolean {
     .trimStart()
     .replace(/^(?:;\s*)+/, '');
   if (WRITE_STATEMENT.test(statement)) return true;
-  return /^with\b/i.test(statement) && hasWriteStatement(statement, 0, statement.length);
+  return /^with\b/i.test(statement) && hasWriteStatement(statement, 0, statement.length, 0);
 }
 
 function isAmbient(name: Node, checker: CheckerAdapter): boolean {

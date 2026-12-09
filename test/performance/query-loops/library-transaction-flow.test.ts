@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isWriteSql } from '../../../lib/performance/query-loops/transaction-flow.js';
 import { lint } from '../helpers.js';
 import { libraryTransactionFiles } from './library-transaction-fixtures.js';
 import type { Finding } from '../../../lib/shared/types.js';
@@ -584,5 +585,29 @@ test('ignores SELECT projections, repeated JOINs without SET, and generator map 
           return knex('audit').insert(row);
         }));
       });
+    }`);
+});
+
+test('bounds SQL nesting so a deeply nested CTE cannot exhaust the stack', () => {
+  const nested = (depth: number, body = 'SELECT 1'): string =>
+    `WITH c AS ${'('.repeat(depth)}${body}${')'.repeat(depth)}`;
+  // A read-only statement stays classified as a read at any depth instead of overflowing the stack.
+  assert.equal(isWriteSql(nested(20_000)), false);
+  // Past the traversal budget the statement is left unclassified rather than reported as a write.
+  assert.equal(isWriteSql(nested(20_000, 'DELETE FROM audit')), false);
+  // Shallow CTE writes stay detectable.
+  assert.equal(isWriteSql(nested(4, 'DELETE FROM audit')), true);
+  assert.equal(isWriteSql('WITH c AS (SELECT 1) UPDATE audit SET seen = true'), true);
+});
+
+test('analyzes a file whose transaction holds a deeply nested read-only CTE', () => {
+  const sql = `WITH c AS ${'('.repeat(8000)}SELECT 1${')'.repeat(8000)}`;
+  assertEscapes(`import { Pool } from 'pg';
+    const pool = new Pool();
+    export async function run() {
+      const client = await pool.connect();
+      await client.query('BEGIN');
+      await pool.query('${sql}');
+      await client.query('COMMIT');
     }`);
 });
