@@ -58,7 +58,15 @@ jobs:
         run: |
           version=$(node -p 'require("./package.json").version')
           filename="loadwise-$version-$VSIX_TARGET.vsix"
-          unzip -q "editor/dist/$filename" -d "$RUNNER_TEMP/loadwise-vsix"
+          # GitHub-hosted Windows images do not always ship `unzip`, and their `tar` is not always zip-capable, so use
+          # PowerShell there. Unix runners always provide `unzip`.
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp "editor/dist/$filename" "$RUNNER_TEMP/loadwise-vsix.zip"
+            powershell.exe -NoProfile -NonInteractive -Command \
+              "Expand-Archive -LiteralPath '$RUNNER_TEMP/loadwise-vsix.zip' -DestinationPath '$RUNNER_TEMP/loadwise-vsix' -Force"
+          else
+            unzip -q "editor/dist/$filename" -d "$RUNNER_TEMP/loadwise-vsix"
+          fi
           node .github/scripts/smoke-editor-package.mjs
           echo "filename=$filename" >> "$GITHUB_OUTPUT"
       - name: Downloadable editor extension

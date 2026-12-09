@@ -1,8 +1,7 @@
 // Helpers the auth and crypto rules share: library function names, constant resolution and name
 // matching.
 import { ts } from '../../performance/engine/compiler.js';
-import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
-import { referencesOf } from '../../shared/analysis/references.js';
+import { isUnshadowedGlobal, referencesOf } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
 import type {
   CallExpression,
@@ -175,6 +174,6 @@ export {
   hasSpread,
   nameWords,
   functionName,
-  referencesOf,
   isFunctionExpressionLike,
 };
+export { referencesOf } from '../../shared/analysis/ast-semantics.js';

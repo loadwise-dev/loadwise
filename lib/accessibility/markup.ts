@@ -85,6 +85,21 @@ export interface MarkupDocument {
   text: string;
 }
 
+export interface RawHtmlBinding {
+  expression: string | undefined;
+  line: number;
+  column: number;
+  scopes: readonly ReadonlySet<string>[];
+}
+
+export interface TemplateObservers {
+  vueLoopScope?: (element: MarkupElement, ancestors: readonly ReadonlySet<string>[]) => void;
+  rawHtml?: (binding: RawHtmlBinding) => void;
+  script?: (source: string, attributes: readonly MarkupAttribute[]) => void;
+  /** Each Svelte `{...}` tag in markup text, such as `{#each items as item (item.id)}`, with its offsets. */
+  svelteTag?: (tag: { content: string; start: number; end: number }) => void;
+}
+
 /** Lower-case tag names without a dot or dash: the elements whose semantics the rules know. */
 const intrinsicTagPattern = /^[a-z][a-z0-9]*$/;
 

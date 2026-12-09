@@ -577,9 +577,29 @@ test('watch holds a queued refresh until a closed worker process group is gone',
   }
 });
 
+/** Waits up to `turns` macrotasks for `predicate`, so a loaded runner cannot outrun the event-loop work under test. */
+async function settle(predicate: () => boolean, turns = 500): Promise<void> {
+  for (let turn = 0; turn < turns && !predicate(); turn++) await new Promise<void>((resolve) => setImmediate(resolve));
+}
+
+/** Enables fake timers once the one-time warning Node prints for them has gone to stderr instead of a captured error. */
+async function enableMockTimers(context: TestContext): Promise<void> {
+  let warned = false;
+  const noteWarning = (warning: Error): void => {
+    if (/MockTimers/.test(warning.message)) warned = true;
+  };
+  process.on('warning', noteWarning);
+  context.after(() => process.off('warning', noteWarning));
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  // A process prints "The MockTimers API is an experimental feature" through console.error on its first
+  // `mock.timers.enable()`, deferred to the next tick. Let it print before a test mocks console.error, or that
+  // warning becomes the first recorded error and hides the message the test expects.
+  await settle(() => warned, 5);
+}
+
 async function verifyEditorWatchTimeout(context: TestContext, platformName: 'linux' | 'win32', queuedChange: boolean) {
   const root = tempProject(context, { 'source.ts': 'export const count = 1;' });
-  context.mock.timers.enable({ apis: ['setTimeout'] });
+  await enableMockTimers(context);
   const first = Object.assign(new EventEmitter(), {
     pid: 4321,
     exitCode: null,
@@ -644,7 +664,7 @@ async function verifyEditorWatchTimeout(context: TestContext, platformName: 'lin
     try {
       if (queuedChange) recorded.changed('change', 'source.ts');
       context.mock.timers.tick(10 * 60 * 1000);
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await settle(() => errors.mock.calls.length > 0);
       assert.equal(killed, true);
       assert.ok(process.rawListeners('SIGTERM').includes(close));
       assert.equal(terminate.mock.callCount(), platformName === 'win32' ? 1 : 0);
@@ -656,7 +676,7 @@ async function verifyEditorWatchTimeout(context: TestContext, platformName: 'lin
       assert.equal(launches, queuedChange ? 2 : 1);
       if (!queuedChange) return;
       next.emit('close', 0, null);
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await settle(() => written.length > 1);
       assert.equal(written[1], editorScanStart + '\n' + editorScanEnd + '\n');
     } finally {
       const stillWaiting = launches === 1 && !killed;
@@ -690,7 +710,7 @@ test('editor watch stays idle after a Windows scan timeout without a queued chan
 
 test('editor watch exits and reports failure when a timed-out worker cannot be killed', async (context) => {
   const root = tempProject(context, { 'source.ts': 'export const count = 1;' });
-  context.mock.timers.enable({ apis: ['setTimeout'] });
+  await enableMockTimers(context);
   const killSignals: (NodeJS.Signals | number | undefined)[] = [];
   let unreffed = false;
   const worker = Object.assign(new EventEmitter(), {

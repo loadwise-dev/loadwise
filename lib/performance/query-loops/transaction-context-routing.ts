@@ -4,10 +4,10 @@ import {
   effectiveProperty,
   importedMember,
   isUnshadowedGlobal,
+  referencesOf,
   resolveImportedBinding,
 } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
-import { referencesOf } from '../../shared/analysis/references.js';
 import { ts } from '../engine/compiler.js';
 import type {
   CallExpression,

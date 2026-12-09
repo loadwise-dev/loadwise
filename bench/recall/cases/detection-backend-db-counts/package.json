@@ -1,0 +1,16 @@
+{
+  "name": "detection-backend-db-counts",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mikro-orm/core": "^7.2.13",
+    "@nestjs/common": "^12.6.3",
+    "express": "^5.3.0",
+    "knex": "^3.3.0",
+    "kysely": "^0.29.9",
+    "mongodb": "^7.10.0",
+    "mysql2": "^3.26.1",
+    "objection": "^4.4.6",
+    "sequelize": "^6.37.8"
+  }
+}

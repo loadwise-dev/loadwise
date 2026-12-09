@@ -3,6 +3,8 @@
 import { ts } from '../engine/compiler.js';
 import { propertyName, symbolDeclarations } from '../schema/ts-helpers.js';
 import { parameterName } from './request-handlers.js';
+import { bindingScopeOf } from '../../security/lexical-declaration.js';
+import { inputPath, isInputRead, inputKey, isFrameworkRequestInput } from './request-input-frameworks.js';
 import type {
   BinaryExpression,
   BindingElement,
@@ -92,15 +94,23 @@ function declaredNames(name: BindingName): Identifier[] {
 }
 
 function parameterDeclaring(scope: FunctionWithBody, identifier: Identifier): ParameterDeclaration | undefined {
+  if (bindingScopeOf(identifier) !== scope) return undefined;
   return scope.parameters.find((parameter) =>
     declaredNames(parameter.name).some((name) => name.text === identifier.text),
   );
 }
 
-function localDeclarations(scope: FunctionWithBody, name: string): VariableDeclaration[] {
+function localDeclarations(scope: FunctionWithBody, target: Identifier): VariableDeclaration[] {
+  const ownerScope = bindingScopeOf(target);
+  if (!ownerScope) return [];
   const found: VariableDeclaration[] = [];
   (function visit(node: Node): void {
-    if (ts.isVariableDeclaration(node) && declaredNames(node.name).some((declared) => declared.text === name)) {
+    if (
+      ts.isVariableDeclaration(node) &&
+      declaredNames(node.name).some(
+        (declared) => declared.text === target.text && bindingScopeOf(declared) === ownerScope,
+      )
+    ) {
       found.push(node);
     }
     if (node === scope.body || !ts.isFunctionLike(node)) ts.forEachChild(node, visit);
@@ -151,9 +161,10 @@ function traceInputs<Extra extends object = object>(
     schema?: Expression,
     tracedNodes: readonly Node[] = [],
   ): void {
-    const root = chainRoot(node);
-    if (!ts.isIdentifier(root)) return;
-    const name = fieldName ?? leafName(node);
+    const chain = chainRoot(node);
+    const root = ts.isIdentifier(chain) ? chain : inputPath(node)?.root;
+    if (!root) return;
+    const name = fieldName ?? leafName(node) ?? inputKey(node);
     const nextNodes = [...tracedNodes, node];
     const parameter = parameterDeclaring(scope, root);
     if (parameter) {
@@ -162,7 +173,7 @@ function traceInputs<Extra extends object = object>(
       return;
     }
     if (depth >= MAX_ALIAS_DEPTH || isClampedByReassignment(scope, root.text)) return;
-    for (const declaration of localDeclarations(scope, root.text)) {
+    for (const declaration of localDeclarations(scope, root)) {
       if (!declaration.initializer) continue;
       const element = bindingElementFor(declaration, root.text);
       visit(declaration.initializer, depth + 1, element ? bindingFieldName(element) : name, schema, nextNodes);
@@ -196,7 +207,9 @@ function traceInputs<Extra extends object = object>(
     tracedNodes: readonly Node[] = [],
   ): void {
     const current = ts.skipOuterExpressions(node);
-    if (ts.isIdentifier(current) || ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current)) {
+    const isReference =
+      ts.isIdentifier(current) || ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current);
+    if (isReference || isInputRead(current)) {
       visitReference(current, depth, fieldName, schema, tracedNodes);
     } else if (ts.isAwaitExpression(current)) {
       visit(current.expression, depth, fieldName, schema, tracedNodes);
@@ -447,6 +460,7 @@ function requestInputOf(handler: FunctionWithBody): InputSourceOf {
   return (parameter, node) => {
     if (hasRequestDecorator(parameter)) return {};
     if (isTrpcInput(handler, parameter, node)) return { schema: trpcInputSchema(handler) };
+    if (isFrameworkRequestInput(handler, parameter, node)) return {};
     const isRequestObject =
       parameter === handler.parameters[0] && REQUEST_PARAMETER.test(parameterName(parameter) ?? '');
     if (!isRequestObject) return;

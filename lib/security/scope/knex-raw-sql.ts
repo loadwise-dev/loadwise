@@ -1,27 +1,12 @@
 import { tokenizeRange } from '../../performance/sql/mysql-tokens.js';
+import { rawJoinedTableNames } from './knex-raw-relations.js';
 import type { MysqlToken } from '../../performance/types/mysql-statements.js';
-
-export const sqlIdentifier = /^[a-z_]\w*$/i;
 
 const sqlQuotedParts =
   /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:\\[\s\S]|""|[^"\\])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/g;
 const standardQuotedParts =
   /--[^\r\n]*|#(?:>>?|-)|#(?=(?:\s|\/\*(?:(?!\*\/)[\s\S])*\*\/)*(?:[+~-]\s*)?(?:[0-9]|'[+-]?[0-9]+'|\?|:[a-zA-Z_]\w*\b|\(|[\p{L}_][\p{L}\p{N}_$.]*\s*(?:[<>=+\-*/&|^#(]|\b(?:AND|OR|IS|IN|BETWEEN)\b)))|#[^\r\n]*|\/\*[\s\S]*?\*\/|\b[Ee]'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|(\$(?:[a-zA-Z_]\w*)?\$)[\s\S]*?\1/gu;
 const hashLeftOperand = /[\p{L}\p{M}\p{N}_$)\]'"]$/u;
-
-function rawTableName(token: MysqlToken | undefined): string | undefined {
-  if (!token) return;
-  if (token.type === 'word' || token.type === 'ident') return token.value;
-  if (token.type === 'string' && token.value.startsWith('"') && token.value.endsWith('"'))
-    return token.value.slice(1, -1).replaceAll('""', '"');
-}
-
-function rawIdentifier(tokens: readonly MysqlToken[], index: number) {
-  const bracketed = tokens[index]?.type === 'punct' && tokens[index].value === '[';
-  if (bracketed && tokens[index + 2]?.value !== ']') return;
-  const name = rawTableName(tokens[index + (bracketed ? 1 : 0)]);
-  if (name && sqlIdentifier.test(name)) return { name, next: index + (bracketed ? 3 : 1) };
-}
 
 function executableBody(part: string): string | undefined {
   const prefix = part.startsWith('/*M!') ? 4 : part.startsWith('/*!') ? 3 : 0;
@@ -107,30 +92,6 @@ function startsRawOperand(token: MysqlToken, following: MysqlToken | undefined):
   if (token.value === ':') return following?.type === 'word';
   if (token.value === '.') return !!following && token.end === following.start && /^[0-9]/.test(following.value);
   return /^[?(+!~-]$/.test(token.value);
-}
-
-function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
-  const tables: string[] = [];
-  let depth = 0;
-  for (let index = 0; index < tokens.length; index++) {
-    const token = tokens[index];
-    if (token.type === 'punct' && token.value === '(') depth++;
-    if (token.type === 'punct' && token.value === ')') depth--;
-    if (depth !== 0) continue;
-    const joinWord = token.type === 'word' && (token.upper === 'JOIN' || token.upper === 'STRAIGHT_JOIN');
-    if (!joinWord && !(token.type === 'punct' && token.value === ',')) continue;
-    const next = tokens[index + 1];
-    if (next?.type === 'word' && next.upper === 'LATERAL') continue;
-    const tableIndex = index + (next?.type === 'word' && next.upper === 'ONLY' ? 2 : 1);
-    const first = rawIdentifier(tokens, tableIndex);
-    if (!first) continue;
-    const qualified = tokens[first.next]?.value === '.';
-    const second = qualified ? rawIdentifier(tokens, first.next + 1) : undefined;
-    if (qualified && !second) continue;
-    if (tokens[second?.next ?? first.next]?.value === '(') continue;
-    tables.push(second ? first.name + '.' + second.name : first.name);
-  }
-  return tables;
 }
 
 export function hasRawScopeDisjunction(sql: string): boolean {
