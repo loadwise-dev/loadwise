@@ -372,3 +372,59 @@ app.register(mercurius, { set queryDepth(_v: number) {}, queryDepth: undefined, 
     [7, 8, 12],
   );
 });
+
+test('recognizes Enter/Leave, nested node-kind, method, accessor and spread visitor callbacks', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+import { depthVisitor, checkDepth } from './depth-limit.js';
+function nodeKindRule() { return { Field: { enter: depthVisitor } }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [nodeKindRule] });
+function leaveRule() { return { Field: { leave: depthVisitor } }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [leaveRule] });
+const enterRule = () => ({ enter: depthVisitor });
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [enterRule] });
+function methodRule() { return { Field() { return checkDepth(); } }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [methodRule] });
+function accessorRule() { return { get Field() { return depthVisitor; } }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [accessorRule] });
+const visitor = { Field: depthVisitor };
+function spreadRule() { return { ...visitor }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [spreadRule] });
+function opaqueSpreadRule() { return { ...externalVisitor }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [opaqueSpreadRule] });
+function inertCallback() {}
+function nestedInert() { return { Field: { enter: inertCallback } }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [nestedInert] });
+function nestedMessage() { return { Field: { message: depthVisitor } }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [nestedMessage] });
+function messageObject() { return { message: { enter: depthVisitor } }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [messageObject] });
+function emptySpread() { return { ...{} }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [emptySpread] });`),
+    [20, 22, 24, 26],
+  );
+});
+
+test('counts a nested helper only when the validation function invokes it', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+import limit from 'graphql-depth-limit';
+import { depthVisitor } from './depth-limit.js';
+function uncalled() {
+  function unused() { return limit(5); }
+  return {};
+}
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [uncalled] });
+function called() {
+  function applied() { return limit(5); }
+  return applied();
+}
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [called] });
+function uncalledVisitor() {
+  const unused = () => ({ Field: depthVisitor });
+  return {};
+}
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [uncalledVisitor] });`),
+    [8, 18],
+  );
+});

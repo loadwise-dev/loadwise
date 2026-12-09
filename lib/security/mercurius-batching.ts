@@ -23,6 +23,7 @@ import type {
   CallExpression,
   Expression,
   Node,
+  ObjectLiteralElementLike,
   ObjectLiteralExpression,
 } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../shared/types.js';
@@ -220,28 +221,61 @@ function hasDepthLimit(expression: Expression, checker: CheckerAdapter): boolean
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
+// The value of a getter is the callback GraphQL invokes, so follow the callbacks it returns.
+function accessorMayLimit(accessor: Node, context: SecurityRuleContext, seen: Set<Node>): boolean {
+  function visit(current: Node): boolean | undefined {
+    if (current !== accessor && ts.isFunctionLike(current)) return;
+    if (
+      ts.isReturnStatement(current) &&
+      current.expression !== undefined &&
+      callbackMayLimit(current.expression, context, seen)
+    )
+      return true;
+    return ts.forEachChild(current, visit);
+  }
+  return visit(accessor) === true;
+}
+
 // GraphQL invokes only the PascalCase node-kind and Enter/Leave callbacks of the visitor a validation
-// rule returns. A returned callback this rule cannot read may install the limit, so it stays opaque,
-// while a local callback is followed. An empty visitor, a message and other data stay inert, so their
-// registration is still reported.
+// rule returns, including a node-kind object, a method, the value of an accessor, or a spread of a
+// readable visitor. A returned callback this rule cannot read may install the limit, so it stays
+// opaque, while a local callback is followed. An empty visitor, a message and other data stay inert,
+// so their registration is still reported.
+function visitorPropertyMayLimit(
+  property: ObjectLiteralElementLike,
+  context: SecurityRuleContext,
+  seen: Set<Node>,
+): boolean {
+  if (ts.isSpreadAssignment(property)) {
+    const spread = singleUseConstValue(property.expression, context.checker);
+    return (
+      spread === undefined || !ts.isObjectLiteralExpression(spread) || returnedVisitorMayLimit(spread, context, seen)
+    );
+  }
+  const name = staticPropertyName(property.name);
+  const generic = name === 'enter' || name === 'leave';
+  if (name === undefined || (!generic && !/^[A-Z]/.test(name))) return false;
+  if (ts.isGetAccessorDeclaration(property)) return accessorMayLimit(property, context, seen);
+  if (ts.isMethodDeclaration(property)) return functionMayLimit(property, context, seen);
+  const callback = ts.isPropertyAssignment(property)
+    ? property.initializer
+    : ts.isShorthandPropertyAssignment(property)
+      ? property.name
+      : undefined;
+  return callback !== undefined && callbackMayLimit(callback, context, seen);
+}
+
 function returnedVisitorMayLimit(expression: Expression, context: SecurityRuleContext, seen: Set<Node>): boolean {
   const value = resolveConstExpression(expression, context.checker);
-  if (!ts.isObjectLiteralExpression(value)) return false;
-  return value.properties.some((property) => {
-    const callback = ts.isPropertyAssignment(property)
-      ? property.initializer
-      : ts.isShorthandPropertyAssignment(property)
-        ? property.name
-        : undefined;
-    if (callback === undefined) return false;
-    const name = staticPropertyName(property.name);
-    return (name === undefined || /^[A-Z]/.test(name)) && callbackMayLimit(callback, context, seen);
-  });
+  if (!ts.isObjectLiteralExpression(value) || seen.has(value)) return false;
+  seen.add(value);
+  return value.properties.some((property) => visitorPropertyMayLimit(property, context, seen));
 }
 
 function callbackMayLimit(expression: Expression, context: SecurityRuleContext, seen: Set<Node>): boolean {
   const value = resolveConstExpression(expression, context.checker);
   if (ts.isFunctionLike(value)) return functionMayLimit(value, context, seen);
+  if (ts.isObjectLiteralExpression(value)) return returnedVisitorMayLimit(value, context, seen);
   if (ts.isIdentifier(value)) {
     const rule = localValidationRule(value, context.checker);
     return ts.isFunctionLike(rule) ? functionMayLimit(rule, context, seen) : true;
@@ -250,13 +284,15 @@ function callbackMayLimit(expression: Expression, context: SecurityRuleContext, 
 }
 
 // A validation function that installs a limit calls a depth, complexity or cost rule, a local helper
-// that does, or returns a visitor callback it cannot read. A term in a comment, a message or a bare
-// reference returned where GraphQL expects a visitor proves nothing, so it is not a limit. A call this
-// rule cannot resolve stays opaque, since it may install the limit itself.
+// it invokes that does, or returns a visitor callback it cannot read. A term in a comment, a message or
+// a bare reference returned where GraphQL expects a visitor proves nothing, so it is not a limit. A call
+// this rule cannot resolve stays opaque, since it may install the limit itself. A nested helper the
+// function never calls cannot apply a limit, so its body is not inspected.
 function functionMayLimit(node: Node, context: SecurityRuleContext, seen = new Set<Node>()): boolean {
   if (seen.has(node)) return false;
   seen.add(node);
   function visit(current: Node): boolean | undefined {
+    if (current !== node && ts.isFunctionLike(current)) return;
     if (ts.isReturnStatement(current) && current.expression) {
       if (returnedVisitorMayLimit(current.expression, context, seen)) return true;
     }
