@@ -107,4 +107,4 @@ function checkSitewideNoindex(sourceFile: SourceFile, { report }: PerformanceRul
   for (const tag of robotsMetaTags(sourceFile)) report(tag, RULE_ID, MESSAGE, CONTEXTUAL_REASON);
 }
 
-export { checkSitewideNoindex, robotsNoindex };
+export { checkSitewideNoindex, hasNoindexDirective, isConditional, literalText, propertyValue, robotsNoindex };

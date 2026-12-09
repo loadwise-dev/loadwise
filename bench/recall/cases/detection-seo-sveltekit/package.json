@@ -1,0 +1,9 @@
+{
+  "name": "detection-seo-sveltekit",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@sveltejs/kit": "^3.5.1",
+    "svelte": "^5.60.2"
+  }
+}
