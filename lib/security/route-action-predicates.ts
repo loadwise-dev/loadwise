@@ -264,7 +264,7 @@ function isLocalsAuthRead(
 function isAuthCall(call: CallExpression): boolean {
   const name = callName(call);
   if (name === 'require') return false;
-  const receiver = identifierReceiver(call);
+  const receiver = identifierReceiver(call)?.text;
   return Boolean((name && AUTH_NAME.test(name)) || (receiver && AUTH_NAME.test(receiver)));
 }
 
