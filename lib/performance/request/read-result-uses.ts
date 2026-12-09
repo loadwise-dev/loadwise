@@ -130,7 +130,8 @@ function isSafeMemberRead(
   if (
     ts.isAssignmentTarget(member) ||
     ts.isDeleteExpression(consumer) ||
-    (ts.isCallExpression(consumer) && consumer.expression === member) ||
+    (ts.isCallExpression(consumer) && !isJsonSerializationCall(consumer, member)) ||
+    ts.isNewExpression(consumer) ||
     (ts.isBinaryExpression(consumer) &&
       consumer.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
       consumer.right === member)
@@ -162,11 +163,14 @@ function bindingUsesSafeReads(
   return true;
 }
 
-function callbackUsesSafeElementReads(callback: Expression, checker: CheckerAdapter): boolean {
+function callbackUsesSafeElementReads(callback: Expression, method: string, checker: CheckerAdapter): boolean {
   const fn = ts.skipOuterExpressions(callback);
   if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return false;
   if (fn.parameters.length === 0) return false;
-  return fn.parameters.every((parameter) => {
+  const entityParamIndices = method === 'reduce' || method === 'reduceRight' ? [1, 3] : [0, 2];
+  return entityParamIndices.every((index) => {
+    const parameter = fn.parameters[index];
+    if (!parameter) return true;
     if (!ts.isIdentifier(parameter.name)) return false;
     return bindingUsesSafeReads(parameter, checker, new Set([parameter]));
   });
@@ -218,7 +222,7 @@ function isSafeMemberUse(
   if (!ts.isCallExpression(consumer) || consumer.expression !== member) return true;
   if (!isArrayRead || method === undefined || !SAFE_ARRAY_METHODS.has(method)) return false;
   const [callback] = consumer.arguments;
-  if (callback && !callbackUsesSafeElementReads(callback, checker)) return false;
+  if (callback && !callbackUsesSafeElementReads(callback, method, checker)) return false;
   return !isUnsafeArrayCallResult(consumer, allowStoredResult);
 }
 

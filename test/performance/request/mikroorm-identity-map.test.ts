@@ -295,3 +295,28 @@ app.get('/inline-mapped', async (req, res) => {
     [9, 12, 17, 29, 33, 36, 40],
   );
 });
+
+test('callback helper calls on entity members stay quiet while index parameters in map still report', () => {
+  assert.deepEqual(
+    warnings(`declare function markPaid(target: unknown): Promise<void>;
+app.get('/callback-member-arg', async (req, res) => {
+  const orders = await em.find(Order, {});
+  orders.forEach((_order, _index, rows) => {
+    markPaid(rows[0]);
+  });
+  res.json(orders);
+});
+app.get('/callback-nested-arg', async (req, res) => {
+  const orders = await em.find(Order, {});
+  orders.forEach((order: any) => {
+    markPaid(order.shipping);
+  });
+  res.json(orders);
+});
+app.get('/mapped-with-index', async (req, res) => {
+  const orders = await em.find(Order, {});
+  res.json(orders.map((order, index) => ({ id: order.id, index })));
+});`),
+    [22],
+  );
+});

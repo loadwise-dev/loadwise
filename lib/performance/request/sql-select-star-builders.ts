@@ -257,13 +257,37 @@ function hasDownstreamStep(
   const outer = outermostExpression(top);
   const parent = outer.parent;
   if (!ts.isVariableDeclaration(parent) || parent.initializer !== outer || !ts.isIdentifier(parent.name)) return false;
-  for (const use of bindingUses(parent, checker)) {
-    let current = outermostExpression(use);
-    while (ts.isPropertyAccessExpression(current.parent) && current.parent.expression === current) {
-      const nextCall = current.parent.parent;
-      if (!ts.isCallExpression(nextCall) || nextCall.expression !== current.parent) break;
-      if (matches(current.parent.name.text, nextCall)) return true;
-      current = outermostExpression(nextCall);
+  const visited = new Set<VariableDeclaration>([parent]);
+  const queue: VariableDeclaration[] = [parent];
+  while (queue.length > 0) {
+    const declaration = queue.pop();
+    if (!declaration) continue;
+    for (const use of bindingUses(declaration, checker)) {
+      let current = outermostExpression(use);
+      while (ts.isPropertyAccessExpression(current.parent) && current.parent.expression === current) {
+        const nextCall = current.parent.parent;
+        if (!ts.isCallExpression(nextCall) || nextCall.expression !== current.parent) break;
+        if (matches(current.parent.name.text, nextCall)) return true;
+        current = outermostExpression(nextCall);
+      }
+      const holder = current.parent;
+      if (ts.isVariableDeclaration(holder) && holder.initializer === current && ts.isIdentifier(holder.name)) {
+        if (!visited.has(holder)) {
+          visited.add(holder);
+          queue.push(holder);
+        }
+        continue;
+      }
+      if (
+        ts.isAssignmentTarget(current) ||
+        (ts.isBinaryExpression(holder) &&
+          holder.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+          holder.right === current) ||
+        (ts.isCallExpression(holder) && holder.expression !== current) ||
+        ts.isNewExpression(holder)
+      ) {
+        return true;
+      }
     }
   }
   return false;
@@ -321,7 +345,15 @@ function checkKnexStarProjection(call: CallExpression, context: PerformanceRuleC
   ) {
     return false;
   }
-  const form = knexStarProjection(call, chain.steps);
+  let lastClearIndex = -1;
+  for (let i = chain.steps.length - 1; i >= 0; i--) {
+    if (isKnexClearSelect(chain.steps[i])) {
+      lastClearIndex = i;
+      break;
+    }
+  }
+  const activeSteps = lastClearIndex === -1 ? chain.steps : chain.steps.slice(lastClearIndex + 1);
+  const form = knexStarProjection(call, activeSteps);
   if (!form) return false;
   if (
     form === '.select()' &&
@@ -400,6 +432,33 @@ function checkKnexImplicitStar(call: CallExpression, context: PerformanceRuleCon
   );
 }
 
+function kyselyIfMayClearProjection(call: CallExpression): boolean {
+  const callback = call.arguments[1];
+  if (!callback) return false;
+  const fn = ts.skipOuterExpressions(callback);
+  if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return true;
+  let clears = false;
+  (function visit(node: Node): void {
+    if (clears) return;
+    if (ts.isCallExpression(node)) {
+      const callee = ts.skipOuterExpressions(node.expression);
+      if (ts.isPropertyAccessExpression(callee)) {
+        const name = callee.name.text;
+        if (name === 'clearSelect' || name === '$call' || (name === '$if' && kyselyIfMayClearProjection(node))) {
+          clears = true;
+          return;
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  })(fn.body);
+  return clears;
+}
+
+function isKyselyClearingOrTransformStep(name: string, call: CallExpression): boolean {
+  return name === 'clearSelect' || name === '$call' || (name === '$if' && kyselyIfMayClearProjection(call));
+}
+
 // `db.selectFrom('users').selectAll()` or `.selectAll('users')`.
 function checkKyselySelectAll(call: CallExpression, context: PerformanceRuleContext): void {
   const callee = ts.skipOuterExpressions(call.expression);
@@ -421,8 +480,12 @@ function checkKyselySelectAll(call: CallExpression, context: PerformanceRuleCont
   const laterSteps = callIndex === -1 ? chain.steps : chain.steps.slice(callIndex + 1);
   if (
     chain.steps.some((step) => KYSELY_NON_ROW_STEPS.has(step.name) && step.name !== 'clearSelect') ||
-    laterSteps.some((step) => step.name === 'clearSelect' || step.name === '$call') ||
-    hasDownstreamStep(chain.top, context.checker, (name) => KYSELY_NON_ROW_STEPS.has(name) || name === '$call')
+    laterSteps.some((step) => isKyselyClearingOrTransformStep(step.name, step.call)) ||
+    hasDownstreamStep(
+      chain.top,
+      context.checker,
+      (name, nextCall) => KYSELY_NON_ROW_STEPS.has(name) || isKyselyClearingOrTransformStep(name, nextCall),
+    )
   ) {
     return;
   }

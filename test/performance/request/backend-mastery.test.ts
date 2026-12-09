@@ -138,6 +138,8 @@ const kyselyFiles = {
       selectAll(table?: string): SelectQueryBuilder; select(column: string): SelectQueryBuilder;
       where(...args: unknown[]): SelectQueryBuilder; as(alias: string): unknown;
       execute(): Promise<object[]>; executeTakeFirst(): Promise<object>; clearSelect(): SelectQueryBuilder;
+      $if(condition: boolean, fn: (qb: SelectQueryBuilder) => SelectQueryBuilder): SelectQueryBuilder;
+      $call<T>(fn: (qb: SelectQueryBuilder) => T): T;
     }
     export class ExpressionBuilder { selectFrom(table: string): SelectQueryBuilder }`,
 };
@@ -288,11 +290,17 @@ export async function run() {
   await star.select('id');
   await kdb.selectFrom('orders').selectAll().clearSelect().select('id').execute();
   await kdb.selectFrom('orders').selectAll().$call((qb: any) => qb.clearSelect().select('id')).execute();
+  await kdb.selectFrom('orders').selectAll().$if(true, (qb) => qb.clearSelect().select('id')).execute();
+  await kdb.selectFrom('orders').selectAll().$if(true, (qb) => qb.where('id', '=', 1)).execute();
+  const kq = kdb.selectFrom('orders').selectAll();
+  const alias = kq;
+  await alias.$call((qb: any) => qb.clearSelect().select('id')).execute();
+  await db('orders').select('id').clearSelect().select();
   await db('orders').distinct().select();
 }`;
   assert.deepEqual(
     findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map((f: Finding) => f.line),
-    [11, 15],
+    [11, 16, 20, 21],
   );
 });
 
