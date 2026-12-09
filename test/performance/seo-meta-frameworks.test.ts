@@ -275,6 +275,7 @@ test('Nuxt route-level SSR applies only to the statically matched leaf page', (c
         '/docs-api.v2': { ssr: false },
         '/grouped': { ssr: false },
         '/leaf': { ssr: false },
+        '/café': { ssr: false },
       },
     });`,
     'pages/preview.vue': vuePage(content, '<p>{{ products }}</p>'),
@@ -288,13 +289,21 @@ test('Nuxt route-level SSR applies only to the statically matched leaf page', (c
     'pages/docs/child.vue': vuePage('const heading = "Child";', '<p>{{ heading }}</p>'),
     'pages/leaf.vue': vuePage(content, '<p>{{ products }}</p>'),
     'pages/leaf/readme.md': 'Asset notes',
+    'pages/leaf/helper.ts': 'export const helper = true;',
+    'pages/leaf/assets/logo.png': 'png',
+    'pages/café.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/inline-spa.vue': vuePage('defineRouteRules({ ssr: false }); ' + content, '<p>{{ products }}</p>'),
   };
   assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
     ['pages/products.vue', 2],
     ['pages/renamed.vue', 2],
     ['pages/shared.vue', 2],
   ]);
-  const inactive = { ...files, 'nuxt.config.js': 'export default defineNuxtConfig({});' };
+  const inactive = {
+    ...files,
+    'nuxt.config.ts': 'export default defineNuxtConfig({});',
+    'nuxt.config.js': files['nuxt.config.ts'],
+  };
   assert.ok(
     findings(context, nuxtPackage, inactive, 'nuxt-client-fetched-page-content').some(
       ([file]) => file === 'pages/preview.vue',
@@ -320,6 +329,18 @@ test('Nuxt route-level SSR applies only to the statically matched leaf page', (c
       override,
     );
   }
+  const computedRule = {
+    ...files,
+    'nuxt.config.ts': `export default defineNuxtConfig({
+      routeRules: { '/preview': { ssr: false }, [dynamicRule]: { ssr: true } },
+    });`,
+  };
+  assert.ok(
+    findings(context, nuxtPackage, computedRule, 'nuxt-client-fetched-page-content').some(
+      ([file]) => file === 'pages/preview.vue',
+    ),
+    'computed routeRules key',
+  );
 });
 
 test('nuxt-fetch-waterfall reports independent awaited data calls in a row', (context) => {

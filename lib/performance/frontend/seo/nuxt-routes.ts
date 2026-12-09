@@ -30,6 +30,7 @@ import {
 } from './component-pages.js';
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
 import { CONFIG_EXTENSIONS, effectiveConfigProperty, nuxtConfigValue } from './nuxt-config.js';
+import { configDisablesSsr, leafPageRoute, routeDisablesServerRendering } from './nuxt-route-ssr.js';
 import { isNuxtGlobal, NUXT_MODULES } from './nuxt-globals.js';
 import { propertyValue } from './sitewide-noindex.js';
 
@@ -99,21 +100,6 @@ function nuxtPage(sourceFile: SourceFile): NuxtPage | undefined {
   if (hasPrivateSegment(segments) || inPrivatePackage(page.component)) return undefined;
   const pagesDirectory = page.component.slice(0, page.component.length - match[1].length - '.vue'.length - 1);
   return { component: page.component, root, configFile, sourceDirectory, pagesDirectory, segments };
-}
-
-function pageRoutePath(segments: readonly string[]): string {
-  const parts = segments.map((segment) => (segment.startsWith('[') ? '*' : segment));
-  if (parts.at(-1) === 'index') parts.pop();
-  return `/${parts.join('/')}`;
-}
-
-function routeRuleMatches(pattern: string, routePath: string): boolean {
-  if (pattern === '/**' || pattern === '/*' || pattern === routePath) return true;
-  if (pattern.endsWith('/**')) {
-    const prefix = pattern.slice(0, -3);
-    return routePath === prefix || routePath.startsWith(`${prefix}/`);
-  }
-  return false;
 }
 
 function configuredSourceDirectory(root: string, configFile: string | undefined): string | null | undefined {
@@ -188,96 +174,6 @@ function configWritesTitle(configFile: string | undefined): boolean {
       const app = propertyValue(config, 'app');
       const head = app && propertyValue(app, 'head');
       return (head !== undefined && canWriteTitle(head)) || configuredSeoModule(config, sourceFile);
-    }) === true
-  );
-}
-
-function configDisablesSsr(page: NuxtPage): boolean {
-  return (
-    nuxtConfigValue(page.configFile, (config) => {
-      const option = effectiveConfigProperty(config, 'ssr');
-      if (
-        option !== undefined &&
-        option !== 'unknown' &&
-        ts.isPropertyAssignment(option) &&
-        unwrapExpression(option.initializer).kind === ts.SyntaxKind.FalseKeyword
-      ) {
-        return true;
-      }
-      const rulesProperty = effectiveConfigProperty(config, 'routeRules');
-      if (!rulesProperty || rulesProperty === 'unknown' || !ts.isPropertyAssignment(rulesProperty)) return false;
-      const routeRules = unwrapExpression(rulesProperty.initializer);
-      if (!routeRules || !ts.isObjectLiteralExpression(routeRules)) return false;
-      const routePath = pageRoutePath(page.segments);
-      return routeRules.properties.some((property) => {
-        if (!ts.isPropertyAssignment(property)) return false;
-        const key = staticPropertyName(property.name);
-        if (!key || !routeRuleMatches(key, routePath)) return false;
-        const ruleConfig = unwrapExpression(property.initializer);
-        return ruleConfig && propertyValue(ruleConfig, 'ssr')?.kind === ts.SyntaxKind.FalseKeyword;
-      });
-    }) === true
-  );
-}
-
-function couldContainChildPages(directory: string): boolean {
-  try {
-    return fs
-      .readdirSync(directory, { withFileTypes: true })
-      .some((entry) => entry.isDirectory() || entry.isSymbolicLink() || /\.(?:vue|[cm]?[jt]sx?)$/i.test(entry.name));
-  } catch (error) {
-    return !(error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR'));
-  }
-}
-
-function leafPageRoute(page: NuxtPage, sourceFile: SourceFile, checker: CheckerAdapter): string | undefined {
-  // A route parent can render on child pages. The index file itself fills the default child route.
-  const leaf = page.segments.at(-1);
-  if (leaf !== 'index' && couldContainChildPages(path.join(page.pagesDirectory, ...page.segments))) return;
-  if (!leaf || /\.(?:client|server)$/.test(leaf) || !/^[\w.-]+$/.test(leaf)) return;
-  const folders = page.segments.slice(0, -1).filter((segment) => !/^\([\w-]+\)$/.test(segment));
-  if (folders.some((segment) => !/^[\w.-]+$/.test(segment))) return;
-  for (const statement of sourceFile.statements) {
-    if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) continue;
-    const call = statement.expression;
-    if (isNuxtGlobal(call.expression, checker, 'defineRouteRules')) return;
-    if (!isNuxtGlobal(call.expression, checker, 'definePageMeta')) continue;
-    const options = unwrapExpression(call.arguments[0]);
-    if (!options || !ts.isObjectLiteralExpression(options)) return;
-    if (['alias', 'path'].some((key) => effectiveProperty(options, key, { guardSpreadGetters: true }) !== undefined))
-      return;
-  }
-  return '/' + (leaf === 'index' ? folders : [...folders, leaf]).join('/');
-}
-
-function staticConfigValue(object: ObjectLiteralExpression, key: string): Expression | undefined {
-  const property = effectiveProperty(object, key, { guardSpreadGetters: true });
-  if (property && property !== 'unknown' && ts.isPropertyAssignment(property))
-    return unwrapExpression(property.initializer);
-}
-
-function configMayOverrideRouteRendering(config: ObjectLiteralExpression): boolean {
-  const overrides = ['extends', 'extensions', 'hooks', 'nitro', 'router'];
-  if (overrides.some((key) => effectiveProperty(config, key, { guardSpreadGetters: true }) !== undefined)) return true;
-  if (config.properties.some((property) => staticPropertyName(property.name)?.startsWith('$'))) return true;
-  const modules = effectiveProperty(config, 'modules', { guardSpreadGetters: true });
-  if (!modules) return false;
-  const list =
-    modules !== 'unknown' && ts.isPropertyAssignment(modules) ? unwrapExpression(modules.initializer) : undefined;
-  return list === undefined || !ts.isArrayLiteralExpression(list) || list.elements.length > 0;
-}
-
-function routeDisablesServerRendering(configFile: string | undefined, route: string): boolean {
-  return (
-    nuxtConfigValue(configFile, (config) => {
-      if (configMayOverrideRouteRendering(config)) return false;
-      const rules = staticConfigValue(config, 'routeRules');
-      const rule = rules && ts.isObjectLiteralExpression(rules) ? staticConfigValue(rules, route) : undefined;
-      return (
-        rule !== undefined &&
-        ts.isObjectLiteralExpression(rule) &&
-        staticConfigValue(rule, 'ssr')?.kind === ts.SyntaxKind.FalseKeyword
-      );
     }) === true
   );
 }
@@ -587,11 +483,11 @@ function onMountedBody(node: Node, checker: CheckerAdapter) {
 function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker, report }: PerformanceRuleContext) {
   const { refs: refKinds, symbols } = refNames(sourceFile, checker);
   const refs = new Set(refKinds.keys());
-  if (!refs.size || configDisablesSsr(page)) return;
+  if (!refs.size || configDisablesSsr(page.configFile)) return;
   const markup = componentMarkup(page.component);
   if (!markup) return;
-  const route = leafPageRoute(page, sourceFile, checker);
-  if (route !== undefined && routeDisablesServerRendering(page.configFile, route)) return;
+  const route = leafPageRoute(page.pagesDirectory, page.segments, sourceFile, checker);
+  if (route !== undefined && routeDisablesServerRendering(page.configFile, route, sourceFile, checker)) return;
   const refWrite = (node: Node) => {
     const write = componentWrite(node);
     if (!write) return undefined;
