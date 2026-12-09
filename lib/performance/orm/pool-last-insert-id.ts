@@ -3,8 +3,14 @@
 // out a different one, so the lookup can return another request's ID. Transactions, checked-out
 // connections and handles received as parameters can hold one connection, so they are left alone.
 import { ts } from '../engine/compiler.js';
+import { identifiersByName, valueSymbol } from '../request/phase5-ast.js';
 import { declaredInPackage, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
-import { constInitializer, immediateInvocation, outermostExpression } from '../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  effectiveProperty,
+  immediateInvocation,
+  outermostExpression,
+} from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression, Node, Statement } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 
@@ -25,6 +31,15 @@ function queryText(node: Node | undefined): string | undefined {
   const value = node && ts.skipOuterExpressions(node);
   if (value && ts.isTemplateExpression(value)) return value.head.text;
   return stringValue(value);
+}
+
+function mysql2InsertText(argument: Expression | undefined, checker: CheckerAdapter): string | undefined {
+  const value = constSqlExpression(argument, checker);
+  if (!value || !ts.isObjectLiteralExpression(value)) return queryText(value);
+  const property = effectiveProperty(value, 'sql', { guardSpreadGetters: true });
+  if (property && property !== 'unknown' && ts.isPropertyAssignment(property)) {
+    return queryText(constSqlExpression(property.initializer, checker));
+  }
 }
 
 // The method names along `receiver(...).a(...).b(...)` down to the receiver, or undefined when the
@@ -61,7 +76,7 @@ function mysql2Insert(expression: Expression, receiverText: string, checker: Che
   return (
     mysql2Queries.has(name.text) &&
     receiver.getText() === receiverText &&
-    insertText.test(queryText(constSqlExpression(call.arguments[0], checker)) ?? '')
+    insertText.test(mysql2InsertText(call.arguments[0], checker) ?? '')
   );
 }
 
@@ -162,8 +177,27 @@ function enclosingBinding(binding: Node): Node {
   return binding;
 }
 
+function mysqlCallbackArgument(callback: Node, checker: CheckerAdapter): Node | undefined {
+  const value = outermostExpression(callback);
+  if (ts.isCallExpression(value.parent)) return value;
+  const declaration = ts.isFunctionDeclaration(callback) ? callback : value.parent;
+  if (ts.isVariableDeclaration(declaration)) {
+    if (declaration.initializer !== value || !(declaration.parent.flags & ts.NodeFlags.Const)) return;
+  } else if (!ts.isFunctionDeclaration(declaration)) return;
+  const name = declaration.name;
+  if (!name || !ts.isIdentifier(name) || ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) return;
+  const symbol = valueSymbol(name, checker);
+  if (!symbol) return;
+  const references = identifiersByName(name.getSourceFile())
+    .get(name.text)
+    ?.filter((reference) => reference !== name && valueSymbol(reference, checker) === symbol);
+  if (references?.length === 1 && !ts.findAncestor(references[0], (ancestor) => ancestor === callback))
+    return outermostExpression(references[0]);
+}
+
 function mysqlCallbackQuery(callback: Node, binding: Node, checker: CheckerAdapter): CallExpression | undefined {
-  const argument = outermostExpression(callback);
+  const argument = mysqlCallbackArgument(callback, checker);
+  if (!argument) return;
   const query = argument.parent;
   if (!ts.isCallExpression(query) || query.arguments.at(-1) !== argument) return;
   const callee = query.expression;
@@ -202,10 +236,17 @@ function insideMysqlInsertCallback(call: CallExpression, receiver: Expression, c
   if (!ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const)) return false;
 
   let current: Node = call;
+  const visited = new Set<Node>();
   for (;;) {
     const callback = enclosingExecutedFunction(current);
-    if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) || callback.asteriskToken)
+    if (
+      !callback ||
+      (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback) && !ts.isFunctionDeclaration(callback)) ||
+      callback.asteriskToken ||
+      visited.has(callback)
+    )
       return false;
+    visited.add(callback);
     const invoked = immediateInvocation(callback);
     if (invoked) {
       current = invoked;

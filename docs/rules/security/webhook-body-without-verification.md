@@ -21,6 +21,8 @@ Reports an Express POST handler that reads a provider's webhook signature header
 | GitHub            | `X-Hub-Signature-256` (and the legacy `X-Hub-Signature`) | `@octokit/webhooks` `verify(payload, signature)` or an HMAC check                            |
 | Twilio            | `X-Twilio-Signature`                                     | `twilio.validateRequest(authToken, signature, url, params)` or `twilio.webhook()` middleware |
 
+The header read may go through a `const` copy of the headers (`const headers = req.headers` or `const { headers } = req`), and the header name may be a string `const`, also one imported from another module.
+
 Any earlier call that receives the request, its headers, body data or the signature (also nested in an options object) counts as possible verification, so custom verifiers stay quiet.
 
 Left out:

@@ -98,9 +98,23 @@ test('editor doctor reports missing native binaries and stale extension versions
   assert.match(missing.reason ?? '', /npm install --include=optional/);
   assert.doesNotMatch(JSON.stringify(missing), /private\/path/);
   assert.equal(nativeStatus(() => process.execPath).status, 'available');
-  assert.equal(extensionStatus('other.editor@1.2.3\r\nIbrahimHafez1.loadwise@0.6.2', '0.7.0').status, 'mismatch');
-  assert.equal(extensionStatus('IbrahimHafez1.loadwise@0.7.0', '0.7.0').status, 'matching');
+  assert.equal(extensionStatus('other.editor@1.2.3\r\nloadwise.loadwise@0.6.2', '0.7.0').status, 'mismatch');
+  assert.equal(extensionStatus('Loadwise.loadwise@0.7.0', '0.7.0').status, 'matching');
   assert.equal(extensionStatus('other.editor@1.2.3', '0.7.0').status, 'missing');
+});
+
+test('editor doctor reports the old IbrahimHafez1.loadwise extension with the fix, alone or beside the new one', async () => {
+  const { extensionStatus } = await import('../../lib/editor/doctor.js');
+  const alone = extensionStatus('other.editor@1.2.3\nIbrahimHafez1.loadwise@0.10.3', '0.11.0');
+  assert.equal(alone.status, 'legacy');
+  assert.equal(alone.version, undefined);
+  assert.match(alone.reason ?? '', /Only the old IbrahimHafez1\.loadwise extension is installed/);
+  assert.match(alone.reason ?? '', /Run loadwise editor setup again/);
+  const both = extensionStatus('ibrahimhafez1.loadwise@0.10.3\r\nloadwise.loadwise@0.11.0', '0.11.0');
+  assert.equal(both.status, 'legacy');
+  assert.equal(both.version, '0.11.0');
+  assert.match(both.reason ?? '', /reports every finding twice/);
+  assert.match(both.reason ?? '', /uninstall IbrahimHafez1\.loadwise/);
 });
 
 test('editor doctor prints each workspace on one text row and preserves its name in JSON', (context) => {

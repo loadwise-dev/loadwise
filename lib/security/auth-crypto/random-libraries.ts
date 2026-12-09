@@ -1,9 +1,10 @@
 // Predictable id generators (`nanoid/non-secure`, shortid) whose output becomes a token or secret.
 import { ts } from '../../performance/engine/compiler.js';
-import { fileMentions, libraryInfo } from './shared.js';
+import { importedFrom } from '../bindings.js';
+import { fileMentions, libraryInfo, resolveStable } from './shared.js';
 import { landingNames, classifyName } from './random.js';
 import type { CallExpression, Expression } from 'typescript';
-import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
+import type { SecurityRuleContext } from '../../shared/types.js';
 
 const nonSecureNanoid = 'nanoid/non-secure';
 const messages = {
@@ -20,22 +21,26 @@ function isNonSecureCustomAlphabet(expression: Expression, context: SecurityRule
   return info?.module === nonSecureNanoid && (info.method ?? info.exported) === 'customAlphabet';
 }
 
-// `const makeCode = customAlphabet('0123456789', 6)` from nanoid/non-secure.
-function isNonSecureGenerator(callee: Expression, context: SecurityRuleContext, checker: CheckerAdapter) {
-  if (!ts.isIdentifier(callee)) return isNonSecureCustomAlphabet(callee, context);
-  const declaration = checker.getSymbolAtLocation(callee)?.valueDeclaration;
-  return (
-    !!declaration &&
-    ts.isVariableDeclaration(declaration) &&
-    !!(declaration.parent.flags & ts.NodeFlags.Const) &&
-    !!declaration.initializer &&
-    isNonSecureCustomAlphabet(declaration.initializer, context)
-  );
+// A variable holding a generator: `const makeCode = customAlphabet('0123456789', 6)` from
+// nanoid/non-secure, `const makeId = nanoid` or `const generate = shortid.generate`.
+function aliasedGenerator(callee: Expression, context: SecurityRuleContext): keyof typeof messages | undefined {
+  const value = resolveStable(callee, context);
+  if (isNonSecureCustomAlphabet(value, context)) return 'nanoid';
+  if (ts.isIdentifier(value)) {
+    const binding = importedFrom(value, context.checker);
+    if (binding?.module === nonSecureNanoid && binding.exported === 'nanoid') return 'nanoid';
+    return binding?.module === 'shortid' && binding.exported === 'generate' ? 'shortid' : undefined;
+  }
+  if (!ts.isPropertyAccessExpression(value) || value.name.text !== 'generate') return;
+  const binding = importedFrom(ts.skipOuterExpressions(value.expression), context.checker);
+  return binding?.module === 'shortid' && (binding.exported === 'default' || binding.exported === '*')
+    ? 'shortid'
+    : undefined;
 }
 
 function predictableGenerator(call: CallExpression, context: SecurityRuleContext): keyof typeof messages | undefined {
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (isNonSecureGenerator(callee, context, context.checker)) return 'nanoid';
+  const aliased = aliasedGenerator(ts.skipOuterExpressions(call.expression), context);
+  if (aliased) return aliased;
   const info = libraryInfo(call, context);
   if (info?.module === nonSecureNanoid && (info.method ?? info.exported) === 'nanoid') return 'nanoid';
   if (info?.module !== 'shortid') return;

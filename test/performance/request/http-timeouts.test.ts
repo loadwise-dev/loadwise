@@ -237,3 +237,57 @@ test('a command-line client and a server route stay at default level', () => {
     assert.equal(finding.contextualReason, undefined, fileName);
   }
 });
+
+test('an AbortController and timer only cover the requests that receive the controller signal', () => {
+  const timed = [
+    'export async function run(url: string) {',
+    '  const controller = new AbortController();',
+    '  const timer = setTimeout(() => controller.abort(), 5000);',
+    '  const signal = controller.signal;',
+    '  try { return await fetch(url, { signal }); } finally { clearTimeout(timer); }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(findings(timed), []);
+  const unrelated = [
+    'export async function run(url: string, upload: () => Promise<void>) {',
+    '  const controller = new AbortController();',
+    '  setTimeout(() => controller.abort(), 5000);',
+    '  await Promise.all([upload(), fetch(url)]);',
+    '}',
+  ].join('\n');
+  assert.equal(findings(unrelated).length, 1);
+  const unrelatedSignal = [
+    'export async function run(url: string) {',
+    '  const controller = new AbortController();',
+    '  use(AbortSignal.timeout(5000));',
+    '  return fetch(url, { metadata: controller.signal });',
+    '}',
+  ].join('\n');
+  assert.equal(findings(unrelatedSignal).length, 1);
+  const unrelatedTimer = [
+    'export async function run(url: string) {',
+    '  const controller = new AbortController();',
+    '  setTimeout(() => log(controller), 5000);',
+    '  return fetch(url, { metadata: controller.signal });',
+    '}',
+  ].join('\n');
+  assert.equal(findings(unrelatedTimer).length, 1);
+  const namedAbort = [
+    'export async function run(url: string) {',
+    '  const controller = new AbortController();',
+    '  function cancel() { controller.abort(); }',
+    '  setTimeout(cancel, 5000);',
+    '  return fetch(url, { signal: controller.signal });',
+    '}',
+  ].join('\n');
+  assert.deepEqual(findings(namedAbort), []);
+  const userAbort = [
+    'export async function run(url: string, onCancel: (stop: () => void) => void) {',
+    '  const controller = new AbortController();',
+    '  onCancel(() => controller.abort());',
+    '  setTimeout(() => console.log(url), 5000);',
+    '  return fetch(url, { signal: controller.signal });',
+    '}',
+  ].join('\n');
+  assert.deepEqual(findings(userAbort), []);
+});
