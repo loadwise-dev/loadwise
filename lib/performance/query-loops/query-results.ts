@@ -214,8 +214,22 @@ function mappedParameterIndex(binding: Node, scope: Node): number | undefined {
     (parameter) => ts.isIdentifier(parameter.name) && !parameter.initializer && !parameter.dotDotDotToken,
   );
   if (!simple) return;
-  const index = scope.parameters.indexOf(binding);
-  return index >= 0 ? index : undefined;
+  // A `this` parameter is erased from the emitted function, so it takes no runtime argument slot.
+  let index = 0;
+  for (const parameter of scope.parameters) {
+    if (parameter === binding) return index;
+    if (!(ts.isIdentifier(parameter.name) && parameter.name.text === 'this')) index += 1;
+  }
+}
+
+// The function's own `arguments` object, rather than a shadowing binding or a member name.
+function isOwnArguments(target: Node, sourceFile: SourceFile, checker: CheckerAdapter): target is Identifier {
+  return (
+    ts.isIdentifier(target) &&
+    target.text === 'arguments' &&
+    !(ts.isPropertyAccessExpression(target.parent) && target.parent.name === target) &&
+    !symbolOf(target, checker)?.declarations?.some((decl) => decl.getSourceFile() === sourceFile)
+  );
 }
 
 function isMappedArgumentsWrite(
@@ -225,16 +239,25 @@ function isMappedArgumentsWrite(
   checker: CheckerAdapter,
 ): boolean {
   if (!ts.isElementAccessExpression(node)) return false;
-  const target = ts.skipOuterExpressions(node.expression);
-  if (!ts.isIdentifier(target) || target.text !== 'arguments') return false;
+  if (!isOwnArguments(ts.skipOuterExpressions(node.expression), sourceFile, checker)) return false;
   if (!ts.isAssignmentTarget(outsideWrappers(node))) return false;
-  const targetSymbol = symbolOf(target, checker);
-  if (targetSymbol?.declarations?.some((decl) => decl.getSourceFile() === sourceFile)) return false;
   const index = node.argumentExpression && ts.skipOuterExpressions(node.argumentExpression);
   if (index && (ts.isNumericLiteral(index) || ts.isStringLiteralLike(index))) {
     return Number(index.text) === paramIndex;
   }
   return true;
+}
+
+// An `arguments` object used anywhere else can be aliased and written after the limit check, which
+// the direct index scan above cannot see.
+function escapesArguments(node: Node, sourceFile: SourceFile, checker: CheckerAdapter): boolean {
+  if (!isOwnArguments(node, sourceFile, checker)) return false;
+  const use = outsideWrappers(node);
+  const parent = use.parent;
+  return !(
+    (ts.isElementAccessExpression(parent) && parent.expression === use) ||
+    (ts.isPropertyAccessExpression(parent) && parent.expression === use && parent.name.text === 'length')
+  );
 }
 
 function hasAssignment(
@@ -260,7 +283,7 @@ function hasAssignment(
     if (
       inOwnArgumentsScope &&
       paramIndex !== undefined &&
-      isMappedArgumentsWrite(node, paramIndex, sourceFile, checker)
+      (isMappedArgumentsWrite(node, paramIndex, sourceFile, checker) || escapesArguments(node, sourceFile, checker))
     ) {
       assigned = true;
       return;

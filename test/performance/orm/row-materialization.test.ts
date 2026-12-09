@@ -273,3 +273,36 @@ test('ORM top-k rejects limits mutated through mapped arguments', () => {
       return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // top-k
     }`);
 });
+
+test('ORM top-k measures mapped arguments from emitted parameters and rejects renamed arguments', () => {
+  assertRowFindings(`import type { Repository } from 'typeorm';
+    declare const rows: Repository<{ score: number }>;
+    declare function schedule(callback: () => void): void;
+    export async function erasedThis(this: object, limit: number) {
+      schedule(() => {
+        arguments[0] = -1;
+      });
+      if (limit !== 4) return;
+      return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit);
+    }
+    export async function erasedThisOtherSlot(this: object, limit: number, other: number) {
+      schedule(() => {
+        arguments[1] = -1;
+      });
+      if (limit !== 4) return;
+      return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // top-k
+    }
+    export async function argumentsAlias(limit: number) {
+      const args = arguments;
+      schedule(() => {
+        args[0] = -1;
+      });
+      if (limit !== 4) return;
+      return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit);
+    }
+    export async function argumentsLength(limit: number) {
+      if (arguments.length > 2) return;
+      if (limit !== 4) return;
+      return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // top-k
+    }`);
+});
