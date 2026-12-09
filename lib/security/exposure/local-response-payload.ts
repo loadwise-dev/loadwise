@@ -19,8 +19,10 @@ function isPrimitiveLiteral(expression: Expression): boolean {
 // A direct return or h3 createError with only this data reference and literal options. These shapes
 // cannot execute another argument expression between the write and the consumption of the object.
 function payloadUseStatement(reference: Identifier): Statement | undefined {
+  let outer: Node = reference.parent;
+  while (ts.isParenthesizedExpression(outer)) outer = outer.parent;
+  if (ts.isReturnStatement(outer)) return outer;
   const property = reference.parent;
-  if (ts.isReturnStatement(property)) return property;
   if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return;
   const options = property.parent;
   if (!ts.isObjectLiteralExpression(options)) return;
@@ -63,9 +65,9 @@ function isAliasDeclaration(statement: Statement, declaration: VariableDeclarati
   if (!ts.isVariableStatement(statement)) return false;
   const list = statement.declarationList;
   if (!(list.flags & ts.NodeFlags.Const) || list.declarations.length !== 1) return false;
-  const initializer = list.declarations[0].initializer;
-  if (!initializer) return false;
-  const target = unwrap(initializer);
+  const alias = list.declarations[0];
+  if (!ts.isIdentifier(alias.name) || !alias.initializer) return false;
+  const target = unwrap(alias.initializer);
   return ts.isIdentifier(target) && checker.getSymbolAtLocation(target)?.valueDeclaration === declaration;
 }
 

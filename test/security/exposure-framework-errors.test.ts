@@ -574,4 +574,32 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
   ] as const;
   for (const [body, count] of r6DbCases)
     assert.equal(defaultFindingsOf(databaseRule, h3(inCatch('prisma.user.findMany()', body))).length, count, body);
+
+  const r7StackCases = [
+    ["const details = { privateStack: err.stack, publicText: 'Failed' }; return { message: details.publicText };", 0],
+    ["const details = { privateStack: err.stack, publicText: 'Failed' }; return { message: details.privateStack };", 1],
+    [
+      "const details = { privateStack: err.stack, publicText: 'Failed' }; const key = Math.random() > 0.5 ? 'a' : 'b'; return { message: details[key] };",
+      0,
+    ],
+    [
+      'const opts = { statusCode: 500 }; if (Math.random() > 0.5) { opts.data = { stack: err.stack }; return { ok: true }; } throw createError(opts);',
+      0,
+    ],
+    [
+      "const opts = { statusCode: 500 }; switch (Math.random() > 0.5 ? 'a' : 'b') { case 'a': opts.data = { stack: err.stack }; return { ok: true }; default: break; } throw createError(opts);",
+      0,
+    ],
+    [
+      "const opts = { statusCode: 500 }; switch (Math.random() > 0.5 ? 'a' : 'b') { case 'a': opts.data = { stack: err.stack }; break; default: break; } throw createError(opts);",
+      1,
+    ],
+    ["const payload = { stack: err.stack }; payload.stack = 'Hidden'; return (payload);", 0],
+    [
+      "const detail = err.stack; const payload = { detail }; payload.detail = 'Hidden'; const { marker = (payload.detail = detail) } = payload; return payload;",
+      1,
+    ],
+  ] as const;
+  for (const [body, count] of r7StackCases)
+    assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', body))).length, count, body);
 });
