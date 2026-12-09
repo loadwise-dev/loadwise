@@ -42,6 +42,7 @@ const rowLibraryFiles: Record<string, string> = {
     countDocuments(filter?: object): Query<number>;
   }`,
   'node_modules/@mikro-orm/core/index.d.ts': `export class EntityManager {
+    findAll<T>(entity: new () => T, options?: object): Promise<T[]>;
     find<T>(entity: new () => T, where: object, options?: object): Promise<T[]>;
     count<T>(entity: new () => T, where?: object): Promise<number>;
   }
