@@ -644,7 +644,7 @@ test('route action auth does not exempt compound webhook management routes', () 
 test('route action auth follows equivalent star exports and star-exported middleware', () => {
   const target = 'app/routes/notes.ts';
   const impl = [
-    "import type { ActionFunctionArgs } from '@remix-run/node';",
+    "import type { ActionFunctionArgs } from 'react-router';",
     'export const middleware = [authMiddleware];',
     'export async function action({ params }: ActionFunctionArgs) {',
     '  await prisma.note.delete({ where: { id: params.noteId } });',
@@ -949,4 +949,143 @@ test('route action auth drops callback bindings for reassigned parameters', () =
     'export function action() { run(check); }',
   ].join('\n');
   assert.deepEqual(scanRoute(target, returningBranchInFinally), []);
+
+  const allReturningBranchesInFinally = [
+    'declare const stop: boolean;',
+    'function run(fn: () => void) {',
+    '  function clear() {',
+    '    try {} finally {',
+    '      if (stop) { fn = () => {}; return; }',
+    '      else { fn = () => {}; return; }',
+    '    }',
+    '  }',
+    '  clear();',
+    '  fn();',
+    '}',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action() { run(callback); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, allReturningBranchesInFinally), []);
+});
+
+test('route action auth invalidates destructuring-reassigned callbacks and checks invoked callbacks and constructors', () => {
+  const target = 'app/routes/notes.ts';
+  const destructured = [
+    'declare function requireUser(): void;',
+    'function check() { requireUser(); }',
+    'function run(fn: () => void) {',
+    '  [fn] = [() => {}];',
+    '  fn();',
+    '  records.updateOne({});',
+    '}',
+    'export function action() { run(check); }',
+  ].join('\n');
+  assert.equal(scanRoute(target, destructured).length, 1);
+
+  const objectDestructured = [
+    'declare function requireUser(): void;',
+    'function check() { requireUser(); }',
+    'function run(fn: () => void) {',
+    '  ({ fn } = { fn: () => {} });',
+    '  fn();',
+    '  records.updateOne({});',
+    '}',
+    'export function action() { run(check); }',
+  ].join('\n');
+  assert.equal(scanRoute(target, objectDestructured).length, 1);
+
+  const invokedCallback = [
+    'export function action() {',
+    '  [1, 2].forEach(() => { records.updateOne({}); });',
+    '}',
+  ].join('\n');
+  assert.equal(scanRoute(target, invokedCallback).length, 1);
+
+  const constructorWrite = [
+    'class Saver { constructor() { records.updateOne({}); } }',
+    'export function action() { new Saver(); }',
+  ].join('\n');
+  assert.equal(scanRoute(target, constructorWrite).length, 1);
+});
+
+test('route action auth rejects unawaited any guards, optional auth calls, and unrelated locals', () => {
+  const target = 'app/routes/notes.ts';
+  const unawaitedAny = [
+    'declare function requireUser(): any;',
+    'export async function action() {',
+    '  requireUser();',
+    '  records.updateOne({});',
+    '}',
+  ].join('\n');
+  assert.equal(scanRoute(target, unawaitedAny).length, 1);
+
+  const optionalAuth = [
+    'declare const auth: { requireUser?: () => void } | undefined;',
+    'export function action() {',
+    '  auth?.requireUser?.();',
+    '  records.updateOne({});',
+    '}',
+  ].join('\n');
+  assert.equal(scanRoute(target, optionalAuth).length, 1);
+
+  const svelteTarget = 'src/routes/notes/+page.server.ts';
+  const unrelatedLocals = [
+    'export const actions = {',
+    '  async save({ request }) {',
+    '    const locals = await request.json();',
+    '    if (locals.user) records.updateOne({});',
+    '  },',
+    '};',
+  ].join('\n');
+  assert.equal(scanRoute(svelteTarget, unrelatedLocals).length, 1);
+
+  const unrelatedPayloadLocals = [
+    'export const actions = {',
+    '  async save({ request }) {',
+    '    const payload = await request.json();',
+    '    if (payload.locals.user) records.updateOne({});',
+    '  },',
+    '};',
+  ].join('\n');
+  assert.equal(scanRoute(svelteTarget, unrelatedPayloadLocals).length, 1);
+});
+
+test('route action auth handles Remix middleware, SvelteKit spreads, compound routes, and budget exhaustion', () => {
+  const remixWithMiddleware = [
+    "import type { ActionFunctionArgs } from '@remix-run/node';",
+    'export const middleware = [authMiddleware];',
+    'export async function action({ params }: ActionFunctionArgs) {',
+    '  await prisma.note.delete({ where: { id: params.noteId } });',
+    '}',
+  ].join('\n');
+  const remixFindings = scanRoute('app/routes/notes.ts', remixWithMiddleware);
+  assert.equal(remixFindings.length, 1);
+  assert.equal(remixFindings[0].contextualReason, undefined);
+
+  const svelteTarget = 'src/routes/notes/+page.server.ts';
+  const staticSpread = [
+    'const commonActions = { save: async () => { records.updateOne({}); } };',
+    'export const actions = { ...commonActions };',
+  ].join('\n');
+  const staticSpreadFindings = scanRoute(svelteTarget, staticSpread);
+  assert.equal(staticSpreadFindings.length, 1);
+  assert.equal(staticSpreadFindings[0].contextualReason, undefined);
+
+  const unresolvedSpread = [
+    'declare const commonActions: Record<string, () => Promise<void>>;',
+    'export const actions = { ...commonActions };',
+  ].join('\n');
+  const unresolvedSpreadFindings = scanRoute(svelteTarget, unresolvedSpread);
+  assert.equal(unresolvedSpreadFindings.length, 1);
+  assert.match(unresolvedSpreadFindings[0].contextualReason ?? '', /spread/);
+
+  const unguarded = 'export function action() { records.updateOne({}); }';
+  assert.equal(scanRoute('app/routes/login-settings.ts', unguarded).length, 1);
+  assert.equal(scanRoute('app/routes/invite-settings.ts', unguarded).length, 1);
+
+  const deepChain = Array.from({ length: 20 }, (_, index) => `const a${index + 1} = a${index};`).join('\n');
+  const budgetSource = `const a0 = () => {};\n${deepChain}\nexport const action = a20;`;
+  const budgetFindings = scanRoute('app/routes/notes.ts', budgetSource);
+  assert.equal(budgetFindings.length, 1);
+  assert.match(budgetFindings[0].contextualReason ?? '', /budget/);
 });

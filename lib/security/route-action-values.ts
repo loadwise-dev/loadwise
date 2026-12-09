@@ -13,6 +13,7 @@ import type { CheckerAdapter } from '../shared/types.js';
 import type {
   ArrowFunction,
   CallExpression,
+  ConstructorDeclaration,
   ExportDeclaration,
   Expression,
   FunctionDeclaration,
@@ -25,7 +26,8 @@ import type {
   VariableStatement,
 } from 'typescript';
 
-type ActionFunction = FunctionDeclaration | FunctionExpression | ArrowFunction | MethodDeclaration;
+type ActionFunction =
+  FunctionDeclaration | FunctionExpression | ArrowFunction | MethodDeclaration | ConstructorDeclaration;
 const KNEX_FILTERS = new Set(['where', 'whereIn', 'andWhere']);
 const KNEX_FILTER_CHAIN = new Set([
   ...KNEX_FILTERS,
@@ -219,9 +221,15 @@ function transparentArgument(wrapper: Node, checker: CheckerAdapter): number | u
   return position < 0 ? undefined : position;
 }
 
-function resolveRouteValue(input: Node, checker: CheckerAdapter, followWrappers = true): Node {
+function resolveRouteValue(
+  input: Node,
+  checker: CheckerAdapter,
+  followWrappers = true,
+  onBudgetExhausted?: () => void,
+): Node {
   let value = unwrapExpression(input);
   const seen = new Set<Node>();
+  let completed = false;
   for (; seen.size < MAX_VALUE_HOPS && !seen.has(value);) {
     seen.add(value);
     let next: Node | undefined;
@@ -233,9 +241,13 @@ function resolveRouteValue(input: Node, checker: CheckerAdapter, followWrappers 
       const position = transparentArgument(value.expression, checker);
       if (position !== undefined && !value.arguments.some(ts.isSpreadElement)) next = value.arguments[position];
     }
-    if (!next) break;
+    if (!next) {
+      completed = true;
+      break;
+    }
     value = unwrapExpression(next);
   }
+  if (!completed && !seen.has(value) && seen.size >= MAX_VALUE_HOPS) onBudgetExhausted?.();
   return value;
 }
 
@@ -281,8 +293,13 @@ function forwardedExport(
   name: string,
   checker: CheckerAdapter,
   active = new Set<SourceFile>(),
+  onBudgetExhausted?: () => void,
 ): { value: Node; anchor: Node } | undefined {
-  if (active.has(sourceFile) || active.size >= MAX_VALUE_HOPS) return;
+  if (active.has(sourceFile)) return;
+  if (active.size >= MAX_VALUE_HOPS) {
+    onBudgetExhausted?.();
+    return;
+  }
   active.add(sourceFile);
   try {
     let result: { value: Node; anchor: Node } | undefined;
@@ -296,7 +313,8 @@ function forwardedExport(
         continue;
       const project = checker.getSymbolAtLocation(statement.moduleSpecifier)?.declarations?.find(ts.isSourceFile);
       if (!project || project.isDeclarationFile || /(?:^|[\\/])node_modules[\\/]/.test(project.fileName)) continue;
-      const value = routeExports(project).get(name) ?? forwardedExport(project, name, checker, active)?.value;
+      const value =
+        routeExports(project).get(name) ?? forwardedExport(project, name, checker, active, onBudgetExhausted)?.value;
       if (!value) continue;
       if (result && resolveRouteValue(result.value, checker) !== resolveRouteValue(value, checker)) return;
       result = { value, anchor: statement };

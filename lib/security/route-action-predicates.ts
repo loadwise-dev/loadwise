@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { ts } from '../performance/engine/compiler.js';
 import {
+  isUnshadowedGlobal,
   outermostExpression,
   staticFalsy,
   staticMemberName,
@@ -128,9 +129,9 @@ function chainMentionsLocals(
     current = ts.skipOuterExpressions(current.expression);
   }
   if (!ts.isIdentifier(current)) return false;
-  if (!trusted) return sawLocalsMember || current.text === 'locals';
   const declaration = checker.getSymbolAtLocation(current)?.valueDeclaration;
-  if (declaration && ts.isParameter(declaration) && trusted.has(declaration)) return true;
+  if (!declaration) return !trusted && current.text === 'locals';
+  if (trusted && ts.isParameter(declaration) && trusted.has(declaration)) return true;
   if (!isActionLocalsBinding(declaration, action)) return false;
   return sawLocalsMember || isLocalsRootIdentifier(current, declaration, action);
 }
@@ -143,7 +144,10 @@ function destructuresLocals(
 ): boolean {
   if (ts.isBindingElement(holder)) {
     if ((holder.propertyName ?? holder.name).getText() !== 'locals') return false;
-    return !trusted || isActionLocalsBinding(holder, action);
+    return (
+      (trusted !== undefined && ts.isParameter(holder.parent.parent) && trusted.has(holder.parent.parent)) ||
+      isActionLocalsBinding(holder, action)
+    );
   }
   if (ts.isParameter(holder)) return trusted?.has(holder) ?? false;
   return (
@@ -296,7 +300,8 @@ const PUBLIC_ROUTE_WORDS = new Set([
   'auth',
 ]);
 // `sign-in`, `sign_up` and the like; a bare `sign` segment (document signing) is not public.
-const SPLIT_SIGN_IN_UP = /sign[-_.](?:in|up)(?![a-z0-9])/i;
+const SPLIT_SIGN_IN_UP = /^sign[-_.](?:in|up)$/;
+const PUBLIC_COMPOUND_ROUTES = /^(?:forgot|reset)[-_.]password$/;
 
 // Ignore public-looking parent directories and flat Remix route parents. Retain the conventional
 // two-part webhook basename, where the suffix identifies the provider.
@@ -310,24 +315,96 @@ function isPublicRoute(fileName: string): boolean {
   const parts = slug.toLowerCase().split('.');
   if (parts.length === 2 && (parts[0] === 'webhook' || parts[0] === 'webhooks')) return true;
   const leaf = parts.filter((part) => part !== '_index').at(-1) ?? '';
-  return (
-    PUBLIC_ROUTE_WORDS.has(leaf) ||
-    SPLIT_SIGN_IN_UP.test(leaf) ||
-    leaf
-      .split(/[^a-z0-9]+/)
-      .some((word) => word !== 'auth' && word !== 'webhook' && word !== 'webhooks' && PUBLIC_ROUTE_WORDS.has(word))
+  return PUBLIC_ROUTE_WORDS.has(leaf) || SPLIT_SIGN_IN_UP.test(leaf) || PUBLIC_COMPOUND_ROUTES.test(leaf);
+}
+
+function isAssignmentOrDestructuringTarget(node: Node): boolean {
+  let target: Node = outermostExpression(node);
+  while (target.parent) {
+    const parent = target.parent;
+    if (ts.isArrayLiteralExpression(parent) || ts.isObjectLiteralExpression(parent)) {
+      target = outermostExpression(parent);
+    } else if ((ts.isSpreadElement(parent) || ts.isSpreadAssignment(parent)) && parent.expression === target) {
+      target = parent;
+    } else if (ts.isShorthandPropertyAssignment(parent) && parent.name === target) {
+      target = parent;
+    } else if (ts.isPropertyAssignment(parent) && parent.initializer === target) {
+      target = parent;
+    } else {
+      break;
+    }
+  }
+  if (ts.isAssignmentTarget(target)) return true;
+  return Boolean(
+    target.parent &&
+    (ts.isForInStatement(target.parent) || ts.isForOfStatement(target.parent)) &&
+    target.parent.initializer === target,
   );
+}
+
+const KNOWN_CALLBACK_METHODS = new Set([
+  'forEach',
+  'map',
+  'flatMap',
+  'filter',
+  'some',
+  'every',
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+  'reduce',
+  'reduceRight',
+  'then',
+  'catch',
+  'finally',
+]);
+
+function isOptionalCall(call: CallExpression): boolean {
+  return (
+    ts.isOptionalChain(call) ||
+    call.questionDotToken !== undefined ||
+    ts.isOptionalChain(ts.skipOuterExpressions(call.expression))
+  );
+}
+
+function invokedCallbackIndexes(call: CallExpression, checker: CheckerAdapter): number[] | undefined {
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
+    const name = callName(call);
+    if (name && KNOWN_CALLBACK_METHODS.has(name)) return name === 'then' ? [0, 1] : [0];
+    if (
+      name === 'from' &&
+      ts.isIdentifier(callee.expression) &&
+      callee.expression.text === 'Array' &&
+      isUnshadowedGlobal(callee.expression, 'Array', checker)
+    ) {
+      return [1];
+    }
+    return undefined;
+  }
+  if (
+    ts.isIdentifier(callee) &&
+    callee.text === 'queueMicrotask' &&
+    isUnshadowedGlobal(callee, 'queueMicrotask', checker)
+  ) {
+    return [0];
+  }
+  return undefined;
 }
 
 export {
   callName,
   chainMentionsLocals,
   declaresFailureBranch,
+  invokedCallbackIndexes,
+  isAssignmentOrDestructuringTarget,
   isAuthCall,
   isAwaited,
   isDataWrite,
   isLocalsAuthRead,
   isLogicalAssignment,
+  isOptionalCall,
   isPublicRoute,
   LOCAL_AUTH_GUARD,
   shortCircuits,
