@@ -88,16 +88,30 @@ function staticControllerList(value: Expression | undefined, checker: CheckerAda
   return referencedElsewhere(source) ? undefined : controllers;
 }
 
+function expandControllerList(
+  list: Expression,
+  checker: CheckerAdapter,
+  visited = new Set<Expression>(),
+): ClassDeclaration[] {
+  const resolved = staticControllerList(list, checker);
+  if (!resolved || !ts.isArrayLiteralExpression(resolved) || visited.has(resolved)) return [];
+  visited.add(resolved);
+  return resolved.elements.flatMap((element) => {
+    if (ts.isSpreadElement(element)) {
+      return expandControllerList(ts.skipOuterExpressions(element.expression), checker, visited);
+    }
+    const controller = initializerOf(element, checker);
+    return controller && ts.isClassDeclaration(controller) ? [controller] : [];
+  });
+}
+
 function nestModuleControllers(module: ClassDeclaration, checker: CheckerAdapter): ClassDeclaration[] {
   for (const modifier of module.modifiers ?? []) {
     if (!ts.isDecorator(modifier)) continue;
     const metadata = nestModuleMetadata(modifier.expression, checker);
     const controllers = staticControllerList(metadata && literalProperty(metadata, 'controllers'), checker);
     if (!controllers || !ts.isArrayLiteralExpression(controllers)) continue;
-    return controllers.elements.flatMap((element) => {
-      const controller = !ts.isSpreadElement(element) && initializerOf(element, checker);
-      return controller && ts.isClassDeclaration(controller) ? [controller] : [];
-    });
+    return expandControllerList(controllers, checker);
   }
   return [];
 }

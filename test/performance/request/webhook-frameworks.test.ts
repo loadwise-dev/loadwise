@@ -1476,3 +1476,30 @@ test('webhook guards follow event-ID aliases, skip empty-path Nest child prefixe
   assert.deepEqual(webhookLines('nest-empty-root.ts', files), [7]);
   assert.deepEqual(webhookLines('express-five-param.ts', files), []);
 });
+
+test('Nest RouterModule expands statically resolvable spread controller arrays', () => {
+  const files = {
+    'node_modules/@nestjs/core/index.d.ts': `export declare class RouterModule { static register(routes: unknown[]): unknown; }`,
+    'billing-spread.ts': `import { Controller, Module, Post } from '@nestjs/common';
+    import { Payment } from './models';
+    @Controller('stripe')
+    export class SpreadBillingController {
+      @Post()
+      async receive() { await Payment.create({}); }
+    }
+    const extraControllers = [SpreadBillingController];
+    @Module({ controllers: [...extraControllers] })
+    export class SpreadBillingModule {}`,
+    'nest-spread.ts': `import { Module } from '@nestjs/common';
+    import { RouterModule } from '@nestjs/core';
+    import { SpreadBillingModule } from './billing-spread';
+    @Module({
+      imports: [
+        SpreadBillingModule,
+        RouterModule.register([{ path: 'webhooks', module: SpreadBillingModule }]),
+      ],
+    })
+    class AppModule {}`,
+  };
+  assert.deepEqual(webhookLines('nest-spread.ts', files), [7]);
+});

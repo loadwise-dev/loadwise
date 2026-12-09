@@ -265,7 +265,7 @@ export async function withdraw(id: string, amount: number) {
   assert.equal(findings(source, mongooseFiles, raceRule).length, 1);
 });
 
-test('a session, a transaction callback or a non-numeric edit is quiet', () => {
+test('a bare session reports while a transaction callback or a non-numeric edit is quiet', () => {
   const source = `import { Account } from './models';
 declare const session: object;
 declare const connection: { transaction(run: () => Promise<void>): Promise<void> };
@@ -300,23 +300,47 @@ export async function d(id: string, amount: number) {
   const account = await Account.findById(id);
   await Account.updateOne({ _id: id }, { balance: amount });
 }`;
-  assert.deepEqual(findings(source, mongooseFiles, raceRule), []);
+  assert.deepEqual(
+    findings(source, mongooseFiles, raceRule).map(({ line }) => line),
+    [7, 12, 17],
+  );
 });
 
-test('a spread only counts as a transaction option when its source provides the key', () => {
+test('the transaction callback needs to include the original read', () => {
+  const source = `import { Account } from './models';
+declare const connection: { transaction(run: (session: object) => Promise<void>): Promise<void> };
+export async function outside(id: string, amount: number) {
+  const account = await Account.findById(id);
+  await connection.transaction(async (session) => {
+    await Account.updateOne({ _id: id }, { balance: account.balance - amount }, { session });
+  });
+}
+export async function inside(id: string, amount: number) {
+  await connection.transaction(async (session) => {
+    const account = await Account.findById(id).session(session);
+    await Account.updateOne({ _id: id }, { balance: account.balance - amount }, { session });
+  });
+}`;
+  assert.deepEqual(
+    findings(source, mongooseFiles, raceRule).map(({ line }) => line),
+    [6],
+  );
+});
+
+test('a write-only transaction option cannot protect the earlier read', () => {
   const source = [
     "import {Account} from './models';",
     'declare const tx:object; declare const unknown:object;',
     'export async function update(id:string) {',
     '  const account = await Account.findById(id);',
-    "  account.balance -= 1; await account.save({...{'session': tx}});",
-    "  account.balance -= 1; await account.save({session: tx, ...{'session': undefined}});",
+    "  account.balance -= 1; await account.save({...{'transaction': tx}});",
+    "  account.balance -= 1; await account.save({transaction: tx, ...{'transaction': undefined}});",
     '  account.balance -= 1; await account.save({...{other: 1}});',
     '}',
   ].join('\n');
   assert.deepEqual(
     findings(source, mongooseFiles, raceRule).map(({ line }) => line),
-    [6, 7],
+    [5, 6, 7],
   );
 });
 
@@ -645,4 +669,26 @@ test('a post() on an untyped object is quiet for webhook paths', () => {
 const db = { create(doc: object) { return doc; } };
 app.post('/webhooks/stripe', () => { db.create({}); });`;
   assert.deepEqual(findings(source, {}, webhookRule), []);
+});
+
+test('non-stable claim keys and aliased next() calls do not guard later webhook inserts', () => {
+  const source = [
+    "import express from 'express'; import crypto from 'node:crypto'; import {db, events} from 'drizzle-orm'; import { Payment } from './models';",
+    'const app = express();',
+    "app.post('/webhook', async (req,res) => { const claimed = await db.insert(events).values({eventId:req.body.accountId}).onConflictDoNothing({target:events.eventId}).returning({eventId:events.eventId}); if (!claimed.length) return; await Payment.create({eventId:req.body.id}); });",
+    "app.post('/webhook', async (req,res) => { const claimed = await db.insert(events).values({eventId:req.body.id ?? crypto.randomUUID()}).onConflictDoNothing({target:events.eventId}).returning({eventId:events.eventId}); if (!claimed.length) return; await Payment.create({eventId:req.body.id}); });",
+    "app.post('/webhook', async (req,res,next) => { const advance = next; const claimed = await db.insert(events).values({eventId:req.body.id}).onConflictDoNothing({target:events.eventId}).returning({eventId:events.eventId}); if (!claimed.length) return advance(); }, async (req,res) => { await Payment.create({eventId:req.body.id}); });",
+    "app.post('/webhook', async (req,res,next) => { const callNext = () => next(); const claimed = await db.insert(events).values({eventId:req.body.id}).onConflictDoNothing({target:events.eventId}).returning({eventId:events.eventId}); if (!claimed.length) return callNext(); }, async (req,res) => { await Payment.create({eventId:req.body.id}); });",
+  ].join('\n');
+  const packages = {
+    ...expressFiles,
+    'node_modules/drizzle-orm/index.d.ts': [
+      'export declare const events: {eventId:string}; export declare const db: {query(s:string):unknown;',
+      'insert(table: typeof events): {values(row:unknown): {onConflictDoNothing(options:unknown):{returning(fields:unknown):Promise<unknown[]>}}}};',
+    ].join('\n'),
+  };
+  assert.deepEqual(
+    findings(source, packages, webhookRule).map(({ line }) => line),
+    [3, 4, 5, 6],
+  );
 });

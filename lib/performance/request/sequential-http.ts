@@ -46,7 +46,14 @@ function isHttpRequest(call: CallExpression, context: PerformanceRuleContext): b
   if (described?.library === 'fetch') return isGlobalFetch(described.receiver, context);
   if (described) return isDefaultAxios(described.receiver, context);
   const callee = ts.skipOuterExpressions(call.expression);
-  if (ts.isIdentifier(callee)) return importedHttpModule(callee, context.checker);
+  if (ts.isIdentifier(callee)) {
+    const binding = importedFrom(callee, context.checker);
+    return (
+      binding !== undefined &&
+      HTTP_MODULES.has(binding.module) &&
+      !(binding.module === 'superagent' && binding.exported === 'agent')
+    );
+  }
   if (!ts.isPropertyAccessExpression(callee) || !HTTP_CLIENT_METHODS.has(callee.name.text)) return false;
   return (
     context.isPackageType(callee.expression, ['axios'], AXIOS_TYPES) ||
@@ -102,6 +109,31 @@ function isIndependentRequestLoop(call: CallExpression, loop: RepeatOwner | unde
   return !leavesLoopEarly(loop.statement) && !readsLoopCarriedValue(call, loop);
 }
 
+function unReassignedLoopInitializer(expression: Node, loop: RepeatOwner | undefined, checker: CheckerAdapter) {
+  if (!ts.isIdentifier(expression)) return undefined;
+  const constInit = initializerOf(expression, checker);
+  if (constInit) return constInit;
+  if (!loop || !isLoopStatement(loop)) return undefined;
+  const declaration = checker.getSymbolAtLocation(expression)?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return undefined;
+  if (findRepeatOwner(declaration, checker) !== loop) return undefined;
+  const assigned = new Set<string>();
+  collectAssignedNames(loop.statement, assigned);
+  if (assigned.has(expression.text)) return undefined;
+  return ts.skipOuterExpressions(declaration.initializer);
+}
+
+function isSuperAgentFactoryCall(creation: CallExpression, checker: CheckerAdapter): boolean {
+  const factory = propertyAccessCallee(creation);
+  if (factory) {
+    return factory.name.text === 'agent' && importedFrom(factory.expression, checker)?.module === 'superagent';
+  }
+  const callee = ts.skipOuterExpressions(creation.expression);
+  if (!ts.isIdentifier(callee)) return false;
+  const binding = importedFrom(callee, checker);
+  return binding?.module === 'superagent' && binding.exported === 'agent';
+}
+
 function sharesSuperAgentSession(
   call: CallExpression,
   loop: RepeatOwner | undefined,
@@ -110,13 +142,14 @@ function sharesSuperAgentSession(
   const receiver = propertyAccessCallee(call)?.expression;
   if (!receiver || !context.isPackageType(receiver, SUPERAGENT_PACKAGES, SUPERAGENT_AGENT_TYPES)) return false;
   const expression = ts.skipOuterExpressions(receiver);
-  const creation = ts.isIdentifier(expression) ? initializerOf(expression, context.checker) : expression;
+  if (importedFrom(expression, context.checker)?.module === 'superagent') return false;
+  const creation = ts.isIdentifier(expression)
+    ? unReassignedLoopInitializer(expression, loop, context.checker)
+    : expression;
+  if (creation && importedFrom(creation, context.checker)?.module === 'superagent') return false;
   if (!creation || !ts.isCallExpression(creation)) return true;
-  const factory = propertyAccessCallee(creation);
-  const module = factory && importedFrom(factory.expression, context.checker)?.module;
   const isFreshAgent =
-    factory?.name.text === 'agent' &&
-    module === 'superagent' &&
+    isSuperAgentFactoryCall(creation, context.checker) &&
     loop !== undefined &&
     findRepeatOwner(creation, context.checker) === loop;
   return !isFreshAgent;

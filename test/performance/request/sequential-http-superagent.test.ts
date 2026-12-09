@@ -117,3 +117,29 @@ export async function run(start: string, urls: string[]) {
 }`;
   assert.deepEqual(httpLines(source), [17]);
 });
+
+test('default SuperAgent binding, named agent() import, and fresh let agents report in loops', () => {
+  const files = {
+    'node_modules/superagent/index.d.ts': `export interface SuperAgent<T = unknown> {
+      get(url: string): Promise<T>;
+    }
+    declare const request: SuperAgent & {
+      agent(): SuperAgent;
+    };
+    export const agent: () => SuperAgent;
+    export default request;`,
+  };
+  const source = `import superagent, { agent } from 'superagent';
+export async function fetchAll(urls: string[]) {
+  for (const url of urls) { await superagent.get(url); }
+  for (const url of urls) { await agent().get(url); }
+  for (const url of urls) {
+    let client = superagent.agent();
+    await client.get(url);
+  }
+}`;
+  const findings = (native?.lint ?? lint)(source, files)
+    .filter((finding) => finding.ruleId === httpRule)
+    .map((finding) => finding.line);
+  assert.deepEqual(findings, [3, 4, 7]);
+});
