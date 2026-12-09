@@ -1,0 +1,10 @@
+{
+  "rules": [
+    {
+      "ruleId": "request-number-unvalidated",
+      "pillar": "rel",
+      "highImpact": false,
+      "projects": ["detection-backend-meta-frameworks"]
+    }
+  ]
+}
