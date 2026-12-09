@@ -218,6 +218,25 @@ test('frontend-render-blocking-script stops at the body after an omitted head cl
   assert.deepEqual(lines('index.html', source, 'frontend-render-blocking-script'), [3]);
 });
 
+test('frontend-render-blocking-script accounts for language only when type is absent', () => {
+  const html = [
+    '<html><head>',
+    '  <script src="/vbs.js" language="vbscript"></script>',
+    '  <script src="/js.js" language="JavaScript"></script>',
+    '  <script src="/js12.js" language="javascript1.2"></script>',
+    '  <script src="/empty-lang.js" language=""></script>',
+    '  <script src="/type-wins.js" type="text/javascript" language="vbscript"></script>',
+    '  <script src="/empty-type-wins.js" type="" language="vbscript"></script>',
+    '  <script src="/json-wins.js" type="application/ld+json" language="javascript"></script>',
+    '</head></html>',
+  ].join('\n');
+  assert.deepEqual(lines('index.html', html, 'frontend-render-blocking-script'), [3, 4, 5, 6, 7]);
+  const svelte = ['<svelte:head>', '  <script src="/dyn-lang.js" language={lang}></script>', '</svelte:head>'].join(
+    '\n',
+  );
+  assert.deepEqual(lines('Page.svelte', svelte, 'frontend-render-blocking-script'), []);
+});
+
 test('the perf markup pass reads Vue and Svelte components and HTML app shells only', () => {
   assert.equal(isPerfMarkupFile('src/App.vue'), true);
   assert.equal(isPerfMarkupFile('src/routes/+page.svelte'), true);

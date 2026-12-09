@@ -45,6 +45,12 @@ const HEAD_CONTENT_TAGS: ReadonlySet<string> = new Set([
 
 type OmittedAttribute = (source: MarkupAttribute) => boolean;
 
+const ASCII_WHITESPACE_EDGES = /^[\t\n\f\r ]+|[\t\n\f\r ]+$/g;
+
+function isClassicScriptType(mimeType: string): boolean {
+  return CLASSIC_SCRIPT_TYPES.has(mimeType.replaceAll(ASCII_WHITESPACE_EDGES, '').toLowerCase());
+}
+
 function hasScriptUrl(element: MarkupElement, omittedAttribute: OmittedAttribute): boolean {
   const source = attributeNamed(element, 'src');
   if (!source) return false;
@@ -62,12 +68,10 @@ function isBlockingScript(element: MarkupElement, omittedAttribute: OmittedAttri
   )
     return false;
   const type = attributeNamed(element, 'type')?.value;
-  return (
-    type === undefined ||
-    (type.kind === 'static' &&
-      (type.text === '' ||
-        CLASSIC_SCRIPT_TYPES.has(type.text.replaceAll(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '').toLowerCase())))
-  );
+  if (type !== undefined) return type.kind === 'static' && (type.text === '' || isClassicScriptType(type.text));
+  const language = attributeNamed(element, 'language')?.value;
+  if (language === undefined) return true;
+  return language.kind === 'static' && (language.text === '' || isClassicScriptType(`text/${language.text}`));
 }
 
 function* headScripts(
