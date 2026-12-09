@@ -685,6 +685,26 @@ test('Vue dot-prefixed bindings compete with object spreads and deep concatenati
   );
 });
 
+test('Vue dot-prefixed v-bind property bindings are URL bindings too', () => {
+  assert.deepEqual(
+    reported('DotPropBindings.vue', [
+      '<template>',
+      '  <a .href="profile.website">Dot href</a>',
+      '  <a .href="\'/help\'">Dot href static</a>',
+      '  <form .action="profile.website">Dot action</form>',
+      '  <a v-bind="{ href: profile.website }" .href="profile.website">Spread competitor</a>',
+      '  <a v-bind="{ href: profile.website }" .href="\'/help\'">Spread beaten</a>',
+      '  <a .title="profile.website">Unrelated property</a>',
+      '</template>',
+    ]),
+    [
+      { line: 2, contextual: true },
+      { line: 4, contextual: true },
+      { line: 5, contextual: true },
+    ],
+  );
+});
+
 test('loop-local declarations shadow SvelteKit helpers and literal spreads report URL getters', () => {
   assert.deepEqual(
     reported('LoopShadow.svelte', [
@@ -738,6 +758,32 @@ test('a getter that runs before a literal spread URL property hides a dynamic va
       { line: 1, contextual: true },
       { line: 2, contextual: true },
     ],
+  );
+});
+
+test('a later method or setter replaces the URL property a spread would read', () => {
+  assert.deepEqual(
+    reported('OverrideMethod.svelte', [
+      '<a {...{ href: profile.website, href() {} }}>Method replaces</a>',
+      '<a {...{ href: profile.website, set href(value) {} }}>Setter replaces</a>',
+      '<a {...{ get href() { return profile.website; }, set href(value) {} }}>Getter still reads</a>',
+      '<a {...{ href() {}, href: profile.website }}>Property replaces</a>',
+    ]),
+    [
+      { line: 3, contextual: true },
+      { line: 4, contextual: true },
+    ],
+  );
+
+  assert.deepEqual(
+    reported('OverrideMethod.vue', [
+      '<template>',
+      '  <a v-bind="{ href: profile.website, href() {} }">Method replaces</a>',
+      '  <a v-bind="{ href: profile.website, set href(value) {} }">Setter replaces</a>',
+      '  <a v-bind="{ get href() { return profile.website; }, set href(value) {} }">Getter still reads</a>',
+      '</template>',
+    ]),
+    [{ line: 4, contextual: true }],
   );
 });
 

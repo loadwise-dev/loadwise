@@ -405,7 +405,8 @@ function urlBinding(attribute: RawAttribute, isSvelte: boolean): { name: string;
     if (shorthand) return { name: shorthand.toLowerCase(), value: `{${shorthand}}` };
     return attribute.value === undefined ? undefined : { name: attribute.name.toLowerCase(), value: attribute.value };
   }
-  const bound = vueBindingPattern.exec(attribute.name)?.[1];
+  // `.href` is the Vue shorthand for `v-bind:href.prop`, so it sets the DOM property that navigates all the same.
+  const bound = (vueBindingPattern.exec(attribute.name) ?? vuePropBindingPattern.exec(attribute.name))?.[1];
   return bound && attribute.value !== undefined ? { name: bound.toLowerCase(), value: attribute.value } : undefined;
 }
 
@@ -416,6 +417,10 @@ function literalSpreadProperties(
   if (!ts.isObjectLiteralExpression(object)) return;
   const properties = new Map<string, ts.Expression | undefined>();
   const rawKeyByNormalized = new Map<string, string>();
+  // The last definition of a key supplies the value a spread reads: a data property replaces a method or getter, a
+  // method replaces a data property or getter, and a setter only replaces a data property (a getter/setter pair still
+  // runs the getter). Track which keys the spread would read as a data property so a later definition can drop them.
+  const dataKeyByNormalized = new Map<string, string>();
   // A spread reads each own key in order and calls a getter as it reads it, so a getter that runs before a URL
   // property can replace that property's value before the spread copies it. Array-index keys are read before every
   // string key, wherever they are written.
@@ -431,7 +436,15 @@ function literalSpreadProperties(
     if (ts.isMethodDeclaration(property) || ts.isSetAccessorDeclaration(property)) {
       const key = property.name;
       if (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)) return;
-      // A method or setter is copied as a function, not read as a URL, so it hides no other URL property.
+      // A method or setter is copied as a function, not read as a URL, so it hides no other URL property. A later
+      // definition with the same key still replaces the value the spread would read from an earlier one.
+      const normalized = key.text.toLowerCase();
+      const replacesData = ts.isMethodDeclaration(property) || dataKeyByNormalized.get(normalized) === key.text;
+      if (replacesData && rawKeyByNormalized.get(normalized) === key.text) {
+        properties.delete(normalized);
+        rawKeyByNormalized.delete(normalized);
+        dataKeyByNormalized.delete(normalized);
+      }
       continue;
     }
     if (
@@ -450,6 +463,8 @@ function literalSpreadProperties(
     const previousRawKey = rawKeyByNormalized.get(normalized);
     if (previousRawKey !== undefined && previousRawKey !== key.text) return;
     rawKeyByNormalized.set(normalized, key.text);
+    if (ts.isGetAccessorDeclaration(property)) dataKeyByNormalized.delete(normalized);
+    else dataKeyByNormalized.set(normalized, key.text);
     const value = getterRead ? undefined : ts.isPropertyAssignment(property) ? property.initializer : key;
     properties.set(normalized, value);
   }
