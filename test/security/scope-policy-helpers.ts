@@ -20,6 +20,7 @@ function assertScopeFindings(ruleId: string, source: string, files: Record<strin
     found.map(({ line, contextualReason }) => [line, Boolean(contextualReason)]),
     expected,
   );
+  return found;
 }
 
 export { assertScopeFindings, scope };

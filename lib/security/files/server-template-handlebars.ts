@@ -1,5 +1,10 @@
 // Handlebars raw output for template-raw-html-binding: `{{{value}}}` and `{{& value}}`.
-import { type RawOutput, type TemplateComment, unquotedIndexOf } from './server-template-text.js';
+import {
+  type IncompleteTemplate,
+  type RawOutput,
+  type TemplateComment,
+  unquotedIndexOf,
+} from './server-template-text.js';
 
 // What follows `{{` (after optional `~` whitespace control): a comment, a triple-stash or an ampersand tag.
 const tagHeader = /\{\{~?([!{&]?)/y;
@@ -84,11 +89,14 @@ function readTag(text: string, open: number, outputs: RawOutput[], onComment?: T
 
 // One forward pass, the way Handlebars' lexer reads: a comment or raw block hides any tag-shaped text inside
 // it, and a quoted helper argument may hold braces without closing its tag.
-function readHandlebars(text: string, onComment?: TemplateComment): RawOutput[] {
+function readHandlebars(text: string, onComment?: TemplateComment, onIncomplete?: IncompleteTemplate): RawOutput[] {
   const outputs: RawOutput[] = [];
   for (let open = text.indexOf('{{'); open >= 0;) {
     const resume = readTag(text, open, outputs, onComment);
-    if (resume < 0) break;
+    if (resume < 0) {
+      onIncomplete?.(open);
+      break;
+    }
     open = text.indexOf('{{', resume);
   }
   return outputs;

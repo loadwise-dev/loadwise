@@ -2,12 +2,27 @@
 // `runtimeConfig.public` in nuxt.config, every key of Nuxt's app.config, and the exported object of
 // an Angular `src/environments/environment*.ts`. Only the key name is reported, never its value.
 import { ts } from '../../performance/engine/compiler.js';
-import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
+import { effectiveProperty, isUnshadowedGlobal, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { referencesOf } from '../auth-crypto/shared.js';
 import { isSecretEnvName } from './client-env.js';
 import { projectDeclares } from './package-manifest.js';
-import type { Expression, Node, ObjectLiteralExpression, PropertyAssignment, PropertyName } from 'typescript';
-import type { SecurityRuleContext } from '../../shared/types.js';
+import type {
+  BindingElement,
+  Expression,
+  Identifier,
+  Node,
+  ObjectLiteralExpression,
+  PropertyAssignment,
+  PropertyName,
+  ShorthandPropertyAssignment,
+  SourceFile,
+  VariableDeclaration,
+} from 'typescript';
+import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
+
+type ConfigProperty = PropertyAssignment | ShorthandPropertyAssignment;
 
 interface KeyPath {
   keys: string[];
@@ -40,6 +55,7 @@ const valuelessKinds = new Set([
   ts.SyntaxKind.TrueKeyword,
   ts.SyntaxKind.FalseKeyword,
   ts.SyntaxKind.NullKeyword,
+  ts.SyntaxKind.VoidExpression,
   ts.SyntaxKind.NumericLiteral,
   ts.SyntaxKind.ObjectLiteralExpression,
   ts.SyntaxKind.ArrayLiteralExpression,
@@ -47,13 +63,23 @@ const valuelessKinds = new Set([
   ts.SyntaxKind.FunctionExpression,
 ]);
 
+// `-1` and `+1` are numbers too.
+function isSignedNumber(value: Expression): boolean {
+  return (
+    ts.isPrefixUnaryExpression(value) &&
+    (value.operator === ts.SyntaxKind.MinusToken || value.operator === ts.SyntaxKind.PlusToken) &&
+    ts.isNumericLiteral(unwrapExpression(value.operand))
+  );
+}
+
 function keyName(name: PropertyName): string | undefined {
   return ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
 }
 
-// `stripeSecretKey` and `stripe-secret-key` read as `STRIPE_SECRET_KEY`.
+// `stripeSecretKey` and `stripe-secret-key` read as `STRIPE_SECRET_KEY`, `clientIDSecret` as `CLIENT_ID_SECRET`.
 function envStyleName(key: string): string {
   return key
+    .replaceAll(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
     .replaceAll(/([a-z0-9])([A-Z])/g, '$1_$2')
     .replaceAll(/[-.]/g, '_')
     .toUpperCase();
@@ -66,9 +92,9 @@ function holderOf(object: ObjectLiteralExpression): Node {
   return node.parent;
 }
 
-function keyPathOf(property: PropertyAssignment): KeyPath | undefined {
+function keyPathOf(property: ConfigProperty): KeyPath | undefined {
   const keys: string[] = [];
-  let current = property;
+  let current: ConfigProperty = property;
   for (;;) {
     const key = keyName(current.name);
     if (key === undefined) return;
@@ -88,15 +114,28 @@ function isDefaultExport(root: ObjectLiteralExpression): boolean {
   return ts.isExportAssignment(holderOf(root));
 }
 
+// `export { environment }` and `export { environment as env }` export a constant declared without `export`.
+function isListedExport(sourceFile: SourceFile, name: string): boolean {
+  return sourceFile.statements.some(
+    (statement) =>
+      ts.isExportDeclaration(statement) &&
+      !statement.isTypeOnly &&
+      !statement.moduleSpecifier &&
+      statement.exportClause !== undefined &&
+      ts.isNamedExports(statement.exportClause) &&
+      statement.exportClause.elements.some(
+        (element) => !element.isTypeOnly && (element.propertyName ?? element.name).text === name,
+      ),
+  );
+}
+
 function isExportedConstant(root: ObjectLiteralExpression): boolean {
   const declaration = holderOf(root);
   if (!ts.isVariableDeclaration(declaration)) return false;
   const statement = declaration.parent.parent;
-  return (
-    ts.isVariableStatement(statement) &&
-    ts.isSourceFile(statement.parent) &&
-    (ts.getModifiers(statement) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
-  );
+  if (!ts.isVariableStatement(statement) || !ts.isSourceFile(statement.parent)) return false;
+  if ((ts.getModifiers(statement) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) return true;
+  return ts.isIdentifier(declaration.name) && isListedExport(statement.parent, declaration.name.text);
 }
 
 // `runtimeConfig.public.<key>`, at the top level or under an environment override such as `$production`.
@@ -124,20 +163,164 @@ function shippedConfig(located: KeyPath, fileName: string): ShippedConfig | unde
 }
 
 // A key that names a section, a flag or a number holds no secret.
-function holdsValue(initializer: Expression, emptyIsPlaceholder: boolean): boolean {
+function holdsValue(initializer: Expression, emptyIsPlaceholder: boolean, checker: CheckerAdapter): boolean {
   const value = unwrapExpression(initializer);
-  if (valuelessKinds.has(value.kind) || (ts.isIdentifier(value) && value.text === 'undefined')) return false;
+  if (valuelessKinds.has(value.kind) || isSignedNumber(value)) return false;
+  if (isUnshadowedGlobal(value, 'undefined', checker)) return false;
   return emptyIsPlaceholder || !ts.isStringLiteralLike(value) || value.text.trim() !== '';
 }
 
-function checkConfigProperty(node: PropertyAssignment, context: SecurityRuleContext) {
+// The value an unrenamed const binding copies from an object literal, including its default.
+function destructuredValue(binding: BindingElement, checker: CheckerAdapter): Expression | null | undefined {
+  const pattern = binding.parent;
+  if (
+    !ts.isObjectBindingPattern(pattern) ||
+    !ts.isIdentifier(binding.name) ||
+    binding.propertyName ||
+    binding.dotDotDotToken
+  )
+    return;
+  const variable = pattern.parent;
+  if (!ts.isVariableDeclaration(variable) || !isConstDeclaration(variable) || !variable.initializer) return;
+  const source = unwrapExpression(variable.initializer);
+  if (!ts.isObjectLiteralExpression(source)) return;
+  // Setting a literal's prototype can make an apparently absent own property available through inheritance.
+  if (source.properties.some((property) => ts.isPropertyAssignment(property) && keyName(property.name) === '__proto__'))
+    return;
+  const property = effectiveProperty(source, binding.name.text, { guardSpreadGetters: true });
+  if (property === undefined) return binding.initializer ?? null;
+  if (property === 'unknown') return;
+  const initializer = ts.isPropertyAssignment(property)
+    ? property.initializer
+    : ts.isShorthandPropertyAssignment(property)
+      ? property.name
+      : undefined;
+  if (!initializer) return;
+  const value = unwrapExpression(initializer);
+  const usesDefault = ts.isVoidExpression(value) || isUnshadowedGlobal(value, 'undefined', checker);
+  return usesDefault ? (binding.initializer ?? value) : value;
+}
+
+function couldRunBeforeCapture(node: Node, capture: ShorthandPropertyAssignment, checker: CheckerAdapter): boolean {
+  const file = capture.getSourceFile();
+  if (node.getSourceFile() !== file || ts.findAncestor(capture, ts.isFunctionLike)) return true;
+  const position = capture.getStart();
+  const writer = ts.findAncestor(node, ts.isFunctionLike);
+  if (!writer) return node.getStart() < position;
+  if (
+    !ts.isFunctionDeclaration(writer) ||
+    !writer.name ||
+    (ts.getCombinedModifierFlags(writer) & (ts.ModifierFlags.Export | ts.ModifierFlags.Default)) !== 0 ||
+    isListedExport(file, writer.name.text)
+  )
+    return true;
+  // A private named function needs a pre-capture use or a referrer whose execution order is unknown.
+  return referencesOf(writer.name, file, checker).some((use) => {
+    if (writer.pos <= use.pos && use.end <= writer.end) return false;
+    return use.getStart() < position || ts.findAncestor(use, ts.isFunctionLike) !== undefined;
+  });
+}
+
+function directAssignment(reference: Identifier) {
+  const assignment = reference.parent;
+  if (
+    ts.isBinaryExpression(assignment) &&
+    assignment.left === reference &&
+    assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken
+  )
+    return assignment;
+}
+
+function lastModuleAssignment(references: readonly Identifier[], capture: ShorthandPropertyAssignment) {
+  if (ts.findAncestor(capture, ts.isFunctionLike)) return;
+  let latest: ReturnType<typeof directAssignment>;
+  for (const reference of references) {
+    const assignment = directAssignment(reference);
+    if (
+      assignment &&
+      ts.isExpressionStatement(assignment.parent) &&
+      assignment.parent.parent === capture.getSourceFile() &&
+      assignment.end <= capture.getStart() &&
+      (!latest || assignment.end > latest.end)
+    )
+      latest = assignment;
+  }
+  return latest;
+}
+
+function beforeLastAssignment(node: Node, assignedAt: number | undefined): boolean {
+  return assignedAt !== undefined && node.getStart() < assignedAt && !ts.findAncestor(node, ts.isFunctionLike);
+}
+
+function mayBeWrittenBeforeCapture(
+  references: readonly Identifier[],
+  capture: ShorthandPropertyAssignment,
+  config: ShippedConfig,
+  checker: CheckerAdapter,
+  assignedAt: number | undefined,
+): boolean {
+  return references.some((reference) => {
+    if (
+      !ts.isAssignmentTarget(reference) ||
+      beforeLastAssignment(reference, assignedAt) ||
+      !couldRunBeforeCapture(reference, capture, checker)
+    )
+      return false;
+    const assignment = directAssignment(reference);
+    return !assignment || holdsValue(assignment.right, config.emptyIsPlaceholder, checker);
+  });
+}
+
+function isUnresolvedWithoutInitializer(declaration: VariableDeclaration): boolean {
+  const source = declaration.getSourceFile();
+  if (source.isDeclarationFile || !ts.isExternalModule(source)) return true;
+  const statement = declaration.parent.parent;
+  return (
+    ts.isVariableStatement(statement) &&
+    (ts.getModifiers(statement) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.DeclareKeyword)
+  );
+}
+
+// An import, parameter or other unresolved value still ships whatever it holds.
+function shorthandHoldsValue(node: ShorthandPropertyAssignment, config: ShippedConfig, checker: CheckerAdapter) {
+  const declarations = checker.getShorthandAssignmentValueSymbol(node)?.declarations ?? [];
+  const [declaration] = declarations;
+  if (!declaration) return true;
+  if (ts.isVariableDeclaration(declaration)) {
+    const writes =
+      ts.isIdentifier(declaration.name) && !isConstDeclaration(declaration)
+        ? referencesOf(declaration.name, node.getSourceFile(), checker)
+        : [];
+    const last = lastModuleAssignment(writes, node);
+    const initializedWithValue =
+      (!last && !declaration.initializer && isUnresolvedWithoutInitializer(declaration)) ||
+      declarations.some(
+        (candidate) =>
+          ts.isVariableDeclaration(candidate) &&
+          candidate.initializer &&
+          !beforeLastAssignment(candidate, last?.getStart()) &&
+          couldRunBeforeCapture(candidate, node, checker) &&
+          holdsValue(candidate.initializer, config.emptyIsPlaceholder, checker),
+      );
+    return initializedWithValue || mayBeWrittenBeforeCapture(writes, node, config, checker, last?.getStart());
+  }
+  const initializer = ts.isBindingElement(declaration) ? destructuredValue(declaration, checker) : undefined;
+  if (initializer === null) return false;
+  return initializer === undefined || holdsValue(initializer, config.emptyIsPlaceholder, checker);
+}
+
+function checkConfigProperty(node: ConfigProperty, context: SecurityRuleContext) {
   const key = keyName(node.name);
   if (key === undefined || !isSecretEnvName(envStyleName(key))) return;
   const fileName = context.sourceFile.fileName;
   if (!/(?:nuxt|app)\.config\.[cm]?[jt]s$|environment[\w.-]*\.ts$/.test(fileName)) return;
   const located = keyPathOf(node);
   const config = located && shippedConfig(located, fileName);
-  if (!config || !holdsValue(node.initializer, config.emptyIsPlaceholder)) return;
+  if (!config) return;
+  const hasValue = ts.isShorthandPropertyAssignment(node)
+    ? shorthandHoldsValue(node, config, context.checker)
+    : holdsValue(node.initializer, config.emptyIsPlaceholder, context.checker);
+  if (!hasValue) return;
   context.report(
     node,
     ruleId,

@@ -18,8 +18,16 @@
       ]
     },
     "orm-load-then-save": {
-      "expect": ["detection-backend-db-misc/profiles.ts:24", "detection-backend-db-misc/profiles.ts:36"],
-      "clean": ["detection-backend-db-misc/profiles.ts:28", "detection-backend-db-misc/profiles.ts:43"]
+      "expect": [
+        "detection-backend-db-misc/profiles.ts:24",
+        "detection-backend-db-misc/profiles.ts:36",
+        "detection-backend-db-misc/profiles.ts:57"
+      ],
+      "clean": [
+        "detection-backend-db-misc/profiles.ts:28",
+        "detection-backend-db-misc/profiles.ts:43",
+        "detection-backend-db-misc/profiles.ts:64"
+      ]
     }
   }
 }
