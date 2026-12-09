@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { manifestDependencies, withSeoPackageInventory } from '../../lib/performance/frontend/seo/package-inventory.js';
 import { tempProject } from '../shared/temp-project.js';
 import { standaloneExamples } from '../../lib/editor/standalone-performance-examples.js';
 import { stripHtmlTags } from '../../lib/performance/frontend/seo/component-pages.js';
@@ -47,6 +48,87 @@ const plainVuePage = (script: string, template = '<h1>Page</h1>') =>
   `<script lang="ts">\n${script}\n</script>\n\n<template>\n  ${template}\n</template>\n`;
 const sveltePage = (script: string, markup = '<h1>Page</h1>') =>
   `<script lang="ts">\n${script}\n</script>\n\n${markup}\n`;
+
+function findingsFromRepeatedScan(root: string, ruleId: string): number {
+  const output = analyze({ project: path.join(root, 'tsconfig.json'), files: [] });
+  assert.ok('findings' in output);
+  return output.findings.filter((finding) => finding.ruleId === ruleId).length;
+}
+
+test('framework discovery reads updated package dependencies on the next scan', (context) => {
+  const root = tempProject(context, {
+    'tsconfig.json': config,
+    'package.json': nuxtPackage,
+    'pages/index.vue': vuePage("const label = 'Home';"),
+  });
+  const rule = 'nuxt-missing-route-metadata';
+  assert.equal(findingsFromRepeatedScan(root, rule), 1);
+  fs.writeFileSync(path.join(root, 'package.json'), '{"dependencies":{"vue":"*"}}');
+  assert.equal(findingsFromRepeatedScan(root, rule), 0);
+});
+
+test('framework discovery finds a package manifest added between scans', (context) => {
+  const root = tempProject(
+    context,
+    {
+      'tsconfig.json': config,
+      'nuxt.config.ts':
+        "export default defineNuxtConfig({ modules: ['@nuxtjs/robots'], site: { indexable: false } });\n",
+    },
+    { isolate: false },
+  );
+  const rule = 'nuxt-sitewide-noindex';
+  assert.equal(findingsFromRepeatedScan(root, rule), 0);
+  fs.writeFileSync(path.join(root, 'package.json'), robotsPackage);
+  assert.equal(findingsFromRepeatedScan(root, rule), 1);
+});
+
+test('framework discovery reads manifests larger than 1 MiB and symlinked manifests', (context) => {
+  const largeManifest = JSON.stringify({
+    dependencies: { nuxt: '*', vue: '*', '@nuxtjs/robots': '*' },
+    description: 'x'.repeat(1_200_000),
+  });
+  const largeRoot = tempProject(context, {
+    'tsconfig.json': config,
+    'package.json': largeManifest,
+    'nuxt.config.ts': "export default defineNuxtConfig({ modules: ['@nuxtjs/robots'], site: { indexable: false } });\n",
+  });
+  assert.equal(findingsFromRepeatedScan(largeRoot, 'nuxt-sitewide-noindex'), 1);
+
+  const symlinkRoot = tempProject(
+    context,
+    {
+      'tsconfig.json': config,
+      'manifest.json': robotsPackage,
+      'nuxt.config.ts':
+        "export default defineNuxtConfig({ modules: ['@nuxtjs/robots'], site: { indexable: false } });\n",
+    },
+    { isolate: false },
+  );
+  try {
+    fs.symlinkSync(path.join(symlinkRoot, 'manifest.json'), path.join(symlinkRoot, 'package.json'), 'file');
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'EPERM') return;
+    throw error;
+  }
+  assert.equal(findingsFromRepeatedScan(symlinkRoot, 'nuxt-sitewide-noindex'), 1);
+});
+
+test('nested framework scans observe catalog changes without changing the outer snapshot', (context) => {
+  const root = tempProject(context, {
+    'tsconfig.json': config,
+    'package.json': robotsPackage,
+    'nuxt.config.ts': 'export default defineNuxtConfig({ site: { indexable: false } });',
+  });
+  const rule = 'nuxt-sitewide-noindex';
+  withSeoPackageInventory(() => {
+    assert.ok(manifestDependencies(root).has('@nuxtjs/robots'));
+    fs.writeFileSync(path.join(root, 'package.json'), nuxtPackage);
+    assert.equal(findingsFromRepeatedScan(root, rule), 0);
+    assert.ok(manifestDependencies(root).has('@nuxtjs/robots'));
+  });
+  assert.equal(findingsFromRepeatedScan(root, rule), 0);
+});
 
 test('nuxt-missing-route-metadata reports pages with no title anywhere', (context) => {
   const files = {

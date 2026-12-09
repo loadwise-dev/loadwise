@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { ts } from './engine/compiler.js';
 import { withPrismaPackageInventory } from './schema/prisma-owners.js';
+import { withSeoFileInventory } from './frontend/seo/package-inventory.js';
 import { check as checkServiceLoops } from './query-loops/service-loops.js';
 import { checkAwsClient, check as checkHttpTimeouts } from './request/http-timeouts.js';
 import { check as checkHttpClientTimeouts } from './request/http-client-timeouts.js';
@@ -171,7 +172,9 @@ function analyzeFile(
   policy?: PerformancePolicy,
   forEachSourceCandidate = program.forEachSourceCandidate,
 ): Finding[] {
-  return withPrismaPackageInventory(() => scanFile(program, sourceFile, policy, forEachSourceCandidate));
+  return withPrismaPackageInventory(() =>
+    withSeoFileInventory(() => scanFile(program, sourceFile, policy, forEachSourceCandidate)),
+  );
 }
 
 function scanFile(
