@@ -4,8 +4,6 @@ export const sqlIdentifier = /^[a-z_]\w*$/i;
 
 // `WITH ORDINALITY`, `WITH TIES`, `WITH ROLLUP` and `WITH CHECK OPTION` are not CTE lists.
 const nonCteModifier = new Set(['ORDINALITY', 'TIES', 'ROLLUP', 'CHECK']);
-// A CTE list ends at the statement it introduces.
-const cteStatement = new Set(['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'TABLE', 'VALUES']);
 
 function rawTableName(token: MysqlToken | undefined): string | undefined {
   if (!token) return;
@@ -17,8 +15,16 @@ function rawTableName(token: MysqlToken | undefined): string | undefined {
 function rawIdentifier(tokens: readonly MysqlToken[], index: number) {
   const bracketed = tokens[index]?.type === 'punct' && tokens[index].value === '[';
   if (bracketed && tokens[index + 2]?.value !== ']') return;
-  const name = rawTableName(tokens[index + (bracketed ? 1 : 0)]);
-  if (name && sqlIdentifier.test(name)) return { name, next: index + (bracketed ? 3 : 1) };
+  const token = tokens[index + (bracketed ? 1 : 0)];
+  const name = rawTableName(token);
+  if (name && sqlIdentifier.test(name))
+    return { name, next: index + (bracketed ? 3 : 1), quoted: !bracketed && token?.type === 'string' };
+}
+
+// PostgreSQL folds an unquoted identifier to lower case and matches a double-quoted one literally.
+// Backtick (`MySQL`) and bracket (`SQL Server`) names follow those dialects' case-insensitive default.
+function identifierKey(name: string, quoted: boolean): string {
+  return quoted ? name : name.toLowerCase();
 }
 
 type RelationGroup = 'projection' | 'from' | 'join' | 'values';
@@ -35,14 +41,20 @@ interface RawScanCursor {
   brackets: number;
 }
 
-function rawRelationName(tokens: readonly MysqlToken[], index: number): string | undefined {
+interface RawRelationName {
+  readonly name: string;
+  readonly quoted: boolean;
+}
+
+function rawRelationName(tokens: readonly MysqlToken[], index: number): RawRelationName | undefined {
   const first = rawIdentifier(tokens, index);
   if (!first) return;
   const qualified = tokens[first.next]?.value === '.';
   const second = qualified ? rawIdentifier(tokens, first.next + 1) : undefined;
   if (qualified && !second) return;
   if (tokens[second?.next ?? first.next]?.value === '(') return;
-  return second ? first.name + '.' + second.name : first.name;
+  // A schema-qualified name never names a CTE, so its case rules do not matter here.
+  return second ? { name: first.name + '.' + second.name, quoted: false } : first;
 }
 
 // `IS [NOT] DISTINCT FROM` compares values; its `FROM` never introduces a relation.
@@ -84,9 +96,16 @@ function readRawRelations(tokens: readonly MysqlToken[], start: number, depth: n
     state.groups.set(groupDepth, 'join');
   }
   const table = rawRelationName(tokens, target);
-  // An unqualified name bound by a visible CTE reads that CTE, not a physical table. Unquoted SQL
-  // identifiers fold case, so the binding is matched case-insensitively.
-  if (table && !state.ctes[depth]?.has(table.toLowerCase())) state.tables.push(table);
+  // An unqualified name bound by a visible CTE reads that CTE, not a physical table. Quoted and
+  // unquoted spellings follow different case rules, so the binding keeps its quoted form.
+  if (table && !state.ctes[depth]?.has(identifierKey(table.name, table.quoted))) state.tables.push(table.name);
+}
+
+// An `AS` label and a `qualifier.keyword` member are identifiers, never clause keywords.
+function identifierPosition(tokens: readonly MysqlToken[], index: number): boolean {
+  const previous = tokens[index - 1];
+  if (previous?.type === 'punct' && previous.value === '.') return true;
+  return previous?.type === 'word' && previous.upper === 'AS';
 }
 
 function entersRawRelation(
@@ -99,12 +118,14 @@ function entersRawRelation(
   const group = groups.get(depth);
   if (depth !== 0 && !group) return false;
   if (token.type === 'punct') return token.value === ',' && group !== 'projection' && group !== 'values';
-  if (token.type !== 'word') return false;
+  if (token.type !== 'word' || identifierPosition(tokens, index)) return false;
   if (token.upper === 'FROM' && comparisonFrom(tokens, index)) return false;
   if (group !== undefined && group !== 'join' && token.upper === 'FROM') {
     groups.set(depth, 'from');
     return true;
   }
+  // `WITH ... TABLE table_name` is a query statement whose only source is the named table.
+  if (group === 'projection' && token.upper === 'TABLE') return true;
   if (
     group === 'from' &&
     /^(?:WHERE|GROUP|HAVING|WINDOW|ORDER|LIMIT|OFFSET|FETCH|UNION|INTERSECT|EXCEPT|FOR)$/.test(token.upper)
@@ -166,7 +187,10 @@ function enterRawParenGroup(
 ): number {
   const nextDepth = depth + 1;
   const next = tokens[index + 1];
-  if (state.groups.has(depth) && next?.type === 'word') {
+  if (state.groups.get(depth) === 'projection' && next?.type === 'punct' && next.value === '(') {
+    // A redundantly parenthesized query keeps the query context of its wrapper.
+    state.groups.set(nextDepth, 'projection');
+  } else if (state.groups.has(depth) && next?.type === 'word') {
     if (next.upper === 'SELECT' || next.upper === 'WITH') {
       state.groups.set(nextDepth, 'projection');
     } else if (next.upper === 'TABLE' && !state.groups.has(nextDepth)) {
@@ -198,51 +222,81 @@ function parenToken(
   return true;
 }
 
-// Names bound by `WITH [RECURSIVE] name [(columns)] AS body`, visible to the statement that follows
-// the list and to every body after the binding.
-function rawCteNames(tokens: readonly MysqlToken[], start: number): string[] {
-  const first = tokens[start + 1];
-  if (!first || first.type !== 'word' || nonCteModifier.has(first.upper)) return [];
-  let index = first.upper === 'RECURSIVE' ? start + 2 : start + 1;
-  const names: string[] = [];
+interface RawCteBinding {
+  readonly name: string;
+  // Token index from which the binding hides a same-named relation from the scanned query.
+  readonly from: number;
+}
+
+// Index of the `)` that closes the parenthesis group opening at `start`, or undefined.
+function parenGroupEnd(tokens: readonly MysqlToken[], start: number): number | undefined {
   let depth = 0;
-  let expectName = true;
-  while (index < tokens.length) {
+  for (let index = start; index < tokens.length; index++) {
     const token = tokens[index];
-    if (token.type === 'punct' && (token.value === '(' || token.value === ')')) {
-      if (token.value === ')' && depth === 0) break;
-      depth += token.value === '(' ? 1 : -1;
-      index++;
-      continue;
+    if (token.type !== 'punct') continue;
+    if (token.value === '(') depth++;
+    else if (token.value === ')' && depth > 0) {
+      depth--;
+      if (depth === 0) return index;
     }
-    if (depth > 0) {
-      index++;
-      continue;
-    }
-    if (token.type === 'punct' && token.value === ',') {
-      expectName = true;
-      index++;
-      continue;
-    }
-    if (!expectName) {
-      if (token.type === 'word' && cteStatement.has(token.upper)) break;
-      index++;
-      continue;
-    }
-    const name = rawIdentifier(tokens, index);
-    const after = name && tokens[name.next];
-    // A CTE name is followed by its column list or `AS`; anything else is not a CTE list.
-    if (!name || !(after?.value === '(' || (after?.type === 'word' && after.upper === 'AS'))) return [];
-    names.push(name.name.toLowerCase());
-    expectName = false;
-    index = name.next;
   }
-  return names;
+}
+
+// A CTE declaration is `name [(columns)] AS body`, so the body opens after an optional column list
+// and the `AS` modifiers.
+function cteBodyStart(tokens: readonly MysqlToken[], afterName: number): number | undefined {
+  let index = afterName;
+  if (tokens[index]?.value === '(') index = (parenGroupEnd(tokens, index) ?? tokens.length) + 1;
+  while (tokens[index]?.type === 'word') index++;
+  if (tokens[index]?.value === '(') return index;
+}
+
+// Token index of the body's closing `)`, after which the declaration's name becomes visible.
+function cteBodyEnd(tokens: readonly MysqlToken[], afterName: number): number | undefined {
+  const start = cteBodyStart(tokens, afterName);
+  if (start !== undefined) return parenGroupEnd(tokens, start);
+}
+
+interface RawCteName {
+  readonly name: string;
+  // Token index that follows the declared name.
+  readonly next: number;
+}
+
+// A body-less declaration is not a CTE list, so the scan stops at the token that follows the name.
+function rawCteName(tokens: readonly MysqlToken[], index: number): RawCteName | undefined {
+  const identifier = rawIdentifier(tokens, index);
+  const after = identifier && tokens[identifier.next];
+  // A CTE name is followed by its column list or `AS`; anything else is not a CTE list.
+  if (identifier && after && (after.value === '(' || (after.type === 'word' && after.upper === 'AS')))
+    return { name: identifierKey(identifier.name, identifier.quoted), next: identifier.next };
+}
+
+// Names bound by `WITH [RECURSIVE] name [(columns)] AS body`. A non-recursive binding only hides a
+// physical table from the statement after the list and from later bodies, so an earlier body still
+// reads the table it names; `RECURSIVE` bindings are visible to every body, including their own.
+function rawCteBindings(tokens: readonly MysqlToken[], start: number): RawCteBinding[] {
+  const first = tokens[start + 1];
+  if (first?.type === 'word' && nonCteModifier.has(first.upper)) return [];
+  const recursive = first?.type === 'word' && first.upper === 'RECURSIVE';
+  const bindings: RawCteBinding[] = [];
+  let index = recursive ? start + 2 : start + 1;
+  while (index < tokens.length) {
+    const declaration = rawCteName(tokens, index);
+    const close = declaration && cteBodyEnd(tokens, declaration.next);
+    if (!declaration || close === undefined) return [];
+    bindings.push({ name: declaration.name, from: recursive ? start : close + 1 });
+    index = close + 2;
+    const comma = tokens[close + 1];
+    if (comma?.type !== 'punct' || comma.value !== ',') break;
+  }
+  return bindings;
 }
 
 function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
   const state: RawRelationState = { groups: new Map(), tables: [], ctes: [new Set()] };
   const cursor: RawScanCursor = { depth: 0, brackets: 0 };
+  const pending: (RawCteBinding & { readonly depth: number })[] = [];
   for (let index = 0; index < tokens.length; index++) {
     const skipped = bracketToken(tokens, index, cursor);
     if (skipped !== undefined) {
@@ -250,10 +304,17 @@ function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
       continue;
     }
     if (cursor.brackets) continue;
+    while (pending.length > 0 && pending[0].from <= index) {
+      const binding = pending.shift();
+      if (binding) state.ctes[binding.depth]?.add(binding.name);
+    }
     if (parenToken(tokens, index, cursor, state)) continue;
     const token = tokens[index];
-    if (token.type === 'word' && token.upper === 'WITH' && state.ctes[cursor.depth])
-      for (const name of rawCteNames(tokens, index)) state.ctes[cursor.depth].add(name);
+    if (token.type === 'word' && token.upper === 'WITH' && state.ctes[cursor.depth]) {
+      // A nested list can finish before the binding of its wrapper, so keep the queue in token order.
+      for (const binding of rawCteBindings(tokens, index)) pending.push({ ...binding, depth: cursor.depth });
+      pending.sort((left, right) => left.from - right.from);
+    }
     if (entersRawRelation(tokens, index, cursor.depth, state.groups))
       readRawRelations(tokens, index + 1, cursor.depth, state);
   }

@@ -404,6 +404,22 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw('join (TABLE catalog ORDER BY price IS DISTINCT FROM invoice) AS c ON c.id = note.id');
   await db('note').joinRaw('join (TABLE catalog ORDER BY price IS NOT DISTINCT FROM invoice) AS c ON c.id = note.id');
   await db('note').joinRaw('join catalog on note.price is distinct from invoice.price join billing.invoice as i on i.note_id = note.id'); // contextual
+  await db('note').joinRaw('join (select 1 AS from, invoice from catalog) as q on true');
+  await db('note').joinRaw('join (select catalog.from, invoice from catalog) as q on true');
+  await db('note').joinRaw('join (WITH "invoice" AS (SELECT id FROM catalog) SELECT id FROM invoice) AS q ON true');
+  await db('note').joinRaw('join (WITH "invoice" AS (SELECT id FROM catalog) SELECT id FROM "invoice") AS q ON true');
+  await db('note').joinRaw('join (WITH "Invoice" AS (SELECT id FROM catalog) SELECT id FROM invoice) AS q ON true'); // contextual
+  await db('note').joinRaw('join (WITH RECURSIVE invoice AS (SELECT id FROM invoice) SELECT id FROM invoice) AS q ON true');
+  await db('note').joinRaw('join (WITH a AS (SELECT id FROM invoice), invoice AS (SELECT id FROM note) SELECT id FROM a) AS q ON true'); // contextual
+  await db('note').joinRaw('join (WITH c AS ((SELECT id FROM billing.invoice)) SELECT id FROM c) AS q ON true'); // contextual
+  await db('note').joinRaw('join (WITH c AS ((TABLE billing.invoice)) SELECT id FROM c) AS q ON true'); // contextual
+  await db('note').joinRaw('join (WITH c AS (SELECT id FROM catalog) TABLE billing.invoice) AS q ON true'); // contextual
+  await db('note').joinRaw('join (WITH c AS (SELECT id FROM catalog) TABLE ONLY billing.invoice) AS q ON true'); // contextual
+  await db('note').joinRaw('join (WITH c AS (SELECT id FROM catalog) TABLE catalog) AS q ON true');
+  await db('note').joinRaw('join (WITH invoice (id) AS (SELECT id FROM catalog) SELECT id FROM invoice) AS q ON true');
+  await db('note').joinRaw('join (WITH invoice AS NOT MATERIALIZED (SELECT id FROM catalog) SELECT id FROM invoice) AS q ON true');
+  await db('note').joinRaw('join (WITH a AS (WITH invoice AS (SELECT id FROM note) SELECT id FROM invoice) SELECT id FROM a) AS q ON true');
+  await db('note').joinRaw('join (WITH a AS (WITH b AS (SELECT id FROM invoice) SELECT id FROM b) SELECT id FROM a) AS q ON true'); // contextual
   const pending = db('invoice').where({ id: 1 });
   return pending;
 }
