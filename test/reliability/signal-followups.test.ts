@@ -441,6 +441,38 @@ test('signal mutation rules track aliased, multi-statement, and deferred-notific
   );
 });
 
+test('signal mutation rules inspect synchronous helper calls inside updaters while keeping deferred calls distinct', () => {
+  const solid = `${solidImport}export function Board(externalFlush: () => void) {
+    const [items, setItems] = createSignal<string[]>([]);
+    function flush() { setItems([...items()]); }
+    let dynamicFlush = () => setItems([...items()]);
+    dynamicFlush = () => undefined;
+    const keepFlushing = (previous: string[]) => { flush(); return previous; };
+    const keepUnknown = (previous: string[]) => { externalFlush(); return previous; };
+    const keepDynamic = (previous: string[]) => { dynamicFlush(); return previous; };
+    const keepDeferred = (previous: string[]) => {
+      setTimeout(() => setItems([...previous]), 0);
+      return previous;
+    };
+    const addSynced = () => { items().push('a'); setItems(keepFlushing); };
+    const addUnknown = () => { items().push('b'); setItems(keepUnknown); };
+    const addDynamic = () => { items().push('c'); setItems(keepDynamic); };
+    const addDeferred = () => { items().push('d'); setItems(keepDeferred); };
+    return { addSynced, addUnknown, addDynamic, addDeferred };
+  }`;
+  assert.deepEqual(ruleIds(solid, 'board.tsx'), ['solid-signal-mutated-in-place']);
+
+  const angular = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([]);
+    flush() { this.items.set([...this.items()]); }
+    add() {
+      this.items().push('x');
+      this.items.update((previous) => { this.flush(); return previous; });
+    }
+  }`;
+  assert.deepEqual(ruleIds(angular, 'cart.component.ts'), []);
+});
+
 test('signal mutation rules require evidence of plain data for nested mutations', () => {
   const solid = `${solidImport}export function Board() {
     const [user, setUser] = createSignal({ anchor: document.createElement('div'), info: {} as any });
