@@ -13,15 +13,16 @@ related: [mongoose-missing-lean]
 
 A MikroORM `em.find()`, `em.findAll()` or `em.findAndCount()` whose result is only returned from a request handler or JSON-serialized (`res.json`, `JSON.stringify`), when its options do not set `disableIdentityMap: true`. Each loaded entity is registered in the identity map and snapshotted for change tracking, work a read-only response never uses.
 
+The result is followed through a `.then()` callback, a member chain such as `.map()`, an inline index, a returned or serialized object or array literal, a stored or destructured `findAndCount` tuple, and a Koa `ctx.body` assignment.
+
 The rule stays quiet when:
 
 - the result is assigned, mutated, passed to another function or has an entity method called on it;
-- the function holding the read calls `flush`, `persist`, `assign`, `wrap`, `merge` or `remove`;
+- a persistence call names the read result or an entity from it, such as `em.persist(orders[0])` or `wrap(orders[0]).assign(...)`; an unrelated write elsewhere in the handler does not hide the finding;
+- a request handler assigns the result to `ctx.body` and then writes through or reassigns that body, so the framework does not serialize the read;
 - the options set `populate`, `lockMode` or an explicit `disableIdentityMap` value, or are not an object literal (a variable, a spread or a computed key);
 - the receiver cannot be identified as an `EntityManager` from MikroORM's types or a typed `@mikro-orm/*` import;
 - the result is returned from a function that is not a request handler, since its caller may change and flush the entities.
-
-Calling the built-in `Object.assign` with only fresh object literals holding literal properties does not count as entity persistence.
 
 ## How to review or fix
 

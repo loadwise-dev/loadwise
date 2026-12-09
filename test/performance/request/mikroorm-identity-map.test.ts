@@ -79,11 +79,6 @@ app.get('/h', async (req, res) => {
   wrap(orders[0]).assign({ total: 3 });
   res.json(orders);
 });
-app.get('/i', async (req, res) => {
-  const orders = await em.findAll(Order);
-  await em.flush();
-  res.json(orders);
-});
 app.get('/j', async (req, res) => res.json(await repo.find({})));
 app.get('/k', async (req, res) => res.json(await other.find(Order, {})));
 app.get('/l', async (req, res) => {
@@ -95,6 +90,26 @@ export async function loadOrders() {
   return em.find(Order, {});
 }`),
     [],
+  );
+});
+
+test('persistence that does not name the read result does not hide a read-only result', () => {
+  assert.deepEqual(
+    warnings(`app.get('/flush-after', async (req, res) => {
+  const orders = await em.findAll(Order);
+  await em.flush();
+  res.json(orders);
+});
+app.get('/flush-before-callback', async (req, res) => {
+  await em.flush();
+  setImmediate(async () => res.json(await em.find(Order, {})));
+});
+app.get('/other-persist', async (req, res) => {
+  const orders = await em.find(Order, {});
+  em.persist({ id: 1 });
+  res.json(orders);
+});`),
+    [7, 13, 16],
   );
 });
 
@@ -168,13 +183,13 @@ app.get('/orders', async (req, res) => {
   );
 });
 
-test('a read in a callback is quiet when its request handler persists elsewhere', () => {
+test('a read in a callback is reported when its request handler only flushes unrelated work', () => {
   assert.deepEqual(
     warnings(`app.get('/orders', async (req, res) => {
   await em.flush();
   setImmediate(async () => res.json(await em.find(Order, {})));
 });`),
-    [],
+    [8],
   );
 });
 
@@ -371,6 +386,56 @@ app.get('/koa-chained', async (ctx: { status: number; body: unknown }) => {
   ctx.body = orders;
 });`),
     [7, 10],
+  );
+});
+
+test('promise callbacks, returned containers, indexed results, remapped tuples and body writes are followed', () => {
+  assert.deepEqual(
+    warnings(`app.get('/then', async (req, res) => {
+  em.find(Order, {}).then((rows) => res.json(rows));
+});
+app.get('/returned-literal', async (req, res) => {
+  return { orders: await em.find(Order, {}) };
+});
+app.get('/returned-array', async (req, res) => {
+  return [await em.find(Order, {})];
+});
+app.get('/indexed', async (req, res) => {
+  res.json((await em.find(Order, {}))[0]);
+});
+app.get('/stored-tuple', async (req, res) => {
+  const page = await em.findAndCount(Order, {});
+  const [orders] = page;
+  res.json(orders);
+});
+app.get('/body-plain', async (ctx: any) => {
+  const orders = await em.find(Order, {});
+  ctx.body = orders;
+});`),
+    [7, 10, 13, 16, 19, 24],
+  );
+});
+
+test('a written or escaped use on the followed path keeps the identity map', () => {
+  assert.deepEqual(
+    warnings(`app.get('/then-mutated', async (req, res) => {
+  em.find(Order, {}).then((rows) => {
+    rows[0].total = 1;
+    res.json(rows);
+  });
+});
+app.get('/body-mutated', async (ctx: any) => {
+  const orders = await em.find(Order, {});
+  ctx.body = orders;
+  ctx.body[0].total = 3;
+});
+app.get('/stored-tuple-mutated', async (req, res) => {
+  const page = await em.findAndCount(Order, {});
+  const [orders] = page;
+  orders[0].total = 3;
+  res.json(orders);
+});`),
+    [],
   );
 });
 

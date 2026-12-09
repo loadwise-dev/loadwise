@@ -4,9 +4,9 @@
 import { ts } from '../engine/compiler.js';
 import { outsideWrappers } from '../query-loops/query-results.js';
 import { declaredMikroOrmManager } from '../orm/orm-owners.js';
-import { isUnshadowedGlobal, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { bindingUses } from './http-options-writes.js';
-import { enclosingRequestHandler, isRequestHandler } from './request-handlers.js';
+import { isRequestHandler } from './request-handlers.js';
 import {
   initializedVariable,
   isJsonSerializationCall,
@@ -20,10 +20,11 @@ import type {
   ElementAccessExpression,
   Expression,
   Node,
+  ParameterDeclaration,
   PropertyAccessExpression,
   VariableDeclaration,
 } from 'typescript';
-import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import type { PerformanceRuleContext } from '../../shared/types.js';
 
 const RULE_ID = 'mikroorm-missing-identity-map-bypass';
 // The argument index of the options object for each EntityManager read.
@@ -49,17 +50,6 @@ const ENTITY_MANAGER_TYPES = ['EntityManager', 'SqlEntityManager', 'MongoEntityM
 const BYPASS_OPTION = 'disableIdentityMap';
 // Population and locking can affect managed entities. An explicit bypass setting is a choice.
 const TRACKING_OPTIONS = new Set(['populate', 'lockMode', BYPASS_OPTION]);
-// Calls that change or persist entities through the unit of work.
-const PERSISTENCE_CALLS = new Set([
-  'flush',
-  'persist',
-  'persistAndFlush',
-  'assign',
-  'wrap',
-  'merge',
-  'remove',
-  'removeAndFlush',
-]);
 
 type ReadOnlyUse = 'return' | 'serialize';
 
@@ -89,53 +79,6 @@ function canBypassIdentityMap(options: Expression | undefined): boolean {
   });
 }
 
-function calledName(call: CallExpression): string | undefined {
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (ts.isIdentifier(callee)) return callee.text;
-  if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
-}
-
-// `Object.assign(target, ...sources)` writes into `target` only, so a fresh object literal target
-// cannot change a loaded entity whatever the sources hold.
-function assignsIntoFreshLiteral(call: CallExpression, checker: CheckerAdapter): boolean {
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'assign') return false;
-  if (!isUnshadowedGlobal(callee.expression, 'Object', checker)) return false;
-  const [target] = call.arguments;
-  return target !== undefined && ts.isObjectLiteralExpression(ts.skipOuterExpressions(target));
-}
-
-function isPersistenceCall(node: CallExpression, context: PerformanceRuleContext): boolean {
-  const name = calledName(node);
-  if (!name || !PERSISTENCE_CALLS.has(name)) return false;
-  if (name === 'assign' && assignsIntoFreshLiteral(node, context.checker)) return false;
-  const callee = ts.skipOuterExpressions(node.expression);
-  if (name === 'wrap') {
-    return context.isPackageType(node, MIKRO_ORM_PACKAGES, ['WrappedEntity']);
-  }
-  if (!ts.isPropertyAccessExpression(callee)) return false;
-  if (isEntityManager(callee.expression, context)) return true;
-  if (name === 'assign') {
-    return (
-      isUnshadowedGlobal(callee.expression, 'Object', context.checker) ||
-      context.isPackageType(callee.expression, MIKRO_ORM_PACKAGES, ['WrappedEntity'])
-    );
-  }
-  return false;
-}
-
-// The function holding the read flushes, persists, assigns or wraps something; the read may feed it.
-function persistsNearby(call: CallExpression, context: PerformanceRuleContext): boolean {
-  // A read in a callback still feeds a flush elsewhere in its request handler.
-  const scope =
-    enclosingRequestHandler(call) ?? ts.findAncestor(call.parent, ts.isFunctionLike) ?? call.getSourceFile();
-  function visit(node: Node): boolean {
-    if (ts.isCallExpression(node) && isPersistenceCall(node, context)) return true;
-    return ts.forEachChild(node, visit) ?? false;
-  }
-  return visit(scope);
-}
-
 function returnsFromHandler(returned: Node): boolean {
   const owner = ts.isArrowFunction(returned.parent) ? returned.parent : ts.findAncestor(returned, ts.isFunctionLike);
   return !!owner && isRequestHandler(owner);
@@ -158,6 +101,13 @@ function isSerializedExpression(node: Expression): boolean {
     if (ts.isArrayLiteralExpression(parent)) {
       current = outsideWrappers(parent);
       continue;
+    }
+    // A literal the request handler returns is the response body, so the entities it holds are serialized.
+    if (
+      (ts.isReturnStatement(parent) && parent.expression === current) ||
+      (ts.isArrowFunction(parent) && parent.body === current)
+    ) {
+      return returnsFromHandler(current);
     }
     return false;
   }
@@ -242,7 +192,7 @@ function safeMemberCallUse(
 // How a variable holding the result is used: only read, checked, returned or serialized, never
 // assigned, passed on, or asked to run an entity method.
 function variableUseForDeclaration(
-  declaration: VariableDeclaration | BindingElement,
+  declaration: VariableDeclaration | BindingElement | ParameterDeclaration,
   isArrayRead: boolean,
   context: PerformanceRuleContext,
   visited: Set<Node>,
@@ -311,6 +261,24 @@ function awaitedResult(call: CallExpression): Expression {
   return outer;
 }
 
+// The rows a stored `[rows, count]` tuple yields when a later declaration destructures it: `const [rows] = page`.
+function destructuredStoredRows(
+  declaration: VariableDeclaration,
+  context: PerformanceRuleContext,
+): ReadOnlyUse | undefined {
+  for (const use of bindingUses(declaration, context.checker)) {
+    const result = outsideWrappers(use);
+    const parent = result.parent;
+    if (!ts.isVariableDeclaration(parent) || parent.initializer !== result || !ts.isArrayBindingPattern(parent.name)) {
+      continue;
+    }
+    const [first] = parent.name.elements;
+    if (!first || !ts.isBindingElement(first) || first.dotDotDotToken || !ts.isIdentifier(first.name)) continue;
+    const rowsUse = variableUseForDeclaration(first, true, context, new Set([first]));
+    if (rowsUse) return rowsUse;
+  }
+}
+
 // The `[rows, count]` tuple a `findAndCount` read returns: its rows binding when it is destructured,
 // otherwise the stored tuple whose entity rows still reach the response.
 function findAndCountUse(outer: Expression, context: PerformanceRuleContext): ReadOnlyUse | undefined {
@@ -318,7 +286,44 @@ function findAndCountUse(outer: Expression, context: PerformanceRuleContext): Re
   if (rows) return variableUseForDeclaration(rows, true, context, new Set([rows]));
   const declaration = initializedVariable(outer);
   if (!declaration) return;
-  return variableUseForDeclaration(declaration, true, context, new Set([declaration]));
+  return (
+    destructuredStoredRows(declaration, context) ??
+    variableUseForDeclaration(declaration, true, context, new Set([declaration]))
+  );
+}
+
+// `em.find(...).then((rows) => res.json(rows))`: the callback receives the read result, so its uses are
+// the read's uses.
+function promiseCallbackUse(outer: Expression, context: PerformanceRuleContext): ReadOnlyUse | undefined {
+  const access = outer.parent;
+  if (!ts.isPropertyAccessExpression(access) || access.expression !== outer || access.name.text !== 'then') return;
+  const call = access.parent;
+  if (!ts.isCallExpression(call) || call.expression !== access) return;
+  const [argument] = call.arguments;
+  const callback = argument && ts.skipOuterExpressions(argument);
+  if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return;
+  const [parameter] = callback.parameters;
+  if (!parameter || !ts.isIdentifier(parameter.name)) return;
+  return variableUseForDeclaration(parameter, true, context, new Set([parameter]));
+}
+
+// An inline member read of the result: `res.json((await em.find(...))[0])`, a `.map` projection, or a
+// member chain the response serializes.
+function memberUse(outer: Expression, context: PerformanceRuleContext): ReadOnlyUse | undefined {
+  const access = outer.parent;
+  if (
+    !access ||
+    (!ts.isPropertyAccessExpression(access) && !ts.isElementAccessExpression(access)) ||
+    access.expression !== outer ||
+    !isSafeMemberUse(access, true, context.checker, true)
+  ) {
+    return;
+  }
+  const direct = directUse(access);
+  if (direct === 'return') return returnsFromHandler(access) ? 'return' : undefined;
+  if (direct) return direct;
+  const memberCall = safeMemberCallUse(access, context, new Set());
+  return memberCall.ok ? memberCall.use : undefined;
 }
 
 function readUseKind(outer: Expression, method: string, context: PerformanceRuleContext): ReadOnlyUse | undefined {
@@ -328,15 +333,7 @@ function readUseKind(outer: Expression, method: string, context: PerformanceRule
   if (method === 'findAndCount') return findAndCountUse(outer, context);
   const storedUse = variableUse(outer, true, context);
   if (storedUse) return storedUse;
-  if (
-    !ts.isPropertyAccessExpression(outer.parent) ||
-    outer.parent.expression !== outer ||
-    !isSafeMemberUse(outer.parent, true, context.checker, true)
-  ) {
-    return undefined;
-  }
-  const memberCall = safeMemberCallUse(outer.parent, context, new Set());
-  return memberCall.ok ? memberCall.use : undefined;
+  return promiseCallbackUse(outer, context) ?? memberUse(outer, context);
 }
 
 function checkMikroOrmIdentityMap(call: CallExpression, context: PerformanceRuleContext): void {
@@ -348,7 +345,7 @@ function checkMikroOrmIdentityMap(call: CallExpression, context: PerformanceRule
   if (!canBypassIdentityMap(call.arguments[optionsIndex])) return;
   if (!isEntityManager(callee.expression, context)) return;
   const use = readUseKind(awaitedResult(call), method, context);
-  if (!use || persistsNearby(call, context)) return;
+  if (!use) return;
   context.report(
     call,
     RULE_ID,

@@ -67,14 +67,64 @@ function isJsonSerializationCall(node: Node, argNode: Node): boolean {
   return SERIALIZATION_METHODS.has(callee.name.text) && root !== undefined && RESPONSE_RECEIVERS.test(root);
 }
 
+// `ctx.body` (the response receiver's body property), as `root.body` so a later write through the same
+// response is recognised.
+function responseBodyPath(access: PropertyAccessExpression): string | undefined {
+  if (access.name.text !== 'body') return undefined;
+  const root = responseRootIdentifier(access.expression);
+  return root === undefined ? undefined : `${root}.body`;
+}
+
+// The member chain from `ctx.body` ends in a write, a delete, a call on it or a value it is stored in or
+// passed to: any of those can change or escape the reference the assignment stored.
+function writesOrEscapesBody(access: PropertyAccessExpression): boolean {
+  let end: Node = ts.skipOuterExpressions(access);
+  while (
+    (ts.isPropertyAccessExpression(end.parent) || ts.isElementAccessExpression(end.parent)) &&
+    end.parent.expression === end
+  ) {
+    end = ts.skipOuterExpressions(end.parent);
+  }
+  const holder = end.parent;
+  return (
+    ts.isAssignmentTarget(end) ||
+    ts.isDeleteExpression(holder) ||
+    (ts.isVariableDeclaration(holder) && holder.initializer === end) ||
+    (ts.isBinaryExpression(holder) && holder.right === end) ||
+    (ts.isCallExpression(holder) && holder.arguments.some((argument) => argument === end))
+  );
+}
+
+// A later write through, or escape of, the same response body means the first assignment is not the
+// value the framework serializes, so it is not evidence that the read result is the response.
+function bodyChangedAfter(assignment: Node, path: string): boolean {
+  const sourceFile = assignment.getSourceFile();
+  const scope = ts.findAncestor(assignment.parent, ts.isFunctionLike) ?? sourceFile;
+  let changed = false;
+  (function visit(node: Node): void {
+    if (changed) return;
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      node.getStart(sourceFile) > assignment.end &&
+      responseBodyPath(node) === path &&
+      writesOrEscapesBody(node)
+    ) {
+      changed = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  })(scope);
+  return changed;
+}
+
 // `ctx.body = result` (Koa) hands the result to the framework, which serializes it as the response.
 function isResponseBodyAssignment(parent: Node, node: Node): boolean {
   if (!ts.isBinaryExpression(parent) || parent.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return false;
   if (parent.right !== node) return false;
   const target = ts.skipOuterExpressions(parent.left);
-  if (!ts.isPropertyAccessExpression(target) || target.name.text !== 'body') return false;
-  const root = responseRootIdentifier(target.expression);
-  return root !== undefined && RESPONSE_RECEIVERS.test(root);
+  if (!ts.isPropertyAccessExpression(target)) return false;
+  const path = responseBodyPath(target);
+  return path !== undefined && !bodyChangedAfter(parent, path);
 }
 
 function isDirectReadReturnOrSerialize(outer: Node): boolean {
