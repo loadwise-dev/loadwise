@@ -1500,3 +1500,208 @@ test('signal mutation rules treat a recursive call as reaching its notification'
     [],
   );
 });
+
+test('signal mutation rules carry a do loop body write to its successor', () => {
+  // A `do` body runs at least once, so a setter there replaces the stored value before the mutation.
+  assert.deepEqual(
+    scanUpdater(`do { setItems([...previous]); } while (false); previous.push('x'); return previous;`),
+    [],
+  );
+  // A jump before the write can still leave the loop without replacing it.
+  assert.deepEqual(
+    scanUpdater(`do { if (flag) break; setItems([...previous]); } while (false); previous.push('x'); return previous;`),
+    ['solid-signal-mutated-in-place', 'solid-signal-mutated-in-place'],
+  );
+  assert.deepEqual(
+    scanUpdater(
+      `do { if (flag) continue; setItems([...previous]); } while (false); previous.push('x'); return previous;`,
+    ),
+    ['solid-signal-mutated-in-place', 'solid-signal-mutated-in-place'],
+  );
+});
+
+test('signal mutation rules treat a rest parameter helper argument as a new array', () => {
+  // The rest array is a new array that contains the stored reference, so passing it to the setter notifies readers.
+  assert.deepEqual(
+    scanUpdater(
+      `previous.push('x'); flush(previous); return previous;`,
+      `function flush(...values: unknown[]) { setItems(values as unknown as string[]); }`,
+    ),
+    [],
+  );
+  // A helper that does not write the signal leaves the mutation stale.
+  assert.deepEqual(
+    scanUpdater(
+      `previous.push('x'); flush(previous); return previous;`,
+      `function flush(...values: unknown[]) { console.log(values.length); }`,
+    ),
+    ['solid-signal-mutated-in-place', 'solid-signal-mutated-in-place'],
+  );
+});
+
+test('signal mutation rules stop binding a helper parameter after it is reassigned', () => {
+  // The setter receives the helper's copy, so the mutation on the stored value is not stale.
+  assert.deepEqual(
+    scanUpdater(
+      `previous.push('x'); flush(previous); return previous;`,
+      `function flush(value: string[]) { value = [...value]; setItems(value); }`,
+    ),
+    [],
+  );
+  // A reassignment after the setter call does not change what the call received.
+  assert.deepEqual(
+    scanUpdater(
+      `previous.push('x'); flush(previous); return previous;`,
+      `function flush(value: string[]) { setItems(value); value = [...value]; }`,
+    ),
+    ['solid-signal-mutated-in-place', 'solid-signal-mutated-in-place'],
+  );
+});
+
+test('signal mutation rules keep a paired accessor alias stable at the setter call', () => {
+  // A later reassignment does not change the getter the call already received.
+  assert.deepEqual(
+    ruleIds(
+      `${solidImport}export function Board() {
+      const [items, setItems] = createSignal<string[]>([]);
+      const add = () => {
+        let accessor = items;
+        items().push('x');
+        setItems(accessor as unknown as (previous: string[]) => string[]);
+        accessor = (() => []) as unknown as typeof items;
+      };
+      return { add };
+    }`,
+      'board.tsx',
+    ),
+    ['solid-signal-mutated-in-place'],
+  );
+});
+
+test('signal mutation rules recognize the getter value through a stable alias', () => {
+  // A stable local initialized from the getter holds the stored reference, so the setter is not a notification.
+  assert.deepEqual(
+    ruleIds(
+      `${solidImport}export function Board() {
+      const [items, setItems] = createSignal<string[]>([]);
+      const add = () => {
+        const current = items();
+        items().push('x');
+        setItems(current);
+      };
+      return { add };
+    }`,
+      'board.tsx',
+    ),
+    ['solid-signal-mutated-in-place'],
+  );
+});
+
+test('signal mutation rules follow a stable alias into a helper parameter', () => {
+  // The alias still holds the stored reference, so the helper's setter call is not a notification.
+  assert.deepEqual(
+    ruleIds(
+      `${solidImport}export function Board() {
+      const [items, setItems] = createSignal<string[]>([]);
+      function flush(value: string[]) { setItems(value); }
+      const add = () => setItems((previous) => {
+        previous.push('x');
+        const alias = previous;
+        flush(alias);
+        return previous;
+      });
+      return { add };
+    }`,
+      'board.tsx',
+    ),
+    ['solid-signal-mutated-in-place'],
+  );
+});
+
+test('signal mutation rules skip an explicit this parameter', () => {
+  // The erased `this` parameter is not the value the setter passes.
+  assert.deepEqual(
+    ruleIds(
+      `${solidImport}export function Board() {
+      const [items, setItems] = createSignal<string[]>([]);
+      function append(this: unknown, previous: string[]) { previous.push('x'); return previous; }
+      const add = () => setItems(append);
+      return { add };
+    }`,
+      'board.tsx',
+    ),
+    ['solid-signal-mutated-in-place'],
+  );
+});
+
+test('signal mutation rules carry a throw from its operand into the catch', () => {
+  // The operand completes before the throw, so the catch still notifies readers.
+  assert.deepEqual(
+    scanUpdater(`try { throw (previous.push('x'), 0); } catch { setItems([...previous]); } return previous;`),
+    [],
+  );
+  // A finalizer runs on the throwing path the same way.
+  assert.deepEqual(
+    scanUpdater(`try { throw (previous.push('x'), 0); } finally { setItems([...previous]); } return previous;`),
+    [],
+  );
+});
+
+test('signal mutation rules evaluate the first mandatory case expression of a switch', () => {
+  // JavaScript evaluates the case expressions in search order, so the first one always runs.
+  assert.deepEqual(
+    scanUpdater(`switch (flag) { case (setItems([...previous]), true): break; default: break; } return previous;`),
+    [],
+  );
+  // A later case expression only runs when the earlier cases did not match.
+  assert.deepEqual(
+    scanUpdater(`switch (Number(flag)) { case 0: break; case (setItems([...previous]), 1): break; } return previous;`),
+    ['solid-signal-mutated-in-place'],
+  );
+});
+
+test('signal mutation rules keep an unbound this-reading method out of a notification', () => {
+  const source = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([]);
+    readonly label = 'x';
+    private fresh(value: string[]) { const l = this.label; return [...value, l]; }
+    add() { this.items().push('y'); this.items.update(this.fresh); }
+  }`;
+  // The method loses its receiver, so the read throws and the update never notifies readers.
+  assert.deepEqual(ruleIds(source, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
+});
+
+test('signal mutation rules track a captured alias of this in a nested function', () => {
+  const source = `${angularImport}export class Cart {
+    readonly items = signal<string[]>([]);
+    private stable(value: string[]) { value.push('y'); return value; }
+    add() {
+      const self: any = this;
+      function replace() { self.stable = (p: string[]) => [...p]; }
+      replace();
+      this.items.update(this.stable);
+    }
+  }`;
+  // The nested function binds its own `this`, but the captured alias still replaces the method.
+  assert.deepEqual(ruleIds(source, 'cart.component.ts'), []);
+});
+
+test('signal mutation rules ignore an object literal method replaced before the call', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${angularImport}export class Cart {
+      readonly items = signal<string[]>([]);
+      add(item: string) {
+        const helper = { append(p: string[]) { p.push(item); return p; } };
+        ${body}
+      }
+    }`,
+      'cart.component.ts',
+    );
+  // The call receives the replacement, so the literal method no longer describes it.
+  assert.deepEqual(scan(`helper.append = (p: string[]) => [...p]; this.items.update(helper.append);`), []);
+  // A replacement after the call does not change what the call received.
+  assert.deepEqual(scan(`this.items.update(helper.append); helper.append = (p: string[]) => [...p];`), [
+    'angular-signal-mutated-in-place',
+  ]);
+});

@@ -24,8 +24,8 @@ import {
   resolveCallable,
   resolveUpdater,
   sameValueUpdater,
-  unwrapStableAlias,
 } from './signal-callables.js';
+import { unwrapStableAlias } from './signal-aliases.js';
 import {
   createNotificationState,
   immediatelyInvokedCall,
@@ -227,9 +227,9 @@ function declarationNamed(expression: Expression, checker: CheckerAdapter): Node
 }
 
 function isPairedAccessor(argument: Expression, target: ReactiveTarget, checker: CheckerAdapter): boolean {
-  const accessor = unwrapStableAlias(argument, checker);
-  const symbol = ts.isIdentifier(accessor) ? checker.getSymbolAtLocation(accessor) : undefined;
   // A reassignment after this setter call does not change what the call already received.
+  const accessor = unwrapStableAlias(argument, checker, argument.pos);
+  const symbol = ts.isIdentifier(accessor) ? checker.getSymbolAtLocation(accessor) : undefined;
   return (
     symbol?.valueDeclaration === target.declaration &&
     !isReassigned(accessor.getSourceFile(), symbol, checker, false, accessor.pos)
@@ -240,7 +240,10 @@ function isUpdaterParameterArgument(argument: Expression, state: NotificationSta
   const unwrapped = unwrapStableAlias(argument, checker);
   if (!ts.isIdentifier(unwrapped)) return false;
   const declaration = declarationOf(unwrapped, checker);
-  return declaration !== undefined && state.sameValueParameters.has(declaration);
+  if (declaration === undefined || !state.sameValueParameters.has(declaration)) return false;
+  // A parameter the helper reassigned before this call no longer holds the stored reference.
+  const symbol = checker.getSymbolAtLocation(unwrapped);
+  return !symbol || !isReassigned(declaration.getSourceFile(), symbol, checker, false, argument.pos);
 }
 
 // Whether an expression reads `this` outside a nested function that rebinds it.
@@ -272,13 +275,15 @@ function notifies(node: Node, target: ReactiveTarget, checker: CheckerAdapter, s
   if (!ts.isCallExpression(node)) return false;
   const argument = node.arguments[0];
   if (!argument || isCallOf(argument, target.declaration, checker)) return false;
+  // A stable local that holds the getter's value is the stored reference, exactly like a direct getter call.
+  if (isCallOf(unwrapStableAlias(argument, checker), target.declaration, checker)) return false;
   if (state && isUpdaterParameterArgument(argument, state, checker)) return false;
+  const updater = resolveUpdater(argument, checker);
+  // A method handed straight to the setter loses its receiver, so a body that reads `this` throws before it can hand
+  // the setter a new value.
+  if (updater && ts.isMethodDeclaration(updater) && readsThis(updater.body ?? updater)) return false;
   const keepsValue = () => {
-    const updater = resolveUpdater(argument, checker);
     if (!updater || sameValueUpdater(updater, checker) === undefined) return false;
-    // A method handed straight to the setter loses its receiver, so a body that reads `this` throws at that read and
-    // the notification after it never runs.
-    if (ts.isMethodDeclaration(updater) && readsThis(updater.body ?? updater)) return true;
     const nestedState = withSameValueUpdater(state, updater);
     // Suppressing the current mutation needs a proven notification; an unknown helper is not proof.
     return (
@@ -541,15 +546,40 @@ function updaterMutations(
     return next;
   }
 
-  // Only a `for` initializer and a loop condition run on every path through the loop; a body may be skipped.
+  // A `for` initializer and a loop condition run on every path through the loop; a body may be skipped. A `do` body
+  // runs at least once, but a jump inside it can leave before a later write.
+  function leavesEarly(node: Node): boolean {
+    let found = false;
+    const inspect = (child: Node): void => {
+      if (found) return;
+      if (
+        ts.isBreakStatement(child) ||
+        ts.isContinueStatement(child) ||
+        ts.isReturnStatement(child) ||
+        ts.isThrowStatement(child)
+      ) {
+        found = true;
+        return;
+      }
+      if (ts.isFunctionLike(child) || ts.isIterationStatement(child, false) || ts.isSwitchStatement(child)) return;
+      ts.forEachChild(child, inspect);
+    };
+    ts.forEachChild(node, inspect);
+    return found;
+  }
+
   function visitLoop(node: IterationStatement | SwitchStatement, rewrote: boolean): boolean {
+    if (ts.isDoStatement(node)) {
+      const body = visit(node.statement, rewrote);
+      const condition = visit(node.expression, rewrote);
+      // The condition exits only after the body ran, so both completes are definite unless a jump leaves early.
+      return leavesEarly(node.statement) ? rewrote : body || condition;
+    }
     let next = rewrote;
     ts.forEachChild(node, (child) => {
       const definite = ts.isSwitchStatement(node)
         ? child === node.expression
-        : !ts.isDoStatement(node) &&
-          child !== node.statement &&
-          !(ts.isForStatement(node) && child === node.incrementor);
+        : child !== node.statement && !(ts.isForStatement(node) && child === node.incrementor);
       const after = visit(child, next);
       if (definite) next = after;
     });

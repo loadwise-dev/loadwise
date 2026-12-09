@@ -3,8 +3,9 @@
 // that the class assigns over, is not that body.
 import { ts } from '../performance/engine/compiler.js';
 import { isReassigned } from '../security/taint/guards.js';
-import { isAsyncFunction, isConstDeclaration } from '../shared/analysis/ast-helpers.js';
+import { isAsyncFunction } from '../shared/analysis/ast-helpers.js';
 import { staticMemberName } from '../shared/analysis/ast-semantics.js';
+import { unwrapStableAlias } from './signal-aliases.js';
 import { declarationOf } from './signal-sources.js';
 import { isAssignmentOperator } from './source-helpers.js';
 import {
@@ -13,6 +14,7 @@ import {
   isGeneratorCallable,
   isOverridableMethod,
   isSynchronousCallbackCall,
+  valueParameter,
 } from './signal-updater-flow.js';
 import type {
   ConciseBody,
@@ -41,38 +43,6 @@ function isSignalUpdater(node: Node): node is SignalUpdater {
   );
 }
 
-// A `const` or a `let` never written again still stands for the value it was initialized with. `before` limits the
-// check to the writes that already happened at that source position.
-function unwrapStableAlias(expression: Expression, checker: CheckerAdapter, before?: number): Expression {
-  const sourceFile = expression.getSourceFile();
-  const seen = new Set<Node>();
-  let current = ts.skipOuterExpressions(expression);
-  while (ts.isIdentifier(current)) {
-    const symbol = checker.getSymbolAtLocation(current);
-    const declaration = symbol?.valueDeclaration;
-    if (!declaration || declaration.getSourceFile() !== sourceFile || seen.has(declaration)) break;
-    seen.add(declaration);
-    if (
-      ts.isVariableDeclaration(declaration) &&
-      declaration.initializer &&
-      (isConstDeclaration(declaration) || (symbol && !isReassigned(sourceFile, symbol, checker, false, before)))
-    ) {
-      current = ts.skipOuterExpressions(declaration.initializer);
-      continue;
-    }
-    break;
-  }
-  return current;
-}
-
-// A nested class or a non-arrow nested function binds its own `this`, so a member write there does not replace the
-// method this class declares. A direct member body and the arrows inside it still see the class instance.
-function keepsClassThis(node: Node, directMember: boolean): boolean {
-  if (ts.isClassLike(node)) return false;
-  if (!ts.isFunctionLike(node)) return true;
-  return directMember || ts.isArrowFunction(node);
-}
-
 // `this.append = (previous) => [...]`, `this['append'] = …` and the same through a stable alias of `this` all
 // replace the method the class declares, so the declaration no longer says what the updater returns. A subclass can
 // also override any member that is not private.
@@ -82,29 +52,64 @@ function isStableMethod(declaration: MethodDeclaration, checker: CheckerAdapter)
   if (!ts.isClassLike(owner) || !ts.isIdentifier(declaration.name)) return false;
   const name = declaration.name.text;
   let assigned = false;
-  const visit = (node: Node, directMember: boolean): void => {
+  const visit = (node: Node, directMember: boolean, reboundFunction: Node | undefined): void => {
     if (assigned) return;
-    if (node !== owner && !keepsClassThis(node, directMember)) return;
+    // A nested class owns its own instance, so a member write there is not a write to this class.
+    if (node !== owner && ts.isClassLike(node)) return;
+    // A non-arrow nested function rebinds `this`, but an alias of the class instance it closes over still writes
+    // this class's member.
+    const rebound =
+      reboundFunction ??
+      (node !== owner && !directMember && ts.isFunctionLike(node) && !ts.isArrowFunction(node) ? node : undefined);
+    const target =
+      ts.isBinaryExpression(node) && isAssignmentOperator(node.operatorToken.kind)
+        ? ts.skipOuterExpressions(node.left)
+        : undefined;
+    if (target && (ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target))) {
+      const receiver = unwrapStableAlias(target.expression, checker, target.pos);
+      const reboundThis =
+        rebound !== undefined &&
+        receiver.kind === ts.SyntaxKind.ThisKeyword &&
+        receiver.pos >= rebound.pos &&
+        receiver.end <= rebound.end;
+      if (staticMemberName(target) === name && receiver.kind === ts.SyntaxKind.ThisKeyword && !reboundThis) {
+        assigned = true;
+        return;
+      }
+    }
+    ts.forEachChild(node, (child) => visit(child, false, rebound));
+  };
+  ts.forEachChild(owner, (child) => visit(child, true, undefined));
+  return !assigned;
+}
+
+// An object literal the expression names still holds the method a call resolves to, as long as the binding is stable
+// and no statement before the call replaces the member.
+function isStableMember(owner: Expression, name: string, checker: CheckerAdapter, before: number): boolean {
+  let written = false;
+  const visit = (node: Node): void => {
+    if (written) return;
+    if (node.pos >= before) return;
     const target =
       ts.isBinaryExpression(node) && isAssignmentOperator(node.operatorToken.kind)
         ? ts.skipOuterExpressions(node.left)
         : undefined;
     if (
       target &&
+      target.pos < before &&
       (ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target)) &&
       staticMemberName(target) === name &&
-      unwrapStableAlias(target.expression, checker, target.pos).kind === ts.SyntaxKind.ThisKeyword
+      unwrapStableAlias(target.expression, checker, target.pos) === owner
     ) {
-      assigned = true;
+      written = true;
       return;
     }
-    ts.forEachChild(node, (child) => visit(child, false));
+    ts.forEachChild(node, visit);
   };
-  ts.forEachChild(owner, (child) => visit(child, true));
-  return !assigned;
+  visit(owner.getSourceFile());
+  return !written;
 }
 
-// An object literal the expression names still holds the method a call resolves to, as long as the binding is stable.
 function objectLiteralMethod(
   expression: Expression,
   checker: CheckerAdapter,
@@ -113,8 +118,10 @@ function objectLiteralMethod(
   const owner = unwrapStableAlias(expression, checker);
   if (!ts.isObjectLiteralExpression(owner)) return;
   for (const property of owner.properties) {
-    if (ts.isMethodDeclaration(property) && ts.isIdentifier(property.name) && property.name.text === name)
+    if (ts.isMethodDeclaration(property) && ts.isIdentifier(property.name) && property.name.text === name) {
+      if (!isStableMember(owner, name, checker, expression.pos)) return;
       return property.body ? property : undefined;
+    }
   }
 }
 
@@ -250,7 +257,7 @@ function isParameterReassignedInBody(body: Node, symbol: SymbolAdapter, checker:
 // The parameter an updater hands straight back, which the setter's reference comparison then sees as no change.
 function sameValueUpdater(updater: SignalUpdater | undefined, checker: CheckerAdapter) {
   if (!updater?.body || !isAnalyzableCallable(updater)) return;
-  const parameter = updater.parameters[0];
+  const parameter = valueParameter(updater);
   if (!parameter || !ts.isIdentifier(parameter.name) || parameter.dotDotDotToken) return;
   const symbol = checker.getSymbolAtLocation(parameter.name);
   if (
@@ -261,11 +268,4 @@ function sameValueUpdater(updater: SignalUpdater | undefined, checker: CheckerAd
     return parameter;
 }
 
-export {
-  isIncrementOrDecrement,
-  isSignalUpdater,
-  resolveCallable,
-  resolveUpdater,
-  sameValueUpdater,
-  unwrapStableAlias,
-};
+export { isIncrementOrDecrement, isSignalUpdater, resolveCallable, resolveUpdater, sameValueUpdater };

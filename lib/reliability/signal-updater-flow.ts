@@ -1,6 +1,7 @@
 import { ts, isDefaultLibrary } from '../performance/engine/compiler.js';
 import { importedFrom } from '../security/bindings.js';
 import { isAsyncFunction } from '../shared/analysis/ast-helpers.js';
+import { unwrapStableAlias } from './signal-aliases.js';
 import type {
   ArrowFunction,
   CallExpression,
@@ -12,6 +13,7 @@ import type {
   IterationStatement,
   MethodDeclaration,
   Node,
+  ParameterDeclaration,
   Statement,
   SwitchStatement,
   TryStatement,
@@ -156,6 +158,12 @@ export function createNotificationState(updater?: CallableBody): NotificationSta
   };
 }
 
+// The parameter that receives the stored value. An explicit TypeScript `this` parameter is erased and does not
+// receive an argument.
+export function valueParameter(updater: CallableBody | undefined): ParameterDeclaration | undefined {
+  return updater?.parameters.find((parameter) => !(ts.isIdentifier(parameter.name) && parameter.name.text === 'this'));
+}
+
 // The parameter declarations that hold the reference the signal stores: the outer updater's parameter and, once a
 // helper is called with it, that helper's matching parameter.
 function sameValueParametersOf(
@@ -163,7 +171,7 @@ function sameValueParametersOf(
   updater: CallableBody | undefined,
 ): ReadonlySet<Node> {
   const parameters = new Set<Node>(existing);
-  const first = updater?.parameters[0];
+  const first = valueParameter(updater);
   if (first) parameters.add(first);
   return parameters;
 }
@@ -388,16 +396,21 @@ function bindHelperParameters(
   checker: CheckerAdapter,
 ): ReadonlySet<Node> {
   const bound = new Set<Node>(state.sameValueParameters);
+  const parameters = helper.parameters.filter(
+    (parameter) => !(ts.isIdentifier(parameter.name) && parameter.name.text === 'this'),
+  );
   call.arguments.forEach((argument, index) => {
-    const parameter = helper.parameters[index];
+    const parameter = parameters[index];
     const declaration = parameterDeclaration(argument, checker);
-    if (parameter && declaration !== undefined && bound.has(declaration)) bound.add(parameter);
+    // A rest parameter is a fresh array, not the stored reference itself.
+    if (parameter && !parameter.dotDotDotToken && declaration !== undefined && bound.has(declaration))
+      bound.add(parameter);
   });
   return bound;
 }
 
 function parameterDeclaration(argument: Expression, checker: CheckerAdapter): Node | undefined {
-  const value = ts.skipOuterExpressions(argument);
+  const value = unwrapStableAlias(argument, checker);
   if (!ts.isIdentifier(value)) return;
   const symbol = checker.getSymbolAtLocation(value);
   return symbol?.valueDeclaration ?? symbol?.declarations?.[0];
@@ -477,24 +490,30 @@ function breaksOutOfSwitch(clause: CaseOrDefaultClause): boolean {
 }
 
 function analyzeSwitchFlow(node: SwitchStatement, ctx: UpdaterFlowContext): FlowOutcome {
-  return seqFlow(analyzeNodeFlow(node.expression, ctx), () => {
-    const clauses = node.caseBlock.clauses;
-    const suffixes: FlowOutcome[] = [];
-    let hasDefault = false;
-    for (let index = clauses.length - 1; index >= 0; index -= 1) {
-      const clause = clauses[index];
-      if (ts.isDefaultClause(clause)) hasDefault = true;
-      const flow = analyzeStatementsFlow(clause.statements, 0, ctx);
-      const next = suffixes[index + 1];
-      // A clause that completes normally runs the next clause's statements, so a notification the clause falls into
-      // still runs on that path; an explicit `break` cannot.
-      suffixes[index] = next && flow.fallsThroughQuiet && !breaksOutOfSwitch(clause) ? seqFlow(flow, () => next) : flow;
-    }
-    let outcome: FlowOutcome = { ...quietFlow(), fallsThroughQuiet: !hasDefault };
-    for (const suffix of suffixes) outcome = branchFlow(outcome, suffix);
-    // A `break` that leaves the switch continues after it.
-    return outcome.breaksQuiet ? { ...outcome, fallsThroughQuiet: true, breaksQuiet: false } : outcome;
-  });
+  const clauses = node.caseBlock.clauses;
+  // The matching search evaluates case expressions in order, so the first `case` expression runs on every path that
+  // reaches the switch. Later expressions only run when the earlier cases did not match.
+  const firstCase = clauses.find(ts.isCaseClause);
+  return seqFlow(analyzeNodeFlow(node.expression, ctx), () =>
+    seqFlow(firstCase ? analyzeNodeFlow(firstCase.expression, ctx) : quietFlow(), () => {
+      const suffixes: FlowOutcome[] = [];
+      let hasDefault = false;
+      for (let index = clauses.length - 1; index >= 0; index -= 1) {
+        const clause = clauses[index];
+        if (ts.isDefaultClause(clause)) hasDefault = true;
+        const flow = analyzeStatementsFlow(clause.statements, 0, ctx);
+        const next = suffixes[index + 1];
+        // A clause that completes normally runs the next clause's statements, so a notification the clause falls into
+        // still runs on that path; an explicit `break` cannot.
+        suffixes[index] =
+          next && flow.fallsThroughQuiet && !breaksOutOfSwitch(clause) ? seqFlow(flow, () => next) : flow;
+      }
+      let outcome: FlowOutcome = { ...quietFlow(), fallsThroughQuiet: !hasDefault };
+      for (const suffix of suffixes) outcome = branchFlow(outcome, suffix);
+      // A `break` that leaves the switch continues after it.
+      return outcome.breaksQuiet ? { ...outcome, fallsThroughQuiet: true, breaksQuiet: false } : outcome;
+    }),
+  );
 }
 
 function analyzeStatementFlow(node: Node, ctx: UpdaterFlowContext): FlowOutcome | undefined {
@@ -606,6 +625,9 @@ function analyzeAfterNode(afterNode: Node, ctx: UpdaterFlowContext): FlowOutcome
     ) {
       // The comma's right operand is evaluated next, in the same statement.
       outcome = seqFlow(outcome, () => analyzeNodeFlow(parent.right, ctx));
+    } else if (ts.isThrowStatement(parent) && parent.expression === child && outcome.fallsThroughQuiet) {
+      // The operand of a throw completes first; a quiet completion there still leaves the statement as a throw.
+      outcome = { ...outcome, fallsThroughQuiet: false, throwsQuiet: true };
     } else if (ts.isTryStatement(parent)) {
       outcome = afterTryFlow(outcome, child, parent, ctx);
     }
