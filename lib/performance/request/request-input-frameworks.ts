@@ -156,16 +156,4 @@ function destructuredRequestBindings(handler: FunctionWithBody): Identifier[] {
   });
 }
 
-/** Locals bound to client data by a destructured first parameter: `request` in `({ request, locals })`. */
-function destructuredRequestNames(handler: FunctionWithBody): string[] {
-  return destructuredRequestBindings(handler).map((binding) => binding.text);
-}
-
-export {
-  inputPath,
-  isInputRead,
-  inputKey,
-  isFrameworkRequestInput,
-  destructuredRequestBindings,
-  destructuredRequestNames,
-};
+export { inputPath, isInputRead, inputKey, isFrameworkRequestInput, destructuredRequestBindings };
