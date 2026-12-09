@@ -769,4 +769,42 @@ test('route action auth drops callback bindings for reassigned parameters', () =
     'export function action() { run(callback); }',
   ].join('\n');
   assert.equal(scanRoute(target, unchanged).length, 1);
+
+  const authBeforeReassign = [
+    'declare function requireUser(): void;',
+    'function check() { requireUser(); }',
+    'function run(fn) {',
+    '  fn();',
+    '  fn = () => {};',
+    '}',
+    'export function action() {',
+    '  run(check);',
+    '  records.updateOne({});',
+    '}',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, authBeforeReassign), []);
+
+  const authAfterReassign = [
+    'declare function requireUser(): void;',
+    'function check() { requireUser(); }',
+    'function run(fn) {',
+    '  fn = () => {};',
+    '  fn();',
+    '}',
+    'export function action() {',
+    '  run(check);',
+    '  records.updateOne({});',
+    '}',
+  ].join('\n');
+  assert.equal(scanRoute(target, authAfterReassign).length, 1);
+
+  const branchReassign = [
+    'function run(fn, ok) {',
+    '  if (ok) { fn = () => {}; }',
+    '  return fn();',
+    '}',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action({ request }) { run(callback, request.url.length > 0); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, branchReassign), []);
 });

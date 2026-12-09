@@ -90,24 +90,6 @@ const HOOKS_REASON =
 
 const hooksAuthByProgram = new WeakMap<ProgramAdapter, boolean>();
 
-function reassignedParameters(handler: ActionFunction, checker: CheckerAdapter): Set<ParameterDeclaration> {
-  const reassigned = new Set<ParameterDeclaration>();
-  if (!handler.body || handler.parameters.length === 0) return reassigned;
-  const parameters = new Set<Node>(handler.parameters);
-  containsMatchingNode(
-    handler.body,
-    (node) => {
-      if (ts.isIdentifier(node) && ts.isAssignmentTarget(outermostExpression(node))) {
-        const declaration = symbolOf(node, checker)?.valueDeclaration;
-        if (declaration && ts.isParameter(declaration) && parameters.has(declaration)) reassigned.add(declaration);
-      }
-      return false;
-    },
-    false,
-  );
-  return reassigned;
-}
-
 type KnownArgument = Expression | 'unknown' | undefined;
 
 // Walk the executed expressions in order. Auth found solely on an optional path must not
@@ -138,7 +120,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       actual === 'unknown' ||
       (!staticTruthy(actual, checker) && !staticFalsy(actual, checker) && !staticNullish(actual, checker))
     ) {
-      visitBranch(initializer);
+      intersectCallbacks(visitBranch(initializer).callbacks);
     }
   }
 
@@ -202,9 +184,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     );
     if (call) {
       boundCallbacks = new Map(previousCallbacks);
-      const reassigned = reassignedParameters(handler, checker);
       handler.parameters.forEach((parameter, index) => {
-        if (reassigned.has(parameter)) return;
         const actual = argumentsByParameter[index];
         if (!actual || actual === 'unknown') return;
         const callback = resolveRouteValue(actual, checker, false);
@@ -287,12 +267,36 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     }
   }
 
-  function visitBranch(node: Node | undefined): { exits: boolean; checked: boolean } {
+  function retainCallbacks(target: Map<Node, ActionFunction>, branch: Map<Node, ActionFunction>): void {
+    for (const key of target.keys()) {
+      if (!branch.has(key)) target.delete(key);
+    }
+  }
+
+  function intersectCallbacks(branch: Map<Node, ActionFunction>): void {
+    retainCallbacks(boundCallbacks, branch);
+  }
+
+  function invalidateBoundCallback(node: Node): void {
+    if (boundCallbacks.size === 0 || !ts.isIdentifier(node) || !ts.isAssignmentTarget(outermostExpression(node)))
+      return;
+    const declaration = symbolOf(node, checker)?.valueDeclaration;
+    if (declaration) boundCallbacks.delete(declaration);
+  }
+
+  function visitBranch(node: Node | undefined): {
+    exits: boolean;
+    checked: boolean;
+    callbacks: Map<Node, ActionFunction>;
+  } {
     const before = authSeen;
+    const beforeCallbacks = new Map(boundCallbacks);
     const exits = node ? visit(node) : false;
     const checked = authSeen;
+    const callbacks = boundCallbacks;
     authSeen = before;
-    return { exits, checked };
+    boundCallbacks = beforeCallbacks;
+    return { exits, checked, callbacks };
   }
 
   function visitLoop(node: Node): boolean {
@@ -304,31 +308,32 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
         if (node.condition) visit(node.condition);
         const beforeBody = authSeen;
         const body = visitBranch(node.statement);
+        intersectCallbacks(body.callbacks);
         const incrementorGuarded = !continueWithoutAuth && (body.exits || body.checked);
         if (node.incrementor) {
           if (incrementorGuarded) authSeen = true;
-          visitBranch(node.incrementor);
+          intersectCallbacks(visitBranch(node.incrementor).callbacks);
           authSeen = beforeBody;
         }
         return true;
       }
       if (ts.isWhileStatement(node)) {
         visit(node.expression);
-        visitBranch(node.statement);
+        intersectCallbacks(visitBranch(node.statement).callbacks);
         return true;
       }
       if (ts.isForInStatement(node) || ts.isForOfStatement(node)) {
         visit(node.expression);
-        visitBranch(node.initializer);
-        visitBranch(node.statement);
+        intersectCallbacks(visitBranch(node.initializer).callbacks);
+        intersectCallbacks(visitBranch(node.statement).callbacks);
         return true;
       }
       if (ts.isDoStatement(node)) {
         if (
           containsMatchingNode(node.statement, (child) => ts.isBreakStatement(child) || ts.isContinueStatement(child))
         ) {
-          visitBranch(node.statement);
-          visitBranch(node.expression);
+          intersectCallbacks(visitBranch(node.statement).callbacks);
+          intersectCallbacks(visitBranch(node.expression).callbacks);
         } else if (!visit(node.statement)) {
           visit(node.expression);
         }
@@ -343,11 +348,17 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   function visitSwitch(node: SwitchStatement): void {
     visit(node.expression);
     const before = authSeen;
+    const beforeCallbacks = new Map(boundCallbacks);
+    const survivingCallbacks = new Map(boundCallbacks);
     let allPathsChecked = node.caseBlock.clauses.some(ts.isDefaultClause);
     let canFallThrough = false;
     let fallThroughChecked = false;
     for (const clause of node.caseBlock.clauses) {
-      const direct = ts.isCaseClause(clause) ? visitBranch(clause.expression) : { exits: false, checked: before };
+      if (!canFallThrough) boundCallbacks = new Map(beforeCallbacks);
+      const direct = ts.isCaseClause(clause)
+        ? visitBranch(clause.expression)
+        : { exits: false, checked: before, callbacks: boundCallbacks };
+      intersectCallbacks(direct.callbacks);
       authSeen = canFallThrough ? direct.checked && fallThroughChecked : direct.checked;
       let exits = false;
       let breaksOut = false;
@@ -368,8 +379,10 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       canFallThrough = !exits && !breaksOut;
       fallThroughChecked = authSeen;
       allPathsChecked &&= !canJumpUnchecked && (exits || authSeen);
+      if (!exits) retainCallbacks(survivingCallbacks, boundCallbacks);
       authSeen = before;
     }
+    boundCallbacks = survivingCallbacks;
     authSeen ||= allPathsChecked;
   }
 
@@ -382,7 +395,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       (operator === ts.SyntaxKind.BarBarToken && staticFalsy(node.left, checker)) ||
       (operator === ts.SyntaxKind.QuestionQuestionToken && staticNullish(node.left, checker));
     if (required) visit(node.right);
-    else visitBranch(node.right);
+    else intersectCallbacks(visitBranch(node.right).callbacks);
     return false;
   }
 
@@ -391,6 +404,8 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     if (node.finallyBlock) returnedWithoutAuth = false;
     const attempt = visitBranch(node.tryBlock);
     const recovered = node.catchClause ? visitBranch(node.catchClause) : undefined;
+    if (!attempt.exits) intersectCallbacks(attempt.callbacks);
+    if (recovered && !recovered.exits) intersectCallbacks(recovered.callbacks);
     const checked = (attempt.exits || attempt.checked) && (!recovered || recovered.exits || recovered.checked);
     const tryOrCatchReturnedWithoutAuth = returnedWithoutAuth;
     if (node.finallyBlock) returnedWithoutAuth = previousReturned;
@@ -406,6 +421,8 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       visit(node.expression);
       const yes = visitBranch(node.thenStatement);
       const no = visitBranch(node.elseStatement);
+      if (!yes.exits) intersectCallbacks(yes.callbacks);
+      if (!no.exits) intersectCallbacks(no.callbacks);
       authSeen = (yes.exits || yes.checked) && (no.exits || no.checked);
       return yes.exits && no.exits;
     }
@@ -413,13 +430,20 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       visit(node.condition);
       const yes = visitBranch(node.whenTrue);
       const no = visitBranch(node.whenFalse);
+      intersectCallbacks(yes.callbacks);
+      intersectCallbacks(no.callbacks);
       authSeen = yes.checked && no.checked;
       return false;
     }
     if (ts.isBinaryExpression(node) && shortCircuits(node.operatorToken.kind)) return visitShortCircuit(node);
     if (ts.isBinaryExpression(node) && isLogicalAssignment(node.operatorToken.kind)) {
-      visit(node.left);
-      visitBranch(node.right);
+      if (ts.isIdentifier(unwrapExpression(node.left))) {
+        intersectCallbacks(visitBranch(node.right).callbacks);
+        visit(node.left);
+      } else {
+        visit(node.left);
+        intersectCallbacks(visitBranch(node.right).callbacks);
+      }
       return false;
     }
     if (visitLoop(node)) return false;
@@ -431,9 +455,22 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     return undefined;
   }
 
+  function visitAssignment(node: Node): boolean {
+    if (
+      !ts.isBinaryExpression(node) ||
+      !ts.isAssignmentOperator(node.operatorToken.kind) ||
+      !ts.isIdentifier(unwrapExpression(node.left))
+    )
+      return false;
+    visit(node.right);
+    visit(node.left);
+    return true;
+  }
+
   function visit(node: Node): boolean {
     if (unguarded || ts.isFunctionLike(node)) return false;
     if (ts.isBindingElement(node)) return visitBinding(node, 'unknown');
+    invalidateBoundCallback(node);
     if (isLocalsAuthRead(node, checker, trustedLocals, action)) authSeen = true;
     if (ts.isContinueStatement(node)) {
       if (!authSeen) continueWithoutAuth = true;
@@ -446,7 +483,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
 
     if (ts.isBlock(node)) return node.statements.some(visit);
     if (ts.isCatchClause(node)) {
-      visitBranch(node.variableDeclaration);
+      intersectCallbacks(visitBranch(node.variableDeclaration).callbacks);
       return visit(node.block);
     }
     if (ts.isReturnStatement(node) || ts.isThrowStatement(node)) {
@@ -456,6 +493,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     }
     const branchesExit = visitBranches(node);
     if (branchesExit !== undefined) return branchesExit;
+    if (visitAssignment(node)) return false;
     ts.forEachChild(node, (child) => {
       visit(child);
     });
