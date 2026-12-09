@@ -182,6 +182,7 @@ test('stays quiet for Mongoose models but not driver writes when transactionAsyn
 
 test('Mongoose routing requires a call to the package setting API', () => {
   const run = (marker: string) => `import { connection, model } from 'mongoose';
+    import './settings';
     const Order = model('Order');
     export async function run(row: object) {
       await connection.transaction(async () => {
@@ -353,9 +354,15 @@ test('requires a proven effective Mongoose routing setting', () => {
   assertReports(run("set('transactionAsyncLocalStorage', true); set('transactionAsyncLocalStorage', false);"));
   assertReports(run("if (enabled) set('transactionAsyncLocalStorage', true);"));
   assertReports(run("set('transactionAsyncLocalStorage', enabled);"));
-  assertReports(run("set('transactionAsyncLocalStorage', true);"), {
-    'override.ts': "import { set } from 'mongoose'; set('transactionAsyncLocalStorage', false);",
-  });
+  assertReports(
+    run("set('transactionAsyncLocalStorage', true);").replace(
+      "import { connection, model, set } from 'mongoose';",
+      "import { connection, model, set } from 'mongoose';\n    import './override';",
+    ),
+    {
+      'override.ts': "import { set } from 'mongoose'; set('transactionAsyncLocalStorage', false);",
+    },
+  );
   assertReports(
     run("set('transactionAsyncLocalStorage', false); set('transactionAsyncLocalStorage', true);").replace(
       ' // report',
@@ -405,6 +412,84 @@ test('checks the final value of a binding option after a computed literal overri
         await Order.create(row, { transaction: {}, ['transaction']: undefined }); // report
         await Order.create(row, { transaction: {}, ...{ ['transaction']: null } }); // report
         await Order.create(row, { transaction: '', ['transaction']: transaction });
+      });
+    }`);
+});
+
+test('unloaded Mongoose or Sequelize routing setup does not suppress escape findings', () => {
+  assertReports(
+    `import { connection, model } from 'mongoose';
+    const Order = model('Order');
+    export async function run(row: object) {
+      await connection.transaction(async () => {
+        await Order.create(row); // report
+      });
+    }`,
+    {
+      'unused-mongoose-setup.ts': "import { set } from 'mongoose'; set('transactionAsyncLocalStorage', true);",
+    },
+  );
+  assertReports(
+    `import { Model, Sequelize } from 'sequelize';
+    class Order extends Model {}
+    declare const sequelize: Sequelize;
+    export async function run(row: object) {
+      await sequelize.transaction(async () => {
+        await Order.create(row); // report
+      });
+    }`,
+    {
+      'unused-cls-setup.ts': "import { Sequelize } from 'sequelize'; Sequelize.useCLS({});",
+    },
+  );
+});
+
+test('reports a write when a later chain step clears the session or transaction binding', () => {
+  assertReports(`import { connection, model } from 'mongoose';
+    const Order = model('Order');
+    export async function run(row: object) {
+      await connection.transaction(async (session) => {
+        await Order.updateOne({ id: 1 }, row).session(session).session(null); // report
+        await Order.updateOne({ id: 1 }, row).session(null).session(session);
+      });
+    }`);
+});
+
+test('treats ambient global undefined as empty even when its declaration is resolved', () => {
+  assertReports(
+    `import { Model, Sequelize } from 'sequelize';
+    class Order extends Model {}
+    declare const sequelize: Sequelize;
+    export async function run(row: object) {
+      await sequelize.transaction(async () => {
+        await Order.create(row, { transaction: undefined }); // report
+      });
+    }`,
+    {
+      'node_modules/@types/globals/index.d.ts': 'declare var undefined: undefined;',
+    },
+  );
+});
+
+test('analyzes all invocation contexts of a named callback across multiple transaction handles', () => {
+  assertReports(`import { knex as connect } from 'knex';
+    const db1 = connect({});
+    const db2 = connect({});
+    export async function run(row: object) {
+      async function work() {
+        await db2('audit').insert(row); // report
+      }
+      await db1.transaction(work);
+      await db2.transaction(work);
+    }`);
+});
+
+test('does not treat a transaction binding used as a computed element-access key as bound', () => {
+  assertReports(`import { knex as connect } from 'knex';
+    const knex = connect({});
+    export async function run(payload: Record<string, object>) {
+      await knex.transaction(async (trx) => {
+        await knex('audit').insert(payload[trx as unknown as string]); // report
       });
     }`);
 });

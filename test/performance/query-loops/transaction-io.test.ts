@@ -535,3 +535,31 @@ test('recognizes raw TypeORM CTE writes after a leading delimiter', () => {
     [15],
   );
 });
+
+test('recognizes TypeORM raw writes with leading delimiters, template literals, MySQL hash comments, and CTE UPDATE forms', () => {
+  const findings = findingsFor(
+    [
+      ...escapeHeader,
+      'const mysqlDs = new DataSource({ type: "mysql" });',
+      'class Service {',
+      '  constructor(private readonly dataSource: DataSource, private readonly usage: Repository<Usage>) {}',
+      '  async run(id: string) {',
+      '    await this.dataSource.transaction(async () => {',
+      "      await this.usage.query('; INSERT INTO usage (id) VALUES (1)');",
+      '      await this.usage.query(`UPDATE usage SET count = 1 WHERE id = ${id}`);',
+      "      await this.usage.query('# audit\\nINSERT INTO usage (id) VALUES (2)');",
+      "      await this.usage.query('WITH s AS (SELECT 1) UPDATE ONLY public.usage SET count = 1');",
+      "      await this.usage.query('WITH s AS (SELECT 1) UPDATE usage u INNER JOIN other o ON u.id = o.id SET u.count = 1');",
+      "      await this.usage.query('WITH s AS (SELECT 1) SELECT * FROM s');",
+      '      await this.usage.query(`SELECT * FROM usage WHERE id = ${id}`);',
+      '    });',
+      '  }',
+      '}',
+    ].join('\n'),
+    'typeorm-transaction-client-escape',
+  );
+  assert.deepEqual(
+    findings.map((finding: Finding) => finding.line),
+    [16, 17, 18, 19, 20],
+  );
+});

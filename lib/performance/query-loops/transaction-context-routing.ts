@@ -1,3 +1,4 @@
+import path from 'node:path';
 import {
   constInitializer,
   effectiveProperty,
@@ -9,8 +10,10 @@ import type { Expression, Node, SourceFile } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../shared/types.js';
 
 const MONGOOSE_SETTING = 'transactionAsyncLocalStorage';
+const RELATIVE_EXTENSIONS = ['', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 
-const routedPrograms = new WeakMap<ProgramAdapter, Map<string, boolean>>();
+const routedPrograms = new WeakMap<ProgramAdapter, Map<SourceFile, Map<string, boolean>>>();
+const mysqlTypeormPrograms = new WeakMap<ProgramAdapter, boolean>();
 
 type MongooseSetting = 'enabled' | 'disabled' | 'unknown';
 
@@ -89,17 +92,105 @@ function enablesSequelizeRouting(file: SourceFile, checker: CheckerAdapter): boo
   );
 }
 
+function resolveModuleFile(
+  specifier: Expression,
+  fromFile: SourceFile,
+  checker: CheckerAdapter,
+  filesByPath: ReadonlyMap<string, SourceFile>,
+): SourceFile | undefined {
+  const resolved = checker.getSymbolAtLocation(specifier)?.declarations?.[0]?.getSourceFile();
+  if (resolved && filesByPath.has(resolved.fileName.replaceAll('\\', '/'))) return resolved;
+  if (!ts.isStringLiteral(specifier) || (!specifier.text.startsWith('./') && !specifier.text.startsWith('../'))) return;
+  const baseDir = path.posix.dirname(fromFile.fileName.replaceAll('\\', '/'));
+  const target = path.posix.normalize(path.posix.join(baseDir, specifier.text));
+  for (const ext of RELATIVE_EXTENSIONS) {
+    const direct = filesByPath.get(`${target}${ext}`);
+    if (direct) return direct;
+  }
+  for (const ext of ['.ts', '.tsx', '.js', '.jsx']) {
+    const index = filesByPath.get(`${target}/index${ext}`);
+    if (index) return index;
+  }
+}
+
+function directImports(
+  file: SourceFile,
+  checker: CheckerAdapter,
+  filesByPath: ReadonlyMap<string, SourceFile>,
+): SourceFile[] {
+  const imported: SourceFile[] = [];
+  const add = (specifier: Expression) => {
+    const target = resolveModuleFile(specifier, file, checker, filesByPath);
+    if (target && target !== file) imported.push(target);
+  };
+  for (const statement of file.statements) {
+    if (ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly) add(statement.moduleSpecifier);
+    else if (ts.isExportDeclaration(statement) && !statement.isTypeOnly && statement.moduleSpecifier)
+      add(statement.moduleSpecifier);
+  }
+  (function visit(node: Node): void {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'require' &&
+      node.arguments.length === 1 &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
+      add(node.arguments[0]);
+    }
+    ts.forEachChild(node, visit);
+  })(file);
+  return imported;
+}
+
+function reachableFiles(start: SourceFile, edges: ReadonlyMap<SourceFile, readonly SourceFile[]>): Set<SourceFile> {
+  const visited = new Set<SourceFile>([start]);
+  const queue = [start];
+  for (let index = 0; index < queue.length; index++) {
+    for (const next of edges.get(queue[index]) ?? []) {
+      if (visited.has(next)) continue;
+      visited.add(next);
+      queue.push(next);
+    }
+  }
+  return visited;
+}
+
+// Files whose top-level code runs on `sourceFile`'s startup path: `sourceFile` itself, modules it
+// imports, and modules loaded alongside it by an entry module that imports `sourceFile`.
+function startupFilesFor(
+  sourceFile: SourceFile,
+  programFiles: readonly SourceFile[],
+  checker: CheckerAdapter,
+): SourceFile[] {
+  const files = (programFiles.includes(sourceFile) ? programFiles : [...programFiles, sourceFile]).filter(
+    (file) => !file.isDeclarationFile,
+  );
+  const filesByPath = new Map(files.map((file) => [file.fileName.replaceAll('\\', '/'), file]));
+  const edges = new Map(files.map((file) => [file, directImports(file, checker, filesByPath)]));
+  const loaded = reachableFiles(sourceFile, edges);
+  for (const candidate of files) {
+    if (candidate === sourceFile || loaded.has(candidate)) continue;
+    const candidateReachable = reachableFiles(candidate, edges);
+    if (!candidateReachable.has(sourceFile)) continue;
+    for (const file of candidateReachable) loaded.add(file);
+  }
+  return [...loaded];
+}
+
 /** Whether the project's observable settings establish automatic transaction binding. */
 function isContextRouted(library: string, context: PerformanceRuleContext, sourceFile: SourceFile): boolean {
   if (library !== 'Mongoose' && library !== 'Sequelize') return false;
-  let cache = routedPrograms.get(context.program);
-  if (!cache) routedPrograms.set(context.program, (cache = new Map()));
+  let byFile = routedPrograms.get(context.program);
+  if (!byFile) routedPrograms.set(context.program, (byFile = new Map()));
+  let cache = byFile.get(sourceFile);
+  if (!cache) byFile.set(sourceFile, (cache = new Map()));
   const cached = cache.get(library);
   if (cached !== undefined) return cached;
 
   // The native engine lists project sources through getToolingSourceFiles only.
   const programFiles = context.program.getToolingSourceFiles?.() ?? context.program.getSourceFiles?.() ?? [];
-  const files = programFiles.includes(sourceFile) ? programFiles : [...programFiles, sourceFile];
+  const files = startupFilesFor(sourceFile, programFiles, context.checker);
   let routed: boolean;
   if (library === 'Mongoose') {
     const settings = files.map((file) => fileMongooseSetting(file, context.checker));
@@ -112,4 +203,41 @@ function isContextRouted(library: string, context: PerformanceRuleContext, sourc
   return routed;
 }
 
-export { isContextRouted };
+function typeormDriverType(node: Node, checker: CheckerAdapter): string | undefined {
+  if ((!ts.isNewExpression(node) && !ts.isCallExpression(node)) || !node.arguments?.length) return;
+  const callee = ts.skipOuterExpressions(node.expression);
+  const binding = importedMember(callee, checker) ?? resolveImportedBinding(callee, checker);
+  if (binding?.module !== 'typeorm' || (binding.exported !== 'DataSource' && binding.exported !== 'createConnection'))
+    return;
+  const options = ts.skipOuterExpressions(node.arguments[0]);
+  if (!ts.isObjectLiteralExpression(options)) return;
+  const typeProp = effectiveProperty(options, 'type', { guardSpreadGetters: true });
+  if (!typeProp || typeProp === 'unknown' || !ts.isPropertyAssignment(typeProp)) return;
+  const value = ts.skipOuterExpressions(typeProp.initializer);
+  return ts.isStringLiteralLike(value) ? value.text : undefined;
+}
+
+/** Whether the project's TypeORM configuration is known to use a MySQL or MariaDB driver. */
+function isMysqlTypeormDriver(program: ProgramAdapter, checker: CheckerAdapter, sourceFile: SourceFile): boolean {
+  const cached = mysqlTypeormPrograms.get(program);
+  if (cached !== undefined) return cached;
+  const programFiles = program.getToolingSourceFiles?.() ?? program.getSourceFiles?.() ?? [];
+  const files = programFiles.includes(sourceFile) ? programFiles : [...programFiles, sourceFile];
+  let hasMysql = false;
+  let hasNonMysql = false;
+  for (const file of files) {
+    if (file.isDeclarationFile || (!file.text.includes('DataSource') && !file.text.includes('createConnection')))
+      continue;
+    (function visit(node: Node): void {
+      const driver = typeormDriverType(node, checker);
+      if (driver === 'mysql' || driver === 'mariadb') hasMysql = true;
+      else if (driver !== undefined) hasNonMysql = true;
+      ts.forEachChild(node, visit);
+    })(file);
+  }
+  const result = hasMysql && !hasNonMysql;
+  mysqlTypeormPrograms.set(program, result);
+  return result;
+}
+
+export { isContextRouted, isMysqlTypeormDriver };

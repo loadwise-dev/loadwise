@@ -10,6 +10,7 @@ import {
   libraryTransactionStart,
   methodName,
 } from './library-transactions.js';
+import { isMysqlTypeormDriver } from './transaction-context-routing.js';
 import {
   awaitedWorkConsumer,
   callsPassingFunction,
@@ -20,6 +21,7 @@ import {
   isWriteSql,
   maskSql,
   outermostWrapper,
+  staticSqlText,
 } from './transaction-flow.js';
 import type {
   CallExpression,
@@ -247,13 +249,13 @@ function isSharedReceiver(expression: Expression, checker: CheckerAdapter): bool
 }
 
 // A TypeORM write through a repository or manager that is not bound to the surrounding transaction.
-function escapedWrite(call: CallExpression, checker: CheckerAdapter): EscapedWrite | undefined {
+function escapedWrite(call: CallExpression, checker: CheckerAdapter, mysql = false): EscapedWrite | undefined {
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || !isSharedReceiver(callee.expression, checker)) return;
   const name = callee.name.text;
   if (name === 'query') {
-    const [sql] = call.arguments;
-    if (!sql || !ts.isStringLiteralLike(sql) || !isWriteSql(sql.text)) return;
+    const sql = staticSqlText(call.arguments[0]);
+    if (sql === undefined || !isWriteSql(sql, mysql)) return;
   } else if (!TYPEORM_WRITE_METHODS.has(name)) return;
   const declaration = declarationOf(call, checker);
   if (!declaration || !isInPackages(declaration, TYPEORM_PACKAGES)) return;
@@ -490,33 +492,34 @@ function isDeferredCallback(callback: Node, checker: CheckerAdapter): boolean {
 // The innermost transaction around `node`, with the name of its client: the callback parameter of a
 // `transaction(...)` call, or a TypeORM QueryRunner between startTransaction() and
 // commitTransaction().
-// The transaction call a callback runs in: passed inline, or by the name of a local function.
-function callbackOpener(callback: FunctionLikeDeclaration, checker: CheckerAdapter): CallExpression | undefined {
+// The transaction calls a callback runs in: passed inline, or by the name of a local function.
+function callbackOpeners(callback: FunctionLikeDeclaration, checker: CheckerAdapter): CallExpression[] {
   const call = outermostWrapper(callback).parent;
   if (ts.isCallExpression(call) && call.arguments.some((argument) => ts.skipOuterExpressions(argument) === callback))
-    return isTransactionCall(call, checker) ? call : undefined;
-  return callsPassingFunction(callback, checker).find((candidate) => isTransactionCall(candidate, checker));
+    return isTransactionCall(call, checker) ? [call] : [];
+  return callsPassingFunction(callback, checker).filter((candidate) => isTransactionCall(candidate, checker));
 }
 
-function enclosingTransaction(node: Node, checker: CheckerAdapter): EnclosingTransaction | undefined {
+function enclosingTransactions(node: Node, checker: CheckerAdapter): EnclosingTransaction[] {
   for (let parent = node.parent; parent; parent = parent.parent) {
     if (!isFunctionLikeDeclaration(parent)) continue;
-    if (isDeferredCallback(parent, checker) || isReturnedFunction(parent, checker)) return;
-    const opener = callbackOpener(parent, checker);
-    if (!opener) continue;
+    if (isDeferredCallback(parent, checker) || isReturnedFunction(parent, checker)) return [];
+    const openers = callbackOpeners(parent, checker);
+    if (openers.length === 0) continue;
     const [parameter] = parent.parameters;
     const client = parameter && ts.isIdentifier(parameter.name) ? parameter.name : undefined;
-    return {
+    const clientBinding = client && symbolOf(client, checker);
+    return openers.map((opener) => ({
       client: client?.text,
-      clientBinding: client && symbolOf(client, checker),
+      clientBinding,
       manager: client?.text,
       opener,
       callback: parent,
       beforeHandlerRollback: false,
-    };
+    }));
   }
   const owner = enclosingFunction(node);
-  if (!owner || !hasBody(owner)) return;
+  if (!owner || !hasBody(owner)) return [];
   // In a catch or finally block, the transaction is still open only until a rollback or commit there.
   const handlers = enclosingHandlers(node, owner);
   const position = node.getStart();
@@ -527,28 +530,31 @@ function enclosingTransaction(node: Node, checker: CheckerAdapter): EnclosingTra
       (!handlers.length || handlers.some((handler) => handler.pos <= end && end <= handler.end)) &&
       !committed.some(({ from, to }) => from <= position && node.end <= to),
   );
-  if (span)
-    return {
+  if (!span) return [];
+  return [
+    {
       client: span.client,
       clientBinding: span.clientBinding,
       manager: `${span.client}.manager`,
       opener: span.opener,
       callback: undefined,
       beforeHandlerRollback: handlers.length > 0 && span.rollback,
-    };
+    },
+  ];
 }
 
-// Property keys do not refer to transaction bindings. Shorthand values do.
+// Property keys and computed element-access indices do not refer to transaction bindings. Shorthand values do.
 function mentions(node: Node, bindings: ReadonlySet<SymbolAdapter>, checker: CheckerAdapter): boolean {
   if (ts.isIdentifier(node)) {
     const binding = symbolOf(node, checker);
     return binding !== undefined && bindings.has(binding);
   }
   return !!ts.forEachChild(node, (child) => {
-    const isPropertyName =
+    const isPropertyKey =
       (ts.isPropertyAccessExpression(node) && child === node.name) ||
+      (ts.isElementAccessExpression(node) && child === node.argumentExpression) ||
       (ts.isPropertyAssignment(node) && child === node.name);
-    return (!isPropertyName && mentions(child, bindings, checker)) || undefined;
+    return (!isPropertyKey && mentions(child, bindings, checker)) || undefined;
   });
 }
 
@@ -576,47 +582,56 @@ function message(work: FoundWork, call: CallExpression, manager: string | undefi
  * The transaction a call runs in when the transaction waits for it, including calls joined into
  * an aggregate that the transaction callback awaits or returns.
  */
-function awaitedTransaction(node: Node, checker: CheckerAdapter): EnclosingTransaction | undefined {
-  let transaction: EnclosingTransaction | undefined;
+function awaitedTransactions(node: Node, checker: CheckerAdapter): EnclosingTransaction[] {
+  let transactions: EnclosingTransaction[] | undefined;
   const isReturnedFromTransaction = (work: Node) => {
-    transaction = enclosingTransaction(node, checker);
-    return !!transaction?.callback && transaction.callback === enclosingFunction(work);
+    transactions = enclosingTransactions(node, checker);
+    return transactions.some((transaction) => transaction.callback && transaction.callback === enclosingFunction(work));
   };
   const consumer = awaitedWorkConsumer(node, checker, isReturnedFromTransaction);
-  if (!consumer) return;
-  const declared = transaction ?? enclosingTransaction(node, checker);
-  if (!declared) return;
+  if (!consumer) return [];
+  const declared = transactions ?? enclosingTransactions(node, checker);
+  if (declared.length === 0) return [];
   if (consumer === node) return declared;
-  const consumed = enclosingTransaction(consumer, checker);
-  if (!consumed || consumed.opener !== declared.opener) return;
-  return consumed;
+  const consumed = enclosingTransactions(consumer, checker);
+  return consumed.filter((candidate) => declared.some((origin) => origin.opener === candidate.opener));
 }
 
 function check(node: CallExpression, context: PerformanceRuleContext): void {
   if (testPathKindInProject(node.getSourceFile().fileName, testRelativePath)) return;
-  const transaction = awaitedTransaction(node, context.checker);
-  if (!transaction) return;
-  if (transaction.clientBinding) {
-    const bindings = new Set([transaction.clientBinding]);
-    if (node.arguments.some((argument) => mentions(argument, bindings, context.checker))) return;
-  }
-  const work =
-    workOf(node, slowWork, context.checker, PROJECT_RESOLUTION_DEPTH, new Set()) ??
-    (transaction.beforeHandlerRollback
-      ? undefined
-      : workOf(node, escapedWrite, context.checker, PROJECT_RESOLUTION_DEPTH, new Set()));
-  if (!work) return;
+  const transactions = awaitedTransactions(node, context.checker);
+  if (transactions.length === 0) return;
+  const mysql = isMysqlTypeormDriver(context.program, context.checker, node.getSourceFile());
   const reportNode = calledName(ts.skipOuterExpressions(node.expression)) ?? node;
-  const rule = work.kind === 'escape' ? 'typeorm-transaction-client-escape' : 'external-call-in-transaction';
-  const receiverDetails: ReportDetails | undefined =
-    work.kind === 'escape' &&
-    work.via.length === 0 &&
-    work.receiverKind &&
-    transaction.manager &&
-    transaction.client === transaction.manager
-      ? { transactionReceiver: work.receiverKind, transactionManager: transaction.manager }
-      : undefined;
-  context.report(reportNode, rule, message(work, node, transaction.manager), undefined, receiverDetails);
+  for (const transaction of transactions) {
+    if (transaction.clientBinding) {
+      const bindings = new Set([transaction.clientBinding]);
+      if (node.arguments.some((argument) => mentions(argument, bindings, context.checker))) continue;
+    }
+    const work =
+      workOf(node, slowWork, context.checker, PROJECT_RESOLUTION_DEPTH, new Set()) ??
+      (transaction.beforeHandlerRollback
+        ? undefined
+        : workOf(
+            node,
+            (call, checker) => escapedWrite(call, checker, mysql),
+            context.checker,
+            PROJECT_RESOLUTION_DEPTH,
+            new Set(),
+          ));
+    if (!work) continue;
+    const rule = work.kind === 'escape' ? 'typeorm-transaction-client-escape' : 'external-call-in-transaction';
+    const receiverDetails: ReportDetails | undefined =
+      work.kind === 'escape' &&
+      work.via.length === 0 &&
+      work.receiverKind &&
+      transaction.manager &&
+      transaction.client === transaction.manager
+        ? { transactionReceiver: work.receiverKind, transactionManager: transaction.manager }
+        : undefined;
+    context.report(reportNode, rule, message(work, node, transaction.manager), undefined, receiverDetails);
+    return;
+  }
 }
 
-export { awaitedTransaction, check, enclosingTransaction, isSharedReceiver, mentions, transactionSpans };
+export { awaitedTransactions, check, enclosingTransactions, isSharedReceiver, mentions, transactionSpans };

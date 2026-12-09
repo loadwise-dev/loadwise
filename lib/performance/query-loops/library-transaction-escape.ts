@@ -2,15 +2,15 @@ import { effectiveProperty, symbolOf } from '../../shared/analysis/ast-semantics
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import { ts } from '../engine/compiler.js';
 import { testRelativePath } from '../request/node-fs-context.js';
-import { awaitedTransaction, enclosingTransaction, isSharedReceiver, mentions } from './transaction-io.js';
+import { awaitedTransactions, enclosingTransactions, isSharedReceiver, mentions } from './transaction-io.js';
 import { handleTexts, libraryOf, methodName } from './library-transactions.js';
 import { isContextRouted } from './transaction-context-routing.js';
-import { isWriteSql, propertyKey } from './transaction-flow.js';
+import { isAmbient, isWriteSql, propertyKey } from './transaction-flow.js';
 import type { CallExpression, Expression, Node, TaggedTemplateExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
 import type { TransactionLibrary } from './library-transactions.js';
 
-type EnclosingTransaction = NonNullable<ReturnType<typeof enclosingTransaction>>;
+type EnclosingTransaction = ReturnType<typeof enclosingTransactions>[number];
 
 /** A write found in an awaited chain, with what it needs to be proven outside the transaction. */
 interface LibraryWrite {
@@ -124,7 +124,9 @@ function isEmptyValue(node: Expression | undefined, checker: CheckerAdapter): bo
   return (
     value.kind === ts.SyntaxKind.NullKeyword ||
     ts.isVoidExpression(value) ||
-    (ts.isIdentifier(value) && value.text === 'undefined' && !checker.getSymbolAtLocation(value)?.declarations?.length)
+    (ts.isIdentifier(value) &&
+      value.text === 'undefined' &&
+      (!checker.getSymbolAtLocation(value)?.declarations?.length || isAmbient(value, checker)))
   );
 }
 
@@ -178,8 +180,9 @@ function templateWrite(node: TaggedTemplateExpression, checker: CheckerAdapter):
 function chainWrite(node: CallExpression, checker: CheckerAdapter): LibraryWrite | undefined {
   const calls = chainCalls(node);
   if (RENDERING_STEPS.has(methodName(node) ?? '')) return;
-  if (calls.some((call) => BINDING_STEPS.has(methodName(call) ?? '') && !isEmptyValue(call.arguments[0], checker)))
-    return;
+  // `calls` is outermost-first, so the first binding step found is the final one in execution order.
+  const finalBindingStep = calls.find((call) => BINDING_STEPS.has(methodName(call) ?? ''));
+  if (finalBindingStep && !isEmptyValue(finalBindingStep.arguments[0], checker)) return;
   for (const call of calls) {
     const name = methodName(call);
     const library = name === undefined ? undefined : libraryOf(call, checker);
@@ -253,20 +256,24 @@ function message(write: LibraryWrite, transactionLibrary: TransactionLibrary, cl
   return `Awaiting \`${write.label}\` inside a ${transactionLibrary.name} transaction writes through ${write.library.name} without ${handle}, so it runs outside the transaction on another pooled connection or session. It is not rolled back when the transaction fails, it can wait on rows the transaction has locked, and each request holds two connections. ${FIXES[write.library.name]}`;
 }
 
-// The transaction around a node and the ones it nests in as savepoints, innermost first.
-function transactionChain(innermost: EnclosingTransaction, checker: CheckerAdapter): EnclosingTransaction[] {
-  const chain: EnclosingTransaction[] = [];
-  // A named callback can pass itself into a nested transaction.
-  const visited = new Set<CallExpression>();
-  for (
-    let current: EnclosingTransaction | undefined = innermost;
-    current && !visited.has(current.opener);
-    current = enclosingTransaction(current.opener, checker)
-  ) {
-    visited.add(current.opener);
-    chain.push(current);
+// The transaction paths around a node and the ones they nest in as savepoints, innermost first.
+function transactionChains(innermost: EnclosingTransaction, checker: CheckerAdapter): EnclosingTransaction[][] {
+  const chains: EnclosingTransaction[][] = [];
+  function extend(chain: EnclosingTransaction[], visited: Set<CallExpression>): void {
+    const current = chain[chain.length - 1];
+    const parents = enclosingTransactions(current.opener, checker).filter((parent) => !visited.has(parent.opener));
+    if (parents.length === 0) {
+      chains.push(chain);
+      return;
+    }
+    for (const parent of parents) {
+      const nextVisited = new Set(visited);
+      nextVisited.add(parent.opener);
+      extend([...chain, parent], nextVisited);
+    }
   }
-  return chain;
+  extend([innermost], new Set([innermost.opener]));
+  return chains;
 }
 
 // A builder write runs on the handle of one of the transactions it sits in, not on that transaction.
@@ -278,6 +285,61 @@ function runsOnOpenerHandle(node: Expression, chain: readonly EnclosingTransacti
   });
 }
 
+// Overridden binding steps (such as `.session(session).session(null)`) do not bind the write.
+function mentionsActiveBinding(
+  node: CallExpression | TaggedTemplateExpression,
+  bindings: ReadonlySet<SymbolAdapter>,
+  checker: CheckerAdapter,
+): boolean {
+  if (ts.isTaggedTemplateExpression(node)) return mentions(node, bindings, checker);
+  for (const call of chainCalls(node)) {
+    if (BINDING_STEPS.has(methodName(call) ?? '')) continue;
+    if (call.arguments.some((argument) => mentions(argument, bindings, checker))) return true;
+  }
+  return mentions(rootExpression(node), bindings, checker);
+}
+
+function rootExpression(expression: Expression): Expression {
+  let root: Expression = ts.skipOuterExpressions(expression);
+  while (ts.isCallExpression(root) || ts.isPropertyAccessExpression(root) || ts.isElementAccessExpression(root)) {
+    root = ts.skipOuterExpressions(root.expression);
+  }
+  return root;
+}
+
+function escapesOnChain(
+  node: CallExpression | TaggedTemplateExpression,
+  write: LibraryWrite,
+  rawChain: readonly EnclosingTransaction[],
+  context: PerformanceRuleContext,
+): boolean {
+  const { checker } = context;
+  const chain = rawChain.filter((enclosing) => libraryOf(enclosing.opener, checker)?.family === write.library.family);
+  const bindings = transactionBindings(chain, checker);
+  if (bindings.size > 0 && mentionsActiveBinding(node, bindings, checker)) return false;
+  if (write.sameHandle) {
+    if (!runsOnOpenerHandle(node, chain, checker)) return false;
+  } else if (!isSharedReceiver(node, checker) && !isClassReference(node, checker)) return false;
+  return !isContextRouted(write.library.name, context, node.getSourceFile());
+}
+
+function escapingTransaction(
+  node: CallExpression | TaggedTemplateExpression,
+  write: LibraryWrite,
+  transactions: readonly EnclosingTransaction[],
+  context: PerformanceRuleContext,
+): { transaction: EnclosingTransaction; library: TransactionLibrary } | undefined {
+  const { checker } = context;
+  for (const transaction of transactions) {
+    if (transaction.beforeHandlerRollback) continue;
+    const library = libraryOf(transaction.opener, checker);
+    if (!library || write.library.family !== library.family) continue;
+    if (transactionChains(transaction, checker).some((chain) => escapesOnChain(node, write, chain, context))) {
+      return { transaction, library };
+    }
+  }
+}
+
 function checkLibraryTransactionEscape(
   node: CallExpression | TaggedTemplateExpression,
   context: PerformanceRuleContext,
@@ -286,23 +348,14 @@ function checkLibraryTransactionEscape(
   if (testPathKindInProject(node.getSourceFile().fileName, testRelativePath)) return;
   // Most awaited calls run outside a transaction, so that is ruled out before resolving the chain.
   // A write in a catch or finally block before the rollback is often meant to outlive it.
-  const transaction = awaitedTransaction(node, checker);
-  const transactionLibrary =
-    transaction && !transaction.beforeHandlerRollback && libraryOf(transaction.opener, checker);
-  if (!transaction || !transactionLibrary) return;
+  const transactions = awaitedTransactions(node, checker);
+  if (transactions.length === 0) return;
   const write = ts.isTaggedTemplateExpression(node) ? templateWrite(node, checker) : chainWrite(node, checker);
-  if (write?.library.family !== transactionLibrary.family) return;
-  const chain = transactionChain(transaction, checker).filter(
-    (enclosing) => libraryOf(enclosing.opener, checker)?.family === write.library.family,
-  );
-  const bindings = transactionBindings(chain, checker);
-  if (bindings.size > 0 && mentions(node, bindings, checker)) return;
-  if (write.sameHandle) {
-    if (!runsOnOpenerHandle(node, chain, checker)) return;
-  } else if (!isSharedReceiver(node, checker) && !isClassReference(node, checker)) return;
-  if (isContextRouted(write.library.name, context, node.getSourceFile())) return;
+  if (!write) return;
+  const escaped = escapingTransaction(node, write, transactions, context);
+  if (!escaped) return;
   const reportNode = ts.isTaggedTemplateExpression(node) ? node.tag : node.expression;
-  context.report(reportNode, RULE_ID, message(write, transactionLibrary, transaction.client));
+  context.report(reportNode, RULE_ID, message(write, escaped.library, escaped.transaction.client));
 }
 
 export { checkLibraryTransactionEscape };

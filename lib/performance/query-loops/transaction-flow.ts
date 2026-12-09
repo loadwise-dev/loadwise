@@ -12,8 +12,13 @@ const PROMISE_CHAIN_METHODS = new Set(['then', 'catch', 'finally']);
 const WRITE_PREFIX = /^\s*(?:insert\b|update\b|delete\b|merge\b|replace\b|with\b|\/\*|--|#|;)/i;
 const WRITE_STATEMENT = /^(?:insert|update|delete|merge|replace)\b/i;
 // A data-modifying statement after a `WITH` list; quoted text is blanked out before matching.
-const CTE_WRITE =
-  /\b(?:insert\s+into|delete\s+from|merge\s+into|replace\s+into|update\s+[\w."`]+(?:\s+(?:as\s+)?\w+)?\s+set)\b/i;
+const SQL_IDENT = String.raw`[\w."\`]+`;
+const CTE_UPDATE_TARGET = String.raw`(?:only\s+)?${SQL_IDENT}(?:\s*\*)?(?:\s+(?:as\s+)?${SQL_IDENT})?`;
+const CTE_UPDATE_JOIN = String.raw`(?:\s*,\s*${SQL_IDENT}(?:\s+(?:as\s+)?${SQL_IDENT})?|\s+(?:(?:inner|left|right|cross|full|natural|straight_)?\s*(?:outer\s+)?join|straight_join)\s+${SQL_IDENT}(?:\s+(?:as\s+)?${SQL_IDENT})?(?:\s+(?:on|using)\b[^;]*?)?)`;
+const CTE_WRITE = new RegExp(
+  String.raw`\b(?:insert\s+into|delete\s+from|merge\s+into|replace\s+into|update\s+${CTE_UPDATE_TARGET}(?:${CTE_UPDATE_JOIN}+)?\s+set)\b`,
+  'i',
+);
 const MYSQL_SQL_NOISE =
   /--(?=\s)[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:""|\\[\s\S]|[^"\\])*"|`(?:``|[^`])*`/g;
 
@@ -37,7 +42,7 @@ function isWriteSql(sql: string, mysql = false): boolean {
   if (WRITE_STATEMENT.test(sql.trimStart())) return true;
   const statement = maskSql(sql, mysql)
     .trimStart()
-    .replace(/^;\s*(?=with\b)/i, '');
+    .replace(/^(?:;\s*)+/, '');
   if (WRITE_STATEMENT.test(statement)) return true;
   return /^with\b/i.test(statement) && CTE_WRITE.test(statement);
 }
@@ -304,6 +309,15 @@ function callsPassingFunction(fn: FunctionLikeDeclaration, checker: CheckerAdapt
   return calls;
 }
 
+function staticSqlText(expression: Expression | undefined): string | undefined {
+  if (!expression) return;
+  const value = ts.skipOuterExpressions(expression);
+  if (ts.isStringLiteralLike(value)) return value.text;
+  if (ts.isTemplateExpression(value)) {
+    return value.head.text + value.templateSpans.map((span) => `$1${span.literal.text}`).join('');
+  }
+}
+
 export {
   awaitedWorkConsumer,
   callsPassingFunction,
@@ -316,4 +330,5 @@ export {
   namedFunction,
   outermostWrapper,
   propertyKey,
+  staticSqlText,
 };
