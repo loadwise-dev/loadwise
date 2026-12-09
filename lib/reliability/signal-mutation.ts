@@ -20,6 +20,7 @@ import {
 import { isBeforeRender } from './signal-mutation-lifecycle.js';
 import {
   isIncrementOrDecrement,
+  isSignalUpdater,
   resolveCallable,
   resolveUpdater,
   sameValueUpdater,
@@ -29,7 +30,10 @@ import {
   createNotificationState,
   immediatelyInvokedCall,
   isAnalyzableCallable,
+  isGeneratorCallable,
+  shortCircuitOperators,
   updaterNotifies,
+  withSameValueUpdater,
 } from './signal-updater-flow.js';
 import { findingAt, isAssignmentOperator } from './source-helpers.js';
 import type { Mutation, MutationRule, ReactiveTarget } from './signal-mutation-lifecycle.js';
@@ -39,9 +43,12 @@ import type {
   Decorator,
   ElementAccessExpression,
   Expression,
+  IterationStatement,
   Node,
   PropertyAccessExpression,
   SourceFile,
+  Statement,
+  SwitchStatement,
 } from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 
@@ -222,14 +229,28 @@ function declarationNamed(expression: Expression, checker: CheckerAdapter): Node
 function isPairedAccessor(argument: Expression, target: ReactiveTarget, checker: CheckerAdapter): boolean {
   const accessor = unwrapStableAlias(argument, checker);
   const symbol = ts.isIdentifier(accessor) ? checker.getSymbolAtLocation(accessor) : undefined;
-  return symbol?.valueDeclaration === target.declaration && !isReassigned(accessor.getSourceFile(), symbol, checker);
+  // A reassignment after this setter call does not change what the call already received.
+  return (
+    symbol?.valueDeclaration === target.declaration &&
+    !isReassigned(accessor.getSourceFile(), symbol, checker, false, accessor.pos)
+  );
 }
 
-function isUpdaterParameterArgument(argument: Expression, updater: CallableBody, checker: CheckerAdapter): boolean {
+function isUpdaterParameterArgument(argument: Expression, state: NotificationState, checker: CheckerAdapter): boolean {
   const unwrapped = unwrapStableAlias(argument, checker);
   if (!ts.isIdentifier(unwrapped)) return false;
   const declaration = declarationOf(unwrapped, checker);
-  return declaration !== undefined && updater.parameters.some((param) => param === declaration);
+  return declaration !== undefined && state.sameValueParameters.has(declaration);
+}
+
+// Whether an expression reads `this` outside a nested function that rebinds it.
+function readsThis(node: Node): boolean {
+  if (node.kind === ts.SyntaxKind.ThisKeyword) return true;
+  let found = false;
+  ts.forEachChild(node, (child) => {
+    if (!found && (!ts.isFunctionLike(child) || ts.isArrowFunction(child))) found = readsThis(child);
+  });
+  return found;
 }
 
 // A write after the mutation that hands the framework a new value, or asks it to render anyway. Reassigning the same
@@ -251,15 +272,19 @@ function notifies(node: Node, target: ReactiveTarget, checker: CheckerAdapter, s
   if (!ts.isCallExpression(node)) return false;
   const argument = node.arguments[0];
   if (!argument || isCallOf(argument, target.declaration, checker)) return false;
-  if (state?.sameValueUpdater && isUpdaterParameterArgument(argument, state.sameValueUpdater, checker)) return false;
+  if (state && isUpdaterParameterArgument(argument, state, checker)) return false;
   const keepsValue = () => {
     const updater = resolveUpdater(argument, checker);
     if (!updater || sameValueUpdater(updater, checker) === undefined) return false;
-    const nestedState = state ? { ...state, sameValueUpdater: updater } : createNotificationState(updater);
+    // A method handed straight to the setter loses its receiver, so a body that reads `this` throws at that read and
+    // the notification after it never runs.
+    if (ts.isMethodDeclaration(updater) && readsThis(updater.body ?? updater)) return true;
+    const nestedState = withSameValueUpdater(state, updater);
+    // Suppressing the current mutation needs a proven notification; an unknown helper is not proof.
     return (
       !updater.body ||
-      updaterNotifies({ updater, target, checker, state: nestedState, notifies, resolveCallable, isKnownSafeCall }) ===
-        'quiet'
+      updaterNotifies({ updater, target, checker, state: nestedState, notifies, resolveCallable, isKnownSafeCall }) !==
+        'notified'
     );
   };
   if (target.setter)
@@ -323,69 +348,43 @@ function hoistedNotificationFollows(notification: Node, mutation: Node, owner: N
   });
 }
 
-// A generator body does not run when the function is called; only advancing the iterator starts it. `yield` inside
-// a plain function is a syntax error, so the asterisk carries the whole distinction.
-function isGeneratorFunction(node: Node): boolean {
-  return (
-    (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isMethodDeclaration(node)) &&
-    node.asteriskToken !== undefined
-  );
-}
-
-// The position of the first `await` or `yield` in an immediately invoked function: a write after it has not run
-// when the call returns, so it cannot protect readers from a mutation.
-function firstSuspendOffset(node: Node): number | undefined {
-  let earliest: number | undefined;
-  const visit = (child: Node): void => {
-    if (child !== node && ts.isFunctionLike(child)) return;
-    if (
-      (ts.isAwaitExpression(child) || ts.isYieldExpression(child)) &&
-      (earliest === undefined || child.pos < earliest)
-    )
-      earliest = child.pos;
-    ts.forEachChild(child, visit);
-  };
-  ts.forEachChild(node, visit);
-  return earliest;
-}
-
-// Keep the earliest suspension: a nested immediately invoked function inside an async one is deferred too.
-function earliestSuspend(outer: number | undefined, node: Node): number | undefined {
-  const own = firstSuspendOffset(node);
-  if (outer === undefined || own === undefined) return outer ?? own;
-  return Math.min(outer, own);
-}
-
 function isReported(mutation: Mutation, target: ReactiveTarget, checker: CheckerAdapter): boolean {
   if (mutation.method && !holdsCollection(mutation.receiver, target, checker)) return false;
   const owner = enclosingFunction(mutation.site);
   if (!owner || isBeforeRender(owner, target, mutation)) return false;
   let notified = false;
-  // `anchor` is the call site of the immediately invoked function the visitor is inside: its writes run there, and
-  // `suspendAt` is the first `await` or `yield` on the way in, which defers what follows it.
-  const visit = (node: Node, anchor: Node | undefined, suspendAt: number | undefined): void => {
+  const followsMutation = (site: Node) =>
+    site.pos >= mutation.site.end && !isUnreachableAfter(site, owner, mutation.site.end);
+  const visit = (node: Node): void => {
     if (notified) return;
-    if (node !== owner && ts.isFunctionLike(node)) {
+    if (node !== owner && isSignalUpdater(node)) {
       const invoked = immediatelyInvokedCall(node);
-      if (invoked && !isGeneratorFunction(node)) {
-        const suspend = isAsyncFunction(node) ? earliestSuspend(suspendAt, node) : suspendAt;
-        ts.forEachChild(node, (child) => visit(child, invoked, suspend));
+      if (invoked && !isGeneratorCallable(node)) {
+        // A write inside an immediately invoked function protects the mutation only when it runs on every path of
+        // that function, and only when the call itself comes after the mutation.
+        notified =
+          followsMutation(invoked) &&
+          updaterNotifies({
+            updater: node,
+            target,
+            checker,
+            state: createNotificationState(),
+            notifies,
+            resolveCallable,
+            isKnownSafeCall,
+          }) === 'notified';
         return;
       }
-      if (!ts.isFunctionDeclaration(node) || anchor !== undefined) return;
     }
-    if ((suspendAt === undefined || node.pos < suspendAt) && notifies(node, target, checker)) {
-      const site = anchor ?? node;
-      const followsMutation = site.pos >= mutation.site.end && !isUnreachableAfter(site, owner, mutation.site.end);
+    if (node !== owner && ts.isFunctionLike(node) && !ts.isFunctionDeclaration(node)) return;
+    if (notifies(node, target, checker)) {
       notified =
-        anchor !== undefined
-          ? followsMutation
-          : (enclosingFunction(node) === owner && followsMutation) ||
-            hoistedNotificationFollows(node, mutation.site, owner, checker);
+        (enclosingFunction(node) === owner && followsMutation(node)) ||
+        hoistedNotificationFollows(node, mutation.site, owner, checker);
     }
-    if (!notified) ts.forEachChild(node, (child) => visit(child, anchor, suspendAt));
+    if (!notified) ts.forEachChild(node, visit);
   };
-  visit(owner, undefined, undefined);
+  visit(owner);
   return !notified;
 }
 
@@ -499,46 +498,99 @@ function updaterMutations(
   // Lifecycle and later writes apply at the setter call site, outside the updater body.
   if (!target || !owner || isUnreachableAfter(call, owner, owner.pos)) return [];
   if (!isReported({ site: call, receiver: target.base }, target, checker)) return [];
+  const signal = target;
+  const updaterCallable = updater;
   const state = createNotificationState(updater);
   const found: { site: Node; rule: MutationRule; receiver: Expression }[] = [];
-  // A write to the same signal earlier in the body replaces the stored value, so the updater no longer returns the
-  // reference the signal holds and the mutation it makes cannot be proven stale.
-  let rewroteEarlier = false;
-  const visit = (node: Node): void => {
-    if (ts.isFunctionLike(node)) return;
-    const mutation = mutationOf(node);
-    if (
-      mutation &&
-      !rewroteEarlier &&
-      !isUnreachableAfter(node, updater, body.pos) &&
-      updaterNotifies(
-        {
-          updater,
-          target,
-          checker,
-          state: { ...state, seen: new Set() },
-          notifies,
-          resolveCallable,
-          isKnownSafeCall,
-        },
-        mutation.site,
-      ) === 'quiet'
-    ) {
-      const path = valuePath(
-        mutation.receiver,
-        (base) => ts.isIdentifier(base) && declarationOf(base, checker) === parameter,
-      );
-      if (path && isPlainValuePath(path, checker) && (!mutation.method || isCollectionType(mutation.receiver, checker)))
-        found.push({
-          site: ts.isIdentifier(argument) || ts.isPropertyAccessExpression(argument) ? call : node,
-          rule: target.ruleId,
-          receiver: mutation.receiver,
-        });
+
+  function reportMutation(mutation: Mutation): void {
+    if (isUnreachableAfter(mutation.site, updaterCallable, body.pos)) return;
+    const notifications = updaterNotifies(
+      {
+        updater: updaterCallable,
+        target: signal,
+        checker,
+        state: { ...state, seen: new Set() },
+        notifies,
+        resolveCallable,
+        isKnownSafeCall,
+      },
+      mutation.site,
+    );
+    if (notifications !== 'quiet') return;
+    const path = valuePath(
+      mutation.receiver,
+      (base) => ts.isIdentifier(base) && declarationOf(base, checker) === parameter,
+    );
+    if (path && isPlainValuePath(path, checker) && (!mutation.method || isCollectionType(mutation.receiver, checker)))
+      found.push({
+        site: ts.isIdentifier(argument) || ts.isPropertyAccessExpression(argument) ? call : mutation.site,
+        rule: signal.ruleId,
+        receiver: mutation.receiver,
+      });
+  }
+
+  // `rewrote` is true once every path through the visited code has replaced the stored value, so a later in-place
+  // change is invisible to readers. A write inside one branch does not make the following statement rewritten.
+  function visitStatements(statements: readonly Statement[], rewrote: boolean): boolean {
+    let next = rewrote;
+    for (const statement of statements) {
+      if (next) return true;
+      next = visit(statement, next);
     }
-    rewroteEarlier = notifies(node, target, checker, state) || rewroteEarlier;
-    ts.forEachChild(node, visit);
-  };
-  ts.forEachChild(body, visit);
+    return next;
+  }
+
+  // Only a `for` initializer and a loop condition run on every path through the loop; a body may be skipped.
+  function visitLoop(node: IterationStatement | SwitchStatement, rewrote: boolean): boolean {
+    let next = rewrote;
+    ts.forEachChild(node, (child) => {
+      const definite = ts.isSwitchStatement(node)
+        ? child === node.expression
+        : !ts.isDoStatement(node) &&
+          child !== node.statement &&
+          !(ts.isForStatement(node) && child === node.incrementor);
+      const after = visit(child, next);
+      if (definite) next = after;
+    });
+    return next;
+  }
+
+  function visitStructure(node: Node, rewrote: boolean): boolean {
+    if (ts.isBlock(node) || ts.isSourceFile(node)) return visitStatements(node.statements, rewrote);
+    if (ts.isIfStatement(node)) {
+      if (visit(node.expression, rewrote)) return true;
+      const thenRewrote = visit(node.thenStatement, rewrote);
+      return node.elseStatement ? thenRewrote && visit(node.elseStatement, rewrote) : rewrote;
+    }
+    if (ts.isConditionalExpression(node)) {
+      if (visit(node.condition, rewrote)) return true;
+      return visit(node.whenTrue, rewrote) && visit(node.whenFalse, rewrote);
+    }
+    if (ts.isBinaryExpression(node) && shortCircuitOperators.has(node.operatorToken.kind)) {
+      if (visit(node.left, rewrote)) return true;
+      // The right operand runs only when the left one is not short-circuited.
+      visit(node.right, rewrote);
+      return rewrote;
+    }
+    if (ts.isIterationStatement(node, false) || ts.isSwitchStatement(node)) return visitLoop(node, rewrote);
+    let next = rewrote;
+    ts.forEachChild(node, (child) => {
+      next = visit(child, next);
+    });
+    return next;
+  }
+
+  function visit(node: Node, rewrote: boolean): boolean {
+    if (rewrote || ts.isFunctionLike(node)) return rewrote;
+    const mutation = mutationOf(node);
+    if (mutation) reportMutation(mutation);
+    // The node's own write happens after its operands are evaluated.
+    const after = visitStructure(node, rewrote);
+    return notifies(node, signal, checker, state) || after;
+  }
+
+  visit(body, false);
   return found;
 }
 
