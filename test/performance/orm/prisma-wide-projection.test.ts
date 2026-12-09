@@ -251,3 +251,151 @@ const options = { log: ['query'] };
 export const db = new PrismaClient(options);`;
   assert.equal(findingsWith(reported).length, 1);
 });
+
+test('follows && presence checks, field writes and false or empty omit entries', () => {
+  const found = findings(`export async function guarded(id: number) {
+  const user = await prisma.user.findUnique({ where: { id } });
+  return user && user.name;
+}
+export async function renamed(id: number) {
+  const user = await prisma.user.findUniqueOrThrow({ where: { id } });
+  user.profile = null;
+  return user.name;
+}
+export async function keptProfile(id: number) {
+  const user = await prisma.user.findUnique({ where: { id }, omit: { profile: false } });
+  return user?.name;
+}
+export async function emptyOmit() {
+  const posts = await prisma.post.findMany({ omit: {} });
+  return posts.map((post) => post.title);
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [4, 8, 13, 17],
+  );
+  assert.match(found[0].message, /Use select: \{ name: true \}/);
+  assert.match(found[1].message, /profile \(Json\)/);
+  assert.match(found[2].message, /profile \(Json\)/);
+  assert.match(found[3].message, /body \(Text\)/);
+});
+
+test('follows one-parameter function expressions and destructured fields by their reads', () => {
+  const found = findings(`export async function titles() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  return posts.map(function (post) {
+    return post.title;
+  });
+}
+export async function unusedBody() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  const ids: number[] = [];
+  for (const { id, body } of posts) ids.push(id);
+  return ids;
+}
+export async function shadowed() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  return posts.map((post) => [post.id].map((post) => post));
+}`);
+  assert.deepEqual(
+    found.map((finding) => finding.line),
+    [4, 10, 16],
+  );
+  assert.match(found[1].message, /select: \{ id: true \}/);
+});
+
+test('ignores plain writes to destructured fields but counts compound assignments as reads', () => {
+  const found = findings(`export async function writeBody() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  return posts.map(({ id, body }) => {
+    body = '';
+    return id;
+  });
+}
+export async function appendToBody() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  return posts.map(({ id, body }) => {
+    body += '!';
+    return id;
+  });
+}`);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].line, 4);
+  assert.match(found[0].message, /body \(Text\)/);
+  assert.match(found[0].message, /select: \{ id: true \}/);
+});
+
+test('stays silent for function expressions that reach the array and for read destructured fields', () => {
+  assert.deepEqual(
+    findings(`export async function withThis() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  return posts.map(function (post) {
+    return post.id;
+  }, posts);
+}
+export async function withArguments() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  return posts.map(function (post) {
+    return arguments.length + post.id;
+  });
+}
+export async function readBody() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  const lines: string[] = [];
+  for (const { id, body } of posts) lines.push(id + body);
+  return lines;
+}
+export async function noRows() {
+  const posts = await prisma.post.findMany({ take: 0 });
+  return posts.map((post) => post.id);
+}`),
+    [],
+  );
+});
+
+test('reports a findMany left to list-query-overfetch only when that rule is off', () => {
+  const source = `${parsed.header}export async function titles() {
+  const posts = await prisma.post.findMany({ where: { authorId: 1 } });
+  return posts.map((post) => post.title);
+}`;
+  const handedOff = lint(source, parsed.files);
+  assert.deepEqual(
+    handedOff.map((finding: Finding) => finding.ruleId).filter((id) => id === RULE_ID || id === 'list-query-overfetch'),
+    ['list-query-overfetch'],
+  );
+  const withoutList = lint(source, parsed.files, {
+    performanceRuleEnabled: (rule: string) => rule !== 'list-query-overfetch',
+  }).filter((finding: Finding) => finding.ruleId === RULE_ID);
+  assert.equal(withoutList.length, 1);
+  assert.match(withoutList[0].message, /findMany\(\) .*body \(Text\)/);
+});
+
+test('reads SQLite and MongoDB schemas without handing off queries the list rule cannot resolve', () => {
+  for (const directory of ['sqlite-app', 'mongodb-app']) {
+    const found = findings(
+      `export async function greeting(id: string) {
+  const user = await prisma.user.findFirst({ where: { name: id } });
+  return user?.name;
+}
+export async function names() {
+  const users = await prisma.user.findMany({ where: { name: 'fixture' } });
+  return users.map((user) => user.name);
+}`,
+      project(directory),
+    );
+    assert.equal(found.length, 2, directory);
+    assert.match(found[0].message, /profile \(Json\)/);
+    assert.match(found[1].message, /findMany\(\) .*profile \(Json\)/);
+  }
+});
+
+test('counts unread destructuring defaults as reads of their loaded values', () => {
+  assert.deepEqual(
+    findings(`declare function fallback(): string;
+export async function titles() {
+  const posts = await prisma.post.findMany({ take: 20 });
+  return posts.map(({ id, body = fallback() }) => id);
+}`),
+    [],
+  );
+});

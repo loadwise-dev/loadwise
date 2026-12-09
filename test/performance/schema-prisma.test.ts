@@ -17,6 +17,9 @@ const shopRoot = packagePath('test/performance/fixtures', 'schema', 'prisma-shop
 // Generous enough for a slow CI machine; the parser takes a few milliseconds on a 2,400-line
 // schema.
 const parseBudgetMilliseconds = 500;
+// A single parse on a loaded macOS stress runner once took 644 ms. The fastest of a few parses leaves out such a
+// pause, while a parser that is really slow misses the budget every time.
+const parseAttempts = 3;
 
 function loadSchema(root: string): PrismaSchema {
   const schema = loadPrismaSchema(root);
@@ -150,9 +153,14 @@ ${fields.join('\n')}
   }
   const text = 'datasource db {\n  provider = "postgresql"\n}\n' + models.join('\n');
   assert.ok(text.split('\n').length >= 2400);
-  const started = performance.now();
-  const schema = parse(text);
-  const elapsed = performance.now() - started;
-  assert.equal(schema.models.size, 120);
-  assert.ok(elapsed < parseBudgetMilliseconds, `parsed in ${elapsed.toFixed(1)} ms`);
+  let fastest = Infinity;
+  for (let attempt = 0; attempt < parseAttempts; attempt++) {
+    const started = performance.now();
+    const schema = parse(text);
+    const elapsed = performance.now() - started;
+    assert.equal(schema.models.size, 120);
+    if (elapsed < parseBudgetMilliseconds) return;
+    fastest = Math.min(fastest, elapsed);
+  }
+  assert.fail(`fastest of ${parseAttempts} parses took ${fastest.toFixed(1)} ms`);
 });

@@ -83,6 +83,14 @@ function fastestTimes(small: () => void, full: () => void, repetitions: number) 
 export function assertLinearTime(scan: (scale: number) => void, label = 'scan'): void {
   const small = () => scan(1 / sizeRatio);
   const full = () => scan(1);
+  // V8 coverage counters change how the scanners run: in the coverage workflow a 4× hosting-file input took 8.8× as
+  // long in every round, though the same inputs grow about 4× locally with and without coverage. The coverage run
+  // still executes both sizes; the growth is judged in the regular test jobs, which run these suites uninstrumented.
+  if (process.env.NODE_V8_COVERAGE) {
+    small();
+    full();
+    return;
+  }
   let repetitions = 1;
   let times = { smallMilliseconds: 0, fullMilliseconds: 0 };
   let round = 0;

@@ -1,4 +1,4 @@
-import type { MemberName, ObjectLiteralExpression } from 'typescript';
+import type { Expression, MemberName, ObjectLiteralExpression } from 'typescript';
 
 /** A library whose list reads the row-materialization rules recognise. */
 export type RowLibrary =
@@ -16,8 +16,8 @@ export type RowLibrary =
 /** One condition of a list read's filter, as far as the source shows it. */
 export type FilterTerm =
   | { readonly kind: 'object'; readonly node: ObjectLiteralExpression }
-  | { readonly kind: 'column'; readonly name: string; readonly equality: boolean }
-  | { readonly kind: 'opaque' };
+  | { readonly kind: 'column'; readonly name: string; readonly equality: boolean; readonly value?: Expression }
+  | { readonly kind: 'opaque'; readonly readableAlternatives?: readonly ObjectLiteralExpression[] };
 
 /** A list read with no limit, offset, grouping or distinct, and what the rules need to know about it. */
 export interface RowSource {
@@ -27,6 +27,8 @@ export interface RowSource {
   readonly filters: readonly FilterTerm[];
   /** The query selects explicit columns, so a field read later may not be loaded. */
   readonly projected: boolean;
+  /** The query projection may include an aggregate expression that collapses rows. */
+  readonly aggregated?: boolean;
   /** The query joins or populates relations, so its row count can differ from a plain count. */
   readonly joined: boolean;
 }

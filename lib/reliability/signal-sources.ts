@@ -116,14 +116,48 @@ function isVueRead(node: Node, checker: CheckerAdapter): boolean {
   return [...factories].some((factory) => isVueImport(call.expression, checker, factory));
 }
 
+// A `count` variable or a `this.count` / `store.count` class field declared with a reactive rune.
 function isSvelteRead(node: Node, checker: CheckerAdapter): boolean {
-  // `typeof count` in a type runs nothing.
-  if (!ts.isIdentifier(node) || ts.isTypeQueryNode(node.parent) || ts.isQualifiedName(node.parent)) return false;
-  const declaration = declarationOf(node, checker);
-  if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.name === node) return false;
+  let declaration: Node | undefined;
+  if (ts.isPropertyAccessExpression(node)) {
+    declaration = declarationOf(node.name, checker);
+    if (!declaration || !ts.isPropertyDeclaration(declaration)) return false;
+  } else {
+    // `typeof count` in a type runs nothing.
+    if (!ts.isIdentifier(node) || ts.isTypeQueryNode(node.parent) || ts.isQualifiedName(node.parent)) return false;
+    declaration = declarationOf(node, checker);
+    if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.name === node) return false;
+  }
   const call = initializerCall(declaration);
   const rune = call && runeName(call.expression, checker);
   return Boolean(rune && svelteReactiveRunes.has(rune));
+}
+
+function propertyNameText(name: Node): string | undefined {
+  return ts.isIdentifier(name) || ts.isStringLiteral(name) ? name.text : undefined;
+}
+
+// A signal keeps the default reference equality unless its options may change it: options that only name the signal
+// (`{ name }`, `{ debugName }`) keep it, while `equals: false`, a custom `equal`, a spread or a variable may not.
+function keepsDefaultEquality(
+  call: CallExpression,
+  equalityKey: 'equal' | 'equals',
+  checker: CheckerAdapter,
+  optionsIndex = 1,
+): boolean {
+  const argument = call.arguments[optionsIndex];
+  if (!argument) return true;
+  const options = ts.skipOuterExpressions(argument);
+  if (!ts.isObjectLiteralExpression(options)) return false;
+  return options.properties.every((property) => {
+    const name = property.name && propertyNameText(property.name);
+    if (name === undefined) return false;
+    if (name !== equalityKey) return true;
+    if (equalityKey !== 'equal' || !ts.isPropertyAssignment(property)) return false;
+    // Angular keeps its default comparator for undefined. Solid uses an explicitly undefined comparator as-is.
+    const value = ts.skipOuterExpressions(property.initializer);
+    return ts.isIdentifier(value) && value.text === 'undefined' && isGlobalIdentifier(value, checker);
+  });
 }
 
 // The node is written or mutated rather than read for its value: `x.value = 1`, `count++`, `items.push(x)`.
@@ -173,7 +207,9 @@ export {
   declarationOf,
   getterCallee,
   isReactiveRead,
+  initializerCall,
   isRuneFile,
+  keepsDefaultEquality,
   mutatingMethods,
   runeName,
   solidSignalBinding,

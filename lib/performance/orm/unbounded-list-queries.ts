@@ -1,13 +1,13 @@
 // A list query with no row limit whose rows are returned from a request handler: the response grows
 // with the table.
 import { ts } from '../engine/compiler.js';
-import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { prismaModelName } from './prisma.js';
 import { MONGOOSE_CHAIN_STEPS, isIdListOperator } from './unbounded-list-chain.js';
 import { supabaseRead } from '../datastores/supabase.js';
 import { methodOwner } from './orm-owners.js';
 import { isDrizzleRelationalList } from './drizzle.js';
-import { builderListRecognisers } from './unbounded-list-builders.js';
+import { builderListRecognisers, isUnboundedSelect, knexTableList } from './unbounded-list-builders.js';
 import {
   RULE_ID,
   PG_PACKAGES,
@@ -54,6 +54,8 @@ interface ListQuery {
   top: CallExpression;
   reportNode: Node;
   idList?: Expression;
+  intersectingIdLists?: readonly Expression[];
+  alternativeIdLists?: readonly Expression[];
   reason?: string;
   reaches?: (handler: RequestHandlerFunction) => boolean;
 }
@@ -96,9 +98,6 @@ const DRIZZLE_CHAIN_STEPS = new Set([
   'offset',
 ]);
 const AGGREGATES = new Set(['count', 'sum', 'avg', 'min', 'max', 'countDistinct']);
-const SQL_LIMIT = /\blimit\b|\bfetch\s+first\b/i;
-const SQL_AGGREGATE = /\b(?:count|sum|avg|min|max)\s*\(|\bgroup\s+by\b|\bdistinct\s+on\b/i;
-const SQL_PINNED_ROW = /\bwhere\s+(?:\w+\.)?id\s*=\s*(?:\$\d+|\?)/i;
 // Service queries are only judged by their text: catalogs and per-parent child lists look the same
 // as large tables.
 const SERVICE_QUERY_REASON =
@@ -407,8 +406,7 @@ const drizzleList: ListRecogniser = (call, access, context) => {
 const pgList: ListRecogniser = (call, access, context) => {
   if (access.name.text !== 'query' || !context.isPackageType(access.expression, PG_PACKAGES, PG_RECEIVERS)) return;
   const text = call.arguments[0] && unwrap(call.arguments[0]);
-  if (!text || !ts.isStringLiteralLike(text) || !/^\s*select\b/i.test(text.text)) return;
-  if (SQL_LIMIT.test(text.text) || SQL_AGGREGATE.test(text.text) || SQL_PINNED_ROW.test(text.text)) return;
+  if (!text || !ts.isStringLiteralLike(text) || !isUnboundedSelect(text.text)) return;
   const idParameter = SQL_ID_ANY.exec(text.text);
   const values = call.arguments[1] && unwrap(call.arguments[1]);
   const idList =
@@ -433,7 +431,7 @@ const recognisers: readonly ListRecogniser[] = [
 
 function recognised(call: CallExpression, context: PerformanceRuleContext): ListQuery | undefined {
   const access = call.expression;
-  if (!ts.isPropertyAccessExpression(access)) return;
+  if (!ts.isPropertyAccessExpression(access)) return knexTableList(call, context);
   for (const recognise of recognisers) {
     const list = recognise(call, access, context);
     if (list) return list;
@@ -483,7 +481,6 @@ function reportServiceQuery({ node, list, call, handler, context }: ServiceQuery
 }
 
 interface ServiceIdListCheck {
-  list: ListQuery;
   call: CallExpression;
   method: FunctionWithBody;
   handler: RequestHandlerFunction;
@@ -493,23 +490,52 @@ interface ServiceIdListCheck {
 // An id list a service method reads from its parameters is as long as the argument the handler
 // passes, so the cap is looked for on the request input and in the method. The finding sits on the
 // handler's call, where the input arrives.
-function checkServiceIdList({ list, call, method, handler, context }: ServiceIdListCheck): void {
-  const { idList } = list;
-  if (!idList) return;
+function idListsOf(list: ListQuery): readonly Expression[] {
+  return list.intersectingIdLists ?? (list.idList ? [list.idList] : []);
+}
+
+// A literal's non-spread elements add a fixed number of IDs.
+function listInputs(expression: Expression, checker: CheckerAdapter): readonly Expression[] {
+  const value = unwrap(expression);
+  const array = ts.isIdentifier(value) ? unwrap(constInitializer(value, checker) ?? value) : value;
+  return ts.isArrayLiteralExpression(array)
+    ? array.elements.filter(ts.isSpreadElement).map((element) => element.expression)
+    : [expression];
+}
+
+function serviceListIsUncapped({ call, method, handler, context }: ServiceIdListCheck, idList: Expression): boolean {
   const parameterInput = (parameter: ParameterDeclaration): ParameterPosition => ({
     parameterIndex: method.parameters.indexOf(parameter),
   });
   const listName = leafName(idList);
-  for (const source of traceInputs(idList, method, parameterInput)) {
+  const sources = listInputs(idList, context.checker).flatMap((value) => traceInputs(value, method, parameterInput));
+  for (const source of sources) {
     const argument = call.arguments[source.parameterIndex];
     if (!argument || hasLengthCheck(definedNames([source.name, listName]), method)) continue;
-    const argumentName = leafName(argument);
-    const uncapped = traceInputs(argument, handler, requestInputOf(handler)).some(
-      (input) =>
-        boundOf(input, handler, context) === 'unbounded' &&
-        !hasLengthCheck(definedNames([input.name, argumentName]), handler),
-    );
-    if (uncapped) return context.report(call, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
+    if (requestListIsUncapped(argument, handler, context)) return true;
+  }
+  return false;
+}
+
+interface ServiceListQueryCheck {
+  node: CallExpression;
+  list: ListQuery;
+  call: CallExpression;
+  method: FunctionWithBody;
+  handler: RequestHandlerFunction;
+  context: PerformanceRuleContext;
+}
+
+function reportServiceListQuery({ node, list, call, method, handler, context }: ServiceListQueryCheck): void {
+  const altLists = list.alternativeIdLists;
+  const idLists = idListsOf(list);
+  if (!altLists?.length && !idLists.length) {
+    reportServiceQuery({ node, list, call, handler, context });
+    return;
+  }
+  const isUncapped = (idList: Expression) => serviceListIsUncapped({ call, method, handler, context }, idList);
+  if (altLists?.some(isUncapped) || (idLists.length > 0 && idLists.every(isUncapped))) {
+    context.report(call, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
   }
 }
 
@@ -520,8 +546,7 @@ function checkOneHop(call: CallExpression, handler: RequestHandlerFunction, cont
     if (ts.isCallExpression(node) && !reportedServiceQueries.has(node)) {
       const list = recognised(node, context);
       if (list && reachesResponse(list.top, method)) {
-        if (list.idList) checkServiceIdList({ list, call, method, handler, context });
-        else reportServiceQuery({ node, list, call, handler, context });
+        reportServiceListQuery({ node, list, call, method, handler, context });
       }
     }
     // Callbacks inside the method do not return to the handler.
@@ -544,45 +569,75 @@ function hasLengthCheck(names: readonly string[], handler: FunctionWithBody): bo
   });
 }
 
-function checkIdList(
-  list: ListQuery,
+function requestListIsUncapped(
   idList: Expression,
   handler: RequestHandlerFunction,
   context: PerformanceRuleContext,
-): void {
+): boolean {
   const listName = leafName(idList);
-  const sources = traceInputs(idList, handler, requestInputOf(handler));
-  const uncapped = sources.some(
-    (source) =>
-      boundOf(source, handler, context) === 'unbounded' &&
-      !hasLengthCheck(definedNames([source.name, listName]), handler),
+  const requestInput = requestInputOf(handler);
+  return listInputs(idList, context.checker).some((value) =>
+    traceInputs(value, handler, requestInput).some(
+      (source) =>
+        boundOf(source, handler, context) === 'unbounded' &&
+        !hasLengthCheck(definedNames([source.name, listName]), handler),
+    ),
   );
-  if (uncapped) context.report(list.reportNode, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
+}
+
+function checkSupabaseRead(
+  call: CallExpression,
+  handler: RequestHandlerFunction,
+  context: PerformanceRuleContext,
+): boolean {
+  const read = supabaseRead(call, context);
+  if (!read) return false;
+  if (
+    !read.headOnly &&
+    !read.steps.has('range') &&
+    !read.steps.has('limit') &&
+    !read.steps.has('single') &&
+    !read.steps.has('maybeSingle') &&
+    consumesLazyQuery(call, context.checker) &&
+    reachesResponse(call, handler)
+  ) {
+    context.report(
+      call,
+      RULE_ID,
+      'This Supabase list response has no requested page size. The server row cap depends on deployment settings. Set a bounded range or limit and return pagination metadata.',
+    );
+  }
+  return true;
+}
+
+function reportHandlerListQuery(
+  call: CallExpression,
+  list: ListQuery,
+  handler: RequestHandlerFunction,
+  context: PerformanceRuleContext,
+): void {
+  const altLists = list.alternativeIdLists;
+  const idLists = idListsOf(list);
+  if (!altLists?.length && !idLists.length) {
+    context.report(
+      list.reportNode,
+      RULE_ID,
+      message(list.label, 'a request handler'),
+      list.reason ?? (isUserScopedQuery(call) ? USER_SCOPED_REASON : undefined),
+    );
+    return;
+  }
+  const isUncapped = (idList: Expression) => requestListIsUncapped(idList, handler, context);
+  if (altLists?.some(isUncapped) || (idLists.length > 0 && idLists.every(isUncapped))) {
+    context.report(list.reportNode, RULE_ID, idListMessage(list.label), ID_LIST_REASON);
+  }
 }
 
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const handler = enclosingRequestHandler(call);
   if (!handler) return;
   if (checkSearchWindow(call, handler, context)) return;
-  const read = supabaseRead(call, context);
-  if (read) {
-    if (
-      !read.headOnly &&
-      !read.steps.has('range') &&
-      !read.steps.has('limit') &&
-      !read.steps.has('single') &&
-      !read.steps.has('maybeSingle') &&
-      consumesLazyQuery(call, context.checker) &&
-      reachesResponse(call, handler)
-    ) {
-      context.report(
-        call,
-        RULE_ID,
-        'This Supabase list response has no requested page size. The server row cap depends on deployment settings. Set a bounded range or limit and return pagination metadata.',
-      );
-    }
-    return;
-  }
+  if (checkSupabaseRead(call, handler, context)) return;
   const pageSize = limitValue(call, context);
   const access = call.expression;
   if (pageSize && ts.isPropertyAccessExpression(access)) return checkHandlerLimit(access, pageSize, handler, context);
@@ -590,13 +645,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const list = recognised(call, context);
   if (!list) return checkOneHop(call, handler, context);
   if (!(list.reaches ? list.reaches(handler) : reachesResponse(list.top, handler))) return;
-  if (list.idList) return checkIdList(list, list.idList, handler, context);
-  context.report(
-    list.reportNode,
-    RULE_ID,
-    message(list.label, 'a request handler'),
-    list.reason ?? (isUserScopedQuery(call) ? USER_SCOPED_REASON : undefined),
-  );
+  reportHandlerListQuery(call, list, handler, context);
 }
 
 export { check, message };

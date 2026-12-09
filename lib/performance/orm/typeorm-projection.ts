@@ -1,7 +1,7 @@
 import { ts } from '../engine/compiler.js';
 import { isStandardArrayCall } from '../collections/repeated.js';
-import type { CallExpression, ClassDeclaration, Expression, Node } from 'typescript';
-import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import type { CallExpression, ClassDeclaration, Expression, Node, ObjectLiteralExpression } from 'typescript';
+import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 
 /**
@@ -174,6 +174,72 @@ function collectSelectedColumn(info: ColumnInfo, columns: Set<string>, memberNam
     columns.add(memberName);
     if (info.wide) wide.add(memberName);
   }
+}
+
+function isColumnOptionsSelected(options: ObjectLiteralExpression, current: boolean): boolean | undefined {
+  let selected = current;
+  for (const property of options.properties) {
+    if (ts.isShorthandPropertyAssignment(property)) {
+      if (property.name.text === 'transformer' || property.name.text === 'select') return undefined;
+      continue;
+    }
+    if (!ts.isPropertyAssignment(property) || !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)))
+      return undefined;
+    const key = property.name.text;
+    if (key === 'transformer') return undefined;
+    if (key === 'select') selected = property.initializer.kind === ts.SyntaxKind.TrueKeyword;
+  }
+  return selected;
+}
+
+function isColumnSelected(call: CallExpression): boolean {
+  let selected = true;
+  for (const argument of call.arguments) {
+    if (ts.isStringLiteralLike(argument)) continue;
+    if (!ts.isObjectLiteralExpression(argument)) return false;
+    const next = isColumnOptionsSelected(argument, selected);
+    if (next === undefined) return false;
+    selected = next;
+  }
+  return selected;
+}
+
+function hasAnyColumnDecorator(entity: ClassDeclaration, checker: CheckerAdapter): boolean {
+  return entity.members.some(
+    (member) =>
+      ts.isPropertyDeclaration(member) &&
+      (member.modifiers ?? []).some((modifier) => {
+        if (!ts.isDecorator(modifier) || !ts.isCallExpression(modifier.expression)) return false;
+        const name = decoratorName(modifier.expression, checker);
+        return !!name && columnKinds.has(name);
+      }),
+  );
+}
+
+/**
+ * Whether `field` on a TypeORM `@Entity()` class is a decorated column selected by default,
+ * or `undefined` when `row` is not a TypeORM entity class.
+ */
+export function typeormReadableColumn(row: TypeAdapter, field: string, checker: CheckerAdapter): boolean | undefined {
+  const entity = row.getSymbol()?.valueDeclaration;
+  if (
+    !entity ||
+    !ts.isClassDeclaration(entity) ||
+    entity.getSourceFile().isDeclarationFile ||
+    (!hasEntityDecorator(entity, checker) && !hasAnyColumnDecorator(entity, checker))
+  )
+    return undefined;
+  const symbol = checker.getPropertyOfType(row, field);
+  if (!symbol?.declarations?.length) return false;
+  for (const declaration of symbol.declarations) {
+    if (!ts.isPropertyDeclaration(declaration)) continue;
+    for (const modifier of declaration.modifiers ?? []) {
+      if (!ts.isDecorator(modifier) || !ts.isCallExpression(modifier.expression)) continue;
+      const name = decoratorName(modifier.expression, checker);
+      if (name && columnKinds.has(name)) return isColumnSelected(modifier.expression);
+    }
+  }
+  return false;
 }
 
 function mappedColumns(callback: Expression, checker: CheckerAdapter): MappedColumns | undefined {

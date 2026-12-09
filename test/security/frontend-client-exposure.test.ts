@@ -60,6 +60,8 @@ test('client-env-secret-exposed: secret-named variables under a browser prefix a
     'const token = process.env.NEXT_PUBLIC_AWS_SECRET_ACCESS_TOKEN;',
     'const password = process.env.REACT_APP_ADMIN_PASSWORD;',
     'const secret = process.env.EXPO_PUBLIC_CLIENT_SECRET;',
+    // babel-preset-expo inlines a plain string key as well as the dot form.
+    "const secret = process.env['EXPO_PUBLIC_CLIENT_SECRET'];",
     'const key = import.meta.env.VITE_AWS_SECRET_ACCESS_KEY;',
     'const key = import.meta.env.VITE_JWT_PRIVATE_KEY;',
   ];
@@ -114,9 +116,9 @@ test('client-env-secret-exposed: publishable, anon and public keys, flags and se
     'process.env.VITE_STRIPE_SECRET_KEY;',
     'import.meta.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;',
     'import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;',
-    // Nuxt exposes only declared public runtime config; Expo inlines only dot access.
+    // Nuxt exposes only declared public runtime config; Expo does not inline a template key.
     'process.env.NUXT_PUBLIC_DATABASE_URL;',
-    "process.env['EXPO_PUBLIC_CLIENT_SECRET'];",
+    'process.env[`EXPO_PUBLIC_CLIENT_SECRET`];',
     // Plain Vite exposes only `VITE_` on import.meta.env; `PUBLIC_` is Astro's prefix.
     'import.meta.env.PUBLIC_DB_PASSWORD;',
     'const config = { env: { NEXT_PUBLIC_STRIPE_SECRET_KEY: 1 } };\nconfig.env.NEXT_PUBLIC_STRIPE_SECRET_KEY;',
