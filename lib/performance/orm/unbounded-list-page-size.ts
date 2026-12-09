@@ -3,6 +3,7 @@ import { effectiveProperty, unwrapExpression as unwrap } from '../../shared/anal
 import { searchClientOwner } from '../datastores/search-clients.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { prismaModelName } from './prisma.js';
+import { filtersById, mongoIdList } from './unbounded-list-builders.js';
 import { isRequestHandler } from '../request/request-handlers.js';
 import { traceInputs, boundOf, requestInputOf } from '../request/request-inputs.js';
 import type {
@@ -125,12 +126,42 @@ function pgLimitValue(
   if (parameter && list && ts.isArrayLiteralExpression(list)) return list.elements[Number(parameter[1]) - 1];
 }
 
+function hasChainedCursorLimit(call: CallExpression): boolean {
+  let current: Node = call;
+  while (current.parent) {
+    if (ts.isParenthesizedExpression(current.parent)) {
+      current = current.parent;
+      continue;
+    }
+    if (
+      ts.isPropertyAccessExpression(current.parent) &&
+      current.parent.expression === current &&
+      ts.isCallExpression(current.parent.parent) &&
+      current.parent.parent.expression === current.parent
+    ) {
+      if (current.parent.name.text === 'limit') return true;
+      current = current.parent.parent;
+      continue;
+    }
+    break;
+  }
+  return false;
+}
+
 // The expression holding the page size of a list call, or undefined when the call does not set one.
 function limitValue(call: CallExpression, context: PerformanceRuleContext): Expression | undefined {
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access)) return;
   const method = access.name.text;
   if (method === 'query') return pgLimitValue(call, access, context);
+  // The MongoDB driver's `find(filter, { limit })`.
+  if (method === 'find' && declaredInPackage(access, context.checker, ['mongodb'])) {
+    if (hasChainedCursorLimit(call)) return;
+    const [filter, options] = call.arguments;
+    if (filter && !mongoIdList(filter) && filtersById(filter)) return;
+    const value = optionValue(options, 'limit');
+    return value === 'unknown' ? undefined : value;
+  }
   const chainSite = LIMIT_CHAIN_SITES.find((site) => site.method === method);
   if (chainSite && declaredInPackage(access, context.checker, chainSite.packages)) return call.arguments[0];
   const optionSite = LIMIT_OPTION_SITES.find((site) => site.methods.has(method));
@@ -147,8 +178,10 @@ function limitLabel(access: PropertyAccessExpression): string {
   return `The page size of ${access.name.text}()`;
 }
 
-function checkHandlerLimit(
-  access: PropertyAccessExpression,
+// The page size `value` of a query, reported on `reportNode` when it comes from request input.
+function checkHandlerPageSize(
+  reportNode: Node,
+  label: string,
   value: Expression,
   handler: RequestHandlerFunction,
   context: PerformanceRuleContext,
@@ -157,11 +190,20 @@ function checkHandlerLimit(
     boundOf(source, handler, context),
   );
   if (statuses.includes('unbounded')) {
-    return context.report(access.name, RULE_ID, limitMessage(limitLabel(access)));
+    return context.report(reportNode, RULE_ID, limitMessage(label));
   }
   if (!statuses.includes('unknown')) return;
   const reason = 'The request value is validated by a schema whose limit on this field could not be read.';
-  context.report(access.name, RULE_ID, limitMessage(limitLabel(access)), reason);
+  context.report(reportNode, RULE_ID, limitMessage(label), reason);
+}
+
+function checkHandlerLimit(
+  access: PropertyAccessExpression,
+  value: Expression,
+  handler: RequestHandlerFunction,
+  context: PerformanceRuleContext,
+): void {
+  checkHandlerPageSize(access.name, limitLabel(access), value, handler, context);
 }
 
 function checkSearchWindow(
@@ -250,6 +292,7 @@ export {
   SEQUELIZE_PACKAGES,
   calledProjectMethod,
   checkHandlerLimit,
+  checkHandlerPageSize,
   checkLimitOneHop,
   checkSearchWindow,
   limitValue,

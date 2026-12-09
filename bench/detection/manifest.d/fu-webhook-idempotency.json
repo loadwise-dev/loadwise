@@ -1,0 +1,11 @@
+{
+  "rules": [
+    {
+      "ruleId": "payment-missing-idempotency-key",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-payments-raw"]
+    },
+    { "ruleId": "webhook-missing-idempotency-check", "pillar": "rel", "projects": ["detection-rel-webhooks-reexport"] }
+  ]
+}
