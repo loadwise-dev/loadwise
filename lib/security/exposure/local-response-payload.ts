@@ -101,6 +101,12 @@ function overwrittenKeys(reference: Identifier, body: ObjectLiteralExpression, c
   return written;
 }
 
+const suppressedNodes = new WeakMap<SecurityRuleContext, (node: Node) => boolean>();
+
+function isSuppressedPayloadNode(node: Node, context: SecurityRuleContext): boolean {
+  return suppressedNodes.get(context)?.(node) ?? false;
+}
+
 function localResponseContext(
   body: Expression,
   reference: Expression,
@@ -109,17 +115,21 @@ function localResponseContext(
   if (!ts.isIdentifier(reference) || !ts.isObjectLiteralExpression(body)) return context;
   const overwritten = overwrittenKeys(reference, body, context.checker);
   if (!overwritten) return context;
-  return {
+  const isSuppressed = (node: Node) => {
+    const property = ts.findAncestor(node, (candidate: Node) => candidate.parent === body);
+    if (!property || (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property))) return false;
+    const key = nameText(property.name);
+    return key !== undefined && overwritten.has(key);
+  };
+  const wrapped: SecurityRuleContext = {
     ...context,
     report(node, ...details) {
-      const property = ts.findAncestor(node, (candidate: Node) => candidate.parent === body);
-      if (property && (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property))) {
-        const key = nameText(property.name);
-        if (key !== undefined && overwritten.has(key)) return;
-      }
+      if (isSuppressed(node)) return;
       context.report(node, ...details);
     },
   };
+  suppressedNodes.set(wrapped, isSuppressed);
+  return wrapped;
 }
 
-export { localResponseContext };
+export { isSuppressedPayloadNode, localResponseContext };

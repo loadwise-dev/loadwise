@@ -562,30 +562,39 @@ function serializesCaughtStack(node: Node, ctx: StackSearchContext, depth = 0, v
   }
 }
 
+function isCaughtStackString(node: Node, ctx: StackSearchContext, depth = 0, visited = new Set<Node>()): boolean {
+  if (depth > 6 || visited.has(node) || !ts.isExpression(node)) return false;
+  visited.add(node);
+  try {
+    const expr = unwrapExpression(node);
+    if (isCaughtStackAccess(expr, ctx)) return true;
+    if (!ts.isIdentifier(expr)) return false;
+    const init = constInitializer(expr, ctx.checker);
+    return Boolean(init && isCaughtStackString(init, ctx, depth + 1, visited));
+  } finally {
+    visited.delete(node);
+  }
+}
+
 // Object-serializing Pino placeholders (`%j`, `%o`, `%O`) write the argument's own properties
-// into `msg`, so an object literal that serializes the caught error's `.stack` preserves it there.
-function isInterpolatedWithStack(
-  message: Expression | undefined,
-  argumentIndex: number,
-  value: Node,
-  ctx: StackSearchContext,
-): boolean {
+// into `msg`, so an object literal that serializes the caught error's `.stack` preserves it there;
+// `%s` preserves a direct `.stack` string.
+function hasInterpolatedStack(args: readonly Expression[], ctx: StackSearchContext): boolean {
+  const message = args[0];
   if (!message) return false;
   const textNode = unwrapExpression(message);
   if (!ts.isStringLiteralLike(textNode)) return false;
   let placeholderIndex = 0;
-  let consumedSpecifier: string | undefined;
   for (const match of textNode.text.matchAll(/%([%sdifjoO])/g)) {
     const specifier = match[1];
     if (specifier === '%') continue;
     placeholderIndex++;
-    if (placeholderIndex === argumentIndex) {
-      consumedSpecifier = specifier;
-      break;
-    }
+    const value = args[placeholderIndex];
+    if (!value) break;
+    if (specifier === 's' && isCaughtStackString(value, ctx)) return true;
+    if ((specifier === 'j' || specifier === 'o' || specifier === 'O') && serializesCaughtStack(value, ctx)) return true;
   }
-  if (consumedSpecifier !== 'j' && consumedSpecifier !== 'o' && consumedSpecifier !== 'O') return false;
-  return serializesCaughtStack(value, ctx);
+  return false;
 }
 
 // pino reads a string first argument as the message and uses later arguments only as values for its
@@ -604,7 +613,7 @@ function pinoDroppedError(reference: Identifier, ctx: StackSearchContext): Node 
   if (!isStringMessage(call.arguments[0], ctx.checker)) return;
   if (loggerLibraryOf(callee, ctx.checker) !== 'pino' || createdWithOption(callee.expression, 'hooks', ctx.checker))
     return;
-  if (isInterpolatedWithStack(call.arguments[0], argumentIndex, value, ctx)) return;
+  if (hasInterpolatedStack(call.arguments, ctx)) return;
   return call;
 }
 

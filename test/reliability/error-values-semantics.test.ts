@@ -954,4 +954,6 @@ test('error-logged-without-stack understands an unset Pino hook and string union
     ).map(({ ruleId }) => ruleId),
     logged,
   );
+  assert.deepEqual(pinoShapeRules("appLog.error('failed: %s\\n%s', err, err.stack);"), []);
+  assert.deepEqual(pinoShapeRules("appLog.error('failed: %s', err, err.stack);"), logged);
 });

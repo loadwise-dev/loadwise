@@ -540,4 +540,38 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
   ] as const;
   for (const [body, count] of dbCases)
     assert.equal(defaultFindingsOf(databaseRule, h3(inCatch('prisma.user.findMany()', body))).length, count, body);
+
+  const r6StackCases = [
+    ["const detail = err.stack; const payload = { detail }; payload.detail = 'Hidden'; return payload;", 0],
+    [
+      "const detail = err.stack; const other = err.stack; const payload = { detail, other }; payload.detail = 'Hidden'; return payload;",
+      1,
+    ],
+    ["const opts = { statusMessage: err.stack }; opts.statusMessage = 'Failed'; throw createError(opts);", 0],
+    [
+      "const opts = { data: 'Generic' }; while (false) { opts.data = { stack: err.stack }; } throw createError(opts);",
+      0,
+    ],
+    [
+      "const payload = { stack: err.stack }; if (process.env.NODE_ENV === 'development') return payload; return { ok: true };",
+      0,
+    ],
+    ["const failure = new Error('Failed'); return failure;", 0],
+  ] as const;
+  for (const [body, count] of r6StackCases)
+    assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', body))).length, count, body);
+
+  const r6DbCases = [
+    [
+      "const opts = { statusCode: 503, data: { error: 'Service unavailable' } }; if (Math.random() > 0.5) { opts.statusCode = 422; opts.data = { error: err.message }; } throw createError(opts);",
+      0,
+    ],
+    [
+      "const opts = { statusCode: 503, data: { error: 'Service unavailable' } }; if (Math.random() > 0.5) { opts.data = { error: err.message }; } throw createError(opts);",
+      1,
+    ],
+    ['const msg = err.message; return msg;', 1],
+  ] as const;
+  for (const [body, count] of r6DbCases)
+    assert.equal(defaultFindingsOf(databaseRule, h3(inCatch('prisma.user.findMany()', body))).length, count, body);
 });
