@@ -566,6 +566,21 @@ test('route action auth only trusts locals evidence in helpers given route local
   assert.deepEqual(scanRoute(target, route('event.locals').replace('save({ locals })', 'save(event)')), []);
 });
 
+test('route action auth retains do-loop condition checks after local continue paths', () => {
+  const route = (body: string) => 'export function action() { ' + body + ' records.updateOne({}); }';
+  const target = 'app/routes/notes.ts';
+  assert.deepEqual(scanRoute(target, route('do { if (flag) continue; } while (requireUser());')), []);
+  assert.equal(scanRoute(target, route('do { if (flag) continue; break; } while (requireUser());')).length, 1);
+  assert.equal(scanRoute(target, route('do { if (flag) continue; requireUser(); } while (ready);')).length, 1);
+  assert.equal(
+    scanRoute(
+      target,
+      'export function action() { do { if (flag) continue; requireUser(); } while (records.deleteOne({})); }',
+    ).length,
+    1,
+  );
+});
+
 test('route action auth requires missing-credential predicates in local guard helpers including authorize', () => {
   const target = 'app/routes/notes.ts';
   const action = 'export function action() { requireUser(); records.updateOne({}); }';
@@ -722,6 +737,239 @@ test('route action auth preserves case-expression guards on direct entry only', 
   assert.deepEqual(scanRoute(target, route('switch (kind) { case requireUser(): records.updateOne({}); }')), []);
   assert.equal(
     scanRoute(target, route('switch (kind) { case 1: noop(); case requireUser(): records.updateOne({}); }')).length,
+    1,
+  );
+});
+
+test('route action auth retains a do-loop body guard before its first possible jump', () => {
+  const route = (body: string) => 'export function action() { ' + body + ' records.updateOne({}); }';
+  const target = 'app/routes/notes.ts';
+  assert.deepEqual(scanRoute(target, route('do { requireUser(); if (stop) break; continue; } while (ready);')), []);
+  assert.equal(scanRoute(target, route('do { if (stop) break; requireUser(); } while (ready);')).length, 1);
+  assert.equal(scanRoute(target, route('do { if (skip) continue; requireUser(); } while (ready);')).length, 1);
+  assert.deepEqual(
+    scanRoute(target, route('do { if (stop) { requireUser(); break; } requireUser(); } while (ready);')),
+    [],
+  );
+  assert.deepEqual(
+    scanRoute(target, route('do { requireUser(); switch (kind) { case 1: break; } } while (ready);')),
+    [],
+  );
+  assert.deepEqual(
+    scanRoute(
+      target,
+      route('outer: do { requireUser(); for (let i = 0; i < 1; i++) { continue outer; } } while (ready);'),
+    ),
+    [],
+  );
+  assert.equal(scanRoute(target, route('do {} while (isAuthenticated());')).length, 1);
+  assert.deepEqual(scanRoute(target, route('do {} while ((requireUser(), isAuthenticated()));')), []);
+  assert.equal(
+    scanRoute(
+      target,
+      'function isAuthenticated(): boolean { return false; } export function action() { do {} while (isAuthenticated()); records.updateOne({}); }',
+    ).length,
+    1,
+  );
+  assert.deepEqual(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'function checkAccess() { if (!isAuthenticated()) throw new Error(); return false; }',
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ),
+    [],
+  );
+  // A break confined to a loop inside the rejection branch still reaches the throw.
+  assert.deepEqual(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'function checkAccess() { if (!isAuthenticated()) { do { break; } while (false); throw new Error(); } return false; }',
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ),
+    [],
+  );
+  // A switch that rejects on every clause it can enter is a rejection branch too.
+  assert.deepEqual(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'declare const reason: string;',
+        "function checkAccess() { if (!isAuthenticated()) { switch (reason) { case 'expired': throw new Error('expired'); default: throw new Error('unauthenticated'); } } return false; }",
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'declare const reason: string;',
+        "function checkAccess() { if (!isAuthenticated()) { switch (reason) { case 'stale': case 'expired': throw new Error('stale'); default: throw new Error('unauthenticated'); } } return false; }",
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ),
+    [],
+  );
+  // A switch that can complete normally does not release the condition guard.
+  for (const rejection of [
+    "switch (reason) { case 'expired': throw new Error('expired'); default: break; }",
+    "switch (reason) { case 'expired': throw new Error('expired'); }",
+    "switch (reason) { default: { if (flag) break; throw new Error('unauthenticated'); } }",
+    "try { switch (reason) { default: throw new Error('unauthenticated'); } } catch (error) { noop(); }",
+  ]) {
+    assert.equal(
+      scanRoute(
+        target,
+        [
+          'declare function isAuthenticated(): boolean;',
+          'declare const reason: string;',
+          'function noop(): void {}',
+          `function checkAccess() { if (!isAuthenticated()) { ${rejection} } return false; }`,
+          'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+        ].join('\n'),
+      ).length,
+      1,
+      rejection,
+    );
+  }
+  // A return that can bypass the throw keeps the branch from counting as a rejection.
+  assert.equal(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'function checkAccess() { if (!isAuthenticated()) { if (flag) return false; throw new Error(); } return false; }',
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ).length,
+    1,
+  );
+  assert.equal(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'function checkAccess() { return isAuthenticated(); }',
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ).length,
+    1,
+  );
+  assert.equal(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'const checkAccess = () => isAuthenticated();',
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ).length,
+    1,
+  );
+  assert.equal(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'function checkAccess() { const ok = isAuthenticated(); return ok; }',
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ).length,
+    1,
+  );
+  assert.equal(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'function checkAccess() { if (!isAuthenticated()) return false; return true; }',
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ).length,
+    1,
+  );
+  assert.deepEqual(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'function checkAccess() { if (isAuthenticated()) return false; else throw new Error(); }',
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    scanRoute(
+      target,
+      'function guard() { do { requireUser(); return; } while (false); } export function action() { guard(); records.updateOne({}); }',
+    ),
+    [],
+  );
+});
+
+test('route action auth recognizes a do-loop predicate that rejects through try/finally', () => {
+  const target = 'app/routes/notes.ts';
+  const attempt = (branch: string) =>
+    [
+      'declare function isAuthenticated(): boolean;',
+      'declare function cleanup(): void;',
+      'declare const flag: boolean;',
+      `function checkAccess() { if (!isAuthenticated()) { ${branch} } return false; }`,
+      'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+    ].join('\n');
+  // A cleanup-only finally still lets the throw escape, so the branch proves the rejection.
+  assert.deepEqual(scanRoute(target, attempt('try { throw new Error(); } finally { cleanup(); }')), []);
+  assert.deepEqual(
+    scanRoute(target, attempt('try { throw new Error(); } catch { throw new Error(); } finally { cleanup(); }')),
+    [],
+  );
+  // A catch that swallows the throw or a finally that returns completes the branch normally.
+  assert.equal(
+    scanRoute(target, attempt('try { throw new Error(); } catch { cleanup(); } finally { cleanup(); }')).length,
+    1,
+  );
+  assert.equal(scanRoute(target, attempt('try { throw new Error(); } finally { return false; }')).length, 1);
+  assert.equal(scanRoute(target, attempt('try { if (flag) throw new Error(); } finally { cleanup(); }')).length, 1);
+});
+
+test('route action auth keeps resolved non-Boolean results out of the Boolean-only name fallback', () => {
+  const target = 'app/routes/notes.ts';
+  const synchronous = (type: string) =>
+    [
+      'declare class Session { user: string }',
+      `declare function hasSession(): ${type};`,
+      'export function action() { do {} while (hasSession()); records.updateOne({}); }',
+    ].join('\n');
+  // A resolved synchronous non-Boolean result is ordinary evidence, like `getSession()`.
+  assert.deepEqual(scanRoute(target, synchronous('Session')), []);
+  assert.deepEqual(scanRoute(target, synchronous('Session | undefined')), []);
+  assert.equal(scanRoute(target, synchronous('boolean')).length, 1);
+  assert.equal(scanRoute(target, synchronous('unknown')).length, 1);
+  assert.equal(
+    scanRoute(
+      target,
+      [
+        'declare function hasSession(): Promise<boolean>;',
+        'export async function action() { do {} while (await hasSession()); records.updateOne({}); }',
+      ].join('\n'),
+    ).length,
+    1,
+  );
+  assert.equal(
+    scanRoute(
+      target,
+      'declare function hasSession(); export function action() { do {} while (hasSession()); records.updateOne({}); }',
+    ).length,
     1,
   );
 });

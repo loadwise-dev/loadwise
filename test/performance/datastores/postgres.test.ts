@@ -293,6 +293,7 @@ async function example(threshold: number, dynamic: string) {
   const dynamicLimit = (await db.query('SELECT * FROM users')).rows.sort((a,b) => a.id - b.id).slice(0,threshold);
   const reassigned = (await db.query('SELECT * FROM users')).rows.sort((a,b) => a.id - b.id)[0] = active[0];
   const fullSort = (await db.query('SELECT * FROM users')).rows.sort((a,b) => a.id - b.id);
+  const lexical = (await db.query('SELECT * FROM users')).rows.sort((left, right) => right.label - left.label).slice(0, 3);
 }`,
     pgFiles,
   );

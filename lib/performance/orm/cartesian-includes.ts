@@ -254,20 +254,20 @@ function addPath(tree: RelationTree, path: string): void {
   for (const segment of path.split('.')) level = level[segment] ??= {};
 }
 
-function relationTree(value: Expression | undefined): RelationTree {
+function relationTree(value: Expression | undefined, pathText = stringLiteralValue): RelationTree {
   const tree: RelationTree = {};
   const node = value && ts.skipOuterExpressions(value);
   if (!node) return tree;
   if (ts.isArrayLiteralExpression(node)) {
     for (const element of node.elements) {
-      const path = stringLiteralValue(element);
+      const path = pathText(element);
       if (path) addPath(tree, path);
     }
   } else if (ts.isObjectLiteralExpression(node)) {
     for (const property of node.properties) {
       if (!ts.isPropertyAssignment(property)) continue;
       const name = propertyName(property);
-      if (name) tree[name] = relationTree(property.initializer);
+      if (name) tree[name] = relationTree(property.initializer, pathText);
     }
   }
   return tree;
@@ -462,4 +462,5 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (TYPEORM_FIND_METHODS.has(method)) checkFindRelations(call, context);
 }
 
-export { check };
+export { check, classSymbolOf, isMethodCall, relationTree, repositoryEntity, stringLiteralValue };
+export type { RelationTree };

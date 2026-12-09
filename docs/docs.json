@@ -147,9 +147,13 @@
                 "pages": [
                   "rules/performance/drizzle-query-in-loop",
                   "rules/performance/guard-query-per-request",
+                  "rules/performance/orm-count-for-existence",
                   "rules/performance/orm-count-materialization",
+                  "rules/performance/orm-filter-materialization",
+                  "rules/performance/orm-first-materialization",
                   "rules/performance/orm-load-then-save",
                   "rules/performance/orm-query-in-loop",
+                  "rules/performance/orm-top-k-materialization",
                   "rules/performance/orm-transaction-in-loop",
                   "rules/performance/prisma-distinct-in-memory",
                   "rules/performance/prisma-relation-count-in-list",
@@ -168,6 +172,7 @@
                   "rules/performance/known-reads-awaited-serially",
                   "rules/performance/next-server-fetch-waterfall",
                   "rules/performance/numeric-sort-for-extreme",
+                  "rules/performance/orm-unused-count",
                   "rules/performance/prisma-count-for-existence",
                   "rules/performance/promise-combinator-serial-await",
                   "rules/performance/repeated-workbook-decode",
@@ -1726,6 +1731,10 @@
       "destination": "/rules/performance/orm-cartesian-include"
     },
     {
+      "source": "/rules/orm-count-for-existence",
+      "destination": "/rules/performance/orm-count-for-existence"
+    },
+    {
       "source": "/rules/orm-count-materialization",
       "destination": "/rules/performance/orm-count-materialization"
     },
@@ -1734,12 +1743,24 @@
       "destination": "/rules/performance/orm-deep-offset"
     },
     {
+      "source": "/rules/orm-filter-materialization",
+      "destination": "/rules/performance/orm-filter-materialization"
+    },
+    {
+      "source": "/rules/orm-first-materialization",
+      "destination": "/rules/performance/orm-first-materialization"
+    },
+    {
       "source": "/rules/orm-load-then-save",
       "destination": "/rules/performance/orm-load-then-save"
     },
     {
       "source": "/rules/orm-query-in-loop",
       "destination": "/rules/performance/orm-query-in-loop"
+    },
+    {
+      "source": "/rules/orm-top-k-materialization",
+      "destination": "/rules/performance/orm-top-k-materialization"
     },
     {
       "source": "/rules/orm-transaction-client-escape",
@@ -1752,6 +1773,10 @@
     {
       "source": "/rules/orm-unfiltered-write",
       "destination": "/rules/reliability/orm-unfiltered-write"
+    },
+    {
+      "source": "/rules/orm-unused-count",
+      "destination": "/rules/performance/orm-unused-count"
     },
     {
       "source": "/rules/package-script-remote-code",

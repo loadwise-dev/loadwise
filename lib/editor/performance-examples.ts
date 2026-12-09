@@ -92,6 +92,22 @@ const examples: Record<string, ExampleEntry> = {
     'values.sort((left, right) => left - right);',
     'This sorts numbers in ascending order. Keep toSorted if the original leaves the array unchanged, and define how to order NaN when it can occur.',
   ],
+  'orm-count-for-existence': [
+    'const hasOrders = await orders.existsBy({ customerId });',
+    'TypeORM example; Mongoose has Model.exists(filter). Keep the original filter; the check stops at the first match.',
+  ],
+  'orm-filter-materialization': [
+    "const paid = await orders.find({ where: { ...where, status: 'paid' } });",
+    'TypeORM example. Keep every existing condition, and check NULL handling and collation against the JavaScript comparison.',
+  ],
+  'orm-first-materialization': [
+    "const first = await orders.findOne({ where, order: { createdAt: 'DESC' } });",
+    'TypeORM example; Knex has .first(), Drizzle and Kysely need .limit(1). findOne returns null, not undefined, when nothing matches.',
+  ],
+  'orm-top-k-materialization': [
+    "const top = await orders.find({ where, order: { total: 'DESC', id: 'ASC' }, take: limit });",
+    'TypeORM example. Keep NULL ordering, and add a tie-break column because the database order of ties is unspecified.',
+  ],
   'orm-transaction-client-escape': [
     "await knex.transaction(async (trx) => {\n  await trx('orders').insert(order);\n  await trx('audit_log').insert(entry);\n});",
     'Both writes now commit or roll back together. Move a write that must survive a rollback after the transaction instead.',
@@ -103,6 +119,10 @@ const examples: Record<string, ExampleEntry> = {
   'orm-unfiltered-write': [
     'await prisma.order.updateMany({ where: { customerId }, data: { archived: true } });',
     'Use the intended filter for this operation. Confirm explicitly if a whole-table mutation is intentional.',
+  ],
+  'orm-unused-count': [
+    'const orders = await Order.findAll({ where, order, offset, limit });',
+    'When only the rows are used, keep the original filters, ordering and pagination and choose the equivalent method that returns rows alone.',
   ],
   'pg-count-materialization': [
     "const { rows } = await client.query(\n  'SELECT count(*) AS total FROM orders WHERE status = $1', [status]\n);\nconst total = BigInt(rows[0].total);",
