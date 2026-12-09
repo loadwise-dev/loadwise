@@ -265,7 +265,7 @@ export async function withdraw(id: string, amount: number) {
   assert.equal(findings(source, mongooseFiles, raceRule).length, 1);
 });
 
-test('a session, a transaction callback or a non-numeric edit is quiet', () => {
+test('a bare session reports while a transaction callback or a non-numeric edit is quiet', () => {
   const source = `import { Account } from './models';
 declare const session: object;
 declare const connection: { transaction(run: () => Promise<void>): Promise<void> };
@@ -300,23 +300,47 @@ export async function d(id: string, amount: number) {
   const account = await Account.findById(id);
   await Account.updateOne({ _id: id }, { balance: amount });
 }`;
-  assert.deepEqual(findings(source, mongooseFiles, raceRule), []);
+  assert.deepEqual(
+    findings(source, mongooseFiles, raceRule).map(({ line }) => line),
+    [7, 12, 17],
+  );
 });
 
-test('a spread only counts as a transaction option when its source provides the key', () => {
+test('the transaction callback needs to include the original read', () => {
+  const source = `import { Account } from './models';
+declare const connection: { transaction(run: (session: object) => Promise<void>): Promise<void> };
+export async function outside(id: string, amount: number) {
+  const account = await Account.findById(id);
+  await connection.transaction(async (session) => {
+    await Account.updateOne({ _id: id }, { balance: account.balance - amount }, { session });
+  });
+}
+export async function inside(id: string, amount: number) {
+  await connection.transaction(async (session) => {
+    const account = await Account.findById(id).session(session);
+    await Account.updateOne({ _id: id }, { balance: account.balance - amount }, { session });
+  });
+}`;
+  assert.deepEqual(
+    findings(source, mongooseFiles, raceRule).map(({ line }) => line),
+    [6],
+  );
+});
+
+test('a write-only transaction option cannot protect the earlier read', () => {
   const source = [
     "import {Account} from './models';",
     'declare const tx:object; declare const unknown:object;',
     'export async function update(id:string) {',
     '  const account = await Account.findById(id);',
-    "  account.balance -= 1; await account.save({...{'session': tx}});",
-    "  account.balance -= 1; await account.save({session: tx, ...{'session': undefined}});",
+    "  account.balance -= 1; await account.save({...{'transaction': tx}});",
+    "  account.balance -= 1; await account.save({transaction: tx, ...{'transaction': undefined}});",
     '  account.balance -= 1; await account.save({...{other: 1}});',
     '}',
   ].join('\n');
   assert.deepEqual(
     findings(source, mongooseFiles, raceRule).map(({ line }) => line),
-    [6, 7],
+    [5, 6, 7],
   );
 });
 

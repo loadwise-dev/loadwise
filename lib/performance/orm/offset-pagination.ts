@@ -3,11 +3,11 @@
 // big table cost the most.
 import { ts } from '../engine/compiler.js';
 import { prismaModelName } from './prisma.js';
-import { declaredInPackage, propertyName } from '../schema/ts-helpers.js';
+import { initializerOf, declaredInPackage, propertyName } from '../schema/ts-helpers.js';
 import { enclosingRequestHandler, isRequestHandler } from '../request/request-handlers.js';
 import { traceInputs, boundOf, requestInputOf } from '../request/request-inputs.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
-import { libraryOffset } from './offset-pagination-libraries.js';
+import { libraryOffset, objectionPageSize } from './offset-pagination-libraries.js';
 import type { CallExpression, Expression, Node, ParameterDeclaration, PropertyAccessExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
@@ -113,15 +113,15 @@ function inputMessage(label: string): string {
   return `${label} comes from request input with no upper bound, so ${SKIPPED_ROWS}`;
 }
 
-function literalMessage(label: string, offset: number, maxOffset: number): string {
-  return `${label} is ${offset}, above ${maxOffset}, so ${SKIPPED_ROWS}`;
+function literalMessage(label: string, offset: number, maxOffset: number, minimum = false): string {
+  return `${label} is ${minimum ? 'at least ' : ''}${offset}, above ${maxOffset}, so ${SKIPPED_ROWS}`;
 }
 
 function offsetLabel(access: PropertyAccessExpression): string {
   return `The offset of ${access.name.text}()`;
 }
 
-function literalOffset(value: Expression): number | undefined {
+function literalOffset(value: Node): number | undefined {
   const literal = ts.skipOuterExpressions(value);
   return ts.isNumericLiteral(literal) ? Number(literal.text) : undefined;
 }
@@ -192,12 +192,25 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const value = offsetValue(call, context);
   const handler = enclosingRequestHandler(call);
   if (!value || !ts.isPropertyAccessExpression(access)) return handler && checkOneHop(call, handler, context);
-  const offset = literalOffset(value);
-  if (offset !== undefined) {
+  const literal = literalOffset(value);
+  if (literal !== undefined) {
+    const size = objectionPageSize(call, access, context);
+    const rawSize = size && ts.skipOuterExpressions(size);
+    const sizeValue = rawSize && ts.isIdentifier(rawSize) ? initializerOf(rawSize, context.checker) : rawSize;
+    const literalSize = sizeValue && literalOffset(sizeValue);
+    const offset = literal * (literalSize ?? 1);
     const configuredMax = context.ruleOptions?.(RULE_ID)?.maxOffset;
     const maxOffset = typeof configuredMax === 'number' ? configuredMax : MAX_LITERAL_OFFSET;
-    if (offset > maxOffset)
-      context.report(access.name, RULE_ID, literalMessage(offsetLabel(access), offset, maxOffset));
+    if (offset > maxOffset) {
+      return context.report(
+        access.name,
+        RULE_ID,
+        literalMessage(offsetLabel(access), offset, maxOffset, !!size && literalSize === undefined),
+      );
+    }
+    if (handler && size && literal > 0 && literalSize === undefined) {
+      checkHandlerOffset(access.name, offsetLabel(access), size, handler, context);
+    }
     return;
   }
   if (handler) checkHandlerOffset(access.name, offsetLabel(access), value, handler, context);
