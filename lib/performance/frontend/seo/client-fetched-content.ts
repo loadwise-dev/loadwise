@@ -97,12 +97,14 @@ function renderedInJsx(component: Node, name: string): boolean {
   return found;
 }
 
+// A literal value, or a sign applied to one. `-1` is a literal, but `+response.total` derives its value from the
+// response and therefore fills rendered content.
 function isLiteralValue(expression: Node): boolean {
   const value = unwrapExpression(expression);
   return (
     ts.isLiteralExpression(value) ||
     ts.isNoSubstitutionTemplateLiteral(value) ||
-    ts.isPrefixUnaryExpression(value) ||
+    (ts.isPrefixUnaryExpression(value) && isLiteralValue(value.operand)) ||
     [ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword, ts.SyntaxKind.NullKeyword].includes(value.kind) ||
     (ts.isIdentifier(value) && value.text === 'undefined')
   );
@@ -338,6 +340,9 @@ function runsAfterResponse(
 // A write that stores `value` into component state: a React setter call, a Svelte `let` assignment, a Vue ref's `.value`.
 type StateWrite = (node: Node) => { state: string; value: Expression } | undefined;
 
+// The fetch a mount callback reaches, and the rendered states its response fills.
+type ClientFetch = NonNullable<ReturnType<typeof contentFetch>>;
+
 // Both framework reactivity checks use the receiver and added value of a single array push.
 function componentWrite(node: Node) {
   if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken)
@@ -467,3 +472,4 @@ export {
   isGetRequest,
   isLiteralValue,
 };
+export type { ClientFetch, StateWrite };

@@ -8,16 +8,29 @@ import path from 'node:path';
 import * as bundled from 'typescript';
 import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
 import { ts, withSyntax } from '../../engine/compiler.js';
-import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import {
+  isUnshadowedGlobal,
+  constInitializer,
+  staticPropertyName,
+  unwrapExpression,
+} from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter, SymbolAdapter } from '../../../shared/types.js';
-import type { Expression, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
+import type {
+  Expression,
+  Identifier,
+  Node,
+  ObjectLiteralExpression,
+  ShorthandPropertyAssignment,
+  SourceFile,
+} from 'typescript';
 import { importedName, isVueImport } from '../frontend-helpers.js';
-import { CLIENT_FETCH_REASON, componentWrite, contentFetch, isCredentialName } from './client-fetched-content.js';
+import { CLIENT_FETCH_REASON, componentWrite, isCredentialName } from './client-fetched-content.js';
 import {
   componentMarkup,
   componentMarkupOutcome,
   excludeSetupPopulated,
   firstScriptStatement,
+  forEachClientFetch,
   hookCallbackBody,
   markupReads,
   packageDependsOn,
@@ -114,6 +127,37 @@ function routeRuleMatches(pattern: string, routePath: string): boolean {
   return false;
 }
 
+// The more specific pattern decides a route rule: an exact route, then `/prefix/**` over `/*`, over `/**`.
+function routeRuleSpecificity(pattern: string): number {
+  if (!pattern.includes('*')) return 3;
+  if (pattern.endsWith('/**')) return 2;
+  return 1;
+}
+
+// A route rule's `ssr` value after the config layers and the matching patterns are merged: the highest-priority
+// layer that sets the pattern decides it, and the most specific matching pattern decides the route. A production
+// layer that sets `ssr: true` therefore re-enables a page a base layer turns off.
+function routeRuleSsr(layers: readonly ObjectLiteralExpression[], routePath: string): boolean | undefined {
+  const decided = new Map<string, boolean>();
+  for (const layer of layers) {
+    const routeRules = propertyValue(layer, 'routeRules');
+    if (!routeRules || !bundled.isObjectLiteralExpression(routeRules)) continue;
+    for (const property of routeRules.properties) {
+      if (!bundled.isPropertyAssignment(property)) continue;
+      const key = staticPropertyName(property.name);
+      if (!key || !routeRuleMatches(key, routePath) || decided.has(key)) continue;
+      const ruleConfig = unwrapExpression(property.initializer);
+      const ssr = ruleConfig && propertyValue(ruleConfig, 'ssr');
+      if (ssr?.kind === bundled.SyntaxKind.FalseKeyword) decided.set(key, false);
+      else if (ssr?.kind === bundled.SyntaxKind.TrueKeyword) decided.set(key, true);
+    }
+  }
+  const [pattern] = [...decided.keys()].sort(
+    (left, right) => routeRuleSpecificity(right) - routeRuleSpecificity(left) || right.length - left.length,
+  );
+  return pattern === undefined ? undefined : decided.get(pattern);
+}
+
 function nuxtConfigEnvironment(config: ObjectLiteralExpression): string {
   const envName = propertyValue(config, 'envName');
   return envName && bundled.isStringLiteralLike(envName) ? envName.text : 'production';
@@ -144,18 +188,7 @@ function nuxtSsrDisabled(root: string, segments?: readonly string[]): boolean {
         if (ssr?.kind === bundled.SyntaxKind.TrueKeyword) break;
       }
       if (!segments) return false;
-      const routePath = pageRoutePath(segments);
-      return layers.some((layer) => {
-        const routeRules = propertyValue(layer, 'routeRules');
-        if (!routeRules || !bundled.isObjectLiteralExpression(routeRules)) return false;
-        return routeRules.properties.some((property) => {
-          if (!bundled.isPropertyAssignment(property)) return false;
-          const key = staticPropertyName(property.name);
-          if (!key || !routeRuleMatches(key, routePath)) return false;
-          const ruleConfig = unwrapExpression(property.initializer);
-          return ruleConfig && propertyValue(ruleConfig, 'ssr')?.kind === bundled.SyntaxKind.FalseKeyword;
-        });
-      });
+      return routeRuleSsr(layers, pageRoutePath(segments)) === false;
     });
   });
 }
@@ -285,14 +318,48 @@ function isNonEmptyTitleValue(value: Expression | undefined, checker?: CheckerAd
   return true;
 }
 
+// The initializer of the binding behind an identifier: the checker's const declaration, or, in the syntax-only path
+// that has no checker, a top-level `const` of the same file.
+function bindingInitializer(identifier: Identifier, checker?: CheckerAdapter): Expression | undefined {
+  if (checker) return constInitializer(identifier, checker);
+  for (const statement of identifier.getSourceFile().statements) {
+    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+    for (const declaration of statement.declarationList.declarations)
+      if (ts.isIdentifier(declaration.name) && declaration.name.text === identifier.text)
+        return unwrapExpression(declaration.initializer);
+  }
+}
+
+// The options a head composable reads, following a `const` it names so `useHead(metadata)` counts only when that
+// object can supply a title. Options of unknown shape — a call, a parameter, an import — stay evidence of a title.
+function headOptions(options: Expression | undefined, checker?: CheckerAdapter): Expression | undefined {
+  let value = unwrapExpression(options);
+  for (let depth = 0; value && ts.isIdentifier(value) && depth < 8; depth++) {
+    const initializer = bindingInitializer(value, checker);
+    if (!initializer) break;
+    value = unwrapExpression(initializer);
+  }
+  return value;
+}
+
+// The value a shorthand property reads, such as `title` in `{ title }`.
+function shorthandValue(property: ShorthandPropertyAssignment, checker?: CheckerAdapter): Expression | undefined {
+  return bindingInitializer(property.name, checker);
+}
+
 function canWriteTitle(options: Expression | undefined, checker?: CheckerAdapter): boolean {
-  const value = unwrapExpression(options);
+  const value = headOptions(options, checker);
   if (!value) return false;
   if (!ts.isObjectLiteralExpression(value)) return isNonEmptyTitleValue(value, checker);
   return value.properties.some((property) => {
     const name = property.name && staticPropertyName(property.name);
     if (name === undefined) return true;
     if (name !== 'title' && name !== 'titleTemplate') return false;
+    if (ts.isShorthandPropertyAssignment(property)) {
+      const initializer = shorthandValue(property, checker);
+      // A binding of unknown value may still hold a title.
+      return initializer === undefined || isNonEmptyTitleValue(initializer, checker);
+    }
     if (!ts.isPropertyAssignment(property)) return true;
     const initializer = unwrapExpression(property.initializer);
     if (name === 'titleTemplate' && ts.isStringLiteralLike(initializer)) {
@@ -331,6 +398,21 @@ function executableTitleCalls(sourceFile: SourceFile, matchesHeadCall: (node: No
     if (ts.isCallExpression(node)) {
       if (matchesHeadCall(node)) return true;
       const callee = unwrapExpression(node.expression);
+      // Nuxt runs the callback passed to `defineNuxtPlugin`, so a head call inside it applies to every page.
+      if (
+        callee &&
+        ts.isIdentifier(callee) &&
+        callee.text === 'defineNuxtPlugin' &&
+        node.arguments.some((argument) => {
+          const callback = unwrapExpression(argument);
+          return (
+            (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) &&
+            Boolean(callback.body) &&
+            visit(callback.body)
+          );
+        })
+      )
+        return true;
       const body = callee && ts.isIdentifier(callee) ? localFunctions.get(callee.text) : undefined;
       if (callee && ts.isIdentifier(callee) && body && !visitedFunctions.has(callee.text)) {
         visitedFunctions.add(callee.text);
@@ -452,49 +534,22 @@ function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker,
     isUnshadowedGlobal(callee, 'fetch', checker) || isNuxtGlobal(callee, checker, '$fetch');
   excludeSetupPopulated(refs, sourceFile, refWrite);
   if (!refs.size) return;
-  const localFunctions = new Map<string, Node>();
-  for (const statement of sourceFile.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
-      localFunctions.set(statement.name.text, statement.body);
-      continue;
-    }
-    if (!ts.isVariableStatement(statement)) continue;
-    for (const declaration of statement.declarationList.declarations) {
-      const init = unwrapExpression(declaration.initializer);
-      if (
-        ts.isIdentifier(declaration.name) &&
-        init &&
-        (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) &&
-        init.body
-      ) {
-        localFunctions.set(declaration.name.text, init.body);
-      }
-    }
-  }
-  const visitedFunctions = new Set<string>();
-  const visitReachable = (node: Node): void => {
-    if (ts.isFunctionLike(node)) return;
-    if (ts.isCallExpression(node)) {
-      const body = onMountedBody(node, checker);
-      const found = body && contentFetch(body, refWrite, isFetch, checker);
-      if (found && [...found.filledStates].some((state) => markupReads(markup, 'vue', state))) {
-        report(
-          found.fetchCall,
-          'nuxt-client-fetched-page-content',
-          'This Nuxt page fetches the content it renders inside `onMounted`, which runs only in the browser, so the server HTML that crawlers and link previews read has none of it. Load it with `useFetch` or `useAsyncData` in the page setup instead, which fetch on the server and hand the data to the client.',
-          CLIENT_FETCH_REASON,
-        );
-      }
-      const callee = unwrapExpression(node.expression);
-      const helperBody = callee && ts.isIdentifier(callee) ? localFunctions.get(callee.text) : undefined;
-      if (callee && ts.isIdentifier(callee) && helperBody && !visitedFunctions.has(callee.text)) {
-        visitedFunctions.add(callee.text);
-        visitReachable(helperBody);
-      }
-    }
-    ts.forEachChild(node, visitReachable);
-  };
-  sourceFile.statements.forEach(visitReachable);
+  forEachClientFetch({
+    sourceFile,
+    mountBody: (node) => onMountedBody(node, checker),
+    stateWrite: refWrite,
+    isFetch,
+    checker,
+    visit: (found) => {
+      if (![...found.filledStates].some((state) => markupReads(markup, 'vue', state))) return;
+      report(
+        found.fetchCall,
+        'nuxt-client-fetched-page-content',
+        'This Nuxt page fetches the content it renders inside `onMounted`, which runs only in the browser, so the server HTML that crawlers and link previews read has none of it. Load it with `useFetch` or `useAsyncData` in the page setup instead, which fetch on the server and hand the data to the client.',
+        CLIENT_FETCH_REASON,
+      );
+    },
+  });
 }
 
 function checkNuxtPage(sourceFile: SourceFile, context: PerformanceRuleContext): void {

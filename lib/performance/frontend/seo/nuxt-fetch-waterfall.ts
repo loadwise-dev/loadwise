@@ -1,7 +1,12 @@
 // nuxt-fetch-waterfall: a Nuxt component's `<script setup>` awaits one `useFetch`/`useAsyncData` and only then starts
 // another whose arguments do not depend on the first, so server rendering pays both round trips in a row.
 import { ts } from '../../engine/compiler.js';
-import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  isUnshadowedGlobal,
+  staticPropertyName,
+  unwrapExpression,
+} from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
 import type { CallExpression, Expression, Node, ObjectLiteralElementLike, SourceFile, Statement } from 'typescript';
 import { isGetRequest } from './client-fetched-content.js';
@@ -85,20 +90,32 @@ function dataCall(expression: Expression | undefined, checker: CheckerAdapter): 
   return optionsAreLiteral && blocksOnServer(expression) ? expression : undefined;
 }
 
-// True when the call reads a name declared between `from` and `to`, such as the earlier call's result.
-function readsDeclarationsIn(call: CallExpression, from: number, to: number, checker: CheckerAdapter): boolean {
-  let reads = false;
-  const visit = (node: Node): void => {
-    if (reads) return;
-    if (ts.isIdentifier(node))
-      reads = (checker.getSymbolAtLocation(node)?.declarations ?? []).some(
-        (declaration: Node) =>
-          declaration.getSourceFile() === call.getSourceFile() && declaration.pos >= from && declaration.end <= to,
-      );
-    ts.forEachChild(node, visit);
+// True when the call reads what the earlier response produced, directly or through a local const that derives from
+// it, including inside a URL factory such as `useFetch(() => `/api/${post.value.id}`)`. A local declared in between
+// that does not come from the response — a constant locale or query value — leaves the two requests independent.
+function readsEarlierResponse(call: CallExpression, previous: Statement, checker: CheckerAdapter): boolean {
+  const matches = (node: Node): boolean =>
+    ts.isIdentifier(node) &&
+    (checker.getSymbolAtLocation(node)?.declarations ?? []).some(
+      (declaration: Node) =>
+        declaration.getSourceFile() === call.getSourceFile() &&
+        declaration.pos >= previous.pos &&
+        declaration.end <= previous.end,
+    );
+  const visited = new Set<Node>();
+  const derives = (node: Node): boolean => {
+    if (matches(node)) return true;
+    if (visited.has(node)) return false;
+    visited.add(node);
+    const initializer = ts.isIdentifier(node) ? constInitializer(node, checker) : undefined;
+    if (initializer && initializer.end <= node.pos) return derives(initializer);
+    let found = false;
+    ts.forEachChild(node, (child) => {
+      if (!found) found = derives(child);
+    });
+    return found;
   };
-  call.arguments.forEach(visit);
-  return reads;
+  return call.arguments.some(derives);
 }
 
 function checkNuxtFetchWaterfall(sourceFile: SourceFile, { checker, report }: PerformanceRuleContext): void {
@@ -117,7 +134,7 @@ function checkNuxtFetchWaterfall(sourceFile: SourceFile, { checker, report }: Pe
       continue;
     }
     const call = dataCall(awaited, checker);
-    if (call && previous && !readsDeclarationsIn(call, previous.pos, statement.pos, checker))
+    if (call && previous && !readsEarlierResponse(call, previous, checker))
       report(
         call,
         RULE_ID,

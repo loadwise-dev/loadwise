@@ -7,16 +7,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as bundled from 'typescript';
 import { ts, withSyntax } from '../../engine/compiler.js';
-import { isUnshadowedGlobal, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../../shared/types.js';
-import type { Expression, Node, SourceFile } from 'typescript';
-import { importedName, walkAll } from '../frontend-helpers.js';
-import { CLIENT_FETCH_REASON, componentWrite, contentFetch, isCredentialName } from './client-fetched-content.js';
+import type {
+  Expression,
+  Node,
+  ObjectBindingPattern,
+  SourceFile,
+  VariableDeclaration,
+  VariableStatement,
+} from 'typescript';
+import { importedName } from '../frontend-helpers.js';
+import { CLIENT_FETCH_REASON, componentWrite, isCredentialName } from './client-fetched-content.js';
 import {
   componentMarkup,
   componentMarkupOutcome,
   excludeSetupPopulated,
   firstScriptStatement,
+  forEachClientFetch,
   hookCallbackBody,
   markupReads,
   packageDependsOn,
@@ -204,29 +212,43 @@ function onMountBody(node: Node, checker: CheckerAdapter) {
   return hookCallbackBody(node);
 }
 
-// SvelteKit passes its load result through a legacy export or a Svelte 5 props binding.
-function receivesPageData(sourceFile: SourceFile, checker: CheckerAdapter): boolean {
-  return sourceFile.statements.some((statement) => {
-    if (!ts.isVariableStatement(statement)) return false;
-    return statement.declarationList.declarations.some((declaration) => {
-      const { name, initializer } = declaration;
-      if (ts.isIdentifier(name))
-        return (
-          name.text === 'data' &&
-          !!(statement.declarationList.flags & ts.NodeFlags.Let) &&
-          !!(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export)
-        );
-      const value = unwrapExpression(initializer);
-      return (
-        ts.isObjectBindingPattern(name) &&
-        name.elements.some(
-          (element) => !element.propertyName && ts.isIdentifier(element.name) && element.name.text === 'data',
-        ) &&
-        value !== undefined &&
-        ts.isCallExpression(value) &&
-        isUnshadowedGlobal(unwrapExpression(value.expression), '$props', checker)
-      );
-    });
+// `export let data`: the legacy export that receives a load result.
+function exportsDataProp(statement: VariableStatement, declaration: VariableDeclaration): boolean {
+  return (
+    !!(statement.declarationList.flags & ts.NodeFlags.Let) &&
+    !!(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export)
+  );
+}
+
+// The local names a `$props()` destructuring binds to `data`, such as `pageData` in `{ data: pageData }`.
+function propsDataNames(name: ObjectBindingPattern): string[] {
+  return name.elements.flatMap((element) => {
+    if (!ts.isBindingElement(element) || !ts.isIdentifier(element.name)) return [];
+    const property = element.propertyName;
+    return (property ? staticPropertyName(property) : element.name.text) === 'data' ? [element.name.text] : [];
+  });
+}
+
+// SvelteKit passes its load result through a legacy export or a Svelte 5 props binding. The local names bound to
+// `data` matter, because `let { data: pageData } = $props()` renders the data under `pageData`.
+function pageDataNames(sourceFile: SourceFile, checker: CheckerAdapter): string[] {
+  const variables = sourceFile.statements.flatMap((statement) =>
+    ts.isVariableStatement(statement)
+      ? statement.declarationList.declarations.map((declaration) => ({ statement, declaration }))
+      : [],
+  );
+  return variables.flatMap(({ statement, declaration }) => {
+    const { name, initializer } = declaration;
+    if (ts.isIdentifier(name)) return name.text === 'data' && exportsDataProp(statement, declaration) ? ['data'] : [];
+    if (!ts.isObjectBindingPattern(name)) return [];
+    const value = unwrapExpression(initializer);
+    if (
+      !value ||
+      !ts.isCallExpression(value) ||
+      !isUnshadowedGlobal(unwrapExpression(value.expression), '$props', checker)
+    )
+      return [];
+    return propsDataNames(name);
   });
 }
 
@@ -261,8 +283,8 @@ function checkSvelteClientFetch(
   const markup = componentMarkup(page.component);
   if (!markup) return;
   // A page that renders server data can also show a live count without serving that count in its document.
-  const hasServerData =
-    markupReads(markup, 'svelte', 'data') && receivesPageData(sourceFile, checker) && hasRouteLoad(page);
+  const dataNames = pageDataNames(sourceFile, checker);
+  const hasServerData = dataNames.some((name) => markupReads(markup, 'svelte', name)) && hasRouteLoad(page);
   const stateWrite = (node: Node) => {
     const write = componentWrite(node);
     if (!write) return;
@@ -278,16 +300,21 @@ function checkSvelteClientFetch(
   const isFetch = (callee: Node) => isUnshadowedGlobal(callee, 'fetch', checker);
   excludeSetupPopulated(states, sourceFile, stateWrite);
   if (!states.size) return;
-  walkAll(sourceFile, (node) => {
-    const body = onMountBody(node, checker);
-    const found = body && contentFetch(body, stateWrite, isFetch, checker);
-    if (!found || ![...found.filledStates].some((state) => markupReads(markup, 'svelte', state, hasServerData))) return;
-    report(
-      found.fetchCall,
-      'svelte-client-fetched-page-content',
-      'This SvelteKit page fetches the content it renders inside `onMount`, which runs only in the browser, so the server HTML that crawlers and link previews read has none of it. Fetch it in a `load` function in `+page.ts` (or `+page.server.ts`) and render it from `data`.',
-      CLIENT_FETCH_REASON,
-    );
+  forEachClientFetch({
+    sourceFile,
+    mountBody: (node) => onMountBody(node, checker),
+    stateWrite,
+    isFetch,
+    checker,
+    visit: (found) => {
+      if (![...found.filledStates].some((state) => markupReads(markup, 'svelte', state, hasServerData))) return;
+      report(
+        found.fetchCall,
+        'svelte-client-fetched-page-content',
+        'This SvelteKit page fetches the content it renders inside `onMount`, which runs only in the browser, so the server HTML that crawlers and link previews read has none of it. Fetch it in a `load` function in `+page.ts` (or `+page.server.ts`) and render it from `data`.',
+        CLIENT_FETCH_REASON,
+      );
+    },
   });
 }
 

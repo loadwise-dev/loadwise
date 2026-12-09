@@ -484,8 +484,8 @@ const standaloneExamples: Record<string, FixExample> = {
     language: 'typescript',
     before:
       "const { data: posts } = await useFetch('/api/posts');\nconst { data: tags } = await useFetch('/api/tags');",
-    code: "const { data } = await useAsyncData('home', () =>\n  Promise.all([$fetch('/api/posts'), $fetch('/api/tags')]),\n);",
-    note: 'Start independent requests together.',
+    code: "const [{ data: posts }, { data: tags }] = await Promise.all([\n  useFetch('/api/posts'),\n  useFetch('/api/tags'),\n]);",
+    note: 'Start independent requests together. Relative `useFetch` calls keep forwarding SSR request headers and cookies.',
   },
   'nuxt-missing-route-metadata': {
     language: 'typescript',
@@ -496,8 +496,8 @@ const standaloneExamples: Record<string, FixExample> = {
   'nuxt-sitewide-noindex': {
     language: 'typescript',
     before: "export default defineNuxtConfig({ app: { head: { meta: [{ name: 'robots', content: 'noindex' }] } } });",
-    code: "export default defineNuxtConfig({ site: { indexable: process.env.NUXT_ENV === 'production' } });",
-    note: 'Keep staging out of search without hiding production.',
+    code: "export default defineNuxtConfig({\n  app: {\n    head: { meta: process.env.NUXT_ENV === 'production' ? [] : [{ name: 'robots', content: 'noindex' }] },\n  },\n});",
+    note: 'Keep staging out of search without hiding production. This needs no robots module.',
   },
   'orm-cartesian-include': {
     language: 'javascript',

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { tempProject } from '../shared/temp-project.js';
+import { standaloneExamples } from '../../lib/editor/standalone-performance-examples.js';
 
 const analyze =
   process.env.PERF_CHECK_TEST_NATIVE === '1'
@@ -794,4 +795,201 @@ export { fastLoad as load };`,
     ['pages/initializer.vue', 4],
     ['pages/unshadowed-body.vue', 4],
   ]);
+});
+
+test('nuxt route rules follow production overrides and the most specific pattern', (context) => {
+  const page =
+    '<script setup lang="ts">\nconst items = ref([]);\nonMounted(async () => { items.value = await $fetch(\'/api/items\'); });\n</script>\n\n<template>\n  <p>{{ items }}</p>\n</template>\n';
+  const files = {
+    'nuxt.config.ts': `export default defineNuxtConfig({
+  routeRules: { '/**': { ssr: false } },
+  $production: { routeRules: { '/catalog/**': { ssr: true }, '/blog/**': { ssr: true } } },
+});`,
+    'pages/catalog/users.vue': page,
+    'pages/blog/index.vue': page,
+    'pages/about.vue': page,
+  };
+  // A production override re-enables SSR for the patterns it names; `/**` still disables the rest.
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
+    ['pages/blog/index.vue', 3],
+    ['pages/catalog/users.vue', 3],
+  ]);
+});
+
+test('nuxt metadata resolves head options and shorthand titles', (context) => {
+  const files = {
+    'pages/description-only.vue': vuePage(
+      "const metadata = { description: 'Only a description' };\nuseHead(metadata);",
+      '<p>Static</p>',
+    ),
+    'pages/titled.vue': vuePage("const metadata = { title: 'Titled' };\nuseHead(metadata);", '<p>Static</p>'),
+    'pages/shorthand-empty.vue': vuePage('const title = undefined;\nuseHead({ title });', '<p>Static</p>'),
+    'pages/shorthand-titled.vue': vuePage("const title = 'Shorthand';\nuseHead({ title });", '<p>Static</p>'),
+    'pages/unknown.vue': vuePage('useHead(headFor(route));', '<p>Static</p>'),
+  };
+  // Options that can supply no title are no evidence of one, while options of unknown shape still are.
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [
+    ['pages/description-only.vue', 2],
+    ['pages/shorthand-empty.vue', 2],
+  ]);
+});
+
+test('nuxt metadata reads a head call inside a plugin callback', (context) => {
+  const page = { 'pages/index.vue': vuePage("const greeting = 'Hello';", '<p>{{ greeting }}</p>') };
+  const titled = {
+    ...page,
+    'plugins/title.ts': "export default defineNuxtPlugin(() => {\n  useHead({ titleTemplate: '%s | Shop' });\n});\n",
+  };
+  assert.deepEqual(findings(context, nuxtPackage, titled, 'nuxt-missing-route-metadata'), []);
+  const descriptionOnly = {
+    ...page,
+    'plugins/description.ts': "export default defineNuxtPlugin(() => {\n  useHead({ description: 'Shop' });\n});\n",
+  };
+  assert.deepEqual(findings(context, nuxtPackage, descriptionOnly, 'nuxt-missing-route-metadata'), [
+    ['pages/index.vue', 2],
+  ]);
+});
+
+test('a script that only holds a comment still reports missing metadata', (context) => {
+  const nuxtFiles = {
+    'pages/commented.vue':
+      '<script setup lang="ts">\n// Static page\n</script>\n\n<template>\n  <p>Static</p>\n</template>\n',
+  };
+  assert.deepEqual(findings(context, nuxtPackage, nuxtFiles, 'nuxt-missing-route-metadata'), [
+    ['pages/commented.vue', 9],
+  ]);
+  const svelteFiles = {
+    'src/routes/commented/+page.svelte': '<script lang="ts">\n// Static page\n</script>\n\n<h1>Static</h1>\n',
+  };
+  assert.deepEqual(findings(context, kitPackage, svelteFiles, 'svelte-missing-route-metadata'), [
+    ['src/routes/commented/+page.svelte', 7],
+  ]);
+});
+
+test('client fetch follows named mount callbacks and the helpers they call', (context) => {
+  const nuxtFiles = {
+    'pages/named.vue': vuePage(
+      "const items = ref([]);\nonMounted(fetchItems);\nasync function fetchItems() {\n  items.value = await $fetch('/api/items');\n}",
+      '<p>{{ items }}</p>',
+    ),
+    'pages/helper.vue': vuePage(
+      "const items = ref([]);\nonMounted(() => {\n  load();\n});\nasync function load() {\n  items.value = await $fetch('/api/items');\n}",
+      '<p>{{ items }}</p>',
+    ),
+    // Setup code also runs on the server, so only a hook makes a helper's fetch client-only.
+    'pages/setup-helper.vue': vuePage(
+      "const items = ref([]);\nloadItems();\nasync function loadItems() {\n  items.value = await $fetch('/api/items');\n}",
+      '<p>{{ items }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, nuxtFiles, 'nuxt-client-fetched-page-content'), [
+    ['pages/helper.vue', 7],
+    ['pages/named.vue', 5],
+  ]);
+  const svelteFiles = {
+    'src/routes/named/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet posts = [];\nonMount(loadPosts);\nasync function loadPosts() {\n  posts = await (await fetch('/api/posts')).json();\n}",
+      '<p>{posts}</p>',
+    ),
+    'src/routes/helper/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet posts = [];\nonMount(() => {\n  load();\n});\nasync function load() {\n  posts = await (await fetch('/api/posts')).json();\n}",
+      '<p>{posts}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, kitPackage, svelteFiles, 'svelte-client-fetched-page-content'), [
+    ['src/routes/helper/+page.svelte', 8],
+    ['src/routes/named/+page.svelte', 6],
+  ]);
+});
+
+test('markup expressions ignore object property keys but keep real reads', (context) => {
+  const script = "const items = ref([]);\nonMounted(async () => { items.value = await $fetch('/api/items'); });";
+  const files = {
+    'pages/class-key.vue': vuePage(script, '<div :class="{ items: true }">Static</div>'),
+    'pages/class-value.vue': vuePage(script, '<div :class="{ active: items.length }">Content</div>'),
+    'pages/shorthand.vue': vuePage(script, '<div :class="{ items }">Content</div>'),
+    'pages/computed.vue': vuePage(script, '<div :class="{ [items]: true }">Content</div>'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
+    ['pages/class-value.vue', 3],
+    ['pages/computed.vue', 3],
+    ['pages/shorthand.vue', 3],
+  ]);
+});
+
+test('a sign applied to response data still fills rendered content', (context) => {
+  const nuxtFiles = {
+    'pages/views.vue': vuePage(
+      "const views = ref(0);\nonMounted(async () => {\n  views.value = +(await $fetch('/api/views')).count;\n});",
+      '<p>{{ views }}</p>',
+    ),
+    'pages/literal.vue': vuePage(
+      "const step = ref(0);\nonMounted(async () => {\n  await $fetch('/api/ping');\n  step.value = -1;\n});",
+      '<p>{{ step }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, nuxtFiles, 'nuxt-client-fetched-page-content'), [
+    ['pages/views.vue', 4],
+  ]);
+  const svelteFiles = {
+    'src/routes/total/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet total = 0;\nonMount(async () => {\n  total = +(await (await fetch('/api/total')).json()).count;\n});",
+      '<p>{total}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, kitPackage, svelteFiles, 'svelte-client-fetched-page-content'), [
+    ['src/routes/total/+page.svelte', 5],
+  ]);
+});
+
+test('nuxt-fetch-waterfall keeps reporting independent requests beside an unrelated local', (context) => {
+  const files = {
+    'pages/locale.vue': vuePage(
+      "const { data: posts } = await useFetch('/api/posts');\nconst locale = 'en';\nconst { data: tags } = await useFetch(() => `/api/tags?locale=${locale}`);",
+    ),
+    'pages/literal-local.vue': vuePage(
+      "const { data: posts } = await useFetch('/api/posts');\nconst page = 1;\nconst { data: tags } = await useFetch('/api/tags', { query: { page } });",
+    ),
+    // A local declared from the first response still makes the second request depend on it.
+    'pages/derived.vue': vuePage(
+      "const { data: posts } = await useFetch('/api/posts');\nconst slug = posts.value.slug;\nconst { data: tags } = await useFetch(() => `/api/tags/${slug}`);",
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-fetch-waterfall'), [
+    ['pages/literal-local.vue', 4],
+    ['pages/locale.vue', 4],
+  ]);
+});
+
+test('svelte client-fetch recognizes load data bound under another name', (context) => {
+  const files = {
+    'src/routes/+layout.svelte': '<svelte:head><title>Site</title></svelte:head><slot />',
+    'src/routes/aliased/+page.ts': "export function load() { return { title: 'Aliased' }; }",
+    'src/routes/aliased/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet { data: pageData } = $props();\nlet comments = [];\nonMount(async () => { comments = await (await fetch('/api/comments')).json(); });",
+      '<h1>{pageData.title}</h1><aside>{comments.length} comments</aside>',
+    ),
+    'src/routes/shorthand/+page.ts': "export function load() { return { title: 'Shorthand' }; }",
+    'src/routes/shorthand/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nlet { data } = $props();\nlet comments = [];\nonMount(async () => { comments = await (await fetch('/api/comments')).json(); });",
+      '<h1>{data.title}</h1><aside>{comments.length} comments</aside>',
+    ),
+  };
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), []);
+});
+
+test('the Nuxt fix examples keep the request context and need no robots module', () => {
+  const waterfall = standaloneExamples['nuxt-fetch-waterfall'];
+  assert.ok(waterfall);
+  // Relative `useFetch` calls forward SSR request headers and cookies; raw `$fetch` calls do not.
+  assert.match(waterfall.code, /Promise\.all\(\[/);
+  assert.doesNotMatch(waterfall.code, /\$fetch/);
+  assert.match(waterfall.note ?? '', /request headers/i);
+  const noindex = standaloneExamples['nuxt-sitewide-noindex'];
+  assert.ok(noindex);
+  // `site.indexable` only works with a robots module; the meta tag needs none.
+  assert.doesNotMatch(noindex.code, /indexable/);
+  assert.match(noindex.code, /app: \{/);
+  assert.match(noindex.code, /name: 'robots'/);
+  assert.match(noindex.code, /process\.env\./);
 });

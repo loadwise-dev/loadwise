@@ -6,8 +6,10 @@ import { componentOfScript } from '../../../shared/analysis/component-scripts.js
 import { readBoundedSource } from '../../../shared/system/component-source.js';
 import { ts } from '../../engine/compiler.js';
 import { unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
-import type { BindingName, Block, CallExpression, Expression, Node, SourceFile } from 'typescript';
-import { isLiteralValue } from './client-fetched-content.js';
+import type { BindingName, Block, CallExpression, Expression, Identifier, Node, SourceFile } from 'typescript';
+import type { CheckerAdapter } from '../../../shared/types.js';
+import { contentFetch, isLiteralValue } from './client-fetched-content.js';
+import type { ClientFetch, StateWrite } from './client-fetched-content.js';
 import { nearestPackageRoot, packagePath } from './next-routes.js';
 
 // A component whose name says it writes the document head, such as `<Seo>`, `<MetaTags>`, `<seo-head>` or `<meta-tags>`.
@@ -72,7 +74,7 @@ function scriptComponent(sourceFile: SourceFile, extension: string): { component
 
 function readTextOutcome(fileName: string): { status: 'ok'; text: string } | { status: 'missing' | 'unreadable' } {
   try {
-    return { status: 'ok', text: readBoundedSource(fileName, 'Project', true) };
+    return { status: 'ok', text: readBoundedSource(fileName, 'Project') };
   } catch (error) {
     if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return { status: 'missing' };
     return { status: 'unreadable' };
@@ -100,7 +102,7 @@ function componentMarkupOutcome(
 ): { status: 'ok'; markup: string } | { status: 'missing' | 'unreadable' } {
   let text: string;
   try {
-    text = readBoundedSource(fileName, fileName.toLowerCase().endsWith('.svelte') ? 'Svelte' : 'Vue', true);
+    text = readBoundedSource(fileName, fileName.toLowerCase().endsWith('.svelte') ? 'Svelte' : 'Vue');
   } catch (error) {
     if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return { status: 'missing' };
     return { status: 'unreadable' };
@@ -220,6 +222,60 @@ function analyzeBinding(binding: string): { names: Set<string>; reads: string[] 
   return { names, reads };
 }
 
+// `items` in `items.value` or `{ active: items }` reads the binding, but the same text is only a name in
+// `{ items: true }`, `row.items` or `{ get items() {} }`.
+function identifierIsRead(node: Identifier): boolean {
+  const parent = node.parent;
+  if (!parent) return true;
+  if (bundled.isPropertyAccessExpression(parent) && parent.name === node) return false;
+  if (
+    (bundled.isPropertyAssignment(parent) ||
+      bundled.isMethodDeclaration(parent) ||
+      bundled.isGetAccessorDeclaration(parent) ||
+      bundled.isSetAccessorDeclaration(parent)) &&
+    parent.name === node
+  )
+    return false;
+  return !bundled.isQualifiedName(parent) && !bundled.isTypeNode(parent);
+}
+
+// `items.length`, the supplemental count a page may show without serving it in its document.
+function readsLength(node: Identifier): boolean {
+  const access = node.parent;
+  return Boolean(
+    access && bundled.isPropertyAccessExpression(access) && access.expression === node && access.name.text === 'length',
+  );
+}
+
+/**
+ * Whether a markup expression reads the binding `name`: undefined when the expression does not parse, such as a
+ * Svelte `{#if}` block, so the caller keeps its text check.
+ */
+function expressionReadsName(expression: string, name: string, ignoreCount: boolean): boolean | undefined {
+  const source = bundled.createSourceFile('markup.ts', `(${expression});`, bundled.ScriptTarget.Latest, true);
+  const [statement] = source.statements;
+  if (
+    !statement ||
+    !bundled.isExpressionStatement(statement) ||
+    !bundled.isParenthesizedExpression(statement.expression)
+  )
+    return;
+  let found = false;
+  const visit = (node: Node): void => {
+    if (found) return;
+    if (
+      bundled.isIdentifier(node) &&
+      node.text === name &&
+      identifierIsRead(node) &&
+      !(ignoreCount && readsLength(node))
+    )
+      found = true;
+    else bundled.forEachChild(node, visit);
+  };
+  visit(statement.expression.expression);
+  return found;
+}
+
 function unshadowedVueMarkup(markup: string, name: string): string {
   let result = markup;
   const vFor = /<([A-Za-z][\w:-]*)\b[^>]*\bv-for\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>/g;
@@ -306,7 +362,9 @@ function markupReads(markup: string, dialect: 'svelte' | 'vue', name: string, ig
   const count = ignoreCount ? new RegExp(`${word}\\s*(?:\\?\\.|\\.)\\s*length(?![\\w$])`, 'g') : undefined;
   return markupExpressions(unshadowedMarkup(markup, dialect, name), dialect).some((expression) => {
     const code = expression.replaceAll(QUOTED_STRING, "''");
-    return value.test(count ? code.replaceAll(count, '') : code);
+    // The text check is a cheap gate; the parsed check then drops property keys and member names.
+    if (!value.test(code)) return false;
+    return expressionReadsName(code, name, ignoreCount) ?? value.test(count ? code.replaceAll(count, '') : code);
   });
 }
 
@@ -337,19 +395,108 @@ function excludeSetupPopulated(
   for (const state of prefilled) states.delete(state);
 }
 
-/** The body of a lifecycle hook's callback, such as `onMount(async () => { ... })` or `onMounted(() => ...)`. */
+/** The body of a lifecycle hook's callback, such as `onMount(async () => { ... })` or `onMounted(fetchPosts)`. */
 function hookCallbackBody(call: CallExpression): Block | Expression | undefined {
   const callback = unwrapExpression(call.arguments[0]);
   if (!callback) return;
-  if (ts.isArrowFunction(callback)) return callback.body;
-  if (ts.isFunctionExpression(callback)) return callback.body;
+  if (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) return callback.body;
+  // A named callback declared in the same script: `onMounted(populate)`.
+  if (ts.isIdentifier(callback)) return topLevelFunctions(callback.getSourceFile()).get(callback.text);
+}
+
+const functionsBySource = new WeakMap<SourceFile, Map<string, Block | Expression>>();
+
+/** The bodies of the functions a component's script declares at its top level, by name. */
+function topLevelFunctions(sourceFile: SourceFile): Map<string, Block | Expression> {
+  const cached = functionsBySource.get(sourceFile);
+  if (cached) return cached;
+  const functions = new Map<string, Block | Expression>();
+  for (const statement of sourceFile.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
+      functions.set(statement.name.text, statement.body);
+      continue;
+    }
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      const init = unwrapExpression(declaration.initializer);
+      if (
+        ts.isIdentifier(declaration.name) &&
+        init &&
+        (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) &&
+        init.body
+      )
+        functions.set(declaration.name.text, init.body);
+    }
+  }
+  functionsBySource.set(sourceFile, functions);
+  return functions;
+}
+
+/** One scan of a component script for client-only fetches. */
+interface ClientFetchScan {
+  sourceFile: SourceFile;
+  /** The body of a lifecycle hook's callback, when `call` is one of its registrations. */
+  mountBody: (call: CallExpression) => Block | Expression | undefined;
+  stateWrite: StateWrite;
+  isFetch: (callee: Expression) => boolean;
+  checker: CheckerAdapter;
+  visit: (found: ClientFetch) => void;
+}
+
+/**
+ * Each fetch that fills rendered state from a mount callback the script reaches, including the callbacks of local
+ * helpers it calls. A helper the component never calls is not visited.
+ */
+function forEachClientFetch({ sourceFile, mountBody, stateWrite, isFetch, checker, visit }: ClientFetchScan): void {
+  const functions = topLevelFunctions(sourceFile);
+  const inspected = new Set<Block | Expression>();
+  const inspect = (body: Block | Expression): void => {
+    if (inspected.has(body)) return;
+    inspected.add(body);
+    const found = contentFetch(body, stateWrite, isFetch, checker);
+    if (found) visit(found);
+    // A helper the hook body calls runs in the browser too, so its fetch fills the same state.
+    const helperCalls = (node: Node): void => {
+      ts.forEachChild(node, (child) => {
+        // An inner function runs only when something calls it, which contentFetch already checks.
+        if (ts.isFunctionLike(child)) return;
+        if (ts.isCallExpression(child)) {
+          const callee = unwrapExpression(child.expression);
+          const helper = callee && ts.isIdentifier(callee) ? functions.get(callee.text) : undefined;
+          if (helper) inspect(helper);
+        }
+        helperCalls(child);
+      });
+    };
+    helperCalls(body);
+  };
+  const followedFunctions = new Set<string>();
+  const follow = (node: Node): void => {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isCallExpression(node)) {
+      const body = mountBody(node);
+      if (body) inspect(body);
+      const callee = unwrapExpression(node.expression);
+      const helper = callee && ts.isIdentifier(callee) ? functions.get(callee.text) : undefined;
+      if (callee && ts.isIdentifier(callee) && helper && !followedFunctions.has(callee.text)) {
+        followedFunctions.add(callee.text);
+        // Setup code runs on the server, so only a hook it registers makes its fetch client-only.
+        follow(helper);
+      }
+    }
+    ts.forEachChild(node, follow);
+  };
+  sourceFile.statements.forEach(follow);
 }
 
 /** The node a finding about the whole component points at: its first script statement. */
 function firstScriptStatement(sourceFile: SourceFile): Node | undefined {
-  // The empty export after the component text is the script's last statement, never one the author wrote.
   const [first] = sourceFile.statements;
-  return first === sourceFile.statements.at(-1) ? undefined : first;
+  if (!first) return undefined;
+  // The empty export after the component text is the script's last statement, never one the author wrote, so it
+  // is the anchor only for a script that holds no statement but a comment.
+  if (sourceFile.statements.length > 1) return first;
+  return ts.isExportDeclaration(first) ? first : undefined;
 }
 
 export {
@@ -358,6 +505,7 @@ export {
   componentMarkupOutcome,
   excludeSetupPopulated,
   firstScriptStatement,
+  forEachClientFetch,
   hookCallbackBody,
   markupReads,
   packageDependsOn,
