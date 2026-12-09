@@ -193,14 +193,6 @@ function awaitedWorkConsumer(
   );
 }
 
-function isAwaitedWork(
-  node: Node,
-  checker: CheckerAdapter,
-  isReturnedFromTransaction: (node: Node) => boolean,
-): boolean {
-  return !!awaitedWorkConsumer(node, checker, isReturnedFromTransaction);
-}
-
 function isReturned(node: Node): boolean {
   const current = outermostWrapper(node);
   const parent = current.parent;
@@ -317,7 +309,6 @@ export {
   callsPassingFunction,
   isAmbient,
   isAwaited,
-  isAwaitedWork,
   isReturned,
   isReturnedFunction,
   isWriteSql,
