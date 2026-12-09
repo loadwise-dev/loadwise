@@ -651,3 +651,59 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
     0,
   );
 });
+
+// A spread copies accessors through their getter into writable data properties, and it can never turn
+// an own data property into an accessor, so a later `options.data = ...` replaces the field either way.
+test('h3 createError keeps spread-copied data writable', () => {
+  const h3 = (body: string) => `import { defineEventHandler, createError } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  const opaque = 'declare const unknownObj: Record<string, unknown>;\n';
+  const cases = [
+    [
+      'const opts = { ...{ get data() { return { stack: err.stack }; } } }; opts.data = { stack: "Hidden" }; throw createError(opts);',
+      0,
+    ],
+    [
+      'const spread = { get data() { return { stack: err.stack }; } }; const opts = { ...spread }; opts.data = { stack: "Hidden" }; throw createError(opts);',
+      0,
+    ],
+    [
+      'const opts = { ...{ ...{ get data() { return { stack: err.stack }; } } } }; opts.data = { stack: "Hidden" }; throw createError(opts);',
+      0,
+    ],
+    [
+      'const opts = { ...{ get data() { return { stack: err.stack }; }, set data(_v: unknown) {} } }; opts.data = { stack: "Hidden" }; throw createError(opts);',
+      0,
+    ],
+    ['const opts = { ...{ set data(_v: unknown) {} } }; throw createError(opts);', 0],
+    // The copied value still leaks when nothing replaces it, and a direct accessor still wins.
+    ['const opts = { ...{ get data() { return { stack: err.stack }; } } }; throw createError(opts);', 1],
+    [
+      'const opts = { ...{ get data() { return { stack: "Hidden" }; } }, get data() { return { stack: err.stack }; } }; throw createError(opts);',
+      1,
+    ],
+    [
+      'const opts = { ...{ get data() { return { stack: err.stack }; } } }; opts.data = { stack: err.stack }; throw createError(opts);',
+      1,
+    ],
+    // An opaque spread cannot make `data` read-only, but it also cannot be proven to replace it.
+    [
+      'const opts = { data: { stack: err.stack }, ...unknownObj }; opts.data = { stack: "Hidden" }; throw createError(opts);',
+      0,
+    ],
+    [
+      'const opts = { ...unknownObj, data: { stack: err.stack } }; opts.data = { stack: "Hidden" }; throw createError(opts);',
+      0,
+    ],
+    ['const opts = { data: { stack: err.stack }, ...unknownObj }; throw createError(opts);', 1],
+    // Without a definite `data` write, an opaque spread leaves the direct getter in place.
+    [
+      'const opts = { get data() { return { stack: err.stack }; }, ...unknownObj }; opts.data = { stack: "Hidden" }; throw createError(opts);',
+      1,
+    ],
+  ] as const;
+  for (const [body, count] of cases)
+    assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', body))).length, count, body);
+  for (const [body, count] of cases)
+    assert.equal(defaultFindingsOf(stackRule, opaque + h3(inCatch('load()', body))).length, count, body);
+});

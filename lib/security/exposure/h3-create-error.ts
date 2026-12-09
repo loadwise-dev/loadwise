@@ -56,12 +56,19 @@ function isReadableSpreadProperty(property: ObjectLiteralElementLike, checker: C
   return ts.isArrayLiteralExpression(value);
 }
 
+interface CreateErrorProperty {
+  property: ObjectLiteralElementLike;
+  // Object spread copies own enumerable values through the source accessors into writable data
+  // properties, so a spread getter is a data write rather than an accessor on the options object.
+  fromSpread: boolean;
+}
+
 function* createErrorProperties(
   options: ObjectLiteralExpression,
   context: SecurityRuleContext,
   depth = 0,
   visited = new Set<ObjectLiteralExpression>(),
-): Generator<ObjectLiteralElementLike> {
+): Generator<CreateErrorProperty> {
   if (visited.has(options)) return;
   visited.add(options);
   try {
@@ -73,11 +80,12 @@ function* createErrorProperties(
           ts.isObjectLiteralExpression(spread) &&
           spread.properties.every((entry) => isReadableSpreadProperty(entry, context.checker))
         ) {
-          yield* createErrorProperties(spread, context, depth + 1, visited);
+          for (const inner of createErrorProperties(spread, context, depth + 1, visited))
+            yield { property: inner.property, fromSpread: true };
           continue;
         }
       }
-      yield property;
+      yield { property, fromSpread: false };
     }
   } finally {
     visited.delete(options);
@@ -107,6 +115,14 @@ function h3OptionsCanOverwrite(property: ObjectLiteralElementLike, key: string |
   );
 }
 
+// A spread and a computed key write data properties, both of which stay writable, so neither can make
+// a later `options.data = ...` a no-op. Only an accessor under an unresolved computed key could be
+// `get data()`/`set data()`, which no assignment can replace.
+function h3OptionsCanHideDataAccessor(property: ObjectLiteralElementLike, key: string | undefined): boolean {
+  if (key !== undefined || !property.name || !ts.isComputedPropertyName(property.name)) return false;
+  return ts.isGetAccessorDeclaration(property) || ts.isSetAccessorDeclaration(property);
+}
+
 interface InspectedDataState {
   data: Expression | undefined;
   dataWritable: boolean | undefined;
@@ -117,7 +133,16 @@ function inspectDataProperty(
   property: ObjectLiteralElementLike,
   writtenKeys: Set<string>,
   state: InspectedDataState,
+  fromSpread: boolean,
 ): void {
+  if (fromSpread) {
+    // The spread copies the source value (the getter result, or `undefined` for a bare setter) into a
+    // writable data property of the options object.
+    writtenKeys.add(h3DataProperty);
+    state.dataWritable ??= true;
+    if (!state.dataAccessorOnly) state.data = optionValue(property);
+    return;
+  }
   if (ts.isSetAccessorDeclaration(property)) {
     state.dataWritable ??= false;
     state.dataAccessorOnly = true;
@@ -148,19 +173,19 @@ function inspectCreateErrorOptions(
   const keyedOptions = new Map<string, Expression>();
   const unkeyedOptions: Expression[] = [];
   const dataState: InspectedDataState = { data: undefined, dataWritable: undefined, dataAccessorOnly: false };
-  for (const property of createErrorProperties(options, context)) {
+  for (const { property, fromSpread } of createErrorProperties(options, context)) {
     const key = staticPropertyName(property.name);
     // An unreadable spread or computed key can override either status alias, but cannot be proven
-    // to overwrite an earlier `data` field.
+    // to overwrite an earlier `data` field. Only a computed accessor can leave `data` read-only.
     if (h3OptionsCanOverwrite(property, key)) {
-      dataState.dataWritable ??= false;
+      if (h3OptionsCanHideDataAccessor(property, key)) dataState.dataWritable ??= false;
       for (const name of h3StatusProperties.filter((name) => !writtenKeys.has(name))) {
         statuses.set(name, 'unknown');
         writtenKeys.add(name);
       }
     }
     if (key === h3DataProperty && !writtenKeys.has(key)) {
-      inspectDataProperty(property, writtenKeys, dataState);
+      inspectDataProperty(property, writtenKeys, dataState, fromSpread);
       continue;
     }
     if (key !== undefined) {
