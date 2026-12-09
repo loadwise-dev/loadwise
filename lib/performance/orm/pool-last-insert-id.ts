@@ -18,6 +18,7 @@ import {
 import type {
   ArrayLiteralExpression,
   BindingElement,
+  BindingName,
   CallExpression,
   Expression,
   Identifier,
@@ -148,6 +149,49 @@ function isAggregateEscape(parent: Node, value: Expression): boolean {
   return false;
 }
 
+function mayWriteBindingNameBefore(
+  name: BindingName,
+  watch: PropertyWatch,
+  checker: CheckerAdapter,
+  visited: Set<Node>,
+): boolean {
+  if (ts.isIdentifier(name)) {
+    return mayWritePropertyBefore(name, watch, checker, visited);
+  }
+  const { literal, selectedPath, readSite } = watch;
+  const runsBefore = orderBeforeRequest(literal, readSite);
+  for (const element of name.elements) {
+    if (!ts.isBindingElement(element)) continue;
+    if (element.dotDotDotToken) {
+      if (
+        selectedPath.length > 1 &&
+        ts.isIdentifier(element.name) &&
+        mayWritePropertyBefore(element.name, watch, checker, visited)
+      ) {
+        return true;
+      }
+      continue;
+    }
+    const key = bindingElementKey(element);
+    if (key === undefined) {
+      if (selectedPath.length > 1 && runsBefore(element)) return true;
+      continue;
+    }
+    if (key !== selectedPath[0] || selectedPath.length <= 1) continue;
+    if (
+      mayWriteBindingNameBefore(
+        element.name,
+        { literal, selectedPath: selectedPath.slice(1), readSite },
+        checker,
+        visited,
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function mayWritePropertyBefore(
   binding: Identifier,
   watch: PropertyWatch,
@@ -210,9 +254,9 @@ function mayWritePropertyBefore(
           if (
             ts.isVariableDeclaration(nextParent) &&
             nextParent.initializer === target &&
-            ts.isIdentifier(nextParent.name)
+            ts.isBindingName(nextParent.name)
           ) {
-            return mayWritePropertyBefore(
+            return mayWriteBindingNameBefore(
               nextParent.name,
               { literal, selectedPath: selectedPath.slice(depth + 1), readSite },
               checker,
@@ -235,8 +279,8 @@ function mayWritePropertyBefore(
     return (
       ts.isVariableDeclaration(parent) &&
       parent.initializer === value &&
-      ts.isIdentifier(parent.name) &&
-      mayWritePropertyBefore(parent.name, watch, checker, visited)
+      ts.isBindingName(parent.name) &&
+      mayWriteBindingNameBefore(parent.name, watch, checker, visited)
     );
   });
 }
@@ -281,6 +325,8 @@ function stepIntoBindingElement(step: BindingElement, value: Expression, key: st
 function bindingElementInitializer(
   declaration: BindingElement,
   checker: CheckerAdapter,
+  selectedPath: readonly string[],
+  readSite: Node,
   visited: Set<Node>,
 ): Expression | undefined {
   const steps: BindingElement[] = [];
@@ -299,7 +345,13 @@ function bindingElementInitializer(
   }
   let current: Expression | undefined = root.initializer;
   for (let index = steps.length - 1, keyIndex = 0; index >= 0 && current; index--, keyIndex++) {
-    const resolved = constSqlExpression(current, checker, keys.slice(keyIndex), declaration.name, visited);
+    const resolved = constSqlExpression(
+      current,
+      checker,
+      [...keys.slice(keyIndex), ...selectedPath],
+      readSite,
+      visited,
+    );
     if (!resolved) return;
     current = stepIntoBindingElement(steps[index], resolved, keys[keyIndex]);
   }
@@ -325,7 +377,7 @@ function constSqlExpression(
     }
     const declaration = valueSymbol(value, checker)?.declarations?.[0];
     if (!declaration || !ts.isBindingElement(declaration)) break;
-    value = bindingElementInitializer(declaration, checker, visited);
+    value = bindingElementInitializer(declaration, checker, selectedPath, readSite ?? declaration.name, visited);
   }
   if (
     value &&

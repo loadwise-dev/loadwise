@@ -493,10 +493,29 @@ test('declines JSON.stringify toJSON hooks, nested writes, aggregate escapes, an
     'writer.query(safeNestedSql, () => {',
     "  writer.query('SELECT LAST_INSERT_ID() AS safeNestedId', () => {});",
     '});',
+    "const destructuredAliasOuter = { nested: { sql: 'INSERT INTO orders VALUES (?)' } };",
+    'const { nested: destructuredNested } = destructuredAliasOuter;',
+    "destructuredNested.sql = 'UPDATE orders SET name = ?';",
+    'const { nested: { sql: destructuredAliasSql } } = destructuredAliasOuter;',
+    'writer.query(destructuredAliasSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS destructuredAliasId', () => {});",
+    '});',
+    "const optionsOuter = { nested: { sql: 'INSERT INTO orders VALUES (?)' } };",
+    "optionsOuter.nested.sql = 'UPDATE orders SET name = ?';",
+    'const { nested: mutatedDestructuredOptions } = optionsOuter;',
+    'writer.query(mutatedDestructuredOptions, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS mutatedDestructuredOptionsId', () => {});",
+    '});',
+    "const safeOptionsOuter = { nested: { sql: 'INSERT INTO orders VALUES (?)' }, other: 'a' };",
+    "safeOptionsOuter.other = 'b';",
+    'const { nested: safeDestructuredOptions } = safeOptionsOuter;',
+    'writer.query(safeDestructuredOptions, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS safeDestructuredOptionsId', () => {});",
+    '});',
   ].join('\n');
   const lines = (header + source).split('\n');
   assert.deepEqual(
     reported(source).map((finding) => finding.line),
-    [lines.findIndex((line) => line.includes('safeNestedId')) + 1],
+    ['safeNestedId', 'safeDestructuredOptionsId'].map((alias) => lines.findIndex((line) => line.includes(alias)) + 1),
   );
 });
