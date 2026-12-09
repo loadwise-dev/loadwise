@@ -687,6 +687,57 @@ test('editor watch retries a queued Windows scan after taskkill closes the worke
 test('editor watch stays idle after a Windows scan timeout without a queued change', (context) =>
   verifyEditorWatchTimeout(context, 'win32', false));
 
+test('editor watch exits and reports failure when a timed-out worker cannot be killed', async (context) => {
+  const root = tempProject(context, { 'source.ts': 'export const count = 1;' });
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const killSignals: (NodeJS.Signals | number | undefined)[] = [];
+  let unreffed = false;
+  const worker = Object.assign(new EventEmitter(), {
+    pid: 4321,
+    exitCode: null,
+    signalCode: null,
+    stdout: new PassThrough(),
+    kill(signal?: NodeJS.Signals | number) {
+      killSignals.push(signal);
+      return false;
+    },
+    unref() {
+      unreffed = true;
+    },
+  });
+  context.mock.method(fs, 'watch', () => Object.assign(new EventEmitter(), { close() {} }));
+  const launch = context.mock.method(childProcess, 'spawn', () => worker);
+  const terminate = context.mock.method(childProcess, 'spawnSync', () => ({ status: 1 }));
+  const errors = context.mock.method(console, 'error', () => {});
+  const write = process.stdout.write;
+  context.mock.method(process.stdout, 'write', (chunk: unknown, ...args: unknown[]) => {
+    if (typeof chunk === 'string' && chunk.startsWith('Loadwise')) return true;
+    return Reflect.apply(write, process.stdout, [chunk, ...args]);
+  });
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  assert.ok(platform);
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+  syncBuiltinESMExports();
+  try {
+    const stopped = watchCheck({ args: [], directory: root, format: 'editor', dependencyFiles: [] });
+    context.mock.timers.tick(10 * 60 * 1000);
+    assert.equal(await stopped, 2);
+    assert.deepEqual(killSignals, ['SIGKILL']);
+    assert.equal(unreffed, true);
+    assert.equal(worker.stdout.destroyed, true);
+    assert.equal(terminate.mock.callCount(), 1);
+    const errorText = String(errors.mock.calls[0]?.arguments[0]);
+    assert.match(errorText, /timed out/);
+    assert.match(errorText, /could not confirm that the checker process tree stopped/);
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    launch.mock.restore();
+    terminate.mock.restore();
+    context.mock.timers.reset();
+    syncBuiltinESMExports();
+  }
+});
+
 test('pruned watcher registers ordinary directories including newly created ones', (context) => {
   const root = tempProject(context, {
     'src/page.html': '<p>Page</p>',
