@@ -1,7 +1,8 @@
 import { ts } from '../engine/compiler.js';
-import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, staticMemberName } from '../../shared/analysis/ast-semantics.js';
+import { importedFrom } from '../../security/bindings.js';
 import { stringValue } from '../schema/ts-helpers.js';
-import type { CallExpression, Expression, Node, Statement } from 'typescript';
+import type { CallExpression, Expression, Identifier, Node, Statement } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 const idempotencyKeyHeader = 'idempotency-key';
@@ -78,6 +79,43 @@ function sameIdentifier(left: Node, right: Node, checker: CheckerAdapter): boole
   return symbol !== undefined && symbol === checker.getSymbolAtLocation(right);
 }
 
+function isMutableBinding(identifier: Identifier, checker: CheckerAdapter): boolean {
+  const declaration = checker.getSymbolAtLocation(identifier)?.declarations?.[0];
+  if (!declaration) return false;
+  if (ts.isVariableDeclaration(declaration)) {
+    return !ts.isVariableDeclarationList(declaration.parent) || !(declaration.parent.flags & ts.NodeFlags.Const);
+  }
+  if (ts.isBindingElement(declaration)) {
+    const variable = declaration.parent.parent;
+    return (
+      !ts.isVariableDeclaration(variable) ||
+      !ts.isVariableDeclarationList(variable.parent) ||
+      !(variable.parent.flags & ts.NodeFlags.Const)
+    );
+  }
+  return false;
+}
+
+function axiosImportRoot(receiver: Expression, checker: CheckerAdapter): Expression | undefined {
+  const visited = new Set<Expression>();
+  let current: Expression | undefined = receiver;
+  while (current && ts.isIdentifier(current) && !visited.has(current)) {
+    visited.add(current);
+    const binding = importedFrom(current, checker);
+    if (binding?.module === 'axios' && (binding.exported === 'default' || binding.exported === '*')) {
+      return isMutableBinding(current, checker) ? undefined : current;
+    }
+    current = constInitializer(current, checker);
+  }
+}
+
+function sameAxiosInstance(left: Expression, right: Expression, checker: CheckerAdapter): boolean {
+  if (ts.isIdentifier(left) && sameIdentifier(left, right, checker) && !isMutableBinding(left, checker)) return true;
+  const leftRoot = axiosImportRoot(left, checker);
+  const rightRoot = axiosImportRoot(right, checker);
+  return leftRoot !== undefined && rightRoot !== undefined && sameIdentifier(leftRoot, rightRoot, checker);
+}
+
 function deletesKeyAndReturnsConfig(callback: Expression, checker: CheckerAdapter): boolean {
   const handler = ts.skipOuterExpressions(callback);
   if (!ts.isArrowFunction(handler) && !ts.isFunctionExpression(handler)) return false;
@@ -115,7 +153,7 @@ function precedingAxiosInterceptorRemovesKey(call: CallExpression, checker: Chec
   const registered = interceptors && memberReceiver(interceptors, 'interceptors');
   return (
     registered !== undefined &&
-    sameIdentifier(registered, requestReceiver(call), checker) &&
+    sameAxiosInstance(registered, requestReceiver(call), checker) &&
     deletesKeyAndReturnsConfig(registration.arguments[0], checker)
   );
 }
@@ -132,7 +170,7 @@ function assignsAxiosPostDefaultKey(assignment: Expression, call: CallExpression
   const axios = defaults && memberReceiver(defaults, 'defaults');
   return (
     axios !== undefined &&
-    sameIdentifier(axios, requestReceiver(call), checker) &&
+    sameAxiosInstance(axios, requestReceiver(call), checker) &&
     Boolean(stringValue(assignment.right))
   );
 }

@@ -13,6 +13,8 @@ related: [prisma-filter-materialization]
 
 Applying a literal equality filter in JS after loading an unbounded result.
 
+Covers node-postgres `query()` results and postgres.js tagged queries (``(await sql`...`).filter(...)``) whose SQL text is literal apart from interpolated values; a query built with fragments or helpers such as `sql(table)` is left alone.
+
 ## How to review or fix
 
 Check database collation and null semantics before moving the predicate.

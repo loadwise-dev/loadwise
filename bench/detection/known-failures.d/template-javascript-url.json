@@ -8,7 +8,9 @@
         "detection-sec-web/Links.vue:16",
         "detection-sec-web/Links.vue:18",
         "detection-sec-web/Links.vue:20",
-        "detection-sec-web/Links.vue:22"
+        "detection-sec-web/Links.vue:22",
+        "detection-sec-web/LiteralSpreadLinks.svelte:2",
+        "detection-sec-web/LiteralSpreadLinks.vue:3"
       ],
       "clean": [
         "detection-sec-web/EncodedLinks.svelte:11",
@@ -16,7 +18,9 @@
         "detection-sec-web/Links.vue:24",
         "detection-sec-web/Links.vue:26",
         "detection-sec-web/Links.vue:28",
-        "detection-sec-web/Links.vue:30"
+        "detection-sec-web/Links.vue:30",
+        "detection-sec-web/LiteralSpreadLinks.svelte:5",
+        "detection-sec-web/LiteralSpreadLinks.vue:6"
       ]
     }
   }

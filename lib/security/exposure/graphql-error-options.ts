@@ -2,11 +2,20 @@
 // `includeStacktraceInErrorResponses: true`, stack reads in `formatError`/`errorFormatter`, and Yoga
 // `maskedErrors: false`.
 import { ts } from '../../performance/engine/compiler.js';
+import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { isServerOptions } from './graphql.js';
 import { projectUsesDatabase } from './error-responses.js';
 import { unwrap, isTrue, isFalse, methodName, underNonProductionGuard } from './literals.js';
-import type { Node, PropertyAccessExpression, PropertyAssignment, SignatureDeclaration } from 'typescript';
-import type { SecurityRuleContext } from '../../shared/types.js';
+import type {
+  MethodDeclaration,
+  Node,
+  ObjectLiteralExpression,
+  PropertyAccessExpression,
+  PropertyAssignment,
+  ShorthandPropertyAssignment,
+  SignatureDeclaration,
+} from 'typescript';
+import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 
 const stackRuleId = 'error-stack-in-response';
 const stackMessage =
@@ -29,6 +38,13 @@ function isRemoval(read: PropertyAccessExpression) {
   return (
     ts.isBinaryExpression(parent) && parent.left === read && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
   );
+}
+
+// A later readable property replaces `property`; an unreadable spread or computed key cannot be proven
+// to replace it, so the visible definition stays effective.
+function isEffective(object: ObjectLiteralExpression, name: string, property: Node, checker: CheckerAdapter): boolean {
+  const effective = effectiveProperty(object, name, { checker });
+  return effective === property || effective === 'unknown';
 }
 
 // `child` is an argument of a call other than a result builder such as `map`.
@@ -80,8 +96,30 @@ function stackReads(node: Node, found: PropertyAccessExpression[] = []) {
   return found;
 }
 
-function checkFormatter(formatter: Node, context: SecurityRuleContext) {
-  if (!ts.isArrowFunction(formatter) && !ts.isFunctionExpression(formatter)) return;
+// A formatter passed by name (`formatError: format` or `{ formatError }`): a function declaration
+// or a `const` function in this file.
+function namedFormatter(reference: Node, context: SecurityRuleContext): Node | undefined {
+  if (!ts.isIdentifier(reference)) return;
+  const symbol = ts.isShorthandPropertyAssignment(reference.parent)
+    ? context.checker.getShorthandAssignmentValueSymbol(reference.parent)
+    : context.checker.getSymbolAtLocation(reference);
+  const declaration = symbol?.valueDeclaration;
+  if (!declaration || declaration.getSourceFile() !== context.sourceFile) return;
+  if (ts.isFunctionDeclaration(declaration)) return declaration;
+  if (ts.isVariableDeclaration(declaration) && declaration.parent.flags & ts.NodeFlags.Const)
+    return unwrap(declaration.initializer);
+}
+
+function checkFormatter(value: Node, context: SecurityRuleContext) {
+  const formatter = namedFormatter(value, context) ?? value;
+  if (
+    !ts.isArrowFunction(formatter) &&
+    !ts.isFunctionExpression(formatter) &&
+    !ts.isFunctionDeclaration(formatter) &&
+    !ts.isMethodDeclaration(formatter)
+  )
+    return;
+  if (!formatter.body) return;
   for (const read of stackReads(formatter.body))
     if (
       readsErrorParameter(read, formatter, context) &&
@@ -91,6 +129,21 @@ function checkFormatter(formatter: Node, context: SecurityRuleContext) {
       context.report(read, stackRuleId, stackMessage);
 }
 
+// `formatError(formatted, error) { ... }` written as a method of the server options.
+function checkMethod(method: MethodDeclaration, context: SecurityRuleContext) {
+  if (!ts.isIdentifier(method.name) || !formatterOptions.has(method.name.text)) return;
+  if (!ts.isObjectLiteralExpression(method.parent) || !isServerOptions(method.parent, context)) return;
+  if (!isEffective(method.parent, method.name.text, method, context.checker)) return;
+  if (!underNonProductionGuard(method)) checkFormatter(method, context);
+}
+
+function checkShorthand(property: ShorthandPropertyAssignment, context: SecurityRuleContext) {
+  if (!formatterOptions.has(property.name.text) || !ts.isObjectLiteralExpression(property.parent)) return;
+  if (!isEffective(property.parent, property.name.text, property, context.checker)) return;
+  if (isServerOptions(property.parent, context) && !underNonProductionGuard(property))
+    checkFormatter(property.name, context);
+}
+
 function checkProperty(property: PropertyAssignment, context: SecurityRuleContext) {
   if (!ts.isIdentifier(property.name) || !ts.isObjectLiteralExpression(property.parent)) return;
   const name = property.name.text;
@@ -98,6 +151,7 @@ function checkProperty(property: PropertyAssignment, context: SecurityRuleContex
   const isStackOption = name === stacktraceOption && isTrue(value);
   const isMaskingOff = name === maskingOption && isFalse(value);
   if (!isStackOption && !isMaskingOff && !formatterOptions.has(name)) return;
+  if (!isEffective(property.parent, name, property, context.checker)) return;
   if (!isServerOptions(property.parent, context) || underNonProductionGuard(property)) return;
   if (isStackOption) context.report(property, stackRuleId, stackMessage);
   else if (isMaskingOff) {
@@ -105,4 +159,4 @@ function checkProperty(property: PropertyAssignment, context: SecurityRuleContex
   } else checkFormatter(value, context);
 }
 
-export { checkProperty };
+export { checkMethod, checkProperty, checkShorthand };

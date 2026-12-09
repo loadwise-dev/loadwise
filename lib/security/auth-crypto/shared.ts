@@ -1,7 +1,7 @@
 // Helpers the auth and crypto rules share: library function names, constant resolution and name
 // matching.
 import { ts } from '../../performance/engine/compiler.js';
-import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
+import { isUnshadowedGlobal, referencesOf } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
 import type {
   CallExpression,
@@ -155,25 +155,6 @@ function functionName(fn: SignatureDeclaration): string | undefined {
     return propertyKeyName(parent.name);
 }
 
-// Every other identifier under `scope` that resolves to the same symbol as `identifier`.
-function referencesOf(identifier: Identifier, scope: Node, checker: CheckerAdapter): Identifier[] {
-  const symbol = checker.getSymbolAtLocation(identifier);
-  const references: Identifier[] = [];
-  (function visit(node: Node): void {
-    if (
-      ts.isIdentifier(node) &&
-      node !== identifier &&
-      node.text === identifier.text &&
-      (ts.isShorthandPropertyAssignment(node.parent)
-        ? checker.getShorthandAssignmentValueSymbol(node.parent)
-        : checker.getSymbolAtLocation(node)) === symbol
-    )
-      references.push(node);
-    ts.forEachChild(node, visit);
-  })(scope);
-  return references;
-}
-
 function isFunctionExpressionLike(node: Node) {
   const expression = ts.skipOuterExpressions(node);
   return ts.isArrowFunction(expression) || ts.isFunctionExpression(expression);
@@ -193,6 +174,6 @@ export {
   hasSpread,
   nameWords,
   functionName,
-  referencesOf,
   isFunctionExpressionLike,
 };
+export { referencesOf } from '../../shared/analysis/ast-semantics.js';

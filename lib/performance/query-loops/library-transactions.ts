@@ -1,7 +1,9 @@
 import { ts } from '../engine/compiler.js';
 import { modulePathOf } from '../analysis/call-syntax.js';
 import { isGeneratedPrismaFile } from '../orm/prisma.js';
-import type { ArrowFunction, CallExpression, Expression, FunctionExpression, Node } from 'typescript';
+import { namedFunction } from './transaction-flow.js';
+import type { TransactionCallback } from './transaction-flow.js';
+import type { CallExpression, Expression, Identifier, Node } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 /** The database library a declaration belongs to, and the connection family its transactions share. */
@@ -13,7 +15,7 @@ interface TransactionLibrary {
 /** A transaction opened with a callback, and the callback that runs inside it. */
 interface TransactionOpener {
   library: TransactionLibrary;
-  callback: ArrowFunction | FunctionExpression;
+  callback: TransactionCallback;
 }
 
 // Objection runs its queries on Knex connections, so a Knex transaction binds Objection queries too.
@@ -81,6 +83,23 @@ function isKyselyTransactionBuilder(declaration: Node | undefined): boolean {
 }
 
 /**
+ * A generator function called as a transaction callback returns an unstarted iterator, and the
+ * libraries that take a callback await that value instead of iterating it: the body never runs, so
+ * its work is not transaction work. Ordinary and async callbacks do run their bodies.
+ */
+function isGeneratorCallback(callback: TransactionCallback): boolean {
+  return (
+    (ts.isFunctionDeclaration(callback) || ts.isFunctionExpression(callback)) && callback.asteriskToken !== undefined
+  );
+}
+
+function callbackOf(argument: Expression, checker: CheckerAdapter): TransactionCallback | undefined {
+  const inline = ts.isArrowFunction(argument) || ts.isFunctionExpression(argument) ? argument : undefined;
+  const callback = inline ?? namedFunction(argument, checker);
+  return callback && !isGeneratorCallback(callback) ? callback : undefined;
+}
+
+/**
  * The library and callback of a transaction opened with a callback: Knex, Objection, Drizzle and
  * Sequelize `transaction(cb)`, Kysely `transaction().execute(cb)`, postgres.js `begin(cb)`, Mongoose
  * `connection.transaction(cb)`, `session.withTransaction(cb)`, MikroORM `transactional(cb)` and
@@ -90,10 +109,8 @@ function transactionOpener(call: CallExpression, checker: CheckerAdapter): Trans
   const name = methodName(call);
   const families = name === undefined ? undefined : OPENER_FAMILIES[name];
   if (!families) return;
-  const callback = call.arguments.find(
-    (argument): argument is ArrowFunction | FunctionExpression =>
-      ts.isArrowFunction(argument) || ts.isFunctionExpression(argument),
-  );
+  // An inline callback, or a local function passed by name; a generator body never runs.
+  const callback = call.arguments.map((argument) => callbackOf(argument, checker)).find((candidate) => candidate);
   if (!callback) return;
   const declaration = resolvedDeclaration(call, checker);
   const library = libraryOfDeclaration(declaration);
@@ -107,27 +124,30 @@ function isLibraryTransactionCall(call: CallExpression, checker: CheckerAdapter)
   return transactionOpener(call, checker) !== undefined;
 }
 
-function awaitedDeclarationName(call: CallExpression): string | undefined {
+function awaitedClientBinding(call: CallExpression): Identifier | undefined {
   let current: Node = call;
   while (ts.isParenthesizedExpression(current.parent)) current = current.parent;
   const awaited = current.parent;
-  if (!ts.isAwaitExpression(awaited) || !ts.isVariableDeclaration(awaited.parent)) return;
-  return ts.isIdentifier(awaited.parent.name) ? awaited.parent.name.text : undefined;
+  if (!ts.isAwaitExpression(awaited)) return;
+  const target = awaited.parent;
+  if (ts.isVariableDeclaration(target)) return ts.isIdentifier(target.name) ? target.name : undefined;
+  if (!ts.isBinaryExpression(target) || target.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
+  return target.right === awaited && ts.isIdentifier(target.left) ? target.left : undefined;
 }
 
-function identifierReceiver(call: CallExpression): string | undefined {
+function identifierReceiver(call: CallExpression): Identifier | undefined {
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee)) return;
   const receiver = ts.skipOuterExpressions(callee.expression);
-  return ts.isIdentifier(receiver) ? receiver.text : undefined;
+  return ts.isIdentifier(receiver) ? receiver : undefined;
 }
 
 /**
- * The client name of an unmanaged transaction this node starts: `const trx = await
- * knex.transaction()`, `const t = await sequelize.transaction()` or mysql2
+ * The client binding of an unmanaged transaction this node starts: `const trx = await
+ * knex.transaction()`, `t = await sequelize.transaction()` on a declared `t`, or mysql2
  * `conn.beginTransaction()`.
  */
-function libraryTransactionStart(node: Node, checker: CheckerAdapter): string | undefined {
+function libraryTransactionStart(node: Node, checker: CheckerAdapter): Identifier | undefined {
   if (!ts.isCallExpression(node)) return;
   const name = methodName(node);
   if (name !== 'transaction' && name !== 'beginTransaction') return;
@@ -136,11 +156,11 @@ function libraryTransactionStart(node: Node, checker: CheckerAdapter): string | 
   if (name === 'beginTransaction' && node.arguments.length) return;
   const family = libraryOf(node, checker)?.family;
   if (name === 'beginTransaction') return family === 'mysql2' ? identifierReceiver(node) : undefined;
-  return family && UNMANAGED_START_FAMILIES.has(family) ? awaitedDeclarationName(node) : undefined;
+  return family && UNMANAGED_START_FAMILIES.has(family) ? awaitedClientBinding(node) : undefined;
 }
 
-/** The client name an unmanaged Knex, Sequelize or mysql2 transaction commits or rolls back on. */
-function libraryTransactionEnd(node: Node, checker: CheckerAdapter): string | undefined {
+/** The client binding an unmanaged Knex, Sequelize or mysql2 transaction commits or rolls back on. */
+function libraryTransactionEnd(node: Node, checker: CheckerAdapter): Identifier | undefined {
   if (!ts.isCallExpression(node)) return;
   const name = methodName(node);
   if (name !== 'commit' && name !== 'rollback') return;

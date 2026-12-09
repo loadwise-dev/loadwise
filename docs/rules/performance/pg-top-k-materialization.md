@@ -13,6 +13,8 @@ related: [prisma-top-k-materialization]
 
 Sorting an unbounded result with a numeric comparator to keep the top rows.
 
+Covers node-postgres `query()` results and postgres.js tagged queries (``(await sql`...`).sort(...).slice(0, k)``) whose SQL text is literal apart from interpolated values; a query built with fragments or helpers such as `sql(table)` is left alone.
+
 ## How to review or fix
 
 Use database ordering and a limit with a stable tie-breaker.
