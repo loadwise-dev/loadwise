@@ -6,6 +6,7 @@ import { bindingScopeOf, findLexicalDeclaration } from '../../security/lexical-d
 import {
   apiImport,
   bindingOf,
+  effectiveProperty,
   exportedNames,
   findVariableDeclarationInScope,
   handlerExportNames,
@@ -40,6 +41,7 @@ const KOA_ROUTE_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'del
 const KOA_PACKAGES = /^(?:koa|@koa\/router|koa-router)$/;
 const KOA_ROUTER_PACKAGES = new Set(['@koa/router', 'koa-router']);
 const KOA_ASSIGNED_FIELDS = new Set(['body', 'status', 'type']);
+const KOA_INPUT_FIELDS = new Set(['query', 'params']);
 const KOA_CONTEXT_CALLS = new Set(['redirect', 'throw', 'assert']);
 const KOA_CONTEXT_NAME = 'ctx';
 const RESPONSE_BODY = 'body';
@@ -72,6 +74,10 @@ const ADONIS_CONTROLLER_FILE = /(?:^|[/\\])app[/\\]controllers[/\\]/;
 const ADONIS_CONTEXT_MODULE = /^(?:@adonisjs\/(?:core(?:\/http)?|http-server)|@ioc:Adonis\/Core\/HttpContext)$/;
 const ADONIS_CONTEXT_TYPES = new Set(['HttpContext', 'HttpContextContract']);
 const ADONIS_CONTEXT_FIELDS = new Set(['request', 'response', 'params']);
+// `response.ok(rows)` and its siblings are the AdonisJS senders that carry the body they are given.
+const ADONIS_RESPONSE_METHODS = new Set(['ok', 'created', 'accepted']);
+const ADONIS_RESPONSE_FIELD = 'response';
+const ADONIS_RESPONSE_RECEIVER = /^(?:res|response|reply)$/;
 // `json(rows)` and React Router's `data(rows)` wrap the rows in the response.
 const RESPONSE_HELPERS: Record<string, RegExp> = {
   json: /^(?:@sveltejs\/kit|@remix-run\/(?:node|cloudflare|deno|server-runtime))$/,
@@ -112,7 +118,12 @@ function isKoaOnlyUse(node: Node, handler: FunctionLikeDeclaration): boolean {
   const receiver = node.expression;
   if (!ts.isIdentifier(receiver) || receiver.text !== KOA_CONTEXT_NAME) return false;
   if (bindingScopeOf(receiver) !== handler) return false;
-  if (node.name.text === 'request' || (isAssigned && KOA_ASSIGNED_FIELDS.has(node.name.text))) return true;
+  if (
+    node.name.text === 'request' ||
+    KOA_INPUT_FIELDS.has(node.name.text) ||
+    (isAssigned && KOA_ASSIGNED_FIELDS.has(node.name.text))
+  )
+    return true;
   return ts.isCallExpression(parent) && parent.expression === node && KOA_CONTEXT_CALLS.has(node.name.text);
 }
 
@@ -372,7 +383,8 @@ function h3OptionsCall(node: Node): CallExpression | undefined {
   )
     return;
   const options = property.parent;
-  const call = ts.isObjectLiteralExpression(options) ? options.parent : undefined;
+  if (!ts.isObjectLiteralExpression(options) || effectiveProperty(options, H3_HANDLER_MEMBER) !== property) return;
+  const call = options.parent;
   return call && ts.isCallExpression(call) && call.arguments[0] === options ? call : undefined;
 }
 
@@ -381,11 +393,11 @@ function collectNamedH3Handlers(node: Node, handlers: HandlerBindings): void {
   const [argument] = node.arguments;
   const options = argument && ts.skipOuterExpressions(argument);
   if (options && ts.isObjectLiteralExpression(options)) {
-    for (const property of options.properties) {
-      if (!property.name || !ts.isIdentifier(property.name) || property.name.text !== H3_HANDLER_MEMBER) continue;
-      if (ts.isMethodDeclaration(property)) handlers.viaMember.add(property);
-      else if (ts.isPropertyAssignment(property)) recordNamedHandler(property.initializer, handlers);
-    }
+    const property = effectiveProperty(options, H3_HANDLER_MEMBER);
+    if (!property || property === 'unknown') return;
+    if (ts.isMethodDeclaration(property)) handlers.viaMember.add(property);
+    else if (ts.isPropertyAssignment(property)) recordNamedHandler(property.initializer, handlers);
+    else recordNamedHandler(property.name, handlers);
     return;
   }
   recordNamedHandler(argument, handlers);
@@ -515,10 +527,26 @@ function isH3SendCall(call: CallExpression, value: Node): boolean {
   return !!imported && !imported.typeOnly && imported.imported === H3_SEND && H3_MODULES.has(imported.module);
 }
 
+/** `response.ok(rows)` in an Adonis controller, or the same sender reached as `ctx.response.ok(rows)`. */
+function isAdonisResponseCall(call: CallExpression, handler: FunctionLikeDeclaration): boolean {
+  if (frameworkHandlerKind(handler) !== 'adonis') return false;
+  const callee = call.expression;
+  if (!ts.isPropertyAccessExpression(callee) || !ADONIS_RESPONSE_METHODS.has(callee.name.text)) return false;
+  const receiver = ts.skipOuterExpressions(callee.expression);
+  if (ts.isPropertyAccessExpression(receiver) && receiver.name.text === ADONIS_RESPONSE_FIELD) {
+    const context = ts.skipOuterExpressions(receiver.expression);
+    return ts.isIdentifier(context) && bindingScopeOf(context) === handler;
+  }
+  return (
+    ts.isIdentifier(receiver) && ADONIS_RESPONSE_RECEIVER.test(receiver.text) && bindingScopeOf(receiver) === handler
+  );
+}
+
 export {
   frameworkHandlerKind,
   h3HelperName,
   hasNamedExportModifier,
+  isAdonisResponseCall,
   isFrameworkGlobal,
   isH3SendCall,
   isKoaBodyWrite,

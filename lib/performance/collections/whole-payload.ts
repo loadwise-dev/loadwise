@@ -220,11 +220,12 @@ function addBindingSymbols(
 // Handler parameters (minus the response objects) and locals computed from them.
 function requestDerivedSymbols(handler: FunctionWithBody, checker: CheckerAdapter): Set<SymbolAdapter> {
   const symbols = new Set<SymbolAdapter>();
-  for (const parameter of handler.parameters) {
-    if (ts.isIdentifier(parameter.name) && !REQUEST_SCOPED_NAMES.test(parameter.name.text)) {
-      const symbol = checker.getSymbolAtLocation(parameter.name);
-      if (symbol) symbols.add(symbol);
-    }
+  for (const [index, parameter] of handler.parameters.entries()) {
+    // Only a later parameter can be a response object; the first one carries the request or event,
+    // whatever it is named.
+    if (!ts.isIdentifier(parameter.name) || (index > 0 && REQUEST_SCOPED_NAMES.test(parameter.name.text))) continue;
+    const symbol = checker.getSymbolAtLocation(parameter.name);
+    if (symbol) symbols.add(symbol);
   }
   for (const binding of destructuredRequestBindings(handler)) {
     const symbol = checker.getSymbolAtLocation(binding);

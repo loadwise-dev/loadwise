@@ -8,8 +8,13 @@ import type {
   FunctionDeclaration,
   FunctionLikeDeclaration,
   Identifier,
+  MethodDeclaration,
   Node,
+  ObjectLiteralExpression,
   PropertyAccessExpression,
+  PropertyAssignment,
+  PropertyName,
+  ShorthandPropertyAssignment,
   SourceFile,
   VariableDeclaration,
 } from 'typescript';
@@ -174,28 +179,106 @@ function nonReassignedInitializer(identifier: Identifier): Expression | undefine
   return ts.skipOuterExpressions(decl.initializer);
 }
 
+// The name a property declares without evaluating it, or undefined when only runtime evaluation
+// knows it.
+function staticPropertyName(name: PropertyName): string | undefined {
+  if (ts.isIdentifier(name) || ts.isStringLiteralLike(name) || ts.isNumericLiteral(name)) return name.text;
+  if (ts.isComputedPropertyName(name) && ts.isStringLiteralLike(name.expression)) return name.expression.text;
+}
+
+// The member a property read gets: the last property with that name, unless a later spread or
+// computed name could replace it, which this file cannot resolve.
+function effectiveProperty(
+  object: ObjectLiteralExpression,
+  name: string,
+): MethodDeclaration | PropertyAssignment | ShorthandPropertyAssignment | 'unknown' | undefined {
+  for (let index = object.properties.length - 1; index >= 0; index -= 1) {
+    const property = object.properties[index];
+    if (ts.isSpreadAssignment(property)) return 'unknown';
+    const key = staticPropertyName(property.name);
+    if (key === undefined) return 'unknown';
+    if (key !== name) continue;
+    if (
+      ts.isMethodDeclaration(property) ||
+      ts.isPropertyAssignment(property) ||
+      ts.isShorthandPropertyAssignment(property)
+    )
+      return property;
+    // A getter or setter with this name decides what a read hands back.
+    return 'unknown';
+  }
+  return undefined;
+}
+
+// `handlers.list = other`: a write to the member between the object literal and the registration
+// replaces the callback the registration reaches.
+function memberWriteTarget(target: Node, owner: Identifier, scope: Node, name: string): boolean {
+  const value = ts.skipOuterExpressions(target);
+  if (ts.isPropertyAccessExpression(value)) {
+    return (
+      ts.isIdentifier(value.expression) &&
+      value.expression.text === owner.text &&
+      bindingScopeOf(value.expression) === scope &&
+      value.name.text === name
+    );
+  }
+  if (!ts.isElementAccessExpression(value) || !ts.isIdentifier(value.expression)) return false;
+  if (value.expression.text !== owner.text || bindingScopeOf(value.expression) !== scope) return false;
+  const key = value.argumentExpression;
+  // A computed key may be this member.
+  return !key || !ts.isStringLiteralLike(key) || key.text === name;
+}
+
+function hasMemberWriteBetween(
+  scope: Node,
+  owner: Identifier,
+  name: string,
+  afterPos: number,
+  beforePos: number,
+): boolean {
+  let written = false;
+  (function visit(node: Node): void {
+    if (written || node.getStart() >= beforePos || node.getEnd() <= afterPos) return;
+    if (
+      ts.isBinaryExpression(node) &&
+      isAssignmentOperator(node.operatorToken.kind) &&
+      memberWriteTarget(node.left, owner, scope, name)
+    ) {
+      written = true;
+      return;
+    }
+    if (ts.isDeleteExpression(node) && memberWriteTarget(node.expression, owner, scope, name)) {
+      written = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  })(scope);
+  return written;
+}
+
 // `router.get('/users', handlers.list)`: the callback is a member of an object literal this module
 // declares. An imported object is another file's, so it stays unresolved.
 function recordMemberHandler(access: PropertyAccessExpression, handlers: HandlerBindings): void {
-  const owner = ts.isIdentifier(access.expression) ? nonReassignedInitializer(access.expression) : undefined;
-  if (!owner || !ts.isObjectLiteralExpression(owner)) return;
-  for (const property of owner.properties) {
-    if (!property.name || !ts.isIdentifier(property.name) || property.name.text !== access.name.text) continue;
-    if (ts.isMethodDeclaration(property)) {
-      handlers.viaMember.add(property);
-      return;
-    }
-    if (ts.isPropertyAssignment(property)) {
-      const initializer = ts.skipOuterExpressions(property.initializer);
-      if (ts.isIdentifier(initializer)) recordNamedHandler(initializer, handlers);
-      else if (ts.isFunctionLike(initializer)) handlers.viaMember.add(initializer);
-      return;
-    }
-    if (ts.isShorthandPropertyAssignment(property)) {
-      recordNamedHandler(property.name, handlers);
-      return;
-    }
+  const owner = ts.isIdentifier(access.expression) ? access.expression : undefined;
+  const object = owner && nonReassignedInitializer(owner);
+  if (!owner || !object || !ts.isObjectLiteralExpression(object)) return;
+  const scope = bindingScopeOf(owner);
+  const declaration = object.parent;
+  if (
+    scope &&
+    ts.isVariableDeclaration(declaration) &&
+    hasMemberWriteBetween(scope, owner, access.name.text, declaration.getEnd(), access.getStart())
+  )
+    return;
+  const property = effectiveProperty(object, access.name.text);
+  if (!property || property === 'unknown') return;
+  if (ts.isMethodDeclaration(property)) {
+    handlers.viaMember.add(property);
+    return;
   }
+  const initializer = ts.isPropertyAssignment(property) ? ts.skipOuterExpressions(property.initializer) : property.name;
+  if (ts.isIdentifier(initializer)) recordNamedHandler(initializer, handlers);
+  else if (ts.isFunctionLike(initializer)) handlers.viaMember.add(initializer);
 }
 
 function recordNamedHandler(argument: Expression | undefined, handlers: HandlerBindings): void {
@@ -243,6 +326,14 @@ function isRegisteredLocal(fn: FunctionLikeDeclaration, bindings: HandlerBinding
   const scope = bindingScopeOf(name);
   const refs = scope ? bindings.byName.get(scope)?.get(name.text) : undefined;
   if (!scope || !refs?.length) return false;
+  // A function declaration can be reassigned or replaced by a `var` of the same name like a
+  // variable. A registration that runs before the declaration only sees the hoisted function.
+  if (ts.isFunctionDeclaration(declaration))
+    return refs.some(
+      (ref) =>
+        ref.getStart() < declaration.getStart() ||
+        !hasReassignmentBetween(scope, name.text, declaration.getEnd(), ref.getStart()),
+    );
   if (!ts.isVariableDeclaration(declaration) || declaration.parent.flags & ts.NodeFlags.Const) return true;
   return refs.some(
     (ref) =>
@@ -401,6 +492,7 @@ function apiImport(callee: Expression): FrameworkImport | undefined {
 export {
   apiImport,
   bindingOf,
+  effectiveProperty,
   exportedNames,
   findVariableDeclarationInScope,
   handlerExportNames,

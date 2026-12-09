@@ -7,6 +7,13 @@ import { analyzeFile } from '../../lib/security/analyze.js';
 
 const ruleId = 'password-hash-in-response';
 
+const passwordLines = (fileName: string, source: string, files: Record<string, string> = {}) =>
+  withProgram('', { [fileName]: source, ...files }, (program) =>
+    analyzeFile(program, sourceFileNamed(program, fileName)),
+  )
+    .filter((finding) => finding.ruleId === ruleId)
+    .map((finding) => finding.line);
+
 const prismaClient = [
   'type User = { id: string; email: string; passwordHash: string };',
   'type Args = { where?: object; select?: object; omit?: object };',
@@ -249,4 +256,72 @@ test('a whole ORM row reaches a Koa body or a returned framework response wrappe
     const lines = findings.filter((finding) => finding.ruleId === ruleId).map((finding) => finding.line);
     assert.deepEqual(lines, [prismaClient.split('\n').length + expectedLine], fileName);
   }
+});
+
+test('an h3 send sink and the Adonis response senders carry the whole record', () => {
+  const h3Files = {
+    'node_modules/h3/index.d.ts':
+      'export declare function defineEventHandler(handler: unknown): unknown;\nexport declare function send(event: unknown, data: unknown): unknown;',
+  };
+  const h3 = [
+    prismaClient,
+    "import { defineEventHandler, send } from 'h3';",
+    'export default defineEventHandler(async (event: any) => {',
+    '  const user = await prisma.user.findUnique({ where: {} });',
+    '  return send(event, user);',
+    '});',
+  ].join('\n');
+  assert.deepEqual(passwordLines('src/h3-send.ts', h3, h3Files), [8]);
+
+  // A `send` from another module is not h3's response sink.
+  const unrelatedSend = [
+    prismaClient,
+    "import { defineEventHandler } from 'h3';",
+    'declare const send: (channel: string, payload: unknown) => void;',
+    'export default defineEventHandler(async () => {',
+    '  const user = await prisma.user.findUnique({ where: {} });',
+    "  send('users', user);",
+    '  return new Response();',
+    '});',
+  ].join('\n');
+  assert.deepEqual(passwordLines('src/h3-other-send.ts', unrelatedSend, h3Files), []);
+
+  const adonisFiles = {
+    'node_modules/@adonisjs/core/http.d.ts':
+      'export interface HttpContext { response: any; request: any; params: any }',
+  };
+  const adonis = (parameter: string, body: string) =>
+    [
+      prismaClient,
+      "import type { HttpContext } from '@adonisjs/core/http';",
+      'export default class UsersController {',
+      `  async show(${parameter}) { ${body} }`,
+      '}',
+    ].join('\n');
+  const read = 'const user = await prisma.user.findUnique({ where: {} });';
+  for (const sender of ['ok', 'created', 'accepted'])
+    assert.deepEqual(
+      passwordLines(
+        'app/controllers/users_controller.ts',
+        adonis('{ response }: HttpContext', `${read} return response.${sender}(user);`),
+        adonisFiles,
+      ),
+      [8],
+      sender,
+    );
+  assert.deepEqual(
+    passwordLines(
+      'app/controllers/items_controller.ts',
+      adonis('ctx: HttpContext', `${read} return ctx.response.ok(user);`),
+      adonisFiles,
+    ),
+    [8],
+  );
+
+  // Selected fields stay clean through the same senders.
+  const selected = adonis(
+    '{ response }: HttpContext',
+    'const user = await prisma.user.findUnique({ where: {}, select: { id: true } }); return response.ok(user);',
+  );
+  assert.deepEqual(passwordLines('app/controllers/selected_controller.ts', selected, adonisFiles), []);
 });

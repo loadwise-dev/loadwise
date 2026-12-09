@@ -835,6 +835,27 @@ test('h3 send and the Adonis response senders carry the body to the response', (
   ].join('\n');
   assert.deepEqual(reportedLines('app/controllers/users_controller.ts', adonis), [3, 4]);
 
+  // The response object is also reachable through the context, and `accepted` sends the body too.
+  const adonisContext = [
+    "import type { HttpContext } from '@adonisjs/core/http';",
+    'export default class UsersController {',
+    '  async index(ctx: HttpContext) { return ctx.response.ok(prisma.user.findMany()); }',
+    '  async accept({ response }: HttpContext) { return response.accepted(prisma.user.findMany()); }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(reportedLines('app/controllers/items_controller.ts', adonisContext), [3, 4]);
+
+  // `ok` on an unrelated object is not a response sender.
+  const customSender = [
+    "import express from 'express';",
+    'const app = express();',
+    "app.get('/x', (req: any, res: any) => { const response = { ok: (value: unknown) => value }; return response.ok(prisma.user.findMany()); });",
+  ].join('\n');
+  const expressStub = {
+    'node_modules/express/index.d.ts': 'declare const express: any; export default express;',
+  };
+  assert.deepEqual(reportedLines('src/express-ok.ts', customSender, expressStub), []);
+
   // A `send` that does not come from h3 is not a response sink.
   const unrelated = [
     "import { defineEventHandler } from 'h3';",
@@ -866,4 +887,107 @@ test('a redeclared var handler replaces the callback registered before it', () =
     "router.get('/users', handler);",
   ].join('\n');
   assert.deepEqual(reportedLines('src/nested.ts', nested), [3]);
+});
+
+test('a Koa callback that only reads ctx.query or ctx.params is a handler', () => {
+  const body = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    "router.get('/query', async (ctx) => items.slice(0, Number(ctx.query.limit)));",
+    "router.get('/params', async (ctx) => items[Number(ctx.params.index)]);",
+    "router.get('/state', async (ctx) => items.slice(0, Number(ctx.state.limit)));",
+  ].join('\n');
+  // `ctx.state` is not client input, and the callback has no other context use, so it stays quiet.
+  assert.deepEqual(numberLines('src/routes.ts', body), [4, 5]);
+});
+
+test('nested destructured request parameters are request input', () => {
+  const load = ['export async function load({ params: { id } }: any) {', '  return items[Number(id)];', '}'].join('\n');
+  assert.deepEqual(numberLines('src/routes/items/+page.server.ts', load), [3]);
+
+  const renamed = [
+    'export function GET({ params: { id: itemId } }: any) {',
+    '  return items[Number(itemId)];',
+    '}',
+  ].join('\n');
+  assert.deepEqual(numberLines('src/routes/items/+server.ts', renamed), [3]);
+
+  const remix = [
+    "import { json } from '@remix-run/node';",
+    'export async function loader({ params: { id } }: any) {',
+    '  return json(items[Number(id)]);',
+    '}',
+  ].join('\n');
+  assert.deepEqual(numberLines('app/routes/items.tsx', remix), [4]);
+
+  // A nested field off a non-input key is not request input.
+  const locals = [
+    'export function GET({ locals: { limit } }: any) {',
+    '  return items.slice(0, Number(limit));',
+    '}',
+  ].join('\n');
+  assert.deepEqual(numberLines('src/routes/items/+server.ts', locals), []);
+});
+
+test('callbacks replaced before their registration are not the registered handler', () => {
+  const h3Files = {
+    'node_modules/h3/index.d.ts': 'export declare function defineEventHandler(handler: unknown): unknown;',
+  };
+  const reassignedDeclaration = [
+    "import { defineEventHandler } from 'h3';",
+    'function handler() { return prisma.user.findMany(); }',
+    'handler = () => [];',
+    'export default defineEventHandler(handler);',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3-reassigned.ts', reassignedDeclaration, h3Files), []);
+
+  const memberWritten = [
+    "import { defineEventHandler } from 'h3';",
+    'const handlers = { list: () => prisma.user.findMany() };',
+    'handlers.list = () => [];',
+    'export default defineEventHandler(handlers.list);',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3-member-written.ts', memberWritten, h3Files), []);
+
+  const spreadOverride = [
+    "import { defineEventHandler } from 'h3';",
+    'const handlers = { list: () => prisma.user.findMany(), ...{ list: () => [] } };',
+    'export default defineEventHandler(handlers.list);',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3-spread-override.ts', spreadOverride, h3Files), []);
+
+  const optionsSpread = [
+    "import { defineEventHandler } from 'h3';",
+    'export default defineEventHandler({ handler: () => prisma.user.findMany(), ...{ handler: () => [] } });',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3-options-spread.ts', optionsSpread, h3Files), []);
+
+  // A write after the registration does not replace the callback it reached.
+  const writtenAfter = [
+    "import { defineEventHandler } from 'h3';",
+    'const handlers = { list: () => prisma.user.findMany() };',
+    'export default defineEventHandler(handlers.list);',
+    'handlers.list = () => [];',
+  ].join('\n');
+  assert.deepEqual(reportedLines('src/h3-written-after.ts', writtenAfter, h3Files), [2]);
+});
+
+test('whole-payload-in-memory treats the first handler parameter as request-derived whatever its name', () => {
+  const body = [
+    "import { readFile } from 'node:fs/promises';",
+    'export async function GET(response: any) {',
+    '  const report = await readFile(response.url);',
+    '  return new Response(report.toString());',
+    '}',
+    'export async function POST(request: any, res: any) {',
+    '  const asset = await readFile(res.locals.template);',
+    '  return new Response(asset.toString());',
+    '}',
+  ].join('\n');
+  const files = {
+    'node_modules/@types/node/index.d.ts':
+      "declare module 'node:fs/promises' { export function readFile(path: string): Promise<Buffer>; }",
+  };
+  // The response object in second position stays excluded.
+  assert.deepEqual(reportedLines('src/routes/reports/+server.ts', body, files, '', 'whole-payload-in-memory'), [3]);
 });

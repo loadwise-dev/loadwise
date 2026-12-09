@@ -5,7 +5,9 @@ import { ts } from '../../performance/engine/compiler.js';
 import { enclosingRequestHandler, isFunctionLikeDeclaration } from '../../performance/request/request-handlers.js';
 import {
   frameworkHandlerKind,
+  isAdonisResponseCall,
   isFrameworkResponseCall,
+  isH3SendCall,
   isKoaBodyWrite,
 } from '../../performance/request/framework-request-handlers.js';
 import { bodyOf } from '../declarations.js';
@@ -245,11 +247,17 @@ function responseThroughCall(
   value: Node,
   checker: CheckerAdapter,
   depth: number,
+  handler: Node | undefined,
 ): boolean | undefined {
   const argumentIndex = call.arguments.findIndex((argument) => argument === value);
   if (argumentIndex < 0) return false;
   if (isFrameworkResponseCall(call)) return argumentIndex === 0 ? undefined : false;
-  if (isResponseCall(call)) return true;
+  if (isH3SendCall(call, value)) return true;
+  if (
+    isResponseCall(call) ||
+    (handler !== undefined && isFunctionLikeDeclaration(handler) && isAdonisResponseCall(call, handler))
+  )
+    return true;
   if (depth < maxAliasDepth && helperPreservesValue(call, argumentIndex, checker)) return;
   return false;
 }
@@ -276,7 +284,7 @@ function reachesResponse(value: Node, handler: Node, checker: CheckerAdapter, de
     )
       return true;
     if (ts.isCallExpression(parent)) {
-      const tracked = responseThroughCall(parent, current, checker, depth);
+      const tracked = responseThroughCall(parent, current, checker, depth, handler);
       if (tracked !== undefined) return tracked;
       continue;
     }

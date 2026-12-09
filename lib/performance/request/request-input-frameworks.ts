@@ -119,26 +119,43 @@ function inputRootsFor(handler: FunctionWithBody, parameter: ParameterDeclaratio
   return isNextRouteHandler(handler) ? WEB_REQUEST_INPUTS : undefined;
 }
 
-// The path from the parameter to `root`: empty for the parameter itself, the key for a field
-// destructured from it.
-function parameterPrefix(name: BindingName, root: Identifier): string[] | undefined {
+// The path from the parameter to `root`: empty for the parameter itself and the keys of each nested
+// binding, so `loader({ params: { id } })` connects `id` to `params`.
+function parameterPath(name: BindingName, root: Identifier): string[] | undefined {
   if (ts.isIdentifier(name)) return name.text === root.text ? [] : undefined;
-  if (!ts.isObjectBindingPattern(name)) return undefined;
-  const element = name.elements.find(
-    (item) => !item.dotDotDotToken && ts.isIdentifier(item.name) && item.name.text === root.text,
-  );
-  const key = element && (element.propertyName ?? element.name);
-  return key && ts.isIdentifier(key) ? [key.text] : undefined;
+  if (ts.isObjectBindingPattern(name)) {
+    for (const element of name.elements) {
+      if (element.dotDotDotToken) continue;
+      const key = element.propertyName ?? element.name;
+      if (!ts.isIdentifier(key)) continue;
+      const inner = parameterPath(element.name, root);
+      if (inner) return [key.text, ...inner];
+    }
+    return undefined;
+  }
+  if (ts.isArrayBindingPattern(name)) {
+    for (const element of name.elements) {
+      if (ts.isOmittedExpression(element) || element.dotDotDotToken) continue;
+      const inner = parameterPath(element.name, root);
+      if (inner) return inner;
+    }
+  }
+  return undefined;
 }
 
 /** Whether reading `node` off `parameter` of `handler` reads raw client input. */
 function isFrameworkRequestInput(handler: FunctionWithBody, parameter: ParameterDeclaration, node: Node): boolean {
   const roots = inputRootsFor(handler, parameter);
   const path = roots && inputPath(node);
-  const prefix = path && bindingScopeOf(path.root) === handler ? parameterPrefix(parameter.name, path.root) : undefined;
+  const prefix = path && bindingScopeOf(path.root) === handler ? parameterPath(parameter.name, path.root) : undefined;
   if (!roots || !path || !prefix) return false;
   const read = [...prefix, ...path.segments].join('.');
   return roots.some((root) => read === root || read.startsWith(`${root}.`));
+}
+
+function boundIdentifiers(name: BindingName): Identifier[] {
+  if (ts.isIdentifier(name)) return [name];
+  return name.elements.flatMap((element) => (ts.isOmittedExpression(element) ? [] : boundIdentifiers(element.name)));
 }
 
 /** Binding identifiers for client data in a destructured first parameter: `request` in `({ request, locals })`. */
@@ -154,8 +171,7 @@ function destructuredRequestBindings(handler: FunctionWithBody): Identifier[] {
   return pattern.elements.flatMap((element) => {
     if (element.dotDotDotToken) return [];
     const key = element.propertyName ?? element.name;
-    const fromRequest = ts.isIdentifier(key) && DESTRUCTURED_REQUEST_FIELDS.has(key.text);
-    return fromRequest && ts.isIdentifier(element.name) ? [element.name] : [];
+    return ts.isIdentifier(key) && DESTRUCTURED_REQUEST_FIELDS.has(key.text) ? boundIdentifiers(element.name) : [];
   });
 }
 

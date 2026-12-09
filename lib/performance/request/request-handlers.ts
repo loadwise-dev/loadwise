@@ -5,6 +5,7 @@ import { isProvenFastifyReceiver } from './fastify-receivers.js';
 import {
   frameworkHandlerKind,
   hasNamedExportModifier,
+  isAdonisResponseCall,
   isFrameworkResponseCall,
   isH3SendCall,
   isKoaBodyWrite,
@@ -46,8 +47,7 @@ const HTTP_VERB_EXPORTS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEA
 const REQUEST_PARAMETER = /^_?req(?:uest)?$/;
 const RESPONSE_PARAMETER = /^(?:_?(?:res|response|reply)|h)$/;
 const RESPONSE_RECEIVER = /^(?:res|response|reply|ctx|c|NextResponse|Response)$/;
-// `ok`, `created` and `accepted` are the AdonisJS response methods that carry the body they are given.
-const RESPONSE_METHODS = new Set(['json', 'send', 'jsonp', 'text', 'html', 'ok', 'created', 'accepted']);
+const RESPONSE_METHODS = new Set(['json', 'send', 'jsonp', 'text', 'html']);
 // `exportToExcel(res, rows)`, `buildPdf(rows)`: a file generated from the rows is the response,
 // sized by the rows.
 const EXPORT_HELPER_NAME =
@@ -509,13 +509,18 @@ function reachesResponse(value: Node, handler: RequestHandlerFunction): boolean 
   return followsResponse(value, handler, sendsReturnValue, 0);
 }
 
-function responseCallUse(call: CallExpression, value: Node): 'wrapped' | 'sent' | undefined {
+function responseCallUse(
+  call: CallExpression,
+  value: Node,
+  handler: RequestHandlerFunction,
+): 'wrapped' | 'sent' | undefined {
   if (isFrameworkResponseCall(call)) {
     return call.arguments[0] === value ? 'wrapped' : undefined;
   }
   if (isH3SendCall(call, value)) return 'sent';
   const hasValue = call.arguments.some((argument) => argument === value);
-  if (hasValue && (isResponseCall(call) || isExportHelperCall(call))) return 'sent';
+  if (hasValue && (isResponseCall(call) || isAdonisResponseCall(call, handler) || isExportHelperCall(call)))
+    return 'sent';
 }
 
 // True when `value` is returned from `handler` or passed to a response call, possibly after being
@@ -534,7 +539,7 @@ function followsResponse(
     if (ts.isBinaryExpression(parent) && isKoaBodyWrite(parent, current, handler)) return true;
     if (passesResponseValue(parent, current)) continue;
     if (ts.isCallExpression(parent)) {
-      const response = responseCallUse(parent, current);
+      const response = responseCallUse(parent, current, handler);
       if (response === 'wrapped') continue;
       return response === 'sent';
     }
