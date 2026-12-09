@@ -11,7 +11,7 @@ related: [prisma-top-k-materialization, pg-top-k-materialization, orm-filter-mat
 
 ## What it flags
 
-`(await query).sort((a, b) => b.field - a.field).slice(0, k)` (or `[0]` after the sort) where the query has no limit. Every row is sent and sorted in JavaScript to keep the top few. The rule recognizes a positive safe integer literal or a variable whose type is restricted to such literals.
+`(await query).sort((a, b) => b.field - a.field).slice(0, k)` (or `[0]` after the sort) where the query has no limit. Every row is sent and sorted in JavaScript to keep the top few. The rule recognizes a positive safe integer literal, or an unreassigned `const`, parameter or local `let` whose narrowed type is restricted to such literals. Exported, ambient and script-global bindings are left alone because another file can assign them.
 
 It covers the same list reads as [`orm-first-materialization`](orm-first-materialization.md) for TypeORM, Sequelize, Mongoose, MikroORM, MongoDB, Knex, Kysely, Drizzle and Objection, with the same conditions as [`orm-filter-materialization`](orm-filter-materialization.md): whole rows, and a stored field rather than a getter or method. Prisma and pg have [`prisma-top-k-materialization`](prisma-top-k-materialization.md) and [`pg-top-k-materialization`](pg-top-k-materialization.md); postgres.js tagged queries are reported by the pg rule.
 

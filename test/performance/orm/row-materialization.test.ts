@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import ts from 'typescript';
+import { analyzeFile } from '../../../lib/performance/analyze.js';
+import { withProgram } from '../helpers.js';
 import { assertRowFindings } from './row-materialization-fixtures.js';
 
 test('TypeORM list reads used for one row, one field or the top rows, and counts used as existence', () => {
@@ -306,3 +309,48 @@ test('ORM top-k measures mapped arguments from emitted parameters and rejects re
       return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // top-k
     }`);
 });
+
+test(
+  'ORM top-k leaves mutable script globals alone while const and function-local limits stay eligible',
+  { skip: process.env.PERF_CHECK_TEST_NATIVE === '1' && 'the native fixture compiles every file as a module' },
+  () => {
+    const options = {
+      module: ts.ModuleKind.CommonJS,
+      moduleResolution: ts.ModuleResolutionKind.Node10,
+      moduleDetection: ts.ModuleDetectionKind.Auto,
+    };
+    const topKLines = (source: string): number[] =>
+      withProgram(
+        source,
+        { 'node_modules/typeorm/index.d.ts': 'export class Repository<T> { find(options?: object): Promise<T[]>; }' },
+        (program, sourceFile) => analyzeFile(program, sourceFile),
+        options,
+      )
+        .filter((finding) => finding.ruleId === 'orm-top-k-materialization')
+        .flatMap((finding) => (finding.line === undefined ? [] : [finding.line]));
+    // A script's top-level mutable binding is a global that another script can assign while the
+    // query awaits, which a scan of the declaring file alone cannot see.
+    const script = `declare const rows: import('typeorm').Repository<{ score: number }>;
+let scriptLimit = 4;
+const scriptDefault = 3;
+async function scriptReads() {
+  if (scriptLimit !== 4) return;
+  const globalTop = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, scriptLimit);
+  const constTop = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, scriptDefault);
+  let localLimit = 4;
+  if (localLimit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, localLimit);
+}
+scriptReads;`;
+    assert.deepEqual(topKLines(script), [7, 10]);
+    // A module's top-level binding cannot be written from another file, so it stays eligible.
+    const module = `import type { Repository } from 'typeorm';
+declare const rows: Repository<{ score: number }>;
+let moduleLimit = 4;
+export async function moduleReads() {
+  if (moduleLimit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, moduleLimit);
+}`;
+    assert.deepEqual(topKLines(module), [6]);
+  },
+);

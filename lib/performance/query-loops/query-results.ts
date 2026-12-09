@@ -314,9 +314,11 @@ function isImmutableBinding(identifier: Identifier, checker: CheckerAdapter): bo
   )
     return false;
   const flags = ts.getCombinedModifierFlags(binding);
-  const scope =
-    ts.findAncestor(binding, ts.isFunctionLike) ??
-    (flags & (ts.ModifierFlags.Export | ts.ModifierFlags.Ambient) ? undefined : binding.getSourceFile());
+  const sourceFile = binding.getSourceFile();
+  // A module keeps its top-level bindings file-local, so scanning its file covers every write. A
+  // script shares its globals with the other scripts in the program, and those writes are not here.
+  const fileLocal = ts.isExternalModule(sourceFile) && !(flags & (ts.ModifierFlags.Export | ts.ModifierFlags.Ambient));
+  const scope = ts.findAncestor(binding, ts.isFunctionLike) ?? (fileLocal ? sourceFile : undefined);
   return Boolean(
     scope && !hasAssignment(scope, symbol, identifier.text, checker, mappedParameterIndex(binding, scope)),
   );
