@@ -15,7 +15,7 @@ import {
   templateDocument,
   vueBlockDocument,
 } from './template-elements.js';
-import type { RawHtmlBinding, TemplateDialect } from './template-elements.js';
+import type { RawHtmlBinding, TemplateDialect, TemplateObservers } from './template-elements.js';
 
 // A line this long is a bundler's output, not hand-written markup.
 const minifiedLineLength = 5000;
@@ -173,9 +173,15 @@ function htmlDialect(file: string): TemplateDialect {
   return isAngularTemplate(file) ? 'angular' : 'html';
 }
 
-function readVueTemplate(file: string, text: string, reportMalformed = false): MarkupDocument | undefined {
+function readVueTemplate(
+  file: string,
+  text: string,
+  options?: boolean | TemplateObservers,
+): MarkupDocument | undefined {
+  const reportMalformed = typeof options === 'boolean' ? options : false;
+  const observers = typeof options === 'object' ? options : undefined;
   const start = vueTemplateStart(text, reportMalformed);
-  return start === undefined ? undefined : vueBlockDocument(file, text, start);
+  return start === undefined ? undefined : vueBlockDocument(file, text, start, observers);
 }
 
 export function markupDocument(file: string, text: string): MarkupDocument | undefined {

@@ -50,6 +50,7 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`angular-ngfor-missing-trackby`](/rules/performance/angular-ngfor-missing-trackby) (low): An \*ngFor has no trackBy, so a list replaced with new objects recreates the DOM of every item.
 - [`angular-subscribe-without-cleanup`](/rules/performance/angular-subscribe-without-cleanup) (medium): An RxJS subscription in a component has no completing operator or ngOnDestroy unsubscribe and keeps running after destruction.
 - [`angular-template-method-call`](/rules/performance/angular-template-method-call) (low): An Angular template binding calls a component method that loops over a collection, so the loop reruns on every change detection pass.
+- [`angular-track-by-index`](/rules/performance/angular-track-by-index) (low): An Angular @for block tracks rows by $index, so form input, bound values and animations stay with the position.
 - [`array-repeated-find`](/rules/performance/array-repeated-find) (medium): An array is searched with find or findIndex repeatedly where a Map lookup would do.
 - [`array-repeated-membership`](/rules/performance/array-repeated-membership) (medium): An array is tested with includes or indexOf repeatedly where a Set would do.
 - [`array-shift-in-fifo-drain`](/rules/performance/array-shift-in-fifo-drain) (low): A FIFO drain repeatedly removes the first array element.
@@ -84,7 +85,7 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`node-sync-fs-in-async`](/rules/performance/node-sync-fs-in-async) (medium): A synchronous fs call blocks the event loop inside an async function.
 - [`node-sync-process-in-async`](/rules/performance/node-sync-process-in-async) (high): A synchronous child_process call blocks the event loop inside an async function.
 - [`notification-send-in-loop`](/rules/performance/notification-send-in-loop) (high): A push, email or Firebase message is sent once per loop iteration instead of in one batch.
-- [`orm-cartesian-include`](/rules/performance/orm-cartesian-include) (high): One query joins two or more one-to-many relations, so the returned rows multiply.
+- [`orm-cartesian-include`](/rules/performance/orm-cartesian-include) (high): One query joins multiple collection relations, so the returned rows multiply.
 - [`orm-deep-offset`](/rules/performance/orm-deep-offset) (high): A list query pages with a large or unbounded offset, so the database reads and discards every skipped row.
 - [`password-hash-pure-js`](/rules/performance/password-hash-pure-js) (medium): bcryptjs hashes passwords in pure JavaScript on the main thread.
 - [`password-hash-sync-in-async`](/rules/performance/password-hash-sync-in-async) (high): A synchronous bcrypt or argon2 call blocks the event loop inside an async function.
@@ -120,9 +121,12 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`session-memory-store`](/rules/performance/session-memory-store) (high): Session middleware or session storage keeps sessions in process memory instead of a shared store.
 - [`solid-missing-cleanup`](/rules/performance/solid-missing-cleanup) (medium): A Solid onMount or effect starts a timer, socket, observer or subscription with no onCleanup that releases it.
 - [`sql-select-star-in-query`](/rules/performance/sql-select-star-in-query) (low): A raw SQL query or a Knex or Kysely query builder selects every column instead of the columns it needs.
+- [`svelte-each-missing-key`](/rules/performance/svelte-each-missing-key) (low): A Svelte each block has no key, so form input, bound values and transitions stay with the position when items move.
+- [`svelte-index-as-key`](/rules/performance/svelte-index-as-key) (low): A Svelte each block is keyed by its index, so form input, bound values and transitions stay with the position.
 - [`svelte-missing-cleanup`](/rules/performance/svelte-missing-cleanup) (medium): A Svelte onMount or $effect starts a timer, socket, observer or store subscription that no returned cleanup or onDestroy releases.
 - [`unbounded-list-query`](/rules/performance/unbounded-list-query) (high): A request handler returns query results without an apparent row limit.
 - [`unbounded-module-cache`](/rules/performance/unbounded-module-cache) (medium): A long-lived cache accepts dynamic keys without an apparent bound or eviction.
+- [`vue-index-as-key`](/rules/performance/vue-index-as-key) (low): A v-for is keyed by its index, so form input, bound values and transitions stay with the position when items move.
 - [`vue-v-for-missing-key`](/rules/performance/vue-v-for-missing-key) (low): A list rendered with h() or v-for has no key, so Vue cannot reliably reuse matching nodes.
 - [`vue-v-if-with-v-for`](/rules/performance/vue-v-if-with-v-for) (low): A v-if on the same element as v-for filters by the loop variable, re-checking every item each render instead of using a computed list.
 - [`vue-watch-missing-cleanup`](/rules/performance/vue-watch-missing-cleanup) (medium): onMounted registers a global listener, timer or observer with no unmount cleanup.
@@ -165,6 +169,7 @@ Put the policy in the `performance` section of `loadwise.config.json` beside the
 - [`known-reads-awaited-serially`](/rules/performance/known-reads-awaited-serially) (medium): Two independent reads from a configured parallelReads group are awaited one after the other.
 - [`next-server-fetch-waterfall`](/rules/performance/next-server-fetch-waterfall) (medium): A Next.js page, layout or Pages Router data function awaits independent GET requests in sequence.
 - [`numeric-sort-for-extreme`](/rules/performance/numeric-sort-for-extreme) (low): A numeric sort is used only to read the smallest or largest value.
+- [`orm-unused-count`](/rules/performance/orm-unused-count) (medium): A Sequelize, MikroORM or Objection rows-plus-total query discards its total.
 - [`prisma-count-for-existence`](/rules/performance/prisma-count-for-existence) (medium): A Prisma query counts all matches only to check whether any row exists.
 - [`promise-combinator-serial-await`](/rules/performance/promise-combinator-serial-await) (medium): Promise.all receives calls that were already awaited one by one.
 - [`repeated-workbook-decode`](/rules/performance/repeated-workbook-decode) (medium): A workflow decodes the same input with ExcelJS more than once.

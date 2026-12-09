@@ -1,0 +1,25 @@
+{
+  "failures": [],
+  "inventory": {
+    "angular-track-by-index": {
+      "expect": ["detection-frontend-list-identity/todo-list.component.ts:8"],
+      "clean": [
+        "detection-frontend-list-identity/todo-list.component.ts:17",
+        "detection-frontend-list-identity/todo-list.component.ts:26",
+        "detection-frontend-list-identity/todo-list.component.ts:33"
+      ]
+    },
+    "svelte-each-missing-key": {
+      "expect": ["detection-frontend-list-identity/TodoList.svelte:10"],
+      "clean": ["detection-frontend-list-identity/TodoList.svelte:15"]
+    },
+    "svelte-index-as-key": {
+      "expect": ["detection-frontend-list-identity/TodoList.svelte:20"],
+      "clean": ["detection-frontend-list-identity/TodoList.svelte:25"]
+    },
+    "vue-index-as-key": {
+      "expect": ["detection-frontend-list-identity/TodoList.vue:8"],
+      "clean": ["detection-frontend-list-identity/TodoList.vue:10", "detection-frontend-list-identity/TodoList.vue:12"]
+    }
+  }
+}
