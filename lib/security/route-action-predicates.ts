@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { ts } from '../performance/engine/compiler.js';
 import {
   outermostExpression,
@@ -273,6 +274,51 @@ function declaresFailureBranch(handler: ActionFunction, checker: CheckerAdapter)
   );
 }
 
+const SVELTEKIT_PAGE_SERVER = /^\+page\.server\.[cm]?[jt]s$/;
+// Route name words for routes that are public by design, or authenticate by a signature or token
+// instead of a session.
+const PUBLIC_ROUTE_WORDS = new Set([
+  'webhook',
+  'webhooks',
+  'unsubscribe',
+  'reset',
+  'verify',
+  'confirm',
+  'callback',
+  'login',
+  'signin',
+  'signup',
+  'register',
+  'join',
+  'forgot',
+  'invite',
+  'oauth',
+  'auth',
+]);
+// `sign-in`, `sign_up` and the like; a bare `sign` segment (document signing) is not public.
+const SPLIT_SIGN_IN_UP = /sign[-_.](?:in|up)(?![a-z0-9])/i;
+
+// Ignore public-looking parent directories and flat Remix route parents. Retain the conventional
+// two-part webhook basename, where the suffix identifies the provider.
+function isPublicRoute(fileName: string): boolean {
+  const normalized = fileName.replaceAll('\\', '/');
+  const base = path.posix.basename(normalized);
+  const slug =
+    SVELTEKIT_PAGE_SERVER.test(base) || /^route\.(?:[cm]?[jt]s|[jt]sx)$/.test(base)
+      ? path.posix.basename(path.posix.dirname(normalized))
+      : path.posix.basename(base, path.posix.extname(base));
+  const parts = slug.toLowerCase().split('.');
+  if (parts.length === 2 && (parts[0] === 'webhook' || parts[0] === 'webhooks')) return true;
+  const leaf = parts.filter((part) => part !== '_index').at(-1) ?? '';
+  return (
+    PUBLIC_ROUTE_WORDS.has(leaf) ||
+    SPLIT_SIGN_IN_UP.test(leaf) ||
+    leaf
+      .split(/[^a-z0-9]+/)
+      .some((word) => word !== 'auth' && word !== 'webhook' && word !== 'webhooks' && PUBLIC_ROUTE_WORDS.has(word))
+  );
+}
+
 export {
   callName,
   chainMentionsLocals,
@@ -282,7 +328,9 @@ export {
   isDataWrite,
   isLocalsAuthRead,
   isLogicalAssignment,
+  isPublicRoute,
   LOCAL_AUTH_GUARD,
   shortCircuits,
+  SVELTEKIT_PAGE_SERVER,
 };
 export type { LocalParameters };

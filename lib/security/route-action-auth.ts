@@ -25,8 +25,10 @@ import {
   isDataWrite,
   isLocalsAuthRead,
   isLogicalAssignment,
+  isPublicRoute,
   LOCAL_AUTH_GUARD,
   shortCircuits,
+  SVELTEKIT_PAGE_SERVER,
 } from './route-action-predicates.js';
 import {
   actionFunction,
@@ -53,30 +55,7 @@ import type { ActionFunction } from './route-action-values.js';
 const RULE_ID = 'server-action-missing-auth';
 const REMIX_MODULE = /^(?:@remix-run\/.+|react-router|@react-router\/.+)$/;
 const REMIX_ROUTE_PATH = /(?:^|[/\\])app[/\\]routes[/\\]/;
-const SVELTEKIT_PAGE_SERVER = /^\+page\.server\.[cm]?[jt]s$/;
 const SVELTEKIT_HOOKS = /^hooks\.server\.[cm]?[jt]s$/;
-// Route name words for routes that are public by design, or authenticate by a signature or token
-// instead of a session.
-const PUBLIC_ROUTE_WORDS = new Set([
-  'webhook',
-  'webhooks',
-  'unsubscribe',
-  'reset',
-  'verify',
-  'confirm',
-  'callback',
-  'login',
-  'signin',
-  'signup',
-  'register',
-  'join',
-  'forgot',
-  'invite',
-  'oauth',
-  'auth',
-]);
-// `sign-in`, `sign_up` and the like; a bare `sign` segment (document signing) is not public.
-const SPLIT_SIGN_IN_UP = /sign[-_.](?:in|up)(?![a-z0-9])/i;
 // Middleware exported by a React Router route runs before its action.
 const ROUTE_MIDDLEWARE_EXPORTS = new Set(['middleware', 'unstable_middleware']);
 const MESSAGE =
@@ -103,6 +82,8 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   let helperVisits = 0;
   let trustedLocals: LocalParameters;
   let boundCallbacks = new Map<Node, ActionFunction>();
+  let exceptionalCallbacks: Map<Node, ActionFunction> | undefined;
+  let invalidatedCallbacks: Set<Node> | undefined;
 
   function argumentAt(call: CallExpression | undefined, index: number): KnownArgument {
     if (!call || index < 0 || call.arguments.slice(0, index + 1).some(ts.isSpreadElement)) return 'unknown';
@@ -178,6 +159,10 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     active.add(handler);
     const previousLocals = trustedLocals;
     const previousCallbacks = boundCallbacks;
+    const previousExceptional = exceptionalCallbacks;
+    const previousInvalidated = invalidatedCallbacks;
+    exceptionalCallbacks = undefined;
+    if (!propagate) invalidatedCallbacks = undefined;
     const typeOnlyReceiver = handler.parameters[0]?.name.getText() === 'this';
     const argumentsByParameter = handler.parameters.map((parameter, index) =>
       parameter.dotDotDotToken ? 'unknown' : argumentAt(call, index - Number(typeOnlyReceiver)),
@@ -210,6 +195,8 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     trustedLocals = previousLocals;
     if (call && propagate) retainCallbacks(previousCallbacks, boundCallbacks);
     boundCallbacks = previousCallbacks;
+    exceptionalCallbacks = previousExceptional;
+    invalidatedCallbacks = previousInvalidated;
     authSeen = propagate && !returnedWithoutAuth ? authSeen : before;
     returnedWithoutAuth = previousReturn;
   }
@@ -278,11 +265,22 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     retainCallbacks(boundCallbacks, branch);
   }
 
+  function recordExceptionalExit(): void {
+    if (exceptionalCallbacks) retainCallbacks(exceptionalCallbacks, boundCallbacks);
+  }
+
   function invalidateBoundCallback(node: Node): void {
-    if (boundCallbacks.size === 0 || !ts.isIdentifier(node) || !ts.isAssignmentTarget(outermostExpression(node)))
+    if (
+      (boundCallbacks.size === 0 && !invalidatedCallbacks) ||
+      !ts.isIdentifier(node) ||
+      !ts.isAssignmentTarget(outermostExpression(node))
+    )
       return;
     const declaration = symbolOf(node, checker)?.valueDeclaration;
-    if (declaration) boundCallbacks.delete(declaration);
+    if (declaration) {
+      boundCallbacks.delete(declaration);
+      invalidatedCallbacks?.add(declaration);
+    }
   }
 
   function visitBranch(node: Node | undefined): {
@@ -412,11 +410,14 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     const previousReturned = returnedWithoutAuth;
     if (node.finallyBlock) returnedWithoutAuth = false;
     const preTryCallbacks = new Map(boundCallbacks);
+    const previousExceptional = exceptionalCallbacks;
+    if (node.catchClause) exceptionalCallbacks = new Map(preTryCallbacks);
     const attempt = visitBranch(node.tryBlock);
+    const catchEntryCallbacks = exceptionalCallbacks;
+    exceptionalCallbacks = previousExceptional;
     let recovered: { exits: boolean; checked: boolean; callbacks: Map<Node, ActionFunction> } | undefined;
     if (node.catchClause) {
-      boundCallbacks = new Map(preTryCallbacks);
-      intersectCallbacks(attempt.callbacks);
+      boundCallbacks = catchEntryCallbacks ?? new Map(preTryCallbacks);
       recovered = visitBranch(node.catchClause);
     }
     const postTryCallbacks = new Map(preTryCallbacks);
@@ -431,8 +432,15 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       boundCallbacks = new Map(preTryCallbacks);
       intersectCallbacks(attempt.callbacks);
       if (recovered) intersectCallbacks(recovered.callbacks);
+      const previousInvalidated = invalidatedCallbacks;
+      const finallyInvalidated = new Set<Node>();
+      invalidatedCallbacks = finallyInvalidated;
       finallyExits = visit(node.finallyBlock);
-      retainCallbacks(postTryCallbacks, boundCallbacks);
+      invalidatedCallbacks = previousInvalidated;
+      for (const key of finallyInvalidated) {
+        postTryCallbacks.delete(key);
+        previousInvalidated?.add(key);
+      }
     }
     boundCallbacks = postTryCallbacks;
     if (node.finallyBlock && tryOrCatchReturnedWithoutAuth && !authSeen) returnedWithoutAuth = true;
@@ -491,17 +499,28 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     return true;
   }
 
+  function visitExitStatement(node: Node): boolean | undefined {
+    if (ts.isContinueStatement(node)) {
+      if (!authSeen) continueWithoutAuth = true;
+      return true;
+    }
+    if (ts.isReturnStatement(node) || ts.isThrowStatement(node)) {
+      if (node.expression) visit(node.expression);
+      if (ts.isThrowStatement(node)) recordExceptionalExit();
+      if (ts.isReturnStatement(node) && !authSeen) returnedWithoutAuth = true;
+      return true;
+    }
+    return undefined;
+  }
+
   function visit(node: Node): boolean {
     if (unguarded || ts.isFunctionLike(node)) return false;
     if (ts.isBindingElement(node)) return visitBinding(node, 'unknown');
     invalidateBoundCallback(node);
     if (isLocalsAuthRead(node, checker, trustedLocals, action)) authSeen = true;
-    if (ts.isContinueStatement(node)) {
-      if (!authSeen) continueWithoutAuth = true;
-      return true;
-    }
     if (ts.isCallExpression(node)) {
       visitCall(node);
+      recordExceptionalExit();
       return false;
     }
 
@@ -510,17 +529,15 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       intersectCallbacks(visitBranch(node.variableDeclaration).callbacks);
       return visit(node.block);
     }
-    if (ts.isReturnStatement(node) || ts.isThrowStatement(node)) {
-      if (node.expression) visit(node.expression);
-      if (ts.isReturnStatement(node) && !authSeen) returnedWithoutAuth = true;
-      return true;
-    }
+    const exits = visitExitStatement(node);
+    if (exits !== undefined) return exits;
     const branchesExit = visitBranches(node);
     if (branchesExit !== undefined) return branchesExit;
     if (visitAssignment(node)) return false;
     ts.forEachChild(node, (child) => {
       visit(child);
     });
+    if (ts.isNewExpression(node)) recordExceptionalExit();
     return false;
   }
 
@@ -534,27 +551,6 @@ function importsModule(sourceFile: SourceFile, pattern: RegExp): boolean {
       ts.isImportDeclaration(statement) &&
       ts.isStringLiteral(statement.moduleSpecifier) &&
       pattern.test(statement.moduleSpecifier.text),
-  );
-}
-
-// Ignore public-looking parent directories and flat Remix route parents. Retain the conventional
-// two-part webhook basename, where the suffix identifies the provider.
-function isPublicRoute(fileName: string): boolean {
-  const normalized = fileName.replaceAll('\\', '/');
-  const base = path.posix.basename(normalized);
-  const slug =
-    SVELTEKIT_PAGE_SERVER.test(base) || /^route\.(?:[cm]?[jt]s|[jt]sx)$/.test(base)
-      ? path.posix.basename(path.posix.dirname(normalized))
-      : path.posix.basename(base, path.posix.extname(base));
-  const parts = slug.toLowerCase().split('.');
-  if (parts.length === 2 && (parts[0] === 'webhook' || parts[0] === 'webhooks')) return true;
-  const leaf = parts.filter((part) => part !== '_index').at(-1) ?? '';
-  return (
-    PUBLIC_ROUTE_WORDS.has(leaf) ||
-    SPLIT_SIGN_IN_UP.test(leaf) ||
-    leaf
-      .split(/[^a-z0-9]+/)
-      .some((word) => word !== 'auth' && word !== 'webhook' && word !== 'webhooks' && PUBLIC_ROUTE_WORDS.has(word))
   );
 }
 

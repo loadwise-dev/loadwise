@@ -876,4 +876,59 @@ test('route action auth drops callback bindings for reassigned parameters', () =
     'export function action() { run(callback); }',
   ].join('\n');
   assert.equal(scanRoute(target, catchReturnAfterTry).length, 1);
+
+  const catchBeforeReassign = [
+    'declare function requireUser(): void;',
+    'declare function mayThrow(): void;',
+    'function check() { requireUser(); }',
+    'function run(fn) {',
+    '  try {',
+    '    mayThrow();',
+    '    fn = () => {};',
+    '  } catch {',
+    '    fn();',
+    '    records.updateOne({});',
+    '  }',
+    '}',
+    'export function action() { run(check); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, catchBeforeReassign), []);
+
+  const catchReturnBeforeEmptyFinally = [
+    'declare function requireUser(): void;',
+    'declare function mayThrow(): void;',
+    'function check() { requireUser(); }',
+    'function run(fn) {',
+    '  try {',
+    '    mayThrow();',
+    '  } catch {',
+    '    fn = () => {};',
+    '    return;',
+    '  } finally {}',
+    '  fn();',
+    '  records.updateOne({});',
+    '}',
+    'export function action() { run(check); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, catchReturnBeforeEmptyFinally), []);
+
+  const catchReturnBeforeReassigningFinally = [
+    'declare function requireUser(): void;',
+    'declare function mayThrow(): void;',
+    'function check() { requireUser(); }',
+    'function run(fn) {',
+    '  try {',
+    '    mayThrow();',
+    '  } catch {',
+    '    fn = () => {};',
+    '    return;',
+    '  } finally {',
+    '    fn = () => {};',
+    '  }',
+    '  fn();',
+    '  records.updateOne({});',
+    '}',
+    'export function action() { run(check); }',
+  ].join('\n');
+  assert.equal(scanRoute(target, catchReturnBeforeReassigningFinally).length, 1);
 });
