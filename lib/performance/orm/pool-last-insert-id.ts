@@ -77,8 +77,6 @@ const READONLY_OBJECT_METHODS = new Set([
   'seal',
   'preventExtensions',
   'keys',
-  'values',
-  'entries',
   'getOwnPropertyNames',
   'getOwnPropertySymbols',
   'getPrototypeOf',
@@ -91,8 +89,11 @@ const READONLY_OBJECT_METHODS = new Set([
   'is',
 ]);
 
+// These read own property values, so an accessor declared in the literal runs and can rewrite the
+// selected property through `this`. They preserve only an accessor-free literal.
+const VALUE_READING_OBJECT_METHODS = new Set(['values', 'entries']);
+
 const READONLY_REFLECT_METHODS = new Set([
-  'get',
   'has',
   'ownKeys',
   'getPrototypeOf',
@@ -100,11 +101,16 @@ const READONLY_REFLECT_METHODS = new Set([
   'getOwnPropertyDescriptor',
 ]);
 
+function hasAccessorProperty(literal: ObjectLiteralExpression | ArrayLiteralExpression): boolean {
+  return ts.isObjectLiteralExpression(literal) && literal.properties.some(ts.isGetAccessorDeclaration);
+}
+
 function preservesProperty(
   call: CallExpression | NewExpression,
   argument: Expression,
   selectedKey: string,
   checker: CheckerAdapter,
+  literal: ObjectLiteralExpression | ArrayLiteralExpression,
 ): boolean {
   if (ts.isNewExpression(call)) return false;
   const callee = ts.skipOuterExpressions(call.expression);
@@ -119,12 +125,14 @@ function preservesProperty(
     !isFirstArg || (keyName !== undefined && keyName !== selectedKey && keyName !== '__proto__');
 
   if (isUnshadowedGlobal(owner, 'Object', checker)) {
+    if (VALUE_READING_OBJECT_METHODS.has(method)) return !hasAccessorProperty(literal);
     if (READONLY_OBJECT_METHODS.has(method)) return true;
-    if (method === 'assign') return !isFirstArg;
+    if (method === 'assign') return !isFirstArg && !hasAccessorProperty(literal);
     return method === 'defineProperty' && preservesSelectedKey;
   }
   if (isUnshadowedGlobal(owner, 'Reflect', checker)) {
     if (READONLY_REFLECT_METHODS.has(method)) return true;
+    if (method === 'get') return !hasAccessorProperty(literal);
     return (method === 'set' || method === 'deleteProperty') && preservesSelectedKey;
   }
   if (isUnshadowedGlobal(owner, 'Array', checker)) {
@@ -239,39 +247,40 @@ function mayWritePropertyBefore(
         if (ts.isAssignmentTarget(target) || ts.isDeleteExpression(nextParent)) {
           return runsBefore(access);
         }
-        if (depth + 1 < selectedPath.length) {
-          if (
-            (ts.isPropertyAccessExpression(nextParent) || ts.isElementAccessExpression(nextParent)) &&
-            nextParent.expression === target
-          ) {
-            access = nextParent;
-            depth++;
-            continue;
-          }
-          if ((ts.isCallExpression(nextParent) || ts.isNewExpression(nextParent)) && nextParent.expression !== target) {
-            return !preservesProperty(nextParent, target, selectedPath[depth + 1], checker) && runsBefore(nextParent);
-          }
-          if (
-            ts.isVariableDeclaration(nextParent) &&
-            nextParent.initializer === target &&
-            ts.isBindingName(nextParent.name)
-          ) {
-            return mayWriteBindingNameBefore(
-              nextParent.name,
-              { literal, selectedPath: selectedPath.slice(depth + 1), readSite },
-              checker,
-              visited,
-            );
-          }
-          if (isAggregateEscape(nextParent, target)) {
-            return runsBefore(nextParent);
-          }
+        if (depth + 1 >= selectedPath.length) return false;
+        if (
+          (ts.isPropertyAccessExpression(nextParent) || ts.isElementAccessExpression(nextParent)) &&
+          nextParent.expression === target
+        ) {
+          access = nextParent;
+          depth++;
+          continue;
+        }
+        if ((ts.isCallExpression(nextParent) || ts.isNewExpression(nextParent)) && nextParent.expression !== target) {
+          return (
+            !preservesProperty(nextParent, target, selectedPath[depth + 1], checker, literal) && runsBefore(nextParent)
+          );
+        }
+        if (
+          ts.isVariableDeclaration(nextParent) &&
+          nextParent.initializer === target &&
+          ts.isBindingName(nextParent.name)
+        ) {
+          return mayWriteBindingNameBefore(
+            nextParent.name,
+            { literal, selectedPath: selectedPath.slice(depth + 1), readSite },
+            checker,
+            visited,
+          );
+        }
+        if (isAggregateEscape(nextParent, target)) {
+          return runsBefore(nextParent);
         }
         return false;
       }
     }
     if ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression !== value) {
-      return !preservesProperty(parent, value, selectedPath[0], checker) && runsBefore(parent);
+      return !preservesProperty(parent, value, selectedPath[0], checker, literal) && runsBefore(parent);
     }
     if (isAggregateEscape(parent, value)) {
       return runsBefore(parent);
