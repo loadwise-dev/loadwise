@@ -180,26 +180,35 @@ function closingTagEnd(markup: string, tag: string, from: number): number {
   return from;
 }
 
-function collectBindingNames(name: BindingName, into: Set<string>): void {
+function collectBindingInfo(name: BindingName, source: SourceFile, names: Set<string>, reads: string[]): void {
   if (ts.isIdentifier(name)) {
-    into.add(name.text);
+    names.add(name.text);
     return;
   }
   if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
     for (const element of name.elements) {
-      if (ts.isBindingElement(element)) collectBindingNames(element.name, into);
+      if (!ts.isBindingElement(element)) continue;
+      if (element.propertyName && ts.isComputedPropertyName(element.propertyName)) {
+        reads.push(element.propertyName.expression.getText(source));
+      }
+      if (element.initializer) reads.push(element.initializer.getText(source));
+      collectBindingInfo(element.name, source, names, reads);
     }
   }
 }
 
-function boundIdentifiers(binding: string): Set<string> {
+function analyzeBinding(binding: string): { names: Set<string>; reads: string[] } {
   const names = new Set<string>();
+  const reads: string[] = [];
   const source = ts.createSourceFile('binding.ts', `function _(${binding}) {}`, ts.ScriptTarget.Latest, false);
   const [statement] = source.statements;
   if (statement && ts.isFunctionDeclaration(statement)) {
-    for (const parameter of statement.parameters) collectBindingNames(parameter.name, names);
+    for (const parameter of statement.parameters) {
+      if (parameter.initializer) reads.push(parameter.initializer.getText(source));
+      collectBindingInfo(parameter.name, source, names, reads);
+    }
   }
-  return names;
+  return { names, reads };
 }
 
 function unshadowedVueMarkup(markup: string, name: string): string {
@@ -211,12 +220,20 @@ function unshadowedVueMarkup(markup: string, name: string): string {
     if (!sep) continue;
     const lhs = expr.slice(0, sep.index).trim();
     const binding = lhs.startsWith('(') && lhs.endsWith(')') ? lhs.slice(1, -1) : lhs;
-    if (!boundIdentifiers(binding).has(name)) continue;
+    const { names, reads } = analyzeBinding(binding);
     const rhs = expr.slice(sep.index + sep[0].length);
-    const afterOpen = match.index + match[0].length;
-    const end = match[0].endsWith('/>') ? afterOpen : closingTagEnd(result, match[1], afterOpen);
-    result = `${result.slice(0, match.index)}{{ ${rhs} }}${result.slice(end)}`;
-    vFor.lastIndex = match.index + rhs.length + 6;
+    if (names.has(name)) {
+      const afterOpen = match.index + match[0].length;
+      const end = match[0].endsWith('/>') ? afterOpen : closingTagEnd(result, match[1], afterOpen);
+      result = `${result.slice(0, match.index)}{{ ${rhs} }}${result.slice(end)}`;
+      vFor.lastIndex = match.index + rhs.length + 6;
+      continue;
+    }
+    const quote = match[3] !== undefined ? "'" : '"';
+    const sanitized = [...reads, rhs].join(', ');
+    const opening = match[0].replace(/\bv-for\s*=\s*(?:"[^"]*"|'[^']*')/, `v-for=${quote}${sanitized}${quote}`);
+    result = `${result.slice(0, match.index)}${opening}${result.slice(match.index + match[0].length)}`;
+    vFor.lastIndex = match.index + opening.length;
   }
   return result;
 }
@@ -252,11 +269,17 @@ function unshadowedSvelteMarkup(markup: string, name: string): string {
   const eachOpen = /\{#each\s+([\s\S]*?)\s+as\s+((?:[^{}]|\{[^{}]*\})+)\}/g;
   for (let match = eachOpen.exec(result); match; match = eachOpen.exec(result)) {
     const [, collection, clause] = match;
-    const { binding } = splitEachClause(clause);
-    if (!boundIdentifiers(binding).has(name)) continue;
-    const end = closingEachEnd(result, match.index + match[0].length);
-    result = `${result.slice(0, match.index)}{${collection}}${result.slice(end)}`;
-    eachOpen.lastIndex = match.index + collection.length + 2;
+    const { binding, key } = splitEachClause(clause);
+    const { names, reads } = analyzeBinding(binding);
+    if (names.has(name)) {
+      const end = closingEachEnd(result, match.index + match[0].length);
+      result = `${result.slice(0, match.index)}{${collection}}${result.slice(end)}`;
+      eachOpen.lastIndex = match.index + collection.length + 2;
+      continue;
+    }
+    const expressions = [collection, ...reads, ...(key ? [key] : [])].map((expr) => `{${expr}}`).join('');
+    result = `${result.slice(0, match.index)}${expressions}${result.slice(match.index + match[0].length)}`;
+    eachOpen.lastIndex = match.index + expressions.length;
   }
   return result;
 }

@@ -738,4 +738,60 @@ export { fastLoad as load };`,
   assert.deepEqual(findings(context, kitPackage, svelteDestructuredEach, 'svelte-client-fetched-page-content'), [
     ['src/routes/shadowed/+page.svelte', 6],
   ]);
+
+  // SvelteKit & Nuxt: destructuring property keys (`{ items: label }`) are not reads of `items`,
+  // while computed keys, initializers, loop keys, and unshadowed body reads remain detected.
+  const sveltePropKeyCases = {
+    'src/routes/+layout.svelte': '<svelte:head><title>Site</title></svelte:head><slot />',
+    'src/routes/prop-key/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nconst rows = [{ items: 'Static' }];\nlet items: string[] = [];\nonMount(async () => { items = await (await fetch('/api/items')).json(); });",
+      '{#each rows as { items: label }}<p>{label}</p>{/each}',
+    ),
+    'src/routes/computed-key/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nconst rows = [{ a: 'Static' }];\nlet items = 'a';\nonMount(async () => { items = await (await fetch('/api/items')).text(); });",
+      '{#each rows as { [items]: label }}<p>{label}</p>{/each}',
+    ),
+    'src/routes/initializer/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nconst rows = [{}];\nlet items = 'fallback';\nonMount(async () => { items = await (await fetch('/api/items')).text(); });",
+      '{#each rows as { label = items }}<p>{label}</p>{/each}',
+    ),
+    'src/routes/keyed/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nconst rows = [{ items: 'Static' }];\nlet items = 'k';\nonMount(async () => { items = await (await fetch('/api/items')).text(); });",
+      '{#each rows as { items: label } (items)}<p>{label}</p>{/each}',
+    ),
+    'src/routes/unshadowed-body/+page.svelte': sveltePage(
+      "import { onMount } from 'svelte';\nconst rows = [{ items: 'Static' }];\nlet items = '';\nonMount(async () => { items = await (await fetch('/api/items')).text(); });",
+      '{#each rows as { items: label }}<p>{items}</p>{/each}',
+    ),
+  };
+  assert.deepEqual(findings(context, kitPackage, sveltePropKeyCases, 'svelte-client-fetched-page-content'), [
+    ['src/routes/computed-key/+page.svelte', 5],
+    ['src/routes/initializer/+page.svelte', 5],
+    ['src/routes/keyed/+page.svelte', 5],
+    ['src/routes/unshadowed-body/+page.svelte', 5],
+  ]);
+
+  const nuxtPropKeyCases = {
+    'pages/prop-key.vue': vuePage(
+      "const rows = [{ items: 'Static' }];\nconst items = ref([]);\nonMounted(async () => { items.value = await $fetch('/api/items'); });",
+      '<seo-head /><li v-for="{ items: label } in rows">{{ label }}</li>',
+    ),
+    'pages/computed-key.vue': vuePage(
+      "const rows = [{ a: 'Static' }];\nconst items = ref('a');\nonMounted(async () => { items.value = await $fetch('/api/items'); });",
+      '<seo-head /><li v-for="{ [items]: label } in rows">{{ label }}</li>',
+    ),
+    'pages/initializer.vue': vuePage(
+      "const rows = [{}];\nconst items = ref('fallback');\nonMounted(async () => { items.value = await $fetch('/api/items'); });",
+      '<seo-head /><li v-for="{ label = items } in rows">{{ label }}</li>',
+    ),
+    'pages/unshadowed-body.vue': vuePage(
+      "const rows = [{ items: 'Static' }];\nconst items = ref('');\nonMounted(async () => { items.value = await $fetch('/api/items'); });",
+      '<seo-head /><li v-for="{ items: label } in rows">{{ items }}</li>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, nuxtPropKeyCases, 'nuxt-client-fetched-page-content'), [
+    ['pages/computed-key.vue', 4],
+    ['pages/initializer.vue', 4],
+    ['pages/unshadowed-body.vue', 4],
+  ]);
 });
