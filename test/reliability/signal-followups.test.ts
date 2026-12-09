@@ -384,15 +384,19 @@ test('signal mutation rules inspect stable named updaters that mutate and return
   const solid = `${solidImport}export function Board() {
     const [items, setItems] = createSignal<string[]>([]);
     const append = (previous: string[]) => { previous.push('solid'); return previous; };
+    const appendWithLog = (previous: string[]) => { const count = previous.length; previous.push(String(count)); return previous; };
     const appendAndNotify = (previous: string[]) => { previous.push('solid'); setItems([...previous]); return previous; };
     let dynamic = append;
+    dynamic = (previous) => [...previous];
+    let stableAlias = appendWithLog;
     const add = () => setItems(append);
+    const addWithExtra = () => setItems(stableAlias);
     const addUnknown = () => setItems(dynamic);
     const addReplaced = () => { setItems(append); setItems([]); };
     const addWithNotification = () => setItems(appendAndNotify);
-    return { add, addUnknown, addReplaced, addWithNotification };
+    return { add, addWithExtra, addUnknown, addReplaced, addWithNotification };
   }`;
-  assert.deepEqual(ruleIds(solid, 'board.tsx'), ['solid-signal-mutated-in-place']);
+  assert.deepEqual(ruleIds(solid, 'board.tsx'), ['solid-signal-mutated-in-place', 'solid-signal-mutated-in-place']);
   const angular = `${angularImport}
     function append(previous: string[]) { previous.push('angular'); return previous; }
     function replaced(previous: string[]) { previous.push('unused'); return previous; }
@@ -403,6 +407,38 @@ test('signal mutation rules inspect stable named updaters that mutate and return
       addUnknown() { this.items.update(replaced); }
     }`;
   assert.deepEqual(ruleIds(angular, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
+});
+
+test('signal mutation rules track aliased, multi-statement, and deferred-notification updaters', () => {
+  const scan = (notification: string) =>
+    ruleIds(
+      `${solidImport}export function Board() {
+      const [items, setItems] = createSignal<string[]>([]);
+      const keep = (previous: string[]) => previous;
+      let keepAlias = keep;
+      let itemsAlias = items;
+      const appendExtra = (previous: string[]) => {
+        const count = previous.length;
+        previous.push(String(count));
+        return previous;
+      };
+      const deferred = (previous: string[]) => {
+        queueMicrotask(() => setItems([...previous]));
+        return previous;
+      };
+      const add = (item: string) => { items().push(item); ${notification} };
+      return { add };
+    }`,
+      'board.tsx',
+    );
+
+  for (const notification of ['setItems(itemsAlias)', 'setItems(keepAlias)', 'setItems(deferred)'])
+    assert.deepEqual(scan(notification), ['solid-signal-mutated-in-place'], notification);
+  assert.deepEqual(
+    scan('setItems(appendExtra)'),
+    ['solid-signal-mutated-in-place', 'solid-signal-mutated-in-place'],
+    'setItems(appendExtra)',
+  );
 });
 
 test('signal mutation rules require evidence of plain data for nested mutations', () => {
