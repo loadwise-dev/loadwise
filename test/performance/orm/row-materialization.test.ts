@@ -148,6 +148,17 @@ test('first-row advice preserves Sequelize raw output and top-k requires a subtr
   assert.match(findings[1].message, /'DESC'/);
 });
 
+test('first-row advice recognizes plain Sequelize column selections', () => {
+  assertRowFindings(`import { Model } from 'sequelize';
+    class Post extends Model { declare status: string; }
+    declare function fn(name: string, column: string): unknown;
+    export async function reads() {
+      const plain = (await Post.findAll({ attributes: ['status'] }))[0]; // first
+      const aggregate = (await Post.findAll({ attributes: [[fn('COUNT', 'id'), 'total']] }))[0];
+      const selected = (await Post.findAll({ attributes: ['status'] })).filter((row) => row.status === 'ready');
+    }`);
+});
+
 test('Knex, Kysely, Drizzle and Objection builder chains', () => {
   const findings = assertRowFindings(`import type { Knex } from 'knex';
     import type { Kysely } from 'kysely';
@@ -542,4 +553,20 @@ test('decorator option values wrapped in `as const` keep their boolean meaning',
       return { wrapped, folded, stored };
     }`);
   assert.equal(findings.length, 1);
+});
+
+test('plain-column array, alias tuple, object mapping, qualified and quoted projections keep first-row advice', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model, type Sequelize } from 'sequelize';
+    declare const knex: Knex, sequelize: Sequelize;
+    class User extends Model { declare name: string; }
+    export async function reads() {
+      const a = (await knex('users').select(['id', 'name']))[0]; // first
+      const b = (await knex('users').select({ displayName: 'name' }))[0]; // first
+      const c = (await knex('users').select('schema.users.status'))[0]; // first
+      const d = (await knex('users').select('"users"."name"'))[0]; // first
+      const e = (await User.findAll({ attributes: ['id', ['full_name', 'name']] }))[0]; // first
+      const aggObj = (await knex('users').select({ total: knex.raw('count(*)') }))[0];
+      const aggSeq = (await User.findAll({ attributes: [[sequelize.fn('COUNT', '*'), 'total']] }))[0];
+    }`);
 });
