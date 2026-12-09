@@ -72,51 +72,88 @@ function skipToNextStatement(sql: string, pos: number, end: number): number {
   return end;
 }
 
-function isWithWrite(sql: string, start: number, end: number, depth: number): boolean {
-  if (depth > MAX_SQL_NESTING) return false;
-  let pos = skipWhitespace(sql, start, end);
-  const maybeRecursive = readWord(sql, pos, end);
-  if (maybeRecursive?.word === 'recursive') {
-    pos = skipWhitespace(sql, maybeRecursive.next, end);
-  }
+// Where scanning a WITH clause's CTE definitions continues: after one definition's body, or at the
+// start of the main statement when the text is not a CTE definition. A CTE body that writes, or a
+// parenthesised group that never closes, decides the clause without scanning further.
+type CteScan =
+  | { readonly kind: 'body'; readonly next: number }
+  | { readonly kind: 'main'; readonly next: number }
+  | { readonly kind: 'write' }
+  | { readonly kind: 'malformed' };
+
+// The position where the CTE list starts, past the optional `RECURSIVE`.
+function skipRecursiveKeyword(sql: string, start: number, end: number): number {
+  const pos = skipWhitespace(sql, start, end);
+  const word = readWord(sql, pos, end);
+  return word?.word === 'recursive' ? skipWhitespace(sql, word.next, end) : pos;
+}
+
+// The position after the parenthesised group that starts at `open`, or -1 when it never closes.
+function afterParenGroup(sql: string, open: number, end: number): number {
+  const close = findMatchingParen(sql, open, end);
+  return close === -1 ? -1 : skipWhitespace(sql, close + 1, end);
+}
+
+// The position after the optional `[NOT] MATERIALIZED` between a CTE's `AS` and its body.
+function afterCteModifiers(sql: string, start: number, end: number): number {
+  const word = readWord(sql, start, end);
+  if (word?.word === 'materialized') return skipWhitespace(sql, word.next, end);
+  if (word?.word !== 'not') return start;
+  const afterNot = skipWhitespace(sql, word.next, end);
+  const materialized = readWord(sql, afterNot, end);
+  return materialized?.word === 'materialized' ? skipWhitespace(sql, materialized.next, end) : start;
+}
+
+// One CTE definition: `name [(columns)] AS [NOT MATERIALIZED] (body)`.
+function scanCte(sql: string, start: number, end: number, depth: number): CteScan {
+  const afterName = readCteName(sql, start, end);
+  if (afterName === -1) return { kind: 'main', next: start };
+  const nameEnd = skipWhitespace(sql, afterName, end);
+  const afterColumns = nameEnd < end && sql[nameEnd] === '(' ? afterParenGroup(sql, nameEnd, end) : nameEnd;
+  if (afterColumns === -1) return { kind: 'malformed' };
+  const asToken = readWord(sql, afterColumns, end);
+  if (asToken?.word !== 'as') return { kind: 'main', next: afterColumns };
+  const body = afterCteModifiers(sql, skipWhitespace(sql, asToken.next, end), end);
+  if (body >= end || sql[body] !== '(') return { kind: 'main', next: body };
+  const closeBody = findMatchingParen(sql, body, end);
+  if (closeBody === -1) return { kind: 'malformed' };
+  if (hasWriteStatement(sql, body + 1, closeBody, depth + 1)) return { kind: 'write' };
+  return { kind: 'body', next: closeBody + 1 };
+}
+
+/**
+ * Where the main statement of a WITH query starts, or the clause's own answer: `true` when a CTE
+ * body writes, `false` when a parenthesised group never closes.
+ */
+function scanWithClause(sql: string, start: number, end: number, depth: number): number | boolean {
+  let pos = skipRecursiveKeyword(sql, start, end);
   while (pos < end) {
-    const afterName = readCteName(sql, pos, end);
-    if (afterName === -1) break;
-    pos = skipWhitespace(sql, afterName, end);
-    if (pos < end && sql[pos] === '(') {
-      const closeCols = findMatchingParen(sql, pos, end);
-      if (closeCols === -1) return false;
-      pos = skipWhitespace(sql, closeCols + 1, end);
-    }
-    const asToken = readWord(sql, pos, end);
-    if (asToken?.word !== 'as') break;
-    pos = skipWhitespace(sql, asToken.next, end);
-    const mod1 = readWord(sql, pos, end);
-    if (mod1?.word === 'not') {
-      const afterNot = skipWhitespace(sql, mod1.next, end);
-      const mod2 = readWord(sql, afterNot, end);
-      if (mod2?.word === 'materialized') pos = skipWhitespace(sql, mod2.next, end);
-    } else if (mod1?.word === 'materialized') {
-      pos = skipWhitespace(sql, mod1.next, end);
-    }
-    if (pos >= end || sql[pos] !== '(') break;
-    const closeBody = findMatchingParen(sql, pos, end);
-    if (closeBody === -1) return false;
-    if (hasWriteStatement(sql, pos + 1, closeBody, depth + 1)) return true;
-    pos = skipWhitespace(sql, closeBody + 1, end);
-    if (pos < end && sql[pos] === ',') {
-      pos = skipWhitespace(sql, pos + 1, end);
-      continue;
-    }
-    break;
+    const cte = scanCte(sql, pos, end, depth);
+    if (cte.kind === 'write') return true;
+    if (cte.kind === 'malformed') return false;
+    if (cte.kind === 'main') return cte.next;
+    pos = skipWhitespace(sql, cte.next, end);
+    if (pos >= end || sql[pos] !== ',') return pos;
+    pos = skipWhitespace(sql, pos + 1, end);
   }
-  pos = skipWhitespace(sql, pos, end);
+  return skipWhitespace(sql, pos, end);
+}
+
+// The statement after the final CTE: an explicit parenthesised body or a writing keyword.
+function writesStatement(sql: string, start: number, end: number, depth: number): boolean {
+  const pos = skipWhitespace(sql, start, end);
   if (pos < end && sql[pos] === '(') {
     const closeMain = findMatchingParen(sql, pos, end);
     return closeMain !== -1 && hasWriteStatement(sql, pos + 1, closeMain, depth + 1);
   }
-  const mainKeyword = readWord(sql, pos, end);
-  return !!mainKeyword && WRITE_KEYWORDS.has(mainKeyword.word);
+  const keyword = readWord(sql, pos, end);
+  return !!keyword && WRITE_KEYWORDS.has(keyword.word);
+}
+
+function isWithWrite(sql: string, start: number, end: number, depth: number): boolean {
+  if (depth > MAX_SQL_NESTING) return false;
+  const main = scanWithClause(sql, start, end, depth);
+  return typeof main === 'number' ? writesStatement(sql, main, end, depth) : main;
 }
 
 function hasWriteStatement(sql: string, start: number, end: number, depth: number): boolean {
