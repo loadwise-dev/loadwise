@@ -166,6 +166,13 @@ function fieldOn(expression: Expression, parameter: string): string | undefined 
     return expression.name.text;
 }
 
+// Subtraction coerces its operands, so database ordering matches JavaScript only for numeric fields.
+function numericSortOperand(operand: Expression, checker: CheckerAdapter): boolean {
+  const type = checker.getTypeAtLocation(operand);
+  const members = type.isUnion() ? (type.types ?? [type]) : [type];
+  return members.length > 0 && members.every((member) => Boolean(member.flags & ts.TypeFlags.NumberLike));
+}
+
 function scalarLiteralValue(expression: Expression): string | number | boolean | undefined {
   const value = ts.skipOuterExpressions(expression);
   if (ts.isStringLiteral(value)) return value.text;
@@ -258,6 +265,9 @@ function topKSort(call: CallExpression, checker?: CheckerAdapter): SortedField |
   )
     return;
   const { left, right } = callback.result;
+  // Subtraction coerces, so a comparator over unverified operands does not prove the database can
+  // order the same way: a text field would sort lexically in SQL and numerically in JavaScript.
+  if (!checker || !numericSortOperand(left, checker) || !numericSortOperand(right, checker)) return;
   const [first, second] = callback.parameters;
   const ascending = fieldOn(left, first);
   if (ascending && fieldOn(right, second) === ascending) return { field: ascending, direction: 'ASC' };
@@ -287,5 +297,6 @@ export {
   consumesLazyQuery,
   firstElementRead,
   isDiscardedValue,
+  numericSortOperand,
   outsideWrappers,
 };

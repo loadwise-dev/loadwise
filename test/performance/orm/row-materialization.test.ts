@@ -128,7 +128,9 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
   assert.match(messages[0], /attributes and include/);
   assert.match(messages[3], /projection and population/);
   assert.match(messages[1], /\[Op\.and\]: \[where, \{ status: value \}\]/);
-  assert.match(messages[4], /\$and: \[filter, \{ status: value \}\]/);
+  // `Order.find()` has no filter to combine, so the advice is the direct document.
+  assert.match(messages[4], /\{ status: value \}/);
+  assert.doesNotMatch(messages[4], /\$and/);
   assert.match(messages[6], /limit: 1/);
   assert.match(messages.at(-2) ?? '', /find\(Entity, where, \{ limit: 1, fields \}\)/);
   assert.match(messages.at(-1) ?? '', /find\(\)` with the same filter, `limit: 1`/);
@@ -432,4 +434,23 @@ test('document equality advice needs a field that cannot hold an array', () => {
       return { arrayField, unionField, scalarField, mongooseArray, mongooseScalar };
     }`);
   assert.equal(findings.length, 2);
+  // An existing filter is preserved with `$and`; both reads above pass one.
+  assert.match(findings[0].message, /\$and: \[filter, \{ region: value \}\]/);
+  assert.match(findings[1].message, /\$and: \[filter, \{ status: value \}\]/);
+});
+
+test('SQLite single-row detection trusts only a real bounded LIMIT and a plain scalar aggregate', () => {
+  assertRowFindings(`import type { Database } from 'better-sqlite3';
+    declare const sqlite: Database;
+    export function reads() {
+      const quotedLimit = sqlite.prepare('select "limit" from users').all()[0]; // first
+      const bracketedLimit = sqlite.prepare('select [limit] from users').all()[0]; // first
+      const unlimited = sqlite.prepare('select * from users limit -1').all()[0]; // first
+      const bounded = sqlite.prepare('select * from users limit 1').all()[0];
+      const parameterized = sqlite.prepare('select * from users limit ?').all(5)[0];
+      const compound = sqlite.prepare('select count(*) from users union all select id from users').all()[0]; // first
+      const windowed = sqlite.prepare('select count(*) over () from users').all()[0]; // first
+      const scalar = sqlite.prepare('select count(*) from users').all()[0];
+      return { quotedLimit, bracketedLimit, unlimited, bounded, parameterized, compound, windowed, scalar };
+    }`);
 });

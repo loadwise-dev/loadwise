@@ -1,5 +1,11 @@
 import { ts } from '../engine/compiler.js';
-import { awaitedResult, clientSideQuery, firstElementRead, outsideWrappers } from '../query-loops/query-results.js';
+import {
+  awaitedResult,
+  clientSideQuery,
+  firstElementRead,
+  numericSortOperand,
+  outsideWrappers,
+} from '../query-loops/query-results.js';
 import { checkCountForExistence } from './count-existence.js';
 import { lengthRead } from './orm-result-uses.js';
 import { rowSource } from './row-sources.js';
@@ -60,7 +66,7 @@ const countAdvice: Partial<Record<RowLibrary, string>> = {
   MongoDB: 'Use `collection.countDocuments(filter)` with the same filter',
 };
 
-function filterAdvice(library: RowLibrary, field: string): string {
+function filterAdvice(library: RowLibrary, field: string, hasExistingFilter: boolean): string {
   switch (library) {
     case 'TypeORM':
       return `add \`${field}: value\` to every OR alternative when \`where\` is an array, and combine it with \`And()\` wherever the filter already constrains that field`;
@@ -74,7 +80,8 @@ function filterAdvice(library: RowLibrary, field: string): string {
     case 'Objection':
       return `\`.where('${field}', value)\``;
     default:
-      return `\`{ $and: [filter, { ${field}: value }] }\``;
+      // A read with no filter has nothing to combine, so the direct document is the valid rewrite.
+      return hasExistingFilter ? `\`{ $and: [filter, { ${field}: value }] }\`` : `\`{ ${field}: value }\``;
   }
 }
 
@@ -517,12 +524,6 @@ function storedField(
   );
 }
 
-function numericSortOperand(operand: Expression, checker: CheckerAdapter): boolean {
-  const type = checker.getTypeAtLocation(operand);
-  const members = type.isUnion() ? (type.types ?? [type]) : [type];
-  return members.length > 0 && members.every((member) => Boolean(member.flags & ts.TypeFlags.NumberLike));
-}
-
 // `sort((a, b) => a.field - b.field)` sorts ascending; the mirrored comparator sorts descending.
 function sortDirection(sort: MemberName, checker: CheckerAdapter): 'ASC' | 'DESC' | undefined {
   const call = sort.parent.parent;
@@ -579,7 +580,7 @@ function reportClientSide(
     context.report(
       clientSide.method,
       'orm-filter-materialization',
-      `This ${library} query loads rows that JavaScript then filters by one field. Move the test into the query, for example ${filterAdvice(library, clientSide.field)}; check NULL handling, collation and comparison semantics.`,
+      `This ${library} query loads rows that JavaScript then filters by one field. Move the test into the query, for example ${filterAdvice(library, clientSide.field, source.filters.length > 0)}; check NULL handling, collation and comparison semantics.`,
     );
     return;
   }
