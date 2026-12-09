@@ -2,6 +2,8 @@ import { ts } from '../engine/compiler.js';
 import { findRepeatOwner, outerExpression } from '../collections/repeated.js';
 import { isSessionIndependentCheckoutQuery } from './pg-integrity.js';
 import { importedMember, staticMemberName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { creationMethods, driverCreation, drivers, pgDriver } from './pool-drivers.js';
+import type { DriverSpec } from './pool-drivers.js';
 import type {
   ArrowFunction,
   CallExpression,
@@ -18,27 +20,6 @@ import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.
 import type { RepeatOwner } from '../types/repeat-owner.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 
-// The class or factory that creates a client for a driver, and the packages whose typings declare
-// it.
-interface DriverSpec {
-  member: string;
-  declarations: string[];
-  // True when the package also exports the class as its default (`import OpenAI from 'openai'`).
-  defaultExport?: boolean;
-}
-
-const pgDriver: DriverSpec = { member: 'Pool', declarations: ['pg', '@types/pg', 'pg-pool', '@types/pg-pool'] };
-const drivers = new Map<string, DriverSpec>([
-  ['pg', pgDriver],
-  ['mongodb', { member: 'MongoClient', declarations: ['mongodb'] }],
-  ['@prisma/client', { member: 'PrismaClient', declarations: ['@prisma/client', '.prisma/client'] }],
-  ['redis', { member: 'createClient', declarations: ['redis', '@redis/client'] }],
-  ['@redis/client', { member: 'createClient', declarations: ['@redis/client'] }],
-  ['@aws-sdk/client-s3', { member: 'S3Client', declarations: ['@aws-sdk/client-s3'] }],
-  ['openai', { member: 'OpenAI', declarations: ['openai'], defaultExport: true }],
-  ['@anthropic-ai/sdk', { member: 'Anthropic', declarations: ['@anthropic-ai/sdk'], defaultExport: true }],
-  ['stripe', { member: 'Stripe', declarations: ['stripe'], defaultExport: true }],
-]);
 const httpModules = new Set(['http', 'https', 'node:http', 'node:https']);
 const routeMethods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'all']);
 const driverFiles = new WeakMap<SourceFile, boolean>();
@@ -64,12 +45,6 @@ function mayLoadDriver(file: SourceFile): boolean {
     driverFiles.set(file, mayLoad);
   }
   return mayLoad;
-}
-
-// A package that also exports the class as its default is constructed through a default import
-// (`import OpenAI from 'openai'`) or a whole required module (`const Stripe = require('stripe')`).
-function isDriverExport(exported: string | undefined, driver: DriverSpec): boolean {
-  return exported === driver.member || (driver.defaultExport === true && (exported === 'default' || exported === '*'));
 }
 
 function requestHandlerOwner(
@@ -273,27 +248,24 @@ function checkLostCheckout(query: CallExpression, callee: PropertyAccessExpressi
 
 function checkPoolCreation(node: CallExpression | NewExpression, context: PerformanceRuleContext) {
   const target = node.expression;
-  const constructing = ts.isNewExpression(node);
-  if (!constructing && ts.isPropertyAccessExpression(target)) {
+  if (!ts.isNewExpression(node) && ts.isPropertyAccessExpression(target)) {
     if (target.name.text === 'query') checkLostCheckout(node, target, context);
-    if (target.name.text !== 'createClient') return;
+    if (!creationMethods.has(target.name.text)) return;
   }
   if (!mayLoadDriver(node.getSourceFile())) return;
-  const imported = importedMember(target, context.checker);
-  const driver = imported && drivers.get(imported.module);
-  if (!driver || !isDriverExport(imported.exported, driver) || constructing === (driver.member === 'createClient'))
-    return;
+  const created = driverCreation(node, context.checker);
+  if (!created) return;
   const owner = findRepeatOwner(node, context.checker) || requestHandlerOwner(node, context);
   if (
     !owner ||
     cachedInitialization(node, owner, context.checker) ||
-    !verifiedDriver(unwrapExpression(target), driver, context.checker)
+    !verifiedDriver(unwrapExpression(created.creator), created.driver, context.checker)
   )
     return;
   context.report(
     node,
     'pool-created-per-request-or-item',
-    `${imported.module}.${driver.member} creates a new client or pool on a repeated path, paying connection setup each time and risking connection exhaustion. Create it once at module scope and reuse it; close it at shutdown.`,
+    `${created.module}.${created.name} creates a new client or pool on a repeated path, paying connection setup each time and risking connection exhaustion. Create it once at module scope and reuse it; close it at shutdown.`,
   );
 }
 

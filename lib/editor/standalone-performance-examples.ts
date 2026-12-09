@@ -490,9 +490,10 @@ const standaloneExamples: Record<string, FixExample> = {
   },
   'orm-load-then-save': {
     language: 'javascript',
-    before: 'const user = await User.findByPk(id);\nuser.lastLoginAt = new Date();\nawait user.save();',
-    code: 'await User.update({ lastLoginAt: new Date() }, { where: { id } });',
-    note: 'One UPDATE instead of a read and a write. Instance hooks and save middleware do not run.',
+    before:
+      'const user = await User.findByPk(id);\nif (!user) return;\nuser.lastLoginAt = loggedInAt;\nawait user.save();',
+    code: "import { Op } from 'sequelize';\n\nconst changed = loggedInAt === null\n  ? { lastLoginAt: { [Op.ne]: null } }\n  : { [Op.or]: [{ lastLoginAt: { [Op.ne]: loggedInAt } }, { lastLoginAt: { [Op.is]: null } }] };\nawait User.update({ lastLoginAt: loggedInAt }, { where: { [Op.and]: [{ [User.primaryKeyAttribute]: id }, changed] } });",
+    note: 'For Mongoose, use the model-specific recommendation in the finding. This Sequelize example imports Op, uses one primary key and compares values at write time. For composite keys use the complete key. Keep the lookup and save when timestamps depend on the loaded value, an unchanged assignment must preserve intervening writes, database equality differs from instance equality, or you need to distinguish missing and unchanged rows.',
   },
   'password-hash-pure-js': {
     language: 'javascript',

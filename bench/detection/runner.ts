@@ -11,6 +11,7 @@ import ts from 'typescript';
 import type { Finding, Pillar } from '../../lib/shared/types.js';
 import { openingTagEnd } from '../../lib/accessibility/template-file.js';
 import { packagePath } from '../../lib/shared/package-root.js';
+import { TEMPLATE_MARKER_EXTENSION, templateCommentRanges } from './template-markers.js';
 import {
   type InventoryChange,
   type RuleCases,
@@ -273,7 +274,9 @@ function vueCommentRanges(file: string, text: string): TextRange[] {
 }
 
 function markersInSource(project: string, file: string, text: string): Marker[] {
-  const ranges = /\.(?:vue|svelte)$/.test(file) ? vueCommentRanges(file, text) : scriptCommentRanges(file, text);
+  const ranges = /\.(?:vue|svelte)$/.test(file)
+    ? vueCommentRanges(file, text)
+    : (templateCommentRanges(path.posix.join(project, file), text) ?? scriptCommentRanges(file, text));
   const markers: Marker[] = [];
   for (const range of ranges) {
     for (const match of text.slice(range.pos, range.end).matchAll(MARKER)) {
@@ -287,7 +290,11 @@ function markersInSource(project: string, file: string, text: string): Marker[] 
 
 function readMarkers(project: string): Marker[] {
   const projectDir = path.join(CASES_DIR, project);
-  return sourceFiles(projectDir, MARKER_SOURCE_EXTENSION).flatMap((file) =>
+  const markerFiles = [
+    ...sourceFiles(projectDir, MARKER_SOURCE_EXTENSION),
+    ...sourceFiles(projectDir, TEMPLATE_MARKER_EXTENSION),
+  ];
+  return markerFiles.flatMap((file) =>
     markersInSource(project, file, fs.readFileSync(path.join(projectDir, file), 'utf8')),
   );
 }

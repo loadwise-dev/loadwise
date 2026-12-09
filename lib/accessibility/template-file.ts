@@ -112,10 +112,10 @@ class UnsupportedVuePreprocessorError extends Error {
   }
 }
 
-class UnterminatedVueTagError extends Error {
-  constructor() {
-    super('Vue template discovery stopped at an unterminated opening tag.');
-    this.name = 'UnterminatedVueTagError';
+class UnterminatedVueComponentError extends Error {
+  constructor(construct: 'opening tag' | 'comment' | 'top-level block') {
+    super(`Vue template discovery stopped at an unterminated ${construct}.`);
+    this.name = 'UnterminatedVueComponentError';
   }
 }
 
@@ -129,21 +129,24 @@ function langAttribute(openingTag: string): string | undefined {
 }
 
 /** The content of the top-level `<template>` block of a .vue file; undefined when absent. Throws on unsupported `lang`. */
-function vueTemplateStart(text: string, reportUnterminatedTag = false): number | undefined {
+function vueTemplateStart(text: string, reportMalformed = false): number | undefined {
   let index = 0;
   while (index < text.length) {
     const tagStart = text.indexOf('<', index);
     if (tagStart === -1) return undefined;
     if (text.startsWith('<!--', tagStart)) {
       const commentEnd = text.indexOf('-->', tagStart + 4);
-      if (commentEnd === -1) return undefined;
-      index = commentEnd + 3;
-      continue;
+      if (commentEnd !== -1) {
+        index = commentEnd + 3;
+        continue;
+      }
+      if (reportMalformed) throw new UnterminatedVueComponentError('comment');
+      return undefined;
     }
     const name = openingTagStartPattern.exec(text.slice(tagStart, tagStart + 64))?.[1];
     const tagEnd = name ? openingTagEnd(text, tagStart) : -1;
     if (!name || tagEnd === -1) {
-      if (name && reportUnterminatedTag) throw new UnterminatedVueTagError();
+      if (name && reportMalformed) throw new UnterminatedVueComponentError('opening tag');
       index = tagStart + 1;
       continue;
     }
@@ -157,7 +160,10 @@ function vueTemplateStart(text: string, reportUnterminatedTag = false): number |
       continue;
     }
     const blockEnd = skipBlock(text, name, tagEnd);
-    if (blockEnd === -1) return undefined;
+    if (blockEnd === -1) {
+      if (reportMalformed) throw new UnterminatedVueComponentError('top-level block');
+      return undefined;
+    }
     index = blockEnd;
   }
   return undefined;
@@ -167,8 +173,14 @@ function htmlDialect(file: string): TemplateDialect {
   return isAngularTemplate(file) ? 'angular' : 'html';
 }
 
-function readVueTemplate(file: string, text: string, observers?: TemplateObservers): MarkupDocument | undefined {
-  const start = vueTemplateStart(text);
+function readVueTemplate(
+  file: string,
+  text: string,
+  options?: boolean | TemplateObservers,
+): MarkupDocument | undefined {
+  const reportMalformed = typeof options === 'boolean' ? options : false;
+  const observers = typeof options === 'object' ? options : undefined;
+  const start = vueTemplateStart(text, reportMalformed);
   return start === undefined ? undefined : vueBlockDocument(file, text, start, observers);
 }
 
@@ -243,7 +255,11 @@ function analyzeTemplateFile(file: string, text: string): { findings: Finding[];
     for (const finding of competingAutofocusFindings(document)) findings.push(finding);
     return { findings: withReviewedReasons(text, findings) };
   } catch (error) {
-    if (error instanceof UnsupportedVuePreprocessorError) {
+    if (
+      error instanceof UnsupportedVuePreprocessorError ||
+      error instanceof TemplateBraceBudgetError ||
+      error instanceof TemplateNestingLimitError
+    ) {
       return { findings: [], skipReason: error.message };
     }
     throw error;
@@ -282,7 +298,7 @@ function readComponentBindings(
   } catch (error) {
     if (
       error instanceof UnsupportedVuePreprocessorError ||
-      error instanceof UnterminatedVueTagError ||
+      error instanceof UnterminatedVueComponentError ||
       error instanceof TemplateBraceBudgetError ||
       error instanceof TemplateNestingLimitError
     )

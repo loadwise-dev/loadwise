@@ -1,0 +1,11 @@
+{{!-- Profile page rendered by Handlebars: triple-stash and ampersand tags are raw output. --}}
+<p>{{{user.bio}}}</p> {{!-- expect: template-raw-html-binding --}}
+
+<p>{{user.bio}}</p> {{!-- clean: template-raw-html-binding --}}
+
+<p>{{t "{{{user.bio}}}"}}</p> {{!-- clean: template-raw-html-binding --}}
+
+{{!-- The next tag stays active although this comment mentions {{{{raw}}}}. --}}
+<p>{{& user.notes}}</p> {{!-- expect: template-raw-html-binding --}}
+
+{{{{raw}}}} {{{user.bio}}} {{{{/raw}}}} {{!-- clean: template-raw-html-binding --}}

@@ -123,7 +123,7 @@ test('incomplete component coverage blocks bulk fixes and reports explicitly cho
   const original = 'export const database = { ssl: { rejectUnauthorized: false } };\n';
   const root = project(context, { 'database.config.ts': original, 'Large.svelte': oversizedComponent });
   const filename = path.join(root, 'database.config.ts');
-  const ignored = ['--ignore', 'template-raw-html-binding'];
+  const ignored = ['--ignore', 'template-raw-html-binding', '--ignore', 'template-javascript-url'];
   const listed = sec(root, '--json', ...ignored);
   assert.equal(listed.code, 1, listed.stderr);
   const [finding] = JSON.parse(listed.stdout).findings;

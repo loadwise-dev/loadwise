@@ -3,6 +3,7 @@
 import { intrinsicTagPattern } from './markup.js';
 import type { MarkupAttribute, MarkupDocument, MarkupElement, TemplateObservers } from './markup.js';
 export type { RawHtmlBinding, TemplateObservers } from './markup.js';
+import { TemplateBraceBudgetError, svelteBraceEnd } from './template-braces.js';
 import { normalizeAttribute } from './template-attributes.js';
 import type { TemplateDialect } from './template-attributes.js';
 import { bindingNames, decodeVueExpression, svelteScopeNames, vueScopeNames } from './template-binding-scope.js';
@@ -31,12 +32,6 @@ const maxOpenElements = 500;
 // Buttons, and the icon elements whose emptiness decides a button's name.
 const textTrackedTags: ReadonlySet<string> = new Set(['button', 'i', 'span']);
 const maxBracePasses = 4;
-
-class TemplateBraceBudgetError extends Error {
-  constructor() {
-    super('Svelte template analysis exceeded its processing budget.');
-  }
-}
 
 class TemplateNestingLimitError extends Error {
   constructor() {
@@ -351,22 +346,15 @@ class TemplateParser {
     }
   }
 
-  /** The offset just after the `}` closing the `{` at `open`, skipping nested braces and string literals; -1 if none. */
+  /** The offset just after a Svelte interpolation, or -1 if its closing brace is missing. */
   private closingBrace(open: number): number {
     if (this.indexWithin('}', open) === -1) return -1;
-    let depth = 0;
-    let quote = '';
-    for (let index = open; index < this.end; index++) {
-      if (this.observers?.rawHtml && --this.braceWorkLeft < 0) throw new TemplateBraceBudgetError();
-      const character = this.text[index];
-      if (quote) {
-        if (character === '\\') index++;
-        else if (character === quote) quote = '';
-      } else if (character === '"' || character === "'" || character === '`') quote = character;
-      else if (character === '{') depth++;
-      else if (character === '}' && --depth === 0) return index + 1;
-    }
-    return -1;
+    const consume = (work: number) => {
+      this.braceWorkLeft -= work;
+      if (this.braceWorkLeft < 0) throw new TemplateBraceBudgetError();
+    };
+    const close = svelteBraceEnd(this.text, open, this.end, consume);
+    return close === -1 ? -1 : close + 1;
   }
 
   private readEndTag(at: number): number {
