@@ -697,3 +697,39 @@ test('whole-payload-in-memory tracks destructured local path aliases from reques
   };
   assert.deepEqual(reportedLines('src/routes/reports/+server.ts', body, files, '', 'whole-payload-in-memory'), [4]);
 });
+
+test('Koa RegExp/array/variable routes, logical body assignments, and parenthesized h3 handlers are recognised', () => {
+  const koaBody = [
+    "import Router from '@koa/router';",
+    'const router = new Router();',
+    "const usersPath = '/users';",
+    "const methods = ['get'];",
+    'router.get(/^\\/items/, async (ctx: any) => {',
+    '  ctx.body ??= await prisma.user.findMany();',
+    '});',
+    "router.get(['/a', '/b'], async (ctx: any) => {",
+    '  ctx.body ||= await prisma.user.findMany();',
+    '});',
+    'router.get(usersPath, async (ctx: any) => {',
+    '  ctx.body &&= await prisma.user.findMany();',
+    '});',
+    'router.register(/^\\/reg/, methods, async (ctx: any) => {',
+    '  ctx.body ??= await prisma.user.findMany();',
+    '});',
+  ].join('\n');
+  const koaFiles = {
+    'node_modules/@koa/router/index.d.ts':
+      'export default class Router { get(...args: unknown[]): this; register(path: unknown, methods: string[], middleware: unknown): this }',
+  };
+  assert.deepEqual(reportedLines('src/koa-variants.ts', koaBody, koaFiles), [6, 9, 12, 15]);
+
+  const h3Body = [
+    "import { defineEventHandler } from 'h3';",
+    'export default defineEventHandler((async () => prisma.user.findMany()));',
+    'export const cast = defineEventHandler((async () => prisma.user.findMany()) as any);',
+  ].join('\n');
+  const h3Files = {
+    'node_modules/h3/index.d.ts': 'export declare function defineEventHandler(handler: unknown): unknown;',
+  };
+  assert.deepEqual(reportedLines('src/h3-paren.ts', h3Body, h3Files), [2, 3]);
+});

@@ -44,6 +44,12 @@ const KOA_ASSIGNED_FIELDS = new Set(['body', 'status', 'type']);
 const KOA_CONTEXT_CALLS = new Set(['redirect', 'throw', 'assert']);
 const KOA_CONTEXT_NAME = 'ctx';
 const RESPONSE_BODY = 'body';
+const VALUE_ASSIGNMENT_OPERATORS = new Set([
+  ts.SyntaxKind.EqualsToken,
+  ts.SyntaxKind.QuestionQuestionEqualsToken,
+  ts.SyntaxKind.BarBarEqualsToken,
+  ts.SyntaxKind.AmpersandAmpersandEqualsToken,
+]);
 // SvelteKit server modules. A universal `+page.ts` load also runs in the browser, so it is not one.
 const SVELTEKIT_SERVER_FILE = /(?:^|[/\\])\+(server|page\.server|layout\.server)\.[cm]?[jt]s$/;
 const SVELTEKIT_ENDPOINT_MODULE = 'server';
@@ -85,7 +91,7 @@ function isKoaOnlyUse(node: Node, handler: FunctionLikeDeclaration): boolean {
   if (!ts.isPropertyAccessExpression(node)) return false;
   const parent = node.parent;
   const isAssigned =
-    ts.isBinaryExpression(parent) && parent.left === node && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+    ts.isBinaryExpression(parent) && parent.left === node && VALUE_ASSIGNMENT_OPERATORS.has(parent.operatorToken.kind);
   const body = isAssigned && koaBodyReceiver(node);
   if (body) return bindingScopeOf(body) === handler;
   const receiver = node.expression;
@@ -144,8 +150,17 @@ function koaReceiverPackage(receiver: Expression): string | undefined {
   if (constructor && !constructor.typeOnly && KOA_PACKAGES.test(constructor.module)) return constructor.module;
 }
 
-function isLiteralRoutePath(node: Node): boolean {
-  return ts.isStringLiteralLike(node) && node.text.startsWith('/');
+function isKoaRoutePath(node: Node): boolean {
+  if (!ts.isExpression(node)) return false;
+  const value = ts.skipOuterExpressions(node);
+  const resolved = ts.isIdentifier(value) ? nonReassignedInitializer(value) : value;
+  if (!resolved) return ts.isIdentifier(value);
+  if (ts.isStringLiteralLike(resolved)) return resolved.text.startsWith('/');
+  if (ts.isRegularExpressionLiteral(resolved)) return true;
+  if (ts.isArrayLiteralExpression(resolved)) {
+    return resolved.elements.length > 0 && resolved.elements.every(isKoaRoutePath);
+  }
+  return false;
 }
 
 function isKoaMethodList(node: Expression): boolean {
@@ -160,7 +175,7 @@ function isKoaMethodList(node: Expression): boolean {
 
 function isKoaRegisterSlot(call: CallExpression, position: number): boolean {
   const [route, methods] = call.arguments;
-  return position >= 2 && !!route && isLiteralRoutePath(route) && !!methods && isKoaMethodList(methods);
+  return position >= 2 && !!route && isKoaRoutePath(route) && !!methods && isKoaMethodList(methods);
 }
 
 function isKoaRegistrationSlot(call: CallExpression, access: PropertyAccessExpression, position: number): boolean {
@@ -171,7 +186,7 @@ function isKoaRegistrationSlot(call: CallExpression, access: PropertyAccessExpre
   if (method === 'use') return true;
   if (!KOA_ROUTER_PACKAGES.has(owner)) return false;
   if (method === 'register') return isKoaRegisterSlot(call, position);
-  return call.arguments.slice(0, position).some(isLiteralRoutePath);
+  return call.arguments.slice(0, position).some(isKoaRoutePath);
 }
 
 const namedKoaHandlers = new WeakMap<SourceFile, HandlerBindings>();
@@ -308,8 +323,12 @@ function collectNamedH3Handlers(node: Node, handlers: HandlerBindings): void {
 
 // A proven h3 import or an unshadowed Nuxt auto-import in a server file.
 function isH3EventHandler(fn: FunctionLikeDeclaration): boolean {
-  const call = fn.parent;
-  if (ts.isCallExpression(call) && call.arguments[0] === fn) return isH3FactoryCall(call);
+  let node: Node = fn;
+  while (node.parent && ts.skipOuterExpressions(node.parent) === fn) {
+    node = node.parent;
+  }
+  const call = node.parent;
+  if (ts.isCallExpression(call) && call.arguments[0] === node) return isH3FactoryCall(call);
   if (!handlerDeclaration(fn)) return false;
   const file = fn.getSourceFile();
   const hasH3Import = [...importBindings(file).values()].some(
@@ -393,9 +412,9 @@ function frameworkHandlerKind(fn: FunctionLikeDeclaration): FrameworkHandlerKind
   return kind;
 }
 
-/** `ctx.body = value` in a Koa handler sends `value`. */
+/** `ctx.body = value` (or logical assignment) in a Koa handler sends `value`. */
 function isKoaBodyWrite(assignment: BinaryExpression, value: Node, handler: FunctionLikeDeclaration): boolean {
-  if (assignment.right !== value || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return false;
+  if (assignment.right !== value || !VALUE_ASSIGNMENT_OPERATORS.has(assignment.operatorToken.kind)) return false;
   const receiver = koaBodyReceiver(assignment.left);
   return (
     !!receiver &&
