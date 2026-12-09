@@ -128,16 +128,45 @@ function isImmutableVariable(declaration: Node): declaration is VariableDeclarat
   );
 }
 
+const MAX_LOCALS_ALIAS_DEPTH = 16;
+
+function nextLocalsAlias(
+  declaration: Node,
+  sawLocalsMember: boolean,
+): { expr: Expression; sawLocalsMember: boolean } | undefined {
+  if (isImmutableVariable(declaration) && declaration.initializer) {
+    return { expr: declaration.initializer, sawLocalsMember };
+  }
+  if (
+    !ts.isBindingElement(declaration) ||
+    !ts.isObjectBindingPattern(declaration.parent) ||
+    !isImmutableVariable(declaration.parent.parent)
+  ) {
+    return undefined;
+  }
+  const varDecl = declaration.parent.parent;
+  const propName = declaration.propertyName ?? declaration.name;
+  const key =
+    !ts.isObjectBindingPattern(propName) && !ts.isArrayBindingPattern(propName)
+      ? staticPropertyName(propName)
+      : undefined;
+  if (!varDecl.initializer || (!sawLocalsMember && key !== 'locals')) return undefined;
+  return { expr: varDecl.initializer, sawLocalsMember: sawLocalsMember || key === 'locals' };
+}
+
 function chainMentionsLocals(
   expression: Expression,
   checker: CheckerAdapter,
   trusted: LocalParameters,
   action: ActionFunction,
+  noteBudget?: () => void,
 ): boolean {
   const seen = new Set<Node>();
-  function visit(expr: Expression, inheritedLocalsMember = false): boolean {
-    let current: Expression = ts.skipOuterExpressions(expr);
-    let sawLocalsMember = inheritedLocalsMember;
+  let currentExpr: Expression = expression;
+  let sawLocalsMember = false;
+  let steps = 0;
+  while (true) {
+    let current: Expression = ts.skipOuterExpressions(currentExpr);
     while (
       ts.isPropertyAccessExpression(current) ||
       ts.isElementAccessExpression(current) ||
@@ -155,27 +184,16 @@ function chainMentionsLocals(
     }
     if (seen.has(declaration)) return false;
     seen.add(declaration);
-    if (isImmutableVariable(declaration) && declaration.initializer) {
-      return visit(declaration.initializer, sawLocalsMember);
+    const next = nextLocalsAlias(declaration, sawLocalsMember);
+    if (!next) return false;
+    if (steps >= MAX_LOCALS_ALIAS_DEPTH) {
+      noteBudget?.();
+      return false;
     }
-    if (
-      ts.isBindingElement(declaration) &&
-      ts.isObjectBindingPattern(declaration.parent) &&
-      isImmutableVariable(declaration.parent.parent)
-    ) {
-      const varDecl = declaration.parent.parent;
-      const propName = declaration.propertyName ?? declaration.name;
-      const key =
-        !ts.isObjectBindingPattern(propName) && !ts.isArrayBindingPattern(propName)
-          ? staticPropertyName(propName)
-          : undefined;
-      if (varDecl.initializer && (sawLocalsMember || key === 'locals')) {
-        return visit(varDecl.initializer, sawLocalsMember || key === 'locals');
-      }
-    }
-    return false;
+    steps++;
+    currentExpr = next.expr;
+    sawLocalsMember = next.sawLocalsMember;
   }
-  return visit(expression);
 }
 
 function destructuresLocals(
@@ -183,6 +201,7 @@ function destructuresLocals(
   checker: CheckerAdapter,
   trusted: LocalParameters,
   action: ActionFunction,
+  noteBudget?: () => void,
 ): boolean {
   if (ts.isBindingElement(holder)) {
     if ((holder.propertyName ?? holder.name).getText() !== 'locals') return false;
@@ -195,7 +214,7 @@ function destructuresLocals(
   return (
     ts.isVariableDeclaration(holder) &&
     holder.initializer !== undefined &&
-    chainMentionsLocals(holder.initializer, checker, trusted, action)
+    chainMentionsLocals(holder.initializer, checker, trusted, action, noteBudget)
   );
 }
 
@@ -217,20 +236,21 @@ function isLocalsAuthRead(
   checker: CheckerAdapter,
   trusted: LocalParameters,
   action: ActionFunction,
+  noteBudget?: () => void,
 ): boolean {
   if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
     const member = staticMemberName(node);
     return Boolean(
       member &&
       LOCALS_AUTH_NAME.test(member) &&
-      chainMentionsLocals(node.expression, checker, trusted, action) &&
+      chainMentionsLocals(node.expression, checker, trusted, action, noteBudget) &&
       !isMemberWriteTarget(node),
     );
   }
   if (!ts.isBindingElement(node) || !ts.isObjectBindingPattern(node.parent)) return false;
   const ownName = node.propertyName ?? node.name;
   return (
-    destructuresLocals(node.parent.parent, checker, trusted, action) &&
+    destructuresLocals(node.parent.parent, checker, trusted, action, noteBudget) &&
     !ts.isObjectBindingPattern(ownName) &&
     !ts.isArrayBindingPattern(ownName) &&
     LOCALS_AUTH_NAME.test(ownName.getText())

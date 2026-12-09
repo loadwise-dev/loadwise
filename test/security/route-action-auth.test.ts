@@ -1182,3 +1182,62 @@ test('handles parenthesis-free constructors, class field initializers, deferred 
   assert.equal(spreadBudgetFindings.length, 1);
   assert.match(spreadBudgetFindings[0].contextualReason ?? '', /budget/);
 });
+
+test('route action auth bounds locals alias chains, deduplicates cached spreads, and marks pre-truncation entries uncertain', () => {
+  const svelteTarget = 'src/routes/notes/+page.server.ts';
+
+  const localsChain = Array.from({ length: 24 }, (_, index) => `    const a${index + 1} = a${index};`).join('\n');
+  const localsBudgetSource = [
+    'export const actions = {',
+    '  save(event: { locals: { user?: { id: string } } }) {',
+    '    const a0 = event.locals;',
+    localsChain,
+    "    if (!a24.user) throw new Error('Unauthorized');",
+    '    records.updateOne({});',
+    '  },',
+    '};',
+  ].join('\n');
+  const localsBudgetFindings = scanRoute(svelteTarget, localsBudgetSource);
+  assert.equal(localsBudgetFindings.length, 1);
+  assert.match(localsBudgetFindings[0].contextualReason ?? '', /budget/);
+
+  const repeatedSpreads = Array.from(
+    { length: 12 },
+    (_, index) => `const s${index + 1} = { ...s${index}, ...s${index}, ...s${index} };`,
+  ).join('\n');
+  const repeatedSpreadSource = [
+    'declare const external: Record<string, () => Promise<void>>;',
+    'const s0 = { ...external };',
+    repeatedSpreads,
+    'export const actions = s12;',
+  ].join('\n');
+  const repeatedSpreadFindings = scanRoute(svelteTarget, repeatedSpreadSource);
+  assert.equal(repeatedSpreadFindings.length, 1);
+  assert.match(repeatedSpreadFindings[0].contextualReason ?? '', /spread/);
+
+  const deepSpreads = Array.from({ length: 16 }, (_, index) => `const s${index + 1} = { ...s${index} };`).join('\n');
+  const truncatedOverrideSource = [
+    'const guarded = () => { requireUser(); records.updateOne({}); };',
+    'const unsafe = () => { records.updateOne({}); };',
+    'const s0 = { save: guarded };',
+    deepSpreads,
+    'export const actions = { save: unsafe, ...s16, extra: () => { records.updateOne({}); } };',
+  ].join('\n');
+  const truncatedOverrideFindings = scanRoute(svelteTarget, truncatedOverrideSource);
+  const definiteFindings = truncatedOverrideFindings.filter((finding) => finding.contextualReason === undefined);
+  const budgetFindings = truncatedOverrideFindings.filter((finding) => /budget/.test(finding.contextualReason ?? ''));
+  assert.equal(definiteFindings.length, 1);
+  assert.ok(budgetFindings.length >= 1);
+
+  const explicitPostSpreadOverride = [
+    'const guarded = () => { requireUser(); records.updateOne({}); };',
+    'const unsafe = () => { records.updateOne({}); };',
+    'const s0 = { save: unsafe };',
+    deepSpreads,
+    'export const actions = { save: unsafe, ...s16, save: guarded };',
+  ].join('\n');
+  const postOverrideFindings = scanRoute(svelteTarget, explicitPostSpreadOverride);
+  assert.equal(postOverrideFindings.filter((finding) => finding.contextualReason === undefined).length, 0);
+  assert.equal(postOverrideFindings.length, 1);
+  assert.match(postOverrideFindings[0].contextualReason ?? '', /budget/);
+});

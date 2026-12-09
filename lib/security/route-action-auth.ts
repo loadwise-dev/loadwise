@@ -96,7 +96,7 @@ function hasUnguardedWrite(
   }
 
   function visitBinding(element: BindingElement, actual: KnownArgument): boolean {
-    if (isLocalsAuthRead(element, checker, trustedLocals, action)) authSeen = true;
+    if (isLocalsAuthRead(element, checker, trustedLocals, action, noteBudgetExhausted)) authSeen = true;
     if (element.propertyName) visit(element.propertyName);
     visitDefault(element.initializer, actual);
     return visit(element.name);
@@ -179,7 +179,8 @@ function hasUnguardedWrite(
               const actual = argumentsByParameter[index];
               if (!actual || actual === 'unknown') return false;
               return previousLocals
-                ? ts.isIdentifier(actual) && chainMentionsLocals(actual, checker, previousLocals, action)
+                ? ts.isIdentifier(actual) &&
+                    chainMentionsLocals(actual, checker, previousLocals, action, noteBudgetExhausted)
                 : routeLocalsArgument(actual, action, checker);
             }),
           )
@@ -576,7 +577,7 @@ function hasUnguardedWrite(
     if (unguarded || ts.isFunctionLike(node)) return false;
     if (ts.isBindingElement(node)) return visitBinding(node, 'unknown');
     invalidateBoundCallback(node);
-    if (isLocalsAuthRead(node, checker, trustedLocals, action)) authSeen = true;
+    if (isLocalsAuthRead(node, checker, trustedLocals, action, noteBudgetExhausted)) authSeen = true;
     if (ts.isCallExpression(node)) {
       visitCall(node);
       recordExceptionalExit();

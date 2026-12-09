@@ -44,7 +44,7 @@ function report(action: ActionFunction, anchor: Node, context: SecurityRuleConte
     action.getSourceFile() === context.sourceFile ? action : anchor,
     RULE_ID,
     MESSAGE,
-    result.unguarded ? reason : (reason ?? BUDGET_REASON),
+    reason ?? (result.budgetExhausted ? BUDGET_REASON : undefined),
   );
 }
 
@@ -110,8 +110,11 @@ const MAX_SPREAD_DEPTH = 16;
 
 interface CollectedActions {
   named: Map<string, Node>;
-  anonymous: Node[];
-  unresolvedSpreads: Node[];
+  uncertainNamed: Set<string>;
+  anonymous: Set<Node>;
+  uncertainAnonymous: Set<Node>;
+  unresolvedSpreads: Set<Node>;
+  truncated: boolean;
 }
 
 function collectSvelteKitActions(
@@ -125,22 +128,43 @@ function collectSvelteKitActions(
   function mergeSpread(property: SpreadAssignment, collected: CollectedActions, depth: number): void {
     const target = resolveRouteValue(property.expression, checker, true, noteBudget);
     if (!ts.isObjectLiteralExpression(target)) {
-      collected.unresolvedSpreads.push(property);
+      collected.unresolvedSpreads.add(property);
       return;
     }
     const nested = collect(target, depth + 1);
-    for (const [key, value] of nested.named) collected.named.set(key, value);
-    collected.anonymous.push(...nested.anonymous);
-    collected.unresolvedSpreads.push(...nested.unresolvedSpreads);
+    if (nested.truncated) {
+      for (const key of collected.named.keys()) collected.uncertainNamed.add(key);
+      for (const node of collected.anonymous) collected.uncertainAnonymous.add(node);
+      collected.truncated = true;
+    }
+    for (const [key, value] of nested.named) {
+      collected.named.set(key, value);
+      if (nested.uncertainNamed.has(key)) collected.uncertainNamed.add(key);
+      else collected.uncertainNamed.delete(key);
+    }
+    for (const node of nested.anonymous) {
+      collected.anonymous.add(node);
+      if (nested.uncertainAnonymous.has(node)) collected.uncertainAnonymous.add(node);
+      else collected.uncertainAnonymous.delete(node);
+    }
+    for (const node of nested.unresolvedSpreads) collected.unresolvedSpreads.add(node);
   }
 
   function collect(object: ObjectLiteralExpression, depth: number): CollectedActions {
     const cached = cache.get(object);
     if (cached) return cached;
-    const collected: CollectedActions = { named: new Map(), anonymous: [], unresolvedSpreads: [] };
+    const collected: CollectedActions = {
+      named: new Map(),
+      uncertainNamed: new Set(),
+      anonymous: new Set(),
+      uncertainAnonymous: new Set(),
+      unresolvedSpreads: new Set(),
+      truncated: false,
+    };
     if (active.has(object)) return collected;
     if (depth >= MAX_SPREAD_DEPTH) {
       noteBudget();
+      collected.truncated = true;
       return collected;
     }
     active.add(object);
@@ -161,13 +185,17 @@ function collectSvelteKitActions(
           ts.isMethodDeclaration(property)
             ? staticPropertyName(property.name)
             : undefined;
-        if (name !== undefined) collected.named.set(name, written);
-        else collected.anonymous.push(written);
+        if (name !== undefined) {
+          collected.named.set(name, written);
+          collected.uncertainNamed.delete(name);
+        } else {
+          collected.anonymous.add(written);
+        }
       }
     } finally {
       active.delete(object);
     }
-    cache.set(object, collected);
+    if (!collected.truncated) cache.set(object, collected);
     return collected;
   }
 
@@ -196,14 +224,22 @@ function checkSvelteKitActions(sourceFile: SourceFile, exports: Map<string, Node
   }
   const reason = hooksMayGateRoutes(context.program) ? HOOKS_REASON : undefined;
   const collected = collectSvelteKitActions(actions, context.checker, noteBudget);
-  for (const written of [...collected.named.values(), ...collected.anonymous]) {
+  const entries: Array<[Node, boolean]> = [
+    ...[...collected.named.entries()].map(([name, written]): [Node, boolean] => [
+      written,
+      collected.uncertainNamed.has(name),
+    ]),
+    ...[...collected.anonymous].map((written): [Node, boolean] => [written, collected.uncertainAnonymous.has(written)]),
+  ];
+  for (const [written, uncertain] of entries) {
+    const entryReason = reason ?? (uncertain ? BUDGET_REASON : undefined);
     let entryBudgetExhausted = false;
     const action = resolveRouteValue(written, context.checker, true, () => {
       entryBudgetExhausted = true;
     });
-    if (actionFunction(action)) report(action, forwarded?.anchor ?? value, context, reason);
+    if (actionFunction(action)) report(action, forwarded?.anchor ?? value, context, entryReason);
     else if (entryBudgetExhausted) {
-      context.report(forwarded?.anchor ?? value, RULE_ID, MESSAGE, reason ?? BUDGET_REASON);
+      context.report(forwarded?.anchor ?? value, RULE_ID, MESSAGE, entryReason ?? BUDGET_REASON);
     }
   }
   for (const spread of collected.unresolvedSpreads) {
