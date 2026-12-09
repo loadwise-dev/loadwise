@@ -14,6 +14,8 @@ A Solid 1.x `createEffect`, `createRenderEffect` or `createComputed` from `solid
 
 An updater that writes to its previous-value parameter can settle even if its final expression is arithmetic or a negation. A memo with a constant result such as `count() * 0` does not supply a changing dependency.
 
+A memo that constructs a built-in `Date` from a signal read supplies a new reference each time that input changes.
+
 Not reported: a write inside an `if`, a loop or a callback; a write that a `return` or `throw` before it can skip (a `throw` its own `try` block catches does not count); values that may settle, such as a literal (`setReady(true)`), the getter itself (`setCount(count())`), a call (`setCount(Math.min(count() + 1, 5))`) or an updater with a `return` that gives one of those; a memo that may settle, such as `createMemo(() => count() > 5)`; a signal created with options that set `equals`, spread or pass a variable (options that only set `name` keep the default check and are reported); a Solid 2 effect, whose second argument is an effect function or `{ effect, error }` bundle, or any second argument that is not a literal; a callback held in a `let` variable; and async callbacks.
 
 Only callbacks passed to recognised Solid setters contribute reads from a function argument. This excludes reads in deferred callbacks, within `untrack` or after a setter updater has suspended. For `createMemo(compute, initialValue, options)`, the third argument controls equality. Literal Solid 1.x effect initial values can include object properties with quoted and numeric keys.

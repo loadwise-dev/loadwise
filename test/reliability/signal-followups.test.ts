@@ -105,6 +105,22 @@ test('solid-effect-writes-read-signal follows memos that change with their input
   assert.deepEqual(ruleIds(quiet), []);
 });
 
+test('Solid memo dependencies include new built-in Date values and exclude user constructors', () => {
+  const source = (constructorName: string, setup = '') => `${solidImport}
+    ${setup}
+    const [count, setCount] = createSignal(0);
+    const timestamp = createMemo(() => new ${constructorName}(count()));
+    createEffect(() => setCount(timestamp().getTime() + 1));`;
+  const shared = `const shared = { getTime: () => 0 };
+    class SharedDate {
+      constructor(_value: number) { return shared; }
+      getTime() { return 0; }
+    }`;
+  assert.deepEqual(ruleIds(source('Date')), [loop]);
+  assert.deepEqual(ruleIds(source('Date', `${shared} const Date = SharedDate;`)), []);
+  assert.deepEqual(ruleIds(source('SharedDate', shared)), []);
+});
+
 test('signal rules treat name-only options as default equality', () => {
   const effect = `${solidImport}const [count, setCount] = createSignal(0, { name: 'count' });
     createEffect(() => setCount(count() + 1));`;

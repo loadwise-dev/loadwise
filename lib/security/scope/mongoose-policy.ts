@@ -10,10 +10,12 @@ import { pipelineExposed } from './mongoose-aggregation-scope.js';
 import { cachedScopeHook, hasGlobalPlugin } from './mongoose-scope-middleware.js';
 import type { HookEvidence } from './mongoose-scope-middleware.js';
 import {
-  asyncReturn,
   declaredQueryMethod,
+  hasOpaqueQueryMethod,
+  lastScopeChange,
+  laterCloneFilterChanges,
+  reportsEscapedQuery,
   mongoosePackages as packages,
-  scopeChange,
   storedQuerySteps,
 } from './mongoose-query-scope.js';
 import type { CallExpression, Expression, Node } from 'typescript';
@@ -171,34 +173,6 @@ function verifiedByHook(
   return hookSteps.every((step) => preservesHookScope(step, context.checker)) && !hasGlobalPlugin(context);
 }
 
-function reportsEscapedQuery(end: Expression): boolean {
-  const parent = end.parent;
-  return (
-    ts.isPropertyAssignment(parent) ||
-    ts.isPropertyDeclaration(parent) ||
-    ts.isArrayLiteralExpression(parent) ||
-    ts.isSpreadElement(parent) ||
-    (ts.isBinaryExpression(parent) && parent.right === end && !ts.isIdentifier(parent.left)) ||
-    (ts.isReturnStatement(parent) && !asyncReturn(parent)) ||
-    (ts.isCallExpression(parent) && parent.arguments.some((argument) => argument === end))
-  );
-}
-
-function lastScopeChange(query: QueryShape, scope: ScopePolicy, checker: CheckerAdapter) {
-  let activePath: string | undefined;
-  return query.laterSteps
-    .map((step, index) => {
-      if (step.name === 'where') activePath = stringValue(step.call.arguments[0]) ?? activePath;
-      return scopeChange(step, scope, checker, {
-        queryFilter: query.filterArguments[query.filterIndex],
-        activePath,
-        priorStep: query.laterSteps[index - 1],
-        priorStepIsFirst: index === 1,
-      });
-    })
-    .findLast((state) => state !== undefined);
-}
-
 function reportScope(
   target: ScopedModelQuery,
   context: SecurityRuleContext,
@@ -210,17 +184,24 @@ function reportScope(
   else context.report(target.site, ruleId, message, contextualReason);
 }
 
-function hasOpaqueQueryMethod(step: QueryStep, checker: CheckerAdapter): boolean {
-  if (!step.name) return true;
-  const receiver = receiverOf(step.call);
-  return (
-    !!receiver &&
-    !declaredQueryMethod(step.call, checker) &&
-    typeFromPackage(checker.getTypeAtLocation(ts.skipOuterExpressions(receiver)), packages, ['Query'])
-  );
-}
-
 function reportQueryChanges(target: ScopedModelQuery, query: QueryShape, context: SecurityRuleContext): boolean {
+  const clones = laterCloneFilterChanges(
+    query.end,
+    query.stored.execution,
+    query.filterArguments[query.filterIndex],
+    target.scope,
+    context.checker,
+  );
+  for (const clone of clones) {
+    reportScope(
+      { ...target, site: clone.site },
+      context,
+      clone.opaque
+        ? 'Verify the filter for the cloned query.'
+        : 'The cloned query changes the configured scope filter before it executes.',
+      clone.opaque ? 'Verify the scope after the clone is reconfigured.' : undefined,
+    );
+  }
   if (
     query.stored.opaque ||
     reportsEscapedQuery(query.end) ||
@@ -234,7 +215,12 @@ function reportQueryChanges(target: ScopedModelQuery, query: QueryShape, context
     );
     return true;
   }
-  const changed = lastScopeChange(query, target.scope, context.checker);
+  const changed = lastScopeChange(
+    query.laterSteps,
+    query.filterArguments[query.filterIndex],
+    target.scope,
+    context.checker,
+  )?.state;
   if (!changed || changed === 'trusted') return false;
   reportScope(
     target,

@@ -2,14 +2,16 @@
 // statement written in one expression is read: a builder kept in a variable may gain its filter
 // later, so it stays quiet.
 import { ts } from '../engine/compiler.js';
+import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { consumesLazyQuery } from '../query-loops/query-results.js';
-import { prismaModelName } from './prisma.js';
+import { hasStrictUndefinedChecks, prismaModelName } from './prisma.js';
 import { prismaClientReceiver } from '../models/client-imports.js';
 import { knexDatabaseTypes } from './knex-loop-operations.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { mainStatement, sqlCode } from './sql-statement-text.js';
 import type { CallExpression, Expression, Node, PropertyAccessExpression, TaggedTemplateExpression } from 'typescript';
-import type { PerformanceRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 /** What an unfiltered statement is reported as: the library, the operation and what it changes. */
 interface UnfilteredWrite {
@@ -116,17 +118,18 @@ const DRIVER_PACKAGES = [
   'better-sqlite3',
   '@types/better-sqlite3',
 ];
+const MYSQL_DRIVER_PACKAGES = ['mysql2'];
 const DRIVER_RUNNERS = new Set(['query', 'execute', 'exec']);
 const SQLITE_PACKAGES = ['better-sqlite3', '@types/better-sqlite3'];
 const POSTGRES_JS_PACKAGES = ['postgres'];
 const SQL_DELETE = /^delete\s+from\s+\S/i;
-const SQL_UPDATE = /^update\s+\S+(?:\s+(?:as\s+)?\w+)?\s+set\s/i;
-// A WHERE anywhere, even in a subquery, or a LIMIT on a batched purge, keeps the statement quiet.
+// SQLite `UPDATE OR IGNORE users SET ...` is still an UPDATE of every row.
+const SQL_UPDATE = /^update\s+(?:or\s+(?:rollback|abort|replace|fail|ignore)\s+)?\S+(?:\s+(?:as\s+)?\w+)?\s+set\s/i;
+// A top-level WHERE, or a LIMIT on a batched purge, keeps the statement quiet; one inside a
+// subquery of SET filters only that subquery.
 const SQL_FILTER = /\b(?:where|limit)\b/i;
 // postgres.js values bound in SET are safe; any other interpolation may be the filter itself.
 const POSTGRES_JS_VALUE_SLOT = /(?:=|\bset)\s*$/i;
-// Quoted text and comments may hold a semicolon or a keyword that is not SQL syntax.
-const SQL_QUOTED_OR_COMMENT = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\/\*[\s\S]*?\*\/|--[^\n]*/g;
 const SQL_DOLLAR_QUOTE = /\$\w*\$/;
 const SQL_BACKSLASH_QUOTE = /\\['"]/;
 const SEED_OR_MIGRATION_PATH =
@@ -138,6 +141,12 @@ function isEmptyObject(node: Node | undefined): boolean {
   return ts.isObjectLiteralExpression(value) && value.properties.length === 0;
 }
 
+// A literal `undefined`, which Prisma and the MongoDB delete calls read as no filter at all.
+function isUndefinedLiteral(node: Node | undefined, checker: CheckerAdapter): boolean {
+  const value = node && ts.skipOuterExpressions(node);
+  return !!value && isUnshadowedGlobal(value, 'undefined', checker);
+}
+
 // A property written as `name: value` or `name`, with a plain identifier or string name.
 function plainPropertyName(property: Node): string | undefined {
   if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return;
@@ -145,14 +154,18 @@ function plainPropertyName(property: Node): string | undefined {
 }
 
 // Prisma options without `where`, or with `where: {}`. A spread, method or computed name may carry
-// the filter.
-function lacksPrismaWhere(options: Expression | undefined): boolean {
-  if (!options) return true;
+// the filter. With `strictUndefinedChecks`, an explicit `undefined` filter is rejected before SQL runs.
+function lacksPrismaWhere(options: Expression | undefined, checker: CheckerAdapter, strictUndefined = false): boolean {
+  if (!options || (!strictUndefined && isUndefinedLiteral(options, checker))) return true;
   const value = ts.skipOuterExpressions(options);
   if (!ts.isObjectLiteralExpression(value)) return false;
   if (value.properties.some((property) => plainPropertyName(property) === undefined)) return false;
   const where = value.properties.find((property) => plainPropertyName(property) === 'where');
-  return !where || (ts.isPropertyAssignment(where) && isEmptyObject(where.initializer));
+  if (!where) return true;
+  return (
+    ts.isPropertyAssignment(where) &&
+    (isEmptyObject(where.initializer) || (!strictUndefined && isUndefinedLiteral(where.initializer, checker)))
+  );
 }
 
 function stepsAbove(call: CallExpression): StepsAbove {
@@ -226,17 +239,20 @@ function isPrismaDelegateCall(access: PropertyAccessExpression, context: Perform
 function prismaWrite(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   const operation = PRISMA_WRITES.get(access.name.text);
   if (!operation || !isPrismaDelegateCall(access, context)) return;
-  if (!lacksPrismaWhere(call.arguments[0])) return;
+  const strictUndefined = hasStrictUndefinedChecks(access, context.checker);
+  if (!lacksPrismaWhere(call.arguments[0], context.checker, strictUndefined)) return;
   // `updateMany()` without data does not compile, so only `deleteMany()` may omit its options.
-  if (operation === 'update' && !call.arguments[0]) return;
+  if (operation === 'update' && (!call.arguments[0] || isUndefinedLiteral(call.arguments[0], context.checker))) return;
   return { library: 'Prisma', operation, unit: 'row' } satisfies UnfilteredWrite;
 }
 
 function mongoWrite(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   const operation = MONGO_WRITES.get(access.name.text);
   if (!operation) return;
+  // `deleteMany(undefined)` deletes everything; `updateMany(undefined, ...)` is rejected by the driver.
   const filter = call.arguments[0];
-  if (filter ? !isEmptyObject(filter) : operation === 'update') return;
+  const noFilter = !filter || isUndefinedLiteral(filter, context.checker);
+  if (noFilter ? operation === 'update' : !isEmptyObject(filter)) return;
   if (declaredInPackage(access, context.checker, ['mongodb'])) {
     return { library: 'MongoDB', operation, unit: 'document' } satisfies UnfilteredWrite;
   }
@@ -318,12 +334,12 @@ function typeormWrite(call: CallExpression, access: PropertyAccessExpression, co
 }
 
 // Every statement of a literal script; a statement that is not a plain DELETE or UPDATE is skipped.
-function unfilteredSqlOperation(text: string): UnfilteredWrite['operation'] | undefined {
+function unfilteredSqlOperation(text: string, mysql = false): UnfilteredWrite['operation'] | undefined {
   // A backslash before a quote is an escape in MySQL but not in standard SQL, so string bounds are unsure.
   if (SQL_DOLLAR_QUOTE.test(text) || SQL_BACKSLASH_QUOTE.test(text)) return;
-  for (const statement of text.replaceAll(SQL_QUOTED_OR_COMMENT, "''").split(';')) {
-    const trimmed = statement.trim();
-    if (SQL_FILTER.test(trimmed)) continue;
+  for (const statement of sqlCode(text, mysql).split(';')) {
+    const trimmed = mainStatement(statement);
+    if (trimmed === undefined || SQL_FILTER.test(trimmed)) continue;
     if (SQL_DELETE.test(trimmed)) return 'delete';
     if (SQL_UPDATE.test(trimmed)) return 'update';
   }
@@ -335,14 +351,31 @@ function literalText(node: Node | undefined): string | undefined {
   if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) return value.text;
 }
 
+// pg's query config `{ text: 'DELETE FROM t', values }`; a spread or computed name may replace the text.
+function queryConfigText(node: Node | undefined, checker: CheckerAdapter): string | undefined {
+  const value = node && ts.skipOuterExpressions(node);
+  if (!value || !ts.isObjectLiteralExpression(value)) return;
+  if (value.properties.some((property) => plainPropertyName(property) === undefined)) return;
+  const text = value.properties.find((property) => plainPropertyName(property) === 'text');
+  if (!text) return;
+  if (ts.isPropertyAssignment(text)) return literalText(text.initializer);
+  if (!ts.isShorthandPropertyAssignment(text)) return;
+  const declaration = checker.getShorthandAssignmentValueSymbol(text)?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
+    return;
+  return literalText(declaration.initializer);
+}
+
 function driverWrite(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   const method = access.name.text;
   let text: string | undefined;
   if (DRIVER_RUNNERS.has(method)) {
-    text = literalText(call.arguments[0]);
+    text =
+      literalText(call.arguments[0]) ??
+      (method === 'query' ? queryConfigText(call.arguments[0], context.checker) : undefined);
     if (text === undefined || !declaredInPackage(access, context.checker, DRIVER_PACKAGES)) return;
-  } else if (method === 'run' && call.arguments.length === 0) {
-    // better-sqlite3: `db.prepare('DELETE FROM t').run()`.
+  } else if (method === 'run') {
+    // better-sqlite3: `db.prepare('DELETE FROM t').run()`, or `.run(values)` for SET placeholders.
     const prepared = ts.skipOuterExpressions(access.expression);
     if (!ts.isCallExpression(prepared) || !ts.isPropertyAccessExpression(prepared.expression)) return;
     if (prepared.expression.name.text !== 'prepare') return;
@@ -351,7 +384,7 @@ function driverWrite(call: CallExpression, access: PropertyAccessExpression, con
   } else {
     return;
   }
-  const operation = unfilteredSqlOperation(text);
+  const operation = unfilteredSqlOperation(text, declaredInPackage(access, context.checker, MYSQL_DRIVER_PACKAGES));
   if (operation) return { library: 'SQL', operation, unit: 'row' } satisfies UnfilteredWrite;
 }
 
@@ -387,15 +420,20 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (write) report(access.name, write, context);
 }
 
+function isPostgresTemplate(node: Node, context: PerformanceRuleContext): boolean {
+  return ts.isTaggedTemplateExpression(node) && context.isPackageType(node.tag, POSTGRES_JS_PACKAGES);
+}
+
 // A nested sql`...` fragment, written inline, held in a variable or typed as a postgres.js query, is
-// inlined into the statement, so it may carry the WHERE.
+// inlined into the statement, so it may carry the WHERE. Another tag, such as `String.raw`, only
+// builds a string, which postgres.js binds as a value.
 function isPostgresFragment(expression: Expression, context: PerformanceRuleContext): boolean {
   const value = ts.skipOuterExpressions(expression);
-  if (ts.isTaggedTemplateExpression(value)) return true;
+  if (isPostgresTemplate(value, context)) return true;
   if (ts.isIdentifier(value)) {
     const declaration = context.checker.getSymbolAtLocation(value)?.valueDeclaration;
     const initializer = declaration && ts.isVariableDeclaration(declaration) ? declaration.initializer : undefined;
-    if (initializer && ts.isTaggedTemplateExpression(ts.skipOuterExpressions(initializer))) return true;
+    if (initializer && isPostgresTemplate(ts.skipOuterExpressions(initializer), context)) return true;
   }
   return context.isPackageType(value, POSTGRES_JS_PACKAGES);
 }
