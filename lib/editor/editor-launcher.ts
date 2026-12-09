@@ -93,12 +93,12 @@ function locate(product: Product): EditorLauncher | undefined {
   }
 }
 
-function terminalProduct(): Product | undefined {
+function terminalProduct(env: NodeJS.ProcessEnv = process.env): Product | undefined {
   const evidence = [
-    process.env.VSCODE_GIT_ASKPASS_NODE,
-    process.env.VSCODE_GIT_ASKPASS_MAIN,
-    process.env.__CFBundleIdentifier,
-    process.env.TERM_PROGRAM,
+    env.VSCODE_GIT_ASKPASS_NODE,
+    env.VSCODE_GIT_ASKPASS_MAIN,
+    env.__CFBundleIdentifier,
+    env.TERM_PROGRAM,
   ]
     .filter(Boolean)
     .join('\n');
@@ -212,10 +212,14 @@ export async function detectEditor(vsixOnly: boolean): Promise<string> {
   );
 }
 
-function nativeTerminal(): string | undefined {
-  if (process.env.NVIM) return 'nvim';
-  if (process.env.VIM_TERMINAL) return 'vim';
-  if (process.env.INSIDE_EMACS) return 'emacs';
-  if (process.env.TERM_PROGRAM?.toLowerCase() === 'zed') return 'zed';
-  if (process.env.TERMINAL_EMULATOR === 'JetBrains-JediTerm') return 'jetbrains';
+function nativeTerminal(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (env.NVIM) return 'nvim';
+  if (env.VIM_TERMINAL) return 'vim';
+  if (env.INSIDE_EMACS) return 'emacs';
+  if (env.TERM_PROGRAM?.toLowerCase() === 'zed') return 'zed';
+  if (env.TERMINAL_EMULATOR === 'JetBrains-JediTerm') return 'jetbrains';
+}
+
+export function editorFromTerminal(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return nativeTerminal(env) ?? terminalProduct(env) ?? (env.TERM_PROGRAM === 'vscode' ? 'code' : undefined);
 }

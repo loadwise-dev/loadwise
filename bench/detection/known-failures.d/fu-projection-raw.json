@@ -1,0 +1,13 @@
+{
+  "failures": [],
+  "inventory": {
+    "prisma-wide-projection": {
+      "expect": ["detection-backend-prisma-projection/greetings.ts:10"],
+      "clean": ["detection-backend-prisma-projection/greetings.ts:15"]
+    },
+    "sequelize-missing-raw": {
+      "expect": ["detection-backend-sequelize/orders.ts:16"],
+      "clean": ["detection-backend-sequelize/orders.ts:21"]
+    }
+  }
+}

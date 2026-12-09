@@ -4,15 +4,9 @@ import path from 'node:path';
 import ts from 'typescript';
 import type { FileFinding } from '../types/file-finding.js';
 import { readHandlebars } from './server-template-handlebars.js';
+import { readNunjucks } from './server-template-nunjucks.js';
 import { readPug } from './server-template-pug.js';
-import {
-  blank,
-  closingQuote,
-  delimited,
-  type RawOutput,
-  unquotedIndexOf,
-  withoutStrings,
-} from './server-template-text.js';
+import { blank, closingQuote, delimited, type RawOutput, withoutStrings } from './server-template-text.js';
 
 interface Engine {
   read: (text: string) => RawOutput[];
@@ -86,46 +80,6 @@ function readMustache(text: string): RawOutput[] {
   const delimiterChange = visible.indexOf('{{=');
   const scanned = delimiterChange < 0 ? visible : visible.slice(0, delimiterChange);
   return collect(scanned, /\{\{\{([^{}]*?)\}\}\}|\{\{&([^{}]*?)\}\}/g);
-}
-
-const nunjucksTagStart = /\{[{%#]/g;
-const nunjucksLiteralBlock = /^-?\s*(raw|verbatim)\s*-?$/;
-
-// The end of a `{% %}` statement, or of the `{% raw %}`/`{% verbatim %}` block it opens; -1 when it never closes.
-function nunjucksStatementEnd(text: string, bodyStart: number): number {
-  const close = unquotedIndexOf(text, '%}', bodyStart);
-  if (close < 0) return -1;
-  const literalBlock = nunjucksLiteralBlock.exec(text.slice(bodyStart, close))?.[1];
-  if (!literalBlock) return close + 2;
-  const endTag = new RegExp(String.raw`\{%-?\s*end${literalBlock}\s*-?%\}`, 'g');
-  endTag.lastIndex = close + 2;
-  const end = endTag.exec(text);
-  return end ? end.index + end[0].length : -1;
-}
-
-// One forward pass over `{{ }}` output, `{% %}` statements and `{# #}` comments, as Nunjucks' lexer reads
-// them: a tag-shaped string inside a statement or comment is not output, and `}}` in a quoted string does
-// not end a tag.
-function readNunjucks(text: string): RawOutput[] {
-  const outputs: RawOutput[] = [];
-  nunjucksTagStart.lastIndex = 0;
-  for (let open = nunjucksTagStart.exec(text); open; open = nunjucksTagStart.exec(text)) {
-    const bodyStart = open.index + 2;
-    if (open[0] !== '{{') {
-      const end = open[0] === '{%' ? nunjucksStatementEnd(text, bodyStart) : text.indexOf('#}', bodyStart);
-      if (end < 0) break;
-      // A statement end is past its `%}`; a comment end is its `#}`, which cannot start another tag.
-      nunjucksTagStart.lastIndex = end;
-      continue;
-    }
-    const close = unquotedIndexOf(text, '}}', bodyStart);
-    if (close < 0) break;
-    nunjucksTagStart.lastIndex = close + 2;
-    const body = text.slice(bodyStart, close).replace(/^-/, '').replace(/-$/, '');
-    const safeFilter = /\|\s*safe\b/.exec(withoutStrings(body));
-    if (safeFilter) outputs.push({ offset: open.index, expression: body.slice(0, safeFilter.index).trim() });
-  }
-  return outputs;
 }
 
 function calleeName(callee: ts.Expression): string | undefined {
