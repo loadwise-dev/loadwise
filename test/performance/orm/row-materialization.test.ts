@@ -61,6 +61,7 @@ test('TypeORM undecorated, select: false and transformed properties stay quiet f
       @Column() score!: number;
       @Column({ select: false }) secretRank!: number;
       @Column({ select: false }) secretTag!: string;
+      @Column({ ...{ select: false } }) spreadSecretScore!: number;
       @Column({ transformer: { to: (n: number) => -n, from: (n: number) => -n } }) transformedScore!: number;
       displayStatus = 'PAID';
       computedScore = 10;
@@ -74,7 +75,8 @@ test('TypeORM undecorated, select: false and transformed properties stay quiet f
       const e = (await users.find()).filter((u) => u.secretTag === 'vip');
       const f = (await users.find()).sort((x, y) => x.secretRank - y.secretRank)[0];
       const g = (await users.find()).sort((x, y) => x.transformedScore - y.transformedScore)[0];
-      return { a, b, c, d, e, f, g };
+      const h = (await users.find()).filter((u) => u.spreadSecretScore === 10);
+      return { a, b, c, d, e, f, g, h };
     }`);
 });
 

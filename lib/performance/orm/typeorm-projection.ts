@@ -184,7 +184,7 @@ function isColumnOptionsSelected(options: ObjectLiteralExpression, current: bool
       continue;
     }
     if (!ts.isPropertyAssignment(property) || !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)))
-      continue;
+      return undefined;
     const key = property.name.text;
     if (key === 'transformer') return undefined;
     if (key === 'select') selected = property.initializer.kind === ts.SyntaxKind.TrueKeyword;
