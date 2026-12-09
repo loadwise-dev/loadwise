@@ -443,6 +443,30 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
   assert.equal(
     defaultFindingsOf(
       stackRule,
+      h3(
+        inCatch(
+          'load()',
+          "const payload = { stack: err.stack }; const opts = { data: { stack: 'Hidden' } }; opts.data = payload; payload.stack = 'Hidden'; throw createError(opts);",
+        ),
+      ),
+    ).length,
+    0,
+  );
+  assert.equal(
+    defaultFindingsOf(
+      stackRule,
+      h3(
+        inCatch(
+          'load()',
+          "const payload = { stack: err.stack }; const opts = { data: { stack: 'Hidden' } }; opts.data = payload; throw createError(opts);",
+        ),
+      ),
+    ).length,
+    1,
+  );
+  assert.equal(
+    defaultFindingsOf(
+      stackRule,
       'declare function mutate(value: object): void;\n' +
         h3(inCatch('load()', 'const opts = { data: { stack: err.stack } }; mutate(opts); throw createError(opts);')),
     ).length,

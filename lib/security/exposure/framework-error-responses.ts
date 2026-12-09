@@ -268,6 +268,12 @@ function resolveLocalCreateErrorOptions(
   return { options, writes };
 }
 
+function assignedCreateErrorData(value: Expression, checker: CheckerAdapter): Expression | undefined {
+  const candidate = unwrap(value);
+  if (!ts.isIdentifier(candidate) || !constInitializer(candidate, checker)) return value;
+  return stableConstValue(candidate, checker);
+}
+
 function checkCreateErrorOptions(
   call: CallExpression,
   options: ObjectLiteralExpression,
@@ -279,7 +285,7 @@ function checkCreateErrorOptions(
   let data = inspected.data;
   for (const { key, value } of writes) {
     if (key === h3DataProperty) {
-      data = value;
+      data = assignedCreateErrorData(value, context.checker);
     } else if (h3StatusProperties.includes(key)) {
       const status = localConst(value, context);
       if (staticFalsy(status, context.checker)) statuses.delete(key);
