@@ -174,7 +174,17 @@ function extractCtes(code: string): { ctes: Map<string, string>; main: string } 
   return { ctes, main: code.slice(cursor).trim() };
 }
 
-function isUnboundedSql(code: string, outerCtes: ReadonlyMap<string, string>, visited: Set<string>): boolean {
+const SQL_WORK_BUDGET = 256;
+
+interface SqlAnalysisState {
+  visited: Set<string>;
+  memo: WeakMap<ReadonlyMap<string, string>, Map<string, boolean>>;
+  remaining: number;
+}
+
+function isUnboundedSql(code: string, outerCtes: ReadonlyMap<string, string>, state: SqlAnalysisState): boolean {
+  if (state.remaining <= 0) return false;
+  state.remaining--;
   let ctes = outerCtes;
   let main: string | undefined = code;
   if (SQL_WITH.test(code)) {
@@ -196,18 +206,27 @@ function isUnboundedSql(code: string, outerCtes: ReadonlyMap<string, string>, vi
     if (idInMatch) {
       const openParen = idInMatch.index + idInMatch[0].length - 1;
       const closeParen = balancedParenEnd(main, openParen);
-      if (closeParen !== undefined && !isUnboundedSql(main.slice(openParen + 1, closeParen - 1), ctes, visited)) {
+      if (closeParen !== undefined && !isUnboundedSql(main.slice(openParen + 1, closeParen - 1), ctes, state)) {
         return false;
       }
     }
   }
   const cteName = SOLE_CTE_SOURCE.exec(outer)?.[1].toLowerCase();
-  const cteBody = cteName && !visited.has(cteName) ? ctes.get(cteName) : undefined;
+  const cteBody = cteName && !state.visited.has(cteName) ? ctes.get(cteName) : undefined;
   if (cteName && cteBody !== undefined) {
-    visited.add(cteName);
-    const bounded = !isUnboundedSql(cteBody, ctes, visited);
-    visited.delete(cteName);
-    if (bounded) return false;
+    let ctesMemo = state.memo.get(ctes);
+    let unbounded = ctesMemo?.get(cteName);
+    if (unbounded === undefined) {
+      state.visited.add(cteName);
+      unbounded = isUnboundedSql(cteBody, ctes, state);
+      state.visited.delete(cteName);
+      if (!ctesMemo) {
+        ctesMemo = new Map();
+        state.memo.set(ctes, ctesMemo);
+      }
+      ctesMemo.set(cteName, unbounded);
+    }
+    if (!unbounded) return false;
   }
   return true;
 }
@@ -216,7 +235,11 @@ function isUnboundedSql(code: string, outerCtes: ReadonlyMap<string, string>, vi
 // Comments and quoted text are dropped first. A limit or aggregate inside an unused CTE body does
 // not bound the outer query, while a sole referenced CTE preserves its bound.
 function isUnboundedSelect(text: string, mysql = false): boolean {
-  return isUnboundedSql(sqlCode(text, mysql), new Map(), new Set());
+  return isUnboundedSql(sqlCode(text, mysql), new Map(), {
+    visited: new Set(),
+    memo: new WeakMap(),
+    remaining: SQL_WORK_BUDGET,
+  });
 }
 
 // The call is the last one of its chain, so its result is what the code awaits or returns.
@@ -307,9 +330,10 @@ function builderQuery(
   if (alternatives.length && idLists.length > 1) return;
   if (alternatives.length) {
     const normalized = alternatives.map((step) => ({ ...step, name: step.name === 'orWhereIn' ? 'whereIn' : 'where' }));
-    const altIdLists = normalized.map(builderIdList).filter((value) => value !== undefined);
-    const allIdAlternatives = normalized.every((step, index) => pinsIdRow(step) || altIdLists[index] !== undefined);
+    const rawAltIdLists = normalized.map(builderIdList);
+    const allIdAlternatives = normalized.every((step, index) => pinsIdRow(step) || rawAltIdLists[index] !== undefined);
     if (!idLists.length || !allIdAlternatives) return query;
+    const altIdLists = rawAltIdLists.filter((value) => value !== undefined);
     if (altIdLists.length) return { ...query, alternativeIdLists: [...idLists, ...altIdLists] };
   }
   if (idLists.length <= 1) return { ...query, idList: idLists[0] };

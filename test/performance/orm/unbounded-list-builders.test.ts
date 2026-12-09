@@ -258,3 +258,19 @@ export async function cursorLimitOverridesOptionLimit(req: Request, res: typeof 
 `;
   assert.deepEqual(reportedHandlers(body), ['unguardedZeroLimit', 'emptyFilterWithRequestOptionLimit']);
 });
+
+test('bounds repeated CTE dependency analysis and preserves alternative-step indices with orWhere equality', () => {
+  const chain = Array.from(
+    { length: 24 },
+    (_, i) => `c${i + 1} AS (SELECT id FROM c${i} WHERE id IN (SELECT id FROM c${i}))`,
+  ).join(', ');
+  const unboundedChainSql = `WITH c0 AS (SELECT id FROM users), ${chain} SELECT id FROM c24`;
+  const boundedChainSql = `WITH c0 AS (SELECT id FROM users LIMIT 10), ${chain} SELECT id FROM c24`;
+  const body = `
+export async function repeatedUnboundedCte(req: Request, res: typeof response) { res.json(await sqlite.prepare('${unboundedChainSql}').all()); }
+export async function repeatedBoundedCte(req: Request, res: typeof response) { res.json(await sqlite.prepare('${boundedChainSql}').all()); }
+export async function cappedOrWhereInWithPinnedOrWhere(req: Request, res: typeof response) { const ids = Array.isArray(req.query.ids) ? req.query.ids.slice(0, 20) : []; const otherIds = Array.isArray(req.query.otherIds) ? req.query.otherIds.slice(0, 20) : []; res.json(await db('users').whereIn('id', ids).orWhereIn('id', otherIds).orWhere('id', 1)); }
+export async function broadOrWhereAfterCappedLists(req: Request, res: typeof response) { const ids = Array.isArray(req.query.ids) ? req.query.ids.slice(0, 20) : []; const otherIds = Array.isArray(req.query.otherIds) ? req.query.otherIds.slice(0, 20) : []; res.json(await db('users').whereIn('id', ids).orWhereIn('id', otherIds).orWhere('email', req.query.email)); }
+`;
+  assert.deepEqual(reportedHandlers(body), ['repeatedUnboundedCte', 'broadOrWhereAfterCappedLists']);
+});
