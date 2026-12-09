@@ -23,21 +23,7 @@ import type {
 } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter } from '../../shared/types.js';
 
-const sequelizePackages = ['sequelize', 'sequelize-typescript', '@sequelize/core'];
-const numericAttributes = new Set(['TINYINT', 'SMALLINT', 'MEDIUMINT', 'INTEGER', 'FLOAT', 'DOUBLE', 'REAL']);
-const scalarAttributes = new Set([
-  ...numericAttributes,
-  'BIGINT',
-  'DECIMAL',
-  'STRING',
-  'CHAR',
-  'TEXT',
-  'BOOLEAN',
-  'DATE',
-  'DATEONLY',
-  'UUID',
-  'ENUM',
-]);
+import { attributeKind, isScalarAttribute, sequelizePackages } from './instance-save-sequelize-types.js';
 
 function changesOption(options: Expression | undefined, key: string, expected: SyntaxKind): boolean {
   if (!options) return false;
@@ -335,27 +321,6 @@ function sequelizeDefinition(model: Expression, checker: CheckerAdapter) {
     definition = { attributes, options };
   }
   return definition;
-}
-
-function attributeKind(attribute: Expression | undefined, checker: CheckerAdapter): string | undefined {
-  const property =
-    attribute && ts.isObjectLiteralExpression(attribute) ? effectiveProperty(attribute, 'type') : undefined;
-  if (property && (property === 'unknown' || !ts.isPropertyAssignment(property))) return;
-  const type = property ? unwrapExpression(property.initializer) : attribute;
-  const expression = type && (ts.isCallExpression(type) ? unwrapExpression(type.expression) : type);
-  if (!expression || !ts.isPropertyAccessExpression(expression)) return;
-  const binding = resolveImportedBinding(expression.expression, checker);
-  if (
-    binding?.module &&
-    sequelizePackages.includes(binding.module) &&
-    (binding.exported === 'DataTypes' || binding.exported === 'DataType' || binding.exported === 'Sequelize')
-  )
-    return expression.name.text;
-}
-
-function isScalarAttribute(attribute: Expression | undefined, numeric: boolean, checker: CheckerAdapter): boolean {
-  const kind = attributeKind(attribute, checker);
-  return kind !== undefined && (numeric ? numericAttributes : scalarAttributes).has(kind);
 }
 
 const mongooseScalarTypes = new Set(['String', 'Number', 'Boolean', 'Date']);

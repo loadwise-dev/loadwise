@@ -142,6 +142,19 @@ app.register(mercurius, { schema, errorFormatter: (execution: any) => ({ statusC
   for (const options of clean) assert.equal(findingsOf(stackRule, apollo(options)).length, 0, options);
 });
 
+test('a later readable computed key replaces the GraphQL option it names', () => {
+  const overridden = (declaration: string, options: string) => `import { ApolloServer } from '@apollo/server';
+declare const typeDefs: string;
+${declaration}
+export const server = new ApolloServer({ typeDefs, formatError: (formatted: any, error: any) => ({ stack: error.stack }), ${options} });`;
+  // The later property replaces the leaking formatter when its key can be read.
+  assert.equal(defaultFindingsOf(stackRule, overridden("const key = 'formatError';", '[key]: () => ({})')).length, 0);
+  // A readable key that names a different option leaves the formatter in place.
+  assert.equal(defaultFindingsOf(stackRule, overridden("const key = 'statusMessage';", '[key]: 500')).length, 1);
+  // An unreadable key cannot be proven to replace the visible formatter.
+  assert.equal(defaultFindingsOf(stackRule, overridden('declare const key: string;', '[key]: () => ({})')).length, 1);
+});
+
 test('Yoga maskedErrors: false is contextual and needs a database dependency', (context) => {
   const yoga = `import { createYoga } from 'graphql-yoga';
 declare const schema: unknown;
