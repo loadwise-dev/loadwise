@@ -25,6 +25,7 @@ import type {
   NewExpression,
   Node,
   ObjectLiteralExpression,
+  PropertyName,
   Statement,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
@@ -101,8 +102,30 @@ const READONLY_REFLECT_METHODS = new Set([
   'getOwnPropertyDescriptor',
 ]);
 
-function hasAccessorProperty(literal: ObjectLiteralExpression | ArrayLiteralExpression): boolean {
-  return ts.isObjectLiteralExpression(literal) && literal.properties.some(ts.isGetAccessorDeclaration);
+// An unknown or dynamic accessor name may be the watched key, so it never proves the write unrelated.
+function matchesAccessorKey(name: PropertyName, key: string | undefined): boolean {
+  const staticName = staticPropertyName(name);
+  return key === undefined || staticName === undefined || staticName === key;
+}
+
+// A getter declared in the literal runs when its key is read, and its body can rewrite the selected
+// property through `this`. A setter declared there runs the same way when its key is written.
+function declaresGetter(literal: ObjectLiteralExpression | ArrayLiteralExpression, key?: string): boolean {
+  return (
+    ts.isObjectLiteralExpression(literal) &&
+    literal.properties.some(
+      (property) => ts.isGetAccessorDeclaration(property) && matchesAccessorKey(property.name, key),
+    )
+  );
+}
+
+function declaresSetter(literal: ObjectLiteralExpression | ArrayLiteralExpression, key?: string): boolean {
+  return (
+    ts.isObjectLiteralExpression(literal) &&
+    literal.properties.some(
+      (property) => ts.isSetAccessorDeclaration(property) && matchesAccessorKey(property.name, key),
+    )
+  );
 }
 
 function preservesProperty(
@@ -125,15 +148,17 @@ function preservesProperty(
     !isFirstArg || (keyName !== undefined && keyName !== selectedKey && keyName !== '__proto__');
 
   if (isUnshadowedGlobal(owner, 'Object', checker)) {
-    if (VALUE_READING_OBJECT_METHODS.has(method)) return !hasAccessorProperty(literal);
+    if (VALUE_READING_OBJECT_METHODS.has(method)) return !declaresGetter(literal);
     if (READONLY_OBJECT_METHODS.has(method)) return true;
-    if (method === 'assign') return !isFirstArg && !hasAccessorProperty(literal);
+    if (method === 'assign') return !isFirstArg && !declaresGetter(literal);
     return method === 'defineProperty' && preservesSelectedKey;
   }
   if (isUnshadowedGlobal(owner, 'Reflect', checker)) {
     if (READONLY_REFLECT_METHODS.has(method)) return true;
-    if (method === 'get') return !hasAccessorProperty(literal);
-    return (method === 'set' || method === 'deleteProperty') && preservesSelectedKey;
+    if (method === 'get') return !declaresGetter(literal);
+    // `Reflect.set` invokes the setter declared for the written key, which can rewrite the selection.
+    if (method === 'set') return !isFirstArg || (preservesSelectedKey && !declaresSetter(literal, keyName));
+    return method === 'deleteProperty' && preservesSelectedKey;
   }
   if (isUnshadowedGlobal(owner, 'Array', checker)) {
     return method === 'isArray' || method === 'from' || method === 'of';
@@ -168,6 +193,9 @@ function mayWriteBindingNameBefore(
   }
   const { literal, selectedPath, readSite } = watch;
   const runsBefore = orderBeforeRequest(literal, readSite);
+  const selected = ts.isObjectBindingPattern(name)
+    ? name.elements.findIndex((step) => ts.isBindingElement(step) && bindingElementKey(step) === selectedPath[0])
+    : -1;
   for (const element of name.elements) {
     if (!ts.isBindingElement(element)) continue;
     if (element.dotDotDotToken) {
@@ -185,7 +213,11 @@ function mayWriteBindingNameBefore(
       if (selectedPath.length > 1 && runsBefore(element)) return true;
       continue;
     }
-    if (key !== selectedPath[0] || selectedPath.length <= 1) continue;
+    if (key !== selectedPath[0] || selectedPath.length <= 1) {
+      // Destructuring reads left to right: a getter for an earlier key runs first and can rewrite it.
+      if (declaresGetter(literal, key) && selected > name.elements.indexOf(element)) return true;
+      continue;
+    }
     if (
       mayWriteBindingNameBefore(
         element.name,
@@ -243,7 +275,8 @@ function mayWritePropertyBefore(
           key === expectedKey ||
           key === '__proto__' ||
           (key === 'length' && (depth > 0 || ts.isArrayLiteralExpression(literal)));
-        if (!matchesKey) return false;
+        // Reading a declared getter runs its body, which can rewrite the selected property.
+        if (!matchesKey) return declaresGetter(literal, key) && runsBefore(access);
         if (ts.isAssignmentTarget(target) || ts.isDeleteExpression(nextParent)) {
           return runsBefore(access);
         }
