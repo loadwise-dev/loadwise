@@ -2,8 +2,9 @@
 // trees from both the bundled and the native compiler; trees parsed directly with bundled TypeScript
 // (the maintainability site fixes) need their own copies.
 import { ts } from '../../performance/engine/compiler.js';
-import { isUnshadowedGlobal } from './ast-semantics.js';
+import { isUnshadowedGlobal, staticPropertyName } from './ast-semantics.js';
 import type {
+  BindingElement,
   DoStatement,
   Expression,
   ForInStatement,
@@ -83,9 +84,32 @@ function isConstDeclaration(declaration: VariableDeclaration): boolean {
   );
 }
 
+// The static key a destructuring element reads: its property name, or its position in an array pattern
+// while no spread comes first.
+function bindingElementKey(step: BindingElement): string | undefined {
+  if (ts.isObjectBindingPattern(step.parent)) {
+    return step.propertyName
+      ? staticPropertyName(step.propertyName)
+      : ts.isIdentifier(step.name)
+        ? step.name.text
+        : undefined;
+  }
+  if (!ts.isArrayBindingPattern(step.parent)) return;
+  const elements = step.parent.elements;
+  const position = elements.indexOf(step);
+  if (
+    position < 0 ||
+    elements.slice(0, position).some((element) => ts.isBindingElement(element) && element.dotDotDotToken)
+  ) {
+    return;
+  }
+  return String(position);
+}
+
 export type { LoopStatement };
 export {
   ancestor,
+  bindingElementKey,
   enclosingFunction,
   isAsyncFunction,
   isConstDeclaration,

@@ -3,21 +3,31 @@
 // out a different one, so the lookup can return another request's ID. Transactions, checked-out
 // connections and handles received as parameters can hold one connection, so they are left alone.
 import { ts } from '../engine/compiler.js';
-import { orderBeforeRequest } from '../request/http-options-writes.js';
 import { identifiersByName, valueSymbol } from '../request/phase5-ast.js';
 import { declaredInPackage, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
+import { bindingElementKey } from '../../shared/analysis/ast-helpers.js';
 import {
   constInitializer,
   declaresGetter,
-  declaresIterator,
   declaresSetter,
   effectiveProperty,
   immediateInvocation,
-  isUnshadowedGlobal,
   outermostExpression,
   staticMemberName,
-  staticPropertyName,
 } from '../../shared/analysis/ast-semantics.js';
+import {
+  dynamicGetterRead,
+  exportedBinding,
+  isAggregateEscape,
+  isAssignmentOrDelete,
+  isBindingOf,
+  isCallArgumentOf,
+  isCallOf,
+  isMemberAccessOf,
+  matchesSelectedKey,
+  preservesProperty,
+  writesBeforeRead,
+} from './pool-insert-options.js';
 import type {
   ArrayLiteralExpression,
   BindingElement,
@@ -25,7 +35,6 @@ import type {
   CallExpression,
   Expression,
   Identifier,
-  NewExpression,
   Node,
   ObjectLiteralExpression,
   Statement,
@@ -77,105 +86,10 @@ function chainMethods(expression: Expression, receiverText: string): string[] | 
   }
 }
 
-const READONLY_OBJECT_METHODS = new Set([
-  'freeze',
-  'seal',
-  'preventExtensions',
-  'keys',
-  'getOwnPropertyNames',
-  'getOwnPropertySymbols',
-  'getPrototypeOf',
-  'isFrozen',
-  'isSealed',
-  'isExtensible',
-  'hasOwn',
-  'getOwnPropertyDescriptor',
-  'getOwnPropertyDescriptors',
-  'is',
-]);
-
-// These read own property values, so an accessor declared in the literal runs and can rewrite the
-// selected property through `this`. They preserve only an accessor-free literal.
-const VALUE_READING_OBJECT_METHODS = new Set(['values', 'entries']);
-
-const READONLY_REFLECT_METHODS = new Set([
-  'has',
-  'ownKeys',
-  'getPrototypeOf',
-  'isExtensible',
-  'getOwnPropertyDescriptor',
-]);
-
-// `Array.from` reads own values, so a getter the read invokes can rewrite the selection, it runs the
-// iterator the literal declares, and it calls its mapping callback with `thisArg`, which may be the
-// tracked object and rewrite it through `this`.
-function preservesFrom(
-  call: CallExpression,
-  argument: Expression,
-  method: string,
-  literal: TrackedLiteral,
-  checker: CheckerAdapter,
-): boolean {
-  return (
-    method === 'from' &&
-    call.arguments[2] !== argument &&
-    !declaresGetter(literal) &&
-    !declaresIterator(literal, checker)
-  );
-}
-
-function preservesProperty(
-  call: CallExpression | NewExpression,
-  argument: Expression,
-  selectedKey: string,
-  checker: CheckerAdapter,
-  literal: TrackedLiteral,
-): boolean {
-  if (ts.isNewExpression(call)) return false;
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
-  const owner = ts.skipOuterExpressions(callee.expression);
-  const method = staticMemberName(callee);
-  if (!method) return false;
-  const isFirstArg = call.arguments[0] === argument;
-  const key = call.arguments[1] && ts.skipOuterExpressions(call.arguments[1]);
-  const keyName = key && ts.isStringLiteralLike(key) ? key.text : undefined;
-  const preservesSelectedKey =
-    !isFirstArg || (keyName !== undefined && keyName !== selectedKey && keyName !== '__proto__');
-
-  if (isUnshadowedGlobal(owner, 'Object', checker)) {
-    if (VALUE_READING_OBJECT_METHODS.has(method)) return !declaresGetter(literal);
-    if (READONLY_OBJECT_METHODS.has(method)) return true;
-    if (method === 'assign') return !isFirstArg && !declaresGetter(literal);
-    return method === 'defineProperty' && preservesSelectedKey;
-  }
-  if (isUnshadowedGlobal(owner, 'Reflect', checker)) {
-    if (READONLY_REFLECT_METHODS.has(method)) return true;
-    if (method === 'get') return !declaresGetter(literal);
-    // `Reflect.set` invokes the setter declared for the written key, which can rewrite the selection.
-    if (method === 'set') return !isFirstArg || (preservesSelectedKey && !declaresSetter(literal, keyName));
-    return method === 'deleteProperty' && preservesSelectedKey;
-  }
-  if (isUnshadowedGlobal(owner, 'Array', checker)) {
-    return method === 'isArray' || method === 'of' || preservesFrom(call, argument, method, literal, checker);
-  }
-  return false;
-}
-
 interface PropertyWatch {
   readonly literal: TrackedLiteral;
   readonly selectedPath: readonly string[];
   readonly readSite: Node;
-}
-
-function isAggregateEscape(parent: Node, value: Expression): boolean {
-  if (ts.isShorthandPropertyAssignment(parent)) return parent.name === value;
-  if (ts.isPropertyAssignment(parent)) return parent.initializer === value;
-  if (ts.isArrayLiteralExpression(parent)) return true;
-  if (ts.isBinaryExpression(parent)) {
-    return parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.right === value;
-  }
-  return false;
 }
 
 function mayWriteBindingNameBefore(
@@ -188,7 +102,7 @@ function mayWriteBindingNameBefore(
     return mayWritePropertyBefore(name, watch, checker, visited);
   }
   const { literal, selectedPath, readSite } = watch;
-  const runsBefore = orderBeforeRequest(literal, readSite);
+  const runsBefore = writesBeforeRead(literal, readSite);
   const selected = ts.isObjectBindingPattern(name)
     ? name.elements.findIndex((step) => ts.isBindingElement(step) && bindingElementKey(step) === selectedPath[0])
     : -1;
@@ -243,7 +157,8 @@ function mayWritePropertyBefore(
   if (sourceFile !== readSite.getSourceFile()) return true;
   const declarationName =
     ts.isVariableDeclaration(declaration) || ts.isBindingElement(declaration) ? declaration.name : undefined;
-  const runsBefore = orderBeforeRequest(literal, readSite);
+  if (exportedBinding(declaration)) return true;
+  const runsBefore = writesBeforeRead(literal, readSite);
   const readValue = outermostExpression(readSite);
   const uses = (identifiersByName(sourceFile).get(binding.text) ?? []).filter(
     (use) => use !== declarationName && valueSymbol(use, checker) === symbol,
@@ -252,53 +167,39 @@ function mayWritePropertyBefore(
     const value = outermostExpression(use);
     if (value === readValue) return false;
     const parent = value.parent;
-    if (
-      (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
-      parent.expression === value
-    ) {
+    if (isMemberAccessOf(parent, value)) {
       let access = parent;
       let depth = 0;
       for (;;) {
         const target = outermostExpression(access);
         const nextParent = target.parent;
-        if (ts.isCallExpression(nextParent) && nextParent.expression === target) {
+        if (isCallOf(nextParent, target)) {
           return runsBefore(nextParent);
         }
         const key = staticMemberName(access);
-        const expectedKey = selectedPath[depth];
-        const matchesKey =
-          key === undefined ||
-          key === expectedKey ||
-          key === '__proto__' ||
-          (key === 'length' && (depth > 0 || ts.isArrayLiteralExpression(literal)));
+        const matchesKey = matchesSelectedKey(literal, selectedPath[depth], key, depth);
         // Reading a declared getter or writing a declared setter for another key runs that body, which
         // can rewrite the selected property.
+        if (dynamicGetterRead(access, key, target, literal, runsBefore)) return true;
         if (!matchesKey) {
           const setterWrite = declaresSetter(literal, key) && ts.isAssignmentTarget(target);
           return (declaresGetter(literal, key) || setterWrite) && runsBefore(access);
         }
-        if (ts.isAssignmentTarget(target) || ts.isDeleteExpression(nextParent)) {
+        if (isAssignmentOrDelete(target, nextParent)) {
           return runsBefore(access);
         }
         if (depth + 1 >= selectedPath.length) return false;
-        if (
-          (ts.isPropertyAccessExpression(nextParent) || ts.isElementAccessExpression(nextParent)) &&
-          nextParent.expression === target
-        ) {
+        if (isMemberAccessOf(nextParent, target)) {
           access = nextParent;
           depth++;
           continue;
         }
-        if ((ts.isCallExpression(nextParent) || ts.isNewExpression(nextParent)) && nextParent.expression !== target) {
+        if (isCallArgumentOf(nextParent, target)) {
           return (
             !preservesProperty(nextParent, target, selectedPath[depth + 1], checker, literal) && runsBefore(nextParent)
           );
         }
-        if (
-          ts.isVariableDeclaration(nextParent) &&
-          nextParent.initializer === target &&
-          ts.isBindingName(nextParent.name)
-        ) {
+        if (isBindingOf(nextParent, target)) {
           return mayWriteBindingNameBefore(
             nextParent.name,
             { literal, selectedPath: selectedPath.slice(depth + 1), readSite },
@@ -306,45 +207,17 @@ function mayWritePropertyBefore(
             visited,
           );
         }
-        if (isAggregateEscape(nextParent, target)) {
-          return runsBefore(nextParent);
-        }
-        return false;
+        return isAggregateEscape(nextParent, target, literal) && runsBefore(nextParent);
       }
     }
-    if ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression !== value) {
+    if (isCallArgumentOf(parent, value)) {
       return !preservesProperty(parent, value, selectedPath[0], checker, literal) && runsBefore(parent);
     }
-    if (isAggregateEscape(parent, value)) {
-      return runsBefore(parent);
-    }
     return (
-      ts.isVariableDeclaration(parent) &&
-      parent.initializer === value &&
-      ts.isBindingName(parent.name) &&
-      mayWriteBindingNameBefore(parent.name, watch, checker, visited)
+      (isAggregateEscape(parent, value, literal) && runsBefore(parent)) ||
+      (isBindingOf(parent, value) && mayWriteBindingNameBefore(parent.name, watch, checker, visited))
     );
   });
-}
-
-function bindingElementKey(step: BindingElement): string | undefined {
-  if (ts.isObjectBindingPattern(step.parent)) {
-    return step.propertyName
-      ? staticPropertyName(step.propertyName)
-      : ts.isIdentifier(step.name)
-        ? step.name.text
-        : undefined;
-  }
-  if (!ts.isArrayBindingPattern(step.parent)) return;
-  const elements = step.parent.elements;
-  const position = elements.indexOf(step);
-  if (
-    position < 0 ||
-    elements.slice(0, position).some((element) => ts.isBindingElement(element) && element.dotDotDotToken)
-  ) {
-    return;
-  }
-  return String(position);
 }
 
 function stepIntoBindingElement(step: BindingElement, value: Expression, key: string): Expression | undefined {
