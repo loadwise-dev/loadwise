@@ -565,3 +565,24 @@ test('checks unmanaged transaction window at the consuming await or aggregate', 
       await trx.commit();
     }`);
 });
+
+test('ignores SELECT projections, repeated JOINs without SET, and generator map callbacks', () => {
+  const joins = Array.from({ length: 30 }, (_, index) => `JOIN t${index} ON a.id=t${index}.id`).join(' ');
+  assertEscapes(`import { Pool } from 'pg';
+    import { knex as connect } from 'knex';
+    const pool = new Pool();
+    const knex = connect({});
+    export async function run(rows: object[]) {
+      const client = await pool.connect();
+      await client.query('BEGIN');
+      await pool.query('WITH c AS (SELECT 1) SELECT * FROM update a ${joins}');
+      await pool.query('WITH c AS (SELECT 1) SELECT update foo, bar set FROM t');
+      await pool.query('WITH c AS (SELECT 1) UPDATE t SET count = 1'); // report
+      await client.query('COMMIT');
+      await knex.transaction(async () => {
+        await Promise.all(rows.map(function* (row) {
+          return knex('audit').insert(row);
+        }));
+      });
+    }`);
+});

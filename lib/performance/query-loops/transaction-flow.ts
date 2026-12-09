@@ -11,14 +11,7 @@ const JOINING_AGGREGATES = new Set(['all', 'allSettled']);
 const PROMISE_CHAIN_METHODS = new Set(['then', 'catch', 'finally']);
 const WRITE_PREFIX = /^\s*(?:insert\b|update\b|delete\b|merge\b|replace\b|with\b|\/\*|--|#|;)/i;
 const WRITE_STATEMENT = /^(?:insert|update|delete|merge|replace)\b/i;
-// A data-modifying statement after a `WITH` list; quoted text is blanked out before matching.
-const SQL_IDENT = String.raw`[\w."\`]+`;
-const CTE_UPDATE_TARGET = String.raw`(?:only\s+)?${SQL_IDENT}(?:\s*\*)?(?:\s+(?:as\s+)?${SQL_IDENT})?`;
-const CTE_UPDATE_JOIN = String.raw`(?:\s*,\s*${SQL_IDENT}(?:\s+(?:as\s+)?${SQL_IDENT})?|\s+(?:(?:inner|left|right|cross|full|natural|straight_)?\s*(?:outer\s+)?join|straight_join)\s+${SQL_IDENT}(?:\s+(?:as\s+)?${SQL_IDENT})?(?:\s+(?:on|using)\b[^;]*?)?)`;
-const CTE_WRITE = new RegExp(
-  String.raw`\b(?:insert\s+into|delete\s+from|merge\s+into|replace\s+into|update\s+${CTE_UPDATE_TARGET}(?:${CTE_UPDATE_JOIN}+)?\s+set)\b`,
-  'i',
-);
+const WRITE_KEYWORDS = new Set(['insert', 'update', 'delete', 'merge', 'replace']);
 const MYSQL_SQL_NOISE =
   /--(?=\s)[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|''|[^'\\])*'|"(?:""|\\[\s\S]|[^"\\])*"|`(?:``|[^`])*`/g;
 
@@ -33,6 +26,118 @@ function maskSql(sql: string, mysql = false): string {
   });
 }
 
+function skipWhitespace(sql: string, pos: number, end: number): number {
+  while (pos < end && /\s/.test(sql[pos])) pos++;
+  return pos;
+}
+
+function readWord(sql: string, pos: number, end: number): { word: string; next: number } | undefined {
+  let cursor = pos;
+  while (cursor < end && /[A-Za-z0-9_$]/.test(sql[cursor])) cursor++;
+  if (cursor === pos) return undefined;
+  return { word: sql.slice(pos, cursor).toLowerCase(), next: cursor };
+}
+
+function readCteName(sql: string, pos: number, end: number): number {
+  if (pos + 1 < end && ((sql[pos] === '"' && sql[pos + 1] === '"') || (sql[pos] === '`' && sql[pos + 1] === '`'))) {
+    return pos + 2;
+  }
+  const ident = readWord(sql, pos, end);
+  return ident ? ident.next : -1;
+}
+
+function findMatchingParen(sql: string, openIndex: number, end: number): number {
+  let depth = 0;
+  for (let i = openIndex; i < end; i++) {
+    if (sql[i] === '(') depth++;
+    else if (sql[i] === ')') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function skipToNextStatement(sql: string, pos: number, end: number): number {
+  let depth = 0;
+  for (let i = pos; i < end; i++) {
+    if (sql[i] === '(') depth++;
+    else if (sql[i] === ')' && depth > 0) depth--;
+    else if (sql[i] === ';' && depth === 0) return i + 1;
+  }
+  return end;
+}
+
+function isWithWrite(sql: string, start: number, end: number): boolean {
+  let pos = skipWhitespace(sql, start, end);
+  const maybeRecursive = readWord(sql, pos, end);
+  if (maybeRecursive?.word === 'recursive') {
+    pos = skipWhitespace(sql, maybeRecursive.next, end);
+  }
+  while (pos < end) {
+    const afterName = readCteName(sql, pos, end);
+    if (afterName === -1) break;
+    pos = skipWhitespace(sql, afterName, end);
+    if (pos < end && sql[pos] === '(') {
+      const closeCols = findMatchingParen(sql, pos, end);
+      if (closeCols === -1) return false;
+      pos = skipWhitespace(sql, closeCols + 1, end);
+    }
+    const asToken = readWord(sql, pos, end);
+    if (asToken?.word !== 'as') break;
+    pos = skipWhitespace(sql, asToken.next, end);
+    const mod1 = readWord(sql, pos, end);
+    if (mod1?.word === 'not') {
+      const afterNot = skipWhitespace(sql, mod1.next, end);
+      const mod2 = readWord(sql, afterNot, end);
+      if (mod2?.word === 'materialized') pos = skipWhitespace(sql, mod2.next, end);
+    } else if (mod1?.word === 'materialized') {
+      pos = skipWhitespace(sql, mod1.next, end);
+    }
+    if (pos >= end || sql[pos] !== '(') break;
+    const closeBody = findMatchingParen(sql, pos, end);
+    if (closeBody === -1) return false;
+    if (hasWriteStatement(sql, pos + 1, closeBody)) return true;
+    pos = skipWhitespace(sql, closeBody + 1, end);
+    if (pos < end && sql[pos] === ',') {
+      pos = skipWhitespace(sql, pos + 1, end);
+      continue;
+    }
+    break;
+  }
+  pos = skipWhitespace(sql, pos, end);
+  if (pos < end && sql[pos] === '(') {
+    const closeMain = findMatchingParen(sql, pos, end);
+    return closeMain !== -1 && hasWriteStatement(sql, pos + 1, closeMain);
+  }
+  const mainKeyword = readWord(sql, pos, end);
+  return !!mainKeyword && WRITE_KEYWORDS.has(mainKeyword.word);
+}
+
+function hasWriteStatement(sql: string, start: number, end: number): boolean {
+  let pos = start;
+  while (pos < end) {
+    while (pos < end && (/\s/.test(sql[pos]) || sql[pos] === ';')) pos++;
+    if (pos >= end) return false;
+    if (sql[pos] === '(') {
+      const closeParen = findMatchingParen(sql, pos, end);
+      if (closeParen === -1) return false;
+      if (hasWriteStatement(sql, pos + 1, closeParen)) return true;
+      pos = skipToNextStatement(sql, closeParen + 1, end);
+      continue;
+    }
+    const keyword = readWord(sql, pos, end);
+    if (!keyword) {
+      pos = skipToNextStatement(sql, pos, end);
+      continue;
+    }
+    if (WRITE_KEYWORDS.has(keyword.word)) return true;
+    if (keyword.word === 'with' && isWithWrite(sql, keyword.next, end)) return true;
+    pos = skipToNextStatement(sql, keyword.next, end);
+  }
+  return false;
+}
+
 /**
  * Whether SQL text writes: an INSERT, UPDATE, DELETE, MERGE or MySQL REPLACE statement after any
  * leading comments, or a `WITH` query whose statement or CTE modifies data.
@@ -44,7 +149,7 @@ function isWriteSql(sql: string, mysql = false): boolean {
     .trimStart()
     .replace(/^(?:;\s*)+/, '');
   if (WRITE_STATEMENT.test(statement)) return true;
-  return /^with\b/i.test(statement) && CTE_WRITE.test(statement);
+  return /^with\b/i.test(statement) && hasWriteStatement(statement, 0, statement.length);
 }
 
 function isAmbient(name: Node, checker: CheckerAdapter): boolean {
@@ -93,7 +198,9 @@ function returningCallback(node: Node): Node | undefined {
   if (ts.isArrowFunction(parent) && parent.body === current) return parent;
   if (!ts.isReturnStatement(parent)) return;
   const callback = ts.findAncestor(parent, (ancestor) => ts.isFunctionLike(ancestor));
-  return callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) ? callback : undefined;
+  return callback && (ts.isArrowFunction(callback) || (ts.isFunctionExpression(callback) && !callback.asteriskToken))
+    ? callback
+    : undefined;
 }
 
 // The `items.map(callback)` call whose callback returns `node`.
