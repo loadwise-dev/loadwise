@@ -763,12 +763,20 @@ test('route action auth retains a do-loop body guard before its first possible j
     [],
   );
   assert.equal(scanRoute(target, route('do {} while (isAuthenticated());')).length, 1);
+  assert.deepEqual(scanRoute(target, route('do {} while ((requireUser(), isAuthenticated()));')), []);
   assert.equal(
     scanRoute(
       target,
       'function isAuthenticated(): boolean { return false; } export function action() { do {} while (isAuthenticated()); records.updateOne({}); }',
     ).length,
     1,
+  );
+  assert.deepEqual(
+    scanRoute(
+      target,
+      'function guard() { do { requireUser(); return; } while (false); } export function action() { guard(); records.updateOne({}); }',
+    ),
+    [],
   );
 });
 
@@ -815,4 +823,111 @@ test('route action auth drops callback bindings for reassigned parameters', () =
     'export function action() { run(callback); }',
   ].join('\n');
   assert.equal(scanRoute(target, unchanged).length, 1);
+
+  const authBeforeReassign = [
+    'declare function requireUser(): void;',
+    'function check() { requireUser(); }',
+    'function run(fn) {',
+    '  fn();',
+    '  fn = () => {};',
+    '}',
+    'export function action() {',
+    '  run(check);',
+    '  records.updateOne({});',
+    '}',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, authBeforeReassign), []);
+
+  const authAfterReassign = [
+    'declare function requireUser(): void;',
+    'function check() { requireUser(); }',
+    'function run(fn) {',
+    '  fn = () => {};',
+    '  fn();',
+    '}',
+    'export function action() {',
+    '  run(check);',
+    '  records.updateOne({});',
+    '}',
+  ].join('\n');
+  assert.equal(scanRoute(target, authAfterReassign).length, 1);
+
+  const branchReassign = [
+    'function run(fn, ok) {',
+    '  if (ok) { fn = () => {}; }',
+    '  return fn();',
+    '}',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action({ request }) { run(callback, request.url.length > 0); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, branchReassign), []);
+
+  const helperClear = [
+    'function run(fn) {',
+    '  function clear() { fn = () => {}; }',
+    '  clear();',
+    '  fn();',
+    '}',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action() { run(callback); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, helperClear), []);
+
+  const switchCaseLabelReassign = [
+    'function run(fn, kind) {',
+    '  switch (kind) {',
+    '    case ((fn = () => {}), 0):',
+    '      break;',
+    '    case 1:',
+    '      fn();',
+    '  }',
+    '}',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action({ request }) { run(callback, request.url.length); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, switchCaseLabelReassign), []);
+
+  const tryReturnFinally = [
+    'function run(fn) {',
+    '  try {',
+    '    fn = () => {};',
+    '    return;',
+    '  } finally {',
+    '    fn();',
+    '  }',
+    '}',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action() { run(callback); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, tryReturnFinally), []);
+
+  const tryThrowCatch = [
+    'function run(fn) {',
+    '  try {',
+    '    fn = () => {};',
+    '    throw 0;',
+    '  } catch {',
+    '    fn();',
+    '  }',
+    '}',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action() { run(callback); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, tryThrowCatch), []);
+
+  const catchReturnAfterTry = [
+    'declare function mayThrow(): void;',
+    'function run(fn) {',
+    '  try {',
+    '    mayThrow();',
+    '  } catch {',
+    '    fn = () => {};',
+    '    return;',
+    '  }',
+    '  fn();',
+    '}',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action() { run(callback); }',
+  ].join('\n');
+  assert.equal(scanRoute(target, catchReturnAfterTry).length, 1);
 });
