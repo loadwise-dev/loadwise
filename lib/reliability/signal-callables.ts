@@ -187,7 +187,7 @@ function returnsParameter(body: ConciseBody, parameter: Node, checker: CheckerAd
 // The function-like nodes that run while the updater runs: an immediately invoked function up to its first
 // suspension, each callback a synchronous API invokes, and every callable the reached code calls by name. A closure
 // nothing reaches, and a handler a scheduler holds for later, do not run during the updater.
-function synchronousCallables(body: Node, checker: CheckerAdapter): Set<Node> {
+export function synchronousCallables(body: Node, checker: CheckerAdapter): Set<Node> {
   const reached = new Set<Node>();
   const queue: Node[] = [body];
   reached.add(body);

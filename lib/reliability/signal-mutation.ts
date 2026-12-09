@@ -24,6 +24,7 @@ import {
   resolveCallable,
   resolveUpdater,
   sameValueUpdater,
+  synchronousCallables,
 } from './signal-callables.js';
 import { unwrapStableAlias } from './signal-aliases.js';
 import {
@@ -246,12 +247,19 @@ function isUpdaterParameterArgument(argument: Expression, state: NotificationSta
   return !symbol || !isReassigned(declaration.getSourceFile(), symbol, checker, false, argument.pos);
 }
 
-// Whether an expression reads `this` outside a nested function that rebinds it.
-function readsThis(node: Node): boolean {
+// Whether the updater executes a read of `this` while the setter calls it. A method handed straight to the setter
+// loses its receiver, so an executed read throws before the body can hand the setter a new value; a read captured by a
+// closure nothing calls never runs, and a nested non-arrow function reads its own `this`.
+function readsThis(node: Node, running: ReadonlySet<Node>): boolean {
   if (node.kind === ts.SyntaxKind.ThisKeyword) return true;
   let found = false;
   ts.forEachChild(node, (child) => {
-    if (!found && (!ts.isFunctionLike(child) || ts.isArrowFunction(child))) found = readsThis(child);
+    if (found) return;
+    if (ts.isFunctionLike(child)) {
+      if (ts.isArrowFunction(child) && running.has(child)) found = readsThis(child, running);
+      return;
+    }
+    found = readsThis(child, running);
   });
   return found;
 }
@@ -279,9 +287,15 @@ function notifies(node: Node, target: ReactiveTarget, checker: CheckerAdapter, s
   if (isCallOf(unwrapStableAlias(argument, checker), target.declaration, checker)) return false;
   if (state && isUpdaterParameterArgument(argument, state, checker)) return false;
   const updater = resolveUpdater(argument, checker);
-  // A method handed straight to the setter loses its receiver, so a body that reads `this` throws before it can hand
-  // the setter a new value.
-  if (updater && ts.isMethodDeclaration(updater) && readsThis(updater.body ?? updater)) return false;
+  // A method handed straight to the setter loses its receiver, so an executed read of `this` throws before it can hand
+  // the setter a new value. A read captured by a closure the method never calls does not run, so it cannot throw here.
+  if (
+    updater &&
+    ts.isMethodDeclaration(updater) &&
+    updater.body &&
+    readsThis(updater.body, synchronousCallables(updater.body, checker))
+  )
+    return false;
   const keepsValue = () => {
     if (!updater || sameValueUpdater(updater, checker) === undefined) return false;
     const nestedState = withSameValueUpdater(state, updater);

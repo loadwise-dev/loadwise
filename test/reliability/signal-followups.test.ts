@@ -1671,6 +1671,24 @@ test('signal mutation rules keep an unbound this-reading method out of a notific
   assert.deepEqual(ruleIds(source, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
 });
 
+test('signal mutation rules ignore a this read a closure the updater never calls captures', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${angularImport}export class Cart {
+      readonly items = signal<string[]>([]);
+      readonly label = 'x';
+      private fresh(value: string[]) { ${body} }
+      add(item: string) { this.items().push(item); this.items.update(this.fresh); }
+    }`,
+      'cart.component.ts',
+    );
+
+  // Creating a closure that captures `this` does not read it, so the method still hands the setter a fresh array.
+  assert.deepEqual(scan(`const unused = () => this.label; return [...value];`), []);
+  // A read the method executes still throws before the update can hand the setter a new value.
+  assert.deepEqual(scan(`return [...value, (() => this.label)()];`), ['angular-signal-mutated-in-place']);
+});
+
 test('signal mutation rules track a captured alias of this in a nested function', () => {
   const source = `${angularImport}export class Cart {
     readonly items = signal<string[]>([]);
