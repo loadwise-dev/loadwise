@@ -124,7 +124,9 @@ function inputRootsFor(handler: FunctionWithBody, parameter: ParameterDeclaratio
 function parameterPrefix(name: BindingName, root: Identifier): string[] | undefined {
   if (ts.isIdentifier(name)) return name.text === root.text ? [] : undefined;
   if (!ts.isObjectBindingPattern(name)) return undefined;
-  const element = name.elements.find((item) => ts.isIdentifier(item.name) && item.name.text === root.text);
+  const element = name.elements.find(
+    (item) => !item.dotDotDotToken && ts.isIdentifier(item.name) && item.name.text === root.text,
+  );
   const key = element && (element.propertyName ?? element.name);
   return key && ts.isIdentifier(key) ? [key.text] : undefined;
 }
@@ -150,6 +152,7 @@ function destructuredRequestBindings(handler: FunctionWithBody): Identifier[] {
   )
     return [];
   return pattern.elements.flatMap((element) => {
+    if (element.dotDotDotToken) return [];
     const key = element.propertyName ?? element.name;
     const fromRequest = ts.isIdentifier(key) && DESTRUCTURED_REQUEST_FIELDS.has(key.text);
     return fromRequest && ts.isIdentifier(element.name) ? [element.name] : [];

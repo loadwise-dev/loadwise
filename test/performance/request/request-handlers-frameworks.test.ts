@@ -578,3 +578,23 @@ test('request-number-unvalidated does not mix same-named local declarations acro
   ].join('\n');
   assert.deepEqual(numberLines('src/routes/items/+server.ts', body), []);
 });
+
+test('rest bindings in destructured SvelteKit parameters are not treated as named request fields', () => {
+  const body = [
+    "import { readFile } from 'node:fs/promises';",
+    'export async function GET({ params: routeParams, ...params }: any) {',
+    '  const report = await readFile(`reports/${routeParams.name}`);',
+    '  const banner = await readFile(params.locals.bannerPath);',
+    '  return new Response(report.toString() + banner.toString());',
+    '}',
+    'export function POST({ params: routeParams, ...params }: any) {',
+    '  return [items[Number(routeParams.index)], items[Number(params.locals.limit)]];',
+    '}',
+  ].join('\n');
+  const files = {
+    'node_modules/@types/node/index.d.ts':
+      "declare module 'node:fs/promises' { export function readFile(path: string): Promise<Buffer>; }",
+  };
+  assert.deepEqual(reportedLines('src/routes/reports/+server.ts', body, files, '', 'whole-payload-in-memory'), [3]);
+  assert.deepEqual(numberLines('src/routes/items/+server.ts', body), [9]);
+});
