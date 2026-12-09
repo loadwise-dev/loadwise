@@ -12,7 +12,9 @@ import {
 import { initializerOf, objectProperty } from '../schema/ts-helpers.js';
 import type {
   BinaryExpression,
+  CallExpression,
   Expression,
+  FunctionLikeDeclaration,
   Identifier,
   IfStatement,
   Node,
@@ -257,6 +259,46 @@ function mergeOptionObject(state: GuardState, source: Expression, checker: Check
   }
 }
 
+function isMutatingAstNode(node: Node): boolean {
+  if (ts.isFunctionLike(node)) return false;
+  if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)) return true;
+  if (ts.isDeleteExpression(node)) return true;
+  if (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+    node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+  ) {
+    return true;
+  }
+  if (
+    (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+    (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)
+  ) {
+    return true;
+  }
+  return ts.forEachChild(node, isMutatingAstNode) === true;
+}
+
+function resolvedLocalFunction(callee: Expression, checker: CheckerAdapter): FunctionLikeDeclaration | undefined {
+  const target = ts.skipOuterExpressions(callee);
+  if (ts.isArrowFunction(target) || ts.isFunctionExpression(target)) return target;
+  if (!ts.isIdentifier(target)) return undefined;
+  const constInit = constInitializer(target, checker);
+  if (constInit) {
+    const init = ts.skipOuterExpressions(constInit);
+    return ts.isArrowFunction(init) || ts.isFunctionExpression(init) ? init : undefined;
+  }
+  const declaration = checker.getSymbolAtLocation(target)?.valueDeclaration;
+  return declaration && ts.isFunctionDeclaration(declaration) ? declaration : undefined;
+}
+
+function isProvenNonMutatingCall(call: CallExpression, checker: CheckerAdapter): boolean {
+  const fn = resolvedLocalFunction(call.expression, checker);
+  if (!fn?.body) return false;
+  if (fn.parameters.some((parameter) => parameter.initializer || !ts.isIdentifier(parameter.name))) return false;
+  return !isMutatingAstNode(fn.body);
+}
+
 function mergeAssignedOptions(
   state: GuardState,
   expression: Expression,
@@ -275,6 +317,7 @@ function mergeAssignedOptions(
     for (const source of sources) mergeOptionObject(state, source, checker);
     return;
   }
+  if (isProvenNonMutatingCall(expression, checker)) return;
   const mutatesOptions =
     (ts.isPropertyAccessExpression(callee) && isVariable(callee.expression)) ||
     expression.arguments.some((argument) => isVariable(argument));

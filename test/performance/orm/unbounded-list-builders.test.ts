@@ -291,3 +291,12 @@ export async function multiIdListWithCappedOr(req: Request, res: typeof response
     'multiIdListWithUncappedOr',
   ]);
 });
+
+test('keeps distinct quoted PostgreSQL CTE names separate while preserving case-insensitive CTE lookup', () => {
+  const body = `
+export async function distinctQuotedCteBounded(req: Request, res: typeof response) { res.json(await sqlite.prepare('WITH recent AS (SELECT * FROM users LIMIT 10), "Recent" AS (SELECT * FROM users) SELECT * FROM recent').all()); }
+export async function distinctQuotedCteUnbounded(req: Request, res: typeof response) { res.json(await sqlite.prepare('WITH recent AS (SELECT * FROM users LIMIT 10), "Recent" AS (SELECT * FROM users) SELECT * FROM "Recent"').all()); }
+export async function caseInsensitiveQuotedCteBounded(req: Request, res: typeof response) { res.json(await sqlite.prepare('WITH "Recent" AS (SELECT * FROM users LIMIT 10) SELECT * FROM recent').all()); }
+`;
+  assert.deepEqual(reportedHandlers(body), ['distinctQuotedCteUnbounded']);
+});

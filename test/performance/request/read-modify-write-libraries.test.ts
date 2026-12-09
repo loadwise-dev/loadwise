@@ -1172,3 +1172,31 @@ export async function tryBlockClear(id: string) {
 }`;
   assert.deepEqual(raceLines(source, typeormFiles), [8, 12, 19, 25, 34]);
 });
+
+test('TypeORM: proven non-mutating local helper preserves lock evidence while mutating local helper still reports', () => {
+  const typeormFiles = {
+    'node_modules/typeorm/index.d.ts': `
+      export class Repository<T> {
+        findOne(options: any): Promise<T>;
+        update(id: string, partial: object): Promise<void>;
+      }`,
+  };
+  const source = `import { Repository } from 'typeorm';
+declare const wallets: Repository<{ balance: number }>;
+function inspect(value: object) {}
+const mutateLocal = (value: { lock?: unknown }) => { value.lock = undefined; };
+
+export async function nonMutatingHelperKeepsLock(id: string) {
+  const options = { lock: { mode: 'pessimistic_write' } };
+  inspect(options);
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - 1 });
+}
+export async function mutatingLocalHelperClearsLock(id: string) {
+  const options = { lock: { mode: 'pessimistic_write' } };
+  mutateLocal(options);
+  const wallet = await wallets.findOne(options);
+  await wallets.update(id, { balance: wallet.balance - 1 });
+}`;
+  assert.deepEqual(raceLines(source, typeormFiles), [16]);
+});

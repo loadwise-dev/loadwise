@@ -116,7 +116,10 @@ const SQL_PINNED_ROW = /\bwhere\s+(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|"id")\s*=\s*(?
 const SQL_ID_IN_SUBQUERY = /\bwhere\s+(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|"id")\s+in\s*\(/i;
 
 function normalizeSqlIdentifier(identifier: string): string {
-  return identifier.replaceAll(/^"|"$/g, '').toLowerCase();
+  if (identifier.startsWith('"') && identifier.endsWith('"')) {
+    return identifier.slice(1, -1);
+  }
+  return identifier.toLowerCase();
 }
 
 // A subquery's row bound is relevant only when it is the outer SELECT's sole source.
@@ -213,11 +216,28 @@ function isBoundedByIdSubquery(
   return closeParen !== undefined && !isUnboundedSql(main.slice(openParen + 1, closeParen - 1), ctes, state);
 }
 
+function resolveCteEntry(
+  ctes: ReadonlyMap<string, string>,
+  cteName: string,
+): { name: string; body: string } | undefined {
+  const exact = ctes.get(cteName);
+  if (exact !== undefined) return { name: cteName, body: exact };
+  const lowered = cteName.toLowerCase();
+  let match: { name: string; body: string } | undefined;
+  for (const [name, body] of ctes) {
+    if (name.toLowerCase() !== lowered) continue;
+    if (match) return undefined;
+    match = { name, body };
+  }
+  return match;
+}
+
 function isBoundedBySoleCte(outer: string, ctes: ReadonlyMap<string, string>, state: SqlAnalysisState): boolean {
   const rawCteName = SOLE_CTE_SOURCE.exec(outer)?.[1];
-  const cteName = rawCteName && normalizeSqlIdentifier(rawCteName);
-  const cteBody = cteName && !state.visited.has(cteName) ? ctes.get(cteName) : undefined;
-  if (!cteName || cteBody === undefined) return false;
+  const rawNormalized = rawCteName && normalizeSqlIdentifier(rawCteName);
+  const entry = rawNormalized ? resolveCteEntry(ctes, rawNormalized) : undefined;
+  if (!entry || state.visited.has(entry.name)) return false;
+  const { name: cteName, body: cteBody } = entry;
   let ctesMemo = state.memo.get(ctes);
   let unbounded = ctesMemo?.get(cteName);
   if (unbounded === undefined) {
