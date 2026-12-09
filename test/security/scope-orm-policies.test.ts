@@ -280,6 +280,11 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw('join (billing.invoice as i inner join catalog as c on c.id = i.id) on i.id = note.invoice_id'); // contextual
   await db('note').joinRaw('join (select catalog.id from catalog join billing.invoice as i on i.id = catalog.invoice_id) as q on q.id = note.id'); // contextual
   await db('note').joinRaw('join (select catalog.id from catalog, billing.invoice as i where i.id = catalog.invoice_id) as q on q.id = note.id'); // contextual
+  await db('note').joinRaw('join (select q.id from (catalog as c join billing.invoice as i on i.id = c.invoice_id) as q) as s on s.id = note.id'); // contextual
+  await db('note').joinRaw('join (TABLE billing.invoice) as i on i.note_id = note.id'); // contextual
+  await db('note').joinRaw('join (TABLE ONLY billing.invoice) as i on i.note_id = note.id'); // contextual
+  await db('note').joinRaw('join (WITH c AS (TABLE billing.invoice) SELECT c.id FROM c) as q on q.id = note.id'); // contextual
+  await db('note').joinRaw('join (TABLE catalog) as c on c.id = note.id');
   await db('note').joinRaw('join (select catalog.id, invoice from catalog order by catalog.id, invoice) as q on q.id = note.id');
   await db('note').joinRaw('join ((billing.invoice as i inner join catalog as c on c.id = i.id) inner join record on record.id = i.id) on i.id = note.invoice_id'); // contextual
   await db('note').joinRaw('join (only billing.invoice as i inner join catalog as c on c.id = i.id) on i.id = note.invoice_id'); // contextual

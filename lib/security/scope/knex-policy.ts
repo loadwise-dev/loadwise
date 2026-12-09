@@ -402,9 +402,16 @@ function readRawRelations(
     if (token.type !== 'punct' || token.value !== '(') break;
     groupDepth++;
     target++;
-    if (tokens[target]?.type === 'word' && (tokens[target].upper === 'SELECT' || tokens[target].upper === 'WITH')) {
-      groups.set(groupDepth, 'projection');
-      return;
+    if (tokens[target]?.type === 'word') {
+      if (tokens[target].upper === 'SELECT' || tokens[target].upper === 'WITH') {
+        groups.set(groupDepth, 'projection');
+        return;
+      }
+      if (tokens[target].upper === 'TABLE') {
+        groups.set(groupDepth, 'projection');
+        target++;
+        continue;
+      }
     }
     groups.set(groupDepth, 'join');
   }
@@ -462,6 +469,26 @@ function bracketIdentifierEnd(tokens: readonly MysqlToken[], start: number): num
   }
 }
 
+function enterRawParenGroup(
+  tokens: readonly MysqlToken[],
+  index: number,
+  depth: number,
+  groups: Map<number, RelationGroup>,
+  tables: string[],
+): number {
+  const inGroup = groups.has(depth);
+  const nextDepth = depth + 1;
+  const next = tokens[index + 1];
+  if (!inGroup || next?.type !== 'word') return nextDepth;
+  if (next.upper === 'SELECT' || next.upper === 'WITH') {
+    groups.set(nextDepth, 'projection');
+  } else if (next.upper === 'TABLE' && !groups.has(nextDepth)) {
+    groups.set(nextDepth, 'projection');
+    readRawRelations(tokens, index + 2, nextDepth, groups, tables);
+  }
+  return nextDepth;
+}
+
 function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
   const tables: string[] = [];
   const groups = new Map<number, RelationGroup>();
@@ -482,12 +509,7 @@ function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
     }
     if (brackets) continue;
     if (token.type === 'punct' && token.value === '(') {
-      const inGroup = groups.has(depth);
-      depth++;
-      const next = tokens[index + 1];
-      if (inGroup && next?.type === 'word' && (next.upper === 'SELECT' || next.upper === 'WITH')) {
-        groups.set(depth, 'projection');
-      }
+      depth = enterRawParenGroup(tokens, index, depth, groups, tables);
     }
     if (token.type === 'punct' && token.value === ')') {
       groups.delete(depth);
