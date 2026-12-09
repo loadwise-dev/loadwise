@@ -17,3 +17,7 @@ test('a terminal printer passes each sanitized line on', () => {
   print('x\u001b]0;title\u0007');
   assert.deepEqual(lines, ['x\uFFFD]0;title\uFFFD']);
 });
+
+test('terminal text neutralizes bidirectional formatting controls in locations', () => {
+  assert.equal(terminalSafe('workspace/\u202Emain.ts:\u20669'), 'workspace/\uFFFDmain.ts:\uFFFD9');
+});

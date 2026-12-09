@@ -4,7 +4,7 @@ import { importedFrom } from '../bindings.js';
 import { typeFromPackage } from '../../performance/analysis/package-types.js';
 import { unwrap, objectLiteralOf, findProperty, methodName } from './literals.js';
 import { reportTraced } from './report.js';
-import { libraryWrites } from './mass-assignment-libraries.js';
+import { libraryWrites, updateDocumentData } from './mass-assignment-libraries.js';
 import type { CallExpression, ClassDeclaration, Decorator, Expression, NewExpression } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext, Trace } from '../../shared/types.js';
 import type { InspectableType } from '../types/inspectable-type.js';
@@ -18,6 +18,7 @@ const prismaDataProperties: Record<string, string[]> = { upsert: ['create', 'upd
 const typeormDataIndex: Record<string, number> = { save: 0, insert: 0, create: 0, upsert: 0, update: 1, merge: 1 };
 const mongooseDataIndex: Record<string, number> = {
   create: 0,
+  insertMany: 0,
   set: 0,
   findByIdAndUpdate: 1,
   findOneAndUpdate: 1,
@@ -26,6 +27,8 @@ const mongooseDataIndex: Record<string, number> = {
   updateMany: 1,
   replaceOne: 1,
 };
+// Mongoose reads the keys of an update without operators as `$set`.
+const mongooseUpdateMethods = new Set(['findByIdAndUpdate', 'findOneAndUpdate', 'update', 'updateOne', 'updateMany']);
 const sequelizeDataIndex: Record<string, number> = { create: 0, update: 0, bulkCreate: 0 };
 // `update(values, options)` and `bulkCreate(rows, options)` take the allowed columns in
 // `options.fields`.
@@ -66,6 +69,16 @@ function sequelizeData(call: CallExpression, method: string): Expression[] {
   return dataAt(call, sequelizeDataIndex[method]);
 }
 
+// A Mongoose update document literal is written as `$set` itself; the field operators in it
+// (`$set: data`, `$inc: data`) write their values too.
+function mongooseData(call: CallExpression, method: string, context: SecurityRuleContext): Expression[] {
+  const data = dataAt(call, mongooseDataIndex[method]);
+  const update = mongooseUpdateMethods.has(method) ? objectLiteralOf(call.arguments[1], context.checker) : undefined;
+  if (!update) return data;
+  const spreads = new Set(update.properties.filter(ts.isSpreadAssignment).map((property) => property.expression));
+  return [...data, ...updateDocumentData(update).filter((written) => !spreads.has(written))];
+}
+
 function libraryData(call: CallExpression, context: SecurityRuleContext): Expression[] {
   const method = methodName(call);
   if (method === undefined || !libraryDataMethods.has(method)) return [];
@@ -74,7 +87,7 @@ function libraryData(call: CallExpression, context: SecurityRuleContext): Expres
   if (info.module === 'typeorm' && Object.hasOwn(typeormDataIndex, method))
     return dataAt(call, typeormDataIndex[method]);
   if (info.module === 'mongoose' && Object.hasOwn(mongooseDataIndex, method))
-    return dataAt(call, mongooseDataIndex[method]);
+    return mongooseData(call, method, context);
   if (info.module !== undefined && sequelizeModules.has(info.module) && Object.hasOwn(sequelizeDataIndex, method))
     return sequelizeData(call, method);
   return [];

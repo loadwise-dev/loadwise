@@ -9,7 +9,7 @@ import {
 } from '../shared/analysis/ast-semantics.js';
 import { referencesOf } from './auth-crypto/shared.js';
 import { importedFrom } from './bindings.js';
-import { otherRedirectClient } from './redirect-clients.js';
+import { agentRedirectClient, otherRedirectClient } from './redirect-clients.js';
 import type { CallExpression, Expression, ObjectLiteralExpression } from 'typescript';
 import type { SecurityRuleContext } from '../shared/types.js';
 
@@ -74,10 +74,13 @@ function isKnownUndefined(expression: Expression, context: SecurityRuleContext) 
 function clientCall(call: CallExpression, context: SecurityRuleContext) {
   const callee = unwrapExpression(call.expression);
   if (isUnshadowedGlobal(callee, 'fetch', context.checker)) return { client: 'fetch', method: 'fetch' };
-  const receiver = ts.isPropertyAccessExpression(callee) ? callee.expression : callee;
+  // ky and superagent also accept static bracket calls such as `ky['get'](url)`.
+  const bracket = ts.isElementAccessExpression(callee);
+  const receiver = ts.isPropertyAccessExpression(callee) || bracket ? callee.expression : callee;
   const binding = importedFrom(receiver, context.checker);
-  if (!binding?.module) return;
+  if (!binding?.module) return agentRedirectClient(call, context);
   if (binding.module === 'ky' || binding.module === 'superagent') return otherRedirectClient(call, context);
+  if (bracket) return;
   const member = ts.isPropertyAccessExpression(callee);
   const namespace =
     binding.exported === '*' ||

@@ -1,23 +1,23 @@
 // sequelize-missing-raw: a Sequelize read whose model instances are only returned or serialized,
 // where `raw: true` would skip building them. Modeled on mongoose-missing-lean.
 import { ts } from '../engine/compiler.js';
-import { outsideWrappers } from '../query-loops/query-results.js';
 import { declaredInPackage, symbolDeclarations } from '../schema/ts-helpers.js';
-import { constInitializer, staticPropertyName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
-import { bindingUses, mayWriteLimit } from './http-options-writes.js';
 import {
-  initializedVariable,
-  isDirectReadReturnOrSerialize,
-  isVariableReturnedOrSerialized,
-  queueReferencedDeclarations,
-} from './mongoose-lean.js';
+  constInitializer,
+  effectiveProperty,
+  staticMemberName,
+  staticPropertyName,
+  unwrapExpression,
+} from '../../shared/analysis/ast-semantics.js';
+import { mayWriteLimit } from './http-options-writes.js';
+import { queueReferencedDeclarations } from './read-result-uses.js';
+import { readReachesOutput } from './sequelize-raw-output.js';
 import type {
   CallExpression,
   ClassDeclaration,
   Expression,
   Node,
   ObjectLiteralExpression,
-  PropertyAccessExpression,
   SourceFile,
   VariableDeclaration,
 } from 'typescript';
@@ -32,8 +32,6 @@ const READ_OPTIONS_INDEX = new Map([
   ['findAndCountAll', 0],
   ['findByPk', 1],
 ]);
-const ARRAY_READ = 'findAll';
-const COUNTED_READ = 'findAndCountAll';
 // Any `raw` or `plain` value is a deliberate choice, and raw would flatten `include` rows into dotted
 // keys, so a read that sets any of these is left alone.
 const SHAPE_OPTIONS = ['raw', 'plain', 'include'];
@@ -48,20 +46,6 @@ const TABLE_DECORATOR = 'Table';
 const DEFAULT_IMPORT = 'default';
 const NAMESPACE_IMPORT = '*';
 const REQUIRE = 'require';
-// Promise and array methods whose callback result flows back into the calling expression.
-const RESULT_CALLBACK_METHODS = new Set([
-  'then',
-  'catch',
-  'finally',
-  'map',
-  'flatMap',
-  'filter',
-  'find',
-  'reduce',
-  'some',
-  'every',
-  'forEach',
-]);
 const INIT_METHOD = 'init';
 const DEFINE_METHOD = 'define';
 // `define(modelName, attributes, options)`: the definition starts at the attributes.
@@ -94,11 +78,12 @@ function lacksShapeOptions(expression: Expression | undefined, checker: CheckerA
 
 function isGetterDefinition(node: Node): boolean {
   if (ts.isGetAccessorDeclaration(node)) return ts.isClassLike(node.parent);
-  // `attribute.get = getter` adds a getter to an attribute definition after it is declared.
-  if (ts.isPropertyAccessExpression(node)) {
+  // `attribute.get = getter` or `attribute['get'] = getter` adds a getter to an attribute definition
+  // after it is declared.
+  if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
     const assignment = node.parent;
     return (
-      node.name.text === GETTER_OPTION &&
+      staticMemberName(node) === GETTER_OPTION &&
       ts.isBinaryExpression(assignment) &&
       assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
       assignment.left === node
@@ -111,20 +96,58 @@ function isGetterDefinition(node: Node): boolean {
 }
 
 // One walk per file per run: every read in a file, and every read of a model, checks the same files.
-const customizedFiles = new WeakMap<SourceFile, boolean>();
+const customizationsByFile = new WeakMap<SourceFile, Node[]>();
 
-function customizesInstanceOutput(sourceFile: SourceFile): boolean {
-  const known = customizedFiles.get(sourceFile);
-  if (known !== undefined) return known;
-  function visit(node: Node): boolean {
-    // `toJSON() {}`, `DataTypes.VIRTUAL` and their quoted forms such as `{ 'toJSON': ... }`.
-    if ((ts.isIdentifier(node) || ts.isStringLiteral(node)) && INSTANCE_OUTPUT_NAMES.has(node.text)) return true;
-    if (isGetterDefinition(node)) return true;
-    return ts.forEachChild(node, visit) === true;
+// `toJSON() {}`, `DataTypes.VIRTUAL`, their quoted forms such as `{ 'toJSON': ... }`, and getters.
+function outputCustomizations(sourceFile: SourceFile): Node[] {
+  const known = customizationsByFile.get(sourceFile);
+  if (known) return known;
+  const found: Node[] = [];
+  (function visit(node: Node): void {
+    if ((ts.isIdentifier(node) || ts.isStringLiteral(node)) && INSTANCE_OUTPUT_NAMES.has(node.text)) found.push(node);
+    else if (isGetterDefinition(node)) found.push(node);
+    ts.forEachChild(node, visit);
+  })(sourceFile);
+  customizationsByFile.set(sourceFile, found);
+  return found;
+}
+
+// The class an `Other.init(...)` call defines, or undefined for any other call.
+function initializedClass(call: CallExpression, checker: CheckerAdapter): Node | undefined {
+  const callee = unwrapExpression(call.expression);
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== INIT_METHOD) return;
+  const declarations = symbolDeclarations(callee.expression, checker);
+  return declarations.length === 1 && ts.isClassDeclaration(declarations[0]) ? declarations[0] : undefined;
+}
+
+// The variable a `sequelize.define(...)` call initializes, or undefined for any other call.
+function definedVariable(call: CallExpression): Node | undefined {
+  const callee = unwrapExpression(call.expression);
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== DEFINE_METHOD) return;
+  let value: Node = call;
+  while (isExpressionWrapper(value.parent)) value = value.parent;
+  const declaration = value.parent;
+  return ts.isVariableDeclaration(declaration) && declaration.initializer === value ? declaration : undefined;
+}
+
+// A customization that belongs to another model leaves the queried one alone: a member of another class,
+// or part of another model's `init` or `define` arguments. Code inside a function body could patch any
+// model, so it always counts.
+function belongsToOtherModel(customization: Node, model: Node, checker: CheckerAdapter): boolean {
+  let child = customization;
+  for (let parent = child.parent; parent; child = parent, parent = parent.parent) {
+    if (ts.isFunctionLike(parent) && 'body' in parent && parent.body === child) return false;
+    if (ts.isClassLike(parent)) return parent !== model;
+    if (ts.isCallExpression(parent) && parent.arguments.some((argument) => argument === child)) {
+      const owner = initializedClass(parent, checker) ?? definedVariable(parent);
+      if (owner) return owner !== model;
+    }
   }
-  const customized = visit(sourceFile);
-  customizedFiles.set(sourceFile, customized);
-  return customized;
+  return false;
+}
+
+function customizesInstanceOutput(sourceFile: SourceFile, model: Node, checker: CheckerAdapter): boolean {
+  return outputCustomizations(sourceFile).some((node) => !belongsToOtherModel(node, model, checker));
 }
 
 // The object literal an attributes or options argument names, or undefined when it is built in a
@@ -137,13 +160,23 @@ function inspectableObject(expression: Expression, checker: CheckerAdapter): Obj
 }
 
 // An attribute definition the scan can read: a Sequelize data type (`DataTypes.STRING(50)`), an object
-// literal without spreads, or a const holding one of those. A parameter, another binding or a call to
-// a project helper could carry a getter the scan cannot see.
+// literal without spreads, a literal, a conditional between readable values, or a const holding one of
+// those. A parameter, another binding, a member of a project object or a call to a project helper could
+// carry a getter the scan cannot see.
 function isReadableAttributeValue(expression: Expression, checker: CheckerAdapter, depth = 0): boolean {
   const value = unwrapExpression(expression);
   if (ts.isObjectLiteralExpression(value)) return !value.properties.some(ts.isSpreadAssignment);
-  if (ts.isCallExpression(value)) return isSequelizeRooted(value.expression, checker);
-  if (!ts.isIdentifier(value)) return true;
+  if (ts.isCallExpression(value) || ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value)) {
+    return isSequelizeRooted(value, checker);
+  }
+  if (ts.isConditionalExpression(value)) {
+    return (
+      depth < MAX_OPTIONS_DEPTH &&
+      isReadableAttributeValue(value.whenTrue, checker, depth + 1) &&
+      isReadableAttributeValue(value.whenFalse, checker, depth + 1)
+    );
+  }
+  if (!ts.isIdentifier(value)) return ts.isLiteralExpression(value);
   const declarations = symbolDeclarations(value, checker);
   const [declaration] = declarations;
   return (
@@ -159,7 +192,9 @@ function isReadableAttributeValue(expression: Expression, checker: CheckerAdapte
 // `DataTypes.STRING` or `Sequelize.DataTypes.STRING`: the chain starts at a Sequelize import.
 function isSequelizeRooted(expression: Expression, checker: CheckerAdapter): boolean {
   let root = unwrapExpression(expression);
-  while (ts.isPropertyAccessExpression(root) || ts.isCallExpression(root)) root = unwrapExpression(root.expression);
+  while (ts.isPropertyAccessExpression(root) || ts.isElementAccessExpression(root) || ts.isCallExpression(root)) {
+    root = unwrapExpression(root.expression);
+  }
   const imported = importedBinding(root, checker);
   return imported !== undefined && SEQUELIZE_PACKAGES.includes(imported.module);
 }
@@ -300,12 +335,72 @@ function modelDefinition(receiver: Expression, checker: CheckerAdapter): Node[] 
   if (ts.isVariableDeclaration(declaration)) return defineDefinition(declaration, checker);
 }
 
+function flagIsAbsentOrFalse(object: ObjectLiteralExpression, key: string): boolean {
+  const property = effectiveProperty(object, key);
+  return (
+    property === undefined ||
+    (property !== 'unknown' &&
+      ts.isPropertyAssignment(property) &&
+      unwrapExpression(property.initializer).kind === ts.SyntaxKind.FalseKeyword)
+  );
+}
+
+// Plain Sequelize definitions gain a default id when there is no custom primary key or opt-out.
+function hasDefaultId(attributes: ObjectLiteralExpression, options: Expression | undefined, checker: CheckerAdapter) {
+  const config = options && inspectableObject(options, checker);
+  if (options && (!config || !flagIsAbsentOrFalse(config, 'noPrimaryKey'))) return false;
+  return attributes.properties.every((property) => {
+    if (!ts.isPropertyAssignment(property)) return false;
+    const value = unwrapExpression(property.initializer);
+    if (ts.isObjectLiteralExpression(value)) return flagIsAbsentOrFalse(value, 'primaryKey');
+    return ts.isLiteralExpression(value) || isSequelizeRooted(value, checker);
+  });
+}
+
+function isDeclaredAttribute(call: CallExpression, index: number, field: string, checker: CheckerAdapter): boolean {
+  const [argument, options] = call.arguments.slice(index);
+  const attributes = argument && inspectableObject(argument, checker);
+  if (!attributes) return false;
+  if (
+    attributes.properties.some(
+      (property) =>
+        (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
+        staticPropertyName(property.name) === field,
+    )
+  )
+    return true;
+  return field === 'id' && hasDefaultId(attributes, options, checker);
+}
+
+function isModelAttribute(definition: readonly Node[], field: string, checker: CheckerAdapter): boolean {
+  const [model, ...initializers] = definition;
+  if (ts.isVariableDeclaration(model)) {
+    const call = model.initializer && unwrapExpression(model.initializer);
+    return !!call && ts.isCallExpression(call) && isDeclaredAttribute(call, DEFINE_ATTRIBUTES_INDEX, field, checker);
+  }
+  if (
+    ts.isClassDeclaration(model) &&
+    model.members.some(
+      (member) =>
+        !!member.name &&
+        staticPropertyName(member.name) === field &&
+        (ts.isMethodDeclaration(member) || (ts.isPropertyDeclaration(member) && !!member.initializer)),
+    )
+  )
+    return false;
+  return (
+    initializers.length > 0 &&
+    initializers.every(
+      (initializer) => ts.isCallExpression(initializer) && isDeclaredAttribute(initializer, 0, field, checker),
+    )
+  );
+}
+
 // Scans the read's file and the project files that define its model, following identifiers in the
 // model's init or define arguments to the attribute definitions.
-function modelCustomizesOutput(callee: PropertyAccessExpression, sourceFile: SourceFile, checker: CheckerAdapter) {
-  if (customizesInstanceOutput(sourceFile)) return true;
-  const definition = modelDefinition(callee.expression, checker);
-  if (!definition) return true;
+function modelCustomizesOutput(definition: readonly Node[], sourceFile: SourceFile, checker: CheckerAdapter) {
+  const [model] = definition;
+  if (customizesInstanceOutput(sourceFile, model, checker)) return true;
   // Every referenced declaration is followed, even in a file already scanned, so a same-file
   // `const attributes = { name: imported }` still reaches the imported definition's file.
   const followAll = new Set<SourceFile>();
@@ -317,7 +412,7 @@ function modelCustomizesOutput(callee: PropertyAccessExpression, sourceFile: Sou
     visited.add(declaration);
     const file = declaration.getSourceFile();
     if (file.isDeclarationFile) continue;
-    if (customizesInstanceOutput(file)) return true;
+    if (customizesInstanceOutput(file, model, checker)) return true;
     const followed = ts.isVariableDeclaration(declaration)
       ? declaration.initializer
       : ts.isCallExpression(declaration)
@@ -327,73 +422,6 @@ function modelCustomizesOutput(callee: PropertyAccessExpression, sourceFile: Sou
     queueReferencedDeclarations(followed, checker, followAll, queue);
   }
   return false;
-}
-
-// A findAndCountAll result is `{ rows, count }`: reading its members could reach instance methods
-// on the rows, so only the whole result returned or serialized counts.
-function readsCountedResultMembers(outer: Node, checker: CheckerAdapter): boolean {
-  const declaration = initializedVariable(outer);
-  if (!declaration) return false;
-  return bindingUses(declaration, checker).some((use) => {
-    const reference = outsideWrappers(use);
-    const parent = reference.parent;
-    return (
-      (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) && parent.expression === reference
-    );
-  });
-}
-
-// `ids.map((id) => User.findByPk(id))` or `.then(() => { return User.findAll(); })`: a result
-// returned from a promise or array callback goes back to the calling code, which this rule does not
-// follow. Route handler callbacks such as Fastify's `fastify.get(path, async () => ...)` keep their
-// returns, since the framework serializes them.
-function isInsideResultCallback(node: Node): boolean {
-  const enclosing = ts.findAncestor(node.parent, ts.isFunctionLike);
-  if (!enclosing || !(ts.isArrowFunction(enclosing) || ts.isFunctionExpression(enclosing))) return false;
-  const call = enclosing.parent;
-  if (!ts.isCallExpression(call) || !call.arguments.some((argument) => argument === enclosing)) return false;
-  const callee = unwrapExpression(call.expression);
-  return ts.isPropertyAccessExpression(callee) && RESULT_CALLBACK_METHODS.has(callee.name.text);
-}
-
-function isReturnPosition(reference: Node): boolean {
-  const parent = reference.parent;
-  return (
-    (ts.isReturnStatement(parent) && parent.expression === reference) ||
-    (ts.isArrowFunction(parent) && parent.body === reference)
-  );
-}
-
-// `const first = users[0]` or `log(users[0])`: the element leaves the result, where it may be used
-// through instance methods this rule does not follow.
-function elementEscapes(declaration: VariableDeclaration, checker: CheckerAdapter): boolean {
-  return bindingUses(declaration, checker).some((use) => {
-    const reference = outsideWrappers(use);
-    const access = reference.parent;
-    if (!ts.isElementAccessExpression(access) || access.expression !== reference) return false;
-    const element = outsideWrappers(access);
-    const consumer = element.parent;
-    return (
-      (ts.isVariableDeclaration(consumer) && consumer.initializer === element) ||
-      (ts.isBinaryExpression(consumer) &&
-        consumer.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-        consumer.right === element) ||
-      (ts.isCallExpression(consumer) && consumer.arguments.some((argument) => argument === element))
-    );
-  });
-}
-
-function isReturnedOrSerialized(outer: Node, method: string, checker: CheckerAdapter): boolean {
-  const inCallback = isInsideResultCallback(outer);
-  if (isDirectReadReturnOrSerialize(outer)) return !(inCallback && isReturnPosition(outer));
-  const declaration = initializedVariable(outer);
-  if (!declaration) return false;
-  if (method === COUNTED_READ && readsCountedResultMembers(outer, checker)) return false;
-  if (method === ARRAY_READ && elementEscapes(declaration, checker)) return false;
-  if (inCallback && bindingUses(declaration, checker).some((use) => isReturnPosition(outsideWrappers(use)))) {
-    return false;
-  }
-  return isVariableReturnedOrSerialized(declaration, checker, method === ARRAY_READ);
 }
 
 // Parentheses and TypeScript-only wrappers such as `as User[]`, `satisfies` and `!`.
@@ -420,8 +448,14 @@ function checkSequelizeMissingRaw(call: CallExpression, sourceFile: SourceFile, 
   while (outer.parent && (ts.isAwaitExpression(outer.parent) || isExpressionWrapper(outer.parent))) {
     outer = outer.parent;
   }
-  if (!isReturnedOrSerialized(outer, method, checker)) return;
-  if (modelCustomizesOutput(callee, sourceFile, checker)) return;
+  let definition: Node[] | undefined;
+  const isAttribute = (field: string) => {
+    definition ??= modelDefinition(callee.expression, checker);
+    return !!definition && isModelAttribute(definition, field, checker);
+  };
+  if (!readReachesOutput(outer, method, { checker, isAttribute })) return;
+  definition ??= modelDefinition(callee.expression, checker);
+  if (!definition || modelCustomizesOutput(definition, sourceFile, checker)) return;
   context.report(
     call,
     RULE_ID,

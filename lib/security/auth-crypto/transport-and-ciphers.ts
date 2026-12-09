@@ -14,6 +14,7 @@ import {
 } from './shared.js';
 import { enclosingBranches } from '../exposure/literals.js';
 import { bodyOf } from '../declarations.js';
+import { importedFrom } from '../bindings.js';
 import type {
   ArrowFunction,
   BinaryExpression,
@@ -389,11 +390,20 @@ function isExported(declaration: VariableDeclaration) {
 }
 
 // `{ ...base, rejectUnauthorized: true }`: the spread object sets the key itself after `base`.
-function overridesSpread(reference: Identifier, key: string) {
+function overridesSpread(
+  reference: Identifier,
+  key: string,
+  acceptsOverride?: (property: ReturnType<typeof effectiveProperty>) => boolean,
+) {
   const spread = reference.parent;
   if (!ts.isSpreadAssignment(spread) || spread.expression !== reference) return false;
   const effective = effectiveProperty(spread.parent, key);
-  return effective !== undefined && effective !== 'unknown' && effective.parent === spread.parent;
+  return (
+    effective !== undefined &&
+    effective !== 'unknown' &&
+    effective.parent === spread.parent &&
+    (acceptsOverride?.(effective) ?? true)
+  );
 }
 
 // `const base = { rejectUnauthorized: false }` whose every use is a spread that sets the option
@@ -402,6 +412,7 @@ function isOverriddenAtEveryUse(
   property: PropertyAssignment | ShorthandPropertyAssignment,
   key: string,
   context: SecurityRuleContext,
+  acceptsOverride?: (property: ReturnType<typeof effectiveProperty>) => boolean,
 ) {
   const object = property.parent;
   if (effectiveProperty(object, key) !== property) return false;
@@ -417,7 +428,7 @@ function isOverriddenAtEveryUse(
   )
     return false;
   const references = referencesOf(declaration.name, context.sourceFile, context.checker);
-  return references.length > 0 && references.every((reference) => overridesSpread(reference, key));
+  return references.length > 0 && references.every((reference) => overridesSpread(reference, key, acceptsOverride));
 }
 
 function isTlsServerCall(call: CallExpression, context: SecurityRuleContext): boolean {
@@ -544,13 +555,20 @@ function checkTlsAssignment(assignment: BinaryExpression, context: SecurityRuleC
     reportTlsOverride(assignment, context);
 }
 
+// Node's `Buffer`: the global or the export of node:buffer, not a local class of that name.
+function isNodeBuffer(receiver: Expression, checker: CheckerAdapter) {
+  if (isUnshadowedGlobal(receiver, 'Buffer', checker)) return true;
+  const binding = importedFrom(receiver, checker);
+  return binding?.module === 'buffer' && binding.exported === 'Buffer';
+}
+
 // A fixed IV: a string literal, `Buffer.alloc(...)`, or `Buffer.from(<literal>, ...)`.
 function isStaticInitializationVector(node: Expression, context: SecurityRuleContext) {
   const value = resolveConstant(node, context.checker);
   if (ts.isStringLiteralLike(value)) return true;
   if (!ts.isCallExpression(value) || !ts.isPropertyAccessExpression(value.expression)) return false;
   const { expression: receiver, name } = value.expression;
-  if (!ts.isIdentifier(receiver) || receiver.text !== 'Buffer') return false;
+  if (!isNodeBuffer(receiver, context.checker)) return false;
   if (name.text === 'alloc') return true;
   const source = value.arguments[0] && ts.skipOuterExpressions(value.arguments[0]);
   return (

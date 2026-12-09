@@ -138,6 +138,17 @@ function resolveRequiredModule(node: Node, checker: CheckerAdapter): ModuleBindi
   return ts.isStringLiteralLike(specifier) ? { module: moduleName(specifier.text), exported: '*' } : undefined;
 }
 
+// `await import('x')` resolves to the module namespace, like `import * as x from 'x'`.
+function resolveDynamicImport(node: Node): ModuleBinding | undefined {
+  if (!ts.isAwaitExpression(node)) return;
+  const load = unwrapExpression(node.expression);
+  if (!ts.isCallExpression(load) || load.expression.kind !== ts.SyntaxKind.ImportKeyword) return;
+  const [specifier] = load.arguments;
+  return load.arguments.length === 1 && ts.isStringLiteralLike(specifier)
+    ? { module: moduleName(specifier.text), exported: '*' }
+    : undefined;
+}
+
 interface ImportBindingOptions {
   includeNamespaceImports?: boolean;
   includeDefaultMembers?: boolean;
@@ -172,7 +183,9 @@ function valueBinding(
     const owner = valueBinding(value.expression, checker, seen, ownerOptions, memberDepth + 1);
     return memberBinding(owner, staticMemberName(value), options);
   }
-  return options.allowRequire === false ? undefined : resolveRequiredModule(value, checker);
+  return (
+    resolveDynamicImport(value) ?? (options.allowRequire === false ? undefined : resolveRequiredModule(value, checker))
+  );
 }
 
 function aliasBinding(
@@ -459,16 +472,19 @@ function isPrimitiveGetter(property: ObjectLiteralElementLike): boolean {
 function effectiveProperty(
   object: ObjectLiteralExpression,
   key: string,
-  options?: { guardSpreadGetters: boolean; resolveSpread?: (expression: Expression) => Expression | undefined },
+  options?: {
+    guardSpreadGetters?: boolean;
+    resolveSpread?: (expression: Expression) => Expression | undefined;
+  },
   spreadDepth = 0,
 ): ObjectLiteralElementLike | 'unknown' | undefined {
   let setter: ObjectLiteralElementLike | undefined;
   for (const property of object.properties.toReversed()) {
     if (ts.isSpreadAssignment(property)) {
-      const spread = options?.resolveSpread
-        ? options.resolveSpread(property.expression)
-        : unwrapExpression(property.expression);
-      if (spreadDepth >= maxSpreadDepth || !spread || !ts.isObjectLiteralExpression(spread)) return 'unknown';
+      if (spreadDepth >= maxSpreadDepth) return 'unknown';
+      const expression = unwrapExpression(property.expression);
+      const spread = ts.isObjectLiteralExpression(expression) ? expression : options?.resolveSpread?.(expression);
+      if (!spread || !ts.isObjectLiteralExpression(spread)) return 'unknown';
       // Spreading reads getters, which can change a different property before its value is copied. Callers that guard
       // spread getters treat any getter this way, including one for the requested key.
       if (
@@ -625,6 +641,7 @@ export {
   literalKey,
   neverEvaluatesRight,
   outermostExpression,
+  resolveDynamicImport,
   resolveImportedBinding,
   resolveRequiredModule,
   singleUseConstValue,
