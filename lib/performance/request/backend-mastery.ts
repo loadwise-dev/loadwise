@@ -12,7 +12,7 @@ import { checkWebhookRules, checkFileRouteWebhooks } from './webhook-idempotency
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { calleeName } from '../analysis/call-syntax.js';
 import { SQL_QUERY_METHODS, SQL_QUERY_PACKAGES, staticSqlText } from './sql-call-shapes.js';
-import { topLevelSelectStar } from './sql-select-star.js';
+import { checkBuilderSelectStar, topLevelSelectStar } from './sql-select-star.js';
 import { checkPaymentIdempotency } from './payment-idempotency.js';
 import { checkRawHttpPaymentIdempotency } from './payment-raw-http.js';
 import {
@@ -339,6 +339,7 @@ function checkBackendMasteryCall(call: CallExpression, context: PerformanceRuleC
   checkSequentialHttp(call, context);
   if (isTestSource(call.getSourceFile().fileName)) return;
   checkSelectStar(call, context);
+  checkBuilderSelectStar(call, context);
   checkCheckThenUpdateRace(call, context);
   checkPaymentIdempotency(call, context);
   checkRawHttpPaymentIdempotency(call, context);

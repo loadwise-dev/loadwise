@@ -43,8 +43,8 @@ export function memberCall(node: Node) {
 function literalProperty(object: ObjectLiteralExpression, name: string): Expression | undefined {
   const property = effectiveProperty(object, name, { guardSpreadGetters: true });
   if (!property || property === 'unknown') return;
-  if (ts.isPropertyAssignment(property)) return ts.skipOuterExpressions(property.initializer);
   if (ts.isShorthandPropertyAssignment(property)) return property.name;
+  return ts.isPropertyAssignment(property) ? ts.skipOuterExpressions(property.initializer) : undefined;
 }
 
 function nestModuleMetadata(node: Node, checker: CheckerAdapter): ObjectLiteralExpression | undefined {
@@ -181,9 +181,10 @@ function nestModulePrefixes(routes: ArrayLiteralExpression, checker: CheckerAdap
     const path = stringValue(constant ?? pathNode);
     const combined = prefix !== undefined && path !== undefined ? joinPaths(prefix, path) : undefined;
     const childPrefix = path === '' && prefix !== '' ? undefined : combined;
+    const moduleProp = effectiveProperty(route, 'module', { guardSpreadGetters: true });
     const moduleExpr = literalProperty(route, 'module');
     const module = targetModuleClass(moduleExpr, checker);
-    if (moduleExpr !== undefined && !module) return;
+    if (moduleProp !== undefined && !module) return;
     if (module && path !== '') prefixes.set(module, combined);
     const children = literalProperty(route, 'children');
     if (!children) continue;

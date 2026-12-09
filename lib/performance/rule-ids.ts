@@ -36,6 +36,7 @@ const sourceRules = [
   'lit-missing-cleanup',
   'llm-call-without-max-tokens',
   'loop-copy-accumulator',
+  'mikroorm-missing-identity-map-bypass',
   'mongoose-hydrate-for-to-object',
   'mongoose-missing-lean',
   'next-client-fetched-page-content',
@@ -230,6 +231,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'lit-missing-cleanup': 'medium',
   'llm-call-without-max-tokens': 'medium',
   'loop-copy-accumulator': 'medium',
+  'mikroorm-missing-identity-map-bypass': 'medium',
   'mongo-collection-scan': 'high',
   'mongo-collection-scan-observed': 'high',
   'mongo-deep-skip': 'high',
@@ -413,6 +415,8 @@ const descriptionByRule = {
     'A Lit element starts a socket, observer, subscription or global listener in connectedCallback or firstUpdated that nothing releases.',
   'llm-call-without-max-tokens': 'An LLM SDK call or chat model sets no output token limit.',
   'loop-copy-accumulator': 'A loop copies its growing result on every iteration.',
+  'mikroorm-missing-identity-map-bypass':
+    'A MikroORM EntityManager read is only returned or serialized but still tracks every entity in the identity map.',
   'mongo-collection-scan': 'A MongoDB plan scans many documents for each one it returns.',
   'mongo-collection-scan-observed': 'Profiled MongoDB operations scanned a whole collection.',
   'mongo-deep-skip': 'A MongoDB query skips past many documents to return a page.',
@@ -522,7 +526,8 @@ const descriptionByRule = {
     'Session middleware or session storage keeps sessions in process memory instead of a shared store.',
   'solid-missing-cleanup':
     'A Solid onMount or effect starts a timer, socket, observer or subscription with no onCleanup that releases it.',
-  'sql-select-star-in-query': 'A raw SQL query selects every column with SELECT * instead of the columns it needs.',
+  'sql-select-star-in-query':
+    'A raw SQL query or a Knex or Kysely query builder selects every column instead of the columns it needs.',
   'svelte-each-missing-key':
     'A Svelte each block has no key, so form input, bound values and transitions stay with the position when items move.',
   'svelte-index-as-key':

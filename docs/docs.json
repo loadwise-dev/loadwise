@@ -83,6 +83,7 @@
                   "rules/performance/lit-missing-cleanup",
                   "rules/performance/llm-call-without-max-tokens",
                   "rules/performance/loop-copy-accumulator",
+                  "rules/performance/mikroorm-missing-identity-map-bypass",
                   "rules/performance/mongoose-hydrate-for-to-object",
                   "rules/performance/mongoose-missing-lean",
                   "rules/performance/next-client-fetched-page-content",
@@ -1589,6 +1590,10 @@
     {
       "source": "/rules/mikro-orm-scope-unverified",
       "destination": "/rules/security/mikro-orm-scope-unverified"
+    },
+    {
+      "source": "/rules/mikroorm-missing-identity-map-bypass",
+      "destination": "/rules/performance/mikroorm-missing-identity-map-bypass"
     },
     {
       "source": "/rules/mongo-collection-scan",

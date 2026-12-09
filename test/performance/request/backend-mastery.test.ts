@@ -115,6 +115,281 @@ export async function run(id: string, cols: string) {
   assert.match(reasonOf(found[2]), /single-row/);
 });
 
+const knexFiles = {
+  'node_modules/knex/index.d.ts': `export interface Knex {
+      (table: string): Knex.QueryBuilder; select(...columns: string[]): Knex.QueryBuilder; from(table: string): Knex.QueryBuilder;
+    }
+    export namespace Knex {
+      export interface QueryBuilder extends PromiseLike<object[]> {
+        select(...columns: string[]): QueryBuilder; columns(...columns: string[]): QueryBuilder;
+        from(table: string): QueryBuilder; where(...args: unknown[]): QueryBuilder; whereIn(column: string, values: unknown): QueryBuilder;
+        andWhereIn(column: string, values: unknown): QueryBuilder; leftOuterJoin(table: string, first: string, second: string): QueryBuilder;
+        orderBy(column: string): QueryBuilder; first(...columns: string[]): QueryBuilder; insert(row: object): QueryBuilder;
+        update(row: object): QueryBuilder; del(): QueryBuilder; count(column?: string): QueryBuilder; toSQL(): object;
+        transacting(trx: unknown): QueryBuilder; distinct(...columns: string[]): QueryBuilder;
+        clear(statement: string): QueryBuilder; clearSelect(): QueryBuilder;
+      }
+    }`,
+};
+const kyselyFiles = {
+  'node_modules/kysely/index.d.ts': `export class QueryCreator { selectFrom(table: string): SelectQueryBuilder }
+    export class Kysely extends QueryCreator {}
+    export interface SelectQueryBuilder {
+      selectAll(table?: string): SelectQueryBuilder; select(column: string): SelectQueryBuilder;
+      where(...args: unknown[]): SelectQueryBuilder; as(alias: string): unknown;
+      execute(): Promise<object[]>; executeTakeFirst(): Promise<object>; clearSelect(): SelectQueryBuilder;
+      $if(condition: boolean, fn: (qb: SelectQueryBuilder) => SelectQueryBuilder): SelectQueryBuilder;
+      $call<T>(fn: (qb: SelectQueryBuilder) => T): T;
+    }
+    export class ExpressionBuilder { selectFrom(table: string): SelectQueryBuilder }`,
+};
+
+test('Knex select(*), select() and columns(*) on a typed client are reported', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function run() {
+  await db('orders').select('*');
+  await db('orders').select().where('status', 'open');
+  await db('orders').columns('*');
+  await db.select('*').from('orders');
+  await db('orders').where('id', 1).select('*').first();
+}`;
+  const found = findings(source, knexFiles, selectStarRule);
+  assert.deepEqual(
+    found.map((f: Finding) => f.line),
+    [4, 5, 6, 7, 8],
+  );
+  assert.match(found[0].message, /select\('\*'\)/);
+  assert.equal(found[0].contextualReason, undefined);
+  assert.match(reasonOf(found[4]), /single-row/);
+});
+
+test('a Knex read that never picks columns is reported when awaited or chained with then', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function run(id: number) {
+  await db('orders');
+  await db('orders').where('status', 'open').orderBy('id');
+  db.from('orders').where('status', 'open').then((rows) => rows);
+  return await db('orders').where('id', id).first();
+}`;
+  const found = findings(source, knexFiles, selectStarRule);
+  assert.deepEqual(
+    found.map((f: Finding) => f.line),
+    [4, 5, 6, 7],
+  );
+  assert.match(found[1].message, /without `\.select\(\.\.\.\)`/);
+  assert.match(reasonOf(found[3]), /single-row/);
+});
+
+test('Knex column lists, writes, aggregates, subqueries, unread implicit chains and unknown receivers are quiet', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+declare const other: any;
+export async function run(id: number) {
+  await db('orders').select('id', 'total');
+  await db('orders').where('id', id).first('id', 'total');
+  await db('orders').insert({ total: 1 });
+  await db('orders').where('id', id).update({ total: 2 });
+  await db('orders').where('id', id).del();
+  await db('orders').count('id');
+  await db('orders').select('id').whereIn('id', db('archived').select('*'));
+  await db('orders').select().select('id');
+  await db('orders').where('id', id).transacting(other);
+  const pending = db('orders').where('status', 'open');
+  db('orders').select('*').toSQL();
+  await other('orders').select('*');
+  await other('orders').where('status', 'open');
+  return pending;
+}`;
+  assert.deepEqual(findings(source, knexFiles, selectStarRule), []);
+});
+
+test('Kysely selectAll on a selectFrom chain is reported; column lists, subqueries and other receivers are quiet', () => {
+  const source = `import { Kysely, ExpressionBuilder } from 'kysely';
+declare const db: Kysely;
+declare const eb: ExpressionBuilder;
+export async function run() {
+  await db.selectFrom('orders').selectAll().execute();
+  await db.selectFrom('orders').selectAll('orders').where('id', '=', 1).executeTakeFirst();
+  await db.selectFrom('orders').select('id').execute();
+  const sub = db.selectFrom('orders').selectAll().as('o');
+  await eb.selectFrom('orders').selectAll().execute();
+  return sub;
+}`;
+  const found = findings(source, kyselyFiles, selectStarRule);
+  assert.deepEqual(
+    found.map((f: Finding) => f.line),
+    [5, 6],
+  );
+  assert.equal(found[0].contextualReason, undefined);
+  assert.match(reasonOf(found[1]), /single-row/);
+});
+
+test('an awaited builder read passed to a response call is reported, not treated as a subquery', () => {
+  const source = `import type { Knex } from 'knex';
+import { Kysely } from 'kysely';
+declare const db: Knex;
+declare const kdb: Kysely;
+declare const res: { json(body: unknown): void };
+export async function run() {
+  res.json(await db('orders').select('*'));
+  res.json(await kdb.selectFrom('orders').selectAll().execute());
+}`;
+  assert.deepEqual(
+    findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map((f: Finding) => f.line),
+    [7, 8],
+  );
+});
+
+test('Knex table-qualified and array wildcards are reported; array column lists are quiet', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function run() {
+  await db('orders').select('orders.*');
+  await db('orders').select(['*'] as any);
+  await db('orders').select(['id', 'total'] as any);
+}`;
+  const found = findings(source, knexFiles, selectStarRule);
+  assert.deepEqual(
+    found.map((f: Finding) => f.line),
+    [4, 5],
+  );
+  assert.match(found[0].message, /select\('orders\.\*'\)/);
+});
+
+test('Knex raw filters and queryBuilder table reads retain implicit star projections', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+declare const unrelated: any;
+export async function load() {
+  await db('orders').whereRaw('status = ?', ['ready']);
+  await db.queryBuilder().from('orders').orWhereRaw('status = ?', ['ready']);
+  await db.queryBuilder().table('orders').where('id', 1);
+  await db.queryBuilder().from('orders').select('id').whereRaw('status = ?', ['ready']);
+  await unrelated.queryBuilder().from('orders').orWhereRaw('status = ?', ['ready']);
+}`;
+  assert.deepEqual(
+    findings(source, knexFiles, selectStarRule).map(({ line }) => line),
+    [5, 6, 7],
+  );
+});
+
+test('a wildcard narrowed by distinct columns, cleared, or followed past parentheses is quiet', () => {
+  const source = `import type { Knex } from 'knex';
+import { Kysely } from 'kysely';
+declare const db: Knex;
+declare const kdb: Kysely;
+export async function run() {
+  await db('orders').distinct('id').select();
+  await db('orders').select('*').clear('select').select('id');
+  await (db('orders').select()).select('id');
+  const q = db('orders').select();
+  await q.select('id');
+  const star = db('orders').select('*');
+  await star.select('id');
+  await kdb.selectFrom('orders').selectAll().clearSelect().select('id').execute();
+  await kdb.selectFrom('orders').selectAll().$call((qb: any) => qb.clearSelect().select('id')).execute();
+  await kdb.selectFrom('orders').selectAll().$if(true, (qb) => qb.clearSelect().select('id')).execute();
+  await kdb.selectFrom('orders').selectAll().$if(true, (qb) => qb.where('id', '=', 1)).execute();
+  const kq = kdb.selectFrom('orders').selectAll();
+  const alias = kq;
+  await alias.$call((qb: any) => qb.clearSelect().select('id')).execute();
+  await db('orders').select('id').clearSelect().select();
+  await db('orders').distinct().select();
+}`;
+  assert.deepEqual(
+    findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map((f: Finding) => f.line),
+    [11, 16, 20, 21],
+  );
+});
+
+test('uninstalled Knex and Kysely clients are recognised from their construction', () => {
+  const source = `import knex from 'knex';
+import { Kysely } from 'kysely';
+const db = knex({ client: 'pg' });
+const kdb = new Kysely<any>({} as any);
+export async function run() {
+  await db('orders').select('*');
+  await db('orders').where('status', 'open');
+  await kdb.selectFrom('orders').selectAll().execute();
+}`;
+  assert.deepEqual(
+    findings(source, {}, selectStarRule).map((f: Finding) => f.line),
+    [6, 7, 8],
+  );
+});
+
+test('deferred Knex reads, async returns, and stored Knex/Kysely builders are reported', () => {
+  const source = `import type { Knex } from 'knex';
+import { Kysely } from 'kysely';
+declare const db: Knex;
+declare const kdb: Kysely;
+export async function deferred() {
+  const q = db('orders').where('status', 'open');
+  return await q;
+}
+export async function deferredThen() {
+  const q = db('orders').where('status', 'open');
+  return q.then((rows) => rows);
+}
+export async function storedBuilders() {
+  const kq = db('orders').where('status', 'open');
+  await kq.select('*');
+  const ky = kdb.selectFrom('orders').where('id', '=', 1);
+  await ky.selectAll().execute();
+}
+export async function narrowedStored() {
+  const q = db('orders').where('status', 'open');
+  q.select('id');
+  return await q;
+}
+export async function mutatedBeforeWhere() {
+  const q = db('orders');
+  q.select('id');
+  await q.where('status', 'open');
+}
+export async function reassignedBeforeWhere() {
+  let q = db('orders');
+  q = db('orders').select('id');
+  await q.where('status', 'open');
+}
+export async function typedBuilderImplicit(query: Knex.QueryBuilder) {
+  await query.where('status', 'open');
+}
+export async function typedBuilderExplicit(query: Knex.QueryBuilder) {
+  await query.select('*');
+}`;
+  assert.deepEqual(
+    findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map((f: Finding) => f.line),
+    [6, 11, 15, 17, 38],
+  );
+});
+
+test('Knex extended filters/joins, stored subqueries, and ordered clearSelect behavior', () => {
+  const source = `import type { Knex } from 'knex';
+import { Kysely } from 'kysely';
+declare const db: Knex;
+declare const kdb: Kysely;
+export async function run(ids: number[]) {
+  await db('orders').leftOuterJoin('users', 'users.id', 'orders.user_id').andWhereIn('orders.id', ids);
+  const sub = db('archived').select('*');
+  await db('orders').select('id').whereIn('id', sub);
+  const ksub = kdb.selectFrom('archived').selectAll();
+  await kdb.selectFrom('orders').select('id').where('id', 'in', ksub).execute();
+  const clearedKnex = db('orders').select('*');
+  clearedKnex.clearSelect().select('id');
+  await clearedKnex;
+  await kdb.selectFrom('orders').clearSelect().selectAll().execute();
+  const clearedKysely = kdb.selectFrom('orders').selectAll();
+  await clearedKysely.clearSelect().select('id').execute();
+}`;
+  assert.deepEqual(
+    findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map((f: Finding) => f.line),
+    [6, 14],
+  );
+});
+
 const axiosFiles = {
   'node_modules/axios/index.d.ts': `
     export interface AxiosInstance { get(url: string): Promise<{ data: unknown }>; post(url: string, body?: unknown): Promise<unknown> }
@@ -747,6 +1022,94 @@ test('claim keys read through fallbacks and request header getters stay stable',
   );
 });
 
+test('Knex chain steps written as bracket access are followed like dot access', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function run() {
+  await db('orders').select('*')['clearSelect']().select('id');
+  const q = db('orders').select('*');
+  q['clearSelect']().select('id');
+  await q;
+  await db('orders')['select']('*');
+}`;
+  assert.deepEqual(
+    findings(source, knexFiles, selectStarRule).map(({ line }) => line),
+    [8],
+  );
+});
+
+test('Knex clear() resets the projection under both names and through a constant target', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+const projection = 'select';
+declare const dynamic: string;
+export async function run() {
+  await db('orders').select('*').clear('columns').select('id');
+  await db('orders').select('*').clear(projection).select('id');
+  await db('orders').select('*').clear(dynamic).select('id');
+  await db('orders').select('*').clear('where');
+}`;
+  assert.deepEqual(
+    findings(source, knexFiles, selectStarRule).map(({ line }) => line),
+    [9],
+  );
+});
+
+test('a builder stored in an object or array literal is quiet, while a plainly awaited one is reported', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function stored() {
+  const q = db('orders').select('*');
+  const holder = { query: q };
+  holder.query.clearSelect().select('id');
+  await q;
+}
+export async function awaited() {
+  const q = db('orders').select('*');
+  await q;
+}`;
+  assert.deepEqual(
+    findings(source, knexFiles, selectStarRule).map(({ line }) => line),
+    [10],
+  );
+});
+
+test('an empty .select() on a typed builder has no known projection history and stays quiet', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function narrowed() {
+  const q = db('orders').select('id');
+  q.where('status', 'open');
+  await q.select();
+}
+export async function typed(query: Knex.QueryBuilder) {
+  await query.select('*');
+}
+export async function fresh() {
+  await db('orders').select();
+}`;
+  assert.deepEqual(
+    findings(source, knexFiles, selectStarRule).map(({ line }) => line),
+    [9, 12],
+  );
+});
+
+test('Kysely $if and $call replace the projection only when the callback drops the builder it was given', () => {
+  const source = `import { Kysely } from 'kysely';
+declare const db: Kysely;
+export async function run() {
+  await db.selectFrom('orders').selectAll().$if(true, () => db.selectFrom('orders').select('id')).execute();
+  await db.selectFrom('orders').selectAll().$if(true, (qb) => qb.where('id', '=', 1)).execute();
+  await db.selectFrom('orders').selectAll().$call((qb: any) => qb.where('id', '=', 1)).execute();
+  await db.selectFrom('orders').selectAll().$call((qb: any) => qb.clearSelect().select('id')).execute();
+  await db.selectFrom('orders').selectAll().$call(() => db.selectFrom('orders').select('id')).execute();
+}`;
+  assert.deepEqual(
+    findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map(({ line }) => line),
+    [5, 6],
+  );
+});
+
 test('a declared next() wrapper is not treated as advancing the chain before the claim', () => {
   const claim =
     'const claimed = await db.insert(events).values({eventId:req.body.id}).onConflictDoNothing({target:events.eventId}).returning({eventId:events.eventId});';
@@ -768,4 +1131,117 @@ test('a declared next() wrapper is not treated as advancing the chain before the
     findings(source, packages, webhookRule).map(({ line }) => line),
     [4],
   );
+});
+
+test('Knex distinct(*) and first(*) transfer every column while named columns stay quiet', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function run() {
+  await db('orders').distinct('*');
+  await db('orders').first('*');
+  await db('orders').first(['*']);
+  await db('orders').distinct('id');
+  await db('orders').first('id', 'total');
+}`;
+  const found = findings(source, knexFiles, selectStarRule);
+  assert.deepEqual(
+    found.map(({ line }) => line),
+    [4, 5, 6],
+  );
+  assert.match(found[0].message, /distinct\('\*'\)/);
+  assert.match(found[1].message, /first\('\*'\)/);
+});
+
+test('a Knex builder returned from an async function is executed by promise assimilation', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function bare() {
+  return db('orders');
+}
+export async function filtered() {
+  return db('orders').where('status', 'open');
+}
+export async function narrowed() {
+  return db('orders').select('id');
+}
+export function sync() {
+  return db('orders');
+}
+export const arrowed = async () => db('orders').where('id', 1);`;
+  assert.deepEqual(
+    findings(source, knexFiles, selectStarRule).map(({ line }) => line),
+    [4, 7, 15],
+  );
+});
+
+test('a Knex projection cleared without a later column list reports the wildcard it runs', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function run() {
+  await db('orders').select('*').clearSelect();
+  await db('orders').select('*').clear('select');
+  await db('orders').where('id', 1).clearSelect();
+  await db('orders').select('id').clearSelect().select('total');
+  await db('orders').select('*').clear('where');
+}`;
+  assert.deepEqual(
+    findings(source, knexFiles, selectStarRule).map(({ line }: Finding) => line),
+    [4, 5, 6, 8],
+  );
+});
+
+test('Kysely callbacks only replace the projection when their returned builder proves it', () => {
+  const source = `import { Kysely } from 'kysely';
+declare const db: Kysely;
+declare const other: any;
+declare function condition(): boolean;
+const narrow = (qb: any) => qb.where('id', '=', 1);
+export async function run() {
+  await db.selectFrom('orders').selectAll().$call((qb) => { other.clearSelect(); return qb.where('id', '=', 1); }).execute();
+  await db.selectFrom('orders').selectAll().$call((qb) => { qb.clearSelect(); return qb; }).execute();
+  await db.selectFrom('orders').selectAll().$call((qb) => { const cleared = qb.clearSelect(); return qb; }).execute();
+  await db.selectFrom('orders').selectAll().$call(narrow).execute();
+  await db.selectFrom('orders').selectAll().$call((qb) => qb.clearSelect().select('id')).execute();
+  await db.selectFrom('orders').selectAll().$call((qb) => { if (condition()) return db.selectFrom('orders').select('id'); return qb; }).execute();
+  await db.selectFrom('orders').selectAll().$call((qb) => { qb = db.selectFrom('orders').select('id'); return qb; }).execute();
+  await db.selectFrom('orders').selectAll().$if(condition(), (qb) => qb.clearSelect()).execute();
+}`;
+  assert.deepEqual(
+    findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map(({ line }: Finding) => line),
+    [7, 8, 9, 10, 14],
+  );
+});
+
+test('a builder that is never executed or consumed stays quiet', () => {
+  const source = `import type { Knex } from 'knex';
+import { Kysely } from 'kysely';
+declare const db: Knex;
+declare const kdb: Kysely;
+export function makeKnex() {
+  const unused = db('orders').select('*');
+}
+export function makeKysely() {
+  const unused = kdb.selectFrom('orders').selectAll();
+}
+export async function awaited() {
+  await db('orders').select('*');
+}
+export async function returned() {
+  return kdb.selectFrom('orders').selectAll().execute();
+}`;
+  assert.deepEqual(
+    findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map(({ line }: Finding) => line),
+    [12, 15],
+  );
+});
+
+test('a mutable clear target is not read as its initializer', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function run() {
+  let target = 'where';
+  target = 'select';
+  await db('orders').select('*').clear(target).select('id');
+}`;
+  assert.deepEqual(findings(source, knexFiles, selectStarRule), []);
 });
