@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { lint } from '../helpers.js';
 import { assertRowFindings } from './row-materialization-fixtures.js';
 
 test('TypeORM list reads used for one row, one field or the top rows, and counts used as existence', () => {
@@ -123,6 +124,10 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
       const best = (await em.find(Book, {})).sort((a, b) => b.rating - a.rating)[0]; // top-k
       if ((await em.count(Book, { title })) > 0) return; // exists
       if ((await books.count({ title })) !== 0) return; // exists
+      if ((await em.count(Book)) === 0) return; // exists
+      const args = [Book, { title }] as const;
+      if ((await em.count(...args)) > 0) return;
+      if ((await em.count()) > 0) return;
     }`);
   const messages = findings.map((finding) => finding.message);
   assert.match(messages[0], /attributes and include/);
@@ -132,8 +137,28 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
   assert.match(messages[4], /\{ status: value \}/);
   assert.doesNotMatch(messages[4], /\$and/);
   assert.match(messages[6], /limit: 1/);
-  assert.match(messages.at(-2) ?? '', /find\(Entity, where, \{ limit: 1, fields \}\)/);
-  assert.match(messages.at(-1) ?? '', /find\(\)` with the same filter, `limit: 1`/);
+  assert.match(messages.at(-3) ?? '', /find\(Entity, where, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(messages.at(-2) ?? '', /find\(\)` with the same filter, `limit: 1`/);
+  assert.match(messages.at(-1) ?? '', /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+});
+
+test('MikroORM source-only manager counts retain the entity and filter in the advice', () => {
+  const findings = lint(`import type { SqlEntityManager as Manager } from '@mikro-orm/postgresql';
+    class Book {}
+    type LocalManager = Manager;
+    declare const em: LocalManager;
+    export async function reads(title: string, optionalFilter?: { title: string }) {
+      if ((await em.count(Book, { title })) > 0) return;
+      if ((await em.count(Book)) === 0) return;
+      if ((await em.count(Book, undefined)) === 0) return;
+      if ((await em.count(Book, optionalFilter)) === 0) return;
+    }`).filter((finding) => finding.ruleId === 'orm-count-for-existence');
+  assert.equal(findings.length, 4);
+  assert.match(findings[0].message, /find\(Entity, where, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[1].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[2].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[3].message, /find\(Entity, where \?\? \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[3].message, /use the count's filter as `where`/);
 });
 
 test('first-row advice preserves Sequelize raw output and top-k requires a subtraction comparator', () => {
