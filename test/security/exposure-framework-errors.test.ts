@@ -851,6 +851,17 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
     assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', body))).length, count, body);
 });
 
+// Each optional write doubles the replay states, so the state limit covers assignment steps too: a long
+// chain of initializer writes must end the replay instead of allocating states without bound.
+test('h3 createError bounds replay states for a long option-write chain', () => {
+  const h3 = (body: string) => `import { defineEventHandler, createError } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  let chain = "const opts = { data: { stack: 'Hidden' } };";
+  for (let index = 0; index < 18; index++) chain += ` const w${index} = (opts.data = { stack: 'Hidden' });`;
+  chain += ' throw createError(opts);';
+  assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', chain))).length, 0);
+});
+
 // A conditional break leaves the switch before the rest of the clause runs, so the data the clause
 // started with still reaches the call.
 test('h3 createError keeps states a conditional switch break preserves', () => {

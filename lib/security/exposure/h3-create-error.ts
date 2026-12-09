@@ -489,9 +489,7 @@ function executeOptionSteps(
       const written = step.optional ? targets.map(cloneCreateErrorState) : targets;
       for (const state of written) applyCreateErrorAssign(step.key, step.value, state, context, helpers);
       if (step.optional) states = [...states, ...written];
-      continue;
-    }
-    if (step.kind === 'if') {
+    } else if (step.kind === 'if') {
       const thenStates = executeOptionSteps(step.thenSteps, armStates(states, step.guard, true), context, helpers);
       const elseStates = executeOptionSteps(step.elseSteps, armStates(states, step.guard, false), context, helpers);
       if (!thenStates || !elseStates) return;
@@ -501,6 +499,8 @@ function executeOptionSteps(
       if (!switched) return;
       states = switched;
     }
+    // An optional write doubles the states, so the limit has to cover assignment steps too; otherwise a
+    // long chain of initializer or logical writes grows the replay without bound.
     if (states.length > maxCreateErrorStates) return;
   }
   return states;
