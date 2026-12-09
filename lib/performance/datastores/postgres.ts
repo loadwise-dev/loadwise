@@ -16,14 +16,16 @@ import type { RepeatOwner } from '../types/repeat-owner.js';
 const PG_PACKAGES = ['pg', '@types/pg', 'pg-pool', '@types/pg-pool'];
 const PG_RECEIVERS = ['Pool', 'Client', 'ClientBase', 'PoolClient'];
 
-// A deliberately small SQL grammar excludes LIMIT, locks, functions and multiple statements.
+// A deliberately small SQL grammar excludes LIMIT, locks, arbitrary functions and multiple statements.
 const identifier = '[a-z_][a-z0-9_$]*';
 const qualifiedName = `${identifier}(?:\\.${identifier})?`;
 const projection = `(?:\\*|${qualifiedName}(?:\\s*,\\s*${qualifiedName})*)`;
-const parameterFilter = `${qualifiedName}\\s*(?:=|<>|!=|<=|>=|<|>)\\s*\\$[1-9]\\d*`;
+const parameter = '\\$[1-9]\\d*';
+const parameterFilter = `${qualifiedName}\\s*(?:(?:=|<>|!=|<=|>=|<|>)\\s*${parameter}|=\\s*any\\s*\\(\\s*${parameter}\\s*\\))`;
+const filterList = `${parameterFilter}(?:\\s+(?:and|or)\\s+${parameterFilter})*`;
 const selectFrom =
   `^\\s*select\\s+(?<projection>${projection})\\s+from\\s+${qualifiedName}` +
-  `(?:\\s+where\\s+${parameterFilter}(?:\\s+and\\s+${parameterFilter})*)?`;
+  `(?:\\s+where\\s+(?:${filterList}|\\(\\s*${filterList}\\s*\\)))?`;
 const statementEnd = '\\s*(?:;\\s*)?$';
 const sortColumn = `${qualifiedName}(?:\\s+(?:asc|desc))?(?:\\s+nulls\\s+(?:first|last))?`;
 const orderBy = `(?:\\s+order\\s+by\\s+${sortColumn}(?:\\s*,\\s*${sortColumn})*)?`;

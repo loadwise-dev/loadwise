@@ -1,10 +1,11 @@
-import { ts } from '../engine/compiler.js';
+import { isDefaultLibrary, ts } from '../engine/compiler.js';
+import { typeFromPackage } from '../analysis/package-types.js';
 import { awaitedResult, clientSideQuery, firstElementRead } from '../query-loops/query-results.js';
 import { destructuredFirst } from '../orm/row-materialization.js';
-import { maskOuterSql } from '../orm/row-sources.js';
+import { maskOuterSql, maskSqlLiteralsAndComments } from '../orm/row-sources.js';
 import { directRowCount, reportRowReads } from './postgres.js';
 import type { TaggedTemplateExpression } from 'typescript';
-import type { PerformanceRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { RowReads } from './postgres.js';
 
 const POSTGRES_PACKAGES = ['postgres'];
@@ -13,11 +14,47 @@ const orderedQuery = /\border\s+by\b/i;
 const joinSql = /\bjoin\b|\bfrom\s+[a-z_][a-z0-9_$]*(?:\s+(?:as\s+)?[a-z_][a-z0-9_$]*)?\s*,/i;
 const orSql = /\bor\b/i;
 // An equality on a key column already reads one row when there is no join or OR branch.
-const keyEquality = /\b(?:where|and)\s+(?:\w+\.)?id\s*=/i;
+const keyEquality = /\b(?:where|and)\s+(?:\w+\.)?id\s*=(?!\s*(?:any|some|all)\b)/i;
+const groupedKeyEquality = /\bwhere\s+\(\s*(?:\w+\.)?id\s*=(?!\s*(?:any|some|all)\b)/i;
+const boundScalarFlags =
+  ts.TypeFlags.StringLike |
+  ts.TypeFlags.NumberLike |
+  ts.TypeFlags.BooleanLike |
+  ts.TypeFlags.BigIntLike |
+  ts.TypeFlags.Null;
+
+function isBoundScalar(type: TypeAdapter, checker: CheckerAdapter): boolean {
+  if (type.isUnion()) return !!type.types?.every((part) => isBoundScalar(part, checker));
+  if (type.flags & ts.TypeFlags.Intersection) return !!type.types?.some((part) => isBoundScalar(part, checker));
+  if (type.flags & boundScalarFlags) return true;
+  const symbol = type.getSymbol();
+  return (
+    symbol?.name === 'Date' &&
+    symbol.declarations?.some((declaration) => isDefaultLibrary(checker, declaration.getSourceFile())) === true
+  );
+}
+
+function hasOpaqueArrayElement(type: TypeAdapter, checker: CheckerAdapter): boolean {
+  const tuple = checker.isTupleType
+    ? checker.isTupleType(type)
+    : !!checker.getPropertyOfType(type, '0') && !!checker.getPropertyOfType(type, 'length');
+  if (!checker.isArrayType(type) && !tuple) return false;
+  const elements = checker.getTypeArguments(type);
+  return !elements.length || !elements.every((element) => isBoundScalar(element, checker));
+}
+
+function changesSql(type: TypeAdapter, checker: CheckerAdapter): boolean {
+  if (type.flags & (ts.TypeFlags.Union | ts.TypeFlags.Intersection))
+    return !type.types?.length || type.types.some((part) => changesSql(part, checker));
+  return typeFromPackage(type, POSTGRES_PACKAGES) || hasOpaqueArrayElement(type, checker);
+}
 
 function isSingleRowEquality(statement: string): boolean {
   const outer = maskOuterSql(statement);
-  return !joinSql.test(outer) && !orSql.test(outer) && keyEquality.test(outer);
+  if (joinSql.test(outer) || orSql.test(outer)) return false;
+  if (keyEquality.test(outer)) return true;
+  const masked = maskSqlLiteralsAndComments(statement);
+  return !joinSql.test(masked) && !orSql.test(masked) && groupedKeyEquality.test(masked);
 }
 
 // The statement with `$1`, `$2`... in place of interpolated values. A fragment, helper or nested
@@ -29,9 +66,10 @@ function queryText(node: TaggedTemplateExpression, context: PerformanceRuleConte
   for (const [index, span] of template.templateSpans.entries()) {
     const value = ts.skipOuterExpressions(span.expression);
     if (ts.isTaggedTemplateExpression(value) || context.isPackageType(value, POSTGRES_PACKAGES)) return;
-    // An array can hold fragments (`${conditions}`) whose SQL is not visible here.
-    const type = context.checker.getTypeAtLocation(value);
-    if (context.checker.isArrayType(type) || context.checker.isTupleType?.(type)) return;
+    // postgres.js expands arrays of query fragments into SQL but binds ordinary scalar arrays.
+    const { checker } = context;
+    const type = checker.getTypeAtLocation(value);
+    if (changesSql(type, checker)) return;
     text += `$${index + 1}${span.literal.text}`;
   }
   return text;
