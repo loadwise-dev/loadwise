@@ -1,6 +1,6 @@
 import { ts } from '../engine/compiler.js';
 import { findRepeatOwner, outerExpression, promiseCombinatorOf } from '../collections/repeated.js';
-import { bindingNames } from '../../shared/analysis/binding-names.js';
+import { assignmentTargetNames, bindingNames } from '../../shared/analysis/binding-names.js';
 import type {
   CallExpression,
   Expression,
@@ -36,9 +36,9 @@ function mentions(node: Node, names: ReadonlySet<string>): boolean {
 // previous result.
 function assignedCursor(assignment: Node, expression: Node, call: Node): Set<string> | undefined {
   if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
-  if (assignment.right !== expression || !ts.isIdentifier(assignment.left)) return;
-  const names = new Set([assignment.left.text]);
-  return mentions(call, names) ? names : undefined;
+  if (assignment.right !== expression) return;
+  const names = assignmentTargetNames(assignment.left);
+  return names.size > 0 && mentions(call, names) ? names : undefined;
 }
 
 function resultNames(call: Node): Set<string> {
@@ -202,8 +202,11 @@ function resultDrivesLoop(call: Node, owner: IterationStatement): boolean {
       node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
       node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
     ) {
-      const target = ts.isIdentifier(node.left) ? node.left : undefined;
-      if (target && conditionNames.has(target.text) && (underTaintedBranch || mentions(node.right, tainted)))
+      const targets = assignmentTargetNames(node.left);
+      if (
+        [...targets].some((name) => conditionNames.has(name)) &&
+        (underTaintedBranch || mentions(node.right, tainted))
+      )
         return true;
     }
     if (ts.isCallExpression(node) && node.arguments.some((argument: Expression) => mentions(argument, tainted))) {

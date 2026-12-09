@@ -94,3 +94,26 @@ export async function fetchAll(urls: string[]) {
     .map((finding) => finding.line);
   assert.deepEqual(findings, [5]);
 });
+
+test('destructured cursor updates with fresh SuperAgent agents stay quiet while independent requests report', () => {
+  const source = `import superagent from 'superagent';
+export async function run(start: string, urls: string[]) {
+  let next: string | undefined = start;
+  while (next) {
+    const client = superagent.agent();
+    const response = await client.get(next);
+    ({ next } = { next: response.body as string | undefined });
+  }
+  let page: string | undefined = start;
+  while (page) {
+    const client = superagent.agent();
+    const response = await client.get(page);
+    [page] = [response.body as string | undefined];
+  }
+  for (const url of urls) {
+    const client = superagent.agent();
+    await client.get(url);
+  }
+}`;
+  assert.deepEqual(httpLines(source), [17]);
+});

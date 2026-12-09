@@ -7,6 +7,7 @@ import { describeCall, isDefaultAxios, isGlobalFetch } from './http-timeouts.js'
 import { isSequentialByDesign, iteratesArrayLiteral, loopReviewReason } from '../query-loops/sequential-loops.js';
 import { initializerOf } from '../schema/ts-helpers.js';
 import { importedFrom } from '../../security/bindings.js';
+import { assignmentTargetNames } from '../../shared/analysis/binding-names.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
 import type { CallExpression, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
@@ -80,10 +81,9 @@ function collectAssignedNames(node: Node, names: Set<string>): void {
   if (
     ts.isBinaryExpression(node) &&
     node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-    node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
-    ts.isIdentifier(node.left)
+    node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
   )
-    names.add(node.left.text);
+    assignmentTargetNames(node.left, names);
   ts.forEachChild(node, (child) => collectAssignedNames(child, names));
 }
 
