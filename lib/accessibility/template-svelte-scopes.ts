@@ -1,7 +1,7 @@
 // The Svelte block scopes one template region opens: which names each `{#each}`, `{#await}`, `{#snippet}` or `{@const}`
 // binds, when a block sits in content that may not render, and the scope snapshot the rules read for one element.
 import { TemplateBraceBudgetError } from './template-braces.js';
-import { bindingNames, svelteScopeNames } from './template-binding-scope.js';
+import { bindingNames, svelteScopeNames, unknownVueBinding } from './template-binding-scope.js';
 import { maxOpenElements } from './template-element-model.js';
 import type { OpenElement, PositionAt, TemplateObservers } from './template-element-model.js';
 
@@ -22,14 +22,20 @@ interface SvelteBraceContext {
 // `{#if}`, `{:else if}`, `{/each}`, `{@html}` and `{@const}` all start with one of these markers and a word.
 const blockMarker = /^([#:/@])(\w+)\s*([\s\S]*)$/;
 const conditionalOpeners = /^([#/])(if|each|await|snippet)\b/;
+// Names bound past the nesting limit are still tracked so a local helper that shadows an import hides no URL
+// binding. Past this budget every name counts as unknown, so a pathological template cannot grow each scope snapshot.
+const maxOverflowNames = 256;
 
 class SvelteScopeTracker {
   private readonly scopes: SvelteScope[] = [];
   private readonly rootNames = new Set<string>();
   private ambientSnapshot: ReadonlySet<string> | undefined | null = undefined;
   private conditionalDepth = 0;
-  // Blocks opened past the nesting limit still close in order, but bind no names.
+  // Blocks opened past the nesting limit close in order without a tracked scope frame, but their names still bind
+  // and shadow, so they are collected here until the outermost one closes.
   private overflowDepth = 0;
+  private readonly overflowNames = new Set<string>();
+  private overflowNamesFull = false;
 
   /** True while markup sits inside `{#if}`, `{#each}`, `{#await}` or a `{#snippet}` declaration. */
   get conditionalBlockOpen(): boolean {
@@ -66,6 +72,7 @@ class SvelteScopeTracker {
     const scopes = new Set<string>(this.rootNames);
     for (const ancestor of stack) ancestor.scopedNames.forEach((name) => scopes.add(name));
     for (const scope of this.scopes) scope.names.forEach((name) => scopes.add(name));
+    this.overflowNames.forEach((name) => scopes.add(name));
     this.ambientSnapshot = scopes.size > 0 ? scopes : undefined;
     return this.ambientSnapshot;
   }
@@ -82,6 +89,7 @@ class SvelteScopeTracker {
   private openBlock(block: string, expression: string, context: SvelteBraceContext): void {
     if (this.scopes.length >= maxOpenElements) {
       if (context.observers?.rawHtml) throw new TemplateBraceBudgetError();
+      this.recordOverflowNames(svelteScopeNames(block, expression));
       this.overflowDepth++;
       return;
     }
@@ -93,6 +101,11 @@ class SvelteScopeTracker {
   private closeBlock(block: string): void {
     if (this.overflowDepth > 0) {
       this.overflowDepth--;
+      if (this.overflowDepth === 0 && this.overflowNames.size > 0) {
+        this.overflowNames.clear();
+        this.overflowNamesFull = false;
+        this.ambientSnapshot = null;
+      }
       return;
     }
     if (this.scopes.at(-1)?.block !== block) return;
@@ -102,12 +115,32 @@ class SvelteScopeTracker {
 
   // `{:else}`, `{:then}` and `{:catch}` rebind the names of the scope they sit in.
   private rebindBlock(block: string, expression: string): void {
-    if (this.overflowDepth > 0) return;
+    if (this.overflowDepth > 0) {
+      this.recordOverflowNames(svelteScopeNames(block, expression));
+      return;
+    }
     const scope = this.scopes.at(-1);
     if (!scope) return;
     const hadNames = scope.names.size > 0;
     scope.names = new Set(svelteScopeNames(block, expression));
     if (hadNames || scope.names.size > 0) this.ambientSnapshot = null;
+  }
+
+  // An overflow block's bindings still shadow imported helpers in the bindings inside it, so keep the names. Past the
+  // budget a name may be missing, so mark the scope unknown: a URL binding there is reported instead of suppressed.
+  private recordOverflowNames(names: readonly string[]): void {
+    if (this.overflowNamesFull) return;
+    for (const name of names) {
+      if (this.overflowNames.has(name)) continue;
+      if (this.overflowNames.size >= maxOverflowNames) {
+        this.overflowNamesFull = true;
+        this.overflowNames.add(unknownVueBinding);
+        this.ambientSnapshot = null;
+        return;
+      }
+      this.overflowNames.add(name);
+      this.ambientSnapshot = null;
+    }
   }
 
   // The `{@...}` markers: `{@const}` binds names, `{@html}` hands its expression to the observer.
@@ -134,7 +167,12 @@ class SvelteScopeTracker {
   }
 
   private htmlScopes(stack: readonly OpenElement[]): readonly ReadonlySet<string>[] {
-    return [this.rootNames, ...stack.map((frame) => frame.scopedNames), ...this.scopes.map((scope) => scope.names)];
+    return [
+      this.rootNames,
+      ...stack.map((frame) => frame.scopedNames),
+      ...this.scopes.map((scope) => scope.names),
+      this.overflowNames,
+    ];
   }
 
   private topFrame(stack: readonly OpenElement[]): OpenElement {

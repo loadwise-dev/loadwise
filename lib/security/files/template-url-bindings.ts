@@ -410,6 +410,17 @@ function literalSpreadProperties(
   if (!ts.isObjectLiteralExpression(object)) return;
   const properties = new Map<string, ts.Expression | undefined>();
   const rawKeyByNormalized = new Map<string, string>();
+  // A spread reads each own key in order and calls a getter as it reads it, so a getter that runs before a URL
+  // property can replace that property's value before the spread copies it. Array-index keys are read before every
+  // string key, wherever they are written.
+  const indexKeyGetter = object.properties.some(
+    (property) =>
+      ts.isGetAccessorDeclaration(property) &&
+      ts.isStringLiteralLike(property.name) &&
+      String(Number(property.name.text)) === property.name.text &&
+      Number(property.name.text) >= 0,
+  );
+  let getterRead = indexKeyGetter;
   for (const property of object.properties) {
     if (ts.isMethodDeclaration(property) || ts.isSetAccessorDeclaration(property)) {
       const key = property.name;
@@ -426,17 +437,14 @@ function literalSpreadProperties(
     }
     const key = property.name;
     if (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)) return;
+    if (ts.isGetAccessorDeclaration(property)) getterRead = true;
     const normalized = key.text.toLowerCase();
     if (!urlAttributeTags.has(normalized)) continue;
     // Different spellings of the same attribute can have framework-specific precedence.
     const previousRawKey = rawKeyByNormalized.get(normalized);
     if (previousRawKey !== undefined && previousRawKey !== key.text) return;
     rawKeyByNormalized.set(normalized, key.text);
-    const value = ts.isGetAccessorDeclaration(property)
-      ? undefined
-      : ts.isPropertyAssignment(property)
-        ? property.initializer
-        : key;
+    const value = getterRead ? undefined : ts.isPropertyAssignment(property) ? property.initializer : key;
     properties.set(normalized, value);
   }
   return properties;

@@ -681,6 +681,61 @@ test('loop-local declarations shadow SvelteKit helpers and literal spreads repor
   );
 });
 
+test('a getter that runs before a literal spread URL property hides a dynamic value', () => {
+  assert.deepEqual(
+    reported('GetterMutation.vue', [
+      '<template>',
+      "  <a v-bind=\"{ get title() { this.href = profile.website; return 'ok'; }, href: '/help' }\">Mutation</a>",
+      '</template>',
+    ]),
+    [{ line: 2, contextual: true }],
+  );
+
+  assert.deepEqual(
+    reported('GetterMutation.svelte', [
+      '<a {...{ get \'0\'() { this.href = profile.website; return "ok"; }, href: "/help" }}>Index getter</a>',
+      '<a {...{ get title() { this.href = profile.website; return "ok"; }, href: "/help" }}>Named getter</a>',
+    ]),
+    [
+      { line: 1, contextual: true },
+      { line: 2, contextual: true },
+    ],
+  );
+});
+
+test('Svelte overflow block bindings still shadow imported helpers in URL bindings', () => {
+  const depthBeyondLimit = 505;
+  const open = '{#if cond}\n'.repeat(depthBeyondLimit);
+  const close = '{/if}\n'.repeat(depthBeyondLimit);
+  const shadowed = '<a href={resolve(profile.website)}>Shadowed</a>';
+  const svelte = [
+    '<script>',
+    "  import { resolve } from '$app/paths';",
+    '</script>',
+    open + '{#each items as resolve}\n' + shadowed + '\n{/each}\n' + close,
+    "<a href={resolve('/help')}>Unshadowed after the region</a>",
+  ].join('\n');
+  const skipped: string[] = [];
+  const urlFindings = checkTemplateUrlBindings('OverflowShadow.svelte', svelte, (reason) => skipped.push(reason));
+  assert.deepEqual(skipped, []);
+  assert.deepEqual(
+    urlFindings.map(({ line }) => line),
+    [svelte.split('\n').indexOf(shadowed) + 1],
+  );
+
+  // Past the tracked-name budget every name counts as shadowed, so a URL binding is still reported.
+  const manyNames = Array.from(
+    { length: 300 },
+    (_, index) => `{#each items as name${index}}\n<a href={resolve(profile.website)}>Many</a>\n{/each}\n`,
+  ).join('');
+  const budgeted = checkTemplateUrlBindings(
+    'OverflowBudget.svelte',
+    ['<script>', "  import { resolve } from '$app/paths';", '</script>', open + manyNames + close].join('\n'),
+  );
+  assert.ok(budgeted.length > 0);
+  assert.ok(budgeted.every(({ contextualReason }) => contextualReason !== undefined));
+});
+
 test('deeply nested Svelte block directives do not suppress template findings', () => {
   const depthBeyondLimit = 505;
   const open = '{#if cond}\n'.repeat(depthBeyondLimit);
