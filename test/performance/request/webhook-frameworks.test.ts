@@ -19,8 +19,8 @@ const packages = {
   'models.ts': "import { Model } from 'mongoose';\nexport class Payment extends Model<unknown> {}",
   'node_modules/@nestjs/common/index.d.ts': `
     export declare function Module(metadata: object): ClassDecorator;
-    export declare function Controller(path?: string | { path?: string }): ClassDecorator;
-    export declare function Post(path?: string): MethodDecorator;
+    export declare function Controller(path?: string | string[] | { path?: string | string[] }): ClassDecorator;
+    export declare function Post(path?: string | string[]): MethodDecorator;
     export declare function Get(path?: string): MethodDecorator;`,
   'node_modules/@adonisjs/http-server/index.d.ts': `
     export declare class Router {
@@ -46,7 +46,7 @@ const packages = {
   'node_modules/@adonisjs/lucid/package.json': JSON.stringify({
     name: '@adonisjs/lucid',
     type: 'module',
-    exports: { './orm': { types: './orm.d.ts' } },
+    exports: { './orm': { types: './orm.d.ts' }, './services/db': { types: './services/db.d.ts' } },
   }),
   'node_modules/@adonisjs/core/services/router.d.ts': `
     import type { Router } from '@adonisjs/http-server';
@@ -56,9 +56,15 @@ const packages = {
     export interface LucidModel {
       new (): object;
       create(values: object): Promise<unknown>;
+      firstOrCreate(search: object, save?: object): Promise<unknown>;
+      updateOrCreate(search: object, update: object): Promise<unknown>;
       find(id: unknown): Promise<unknown>;
     }
     export declare const BaseModel: LucidModel;`,
+  'node_modules/@adonisjs/lucid/services/db.d.ts': `
+    declare const db: { rawQuery(sql: string, bindings?: unknown[]): Promise<unknown> };
+    export { db as default };`,
+  'node_modules/h3/index.d.ts': 'export declare function defineEventHandler(handler: unknown): unknown;',
 };
 
 function webhookFindings(fileName: string, files: FileMap) {
@@ -789,4 +795,485 @@ router.group(() => {
   const findings = webhookFindings('main.ts', files);
   assert.equal(findings.length, 1);
   assert.match(findings[0].message, /\/api\/v1\/webhooks/);
+});
+
+test('a leading underscore is a URL segment in SvelteKit, pathless only in Remix', () => {
+  const route = `import { Payment } from '../../../../../models';
+export async function POST(request: Request) {
+  const event = (await request.json()) as { id: string };
+  await Payment.create({ eventId: event.id });
+  return new Response(null);
+}`;
+  const svelte = 'src/routes/api/_webhooks/stripe/+server.ts';
+  const remix = 'app/routes/_webhooks.stripe.ts';
+  assert.deepEqual(webhookLines(svelte, { [svelte]: route }), [4]);
+  const remixAction = route
+    .replace('../../../../../models', '../../models')
+    .replace('export async function POST', 'export async function action');
+  assert.deepEqual(webhookLines(remix, { [remix]: remixAction }), []);
+  // The same Remix module outside a pathless layout is a webhook, so the quiet result comes from the layout.
+  const remixWebhook = 'app/routes/webhooks.stripe.ts';
+  assert.deepEqual(webhookLines(remixWebhook, { [remixWebhook]: remixAction }), [4]);
+});
+
+test('Nest array, object and constant paths are reported when any joined path names a webhook', () => {
+  const source = `import { Controller, Post } from '@nestjs/common';
+import { Payment } from './models';
+const WEBHOOKS = 'webhooks';
+const ROUTES = { hooks: 'billing-webhooks', orders: 'orders' } as const;
+const PATHS = ['payments', WEBHOOKS];
+@Controller(['payments', 'webhooks'])
+export class ArrayController {
+  @Post('stripe')
+  async stripe(body: { id: string }) {
+    await Payment.create({ eventId: body.id });
+  }
+}
+@Controller({ path: ['billing'] })
+export class BillingController {
+  @Post(['stripe', 'stripe-webhook'])
+  async stripe(body: { id: string }) {
+    await Payment.create({ eventId: body.id });
+  }
+  @Post(['orders', 'refunds'])
+  async order(body: { id: string }) {
+    await Payment.create({ eventId: body.id });
+  }
+}
+@Controller(WEBHOOKS)
+export class ConstantController {
+  @Post(ROUTES.hooks)
+  async stripe(body: { id: string }) {
+    await Payment.create({ eventId: body.id });
+  }
+}
+@Controller(PATHS)
+export class ConstantArrayController {
+  @Post()
+  async stripe(body: { id: string }) {
+    await Payment.create({ eventId: body.id });
+  }
+}
+@Controller(['payments', ROUTES.orders])
+export class OrdersController {
+  @Post('stripe')
+  async stripe(body: { id: string }) {
+    await Payment.create({ eventId: body.id });
+  }
+}`;
+  assert.deepEqual(webhookLines('paths.controller.ts', { 'paths.controller.ts': source }), [10, 17, 28, 35]);
+});
+
+test('a file route that exports its handler by specifier, re-export or import is reported', () => {
+  const handler = `import { Payment } from '../models';
+export async function receive(request: Request) {
+  const event = (await request.json()) as { id: string };
+  await Payment.create({ eventId: event.id });
+  return new Response(null);
+}
+export async function status() {
+  return new Response(null);
+}`;
+  const local = `import { Payment } from '../../../../models';
+async function receive(request: Request) {
+  const event = (await request.json()) as { id: string };
+  await Payment.create({ eventId: event.id });
+  return new Response(null);
+}
+export { receive as POST };`;
+  const reexport = "export { receive as POST, status as GET } from '../../../../lib/stripe';";
+  const imported = "import { receive } from '../../../../lib/stripe';\n\nexport const POST = receive;";
+  const remix = "export { receive as action } from '../../lib/stripe';";
+  const quiet = "export { status as POST } from '../../../../lib/stripe';";
+  const files = {
+    'lib/stripe.ts': handler,
+    'app/api/webhooks/local/route.ts': local,
+    'app/api/webhooks/reexport/route.ts': reexport,
+    'app/api/webhooks/imported/route.ts': imported,
+    'app/routes/api.webhooks.stripe.ts': remix,
+    'app/api/webhooks/status/route.ts': quiet,
+    'app/api/orders/route.ts': reexport.replaceAll('../../../../', '../../../'),
+  };
+  assert.deepEqual(webhookLines('app/api/webhooks/local/route.ts', files), [4]);
+  assert.deepEqual(webhookLines('app/api/webhooks/reexport/route.ts', files), [1]);
+  assert.deepEqual(webhookLines('app/api/webhooks/imported/route.ts', files), [3]);
+  assert.deepEqual(webhookLines('app/routes/api.webhooks.stripe.ts', files), [1]);
+  assert.deepEqual(webhookLines('app/api/webhooks/status/route.ts', files), []);
+  assert.deepEqual(webhookLines('app/api/orders/route.ts', files), []);
+  assert.deepEqual(webhookLines('lib/stripe.ts', files), []);
+});
+
+test('Nuxt shorthand and method handlers and a renamed defineEventHandler import are reported', () => {
+  const shorthand = `import { Payment } from '../../../models';
+declare function defineEventHandler(handler: unknown): unknown;
+const handler = async () => {
+  await Payment.create({});
+};
+export default defineEventHandler({ handler });`;
+  const method = `import { Payment } from '../../../models';
+declare function defineEventHandler(handler: unknown): unknown;
+export default defineEventHandler({
+  async handler() {
+    await Payment.create({});
+  },
+});`;
+  const renamed = `import { defineEventHandler as handle } from 'h3';
+import { Payment } from '../../../models';
+export default handle(async () => {
+  await Payment.create({});
+});`;
+  const other = `import { Payment } from '../../../models';
+declare function handle(handler: unknown): unknown;
+export default handle(async () => {
+  await Payment.create({});
+});`;
+  const files = {
+    'server/api/webhooks/shorthand.post.ts': shorthand,
+    'server/api/webhooks/method.post.ts': method,
+    'server/api/webhooks/renamed.post.ts': renamed,
+    'server/api/webhooks/other.post.ts': other,
+  };
+  assert.deepEqual(webhookLines('server/api/webhooks/shorthand.post.ts', files), [4]);
+  assert.deepEqual(webhookLines('server/api/webhooks/method.post.ts', files), [5]);
+  assert.deepEqual(webhookLines('server/api/webhooks/renamed.post.ts', files), [4]);
+  assert.deepEqual(webhookLines('server/api/webhooks/other.post.ts', files), []);
+});
+
+test('a Nuxt webhook path does not make a factory from another module a route handler', () => {
+  const route = 'server/api/webhooks/stripe.post.ts';
+  const source = `import { defineEventHandler as configure } from '../../../other';
+import { Payment } from '../../../models';
+export default configure(async () => {
+  await Payment.create({});
+});`;
+  const other = 'export function defineEventHandler(configure: () => unknown) { return { configure }; }';
+  assert.deepEqual(webhookLines(route, { [route]: source, 'other.ts': other }), []);
+});
+
+test('Lucid firstOrCreate, updateOrCreate and raw INSERT queries count as webhook inserts', () => {
+  const routes = `import router from '@adonisjs/core/services/router';
+import db from '@adonisjs/lucid/services/db';
+import { BaseModel } from '@adonisjs/lucid/orm';
+class Payment extends BaseModel {}
+router.post('/webhooks/first', async () => {
+  await Payment.firstOrCreate({ eventId: 'evt' }, { status: 'paid' });
+});
+router.post('/webhooks/update', async () => {
+  await Payment.updateOrCreate({ eventId: 'evt' }, { status: 'paid' });
+});
+router.post('/webhooks/raw', async () => {
+  await db.rawQuery('INSERT INTO payments (event_id) VALUES (?)', ['evt']);
+});
+router.post('/webhooks/claimed', async () => {
+  await db.rawQuery('INSERT INTO events (event_id) VALUES (?) ON CONFLICT (event_id) DO NOTHING', ['evt']);
+});
+router.post('/webhooks/claimed-but-continues', async () => {
+  await db.rawQuery('INSERT INTO events (event_id) VALUES (?) ON CONFLICT (event_id) DO NOTHING', ['evt']);
+  await Payment.create({ eventId: 'evt' });
+});
+router.post('/webhooks/read', async () => {
+  await db.rawQuery('SELECT * FROM payments WHERE event_id = ?', ['evt']);
+  await Payment.find('evt');
+});`;
+  assert.deepEqual(webhookLines('start/routes.ts', { 'start/routes.ts': routes }), [6, 9, 12, 19]);
+});
+test('Nest decorator options accept quoted and const shorthand paths', () => {
+  const source = `import { Controller, Post } from '@nestjs/common';
+import { Payment } from './models';
+const path = ['outbound', 'webhooks'];
+@Controller({ path })
+class BatchReceiver {
+  @Post('receive')
+  async receive() { await Payment.create({}); }
+}
+@Controller({ 'path': 'webhooks' })
+class QuotedReceiver {
+  @Post('receive')
+  async receive() { await Payment.create({}); }
+}`;
+  assert.deepEqual(webhookLines('controllers.ts', { 'controllers.ts': source }), [7, 12]);
+});
+
+test('Nuxt quoted handlers are followed and a local runtime factory with the same name is ignored', () => {
+  const filename = 'server/api/webhooks/record.post.ts';
+  const imported = `import { defineEventHandler } from 'h3';
+import { Payment } from '../../../models';
+export default defineEventHandler({ 'handler': async () => { await Payment.create({}); } });`;
+  const local = `import { Payment } from '../../../models';
+function defineEventHandler(handler: () => unknown) { return { handler }; }
+export default defineEventHandler(async () => { await Payment.create({}); });`;
+  assert.deepEqual(webhookLines(filename, { [filename]: local }), []);
+  assert.deepEqual(webhookLines(filename, { [filename]: imported }), [3]);
+});
+
+test('Nest paths and Nuxt file handlers follow long static aliases and stop on cycles', () => {
+  const controller = `import { Controller, Post } from '@nestjs/common';
+import { Payment } from './models';
+const path = ['operations', 'webhooks'];
+const first = path;
+const second = first;
+const third = second;
+const fourth = third;
+const fifth = fourth;
+const cycleStart = cycleEnd;
+const cycleEnd = cycleStart;
+@Controller(fifth)
+class Receiver {
+  @Post('receive')
+  async receive() { await Payment.create({}); }
+}
+@Controller(cycleStart)
+class Unknown {
+  @Post('receive')
+  async receive() { await Payment.create({}); }
+}`;
+  const filename = 'server/api/webhooks/record.post.ts';
+  const route = `import { Payment } from '../../../models';
+const handler = async () => { await Payment.create({}); };
+const first = handler;
+const second = first;
+const third = second;
+const fourth = third;
+const fifth = fourth;
+const cycleStart = cycleEnd;
+const cycleEnd = cycleStart;
+export default fifth;`;
+  assert.deepEqual(webhookLines('controllers.ts', { 'controllers.ts': controller }), [14]);
+  assert.deepEqual(webhookLines(filename, { [filename]: route }), [2]);
+  assert.deepEqual(
+    webhookLines(filename, { [filename]: route.replace('export default fifth', 'export default cycleStart') }),
+    [],
+  );
+});
+
+test('Next.js private folders do not register webhooks while public routes do', () => {
+  const privateRoute = 'app/api/_webhooks/stripe/route.ts';
+  const privateParent = 'app/_internal/api/webhooks/route.ts';
+  const publicRoute = 'app/api/webhooks/stripe/route.ts';
+  const module = `import { Payment } from './models';
+export async function POST() { await Payment.create({}); }`;
+  const files = {
+    [privateRoute]: module,
+    [privateParent]: module,
+    [publicRoute]: module,
+    'app/api/_webhooks/stripe/models.ts': packages['models.ts'],
+    'app/_internal/api/webhooks/models.ts': packages['models.ts'],
+    'app/api/webhooks/stripe/models.ts': packages['models.ts'],
+  };
+  assert.deepEqual(webhookLines(privateRoute, files), []);
+  assert.deepEqual(webhookLines(privateParent, files), []);
+  assert.deepEqual(webhookLines(publicRoute, files), [2]);
+});
+
+test('Nest resolves a readonly path tuple exported through a constant alias', () => {
+  const source = `import { Controller, Post } from '@nestjs/common';
+import { PATHS, OTHER, EDITABLE } from './paths';
+import { Payment } from './models';
+@Controller(PATHS)
+class ImportedWebhook {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+}
+@Controller(OTHER)
+class Unrelated {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+}
+EDITABLE.splice(0, 1, 'billing');
+@Controller(EDITABLE)
+class Edited {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+}`;
+  const routePaths = `const webhookPaths = ['payments', 'webhooks'] as const;
+export const PATHS = webhookPaths;
+export const OTHER = ['orders'] as const;
+export const EDITABLE = ['webhooks'];`;
+  assert.deepEqual(webhookLines('controllers.ts', { 'controllers.ts': source, 'paths.ts': routePaths }), [7]);
+});
+
+test('Lucid raw conflict clauses cannot protect an event ID freshly generated by SQL', () => {
+  const source = `import router from '@adonisjs/core/services/router';
+import db from '@adonisjs/lucid/services/db';
+router.post('/webhooks/generated', async () => {
+  await db.rawQuery('INSERT INTO events (event_id) VALUES (gen_random_uuid()) ON CONFLICT (event_id) DO NOTHING');
+});
+router.post('/webhooks/provided', async (request) => {
+  await db.rawQuery('INSERT INTO events (event_id) VALUES (?) ON CONFLICT (event_id) DO NOTHING', [request.eventId]);
+});
+router.post('/webhooks/generated-quoted', async () => {
+  await db.rawQuery(\`INSERT INTO billing.events (label, "event_id") VALUES ('a,b', pg_catalog.gen_random_uuid()) ON CONFLICT ("event_id") DO NOTHING\`);
+});
+router.post('/webhooks/generated-other-field', async (request) => {
+  await db.rawQuery('INSERT INTO events (row_id, event_id) VALUES (gen_random_uuid(), ?) ON CONFLICT (event_id) DO NOTHING', [request.eventId]);
+});
+router.post('/webhooks/generated-non-target-eventid', async (request) => {
+  await db.rawQuery('INSERT INTO events (eventid, event_id) VALUES (gen_random_uuid(), ?) ON CONFLICT (event_id) DO NOTHING', [request.eventId]);
+});`;
+  assert.deepEqual(webhookLines('start/routes.ts', { 'start/routes.ts': source }), [4, 10]);
+});
+
+test('mutated local Nest path arrays and reassigned let route handlers are skipped', () => {
+  const nestSource = `import { Controller, Post } from '@nestjs/common';
+import { Payment } from './models';
+const paths = ['webhooks'];
+paths[0] = 'orders';
+@Controller(paths)
+class ReassignedOrders {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+}
+const stable = ['webhooks'];
+@Controller(stable)
+class StableWebhook {
+  @Post('stripe')
+  async receive() { await Payment.create({}); }
+}`;
+  assert.deepEqual(webhookLines('controllers.ts', { 'controllers.ts': nestSource }), [14]);
+
+  const mutableHandler = `import { Payment } from './models';
+export let receive = async () => { await Payment.create({}); };
+receive = async () => {};`;
+  const reexportRoute = `export { receive as POST } from './mutable';`;
+  assert.deepEqual(
+    webhookLines('app/api/webhooks/stripe/route.ts', {
+      'app/api/webhooks/stripe/route.ts': reexportRoute,
+      'app/api/webhooks/stripe/mutable.ts': mutableHandler,
+    }),
+    [],
+  );
+
+  const mutatedNuxtOptions = `import { defineEventHandler } from 'h3';
+import { Payment } from '../../../models';
+const options = { handler: async () => { await Payment.create({}); } };
+options.handler = async () => {};
+export default defineEventHandler(options);`;
+  const unchangedNuxtOptions = `import { defineEventHandler } from 'h3';
+import { Payment } from '../../../models';
+const options = { handler: async () => { await Payment.create({}); } };
+export default defineEventHandler(options);`;
+  assert.deepEqual(
+    webhookLines('server/api/webhooks/stripe.post.ts', { 'server/api/webhooks/stripe.post.ts': mutatedNuxtOptions }),
+    [],
+  );
+  assert.deepEqual(
+    webhookLines('server/api/webhooks/stripe.post.ts', {
+      'server/api/webhooks/stripe.post.ts': unchangedNuxtOptions,
+    }),
+    [3],
+  );
+});
+
+test('Express array mounts, array routes, callback arrays, chained .route(), and strict middleware guards', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `interface RouteChain {
+      post(...handlers: unknown[]): RouteChain;
+    }
+    declare class RouterInstance {
+      post(path: string | string[], ...handlers: unknown[]): void;
+      use(path: string | string[], ...handlers: unknown[]): void;
+      route(path: string | string[]): RouteChain;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'node_modules/drizzle-orm/index.d.ts': `export class PgTable { readonly eventId = {}; }
+    export declare class PgDatabase {
+      insert(table: unknown): {
+        values(v: unknown): {
+          onConflictDoNothing(opts: unknown): { returning(): Promise<unknown[]> };
+        };
+      };
+    }`,
+    'db.ts': `import { PgDatabase, PgTable } from 'drizzle-orm';
+    export const events = new PgTable();
+    export declare const db: PgDatabase;`,
+    'main.ts': `import express, { Router } from 'express';
+    import { Payment } from './models';
+    import { db, events } from './db';
+    const app = express();
+    const rArrayMount = Router(), rArrayRoute = Router(), rChained = Router();
+    const rConditional = Router(), rUnrelated = Router(), rInsertBefore = Router();
+    rArrayMount.post('/stripe', async () => { await Payment.create({}); });
+    rArrayRoute.post(['/webhooks', '/events'], async () => { await Payment.create({}); });
+    rChained.route('/stripe').post(async () => { await Payment.create({}); });
+    app.post('/webhooks', [async () => { await Payment.create({}); }]);
+    async function conditionalClaim(req: { id?: string }) {
+      if (req.id) {
+        const claimed = await db.insert(events).values({ eventId: req.id }).onConflictDoNothing({ target: events.eventId }).returning();
+        if (!claimed.length) return;
+      }
+    }
+    async function unrelatedClaim(_req: { id: string }) {
+      const claimed = await db.insert(events).values({ eventId: 'constant' }).onConflictDoNothing({ target: events.eventId }).returning();
+      if (!claimed.length) return;
+    }
+    async function insertBeforeClaim(req: { id: string }) {
+      await Payment.create({});
+      const claimed = await db.insert(events).values({ eventId: req.id }).onConflictDoNothing({ target: events.eventId }).returning();
+      if (!claimed.length) return;
+    }
+    rConditional.post('/stripe', conditionalClaim, async () => { await Payment.create({}); });
+    rUnrelated.post('/stripe', unrelatedClaim, async () => { await Payment.create({}); });
+    rInsertBefore.post('/stripe', insertBeforeClaim, async () => { await Payment.create({}); });
+    app.use(['/webhooks', '/events'], rArrayMount);
+    app.use('/webhooks', rArrayRoute);
+    app.use('/webhooks', rChained);
+    app.use('/webhooks', rConditional);
+    app.use('/webhooks', rUnrelated);
+    app.use('/webhooks', rInsertBefore);`,
+  };
+  assert.deepEqual(webhookLines('main.ts', files), [8, 10, 29, 31, 32, 33, 34]);
+});
+
+test('Nest RouterModule handles sibling precedence and conservative unresolved modules; Adonis handles aliased groups', () => {
+  const files = {
+    'billing.ts': `import { Controller, Module, Post } from '@nestjs/common';
+    import { Payment } from './models';
+    @Controller('stripe')
+    export class BillingController {
+      @Post()
+      async receive() { await Payment.create({}); }
+    }
+    @Module({ controllers: [BillingController] })
+    export class BillingModule {}`,
+    'sibling-order.ts': `import { Module } from '@nestjs/common';
+    import { RouterModule } from '@nestjs/core';
+    import { BillingModule } from './billing';
+    @Module({ imports: [BillingModule] })
+    class ParentModule {}
+    @Module({
+      imports: [
+        ParentModule,
+        BillingModule,
+        RouterModule.register([
+          { path: 'webhooks', module: ParentModule, children: [{ path: 'child', module: BillingModule }] },
+          { path: 'orders', module: BillingModule },
+        ]),
+      ],
+    })
+    class AppModule {}`,
+    'unresolved-module.ts': `import { Module } from '@nestjs/common';
+    import { RouterModule } from '@nestjs/core';
+    import { BillingModule } from './billing';
+    declare function dynamicModule(): typeof BillingModule;
+    @Module({
+      imports: [
+        BillingModule,
+        RouterModule.register([
+          { path: 'webhooks', module: BillingModule },
+          { path: 'orders', module: dynamicModule() },
+        ]),
+      ],
+    })
+    class AppModule {}`,
+    'adonis-alias.ts': `import router from '@adonisjs/core/services/router';
+    import { Payment } from './models';
+    const apiRouter = router;
+    apiRouter.group(() => {
+      router.post('/stripe', async () => { await Payment.create({}); });
+    }).prefix('/webhooks');`,
+  };
+  assert.deepEqual(webhookLines('sibling-order.ts', files), []);
+  assert.deepEqual(webhookLines('unresolved-module.ts', files), []);
+  assert.deepEqual(webhookLines('adonis-alias.ts', files), [5]);
 });

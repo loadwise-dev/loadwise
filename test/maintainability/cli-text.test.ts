@@ -3,7 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { tempDirectory } from '../shared/temp-project.js';
+import { tempDirectory, tempProject } from '../shared/temp-project.js';
 import type { TestContext } from 'node:test';
 const cli = path.join(import.meta.dirname, '../../bin/loadwise.js');
 
@@ -40,4 +40,15 @@ test('JSON findings keep their fields and gain an additive example', (context) =
     assert.match(finding.message, /@maintainabilityQuery/);
     assert.deepEqual(Object.keys(finding.example), ['before', 'after']);
   }
+});
+
+test('check reports nested-project locations relative to the terminal directory', (context) => {
+  const directory = tempProject(context, { 'packages/core/ledger.ts': twoMutatingQueries });
+  const result = spawnSync(process.execPath, [cli, 'check', 'packages/core', '--only', 'maint'], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: { ...process.env, LOADWISE_AGENT: '0', NO_COLOR: '1' },
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stdout.match(/^ {2}packages\/core\/ledger\.ts:\d+:\d+ #\w+$/gm)?.length, 2, result.stdout);
 });

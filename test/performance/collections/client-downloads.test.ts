@@ -109,3 +109,12 @@ export async function parse(url: string) {
 }`;
   assert.deepEqual(payloadLines(source), [3, 5]);
 });
+
+test('reports ky bodies read through static brackets', () => {
+  const source = `import ky from 'ky';
+export async function save(url: string, path: string) {
+  await writeFile(path, Buffer.from(await ky(url)['arrayBuffer']()));
+  await writeFile(path, Buffer.from(await ky['get'](url)['arrayBuffer']()));
+}`;
+  assert.deepEqual(payloadLines(source), [3, 4]);
+});

@@ -2,9 +2,11 @@
 // source decides its scheme, so a `javascript:` URL runs script. Neither framework rewrites these
 // URLs. The markup parser finds the elements; their opening tags are re-read here for the raw values.
 import ts from 'typescript';
-import { markupDocument } from '../../accessibility/template-file.js';
-import { decodeVueExpression } from '../../accessibility/template-binding-scope.js';
+import { svelteBraceEnd } from '../../accessibility/template-braces.js';
+import { markupDocument, readVueTemplate } from '../../accessibility/template-file.js';
+import { decodeSvelteAttributePrefix, decodeVueExpression } from '../../accessibility/template-binding-scope.js';
 import { TemplateBraceBudgetError, TemplateNestingLimitError } from '../../accessibility/template-elements.js';
+import { findLineIndex } from '../../performance/sql/locations.js';
 import { lineStartsOf } from '../../shared/fix/fix-hunks.js';
 import type { MarkupElement } from '../../accessibility/markup.js';
 import type { FileFinding } from '../types/file-finding.js';
@@ -20,7 +22,7 @@ const urlAttributeTags = new Map([
 ]);
 const vueBindingPattern = /^(?::|v-bind:)([\w:-]+?)(?:\.[\w-]+)*$/i;
 // The parser errors that mean "this template cannot be read", not a bug: stay silent on them.
-const unreadableTemplateErrors = new Set(['UnsupportedVuePreprocessorError', 'UnterminatedVueTagError']);
+const unreadableTemplateErrors = new Set(['UnsupportedVuePreprocessorError', 'UnterminatedVueComponentError']);
 // URL starts that run script: `javascript:`, legacy `vbscript:`, and an HTML document as a data URL
 // (a frame runs its scripts). Other data URLs, such as `data:text/csv,` downloads, do not.
 const scriptUrlStarts = ['javascript:', 'vbscript:', 'data:text/html'];
@@ -53,21 +55,6 @@ interface ComponentEvidence {
   readsSveltePage: boolean;
 }
 
-function matchingBrace(text: string, open: number): number {
-  let depth = 0;
-  let quote = '';
-  for (let index = open; index < text.length; index++) {
-    const character = text[index];
-    if (quote) {
-      if (character === '\\') index++;
-      else if (character === quote) quote = '';
-    } else if (character === '"' || character === "'" || character === '`') quote = character;
-    else if (character === '{') depth++;
-    else if (character === '}' && --depth === 0) return index;
-  }
-  return -1;
-}
-
 // Where a sticky pattern's match at `index` ends, or -1 when it does not match there.
 function stickyMatchEnd(pattern: RegExp, text: string, index: number): number {
   pattern.lastIndex = index;
@@ -79,7 +66,7 @@ function stickyMatchEnd(pattern: RegExp, text: string, index: number): number {
 function attributeValueEnd(text: string, start: number): number {
   const opener = text[start];
   if (opener === '{') {
-    const close = matchingBrace(text, start);
+    const close = svelteBraceEnd(text, start);
     return close === -1 ? -1 : close + 1;
   }
   if (opener === '"' || opener === "'") {
@@ -89,9 +76,8 @@ function attributeValueEnd(text: string, start: number): number {
   return stickyMatchEnd(/[^\s>]*/y, text, start);
 }
 
-// The attributes of the opening tag at `start`, with Svelte `{...}` values kept whole. Empty when the
-// tag cannot be read to its end, so an odd tag stays silent.
-function openingAttributes(text: string, start: number): RawAttribute[] {
+// The attributes of the opening tag at `start`, with Svelte `{...}` values kept whole.
+function openingAttributes(text: string, start: number): RawAttribute[] | 'unclosed-brace' {
   const attributes: RawAttribute[] = [];
   let index = stickyMatchEnd(/<[\w:.-]+/y, text, start);
   while (index !== -1) {
@@ -100,8 +86,8 @@ function openingAttributes(text: string, start: number): RawAttribute[] {
     if (nameEnd === -1) return [];
     const offset = text.slice(index, nameEnd).search(/\S/) + index;
     if (text[offset] === '{') {
-      const close = matchingBrace(text, offset);
-      if (close === -1) return [];
+      const close = svelteBraceEnd(text, offset);
+      if (close === -1) return 'unclosed-brace';
       attributes.push({ name: text.slice(offset, close + 1), value: undefined, offset });
       index = close + 1;
       continue;
@@ -109,7 +95,7 @@ function openingAttributes(text: string, start: number): RawAttribute[] {
     const name = text.slice(offset, nameEnd);
     const valueStart = stickyMatchEnd(/\s*=\s*/y, text, nameEnd);
     const valueEnd = valueStart === -1 ? -1 : attributeValueEnd(text, valueStart);
-    if (valueStart !== -1 && valueEnd === -1) return [];
+    if (valueStart !== -1 && valueEnd === -1) return text[valueStart] === '{' ? 'unclosed-brace' : [];
     const value = valueStart === -1 ? undefined : text.slice(valueStart, valueEnd);
     attributes.push({ name, value, offset });
     index = valueStart === -1 ? nameEnd : valueEnd;
@@ -123,14 +109,16 @@ function unquoted(value: string): string {
 
 // Whether a constant start leaves the URL open to what follows: `'java'` can still become
 // `javascript:`, and after `javascript:` or `data:text/html` the rest is script. `/`, `#`, `?` or `https://` settle it.
-function prefixLeavesSchemeOpen(prefix: string): boolean {
+function openSchemePrefix(prefix: string): string | undefined {
   let first = 0;
   while (first < prefix.length && prefix.charCodeAt(first) <= urlStrippedCodePointLimit) first++;
   const start = prefix
     .slice(first)
     .replaceAll(/[\t\n\r]/g, '')
     .toLowerCase();
-  return scriptUrlStarts.some((scriptStart) => scriptStart.startsWith(start) || start.startsWith(scriptStart));
+  const complete = scriptUrlStarts.find((scriptStart) => start.startsWith(scriptStart));
+  if (complete) return complete;
+  if (scriptUrlStarts.some((scriptStart) => scriptStart.startsWith(start))) return start;
 }
 
 function parseExpression(expression: string): ts.Expression | undefined {
@@ -180,11 +168,47 @@ function combine(sources: Source[]): Source {
 
 function prefixSource(prefix: string, rest: () => Source): Source {
   if (!prefix) return rest();
-  return prefixLeavesSchemeOpen(prefix) ? combine(['unknown', rest()]) : 'safe';
+  return openSchemePrefix(prefix) !== undefined ? combine(['unknown', rest()]) : 'safe';
+}
+
+function literalAlternatives(expression: ts.Expression): string[] | undefined {
+  const alternatives: string[] = [];
+  const pending = [expression];
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    const value = ts.skipOuterExpressions(next);
+    if (ts.isStringLiteralLike(value)) alternatives.push(value.text);
+    else if (ts.isConditionalExpression(value)) pending.push(value.whenTrue, value.whenFalse);
+    else return;
+  }
+  return alternatives;
+}
+
+function openPrefixes(prefixes: readonly string[], literals: readonly string[]): string[] {
+  const open = new Set<string>();
+  // Keep only canonical prefixes of the recognized schemes. This bounds the number of live branches.
+  for (const literal of literals) {
+    for (const prefix of prefixes) {
+      const next = openSchemePrefix(prefix + literal);
+      if (next !== undefined) open.add(next);
+    }
+  }
+  return [...open];
+}
+
+function sourceAfterPrefixes(prefixes: readonly string[], value: ts.Expression, evidence: ComponentEvidence): Source {
+  const source = leadingSource(value, evidence);
+  return prefixes.some(Boolean) ? combine(['unknown', source]) : source;
 }
 
 function templateSource(node: ts.TemplateExpression, evidence: ComponentEvidence): Source {
-  return prefixSource(node.head.text, () => leadingSource(node.templateSpans[0].expression, evidence));
+  let prefixes = openPrefixes([''], [node.head.text]);
+  for (const span of node.templateSpans) {
+    if (!prefixes.length) return 'safe';
+    const literals = literalAlternatives(span.expression);
+    if (!literals) return sourceAfterPrefixes(prefixes, span.expression, evidence);
+    prefixes = openPrefixes(openPrefixes(prefixes, literals), [span.literal.text]);
+  }
+  return 'safe';
 }
 
 // What decides the start of the bound value: a constant start, a route query read, or something unknown.
@@ -226,16 +250,24 @@ function callSource(call: ts.CallExpression, evidence: ComponentEvidence): Sourc
   return prefixKeepingCalls.has(name) && receiver ? leadingSource(receiver, evidence) : 'unknown';
 }
 
-// A Svelte value is an expression in braces, or text that may hold `{...}` parts: its constant
-// start, if any, settles the scheme.
-function svelteSource(value: string, evidence: ComponentEvidence): Source | undefined {
+// Svelte decodes literal text chunks independently from their interpolations.
+function svelteSource(value: string, evidence: ComponentEvidence): Source | 'unreadable' | undefined {
   const text = unquoted(value);
-  const open = text.indexOf('{');
-  if (open === -1) return undefined;
-  if (open > 0) return prefixSource(text.slice(0, open), () => 'unknown');
-  const close = matchingBrace(text, 0);
-  const expression = close === -1 ? undefined : parseExpression(text.slice(1, close));
-  return expression && leadingSource(expression, evidence);
+  if (!text.includes('{')) return undefined;
+  let prefixes = [''];
+  let start = 0;
+  for (let open = text.indexOf('{'); open !== -1; open = text.indexOf('{', start)) {
+    prefixes = openPrefixes(prefixes, [decodeSvelteAttributePrefix(text.slice(start, open))]);
+    if (!prefixes.length) return 'safe';
+    const close = svelteBraceEnd(text, open);
+    const expression = close === -1 ? undefined : parseExpression(text.slice(open + 1, close));
+    if (!expression) return 'unreadable';
+    const literals = literalAlternatives(expression);
+    if (!literals) return sourceAfterPrefixes(prefixes, expression, evidence);
+    prefixes = openPrefixes(prefixes, literals);
+    start = close + 1;
+  }
+  return 'safe';
 }
 
 function vueSource(value: string, evidence: ComponentEvidence): Source | undefined {
@@ -274,8 +306,8 @@ function componentEvidence(file: string, text: string): ComponentEvidence {
 }
 
 function lineAndColumn(starts: readonly number[], offset: number) {
-  const line = starts.findLastIndex((start) => start <= offset) + 1;
-  return { line, column: offset - starts[line - 1] + 1 };
+  const lineIndex = findLineIndex(starts, offset);
+  return { line: lineIndex + 1, column: offset - starts[lineIndex] + 1 };
 }
 
 function* urlElements(elements: readonly MarkupElement[]): Generator<MarkupElement> {
@@ -298,33 +330,53 @@ function finding(starts: readonly number[], attribute: RawAttribute, name: strin
   };
 }
 
-function readDocument(file: string, text: string) {
+function readDocument(file: string, text: string, noteSkip?: (reason: string) => void) {
   try {
-    return markupDocument(file, text);
+    return file.toLowerCase().endsWith('.vue') ? readVueTemplate(file, text, true) : markupDocument(file, text);
   } catch (error) {
     const unreadable =
       error instanceof TemplateBraceBudgetError ||
       error instanceof TemplateNestingLimitError ||
       (error instanceof Error && unreadableTemplateErrors.has(error.name));
-    if (unreadable) return undefined;
+    if (unreadable) {
+      noteSkip?.(error.message);
+      return undefined;
+    }
     throw error;
   }
 }
 
-function checkTemplateUrlBindings(file: string, text: string): FileFinding[] {
+function checkTemplateUrlBindings(file: string, text: string, noteSkip?: (reason: string) => void): FileFinding[] {
   if (!/\b(?:href|src|action|formaction)\b/i.test(text)) return [];
-  const document = readDocument(file, text);
+  const document = readDocument(file, text, noteSkip);
   if (!document) return [];
   const evidence = componentEvidence(file, text);
   const starts = lineStartsOf(text);
   const findings: FileFinding[] = [];
-  for (const element of urlElements(document.roots)) {
-    for (const attribute of openingAttributes(text, starts[element.line - 1] + element.column - 1)) {
-      const binding = urlBinding(attribute, evidence.isSvelte);
-      if (!binding || !urlAttributeTags.get(binding.name)?.has(element.tagName)) continue;
-      const source = evidence.isSvelte ? svelteSource(binding.value, evidence) : vueSource(binding.value, evidence);
-      if (source && source !== 'safe') findings.push(finding(starts, attribute, binding.name, source));
+  try {
+    for (const element of urlElements(document.roots)) {
+      const attributes = openingAttributes(text, starts[element.line - 1] + element.column - 1);
+      if (attributes === 'unclosed-brace') {
+        if (evidence.isSvelte) noteSkip?.('Unclosed Svelte attribute expression prevents URL binding analysis.');
+        continue;
+      }
+      for (const attribute of attributes) {
+        const binding = urlBinding(attribute, evidence.isSvelte);
+        if (!binding || !urlAttributeTags.get(binding.name)?.has(element.tagName)) continue;
+        const source = evidence.isSvelte ? svelteSource(binding.value, evidence) : vueSource(binding.value, evidence);
+        if (source === 'unreadable') {
+          noteSkip?.('Svelte URL binding contains an unreadable expression.');
+          continue;
+        }
+        if (source && source !== 'safe') findings.push(finding(starts, attribute, binding.name, source));
+      }
     }
+  } catch (error) {
+    if (error instanceof TemplateBraceBudgetError) {
+      noteSkip?.(error.message);
+      return [];
+    }
+    throw error;
   }
   return findings;
 }

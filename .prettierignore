@@ -11,3 +11,6 @@ dist/
 /.scratch/
 /.test-tmp/
 /.lw-*/
+
+# Handlebars benchmark markers and tag syntax must stay verbatim.
+bench/recall/cases/detection-server-templates/views/profile.hbs

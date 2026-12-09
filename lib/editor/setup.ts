@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { packageManifest } from '../shared/package-root.js';
+import { terminalSafe } from '../shared/system/terminal-safe.js';
 import { setupNativeEditor } from './native-setup.js';
 import { setupJetBrains } from './jetbrains-setup.js';
 import { setupVim } from './setup-vim.js';
@@ -15,12 +16,15 @@ import {
   canonicalEditor,
   detectEditor,
   editorEnvironment,
+  editorFromTerminal,
   editorLauncher,
+  extensionId,
   isProduct,
+  legacyExtensionId,
   type EditorLauncher,
 } from './editor-launcher.js';
 
-const usage = `Usage: loadwise editor setup [--editor <name>] [--vsix <file>]
+const usage = `Usage: loadwise editor setup [--editor <name>] [--vsix <file> | --no-extension]
        loadwise editor doctor [directory] [--workspace <name|path>] [--editor <name>] [--json]
 
 Choose the integration for your editor:
@@ -61,6 +65,36 @@ function install(launcher: EditorLauncher, vsix: string): void {
   if (result.error) throw result.error;
   if (result.status !== 0)
     throw new Error(`${launcher.product} extension installation failed (${result.signal ?? result.status}).`);
+  removeLegacyExtension(launcher);
+}
+
+// Keep an older local VSIX installed until the replacement is present.
+function removeLegacyExtension(launcher: EditorLauncher): void {
+  const listed = spawnSync(launcher.executable, [...launcher.args, '--list-extensions'], {
+    encoding: 'utf8',
+    env: editorEnvironment(),
+    windowsHide: true,
+    timeout: 15_000,
+  });
+  const listing = listed.stdout?.trim();
+  if (listed.error || listed.status !== 0 || !listing) {
+    console.error(
+      `Could not verify the installed extensions. In the editor's Extensions view, uninstall ${legacyExtensionId} only if ${extensionId} is installed.`,
+    );
+    return;
+  }
+  const installed = new Set(listing.split(/\r?\n/).map((line) => line.trim().toLowerCase()));
+  if (!installed.has(extensionId) || !installed.has(legacyExtensionId.toLowerCase())) return;
+  const removed = spawnSync(launcher.executable, [...launcher.args, '--uninstall-extension', legacyExtensionId], {
+    env: editorEnvironment(),
+    stdio: 'inherit',
+    windowsHide: true,
+    timeout: 60_000,
+  });
+  if (removed.status !== 0)
+    console.error(
+      `Could not remove the old ${legacyExtensionId} extension. Uninstall it from the editor's Extensions view.`,
+    );
 }
 
 export async function runEditor(args: readonly string[]): Promise<number> {
@@ -75,11 +109,33 @@ export async function runEditor(args: readonly string[]): Promise<number> {
     options: {
       editor: { type: 'string' },
       vsix: { type: 'string' },
+      'no-extension': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help) {
     console.log(usage);
+    return 0;
+  }
+  if (values['no-extension']) {
+    if (values.vsix !== undefined) throw new Error('--no-extension cannot be combined with --vsix.');
+    const editor = canonicalEditor(values.editor ?? editorFromTerminal() ?? 'code');
+    if (isProduct(editor)) {
+      const { setupWorkspaceTask } = await import('./workspace-task.js');
+      const taskFile = terminalSafe(setupWorkspaceTask(process.cwd())).replaceAll(/[\r\n\t]/g, ' ');
+      console.log(`Configured ${taskFile}.`);
+      console.log('Use setup from the folder open in your editor, including when a parent folder is the workspace.');
+      console.log(
+        'Open the trusted workspace and allow automatic tasks. The task uses the project’s local Loadwise CLI.',
+      );
+      console.log('You can also start "Loadwise: watch" from Terminal > Run Task.');
+    } else if (editor === 'nvim' || editor === 'helix' || editor === 'emacs' || editor === 'stdio') {
+      await configureLanguageClient(editor);
+    } else {
+      throw new Error(
+        `${editor} has no Loadwise setup using built-in diagnostics. Run loadwise check --watch in its terminal.`,
+      );
+    }
     return 0;
   }
   const editor = canonicalEditor(values.editor ?? (await detectEditor(values.vsix !== undefined)));

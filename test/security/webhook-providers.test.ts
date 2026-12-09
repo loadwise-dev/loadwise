@@ -129,3 +129,47 @@ test('webhook review stays quiet once a provider verifier receives the signature
   ];
   assert.deepEqual(reportedLines(source).findings, []);
 });
+
+test('webhook review follows request-header aliases and constant header names', () => {
+  const source = [
+    ...header,
+    "const SVIX_HEADER = 'svix-signature';",
+    "const GITHUB_HEADER = 'x-hub-signature-256' as const;",
+    "app.post('/alias', async (req, res) => {",
+    '  const headers = req.headers;',
+    "  const signature = headers['svix-signature'];",
+    `  await store.member.create({ data: req.body.data }); ${marker}`,
+    '});',
+    "app.post('/destructured', async (req, res) => {",
+    '  const { headers } = req;',
+    '  const signature = headers[SVIX_HEADER];',
+    `  await store.member.create({ data: req.body.data }); ${marker}`,
+    '});',
+    "app.post('/constant-get', async (req, res) => {",
+    '  const signature = req.get(GITHUB_HEADER);',
+    `  await store.push.create({ data: { ref: req.body.ref } }); ${marker}`,
+    '});',
+    "app.post('/verified-alias', async (req, res) => {",
+    '  const headers = req.headers;',
+    '  const signature = headers[SVIX_HEADER];',
+    '  new Webhook(secret).verify(rawPayload(), headers);',
+    '  await store.member.create({ data: req.body.data });',
+    '});',
+    "app.post('/other-object', async (req, res) => {",
+    "  const headers = { 'svix-signature': 'fixed' };",
+    "  const signature = headers['svix-signature'];",
+    '  await store.member.create({ data: req.body.data });',
+    '});',
+    "app.post('/mutable-name', async (req, res) => {",
+    "  let name = 'svix-signature';",
+    '  const signature = req.headers[name];',
+    '  await store.member.create({ data: req.body.data });',
+    '});',
+    'declare function rawPayload(): string;',
+  ];
+  const { findings, expected } = reportedLines(source);
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    expected,
+  );
+});

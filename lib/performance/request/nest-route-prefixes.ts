@@ -1,0 +1,285 @@
+import { ts } from '../engine/compiler.js';
+import { initializerOf, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
+import { constInitializer, effectiveProperty, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import { importedFrom } from '../../security/bindings.js';
+import type {
+  ArrayLiteralExpression,
+  CallExpression,
+  ClassDeclaration,
+  Expression,
+  Identifier,
+  Node,
+  ObjectLiteralExpression,
+  SourceFile,
+} from 'typescript';
+import type { CheckerAdapter } from '../../shared/types.js';
+
+const webhookSegment = /webhook/i;
+const nestCore = '@nestjs/core';
+const nestCommon = '@nestjs/common';
+
+export interface MountedController {
+  controller: ClassDeclaration;
+  prefix: string;
+}
+
+export function joinPaths(prefix: string, path: string): string {
+  return (
+    '/' +
+    [prefix, path]
+      .map((segment) => segment.replaceAll(/^\/+|\/+$/g, ''))
+      .filter(Boolean)
+      .join('/')
+  );
+}
+
+export function memberCall(node: Node) {
+  if (!ts.isCallExpression(node)) return;
+  const callee = ts.skipOuterExpressions(node.expression);
+  if (ts.isPropertyAccessExpression(callee)) return { call: node, callee };
+}
+
+function literalProperty(object: ObjectLiteralExpression, name: string): Expression | undefined {
+  const property = effectiveProperty(object, name, { guardSpreadGetters: true });
+  if (!property || property === 'unknown') return;
+  if (ts.isPropertyAssignment(property)) return ts.skipOuterExpressions(property.initializer);
+  if (ts.isShorthandPropertyAssignment(property)) return property.name;
+}
+
+function nestModuleMetadata(node: Node, checker: CheckerAdapter): ObjectLiteralExpression | undefined {
+  if (!ts.isCallExpression(node) || !ts.isDecorator(node.parent)) return;
+  const binding = importedFrom(node.expression, checker);
+  if (binding?.module !== nestCommon || binding.exported !== 'Module') return;
+  const metadata = node.arguments[0] && ts.skipOuterExpressions(node.arguments[0]);
+  return metadata && ts.isObjectLiteralExpression(metadata) ? metadata : undefined;
+}
+
+function controllerListBinding(identifier: Identifier, checker: CheckerAdapter) {
+  const parent = identifier.parent;
+  if (ts.isShorthandPropertyAssignment(parent) && parent.name === identifier)
+    return checker.getShorthandAssignmentValueSymbol(parent);
+  return resolvedSymbol(identifier, checker);
+}
+
+// A decorator can retain the array reference until the app starts. A local constant is
+// only evidence of the initial elements while other code cannot mutate or retain that array.
+function staticControllerList(value: Expression | undefined, checker: CheckerAdapter): Expression | undefined {
+  if (!value || !ts.isIdentifier(value)) return value;
+  const controllers = constInitializer(value, checker);
+  if (!controllers || !ts.isArrayLiteralExpression(controllers)) return;
+  const symbol = controllerListBinding(value, checker);
+  const declaration = symbol?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration)) return;
+  const source = value.getSourceFile();
+  const statement = declaration.parent.parent;
+  if (statement.parent !== source || !ts.isVariableStatement(statement)) return;
+  if (ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) return;
+  const referencedElsewhere = (node: Node): true | undefined => {
+    if (
+      node !== value &&
+      node !== declaration.name &&
+      ts.isIdentifier(node) &&
+      node.text === value.text &&
+      controllerListBinding(node, checker) === symbol
+    )
+      return true;
+    return ts.forEachChild(node, referencedElsewhere);
+  };
+  return referencedElsewhere(source) ? undefined : controllers;
+}
+
+function nestModuleControllers(module: ClassDeclaration, checker: CheckerAdapter): ClassDeclaration[] {
+  for (const modifier of module.modifiers ?? []) {
+    if (!ts.isDecorator(modifier)) continue;
+    const metadata = nestModuleMetadata(modifier.expression, checker);
+    const controllers = staticControllerList(metadata && literalProperty(metadata, 'controllers'), checker);
+    if (!controllers || !ts.isArrayLiteralExpression(controllers)) continue;
+    return controllers.elements.flatMap((element) => {
+      const controller = !ts.isSpreadElement(element) && initializerOf(element, checker);
+      return controller && ts.isClassDeclaration(controller) ? [controller] : [];
+    });
+  }
+  return [];
+}
+
+function isNestRouterImport(call: CallExpression, checker: CheckerAdapter): boolean {
+  const imports = call.parent;
+  if (!ts.isArrayLiteralExpression(imports) || !ts.isPropertyAssignment(imports.parent)) return false;
+  const property = imports.parent;
+  if (staticPropertyName(property.name) !== 'imports') return false;
+  const metadata = nestModuleMetadata(property.parent.parent, checker);
+  return metadata !== undefined && metadata === property.parent && literalProperty(metadata, 'imports') === imports;
+}
+
+function isNestRouterModule(expression: Expression, checker: CheckerAdapter): boolean {
+  const receiver = ts.skipOuterExpressions(expression);
+  if (ts.isPropertyAccessExpression(receiver) && receiver.name.text === 'RouterModule') {
+    const namespace = importedFrom(receiver.expression, checker);
+    return namespace?.module === nestCore && namespace.exported === '*';
+  }
+  const binding = importedFrom(receiver, checker);
+  return binding?.module === nestCore && binding.exported === 'RouterModule';
+}
+
+function targetModuleClass(target: Expression | undefined, checker: CheckerAdapter): ClassDeclaration | undefined {
+  if (!target) return;
+  if (ts.isIdentifier(target) && ts.isShorthandPropertyAssignment(target.parent) && target.parent.name === target) {
+    let symbol = checker.getShorthandAssignmentValueSymbol(target.parent);
+    if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+    const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+    if (!declaration) return;
+    if (ts.isClassDeclaration(declaration)) return declaration;
+    if (
+      ts.isVariableDeclaration(declaration) &&
+      declaration.initializer &&
+      declaration.parent.flags & ts.NodeFlags.Const
+    ) {
+      const value = ts.skipOuterExpressions(declaration.initializer);
+      const resolved =
+        ts.isIdentifier(value) || ts.isPropertyAccessExpression(value) ? initializerOf(value, checker) : value;
+      return resolved && ts.isClassDeclaration(resolved) ? resolved : undefined;
+    }
+    return;
+  }
+  const module = initializerOf(target, checker);
+  return module && ts.isClassDeclaration(module) ? module : undefined;
+}
+
+// Nest assigns module-path metadata in flattened declaration order. Later entries for the
+// same class replace earlier paths, including a later path that cannot be resolved statically.
+function nestModulePrefixes(routes: ArrayLiteralExpression, checker: CheckerAdapter) {
+  const pending: { route: Expression; prefix: string | undefined }[] = routes.elements
+    .toReversed()
+    .map((route) => ({ route, prefix: '' }));
+  const prefixes = new Map<ClassDeclaration, string | undefined>();
+  for (let entry = pending.pop(); entry; entry = pending.pop()) {
+    const { route, prefix } = entry;
+    if (!ts.isObjectLiteralExpression(route)) return;
+    if (
+      ['path', 'module', 'children'].some(
+        (key) => effectiveProperty(route, key, { guardSpreadGetters: true }) === 'unknown',
+      )
+    )
+      return;
+    const pathNode = literalProperty(route, 'path');
+    const constant = pathNode && ts.isIdentifier(pathNode) ? initializerOf(pathNode, checker) : undefined;
+    const path = stringValue(constant ?? pathNode);
+    const combined = prefix !== undefined && path !== undefined ? joinPaths(prefix, path) : undefined;
+    const moduleExpr = literalProperty(route, 'module');
+    const module = targetModuleClass(moduleExpr, checker);
+    if (moduleExpr !== undefined && !module) return;
+    if (module && (prefix !== '' || path !== '')) prefixes.set(module, combined);
+    const children = literalProperty(route, 'children');
+    if (!children) continue;
+    if (!ts.isArrayLiteralExpression(children)) return;
+    for (const child of children.elements.toReversed()) pending.push({ route: child, prefix: combined });
+  }
+  return prefixes;
+}
+
+function isNestRouterRegisterCall(node: Node, checker: CheckerAdapter): node is CallExpression {
+  const register = memberCall(node);
+  return Boolean(
+    register && register.callee.name.text === 'register' && isNestRouterModule(register.callee.expression, checker),
+  );
+}
+
+function nestRouterPrefixes(call: CallExpression, checker: CheckerAdapter) {
+  const routes = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
+  return routes && ts.isArrayLiteralExpression(routes) ? nestModulePrefixes(routes, checker) : undefined;
+}
+
+function nestModuleImportsArray(
+  metadata: ObjectLiteralExpression,
+  checker: CheckerAdapter,
+): ArrayLiteralExpression | undefined {
+  const imports = literalProperty(metadata, 'imports');
+  if (!imports) return;
+  if (ts.isArrayLiteralExpression(imports)) return imports;
+  if (!ts.isIdentifier(imports)) return;
+  const resolved = initializerOf(imports, checker);
+  return resolved && ts.isArrayLiteralExpression(resolved) ? resolved : undefined;
+}
+
+function enqueueNestModuleMetadata(
+  imported: ClassDeclaration,
+  checker: CheckerAdapter,
+  visitedMetadata: Set<ObjectLiteralExpression>,
+  pending: ObjectLiteralExpression[],
+): void {
+  for (const modifier of imported.modifiers ?? []) {
+    if (!ts.isDecorator(modifier)) continue;
+    const childMeta = nestModuleMetadata(modifier.expression, checker);
+    if (!childMeta || visitedMetadata.has(childMeta)) continue;
+    visitedMetadata.add(childMeta);
+    pending.push(childMeta);
+  }
+}
+
+function nestLoadedModules(metadata: ObjectLiteralExpression, checker: CheckerAdapter): Set<ClassDeclaration> {
+  const loaded = new Set<ClassDeclaration>();
+  const pending: ObjectLiteralExpression[] = [metadata];
+  const visitedMetadata = new Set<ObjectLiteralExpression>([metadata]);
+  for (let current = pending.pop(); current; current = pending.pop()) {
+    const imports = nestModuleImportsArray(current, checker);
+    if (!imports) continue;
+    for (const element of imports.elements) {
+      if (ts.isSpreadElement(element) || isNestRouterRegisterCall(element, checker)) continue;
+      const imported = initializerOf(element, checker);
+      if (!imported || !ts.isClassDeclaration(imported) || loaded.has(imported)) continue;
+      loaded.add(imported);
+      enqueueNestModuleMetadata(imported, checker, visitedMetadata, pending);
+    }
+  }
+  return loaded;
+}
+
+function collectOtherNestRouterCalls(
+  sources: ReadonlySet<SourceFile>,
+  ownImports: Node,
+  checker: CheckerAdapter,
+): CallExpression[] {
+  const calls: CallExpression[] = [];
+  const visit = (node: Node): void => {
+    if (isNestRouterRegisterCall(node, checker) && node.parent !== ownImports && isNestRouterImport(node, checker)) {
+      calls.push(node);
+    }
+    ts.forEachChild(node, visit);
+  };
+  for (const source of sources) visit(source);
+  return calls;
+}
+
+// Only consider registrations in effective Nest @Module imports.
+export function nestMountedControllers(call: CallExpression, checker: CheckerAdapter): MountedController[] {
+  if (!isNestRouterRegisterCall(call, checker) || !isNestRouterImport(call, checker)) return [];
+  const prefixes = nestRouterPrefixes(call, checker);
+  if (!prefixes) return [];
+  const imports = call.parent;
+  if (!ts.isArrayLiteralExpression(imports) || !ts.isPropertyAssignment(imports.parent)) return [];
+  const metadata = imports.parent.parent;
+  if (!ts.isObjectLiteralExpression(metadata)) return [];
+  const loadedModules = nestLoadedModules(metadata, checker);
+  const callIndex = imports.elements.indexOf(call);
+  const overridden = new Set<ClassDeclaration>();
+  for (const element of imports.elements.slice(callIndex + 1)) {
+    if (!isNestRouterRegisterCall(element, checker)) continue;
+    const laterPrefixes = nestRouterPrefixes(element, checker);
+    if (!laterPrefixes) return [];
+    for (const module of laterPrefixes.keys()) overridden.add(module);
+  }
+  const relevantSources = new Set<SourceFile>([call.getSourceFile()]);
+  for (const module of loadedModules) relevantSources.add(module.getSourceFile());
+  for (const otherCall of collectOtherNestRouterCalls(relevantSources, imports, checker)) {
+    const otherPrefixes = nestRouterPrefixes(otherCall, checker);
+    if (!otherPrefixes) return [];
+    for (const [module, otherPrefix] of otherPrefixes) {
+      if (prefixes.has(module) && prefixes.get(module) !== otherPrefix) overridden.add(module);
+    }
+  }
+  return [...prefixes].flatMap(([module, prefix]) =>
+    prefix && webhookSegment.test(prefix) && loadedModules.has(module) && !overridden.has(module)
+      ? nestModuleControllers(module, checker).map((controller) => ({ controller, prefix }))
+      : [],
+  );
+}

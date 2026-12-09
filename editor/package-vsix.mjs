@@ -163,6 +163,8 @@ async function packageExtension(stage) {
   await bundleClient(stage);
   await fs.copyFile(path.join(editor, 'README.md'), path.join(stage, 'README.md'));
   await fs.copyFile(path.join(root, 'LICENSE'), path.join(stage, 'LICENSE'));
+  // The manifest's `icon` names this staged copy; the brand assets keep one source under docs/assets/brand.
+  await fs.copyFile(path.join(root, 'docs/assets/brand/loadwise-app-icon-512.png'), path.join(stage, 'icon.png'));
   // The ast-grep npm packages declare MIT but omit its copyright notice.
   await fs.cp(path.join(editor, 'licenses'), path.join(stage, 'licenses'), { recursive: true });
   const { version } = await readManifest(root);
