@@ -282,13 +282,13 @@ function mongoCountProjection(options: Expression): boolean {
   const projection = optionsOf(options, ['projection'])?.get('projection');
   if (!projection) return false;
   const literal = ts.skipOuterExpressions(projection);
-  if (!ts.isObjectLiteralExpression(literal) || literal.properties.length === 0) return false;
+  if (!ts.isObjectLiteralExpression(literal)) return false;
   const modes = new Set<string>();
   for (const property of literal.properties) {
     if (!ts.isPropertyAssignment(property) || ts.isComputedPropertyName(property.name)) return false;
     const flag = ts.skipOuterExpressions(property.initializer);
     if (!ts.isNumericLiteral(flag) || (flag.text !== '0' && flag.text !== '1')) return false;
-    if (property.name.text !== '_id' || flag.text === '1') modes.add(flag.text);
+    if (property.name.text !== '_id') modes.add(flag.text);
   }
   return modes.size <= 1;
 }
@@ -297,9 +297,9 @@ function mongoCountProjection(options: Expression): boolean {
 // that initializer again, so completed results are cached; `active` still tracks the current path so
 // a self-referential alias cannot recurse forever.
 interface MongoCountScan {
-  active: Set<Expression>;
+  active: Map<Expression, number>;
   results: Map<Expression, boolean>;
-  cycles: number;
+  cycleDepth: number;
 }
 
 function isSafeMongoCountProperty(
@@ -322,14 +322,14 @@ function isSafeMongoCountProperty(
   return name === undefined || !mongoCountUnsupportedOperators.has(name);
 }
 
-function isSafeMongoCountPrimitive(value: Expression, fromAlias: boolean): boolean {
+function isSafeMongoCountPrimitive(value: Expression): boolean {
   return (
     ts.isStringLiteral(value) ||
     ts.isNoSubstitutionTemplateLiteral(value) ||
     ts.isTemplateExpression(value) ||
     ts.isNumericLiteral(value) ||
     ts.isBigIntLiteral(value) ||
-    (!fromAlias && ts.isRegularExpressionLiteral(value)) ||
+    ts.isRegularExpressionLiteral(value) ||
     value.kind === ts.SyntaxKind.TrueKeyword ||
     value.kind === ts.SyntaxKind.FalseKeyword ||
     value.kind === ts.SyntaxKind.NullKeyword
@@ -364,23 +364,27 @@ function isSafeMongoCountValue(
     if (isUnshadowedGlobal(value, 'undefined', checker)) return true;
     const initializer = constInitializer(value, checker);
     if (!initializer) return !projected;
-    if (scan.active.has(initializer)) {
-      scan.cycles += 1;
+    const activeDepth = scan.active.get(initializer);
+    if (activeDepth !== undefined) {
+      scan.cycleDepth = Math.min(scan.cycleDepth, activeDepth);
       return !projected;
     }
     const completed = scan.results.get(initializer);
     if (completed !== undefined) return completed;
-    const cycles = scan.cycles;
-    scan.active.add(initializer);
+    const myDepth = scan.active.size;
+    const savedCycleDepth = scan.cycleDepth;
+    scan.cycleDepth = Number.POSITIVE_INFINITY;
+    scan.active.set(initializer, myDepth);
     const safe = isSafeMongoCountValue(initializer, projected, checker, scan, true);
     scan.active.delete(initializer);
-    // A result that stopped at an active alias depends on the current path, so only reuse results
-    // that never met one.
-    if (scan.cycles === cycles) scan.results.set(initializer, safe);
+    const subtreeCycleDepth = scan.cycleDepth;
+    scan.cycleDepth = Math.min(savedCycleDepth, subtreeCycleDepth);
+    // Cache results unless this node's traversal depended on a strict ancestor in `scan.active`.
+    if (subtreeCycleDepth >= myDepth) scan.results.set(initializer, safe);
     return safe;
   }
   if (!projected) return true;
-  if (isSafeMongoCountPrimitive(value, fromAlias)) return true;
+  if (isSafeMongoCountPrimitive(value)) return true;
   if (ts.isPrefixUnaryExpression(value)) {
     return isSafeMongoCountValue(value.operand, projected, checker, scan, fromAlias);
   }
@@ -388,7 +392,7 @@ function isSafeMongoCountValue(
 }
 
 function mongoCountFilter(filter: Expression, projected: boolean, checker: CheckerAdapter): boolean {
-  const scan: MongoCountScan = { active: new Set(), results: new Map(), cycles: 0 };
+  const scan: MongoCountScan = { active: new Map(), results: new Map(), cycleDepth: Number.POSITIVE_INFINITY };
   return isSafeMongoCountValue(filter, projected, checker, scan);
 }
 

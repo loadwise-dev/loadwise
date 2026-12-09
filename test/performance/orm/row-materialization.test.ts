@@ -195,6 +195,7 @@ test('MongoDB counts skip operators unsupported by countDocuments', () => {
     declare const nearFilter: object;
     const inlineNear = { $near: [1, 2] };
     const safeStatus = 'paid';
+    const statusPattern = /^paid/;
     const mutatedFilter: Record<string, unknown> = {};
     mutatedFilter.$where = 'true';
     const mutatedList: unknown[] = ['paid'];
@@ -215,6 +216,7 @@ test('MongoDB counts skip operators unsupported by countDocuments', () => {
       const mutatedConst = (await orders.find(mutatedFilter, { projection: { status: 1 } }).toArray()).length;
       const mutatedArray = (await orders.find({ status: { $in: mutatedList } }).project({ status: 1 }).toArray()).length;
       const safeConst = (await orders.find({ status: safeStatus }).project({ status: 1 }).toArray()).length; // count
+      const safeRegex = (await orders.find({ status: statusPattern }).project({ status: 1 }).toArray()).length; // count
       const globalUndefined = (await orders.find({ status: undefined }).project({ status: 1 }).toArray()).length; // count
       const word = (await orders.find({ status: '$near' }).toArray()).length; // count
     }
@@ -235,7 +237,8 @@ test('MongoDB find options support only projections for row counts', () => {
       const paged = (await orders.find({}, { projection: { status: 1 }, skip: 2 }).toArray()).length;
       const collated = (await orders.find({}, { projection: { status: 1 }, collation: { locale: 'fr' } }).toArray()).length;
       const mixed = (await orders.find({}, { projection: { status: 1, total: 0 } }).toArray()).length;
-      const mixedId = (await orders.find({}, { projection: { _id: 1, status: 0 } }).toArray()).length;
+      const mixedId = (await orders.find({}, { projection: { _id: 1, status: 0 } }).toArray()).length; // count
+      const emptyProjection = (await orders.find({}, { projection: {} }).toArray()).length; // count
       const first = (await orders.find({}, { projection: { status: 1 } }).toArray())[0];
       const filtered = (await orders.find({}, { projection: { status: 1 } }).toArray()).filter((row) => row.status === 'paid');
       const top = (await orders.find({}, { projection: { total: 1 } }).toArray()).sort((left, right) => right.total - left.total).slice(0, 3);
@@ -285,4 +288,23 @@ test('MongoDB count filters stop at a self-referential alias', () => {
       const looped = (await orders.find(plain).toArray()).length; // count
       const rejected = (await orders.find(unsafe).toArray()).length;
     }`);
+});
+
+test('MongoDB count filters cache shared branches inside cyclic graphs', () => {
+  const chain = (depth: number) => {
+    const declarations = ["const f0 = { status: 'open' };"];
+    for (let index = 1; index <= depth; index += 1) {
+      declarations.push(`const f${index} = { $and: [f${index - 1}, f${index - 1}] };`);
+    }
+    return `import type { Collection } from 'mongodb';
+    ${declarations.join('\n    ')}
+    const cyclicHead = { $and: [cyclicTail, f${depth}] };
+    const cyclicTail = { $and: [cyclicHead, f${depth}] };
+    const root = { $and: [cyclicHead, cyclicHead] };
+    declare const orders: Collection<{ status: string; total: number }>;
+    export async function reads() {
+      const rows = (await orders.find(root).toArray()).length; // count
+    }`;
+  };
+  assertLinearTime((scale) => assertRowFindings(chain(Math.round(20 * scale))), 'MongoDB cyclic alias caching');
 });
