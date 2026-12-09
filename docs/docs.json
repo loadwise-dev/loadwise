@@ -60,6 +60,7 @@
                   "rules/performance/angular-ngfor-missing-trackby",
                   "rules/performance/angular-subscribe-without-cleanup",
                   "rules/performance/angular-template-method-call",
+                  "rules/performance/angular-track-by-index",
                   "rules/performance/array-repeated-find",
                   "rules/performance/array-repeated-membership",
                   "rules/performance/array-shift-in-fifo-drain",
@@ -129,9 +130,12 @@
                   "rules/performance/session-memory-store",
                   "rules/performance/solid-missing-cleanup",
                   "rules/performance/sql-select-star-in-query",
+                  "rules/performance/svelte-each-missing-key",
+                  "rules/performance/svelte-index-as-key",
                   "rules/performance/svelte-missing-cleanup",
                   "rules/performance/unbounded-list-query",
                   "rules/performance/unbounded-module-cache",
+                  "rules/performance/vue-index-as-key",
                   "rules/performance/vue-v-for-missing-key",
                   "rules/performance/vue-v-if-with-v-for",
                   "rules/performance/vue-watch-missing-cleanup",
@@ -168,6 +172,7 @@
                   "rules/performance/known-reads-awaited-serially",
                   "rules/performance/next-server-fetch-waterfall",
                   "rules/performance/numeric-sort-for-extreme",
+                  "rules/performance/orm-unused-count",
                   "rules/performance/prisma-count-for-existence",
                   "rules/performance/promise-combinator-serial-await",
                   "rules/performance/repeated-workbook-decode",
@@ -764,6 +769,10 @@
     {
       "source": "/rules/angular-template-method-call",
       "destination": "/rules/performance/angular-template-method-call"
+    },
+    {
+      "source": "/rules/angular-track-by-index",
+      "destination": "/rules/performance/angular-track-by-index"
     },
     {
       "source": "/rules/api-enum-value-removed",
@@ -1766,6 +1775,10 @@
       "destination": "/rules/reliability/orm-unfiltered-write"
     },
     {
+      "source": "/rules/orm-unused-count",
+      "destination": "/rules/performance/orm-unused-count"
+    },
+    {
       "source": "/rules/package-script-remote-code",
       "destination": "/rules/security/package-script-remote-code"
     },
@@ -2286,6 +2299,14 @@
       "destination": "/rules/reliability/svelte-async-effect-callback"
     },
     {
+      "source": "/rules/svelte-each-missing-key",
+      "destination": "/rules/performance/svelte-each-missing-key"
+    },
+    {
+      "source": "/rules/svelte-index-as-key",
+      "destination": "/rules/performance/svelte-index-as-key"
+    },
+    {
       "source": "/rules/svelte-missing-cleanup",
       "destination": "/rules/performance/svelte-missing-cleanup"
     },
@@ -2472,6 +2493,10 @@
     {
       "source": "/rules/vue-async-effect-callback",
       "destination": "/rules/reliability/vue-async-effect-callback"
+    },
+    {
+      "source": "/rules/vue-index-as-key",
+      "destination": "/rules/performance/vue-index-as-key"
     },
     {
       "source": "/rules/vue-v-for-missing-key",
