@@ -1,6 +1,7 @@
 import { ts } from '../engine/compiler.js';
 import { awaitedResult, clientSideQuery, firstElementRead } from '../query-loops/query-results.js';
 import { destructuredFirst } from '../orm/row-materialization.js';
+import { maskOuterSql } from '../orm/row-sources.js';
 import { directRowCount, reportRowReads } from './postgres.js';
 import type { TaggedTemplateExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
@@ -15,7 +16,8 @@ const orSql = /\bor\b/i;
 const keyEquality = /\b(?:where|and)\s+(?:\w+\.)?id\s*=/i;
 
 function isSingleRowEquality(statement: string): boolean {
-  return !joinSql.test(statement) && !orSql.test(statement) && keyEquality.test(statement);
+  const outer = maskOuterSql(statement);
+  return !joinSql.test(outer) && !orSql.test(outer) && keyEquality.test(outer);
 }
 
 // The statement with `$1`, `$2`... in place of interpolated values. A fragment, helper or nested

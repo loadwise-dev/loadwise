@@ -171,7 +171,7 @@ test('Knex, Kysely, Drizzle and Objection builder chains', () => {
       const rows = (await db.select().from(users)).length; // count
       const totals = (await db.select({ total: count() }).from(users)).length;
       const [summary] = await db.select({ total: count() }).from(users);
-      const [selectedRow] = await knex('users').select('status');
+      const [selectedRow] = await knex('users').select('status'); // first
       const [aggregate] = await knex.select('count(*) as total').from('users');
       const ids = (await db.select({ id: users.id }).from(users)).filter((entry) => entry.id === 1);
       const jen = (await Person.query().where('firstName', 'Jen'))[0]; // first
@@ -281,6 +281,68 @@ test('review fixes: composite keys, class @Unique, non-unique id, multi-value/OR
       const sqliteQuotedJoin = sqlite.prepare("select * from users where id = ? and status = 'join'").all(1)[0];
       const sqliteScalarAggregate = sqlite.prepare('select count(*) as total from users where id = ? or status = ?').all(1, 'active')[0];
       return { byUnique, byScalarCall, byNonUniqueId, byIn, byOrKey, byTwoKeys, partialComposite, fullComposite, partialOrFilter, mismatchFilter, bothOrFilter, nonEqKnex, dynamicTopK, unreadableCol, sqliteOr, sqliteJoin, sqliteQuotedOr, sqliteQuotedJoin, sqliteScalarAggregate };
+    }`);
+  assert.equal(findings.length, 11);
+});
+
+test('sourcery review fixes: comparator validation, transient/virtual fields, nested SQL, filter value matching, projections', () => {
+  const findings =
+    assertRowFindings(`import { Column, Entity, PrimaryColumn, PrimaryGeneratedColumn, Repository } from 'typeorm';
+    import { Model } from 'sequelize';
+    import { EntityManager, PrimaryKey, Property } from '@mikro-orm/core';
+    import type { Knex } from 'knex';
+    import type { Collection } from 'mongodb';
+    import type { Database as SqliteDb } from 'better-sqlite3';
+    declare const DataTypes: { VIRTUAL: unknown; STRING: unknown; INTEGER: unknown };
+    @Entity()
+    class CompositeIdRow {
+      @PrimaryColumn() id!: number;
+      @PrimaryColumn() tenantId!: string;
+      @Column() score!: number;
+    }
+    @Entity()
+    class Item {
+      @PrimaryGeneratedColumn() id!: number;
+      @Column() status!: string;
+      @Column() score!: number;
+      @Column() other!: number;
+    }
+    class SeqPost extends Model {
+      declare status: string;
+      declare virtualLabel: string;
+    }
+    SeqPost.init({ status: DataTypes.STRING, virtualLabel: DataTypes.VIRTUAL }, {});
+    class MikroBook {
+      @PrimaryKey() id!: number;
+      @Property() title!: string;
+      computedScore = 10;
+    }
+    declare const compositeRows: Repository<CompositeIdRow>, items: Repository<Item>;
+    declare const em: EntityManager, knex: Knex, sqlite: SqliteDb;
+    declare const docs: Collection<{ id: string; status: string }>;
+    declare const maybeId: number | undefined, op: { kind: 'in' };
+    export async function reads(dynamicStatus: string) {
+      const badSort1 = (await items.find()).sort((a, b) => a.score - a.score).slice(0, 3);
+      const badSort2 = (await items.find()).sort((a, b) => a.score - b.other).slice(0, 3);
+      const badSort3 = (await items.find()).sort((a, b) => a.score - 10).slice(0, 3);
+      const mikroComputed = (await em.find(MikroBook, {})).sort((a, b) => a.computedScore - b.computedScore).slice(0, 3);
+      const seqVirtual = (await SeqPost.findAll()).filter((p) => p.virtualLabel === 'x');
+      const seqStored = (await SeqPost.findAll()).filter((p) => p.status === 'draft'); // filter
+      const seqProjectedFirst = (await SeqPost.findAll({ attributes: ['status'] }))[0]; // first
+      const compositePartial = (await compositeRows.find({ where: { id: 1 } }))[0]; // first
+      const mongoNonUniqueId = (await docs.find({ id: '1' }).toArray())[0]; // first
+      const mongoProjectedCount = (await docs.find({ status: 'paid' }).project({ status: 1 }).toArray()).length; // count
+      const maybeKey = (await items.find({ where: { id: maybeId } }))[0]; // first
+      const opKey = (await items.find({ where: { id: op } }))[0]; // first
+      const varFilter = (await items.find({ where: { status: dynamicStatus } })).filter((i) => i.status === 'active'); // filter
+      const knexMismatch = (await knex('users').where('status', 'pending')).filter((u) => u.status === 'active'); // filter
+      const sqliteSubLimit = sqlite.prepare('select * from users where org_id in (select id from orgs limit 1)').all()[0]; // first
+      const sqliteSubId = sqlite.prepare('select * from users where org_id in (select id from orgs where id = 1)').all()[0]; // first
+      return {
+        badSort1, badSort2, badSort3, mikroComputed, seqVirtual, seqStored, seqProjectedFirst,
+        compositePartial, mongoNonUniqueId, mongoProjectedCount, maybeKey, opKey, varFilter,
+        knexMismatch, sqliteSubLimit, sqliteSubId,
+      };
     }`);
   assert.equal(findings.length, 11);
 });
