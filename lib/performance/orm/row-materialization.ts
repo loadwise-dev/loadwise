@@ -139,9 +139,13 @@ function objectKeys(filter: ObjectLiteralExpression): string[] | undefined {
   return keys;
 }
 
-function literalIdentityKey(node: Expression): string | undefined {
+const hexObjectIdPattern = /^[0-9a-f]{24}$/i;
+
+function literalIdentityKey(node: Expression, mongoose: boolean): string | undefined {
   const inner = ts.skipOuterExpressions(node);
-  if (ts.isStringLiteral(inner) || ts.isNoSubstitutionTemplateLiteral(inner)) return `s:${inner.text}`;
+  if (ts.isStringLiteral(inner) || ts.isNoSubstitutionTemplateLiteral(inner)) {
+    return mongoose && hexObjectIdPattern.test(inner.text) ? `oid:${inner.text.toLowerCase()}` : `s:${inner.text}`;
+  }
   if (ts.isNumericLiteral(inner)) return `n:${Number(inner.text)}`;
   if (
     ts.isPrefixUnaryExpression(inner) &&
@@ -157,7 +161,20 @@ function literalIdentityKey(node: Expression): string | undefined {
   return undefined;
 }
 
-function selectsMongoIdentity(filter: ObjectLiteralExpression, checker: CheckerAdapter): boolean | undefined {
+function isRegexExpression(node: Expression, checker: CheckerAdapter): boolean {
+  const inner = ts.skipOuterExpressions(node);
+  if (ts.isRegularExpressionLiteral(inner)) return true;
+  if (ts.isNewExpression(inner) && ts.isIdentifier(inner.expression) && inner.expression.text === 'RegExp') {
+    return true;
+  }
+  return checker.getTypeAtLocation(inner).getSymbol()?.name === 'RegExp';
+}
+
+function selectsMongoIdentity(
+  filter: ObjectLiteralExpression,
+  checker: CheckerAdapter,
+  mongoose: boolean,
+): boolean | undefined {
   const keys = objectKeys(filter);
   if (!keys) return;
   if (!keys.includes('_id')) return false;
@@ -166,12 +183,13 @@ function selectsMongoIdentity(filter: ObjectLiteralExpression, checker: CheckerA
   );
   if (!identity || !ts.isPropertyAssignment(identity)) return true;
   const value = ts.skipOuterExpressions(identity.initializer);
-  if (ts.isRegularExpressionLiteral(value)) return false;
+  if (isRegexExpression(value, checker)) return false;
   if (!ts.isObjectLiteralExpression(value)) return true;
   const operators = objectKeys(value);
   if (!operators) return;
   if (operators.includes('$eq') || operators.every((key) => !key.startsWith('$'))) return true;
   if (!operators.includes('$in')) return false;
+  const hasExcludingSibling = operators.some((key) => key.startsWith('$') && key !== '$in' && key !== '$exists');
   const membership = value.properties.findLast(
     (property) => property.name && !ts.isComputedPropertyName(property.name) && property.name.text === '$in',
   );
@@ -183,11 +201,13 @@ function selectsMongoIdentity(filter: ObjectLiteralExpression, checker: CheckerA
   const resolved = initializer && ts.skipOuterExpressions(initializer);
   if (!resolved || !ts.isArrayLiteralExpression(resolved)) return undefined;
   if (resolved.elements.some(ts.isSpreadElement)) return undefined;
-  if (resolved.elements.some(ts.isRegularExpressionLiteral)) return false;
+  if (resolved.elements.some((element) => isRegexExpression(element, checker))) return false;
   if (resolved.elements.length <= 1) return true;
-  const literalKeys = resolved.elements.map(literalIdentityKey);
-  if (literalKeys.some((key) => key === undefined)) return false;
-  return new Set(literalKeys).size <= 1;
+  const literalKeys = resolved.elements.map((element) => literalIdentityKey(element, mongoose));
+  const definedKeys = literalKeys.filter((key): key is string => key !== undefined);
+  if (new Set(definedKeys).size > 1) return hasExcludingSibling ? undefined : false;
+  if (definedKeys.length < literalKeys.length) return undefined;
+  return true;
 }
 
 // True when the filter fixes a key column, false when it visibly does not, and undefined when the
@@ -198,7 +218,9 @@ function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker:
   const mongo = source.library === 'MongoDB' || source.library === 'Mongoose';
   for (const term of source.filters) {
     if (term.kind === 'opaque') return undefined;
-    if (mongo && term.kind === 'object') return selectsMongoIdentity(term.node, checker);
+    if (mongo && term.kind === 'object') {
+      return selectsMongoIdentity(term.node, checker, source.library === 'Mongoose');
+    }
     const keys = term.kind === 'object' ? objectKeys(term.node) : term.equality ? [term.name] : [];
     if (!keys) return undefined;
     if (keys.some(unique)) return true;
