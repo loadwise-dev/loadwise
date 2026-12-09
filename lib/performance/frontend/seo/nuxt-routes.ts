@@ -11,7 +11,7 @@ import { ts, withSyntax } from '../../engine/compiler.js';
 import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter, SymbolAdapter } from '../../../shared/types.js';
 import type { Expression, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
-import { importedName, isVueImport, walkAll } from '../frontend-helpers.js';
+import { importedName, isVueImport } from '../frontend-helpers.js';
 import { CLIENT_FETCH_REASON, componentWrite, contentFetch, isCredentialName } from './client-fetched-content.js';
 import {
   componentMarkup,
@@ -61,14 +61,39 @@ interface NuxtPage {
   segments: string[];
 }
 
+function nuxtConfigObject(file: string, text: string): ObjectLiteralExpression | undefined {
+  return configObject(bundled.createSourceFile(file, text, bundled.ScriptTarget.Latest, true));
+}
+
+function nuxtSrcDir(root: string): string | undefined {
+  for (const name of CONFIG_NAMES) {
+    const outcome = readTextOutcome(path.join(root, name));
+    if (outcome.status !== 'ok') continue;
+    const found = withSyntax(bundled, () => {
+      const config = nuxtConfigObject(path.join(root, name), outcome.text);
+      const srcDir = config && propertyValue(config, 'srcDir');
+      if (srcDir && bundled.isStringLiteralLike(srcDir)) {
+        return srcDir.text.replace(/^\.\//, '').replaceAll(/^\/+|\/+$/g, '');
+      }
+    });
+    if (found) return found;
+  }
+}
+
 function nuxtPage(sourceFile: SourceFile): NuxtPage | undefined {
   const page = scriptComponent(sourceFile, '.vue');
-  const match = page && PAGE.exec(page.scoped);
-  if (!page || !match) return undefined;
-  const segments = match[1].split('/');
-  if (hasPrivateSegment(segments) || inPrivatePackage(page.component)) return undefined;
+  if (!page) return undefined;
   const root = packageRootOf(page.component);
   if (!root || !packageDependsOn(page.component, 'nuxt')) return undefined;
+  const srcDir = nuxtSrcDir(root);
+  const relative =
+    srcDir && page.scoped.toLowerCase().startsWith(`${srcDir.toLowerCase()}/`)
+      ? page.scoped.slice(srcDir.length + 1)
+      : page.scoped;
+  const match = PAGE.exec(relative);
+  if (!match) return undefined;
+  const segments = match[1].split('/');
+  if (hasPrivateSegment(segments) || inPrivatePackage(page.component)) return undefined;
   const pagesDirectory = page.component.slice(0, page.component.length - match[1].length - '.vue'.length - 1);
   return { component: page.component, root, pagesDirectory, segments };
 }
@@ -80,7 +105,8 @@ function pageRoutePath(segments: readonly string[]): string {
 }
 
 function routeRuleMatches(pattern: string, routePath: string): boolean {
-  if (pattern === '/**' || pattern === '/*' || pattern === routePath) return true;
+  if (pattern === '/**' || pattern === routePath) return true;
+  if (pattern === '/*') return !routePath.slice(1).includes('/');
   if (pattern.endsWith('/**')) {
     const prefix = pattern.slice(0, -3);
     return routePath === prefix || routePath.startsWith(`${prefix}/`);
@@ -88,28 +114,54 @@ function routeRuleMatches(pattern: string, routePath: string): boolean {
   return false;
 }
 
-function configDisablesSsr(page: NuxtPage): boolean {
+function nuxtConfigEnvironment(config: ObjectLiteralExpression): string {
+  const envName = propertyValue(config, 'envName');
+  return envName && bundled.isStringLiteralLike(envName) ? envName.text : 'production';
+}
+
+function nuxtLayerConfigs(config: ObjectLiteralExpression): ObjectLiteralExpression[] {
+  const env = nuxtConfigEnvironment(config);
+  const envRoot = propertyValue(config, '$env');
+  const envEntry = envRoot && bundled.isObjectLiteralExpression(envRoot) ? propertyValue(envRoot, env) : undefined;
+  const dollarEntry = propertyValue(config, `$${env}`);
+  return [envEntry, dollarEntry, config].filter(
+    (entry): entry is ObjectLiteralExpression => entry !== undefined && bundled.isObjectLiteralExpression(entry),
+  );
+}
+
+function nuxtSsrDisabled(root: string, segments?: readonly string[]): boolean {
   return CONFIG_NAMES.some((name) => {
-    const file = path.join(page.root, name);
+    const file = path.join(root, name);
     const outcome = readTextOutcome(file);
     if (outcome.status !== 'ok') return false;
     return withSyntax(bundled, () => {
-      const config = configObject(bundled.createSourceFile(file, outcome.text, bundled.ScriptTarget.Latest, true));
+      const config = nuxtConfigObject(file, outcome.text);
       if (!config) return false;
-      const ssr = propertyValue(config, 'ssr');
-      if (ssr?.kind === bundled.SyntaxKind.FalseKeyword) return true;
-      const routeRules = propertyValue(config, 'routeRules');
-      if (!routeRules || !bundled.isObjectLiteralExpression(routeRules)) return false;
-      const routePath = pageRoutePath(page.segments);
-      return routeRules.properties.some((property) => {
-        if (!bundled.isPropertyAssignment(property)) return false;
-        const key = staticPropertyName(property.name);
-        if (!key || !routeRuleMatches(key, routePath)) return false;
-        const ruleConfig = unwrapExpression(property.initializer);
-        return ruleConfig && propertyValue(ruleConfig, 'ssr')?.kind === bundled.SyntaxKind.FalseKeyword;
+      const layers = nuxtLayerConfigs(config);
+      for (const layer of layers) {
+        const ssr = propertyValue(layer, 'ssr');
+        if (ssr?.kind === bundled.SyntaxKind.FalseKeyword) return true;
+        if (ssr?.kind === bundled.SyntaxKind.TrueKeyword) break;
+      }
+      if (!segments) return false;
+      const routePath = pageRoutePath(segments);
+      return layers.some((layer) => {
+        const routeRules = propertyValue(layer, 'routeRules');
+        if (!routeRules || !bundled.isObjectLiteralExpression(routeRules)) return false;
+        return routeRules.properties.some((property) => {
+          if (!bundled.isPropertyAssignment(property)) return false;
+          const key = staticPropertyName(property.name);
+          if (!key || !routeRuleMatches(key, routePath)) return false;
+          const ruleConfig = unwrapExpression(property.initializer);
+          return ruleConfig && propertyValue(ruleConfig, 'ssr')?.kind === bundled.SyntaxKind.FalseKeyword;
+        });
       });
     });
   });
+}
+
+function configDisablesSsr(page: NuxtPage): boolean {
+  return nuxtSsrDisabled(page.root, page.segments);
 }
 
 function hasSeoModule(config: ObjectLiteralExpression): boolean {
@@ -168,12 +220,16 @@ function folderFiles(folder: string): string[] {
 // The app shell and server/shared plugins apply globally. Layouts contribute only when the page selects them.
 function setsHeadSiteWide(root: string, layout: string | undefined, context: PerformanceRuleContext): boolean {
   if (configWritesTitle(root)) return true;
+  const srcDir = nuxtSrcDir(root);
   const files = [
     ...SITE_WIDE_FILES.map((name) => path.join(root, name)),
+    ...(srcDir ? [path.join(root, srcDir, 'app.vue')] : []),
     ...SITE_WIDE_FOLDERS.flatMap((folder) => folderFiles(path.join(root, folder))).filter(
       (file) => !CLIENT_PLUGIN.test(file),
     ),
+    ...(srcDir ? folderFiles(path.join(root, srcDir, 'plugins')).filter((file) => !CLIENT_PLUGIN.test(file)) : []),
     ...(layout ? LAYOUT_FOLDERS.map((folder) => path.join(root, folder, `${layout}.vue`)) : []),
+    ...(layout && srcDir ? [path.join(root, srcDir, 'layouts', `${layout}.vue`)] : []),
   ];
   return files.some((file) => writesHead(file, context));
 }
@@ -237,7 +293,12 @@ function canWriteTitle(options: Expression | undefined, checker?: CheckerAdapter
     const name = property.name && staticPropertyName(property.name);
     if (name === undefined) return true;
     if (name !== 'title' && name !== 'titleTemplate') return false;
-    return ts.isPropertyAssignment(property) ? isNonEmptyTitleValue(property.initializer, checker) : true;
+    if (!ts.isPropertyAssignment(property)) return true;
+    const initializer = unwrapExpression(property.initializer);
+    if (name === 'titleTemplate' && ts.isStringLiteralLike(initializer) && initializer.text.includes('%s')) {
+      return false;
+    }
+    return isNonEmptyTitleValue(initializer, checker);
   });
 }
 
@@ -263,10 +324,7 @@ function executableTitleCalls(sourceFile: SourceFile, matchesHeadCall: (node: No
   }
   const visitedFunctions = new Set<string>();
   const visit = (node: Node): boolean => {
-    if (ts.isFunctionDeclaration(node)) return false;
-    if ((ts.isArrowFunction(node) || ts.isFunctionExpression(node)) && ts.isVariableDeclaration(node.parent)) {
-      return false;
-    }
+    if (ts.isFunctionLike(node)) return false;
     if (ts.isIfStatement(node) && unwrapExpression(node.expression)?.kind === ts.SyntaxKind.FalseKeyword) {
       return Boolean(node.elseStatement && visit(node.elseStatement));
     }
@@ -394,17 +452,49 @@ function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker,
     isUnshadowedGlobal(callee, 'fetch', checker) || isNuxtGlobal(callee, checker, '$fetch');
   excludeSetupPopulated(refs, sourceFile, refWrite);
   if (!refs.size) return;
-  walkAll(sourceFile, (node) => {
-    const body = onMountedBody(node, checker);
-    const found = body && contentFetch(body, refWrite, isFetch, checker);
-    if (!found || ![...found.filledStates].some((state) => markupReads(markup, 'vue', state))) return;
-    report(
-      found.fetchCall,
-      'nuxt-client-fetched-page-content',
-      'This Nuxt page fetches the content it renders inside `onMounted`, which runs only in the browser, so the server HTML that crawlers and link previews read has none of it. Load it with `useFetch` or `useAsyncData` in the page setup instead, which fetch on the server and hand the data to the client.',
-      CLIENT_FETCH_REASON,
-    );
-  });
+  const localFunctions = new Map<string, Node>();
+  for (const statement of sourceFile.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
+      localFunctions.set(statement.name.text, statement.body);
+      continue;
+    }
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      const init = unwrapExpression(declaration.initializer);
+      if (
+        ts.isIdentifier(declaration.name) &&
+        init &&
+        (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) &&
+        init.body
+      ) {
+        localFunctions.set(declaration.name.text, init.body);
+      }
+    }
+  }
+  const visitedFunctions = new Set<string>();
+  const visitReachable = (node: Node): void => {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isCallExpression(node)) {
+      const body = onMountedBody(node, checker);
+      const found = body && contentFetch(body, refWrite, isFetch, checker);
+      if (found && [...found.filledStates].some((state) => markupReads(markup, 'vue', state))) {
+        report(
+          found.fetchCall,
+          'nuxt-client-fetched-page-content',
+          'This Nuxt page fetches the content it renders inside `onMounted`, which runs only in the browser, so the server HTML that crawlers and link previews read has none of it. Load it with `useFetch` or `useAsyncData` in the page setup instead, which fetch on the server and hand the data to the client.',
+          CLIENT_FETCH_REASON,
+        );
+      }
+      const callee = unwrapExpression(node.expression);
+      const helperBody = callee && ts.isIdentifier(callee) ? localFunctions.get(callee.text) : undefined;
+      if (callee && ts.isIdentifier(callee) && helperBody && !visitedFunctions.has(callee.text)) {
+        visitedFunctions.add(callee.text);
+        visitReachable(helperBody);
+      }
+    }
+    ts.forEachChild(node, visitReachable);
+  };
+  sourceFile.statements.forEach(visitReachable);
 }
 
 function checkNuxtPage(sourceFile: SourceFile, context: PerformanceRuleContext): void {
@@ -414,4 +504,4 @@ function checkNuxtPage(sourceFile: SourceFile, context: PerformanceRuleContext):
   checkNuxtClientFetch(sourceFile, page, context);
 }
 
-export { checkNuxtPage };
+export { checkNuxtPage, nuxtPage, nuxtSsrDisabled };

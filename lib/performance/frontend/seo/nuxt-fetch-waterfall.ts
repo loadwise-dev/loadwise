@@ -5,8 +5,9 @@ import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
 import type { CallExpression, Expression, Node, ObjectLiteralElementLike, SourceFile, Statement } from 'typescript';
 import { isGetRequest } from './client-fetched-content.js';
-import { packageDependsOn, scriptComponent } from './component-pages.js';
+import { packageDependsOn, packageRootOf, scriptComponent } from './component-pages.js';
 import { isNuxtGlobal } from './nuxt-globals.js';
+import { nuxtPage, nuxtSsrDisabled } from './nuxt-routes.js';
 
 const RULE_ID = 'nuxt-fetch-waterfall';
 const DATA_COMPOSABLES = ['useFetch', 'useAsyncData'];
@@ -103,6 +104,9 @@ function readsDeclarationsIn(call: CallExpression, from: number, to: number, che
 function checkNuxtFetchWaterfall(sourceFile: SourceFile, { checker, report }: PerformanceRuleContext): void {
   const component = scriptComponent(sourceFile, '.vue');
   if (!component || !packageDependsOn(component.component, 'nuxt')) return;
+  const page = nuxtPage(sourceFile);
+  const root = page?.root ?? packageRootOf(component.component);
+  if (root && nuxtSsrDisabled(root, page?.segments)) return;
   let previous: Statement | undefined;
   for (const statement of sourceFile.statements) {
     const awaited = awaitedExpression(statement);
@@ -117,7 +121,7 @@ function checkNuxtFetchWaterfall(sourceFile: SourceFile, { checker, report }: Pe
       report(
         call,
         RULE_ID,
-        "This component waits for one `useFetch`/`useAsyncData` before starting another that does not depend on it, so server rendering pays both round trips in a row. If both operations are independent reads, start them together with `useAsyncData('key', () => Promise.all([$fetch(urlA), $fetch(urlB)]))`.",
+        'This component waits for one `useFetch`/`useAsyncData` before starting another that does not depend on it, so server rendering pays both round trips in a row. If both operations are independent reads, start them concurrently with `Promise.all([useFetch(urlA), useFetch(urlB)])` (or `useRequestFetch()` inside `useAsyncData`) so SSR still forwards request headers.',
         'Keep writes sequential when ordering matters. Check abort and error-handling requirements before starting reads concurrently.',
       );
     // Any other awaited step in between may be what the next request needs.

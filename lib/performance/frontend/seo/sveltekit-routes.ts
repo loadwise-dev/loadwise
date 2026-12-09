@@ -30,7 +30,7 @@ import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
 import { exportedLoadName } from './sveltekit-load.js';
 
 const PAGE = /^(src\/routes)\/(?:(.*)\/)?\+page\.svelte$/i;
-const HEAD_TAGS = /<(\/?svelte:head|title)(?=[\s/>])/gi;
+const SVELTE_HEAD_BLOCK = /<svelte:head\b[^>]*>([\s\S]*?)<\/svelte:head>/gi;
 const SCRIPT_EXTENSIONS = ['ts', 'js'];
 const SVELTE_MODULES = ['svelte'];
 const TEMPLATE_TITLE = /<title\b[^>]*>\s*[^<\s]/i;
@@ -67,21 +67,9 @@ function routeDirectories({ directory, routesDirectory }: SvelteKitPage): string
 
 function writesTitle(markup: string | undefined): boolean {
   if (markup === undefined) return false;
-  let insideHead = false;
-  let hasTitle = false;
-  for (const [, tag] of markup.matchAll(HEAD_TAGS)) {
-    switch (tag.toLowerCase()) {
-      case 'svelte:head':
-        insideHead = true;
-        hasTitle = false;
-        break;
-      case 'title':
-        hasTitle ||= insideHead;
-        break;
-      case '/svelte:head':
-        if (hasTitle) return true;
-        insideHead = false;
-    }
+  const cleaned = stripHtmlComments(markup);
+  for (const [, headBody] of cleaned.matchAll(SVELTE_HEAD_BLOCK)) {
+    if (TEMPLATE_TITLE.test(headBody)) return true;
   }
   return rendersHeadComponent(markup);
 }
@@ -102,14 +90,34 @@ function stripHtmlComments(text: string): string {
   return parts.join('');
 }
 
+function layoutInDirectory(directory: string): { file: string; resetTarget?: string } | undefined {
+  try {
+    const entries = fs.readdirSync(directory);
+    const reset = entries.find((name) => /^\+layout@(.*)\.svelte$/i.test(name));
+    const match = reset ? /^\+layout@(.*)\.svelte$/i.exec(reset) : null;
+    if (reset && match) return { file: path.join(directory, reset), resetTarget: match[1] };
+    if (entries.includes('+layout.svelte')) return { file: path.join(directory, '+layout.svelte') };
+  } catch {
+    const fallback = path.join(directory, '+layout.svelte');
+    return fs.existsSync(fallback) ? { file: fallback } : undefined;
+  }
+}
+
 function checkSvelteRouteMetadata(sourceFile: SourceFile, page: SvelteKitPage, { report }: PerformanceRuleContext) {
   const markup = componentMarkup(page.component);
   if (!markup?.trim() || writesTitle(markup)) return;
-  const layouts = routeDirectories(page).map((directory) => path.join(directory, '+layout.svelte'));
-  for (const layout of layouts) {
-    if (!fs.existsSync(layout)) continue;
-    const outcome = componentMarkupOutcome(layout);
+  const directories = routeDirectories(page);
+  for (let i = 0; i < directories.length; i++) {
+    const layout = layoutInDirectory(directories[i]);
+    if (!layout) continue;
+    const outcome = componentMarkupOutcome(layout.file);
     if (outcome.status === 'unreadable' || (outcome.status === 'ok' && writesTitle(outcome.markup))) return;
+    if (layout.resetTarget !== undefined) {
+      if (layout.resetTarget === '') break;
+      const targetIndex = directories.findIndex((dir, idx) => idx > i && path.basename(dir) === layout.resetTarget);
+      if (targetIndex === -1) break;
+      i = targetIndex - 1;
+    }
   }
   // `src/app.html` is the template of every response, so a title there reaches each page.
   const appHtml = readTextOutcome(path.join(path.dirname(page.routesDirectory), 'app.html'));

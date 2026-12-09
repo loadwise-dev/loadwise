@@ -63,10 +63,18 @@ test('nuxt-missing-route-metadata accepts a site-wide title and ignores projects
   const page = { 'pages/index.vue': vuePage("const greeting = 'Hello';") };
   const configTitle = {
     ...page,
-    'nuxt.config.ts': "export default defineNuxtConfig({ app: { head: { titleTemplate: '%s | Shop' } } });\n",
+    'nuxt.config.ts':
+      "export default defineNuxtConfig({ app: { head: { title: 'Shop', titleTemplate: '%s | Shop' } } });\n",
   };
   assert.deepEqual(findings(context, nuxtPackage, configTitle, 'nuxt-missing-route-metadata'), []);
-  const appTitle = { ...page, 'app.vue': vuePage("useHead({ titleTemplate: '%s | Shop' });", '<NuxtPage />') };
+  const templateOnly = {
+    ...page,
+    'nuxt.config.ts': "export default defineNuxtConfig({ app: { head: { titleTemplate: '%s | Shop' } } });\n",
+  };
+  assert.deepEqual(findings(context, nuxtPackage, templateOnly, 'nuxt-missing-route-metadata'), [
+    ['pages/index.vue', 2],
+  ]);
+  const appTitle = { ...page, 'app.vue': vuePage("useHead({ titleTemplate: 'Shop' });", '<NuxtPage />') };
   assert.deepEqual(findings(context, nuxtPackage, appTitle, 'nuxt-missing-route-metadata'), []);
   const sharedDescription = { ...page, 'app.vue': vuePage("useSeoMeta({ description: 'Shop' });", '<NuxtPage />') };
   assert.deepEqual(findings(context, nuxtPackage, sharedDescription, 'nuxt-missing-route-metadata'), [
@@ -194,17 +202,27 @@ test('nuxt-fetch-waterfall reports independent awaited data calls in a row', (co
 
 test('nuxt-sitewide-noindex reports unconditional noindex in nuxt.config only', (context) => {
   const config = `export default defineNuxtConfig({
+  modules: ['@nuxtjs/robots'],
   app: { head: { meta: [{ name: 'robots', content: 'noindex, nofollow' }, { name: 'viewport', content: 'width=device-width' }] } },
   routeRules: { '/**': { robots: false }, '/admin/**': { robots: false } },
   site: { indexable: process.env.NUXT_ENV === 'production' },
 });
 `;
   assert.deepEqual(findings(context, robotsPackage, { 'nuxt.config.ts': config }, 'nuxt-sitewide-noindex'), [
-    ['nuxt.config.ts', 2],
     ['nuxt.config.ts', 3],
+    ['nuxt.config.ts', 4],
   ]);
   // Without a robots module, route-rule robots and `site.indexable` change nothing.
   assert.deepEqual(findings(context, nuxtPackage, { 'nuxt.config.ts': config }, 'nuxt-sitewide-noindex'), [
+    ['nuxt.config.ts', 3],
+  ]);
+  const inactiveRobots = `export default defineNuxtConfig({
+  app: { head: { meta: [{ name: 'robots', content: 'noindex, nofollow' }] } },
+  routeRules: { '/**': { robots: false } },
+  site: { indexable: false },
+});
+`;
+  assert.deepEqual(findings(context, robotsPackage, { 'nuxt.config.ts': inactiveRobots }, 'nuxt-sitewide-noindex'), [
     ['nuxt.config.ts', 2],
   ]);
   const gated = `const staging = process.env.NUXT_ENV !== 'production';
@@ -214,7 +232,8 @@ export default defineNuxtConfig({
 });
 `;
   assert.deepEqual(findings(context, nuxtPackage, { 'nuxt.config.ts': gated }, 'nuxt-sitewide-noindex'), []);
-  const schema = "export default defineNuxtConfig({ $schema: './config.schema.json', site: { indexable: false } });\n";
+  const schema =
+    "export default defineNuxtConfig({ $schema: './config.schema.json', modules: ['@nuxtjs/robots'], site: { indexable: false } });\n";
   assert.deepEqual(findings(context, robotsPackage, { 'nuxt.config.ts': schema }, 'nuxt-sitewide-noindex'), [
     ['nuxt.config.ts', 1],
   ]);
@@ -461,23 +480,26 @@ test('nuxt rules skip titles from parent pages, prefilled refs, string literals 
 
 test('nuxt-sitewide-noindex skips settings an environment override sets again', (context) => {
   const config = `export default defineNuxtConfig({
+  modules: ['@nuxtjs/robots'],
   site: { indexable: false },
   routeRules: { '/**': { robots: false } },
   $production: { site: { indexable: true } },
 });
 `;
   assert.deepEqual(findings(context, robotsPackage, { 'nuxt.config.ts': config }, 'nuxt-sitewide-noindex'), [
-    ['nuxt.config.ts', 3],
+    ['nuxt.config.ts', 4],
   ]);
   const otherKey = `export default defineNuxtConfig({
+  modules: ['@nuxtjs/robots'],
   site: { indexable: false },
   $production: { site: { url: 'https://shop.example' } },
 });
 `;
   assert.deepEqual(findings(context, robotsPackage, { 'nuxt.config.ts': otherKey }, 'nuxt-sitewide-noindex'), [
-    ['nuxt.config.ts', 2],
+    ['nuxt.config.ts', 3],
   ]);
   const narrowerOverrides = `export default defineNuxtConfig({
+  modules: ['@nuxtjs/robots'],
   site: { indexable: false },
   routeRules: { '/**': { robots: false } },
   $development: { site: { indexable: true } },
@@ -485,8 +507,8 @@ test('nuxt-sitewide-noindex skips settings an environment override sets again', 
 });
 `;
   assert.deepEqual(findings(context, robotsPackage, { 'nuxt.config.ts': narrowerOverrides }, 'nuxt-sitewide-noindex'), [
-    ['nuxt.config.ts', 2],
     ['nuxt.config.ts', 3],
+    ['nuxt.config.ts', 4],
   ]);
 });
 
@@ -549,12 +571,13 @@ test('nuxt-sitewide-noindex keeps reporting on non-robots or dynamic production 
     'apps/dyn/package.json': JSON.stringify({ dependencies: { nuxt: '^3.13.0', '@nuxtjs/robots': '^4.0.0' } }),
     'apps/dyn/nuxt.config.ts': `declare const prodSite: any;
 export default defineNuxtConfig({
+  modules: ['@nuxtjs/robots'],
   site: { indexable: false },
   $production: { site: prodSite },
 });`,
   };
   assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-sitewide-noindex'), [
-    ['apps/dyn/nuxt.config.ts', 3],
+    ['apps/dyn/nuxt.config.ts', 4],
     ['nuxt.config.ts', 2],
   ]);
 });
@@ -613,4 +636,69 @@ test('sveltekit ignores commented app.html title and follows re-exported load fu
   assert.deepEqual(findings(context, kitPackage, files, 'svelte-load-fetch-waterfall'), [
     ['src/routes/blog/+page.ts', 1],
   ]);
+});
+
+test('seo meta-framework rules handle secondary outlets, template bindings, reset layouts, and overrides', (context) => {
+  // Angular secondary-outlet children do not trigger missing-title findings.
+  const angularFiles = {
+    'app.routes.ts': `import { Routes } from '@angular/router';
+class Home {} class Panel {} class Help {}
+export const routes: Routes = [
+  { path: '', component: Home, title: 'Home' },
+  { path: 'tools', outlet: 'sidebar', component: Panel, children: [{ path: 'help', component: Help }] },
+];`,
+  };
+  assert.deepEqual(findings(context, angularPackage, angularFiles, 'angular-route-missing-title'), []);
+
+  // SvelteKit blank <title> still reports; +layout@.svelte reset layout with title satisfies child; aliased re-export resolves target.
+  const svelteFiles = {
+    'src/routes/blank/+page.svelte': sveltePage(
+      'export const x = 1;',
+      '<svelte:head><title>   </title></svelte:head><p>{x}</p>',
+    ),
+    'src/routes/shop/+layout@.svelte': '<svelte:head><title>Shop</title></svelte:head><slot />',
+    'src/routes/shop/+page.svelte': sveltePage('export const y = 1;', '<p>{y}</p>'),
+    'src/routes/alias/helper.ts': `export async function fastLoad({ fetch }: any) {
+  return Promise.all([fetch('/api/a'), fetch('/api/b')]);
+}
+async function load({ fetch }: any) {
+  const a = await fetch('/api/a');
+  const b = await fetch('/api/b');
+  return { a, b };
+}
+export { fastLoad as load };`,
+    'src/routes/alias/+page.ts': `export { load } from './helper';`,
+  };
+  assert.deepEqual(findings(context, kitPackage, svelteFiles, 'svelte-missing-route-metadata'), [
+    ['src/routes/blank/+page.svelte', 2],
+  ]);
+  assert.deepEqual(findings(context, kitPackage, svelteFiles, 'svelte-load-fetch-waterfall'), []);
+
+  // Nuxt: kebab-case <seo-head>, v-for shadowing, client-only onMounted useHead, $production ssr: false.
+  const nuxtFiles = {
+    'nuxt.config.ts': `export default defineNuxtConfig({ $production: { ssr: false } });`,
+    'pages/kebab.vue': vuePage('const x = 1;', '<seo-head /><p>{{ x }}</p>'),
+    'pages/vfor.vue': vuePage(
+      "const items = ref([]); onMounted(async () => { items.value = await $fetch('/api/items'); });",
+      '<p v-for="items in [\'Static\']">{{ items }}</p>',
+    ),
+    'pages/client-head.vue': vuePage("onMounted(() => { useHead({ title: 'Late' }); });"),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, nuxtFiles, 'nuxt-missing-route-metadata'), [
+    ['pages/client-head.vue', 2],
+    ['pages/vfor.vue', 2],
+  ]);
+  assert.deepEqual(findings(context, nuxtPackage, nuxtFiles, 'nuxt-client-fetched-page-content'), []);
+  assert.deepEqual(
+    findings(
+      context,
+      nuxtPackage,
+      {
+        'nuxt.config.ts': `export default defineNuxtConfig({ ssr: false });`,
+        'pages/spa.vue': vuePage("const a = await useFetch('/api/a');\nconst b = await useFetch('/api/b');"),
+      },
+      'nuxt-fetch-waterfall',
+    ),
+    [],
+  );
 });

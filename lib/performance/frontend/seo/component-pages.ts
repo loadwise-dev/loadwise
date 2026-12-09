@@ -9,18 +9,23 @@ import type { Block, CallExpression, Expression, Node, SourceFile } from 'typesc
 import { isLiteralValue } from './client-fetched-content.js';
 import { nearestPackageRoot, packagePath } from './next-routes.js';
 
-// A component whose name says it writes the document head, such as `<Seo>`, `<MetaTags>` or `<PageHead>`.
-const HEAD_COMPONENT = /<([A-Z][\w.]*)/g;
+// A component whose name says it writes the document head, such as `<Seo>`, `<MetaTags>`, `<seo-head>` or `<meta-tags>`.
+const HEAD_COMPONENT = /<([A-Z][\w.]*|[a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g;
 const HEAD_WORDS = new Set(['seo', 'meta', 'head', 'title']);
-const COMPONENT_WORD_BOUNDARY = /[._\d]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/;
+const COMPONENT_WORD_BOUNDARY = /[._\-\d]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/;
 // Expressions in markup: Svelte `{…}` blocks, Vue `{{ … }}` interpolations and bound or directive attributes.
 const SVELTE_EXPRESSION = /\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g;
-const VUE_BOUND_ATTRIBUTE = /\s(?::[\w.:-]+|v-[\w.:-]+|#[\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+const SVELTE_EVENT_PREFIX = /(?:^|[\s"'/>])(?:on:[\w.|-]+|on[a-z]+)\s*=\s*$/i;
+const VUE_BOUND_ATTRIBUTE = /\s(?::[\w.:-]+|v-(?!on:)[\w.:-]+|#[\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 // Quoted strings inside a markup expression, which render constant text rather than reading a name.
 const QUOTED_STRING = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g;
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
 
 const dependenciesByRoot = new Map<string, Set<string>>();
+
+function clearManifestDependenciesCache(): void {
+  dependenciesByRoot.clear();
+}
 
 function manifestDependencies(root: string): Set<string> {
   const cached = dependenciesByRoot.get(root);
@@ -133,7 +138,8 @@ function componentMarkup(fileName: string): string | undefined {
 
 function rendersHeadComponent(markup: string): boolean {
   for (const [, name] of markup.matchAll(HEAD_COMPONENT)) {
-    const words = name.toLowerCase() === 'metatags' ? ['meta'] : name.split(COMPONENT_WORD_BOUNDARY);
+    const words =
+      name.toLowerCase().replaceAll('-', '') === 'metatags' ? ['meta'] : name.split(COMPONENT_WORD_BOUNDARY);
     const lastWord = words.at(-1)?.toLowerCase();
     if (lastWord && HEAD_WORDS.has(lastWord)) return true;
   }
@@ -152,11 +158,73 @@ function vueInterpolations(markup: string): string[] {
 }
 
 function markupExpressions(markup: string, dialect: 'svelte' | 'vue'): string[] {
-  if (dialect === 'svelte') return [...markup.matchAll(SVELTE_EXPRESSION)].map(([, expression]) => expression);
+  if (dialect === 'svelte')
+    return [...markup.matchAll(SVELTE_EXPRESSION)]
+      .filter((match) => !SVELTE_EVENT_PREFIX.test(markup.slice(0, match.index)))
+      .map(([, expression]) => expression);
   return [
     ...vueInterpolations(markup),
     ...[...markup.matchAll(VUE_BOUND_ATTRIBUTE)].map(([, double, single]) => double ?? single),
   ];
+}
+
+function closingTagEnd(markup: string, tag: string, from: number): number {
+  const tagToken = new RegExp(`<(\\/?)${tag}\\b[^>]*>`, 'gi');
+  tagToken.lastIndex = from;
+  let depth = 1;
+  for (let token = tagToken.exec(markup); token; token = tagToken.exec(markup)) {
+    if (token[1]) depth--;
+    else if (!token[0].endsWith('/>')) depth++;
+    if (depth === 0) return token.index + token[0].length;
+  }
+  return from;
+}
+
+function unshadowedVueMarkup(markup: string, wordPattern: RegExp): string {
+  let result = markup;
+  const vFor = /<([A-Za-z][\w:-]*)\b[^>]*\bv-for\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>/g;
+  for (let match = vFor.exec(result); match; match = vFor.exec(result)) {
+    const expr = match[2] ?? match[3] ?? '';
+    const sep = /\s+(?:in|of)\s+/.exec(expr);
+    if (!sep || !wordPattern.test(expr.slice(0, sep.index))) continue;
+    const rhs = expr.slice(sep.index + sep[0].length);
+    const afterOpen = match.index + match[0].length;
+    const end = match[0].endsWith('/>') ? afterOpen : closingTagEnd(result, match[1], afterOpen);
+    result = `${result.slice(0, match.index)}{{ ${rhs} }}${result.slice(end)}`;
+    vFor.lastIndex = match.index + rhs.length + 6;
+  }
+  return result;
+}
+
+function closingEachEnd(markup: string, from: number): number {
+  const blockToken = /\{(#each\b|\/each\s*\})/g;
+  blockToken.lastIndex = from;
+  let depth = 1;
+  for (let token = blockToken.exec(markup); token; token = blockToken.exec(markup)) {
+    if (token[1].startsWith('#')) depth++;
+    else depth--;
+    if (depth === 0) return token.index + token[0].length;
+  }
+  return markup.length;
+}
+
+function unshadowedSvelteMarkup(markup: string, wordPattern: RegExp): string {
+  let result = markup;
+  const eachOpen = /\{#each\s+([\s\S]*?)\s+as\s+([^{}]+)\}/g;
+  for (let match = eachOpen.exec(result); match; match = eachOpen.exec(result)) {
+    const [, collection, binding] = match;
+    if (!wordPattern.test(binding)) continue;
+    const end = closingEachEnd(result, match.index + match[0].length);
+    result = `${result.slice(0, match.index)}{${collection}}${result.slice(end)}`;
+    eachOpen.lastIndex = match.index + collection.length + 2;
+  }
+  return result;
+}
+
+function unshadowedMarkup(markup: string, dialect: 'svelte' | 'vue', wordPattern: RegExp): string {
+  if (dialect === 'vue' && markup.includes('v-for')) return unshadowedVueMarkup(markup, wordPattern);
+  if (dialect === 'svelte' && markup.includes('{#each')) return unshadowedSvelteMarkup(markup, wordPattern);
+  return markup;
 }
 
 /** Whether markup reads `name` in an expression, not just as text. */
@@ -164,7 +232,7 @@ function markupReads(markup: string, dialect: 'svelte' | 'vue', name: string, ig
   const word = `(?<![\\w$.])${name.replaceAll('$', '\\$')}(?![\\w$])`;
   const value = new RegExp(word);
   const count = ignoreCount ? new RegExp(`${word}\\s*(?:\\?\\.|\\.)\\s*length(?![\\w$])`, 'g') : undefined;
-  return markupExpressions(markup, dialect).some((expression) => {
+  return markupExpressions(unshadowedMarkup(markup, dialect, value), dialect).some((expression) => {
     const code = expression.replaceAll(QUOTED_STRING, "''");
     return value.test(count ? code.replaceAll(count, '') : code);
   });
@@ -213,6 +281,7 @@ function firstScriptStatement(sourceFile: SourceFile): Node | undefined {
 }
 
 export {
+  clearManifestDependenciesCache,
   componentMarkup,
   componentMarkupOutcome,
   excludeSetupPopulated,

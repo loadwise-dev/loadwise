@@ -18,6 +18,7 @@ import type {
   Expression,
   FunctionExpression,
   ArrowFunction,
+  Identifier,
   Node,
   ObjectLiteralElementLike,
   ParameterDeclaration,
@@ -207,8 +208,18 @@ function chainedResponseParameters(fetchCall: CallExpression, checker: CheckerAd
   return parameters;
 }
 
+function preservesChainedResponse(parent: Node, checker: CheckerAdapter): boolean {
+  if (!ts.isPropertyAccessExpression(parent) || parent.name.text !== 'then') return true;
+  const call = parent.parent;
+  if (!ts.isCallExpression(call)) return false;
+  const callback = unwrapExpression(call.arguments[0]);
+  if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return false;
+  const parameter = callback.parameters[0];
+  return Boolean(parameter && ts.isIdentifier(parameter.name) && preservesResponse(callback, parameter, checker));
+}
+
 // The `await` this fetch is read through, such as `await fetch(url)` or `(await fetch(url)).json()`.
-function awaitOf(fetchCall: CallExpression): AwaitExpression | undefined {
+function awaitOf(fetchCall: CallExpression, checker: CheckerAdapter): AwaitExpression | undefined {
   let current: Node = fetchCall;
   for (let parent = current.parent; parent && !ts.isBlock(parent) && !ts.isFunctionLike(parent);) {
     if (ts.isAwaitExpression(parent) && parent.expression === current) return parent;
@@ -230,6 +241,7 @@ function awaitOf(fetchCall: CallExpression): AwaitExpression | undefined {
       ts.isCallExpression(parent.parent) &&
       parent.parent.expression === parent
     ) {
+      if (!preservesChainedResponse(parent, checker)) break;
       current = parent.parent;
       parent = current.parent;
       continue;
@@ -361,6 +373,21 @@ function insideUnreferencedFunction(
   return false;
 }
 
+function isCallee(node: Identifier): boolean {
+  let current: Node = node;
+  while (
+    current.parent &&
+    (ts.isParenthesizedExpression(current.parent) ||
+      ts.isAsExpression(current.parent) ||
+      ts.isNonNullExpression(current.parent) ||
+      ts.isSatisfiesExpression(current.parent) ||
+      ts.isTypeAssertionExpression(current.parent))
+  ) {
+    current = current.parent;
+  }
+  return Boolean(current.parent && ts.isCallExpression(current.parent) && current.parent.expression === current);
+}
+
 // The GET fetch inside an effect or mount callback whose response is stored into rendered component state.
 function contentFetch(
   effectBody: Block | Expression,
@@ -370,14 +397,18 @@ function contentFetch(
 ) {
   const fetchCalls: CallExpression[] = [];
   const writes: RenderedWrite[] = [];
-  const references = new Set<SymbolAdapter>();
+  const calledFunctions = new Set<SymbolAdapter>();
   walkAll(effectBody, (node) => {
     if (
       ts.isIdentifier(node) &&
-      !((ts.isFunctionDeclaration(node.parent) || ts.isVariableDeclaration(node.parent)) && node.parent.name === node)
+      !(
+        (ts.isFunctionDeclaration(node.parent) || ts.isVariableDeclaration(node.parent)) &&
+        node.parent.name === node
+      ) &&
+      isCallee(node)
     ) {
       const symbol = symbolOf(node, checker);
-      if (symbol) references.add(symbol);
+      if (symbol) calledFunctions.add(symbol);
     }
     if (ts.isCallExpression(node) && isFetch(unwrapExpression(node.expression))) {
       if (isGetRequest(node, checker)) fetchCalls.push(node);
@@ -388,9 +419,9 @@ function contentFetch(
     if (write && !isLiteralValue(write.value) && !inErrorHandler(node, effectBody)) writes.push({ node, ...write });
   });
   for (const fetchCall of fetchCalls) {
-    if (insideUnreferencedFunction(fetchCall, effectBody.parent, references, checker)) continue;
+    if (insideUnreferencedFunction(fetchCall, effectBody.parent, calledFunctions, checker)) continue;
     const parameters = chainedResponseParameters(fetchCall, checker);
-    const awaited = awaitOf(fetchCall);
+    const awaited = awaitOf(fetchCall, checker);
     const filledStates = new Set(
       writes.filter((write) => runsAfterResponse(write, parameters, awaited, checker)).map(({ state }) => state),
     );
