@@ -292,9 +292,11 @@ function isSafeMongoCountValue(
   projected: boolean,
   checker: CheckerAdapter,
   seen: Set<Expression>,
+  fromAlias = false,
 ): boolean {
   const value = ts.skipOuterExpressions(expression);
   if (ts.isObjectLiteralExpression(value)) {
+    if (fromAlias) return false;
     for (const property of value.properties) {
       if (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) {
         const name = staticPropertyName(property.name);
@@ -312,6 +314,7 @@ function isSafeMongoCountValue(
     return true;
   }
   if (ts.isArrayLiteralExpression(value)) {
+    if (fromAlias) return false;
     return value.elements.every((element) =>
       ts.isSpreadElement(element) ? !projected : isSafeMongoCountValue(element, projected, checker, seen),
     );
@@ -323,20 +326,22 @@ function isSafeMongoCountValue(
     ts.isTemplateExpression(value) ||
     ts.isNumericLiteral(value) ||
     ts.isBigIntLiteral(value) ||
-    ts.isRegularExpressionLiteral(value) ||
+    (!fromAlias && ts.isRegularExpressionLiteral(value)) ||
     value.kind === ts.SyntaxKind.TrueKeyword ||
     value.kind === ts.SyntaxKind.FalseKeyword ||
     value.kind === ts.SyntaxKind.NullKeyword
   ) {
     return true;
   }
-  if (ts.isPrefixUnaryExpression(value)) return isSafeMongoCountValue(value.operand, projected, checker, seen);
+  if (ts.isPrefixUnaryExpression(value)) {
+    return isSafeMongoCountValue(value.operand, projected, checker, seen, fromAlias);
+  }
   if (ts.isIdentifier(value)) {
     if (value.text === 'undefined') return true;
     const initializer = constInitializer(value, checker);
     if (!initializer || seen.has(initializer)) return false;
     seen.add(initializer);
-    const safe = isSafeMongoCountValue(initializer, projected, checker, seen);
+    const safe = isSafeMongoCountValue(initializer, projected, checker, seen, true);
     seen.delete(initializer);
     return safe;
   }

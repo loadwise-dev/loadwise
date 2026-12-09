@@ -194,6 +194,10 @@ test('MongoDB counts skip operators unsupported by countDocuments', () => {
     declare const nearFilter: object;
     const inlineNear = { $near: [1, 2] };
     const safeStatus = 'paid';
+    const mutatedFilter: Record<string, unknown> = {};
+    mutatedFilter.$where = 'true';
+    const mutatedList: unknown[] = ['paid'];
+    mutatedList.push({ $where: 'true' });
     export async function reads() {
       const near = (await orders.find({ place: { $near: [1, 2] } }).project({ status: 1 }).toArray()).length;
       const nested = (await orders.find({ $or: [{ place: { ['$nearSphere']: [1, 2] } }] }).project({ status: 1 }).toArray()).length;
@@ -204,6 +208,8 @@ test('MongoDB counts skip operators unsupported by countDocuments', () => {
       const accessor = (await orders.find({ get place() { return { $near: [1, 2] }; } }).project({ status: 1 }).toArray()).length;
       const nestedOpaque = (await orders.find({ place: nearFilter }).project({ status: 1 }).toArray()).length;
       const nestedConst = (await orders.find({ place: inlineNear }).project({ status: 1 }).toArray()).length;
+      const mutatedConst = (await orders.find(mutatedFilter, { projection: { status: 1 } }).toArray()).length;
+      const mutatedArray = (await orders.find({ status: { $in: mutatedList } }).project({ status: 1 }).toArray()).length;
       const safeConst = (await orders.find({ status: safeStatus }).project({ status: 1 }).toArray()).length; // count
       const word = (await orders.find({ status: '$near' }).toArray()).length; // count
     }`);
