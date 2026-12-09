@@ -55,7 +55,12 @@ const SAFE_SQL_IDENT_RE = /^[\w$]+$/;
 const SQL_CLAUSE_KEYWORD_RE =
   /^(?:select|with|from|where|limit|fetch|first|next|count|sum|avg|min|max|group|by|having|order|distinct|on|or|and|in|as|not|materialized|recursive)$/i;
 
-export function stripSqlCommentsAndLiterals(sql: string, mysql = false, preserveIdentifiers = false): string {
+export function stripSqlCommentsAndLiterals(
+  sql: string,
+  mysql = false,
+  preserveIdentifiers = false,
+  backtickIdentifiers = mysql,
+): string {
   let output = '';
   let index = 0;
   while (index < sql.length) {
@@ -67,7 +72,7 @@ export function stripSqlCommentsAndLiterals(sql: string, mysql = false, preserve
       const lineEnd = rest.search(/[\r\n]/);
       index = lineEnd === -1 ? sql.length : index + lineEnd;
       output += ' ';
-    } else if (mysql && rest[0] === '`') {
+    } else if (backtickIdentifiers && rest[0] === '`') {
       const end = endOfQuoted(sql, index, rest[0]);
       const inner = sql.slice(index + 1, end - 1);
       output +=

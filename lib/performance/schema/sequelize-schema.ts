@@ -47,6 +47,23 @@ function isTrue(node: Node | undefined): boolean {
   return node?.kind === ts.SyntaxKind.TrueKeyword;
 }
 
+// Whether the attribute options may define `get`. A spread this checker cannot read may supply a
+// getter, so it counts as one: the SQL advice then stays behind the demonstrated `raw: true` read.
+function hasGetterOption(options: Node | undefined): boolean {
+  if (!options || !ts.isObjectLiteralExpression(options)) return false;
+  return options.properties.some(
+    (property) =>
+      ts.isSpreadAssignment(property) ||
+      ((ts.isPropertyAssignment(property) ||
+        ts.isShorthandPropertyAssignment(property) ||
+        ts.isMethodDeclaration(property)) &&
+        propertyName(property) === 'get' &&
+        (!ts.isPropertyAssignment(property) ||
+          (property.initializer.kind !== ts.SyntaxKind.UndefinedKeyword &&
+            property.initializer.kind !== ts.SyntaxKind.NullKeyword))),
+  );
+}
+
 // `DataType.BOOLEAN`, `DataTypes.ENUM('a')` or `{ type: DataType.BOOLEAN }`.
 function dataTypeName(node: Node | undefined): string | undefined {
   let value: Node | undefined = node && ts.skipOuterExpressions(node);
@@ -225,6 +242,7 @@ function readDecoratedProperty(
     type: columnKind(typeName),
     node: member.name,
   });
+  if (hasGetterOption(options)) column.getter = true;
   const line = column.line;
   const names = new Set(decorators.map((decorator) => decorator.name));
   if (names.has('PrimaryKey') || isTrue(objectProperty(options, 'primaryKey'))) {
@@ -288,6 +306,7 @@ function readAttributes(table: SchemaTable, attributes: ObjectLiteralExpression 
       type: columnKind(dataTypeName(value)),
       node: property.name,
     });
+    if (hasGetterOption(options)) column.getter = true;
     if (isTrue(objectProperty(options, 'primaryKey'))) {
       table.indexes.push(createIndex({ keys: [{ column: name }], unique: true, primary: true, line: column.line }));
     } else if (isTrue(objectProperty(options, 'unique'))) {

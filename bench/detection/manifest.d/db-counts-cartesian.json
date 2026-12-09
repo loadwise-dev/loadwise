@@ -1,0 +1,25 @@
+{
+  "rules": [
+    {
+      "ruleId": "guard-query-per-request",
+      "pillar": "perf",
+      "projects": ["detection-backend-db-counts"]
+    },
+    {
+      "ruleId": "list-count-per-request",
+      "pillar": "perf",
+      "projects": ["detection-backend-db-counts"]
+    },
+    {
+      "ruleId": "orm-cartesian-include",
+      "pillar": "perf",
+      "projects": ["detection-backend-db-counts"]
+    },
+    {
+      "ruleId": "orm-unused-count",
+      "pillar": "perf",
+      "highImpact": false,
+      "projects": ["detection-backend-db-counts"]
+    }
+  ]
+}

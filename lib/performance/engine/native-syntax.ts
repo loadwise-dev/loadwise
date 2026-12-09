@@ -1,19 +1,36 @@
 import { requireNative } from './native-runtime.js';
 import type * as TypeScript from 'typescript';
 import type {
+  ArrowFunction,
   BindingElement,
+  CallSignatureDeclaration,
   CaseOrDefaultClause,
+  ConstructSignatureDeclaration,
+  ConstructorDeclaration,
   Expression,
+  ExpressionWithTypeArguments,
+  FunctionDeclaration,
+  FunctionExpression,
+  GetAccessorDeclaration,
   HasDecorators,
   HasModifiers,
+  IndexSignatureDeclaration,
   IterationStatement,
+  MethodDeclaration,
+  MethodSignature,
   Modifier,
   ModifierLike,
   Node,
   OmittedExpression,
   OptionalChain,
+  ParameterDeclaration,
   ParameterPropertyDeclaration,
+  PropertyDeclaration,
+  PropertySignature,
+  SetAccessorDeclaration,
   SourceFile,
+  TypeAssertion,
+  VariableDeclaration,
 } from 'typescript';
 import type { NativeNode } from '../types/native-typescript.js';
 const ast = requireNative('typescript/ast');
@@ -157,6 +174,131 @@ function skipParentheses(node: Expression): Expression {
   }
 }
 
+// `implements` and interface heritage clauses are type positions, while a class `extends` clause
+// reads the value at runtime, as does a `typeof import(...)` import type.
+function isPartOfTypeExpressionWithTypeArguments(node: ExpressionWithTypeArguments): boolean {
+  const parent = node.parent;
+  return (
+    guards.isJSDocImplementsTag(parent) ||
+    guards.isJSDocAugmentsTag(parent) ||
+    (guards.isHeritageClause(parent) && !isClassExtendsClause(node))
+  );
+}
+
+// `class X extends Base` evaluates `Base`; `interface X extends Base` does not. Only a class
+// extends clause is a value read.
+function isClassExtendsClause(node: ExpressionWithTypeArguments): boolean {
+  const clause = node.parent;
+  return (
+    guards.isHeritageClause(clause) &&
+    clause.token === ast.SyntaxKind.ExtendsKeyword &&
+    (guards.isClassLikeDeclaration(clause.parent) || guards.isClassExpression(clause.parent))
+  );
+}
+
+// The type annotation a declaration or signature carries: a reference there is erased at emit.
+function annotationType(node: Node): Node | undefined {
+  if (isAnnotationHolder(node)) return node.type;
+  if (isSignatureDeclaration(node)) return node.type;
+  if (isSignatureTypeDeclaration(node)) return node.type;
+}
+
+// Property, parameter and variable declarations hold their annotation in `type`.
+function isAnnotationHolder(
+  node: Node,
+): node is PropertyDeclaration | PropertySignature | ParameterDeclaration | VariableDeclaration {
+  return (
+    guards.isPropertyDeclaration(node) ||
+    guards.isPropertySignatureDeclaration(node) ||
+    guards.isParameterDeclaration(node) ||
+    guards.isVariableDeclaration(node)
+  );
+}
+
+// Signatures and accessors hold their annotation in `type` as well.
+function isSignatureDeclaration(
+  node: Node,
+): node is
+  | FunctionDeclaration
+  | FunctionExpression
+  | ArrowFunction
+  | ConstructorDeclaration
+  | MethodDeclaration
+  | MethodSignature
+  | GetAccessorDeclaration
+  | SetAccessorDeclaration {
+  return (
+    guards.isFunctionDeclaration(node) ||
+    guards.isFunctionExpression(node) ||
+    guards.isArrowFunction(node) ||
+    guards.isConstructorDeclaration(node) ||
+    guards.isMethodDeclaration(node) ||
+    guards.isMethodSignatureDeclaration(node) ||
+    guards.isGetAccessorDeclaration(node) ||
+    guards.isSetAccessorDeclaration(node)
+  );
+}
+
+// Call, construct and index signatures and a type assertion hold their annotation in `type`.
+function isSignatureTypeDeclaration(
+  node: Node,
+): node is CallSignatureDeclaration | ConstructSignatureDeclaration | IndexSignatureDeclaration | TypeAssertion {
+  return (
+    guards.isCallSignatureDeclaration(node) ||
+    guards.isConstructSignatureDeclaration(node) ||
+    guards.isIndexSignatureDeclaration(node) ||
+    guards.isTypeAssertion(node)
+  );
+}
+
+// A call-like expression's type arguments are types, not values.
+function callTypeArguments(node: Node): readonly Node[] | undefined {
+  return guards.isCallExpression(node) || guards.isNewExpression(node) || guards.isTaggedTemplateExpression(node)
+    ? node.typeArguments
+    : undefined;
+}
+
+// A type node that is not `void work()` (a value expression), nor an expression-with-type-arguments
+// outside an `implements`/interface heritage clause, nor a type parameter outside a mapped/infer type.
+function isTypeNodePosition(node: Node): boolean {
+  if (guards.isVoidExpression(node.parent)) return false;
+  if (guards.isExpressionWithTypeArguments(node)) return isPartOfTypeExpressionWithTypeArguments(node);
+  if (guards.isTypeParameterDeclaration(node))
+    return guards.isMappedTypeNode(node.parent) || guards.isInferTypeNode(node.parent);
+  return true;
+}
+
+// The qualified name or property access a reference names (`ns.Config`), or undefined for other nodes.
+function typeReferenceContainer(node: Node): Node | undefined {
+  if (guards.isIdentifier(node)) {
+    if (guards.isQualifiedName(node.parent) && node.parent.right === node) return node.parent;
+    if (guards.isPropertyAccessExpression(node.parent) && node.parent.name === node) return node.parent;
+    return node;
+  }
+  return guards.isQualifiedName(node) || guards.isPropertyAccessExpression(node) ? node : undefined;
+}
+
+// TypeScript's `isPartOfTypeNode`: whether a reference occupies a type position, so the compiler
+// erases it at emit. The native SDK exposes the node guards but not this composed helper, and
+// startup routing uses it to decide whether an import really loads its module.
+function isPartOfTypeNode(node: Node): boolean {
+  if (guards.isTypeNode(node)) return isTypeNodePosition(node);
+  const reference = typeReferenceContainer(node);
+  if (!reference) return false;
+  const parent = reference.parent;
+  // `typeof x` and `typeof import(...)` read the value at runtime.
+  if (guards.isTypeQueryNode(parent)) return false;
+  if (guards.isImportTypeNode(parent)) return !parent.isTypeOf;
+  if (guards.isExpressionWithTypeArguments(parent)) return isPartOfTypeExpressionWithTypeArguments(parent);
+  if (guards.isTypeNode(parent)) return true;
+  if (guards.isTypeParameterDeclaration(parent) || guards.isJSDocTemplateTag(parent))
+    return reference === parent.constraint;
+  const annotation = annotationType(parent);
+  if (annotation !== undefined) return reference === annotation;
+  const typeArguments = callTypeArguments(parent);
+  return typeArguments !== undefined && typeArguments.some((argument) => argument === reference);
+}
+
 const nativeSyntax: Partial<typeof TypeScript> = {
   ...ast,
   ...guards,
@@ -186,6 +328,7 @@ const nativeSyntax: Partial<typeof TypeScript> = {
   isParameterPropertyDeclaration,
   getModeForUsageLocation: (file: SourceFile) => file.impliedNodeFormat,
   skipParentheses,
+  isPartOfTypeNode,
   getJSDocType: () => undefined,
   getJSDocParameterTags: () => [],
   getDecorators,

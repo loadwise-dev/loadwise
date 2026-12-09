@@ -41,8 +41,8 @@ const signalRuleIds = new Set([
   'vue-async-effect-callback',
 ]);
 
-function ruleIds(source: string, fileName = 'view.ts'): string[] {
-  return reactRuleIds(source, fileName, packages).filter((ruleId) => signalRuleIds.has(ruleId));
+function ruleIds(source: string, fileName = 'view.ts', files: Record<string, string> = {}): string[] {
+  return reactRuleIds(source, fileName, { ...packages, ...files }).filter((ruleId) => signalRuleIds.has(ruleId));
 }
 
 export { ruleIds };

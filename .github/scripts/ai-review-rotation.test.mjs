@@ -27,33 +27,35 @@ const emptyEvidence = () => ({ issueComments: [], reviews: [], checkRuns: [] });
 const botComment = (login, body, at) => ({ user: { login }, body, created_at: at, updated_at: at });
 const isoAfter = (milliseconds) => new Date(START + milliseconds).toISOString();
 
-test('the reviewer list is ordered and Qodo, cubic and Greptile are disabled', () => {
-  assert.deepEqual(ids(REVIEWERS), ['coderabbit', 'qodo', 'cubic', 'sourcery', 'greptile']);
+test('the active reviewers exclude cubic, Qodo and Greptile', () => {
+  assert.deepEqual(ids(REVIEWERS), ['coderabbit', 'qodo', 'cubic', 'sourcery', 'revix', 'greptile']);
   assert.equal(REVIEWERS.find((reviewer) => reviewer.id === 'qodo').enabled, false);
   assert.equal(REVIEWERS.find((reviewer) => reviewer.id === 'cubic').enabled, false);
   assert.equal(REVIEWERS.find((reviewer) => reviewer.id === 'greptile').enabled, false);
-  assert.deepEqual(ids(enabledReviewers()), ['coderabbit', 'sourcery']);
+  assert.deepEqual(ids(enabledReviewers()), ['coderabbit', 'sourcery', 'revix']);
 });
 
 test('the first reviewer rotates with the PR number over the enabled reviewers', () => {
-  assert.deepEqual(ids(rotationOrder(1200)), ['coderabbit', 'sourcery']);
-  assert.deepEqual(ids(rotationOrder(1201)), ['sourcery', 'coderabbit']);
-  assert.deepEqual(ids(rotationOrder(1202)), ['coderabbit', 'sourcery']);
-  const withGreptile = REVIEWERS.map((reviewer) => ({ ...reviewer, enabled: true }));
-  assert.deepEqual(ids(rotationOrder(1202, withGreptile)), ['cubic', 'sourcery', 'greptile', 'coderabbit', 'qodo']);
+  assert.deepEqual(ids(rotationOrder(1200)), ['coderabbit', 'sourcery', 'revix']);
+  assert.deepEqual(ids(rotationOrder(1201)), ['sourcery', 'revix', 'coderabbit']);
+  assert.deepEqual(ids(rotationOrder(1202)), ['revix', 'coderabbit', 'sourcery']);
+  const withGreptile = REVIEWERS.map((reviewer) =>
+    reviewer.id === 'greptile' ? { ...reviewer, enabled: true } : reviewer,
+  );
+  assert.deepEqual(ids(rotationOrder(1202, withGreptile)), ['revix', 'greptile', 'coderabbit', 'sourcery']);
   assert.deepEqual(rotationOrder(5, []), []);
 });
 
 test('fallback walks the rotation, wraps around and ends after every reviewer was asked', () => {
   const asked = [];
-  for (let step = 0; step < 2; step += 1) {
+  for (let step = 0; step < enabledReviewers().length; step += 1) {
     const next = nextReviewer(
       1202,
       asked.map((id) => ({ id })),
     );
     asked.push(next.id);
   }
-  assert.deepEqual(asked, ['coderabbit', 'sourcery']);
+  assert.deepEqual(asked, ['revix', 'coderabbit', 'sourcery']);
   assert.equal(
     nextReviewer(
       1202,
@@ -80,12 +82,74 @@ test('pull requests from an allowlisted bot author are eligible', () => {
 });
 
 const reviewer = (id) => REVIEWERS.find((candidate) => candidate.id === id);
-// The rotation scenarios were written for four reviewers; Qodo and cubic stay in them so they keep covering comment-based reviews and trigger cleanup.
-const SCENARIO_REVIEWERS = REVIEWERS.map((candidate) =>
+// Keep the original reviewer order in scenarios that exercise Qodo and old cubic review records.
+const SCENARIO_REVIEWERS = REVIEWERS.filter((candidate) => candidate.id !== 'revix').map((candidate) =>
   candidate.id === 'qodo' || candidate.id === 'cubic' ? { ...candidate, enabled: true } : candidate,
 );
 // Qodo's review comment links the commit it reviewed in a hidden HTML comment.
 const qodoCommitLink = (sha) => `<!-- https://github.com/loadwise-dev/loadwise/commit/${sha} -->`;
+
+test('Revix distinguishes a completed review, cooldown notice and acknowledgement', () => {
+  const revix = reviewer('revix');
+  const login = 'revix-ai-review[bot]';
+  const submittedAt = isoAfter(1000);
+  assert.deepEqual(revix.trigger, { kind: 'comment', body: '@revix-ai-review review' });
+  const submittedReview = (body) => ({
+    ...emptyEvidence(),
+    reviews: [{ user: { login }, state: 'COMMENTED', submitted_at: submittedAt, body }],
+  });
+  assert.equal(evaluateReviewer(revix, submittedReview('Review completed. No issues found.'), START, SHA), 'success');
+  assert.equal(
+    evaluateReviewer(
+      revix,
+      submittedReview('![](https://api.revix.ai/badges/free-quota-reached.svg)\n\nThis PR is in cooldown.'),
+      START,
+      SHA,
+    ),
+    'failed',
+  );
+  assert.equal(
+    evaluateReviewer(
+      revix,
+      {
+        ...emptyEvidence(),
+        issueComments: [botComment(login, '<!-- revix:command-reply -->\nOn it — reviewing now.', submittedAt)],
+      },
+      START,
+      SHA,
+    ),
+    'pending',
+  );
+});
+
+test('Revix checks distinguish a successful review from an inconclusive check', () => {
+  const check = (conclusion) => ({
+    ...emptyEvidence(),
+    checkRuns: [{ name: 'Revix Review', status: 'completed', conclusion, completed_at: isoAfter(1000) }],
+  });
+  assert.equal(evaluateReviewer(reviewer('revix'), check('success'), START, SHA), 'success');
+  assert.equal(evaluateReviewer(reviewer('revix'), check('neutral'), START, SHA), 'pending');
+  // A cooldown review takes precedence over a matching success check run.
+  assert.equal(
+    evaluateReviewer(
+      reviewer('revix'),
+      {
+        ...check('success'),
+        reviews: [
+          {
+            user: { login: 'revix-ai-review[bot]' },
+            state: 'COMMENTED',
+            submitted_at: isoAfter(1000),
+            body: '![](https://api.revix.ai/badges/free-quota-reached.svg)\n\nCooldown.',
+          },
+        ],
+      },
+      START,
+      SHA,
+    ),
+    'failed',
+  );
+});
 
 test("evaluation recognises each reviewer's success and failure signals", () => {
   const since = START;
@@ -325,9 +389,11 @@ const COMMIT_PLACEHOLDER = '{commit}';
 function simulate({
   prNumber,
   behaviours,
+  reviewers = SCENARIO_REVIEWERS,
   existing = [],
   manualReview,
   failingTriggers = [],
+  acceptedFailingTriggers = [],
   pullCreatedAtMs = -60_000,
   headAt = () => SHA,
   extraReviews = [],
@@ -451,9 +517,26 @@ function simulate({
     ...client,
     createComment: async (_number, body) => {
       record('trigger');
-      stampTrigger(REVIEWERS.find((candidate) => candidate.trigger.body === body).id);
+      const reviewerId = REVIEWERS.find((candidate) => candidate.trigger.body === body).id;
+      if (acceptedFailingTriggers.includes(reviewerId)) {
+        requested.push({ id: reviewerId, at: clock, sha: headAt(clock, pullCalls) });
+        nextId += 1;
+        comments.push({
+          id: nextId,
+          body,
+          user: { login: 'trigger-user' },
+          created_at: new Date(clock).toISOString(),
+        });
+        throw new Error('Socket hang up');
+      }
+      stampTrigger(reviewerId);
       nextId += 1;
-      const comment = { id: nextId, body, user: { login: 'trigger-user' } };
+      const comment = {
+        id: nextId,
+        body,
+        user: { login: 'trigger-user' },
+        created_at: new Date(clock).toISOString(),
+      };
       comments.push(comment);
       return comment;
     },
@@ -486,7 +569,7 @@ function simulate({
       headSha,
       workflowRequestedAt,
       retry,
-      reviewers: SCENARIO_REVIEWERS,
+      reviewers,
       now: () => clock,
       sleep: async (milliseconds) => {
         clock += milliseconds;
@@ -1228,6 +1311,137 @@ ${qodoCommitLink(SHA)}`,
 // PR 1202 asks cubic, the reviewer triggered by a comment, first.
 const triggerComments = (world) => world.comments.filter((comment) => comment.user.login === 'trigger-user');
 
+test('Revix cooldown falls through to the next enabled reviewer and cleans up its request', async () => {
+  const world = simulate({
+    prNumber: 1202,
+    reviewers: REVIEWERS,
+    behaviours: {
+      revix: () => ['review', '![](https://api.revix.ai/badges/free-quota-reached.svg)'],
+      coderabbit: succeeds('coderabbit'),
+    },
+  });
+  const state = await world.run();
+  assert.deepEqual(
+    state.attempts.map(({ id, outcome }) => [id, outcome]),
+    [
+      ['revix', 'failed'],
+      ['coderabbit', 'success'],
+    ],
+  );
+  assert.deepEqual(triggerComments(world), []);
+});
+
+test('a late review from a previously requested disabled reviewer completes the rotation', async () => {
+  const world = simulate({
+    prNumber: 1200,
+    reviewers: REVIEWERS,
+    behaviours: {
+      coderabbit: silent(),
+    },
+    existing: [
+      {
+        id: 50,
+        node_id: 'IC_50',
+        user: { login: 'github-actions[bot]' },
+        body: renderState({
+          sha: SHA,
+          startedAt: new Date(START).toISOString(),
+          status: 'running',
+          attempts: [{ id: 'cubic', since: new Date(START).toISOString(), outcome: 'timeout' }],
+          askLast: [],
+        }),
+      },
+    ],
+    manualReview: { login: 'cubic-dev-ai[bot]', afterMs: 120_000 },
+  });
+  const state = await world.run();
+  assert.equal(state.status, 'reviewed');
+  assert.equal(state.reviewedBy, 'cubic');
+  assert.equal(world.requested.includes('sourcery'), false);
+});
+
+test('an untriggered disabled reviewer attempt does not allow its unrequested review to end the rotation', async () => {
+  const world = simulate({
+    prNumber: 1200,
+    reviewers: REVIEWERS,
+    behaviours: {
+      coderabbit: succeeds('coderabbit'),
+    },
+    existing: [
+      {
+        id: 50,
+        node_id: 'IC_50',
+        user: { login: 'github-actions[bot]' },
+        body: renderState({
+          sha: SHA,
+          startedAt: new Date(START).toISOString(),
+          status: 'running',
+          attempts: [{ id: 'cubic', since: new Date(START).toISOString(), outcome: 'untriggered' }],
+          askLast: [],
+        }),
+      },
+    ],
+    manualReview: { login: 'cubic-dev-ai[bot]', afterMs: 60_000 },
+  });
+  const state = await world.run();
+  assert.equal(state.status, 'reviewed');
+  assert.equal(state.reviewedBy, 'coderabbit');
+});
+
+test('an accepted comment trigger whose response is lost reconciles without asking a second reviewer', async () => {
+  const world = simulate({
+    prNumber: 1202,
+    reviewers: REVIEWERS,
+    acceptedFailingTriggers: ['revix'],
+    behaviours: {
+      revix: succeeds('revix'),
+      coderabbit: succeeds('coderabbit'),
+    },
+  });
+  const state = await world.run();
+  assert.equal(state.status, 'reviewed');
+  assert.equal(state.reviewedBy, 'revix');
+  assert.deepEqual(
+    world.requested.map((request) => request.id),
+    ['revix'],
+  );
+  assert.equal(world.deleted.length, 1);
+  assert.deepEqual(triggerComments(world), []);
+});
+
+test('a resumed comment attempt without a saved triggerCommentId still deletes its request comment', async () => {
+  const world = simulate({
+    prNumber: 1202,
+    reviewers: REVIEWERS,
+    behaviours: {},
+    existing: [
+      {
+        id: 7,
+        node_id: 'IC_7',
+        body: renderState({
+          sha: SHA,
+          startedAt: isoAfter(-5 * 60_000),
+          status: 'running',
+          attempts: [{ id: 'revix', since: isoAfter(-5 * 60_000) }],
+        }),
+        user: { login: 'github-actions[bot]' },
+      },
+      {
+        id: 55,
+        body: '@revix-ai-review review',
+        user: { login: 'trigger-user' },
+        created_at: isoAfter(-4 * 60_000),
+      },
+    ],
+    manualReview: { login: 'revix-ai-review[bot]', afterMs: 60_000 },
+  });
+  const state = await world.run();
+  assert.equal(state.status, 'reviewed');
+  assert.equal(state.reviewedBy, 'revix');
+  assert.ok(world.deleted.includes(55));
+  assert.deepEqual(triggerComments(world), []);
+});
+
 test("cubic's request comment is deleted once its review is in", async () => {
   const world = simulate({ prNumber: 1202, behaviours: { cubic: succeeds('cubic') } });
   const state = await world.run();
@@ -1303,6 +1517,18 @@ test('the finished status comment is collapsed, best effort', async () => {
 
 test('a running state with no attempt yet still renders', () => {
   assert.match(statusLine({ sha: SHA, status: 'running', attempts: [] }), /commit aaaaaaa: starting\./);
+});
+
+test('the rotation job reserves time for every enabled reviewer plus setup and polling overhead', () => {
+  const jobTimeout = workflow.match(/\n  rotate:\n[\s\S]*?\n    timeout-minutes: (\d+)/);
+  const reviewMinutes = enabledReviewers().reduce((minutes, reviewer) => minutes + reviewer.timeoutMinutes, 0);
+  const pendingDisabledMinutes = Math.max(
+    0,
+    ...REVIEWERS.filter((reviewer) => !reviewer.enabled).map((reviewer) => reviewer.timeoutMinutes),
+  );
+  // Setup, settle wait, polling overshoot across reviewers, and final state cleanup.
+  const overheadMinutes = 10;
+  assert.equal(Number(jobTimeout?.[1]), reviewMinutes + pendingDisabledMinutes + overheadMinutes);
 });
 
 test('the workflow keeps the security-sensitive shape', () => {
