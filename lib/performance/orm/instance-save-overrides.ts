@@ -10,13 +10,16 @@ import {
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter } from '../../shared/types.js';
 
-function writesModelConfiguration(
-  call: CallExpression,
-  targetsModel: (expression: Expression) => boolean,
-  targetsPrototype: (expression: Expression) => boolean,
-  methods: ReadonlySet<string>,
-  checker: CheckerAdapter,
-): boolean {
+interface ModelOverrideContext {
+  targetsModel: (expression: Expression) => boolean;
+  targetsPrototype: (expression: Expression) => boolean;
+  targetsModelOptions: (expression: Expression) => boolean;
+  methods: ReadonlySet<string>;
+  checker: CheckerAdapter;
+}
+
+function writesModelConfiguration(call: CallExpression, context: ModelOverrideContext): boolean {
+  const { targetsModel, targetsPrototype, targetsModelOptions, methods, checker } = context;
   const callee = unwrapExpression(call.expression);
   if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
   const method = staticMemberName(callee);
@@ -25,22 +28,43 @@ function writesModelConfiguration(
   if (!target || !value) return false;
   const object = isUnshadowedGlobal(callee.expression, 'Object', checker);
   const reflect = isUnshadowedGlobal(callee.expression, 'Reflect', checker);
-  if (method === 'setPrototypeOf' && (object || reflect)) return targetsModel(target) || targetsPrototype(target);
+  if (method === 'setPrototypeOf' && (object || reflect))
+    return targetsModel(target) || targetsPrototype(target) || targetsModelOptions(target);
   if ((method === 'defineProperty' && (object || reflect)) || (method === 'set' && reflect)) {
     const name = stringValue(value);
-    return targetsPrototype(target) || (targetsModel(target) && (name === undefined || methods.has(name)));
+    return (
+      targetsPrototype(target) ||
+      targetsModelOptions(target) ||
+      (targetsModel(target) && (name === undefined || name === 'options' || methods.has(name)))
+    );
   }
   if ((method !== 'assign' && method !== 'defineProperties') || !object) return false;
   return (
     targetsPrototype(target) ||
+    targetsModelOptions(target) ||
     (targetsModel(target) &&
       call.arguments.slice(1).some((source) => {
         const properties = unwrapExpression(source);
         return (
-          !ts.isObjectLiteralExpression(properties) || [...methods].some((name) => effectiveProperty(properties, name))
+          !ts.isObjectLiteralExpression(properties) ||
+          effectiveProperty(properties, 'options') !== undefined ||
+          [...methods].some((name) => effectiveProperty(properties, name))
         );
       }))
   );
+}
+
+export function constAliasRoot(expression: Expression, checker: CheckerAdapter): Expression | undefined {
+  let current = unwrapExpression(expression);
+  const visited = new Set<Expression>();
+  while (ts.isIdentifier(current)) {
+    if (visited.has(current)) return;
+    visited.add(current);
+    const initializer = constInitializer(current, checker);
+    if (!initializer) return current;
+    current = initializer;
+  }
+  return current;
 }
 
 const modelOverrides = new WeakMap<ProgramAdapter, WeakMap<Node, Map<string, boolean>>>();
@@ -71,13 +95,14 @@ export function hasRuntimeModelOverrides(
     declared = ancestor;
   }
   const targetsModel = (expression: Expression): boolean => {
-    const target = initializerOf(expression, checker);
-    return Boolean(target && declarations.has(target)) || declaredInPackage(expression, checker, packages);
+    const unwrapped = unwrapExpression(expression);
+    const target = unwrapped && initializerOf(unwrapped, checker);
+    return Boolean(target && declarations.has(target)) || declaredInPackage(unwrapped ?? expression, checker, packages);
   };
   const targetsPrototype = (owner: Expression): boolean => {
-    const expression = unwrapExpression(owner);
-    const prototype = (ts.isIdentifier(expression) && constInitializer(expression, checker)) || expression;
+    const prototype = constAliasRoot(owner, checker);
     if (
+      !prototype ||
       (!ts.isPropertyAccessExpression(prototype) && !ts.isElementAccessExpression(prototype)) ||
       staticMemberName(prototype) !== 'prototype'
     )
@@ -86,17 +111,35 @@ export function hasRuntimeModelOverrides(
   };
   const overridesStatic = (owner: Expression, method: string | undefined) =>
     targetsModel(owner) && (method === undefined || methods.has(method));
+  const targetsModelOptions = (expression: Expression): boolean => {
+    const options = constAliasRoot(expression, checker);
+    return (
+      !!options &&
+      (ts.isPropertyAccessExpression(options) || ts.isElementAccessExpression(options)) &&
+      staticMemberName(options) === 'options' &&
+      targetsModel(options.expression)
+    );
+  };
+  const context: ModelOverrideContext = {
+    targetsModel,
+    targetsPrototype,
+    targetsModelOptions,
+    methods,
+    checker,
+  };
   const overrides = (node: Node): true | undefined => {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const member = unwrapExpression(node.left);
       if (
         (ts.isPropertyAccessExpression(member) || ts.isElementAccessExpression(member)) &&
-        (targetsPrototype(member.expression) || overridesStatic(member.expression, staticMemberName(member)))
+        (targetsPrototype(member.expression) ||
+          targetsModelOptions(member.expression) ||
+          (staticMemberName(member) === 'options' && targetsModel(member.expression)) ||
+          overridesStatic(member.expression, staticMemberName(member)))
       )
         return true;
     }
-    if (ts.isCallExpression(node) && writesModelConfiguration(node, targetsModel, targetsPrototype, methods, checker))
-      return true;
+    if (ts.isCallExpression(node) && writesModelConfiguration(node, context)) return true;
     return ts.forEachChild(node, overrides);
   };
   const sources = program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? [];

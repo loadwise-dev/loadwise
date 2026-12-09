@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { lintBothWays, sourceFileNamed, stubs } from './helpers.js';
 import { withProgram } from '../performance/helpers.js';
 import { analyzeFile } from '../../lib/security/analyze.js';
+import { ts } from '../../lib/performance/engine/compiler.js';
+import { frameworkRedirectTarget } from '../../lib/security/request-forgery/open-redirect-frameworks.js';
 import type { ProgramAdapter } from '../../lib/shared/types.js';
 import type { LocatedFinding } from '../types/security.js';
 
@@ -111,4 +113,20 @@ test('a sendRedirect imported from Nuxt #imports is checked in a server route', 
     analyzeFile(program, sourceFileNamed(program, fileName)),
   ).filter((finding: LocatedFinding) => finding.ruleId === ruleId);
   assert.equal(routeFindings.length, 1);
+});
+
+test('namespace redirect classification respects framework ownership and argument order', () => {
+  for (const [module, expression, expected] of [
+    ['@sveltejs/kit', "framework.redirect(303, '/settings')", "'/settings'"],
+    ['h3', "framework['sendRedirect'](event, '/settings')", "'/settings'"],
+    ['unsupported-library', "framework.redirect(303, '/settings')", undefined],
+  ] as const) {
+    const source = `import * as framework from '${module}'; ${expression};`;
+    const target = withProgram(source, {}, (program, file) => {
+      const statement = file.statements[1];
+      assert.ok(ts.isExpressionStatement(statement) && ts.isCallExpression(statement.expression));
+      return frameworkRedirectTarget(statement.expression, program.getTypeChecker())?.getText();
+    });
+    assert.equal(target, expected, expression);
+  }
 });

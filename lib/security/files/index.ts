@@ -94,7 +94,6 @@ function findingsFor(file: string, absolute: string, text: string): FileFinding[
     ...(isWebServerConfig(file) ? checkWebServerConfig(text) : []),
     ...(isHostingConfigFile(file) ? checkHostingConfig(file, text) : []),
     ...(isPackageManifest(file) ? checkPackageScripts(file, text) : []),
-    ...(componentFile.test(file) ? checkTemplateUrlBindings(file, text) : []),
   ];
 }
 
@@ -143,6 +142,18 @@ function isSkippedFile(absolute: string) {
 
 function includesMarkupCheck(file: string, shouldCheckMarkup: PathPredicate | undefined): boolean {
   return isMarkupFile(file) && shouldCheckMarkup?.(file) !== false;
+}
+
+const templateAnalysisNames = {
+  raw: 'raw HTML template analysis',
+  url: 'template URL binding analysis',
+  both: 'raw HTML template analysis and template URL binding analysis',
+};
+
+function templateChecksFor(file: string, shouldCheckMarkup?: PathPredicate, shouldCheckUrlBindings?: PathPredicate) {
+  const raw = includesMarkupCheck(file, shouldCheckMarkup);
+  const urls = componentFile.test(file) && shouldCheckUrlBindings?.(file) !== false;
+  return { raw, urls, readCheck: raw && urls ? 'both' : raw ? 'raw' : urls ? 'url' : undefined } as const;
 }
 
 interface ProjectFileScan {
@@ -225,23 +236,24 @@ function recordFileSkip(skippedFiles: Map<string, SkippedFile>, file: string, re
 
 function readScannedFile(
   absolute: string,
-  noteUnreadable: (reason: string) => void,
-  noteComponentSkip?: (reason: string) => void,
+  noteSkip: (reason: string) => void,
+  templateCheck?: keyof typeof templateAnalysisNames,
 ) {
+  const markupKind = isServerTemplateFile(absolute) ? 'Template' : 'Component';
   try {
     const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
     if (!stat?.isFile()) return undefined;
     if (stat.size > maxFileBytes) {
-      noteComponentSkip?.('Component exceeds the 1 MiB analysis limit.');
+      if (templateCheck) noteSkip(`${markupKind} exceeds the 1 MiB analysis limit.`);
       return undefined;
     }
     const buffer = fs.readFileSync(absolute);
     return buffer.subarray(0, binarySniffBytes).includes(0) ? undefined : buffer.toString('utf8');
   } catch {
     // One locked or unreadable file is reported as skipped instead of stopping the whole scan.
-    noteUnreadable(
-      noteComponentSkip
-        ? 'Component could not be read during raw HTML template analysis.'
+    noteSkip(
+      templateCheck
+        ? `${markupKind} could not be read during ${templateAnalysisNames[templateCheck]}.`
         : 'File could not be read during security file analysis.',
     );
     return undefined;
@@ -268,8 +280,7 @@ function scanProjectFiles(roots: readonly string[], scope: ProjectFileScan = {})
   const unverifiedPaths = new Set<string>();
   return scanFiles(
     roots.flatMap((root) => filesToRead(root, scope, unverifiedPaths)),
-    scope.shouldCheckMarkup,
-    scope.shouldCheckKubernetes ?? kubernetesScanFilter(),
+    scope,
     unverifiedPaths,
   );
 }
@@ -282,15 +293,13 @@ function scanDockerfiles(paths: readonly string[], isIgnored?: PathPredicate): S
   }
   return scanFiles(
     files.filter((file) => !isIgnored?.(file) && !isSkippedFile(file)).map((file) => [file, file] as const),
-    () => false,
-    () => false,
+    { shouldCheckMarkup: () => false, shouldCheckKubernetes: () => false },
   );
 }
 
 function scanFiles(
   entries: readonly (readonly [string, string])[],
-  shouldCheckMarkup?: PathPredicate,
-  shouldCheckKubernetes = kubernetesScanFilter(),
+  { shouldCheckMarkup, shouldCheckUrlBindings, shouldCheckKubernetes = kubernetesScanFilter() }: ProjectFileScan,
   unverifiedPaths = new Set<string>(),
 ): ScanResult {
   const findings: ReturnType<typeof completeFinding>[] = [];
@@ -298,14 +307,15 @@ function scanFiles(
   let scannedFiles = 0;
   for (const [absolute, readPath] of new Map(entries)) {
     const file = reportPath(absolute);
-    const checkMarkup = includesMarkupCheck(absolute, shouldCheckMarkup);
+    const checks = templateChecksFor(absolute, shouldCheckMarkup, shouldCheckUrlBindings);
     const noteSkip = (reason: string) => recordFileSkip(skippedFiles, file, reason);
-    const text = readScannedFile(readPath, noteSkip, checkMarkup ? noteSkip : undefined);
+    const text = readScannedFile(readPath, noteSkip, checks.readCheck);
     if (text === undefined) continue;
     unverifiedPaths.delete(file);
     scannedFiles++;
     const fileFindings = findingsFor(file, absolute, text);
-    const configuration = checkMarkup ? checkComponentMarkup(file, text) : undefined;
+    if (checks.urls) fileFindings.push(...checkTemplateUrlBindings(file, text, noteSkip));
+    const configuration = checks.raw ? checkComponentMarkup(file, text) : undefined;
     if (configuration) {
       fileFindings.push(...configuration.findings);
       if (configuration.skipReason) recordFileSkip(skippedFiles, file, configuration.skipReason);

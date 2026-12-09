@@ -1,0 +1,10 @@
+{# Profile page rendered by Nunjucks with autoescape on: `| safe` is raw output. #}
+<p>{{ user.bio | safe }}</p> {# expect: template-raw-html-binding #}
+
+<p>{{ user.bio }}</p> {# clean: template-raw-html-binding #}
+
+{% set preview = "{{ user.bio | safe }}" %} {# clean: template-raw-html-binding #}
+
+<p>{{ user.bio | escape | safe }}</p> {# clean: template-raw-html-binding #}
+
+<p>{{ "}}" ~ user.notes | safe }}</p> {# expect: template-raw-html-binding #}

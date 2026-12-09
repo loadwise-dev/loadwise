@@ -217,9 +217,20 @@ function mongooseFieldAllowed(attribute: Expression, checker: CheckerAdapter): b
   );
 }
 
+function isPrimaryKeyAttribute(attribute: Expression): boolean {
+  if (!ts.isObjectLiteralExpression(attribute)) return false;
+  const primaryKey = effectiveProperty(attribute, 'primaryKey');
+  if (!primaryKey) return false;
+  return (
+    primaryKey === 'unknown' ||
+    !ts.isPropertyAssignment(primaryKey) ||
+    unwrapExpression(primaryKey.initializer)?.kind !== ts.SyntaxKind.FalseKeyword
+  );
+}
+
 function sequelizeFieldAllowed(attribute: Expression, step: UpdateStep, checker: CheckerAdapter): boolean {
   const counter = step.kind !== 'set';
-  if (!isScalarAttribute(attribute, counter, checker)) return false;
+  if (isPrimaryKeyAttribute(attribute) || !isScalarAttribute(attribute, counter, checker)) return false;
   if (!counter) return true;
   const nullable = ts.isObjectLiteralExpression(attribute) ? effectiveProperty(attribute, 'allowNull') : undefined;
   return (
@@ -293,6 +304,9 @@ function reusableKey(type: TypeAdapter): boolean {
 const writeConditions =
   'Use a changed-value predicate only when no-op behavior may be decided at write time. Retain the lookup and save when a no-op must preserve concurrent changes after the row was loaded';
 
+const preserveFinderPredicates =
+  'If replacing the save, scope the write to the complete primary key of the selected row and retain its original finder predicates, including authorization conditions.';
+
 function rewrite(
   load: RecordLoad & { record: string },
   entries: NonNullable<ReturnType<typeof updateEntries>>,
@@ -311,7 +325,8 @@ function rewrite(
     const missingRow =
       'Check matchedCount when the document is missing. Retain the lookup and save if a no-op must preserve a concurrent change from the loaded value. ' +
       writeConditions;
-    const keepLookup = load.method === 'findOne' || !input || !exactValues;
+    if (load.method === 'findOne') return 'retain the lookup and save. ' + preserveFinderPredicates;
+    const keepLookup = !input || !exactValues;
     const id = keepLookup ? `${load.record}._id` : input;
     if (!exactValues)
       return `retain the lookup and use updateOne scoped to ${id} with the existing assignment values and runValidators enabled. ${missingRow}`;
@@ -331,7 +346,8 @@ function sequelizeRewrite(
   input: string | undefined,
   { singlePrimaryKey, timestampsDisabled }: { singlePrimaryKey: boolean; timestampsDisabled: boolean },
 ): string {
-  if (method === 'findOne' || !input || !singlePrimaryKey) {
+  if (method === 'findOne') return 'retain the lookup and save. ' + preserveFinderPredicates;
+  if (!input || !singlePrimaryKey) {
     return 'retain the lookup and scope any replacement write to the primary key of the selected row. Use its complete primary key';
   }
   const missingRow = 'Check missing rows using a reliable matched-row count';
@@ -351,12 +367,12 @@ function sequelizeRewrite(
     );
   if (counters.length) return sequelizeCounterAdvice(sets, counters, model, where) + ' ' + missingRow;
   const guardedWhere = `{ where: { [Op.and]: [{ [${model}.primaryKeyAttribute]: ${input} }, changedValuePredicate] } }`;
-  return `\`${model}.update({ ${sets.join(', ')} }, ${guardedWhere})\` writes without the read. ${missingRow}. ${writeConditions}`;
+  return `\`${model}.update({ ${sets.join(', ')} }, ${guardedWhere})\` writes without the read when you import Op and supply a changed-value predicate. Zero matched rows can mean either missing or unchanged. Retain the lookup and save when you must distinguish these cases. ${writeConditions}`;
 }
 
 function sequelizeCounterAdvice(sets: string[], counters: string[], model: string, where: string): string {
   if (sets.length) {
-    return `review one database update with the assignments { ${sets.join(', ')} } and signed adjustments { ${counters.join(', ')} } using ${where}. Apply adjustments independently of the assignment comparison.`;
+    return `review one database update with the assignments { ${sets.join(', ')} } and signed adjustments { ${counters.join(', ')} } using ${where}. Apply adjustments independently of the assignment comparison. Retain the lookup and save when an unchanged assignment must preserve concurrent changes.`;
   }
   return `\`${model}.increment({ ${counters.join(', ')} }, ${where})\` writes without the read.`;
 }
@@ -377,7 +393,9 @@ function supportedSequelizeWrite(shape: SaveShape, context: PerformanceRuleConte
   if (
     options &&
     ts.isObjectLiteralExpression(options) &&
-    ['validate', 'defaultScope', 'hooks'].some((key) => effectiveProperty(options, key))
+    ['validate', 'defaultScope', 'hooks', 'getterMethods', 'setterMethods'].some((key) =>
+      effectiveProperty(options, key),
+    )
   )
     return;
   const validate = checker.getTypeAtLocation(shape.recordNode).getProperty('validate');

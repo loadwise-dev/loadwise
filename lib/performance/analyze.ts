@@ -32,7 +32,7 @@ import { check as checkJsonClone } from './collections/json-clone.js';
 import { check as checkAsyncErrors } from './async/async-errors.js';
 import { check as checkMongoosePatterns } from './orm/mongoose-patterns.js';
 import { check as checkRequestHeavyWork } from './request/request-heavy-work.js';
-import { check as checkBackendMastery } from './request/backend-mastery.js';
+import { check as checkBackendMastery, checkFileRouteWebhooks } from './request/backend-mastery.js';
 import { checkLibraryTransactionEscape } from './query-loops/library-transaction-escape.js';
 import {
   check as checkUnfilteredWrites,
@@ -195,6 +195,7 @@ function scanFile(
     verbatimModuleSyntax: Boolean(compilerOptions?.verbatimModuleSyntax),
     fireAndForgetNames: new Set(policy?.fireAndForget),
     ruleOptions: (ruleId: string) => policy?.ruleOptions?.(ruleId, relativeFile),
+    isRuleEnabled: (ruleId: string) => policy?.performanceRuleEnabled?.(ruleId, sourceFile.fileName) !== false,
     isRepeated(node: Node) {
       let repeated = repeatedCache.get(node);
       if (repeated === undefined) {
@@ -315,6 +316,7 @@ function scanFile(
   }
   if (runFullFileRules) {
     checkNextPageFetches(sourceFile, context);
+    checkFileRouteWebhooks(sourceFile, context);
     checkSeoFile(sourceFile, context);
   }
   return findings.sort(

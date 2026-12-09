@@ -1,0 +1,13 @@
+{
+  "failures": [],
+  "inventory": {
+    "insecure-cipher": {
+      "expect": ["detection-sec-crypto/followups.ts:14", "detection-sec-crypto/followups.ts:9"],
+      "clean": ["detection-sec-crypto/followups.ts:19"]
+    },
+    "tls-verification-disabled": {
+      "expect": ["detection-sec-crypto/followups.ts:26"],
+      "clean": ["detection-sec-crypto/followups.ts:24"]
+    }
+  }
+}

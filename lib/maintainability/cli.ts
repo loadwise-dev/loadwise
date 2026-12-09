@@ -84,6 +84,7 @@ interface ScanProjectResult {
 }
 
 interface TextReportContext {
+  root: string;
   directory: string | undefined;
   values: ScanValues;
   baseline: BaselineFiltered | undefined;
@@ -92,7 +93,6 @@ interface TextReportContext {
 }
 
 interface PrintContext extends TextReportContext {
-  root: string;
   format: OutputFormat;
   changes: ChangedRanges | undefined;
 }
@@ -368,12 +368,14 @@ function printStructuredReport(report: MaintainabilityReport, format: OutputForm
   }
 }
 
-function printFinding(finding: Finding, printedRules: Set<string>, fixCommand: string): void {
+type PrintLocation = (site: Pick<Finding, 'file' | 'line' | 'column'>) => string;
+
+function printFinding(finding: Finding, printedRules: Set<string>, fixCommand: string, location: PrintLocation): void {
   printTerminalLine(
-    `${finding.file}:${finding.line}:${finding.column} [${finding.ruleId} #${finding.id}] ${finding.impactLevel}: ${finding.message}`,
+    `${location(finding)} [${finding.ruleId} #${finding.id}] ${finding.impactLevel}: ${finding.message}`,
   );
   if (finding.contextualReason) printTerminalLine('  ' + finding.contextualReason);
-  for (const site of relatedSites(finding)) printTerminalLine(`  ${site.file}:${site.line}:${site.column}`);
+  for (const site of relatedSites(finding)) printTerminalLine(`  ${location(site)}`);
   if (finding.fix) for (const line of fixLines(finding.fix)) printTerminalLine(line);
   else printFixOnce(finding.ruleId, printedRules);
   if (finding.fix?.requiresReview) {
@@ -382,13 +384,18 @@ function printFinding(finding: Finding, printedRules: Set<string>, fixCommand: s
 }
 
 // The shared reason once, then each location with its own details one level further in.
-function printFindingGroup(group: Finding[], printedRules: Set<string>, fixCommand: string): void {
+function printFindingGroup(
+  group: Finding[],
+  printedRules: Set<string>,
+  fixCommand: string,
+  location: PrintLocation,
+): void {
   const [first] = group;
   const context = first.contextualReason ? ` (${first.contextualReason})` : '';
   printTerminalLine(`[${first.ruleId}] ${first.impactLevel}: ${first.message}${context} (${group.length} findings)`);
   for (const finding of group) {
-    printTerminalLine(`  ${finding.file}:${finding.line}:${finding.column} #${finding.id}`);
-    for (const site of relatedSites(finding)) printTerminalLine(`    ${site.file}:${site.line}:${site.column}`);
+    printTerminalLine(`  ${location(finding)} #${finding.id}`);
+    for (const site of relatedSites(finding)) printTerminalLine(`    ${location(site)}`);
     if (finding.fix) for (const line of fixLines(finding.fix)) printTerminalLine('  ' + line);
     if (finding.fix?.requiresReview) {
       printTerminalLine(`    After individual review: ${fixCommand} --fix --only ${finding.id}`);
@@ -399,13 +406,17 @@ function printFindingGroup(group: Finding[], printedRules: Set<string>, fixComma
 
 async function printTextReport(
   report: MaintainabilityReport,
-  { directory, values, baseline, settings, policy }: TextReportContext,
+  { root, directory, values, baseline, settings, policy }: TextReportContext,
 ): Promise<void> {
   const printedRules = new Set<string>();
   const fixCommand = fixAllCommand(directory, values);
+  const cwd = process.cwd();
+  // Terminal file links resolve from the shell directory, which may be outside the scanned project.
+  const location: PrintLocation = ({ file, line, column }) =>
+    `${file ? relativePosix(cwd, path.resolve(root, file)) : file}:${line}:${column}`;
   for (const group of groupByReason(report.findings, findingReason)) {
-    if (group.length === 1) printFinding(group[0], printedRules, fixCommand);
-    else printFindingGroup(group, printedRules, fixCommand);
+    if (group.length === 1) printFinding(group[0], printedRules, fixCommand, location);
+    else printFindingGroup(group, printedRules, fixCommand, location);
   }
   printTerminalLine(
     `${report.mode === 'source' ? report.scannedFiles : report.graphFiles} ${report.mode} file(s), ${report.findings.length} finding(s), ${report.contractFindingCount} contract finding(s).`,

@@ -403,7 +403,7 @@ export async function rename(selectId: () => string, name: string) {
 }
 `;
   const [findOne] = reported(mongooseHeader + body);
-  assert.match(findOne.message, /_id: account\._id/);
+  assert.match(findOne.message, /original finder predicates, including authorization conditions/);
   assert.doesNotMatch(findOne.message, /updateOne\(\{ name \}/);
   const [dynamicId] = reported(mongooseHeader + body.replace('findOne({ name })', 'findById(selectId())'));
   assert.match(dynamicId.message, /_id: account\._id/);
@@ -515,6 +515,8 @@ const Account = model<Account>('Account', new Schema({ name: String }, { optimis
 test('preserves not-found handling in recommended writes', () => {
   const [sequelize] = reported(untypedSequelize + sequelizeWrite('user.name = inputName;'));
   assert.match(sequelize.message, /matched-row count/);
+  const [guarded] = reported(sequelizeHeader + sequelizeWrite('user.name = inputName;'));
+  assert.match(guarded.message, /Zero matched rows can mean either missing or unchanged/);
   const [mongoose] = reported(
     mongooseHeader +
       `
@@ -1083,6 +1085,12 @@ test('preserves bound global Sequelize hook registration', () => {
   );
 });
 
+test('preserves custom overrides through immutable prototype aliases', () => {
+  const setup =
+    'const prototype = User.prototype; const methods = prototype; methods.save = async function () { return this; };';
+  assert.deepEqual(reported(sequelizeHeader + setup + sequelizeWrite('user.name = inputName;')), []);
+});
+
 test('preserves custom methods from runtime prototype changes', () => {
   const write = sequelizeWrite('user.name = inputName;');
   for (const global of ['Object', 'Reflect']) {
@@ -1100,6 +1108,7 @@ test('keeps reflective Sequelize defaults and changed spread fields out of advic
   for (const setup of [
     'Object.assign(database.options.define, { version: true });',
     "Reflect.set(database.options.define, 'version', true);",
+    'const defaults = database.options.define; const modelDefaults = defaults; modelDefaults.version = true;',
   ])
     assert.deepEqual(reported(owner.replace('User.init(', setup + ' User.init(') + write), []);
   const changed = sequelizeHeader.replace(
@@ -1147,4 +1156,146 @@ export async function rename(id: string, name: string) {
 }`;
   assert.equal(reported(header + write).length, 1);
   assert.deepEqual(reported(header + write.replace('account.name', 'account.displayName')), []);
+});
+
+test('retains finder transactions and context-sensitive Mongoose setters', () => {
+  const transaction = 'declare const transaction: object;\n';
+  assert.deepEqual(
+    reported(
+      transaction +
+        sequelizeHeader +
+        sequelizeWrite('user.name = inputName;', {
+          load: 'User.findByPk(id, { transaction, lock: true })',
+          guard: '!user',
+        }),
+    ),
+    [],
+  );
+  const mongoose = mongooseHeader.replace(
+    'name: String',
+    'name: { type: String, set(value: string) { return this.logins ? value.trim() : value; } }',
+  );
+  assert.deepEqual(
+    reported(
+      mongoose +
+        `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`,
+    ),
+    [],
+  );
+});
+
+test('retains save behavior when a configuration call receives a literal wrapper', () => {
+  const owner = sequelizeHeader
+    .replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize }')
+    .replace('class User', 'const database = new Sequelize();\nclass User')
+    .replace(
+      'User.init(',
+      'declare function configure(options: object): void;\nconfigure({ db: database });\nUser.init(',
+    )
+    .replace('timestamps: false', 'timestamps: false, sequelize: database');
+  assert.deepEqual(reported(owner + sequelizeWrite('user.name = inputName;')), []);
+  const setup = owner.replace(
+    'declare function configure(options: object): void;\nconfigure({ db: database });',
+    'function configure() { database.options.define.version = true; }\nconfigure();',
+  );
+  assert.deepEqual(reported(setup + sequelizeWrite('user.name = inputName;')), []);
+  const mongoose = mongooseHeader
+    .replace('{ model }', '{ model, Schema }')
+    .replace(
+      "const Account = model<Account>('Account', { name: String, logins: Number, tags: [String] });",
+      "const schema = new Schema({ name: String, logins: Number, tags: [String] });\ndeclare function configure(options: object): void;\nconfigure({ schema });\nconst Account = model<Account>('Account', schema);",
+    );
+  assert.deepEqual(
+    reported(
+      mongoose +
+        `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`,
+    ),
+    [],
+  );
+});
+
+test('keeps application Mongoose factories and runtime Sequelize model options out of bulk-write advice', () => {
+  const mongoose = mongooseHeader.replace(
+    'const Account = model<Account>',
+    'function configureAccount(name: string, fields: object) { return model<Account>(name, fields); }\nconst Account = configureAccount',
+  );
+  assert.deepEqual(
+    reported(
+      mongoose +
+        `
+export async function rename(id: string, name: string) {
+  const account = await Account.findById(id);
+  if (!account) return;
+  account.name = name;
+  await account.save();
+}`,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    reported(sequelizeHeader + 'User.options.version = true;\n' + sequelizeWrite('user.name = inputName;')),
+    [],
+  );
+});
+
+test('excludes Sequelize primary-key edits, model-level accessors, and reflective option writes', () => {
+  const nonNullPk = sequelizeHeader.replace(
+    'id: { type: DataTypes.INTEGER, primaryKey: true }',
+    'id: { type: DataTypes.INTEGER, primaryKey: true, allowNull: false }',
+  );
+  assert.deepEqual(reported(nonNullPk + sequelizeWrite('user.id++;')), []);
+  assert.deepEqual(reported(nonNullPk + sequelizeWrite('user.id = 8;')), []);
+  assert.equal(reported(nonNullPk + sequelizeWrite('user.logins++;')).length, 1);
+
+  for (const accessorOption of ['getterMethods', 'setterMethods']) {
+    const withModelAccessor = sequelizeHeader.replace(
+      '{ timestamps: false }',
+      `{ timestamps: false, ${accessorOption}: { logins() { return 0; } } }`,
+    );
+    assert.deepEqual(reported(withModelAccessor + sequelizeWrite('user.logins++;')), []);
+
+    const withConnectionDefault = sequelizeHeader
+      .replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize }')
+      .replace(
+        'class User',
+        `const database = new Sequelize({ define: { ${accessorOption}: { logins() { return 0; } } } });\nclass User`,
+      )
+      .replace('{ timestamps: false }', '{ timestamps: false, sequelize: database }');
+    assert.deepEqual(reported(withConnectionDefault + sequelizeWrite('user.logins++;')), []);
+  }
+
+  assert.deepEqual(
+    reported(
+      sequelizeHeader +
+        'Object.assign((User as { options: object }).options, { validate: { check() {} } });\n' +
+        sequelizeWrite('user.name = inputName;'),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    reported(
+      sequelizeHeader +
+        "Reflect.set((User as { options: object }).options, 'version', true);\n" +
+        sequelizeWrite('user.name = inputName;'),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    reported(
+      sequelizeHeader + "Object.assign(User, { customLabel: 'x' });\n" + sequelizeWrite('user.name = inputName;'),
+    ).length,
+    1,
+  );
 });
