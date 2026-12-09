@@ -443,13 +443,29 @@ export async function mongoCalledCursorRead(req: Request, res: typeof response) 
   const total = await orders.countDocuments({});
   res.json({ rows, total });
 }
+export async function mongoUncalledCountCallback(req: Request, res: typeof response) {
+  const rows = await orders.find({}).toArray();
+  const load = async () => {
+    const total = await orders.countDocuments({});
+    res.json({ total });
+  };
+  res.json({ rows, hasLoader: Boolean(load) });
+}
+export async function mongoCalledCountCallback(req: Request, res: typeof response) {
+  const rows = await orders.find({}).toArray();
+  const load = async () => {
+    const total = await orders.countDocuments({});
+    res.json({ rows, total });
+  };
+  await load();
+}
 export async function inlinePageResultsOnly(req: Request, res: typeof response) {
   res.json((await Person.query().page(0, 20)).results);
 }
 export async function inlinePageTotal(req: Request, res: typeof response) {
   res.json((await Person.query().page(0, 20)).total);
 }`);
-  assert.equal(found.length, 2);
+  assert.equal(found.length, 3);
 
   const pgFound = lint(
     `import { Pool } from 'pg';

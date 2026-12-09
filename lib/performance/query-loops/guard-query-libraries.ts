@@ -4,7 +4,7 @@ import { ts } from '../engine/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { awaitedPromiseGroupInput, outerParentheses } from '../analysis/call-syntax.js';
 import { declaredInPackage, propertyName } from '../schema/ts-helpers.js';
-import { isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
+import { isMikroOrmQueryBuilderMethod, isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
 import { bindingUses } from '../request/http-options-writes.js';
 import { insideUnusedLocalFunction } from './guard-queries.js';
 import type { CallExpression, Node, PropertyAccessExpression } from 'typescript';
@@ -32,7 +32,9 @@ const CURSOR_READS = new Set(['toArray', 'next', 'tryNext', 'hasNext', 'forEach'
 const LIBRARIES: readonly LibraryQueries[] = [
   {
     packages: [],
-    owns: isMikroOrmQueryMethod,
+    owns: (access, checker) =>
+      isMikroOrmQueryMethod(access, checker) &&
+      !(access.name.text === 'count' && isMikroOrmQueryBuilderMethod(access, checker)),
     methods: new Set([
       'find',
       'findOne',
@@ -48,6 +50,12 @@ const LIBRARIES: readonly LibraryQueries[] = [
       'getCount',
     ]),
     execution: 'call',
+  },
+  {
+    packages: [],
+    owns: isMikroOrmQueryBuilderMethod,
+    methods: new Set(['count']),
+    execution: 'awaited-chain',
   },
   {
     packages: ['mongodb'],

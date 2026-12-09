@@ -19,6 +19,8 @@ const MIKRO_ORM_PACKAGES: readonly string[] = [
   '@mikro-orm/mongodb',
   '@mikro-orm/decorators',
 ];
+const QUERY_BUILDER_OWNERS = new Set(['QueryBuilder']);
+
 // The classes whose methods talk to the database. `Collection.count()` and friends read the loaded
 // items in memory, so they are not queries.
 const QUERY_OWNERS = new Set([
@@ -28,11 +30,10 @@ const QUERY_OWNERS = new Set([
   'EntityRepository',
   'SqlEntityRepository',
   'MongoEntityRepository',
-  'QueryBuilder',
+  ...QUERY_BUILDER_OWNERS,
 ]);
 
-// True when the called method is declared by a MikroORM entity manager, repository or query builder.
-function isMikroOrmQueryMethod(callee: Node, checker: CheckerAdapter): boolean {
+function isOwnedByMikroOrm(callee: Node, checker: CheckerAdapter, owners: ReadonlySet<string>): boolean {
   if (!declaredInPackage(callee, checker, MIKRO_ORM_PACKAGES)) return false;
   const declarations = resolvedSymbol(callee, checker)?.declarations ?? [];
   return (
@@ -40,9 +41,19 @@ function isMikroOrmQueryMethod(callee: Node, checker: CheckerAdapter): boolean {
     declarations.every((declaration: Node) => {
       const owner = declaration.parent;
       const isOwner = owner && (ts.isClassDeclaration(owner) || ts.isInterfaceDeclaration(owner));
-      return Boolean(isOwner && owner.name && QUERY_OWNERS.has(owner.name.text));
+      return Boolean(isOwner && owner.name && owners.has(owner.name.text));
     })
   );
 }
 
-export { MIKRO_ORM_PACKAGES, isMikroOrmQueryMethod };
+// True when the called method is declared by a MikroORM entity manager, repository or query builder.
+function isMikroOrmQueryMethod(callee: Node, checker: CheckerAdapter): boolean {
+  return isOwnedByMikroOrm(callee, checker, QUERY_OWNERS);
+}
+
+// True when the called method is declared on a MikroORM QueryBuilder.
+function isMikroOrmQueryBuilderMethod(callee: Node, checker: CheckerAdapter): boolean {
+  return isOwnedByMikroOrm(callee, checker, QUERY_BUILDER_OWNERS);
+}
+
+export { MIKRO_ORM_PACKAGES, isMikroOrmQueryBuilderMethod, isMikroOrmQueryMethod };

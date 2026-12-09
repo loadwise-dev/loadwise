@@ -539,6 +539,7 @@ function libraryCountSite(
   if (!ts.isPropertyAccessExpression(callee)) return;
   const method = callee.name.text;
   if (method === 'countDocuments' && declaredInPackage(callee, context.checker, MONGODB)) {
+    if (insideUnusedLocalFunction(call, handler, context.checker)) return;
     return { filter: argument(call, 0), listsRows: readsMongoList(handler, callee.expression, context) };
   }
   return (

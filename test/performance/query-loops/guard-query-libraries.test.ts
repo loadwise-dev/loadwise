@@ -8,8 +8,16 @@ const files = {
   'node_modules/@nestjs/common/index.d.ts': `export interface CanActivate { canActivate(context: unknown): boolean | Promise<boolean>; }
     export declare const APP_GUARD: string;`,
   'node_modules/@mikro-orm/core/index.d.ts': `export declare class Collection<T extends object> { count(): number; }
+    export declare class QueryBuilder<T extends object> implements PromiseLike<T[]> {
+      then<R1 = T[], R2 = never>(onfulfilled?: ((value: T[]) => R1 | PromiseLike<R1>) | null, onrejected?: ((reason: unknown) => R2 | PromiseLike<R2>) | null): PromiseLike<R1 | R2>;
+      count(): QueryBuilder<T>;
+      getCount(): Promise<number>;
+      execute(): Promise<number>;
+    }
     export declare class EntityManager {
       findOne<T extends object>(entity: new () => T, where: object): Promise<T | null>;
+      count<T extends object>(entity: new () => T, where: object): Promise<number>;
+      createQueryBuilder<T extends object>(entity: new () => T): QueryBuilder<T>;
     }`,
   'node_modules/mongodb/index.d.ts': `export declare class FindCursor<T> { limit(size: number): this; toArray(): Promise<T[]>; }
     export declare class Collection<T> { findOne(filter: object): Promise<T | null>; find(filter: object): FindCursor<T>; }`,
@@ -117,6 +125,29 @@ export class DeferredGuard implements CanActivate {
   const found = findings(source, 'DeferredGuard');
   assert.equal(found.length, 1);
   assert.equal(found[0].line, 19);
+});
+
+test('distinguishes lazy MikroORM QueryBuilder.count() from executed counts', () => {
+  const unconsumed = `
+export class LazyCountGuard implements CanActivate {
+  async canActivate() {
+    const pending = em.createQueryBuilder(Session).count();
+    return Boolean(pending);
+  }
+}`;
+  assert.deepEqual(findings(unconsumed, 'LazyCountGuard'), []);
+
+  const executed = `
+export class ExecutedCountGuard implements CanActivate {
+  async canActivate() {
+    const eager = await em.count(Session, { id: userId });
+    const awaitedBuilder = await em.createQueryBuilder(Session).count();
+    const explicitExec = await em.createQueryBuilder(Session).count().getCount();
+    return Boolean(eager + awaitedBuilder + explicitExec);
+  }
+}`;
+  const found = findings(executed, 'ExecutedCountGuard');
+  assert.equal(found.length, 3);
 });
 
 test('an object-stored guard callback counts only when called', () => {
