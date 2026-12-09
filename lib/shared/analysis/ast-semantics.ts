@@ -585,19 +585,17 @@ function identifiersByName(scope: Block | SourceFile): Map<string, Identifier[]>
 function isTypeOnlyReference(reference: Identifier): boolean {
   for (let node: Node | undefined = reference.parent; node; node = node.parent) {
     if (ts.isTypeQueryNode(node)) return true;
-    if (ts.isTypeNode(node)) {
-      if (ts.isExpressionWithTypeArguments(node)) {
-        // Instantiation expressions (`fn<T>`) and class `extends` clauses are runtime references.
-        if (
-          ts.isHeritageClause(node.parent) &&
-          (node.parent.token === ts.SyntaxKind.ImplementsKeyword || !ts.isClassLike(node.parent.parent))
-        ) {
-          return true;
-        }
-        continue;
+    if (ts.isExpressionWithTypeArguments(node)) {
+      // Instantiation expressions (`fn<T>`) and class `extends` clauses are runtime references.
+      if (
+        ts.isHeritageClause(node.parent) &&
+        (node.parent.token === ts.SyntaxKind.ImplementsKeyword || !ts.isClassLike(node.parent.parent))
+      ) {
+        return true;
       }
-      return true;
+      continue;
     }
+    if (ts.isTypeNode(node)) return true;
     if (ts.isBlock(node) || ts.isSourceFile(node)) return false;
   }
   return false;

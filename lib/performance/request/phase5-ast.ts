@@ -4,7 +4,6 @@ import {
   effectiveProperty,
   identifiersByName,
   isUnshadowedGlobal,
-  singleUseConstValue,
   staticMemberName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
@@ -129,6 +128,5 @@ export {
   enclosingLoop,
   identifiersByName,
   isGlobalMethodCall,
-  singleUseConstValue,
   valueSymbol,
 };
