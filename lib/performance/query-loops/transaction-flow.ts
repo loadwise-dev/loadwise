@@ -3,8 +3,21 @@ import { referencesOf } from '../../security/auth-crypto/shared.js';
 import { isStandardArrayCall } from '../collections/repeated.js';
 import { ts } from '../engine/compiler.js';
 import { stripSqlCommentsAndLiterals } from '../request/sql-select-star.js';
-import type { CallExpression, Expression, FunctionLikeDeclaration, Identifier, Node } from 'typescript';
+import type {
+  ArrowFunction,
+  CallExpression,
+  Expression,
+  FunctionDeclaration,
+  FunctionExpression,
+  FunctionLikeDeclaration,
+  Identifier,
+  Node,
+} from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
+
+// A function a transaction callback can be: an inline arrow, an inline function expression, or a named
+// local function. Callers that only inspect the body can rely on this narrower shape.
+type TransactionCallback = ArrowFunction | FunctionDeclaration | FunctionExpression;
 
 // Aggregates that wait for every promise they are given.
 const JOINING_AGGREGATES = new Set(['all', 'allSettled']);
@@ -391,7 +404,7 @@ function functionName(fn: Node): Identifier | undefined {
 }
 
 /** The local function a callback argument names: `db.transaction(work)` with `work` declared above. */
-function namedFunction(argument: Expression, checker: CheckerAdapter): FunctionLikeDeclaration | undefined {
+function namedFunction(argument: Expression, checker: CheckerAdapter): TransactionCallback | undefined {
   const name = ts.skipOuterExpressions(argument);
   if (!ts.isIdentifier(name)) return;
   for (const declaration of checker.getSymbolAtLocation(name)?.declarations ?? []) {
@@ -482,3 +495,4 @@ export {
   propertyKey,
   staticSqlText,
 };
+export type { TransactionCallback };

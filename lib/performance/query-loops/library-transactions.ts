@@ -2,7 +2,8 @@ import { ts } from '../engine/compiler.js';
 import { modulePathOf } from '../analysis/call-syntax.js';
 import { isGeneratedPrismaFile } from '../orm/prisma.js';
 import { namedFunction } from './transaction-flow.js';
-import type { CallExpression, Expression, FunctionLikeDeclaration, Identifier, Node } from 'typescript';
+import type { TransactionCallback } from './transaction-flow.js';
+import type { CallExpression, Expression, Identifier, Node } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 /** The database library a declaration belongs to, and the connection family its transactions share. */
@@ -14,7 +15,7 @@ interface TransactionLibrary {
 /** A transaction opened with a callback, and the callback that runs inside it. */
 interface TransactionOpener {
   library: TransactionLibrary;
-  callback: FunctionLikeDeclaration;
+  callback: TransactionCallback;
 }
 
 // Objection runs its queries on Knex connections, so a Knex transaction binds Objection queries too.
