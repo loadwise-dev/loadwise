@@ -27,6 +27,7 @@ const promiseConsumers = new Set(['all', 'allSettled', 'any', 'race']);
 interface ClientSideQuery {
   method: MemberName;
   field: string;
+  fieldNode?: Expression;
   value?: string | number | boolean;
 }
 
@@ -184,7 +185,7 @@ function literalComparisonValue(expression: Expression | undefined): string | nu
     return negative ? -Number(numeric.text) : Number(numeric.text);
 }
 
-function equalityFilter(call: CallExpression): Pick<ClientSideQuery, 'field' | 'value'> | undefined {
+function equalityFilter(call: CallExpression): Pick<ClientSideQuery, 'field' | 'fieldNode' | 'value'> | undefined {
   const callback = callbackResult(call, 1);
   if (
     !callback ||
@@ -199,7 +200,7 @@ function equalityFilter(call: CallExpression): Pick<ClientSideQuery, 'field' | '
   ]) {
     const field = fieldOn(property, callback.parameters[0]);
     const value = literalComparisonValue(operand);
-    if (field && value !== undefined) return { field, value };
+    if (field && value !== undefined) return { field, fieldNode: property, value };
   }
 }
 
