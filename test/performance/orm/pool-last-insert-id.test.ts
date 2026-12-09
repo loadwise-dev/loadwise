@@ -452,3 +452,51 @@ test('declines mutated non-sql properties, helper calls, and mutated arrays befo
     [lines.findIndex((line) => line.includes('frozenId')) + 1],
   );
 });
+
+test('declines JSON.stringify toJSON hooks, nested writes, aggregate escapes, and earlier destructuring defaults', () => {
+  const source = [
+    "import { createPool as callbackPool } from 'mysql2';",
+    "const writer = callbackPool('mysql://localhost/app');",
+    'const jsonOptions = {',
+    "  sql: 'INSERT INTO orders VALUES (?)',",
+    '  toJSON() {',
+    "    this.sql = 'UPDATE orders SET name = ?';",
+    '    return { sql: this.sql };',
+    '  },',
+    '};',
+    'JSON.stringify(jsonOptions);',
+    'const { sql: jsonSql } = jsonOptions;',
+    'writer.query(jsonSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS jsonId', () => {});",
+    '});',
+    "const nestedOuter = { nested: { sql: 'INSERT INTO orders VALUES (?)' } };",
+    "nestedOuter.nested.sql = 'UPDATE orders SET name = ?';",
+    'const { nested: { sql: nestedWriteSql } } = nestedOuter;',
+    'writer.query(nestedWriteSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS nestedWriteId', () => {});",
+    '});',
+    "const escapedOptions = { sql: 'INSERT INTO orders VALUES (?)' };",
+    'const holder = { escapedOptions };',
+    "holder.escapedOptions.sql = 'UPDATE orders SET name = ?';",
+    'const { sql: escapedSql } = escapedOptions;',
+    'writer.query(escapedSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS escapedId', () => {});",
+    '});',
+    "const defaultOptions = { first: undefined as unknown, sql: 'INSERT INTO orders VALUES (?)' };",
+    "const { first = (defaultOptions.sql = 'UPDATE orders SET name = ?'), sql: defaultSql } = defaultOptions;",
+    'writer.query(defaultSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS defaultId', () => {});",
+    '});',
+    "const safeOuter = { nested: { sql: 'INSERT INTO orders VALUES (?)' }, other: 'a' };",
+    "safeOuter.other = 'b';",
+    'const { nested: { sql: safeNestedSql } } = safeOuter;',
+    'writer.query(safeNestedSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS safeNestedId', () => {});",
+    '});',
+  ].join('\n');
+  const lines = (header + source).split('\n');
+  assert.deepEqual(
+    reported(source).map((finding) => finding.line),
+    [lines.findIndex((line) => line.includes('safeNestedId')) + 1],
+  );
+});

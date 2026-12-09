@@ -129,16 +129,23 @@ function preservesProperty(
   if (isUnshadowedGlobal(owner, 'Array', checker)) {
     return method === 'isArray' || method === 'from' || method === 'of';
   }
-  if (isUnshadowedGlobal(owner, 'JSON', checker)) {
-    return method === 'stringify';
-  }
   return false;
 }
 
 interface PropertyWatch {
   readonly literal: ObjectLiteralExpression | ArrayLiteralExpression;
-  readonly selectedKey: string;
+  readonly selectedPath: readonly string[];
   readonly readSite: Node;
+}
+
+function isAggregateEscape(parent: Node, value: Expression): boolean {
+  if (ts.isShorthandPropertyAssignment(parent)) return parent.name === value;
+  if (ts.isPropertyAssignment(parent)) return parent.initializer === value;
+  if (ts.isArrayLiteralExpression(parent)) return true;
+  if (ts.isBinaryExpression(parent)) {
+    return parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.right === value;
+  }
+  return false;
 }
 
 function mayWritePropertyBefore(
@@ -147,7 +154,7 @@ function mayWritePropertyBefore(
   checker: CheckerAdapter,
   visited = new Set<Node>(),
 ): boolean {
-  const { literal, selectedKey, readSite } = watch;
+  const { literal, selectedPath, readSite } = watch;
   const symbol = valueSymbol(binding, checker);
   const declaration = symbol?.declarations?.[0];
   if (!declaration || visited.has(declaration)) return false;
@@ -169,23 +176,61 @@ function mayWritePropertyBefore(
       (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
       parent.expression === value
     ) {
-      const target = outermostExpression(parent);
-      if (ts.isAssignmentTarget(target) || ts.isDeleteExpression(target.parent)) {
-        const key = staticMemberName(parent);
+      let access = parent;
+      let depth = 0;
+      for (;;) {
+        const target = outermostExpression(access);
+        const nextParent = target.parent;
+        if (ts.isCallExpression(nextParent) && nextParent.expression === target) {
+          return runsBefore(nextParent);
+        }
+        const key = staticMemberName(access);
+        const expectedKey = selectedPath[depth];
         const matchesKey =
           key === undefined ||
-          key === selectedKey ||
+          key === expectedKey ||
           key === '__proto__' ||
-          (ts.isArrayLiteralExpression(literal) && key === 'length');
-        return matchesKey && runsBefore(parent);
+          (key === 'length' && (depth > 0 || ts.isArrayLiteralExpression(literal)));
+        if (!matchesKey) return false;
+        if (ts.isAssignmentTarget(target) || ts.isDeleteExpression(nextParent)) {
+          return runsBefore(access);
+        }
+        if (depth + 1 < selectedPath.length) {
+          if (
+            (ts.isPropertyAccessExpression(nextParent) || ts.isElementAccessExpression(nextParent)) &&
+            nextParent.expression === target
+          ) {
+            access = nextParent;
+            depth++;
+            continue;
+          }
+          if ((ts.isCallExpression(nextParent) || ts.isNewExpression(nextParent)) && nextParent.expression !== target) {
+            return !preservesProperty(nextParent, target, selectedPath[depth + 1], checker) && runsBefore(nextParent);
+          }
+          if (
+            ts.isVariableDeclaration(nextParent) &&
+            nextParent.initializer === target &&
+            ts.isIdentifier(nextParent.name)
+          ) {
+            return mayWritePropertyBefore(
+              nextParent.name,
+              { literal, selectedPath: selectedPath.slice(depth + 1), readSite },
+              checker,
+              visited,
+            );
+          }
+          if (isAggregateEscape(nextParent, target)) {
+            return runsBefore(nextParent);
+          }
+        }
+        return false;
       }
-      if (ts.isCallExpression(target.parent) && target.parent.expression === target) {
-        return runsBefore(target.parent);
-      }
-      return false;
     }
     if ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression !== value) {
-      return !preservesProperty(parent, value, selectedKey, checker) && runsBefore(parent);
+      return !preservesProperty(parent, value, selectedPath[0], checker) && runsBefore(parent);
+    }
+    if (isAggregateEscape(parent, value)) {
+      return runsBefore(parent);
     }
     return (
       ts.isVariableDeclaration(parent) &&
@@ -246,14 +291,17 @@ function bindingElementInitializer(
     root = root.parent.parent;
   }
   if (!ts.isVariableDeclaration(root) || !(root.parent.flags & ts.NodeFlags.Const) || !root.initializer) return;
-  let current: Expression | undefined = root.initializer;
-  for (let index = steps.length - 1; index >= 0 && current; index--) {
-    const step = steps[index];
-    const key = bindingElementKey(step);
+  const keys: string[] = [];
+  for (let index = steps.length - 1; index >= 0; index--) {
+    const key = bindingElementKey(steps[index]);
     if (!key) return;
-    const resolved = constSqlExpression(current, checker, key, root, visited);
+    keys.push(key);
+  }
+  let current: Expression | undefined = root.initializer;
+  for (let index = steps.length - 1, keyIndex = 0; index >= 0 && current; index--, keyIndex++) {
+    const resolved = constSqlExpression(current, checker, keys.slice(keyIndex), declaration.name, visited);
     if (!resolved) return;
-    current = stepIntoBindingElement(step, resolved, key);
+    current = stepIntoBindingElement(steps[index], resolved, keys[keyIndex]);
   }
   return current;
 }
@@ -261,7 +309,7 @@ function bindingElementInitializer(
 function constSqlExpression(
   expression: Expression | undefined,
   checker: CheckerAdapter,
-  selectedKey = 'sql',
+  selectedPath: readonly string[] = ['sql'],
   readSite: Node | undefined = expression,
   visited = new Set<Node>(),
 ): Expression | undefined {
@@ -284,7 +332,7 @@ function constSqlExpression(
     (ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value)) &&
     readSite &&
     trackedBindings.some((binding) =>
-      mayWritePropertyBefore(binding, { literal: value, selectedKey, readSite }, checker),
+      mayWritePropertyBefore(binding, { literal: value, selectedPath, readSite }, checker),
     )
   ) {
     return;
