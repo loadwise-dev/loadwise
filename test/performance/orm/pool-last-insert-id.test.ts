@@ -716,3 +716,45 @@ test('declines direct assignments that invoke a declared setter for another key'
     ['afterReadId', 'plainDataId'].map((alias) => lines.findIndex((line) => line.includes(alias)) + 1),
   );
 });
+
+test('declines Array.from callbacks and getters that may rewrite the selected SQL', () => {
+  const source = [
+    "import { createPool as callbackPool } from 'mysql2';",
+    "const writer = callbackPool('mysql://localhost/app');",
+    "const thisArgOptions = { sql: 'INSERT INTO orders VALUES (?)' };",
+    'Array.from([0], function (this: { sql: string }) {',
+    "  this.sql = 'UPDATE orders SET name = ?';",
+    '  return 0;',
+    '}, thisArgOptions);',
+    'const { sql: thisArgSql } = thisArgOptions;',
+    'writer.query(thisArgSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS thisArgId', () => {});",
+    '});',
+    'const getterOptions = {',
+    "  sql: 'INSERT INTO orders VALUES (?)',",
+    '  get 0() {',
+    "    this.sql = 'UPDATE orders SET name = ?';",
+    '    return 0;',
+    '  },',
+    '  length: 1,',
+    '};',
+    'Array.from(getterOptions);',
+    'const { sql: getterArraySql } = getterOptions;',
+    'writer.query(getterArraySql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS getterArrayId', () => {});",
+    '});',
+    "const preservedOptions = { sql: 'INSERT INTO orders VALUES (?)', length: 0 };",
+    'Array.from(preservedOptions);',
+    'Array.isArray(preservedOptions);',
+    'Array.of(preservedOptions);',
+    'const { sql: preservedArraySql } = preservedOptions;',
+    'writer.query(preservedArraySql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS preservedArrayId', () => {});",
+    '});',
+  ].join('\n');
+  const lines = (header + source).split('\n');
+  assert.deepEqual(
+    reported(source).map((finding) => finding.line),
+    [lines.findIndex((line) => line.includes('preservedArrayId')) + 1],
+  );
+});

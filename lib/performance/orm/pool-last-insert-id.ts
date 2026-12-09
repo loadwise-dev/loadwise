@@ -30,6 +30,8 @@ import type {
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 
+type TrackedLiteral = ObjectLiteralExpression | ArrayLiteralExpression;
+
 const RULE = 'mysql-last-insert-id-on-pool';
 const idQuery = /^\s*select\s+last_insert_id\s*\(\s*\)(?:\s+(?:as\s+)?[`'"]?\w+[`'"]?)?\s*;?\s*$/i;
 const insertText = /^\s*insert\s/i;
@@ -110,7 +112,7 @@ function matchesAccessorKey(name: PropertyName, key: string | undefined): boolea
 
 // A getter declared in the literal runs when its key is read, and its body can rewrite the selected
 // property through `this`. A setter declared there runs the same way when its key is written.
-function declaresGetter(literal: ObjectLiteralExpression | ArrayLiteralExpression, key?: string): boolean {
+function declaresGetter(literal: TrackedLiteral, key?: string): boolean {
   return (
     ts.isObjectLiteralExpression(literal) &&
     literal.properties.some(
@@ -119,7 +121,7 @@ function declaresGetter(literal: ObjectLiteralExpression | ArrayLiteralExpressio
   );
 }
 
-function declaresSetter(literal: ObjectLiteralExpression | ArrayLiteralExpression, key?: string): boolean {
+function declaresSetter(literal: TrackedLiteral, key?: string): boolean {
   return (
     ts.isObjectLiteralExpression(literal) &&
     literal.properties.some(
@@ -128,12 +130,18 @@ function declaresSetter(literal: ObjectLiteralExpression | ArrayLiteralExpressio
   );
 }
 
+// `Array.from` reads own values, so a getter the read invokes can rewrite the selection, and it calls
+// its mapping callback with `thisArg`, which may be the tracked object and rewrite it through `this`.
+function preservesFrom(call: CallExpression, argument: Expression, method: string, literal: TrackedLiteral): boolean {
+  return method === 'from' && call.arguments[2] !== argument && !declaresGetter(literal);
+}
+
 function preservesProperty(
   call: CallExpression | NewExpression,
   argument: Expression,
   selectedKey: string,
   checker: CheckerAdapter,
-  literal: ObjectLiteralExpression | ArrayLiteralExpression,
+  literal: TrackedLiteral,
 ): boolean {
   if (ts.isNewExpression(call)) return false;
   const callee = ts.skipOuterExpressions(call.expression);
@@ -161,13 +169,13 @@ function preservesProperty(
     return method === 'deleteProperty' && preservesSelectedKey;
   }
   if (isUnshadowedGlobal(owner, 'Array', checker)) {
-    return method === 'isArray' || method === 'from' || method === 'of';
+    return method === 'isArray' || method === 'of' || preservesFrom(call, argument, method, literal);
   }
   return false;
 }
 
 interface PropertyWatch {
-  readonly literal: ObjectLiteralExpression | ArrayLiteralExpression;
+  readonly literal: TrackedLiteral;
   readonly selectedPath: readonly string[];
   readonly readSite: Node;
 }
