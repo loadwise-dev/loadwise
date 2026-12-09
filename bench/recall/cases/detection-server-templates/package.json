@@ -1,0 +1,13 @@
+{
+  "name": "detection-server-templates",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "ejs": "^7.0.2",
+    "eta": "^4.6.1",
+    "handlebars": "^4.7.10",
+    "mustache": "^4.2.0",
+    "nunjucks": "^3.2.4",
+    "pug": "^3.0.3"
+  }
+}
