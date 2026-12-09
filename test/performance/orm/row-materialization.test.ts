@@ -212,6 +212,9 @@ test('first-row advice distinguishes alternate branches pinning different intege
       const collationDependent = (await knex('users').where('id', 'Active').orWhere('id', 'active'))[0];
       const fractional = (await knex('users').where('id', 1.25).orWhere('id', 1.75))[0];
       const joined = (await knex('users').join('posts', 'users.id', 'posts.userId').where('users.id', 1).orWhere('posts.id', 2))[0];
+      const omittedNullKey = (await knex('users').where('id', 1).whereNull('id').orWhere('id', 2))[0];
+      const omittedNotNullKey = (await knex('users').where('id', 1).whereNotNull('id').orWhere('id', 2))[0];
+      const nullOnly = (await knex('users').whereNull('email'))[0]; // first
     }`);
 });
 

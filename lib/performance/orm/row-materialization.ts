@@ -210,7 +210,9 @@ function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker:
   if (!groups.length) return false;
   if (groups.length === 1) return groupPinsKey(groups[0], unique);
   if (groups.some((group) => groupPinsKey(group, unique) === false)) return false;
-  if (!source.joined && distinctIntegerKeyBranches(groups)) return false;
+  // A predicate the source omits can narrow its branch arbitrarily, so the visible branches are
+  // not the whole filter and their distinct keys prove nothing.
+  if (!source.joined && !source.omittedPredicate && distinctIntegerKeyBranches(groups)) return false;
 }
 
 function mongoEqualityValue(expression: Expression): string | number | boolean | undefined {

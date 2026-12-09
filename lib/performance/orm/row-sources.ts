@@ -24,6 +24,7 @@ interface ChainState {
   filters: FilterTerm[];
   projected: boolean;
   joined: boolean;
+  omittedPredicate: boolean;
   method: MemberName | undefined;
 }
 
@@ -34,6 +35,7 @@ function source(library: RowLibrary, method: MemberName, state: Partial<ChainSta
     filters: state.filters ?? [],
     projected: state.projected ?? false,
     joined: state.joined ?? false,
+    omittedPredicate: state.omittedPredicate ?? false,
   };
 }
 
@@ -171,6 +173,9 @@ function recordBuilderStep(state: ChainState, step: CallExpression, name: string
     const term = builderFilter(step, alternative ? 'where' : name);
     if (alternative && (!term || term.kind === 'opaque')) return false;
     if (term) state.filters.push(term);
+    // A null test adds no term, so the recorded filter misses a predicate that could contradict a
+    // branch or narrow the rows it matches.
+    else state.omittedPredicate = true;
     // Call chains are walked backwards. This separates the current group from earlier conditions.
     if (alternative) state.filters.push({ kind: 'or' });
   } else if (name === 'select') {
@@ -182,7 +187,7 @@ function recordBuilderStep(state: ChainState, step: CallExpression, name: string
 }
 
 function emptyState(): ChainState {
-  return { filters: [], projected: false, joined: false, method: undefined };
+  return { filters: [], projected: false, joined: false, omittedPredicate: false, method: undefined };
 }
 
 // `knex('table')...` or `knex.select(...).from('table')...`, awaited.

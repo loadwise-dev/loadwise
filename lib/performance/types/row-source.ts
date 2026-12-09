@@ -30,4 +30,6 @@ export interface RowSource {
   readonly projected: boolean;
   /** The query joins or populates relations, so its row count can differ from a plain count. */
   readonly joined: boolean;
+  /** The query has a predicate the source cannot read, so the branches above are incomplete. */
+  readonly omittedPredicate: boolean;
 }

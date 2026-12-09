@@ -47,6 +47,8 @@ const rowLibraryFiles: Record<string, string> = {
     join(table: string, left: string, right: string): QueryBuilder;
     where(...args: unknown[]): QueryBuilder;
     orWhere(...args: unknown[]): QueryBuilder;
+    whereNull(column: string): QueryBuilder;
+    whereNotNull(column: string): QueryBuilder;
     orderBy(column: string, direction?: string): QueryBuilder;
     limit(n: number): QueryBuilder;
   }
