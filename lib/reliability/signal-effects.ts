@@ -1,6 +1,6 @@
 // Signal effects that silently stop reacting or never settle: an async effect whose reactive reads come after its
 // first `await` (Solid, Angular, Vue, Svelte 5), and a Solid effect that writes a signal it also reads.
-import { ts } from '../performance/engine/compiler.js';
+import { isDefaultLibrary, ts } from '../performance/engine/compiler.js';
 import {
   ANGULAR_MODULES,
   importedName,
@@ -401,6 +401,18 @@ function memoArithmeticInput(value: Expression, checker: CheckerAdapter): Expres
     return getter;
 }
 
+function isFreshMemoValue(value: Expression, checker: CheckerAdapter): boolean {
+  if (!ts.isNewExpression(value)) return isNewReference(value);
+  // A user constructor can return a shared object. Require the default-library Date declaration.
+  const constructor = ts.skipOuterExpressions(value.expression);
+  if (!ts.isIdentifier(constructor) || constructor.text !== 'Date') return false;
+  return (
+    checker
+      .getSymbolAtLocation(constructor)
+      ?.declarations?.some((declaration) => isDefaultLibrary(checker, declaration.getSourceFile())) ?? false
+  );
+}
+
 // A `createMemo` whose value changes whenever its inputs do stands for the signals it reads, so writing one of those
 // signals changes the memo too. A memo that may settle, such as `count() > 5`, does not.
 function memoInputs(declaration: Node, checker: CheckerAdapter, getters: Set<Node>): void {
@@ -410,7 +422,7 @@ function memoInputs(declaration: Node, checker: CheckerAdapter, getters: Set<Nod
   const memoOptionsIndex = 2;
   if (!call || !compute || !keepsDefaultEquality(call, 'equals', checker, memoOptionsIndex)) return;
   const values = returnedValues(compute, checker)?.map((value) => ts.skipOuterExpressions(value));
-  if (values?.length && values.every((value) => isNewReference(value) && !ts.isNewExpression(value))) {
+  if (values?.length && values.every((value) => isFreshMemoValue(value, checker))) {
     collectGetters(compute.body, checker, getters);
   } else if (values?.length === 1) {
     const input = memoArithmeticInput(values[0], checker);
