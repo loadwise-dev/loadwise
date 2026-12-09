@@ -417,6 +417,38 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
     1,
   );
   assert.equal(
+    defaultFindingsOf(
+      stackRule,
+      h3(
+        inCatch(
+          'load()',
+          "const opts = { data: { stack: err.stack } }; opts.data = { stack: 'Hidden' }; throw createError(opts);",
+        ),
+      ),
+    ).length,
+    0,
+  );
+  assert.equal(
+    defaultFindingsOf(
+      stackRule,
+      h3(
+        inCatch(
+          'load()',
+          "const opts = { data: { stack: 'Hidden' } }; opts.data = { stack: err.stack }; throw createError(opts);",
+        ),
+      ),
+    ).length,
+    1,
+  );
+  assert.equal(
+    defaultFindingsOf(
+      stackRule,
+      'declare function mutate(value: object): void;\n' +
+        h3(inCatch('load()', 'const opts = { data: { stack: err.stack } }; mutate(opts); throw createError(opts);')),
+    ).length,
+    0,
+  );
+  assert.equal(
     findingsOf(
       stackRule,
       [

@@ -13,7 +13,7 @@ import {
 import { declaringPackage, loggerLibraryOf } from './logger-libraries.js';
 import { stableConstValue } from './stable-const-value.js';
 import type { BindingElement, CallExpression, Expression, NewExpression, Node, PropertyDeclaration } from 'typescript';
-import type { CheckerAdapter, TypeAdapter } from '../types.js';
+import type { CheckerAdapter, SymbolAdapter, TypeAdapter } from '../types.js';
 
 // Aliases, parents, imports and destructurings followed before the creation is treated as unknown.
 const maxCreationDepth = 6;
@@ -166,6 +166,24 @@ function searchProperty(
   })(declaration.parent);
 }
 
+function typeCanBeUndefined(type: TypeAdapter): boolean {
+  if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Undefined | ts.TypeFlags.Void)) return true;
+  return Boolean(type.isUnion() && type.types?.some(typeCanBeUndefined));
+}
+
+function propertyCanBeUndefined(
+  propertySymbol: SymbolAdapter | undefined,
+  property: Node | undefined,
+  checker: CheckerAdapter,
+): boolean {
+  if (!propertySymbol || !property) return true;
+  if (ts.isPropertyAssignment(property)) return typeCanBeUndefined(checker.getTypeAtLocation(property.initializer));
+  if (ts.isShorthandPropertyAssignment(property)) return typeCanBeUndefined(checker.getTypeAtLocation(property.name));
+  return (
+    Boolean(propertySymbol.flags & ts.SymbolFlags.Optional) || typeCanBeUndefined(checker.getTypeAtLocation(property))
+  );
+}
+
 // `const { logger } = deps`: the property of the object type the destructured value has. A source
 // whose logger property is not a visible object-literal property may hold a configured logger.
 function searchBinding(
@@ -184,11 +202,13 @@ function searchBinding(
   }
   const key = element.propertyName ? staticPropertyName(element.propertyName) : element.name.getText();
   const source = ts.isVariableDeclaration(holder) ? holder.initializer : undefined;
-  const property =
+  const propertySymbol =
     key !== undefined && source && !element.dotDotDotToken && ts.isObjectBindingPattern(element.parent)
-      ? checker.getPropertyOfType(checker.getTypeAtLocation(source), key)?.valueDeclaration
+      ? checker.getPropertyOfType(checker.getTypeAtLocation(source), key)
       : undefined;
-  if (element.initializer) searchLogger(element.initializer, option, checker, depth + 1, search);
+  const property = propertySymbol?.valueDeclaration;
+  if (element.initializer && propertyCanBeUndefined(propertySymbol, property, checker))
+    searchLogger(element.initializer, option, checker, depth + 1, search);
   if (
     !source ||
     !(holder.parent.flags & ts.NodeFlags.Const) ||

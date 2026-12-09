@@ -366,6 +366,9 @@ test('secret-in-log checks each readable Pino option branch and honors child ove
     ['pino().info(password);', 1],
     ['pino().child(password);', 1],
     ['const stream = { write(line: string) {} }; pino(stream).child({ token });', 1],
+    ["const { log = pino() } = { log: pino({ redact: ['token'] }) }; log.child({ token });", 0],
+    ["const { log = pino({ redact: ['token'] }) } = { log: undefined }; log.child({ token });", 0],
+    ['const { log = pino() } = { log: undefined }; log.child({ token });', 1],
   ] as const;
   for (const [statement, count] of cases)
     assert.equal(defaultFindingsOf(ruleId, childSource(statement), loggerPackages).length, count, statement);

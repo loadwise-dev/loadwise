@@ -7,9 +7,11 @@ import {
   constInitializer,
   directGetterValue,
   isPrimitiveGetter,
+  referencesOf,
   staticFalsy,
   staticMemberName,
   staticPropertyName,
+  symbolOf,
 } from '../../shared/analysis/ast-semantics.js';
 import { declaringPackage } from '../../shared/analysis/logger-libraries.js';
 import { stableConstValue } from '../../shared/analysis/stable-const-value.js';
@@ -205,24 +207,42 @@ function inspectCreateErrorOptions(options: ObjectLiteralExpression, context: Se
   return { data, statuses };
 }
 
-function applyLocalStatusWrites(
+interface LocalOptionWrite {
+  key: string;
+  value: Expression;
+}
+
+interface LocalCreateErrorOptions {
+  options: ObjectLiteralExpression;
+  writes: LocalOptionWrite[];
+}
+
+function resolveLocalCreateErrorOptions(
   input: Expression,
   call: CallExpression,
-  statuses: Map<string, Expression | 'unknown'>,
   context: SecurityRuleContext,
-) {
+): LocalCreateErrorOptions | undefined {
   const ref = unwrap(input);
   if (!ts.isIdentifier(ref)) return;
-  const declaration = context.checker.getSymbolAtLocation(ref)?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration)) return;
-  const declared = declaration.parent.parent;
+  const declaration = symbolOf(ref, context.checker)?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return;
+  if (declaration.getSourceFile() !== ref.getSourceFile()) return;
+  if (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) return;
+  if (!declaration.initializer) return;
+  const list = declaration.parent;
+  if (!ts.isVariableDeclarationList(list) || !(list.flags & ts.NodeFlags.Const)) return;
+  const declared = list.parent;
   if (!ts.isVariableStatement(declared) || !ts.isBlock(declared.parent)) return;
   const used = ts.findAncestor(call, (node: Node) => node.parent === declared.parent);
   if (!used) return;
+  const options = stableConstValue(declaration.initializer, context.checker);
+  if (!options || !ts.isObjectLiteralExpression(options)) return;
   const statements = declared.parent.statements;
   const start = statements.indexOf(declared) + 1;
   const end = statements.findIndex((statement) => statement === used);
-  if (start < 1 || end <= start) return;
+  if (start < 1 || end < start) return;
+  const writes: LocalOptionWrite[] = [];
+  const writeRefs = new Set<Identifier>();
   for (const statement of statements.slice(start, end)) {
     if (!ts.isExpressionStatement(statement)) continue;
     const assignment = unwrap(statement.expression);
@@ -230,24 +250,42 @@ function applyLocalStatusWrites(
     const target = unwrap(assignment.left);
     if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) continue;
     const object = unwrap(target.expression);
-    if (!ts.isIdentifier(object) || context.checker.getSymbolAtLocation(object)?.valueDeclaration !== declaration)
-      continue;
+    if (!ts.isIdentifier(object) || symbolOf(object, context.checker)?.valueDeclaration !== declaration) continue;
     const key = staticMemberName(target);
-    if (!key || !h3StatusProperties.includes(key)) continue;
-    const status = localConst(assignment.right, context);
-    if (staticFalsy(status, context.checker)) statuses.delete(key);
-    else statuses.set(key, status);
+    if (!key || key === '__proto__') continue;
+    writeRefs.add(object);
+    writes.push({ key, value: assignment.right });
   }
+  const unverified = referencesOf(declaration.name, ref.getSourceFile(), context.checker).some(
+    (reference) =>
+      reference !== ref &&
+      !writeRefs.has(reference) &&
+      !ts.isSpreadAssignment(reference.parent) &&
+      !ts.isSpreadElement(reference.parent) &&
+      !ts.isTypeOfExpression(reference.parent),
+  );
+  if (unverified) return;
+  return { options, writes };
 }
 
 function checkCreateErrorOptions(
   call: CallExpression,
   options: ObjectLiteralExpression,
   context: SecurityRuleContext,
-  input?: Expression,
+  writes: LocalOptionWrite[] = [],
 ) {
-  const { data, statuses } = inspectCreateErrorOptions(options, context);
-  if (input) applyLocalStatusWrites(input, call, statuses, context);
+  const inspected = inspectCreateErrorOptions(options, context);
+  const statuses = inspected.statuses;
+  let data = inspected.data;
+  for (const { key, value } of writes) {
+    if (key === h3DataProperty) {
+      data = value;
+    } else if (h3StatusProperties.includes(key)) {
+      const status = localConst(value, context);
+      if (staticFalsy(status, context.checker)) statuses.delete(key);
+      else statuses.set(key, status);
+    }
+  }
   if (!data) return;
   const body = localPayload(data, context);
   const response = localResponseContext(body, data, context);
@@ -265,10 +303,15 @@ function checkCreateErrorOptions(
 function checkCreateError(call: CallExpression, input: Expression | undefined, context: SecurityRuleContext) {
   if (!input) return;
   const stable = stableConstValue(input, context.checker);
-  const node = stable ?? localConst(input, context);
-  if (ts.isObjectLiteralExpression(node))
-    return checkCreateErrorOptions(call, node, context, stable === undefined ? input : undefined);
-  if (!ts.isIdentifier(node)) checkStackReads(node, context);
+  if (stable) {
+    if (ts.isObjectLiteralExpression(stable)) return checkCreateErrorOptions(call, stable, context);
+    if (!ts.isIdentifier(stable)) checkStackReads(stable, context);
+    return;
+  }
+  const local = resolveLocalCreateErrorOptions(input, call, context);
+  if (local) return checkCreateErrorOptions(call, local.options, context, local.writes);
+  const node = localConst(input, context);
+  if (!ts.isObjectLiteralExpression(node) && !ts.isIdentifier(node)) checkStackReads(node, context);
 }
 
 function checkImportedHelper(call: CallExpression, context: SecurityRuleContext) {
