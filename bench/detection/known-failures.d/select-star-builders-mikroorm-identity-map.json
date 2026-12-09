@@ -1,0 +1,13 @@
+{
+  "failures": [],
+  "inventory": {
+    "mikroorm-missing-identity-map-bypass": {
+      "expect": ["detection-backend-mikroorm-identity-map/orders.ts:11"],
+      "clean": ["detection-backend-mikroorm-identity-map/orders.ts:16"]
+    },
+    "sql-select-star-in-query": {
+      "expect": ["detection-backend-query-builders/orders.ts:9"],
+      "clean": ["detection-backend-query-builders/orders.ts:14"]
+    }
+  }
+}

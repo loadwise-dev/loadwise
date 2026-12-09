@@ -92,6 +92,13 @@ function staticMemberName(expression: Node): string | undefined {
   if (ts.isElementAccessExpression(expression)) return literalKey(unwrapExpression(expression.argumentExpression));
 }
 
+// `a.b` and `a['b']`: the receiver a member is read from, and its name.
+function memberAccess(node: Node): { receiver: Expression; name: string } | undefined {
+  if (!ts.isPropertyAccessExpression(node) && !ts.isElementAccessExpression(node)) return;
+  const name = staticMemberName(node);
+  return name === undefined ? undefined : { receiver: node.expression, name };
+}
+
 // The identifier names a property here, not a variable, so it never refers to a global.
 function isPropertyNamePosition(node: Identifier): boolean {
   const parent = node.parent;
@@ -690,6 +697,7 @@ export {
   isPrimitiveGetter,
   isUnshadowedGlobal,
   literalKey,
+  memberAccess,
   neverEvaluatesRight,
   outermostExpression,
   referencesOf,

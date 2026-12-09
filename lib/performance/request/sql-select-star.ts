@@ -1,4 +1,6 @@
 // SQL text analysis for sql-select-star-in-query: finds a top-level `SELECT *` outside comments and literals.
+// The rule's query-builder forms live in sql-select-star-builders.ts and are re-exported here.
+export { checkBuilderSelectStar } from './sql-select-star-builders.js';
 const DOLLAR_QUOTE_TAG_RE = /^\$(?:[A-Za-z_]\w*)?\$/;
 const IDENTIFIER_RE = /^[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*/;
 

@@ -5,6 +5,7 @@ import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { packageNameOf } from '../../shared/system/text-helpers.js';
 
 const mikroOrmOwners = new Set(['EntityManager', 'SqlEntityManager', 'EntityRepository', 'SqlEntityRepository']);
+const mikroOrmManagers = new Set(['EntityManager', 'SqlEntityManager', 'MongoEntityManager']);
 const typeormOwnerNames = new Map([
   ['Repository', 'TypeORM'],
   ['EntityManager', 'TypeORM EntityManager'],
@@ -149,11 +150,15 @@ function declaredTypeormOwner(receiver: Expression, checker: CheckerAdapter): st
 // Without MikroORM's types (such as in a source-only monorepo), a variable typed or initialized
 // with `EntityManager` / `SqlEntityManager` from `@mikro-orm/*` or `@medusajs/framework/mikro-orm/*`
 // still names MikroORM as its owner.
-function declaredMikroOrmOwner(receiver: Expression, checker: CheckerAdapter): string | undefined {
+function declaredMikroOrmOwner(
+  receiver: Expression,
+  checker: CheckerAdapter,
+  owners: ReadonlySet<string> = mikroOrmOwners,
+): string | undefined {
   const value = ts.skipOuterExpressions(receiver);
   const resolve = (name: Node, adapter: CheckerAdapter) => {
     const imported = importSpecifierName(name, adapter, (text) => mikroOrmPackage.test(text));
-    return imported && mikroOrmOwners.has(imported) ? 'MikroORM' : undefined;
+    return imported && owners.has(imported) ? 'MikroORM' : undefined;
   };
   if (value.kind === ts.SyntaxKind.ThisKeyword)
     return classPackageOwner(extendedClass(enclosingClass(value)), checker, resolve);
@@ -267,4 +272,17 @@ function methodOwner(name: Node, checker: CheckerAdapter) {
   return symbolOwner(checker.getSymbolAtLocation(name));
 }
 
-export { declaredMikroOrmOwner, declaredTypeormOwner, isTypeormPackage, methodOwner, symbolOwner, typeormImportOf };
+// Whether the receiver is declared as a MikroORM EntityManager rather than a repository, without MikroORM's types.
+function declaredMikroOrmManager(receiver: Expression, checker: CheckerAdapter): boolean {
+  return declaredMikroOrmOwner(receiver, checker, mikroOrmManagers) === 'MikroORM';
+}
+
+export {
+  declaredMikroOrmManager,
+  declaredMikroOrmOwner,
+  declaredTypeormOwner,
+  isTypeormPackage,
+  methodOwner,
+  symbolOwner,
+  typeormImportOf,
+};
