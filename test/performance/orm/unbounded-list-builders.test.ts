@@ -292,11 +292,26 @@ export async function multiIdListWithCappedOr(req: Request, res: typeof response
   ]);
 });
 
-test('keeps distinct quoted PostgreSQL CTE names separate while preserving case-insensitive CTE lookup', () => {
+test('treats SQLite CTE names as case-insensitive across quoting, shadowing, and duplicate-name rejection', () => {
   const body = `
-export async function distinctQuotedCteBounded(req: Request, res: typeof response) { res.json(await sqlite.prepare('WITH recent AS (SELECT * FROM users LIMIT 10), "Recent" AS (SELECT * FROM users) SELECT * FROM recent').all()); }
-export async function distinctQuotedCteUnbounded(req: Request, res: typeof response) { res.json(await sqlite.prepare('WITH recent AS (SELECT * FROM users LIMIT 10), "Recent" AS (SELECT * FROM users) SELECT * FROM "Recent"').all()); }
-export async function caseInsensitiveQuotedCteBounded(req: Request, res: typeof response) { res.json(await sqlite.prepare('WITH "Recent" AS (SELECT * FROM users LIMIT 10) SELECT * FROM recent').all()); }
+export async function sqliteDuplicateCaseInsensitiveCte(req: Request, res: typeof response) { res.json(await sqlite.prepare('WITH recent AS (SELECT * FROM users LIMIT 10), "Recent" AS (SELECT * FROM users) SELECT * FROM recent').all()); }
+export async function sqliteCaseInsensitiveQuotedCteBounded(req: Request, res: typeof response) { res.json(await sqlite.prepare('WITH "Recent" AS (SELECT * FROM users LIMIT 10) SELECT * FROM recent').all()); }
+export async function sqliteInnerCteShadowsOuterQuotedBounded(req: Request, res: typeof response) { res.json(await sqlite.prepare('WITH "Recent" AS (SELECT * FROM users), page AS (WITH recent AS (SELECT * FROM users LIMIT 10) SELECT * FROM "Recent") SELECT * FROM page').all()); }
+export async function sqliteInnerCteShadowsOuterQuotedUnbounded(req: Request, res: typeof response) { res.json(await sqlite.prepare('WITH "Recent" AS (SELECT * FROM users LIMIT 10), page AS (WITH recent AS (SELECT * FROM users) SELECT * FROM "Recent") SELECT * FROM page').all()); }
 `;
-  assert.deepEqual(reportedHandlers(body), ['distinctQuotedCteUnbounded']);
+  assert.deepEqual(reportedHandlers(body), ['sqliteInnerCteShadowsOuterQuotedUnbounded']);
+});
+
+test('keeps distinct quoted PostgreSQL CTE names separate across scopes and lookups', () => {
+  const body = `
+export async function postgresDistinctQuotedCteBounded(req: Request, res: typeof response) { res.json(await sql\`WITH recent AS (SELECT * FROM users LIMIT 10), "Recent" AS (SELECT * FROM users) SELECT * FROM recent\`); }
+export async function postgresDistinctQuotedCteUnbounded(req: Request, res: typeof response) { res.json(await sql\`WITH recent AS (SELECT * FROM users LIMIT 10), "Recent" AS (SELECT * FROM users) SELECT * FROM "Recent"\`); }
+export async function postgresQuotedOuterNotShadowedByLowercaseInner(req: Request, res: typeof response) { res.json(await sql\`WITH "Recent" AS (SELECT * FROM users), page AS (WITH recent AS (SELECT * FROM users LIMIT 10) SELECT * FROM "Recent") SELECT * FROM page\`); }
+export async function postgresQuotedCteNotMatchedByUnquoted(req: Request, res: typeof response) { res.json(await sql\`WITH "Recent" AS (SELECT * FROM users LIMIT 10) SELECT * FROM recent\`); }
+`;
+  assert.deepEqual(reportedHandlers(body), [
+    'postgresDistinctQuotedCteUnbounded',
+    'postgresQuotedOuterNotShadowedByLowercaseInner',
+    'postgresQuotedCteNotMatchedByUnquoted',
+  ]);
 });

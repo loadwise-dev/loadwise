@@ -115,11 +115,12 @@ const SQL_AGGREGATE = /\b(?:count|sum|avg|min|max)\s*\(|\bgroup\s+by\b|\bdistinc
 const SQL_PINNED_ROW = /\bwhere\s+(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|"id")\s*=\s*(?:\$\d+|\?|[:@$]\w+)/i;
 const SQL_ID_IN_SUBQUERY = /\bwhere\s+(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|"id")\s+in\s*\(/i;
 
-function normalizeSqlIdentifier(identifier: string): string {
-  if (identifier.startsWith('"') && identifier.endsWith('"')) {
-    return identifier.slice(1, -1);
-  }
-  return identifier.toLowerCase();
+type SqlDialect = 'postgres' | 'mysql' | 'sqlite';
+
+function normalizeSqlIdentifier(identifier: string, dialect: SqlDialect): string {
+  const unquoted = identifier.startsWith('"') && identifier.endsWith('"') ? identifier.slice(1, -1) : identifier;
+  if (dialect === 'postgres' && identifier.startsWith('"')) return unquoted;
+  return unquoted.toLowerCase();
 }
 
 // A subquery's row bound is relevant only when it is the outer SELECT's sole source.
@@ -161,29 +162,36 @@ function balancedParenEnd(sql: string, openIndex: number): number | undefined {
   return undefined;
 }
 
-function extractCtes(code: string): { ctes: Map<string, string>; main: string } | undefined {
+function extractCtes(
+  code: string,
+  dialect: SqlDialect,
+): { ctes: Map<string, string>; main: string | undefined } | undefined {
   const startMatch = CTE_START.exec(code);
   if (!startMatch) return;
   let cursor = startMatch[0].length;
   const ctes = new Map<string, string>();
+  let duplicate = false;
   for (;;) {
     const nameMatch = CTE_NAME_AS.exec(code.slice(cursor));
     if (!nameMatch) return;
     const openParen = cursor + nameMatch[0].length - 1;
     const closeParen = balancedParenEnd(code, openParen);
     if (closeParen === undefined) return;
-    ctes.set(normalizeSqlIdentifier(nameMatch[1]), code.slice(openParen + 1, closeParen - 1));
+    const name = normalizeSqlIdentifier(nameMatch[1], dialect);
+    if (ctes.has(name)) duplicate = true;
+    ctes.set(name, code.slice(openParen + 1, closeParen - 1));
     cursor = closeParen;
     while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
     if (code[cursor] !== ',') break;
     cursor++;
   }
-  return { ctes, main: code.slice(cursor).trim() };
+  return { ctes, main: duplicate ? undefined : code.slice(cursor).trim() };
 }
 
 const SQL_WORK_BUDGET = 256;
 
 interface SqlAnalysisState {
+  dialect: SqlDialect;
   visited: Set<string>;
   memo: WeakMap<ReadonlyMap<string, string>, Map<string, boolean>>;
   remaining: number;
@@ -192,9 +200,10 @@ interface SqlAnalysisState {
 function resolveCtesAndMain(
   code: string,
   outerCtes: ReadonlyMap<string, string>,
+  dialect: SqlDialect,
 ): { ctes: ReadonlyMap<string, string>; main: string | undefined } {
   if (!SQL_WITH.test(code)) return { ctes: outerCtes, main: code };
-  const parsed = extractCtes(code);
+  const parsed = extractCtes(code, dialect);
   if (!parsed) return { ctes: outerCtes, main: mainStatement(code, true) };
   return {
     ctes: outerCtes.size ? new Map([...outerCtes, ...parsed.ctes]) : parsed.ctes,
@@ -216,28 +225,11 @@ function isBoundedByIdSubquery(
   return closeParen !== undefined && !isUnboundedSql(main.slice(openParen + 1, closeParen - 1), ctes, state);
 }
 
-function resolveCteEntry(
-  ctes: ReadonlyMap<string, string>,
-  cteName: string,
-): { name: string; body: string } | undefined {
-  const exact = ctes.get(cteName);
-  if (exact !== undefined) return { name: cteName, body: exact };
-  const lowered = cteName.toLowerCase();
-  let match: { name: string; body: string } | undefined;
-  for (const [name, body] of ctes) {
-    if (name.toLowerCase() !== lowered) continue;
-    if (match) return undefined;
-    match = { name, body };
-  }
-  return match;
-}
-
 function isBoundedBySoleCte(outer: string, ctes: ReadonlyMap<string, string>, state: SqlAnalysisState): boolean {
   const rawCteName = SOLE_CTE_SOURCE.exec(outer)?.[1];
-  const rawNormalized = rawCteName && normalizeSqlIdentifier(rawCteName);
-  const entry = rawNormalized ? resolveCteEntry(ctes, rawNormalized) : undefined;
-  if (!entry || state.visited.has(entry.name)) return false;
-  const { name: cteName, body: cteBody } = entry;
+  const cteName = rawCteName && normalizeSqlIdentifier(rawCteName, state.dialect);
+  const cteBody = cteName ? ctes.get(cteName) : undefined;
+  if (!cteName || cteBody === undefined || state.visited.has(cteName)) return false;
   let ctesMemo = state.memo.get(ctes);
   let unbounded = ctesMemo?.get(cteName);
   if (unbounded === undefined) {
@@ -256,7 +248,7 @@ function isBoundedBySoleCte(outer: string, ctes: ReadonlyMap<string, string>, st
 function isUnboundedSql(code: string, outerCtes: ReadonlyMap<string, string>, state: SqlAnalysisState): boolean {
   if (state.remaining <= 0) return false;
   state.remaining--;
-  const { ctes, main } = resolveCtesAndMain(code, outerCtes);
+  const { ctes, main } = resolveCtesAndMain(code, outerCtes, state.dialect);
   if (main === undefined || !SQL_SELECT.test(main)) return false;
   const outer = withoutInnerQueries(main);
   if (!SQL_FROM.test(outer)) return false;
@@ -269,8 +261,9 @@ function isUnboundedSql(code: string, outerCtes: ReadonlyMap<string, string>, st
 // A SELECT, or a `WITH ... SELECT`, whose code has no limit, no aggregate and no `where id = ?`.
 // Comments and quoted text are dropped first. A limit or aggregate inside an unused CTE body does
 // not bound the outer query, while a sole referenced CTE preserves its bound.
-function isUnboundedSelect(text: string, mysql = false): boolean {
-  return isUnboundedSql(sqlCodeWithIdentifiers(text, mysql), new Map(), {
+function isUnboundedSelect(text: string, dialect: SqlDialect = 'postgres'): boolean {
+  return isUnboundedSql(sqlCodeWithIdentifiers(text, dialect === 'mysql'), new Map(), {
+    dialect,
     visited: new Set(),
     memo: new WeakMap(),
     remaining: SQL_WORK_BUDGET,
@@ -536,7 +529,7 @@ const mysql2List: BuilderListRecogniser = (call, access, context) => {
   if ((method !== 'query' && method !== 'execute') || !declaredInPackage(access, context.checker, MYSQL2_PACKAGES))
     return;
   const text = unwrap(call.arguments[0]);
-  if (!text || !ts.isStringLiteralLike(text) || !isUnboundedSelect(text.text, true)) return;
+  if (!text || !ts.isStringLiteralLike(text) || !isUnboundedSelect(text.text, 'mysql')) return;
   const list = listQuery('SELECT without LIMIT', call, access.name);
   const rows = destructuredRows(call);
   if (!rows) return list;
@@ -561,7 +554,7 @@ function preparedText(statement: Expression, context: PerformanceRuleContext): s
 const betterSqliteList: BuilderListRecogniser = (call, access, context) => {
   if (access.name.text !== 'all' || !declaredInPackage(access, context.checker, SQLITE_PACKAGES)) return;
   const text = preparedText(access.expression, context);
-  if (text === undefined || !isUnboundedSelect(text)) return;
+  if (text === undefined || !isUnboundedSelect(text, 'sqlite')) return;
   return listQuery('SELECT without LIMIT', call, access.name);
 };
 
