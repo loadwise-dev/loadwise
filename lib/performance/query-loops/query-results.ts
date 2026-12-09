@@ -14,6 +14,7 @@ import type {
   MemberName,
   Node,
   PropertyAccessExpression,
+  SourceFile,
 } from 'typescript';
 import type { CheckerAdapter, SymbolAdapter } from '../../shared/types.js';
 import type { MethodCall } from '../types/method-call.js';
@@ -206,9 +207,45 @@ function positiveSafeInteger(value: unknown): boolean {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
-function hasAssignment(scope: Node, symbol: SymbolAdapter, name: string, checker: CheckerAdapter): boolean {
+function mappedParameterIndex(binding: Node, scope: Node): number | undefined {
+  if (!ts.isParameter(binding) || !ts.isFunctionLike(scope) || ts.isArrowFunction(scope)) return;
+  const simple = scope.parameters.every(
+    (parameter) => ts.isIdentifier(parameter.name) && !parameter.initializer && !parameter.dotDotDotToken,
+  );
+  if (!simple) return;
+  const index = scope.parameters.indexOf(binding);
+  return index >= 0 ? index : undefined;
+}
+
+function isMappedArgumentsWrite(
+  node: Node,
+  paramIndex: number,
+  sourceFile: SourceFile,
+  checker: CheckerAdapter,
+): boolean {
+  if (!ts.isElementAccessExpression(node)) return false;
+  const target = ts.skipOuterExpressions(node.expression);
+  if (!ts.isIdentifier(target) || target.text !== 'arguments') return false;
+  if (!ts.isAssignmentTarget(outsideWrappers(node))) return false;
+  const targetSymbol = symbolOf(target, checker);
+  if (targetSymbol?.declarations?.some((decl) => decl.getSourceFile() === sourceFile)) return false;
+  const index = node.argumentExpression && ts.skipOuterExpressions(node.argumentExpression);
+  if (index && (ts.isNumericLiteral(index) || ts.isStringLiteralLike(index))) {
+    return Number(index.text) === paramIndex;
+  }
+  return true;
+}
+
+function hasAssignment(
+  scope: Node,
+  symbol: SymbolAdapter,
+  name: string,
+  checker: CheckerAdapter,
+  paramIndex?: number,
+): boolean {
   let assigned = false;
-  function visit(node: Node): void {
+  const sourceFile = scope.getSourceFile();
+  function visit(node: Node, inOwnArgumentsScope: boolean): void {
     if (assigned) return;
     if (
       ts.isIdentifier(node) &&
@@ -219,9 +256,18 @@ function hasAssignment(scope: Node, symbol: SymbolAdapter, name: string, checker
       assigned = true;
       return;
     }
-    ts.forEachChild(node, visit);
+    if (
+      inOwnArgumentsScope &&
+      paramIndex !== undefined &&
+      isMappedArgumentsWrite(node, paramIndex, sourceFile, checker)
+    ) {
+      assigned = true;
+      return;
+    }
+    const childArgumentsScope = inOwnArgumentsScope && (!ts.isFunctionLike(node) || ts.isArrowFunction(node));
+    ts.forEachChild(node, (child) => visit(child, childArgumentsScope));
   }
-  ts.forEachChild(scope, visit);
+  ts.forEachChild(scope, (child) => visit(child, true));
   return assigned;
 }
 
@@ -247,7 +293,9 @@ function isImmutableBinding(identifier: Identifier, checker: CheckerAdapter): bo
   const scope =
     ts.findAncestor(binding, ts.isFunctionLike) ??
     (flags & (ts.ModifierFlags.Export | ts.ModifierFlags.Ambient) ? undefined : binding.getSourceFile());
-  return Boolean(scope && !hasAssignment(scope, symbol, identifier.text, checker));
+  return Boolean(
+    scope && !hasAssignment(scope, symbol, identifier.text, checker, mappedParameterIndex(binding, scope)),
+  );
 }
 
 function knownTopKLimit(expression: Expression, checker: CheckerAdapter | undefined): boolean {

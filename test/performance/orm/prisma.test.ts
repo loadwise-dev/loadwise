@@ -356,6 +356,9 @@ async function load(db: PrismaClient, key: number, method: (row: {id:number}) =>
   const offset = (await db.user.findMany()).sort((a,b) => a.id - b.id).slice(1, 2);
   const noPrefix = (await db.user.findMany()).sort((a,b) => a.id - b.id);
   const valueComparison = (await db.user.findMany()).sort((a,b) => Number(a.active) - Number(b.active))[0];
+  if (key === 3 || key === 5) {
+    const narrowedTop = (await db.user.findMany()).sort((a, b) => b.id - a.id).slice(0, key);
+  }
 }`,
     legacyFiles,
   );
@@ -366,6 +369,7 @@ async function load(db: PrismaClient, key: number, method: (row: {id:number}) =>
       ['prisma-filter-materialization', 4],
       ['prisma-top-k-materialization', 5],
       ['prisma-top-k-materialization', 6],
+      ['prisma-top-k-materialization', 18],
     ],
   );
 });

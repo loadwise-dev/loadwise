@@ -237,3 +237,30 @@ test('ORM top-k recognizes a variable whose possible limits are positive safe in
       return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, unvalidated); // top-k
     }`);
 });
+
+test('ORM top-k rejects limits mutated through mapped arguments', () => {
+  assertRowFindings(`import type { Repository } from 'typeorm';
+    declare const rows: Repository<{ score: number }>;
+    declare function schedule(callback: () => void): void;
+    export async function mappedWrite(limit: number) {
+      schedule(() => {
+        arguments[0] = -1;
+      });
+      if (limit !== 4) return;
+      return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit);
+    }
+    export async function otherIndex(limit: number, other: number) {
+      schedule(() => {
+        arguments[1] = -1;
+      });
+      if (limit !== 4) return;
+      return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // top-k
+    }
+    export async function nestedFunctionArguments(limit: number) {
+      schedule(function () {
+        arguments[0] = -1;
+      });
+      if (limit !== 4) return;
+      return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // top-k
+    }`);
+});
