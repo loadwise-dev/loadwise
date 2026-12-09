@@ -168,14 +168,40 @@ test('MongoDB first-row advice distinguishes key equality from multi-result oper
     import type { Model } from 'mongoose';
     declare const raw: Collection<{ status: string }>, documents: Model<{ status: string }>;
     const ids = ['a', 'b'];
-    export async function reads(id: string) {
+    const single = ['a'];
+    declare const dynamicIds: string[];
+    const pattern = /^archive/;
+    export async function reads(id: string, secondId: string) {
       const several = (await raw.find({_id: {$in: ids}}).toArray())[0]; // first
+      const severalWithSibling = (await raw.find({_id: {$in: ['a', 'b'], $exists: true}}).toArray())[0]; // first
+      const narrowedByExclusion = (await raw.find({_id: {$in: ['a', 'b'], $ne: 'b'}}).toArray())[0];
       const larger = (await documents.find({_id: {$gte: id}}))[0]; // first
       const byPattern = (await raw.find({_id: /^archive/}).toArray())[0]; // first
+      const byPatternBinding = (await raw.find({_id: pattern}).toArray())[0]; // first
+      const byPatternCtor = (await raw.find({_id: new RegExp('^archive')}).toArray())[0]; // first
+      const byPatternIn = (await raw.find({_id: {$in: [pattern]}}).toArray())[0]; // first
       const ordinaryField = (await raw.find({id}).toArray())[0]; // first
       const one = (await raw.find({_id: id}).toArray())[0];
       const explicit = (await documents.find({_id: {$eq: id}}))[0];
       const singleton = (await raw.find({_id: {$in: [id]}}).toArray())[0];
+      const singletonSibling = (await raw.find({_id: {$in: [id], $exists: true}}).toArray())[0];
+      const singletonAlias = (await raw.find({_id: {$in: single}}).toArray())[0];
+      const singletonMongoose = (await documents.find({_id: {$in: single}}))[0];
+      const duplicateLiteral = (await raw.find({_id: {$in: ['a', 'a']}}).toArray())[0];
+      const duplicateLiteralMongoose = (await documents.find({_id: {$in: ['a', 'a']}}))[0];
+      const sameHexObjectIdMongoose = (await documents.find({
+        _id: {$in: ['507f1f77bcf86cd799439011', '507F1F77BCF86CD799439011']},
+      }))[0];
+      const unknownDynamicPair = (await raw.find({_id: {$in: [id, secondId]}}).toArray())[0];
+      const distinctLiterals = (await raw.find({_id: {$in: ['a', 'b']}}).toArray())[0]; // first
+      const distinctLiteralsWithDynamic = (await raw.find({_id: {$in: ['a', 'b', id]}}).toArray())[0]; // first
+      const distinctLiteralsMongoose = (await documents.find({_id: {$in: ['a', 'b']}}))[0]; // first
+      const unreadable = (await raw.find({_id: {$in: dynamicIds}}).toArray())[0];
+      const spread = (await raw.find({_id: {$in: [...dynamicIds]}}).toArray())[0];
+      const mutatedIds = ['a', 'b'];
+      mutatedIds.pop();
+      const afterPop = (await raw.find({_id: {$in: mutatedIds}}).toArray())[0];
+      const afterPopMongoose = (await documents.find({_id: {$in: mutatedIds}}))[0];
       const compoundValue = (await raw.find({_id: {tenant: 'local', record: id}}).toArray())[0];
     }`);
 });
