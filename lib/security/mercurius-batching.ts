@@ -221,7 +221,9 @@ function hasDepthLimit(expression: Expression, checker: CheckerAdapter): boolean
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
-// The value of a getter is the callback GraphQL invokes, so follow the callbacks it returns.
+// The value of a getter is the callback GraphQL invokes, so follow the callbacks it returns. The
+// getter body runs when GraphQL reads the property, so a call it executes can apply the limit and
+// therefore stays opaque, just like a call in a validation function body.
 function accessorMayLimit(accessor: Node, context: SecurityRuleContext, seen: Set<Node>): boolean {
   function visit(current: Node): boolean | undefined {
     if (current !== accessor && ts.isFunctionLike(current)) return;
@@ -231,6 +233,10 @@ function accessorMayLimit(accessor: Node, context: SecurityRuleContext, seen: Se
       callbackMayLimit(current.expression, context, seen)
     )
       return true;
+    if (ts.isCallExpression(current) || ts.isNewExpression(current)) {
+      const callee = localValidationRule(current.expression, context.checker);
+      if (!ts.isFunctionLike(callee) || functionMayLimit(callee, context, seen)) return true;
+    }
     return ts.forEachChild(current, visit);
   }
   return visit(accessor) === true;
@@ -238,9 +244,20 @@ function accessorMayLimit(accessor: Node, context: SecurityRuleContext, seen: Se
 
 // GraphQL invokes only the PascalCase node-kind and Enter/Leave callbacks of the visitor a validation
 // rule returns, including a node-kind object, a method, the value of an accessor, or a spread of a
-// readable visitor. A returned callback this rule cannot read may install the limit, so it stays
+// readable visitor. A computed key read from a local constant or literal is the key GraphQL sees; a
+// key this rule cannot resolve may still name an invoked callback, so its callback is read and stays
+// opaque when unreadable. A returned callback this rule cannot read may install the limit, so it stays
 // opaque, while a local callback is followed. An empty visitor, a message and other data stay inert,
 // so their registration is still reported.
+function visitorPropertyName(property: ObjectLiteralElementLike, checker: CheckerAdapter): string | undefined {
+  if (ts.isSpreadAssignment(property)) return;
+  if (!ts.isComputedPropertyName(property.name)) return staticPropertyName(property.name);
+  const key = literalValue(property.name.expression, checker);
+  return typeof key === 'string' || typeof key === 'number' || typeof key === 'bigint'
+    ? String(key)
+    : staticPropertyName(property.name);
+}
+
 function visitorPropertyMayLimit(
   property: ObjectLiteralElementLike,
   context: SecurityRuleContext,
@@ -252,9 +269,8 @@ function visitorPropertyMayLimit(
       spread === undefined || !ts.isObjectLiteralExpression(spread) || returnedVisitorMayLimit(spread, context, seen)
     );
   }
-  const name = staticPropertyName(property.name);
-  const generic = name === 'enter' || name === 'leave';
-  if (name === undefined || (!generic && !/^[A-Z]/.test(name))) return false;
+  const name = visitorPropertyName(property, context.checker);
+  if (name !== undefined && name !== 'enter' && name !== 'leave' && !/^[A-Z]/.test(name)) return false;
   if (ts.isGetAccessorDeclaration(property)) return accessorMayLimit(property, context, seen);
   if (ts.isMethodDeclaration(property)) return functionMayLimit(property, context, seen);
   const callback = ts.isPropertyAssignment(property)

@@ -428,3 +428,64 @@ app.register(mercurius, { allowBatchedQueries: true, validationRules: [uncalledV
     [8, 18],
   );
 });
+
+test('keeps a getter body and the calls it makes opaque while reporting inert getters', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+import { depthVisitor, makeDepthVisitor } from './depth-limit.js';
+declare const context: { getType(): unknown };
+function getterFactoryRule() { return { get Field() { return makeDepthVisitor(context); } }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [getterFactoryRule] });
+function makeLocalVisitor() { return { Field: depthVisitor }; }
+function getterLocalFactoryRule() { return { get Field() { return makeLocalVisitor(); } }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [getterLocalFactoryRule] });
+function inertCallback() {}
+function getterCallRule() { return { get Field() { context.getType(); return inertCallback; } }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [getterCallRule] });
+function getterInertRule() { return { get Field() { return inertCallback; } }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [getterInertRule] });
+function getterEmptyRule() { return { get Field() { return {}; } }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [getterEmptyRule] });`),
+    [13, 15],
+  );
+});
+
+test('resolves computed visitor keys through local constants and ignores readable data keys', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+import { depthVisitor } from './depth-limit.js';
+const nodeKind = 'Field';
+function computedNodeKind() { return { [nodeKind]: depthVisitor }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [computedNodeKind] });
+const genericKey = 'enter';
+function computedGeneric() { return { [genericKey]: depthVisitor }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [computedGeneric] });
+const dataKey = 'message';
+function computedMessage() { return { [dataKey]: depthVisitor }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [computedMessage] });
+function computedInert() { const key = 'Field'; return { [key]: inertCallback }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [computedInert] });
+function inertCallback() {}
+function computedEmpty() { const key = 'Field'; return { [key]: {} }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [computedEmpty] });`),
+    [11, 13, 16],
+  );
+});
+
+test('resolves a readable spread and a called helper by the callbacks they supply', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+import { depthVisitor } from './depth-limit.js';
+function inertCallback() {}
+const inertVisitor = { Field: inertCallback };
+function spreadInertRule() { return { ...inertVisitor }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [spreadInertRule] });
+const limitVisitor = { Field: depthVisitor };
+function spreadLimitRule() { return { ...limitVisitor }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [spreadLimitRule] });
+function inertHelper() { return {}; }
+function callsInertHelper() { return inertHelper(); }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [callsInertHelper] });`),
+    [6, 12],
+  );
+});
