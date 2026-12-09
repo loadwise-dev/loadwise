@@ -487,7 +487,7 @@ function isAnalyzableCallable(callable: CallableBody | undefined): boolean {
     callable?.body !== undefined &&
     !isAsyncFunction(callable) &&
     (ts.isArrowFunction(callable) || !callable.asteriskToken) &&
-    !callable.parameters.some((param) => param.initializer)
+    !callable.parameters.some((param) => param.initializer || !ts.isIdentifier(param.name))
   );
 }
 

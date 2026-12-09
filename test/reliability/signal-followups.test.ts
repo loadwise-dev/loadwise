@@ -727,6 +727,29 @@ test('signal mutation rules treat helper parameter initializers as unknown notif
   assert.deepEqual(ruleIds(source, 'board.tsx'), []);
 });
 
+test('signal mutation rules treat destructured helper parameters as unknown notifications', () => {
+  const source = `${solidImport}export function Board() {
+    const [items, setItems] = createSignal<string[]>([]);
+    const arg = {
+      get value() {
+        setItems([...items()]);
+        return 1;
+      },
+    };
+    function flush({ value }: { value: number }) {}
+    const keep = (previous: string[]) => {
+      flush(arg);
+      return previous;
+    };
+    const add = () => {
+      items().push('x');
+      setItems(keep);
+    };
+    return add;
+  }`;
+  assert.deepEqual(ruleIds(source, 'board.tsx'), []);
+});
+
 test('signal mutation rules bound recursive helper analysis for shared helper graphs', () => {
   const helpers = ['function f0() {}'];
   for (let i = 1; i <= 24; i += 1) {
