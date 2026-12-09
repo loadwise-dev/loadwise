@@ -294,7 +294,7 @@ test('secret-in-log ignores child bindings overwritten by a later property', () 
   const spread = libraryLoggerSource(
     'declare const overrides: Record<string, unknown>; appLog.child({ token, ...overrides });',
   );
-  assert.equal(findingsOf(ruleId, spread, loggerPackages).length, 0);
+  assert.equal(findingsOf(ruleId, spread, loggerPackages).length, 1);
 });
 
 test('secret-in-log reports an aliased child binding at the reference in the call', () => {
@@ -369,6 +369,15 @@ test('secret-in-log checks each readable Pino option branch and honors child ove
     ["const { log = pino() } = { log: pino({ redact: ['token'] }) }; log.child({ token });", 0],
     ["const { log = pino({ redact: ['token'] }) } = { log: undefined }; log.child({ token });", 0],
     ['const { log = pino() } = { log: undefined }; log.child({ token });', 1],
+    [
+      "const undefined = (v: unknown) => v; pino({ redact: { paths: ['token'], censor: undefined } }).child({ token });",
+      1,
+    ],
+    [
+      "const undefined = '[visible]'; pino({ redact: { paths: ['token'], censor: () => undefined } }).child({ token });",
+      1,
+    ],
+    ["declare const key: string; appLog.child({ token, [key]: 'safe' });", 1],
   ] as const;
   for (const [statement, count] of cases)
     assert.equal(defaultFindingsOf(ruleId, childSource(statement), loggerPackages).length, count, statement);

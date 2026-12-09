@@ -68,10 +68,17 @@ function literalKey(node: Node): string | undefined {
 }
 
 // `a`, `'a'`, `1_000`, `['a']` and `[`a`]`; undefined for private names and dynamic computed keys.
-function staticPropertyName(name: PropertyName | undefined): string | undefined {
+function staticPropertyName(name: PropertyName | undefined, checker?: CheckerAdapter): string | undefined {
   if (!name) return;
   if (ts.isIdentifier(name)) return name.text;
-  if (ts.isComputedPropertyName(name)) return literalKey(unwrapExpression(name.expression));
+  if (ts.isComputedPropertyName(name)) {
+    const expr = unwrapExpression(name.expression);
+    if (checker && ts.isIdentifier(expr)) {
+      const init = constInitializer(expr, checker);
+      if (init) return literalKey(init);
+    }
+    return literalKey(expr);
+  }
   return literalKey(name);
 }
 
@@ -497,6 +504,7 @@ function effectiveProperty(
   options?: {
     guardSpreadGetters?: boolean;
     resolveSpread?: (expression: Expression) => ObjectLiteralExpression | undefined;
+    checker?: CheckerAdapter;
   },
   spreadDepth = 0,
 ): ObjectLiteralElementLike | 'unknown' | undefined {
@@ -522,7 +530,7 @@ function effectiveProperty(
       if (found !== undefined) return setter ?? found;
       continue;
     }
-    const name = staticPropertyName(property.name);
+    const name = staticPropertyName(property.name, options?.checker);
     if (name === undefined && property.name && ts.isComputedPropertyName(property.name)) return 'unknown';
     if (name !== key) continue;
     // A plain colon assignment to __proto__ sets the prototype instead of creating an own property.

@@ -9,6 +9,8 @@ import type { CauseFinding } from './error-cause-plan.js';
 import { planThrownString, throwStringPlan } from './throw-string-plan.js';
 import type { ThrowStringFinding } from './throw-string-plan.js';
 import {
+  constInitializer,
+  directGetterValue,
   effectiveProperty,
   isUnshadowedGlobal,
   outermostExpression,
@@ -34,6 +36,7 @@ import { normalizeSlashes } from '../shared/system/posix-path.js';
 import { isGlobalNamed } from '../shared/analysis/ast-helpers.js';
 import { loggerLibraryOf } from '../shared/analysis/logger-libraries.js';
 import { createdWithOption } from '../shared/analysis/logger-options.js';
+import { stableConstValue } from '../shared/analysis/stable-const-value.js';
 
 interface CaughtError {
   name: string;
@@ -446,7 +449,7 @@ function checkLoggedWithoutStack(
 
 // The logged argument that carries `reference`: the reference itself, or an object or array
 // literal that holds it as a value (`{ err }`, `{ ...{ err } }`, `[err]`, `[...[err]]`).
-function loggedArgumentOf(reference: Identifier): Node {
+function loggedArgumentOf(reference: Identifier, checker: CheckerAdapter): Node {
   let value: Node = outermostWrapper(reference);
   let activeProperty: ObjectLiteralElementLike | undefined;
   let activeKey: string | undefined;
@@ -454,17 +457,17 @@ function loggedArgumentOf(reference: Identifier): Node {
     const parent = value.parent;
     if ((ts.isPropertyAssignment(parent) && parent.initializer === value) || ts.isShorthandPropertyAssignment(parent)) {
       const object = parent.parent;
-      const key = staticPropertyName(parent.name);
-      const property = key === undefined ? undefined : effectiveProperty(object, key);
-      if (property !== parent) return value;
+      const key = staticPropertyName(parent.name, checker);
+      const property = key === undefined ? undefined : effectiveProperty(object, key, { checker });
+      if (property !== parent && property !== 'unknown') return value;
       activeProperty = parent;
       activeKey = key;
       value = outermostWrapper(object);
     } else if (ts.isSpreadAssignment(parent) && ts.isObjectLiteralExpression(parent.parent)) {
       if (!activeProperty || activeKey === undefined) return value;
       const outer = parent.parent;
-      const property = effectiveProperty(outer, activeKey);
-      if (property !== activeProperty) return value;
+      const property = effectiveProperty(outer, activeKey, { checker });
+      if (property !== activeProperty && property !== 'unknown') return value;
       value = outermostWrapper(outer);
     } else if (
       ts.isArrayLiteralExpression(parent) ||
@@ -483,12 +486,90 @@ function isStringMessage(message: Expression | undefined, checker: CheckerAdapte
   if (ts.isStringLiteralLike(value) || ts.isTemplateExpression(value)) return true;
   const type = checker.getTypeAtLocation(value);
   if (!type.isUnion()) return Boolean(type.flags & ts.TypeFlags.StringLike);
-  return type.types?.every((member) => Boolean(member.flags & ts.TypeFlags.StringLike)) === true;
+  return type.types?.some((member) => Boolean(member.flags & ts.TypeFlags.StringLike)) === true;
+}
+
+interface StackSearchContext {
+  caught: CaughtError;
+  clause: CatchClause;
+  checker: CheckerAdapter;
+}
+
+function isCaughtStackAccess(expr: Expression, ctx: StackSearchContext): boolean {
+  if (
+    ts.isPropertyAccessExpression(expr) &&
+    expr.name.text === 'stack' &&
+    readsCaughtError(unwrapExpression(expr.expression), ctx.caught, ctx.clause, ctx.checker)
+  )
+    return true;
+  return (
+    ts.isElementAccessExpression(expr) &&
+    ts.isStringLiteralLike(expr.argumentExpression) &&
+    expr.argumentExpression.text === 'stack' &&
+    readsCaughtError(unwrapExpression(expr.expression), ctx.caught, ctx.clause, ctx.checker)
+  );
+}
+
+function serializesObjectStack(
+  expr: ObjectLiteralExpression,
+  ctx: StackSearchContext,
+  depth: number,
+  visited: Set<Node>,
+  seenKeys = new Set<string>(),
+): boolean {
+  for (const property of expr.properties.toReversed()) {
+    if (ts.isSpreadAssignment(property)) {
+      const spread = stableConstValue(property.expression, ctx.checker) ?? unwrapExpression(property.expression);
+      if (ts.isObjectLiteralExpression(spread) && serializesObjectStack(spread, ctx, depth + 1, visited, seenKeys))
+        return true;
+      continue;
+    }
+    const key = staticPropertyName(property.name, ctx.checker);
+    if (key !== undefined) {
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+    }
+    const propValue = ts.isPropertyAssignment(property)
+      ? property.initializer
+      : ts.isShorthandPropertyAssignment(property)
+        ? property.name
+        : directGetterValue(property);
+    if (propValue && serializesCaughtStack(propValue, ctx, depth + 1, visited)) return true;
+  }
+  return false;
+}
+
+function serializesCaughtStack(node: Node, ctx: StackSearchContext, depth = 0, visited = new Set<Node>()): boolean {
+  if (depth > 6 || visited.has(node) || !ts.isExpression(node)) return false;
+  visited.add(node);
+  try {
+    const expr = unwrapExpression(node);
+    if (isCaughtStackAccess(expr, ctx)) return true;
+    if (ts.isIdentifier(expr)) {
+      const init = constInitializer(expr, ctx.checker);
+      return Boolean(init && serializesCaughtStack(init, ctx, depth + 1, visited));
+    }
+    if (ts.isObjectLiteralExpression(expr)) return serializesObjectStack(expr, ctx, depth, visited);
+    if (!ts.isArrayLiteralExpression(expr)) return false;
+    return expr.elements.some((element) => {
+      const target = ts.isSpreadElement(element)
+        ? (stableConstValue(element.expression, ctx.checker) ?? unwrapExpression(element.expression))
+        : element;
+      return serializesCaughtStack(target, ctx, depth + 1, visited);
+    });
+  } finally {
+    visited.delete(node);
+  }
 }
 
 // Object-serializing Pino placeholders (`%j`, `%o`, `%O`) write the argument's own properties
-// into `msg`, so an object literal with an explicit `stack` field preserves the stack there.
-function isInterpolatedWithStack(message: Expression | undefined, argumentIndex: number, value: Node): boolean {
+// into `msg`, so an object literal that serializes the caught error's `.stack` preserves it there.
+function isInterpolatedWithStack(
+  message: Expression | undefined,
+  argumentIndex: number,
+  value: Node,
+  ctx: StackSearchContext,
+): boolean {
   if (!message) return false;
   const textNode = unwrapExpression(message);
   if (!ts.isStringLiteralLike(textNode)) return false;
@@ -504,10 +585,7 @@ function isInterpolatedWithStack(message: Expression | undefined, argumentIndex:
     }
   }
   if (consumedSpecifier !== 'j' && consumedSpecifier !== 'o' && consumedSpecifier !== 'O') return false;
-  const payload = unwrapExpression(value);
-  if (!ts.isObjectLiteralExpression(payload)) return false;
-  const stackProperty = effectiveProperty(payload, 'stack');
-  return stackProperty !== undefined && stackProperty !== 'unknown';
+  return serializesCaughtStack(value, ctx);
 }
 
 // pino reads a string first argument as the message and uses later arguments only as values for its
@@ -515,17 +593,18 @@ function isInterpolatedWithStack(message: Expression | undefined, argumentIndex:
 // `logger.error('failed', err)` and `logger.error('failed: %o', { err })` lose the stack. A logger
 // built with `hooks`, or with options that cannot be read, may rewrite the arguments
 // (`hooks.logMethod`), so it is left alone.
-function pinoDroppedError(reference: Identifier, checker: CheckerAdapter): Node | undefined {
-  const value = loggedArgumentOf(reference);
+function pinoDroppedError(reference: Identifier, ctx: StackSearchContext): Node | undefined {
+  const value = loggedArgumentOf(reference, ctx.checker);
   const call = value.parent;
   if (!ts.isCallExpression(call)) return;
   const argumentIndex = call.arguments.findIndex((argument) => argument === value);
   if (argumentIndex < 1) return;
   const callee = unwrapExpression(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || !failureLogMethods.has(callee.name.text)) return;
-  if (!isStringMessage(call.arguments[0], checker)) return;
-  if (loggerLibraryOf(callee, checker) !== 'pino' || createdWithOption(callee.expression, 'hooks', checker)) return;
-  if (isInterpolatedWithStack(call.arguments[0], argumentIndex, value)) return;
+  if (!isStringMessage(call.arguments[0], ctx.checker)) return;
+  if (loggerLibraryOf(callee, ctx.checker) !== 'pino' || createdWithOption(callee.expression, 'hooks', ctx.checker))
+    return;
+  if (isInterpolatedWithStack(call.arguments[0], argumentIndex, value, ctx)) return;
   return call;
 }
 
@@ -539,9 +618,10 @@ function checkPinoArgumentOrder(
   if (!checker) return;
   const caught = caughtError(clause, checker);
   if (!caught || exitsOrThrows(clause.block, checker)) return;
+  const ctx: StackSearchContext = { caught, clause, checker };
   let dropped: Node | undefined;
   walkNodes(clause.block, (node: Node) => {
-    if (!dropped && readsCaughtError(node, caught, clause, checker)) dropped = pinoDroppedError(node, checker);
+    if (!dropped && readsCaughtError(node, caught, clause, checker)) dropped = pinoDroppedError(node, ctx);
   });
   if (!dropped) return;
   findings.push(

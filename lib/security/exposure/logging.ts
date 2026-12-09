@@ -263,10 +263,10 @@ function collectBindingSecrets(argument: Expression, secrets: SecretSite[], chec
     // Visit the last writer of a known key first, including keys supplied by readable spreads.
     for (const property of bindings.properties.toReversed()) {
       if (ts.isSpreadAssignment(property)) {
-        if (!collect(property.expression, path, at ?? property.expression, depth + 1, { writtenKeys })) return false;
+        collect(property.expression, path, at ?? property.expression, depth + 1, { writtenKeys });
         continue;
       }
-      const key = staticPropertyName(property.name);
+      const key = staticPropertyName(property.name, checker);
       if (key !== undefined && writtenKeys.has(key)) continue;
       if (
         key !== undefined &&
@@ -275,29 +275,36 @@ function collectBindingSecrets(argument: Expression, secrets: SecretSite[], chec
           ts.isGetAccessorDeclaration(property))
       )
         writtenKeys.add(key);
-      const nestedPath = childBindingPath(path, key);
-      if (ts.isGetAccessorDeclaration(property)) {
-        const value = directGetterValue(property);
-        if (value) collect(value, nestedPath, at, depth);
-      } else {
-        const initializer = ts.isPropertyAssignment(property) ? unwrap(property.initializer) : undefined;
-        if (initializer && (ts.isObjectLiteralExpression(initializer) || ts.isArrayLiteralExpression(initializer))) {
-          collect(initializer, nestedPath, at, depth);
-        } else {
-          const found: SecretSite[] = [];
-          collectProperty(property, found, checker, false);
-          if (!found.length && initializer && ts.isIdentifier(initializer)) {
-            const literal = depth < maxBindingDepth ? optionObject(initializer, checker) : undefined;
-            if (literal && (ts.isObjectLiteralExpression(literal) || ts.isArrayLiteralExpression(literal)))
-              collect(literal, nestedPath, at ?? initializer, depth + 1);
-          }
-          record(found, nestedPath, at);
-        }
-      }
-      // An unresolved computed property name could overwrite any earlier property in this object.
-      if (key === undefined) return false;
+      checkPropertyValue(property, childBindingPath(path, key), at, depth);
+      // An unresolved computed property name cannot be shown to overwrite earlier known properties.
     }
     return true;
+  }
+
+  function checkPropertyValue(
+    property: ObjectLiteralElementLike,
+    nestedPath: BindingPath | undefined,
+    at: Node | undefined,
+    depth: number,
+  ) {
+    if (ts.isGetAccessorDeclaration(property)) {
+      const value = directGetterValue(property);
+      if (value) collect(value, nestedPath, at, depth);
+      return;
+    }
+    const initializer = ts.isPropertyAssignment(property) ? unwrap(property.initializer) : undefined;
+    if (initializer && (ts.isObjectLiteralExpression(initializer) || ts.isArrayLiteralExpression(initializer))) {
+      collect(initializer, nestedPath, at, depth);
+      return;
+    }
+    const found: SecretSite[] = [];
+    collectProperty(property, found, checker, false);
+    if (!found.length && initializer && ts.isIdentifier(initializer)) {
+      const literal = depth < maxBindingDepth ? optionObject(initializer, checker) : undefined;
+      if (literal && (ts.isObjectLiteralExpression(literal) || ts.isArrayLiteralExpression(literal)))
+        collect(literal, nestedPath, at ?? initializer, depth + 1);
+    }
+    record(found, nestedPath, at);
   }
 
   collect(argument, []);

@@ -395,7 +395,7 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
   const opaque = 'declare const laterOptions: object;';
   const replaced = 'throw createError({ data: { stack: err.stack }, ...laterOptions });';
   const retained = 'throw createError({ ...laterOptions, data: { stack: err.stack } });';
-  assert.equal(defaultFindingsOf(stackRule, opaque + h3(inCatch('load()', replaced))).length, 0);
+  assert.equal(defaultFindingsOf(stackRule, opaque + h3(inCatch('load()', replaced))).length, 1);
   assert.equal(defaultFindingsOf(stackRule, opaque + h3(inCatch('load()', retained))).length, 1);
   assert.equal(
     defaultFindingsOf(
@@ -507,4 +507,37 @@ export declare function defineEventHandler(handler: () => Promise<unknown>): unk
     };
     assert.equal(defaultFindingsOf(databaseRule, source, packages).length, count);
   }
+});
+
+test('h3 createError and returned payloads catch aliased, conditional, repeated-spread, getter, shorthand, and scalar leaks', () => {
+  const h3 = (body: string) => `import { defineEventHandler, createError } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  const stackCases = [
+    [
+      "const options = { data: { stack: 'Hidden' } }; const alias = options; alias.data = { stack: err.stack }; throw createError(options);",
+      1,
+    ],
+    [
+      'const opts = { data: { stack: err.stack } }; const payload = { stack: err.stack }; opts.data = payload; throw createError(opts);',
+      1,
+    ],
+    [
+      "const opts = { data: { stack: err.stack } }; if (Math.random() > 0.5) opts.data = { stack: 'Hidden' }; throw createError(opts);",
+      1,
+    ],
+    ['const statusMessage = err.stack; throw createError({ statusMessage });', 1],
+    ['const base = { statusCode: 500 }; throw createError({ ...base, data: { stack: err.stack }, ...base });', 1],
+    ['const spread = { get data() { return { stack: err.stack }; } }; throw createError({ ...spread });', 1],
+    ['const stack = err.stack; return { stack };', 1],
+  ] as const;
+  for (const [body, count] of stackCases)
+    assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', body))).length, count, body);
+
+  const dbCases = [
+    ['const detail = err.message; throw createError({ data: { detail } });', 1],
+    ['const detail = err.message; return { detail };', 1],
+    ['const detail = err.message; return detail;', 1],
+  ] as const;
+  for (const [body, count] of dbCases)
+    assert.equal(defaultFindingsOf(databaseRule, h3(inCatch('prisma.user.findMany()', body))).length, count, body);
 });

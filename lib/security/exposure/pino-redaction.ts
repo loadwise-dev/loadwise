@@ -4,6 +4,7 @@ import {
   constInitializer,
   directGetterValue,
   effectiveProperty,
+  isUnshadowedGlobal,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
 import { loggerOptionValues, optionObject, optionSpread } from '../../shared/analysis/logger-options.js';
@@ -49,16 +50,14 @@ function isSafeCensor(redact: ObjectLiteralExpression, checker: CheckerAdapter):
   if (censor === 'unknown') return false;
   const value = propertyValue(censor, checker);
   if (!value) return false;
-  if (ts.isIdentifier(value) && value.text === 'undefined') return true;
+  if (isUnshadowedGlobal(value, 'undefined', checker)) return true;
   if (isReplacementLiteral(value)) return true;
   if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) {
     let returned: Expression | undefined;
     if (!ts.isBlock(value.body)) returned = unwrapExpression(value.body);
     else if (value.body.statements.length === 1 && ts.isReturnStatement(value.body.statements[0]))
       returned = value.body.statements[0].expression && unwrapExpression(value.body.statements[0].expression);
-    return Boolean(
-      returned && (isReplacementLiteral(returned) || (ts.isIdentifier(returned) && returned.text === 'undefined')),
-    );
+    return Boolean(returned && (isReplacementLiteral(returned) || isUnshadowedGlobal(returned, 'undefined', checker)));
   }
   return false;
 }

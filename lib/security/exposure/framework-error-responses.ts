@@ -17,7 +17,7 @@ import { declaringPackage } from '../../shared/analysis/logger-libraries.js';
 import { stableConstValue } from '../../shared/analysis/stable-const-value.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { importedFrom } from '../bindings.js';
-import { checkBody, checkDatabaseBody, checkStackReads } from './error-responses.js';
+import { checkBody, checkDatabaseBody, checkStackReads, underNonProductionGuard } from './error-responses.js';
 import { isHonoErrorHandler } from './hono-apps.js';
 import { unwrap, unwrapAwaited, findProperty, isFullyLiteral } from './literals.js';
 import { localResponseContext } from './local-response-payload.js';
@@ -30,6 +30,8 @@ import type {
   ObjectLiteralElementLike,
   ObjectLiteralExpression,
   ReturnStatement,
+  ShorthandPropertyAssignment,
+  Statement,
 } from 'typescript';
 import type { CheckerAdapter, ModuleBinding, SecurityRuleContext } from '../../shared/types.js';
 
@@ -63,8 +65,58 @@ function isServerErrorOrUnset(status: Expression | undefined): boolean {
 
 function checkResponse(body: Expression | undefined, status: Expression | undefined, context: SecurityRuleContext) {
   if (!body) return;
+  const checkDatabase = isServerErrorOrUnset(status);
   checkBody(body, context);
-  if (isServerErrorOrUnset(status)) checkDatabaseBody(body, context);
+  if (checkDatabase) checkDatabaseBody(body, context);
+  checkScalarInitializers(body, checkDatabase, context);
+}
+
+function checkResolvedScalar(
+  node: ShorthandPropertyAssignment | Identifier,
+  checkDatabase: boolean,
+  seen: Set<Expression>,
+  context: SecurityRuleContext,
+) {
+  const id = ts.isShorthandPropertyAssignment(node) ? node.name : node;
+  const resolved = localConst(id, context);
+  if (resolved === id || seen.has(resolved)) return;
+  seen.add(resolved);
+  if (!underNonProductionGuard(node)) {
+    checkStackReads(resolved, context);
+    if (checkDatabase) checkDatabaseBody(resolved, context);
+  }
+  return resolved;
+}
+
+function visitScalarNode(
+  node: Node,
+  checkDatabase: boolean,
+  seen: Set<Expression>,
+  context: SecurityRuleContext,
+): void {
+  if (ts.isFunctionLike(node)) return;
+  if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+    visitScalarNode(node.expression, checkDatabase, seen, context);
+    if (ts.isElementAccessExpression(node)) visitScalarNode(node.argumentExpression, checkDatabase, seen, context);
+    return;
+  }
+  if (ts.isPropertyAssignment(node)) {
+    visitScalarNode(node.initializer, checkDatabase, seen, context);
+    return;
+  }
+  if (ts.isShorthandPropertyAssignment(node) || ts.isIdentifier(node)) {
+    const resolved = checkResolvedScalar(node, checkDatabase, seen, context);
+    if (resolved) visitScalarNode(resolved, checkDatabase, seen, context);
+    return;
+  }
+  ts.forEachChild(node, (child) => {
+    visitScalarNode(child, checkDatabase, seen, context);
+  });
+}
+
+function checkScalarInitializers(body: Expression, checkDatabase: boolean, context: SecurityRuleContext) {
+  if (underNonProductionGuard(body)) return;
+  visitScalarNode(body, checkDatabase, new Set<Expression>([body]), context);
 }
 
 // `c` in a Hono route handler `(c) => ...`, or in an error handler `app.onError((err, c) => ...)`.
@@ -118,12 +170,17 @@ function localPayload(value: Expression, context: SecurityRuleContext): Expressi
   return ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node) ? node : unwrap(value);
 }
 
-// Reading a local const or a primitive literal cannot invoke other accessors before the copy.
+// Reading a local const, a primitive literal, or a direct inline object/array cannot invoke other
+// accessors before the copy.
 function isReadableSpreadProperty(property: ObjectLiteralElementLike, checker: CheckerAdapter): boolean {
   if (!ts.isGetAccessorDeclaration(property) || isPrimitiveGetter(property)) return true;
   const result = directGetterValue(property);
   const value = result && unwrap(result);
-  return value !== undefined && ts.isIdentifier(value) && constInitializer(value, checker) !== undefined;
+  if (!value) return false;
+  if (ts.isIdentifier(value)) return constInitializer(value, checker) !== undefined;
+  if (ts.isObjectLiteralExpression(value))
+    return value.properties.every((entry) => isReadableSpreadProperty(entry, checker));
+  return ts.isArrayLiteralExpression(value);
 }
 
 function* createErrorProperties(
@@ -134,19 +191,23 @@ function* createErrorProperties(
 ): Generator<ObjectLiteralElementLike> {
   if (visited.has(options)) return;
   visited.add(options);
-  for (const property of options.properties.toReversed()) {
-    if (ts.isSpreadAssignment(property) && depth < maxPayloadDepth) {
-      const spread = stableConstValue(property.expression, context.checker);
-      if (
-        spread &&
-        ts.isObjectLiteralExpression(spread) &&
-        spread.properties.every((entry) => isReadableSpreadProperty(entry, context.checker))
-      ) {
-        yield* createErrorProperties(spread, context, depth + 1, visited);
-        continue;
+  try {
+    for (const property of options.properties.toReversed()) {
+      if (ts.isSpreadAssignment(property) && depth < maxPayloadDepth) {
+        const spread = stableConstValue(property.expression, context.checker);
+        if (
+          spread &&
+          ts.isObjectLiteralExpression(spread) &&
+          spread.properties.every((entry) => isReadableSpreadProperty(entry, context.checker))
+        ) {
+          yield* createErrorProperties(spread, context, depth + 1, visited);
+          continue;
+        }
       }
+      yield property;
     }
-    yield property;
+  } finally {
+    visited.delete(options);
   }
 }
 
@@ -179,9 +240,9 @@ function inspectCreateErrorOptions(options: ObjectLiteralExpression, context: Se
   let data: Expression | undefined;
   for (const property of createErrorProperties(options, context)) {
     const key = staticPropertyName(property.name);
-    // An unreadable spread or computed key can override data and either status alias.
+    // An unreadable spread or computed key can override either status alias, but cannot be proven
+    // to overwrite an earlier `data` field.
     if (h3OptionsCanOverwrite(property, key)) {
-      writtenKeys.add(h3DataProperty);
       for (const name of h3StatusProperties.filter((name) => !writtenKeys.has(name))) {
         statuses.set(name, 'unknown');
         writtenKeys.add(name);
@@ -198,10 +259,14 @@ function inspectCreateErrorOptions(options: ObjectLiteralExpression, context: Se
       if (!status || !staticFalsy(status, context.checker)) statuses.set(key, status ?? 'unknown');
     } else if (
       key !== h3ServerOnlyProperty &&
-      (ts.isPropertyAssignment(property) || ts.isGetAccessorDeclaration(property)) &&
+      (ts.isPropertyAssignment(property) ||
+        ts.isShorthandPropertyAssignment(property) ||
+        ts.isGetAccessorDeclaration(property)) &&
       value
     ) {
-      checkStackReads(value, context);
+      const resolved = localConst(value, context);
+      checkStackReads(resolved, context);
+      if (resolved !== value) checkStackReads(value, context);
     }
   }
   return { data, statuses };
@@ -210,11 +275,68 @@ function inspectCreateErrorOptions(options: ObjectLiteralExpression, context: Se
 interface LocalOptionWrite {
   key: string;
   value: Expression;
+  conditional: boolean;
 }
 
 interface LocalCreateErrorOptions {
   options: ObjectLiteralExpression;
   writes: LocalOptionWrite[];
+}
+
+interface WriteCollector {
+  trackedDeclarations: Set<Node>;
+  writeRefs: Set<Identifier>;
+  writes: LocalOptionWrite[];
+  checker: CheckerAdapter;
+}
+
+function recordAssignmentWrite(node: Expression, conditional: boolean, collector: WriteCollector): void {
+  const assignment = unwrap(node);
+  if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
+  const target = unwrap(assignment.left);
+  if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) return;
+  const object = unwrap(target.expression);
+  if (!ts.isIdentifier(object)) return;
+  const targetDeclaration = symbolOf(object, collector.checker)?.valueDeclaration;
+  if (!targetDeclaration || !collector.trackedDeclarations.has(targetDeclaration)) return;
+  const key = staticMemberName(target);
+  if (!key || key === '__proto__') return;
+  collector.writeRefs.add(object);
+  collector.writes.push({ key, value: assignment.right, conditional });
+}
+
+function collectOptionWrites(node: Node, conditional: boolean, collector: WriteCollector): void {
+  if (ts.isFunctionLike(node)) return;
+  if (ts.isExpressionStatement(node)) {
+    recordAssignmentWrite(node.expression, conditional, collector);
+    return;
+  }
+  const nestedConditional = conditional || ts.isIfStatement(node) || ts.isSwitchStatement(node);
+  ts.forEachChild(node, (child) => {
+    collectOptionWrites(child, nestedConditional, collector);
+  });
+}
+
+function collectAliasDeclarations(
+  statement: Statement,
+  trackedDeclarations: Set<Node>,
+  trackedNames: Identifier[],
+  writeRefs: Set<Identifier>,
+  checker: CheckerAdapter,
+): boolean {
+  if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) return false;
+  let aliasHandled = false;
+  for (const aliasDecl of statement.declarationList.declarations) {
+    const init = aliasDecl.initializer && unwrap(aliasDecl.initializer);
+    if (!ts.isIdentifier(aliasDecl.name) || !init || !ts.isIdentifier(init)) continue;
+    const targetDecl = symbolOf(init, checker)?.valueDeclaration;
+    if (!targetDecl || !trackedDeclarations.has(targetDecl)) continue;
+    trackedDeclarations.add(aliasDecl);
+    trackedNames.push(aliasDecl.name);
+    writeRefs.add(init);
+    aliasHandled = true;
+  }
+  return aliasHandled;
 }
 
 function resolveLocalCreateErrorOptions(
@@ -241,28 +363,24 @@ function resolveLocalCreateErrorOptions(
   const start = statements.indexOf(declared) + 1;
   const end = statements.findIndex((statement) => statement === used);
   if (start < 1 || end < start) return;
+  const trackedDeclarations = new Set<Node>([declaration]);
+  const trackedNames: Identifier[] = [declaration.name];
   const writes: LocalOptionWrite[] = [];
   const writeRefs = new Set<Identifier>();
+  const collector: WriteCollector = { trackedDeclarations, writeRefs, writes, checker: context.checker };
   for (const statement of statements.slice(start, end)) {
-    if (!ts.isExpressionStatement(statement)) continue;
-    const assignment = unwrap(statement.expression);
-    if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) continue;
-    const target = unwrap(assignment.left);
-    if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) continue;
-    const object = unwrap(target.expression);
-    if (!ts.isIdentifier(object) || symbolOf(object, context.checker)?.valueDeclaration !== declaration) continue;
-    const key = staticMemberName(target);
-    if (!key || key === '__proto__') continue;
-    writeRefs.add(object);
-    writes.push({ key, value: assignment.right });
+    if (collectAliasDeclarations(statement, trackedDeclarations, trackedNames, writeRefs, context.checker)) continue;
+    collectOptionWrites(statement, false, collector);
   }
-  const unverified = referencesOf(declaration.name, ref.getSourceFile(), context.checker).some(
-    (reference) =>
-      reference !== ref &&
-      !writeRefs.has(reference) &&
-      !ts.isSpreadAssignment(reference.parent) &&
-      !ts.isSpreadElement(reference.parent) &&
-      !ts.isTypeOfExpression(reference.parent),
+  const unverified = trackedNames.some((name) =>
+    referencesOf(name, ref.getSourceFile(), context.checker).some(
+      (reference) =>
+        reference !== ref &&
+        !writeRefs.has(reference) &&
+        !ts.isSpreadAssignment(reference.parent) &&
+        !ts.isSpreadElement(reference.parent) &&
+        !ts.isTypeOfExpression(reference.parent),
+    ),
   );
   if (unverified) return;
   return { options, writes };
@@ -274,6 +392,28 @@ function assignedCreateErrorData(value: Expression, checker: CheckerAdapter): Ex
   return stableConstValue(candidate, checker);
 }
 
+function applyOptionWrite(
+  write: LocalOptionWrite,
+  possibleData: Expression[],
+  statuses: Map<string, Expression | 'unknown'>,
+  context: SecurityRuleContext,
+): Expression[] {
+  if (write.key === h3DataProperty) {
+    const assigned = assignedCreateErrorData(write.value, context.checker);
+    if (!assigned) return write.conditional ? possibleData : [];
+    return write.conditional ? [...possibleData, assigned] : [assigned];
+  }
+  if (!h3StatusProperties.includes(write.key)) return possibleData;
+  const status = localConst(write.value, context);
+  if (!write.conditional) {
+    if (staticFalsy(status, context.checker)) statuses.delete(write.key);
+    else statuses.set(write.key, status);
+  } else if (!staticFalsy(status, context.checker) && isServerErrorOrUnset(status)) {
+    statuses.set(write.key, status);
+  }
+  return possibleData;
+}
+
 function checkCreateErrorOptions(
   call: CallExpression,
   options: ObjectLiteralExpression,
@@ -282,26 +422,21 @@ function checkCreateErrorOptions(
 ) {
   const inspected = inspectCreateErrorOptions(options, context);
   const statuses = inspected.statuses;
-  let data = inspected.data;
-  for (const { key, value } of writes) {
-    if (key === h3DataProperty) {
-      data = assignedCreateErrorData(value, context.checker);
-    } else if (h3StatusProperties.includes(key)) {
-      const status = localConst(value, context);
-      if (staticFalsy(status, context.checker)) statuses.delete(key);
-      else statuses.set(key, status);
-    }
-  }
-  if (!data) return;
-  const body = localPayload(data, context);
-  const response = localResponseContext(body, data, context);
-  checkBody(body, response);
+  let possibleData: Expression[] = inspected.data ? [inspected.data] : [];
+  for (const write of writes) possibleData = applyOptionWrite(write, possibleData, statuses, context);
+  if (!possibleData.length) return;
   // The default is 500. The preferred alias differs between h3's two error implementations.
   const primary = statuses.size > 1 ? primaryH3Status(call, context.checker) : undefined;
   const effective = primary ? statuses.get(primary) : undefined;
   const candidates = effective === undefined ? statuses.values() : [effective];
-  if ([...candidates].every((status) => status !== 'unknown' && isServerErrorOrUnset(status)))
-    checkDatabaseBody(body, response);
+  const checkDatabase = [...candidates].every((status) => status !== 'unknown' && isServerErrorOrUnset(status));
+  for (const data of possibleData) {
+    const body = localPayload(data, context);
+    const response = localResponseContext(body, data, context);
+    checkBody(body, response);
+    if (checkDatabase) checkDatabaseBody(body, response);
+    checkScalarInitializers(body, checkDatabase, response);
+  }
 }
 
 // `createError({ statusMessage, data })`: the stack anywhere, and a whole error or, unless the status
@@ -358,7 +493,11 @@ function checkReturnedValue(value: Expression | undefined, handler: Node, contex
   const returned = unwrapAwaited(value);
   if (!returned || ts.isCallExpression(returned) || ts.isNewExpression(returned)) return;
   const body = localPayload(returned, context);
-  if (!isServerAction(handler) && (ts.isIdentifier(body) || !isH3Handler(handler, context))) return;
+  if (
+    !isServerAction(handler) &&
+    ((ts.isIdentifier(body) && ts.isIdentifier(localConst(body, context))) || !isH3Handler(handler, context))
+  )
+    return;
   checkResponse(body, undefined, localResponseContext(body, returned, context));
 }
 

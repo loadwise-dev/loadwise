@@ -496,4 +496,13 @@ function checkAssignment(node: BinaryExpression, context: SecurityRuleContext) {
   if (isBody) checkBody(node.right, context);
 }
 
-export { checkCall, checkNew, checkAssignment, checkBody, checkStackReads, checkDatabaseBody, projectUsesDatabase };
+export {
+  checkCall,
+  checkNew,
+  checkAssignment,
+  checkBody,
+  checkStackReads,
+  checkDatabaseBody,
+  projectUsesDatabase,
+  underNonProductionGuard,
+};

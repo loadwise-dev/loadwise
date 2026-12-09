@@ -119,48 +119,70 @@ function optionArguments(created: CallExpression | NewExpression, checker: Check
   return first && !(parameters.length === 1 && isPinoDestination(first, checker)) ? [first] : [];
 }
 
+interface LoggerSearchContext {
+  option: string;
+  checker: CheckerAdapter;
+  search: OptionValue[];
+  callSite?: Expression;
+}
+
 // A child logger inherits its parent's options.
-function searchCreation(
-  created: CallExpression | NewExpression,
-  option: string,
-  checker: CheckerAdapter,
-  depth: number,
-  search: OptionValue[],
-): void {
+function searchCreation(created: CallExpression | NewExpression, depth: number, ctx: LoggerSearchContext): void {
   const callee = unwrapExpression(created.expression);
   const child = ts.isPropertyAccessExpression(callee) && callee.name.text === 'child';
   let configured = false;
-  for (const argument of optionArguments(created, checker)) {
-    const value = readOption(argument, option, checker);
+  for (const argument of optionArguments(created, ctx.checker)) {
+    const value = readOption(argument, ctx.option, ctx.checker);
     if (value === undefined) continue;
-    search.push(value);
+    ctx.search.push(value);
     // Pino replaces the inherited redactor when the child supplies its own.
-    if (option === 'redact') return;
+    if (ctx.option === 'redact') return;
     configured = true;
   }
-  if (child) searchLogger(callee.expression, option, checker, depth + 1, search);
-  else if (!configured) search.push(undefined);
+  if (child) searchLogger(callee.expression, depth + 1, ctx);
+  else if (!configured) ctx.search.push(undefined);
 }
 
-// The initializer and every `this.<name> = ...` write inside the class: any of them may be the
-// logger in use.
-function searchProperty(
-  declaration: PropertyDeclaration,
-  option: string,
-  checker: CheckerAdapter,
-  depth: number,
-  search: OptionValue[],
-): void {
-  if (declaration.initializer) searchLogger(declaration.initializer, option, checker, depth + 1, search);
+function isLoopStatement(node: Node): boolean {
+  return (
+    ts.isWhileStatement(node) ||
+    ts.isDoStatement(node) ||
+    ts.isForStatement(node) ||
+    ts.isForInStatement(node) ||
+    ts.isForOfStatement(node)
+  );
+}
+
+function shareEnclosingLoop(a: Node, b: Node, limit: Node): boolean {
+  const loop = ts.findAncestor(a, (node) => node !== limit && isLoopStatement(node));
+  if (!loop) return false;
+  return Boolean(ts.findAncestor(b, (node) => node === loop));
+}
+
+// The initializer and every `this.<name> = ...` write inside the class that may execute before
+// `callSite`.
+function searchProperty(declaration: PropertyDeclaration, depth: number, ctx: LoggerSearchContext): void {
+  if (declaration.initializer) searchLogger(declaration.initializer, depth + 1, ctx);
+  const callerFn = ctx.callSite && ts.findAncestor(ctx.callSite, ts.isFunctionLike);
   (function visit(node: Node): void {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const target = unwrapExpression(node.left);
       if (
         ts.isPropertyAccessExpression(target) &&
         unwrapExpression(target.expression).kind === ts.SyntaxKind.ThisKeyword &&
-        checker.getSymbolAtLocation(target.name)?.valueDeclaration === declaration
-      )
-        searchLogger(node.right, option, checker, depth + 1, search);
+        ctx.checker.getSymbolAtLocation(target.name)?.valueDeclaration === declaration
+      ) {
+        const writeFn = ts.findAncestor(node, ts.isFunctionLike);
+        if (
+          ctx.callSite &&
+          callerFn &&
+          writeFn === callerFn &&
+          node.getStart() > ctx.callSite.getEnd() &&
+          !shareEnclosingLoop(node, ctx.callSite, callerFn)
+        )
+          return;
+        searchLogger(node.right, depth + 1, ctx);
+      }
     }
     ts.forEachChild(node, visit);
   })(declaration.parent);
@@ -197,7 +219,7 @@ function searchBinding(
   // A destructured parameter, like a parameter, is a logger whose creation is not visible.
   if (ts.isParameter(holder)) {
     search.push(undefined);
-    if (element.initializer) searchLogger(element.initializer, option, checker, depth + 1, search);
+    if (element.initializer) searchLogger(element.initializer, depth + 1, { option, checker, search });
     return;
   }
   const key = element.propertyName ? staticPropertyName(element.propertyName) : element.name.getText();
@@ -208,7 +230,7 @@ function searchBinding(
       : undefined;
   const property = propertySymbol?.valueDeclaration;
   if (element.initializer && propertyCanBeUndefined(propertySymbol, property, checker))
-    searchLogger(element.initializer, option, checker, depth + 1, search);
+    searchLogger(element.initializer, depth + 1, { option, checker, search });
   if (
     !source ||
     !(holder.parent.flags & ts.NodeFlags.Const) ||
@@ -224,69 +246,56 @@ function searchBinding(
     isUndefinedValue(unwrapExpression(property.initializer), checker)
   )
     return;
-  searchDeclaration(property, option, checker, depth + 1, search);
+  searchDeclaration(property, depth + 1, { option, checker, search });
 }
 
-function searchDeclaration(
-  declaration: Node,
-  option: string,
-  checker: CheckerAdapter,
-  depth: number,
-  search: OptionValue[],
-): void {
+function searchDeclaration(declaration: Node, depth: number, ctx: LoggerSearchContext): void {
   if (depth > maxCreationDepth) {
-    search.push('unknown');
+    ctx.search.push('unknown');
     return;
   }
   if (ts.isVariableDeclaration(declaration)) {
     // A `let` or `var` logger may be replaced later.
-    if (!(declaration.parent.flags & ts.NodeFlags.Const)) search.push('unknown');
-    else if (declaration.initializer) searchLogger(declaration.initializer, option, checker, depth + 1, search);
-    else search.push(undefined);
-  } else if (ts.isPropertyDeclaration(declaration)) searchProperty(declaration, option, checker, depth, search);
-  else if (ts.isBindingElement(declaration)) searchBinding(declaration, option, checker, depth, search);
+    if (!(declaration.parent.flags & ts.NodeFlags.Const)) ctx.search.push('unknown');
+    else if (declaration.initializer) searchLogger(declaration.initializer, depth + 1, ctx);
+    else ctx.search.push(undefined);
+  } else if (ts.isPropertyDeclaration(declaration)) searchProperty(declaration, depth, ctx);
+  else if (ts.isBindingElement(declaration)) searchBinding(declaration, ctx.option, ctx.checker, depth, ctx.search);
   else if (ts.isPropertyAssignment(declaration) || ts.isExportAssignment(declaration)) {
     const value = ts.isPropertyAssignment(declaration) ? declaration.initializer : declaration.expression;
-    searchLogger(value, option, checker, depth + 1, search);
+    searchLogger(value, depth + 1, ctx);
   } else if (ts.isShorthandPropertyAssignment(declaration)) {
-    const value = checker.getShorthandAssignmentValueSymbol(declaration)?.valueDeclaration;
-    if (value) searchDeclaration(value, option, checker, depth + 1, search);
-    else search.push(undefined);
-  } else search.push(undefined);
+    const value = ctx.checker.getShorthandAssignmentValueSymbol(declaration)?.valueDeclaration;
+    if (value) searchDeclaration(value, depth + 1, ctx);
+    else ctx.search.push(undefined);
+  } else ctx.search.push(undefined);
 }
 
-function searchLogger(
-  receiver: Expression,
-  option: string,
-  checker: CheckerAdapter,
-  depth: number,
-  search: OptionValue[],
-): void {
+function searchLogger(receiver: Expression, depth: number, ctx: LoggerSearchContext): void {
   if (depth > maxCreationDepth) {
-    search.push('unknown');
+    ctx.search.push('unknown');
     return;
   }
   const logger = unwrapExpression(receiver);
-  if (ts.isCallExpression(logger) || ts.isNewExpression(logger))
-    return searchCreation(logger, option, checker, depth, search);
+  if (ts.isCallExpression(logger) || ts.isNewExpression(logger)) return searchCreation(logger, depth, ctx);
   // Either branch may be the logger in use.
   if (ts.isConditionalExpression(logger)) {
-    searchLogger(logger.whenTrue, option, checker, depth + 1, search);
-    return searchLogger(logger.whenFalse, option, checker, depth + 1, search);
+    searchLogger(logger.whenTrue, depth + 1, ctx);
+    return searchLogger(logger.whenFalse, depth + 1, ctx);
   }
   const name = ts.isIdentifier(logger) ? logger : ts.isPropertyAccessExpression(logger) ? logger.name : undefined;
-  let symbol = name && checker.getSymbolAtLocation(name);
+  let symbol = name && ctx.checker.getSymbolAtLocation(name);
   // An imported logger: its creation in the exporting module.
-  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = ctx.checker.getAliasedSymbol(symbol);
   const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
-  if (declaration) searchDeclaration(declaration, option, checker, depth, search);
-  else search.push(undefined);
+  if (declaration) searchDeclaration(declaration, depth, ctx);
+  else ctx.search.push(undefined);
 }
 
 // A known missing option is preserved separately from a creation whose options are opaque.
 function loggerOptionValues(receiver: Expression, option: string, checker: CheckerAdapter): OptionValue[] {
   const search: OptionValue[] = [];
-  searchLogger(receiver, option, checker, 0, search);
+  searchLogger(receiver, 0, { option, checker, search, callSite: receiver });
   return search;
 }
 
