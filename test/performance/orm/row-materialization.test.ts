@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assertRowFindings } from './row-materialization-fixtures.js';
+import { assertLinearTime } from '../../shared/linear-time.js';
 
 test('TypeORM list reads used for one row, one field or the top rows, and counts used as existence', () => {
   const findings = assertRowFindings(`import { Repository, PrimaryGeneratedColumn, Column } from 'typeorm';
@@ -253,5 +254,35 @@ test('unknown receivers and look-alike methods stay quiet', () => {
       const all = (await other.findAll()).filter((row) => row.status === 'a');
       const [row] = other.all();
       if ((await other.count({ where: {} })) > 0) return;
+    }`);
+});
+
+test('MongoDB count filters validate a repeated alias once', () => {
+  // `f(n) = { $and: [f(n-1), f(n-1)] }` names one initializer twice per level, so re-validating every
+  // reference doubles the work per declaration. Completed results are cached, keeping the check linear.
+  const chain = (depth: number) => {
+    const declarations = ["const f0 = { status: 'open' };"];
+    for (let index = 1; index <= depth; index += 1) {
+      declarations.push(`const f${index} = { $and: [f${index - 1}, f${index - 1}] };`);
+    }
+    return `import type { Collection } from 'mongodb';
+    ${declarations.join('\n    ')}
+    declare const orders: Collection<{ status: string; total: number }>;
+    export async function reads() {
+      const rows = (await orders.find(f${depth}).toArray()).length; // count
+    }`;
+  };
+  assertLinearTime((scale) => assertRowFindings(chain(Math.round(20 * scale))), 'MongoDB alias validation');
+});
+
+test('MongoDB count filters stop at a self-referential alias', () => {
+  assertRowFindings(`import type { Collection } from 'mongodb';
+    declare const orders: Collection<{ status: string; total: number }>;
+    const plain = { status: 'open', next: tagged };
+    const tagged = { status: 'paid', next: plain };
+    const unsafe = { status: 'open', next: tagged, near: { $near: [1, 2] } };
+    export async function reads() {
+      const looped = (await orders.find(plain).toArray()).length; // count
+      const rejected = (await orders.find(unsafe).toArray()).length;
     }`);
 });

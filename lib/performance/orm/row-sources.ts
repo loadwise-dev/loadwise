@@ -293,20 +293,29 @@ function mongoCountProjection(options: Expression): boolean {
   return modes.size <= 1;
 }
 
+// A filter can name the same alias twice (`{ $and: [f0, f0] }`) and each name would otherwise walk
+// that initializer again, so completed results are cached; `active` still tracks the current path so
+// a self-referential alias cannot recurse forever.
+interface MongoCountScan {
+  active: Set<Expression>;
+  results: Map<Expression, boolean>;
+  cycles: number;
+}
+
 function isSafeMongoCountProperty(
   property: ObjectLiteralElementLike,
   projected: boolean,
   checker: CheckerAdapter,
-  seen: Set<Expression>,
+  scan: MongoCountScan,
 ): boolean {
   if (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) {
     const name = staticPropertyName(property.name);
     if (name === undefined ? projected : mongoCountUnsupportedOperators.has(name)) return false;
     const next = ts.isPropertyAssignment(property) ? property.initializer : property.name;
-    return isSafeMongoCountValue(next, projected, checker, seen);
+    return isSafeMongoCountValue(next, projected, checker, scan);
   }
   if (ts.isSpreadAssignment(property)) {
-    return !projected && isSafeMongoCountValue(property.expression, projected, checker, seen);
+    return !projected && isSafeMongoCountValue(property.expression, projected, checker, scan);
   }
   if (projected) return false;
   const name = staticPropertyName(property.name);
@@ -331,14 +340,14 @@ function isSafeMongoCountValue(
   expression: Expression,
   projected: boolean,
   checker: CheckerAdapter,
-  seen: Set<Expression>,
+  scan: MongoCountScan,
   fromAlias = false,
 ): boolean {
   const value = ts.skipOuterExpressions(expression);
   if (ts.isObjectLiteralExpression(value)) {
     return (
       (!fromAlias || !projected) &&
-      value.properties.every((property) => isSafeMongoCountProperty(property, projected, checker, seen))
+      value.properties.every((property) => isSafeMongoCountProperty(property, projected, checker, scan))
     );
   }
   if (ts.isArrayLiteralExpression(value)) {
@@ -346,30 +355,41 @@ function isSafeMongoCountValue(
       (!fromAlias || !projected) &&
       value.elements.every((element) =>
         ts.isSpreadElement(element)
-          ? !projected && isSafeMongoCountValue(element.expression, projected, checker, seen)
-          : isSafeMongoCountValue(element, projected, checker, seen),
+          ? !projected && isSafeMongoCountValue(element.expression, projected, checker, scan)
+          : isSafeMongoCountValue(element, projected, checker, scan),
       )
     );
   }
   if (ts.isIdentifier(value)) {
     if (isUnshadowedGlobal(value, 'undefined', checker)) return true;
     const initializer = constInitializer(value, checker);
-    if (!initializer || seen.has(initializer)) return !projected;
-    seen.add(initializer);
-    const safe = isSafeMongoCountValue(initializer, projected, checker, seen, true);
-    seen.delete(initializer);
+    if (!initializer) return !projected;
+    if (scan.active.has(initializer)) {
+      scan.cycles += 1;
+      return !projected;
+    }
+    const completed = scan.results.get(initializer);
+    if (completed !== undefined) return completed;
+    const cycles = scan.cycles;
+    scan.active.add(initializer);
+    const safe = isSafeMongoCountValue(initializer, projected, checker, scan, true);
+    scan.active.delete(initializer);
+    // A result that stopped at an active alias depends on the current path, so only reuse results
+    // that never met one.
+    if (scan.cycles === cycles) scan.results.set(initializer, safe);
     return safe;
   }
   if (!projected) return true;
   if (isSafeMongoCountPrimitive(value, fromAlias)) return true;
   if (ts.isPrefixUnaryExpression(value)) {
-    return isSafeMongoCountValue(value.operand, projected, checker, seen, fromAlias);
+    return isSafeMongoCountValue(value.operand, projected, checker, scan, fromAlias);
   }
   return false;
 }
 
 function mongoCountFilter(filter: Expression, projected: boolean, checker: CheckerAdapter): boolean {
-  return isSafeMongoCountValue(filter, projected, checker, new Set());
+  const scan: MongoCountScan = { active: new Set(), results: new Map(), cycles: 0 };
+  return isSafeMongoCountValue(filter, projected, checker, scan);
 }
 
 function mongodbSource(
