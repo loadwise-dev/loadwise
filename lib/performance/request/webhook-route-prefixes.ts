@@ -60,13 +60,20 @@ function adonisRouterIdentity(node: Expression, checker: CheckerAdapter): Node |
   let current = ts.skipOuterExpressions(node);
   for (let hop = 0; hop < 5; hop++) {
     const declaration = referenceDeclaration(current, checker);
-    if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return declaration;
-    if (!(declaration.parent.flags & ts.NodeFlags.Const)) return declaration;
+    if (!declaration || !ts.isVariableDeclaration(declaration)) return declaration;
+    if (!(declaration.parent.flags & ts.NodeFlags.Const) && !declaration.getSourceFile().isDeclarationFile) return;
+    if (!declaration.initializer) return declaration;
     const value = ts.skipOuterExpressions(declaration.initializer);
     if (!ts.isIdentifier(value) && !ts.isPropertyAccessExpression(value)) return declaration;
     current = value;
   }
-  return referenceDeclaration(current, checker);
+  const tail = referenceDeclaration(current, checker);
+  return tail &&
+    ts.isVariableDeclaration(tail) &&
+    !(tail.parent.flags & ts.NodeFlags.Const) &&
+    !tail.getSourceFile().isDeclarationFile
+    ? undefined
+    : tail;
 }
 
 // Only direct group callbacks on the same Adonis router contribute URL prefixes. An ordinary
@@ -200,7 +207,9 @@ function expressMountedRoutes(call: CallExpression, checker: CheckerAdapter): Mo
   const routes: MountedRoute[] = [];
   for (const argument of literalItems(call.arguments.slice(1))) {
     const router = expressRouter(argument, checker);
-    if (router) routes.push(...mountedRouterRoutes(router, prefixes, checker));
+    if (router) {
+      for (const route of mountedRouterRoutes(router, prefixes, checker)) routes.push(route);
+    }
   }
   return routes;
 }
@@ -326,19 +335,31 @@ function isUnchangedCrossFileFunction(
   return !source.statements.some((statement) => statement !== handler && references(statement));
 }
 
+function effectiveArity(handler: FunctionWithBody): number {
+  let arity = 0;
+  for (const parameter of handler.parameters) {
+    if (parameter.dotDotDotToken || parameter.initializer) break;
+    if (ts.isIdentifier(parameter.name) && parameter.name.text === 'this') continue;
+    arity++;
+  }
+  return arity;
+}
+
 function expressCallbacksForArguments(
   argumentsList: readonly Expression[],
   checker: CheckerAdapter,
 ): FunctionWithBody[] {
   const callbacks: FunctionWithBody[] = [];
+  const push = (handler: FunctionWithBody | undefined): void => {
+    if (handler && effectiveArity(handler) !== 4) callbacks.push(handler);
+  };
   for (const value of literalItems(argumentsList)) {
     if (isFunctionWithBody(value)) {
-      callbacks.push(value);
+      push(value);
       continue;
     }
     if (ts.isPropertyAccessExpression(value)) {
-      const handler = unchangedExpressCallback(value, checker);
-      if (handler) callbacks.push(handler);
+      push(unchangedExpressCallback(value, checker));
       continue;
     }
     if (!ts.isIdentifier(value)) continue;
@@ -351,11 +372,11 @@ function expressCallbacksForArguments(
           : !isUnchangedCrossFileFunction(value, handler, checker))
       )
         continue;
-      callbacks.push(handler);
+      push(handler);
       continue;
     }
     const initializer = initializerOf(value, checker);
-    if (isFunctionWithBody(initializer)) callbacks.push(initializer);
+    if (isFunctionWithBody(initializer)) push(initializer);
   }
   return callbacks;
 }

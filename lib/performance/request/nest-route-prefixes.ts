@@ -168,7 +168,7 @@ function nestModulePrefixes(routes: ArrayLiteralExpression, checker: CheckerAdap
     const moduleExpr = literalProperty(route, 'module');
     const module = targetModuleClass(moduleExpr, checker);
     if (moduleExpr !== undefined && !module) return;
-    if (module && (prefix !== '' || path !== '')) prefixes.set(module, combined);
+    if (module && path !== '') prefixes.set(module, combined);
     const children = literalProperty(route, 'children');
     if (!children) continue;
     if (!ts.isArrayLiteralExpression(children)) return;
@@ -193,12 +193,8 @@ function nestModuleImportsArray(
   metadata: ObjectLiteralExpression,
   checker: CheckerAdapter,
 ): ArrayLiteralExpression | undefined {
-  const imports = literalProperty(metadata, 'imports');
-  if (!imports) return;
-  if (ts.isArrayLiteralExpression(imports)) return imports;
-  if (!ts.isIdentifier(imports)) return;
-  const resolved = initializerOf(imports, checker);
-  return resolved && ts.isArrayLiteralExpression(resolved) ? resolved : undefined;
+  const imports = staticControllerList(literalProperty(metadata, 'imports'), checker);
+  return imports && ts.isArrayLiteralExpression(imports) ? imports : undefined;
 }
 
 function enqueueNestModuleMetadata(

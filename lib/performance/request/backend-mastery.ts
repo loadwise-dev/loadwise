@@ -418,7 +418,11 @@ function insertRows(arg: Expression | undefined): readonly ObjectLiteralExpressi
 }
 
 // Recognize the narrow Drizzle chain that inserts an event ID and ignores conflicts on that column.
-function hasEventConflictTarget(insert: CallExpression, context: PerformanceRuleContext): boolean {
+function hasEventConflictTarget(
+  insert: CallExpression,
+  context: PerformanceRuleContext,
+  requestSymbol?: SymbolAdapter,
+): boolean {
   const table = insert.arguments[0];
   const values = chainedCall(insert, 'values');
   const conflict = values && chainedCall(values, 'onConflictDoNothing');
@@ -438,9 +442,11 @@ function hasEventConflictTarget(insert: CallExpression, context: PerformanceRule
   if (!binding || binding !== context.checker.getSymbolAtLocation(column.expression)) return false;
   return rows.every((row) => {
     const value = effectiveProperty(row, column.name.text);
-    return (
-      !!value && value !== 'unknown' && (ts.isPropertyAssignment(value) || ts.isShorthandPropertyAssignment(value))
-    );
+    if (!value || value === 'unknown' || (!ts.isPropertyAssignment(value) && !ts.isShorthandPropertyAssignment(value)))
+      return false;
+    if (!requestSymbol) return true;
+    const written = ts.isPropertyAssignment(value) ? value.initializer : value.name;
+    return expressionReferencesSymbol(written, requestSymbol, context.checker);
   });
 }
 
@@ -503,17 +509,11 @@ function claimedEventVariable(
   for (const step of steps) {
     const callee = chain && ts.isCallExpression(chain) ? propertyAccessCallee(chain) : undefined;
     if (!chain || !callee || !ts.isCallExpression(chain) || callee.name.text !== step) return;
-    if (
-      step === 'values' &&
-      requestSymbol &&
-      !chain.arguments.some((argument) => expressionReferencesSymbol(argument, requestSymbol, context.checker))
-    )
-      return;
     if (step === 'insert') {
       const claimsEvent =
         declaredInPackage(callee, context.checker, drizzlePackages) &&
         isDatabaseCall(callee, context) &&
-        hasEventConflictTarget(chain, context);
+        hasEventConflictTarget(chain, context, requestSymbol);
       return claimsEvent ? declaration.name.text : undefined;
     }
     chain = ts.skipOuterExpressions(callee.expression);
@@ -556,7 +556,14 @@ function hasIdempotencyClaim(handler: FunctionWithBody, context: PerformanceRule
   const { statements } = handler.body;
   for (let index = 0; index < statements.length; index++) {
     const claimed = claimedEventVariable(statements[index], context, requestSymbol);
-    if (claimed && statements[index + 1] && returnsWhenClaimEmpty(statements[index + 1], claimed)) return true;
+    const nextStatement = statements[index + 1];
+    if (
+      claimed &&
+      nextStatement &&
+      returnsWhenClaimEmpty(nextStatement, claimed) &&
+      !(nextSymbol && expressionReferencesSymbol(nextStatement, nextSymbol, context.checker))
+    )
+      return true;
     if (nextSymbol && expressionReferencesSymbol(statements[index], nextSymbol, context.checker)) return false;
   }
   return false;

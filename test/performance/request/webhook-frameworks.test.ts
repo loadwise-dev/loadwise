@@ -581,6 +581,10 @@ class Root {}`;
   assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': effective }), [4]);
   const empty = root("{ path: 'webhooks', module: BillingModule }, { path: '', module: BillingModule }");
   assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': empty }), [4]);
+  const nestedEmpty = root(
+    "{ path: 'orders', module: BillingModule }, { path: 'webhooks', children: [{ path: '', module: BillingModule }] }",
+  );
+  assert.deepEqual(webhookLines('main.ts', { ...files, 'main.ts': nestedEmpty }), []);
   const unresolved = root(
     "{ path: 'webhooks', module: BillingModule }, { path: dynamic, module: BillingModule }",
   ).replace('@Module', 'declare const dynamic: string;\n@Module');
@@ -1276,4 +1280,97 @@ test('Nest RouterModule handles sibling precedence and conservative unresolved m
   assert.deepEqual(webhookLines('sibling-order.ts', files), []);
   assert.deepEqual(webhookLines('unresolved-module.ts', files), []);
   assert.deepEqual(webhookLines('adonis-alias.ts', files), [5]);
+});
+
+test('webhook guards reject non-request conflict values, return next(), mutated Nest imports, mutable Adonis aliases, and Express error middleware', () => {
+  const files = {
+    'node_modules/express/index.d.ts': `declare class RouterInstance {
+      post(path: string, ...handlers: unknown[]): void;
+      use(path: string, ...handlers: unknown[]): void;
+    }
+    export function Router(): RouterInstance;
+    export default function express(): RouterInstance;`,
+    'node_modules/drizzle-orm/index.d.ts': `export class PgTable { readonly eventId = {}; }
+    export declare class PgDatabase {
+      insert(table: unknown): {
+        values(v: unknown): {
+          onConflictDoNothing(opts: unknown): { returning(cols?: unknown): Promise<unknown[]> };
+        };
+      };
+    }`,
+    'db.ts': `import { PgDatabase, PgTable } from 'drizzle-orm';
+    export const webhookEvents = new PgTable();
+    export declare const db: PgDatabase;`,
+    'drizzle-guards.ts': `import express from 'express';
+    import { randomUUID } from 'crypto';
+    import { db, webhookEvents } from './db';
+    import { Payment } from './models';
+    const app = express();
+    app.post('/webhooks/random-id', async (req: { body: { accountId: string; eventId: string } }, res: { sendStatus(code: number): void }, next: () => void) => {
+      const claimed = await db.insert(webhookEvents).values({ eventId: randomUUID(), accountId: req.body.accountId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+      if (!claimed.length) return res.sendStatus(200);
+      next();
+    }, async () => {
+      await Payment.create({});
+    });
+    app.post('/webhooks/return-next', async (req: { body: { eventId: string } }, res: { sendStatus(code: number): void }, next: () => void) => {
+      const claimed = await db.insert(webhookEvents).values({ eventId: req.body.eventId }).onConflictDoNothing({ target: webhookEvents.eventId }).returning({ id: webhookEvents.eventId });
+      if (!claimed.length) return next();
+      res.sendStatus(200);
+    }, async () => {
+      await Payment.create({});
+    });`,
+    'billing.ts': `import { Controller, Module, Post } from '@nestjs/common';
+    import { Payment } from './models';
+    @Controller('stripe')
+    export class BillingController {
+      @Post()
+      async receive() { await Payment.create({}); }
+    }
+    @Module({ controllers: [BillingController] })
+    export class BillingModule {}`,
+    'mutated-imports.ts': `import { Module } from '@nestjs/common';
+    import { RouterModule } from '@nestjs/core';
+    import { BillingModule } from './billing';
+    const imports = [BillingModule];
+    imports.length = 0;
+    @Module({ imports })
+    class WrapperModule {}
+    @Module({ imports: [WrapperModule, RouterModule.register([{ path: 'webhooks', module: BillingModule }])] })
+    class AppModule {}`,
+    'adonis-mutable.ts': `import router from '@adonisjs/core/services/router';
+    import { Payment } from './models';
+    const otherRouter = router;
+    let current = router;
+    const grouped = current;
+    current = otherRouter;
+    grouped.group(() => {
+      current.post('/stripe', async () => { await Payment.create({}); });
+    }).prefix('/webhooks');`,
+    'express-error-mw.ts': `import express, { Router } from 'express';
+    import { Payment } from './models';
+    const app = express();
+    const router = Router();
+    function auditError(err: unknown, req: unknown, res: unknown, next: () => void) {
+      return Payment.create({});
+    }
+    router.post('/stripe', auditError, async (req, res) => {
+      res.sendStatus(204);
+    });
+    router.post('/default-param', (req: unknown, res: unknown, next: () => void, extra = 1) => {
+      return Payment.create({});
+    }, async (req, res) => {
+      res.sendStatus(204);
+    });
+    router.post('/rest-param', (req: unknown, res: unknown, next: () => void, ...rest: unknown[]) => {
+      return Payment.create({});
+    }, async (req, res) => {
+      res.sendStatus(204);
+    });
+    app.use('/webhooks', router);`,
+  };
+  assert.deepEqual(webhookLines('drizzle-guards.ts', files), [11, 18]);
+  assert.deepEqual(webhookLines('mutated-imports.ts', files), []);
+  assert.deepEqual(webhookLines('adonis-mutable.ts', files), []);
+  assert.deepEqual(webhookLines('express-error-mw.ts', files), [21, 21]);
 });
