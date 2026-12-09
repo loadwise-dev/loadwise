@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { ts } from '../performance/engine/compiler.js';
 import {
+  isUnshadowedGlobal,
   outermostExpression,
   staticFalsy,
   staticMemberName,
@@ -20,7 +21,7 @@ import type {
   Identifier,
   Node,
   ParameterDeclaration,
-  SourceFile,
+  VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter } from '../shared/types.js';
 import type { ActionFunction } from './route-action-values.js';
@@ -121,28 +122,81 @@ function isLocalsRootIdentifier(
   );
 }
 
+function isImmutableVariable(declaration: Node): declaration is VariableDeclaration {
+  return (
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer !== undefined &&
+    ts.isVariableDeclarationList(declaration.parent) &&
+    (declaration.parent.flags & ts.NodeFlags.Const) !== 0
+  );
+}
+
+const MAX_LOCALS_ALIAS_DEPTH = 16;
+
+function nextLocalsAlias(
+  declaration: Node,
+  sawLocalsMember: boolean,
+): { expr: Expression; sawLocalsMember: boolean } | undefined {
+  if (isImmutableVariable(declaration) && declaration.initializer) {
+    return { expr: declaration.initializer, sawLocalsMember };
+  }
+  if (
+    !ts.isBindingElement(declaration) ||
+    !ts.isObjectBindingPattern(declaration.parent) ||
+    !isImmutableVariable(declaration.parent.parent)
+  ) {
+    return undefined;
+  }
+  const varDecl = declaration.parent.parent;
+  const propName = declaration.propertyName ?? declaration.name;
+  const key =
+    !ts.isObjectBindingPattern(propName) && !ts.isArrayBindingPattern(propName)
+      ? staticPropertyName(propName)
+      : undefined;
+  if (!varDecl.initializer || (!sawLocalsMember && key !== 'locals')) return undefined;
+  return { expr: varDecl.initializer, sawLocalsMember: sawLocalsMember || key === 'locals' };
+}
+
 function chainMentionsLocals(
   expression: Expression,
   checker: CheckerAdapter,
   trusted: LocalParameters,
   action: ActionFunction,
+  noteBudget?: () => void,
 ): boolean {
-  let current: Expression = ts.skipOuterExpressions(expression);
+  const seen = new Set<Node>();
+  let currentExpr: Expression = expression;
   let sawLocalsMember = false;
-  while (
-    ts.isPropertyAccessExpression(current) ||
-    ts.isElementAccessExpression(current) ||
-    ts.isCallExpression(current)
-  ) {
-    if (!ts.isCallExpression(current) && staticMemberName(current) === 'locals') sawLocalsMember = true;
-    current = ts.skipOuterExpressions(current.expression);
+  let steps = 0;
+  while (true) {
+    let current: Expression = ts.skipOuterExpressions(currentExpr);
+    while (
+      ts.isPropertyAccessExpression(current) ||
+      ts.isElementAccessExpression(current) ||
+      ts.isCallExpression(current)
+    ) {
+      if (!ts.isCallExpression(current) && staticMemberName(current) === 'locals') sawLocalsMember = true;
+      current = ts.skipOuterExpressions(current.expression);
+    }
+    if (!ts.isIdentifier(current)) return false;
+    const declaration = checker.getSymbolAtLocation(current)?.valueDeclaration;
+    if (!declaration) return !trusted && current.text === 'locals';
+    if (trusted && ts.isParameter(declaration) && trusted.has(declaration)) return true;
+    if (isActionLocalsBinding(declaration, action)) {
+      return sawLocalsMember || isLocalsRootIdentifier(current, declaration, action);
+    }
+    if (seen.has(declaration)) return false;
+    seen.add(declaration);
+    const next = nextLocalsAlias(declaration, sawLocalsMember);
+    if (!next) return false;
+    if (steps >= MAX_LOCALS_ALIAS_DEPTH) {
+      noteBudget?.();
+      return false;
+    }
+    steps++;
+    currentExpr = next.expr;
+    sawLocalsMember = next.sawLocalsMember;
   }
-  if (!ts.isIdentifier(current)) return false;
-  if (!trusted) return sawLocalsMember || current.text === 'locals';
-  const declaration = checker.getSymbolAtLocation(current)?.valueDeclaration;
-  if (declaration && ts.isParameter(declaration) && trusted.has(declaration)) return true;
-  if (!isActionLocalsBinding(declaration, action)) return false;
-  return sawLocalsMember || isLocalsRootIdentifier(current, declaration, action);
 }
 
 function destructuresLocals(
@@ -150,16 +204,20 @@ function destructuresLocals(
   checker: CheckerAdapter,
   trusted: LocalParameters,
   action: ActionFunction,
+  noteBudget?: () => void,
 ): boolean {
   if (ts.isBindingElement(holder)) {
     if ((holder.propertyName ?? holder.name).getText() !== 'locals') return false;
-    return !trusted || isActionLocalsBinding(holder, action);
+    return (
+      (trusted !== undefined && ts.isParameter(holder.parent.parent) && trusted.has(holder.parent.parent)) ||
+      isActionLocalsBinding(holder, action)
+    );
   }
   if (ts.isParameter(holder)) return trusted?.has(holder) ?? false;
   return (
     ts.isVariableDeclaration(holder) &&
     holder.initializer !== undefined &&
-    chainMentionsLocals(holder.initializer, checker, trusted, action)
+    chainMentionsLocals(holder.initializer, checker, trusted, action, noteBudget)
   );
 }
 
@@ -181,20 +239,21 @@ function isLocalsAuthRead(
   checker: CheckerAdapter,
   trusted: LocalParameters,
   action: ActionFunction,
+  noteBudget?: () => void,
 ): boolean {
   if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
     const member = staticMemberName(node);
     return Boolean(
       member &&
       LOCALS_AUTH_NAME.test(member) &&
-      chainMentionsLocals(node.expression, checker, trusted, action) &&
+      chainMentionsLocals(node.expression, checker, trusted, action, noteBudget) &&
       !isMemberWriteTarget(node),
     );
   }
   if (!ts.isBindingElement(node) || !ts.isObjectBindingPattern(node.parent)) return false;
   const ownName = node.propertyName ?? node.name;
   return (
-    destructuresLocals(node.parent.parent, checker, trusted, action) &&
+    destructuresLocals(node.parent.parent, checker, trusted, action, noteBudget) &&
     !ts.isObjectBindingPattern(ownName) &&
     !ts.isArrayBindingPattern(ownName) &&
     LOCALS_AUTH_NAME.test(ownName.getText())
@@ -272,6 +331,18 @@ function rejectsMissingCredential(expression: Expression, checker: CheckerAdapte
   return false;
 }
 
+function declaresFailureBranch(handler: ActionFunction, checker: CheckerAdapter): boolean {
+  const body = handler.body;
+  const first = body && ts.isBlock(body) ? body.statements[0] : undefined;
+  if (!first || !ts.isIfStatement(first) || staticFalsy(first.expression, checker)) return false;
+  if (!rejectsMissingCredential(first.expression, checker)) return false;
+  const failure = first.thenStatement;
+  return (
+    ts.isThrowStatement(failure) ||
+    (ts.isBlock(failure) && failure.statements.length === 1 && ts.isThrowStatement(failure.statements[0]))
+  );
+}
+
 function isThrowBranch(node: Node | undefined): boolean {
   if (!node) return false;
   if (ts.isThrowStatement(node)) return true;
@@ -291,18 +362,6 @@ function isThrowBranch(node: Node | undefined): boolean {
   }
   if (ts.isIfStatement(node)) return isThrowBranch(node.thenStatement) && isThrowBranch(node.elseStatement);
   return false;
-}
-
-function declaresFailureBranch(handler: ActionFunction, checker: CheckerAdapter): boolean {
-  const body = handler.body;
-  const first = body && ts.isBlock(body) ? body.statements[0] : undefined;
-  if (!first || !ts.isIfStatement(first) || staticFalsy(first.expression, checker)) return false;
-  if (!rejectsMissingCredential(first.expression, checker)) return false;
-  const failure = first.thenStatement;
-  return (
-    ts.isThrowStatement(failure) ||
-    (ts.isBlock(failure) && failure.statements.length === 1 && ts.isThrowStatement(failure.statements[0]))
-  );
 }
 
 const BOOLEAN_AUTH_NAME = /^(?:is|has|can)(?=[A-Z_])/;
@@ -362,6 +421,9 @@ function resolveJumpTarget(jump: BreakStatement | ContinueStatement): Node | und
   return undefined;
 }
 
+// A `continue` re-runs the do-loop condition; a `break` (or a jump out of a nested loop to a
+// descendant of the do body) skips it. Track both so the condition guard is only credited when
+// every path that reaches it has run it.
 function recordDoLoopJump(
   jump: BreakStatement | ContinueStatement,
   activeDoLoops: readonly DoLoopContext[],
@@ -407,16 +469,8 @@ const PUBLIC_ROUTE_WORDS = new Set([
   'auth',
 ]);
 // `sign-in`, `sign_up` and the like; a bare `sign` segment (document signing) is not public.
-const SPLIT_SIGN_IN_UP = /sign[-_.](?:in|up)(?![a-z0-9])/i;
-
-function importsModule(sourceFile: SourceFile, pattern: RegExp): boolean {
-  return sourceFile.statements.some(
-    (statement) =>
-      ts.isImportDeclaration(statement) &&
-      ts.isStringLiteral(statement.moduleSpecifier) &&
-      pattern.test(statement.moduleSpecifier.text),
-  );
-}
+const SPLIT_SIGN_IN_UP = /^sign[-_.](?:in|up)$/;
+const PUBLIC_COMPOUND_ROUTES = /^(?:forgot|reset)[-_.]password$/;
 
 // Ignore public-looking parent directories and flat Remix route parents. Retain the conventional
 // two-part webhook basename, where the suffix identifies the provider.
@@ -430,13 +484,98 @@ function isPublicRoute(fileName: string): boolean {
   const parts = slug.toLowerCase().split('.');
   if (parts.length === 2 && (parts[0] === 'webhook' || parts[0] === 'webhooks')) return true;
   const leaf = parts.filter((part) => part !== '_index').at(-1) ?? '';
-  return (
-    PUBLIC_ROUTE_WORDS.has(leaf) ||
-    SPLIT_SIGN_IN_UP.test(leaf) ||
-    leaf
-      .split(/[^a-z0-9]+/)
-      .some((word) => word !== 'auth' && word !== 'webhook' && word !== 'webhooks' && PUBLIC_ROUTE_WORDS.has(word))
+  return PUBLIC_ROUTE_WORDS.has(leaf) || SPLIT_SIGN_IN_UP.test(leaf) || PUBLIC_COMPOUND_ROUTES.test(leaf);
+}
+
+function isAssignmentOrDestructuringTarget(node: Node): boolean {
+  let target: Node = outermostExpression(node);
+  while (target.parent) {
+    const parent = target.parent;
+    if (ts.isArrayLiteralExpression(parent) || ts.isObjectLiteralExpression(parent)) {
+      target = outermostExpression(parent);
+    } else if ((ts.isSpreadElement(parent) || ts.isSpreadAssignment(parent)) && parent.expression === target) {
+      target = parent;
+    } else if (ts.isShorthandPropertyAssignment(parent) && parent.name === target) {
+      target = parent;
+    } else if (ts.isPropertyAssignment(parent) && parent.initializer === target) {
+      target = parent;
+    } else {
+      break;
+    }
+  }
+  if (ts.isAssignmentTarget(target)) return true;
+  return Boolean(
+    target.parent &&
+    (ts.isForInStatement(target.parent) || ts.isForOfStatement(target.parent)) &&
+    target.parent.initializer === target,
   );
+}
+
+const ARRAY_CALLBACK_METHODS = new Set([
+  'forEach',
+  'map',
+  'flatMap',
+  'filter',
+  'some',
+  'every',
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+  'reduce',
+  'reduceRight',
+]);
+
+const PROMISE_CALLBACK_METHODS = new Set(['then', 'catch', 'finally']);
+
+function hasArrayContract(receiver: Expression, checker: CheckerAdapter): boolean {
+  const unwrapped = ts.skipOuterExpressions(receiver);
+  if (ts.isArrayLiteralExpression(unwrapped)) return true;
+  const type = checker.getTypeAtLocation(unwrapped);
+  const cases = type.isUnion() ? (type.types ?? []) : [type];
+  return cases.some((entry) => checker.isArrayType(entry) || checker.isTupleType?.(entry) === true);
+}
+
+function hasPromiseContract(receiver: Expression, checker: CheckerAdapter): boolean {
+  const type = checker.getTypeAtLocation(ts.skipOuterExpressions(receiver));
+  const cases = type.isUnion() ? (type.types ?? []) : [type];
+  return cases.some((entry) => entry.getProperty('then') !== undefined);
+}
+
+function isOptionalCall(call: CallExpression): boolean {
+  return (
+    ts.isOptionalChain(call) ||
+    call.questionDotToken !== undefined ||
+    ts.isOptionalChain(ts.skipOuterExpressions(call.expression))
+  );
+}
+
+function invokedCallbackIndexes(call: CallExpression, checker: CheckerAdapter): number[] | undefined {
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
+    const name = callName(call);
+    if (name && ARRAY_CALLBACK_METHODS.has(name) && hasArrayContract(callee.expression, checker)) return [0];
+    if (name && PROMISE_CALLBACK_METHODS.has(name) && hasPromiseContract(callee.expression, checker)) {
+      return name === 'then' ? [0, 1] : [0];
+    }
+    if (
+      name === 'from' &&
+      ts.isIdentifier(callee.expression) &&
+      callee.expression.text === 'Array' &&
+      isUnshadowedGlobal(callee.expression, 'Array', checker)
+    ) {
+      return [1];
+    }
+    return undefined;
+  }
+  if (
+    ts.isIdentifier(callee) &&
+    callee.text === 'queueMicrotask' &&
+    isUnshadowedGlobal(callee, 'queueMicrotask', checker)
+  ) {
+    return [0];
+  }
+  return undefined;
 }
 
 export {
@@ -444,13 +583,15 @@ export {
   chainMentionsLocals,
   collectOwnLabels,
   declaresFailureBranch,
-  importsModule,
+  invokedCallbackIndexes,
+  isAssignmentOrDestructuringTarget,
   isAuthCall,
   isAwaited,
   isBooleanAuthCall,
   isDataWrite,
   isLocalsAuthRead,
   isLogicalAssignment,
+  isOptionalCall,
   isPublicRoute,
   isThrowBranch,
   LOCAL_AUTH_GUARD,

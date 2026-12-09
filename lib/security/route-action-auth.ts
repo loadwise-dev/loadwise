@@ -1,12 +1,10 @@
 // server-action-missing-auth for file-routed form actions: Remix / React Router `action` exports and
 // SvelteKit `actions` objects that update or delete data without any sign of an auth check.
-import path from 'node:path';
 import { ts } from '../performance/engine/compiler.js';
 import {
   effectiveProperty,
   isUnshadowedGlobal,
   neverEvaluatesRight,
-  outermostExpression,
   staticFalsy,
   staticNullish,
   staticPropertyName,
@@ -21,27 +19,21 @@ import {
   chainMentionsLocals,
   collectOwnLabels,
   declaresFailureBranch,
-  importsModule,
+  invokedCallbackIndexes,
+  isAssignmentOrDestructuringTarget,
   isAuthCall,
   isAwaited,
   isBooleanAuthCall,
   isDataWrite,
   isLocalsAuthRead,
   isLogicalAssignment,
-  isPublicRoute,
+  isOptionalCall,
   isThrowBranch,
   LOCAL_AUTH_GUARD,
   recordDoLoopJump,
   shortCircuits,
-  SVELTEKIT_PAGE_SERVER,
 } from './route-action-predicates.js';
-import {
-  actionFunction,
-  forwardedExport,
-  resolveRouteValue,
-  routeExports,
-  routeLocalsArgument,
-} from './route-action-values.js';
+import { actionFunction, resolveRouteValue, routeLocalsArgument } from './route-action-values.js';
 import type {
   BinaryExpression,
   BindingElement,
@@ -50,40 +42,30 @@ import type {
   ContinueStatement,
   DoStatement,
   Expression,
+  NewExpression,
   Node,
   ParameterDeclaration,
-  SourceFile,
   SwitchStatement,
   TryStatement,
 } from 'typescript';
-import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext } from '../shared/types.js';
+import type { CheckerAdapter } from '../shared/types.js';
 import type { DoLoopContext, LocalParameters } from './route-action-predicates.js';
 import type { ActionFunction } from './route-action-values.js';
 
-const RULE_ID = 'server-action-missing-auth';
-const REMIX_MODULE = /^(?:@remix-run\/.+|react-router|@react-router\/.+)$/;
-const REMIX_ROUTE_PATH = /(?:^|[/\\])app[/\\]routes[/\\]/;
-const SVELTEKIT_HOOKS = /^hooks\.server\.[cm]?[jt]s$/;
-// Middleware exported by a React Router route runs before its action.
-const ROUTE_MIDDLEWARE_EXPORTS = new Set(['middleware', 'unstable_middleware']);
-const MESSAGE =
-  'Route action updates or deletes data without an authentication or session check. A parent loader does not protect an action: check the session (for example `requireUser(request)` or `locals.user`) in the action itself.';
-const MIDDLEWARE_REASON =
-  'The route exports middleware that may authenticate requests before the action runs; check that it covers the write.';
 const MAX_HELPER_DEPTH = 16;
 const MAX_HELPER_VISITS = 64;
-const HOOKS_REASON =
-  'A SvelteKit `hooks.server` file may reject unauthenticated requests before this action runs; check that it covers this route.';
-
-const hooksAuthByProgram = new WeakMap<ProgramAdapter, boolean>();
 
 type KnownArgument = Expression | 'unknown' | undefined;
 
 // Walk the executed expressions in order. Auth found solely on an optional path must not
 // carry forward to unrelated writes. A resolved helper is visited where it is called.
-function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boolean {
+function hasUnguardedWrite(
+  action: ActionFunction,
+  checker: CheckerAdapter,
+): { unguarded: boolean; budgetExhausted: boolean } {
   let authSeen = false;
   let unguarded = false;
+  let budgetExhausted = false;
   let returnedWithoutAuth = false;
   let continueWithoutAuth = false;
   let ignoreBooleanAuthCalls = false;
@@ -91,11 +73,20 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   let helperVisits = 0;
   let trustedLocals: LocalParameters;
   let boundCallbacks = new Map<Node, ActionFunction>();
+  let exceptionalCallbacks: Map<Node, ActionFunction> | undefined;
+  let invalidatedCallbacks: Set<Node> | undefined;
   const activeDoLoops: DoLoopContext[] = [];
 
-  function argumentAt(call: CallExpression | undefined, index: number): KnownArgument {
-    if (!call || index < 0 || call.arguments.slice(0, index + 1).some(ts.isSpreadElement)) return 'unknown';
-    return unwrapExpression(call.arguments[index]);
+  function noteBudgetExhausted(): void {
+    if (!authSeen) budgetExhausted = true;
+  }
+
+  function argumentAt(call: CallExpression | NewExpression | undefined, index: number): KnownArgument {
+    if (!call || index < 0) return 'unknown';
+    const args = call.arguments;
+    if (!args) return ts.isNewExpression(call) ? undefined : 'unknown';
+    if (args.slice(0, index + 1).some(ts.isSpreadElement)) return 'unknown';
+    return unwrapExpression(args[index]);
   }
 
   function visitDefault(initializer: Expression | undefined, actual: KnownArgument): void {
@@ -114,7 +105,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   }
 
   function visitBinding(element: BindingElement, actual: KnownArgument): boolean {
-    if (isLocalsAuthRead(element, checker, trustedLocals, action)) authSeen = true;
+    if (isLocalsAuthRead(element, checker, trustedLocals, action, noteBudgetExhausted)) authSeen = true;
     if (element.propertyName) visit(element.propertyName);
     visitDefault(element.initializer, actual);
     return visit(element.name);
@@ -156,10 +147,14 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   function inspectFunction(
     handler: ActionFunction,
     propagate: boolean,
-    call?: CallExpression,
+    call?: CallExpression | NewExpression,
     preserveLocals = false,
   ): void {
-    if (active.has(handler) || active.size >= MAX_HELPER_DEPTH || helperVisits >= MAX_HELPER_VISITS) return;
+    if (active.has(handler)) return;
+    if (active.size >= MAX_HELPER_DEPTH || helperVisits >= MAX_HELPER_VISITS) {
+      noteBudgetExhausted();
+      return;
+    }
     helperVisits++;
     const before = authSeen;
     const previousReturn = returnedWithoutAuth;
@@ -170,18 +165,24 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     active.add(handler);
     const previousLocals = trustedLocals;
     const previousCallbacks = boundCallbacks;
+    const previousExceptional = exceptionalCallbacks;
+    const previousInvalidated = invalidatedCallbacks;
+    exceptionalCallbacks = undefined;
+    if (!propagate) invalidatedCallbacks = undefined;
     const typeOnlyReceiver = handler.parameters[0]?.name.getText() === 'this';
     const argumentsByParameter = handler.parameters.map((parameter, index) =>
       parameter.dotDotDotToken ? 'unknown' : argumentAt(call, index - Number(typeOnlyReceiver)),
     );
-    if (call) {
+    if (call || !propagate) {
       boundCallbacks = new Map(previousCallbacks);
-      handler.parameters.forEach((parameter, index) => {
-        const actual = argumentsByParameter[index];
-        if (!actual || actual === 'unknown') return;
-        const callback = resolveRouteValue(actual, checker, false);
-        if (actionFunction(callback)) boundCallbacks.set(parameter, callback);
-      });
+      if (call) {
+        handler.parameters.forEach((parameter, index) => {
+          const actual = argumentsByParameter[index];
+          if (!actual || actual === 'unknown') return;
+          const callback = resolveRouteValue(actual, checker, false);
+          if (actionFunction(callback)) boundCallbacks.set(parameter, callback);
+        });
+      }
     }
     if (!preserveLocals) {
       trustedLocals = call
@@ -190,21 +191,48 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
               const actual = argumentsByParameter[index];
               if (!actual || actual === 'unknown') return false;
               return previousLocals
-                ? ts.isIdentifier(actual) && chainMentionsLocals(actual, checker, previousLocals, action)
+                ? ts.isIdentifier(actual) &&
+                    chainMentionsLocals(actual, checker, previousLocals, action, noteBudgetExhausted)
                 : routeLocalsArgument(actual, action, checker);
             }),
           )
         : undefined;
     }
     handler.parameters.forEach((parameter, index) => inspectParameter(parameter, argumentsByParameter[index]));
+    if (ts.isConstructorDeclaration(handler) && ts.isClassLike(handler.parent)) {
+      for (const member of handler.parent.members) {
+        if (
+          ts.isPropertyDeclaration(member) &&
+          member.initializer &&
+          !ts.getModifiers(member)?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword)
+        ) {
+          visit(member.initializer);
+        }
+      }
+    }
     if (handler.body) visitWithIgnoredBooleanAuth(handler.body, ignoreBooleanAuth);
     active.delete(handler);
     trustedLocals = previousLocals;
     if (call && propagate) retainCallbacks(previousCallbacks, boundCallbacks);
     boundCallbacks = previousCallbacks;
+    exceptionalCallbacks = previousExceptional;
+    invalidatedCallbacks = previousInvalidated;
     authSeen = propagate && !returnedWithoutAuth ? authSeen : before;
     returnedWithoutAuth = previousReturn;
     ignoreBooleanAuthCalls = previousIgnoreBooleanAuthCalls;
+  }
+
+  function inspectInvokedCallbacks(call: CallExpression): void {
+    const indexes = invokedCallbackIndexes(call, checker);
+    if (!indexes) return;
+    for (const index of indexes) {
+      const argument = call.arguments[index];
+      if (!argument || ts.isSpreadElement(argument)) continue;
+      const callback = resolveRouteValue(argument, checker, false, noteBudgetExhausted);
+      if (actionFunction(callback) && !('asteriskToken' in callback && callback.asteriskToken)) {
+        inspectFunction(callback, false, undefined, true);
+      }
+    }
   }
 
   function visitCall(call: CallExpression): void {
@@ -231,7 +259,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
         : undefined;
     if (callName(call) === '$transaction' && !projectTransactionMethod) {
       const callback = call.arguments
-        .map((argument) => resolveRouteValue(argument, checker, false))
+        .map((argument) => resolveRouteValue(argument, checker, false, noteBudgetExhausted))
         .find(actionFunction);
       if (callback) {
         inspectFunction(callback, isAwaited(call), undefined, true);
@@ -242,24 +270,61 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     const boundCallback = ts.isIdentifier(callee)
       ? boundCallbacks.get(symbolOf(callee, checker)?.valueDeclaration ?? callee)
       : undefined;
-    const helper = boundCallback ?? projectTransactionMethod ?? resolveRouteValue(call.expression, checker, false);
+    const helper =
+      boundCallback ??
+      projectTransactionMethod ??
+      resolveRouteValue(call.expression, checker, false, noteBudgetExhausted);
+    const optional = isOptionalCall(call);
     if (actionFunction(helper)) {
       if ('asteriskToken' in helper && helper.asteriskToken) return;
       const isAsync = Boolean(
         ts.getModifiers(helper)?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword),
       );
-      const required = !isAsync || isAwaited(call);
+      const required = !optional && (!isAsync || isAwaited(call));
       inspectFunction(helper, required, call);
       authSeen ||= required && LOCAL_AUTH_GUARD.test(callName(call) ?? '') && declaresFailureBranch(helper, checker);
-    } else {
-      if (!isAuthCall(call)) return;
+    } else if (isAuthCall(call)) {
+      if (optional) return;
       if (ignoreBooleanAuthCalls && isBooleanAuthCall(call, checker)) return;
+      const signature = checker.getResolvedSignature(call)?.declaration;
       const result = checker.getTypeAtLocation(call);
       const cases = result.isUnion() ? (result.types ?? []) : [result];
       authSeen ||=
         isAwaited(call) ||
-        !cases.some((type) => (type.flags & ts.TypeFlags.Unknown) !== 0 || type.getProperty('then') !== undefined);
+        !cases.some(
+          (type) =>
+            (type.flags & ts.TypeFlags.Unknown) !== 0 ||
+            (signature !== undefined && (type.flags & ts.TypeFlags.Any) !== 0) ||
+            type.getProperty('then') !== undefined,
+        );
+    } else {
+      inspectInvokedCallbacks(call);
     }
+  }
+
+  function visitNew(node: NewExpression): void {
+    visit(node.expression);
+    node.arguments?.forEach(visit);
+    const signatureDecl = checker.getResolvedSignature(node)?.declaration;
+    let ctor: ActionFunction | undefined;
+    if (
+      signatureDecl &&
+      ts.isConstructorDeclaration(signatureDecl) &&
+      signatureDecl.body &&
+      !signatureDecl.getSourceFile().isDeclarationFile &&
+      !/(?:^|[\\/])node_modules[\\/]/.test(signatureDecl.getSourceFile().fileName)
+    ) {
+      ctor = signatureDecl;
+    } else {
+      const target = resolveRouteValue(node.expression, checker, false, noteBudgetExhausted);
+      if (ts.isClassDeclaration(target) || ts.isClassExpression(target)) {
+        const found = target.members.find(ts.isConstructorDeclaration);
+        if (found?.body) ctor = found;
+      } else if (actionFunction(target) && target.body && !('asteriskToken' in target && target.asteriskToken)) {
+        ctor = target;
+      }
+    }
+    if (ctor) inspectFunction(ctor, true, node);
   }
 
   function retainCallbacks(target: Map<Node, ActionFunction>, branch: Map<Node, ActionFunction>): void {
@@ -272,11 +337,22 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     retainCallbacks(boundCallbacks, branch);
   }
 
+  function recordExceptionalExit(): void {
+    if (exceptionalCallbacks) retainCallbacks(exceptionalCallbacks, boundCallbacks);
+  }
+
   function invalidateBoundCallback(node: Node): void {
-    if (boundCallbacks.size === 0 || !ts.isIdentifier(node) || !ts.isAssignmentTarget(outermostExpression(node)))
+    if (
+      (boundCallbacks.size === 0 && !invalidatedCallbacks) ||
+      !ts.isIdentifier(node) ||
+      !isAssignmentOrDestructuringTarget(node)
+    )
       return;
     const declaration = symbolOf(node, checker)?.valueDeclaration;
-    if (declaration) boundCallbacks.delete(declaration);
+    if (declaration) {
+      boundCallbacks.delete(declaration);
+      invalidatedCallbacks?.add(declaration);
+    }
   }
 
   function visitBranch(node: Node | undefined): {
@@ -443,11 +519,14 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     const previousReturned = returnedWithoutAuth;
     if (node.finallyBlock) returnedWithoutAuth = false;
     const preTryCallbacks = new Map(boundCallbacks);
+    const previousExceptional = exceptionalCallbacks;
+    if (node.catchClause) exceptionalCallbacks = new Map(preTryCallbacks);
     const attempt = visitBranch(node.tryBlock);
+    const catchEntryCallbacks = exceptionalCallbacks;
+    exceptionalCallbacks = previousExceptional;
     let recovered: { exits: boolean; checked: boolean; callbacks: Map<Node, ActionFunction> } | undefined;
     if (node.catchClause) {
-      boundCallbacks = new Map(preTryCallbacks);
-      intersectCallbacks(attempt.callbacks);
+      boundCallbacks = catchEntryCallbacks ?? new Map(preTryCallbacks);
       recovered = visitBranch(node.catchClause);
     }
     const postTryCallbacks = new Map(preTryCallbacks);
@@ -462,8 +541,17 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       boundCallbacks = new Map(preTryCallbacks);
       intersectCallbacks(attempt.callbacks);
       if (recovered) intersectCallbacks(recovered.callbacks);
+      const previousInvalidated = invalidatedCallbacks;
+      const finallyInvalidated = new Set<Node>();
+      invalidatedCallbacks = finallyInvalidated;
       finallyExits = visit(node.finallyBlock);
-      retainCallbacks(postTryCallbacks, boundCallbacks);
+      const finallyContinuation = boundCallbacks;
+      invalidatedCallbacks = previousInvalidated;
+      for (const key of finallyInvalidated) {
+        if (!finallyExits && finallyContinuation.has(key)) continue;
+        postTryCallbacks.delete(key);
+        previousInvalidated?.add(key);
+      }
     }
     boundCallbacks = postTryCallbacks;
     if (node.finallyBlock && tryOrCatchReturnedWithoutAuth && !authSeen) returnedWithoutAuth = true;
@@ -524,17 +612,28 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     return true;
   }
 
-  function visit(node: Node): boolean {
-    if (unguarded || ts.isFunctionLike(node)) return false;
-    if (ts.isBindingElement(node)) return visitBinding(node, 'unknown');
-    invalidateBoundCallback(node);
-    if (isLocalsAuthRead(node, checker, trustedLocals, action)) authSeen = true;
+  function visitExitStatement(node: Node): boolean | undefined {
     if (ts.isContinueStatement(node) || ts.isBreakStatement(node)) {
       recordJump(node);
       return true;
     }
+    if (ts.isReturnStatement(node) || ts.isThrowStatement(node)) {
+      if (node.expression) visit(node.expression);
+      if (ts.isThrowStatement(node)) recordExceptionalExit();
+      if (ts.isReturnStatement(node) && !authSeen) returnedWithoutAuth = true;
+      return true;
+    }
+    return undefined;
+  }
+
+  function visit(node: Node): boolean {
+    if (unguarded || ts.isFunctionLike(node)) return false;
+    if (ts.isBindingElement(node)) return visitBinding(node, 'unknown');
+    invalidateBoundCallback(node);
+    if (isLocalsAuthRead(node, checker, trustedLocals, action, noteBudgetExhausted)) authSeen = true;
     if (ts.isCallExpression(node)) {
       visitCall(node);
+      recordExceptionalExit();
       return false;
     }
 
@@ -543,14 +642,16 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       intersectCallbacks(visitBranch(node.variableDeclaration).callbacks);
       return visit(node.block);
     }
-    if (ts.isReturnStatement(node) || ts.isThrowStatement(node)) {
-      if (node.expression) visit(node.expression);
-      if (ts.isReturnStatement(node) && !authSeen) returnedWithoutAuth = true;
-      return true;
-    }
+    const exits = visitExitStatement(node);
+    if (exits !== undefined) return exits;
     const branchesExit = visitBranches(node);
     if (branchesExit !== undefined) return branchesExit;
     if (visitAssignment(node)) return false;
+    if (ts.isNewExpression(node)) {
+      visitNew(node);
+      recordExceptionalExit();
+      return false;
+    }
     ts.forEachChild(node, (child) => {
       visit(child);
     });
@@ -558,76 +659,8 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   }
 
   inspectFunction(action, true);
-  return unguarded;
+  return { unguarded, budgetExhausted };
 }
 
-function report(action: ActionFunction, anchor: Node, context: SecurityRuleContext, reason?: string): void {
-  if (!hasUnguardedWrite(action, context.checker)) return;
-  context.report(action.getSourceFile() === context.sourceFile ? action : anchor, RULE_ID, MESSAGE, reason);
-}
-
-function checkRemixAction(sourceFile: SourceFile, exports: Map<string, Node>, context: SecurityRuleContext): void {
-  const isRemixRoute =
-    importsModule(sourceFile, REMIX_MODULE) ||
-    importsModule(sourceFile, /^\.\/\+types\//) ||
-    REMIX_ROUTE_PATH.test(sourceFile.fileName);
-  if (!isRemixRoute) return;
-  const published = exports.get('action');
-  const forwarded = published ? undefined : forwardedExport(sourceFile, 'action', context.checker);
-  const value = published ?? forwarded?.value;
-  if (!value) return;
-  const action = resolveRouteValue(value, context.checker);
-  if (!actionFunction(action)) return;
-  const reason = [...ROUTE_MIDDLEWARE_EXPORTS].some(
-    (name) => exports.has(name) || forwardedExport(sourceFile, name, context.checker) !== undefined,
-  )
-    ? MIDDLEWARE_REASON
-    : undefined;
-  report(action, forwarded?.anchor ?? value, context, reason);
-}
-
-// The TypeScript 7 program lists its project sources only through getToolingSourceFiles.
-function sourceFilesOf(program: ProgramAdapter): readonly SourceFile[] {
-  return program.getToolingSourceFiles?.() ?? program.getSourceFiles?.() ?? [];
-}
-
-// Any `hooks.server` file that reads a session or redirects may gate every route.
-function hooksMayGateRoutes(program: ProgramAdapter): boolean {
-  let gated = hooksAuthByProgram.get(program);
-  if (gated === undefined) {
-    gated = sourceFilesOf(program).some(
-      (file) => SVELTEKIT_HOOKS.test(path.basename(file.fileName)) && /auth|session|user|redirect/i.test(file.text),
-    );
-    hooksAuthByProgram.set(program, gated);
-  }
-  return gated;
-}
-
-function checkSvelteKitActions(sourceFile: SourceFile, exports: Map<string, Node>, context: SecurityRuleContext): void {
-  if (!SVELTEKIT_PAGE_SERVER.test(path.basename(sourceFile.fileName))) return;
-  const published = exports.get('actions');
-  const forwarded = published ? undefined : forwardedExport(sourceFile, 'actions', context.checker);
-  const value = published ?? forwarded?.value;
-  if (!value) return;
-  const actions = resolveRouteValue(value, context.checker);
-  if (!ts.isObjectLiteralExpression(actions)) return;
-  const reason = hooksMayGateRoutes(context.program) ? HOOKS_REASON : undefined;
-  for (const property of actions.properties) {
-    const written = ts.isPropertyAssignment(property)
-      ? unwrapExpression(property.initializer)
-      : ts.isShorthandPropertyAssignment(property)
-        ? property.name
-        : property;
-    const action = resolveRouteValue(written, context.checker);
-    if (actionFunction(action)) report(action, forwarded?.anchor ?? value, context, reason);
-  }
-}
-
-function checkRouteActions(sourceFile: SourceFile, context: SecurityRuleContext): void {
-  if (!/\baction|\bexport\s*\*/.test(sourceFile.text) || isPublicRoute(sourceFile.fileName)) return;
-  const exports = routeExports(sourceFile);
-  checkRemixAction(sourceFile, exports, context);
-  checkSvelteKitActions(sourceFile, exports, context);
-}
-
-export { checkRouteActions };
+export { hasUnguardedWrite };
+export { checkRouteActions } from './route-action-routes.js';
