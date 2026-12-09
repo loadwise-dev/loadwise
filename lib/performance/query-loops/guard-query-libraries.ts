@@ -3,10 +3,10 @@
 import { ts } from '../engine/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { awaitedPromiseGroupInput, outerParentheses } from '../analysis/call-syntax.js';
+import { mongoCursorRuns, storedQueryRuns } from '../analysis/stored-query.js';
 import { declaredInPackage, propertyName } from '../schema/ts-helpers.js';
 import { isMikroOrmQueryBuilderMethod, isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
 import { bindingUses } from '../request/http-options-writes.js';
-import { insideUnusedLocalFunction } from './guard-queries.js';
 import type { CallExpression, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
@@ -119,30 +119,6 @@ function invokesPromiseCallback(consumer: CallExpression, checker: CheckerAdapte
   );
 }
 
-function localBuilderRuns(value: Node, checker: CheckerAdapter): boolean {
-  const declaration = value.parent;
-  if (
-    !declaration ||
-    !ts.isVariableDeclaration(declaration) ||
-    declaration.initializer !== value ||
-    !ts.isIdentifier(declaration.name)
-  ) {
-    return false;
-  }
-  const enclosingMethod = ts.findAncestor(declaration, ts.isMethodDeclaration);
-  return bindingUses(declaration, checker).some((reference) => {
-    if (enclosingMethod && insideUnusedLocalFunction(reference, enclosingMethod, checker)) return false;
-    const use = outerParentheses(reference);
-    const parent = use.parent;
-    if (ts.isAwaitExpression(parent) || ts.isReturnStatement(parent)) return true;
-    if (ts.isExpression(use) && awaitedPromiseGroupInput(use, checker)) return true;
-    if (!ts.isPropertyAccessExpression(parent) || parent.expression !== use || parent.name.text !== 'then')
-      return false;
-    const accessOuter = outerParentheses(parent);
-    return ts.isCallExpression(accessOuter.parent) && accessOuter.parent.expression === accessOuter;
-  });
-}
-
 function callbackUseConsumesResult(useExpr: Node, checker: CheckerAdapter, visited: Set<CallExpression>): boolean {
   const outer = outerParentheses(useExpr);
   const parent = outer.parent;
@@ -198,15 +174,23 @@ function runsChain(call: CallExpression, checker: CheckerAdapter, visited: Set<C
   visited.add(call);
   const value = outerParentheses(call);
   const user = value.parent;
-  if (
-    ts.isAwaitExpression(user) ||
-    ts.isReturnStatement(user) ||
-    awaitedPromiseGroupInput(call, checker) ||
-    localBuilderRuns(value, checker)
-  ) {
-    return true;
+  if (ts.isAwaitExpression(user) || ts.isReturnStatement(user) || awaitedPromiseGroupInput(call, checker)) return true;
+  if (!ts.isArrowFunction(user) || user.body !== value) {
+    return storedQueryRuns(call, checker, (reference) => {
+      const use = outerParentheses(reference);
+      const consumer = use.parent;
+      const thenOuter =
+        ts.isPropertyAccessExpression(consumer) && consumer.expression === use && consumer.name.text === 'then'
+          ? outerParentheses(consumer)
+          : undefined;
+      return (
+        ts.isAwaitExpression(consumer) ||
+        ts.isReturnStatement(consumer) ||
+        awaitedPromiseGroupInput(use, checker) ||
+        (thenOuter !== undefined && ts.isCallExpression(thenOuter.parent) && thenOuter.parent.expression === thenOuter)
+      );
+    });
   }
-  if (!ts.isArrowFunction(user) || user.body !== value) return false;
   const callback = outerParentheses(user);
   const consumer = callback.parent;
   if (ts.isReturnStatement(consumer)) return false;
@@ -216,51 +200,9 @@ function runsChain(call: CallExpression, checker: CheckerAdapter, visited: Set<C
   return consumer.arguments[0] === callback && invokesPromiseCallback(consumer, checker);
 }
 
-// A MongoDB cursor runs its query only when read, as in `collection.find(filter).limit(1).toArray()`.
-function readsCursor(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
-  let tail: Node = access.parent;
-  for (let call: Node = tail; ts.isPropertyAccessExpression(call.parent);) {
-    const next = call.parent;
-    if (!ts.isCallExpression(next.parent) || next.parent.expression !== next) return false;
-    if (CURSOR_READS.has(next.name.text)) return true;
-    tail = next.parent;
-    call = next.parent;
-  }
-  const outer = outerParentheses(tail);
-  const outerParent = outer.parent;
-  if (ts.isForOfStatement(outerParent) && outerParent.awaitModifier !== undefined && outerParent.expression === outer) {
-    return true;
-  }
-  const declaration = outerParent;
-  if (
-    !declaration ||
-    !ts.isVariableDeclaration(declaration) ||
-    declaration.initializer !== outer ||
-    !ts.isIdentifier(declaration.name)
-  ) {
-    return false;
-  }
-  const enclosingMethod = ts.findAncestor(declaration, ts.isMethodDeclaration);
-  return bindingUses(declaration, checker).some((reference) => {
-    if (enclosingMethod && insideUnusedLocalFunction(reference, enclosingMethod, checker)) return false;
-    const use = outerParentheses(reference);
-    const parent = use.parent;
-    if (ts.isForOfStatement(parent) && parent.awaitModifier !== undefined && parent.expression === use) return true;
-    if (!ts.isPropertyAccessExpression(parent) || parent.expression !== use) return false;
-    const accessOuter = outerParentheses(parent);
-    if (!ts.isCallExpression(accessOuter.parent) || accessOuter.parent.expression !== accessOuter) return false;
-    return CURSOR_READS.has(parent.name.text) || readsCursor(parent, checker);
-  });
-}
-
-function executes(
-  call: CallExpression,
-  access: PropertyAccessExpression,
-  execution: Execution,
-  checker: CheckerAdapter,
-): boolean {
+function executes(call: CallExpression, execution: Execution, checker: CheckerAdapter): boolean {
   if (execution === 'awaited-chain') return runsChain(call, checker);
-  return execution === 'read-cursor' ? readsCursor(access, checker) : true;
+  return execution === 'read-cursor' ? mongoCursorRuns(call, checker, CURSOR_READS) : true;
 }
 
 function isLibraryQuery(call: CallExpression, context: PerformanceRuleContext): boolean {
@@ -272,10 +214,10 @@ function isLibraryQuery(call: CallExpression, context: PerformanceRuleContext): 
   return LIBRARIES.some(
     (library) =>
       library.methods.has(name) &&
-      executes(call, access, library.execution, context.checker) &&
       (library.owns
         ? library.owns(access, context.checker)
-        : declaredInPackage(access, context.checker, library.packages)),
+        : declaredInPackage(access, context.checker, library.packages)) &&
+      executes(call, library.execution, context.checker),
   );
 }
 
