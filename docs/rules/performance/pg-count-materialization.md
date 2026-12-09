@@ -13,6 +13,8 @@ related: [prisma-count-materialization]
 
 Counting an immediately loaded result.
 
+Covers node-postgres `query()` results and postgres.js tagged queries (``(await sql`...`).length``) whose SQL text is literal apart from interpolated values; a query built with fragments or helpers such as `sql(table)` is left alone.
+
 ## How to review or fix
 
 Use a database count with equivalent predicates and handle its return type.

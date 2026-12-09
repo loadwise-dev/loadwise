@@ -47,6 +47,7 @@ export interface SchemaColumn {
   foreignKey?: ColumnForeignKey;
   array?: boolean;
   nativeType?: string;
+  getter?: boolean;
 }
 
 export interface SchemaTable {

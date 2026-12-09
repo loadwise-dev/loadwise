@@ -132,6 +132,7 @@ const setupContextRules = new Set([
   'orm-unused-count',
   'repeated-workbook-decode',
   'prisma-count-for-existence',
+  'orm-count-for-existence',
   'external-call-in-transaction',
   'http-call-without-timeout',
   'await-before-early-exit',
