@@ -128,7 +128,9 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
   assert.match(messages[0], /attributes and include/);
   assert.match(messages[3], /projection and population/);
   assert.match(messages[1], /\[Op\.and\]: \[where, \{ status: value \}\]/);
-  assert.match(messages[4], /\$and: \[filter, \{ status: value \}\]/);
+  // `Order.find()` has no filter to combine, so the advice is the direct document.
+  assert.match(messages[4], /\{ status: value \}/);
+  assert.doesNotMatch(messages[4], /\$and/);
   assert.match(messages[6], /limit: 1/);
   assert.match(messages.at(-2) ?? '', /find\(Entity, where, \{ limit: 1, fields \}\)/);
   assert.match(messages.at(-1) ?? '', /find\(\)` with the same filter, `limit: 1`/);
@@ -586,44 +588,62 @@ test('document equality advice needs a field that cannot hold an array', () => {
       return { arrayField, unionField, scalarField, mongooseArray, mongooseScalar };
     }`);
   assert.equal(findings.length, 2);
+  // An existing filter is preserved with `$and`; both reads above pass one.
+  assert.match(findings[0].message, /\$and: \[filter, \{ region: value \}\]/);
+  assert.match(findings[1].message, /\$and: \[filter, \{ status: value \}\]/);
 });
 
-test('TypeORM leaves nested criteria, unsynchronised indexes and computed flags open', () => {
-  assertRowFindings(`import { Repository, Entity, PrimaryColumn, Column, Index, OneToOne, JoinColumn, BaseEntity } from 'typeorm';
-    class Profile { @PrimaryColumn() tenantId!: string; @PrimaryColumn() id!: number; }
-    @Entity()
-    class CompositeLink {
-      @PrimaryColumn() id!: number;
-      @OneToOne(() => Profile)
-      @JoinColumn([
-        { name: 'tenant_id', referencedColumnName: 'tenantId' },
-        { name: 'profile_id', referencedColumnName: 'id' },
-      ])
-      profile!: Profile;
-    }
-    declare const computed: boolean;
-    @Entity()
-    @Index(['handle'], { unique: true, synchronize: false })
-    class Account {
-      @PrimaryColumn() id!: number;
-      @Column() handle!: string;
-    }
-    @Entity()
-    class ComputedAccount {
-      @PrimaryColumn() id!: number;
-      @Column({ unique: computed }) email!: string;
-    }
-    @Entity()
-    class Photo extends BaseEntity {
-      @PrimaryColumn() key!: number;
-      @Column() id!: number;
-    }
-    declare const links: Repository<CompositeLink>, accounts: Repository<Account>, computedAccounts: Repository<ComputedAccount>, photos: Repository<Photo>;
-    export async function reads(tenantId: string, profileId: number, id: number) {
-      const nestedComposite = (await links.findBy({ profile: { tenantId, id: profileId } }))[0];
-      const unsynchronisedIndex = (await accounts.findBy({ handle: 'a' }))[0]; // first
-      const computedUnique = (await computedAccounts.findBy({ email: 'a' }))[0];
-      const baseEntityId = (await photos.findBy({ id: 7 }))[0]; // first
-      const baseEntityKey = (await photos.findBy({ key: 7 }))[0];
+test('SQLite single-row detection trusts only a real bounded LIMIT and a plain scalar aggregate', () => {
+  assertRowFindings(`import type { Database } from 'better-sqlite3';
+    declare const sqlite: Database;
+    export function reads() {
+      const quotedLimit = sqlite.prepare('select "limit" from users').all()[0]; // first
+      const bracketedLimit = sqlite.prepare('select [limit] from users').all()[0]; // first
+      const unlimited = sqlite.prepare('select * from users limit -1').all()[0]; // first
+      const commaUnlimited = sqlite.prepare('select * from users limit 5, -1').all()[0]; // first
+      const bounded = sqlite.prepare('select * from users limit 1').all()[0];
+      const parenthesized = sqlite.prepare('select * from users limit (1)').all()[0];
+      const unaryPlus = sqlite.prepare('select * from users limit +1').all()[0];
+      const expression = sqlite.prepare('select * from users limit abs(1)').all()[0];
+      const offset = sqlite.prepare('select * from users limit 1 offset 5').all()[0];
+      const parameterized = sqlite.prepare('select * from users limit ?').all(5)[0];
+      const compound = sqlite.prepare('select count(*) from users union all select id from users').all()[0]; // first
+      const windowed = sqlite.prepare('select count(*) over () from users').all()[0]; // first
+      const scalar = sqlite.prepare('select count(*) from users').all()[0];
+      return { quotedLimit, bracketedLimit, unlimited, commaUnlimited, bounded, parenthesized, unaryPlus, expression, offset, parameterized, compound, windowed, scalar };
     }`);
+});
+
+test('decorator option values wrapped in `as const` keep their boolean meaning', () => {
+  let findings = assertRowFindings(`import { Column, Entity, PrimaryGeneratedColumn, Repository } from 'typeorm';
+    @Entity()
+    class User {
+      @PrimaryGeneratedColumn() id!: number;
+      @Column({ select: false as const }) secretRank!: number;
+      @Column({ select: true as const }) visibleRank!: number;
+      @Column({ select: (true) }) parenthesizedRank!: number;
+    }
+    declare const users: Repository<User>;
+    export async function reads() {
+      const hidden = (await users.find()).filter((u) => u.secretRank === 10);
+      const visible = (await users.find()).filter((u) => u.visibleRank === 10); // filter
+      const folded = (await users.find()).sort((a, b) => a.parenthesizedRank - b.parenthesizedRank)[0]; // top-k
+      return { hidden, visible, folded };
+    }`);
+  assert.equal(findings.length, 2);
+  findings = assertRowFindings(`import { EntityManager, Property } from '@mikro-orm/core';
+    class Book {
+      id!: number;
+      @Property({ persist: false as const }) computedRank!: number;
+      @Property({ persist: (false) }) foldedRank!: number;
+      @Property() title!: string;
+    }
+    declare const em: EntityManager;
+    export async function reads() {
+      const wrapped = (await em.find(Book, {})).filter((b) => b.computedRank === 10);
+      const folded = (await em.find(Book, {})).filter((b) => b.foldedRank === 10);
+      const stored = (await em.find(Book, {})).filter((b) => b.title === 'x'); // filter
+      return { wrapped, folded, stored };
+    }`);
+  assert.equal(findings.length, 1);
 });

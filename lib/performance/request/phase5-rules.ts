@@ -1,6 +1,7 @@
 // Phase 5 performance rules:
 // - unbounded-promise-all
 // - mongoose-missing-lean
+// - mikroorm-missing-identity-map-bypass
 // - sequelize-missing-raw
 // - graphql-n-plus-one-resolver
 // - react-context-value-recreated
@@ -10,6 +11,7 @@ import { ts } from '../engine/compiler.js';
 import { standardInterface } from '../collections/repeated.js';
 import { isProjectFunction, signatureDeclaration } from '../query-loops/service-call-resolution.js';
 import { checkMongooseMissingLean } from './mongoose-lean.js';
+import { checkMikroOrmIdentityMap } from './mikroorm-identity-map.js';
 import { checkSequelizeMissingRaw } from './sequelize-raw.js';
 import { checkNodeEventListenerLeak } from './node-event-listener-leak.js';
 import { dependsOnSymbols, forwardsKeyToQuery, listParent } from './graphql-list-lookups.js';
@@ -479,6 +481,7 @@ function checkPhase5PerfNode(
   if (ts.isCallExpression(node)) {
     checkUnboundedPromiseAll(node, context, cliReason);
     checkMongooseMissingLean(node, sourceFile, context);
+    checkMikroOrmIdentityMap(node, context);
     checkSequelizeMissingRaw(node, sourceFile, context);
     checkNodeEventListenerLeak(node, context);
     checkJsonStringifyInLoop(node, context, cliReason);

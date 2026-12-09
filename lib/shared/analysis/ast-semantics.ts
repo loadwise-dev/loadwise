@@ -68,10 +68,17 @@ function literalKey(node: Node): string | undefined {
 }
 
 // `a`, `'a'`, `1_000`, `['a']` and `[`a`]`; undefined for private names and dynamic computed keys.
-function staticPropertyName(name: PropertyName | undefined): string | undefined {
+function staticPropertyName(name: PropertyName | undefined, checker?: CheckerAdapter): string | undefined {
   if (!name) return;
   if (ts.isIdentifier(name)) return name.text;
-  if (ts.isComputedPropertyName(name)) return literalKey(unwrapExpression(name.expression));
+  if (ts.isComputedPropertyName(name)) {
+    const expr = unwrapExpression(name.expression);
+    if (checker && ts.isIdentifier(expr)) {
+      const init = constInitializer(expr, checker);
+      if (init) return literalKey(init);
+    }
+    return literalKey(expr);
+  }
   return literalKey(name);
 }
 
@@ -80,6 +87,13 @@ function staticMemberName(expression: Node): string | undefined {
   if (ts.isPropertyAccessExpression(expression))
     return ts.isIdentifier(expression.name) ? expression.name.text : undefined;
   if (ts.isElementAccessExpression(expression)) return literalKey(unwrapExpression(expression.argumentExpression));
+}
+
+// `a.b` and `a['b']`: the receiver a member is read from, and its name.
+function memberAccess(node: Node): { receiver: Expression; name: string } | undefined {
+  if (!ts.isPropertyAccessExpression(node) && !ts.isElementAccessExpression(node)) return;
+  const name = staticMemberName(node);
+  return name === undefined ? undefined : { receiver: node.expression, name };
 }
 
 // The identifier names a property here, not a variable, so it never refers to a global.
@@ -116,6 +130,31 @@ function constInitializer(identifier: Identifier, checker: CheckerAdapter): Expr
     declaration.initializer
   )
     return unwrapExpression(declaration.initializer);
+}
+
+function directGetterValue(property: ObjectLiteralElementLike): Expression | undefined {
+  if (!ts.isGetAccessorDeclaration(property) || property.body?.statements.length !== 1) return;
+  const [onlyStatement] = property.body.statements;
+  if (ts.isReturnStatement(onlyStatement)) return onlyStatement.expression;
+}
+
+// Every other identifier under `scope` that resolves to the same symbol as `identifier`.
+function referencesOf(identifier: Identifier, scope: Node, checker: CheckerAdapter): Identifier[] {
+  const symbol = checker.getSymbolAtLocation(identifier);
+  const references: Identifier[] = [];
+  (function visit(node: Node): void {
+    if (
+      ts.isIdentifier(node) &&
+      node !== identifier &&
+      node.text === identifier.text &&
+      (ts.isShorthandPropertyAssignment(node.parent)
+        ? checker.getShorthandAssignmentValueSymbol(node.parent)
+        : checker.getSymbolAtLocation(node)) === symbol
+    )
+      references.push(node);
+    ts.forEachChild(node, visit);
+  })(scope);
+  return references;
 }
 
 function isImmutableVariable(declaration: VariableDeclaration): boolean {
@@ -472,6 +511,7 @@ function effectiveProperty(
   options?: {
     guardSpreadGetters?: boolean;
     resolveSpread?: (expression: Expression) => ObjectLiteralExpression | undefined;
+    checker?: CheckerAdapter;
   },
   spreadDepth = 0,
 ): ObjectLiteralElementLike | 'unknown' | undefined {
@@ -488,7 +528,8 @@ function effectiveProperty(
         spread.properties.some(
           (entry) =>
             ts.isGetAccessorDeclaration(entry) &&
-            (options?.guardSpreadGetters || (staticPropertyName(entry.name) !== key && !isPrimitiveGetter(entry))),
+            (options?.guardSpreadGetters ||
+              (staticPropertyName(entry.name, options?.checker) !== key && !isPrimitiveGetter(entry))),
         )
       )
         return 'unknown';
@@ -497,7 +538,7 @@ function effectiveProperty(
       if (found !== undefined) return setter ?? found;
       continue;
     }
-    const name = staticPropertyName(property.name);
+    const name = staticPropertyName(property.name, options?.checker);
     if (name === undefined && property.name && ts.isComputedPropertyName(property.name)) return 'unknown';
     if (name !== key) continue;
     // A plain colon assignment to __proto__ sets the prototype instead of creating an own property.
@@ -510,6 +551,72 @@ function effectiveProperty(
     return ts.isGetAccessorDeclaration(property) ? property : (setter ?? property);
   }
   return setter;
+}
+
+// An unknown or dynamic accessor name may be the watched key, so it never proves the write unrelated.
+function matchesAccessorKey(name: PropertyName, key: string | undefined): boolean {
+  const staticName = staticPropertyName(name);
+  return key === undefined || staticName === undefined || staticName === key;
+}
+
+// An explicit `__proto__: { ... }` sets the literal's prototype, so the prototype's accessors and
+// iterator answer later reads. A computed or shorthand `__proto__` stays an own property instead.
+function prototypeLiteral(object: ObjectLiteralExpression): ObjectLiteralExpression | undefined {
+  const property = object.properties.find(
+    (entry) =>
+      ts.isPropertyAssignment(entry) &&
+      !ts.isComputedPropertyName(entry.name) &&
+      staticPropertyName(entry.name) === '__proto__',
+  );
+  const value = property && ts.isPropertyAssignment(property) ? unwrapExpression(property.initializer) : undefined;
+  return value && ts.isObjectLiteralExpression(value) ? value : undefined;
+}
+
+function ownGetter(object: ObjectLiteralExpression, key?: string): boolean {
+  return object.properties.some(
+    (property) => ts.isGetAccessorDeclaration(property) && matchesAccessorKey(property.name, key),
+  );
+}
+
+function ownSetter(object: ObjectLiteralExpression, key?: string): boolean {
+  return object.properties.some(
+    (property) => ts.isSetAccessorDeclaration(property) && matchesAccessorKey(property.name, key),
+  );
+}
+
+// A getter declared in the literal or its prototype runs when its key is read, and its body can rewrite
+// the selected property through `this`. A setter runs the same way when its key is written.
+function declaresGetter(object: Node, key?: string): boolean {
+  if (!ts.isObjectLiteralExpression(object)) return false;
+  const prototype = prototypeLiteral(object);
+  return (prototype !== undefined && declaresGetter(prototype, key)) || ownGetter(object, key);
+}
+
+function declaresSetter(object: Node, key?: string): boolean {
+  if (!ts.isObjectLiteralExpression(object)) return false;
+  const prototype = prototypeLiteral(object);
+  return (prototype !== undefined && declaresSetter(prototype, key)) || ownSetter(object, key);
+}
+
+// Whether `Array.from(object)` can call an iterator the object literal or its prototype declares, or
+// copies from a spread, whose body can then rewrite the object through `this`. A computed key it
+// cannot resolve might be `Symbol.iterator`.
+function declaresIterator(object: Node, checker: CheckerAdapter): boolean {
+  const literal = ts.isObjectLiteralExpression(object) ? object : undefined;
+  const prototype = literal && prototypeLiteral(literal);
+  if (!literal) return false;
+  if (prototype !== undefined && declaresIterator(prototype, checker)) return true;
+  return literal.properties.some((property) => {
+    if (ts.isSpreadAssignment(property)) return true;
+    if (!ts.isComputedPropertyName(property.name) || staticPropertyName(property.name) !== undefined) {
+      return false;
+    }
+    const key = unwrapExpression(property.name.expression);
+    if (!ts.isPropertyAccessExpression(key) && !ts.isElementAccessExpression(key)) return true;
+    const member = staticMemberName(key);
+    // A known member of the global `Symbol` other than `iterator` cannot be the array iterator.
+    return member === undefined || member === 'iterator' || !isUnshadowedGlobal(key.expression, 'Symbol', checker);
+  });
 }
 
 // Whether `key` ends up set to a value that is not statically falsy: `{ timeout: 0 }`,
@@ -561,15 +668,22 @@ function importedMember(target: Expression, checker: CheckerAdapter): ModuleBind
 
 export {
   constInitializer,
+  declaresGetter,
+  declaresIterator,
+  declaresSetter,
+  directGetterValue,
   effectiveProperty,
   forEachExecutedNode,
   immediateInvocation,
   importedMember,
   isEffectivelySet,
+  isPrimitiveGetter,
   isUnshadowedGlobal,
   literalKey,
+  memberAccess,
   neverEvaluatesRight,
   outermostExpression,
+  referencesOf,
   resolveDynamicImport,
   resolveImportedBinding,
   resolveRequiredModule,
@@ -577,6 +691,7 @@ export {
   staticMemberName,
   staticNullish,
   staticPropertyName,
+  staticTruthy,
   symbolOf,
   unwrapExpression,
 };

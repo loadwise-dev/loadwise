@@ -1,5 +1,11 @@
 import { ts } from '../engine/compiler.js';
-import { awaitedResult, clientSideQuery, firstElementRead, outsideWrappers } from '../query-loops/query-results.js';
+import {
+  awaitedResult,
+  clientSideQuery,
+  firstElementRead,
+  numericSortOperand,
+  outsideWrappers,
+} from '../query-loops/query-results.js';
 import { checkCountForExistence } from './count-existence.js';
 import { namesIdentity, selectsMongoIdentity } from './mongo-identity.js';
 import { lengthRead } from './orm-result-uses.js';
@@ -65,7 +71,7 @@ const countAdvice: Partial<Record<RowLibrary, string>> = {
   MongoDB: 'Use `collection.countDocuments(filter)` with the same filter',
 };
 
-function filterAdvice(library: RowLibrary, field: string): string {
+function filterAdvice(library: RowLibrary, field: string, hasExistingFilter: boolean): string {
   switch (library) {
     case 'TypeORM':
       return `add \`${field}: value\` to every OR alternative when \`where\` is an array, and combine it with \`And()\` wherever the filter already constrains that field`;
@@ -79,7 +85,8 @@ function filterAdvice(library: RowLibrary, field: string): string {
     case 'Objection':
       return `\`.where('${field}', value)\``;
     default:
-      return `\`{ $and: [filter, { ${field}: value }] }\``;
+      // A read with no filter has nothing to combine, so the direct document is the valid rewrite.
+      return hasExistingFilter ? `\`{ $and: [filter, { ${field}: value }] }\`` : `\`{ ${field}: value }\``;
   }
 }
 
@@ -418,14 +425,18 @@ function mikroOrmReadableColumn(row: TypeAdapter, field: string, checker: Checke
       if (mikroOrmKeyDecorators.has(info.name)) return true;
       if (info.name !== 'Property') continue;
       const options = info.call?.arguments.find(ts.isObjectLiteralExpression);
-      const persistProp = options?.properties.find(
+      const persist = options?.properties.find(
         (property) =>
-          ts.isPropertyAssignment(property) && ts.isIdentifier(property.name) && property.name.text === 'persist',
+          (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
+          ts.isIdentifier(property.name) &&
+          property.name.text === 'persist',
       );
-      return !(
-        persistProp &&
-        ts.isPropertyAssignment(persistProp) &&
-        persistProp.initializer.kind === ts.SyntaxKind.FalseKeyword
+      if (!persist) return true;
+      // A wrapped literal such as `persist: false as const` is the same option value, and a value
+      // that is not a literal true does not prove that the column is stored.
+      return (
+        ts.isPropertyAssignment(persist) &&
+        ts.skipOuterExpressions(persist.initializer).kind === ts.SyntaxKind.TrueKeyword
       );
     }
   }
@@ -566,7 +577,7 @@ function reportClientSide(
     context.report(
       clientSide.method,
       'orm-filter-materialization',
-      `This ${library} query loads rows that JavaScript then filters by one field. Move the test into the query, for example ${filterAdvice(library, clientSide.field)}; check NULL handling, collation and comparison semantics.`,
+      `This ${library} query loads rows that JavaScript then filters by one field. Move the test into the query, for example ${filterAdvice(library, clientSide.field, source.filters.length > 0)}; check NULL handling, collation and comparison semantics.`,
     );
     return;
   }

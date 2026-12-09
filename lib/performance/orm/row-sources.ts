@@ -3,6 +3,7 @@ import { constInitializer } from '../../shared/analysis/ast-semantics.js';
 import { executedQuery } from './drizzle.js';
 import { knexDatabaseTypes } from './knex-loop-operations.js';
 import { declaredMikroOrmOwner, declaredTypeormOwner, methodOwner } from './orm-owners.js';
+import { sqlCodeWithIdentifiers } from './sql-statement-text.js';
 import type { CallExpression, Expression, MemberName, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { FilterTerm, RowLibrary, RowSource } from '../types/row-source.js';
@@ -17,16 +18,24 @@ const mongooseSteps = new Set(['lean', 'exec', 'sort', 'select', 'populate']);
 const drizzleSteps = new Set(['from', 'where', 'orderBy', 'execute', 'all', ...builderJoins]);
 const kyselySteps = new Set(['selectAll', 'select', 'where', 'orderBy', ...builderJoins]);
 const objectionSteps = new Set(['where', 'andWhere', 'whereIn', 'orderBy', 'select', 'withGraphFetched']);
-// A LIMIT, scalar aggregate, or an equality on a key without joins or OR branches keeps the statement to one row.
+// A LIMIT, scalar aggregate, or an equality on the conventional key `id` without joins or OR
+// branches keeps the statement to one row. Raw SQL text carries no schema, so uniqueness cannot be
+// proved here; ORM sources prove it from their decorators and metadata instead.
 const joinSql = /\bjoin\b|\bfrom\s+[a-z_][a-z0-9_$]*(?:\s+(?:as\s+)?[a-z_][a-z0-9_$]*)?\s*,/i;
 const orSql = /\bor\b/i;
 const keyEqualitySql = /\b(?:where|and)\s+(?:\w+\.)?id\s*=/i;
 const aggregateCallSql = /\b(?:count|sum|avg|min|max|total|group_concat)\s*\(/i;
+// A window aggregate (`count(*) OVER ()`) returns one row per input row, and a set operation can add
+// rows after the first SELECT, so neither is a scalar aggregate.
+const windowSql = /\bover\b/i;
+const setOperationSql = /\b(?:union|intersect|except)\b/i;
+// The clause after an outer LIMIT. A quoted identifier named `limit` is masked, the comma form
+// (`LIMIT offset, count`) puts the count last, and `LIMIT -1` has no upper bound.
+const limitSql = /\blimit\b([\s\S]*)$/i;
 
 function maskSqlLiteralsAndComments(sql: string): string {
-  return sql.replaceAll(/--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|\\.|[^'\\])*'/g, (match) =>
-    match.startsWith("'") ? "''" : ' ',
-  );
+  // SQLite also quotes identifiers with `[...]` and `` `...` ``, which are not clause keywords.
+  return sqlCodeWithIdentifiers(sql).replaceAll(/\[[^\]]*\]|`[^`]*`/g, '""');
 }
 
 function stripParenthesizedSql(maskedSql: string): string {
@@ -67,19 +76,28 @@ function splitTopLevelCommas(text: string): string[] {
   return parts;
 }
 
-function isScalarAggregateSql(maskedSql: string): boolean {
-  if (/\bgroup\s+by\b/i.test(maskedSql)) return false;
+function isScalarAggregateSql(maskedSql: string, outerSql: string): boolean {
+  if (/\bgroup\s+by\b/i.test(maskedSql) || setOperationSql.test(outerSql)) return false;
   const match = /^\s*select\s+(?:all\s+|distinct\s+)?([\s\S]+?)\s+from\b/i.exec(maskedSql);
   if (!match) return false;
   const items = splitTopLevelCommas(match[1]);
-  return items.length > 0 && items.every((item) => aggregateCallSql.test(item));
+  return items.length > 0 && items.every((item) => aggregateCallSql.test(item) && !windowSql.test(item));
+}
+
+function boundedLimitSql(outerSql: string): boolean {
+  const clause = limitSql.exec(outerSql)?.[1];
+  if (clause === undefined) return false;
+  // Anything but a readable negative count is a bound: an opaque expression such as `abs(1)` or a
+  // bound parameter cannot be proved unbounded, so the statement stays quiet.
+  const count = splitTopLevelCommas(clause.split(';')[0]).at(-1)?.trim() ?? '';
+  return !count.startsWith('-');
 }
 
 function isSingleRowSql(sql: string): boolean {
   const masked = maskSqlLiteralsAndComments(sql);
-  if (isScalarAggregateSql(masked)) return true;
   const outer = stripParenthesizedSql(masked);
-  return /\blimit\b/i.test(outer) || (!joinSql.test(outer) && !orSql.test(outer) && keyEqualitySql.test(outer));
+  if (isScalarAggregateSql(masked, outer)) return true;
+  return boundedLimitSql(outer) || (!joinSql.test(outer) && !orSql.test(outer) && keyEqualitySql.test(outer));
 }
 
 interface ChainState {

@@ -10,6 +10,7 @@ import type {
   Node,
   PropertyAccessExpression,
   SourceFile,
+  Statement,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { MethodCall } from '../types/method-call.js';
@@ -64,12 +65,22 @@ function isTypeormTransaction(expression: Expression, checker: CheckerAdapter): 
   return typeormTransactionCall(expression, checker) !== undefined;
 }
 
+// The expression a statement runs: a returned or evaluated expression, or the initializer of a
+// single declaration (`const result = await db.transaction(...)` before `return result`).
+function statementExpression(statement: Statement): Expression | undefined {
+  if (ts.isReturnStatement(statement) || ts.isExpressionStatement(statement)) return statement.expression;
+  if (!ts.isVariableStatement(statement)) return;
+  const [declaration, ...others] = statement.declarationList.declarations;
+  return others.length ? undefined : declaration?.initializer;
+}
+
 // The transaction a method runs as its work, if it only wraps one, or an unmanaged transaction it
 // opens and commits.
 function executedTransaction(method: MethodWithBody, checker: CheckerAdapter): ExecutedTransaction | undefined {
   for (const statement of method.body.statements) {
-    if (ts.isReturnStatement(statement) || ts.isExpressionStatement(statement)) {
-      let expression = statement.expression && ts.skipOuterExpressions(statement.expression);
+    const written = statementExpression(statement);
+    if (written || ts.isReturnStatement(statement)) {
+      let expression = written && ts.skipOuterExpressions(written);
       if (expression && ts.isAwaitExpression(expression)) expression = expression.expression;
       const transaction = expression && typeormTransactionCall(expression, checker);
       if (transaction) return { typeorm: transaction, library: 'TypeORM' };
