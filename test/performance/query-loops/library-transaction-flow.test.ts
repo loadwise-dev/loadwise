@@ -588,6 +588,30 @@ test('ignores SELECT projections, repeated JOINs without SET, and generator map 
     }`);
 });
 
+test('classifies every top-level statement and MySQL hash comments in any dialect', () => {
+  // A read before the write does not hide it.
+  assert.equal(isWriteSql('SELECT 1; UPDATE audit SET seen = true'), true);
+  assert.equal(isWriteSql('BEGIN; DELETE FROM audit'), true);
+  assert.equal(isWriteSql('SELECT 1; SELECT 2'), false);
+  assert.equal(isWriteSql('WITH recent AS (SELECT 1) SELECT * FROM recent; UPDATE audit SET seen = true'), true);
+  // A `#` line comment cannot start a statement in either dialect, so it never hides a later write.
+  assert.equal(isWriteSql('# audit\nREPLACE INTO audit VALUES (1)'), true);
+  assert.equal(isWriteSql('SELECT 1; # audit\nUPDATE audit SET seen = true'), true);
+  assert.equal(isWriteSql('SELECT 1 /* ; DELETE FROM audit */'), false);
+});
+
+test('reports a write in a later statement of raw SQL', () => {
+  assertEscapes(`import { Pool } from 'pg';
+    const pool = new Pool();
+    export async function run() {
+      const client = await pool.connect();
+      await client.query('BEGIN');
+      await pool.query('SELECT 1; UPDATE audit SET seen = true'); // report
+      await pool.query('SELECT 1; SELECT 2');
+      await client.query('COMMIT');
+    }`);
+});
+
 test('bounds SQL nesting so a deeply nested CTE cannot exhaust the stack', () => {
   const nested = (depth: number, body = 'SELECT 1'): string =>
     `WITH c AS ${'('.repeat(depth)}${body}${')'.repeat(depth)}`;

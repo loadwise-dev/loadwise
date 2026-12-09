@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import ts from 'typescript';
+import { analyzeFile } from '../../../lib/performance/analyze.js';
 import { lint } from '../helpers.js';
 import { libraryTransactionFiles } from './library-transaction-fixtures.js';
 import type { Finding } from '../../../lib/shared/types.js';
@@ -442,6 +448,118 @@ test('unloaded Mongoose or Sequelize routing setup does not suppress escape find
       'unused-cls-setup.ts': "import { Sequelize } from 'sequelize'; Sequelize.useCLS({});",
     },
   );
+});
+
+test('routing setup must load on every entry that starts a shared transaction module', () => {
+  const source = `import { Model, Sequelize } from 'sequelize';
+    class Order extends Model {}
+    declare const sequelize: Sequelize;
+    export async function run(row: object) {
+      await sequelize.transaction(async () => {
+        await Order.create(row); // report
+      });
+    }`;
+  const setup = { 'settings.ts': `import { Sequelize } from 'sequelize'; Sequelize.useCLS({});` };
+  // One entry enables CLS and another starts the same module without it.
+  assertReports(source, {
+    ...setup,
+    'app-with-cls.ts': `import './settings'; import './main';`,
+    'app-without-cls.ts': `import './main';`,
+  });
+  // The only entry that loads the module enables CLS.
+  assertReports(source.replace(' // report', ''), {
+    ...setup,
+    'app-with-cls.ts': `import './settings'; import './main';`,
+  });
+});
+
+test('module-loading setup only counts when it runs at startup through the real require binding', () => {
+  const source = (loader: string) => `import { Model, Sequelize } from 'sequelize';
+    class Order extends Model {}
+    declare const sequelize: Sequelize;
+    ${loader}
+    export async function run(row: object) {
+      await sequelize.transaction(async () => {
+        await Order.create(row); // report
+      });
+    }`;
+  const setup = { 'cls-setup.ts': `import { Sequelize } from 'sequelize'; Sequelize.useCLS({});` };
+  for (const loader of [
+    `function setup() { require('./cls-setup'); }`,
+    `declare const enabled: boolean; if (enabled) require('./cls-setup');`,
+    `const require = (name: string) => name; require('./cls-setup');`,
+  ]) {
+    assertReports(source(loader), setup);
+  }
+  assertReports(source(`require('./cls-setup');`).replace(' // report', ''), setup);
+});
+
+test('a test entry adds no runtime path that has to load routing setup', (context: TestContext) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-routing-'));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+  const files: Record<string, string> = {
+    'package.json': '{"name":"routing-fixture"}',
+    'src/service.ts': `import { Model, Sequelize } from 'sequelize';
+      class Order extends Model {}
+      declare const sequelize: Sequelize;
+      export async function run(row: object) {
+        await sequelize.transaction(async () => {
+          await Order.create(row);
+        });
+      }`,
+    'src/settings.ts': `import { Sequelize } from 'sequelize'; Sequelize.useCLS({});`,
+    'src/app.ts': `import './settings';\nimport './service';`,
+    'src/worker.ts': `import './service';`,
+    'test/service.test.ts': `import '../src/service';`,
+    'node_modules/sequelize/index.d.ts': libraryTransactionFiles['node_modules/sequelize/index.d.ts'],
+    'node_modules/mongodb/index.d.ts': libraryTransactionFiles['node_modules/mongodb/index.d.ts'],
+  };
+  for (const [name, text] of Object.entries(files)) {
+    const filename = path.join(root, name);
+    fs.mkdirSync(path.dirname(filename), { recursive: true });
+    fs.writeFileSync(filename, text);
+  }
+  const analyzeWith = (entries: string[]): number => {
+    const program = ts.createProgram(
+      entries.map((name) => path.join(root, name)),
+      { types: [], module: ts.ModuleKind.CommonJS, moduleResolution: ts.ModuleResolutionKind.Node10 },
+    );
+    const sourceFile = program.getSourceFile(path.join(root, 'src/service.ts'));
+    assert.ok(sourceFile);
+    return analyzeFile(program, sourceFile).filter((finding) => finding.ruleId === 'orm-transaction-client-escape')
+      .length;
+  };
+  // The test entry is not a runtime path, so the routed app entry proves the setting.
+  assert.equal(analyzeWith(['src/app.ts', 'test/service.test.ts']), 0);
+  // A second production entry starts the module without routing, so the write can still escape.
+  assert.equal(analyzeWith(['src/app.ts', 'src/worker.ts', 'test/service.test.ts']), 1);
+});
+
+test('does not attribute work in an uncalled local helper to the transaction', () => {
+  assertReports(`import { connection, model } from 'mongoose';
+    const Order = model('Order');
+    export async function run(row: object) {
+      await connection.transaction(async () => {
+        async function write() {
+          await Order.create(row);
+        }
+        let update = async () => {
+          await Order.create(row);
+        };
+        await Promise.resolve(1);
+      });
+    }`);
+  // A helper the callback calls still runs inside the transaction.
+  assertReports(`import { connection, model } from 'mongoose';
+    const Order = model('Order');
+    export async function run(row: object) {
+      await connection.transaction(async () => {
+        async function write() {
+          await Order.create(row); // report
+        }
+        await write();
+      });
+    }`);
 });
 
 test('reports a write when a later chain step clears the session or transaction binding', () => {

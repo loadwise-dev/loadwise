@@ -134,6 +134,22 @@ test('skips calls outside transactions, unawaited reads, and calls that receive 
   assert.equal(findings.length, 0);
 });
 
+test('does not report work in an uncalled local helper of a transaction callback', () => {
+  const findings = check(
+    [
+      "import { DataSource } from 'typeorm';",
+      'declare const dataSource: DataSource;',
+      'export async function run() {',
+      '  await dataSource.transaction(async (manager) => {',
+      "    async function notify() { await fetch('https://example.test'); }",
+      "    await manager.query('select 1');",
+      '  });',
+      '}',
+    ].join('\n'),
+  );
+  assert.equal(findings.length, 0);
+});
+
 import { scanWithFixes, onlyChange, requireOnlyChange } from '../site-fix-helpers.js';
 
 const fixHeader = ["import { DataSource } from 'typeorm';", 'declare const dataSource: DataSource;'];
@@ -561,5 +577,27 @@ test('recognizes TypeORM raw writes with leading delimiters, template literals, 
   assert.deepEqual(
     findings.map((finding: Finding) => finding.line),
     [16, 17, 18, 19, 20],
+  );
+});
+
+test('reports a MySQL hash-comment raw write when another driver is configured too', () => {
+  const findings = findingsFor(
+    [
+      ...escapeHeader,
+      'const reportingDs = new DataSource({ type: "postgres" });',
+      'class Service {',
+      '  constructor(private readonly dataSource: DataSource, private readonly usage: Repository<Usage>) {}',
+      '  async run() {',
+      '    await this.dataSource.transaction(async () => {',
+      "      await this.usage.query('# audit\\nREPLACE INTO usage (id) VALUES (1)');",
+      '    });',
+      '  }',
+      '}',
+    ].join('\n'),
+    'typeorm-transaction-client-escape',
+  );
+  assert.deepEqual(
+    findings.map((finding: Finding) => finding.line),
+    [16],
   );
 });

@@ -8,3 +8,6 @@ section: Fixed
 
 - Named transaction callback lookup now ignores calls inside a local helper with no references outside its own body.
 - SQL write classification bounds parenthesis and CTE nesting so a machine-generated statement cannot exhaust the stack, while shallow CTE writes stay detectable.
+- Raw SQL classification now checks every top-level statement, so a read or `BEGIN` before a write no longer hides it, and MySQL `#` line comments are read in every dialect.
+- Routing setup counts only when its module actually loads at startup: a `require` in a function or conditional branch and a shadowed `require` no longer suppress findings, and setup must load on every non-test entry that starts a shared transaction module instead of on just one of them.
+- Work in a local helper the transaction callback never references is no longer reported as running inside the transaction.

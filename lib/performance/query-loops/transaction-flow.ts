@@ -12,6 +12,7 @@ import type {
   FunctionLikeDeclaration,
   Identifier,
   Node,
+  SignatureDeclaration,
 } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
@@ -22,7 +23,6 @@ type TransactionCallback = ArrowFunction | FunctionDeclaration | FunctionExpress
 // Aggregates that wait for every promise they are given.
 const JOINING_AGGREGATES = new Set(['all', 'allSettled']);
 const PROMISE_CHAIN_METHODS = new Set(['then', 'catch', 'finally']);
-const WRITE_PREFIX = /^\s*(?:insert\b|update\b|delete\b|merge\b|replace\b|with\b|\/\*|--|#|;)/i;
 const WRITE_STATEMENT = /^(?:insert|update|delete|merge|replace)\b/i;
 const WRITE_KEYWORDS = new Set(['insert', 'update', 'delete', 'merge', 'replace']);
 const MYSQL_SQL_NOISE =
@@ -83,6 +83,18 @@ function skipToNextStatement(sql: string, pos: number, end: number): number {
     else if (sql[i] === ';' && depth === 0) return i + 1;
   }
   return end;
+}
+
+// The first token of the next statement: whitespace, statement delimiters and MySQL `#` line comments.
+// A `#` cannot start a statement in the non-MySQL dialects either, so skipping one here cannot hide
+// dialect-specific operator syntax.
+function skipStatementPrefix(sql: string, pos: number, end: number): number {
+  for (;;) {
+    while (pos < end && (/\s/.test(sql[pos]) || sql[pos] === ';')) pos++;
+    if (pos >= end || sql[pos] !== '#') return pos;
+    const lineEnd = sql.slice(pos, end).search(/[\r\n]/);
+    pos = lineEnd === -1 ? end : pos + lineEnd;
+  }
 }
 
 // Where scanning a WITH clause's CTE definitions continues: after one definition's body, or at the
@@ -173,7 +185,7 @@ function hasWriteStatement(sql: string, start: number, end: number, depth: numbe
   if (depth > MAX_SQL_NESTING) return false;
   let pos = start;
   while (pos < end) {
-    while (pos < end && (/\s/.test(sql[pos]) || sql[pos] === ';')) pos++;
+    pos = skipStatementPrefix(sql, pos, end);
     if (pos >= end) return false;
     if (sql[pos] === '(') {
       const closeParen = findMatchingParen(sql, pos, end);
@@ -195,17 +207,14 @@ function hasWriteStatement(sql: string, start: number, end: number, depth: numbe
 }
 
 /**
- * Whether SQL text writes: an INSERT, UPDATE, DELETE, MERGE or MySQL REPLACE statement after any
- * leading comments, or a `WITH` query whose statement or CTE modifies data.
+ * Whether SQL text writes: any top-level statement is an INSERT, UPDATE, DELETE, MERGE or MySQL
+ * REPLACE, or a `WITH` query whose statement or CTE modifies data. A read statement before a write
+ * does not hide it; comments, literals and quoted identifiers are masked before classification.
  */
 function isWriteSql(sql: string, mysql = false): boolean {
-  if (!WRITE_PREFIX.test(sql)) return false;
   if (WRITE_STATEMENT.test(sql.trimStart())) return true;
-  const statement = maskSql(sql, mysql)
-    .trimStart()
-    .replace(/^(?:;\s*)+/, '');
-  if (WRITE_STATEMENT.test(statement)) return true;
-  return /^with\b/i.test(statement) && hasWriteStatement(statement, 0, statement.length, 0);
+  const masked = maskSql(sql, mysql);
+  return hasWriteStatement(masked, 0, masked.length, 0);
 }
 
 function isAmbient(name: Node, checker: CheckerAdapter): boolean {
@@ -424,24 +433,36 @@ function namedFunction(argument: Expression, checker: CheckerAdapter): Transacti
 
 const unusedLocalFunctions = new WeakMap<Node, boolean>();
 
-function isInUnusedLocalFunction(call: CallExpression, checker: CheckerAdapter): boolean {
-  const owner = ts.findAncestor(call.parent, ts.isFunctionLike);
-  if (!owner) return false;
-  const known = unusedLocalFunctions.get(owner);
-  if (known !== undefined) return known;
+// The local binding of a function for reachability: `function work() {}`, or a variable initializer.
+// Unlike `functionName` this accepts mutable bindings, since any reassignment is an outside reference.
+function localBindingName(fn: SignatureDeclaration): Identifier | undefined {
+  if (ts.isFunctionDeclaration(fn)) return fn.name;
+  const holder = outermostWrapper(fn).parent;
+  return ts.isVariableDeclaration(holder) && holder.initializer === outermostWrapper(fn) && ts.isIdentifier(holder.name)
+    ? holder.name
+    : undefined;
+}
 
-  const name = functionName(owner);
-  const scope = name && ts.findAncestor(outermostWrapper(owner).parent, ts.isBlock);
-  // Module-level functions may be invoked by consumers. A local function can only be reached through
-  // a reference to its binding, and a self-reference does not supply that initial entry.
+// Module-level functions may be invoked by consumers. A local function can only be reached through a
+// reference to its binding, and a self-reference does not supply that initial entry.
+function isUnusedLocalFunction(fn: SignatureDeclaration, checker: CheckerAdapter): boolean {
+  const known = unusedLocalFunctions.get(fn);
+  if (known !== undefined) return known;
+  const name = localBindingName(fn);
+  const scope = name && ts.findAncestor(outermostWrapper(fn).parent, ts.isBlock);
   const unused = !!(
     name &&
     scope &&
     checker.getSymbolAtLocation(name) &&
-    referencesOf(name, scope, checker).every((reference) => reference.pos >= owner.pos && reference.end <= owner.end)
+    referencesOf(name, scope, checker).every((reference) => reference.pos >= fn.pos && reference.end <= fn.end)
   );
-  unusedLocalFunctions.set(owner, unused);
+  unusedLocalFunctions.set(fn, unused);
   return unused;
+}
+
+function isInUnusedLocalFunction(call: CallExpression, checker: CheckerAdapter): boolean {
+  const owner = ts.findAncestor(call.parent, ts.isFunctionLike);
+  return !!owner && isUnusedLocalFunction(owner, checker);
 }
 
 const passingCalls = new WeakMap<Node, CallExpression[]>();
@@ -488,6 +509,7 @@ export {
   isAwaited,
   isReturned,
   isReturnedFunction,
+  isUnusedLocalFunction,
   isWriteSql,
   maskSql,
   namedFunction,

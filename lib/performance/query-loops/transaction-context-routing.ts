@@ -3,10 +3,12 @@ import {
   constInitializer,
   effectiveProperty,
   importedMember,
+  isUnshadowedGlobal,
   resolveImportedBinding,
 } from '../../shared/analysis/ast-semantics.js';
+import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { ts } from '../engine/compiler.js';
-import type { Expression, Node, SourceFile } from 'typescript';
+import type { CallExpression, Expression, Node, SourceFile } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../shared/types.js';
 
 const MONGOOSE_SETTING = 'transactionAsyncLocalStorage';
@@ -113,6 +115,26 @@ function resolveModuleFile(
   }
 }
 
+// A module load runs on startup only when it is part of an unconditional top-level statement: a
+// require inside a function or a conditional branch does not prove the setup module loads.
+function executesOnStartup(call: CallExpression): boolean {
+  let node: Node = call;
+  for (;;) {
+    const parent: Node | undefined = node.parent;
+    if (!parent) return false;
+    if (ts.isSourceFile(parent)) return true;
+    if (
+      !ts.isParenthesizedExpression(parent) &&
+      !ts.isExpressionStatement(parent) &&
+      !ts.isVariableDeclaration(parent) &&
+      !ts.isVariableDeclarationList(parent) &&
+      !ts.isVariableStatement(parent)
+    )
+      return false;
+    node = parent;
+  }
+}
+
 function directImports(
   file: SourceFile,
   checker: CheckerAdapter,
@@ -131,10 +153,10 @@ function directImports(
   (function visit(node: Node): void {
     if (
       ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === 'require' &&
+      isUnshadowedGlobal(node.expression, 'require', checker) &&
       node.arguments.length === 1 &&
-      ts.isStringLiteral(node.arguments[0])
+      ts.isStringLiteral(node.arguments[0]) &&
+      executesOnStartup(node)
     ) {
       add(node.arguments[0]);
     }
@@ -143,9 +165,46 @@ function directImports(
   return imported;
 }
 
-function reachableFiles(start: SourceFile, edges: ReadonlyMap<SourceFile, readonly SourceFile[]>): Set<SourceFile> {
-  const visited = new Set<SourceFile>([start]);
-  const queue = [start];
+interface ImportGraph {
+  readonly files: readonly SourceFile[];
+  readonly edges: ReadonlyMap<SourceFile, readonly SourceFile[]>;
+  readonly importers: ReadonlyMap<SourceFile, readonly SourceFile[]>;
+  readonly entries: readonly SourceFile[];
+  readonly entryPaths: Map<SourceFile, ReadonlySet<SourceFile>>;
+}
+
+const importGraphs = new WeakMap<ProgramAdapter, ImportGraph>();
+
+function buildImportGraph(files: readonly SourceFile[], checker: CheckerAdapter): ImportGraph {
+  const filesByPath = new Map(files.map((file) => [file.fileName.replaceAll('\\', '/'), file]));
+  const edges = new Map(files.map((file) => [file, directImports(file, checker, filesByPath)]));
+  const importers = new Map<SourceFile, SourceFile[]>(files.map((file) => [file, []]));
+  for (const [file, targets] of edges) for (const target of targets) importers.get(target)?.push(file);
+  const entries = files.filter((file) => importers.get(file)?.length === 0);
+  return { files, edges, importers, entries, entryPaths: new Map() };
+}
+
+function importGraphFor(program: ProgramAdapter, checker: CheckerAdapter, sourceFile: SourceFile): ImportGraph {
+  const cached = importGraphs.get(program);
+  const files =
+    cached?.files ??
+    (program.getToolingSourceFiles?.() ?? program.getSourceFiles?.() ?? []).filter((file) => !file.isDeclarationFile);
+  if (files.includes(sourceFile)) {
+    if (cached) return cached;
+    const graph = buildImportGraph(files, checker);
+    importGraphs.set(program, graph);
+    return graph;
+  }
+  return buildImportGraph([...files, sourceFile], checker);
+}
+
+// Every module reachable from `starts` through runtime module loading edges.
+function reachableFiles(
+  starts: Iterable<SourceFile>,
+  edges: ReadonlyMap<SourceFile, readonly SourceFile[]>,
+): Set<SourceFile> {
+  const visited = new Set<SourceFile>(starts);
+  const queue = [...visited];
   for (let index = 0; index < queue.length; index++) {
     for (const next of edges.get(queue[index]) ?? []) {
       if (visited.has(next)) continue;
@@ -156,26 +215,36 @@ function reachableFiles(start: SourceFile, edges: ReadonlyMap<SourceFile, readon
   return visited;
 }
 
-// Files whose top-level code runs on `sourceFile`'s startup path: `sourceFile` itself, modules it
-// imports, and modules loaded alongside it by an entry module that imports `sourceFile`.
-function startupFilesFor(
-  sourceFile: SourceFile,
-  programFiles: readonly SourceFile[],
-  checker: CheckerAdapter,
-): SourceFile[] {
-  const files = (programFiles.includes(sourceFile) ? programFiles : [...programFiles, sourceFile]).filter(
-    (file) => !file.isDeclarationFile,
+// The modules an entry loads at startup, computed once per program.
+function entryPath(graph: ImportGraph, entry: SourceFile): ReadonlySet<SourceFile> {
+  const known = graph.entryPaths.get(entry);
+  if (known) return known;
+  const loaded = reachableFiles([entry], graph.edges);
+  graph.entryPaths.set(entry, loaded);
+  return loaded;
+}
+
+// Modules that load whenever `sourceFile` loads and, for a shared module, on the startup path of every
+// non-test entry that loads it. Setup loaded on only some of those paths cannot prove routing for a
+// transaction that can run under any of them.
+function startupFilesFor(sourceFile: SourceFile, graph: ImportGraph): SourceFile[] {
+  const importers = reachableFiles([sourceFile], graph.importers);
+  // A test entry imports the module instead of starting the application, so it adds no runtime path.
+  const entries = graph.entries.filter(
+    (entry) => importers.has(entry) && classifyExecutionContext(entry).runtime !== 'test-fixture',
   );
-  const filesByPath = new Map(files.map((file) => [file.fileName.replaceAll('\\', '/'), file]));
-  const edges = new Map(files.map((file) => [file, directImports(file, checker, filesByPath)]));
-  const loaded = reachableFiles(sourceFile, edges);
-  for (const candidate of files) {
-    if (candidate === sourceFile || loaded.has(candidate)) continue;
-    const candidateReachable = reachableFiles(candidate, edges);
-    if (!candidateReachable.has(sourceFile)) continue;
-    for (const file of candidateReachable) loaded.add(file);
+  if (entries.length === 0) return [...reachableFiles(importers, graph.edges)];
+  let common: Set<SourceFile> | undefined;
+  for (const entry of entries) {
+    const loaded = entryPath(graph, entry);
+    if (common === undefined) {
+      common = new Set(loaded);
+      continue;
+    }
+    for (const file of common) if (!loaded.has(file)) common.delete(file);
+    if (common.size <= 1) break;
   }
-  return [...loaded];
+  return [...(common ?? [])];
 }
 
 /** Whether the project's observable settings establish automatic transaction binding. */
@@ -188,9 +257,10 @@ function isContextRouted(library: string, context: PerformanceRuleContext, sourc
   const cached = cache.get(library);
   if (cached !== undefined) return cached;
 
-  // The native engine lists project sources through getToolingSourceFiles only.
-  const programFiles = context.program.getToolingSourceFiles?.() ?? context.program.getSourceFiles?.() ?? [];
-  const files = startupFilesFor(sourceFile, programFiles, context.checker);
+  // One import graph per program: startup reachability is then a single traversal per source file
+  // and one cached traversal per entry, rather than a graph rebuild for every candidate.
+  const graph = importGraphFor(context.program, context.checker, sourceFile);
+  const files = startupFilesFor(sourceFile, graph);
   let routed: boolean;
   if (library === 'Mongoose') {
     const settings = files.map((file) => fileMongooseSetting(file, context.checker));

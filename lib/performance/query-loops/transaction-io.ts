@@ -18,6 +18,7 @@ import {
   isAwaited,
   isReturned,
   isReturnedFunction,
+  isUnusedLocalFunction,
   isWriteSql,
   maskSql,
   outermostWrapper,
@@ -505,7 +506,12 @@ function enclosingTransactions(node: Node, checker: CheckerAdapter): EnclosingTr
     if (!isFunctionLikeDeclaration(parent)) continue;
     if (isDeferredCallback(parent, checker) || isReturnedFunction(parent, checker)) return [];
     const openers = callbackOpeners(parent, checker);
-    if (openers.length === 0) continue;
+    if (openers.length === 0) {
+      // Work inside a nested function only runs on this path when something can invoke it there, so a
+      // local function no reference outside its own body reaches does not inherit the transaction.
+      if (isUnusedLocalFunction(parent, checker)) return [];
+      continue;
+    }
     const [parameter] = parent.parameters;
     const client = parameter && ts.isIdentifier(parameter.name) ? parameter.name : undefined;
     const clientBinding = client && symbolOf(client, checker);
