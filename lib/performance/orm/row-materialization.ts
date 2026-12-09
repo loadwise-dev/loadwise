@@ -7,25 +7,16 @@ import {
   outsideWrappers,
 } from '../query-loops/query-results.js';
 import { checkCountForExistence } from './count-existence.js';
-import { namesIdentity, selectsMongoIdentity } from './mongo-identity.js';
 import { lengthRead } from './orm-result-uses.js';
+import { filtersField, pinsUniqueKey } from './row-filter-keys.js';
 import { rowSource } from './row-sources.js';
 import { sequelizeTableOf } from '../schema/sequelize-schema.js';
 import { typeormReadableColumn } from './typeorm-projection.js';
-import type {
-  CallExpression,
-  ClassDeclaration,
-  Expression,
-  MemberName,
-  Node,
-  ObjectLiteralExpression,
-  PropertyDeclaration,
-} from 'typescript';
+import type { CallExpression, ClassDeclaration, Expression, MemberName, Node, PropertyDeclaration } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
+import type { ModelUniqueKeys } from './row-filter-keys.js';
 import type { RowLibrary, RowSource } from '../types/row-source.js';
 
-// Keys that hold one row per value whatever the schema says.
-const keyNames = new Set(['id', '_id']);
 const primaryKeyDecorators = new Set([
   'PrimaryGeneratedColumn',
   'PrimaryColumn',
@@ -122,11 +113,6 @@ function rowType(result: Expression, checker: CheckerAdapter): TypeAdapter | und
   return checker.isArrayType(type) ? checker.getTypeArguments(type)[0] : undefined;
 }
 
-interface ModelUniqueKeys {
-  uniqueSets: string[][];
-  nonUniqueColumns: Set<string>;
-}
-
 function decoratorInfo(modifier: Node) {
   if (!ts.isDecorator(modifier)) return;
   const decorator = modifier.expression;
@@ -220,188 +206,6 @@ function modelUniqueKeys(row: TypeAdapter | undefined, checker: CheckerAdapter):
     }
   }
   return { uniqueSets, nonUniqueColumns };
-}
-
-const SCALAR_TYPE_FLAGS =
-  ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.BooleanLike;
-
-const SINGLE_VALUE_OBJECT_TYPES = new Set([
-  'ObjectId',
-  'UUID',
-  'Date',
-  'Binary',
-  'Decimal128',
-  'Long',
-  'Int32',
-  'Double',
-  'Timestamp',
-  'BSONRegExp',
-  'Buffer',
-  'Uint8Array',
-]);
-
-const OPERATOR_PROPERTIES = ['$in', '$nin', '$ne', '$gt', '$gte', '$lt', '$lte', '$regex', '$exists'];
-
-type PredicateValueKind = 'single' | 'multi' | 'unknown';
-
-function classifyPredicateType(type: TypeAdapter, checker: CheckerAdapter): PredicateValueKind {
-  if (type.flags & SCALAR_TYPE_FLAGS) return 'single';
-  if (type.isUnion() && type.types?.length) {
-    const kinds = type.types.map((member) => classifyPredicateType(member, checker));
-    if (kinds.every((kind) => kind === 'single')) return 'single';
-    if (kinds.some((kind) => kind === 'multi')) return 'multi';
-    return 'unknown';
-  }
-  if (type.flags & ts.TypeFlags.Intersection && type.types?.length) {
-    const kinds = type.types.map((member) => classifyPredicateType(member, checker));
-    if (kinds.some((kind) => kind === 'single')) return 'single';
-    if (kinds.some((kind) => kind === 'multi')) return 'multi';
-    return 'unknown';
-  }
-  if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Undefined | ts.TypeFlags.Null)) {
-    return 'multi';
-  }
-  if (type.flags & ts.TypeFlags.TypeParameter) return 'unknown';
-  const symbolName = type.getSymbol()?.name ?? type.aliasSymbol?.name;
-  if (symbolName && SINGLE_VALUE_OBJECT_TYPES.has(symbolName)) return 'single';
-  if (checker.isArrayType(type) || Boolean(checker.isTupleType?.(type))) return 'multi';
-  if (
-    type.flags & ts.TypeFlags.Object &&
-    (symbolName === '__type' || OPERATOR_PROPERTIES.some((prop) => Boolean(type.getProperty(prop))))
-  ) {
-    return 'multi';
-  }
-  return 'unknown';
-}
-
-function classifyPredicateValue(expression: Expression, checker: CheckerAdapter): PredicateValueKind {
-  const value = ts.skipOuterExpressions(expression);
-  if (ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value)) return 'multi';
-  return classifyPredicateType(checker.getTypeAtLocation(value), checker);
-}
-
-function objectEqualityKeys(filter: ObjectLiteralExpression, checker: CheckerAdapter): Set<string> | undefined {
-  const keys = new Set<string>();
-  for (const property of filter.properties) {
-    if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return;
-    if (ts.isComputedPropertyName(property.name)) return;
-    const value = ts.isPropertyAssignment(property) ? property.initializer : property.name;
-    const kind = classifyPredicateValue(value, checker);
-    if (kind === 'unknown') return;
-    if (kind === 'single') keys.add(property.name.text);
-  }
-  return keys;
-}
-
-function pinsAnyUniqueKey(
-  pinnedKeys: Set<string>,
-  uniqueSets: string[][],
-  nonUniqueColumns: Set<string>,
-  allowIdFallback = true,
-): boolean {
-  if (uniqueSets.some((keySet) => keySet.every((key) => pinnedKeys.has(key)))) return true;
-  for (const key of pinnedKeys) {
-    if ((key === '_id' || (allowIdFallback && keyNames.has(key))) && !nonUniqueColumns.has(key)) return true;
-  }
-  return false;
-}
-
-function opaqueAlternativesPinKey(
-  alternatives: readonly ObjectLiteralExpression[] | undefined,
-  keysModel: ModelUniqueKeys,
-  checker: CheckerAdapter,
-  allowIdFallback: boolean,
-): boolean | undefined {
-  if (!alternatives) return undefined;
-  if (alternatives.length !== 1) {
-    return alternatives.some((alt) => !objectEqualityKeys(alt, checker)) ? undefined : false;
-  }
-  const keys = objectEqualityKeys(alternatives[0], checker);
-  if (!keys) return undefined;
-  return pinsAnyUniqueKey(keys, keysModel.uniqueSets, keysModel.nonUniqueColumns, allowIdFallback);
-}
-
-// True when the filter fixes a key column (or full composite key), false when it visibly does not,
-// and undefined when the filter cannot be read.
-function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker: CheckerAdapter) {
-  const keysModel = modelUniqueKeys(row, checker);
-  const mongo = source.library === 'MongoDB' || source.library === 'Mongoose';
-  const allowIdFallback = source.library !== 'MongoDB';
-  const columnEqualities = new Set<string>();
-  for (const term of source.filters) {
-    if (term.kind === 'opaque') {
-      const pinned = opaqueAlternativesPinKey(term.readableAlternatives, keysModel, checker, allowIdFallback);
-      if (pinned !== false) return pinned;
-      continue;
-    }
-    if (term.kind === 'object') {
-      // `_id: {$in: [...]}` pins a row only while the predicate names one identity.
-      if (mongo && namesIdentity(term.node)) {
-        return selectsMongoIdentity(term.node, checker, source.library === 'Mongoose');
-      }
-      const keys = objectEqualityKeys(term.node, checker);
-      if (!keys) return undefined;
-      if (pinsAnyUniqueKey(keys, keysModel.uniqueSets, keysModel.nonUniqueColumns, allowIdFallback)) return true;
-      continue;
-    }
-    if (term.equality) columnEqualities.add(term.name);
-  }
-  return pinsAnyUniqueKey(columnEqualities, keysModel.uniqueSets, keysModel.nonUniqueColumns, allowIdFallback);
-}
-
-function literalEqualityValue(expression: Expression): string | number | boolean | undefined {
-  const value = ts.skipOuterExpressions(expression);
-  if (ts.isStringLiteralLike(value)) return value.text;
-  if (value.kind === ts.SyntaxKind.TrueKeyword) return true;
-  if (value.kind === ts.SyntaxKind.FalseKeyword) return false;
-  let negative = false;
-  let numeric = value;
-  if (ts.isPrefixUnaryExpression(numeric) && numeric.operator === ts.SyntaxKind.MinusToken) {
-    negative = true;
-    numeric = ts.skipOuterExpressions(numeric.operand);
-  }
-  if (ts.isNumericLiteral(numeric) && Number.isFinite(Number(numeric.text))) {
-    const parsed = Number(numeric.text);
-    return negative ? -parsed : parsed;
-  }
-}
-
-function objectFiltersField(
-  filter: ObjectLiteralExpression,
-  field: string,
-  expectedValue: string | number | boolean | undefined,
-  checker: CheckerAdapter,
-): boolean {
-  let matched = false;
-  for (const property of filter.properties) {
-    if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return true;
-    if (ts.isComputedPropertyName(property.name)) return true;
-    if (property.name.text !== field) continue;
-    const value = ts.isPropertyAssignment(property) ? property.initializer : property.name;
-    if (classifyPredicateValue(value, checker) !== 'single') return false;
-    const literal = literalEqualityValue(value);
-    if (expectedValue !== undefined && literal !== expectedValue) return false;
-    matched = true;
-  }
-  return matched;
-}
-
-// An unseen predicate may already constrain the field. Visible alternatives must each enforce the same equality.
-function filtersField(
-  source: RowSource,
-  field: string,
-  expectedValue: string | number | boolean | undefined,
-  checker: CheckerAdapter,
-): boolean {
-  return source.filters.some((term) => {
-    if (term.kind === 'column') {
-      if (!term.equality || term.name !== field) return false;
-      if (expectedValue === undefined) return true;
-      return term.value !== undefined && literalEqualityValue(term.value) === expectedValue;
-    }
-    const filters = term.kind === 'object' ? [term.node] : term.readableAlternatives;
-    return !filters || filters.every((filter) => objectFiltersField(filter, field, expectedValue, checker));
-  });
 }
 
 const mikroOrmKeyDecorators = new Set(['PrimaryKey', 'SerializedPrimaryKey']);
@@ -625,7 +429,9 @@ function reportRowReads(call: CallExpression, result: Expression, context: Perfo
   if (
     first &&
     !aggregate &&
-    (sqlite || pinsUniqueKey(source, rowType(result, context.checker), context.checker) === false)
+    (sqlite ||
+      pinsUniqueKey(source, modelUniqueKeys(rowType(result, context.checker), context.checker), context.checker) ===
+        false)
   ) {
     context.report(
       source.method,

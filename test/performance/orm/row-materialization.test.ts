@@ -274,6 +274,42 @@ test('unknown receivers and look-alike methods stay quiet', () => {
     }`);
 });
 
+test('null predicates remain visible as alternate branches but do not imply equality', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model } from 'objection';
+    declare const knex: Knex;
+    class User extends Model { id!: number; status!: string; archivedAt!: string | null; }
+    export async function reads(id: number) {
+      const knexFirst = (await knex('users').whereNull('archivedAt').orWhere('id', id))[0]; // first
+      const knexOther = (await knex('users').whereNotNull('archivedAt').orWhere('status', 'pending')).filter((user) => user.status === 'active'); // filter
+      const knexSameField = (await knex('users').whereNotNull('status').orWhere('status', 'active')).filter((user) => user.status === 'active'); // filter
+      const objectionFirst = (await User.query().whereNotNull('archivedAt').orWhere('id', id))[0]; // first
+      const objectionOther = (await User.query().whereNull('archivedAt').orWhere('status', 'pending')).filter((user) => user.status === 'pending'); // filter
+      const leftPinned = (await User.query().where('id', id).whereNull('archivedAt'))[0];
+      const rightPinned = (await knex('users').where('id', id).orWhere('id', id).whereNull('archivedAt'))[0];
+    }`);
+});
+
+test('row materialization keeps alternate builder groups separate', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model } from 'objection';
+    declare const knex: Knex;
+    class User extends Model { status!: string; }
+    export async function reads(id: number) {
+      const knexFirst = (await knex('users').where('id', id).orWhere({status: 'active'}))[0]; // first
+      const objection = (await User.query().where('id', id).orWhere('status', 'pending'))[0]; // first
+      const active = (await User.query().where('status', 'active').orWhere('id', id)).filter((user) => user.status === 'active'); // filter
+      const repeated = (await knex('users').where('id', id).orWhere('id', id))[0];
+      const pinnedAcrossGroups = (await User.query().where('id', id).orWhere('status', 'pending').where('id', id))[0];
+      const knexPrecedence = (await knex('users').where('status', 'active').orWhere('id', id).andWhere('id', id))[0]; // first
+      const objectionPrecedence = (await User.query().where('status', 'active').orWhere('id', id).andWhere('id', id))[0]; // first
+      const emptyOr = (await knex('users').where('id', id).orWhere({}))[0];
+      const emptyWhereBeforeOr = (await knex('users').where({}).orWhere('id', id))[0];
+      const emptyWhereOnly = (await knex('users').where({}))[0]; // first
+      const lhsOpaque = (await knex('users').where('id', id).orWhere((query: any) => query.where('status', 'active')))[0];
+    }`);
+});
+
 test('TypeORM materialization stays quiet when an existing filter or stored fields cannot be verified', () => {
   assertRowFindings(`import type { Repository } from 'typeorm';
     class User { declare status: string; declare priority: any; }
