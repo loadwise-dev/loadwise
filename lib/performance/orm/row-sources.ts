@@ -17,13 +17,50 @@ const mongooseSteps = new Set(['lean', 'exec', 'sort', 'select', 'populate']);
 const drizzleSteps = new Set(['from', 'where', 'orderBy', 'execute', 'all', ...builderJoins]);
 const kyselySteps = new Set(['selectAll', 'select', 'where', 'orderBy', ...builderJoins]);
 const objectionSteps = new Set(['where', 'andWhere', 'whereIn', 'orderBy', 'select', 'withGraphFetched']);
-// A LIMIT, or an equality on a key without joins or OR branches, already keeps the statement to one row.
+// A LIMIT, scalar aggregate, or an equality on a key without joins or OR branches keeps the statement to one row.
 const joinSql = /\bjoin\b|\bfrom\s+[a-z_][a-z0-9_$]*(?:\s+(?:as\s+)?[a-z_][a-z0-9_$]*)?\s*,/i;
 const orSql = /\bor\b/i;
 const keyEqualitySql = /\b(?:where|and)\s+(?:\w+\.)?id\s*=/i;
+const aggregateCallSql = /\b(?:count|sum|avg|min|max|total|group_concat)\s*\(/i;
+
+function maskSqlLiteralsAndComments(sql: string): string {
+  return sql.replaceAll(/--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|\\.|[^'\\])*'/g, (match) =>
+    match.startsWith("'") ? "''" : ' ',
+  );
+}
+
+function splitTopLevelCommas(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '(') depth++;
+    else if (ch === ')' && depth > 0) depth--;
+    else if (ch === ',' && depth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+function isScalarAggregateSql(maskedSql: string): boolean {
+  if (/\bgroup\s+by\b/i.test(maskedSql)) return false;
+  const match = /^\s*select\s+(?:all\s+|distinct\s+)?([\s\S]+?)\s+from\b/i.exec(maskedSql);
+  if (!match) return false;
+  const items = splitTopLevelCommas(match[1]);
+  return items.length > 0 && items.every((item) => aggregateCallSql.test(item));
+}
 
 function isSingleRowSql(sql: string): boolean {
-  return /\blimit\b/i.test(sql) || (!joinSql.test(sql) && !orSql.test(sql) && keyEqualitySql.test(sql));
+  const masked = maskSqlLiteralsAndComments(sql);
+  return (
+    /\blimit\b/i.test(masked) ||
+    isScalarAggregateSql(masked) ||
+    (!joinSql.test(masked) && !orSql.test(masked) && keyEqualitySql.test(masked))
+  );
 }
 
 interface ChainState {

@@ -208,11 +208,21 @@ function modelUniqueKeys(row: TypeAdapter | undefined, checker: CheckerAdapter):
   return { uniqueSets, nonUniqueColumns };
 }
 
+const SCALAR_TYPE_FLAGS =
+  ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.BooleanLike;
+
+function isScalarType(type: TypeAdapter): boolean {
+  if (type.flags & SCALAR_TYPE_FLAGS) return true;
+  if (type.isUnion() && type.types?.length) return type.types.every(isScalarType);
+  if (type.flags & ts.TypeFlags.Intersection && type.types?.length) return type.types.some(isScalarType);
+  return false;
+}
+
 function isSingleValuePredicate(expression: Expression, checker: CheckerAdapter): boolean {
   const value = ts.skipOuterExpressions(expression);
-  if (ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value) || ts.isCallExpression(value))
-    return false;
+  if (ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value)) return false;
   const type = checker.getTypeAtLocation(value);
+  if (ts.isCallExpression(value)) return isScalarType(type);
   return !checker.isArrayType(type) && !checker.isTupleType?.(type);
 }
 

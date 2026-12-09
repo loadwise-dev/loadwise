@@ -258,9 +258,11 @@ test('review fixes: composite keys, class @Unique, non-unique id, multi-value/OR
     }
     declare const accounts: Repository<Account>, memberships: Repository<Membership>, knex: Knex, sqlite: Database;
     declare function In(values: number[]): unknown;
+    declare function getKey(): number;
     export async function reads() {
       const limit = 3;
       const byUnique = (await accounts.find({ where: { email: 'a@b.com' } }))[0];
+      const byScalarCall = (await accounts.findBy({ key: getKey() }))[0];
       const byNonUniqueId = (await accounts.find({ where: { id: 1 } }))[0]; // first
       const byIn = (await accounts.find({ where: { key: In([1, 2]) } }))[0]; // first
       const byOrKey = (await accounts.find({ where: [{ key: 1 }, { status: 'active' }] }))[0]; // first
@@ -275,7 +277,10 @@ test('review fixes: composite keys, class @Unique, non-unique id, multi-value/OR
       const unreadableCol = (await accounts.find()).filter((a) => a.hiddenScore === 1);
       const sqliteOr = sqlite.prepare('select * from users where id = ? or status = ?').all(1, 'a')[0]; // first
       const sqliteJoin = sqlite.prepare('select * from users join orders on orders.user_id = users.id where users.id = ?').all(1)[0]; // first
-      return { byUnique, byNonUniqueId, byIn, byOrKey, byTwoKeys, partialComposite, fullComposite, partialOrFilter, mismatchFilter, bothOrFilter, nonEqKnex, dynamicTopK, unreadableCol, sqliteOr, sqliteJoin };
+      const sqliteQuotedOr = sqlite.prepare("select * from users where id = ? and status = 'or'").all(1)[0];
+      const sqliteQuotedJoin = sqlite.prepare("select * from users where id = ? and status = 'join'").all(1)[0];
+      const sqliteScalarAggregate = sqlite.prepare('select count(*) as total from users where id = ? or status = ?').all(1, 'active')[0];
+      return { byUnique, byScalarCall, byNonUniqueId, byIn, byOrKey, byTwoKeys, partialComposite, fullComposite, partialOrFilter, mismatchFilter, bothOrFilter, nonEqKnex, dynamicTopK, unreadableCol, sqliteOr, sqliteJoin, sqliteQuotedOr, sqliteQuotedJoin, sqliteScalarAggregate };
     }`);
   assert.equal(findings.length, 11);
 });
