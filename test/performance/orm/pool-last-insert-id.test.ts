@@ -673,3 +673,46 @@ test('declines setter-invoking Reflect.set writes and getters read before the se
     ),
   );
 });
+
+test('declines direct assignments that invoke a declared setter for another key', () => {
+  const source = [
+    "import { createPool as callbackPool } from 'mysql2';",
+    "const writer = callbackPool('mysql://localhost/app');",
+    'const assignedSetter = {',
+    "  sql: 'INSERT INTO orders VALUES (?)',",
+    '  set values(value: unknown) {',
+    "    this.sql = 'UPDATE orders SET name = ?';",
+    '  },',
+    '};',
+    'assignedSetter.values = [];',
+    'const { sql: assignedSetterSql } = assignedSetter;',
+    'writer.query(assignedSetterSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS assignedSetterId', () => {});",
+    '});',
+    'const afterReadSetter = {',
+    "  sql: 'INSERT INTO orders VALUES (?)',",
+    '  set values(value: unknown) {',
+    "    this.sql = 'UPDATE orders SET name = ?';",
+    '  },',
+    '};',
+    'const { sql: afterReadSql } = afterReadSetter;',
+    'writer.query(afterReadSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS afterReadId', () => {});",
+    '});',
+    'afterReadSetter.values = [];',
+    'const plainData = {',
+    "  sql: 'INSERT INTO orders VALUES (?)',",
+    '  values: [] as unknown[],',
+    '};',
+    'plainData.values = [];',
+    'const { sql: plainDataSql } = plainData;',
+    'writer.query(plainDataSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS plainDataId', () => {});",
+    '});',
+  ].join('\n');
+  const lines = (header + source).split('\n');
+  assert.deepEqual(
+    reported(source).map((finding) => finding.line),
+    ['afterReadId', 'plainDataId'].map((alias) => lines.findIndex((line) => line.includes(alias)) + 1),
+  );
+});

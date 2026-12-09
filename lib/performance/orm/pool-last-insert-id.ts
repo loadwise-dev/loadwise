@@ -275,8 +275,12 @@ function mayWritePropertyBefore(
           key === expectedKey ||
           key === '__proto__' ||
           (key === 'length' && (depth > 0 || ts.isArrayLiteralExpression(literal)));
-        // Reading a declared getter runs its body, which can rewrite the selected property.
-        if (!matchesKey) return declaresGetter(literal, key) && runsBefore(access);
+        // Reading a declared getter or writing a declared setter for another key runs that body, which
+        // can rewrite the selected property.
+        if (!matchesKey) {
+          const setterWrite = declaresSetter(literal, key) && ts.isAssignmentTarget(target);
+          return (declaresGetter(literal, key) || setterWrite) && runsBefore(access);
+        }
         if (ts.isAssignmentTarget(target) || ts.isDeleteExpression(nextParent)) {
           return runsBefore(access);
         }
