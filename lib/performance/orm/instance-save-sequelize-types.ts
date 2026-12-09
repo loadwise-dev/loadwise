@@ -27,6 +27,8 @@ const scalarAttributes = new Set([
   'ENUM',
 ]);
 
+const maxAliasDepth = 8;
+
 function legacyTypeConstructor(binding: ReturnType<typeof resolveImportedBinding>): boolean {
   return (
     (binding?.module === 'sequelize' && (binding.exported === 'Sequelize' || binding.exported === 'default')) ||
@@ -38,7 +40,7 @@ function unwrapConstAlias(owner: Expression, checker: CheckerAdapter): Expressio
   let current = unwrapExpression(owner);
   const visited = new Set<Expression>();
   while (ts.isIdentifier(current)) {
-    if (visited.has(current)) return current;
+    if (visited.has(current) || visited.size >= maxAliasDepth) return current;
     visited.add(current);
     const initializer = constInitializer(current, checker);
     if (!initializer) return current;

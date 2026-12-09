@@ -94,6 +94,15 @@ test('ignores a namespace-only constructor alias and a shadowed require', () => 
   assert.deepEqual(reported(fake + usingType + write), []);
 });
 
+test('bounds Sequelize DataTypes alias chain resolution depth', () => {
+  const named = sequelizeHeader.replace('{ Model, DataTypes }', '{ Model, DataTypes, Sequelize as ORM }');
+  const aliases = Array.from({ length: 10 }, (_, index) =>
+    index === 0 ? 'const Types0 = ORM.DataTypes;\n' : `const Types${index} = Types${index - 1};\n`,
+  ).join('');
+  const source = (named + aliases).replace('name: DataTypes.STRING', 'name: Types9.STRING');
+  assert.deepEqual(reported(source + sequelizeWrite('user.name = inputName;')), []);
+});
+
 test('recognizes documented numeric Sequelize type modifiers only on real data types', () => {
   const write = sequelizeWrite('user.logins += 1;');
   const source = sequelizeHeader.replace(
