@@ -18,6 +18,9 @@ const HEAD_WORDS = new Set(['seo', 'meta', 'head', 'title']);
 const COMPONENT_WORD_BOUNDARY = /[._\-\d]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/;
 // Expressions in markup: Svelte `{…}` blocks, Vue `{{ … }}` interpolations and bound or directive attributes.
 const SVELTE_EXPRESSION = /\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g;
+// An event handler's attributes sit within a few characters of its expression, so only that suffix is compared: testing
+// the whole prefix would rescan the markup for every expression in a large component.
+const SVELTE_EVENT_CONTEXT = 160;
 const SVELTE_EVENT_PREFIX = /(?:^|[\s"'/>])(?:on:[\w.|-]+|on[a-z]+)\s*=\s*$/i;
 const VUE_BOUND_ATTRIBUTE = /\s(?::[\w.:-]+|v-(?!on:)[\w.:-]+|#[\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 // Quoted strings inside a markup expression, which render constant text rather than reading a name.
@@ -163,7 +166,10 @@ function vueInterpolations(markup: string): string[] {
 function markupExpressions(markup: string, dialect: 'svelte' | 'vue'): string[] {
   if (dialect === 'svelte')
     return [...markup.matchAll(SVELTE_EXPRESSION)]
-      .filter((match) => !SVELTE_EVENT_PREFIX.test(markup.slice(0, match.index)))
+      .filter(
+        (match) =>
+          !SVELTE_EVENT_PREFIX.test(markup.slice(Math.max(0, match.index - SVELTE_EVENT_CONTEXT), match.index)),
+      )
       .map(([, expression]) => expression);
   return [
     ...vueInterpolations(markup),
@@ -303,16 +309,23 @@ function unshadowedVueMarkup(markup: string, name: string): string {
   return result;
 }
 
-function closingEachEnd(markup: string, from: number): number {
-  const blockToken = /\{(#each\b|\/each\s*\})/g;
+// The extent of an `{#each}` block and the start of its `{:else}` fallback. The fallback markup runs against the outer
+// scope rather than the iteration binding, so it must survive the rewrite that masks the binding.
+function eachBlockBounds(markup: string, from: number): { closeStart: number; closeEnd: number; elseEnd?: number } {
+  const blockToken = /\{(#each\b|:else\}|\/each\s*\})/g;
   blockToken.lastIndex = from;
   let depth = 1;
+  let elseEnd: number | undefined;
   for (let token = blockToken.exec(markup); token; token = blockToken.exec(markup)) {
     if (token[1].startsWith('#')) depth++;
-    else depth--;
-    if (depth === 0) return token.index + token[0].length;
+    else if (token[1].startsWith(':')) {
+      if (depth === 1) elseEnd = blockToken.lastIndex;
+    } else {
+      depth--;
+      if (depth === 0) return { closeStart: token.index, closeEnd: blockToken.lastIndex, elseEnd };
+    }
   }
-  return markup.length;
+  return { closeStart: markup.length, closeEnd: markup.length, elseEnd };
 }
 
 function splitEachClause(clause: string): { binding: string; key?: string } {
@@ -337,8 +350,9 @@ function unshadowedSvelteMarkup(markup: string, name: string): string {
     const { binding, key } = splitEachClause(clause);
     const { names, reads } = analyzeBinding(binding);
     if (names.has(name)) {
-      const end = closingEachEnd(result, match.index + match[0].length);
-      result = `${result.slice(0, match.index)}{${collection}}${result.slice(end)}`;
+      const { closeStart, closeEnd, elseEnd } = eachBlockBounds(result, match.index + match[0].length);
+      const fallback = elseEnd === undefined ? '' : result.slice(elseEnd, closeStart);
+      result = `${result.slice(0, match.index)}{${collection}}${fallback}${result.slice(closeEnd)}`;
       eachOpen.lastIndex = match.index + collection.length + 2;
       continue;
     }
@@ -380,7 +394,7 @@ function startsEmpty(initial: Expression | undefined): boolean {
 function excludeSetupPopulated(
   states: Set<string>,
   sourceFile: SourceFile,
-  stateWrite: (node: Node) => { state: string; value: Expression } | undefined,
+  stateWrite: (node: Node) => { state: string; value: Expression; append?: boolean } | undefined,
 ): void {
   const prefilled = new Set<string>();
   for (const statement of sourceFile.statements) {
@@ -389,47 +403,36 @@ function excludeSetupPopulated(
     if (!ts.isExpressionStatement(setup)) continue;
     const write = stateWrite(unwrapExpression(setup.expression));
     if (!write) continue;
-    if (startsEmpty(write.value)) prefilled.delete(write.state);
-    else prefilled.add(write.state);
+    // An append adds to content the server already rendered, while assigning an empty value clears it.
+    if (write.append || !startsEmpty(write.value)) prefilled.add(write.state);
+    else prefilled.delete(write.state);
   }
   for (const state of prefilled) states.delete(state);
 }
 
+/**
+ * The body of the function a callback identifier resolves to, when the component's script declares it at its top
+ * level. Resolving the binding keeps a parameter or a nested declaration of the same name from standing in for a
+ * top-level helper.
+ */
+function topLevelFunctionBody(identifier: Identifier, checker: CheckerAdapter): Block | Expression | undefined {
+  const declaration = checker.getSymbolAtLocation(identifier)?.valueDeclaration;
+  if (!declaration) return;
+  if (ts.isFunctionDeclaration(declaration)) return ts.isSourceFile(declaration.parent) ? declaration.body : undefined;
+  if (!ts.isVariableDeclaration(declaration) || !ts.isVariableDeclarationList(declaration.parent)) return;
+  const statement = declaration.parent.parent;
+  if (!ts.isVariableStatement(statement) || !ts.isSourceFile(statement.parent)) return;
+  const init = unwrapExpression(declaration.initializer);
+  if (init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init))) return init.body;
+}
+
 /** The body of a lifecycle hook's callback, such as `onMount(async () => { ... })` or `onMounted(fetchPosts)`. */
-function hookCallbackBody(call: CallExpression): Block | Expression | undefined {
+function hookCallbackBody(call: CallExpression, checker: CheckerAdapter): Block | Expression | undefined {
   const callback = unwrapExpression(call.arguments[0]);
   if (!callback) return;
   if (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) return callback.body;
   // A named callback declared in the same script: `onMounted(populate)`.
-  if (ts.isIdentifier(callback)) return topLevelFunctions(callback.getSourceFile()).get(callback.text);
-}
-
-const functionsBySource = new WeakMap<SourceFile, Map<string, Block | Expression>>();
-
-/** The bodies of the functions a component's script declares at its top level, by name. */
-function topLevelFunctions(sourceFile: SourceFile): Map<string, Block | Expression> {
-  const cached = functionsBySource.get(sourceFile);
-  if (cached) return cached;
-  const functions = new Map<string, Block | Expression>();
-  for (const statement of sourceFile.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
-      functions.set(statement.name.text, statement.body);
-      continue;
-    }
-    if (!ts.isVariableStatement(statement)) continue;
-    for (const declaration of statement.declarationList.declarations) {
-      const init = unwrapExpression(declaration.initializer);
-      if (
-        ts.isIdentifier(declaration.name) &&
-        init &&
-        (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) &&
-        init.body
-      )
-        functions.set(declaration.name.text, init.body);
-    }
-  }
-  functionsBySource.set(sourceFile, functions);
-  return functions;
+  if (ts.isIdentifier(callback)) return topLevelFunctionBody(callback, checker);
 }
 
 /** One scan of a component script for client-only fetches. */
@@ -448,7 +451,6 @@ interface ClientFetchScan {
  * helpers it calls. A helper the component never calls is not visited.
  */
 function forEachClientFetch({ sourceFile, mountBody, stateWrite, isFetch, checker, visit }: ClientFetchScan): void {
-  const functions = topLevelFunctions(sourceFile);
   const inspected = new Set<Block | Expression>();
   const inspect = (body: Block | Expression): void => {
     if (inspected.has(body)) return;
@@ -462,7 +464,7 @@ function forEachClientFetch({ sourceFile, mountBody, stateWrite, isFetch, checke
         if (ts.isFunctionLike(child)) return;
         if (ts.isCallExpression(child)) {
           const callee = unwrapExpression(child.expression);
-          const helper = callee && ts.isIdentifier(callee) ? functions.get(callee.text) : undefined;
+          const helper = callee && ts.isIdentifier(callee) ? topLevelFunctionBody(callee, checker) : undefined;
           if (helper) inspect(helper);
         }
         helperCalls(child);
@@ -470,16 +472,16 @@ function forEachClientFetch({ sourceFile, mountBody, stateWrite, isFetch, checke
     };
     helperCalls(body);
   };
-  const followedFunctions = new Set<string>();
+  const followedBodies = new Set<Block | Expression>();
   const follow = (node: Node): void => {
     if (ts.isFunctionLike(node)) return;
     if (ts.isCallExpression(node)) {
       const body = mountBody(node);
       if (body) inspect(body);
       const callee = unwrapExpression(node.expression);
-      const helper = callee && ts.isIdentifier(callee) ? functions.get(callee.text) : undefined;
-      if (callee && ts.isIdentifier(callee) && helper && !followedFunctions.has(callee.text)) {
-        followedFunctions.add(callee.text);
+      const helper = callee && ts.isIdentifier(callee) ? topLevelFunctionBody(callee, checker) : undefined;
+      if (helper && !followedBodies.has(helper)) {
+        followedBodies.add(helper);
         // Setup code runs on the server, so only a hook it registers makes its fetch client-only.
         follow(helper);
       }

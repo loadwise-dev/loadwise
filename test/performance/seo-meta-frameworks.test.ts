@@ -1,5 +1,6 @@
 // The Next.js SEO and data rules' equivalents for Nuxt, SvelteKit and Angular.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { tempProject } from '../shared/temp-project.js';
@@ -41,6 +42,8 @@ function findings(context: TestContext, packageJson: string, files: Record<strin
 
 const vuePage = (script: string, template = '<h1>Page</h1>') =>
   `<script setup lang="ts">\n${script}\n</script>\n\n<template>\n  ${template}\n</template>\n`;
+const plainVuePage = (script: string, template = '<h1>Page</h1>') =>
+  `<script lang="ts">\n${script}\n</script>\n\n<template>\n  ${template}\n</template>\n`;
 const sveltePage = (script: string, markup = '<h1>Page</h1>') =>
   `<script lang="ts">\n${script}\n</script>\n\n${markup}\n`;
 
@@ -978,6 +981,203 @@ test('svelte client-fetch recognizes load data bound under another name', (conte
   assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), []);
 });
 
+test('client fetch reads request methods and the values a chain or operator stores', (context) => {
+  const page = (script: string, template: string) => vuePage(script, template);
+  const files = {
+    'pages/request-post.vue': page(
+      "const receipt = ref(null);\nonMounted(async () => {\n  receipt.value = await fetch(new Request('/api/visit', { method: 'POST' }));\n});",
+      '<p>{{ receipt }}</p>',
+    ),
+    'pages/request-get.vue': page(
+      "const items = ref(null);\nonMounted(async () => {\n  items.value = await fetch(new Request('/api/items'));\n});",
+      '<p>{{ items }}</p>',
+    ),
+    'pages/nested-then.vue': page(
+      "const items = ref(null);\nconst cachedItems = ['cached'];\nonMounted(async () => {\n  items.value = await fetch('/api/ping').then((r) => r.json().then(() => cachedItems));\n});",
+      '<p>{{ items }}</p>',
+    ),
+    'pages/plain-then.vue': page(
+      "const items = ref(null);\nonMounted(async () => {\n  items.value = await fetch('/api/items').then((r) => r.json());\n});",
+      '<p>{{ items }}</p>',
+    ),
+    'pages/and.vue': page(
+      "const items = ref(null);\nconst cachedItems = ['cached'];\nonMounted(async () => {\n  items.value = (await fetch('/api/ping')) && cachedItems;\n});",
+      '<p>{{ items }}</p>',
+    ),
+    'pages/or.vue': page(
+      "const items = ref(null);\nonMounted(async () => {\n  items.value = (await fetch('/api/items')) || null;\n});",
+      '<p>{{ items }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
+    ['pages/or.vue', 4],
+    ['pages/plain-then.vue', 4],
+    ['pages/request-get.vue', 4],
+  ]);
+});
+
+test('nuxt metadata follows nested layouts, dynamic layouts, page hosts and absolute source directories', (context) => {
+  const files = {
+    'pages/named-layout.vue': vuePage("definePageMeta({ layout: 'desktop-default' });"),
+    'layouts/desktop/default.vue': vuePage("useHead({ title: 'Desktop' });", '<slot />'),
+    'layouts/default.vue': vuePage("useHead({ title: 'Site' });", '<slot />'),
+    'pages/dynamic-layout.vue': vuePage("const current = 'plain';\ndefinePageMeta({ layout: current });"),
+    'pages/nested-content.vue': vuePage(
+      'definePageMeta({ layout: false });\nconst x = 1;',
+      '<h1>Shop</h1><NuxtPage />',
+    ),
+    'pages/nested-host.vue': vuePage('definePageMeta({ layout: false });\nconst y = 1;', '<main><NuxtPage /></main>'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [
+    ['pages/dynamic-layout.vue', 2],
+    ['pages/nested-content.vue', 2],
+  ]);
+  // Nuxt resolves `srcDir` against the project root, so an absolute value names the same pages as a relative one.
+  const root = tempProject(context, {
+    'tsconfig.json': config,
+    'package.json': nuxtPackage,
+    'src/pages/index.vue': vuePage('const x = 1;'),
+  });
+  const sourceDirectory = path.join(root, 'src').replaceAll('\\', '/');
+  fs.writeFileSync(
+    path.join(root, 'nuxt.config.ts'),
+    `export default defineNuxtConfig({ srcDir: '${sourceDirectory}' });\n`,
+  );
+  const output = analyze({ project: path.join(root, 'tsconfig.json'), files: [] });
+  assert.ok('findings' in output);
+  assert.deepEqual(
+    output.findings
+      .filter((finding) => finding.ruleId === 'nuxt-missing-route-metadata')
+      .map((finding) => [path.relative(root, finding.file ?? '').replaceAll('\\', '/'), finding.line]),
+    [['src/pages/index.vue', 2]],
+  );
+});
+
+test('nuxt route rules match a prefixed wildcard for the route and its children', (context) => {
+  const page = vuePage(
+    "const items = ref([]);\nonMounted(async () => { items.value = await $fetch('/api/items'); });",
+    '<p>{{ items }}</p>',
+  );
+  const files = {
+    'nuxt.config.ts': "export default defineNuxtConfig({ routeRules: { '/shop/*': { ssr: false } } });",
+    'pages/shop/item.vue': page,
+    'pages/shop/index.vue': page,
+    'pages/about.vue': page,
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [['pages/about.vue', 3]]);
+});
+
+test('nuxt-fetch-waterfall reads setup code, skips client-only components and resets on declaration writes', (context) => {
+  const awaits = "const { data: a } = await useFetch('/api/a');\nconst { data: b } = await useFetch('/api/b');";
+  const files = {
+    'pages/setup.vue': vuePage(awaits),
+    'pages/plain.vue': plainVuePage(awaits),
+    'components/Weather.client.vue': vuePage(awaits),
+    'components/Imported.client.vue': vuePage(awaits),
+    'pages/direct-import.vue': vuePage(
+      "import Weather from '../components/Imported.client.vue';\nconst weather = Weather;",
+      '<Weather />',
+    ),
+    'pages/assigned.vue': vuePage(
+      "let authorId: string | undefined;\nconst { data: post } = await useFetch('/api/post');\nconst assigned = (authorId = post.value.authorId);\nconst { data: author } = await useFetch(`/api/authors/${authorId}`);",
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-fetch-waterfall'), [
+    ['components/Imported.client.vue', 3],
+    ['pages/setup.vue', 3],
+  ]);
+});
+
+test('svelte rules read runes mode, aliased ssr exports and each fallbacks', (context) => {
+  const fetchItems =
+    "import { onMount } from 'svelte';\nexport let data;\nconst rows = [1];\nlet items: string[] = [];\nonMount(async () => { items = await (await fetch('/api/items')).json(); });";
+  const files = {
+    'src/routes/+layout.svelte': '<svelte:head><title>Site</title></svelte:head><slot />',
+    'src/routes/runes/+page.svelte':
+      "<svelte:options runes={true} />\n<script lang=\"ts\">\nimport { onMount } from 'svelte';\nlet items: string[] = [];\nonMount(async () => { items = await (await fetch('/api/items')).json(); });\n</script>\n\n<p>{items}</p>\n",
+    'src/routes/aliased/+page.ts': 'const appSsr = false;\nexport { appSsr as ssr };\n',
+    'src/routes/aliased/+page.svelte': sveltePage(fetchItems, '<p>{items}</p>'),
+    'src/routes/fallback/+page.ts': 'export function load() { return { title: "Loaded" }; }',
+    'src/routes/fallback/+page.svelte': sveltePage(
+      fetchItems,
+      '{#each [] as data}<p>{data}</p>{:else}<h1>{data.title}</h1>{/each}<aside>{items.length} extra</aside>',
+    ),
+    'src/routes/masked/+page.ts': 'export function load() { return { title: "Loaded" }; }',
+    'src/routes/masked/+page.svelte': sveltePage(
+      fetchItems,
+      '{#each [] as data}<p>{data}</p>{/each}<aside>{items.length} extra</aside>',
+    ),
+  };
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), [
+    ['src/routes/masked/+page.svelte', 6],
+  ]);
+});
+
+test('a setup append keeps the prefilled state the server renders', (context) => {
+  const files = {
+    'pages/append.vue': vuePage(
+      "const items = ref([]);\nitems.value = ['Server item'];\nitems.value.push('Another server item');\nonMounted(async () => { items.value = await $fetch('/api/items'); });",
+      '<p>{{ items }}</p>',
+    ),
+    'pages/cleared.vue': vuePage(
+      "const items = ref([]);\nitems.value = ['Server item'];\nitems.value = [];\nonMounted(async () => { items.value = await $fetch('/api/items'); });",
+      '<p>{{ items }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
+    ['pages/cleared.vue', 5],
+  ]);
+});
+
+test('mount callback bindings resolve to their declarations, not to a same-named top-level helper', (context) => {
+  const files = {
+    'pages/named.vue': vuePage(
+      "const items = ref([]);\nonMounted(populate);\nasync function populate() {\n  items.value = await $fetch('/api/items');\n}",
+      '<p>{{ items }}</p>',
+    ),
+    'pages/shadowed.vue': vuePage(
+      "const items = ref([]);\nasync function populate() {\n  items.value = await $fetch('/api/items');\n}\nfunction register(populate: () => Promise<void>) {\n  onMounted(populate);\n}\nregister(() => {});",
+      '<p>{{ items }}</p>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [['pages/named.vue', 5]]);
+});
+
+test('large svelte markup keeps reading rendered state but still excludes event handlers', (context) => {
+  const script =
+    "import { onMount } from 'svelte';\nlet items: string[] = [];\nonMount(async () => { items = await (await fetch('/api/items')).json(); });";
+  const filler = Array.from({ length: 600 }, () => '<p>{items.length}</p>').join('');
+  const files = {
+    'src/routes/large/+page.svelte': sveltePage(
+      script,
+      `${filler}<button on:click={() => items.length}>Refresh</button>`,
+    ),
+    'src/routes/events/+page.svelte': sveltePage(script, '<button on:click={() => items.length}>Refresh</button>'),
+  };
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-client-fetched-page-content'), [
+    ['src/routes/large/+page.svelte', 4],
+  ]);
+});
+
+test('a new scan reads package manifests changed since the previous scan', (context) => {
+  const root = tempProject(context, {
+    'tsconfig.json': config,
+    'package.json': '{"dependencies":{"vue":"*"}}',
+    'pages/index.vue': vuePage('const x = 1;', '<p>{{ x }}</p>'),
+  });
+  const project = path.join(root, 'tsconfig.json');
+  const reported = () => {
+    const output = analyze({ project, files: [] });
+    assert.ok('findings' in output);
+    return output.findings.filter((finding) => finding.ruleId === 'nuxt-missing-route-metadata').length;
+  };
+  assert.equal(reported(), 0);
+  fs.writeFileSync(path.join(root, 'package.json'), nuxtPackage);
+  assert.equal(reported(), 1);
+  fs.writeFileSync(path.join(root, 'package.json'), '{"dependencies":{"vue":"*"}}');
+  assert.equal(reported(), 0);
+});
+
 test('the Nuxt fix examples keep the request context and need no robots module', () => {
   const waterfall = standaloneExamples['nuxt-fetch-waterfall'];
   assert.ok(waterfall);
@@ -991,5 +1191,6 @@ test('the Nuxt fix examples keep the request context and need no robots module',
   assert.doesNotMatch(noindex.code, /indexable/);
   assert.match(noindex.code, /app: \{/);
   assert.match(noindex.code, /name: 'robots'/);
-  assert.match(noindex.code, /process\.env\./);
+  // The example must apply `noindex` only outside production, not merely mention the environment.
+  assert.match(noindex.code, /process\.env\.NUXT_ENV === 'production'\s*\?\s*\[\]\s*:/);
 });

@@ -143,25 +143,42 @@ function checkSvelteRouteMetadata(sourceFile: SourceFile, page: SvelteKitPage, {
     );
 }
 
+// SvelteKit reads the exported value at runtime, so `const appSsr = false; export { appSsr as ssr }` disables SSR
+// just as `export const ssr = false` does.
 function moduleDisablesSsr(file: string): boolean {
   const source = readText(file);
   if (source === undefined) return false;
   return withSyntax(bundled, () => {
     const module = bundled.createSourceFile(file, source, bundled.ScriptTarget.Latest, true);
+    const falseConstants = new Set<string>();
+    for (const statement of module.statements) {
+      if (!bundled.isVariableStatement(statement) || !(statement.declarationList.flags & bundled.NodeFlags.Const))
+        continue;
+      for (const declaration of statement.declarationList.declarations) {
+        if (!bundled.isIdentifier(declaration.name) || declaration.initializer === undefined) continue;
+        if (bundled.skipOuterExpressions(declaration.initializer).kind === bundled.SyntaxKind.FalseKeyword)
+          falseConstants.add(declaration.name.text);
+      }
+    }
     return module.statements.some((statement) => {
-      if (
-        !bundled.isVariableStatement(statement) ||
-        !statement.modifiers?.some((modifier) => modifier.kind === bundled.SyntaxKind.ExportKeyword) ||
-        !(statement.declarationList.flags & bundled.NodeFlags.Const)
-      )
-        return false;
-      return statement.declarationList.declarations.some(
-        (declaration) =>
-          bundled.isIdentifier(declaration.name) &&
-          declaration.name.text === 'ssr' &&
-          declaration.initializer !== undefined &&
-          bundled.skipOuterExpressions(declaration.initializer).kind === bundled.SyntaxKind.FalseKeyword,
-      );
+      if (bundled.isVariableStatement(statement)) {
+        if (!statement.modifiers?.some((modifier) => modifier.kind === bundled.SyntaxKind.ExportKeyword)) return false;
+        if (!(statement.declarationList.flags & bundled.NodeFlags.Const)) return false;
+        return statement.declarationList.declarations.some(
+          (declaration) =>
+            bundled.isIdentifier(declaration.name) &&
+            declaration.name.text === 'ssr' &&
+            declaration.initializer !== undefined &&
+            bundled.skipOuterExpressions(declaration.initializer).kind === bundled.SyntaxKind.FalseKeyword,
+        );
+      }
+      if (!bundled.isExportDeclaration(statement) || !statement.exportClause) return false;
+      if (!bundled.isNamedExports(statement.exportClause)) return false;
+      return statement.exportClause.elements.some((element) => {
+        if (element.name.text !== 'ssr') return false;
+        const local = element.propertyName ?? element.name;
+        return bundled.isIdentifier(local) && falseConstants.has(local.text);
+      });
     });
   });
 }
@@ -187,8 +204,9 @@ function stateRune(initializer: Expression | undefined, checker: CheckerAdapter)
 }
 
 // Top-level `let` names of the page script that start without content: Svelte's component state. State initialized
-// from `data` or another value already renders its content on the server.
-function stateNames(sourceFile: SourceFile, checker: CheckerAdapter) {
+// from `data` or another value already renders its content on the server. A runes-mode component renders only
+// `$state`/`$derived`, so a plain `let` there is static and never shows the content it is assigned.
+function stateNames(sourceFile: SourceFile, checker: CheckerAdapter, runesMode: boolean) {
   const names = new Set<string>();
   const arrays = new Set<string>();
   const symbols = new Map<string, SymbolAdapter | undefined>();
@@ -197,6 +215,7 @@ function stateNames(sourceFile: SourceFile, checker: CheckerAdapter) {
     for (const declaration of statement.declarationList.declarations) {
       if (!ts.isIdentifier(declaration.name) || isCredentialName(declaration.name.text)) continue;
       const rune = stateRune(declaration.initializer, checker);
+      if (runesMode && !rune) continue;
       const initial = rune ? rune.arguments[0] : declaration.initializer;
       if (!startsEmpty(initial)) continue;
       names.add(declaration.name.text);
@@ -209,7 +228,7 @@ function stateNames(sourceFile: SourceFile, checker: CheckerAdapter) {
 
 function onMountBody(node: Node, checker: CheckerAdapter) {
   if (!ts.isCallExpression(node) || importedName(node.expression, checker, SVELTE_MODULES) !== 'onMount') return;
-  return hookCallbackBody(node);
+  return hookCallbackBody(node, checker);
 }
 
 // `export let data`: the legacy export that receives a load result.
@@ -278,10 +297,11 @@ function checkSvelteClientFetch(
   page: SvelteKitPage,
   { checker, report }: PerformanceRuleContext,
 ) {
-  const { names: states, arrays, symbols } = stateNames(sourceFile, checker);
-  if (!states.size || skipsServer(page)) return;
   const markup = componentMarkup(page.component);
   if (!markup) return;
+  const runesMode = /<svelte:options[^>]*\brunes\s*=\s*\{?\s*true\b/i.test(markup);
+  const { names: states, arrays, symbols } = stateNames(sourceFile, checker, runesMode);
+  if (!states.size || skipsServer(page)) return;
   // A page that renders server data can also show a live count without serving that count in its document.
   const dataNames = pageDataNames(sourceFile, checker);
   const hasServerData = dataNames.some((name) => markupReads(markup, 'svelte', name)) && hasRouteLoad(page);
@@ -295,7 +315,7 @@ function checkSvelteClientFetch(
       symbols.get(target.text) === checker.getSymbolAtLocation(target) &&
       (!append || arrays.has(target.text))
     )
-      return { state: target.text, value };
+      return { state: target.text, value, append };
   };
   const isFetch = (callee: Node) => isUnshadowedGlobal(callee, 'fetch', checker);
   excludeSetupPopulated(states, sourceFile, stateWrite);

@@ -1,16 +1,18 @@
 // nuxt-fetch-waterfall: a Nuxt component's `<script setup>` awaits one `useFetch`/`useAsyncData` and only then starts
 // another whose arguments do not depend on the first, so server rendering pays both round trips in a row.
+import path from 'node:path';
 import { ts } from '../../engine/compiler.js';
+import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
 import {
   constInitializer,
   isUnshadowedGlobal,
   staticPropertyName,
   unwrapExpression,
 } from '../../../shared/analysis/ast-semantics.js';
-import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../../shared/types.js';
 import type { CallExpression, Expression, Node, ObjectLiteralElementLike, SourceFile, Statement } from 'typescript';
 import { isGetRequest } from './client-fetched-content.js';
-import { packageDependsOn, packageRootOf, scriptComponent } from './component-pages.js';
+import { packageDependsOn, packageRootOf, readTextOutcome, scriptComponent } from './component-pages.js';
 import { isNuxtGlobal } from './nuxt-globals.js';
 import { nuxtPage, nuxtSsrDisabled } from './nuxt-routes.js';
 
@@ -118,19 +120,77 @@ function readsEarlierResponse(call: CallExpression, previous: Statement, checker
   return call.arguments.some(derives);
 }
 
-function checkNuxtFetchWaterfall(sourceFile: SourceFile, { checker, report }: PerformanceRuleContext): void {
+const CLIENT_ONLY_COMPONENT = /(?:^|[\\/])components[\\/].*\.client\.vue$/i;
+
+// The extents of a component's `<script setup>` blocks in its own text, whose offsets match the virtual script.
+// Only setup code runs per render; a plain `<script>` is module scope and has no server-rendering waterfall.
+function setupRanges(component: string): Array<[number, number]> {
+  const outcome = readTextOutcome(component);
+  if (outcome.status !== 'ok') return [];
+  const ranges: Array<[number, number]> = [];
+  const opening = /<script\b[^>]*>/gi;
+  for (let tag = opening.exec(outcome.text); tag; tag = opening.exec(outcome.text)) {
+    if (!/\bsetup\b/i.test(tag[0])) continue;
+    const closing = outcome.text.toLowerCase().indexOf('</script', opening.lastIndex);
+    ranges.push([opening.lastIndex, closing === -1 ? outcome.text.length : closing]);
+  }
+  return ranges;
+}
+
+// Nuxt registers a `.client.vue` component under the components directory as client-only and renders a placeholder on
+// the server, but a direct import of the file bypasses that wrapper, so only an unimported component is excluded.
+function autoImportedClientOnly(component: string, program: ProgramAdapter): boolean {
+  if (!CLIENT_ONLY_COMPONENT.test(component)) return false;
+  const name = path.basename(component);
+  const sources = program.getToolingSourceFiles?.() ?? program.getSourceFiles?.() ?? [];
+  return !sources.some((source) => source.text.includes(name) && componentOfScript(source.fileName) !== component);
+}
+
+// A declaration's initializer can write a variable the next request reads, such as `(authorId = post.value.authorId)`.
+function writesInInitializer(statement: Statement): boolean {
+  if (!ts.isVariableStatement(statement)) return false;
+  let found = false;
+  const visit = (node: Node): void => {
+    if (found) return;
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    )
+      found = true;
+    else if (
+      (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+      (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)
+    )
+      found = true;
+    else ts.forEachChild(node, visit);
+  };
+  for (const declaration of statement.declarationList.declarations)
+    if (declaration.initializer) visit(declaration.initializer);
+  return found;
+}
+
+function checkNuxtFetchWaterfall(sourceFile: SourceFile, { checker, program, report }: PerformanceRuleContext): void {
   const component = scriptComponent(sourceFile, '.vue');
   if (!component || !packageDependsOn(component.component, 'nuxt')) return;
+  if (autoImportedClientOnly(component.component, program)) return;
+  const setup = setupRanges(component.component);
+  if (!setup.length) return;
+  const inSetup = (statement: Statement): boolean => {
+    const position = statement.getStart(sourceFile);
+    return setup.some(([start, end]) => position >= start && position < end);
+  };
   const page = nuxtPage(sourceFile);
   const root = page?.root ?? packageRootOf(component.component);
   if (root && nuxtSsrDisabled(root, page?.segments)) return;
   let previous: Statement | undefined;
   for (const statement of sourceFile.statements) {
+    if (!inSetup(statement)) continue;
     const awaited = awaitedExpression(statement);
     if (!awaited) {
-      // A declaration is covered by the dependency check below; any other statement may write what the next request
-      // reads (`authorId = post.value.authorId`).
-      if (!ts.isVariableStatement(statement)) previous = undefined;
+      // A declaration is covered by the dependency check below unless its initializer writes what the next request
+      // reads; any other statement may write it too.
+      if (!ts.isVariableStatement(statement) || writesInInitializer(statement)) previous = undefined;
       continue;
     }
     const call = dataCall(awaited, checker);

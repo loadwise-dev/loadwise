@@ -119,9 +119,14 @@ function emptyRequestBody(property: ObjectLiteralElementLike, checker: CheckerAd
   return value.kind === ts.SyntaxKind.NullKeyword || isUnshadowedGlobal(value, 'undefined', checker);
 }
 
-function isGetRequest(fetchCall: CallExpression, checker: CheckerAdapter): boolean {
-  const options = unwrapExpression(fetchCall.arguments[1]);
-  if (!options) return true;
+// A `fetch(new Request(url, { method: 'POST' }))` carries its method on the Request, so the fetch arguments and the
+// Request arguments are read alike. A Request built elsewhere stays unknown.
+function requestIsGet(args: readonly Expression[], checker: CheckerAdapter): boolean {
+  const options = unwrapExpression(args[1]);
+  if (!options) {
+    const input = unwrapExpression(args[0]);
+    return input && ts.isNewExpression(input) && input.arguments ? requestIsGet([...input.arguments], checker) : true;
+  }
   if (!ts.isObjectLiteralExpression(options)) return false;
   const methodUnknown = options.properties.some(
     (property) =>
@@ -142,6 +147,31 @@ function isGetRequest(fetchCall: CallExpression, checker: CheckerAdapter): boole
   return ts.isStringLiteralLike(value) && value.text.toUpperCase() === 'GET';
 }
 
+function isGetRequest(fetchCall: CallExpression, checker: CheckerAdapter): boolean {
+  return requestIsGet(fetchCall.arguments, checker);
+}
+
+// The value a callback hands to the next step: the last returned expression, or an expression body.
+function returnedValue(callback: ArrowFunction | FunctionExpression): Expression | undefined {
+  const body = callback.body;
+  return ts.isBlock(body) ? body.statements.findLast(ts.isReturnStatement)?.expression : body;
+}
+
+// A promise-chain callback that drops the response ends the chain even when a later receiver derives from it:
+// `fetch(url).then((r) => r.json().then(() => cachedItems))` stores `cachedItems`, not the response.
+function chainedCallbackPreserves(
+  call: CallExpression,
+  parameter: ParameterDeclaration,
+  checker: CheckerAdapter,
+): boolean {
+  const callback = call.arguments[0] && unwrapExpression(call.arguments[0]);
+  if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return true;
+  const [inner] = callback.parameters;
+  if (inner && ts.isIdentifier(inner.name)) return preservesResponse(callback, inner, checker);
+  const returned = returnedValue(callback);
+  return returned !== undefined && isResponseChain(returned, parameter, checker);
+}
+
 function isResponseChain(
   value: Expression,
   parameter: ParameterDeclaration,
@@ -157,6 +187,10 @@ function isResponseChain(
     if (ts.isCallExpression(current)) {
       const callee: Expression | undefined = unwrapExpression(current.expression);
       if (!callee || !ts.isPropertyAccessExpression(callee)) return false;
+      if (visited.has(current)) return false;
+      visited.add(current);
+      if (PROMISE_CHAIN_METHODS.has(callee.name.text) && !chainedCallbackPreserves(current, parameter, checker))
+        return false;
       current = unwrapExpression(callee.expression);
       continue;
     }
@@ -184,8 +218,7 @@ function preservesResponse(
   parameter: ParameterDeclaration,
   checker: CheckerAdapter,
 ): boolean {
-  const body = callback.body;
-  const returned = ts.isBlock(body) ? body.statements.findLast(ts.isReturnStatement)?.expression : body;
+  const returned = returnedValue(callback);
   return returned !== undefined && isResponseChain(returned, parameter, checker);
 }
 
@@ -291,11 +324,20 @@ function readsResponse(
     const initializer = ts.isIdentifier(node) ? constInitializer(node, checker) : undefined;
     if (initializer && initializer.end <= node.pos && enclosingFunction(initializer) === scope)
       pending.push(initializer);
-    // A test can depend on the response while neither selected value contains it.
+    // A test can depend on the response while neither selected value contains it. A logical left operand is a test
+    // too: `response && cached` stores `cached`, while `response || cached` can store the response itself.
     if (ts.isConditionalExpression(node)) pending.push(node.whenTrue, node.whenFalse);
-    else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.CommaToken)
-      pending.push(node.right);
-    else
+    else if (ts.isBinaryExpression(node)) {
+      const operator = node.operatorToken.kind;
+      if (operator === ts.SyntaxKind.CommaToken || operator === ts.SyntaxKind.AmpersandAmpersandToken)
+        pending.push(node.right);
+      else if (operator === ts.SyntaxKind.BarBarToken || operator === ts.SyntaxKind.QuestionQuestionToken)
+        pending.push(node.left, node.right);
+      else
+        ts.forEachChild(node, (child) => {
+          pending.push(child);
+        });
+    } else
       ts.forEachChild(node, (child) => {
         pending.push(child);
       });

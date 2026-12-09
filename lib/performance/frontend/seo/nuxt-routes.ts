@@ -85,11 +85,15 @@ function nuxtSrcDir(root: string): string | undefined {
     const found = withSyntax(bundled, () => {
       const config = nuxtConfigObject(path.join(root, name), outcome.text);
       const srcDir = config && propertyValue(config, 'srcDir');
-      if (srcDir && bundled.isStringLiteralLike(srcDir)) {
-        return srcDir.text.replace(/^\.\//, '').replaceAll(/^\/+|\/+$/g, '');
-      }
+      if (!srcDir || !bundled.isStringLiteralLike(srcDir)) return;
+      // Nuxt resolves `srcDir` against the project root, so an absolute value names a folder of the package.
+      const resolved = path.isAbsolute(srcDir.text) ? path.relative(root, path.resolve(srcDir.text)) : srcDir.text;
+      return resolved
+        .replaceAll('\\', '/')
+        .replace(/^\.\//, '')
+        .replaceAll(/^\/+|\/+$/g, '');
     });
-    if (found) return found;
+    if (found !== undefined) return found;
   }
 }
 
@@ -117,9 +121,14 @@ function pageRoutePath(segments: readonly string[]): string {
   return `/${parts.join('/')}`;
 }
 
+// A trailing `*` matches the rest of the path at any depth and, like URL patterns, may match nothing, so `/shop/*`
+// covers both `/shop` and `/shop/item`. `/**` covers the same routes segment by segment.
 function routeRuleMatches(pattern: string, routePath: string): boolean {
   if (pattern === '/**' || pattern === routePath) return true;
-  if (pattern === '/*') return !routePath.slice(1).includes('/');
+  if (pattern.endsWith('/*')) {
+    const prefix = pattern.slice(0, -2);
+    return routePath === prefix || routePath.startsWith(`${prefix}/`);
+  }
   if (pattern.endsWith('/**')) {
     const prefix = pattern.slice(0, -3);
     return routePath === prefix || routePath.startsWith(`${prefix}/`);
@@ -236,8 +245,11 @@ function selectedLayout(sourceFile: SourceFile, checker: CheckerAdapter): string
     const options = unwrapExpression(call.arguments[0]);
     if (!options || !isNuxtGlobal(call.expression, checker, 'definePageMeta')) continue;
     const layout = propertyValue(options, 'layout');
-    if (layout && ts.isStringLiteralLike(layout) && /^[\w-]+$/.test(layout.text)) return layout.text;
-    if (layout?.kind === ts.SyntaxKind.FalseKeyword) return undefined;
+    if (layout === undefined) return 'default';
+    if (layout.kind === ts.SyntaxKind.FalseKeyword) return undefined;
+    // A layout name computed at runtime can select any layout, so it is no evidence that the page gets a title.
+    if (ts.isStringLiteralLike(layout) && /^[\w-]+$/.test(layout.text)) return layout.text;
+    return undefined;
   }
   return 'default';
 }
@@ -250,10 +262,47 @@ function folderFiles(folder: string): string[] {
   }
 }
 
+// The layouts a page can select, by Nuxt layout name: the path under `layouts/` without its extension, with `index`
+// dropped and repeated segments collapsed, so `layouts/desktop/default.vue` is `desktop-default`.
+function layoutFiles(root: string, srcDir: string | undefined): Map<string, string> {
+  const layouts = new Map<string, string>();
+  const folders = new Set([
+    ...LAYOUT_FOLDERS.map((folder) => path.join(root, folder)),
+    ...(srcDir ? [path.join(root, srcDir, 'layouts')] : []),
+  ]);
+  for (const folder of folders) addLayoutFiles(folder, folder, layouts);
+  return layouts;
+}
+
+function addLayoutFiles(folder: string, base: string, layouts: Map<string, string>): void {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(folder, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const file = path.join(folder, entry.name);
+    if (entry.isDirectory()) {
+      addLayoutFiles(file, base, layouts);
+      continue;
+    }
+    if (!entry.name.toLowerCase().endsWith('.vue')) continue;
+    const segments = path
+      .relative(base, file)
+      .replace(/\.vue$/i, '')
+      .split(path.sep);
+    if (segments.at(-1) === 'index') segments.pop();
+    const name = segments.filter((segment, index) => segment !== segments[index - 1]).join('-');
+    if (!layouts.has(name)) layouts.set(name, file);
+  }
+}
+
 // The app shell and server/shared plugins apply globally. Layouts contribute only when the page selects them.
 function setsHeadSiteWide(root: string, layout: string | undefined, context: PerformanceRuleContext): boolean {
   if (configWritesTitle(root)) return true;
   const srcDir = nuxtSrcDir(root);
+  const selected = layout === undefined ? undefined : layoutFiles(root, srcDir).get(layout);
   const files = [
     ...SITE_WIDE_FILES.map((name) => path.join(root, name)),
     ...(srcDir ? [path.join(root, srcDir, 'app.vue')] : []),
@@ -261,8 +310,7 @@ function setsHeadSiteWide(root: string, layout: string | undefined, context: Per
       (file) => !CLIENT_PLUGIN.test(file),
     ),
     ...(srcDir ? folderFiles(path.join(root, srcDir, 'plugins')).filter((file) => !CLIENT_PLUGIN.test(file)) : []),
-    ...(layout ? LAYOUT_FOLDERS.map((folder) => path.join(root, folder, `${layout}.vue`)) : []),
-    ...(layout && srcDir ? [path.join(root, srcDir, 'layouts', `${layout}.vue`)] : []),
+    ...(selected ? [selected] : []),
   ];
   return files.some((file) => writesHead(file, context));
 }
@@ -449,10 +497,22 @@ function setsPageTitle(sourceFile: SourceFile, checker: CheckerAdapter): boolean
   });
 }
 
+const NUXT_PAGE_HOST = /<NuxtPage[\s>/]/;
+
+// A page that renders nothing but its nested routes hands every route below it to the child pages. One that also
+// renders content of its own is served as a document, so it still needs a title.
+function onlyHostsNestedPages(markup: string): boolean {
+  if (!NUXT_PAGE_HOST.test(markup)) return false;
+  const ownContent = markup
+    .replaceAll(/<\/NuxtPage\s*>|<NuxtPage\b[^>]*>/g, '')
+    .replaceAll(/<[^>]*>/g, '')
+    .trim();
+  return ownContent === '';
+}
+
 function checkNuxtRouteMetadata(sourceFile: SourceFile, page: NuxtPage, context: PerformanceRuleContext) {
   const markup = componentMarkup(page.component);
-  // A page that only hosts `<NuxtPage>` hands the route to its child pages.
-  if (!markup?.trim() || /<NuxtPage[\s>/]/.test(markup) || TITLE_COMPONENT.test(markup) || rendersHeadComponent(markup))
+  if (!markup?.trim() || onlyHostsNestedPages(markup) || TITLE_COMPONENT.test(markup) || rendersHeadComponent(markup))
     return;
   if (
     setsPageTitle(sourceFile, context.checker) ||
@@ -507,7 +567,7 @@ function onMountedBody(node: Node, checker: CheckerAdapter) {
   if (!ts.isCallExpression(node)) return;
   if (!isVueImport(node.expression, checker, 'onMounted') && !isNuxtGlobal(node.expression, checker, 'onMounted'))
     return;
-  return hookCallbackBody(node);
+  return hookCallbackBody(node, checker);
 }
 
 function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker, report }: PerformanceRuleContext) {
@@ -528,7 +588,7 @@ function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker,
       symbols.get(owner.text) === checker.getSymbolAtLocation(owner) &&
       (!append || refKinds.get(owner.text) === 'array')
     )
-      return { state: owner.text, value };
+      return { state: owner.text, value, append };
   };
   const isFetch = (callee: Node) =>
     isUnshadowedGlobal(callee, 'fetch', checker) || isNuxtGlobal(callee, checker, '$fetch');
