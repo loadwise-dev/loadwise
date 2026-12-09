@@ -29,12 +29,13 @@ const aggregateCallSql = /\b(?:count|sum|avg|min|max|total|group_concat)\s*\(/i;
 // rows after the first SELECT, so neither is a scalar aggregate.
 const windowSql = /\bover\b/i;
 const setOperationSql = /\b(?:union|intersect|except)\b/i;
-// A LIMIT bounds the statement only when it takes a count; a quoted identifier named `limit` and
-// SQLite's `LIMIT -1` (no upper bound) do not.
-const limitSql = /\blimit\s+(-?\d+\b|[?$@:][\w]*)/i;
+// The clause after an outer LIMIT. A quoted identifier named `limit` is masked, the comma form
+// (`LIMIT offset, count`) puts the count last, and `LIMIT -1` has no upper bound.
+const limitSql = /\blimit\b([\s\S]*)$/i;
 
 function maskSqlLiteralsAndComments(sql: string): string {
-  return sqlCodeWithIdentifiers(sql);
+  // SQLite also quotes identifiers with `[...]` and `` `...` ``, which are not clause keywords.
+  return sqlCodeWithIdentifiers(sql).replaceAll(/\[[^\]]*\]|`[^`]*`/g, '""');
 }
 
 function stripParenthesizedSql(maskedSql: string): string {
@@ -84,8 +85,12 @@ function isScalarAggregateSql(maskedSql: string, outerSql: string): boolean {
 }
 
 function boundedLimitSql(outerSql: string): boolean {
-  const amount = limitSql.exec(outerSql)?.[1];
-  return amount !== undefined && !amount.startsWith('-');
+  const clause = limitSql.exec(outerSql)?.[1];
+  if (clause === undefined) return false;
+  // Anything but a readable negative count is a bound: an opaque expression such as `abs(1)` or a
+  // bound parameter cannot be proved unbounded, so the statement stays quiet.
+  const count = splitTopLevelCommas(clause.split(';')[0]).at(-1)?.trim() ?? '';
+  return !count.startsWith('-');
 }
 
 function isSingleRowSql(sql: string): boolean {

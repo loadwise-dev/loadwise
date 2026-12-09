@@ -438,14 +438,18 @@ function mikroOrmReadableColumn(row: TypeAdapter, field: string, checker: Checke
       if (mikroOrmKeyDecorators.has(info.name)) return true;
       if (info.name !== 'Property') continue;
       const options = info.call?.arguments.find(ts.isObjectLiteralExpression);
-      const persistProp = options?.properties.find(
+      const persist = options?.properties.find(
         (property) =>
-          ts.isPropertyAssignment(property) && ts.isIdentifier(property.name) && property.name.text === 'persist',
+          (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
+          ts.isIdentifier(property.name) &&
+          property.name.text === 'persist',
       );
-      return !(
-        persistProp &&
-        ts.isPropertyAssignment(persistProp) &&
-        persistProp.initializer.kind === ts.SyntaxKind.FalseKeyword
+      if (!persist) return true;
+      // A wrapped literal such as `persist: false as const` is the same option value, and a value
+      // that is not a literal true does not prove that the column is stored.
+      return (
+        ts.isPropertyAssignment(persist) &&
+        ts.skipOuterExpressions(persist.initializer).kind === ts.SyntaxKind.TrueKeyword
       );
     }
   }

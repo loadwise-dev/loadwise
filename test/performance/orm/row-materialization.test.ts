@@ -446,11 +446,50 @@ test('SQLite single-row detection trusts only a real bounded LIMIT and a plain s
       const quotedLimit = sqlite.prepare('select "limit" from users').all()[0]; // first
       const bracketedLimit = sqlite.prepare('select [limit] from users').all()[0]; // first
       const unlimited = sqlite.prepare('select * from users limit -1').all()[0]; // first
+      const commaUnlimited = sqlite.prepare('select * from users limit 5, -1').all()[0]; // first
       const bounded = sqlite.prepare('select * from users limit 1').all()[0];
+      const parenthesized = sqlite.prepare('select * from users limit (1)').all()[0];
+      const unaryPlus = sqlite.prepare('select * from users limit +1').all()[0];
+      const expression = sqlite.prepare('select * from users limit abs(1)').all()[0];
+      const offset = sqlite.prepare('select * from users limit 1 offset 5').all()[0];
       const parameterized = sqlite.prepare('select * from users limit ?').all(5)[0];
       const compound = sqlite.prepare('select count(*) from users union all select id from users').all()[0]; // first
       const windowed = sqlite.prepare('select count(*) over () from users').all()[0]; // first
       const scalar = sqlite.prepare('select count(*) from users').all()[0];
-      return { quotedLimit, bracketedLimit, unlimited, bounded, parameterized, compound, windowed, scalar };
+      return { quotedLimit, bracketedLimit, unlimited, commaUnlimited, bounded, parenthesized, unaryPlus, expression, offset, parameterized, compound, windowed, scalar };
     }`);
+});
+
+test('decorator option values wrapped in `as const` keep their boolean meaning', () => {
+  let findings = assertRowFindings(`import { Column, Entity, PrimaryGeneratedColumn, Repository } from 'typeorm';
+    @Entity()
+    class User {
+      @PrimaryGeneratedColumn() id!: number;
+      @Column({ select: false as const }) secretRank!: number;
+      @Column({ select: true as const }) visibleRank!: number;
+      @Column({ select: (true) }) parenthesizedRank!: number;
+    }
+    declare const users: Repository<User>;
+    export async function reads() {
+      const hidden = (await users.find()).filter((u) => u.secretRank === 10);
+      const visible = (await users.find()).filter((u) => u.visibleRank === 10); // filter
+      const folded = (await users.find()).sort((a, b) => a.parenthesizedRank - b.parenthesizedRank)[0]; // top-k
+      return { hidden, visible, folded };
+    }`);
+  assert.equal(findings.length, 2);
+  findings = assertRowFindings(`import { EntityManager, Property } from '@mikro-orm/core';
+    class Book {
+      id!: number;
+      @Property({ persist: false as const }) computedRank!: number;
+      @Property({ persist: (false) }) foldedRank!: number;
+      @Property() title!: string;
+    }
+    declare const em: EntityManager;
+    export async function reads() {
+      const wrapped = (await em.find(Book, {})).filter((b) => b.computedRank === 10);
+      const folded = (await em.find(Book, {})).filter((b) => b.foldedRank === 10);
+      const stored = (await em.find(Book, {})).filter((b) => b.title === 'x'); // filter
+      return { wrapped, folded, stored };
+    }`);
+  assert.equal(findings.length, 1);
 });
