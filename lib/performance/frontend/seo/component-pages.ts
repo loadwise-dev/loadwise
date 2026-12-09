@@ -142,6 +142,36 @@ function componentMarkup(fileName: string): string | undefined {
   return outcome.status === 'ok' ? outcome.markup : undefined;
 }
 
+// Copy the text between the ranges `endOfMatch` accepts, left to right, instead of rebuilding it with global
+// multi-character replacements. A replacement rebuilds text from the parts its removals join, so it can leave a tag
+// such as a `<script>` only partly stripped (`<scr<script>ipt>`); a scanner emits only the ranges it never claimed,
+// so removing markup cannot rebuild a tag out of joined text.
+function stripMarkupRanges(markup: string, endOfMatch: (start: number) => number): string {
+  const parts: string[] = [];
+  let cursor = 0;
+  let start = markup.indexOf('<');
+  while (start !== -1) {
+    const end = endOfMatch(start);
+    if (end === -1) {
+      start = markup.indexOf('<', start + 1);
+      continue;
+    }
+    parts.push(markup.slice(cursor, start));
+    cursor = end;
+    start = markup.indexOf('<', end);
+  }
+  parts.push(markup.slice(cursor));
+  return parts.join('');
+}
+
+/** Markup with every complete `<…>` tag removed, left to right, so no removal can rebuild a tag from joined text. */
+function stripHtmlTags(markup: string): string {
+  return stripMarkupRanges(markup, (start) => {
+    const end = markup.indexOf('>', start + 1);
+    return end === -1 ? -1 : end + 1;
+  });
+}
+
 function rendersHeadComponent(markup: string): boolean {
   for (const [, name] of markup.matchAll(HEAD_COMPONENT)) {
     const words =
@@ -517,4 +547,6 @@ export {
   rendersHeadComponent,
   scriptComponent,
   startsEmpty,
+  stripHtmlTags,
+  stripMarkupRanges,
 };

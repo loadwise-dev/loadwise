@@ -39,6 +39,8 @@ import {
   rendersHeadComponent,
   scriptComponent,
   startsEmpty,
+  stripHtmlTags,
+  stripMarkupRanges,
 } from './component-pages.js';
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
 import { isNuxtGlobal, NUXT_MODULES } from './nuxt-globals.js';
@@ -499,15 +501,34 @@ function setsPageTitle(sourceFile: SourceFile, checker: CheckerAdapter): boolean
 
 const NUXT_PAGE_HOST = /<NuxtPage[\s>/]/;
 
-// A page that renders nothing but its nested routes hands every route below it to the child pages. One that also
-// renders content of its own is served as a document, so it still needs a title.
+// Index just past the `<NuxtPage …>` or `</NuxtPage>` tag that starts at `start`, or -1 when none starts there. The
+// two branches mirror the `<\/NuxtPage\s*>` and `<NuxtPage\b[^>]*>` patterns of the replacement this scan replaces.
+function nuxtPageHostEnd(markup: string, start: number): number {
+  const closing = '</NuxtPage';
+  if (markup.startsWith(closing, start)) {
+    let cursor = start + closing.length;
+    while (cursor < markup.length && /\s/.test(markup[cursor])) cursor++;
+    return markup[cursor] === '>' ? cursor + 1 : -1;
+  }
+  const opening = '<NuxtPage';
+  if (!markup.startsWith(opening, start)) return -1;
+  const after = start + opening.length;
+  // The `\b` of the pattern: a word character continues a longer tag name, such as `<NuxtPages>`.
+  if (after < markup.length && /[A-Za-z0-9_]/.test(markup[after])) return -1;
+  const end = markup.indexOf('>', after);
+  return end === -1 ? -1 : end + 1;
+}
+
+// A page's own markup: the `<NuxtPage>` host tags and every other tag removed, then trimmed. Only rendered text
+// besides the nested-route host survives, so an empty result means the page renders nothing but its child routes.
+function stripNestedPageMarkup(markup: string): string {
+  const withoutHosts = stripMarkupRanges(markup, (start) => nuxtPageHostEnd(markup, start));
+  return stripHtmlTags(withoutHosts).trim();
+}
+
 function onlyHostsNestedPages(markup: string): boolean {
   if (!NUXT_PAGE_HOST.test(markup)) return false;
-  const ownContent = markup
-    .replaceAll(/<\/NuxtPage\s*>|<NuxtPage\b[^>]*>/g, '')
-    .replaceAll(/<[^>]*>/g, '')
-    .trim();
-  return ownContent === '';
+  return stripNestedPageMarkup(markup) === '';
 }
 
 function checkNuxtRouteMetadata(sourceFile: SourceFile, page: NuxtPage, context: PerformanceRuleContext) {

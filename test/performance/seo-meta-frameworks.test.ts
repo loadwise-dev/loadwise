@@ -5,6 +5,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { tempProject } from '../shared/temp-project.js';
 import { standaloneExamples } from '../../lib/editor/standalone-performance-examples.js';
+import { stripHtmlTags } from '../../lib/performance/frontend/seo/component-pages.js';
 
 const analyze =
   process.env.PERF_CHECK_TEST_NATIVE === '1'
@@ -1051,6 +1052,29 @@ test('nuxt metadata follows nested layouts, dynamic layouts, page hosts and abso
       .map((finding) => [path.relative(root, finding.file ?? '').replaceAll('\\', '/'), finding.line]),
     [['src/pages/index.vue', 2]],
   );
+});
+
+test('nuxt nested-page markup is stripped without leaving a rebuilt script tag', (context) => {
+  // A chained multi-character replacement rebuilds text from the parts its removals join, so a nested input such as
+  // `<scr<script>ipt>` only partly disappears. The linear scan must leave no executable markup behind.
+  for (const markup of ['<scr<script>ipt>', '<<!-- -->script>', '<NuxtPage /><scr<script>ipt>']) {
+    const sanitized = stripHtmlTags(markup);
+    assert.doesNotMatch(sanitized, /<\s*\/?\s*script/i);
+    assert.doesNotMatch(sanitized, /<[^>]*>/);
+  }
+  assert.equal(stripHtmlTags('<h1>Shop</h1>'), 'Shop');
+  // Markup that only partly disappears is content of the page's own, so it still needs a title; a page that only hosts
+  // its nested routes does not.
+  const files = {
+    'pages/nested-script.vue': vuePage(
+      'definePageMeta({ layout: false });\nconst z = 1;',
+      '<scr<script>ipt><NuxtPage />',
+    ),
+    'pages/nested-host.vue': vuePage('definePageMeta({ layout: false });\nconst y = 1;', '<main><NuxtPage /></main>'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [
+    ['pages/nested-script.vue', 2],
+  ]);
 });
 
 test('nuxt route rules match a prefixed wildcard for the route and its children', (context) => {
