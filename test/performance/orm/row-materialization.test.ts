@@ -148,6 +148,27 @@ test('first-row advice preserves Sequelize raw output and top-k requires a subtr
   assert.match(findings[1].message, /'DESC'/);
 });
 
+test('MikroORM findAll handles manager and repository options without assuming an empty filter', () => {
+  const findings =
+    assertRowFindings(`import { EntityManager, EntityRepository, PrimaryKey, Property } from '@mikro-orm/core';
+    class Book { @PrimaryKey() uuid!: string; @Property() title!: string; @Property() rating!: number; }
+    declare const em: EntityManager, books: EntityRepository<Book>, options: object;
+    export async function reads() {
+      const first = (await books.findAll())[0]; // first
+      const [book] = await em.findAll(Book, { where: { title: 'a' }, orderBy: { rating: 'asc' } }); // first
+      const count = (await books.findAll({ where: { title: 'a' } })).length; // count
+      const top = (await em.findAll(Book)).sort((a, b) => b.rating - a.rating)[0]; // top-k
+      const filtered = (await books.findAll()).filter((book) => book.title === 'a'); // filter
+      const pinned = (await books.findAll({ where: { uuid: 'a' } }))[0];
+      const limited = (await em.findAll(Book, { limit: 5 }))[0];
+      const unreadable = (await books.findAll(options))[0];
+      const populated = (await books.findAll({ populate: ['pages'] })).length;
+      const selected = (await books.findAll({ fields: ['title'] })).filter((book) => book.title === 'a');
+    }`);
+  assert.match(findings[0].message, /`findAll\(\)` options/);
+  assert.match(findings[1].message, /limit: 1/);
+});
+
 test('Knex, Kysely, Drizzle and Objection builder chains', () => {
   const findings = assertRowFindings(`import type { Knex } from 'knex';
     import type { Kysely } from 'kysely';

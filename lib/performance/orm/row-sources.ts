@@ -315,17 +315,22 @@ function mongooseSource(call: CallExpression, checker: CheckerAdapter) {
   }
 }
 
-// `em.find(Entity, where, options)` or `repository.find(where, options)`.
+// EntityManager takes an entity first. findAll carries its optional filter inside the options.
 function mikroOrmSource(call: CallExpression, access: PropertyAccessExpression, checker: CheckerAdapter) {
-  if (access.name.text !== 'find' || ormOwner(access, checker) !== 'MikroORM') return;
+  const name = access.name.text;
+  if ((name !== 'find' && name !== 'findAll') || ormOwner(access, checker) !== 'MikroORM') return;
   const owner = declaringType(access.name, checker) ?? '';
-  const whereIndex = owner.endsWith('EntityManager') ? 1 : owner.endsWith('EntityRepository') ? 0 : -1;
-  const where = call.arguments[whereIndex];
-  if (!where || call.arguments.length > whereIndex + 2) return;
-  const options = optionsOf(call.arguments[whereIndex + 1], ['orderBy', 'populate', 'fields']);
+  const entityArguments = owner.endsWith('EntityManager') ? 1 : owner.endsWith('EntityRepository') ? 0 : -1;
+  if (entityArguments < 0) return;
+  const optionsIndex = entityArguments + (name === 'find' ? 1 : 0);
+  if (call.arguments.length < optionsIndex || call.arguments.length > optionsIndex + 1) return;
+  const allowed = ['orderBy', 'populate', 'fields'];
+  if (name === 'findAll') allowed.push('where');
+  const options = optionsOf(call.arguments[optionsIndex], allowed);
   if (!options) return;
+  const where = name === 'findAll' ? options.get('where') : call.arguments[entityArguments];
   return source('MikroORM', access.name, {
-    filters: [filterTerm(where)],
+    filters: where ? [filterTerm(where)] : [],
     projected: options.has('fields'),
     joined: options.has('populate'),
   });

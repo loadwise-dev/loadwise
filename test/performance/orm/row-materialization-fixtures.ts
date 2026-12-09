@@ -48,10 +48,12 @@ const rowLibraryFiles: Record<string, string> = {
   }`,
   'node_modules/@mikro-orm/core/index.d.ts': `export class EntityManager {
     find<T>(entity: new () => T, where: object, options?: object): Promise<T[]>;
+    findAll<T>(entity: new () => T, options?: object): Promise<T[]>;
     count<T>(entity: new () => T, where?: object): Promise<number>;
   }
   export class EntityRepository<T> {
     find(where: object, options?: object): Promise<T[]>;
+    findAll(options?: object): Promise<T[]>;
     count(where?: object): Promise<number>;
   }
   export declare function PrimaryKey(): PropertyDecorator;
