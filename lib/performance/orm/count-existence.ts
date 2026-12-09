@@ -84,6 +84,7 @@ function mikroManagerCountArguments(args: readonly Expression[]): readonly Expre
     } else {
       const tuple = ts.skipOuterExpressions(argument.expression);
       if (!ts.isArrayLiteralExpression(tuple)) return;
+      if (resolved.length + tuple.elements.length > maximumArguments) return;
       if (tuple.elements.some((element) => ts.isSpreadElement(element) || ts.isOmittedExpression(element))) return;
       resolved.push(...tuple.elements);
     }
