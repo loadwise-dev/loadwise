@@ -43,3 +43,23 @@ export async function updateBioAndReturn(id: string, bio: string) {
   await profile.save(); // clean: orm-load-then-save
   return profile;
 }
+
+class UntypedMember extends Model {}
+UntypedMember.init({ nickname: DataTypes.STRING }, { sequelize });
+
+class SearchView extends Model {}
+SearchView.init({ nickname: DataTypes.VIRTUAL }, { sequelize });
+
+export async function renameUntypedMember(id: number, newNickname: string) {
+  const member = await UntypedMember.findByPk(id);
+  if (member == null) return;
+  member.nickname = newNickname;
+  await member.save(); // expect: orm-load-then-save
+}
+
+export async function changeVirtual(id: number, newNickname: string) {
+  const member = await SearchView.findByPk(id);
+  if (member == null) return;
+  member.nickname = newNickname;
+  await member.save(); // clean: orm-load-then-save
+}

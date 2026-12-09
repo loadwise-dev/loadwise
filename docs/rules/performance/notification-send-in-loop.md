@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-A firebase-admin, SendGrid, Expo, OneSignal, SNS, Resend (`emails.send`) or Postmark (`sendEmail`, `sendEmailWithTemplate`) send runs once per loop item where the provider has a batch API. nodemailer, web-push, Twilio, SES and Mailgun (`mailgun.js` `messages.create`) sends are contextual because their batch shape depends on the content. Providers are recognised from their types.
+A firebase-admin, SendGrid, Expo, OneSignal, SNS, Resend (`emails.send` and its alias `emails.create`) or Postmark (`sendEmail`, `sendEmailWithTemplate`) send runs once per loop item where the provider has a batch API. nodemailer, web-push, Twilio, SES and Mailgun (`mailgun.js` `messages.create`) sends are contextual because their batch shape depends on the content; a Mailgun loop fits one batched message only when the per-recipient differences fit in `recipient-variables`. Providers are recognised from their types.
 
 Not checked: the deprecated `mailgun-js` package and the pre-1.0 Resend `sendEmail` method, which current projects no longer use, and Resend broadcasts, which already send one message to a whole audience.
 
