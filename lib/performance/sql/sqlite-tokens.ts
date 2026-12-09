@@ -4,7 +4,17 @@ export const sqliteTokens =
 
 const sqliteResultCommand = /^(?:SELECT|INSERT|UPDATE|DELETE|REPLACE|VALUES|PRAGMA|EXPLAIN)$/;
 const compoundSelect = new Set(['UNION', 'INTERSECT', 'EXCEPT']);
-const scalarAggregates = new Set(['COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'TOTAL', 'GROUP_CONCAT']);
+const scalarAggregates = new Set([
+  'COUNT',
+  'SUM',
+  'AVG',
+  'MIN',
+  'MAX',
+  'TOTAL',
+  'GROUP_CONCAT',
+  'JSON_GROUP_ARRAY',
+  'JSON_GROUP_OBJECT',
+]);
 const decimalLiteral = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?$/u;
 const nonnegativeHex = /^\+?0X(?:[0-9A-F]{1,15}|[0-7][0-9A-F]{15})$/u;
 
@@ -77,15 +87,33 @@ function hasNonnegativeSqliteLimit(groups: SqliteGroup): boolean {
   return isNonnegativeNumericLimit(value);
 }
 
-function isScalarAggregateItem(item: SqliteGroup): boolean {
-  if (item.includes('OVER')) return false;
-  return item.some(
-    (token, index) => typeof token === 'string' && scalarAggregates.has(token) && Array.isArray(item[index + 1]),
-  );
+function isAggregateCall(name: string, args: SqliteGroup): boolean {
+  if (!scalarAggregates.has(name)) return false;
+  // SQLite's two-or-more-argument min()/max() are scalar functions, not aggregates.
+  if (name === 'MIN' || name === 'MAX') return args.length > 0 && !args.includes(',');
+  return true;
 }
 
-function isSingleRowScalarAggregate(groups: SqliteGroup, outer: string[]): boolean {
-  if (outer.includes('GROUP') || outer.some((word) => compoundSelect.has(word))) return false;
+function hasScalarAggregate(group: SqliteGroup): boolean {
+  if (group.includes('SELECT') || group.includes('VALUES')) return false;
+  for (let index = 0; index < group.length; index++) {
+    const token = group[index];
+    if (Array.isArray(token)) {
+      if (hasScalarAggregate(token)) return true;
+      continue;
+    }
+    const args = group[index + 1];
+    if (Array.isArray(args) && isAggregateCall(token, args)) {
+      let after = index + 2;
+      if (group[after] === 'FILTER' && Array.isArray(group[after + 1])) after += 2;
+      if (group[after] !== 'OVER') return true;
+    }
+  }
+  return false;
+}
+
+function isSingleRowSelect(groups: SqliteGroup, outer: string[]): boolean {
+  if (outer.some((word) => compoundSelect.has(word))) return false;
   const selectIndex = outer.indexOf('SELECT');
   if (selectIndex < 0) return false;
   const start =
@@ -93,12 +121,14 @@ function isSingleRowScalarAggregate(groups: SqliteGroup, outer: string[]): boole
   const fromIndex = outer.indexOf('FROM', start);
   const selectList = groups.slice(start, fromIndex < 0 ? undefined : fromIndex);
   if (selectList.length === 0) return false;
+  if (fromIndex < 0) return true;
+  if (outer.includes('GROUP')) return false;
   const items: SqliteGroup[] = [[]];
   for (const token of selectList) {
     if (token === ',') items.push([]);
     else items[items.length - 1].push(token);
   }
-  return items.every((item) => item.length > 0 && isScalarAggregateItem(item));
+  return items.some((item) => item.length > 0 && hasScalarAggregate(item));
 }
 
 export function sqliteSelectMayReadMultipleRows(sql: string): boolean {
@@ -108,6 +138,6 @@ export function sqliteSelectMayReadMultipleRows(sql: string): boolean {
   const outer = groups.map((token) => (Array.isArray(token) ? '()' : token));
   if (outer.find((word) => sqliteResultCommand.test(word)) !== 'SELECT' || hasNonnegativeSqliteLimit(groups))
     return false;
-  if (outer.includes(';') || isSingleRowScalarAggregate(groups, outer)) return false;
+  if (outer.includes(';') || isSingleRowSelect(groups, outer)) return false;
   return true;
 }
