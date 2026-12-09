@@ -5,7 +5,7 @@ import { ts } from '../performance/engine/compiler.js';
 import { walkSkippingFunctions } from '../performance/frontend/frontend-helpers.js';
 import { importedFrom } from '../security/bindings.js';
 import { isReassigned } from '../security/taint/guards.js';
-import { enclosingFunction, isAsyncFunction, isConstDeclaration } from '../shared/analysis/ast-helpers.js';
+import { enclosingFunction, isAsyncFunction } from '../shared/analysis/ast-helpers.js';
 import { staticMemberName } from '../shared/analysis/ast-semantics.js';
 import {
   angularFactory,
@@ -18,6 +18,7 @@ import {
   solidSignalBinding,
 } from './signal-sources.js';
 import { isBeforeRender } from './signal-mutation-lifecycle.js';
+import { resolveCallable, resolveUpdater, unwrapStableAlias } from './signal-callables.js';
 import { createNotificationState, isAnalyzableCallable, updaterNotifies } from './signal-updater-flow.js';
 import { findingAt, isAssignmentOperator } from './source-helpers.js';
 import type { Mutation, MutationRule, ReactiveTarget } from './signal-mutation-lifecycle.js';
@@ -216,28 +217,6 @@ function declarationNamed(expression: Expression, checker: CheckerAdapter): Node
     return declarationOf(target.name, checker);
 }
 
-function unwrapStableAlias(expression: Expression, checker: CheckerAdapter): Expression {
-  const sourceFile = expression.getSourceFile();
-  const seen = new Set<Node>();
-  let current = ts.skipOuterExpressions(expression);
-  while (ts.isIdentifier(current)) {
-    const symbol = checker.getSymbolAtLocation(current);
-    const declaration = symbol?.valueDeclaration;
-    if (!declaration || declaration.getSourceFile() !== sourceFile || seen.has(declaration)) break;
-    seen.add(declaration);
-    if (
-      ts.isVariableDeclaration(declaration) &&
-      declaration.initializer &&
-      (isConstDeclaration(declaration) || (symbol && !isReassigned(sourceFile, symbol, checker)))
-    ) {
-      current = ts.skipOuterExpressions(declaration.initializer);
-      continue;
-    }
-    break;
-  }
-  return current;
-}
-
 function isPairedAccessor(argument: Expression, target: ReactiveTarget, checker: CheckerAdapter): boolean {
   const accessor = unwrapStableAlias(argument, checker);
   const symbol = ts.isIdentifier(accessor) ? checker.getSymbolAtLocation(accessor) : undefined;
@@ -342,23 +321,53 @@ function hoistedNotificationFollows(notification: Node, mutation: Node, owner: N
   });
 }
 
+// The call that runs a function expression immediately, past parentheses, `as`, `!` and `satisfies`.
+function immediatelyInvokedCall(node: Node): CallExpression | undefined {
+  let current = node;
+  let parent = current.parent;
+  while (
+    parent &&
+    (ts.isParenthesizedExpression(parent) ||
+      ts.isAsExpression(parent) ||
+      ts.isNonNullExpression(parent) ||
+      ts.isSatisfiesExpression(parent) ||
+      ts.isTypeAssertionExpression(parent))
+  ) {
+    current = parent;
+    parent = current.parent;
+  }
+  if (!parent || !ts.isCallExpression(parent) || ts.skipOuterExpressions(parent.expression) !== node) return;
+  return parent;
+}
+
 function isReported(mutation: Mutation, target: ReactiveTarget, checker: CheckerAdapter): boolean {
   if (mutation.method && !holdsCollection(mutation.receiver, target, checker)) return false;
   const owner = enclosingFunction(mutation.site);
   if (!owner || isBeforeRender(owner, target, mutation)) return false;
   let notified = false;
-  const visit = (node: Node): void => {
+  // `anchor` is the call site of the immediately invoked function the visitor is inside: its writes run there.
+  const visit = (node: Node, anchor: Node | undefined): void => {
     if (notified) return;
-    if (node !== owner && ts.isFunctionLike(node) && !ts.isFunctionDeclaration(node)) return;
-    if (notifies(node, target, checker)) {
-      const sameOwner = enclosingFunction(node) === owner;
-      notified =
-        (sameOwner && node.pos >= mutation.site.end && !isUnreachableAfter(node, owner, mutation.site.end)) ||
-        hoistedNotificationFollows(node, mutation.site, owner, checker);
+    if (node !== owner && ts.isFunctionLike(node)) {
+      const invoked = anchor === undefined ? immediatelyInvokedCall(node) : undefined;
+      if (invoked) {
+        ts.forEachChild(node, (child) => visit(child, invoked));
+        return;
+      }
+      if (!ts.isFunctionDeclaration(node) || anchor !== undefined) return;
     }
-    if (!notified) ts.forEachChild(node, visit);
+    if (notifies(node, target, checker)) {
+      const site = anchor ?? node;
+      const followsMutation = site.pos >= mutation.site.end && !isUnreachableAfter(site, owner, mutation.site.end);
+      notified =
+        anchor !== undefined
+          ? followsMutation
+          : (enclosingFunction(node) === owner && followsMutation) ||
+            hoistedNotificationFollows(node, mutation.site, owner, checker);
+    }
+    if (!notified) ts.forEachChild(node, (child) => visit(child, anchor));
   };
-  visit(owner);
+  visit(owner, undefined);
   return !notified;
 }
 
@@ -404,15 +413,6 @@ function returnsParameter(body: ConciseBody, parameter: Node, checker: CheckerAd
   };
   ts.forEachChild(body, visit);
   return same;
-}
-
-function isSignalUpdater(node: Node): node is SignalUpdater {
-  return (
-    ts.isArrowFunction(node) ||
-    ts.isFunctionExpression(node) ||
-    ts.isFunctionDeclaration(node) ||
-    ts.isMethodDeclaration(node)
-  );
 }
 
 function hasUnsafeCallbackArg(
@@ -476,38 +476,6 @@ function isKnownSafeCall(
     );
   }
   return false;
-}
-
-function resolveCallable(expression: Expression, checker: CheckerAdapter): CallableBody | undefined {
-  const value = unwrapStableAlias(expression, checker);
-  if (isSignalUpdater(value)) return value.body ? value : undefined;
-  if (ts.isIdentifier(value)) {
-    const symbol = checker.getSymbolAtLocation(value);
-    const declaration = symbol?.valueDeclaration;
-    if (
-      declaration?.getSourceFile() === value.getSourceFile() &&
-      symbol &&
-      ts.isFunctionDeclaration(declaration) &&
-      declaration.body &&
-      !isReassigned(value.getSourceFile(), symbol, checker)
-    ) {
-      return declaration;
-    }
-  }
-  if (ts.isPropertyAccessExpression(value) && value.expression.kind === ts.SyntaxKind.ThisKeyword) {
-    const declaration = declarationOf(value.name, checker);
-    if (
-      declaration?.getSourceFile() === value.getSourceFile() &&
-      ts.isMethodDeclaration(declaration) &&
-      declaration.body
-    )
-      return declaration;
-  }
-}
-
-function resolveUpdater(argument: Expression, checker: CheckerAdapter): SignalUpdater | undefined {
-  const callable = resolveCallable(argument, checker);
-  return callable && isSignalUpdater(callable) ? callable : undefined;
 }
 
 function isParameterReassignedInBody(body: Node, symbol: SymbolAdapter, checker: CheckerAdapter): boolean {

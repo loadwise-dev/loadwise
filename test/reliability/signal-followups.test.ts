@@ -913,3 +913,170 @@ test('signal mutation rules recognize imported deferred calls, method updaters, 
   }`;
   assert.deepEqual(ruleIds(angular, 'cart.component.ts'), ['angular-signal-mutated-in-place']);
 });
+
+test('signal mutation rules count writes in immediately invoked functions at their call site', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${solidImport}export function Board() {
+      const [items, setItems] = createSignal<string[]>([]);
+      const add = (item: string) => { ${body} };
+      return { add };
+    }`,
+      'board.tsx',
+    );
+
+  assert.deepEqual(scan(`items().push('a'); (() => setItems([...items()]))();`), []);
+  assert.deepEqual(scan(`items().push('a'); (function () { setItems([...items()]); })();`), []);
+  assert.deepEqual(scan(`items().push('a'); (() => setItems([...items()])) as () => void;`), [
+    'solid-signal-mutated-in-place',
+  ]);
+  assert.deepEqual(scan(`(() => setItems([...items()]))(); items().push('a');`), ['solid-signal-mutated-in-place']);
+});
+
+test('signal mutation rules ignore method updaters the class can replace', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${angularImport}export class Cart {
+      readonly items = signal<string[]>([]);
+      append(items: string[]) { items.push('x'); return items; }
+      private stable(items: string[]) { items.push('y'); return items; }
+      ${body}
+    }`,
+      'cart.component.ts',
+    );
+
+  assert.deepEqual(scan('add() { this.items.update(this.append); }'), []);
+  assert.deepEqual(
+    scan(`add() { this.append = (items: string[]) => [...items, 'z']; this.items.update(this.append); }`),
+    [],
+  );
+  assert.deepEqual(scan('add() { this.items.update(this.stable); }'), ['angular-signal-mutated-in-place']);
+  assert.deepEqual(
+    scan(`add() { this.stable = (items: string[]) => [...items, 'z']; this.items.update(this.stable); }`),
+    [],
+  );
+});
+
+test('signal mutation rules defer only imports whose module and export name a known scheduler', () => {
+  const scan = (imports: string, statement: string) =>
+    ruleIds(
+      `${solidImport}${imports}
+    export function Board() {
+      const [items, setItems] = createSignal<string[]>([]);
+      const add = (item: string) => {
+        items().push(item);
+        setItems((previous) => { ${statement} return previous; });
+      };
+      return { add };
+    }`,
+      'board.tsx',
+    );
+
+  for (const [imports, statement] of [
+    [`import { nextTick } from 'node:process';`, 'nextTick(() => setItems([...previous]));'],
+    [`import { nextTick } from 'process';`, 'nextTick(() => setItems([...previous]));'],
+    [`import { setTimeout } from 'node:timers';`, 'setTimeout(() => setItems([...previous]), 0);'],
+  ])
+    assert.deepEqual(scan(imports, statement), ['solid-signal-mutated-in-place'], imports);
+  for (const [imports, statement] of [
+    [`import { nextTick as runNow } from './clock';`, 'runNow(() => setItems([...previous]));'],
+    [`import { setInterval } from './clock';`, 'setInterval(() => setItems([...previous]));'],
+    [`import { nextTick as runNow } from 'node:process/promises';`, 'runNow(() => setItems([...previous]));'],
+  ])
+    assert.deepEqual(scan(imports, statement), [], imports);
+});
+
+test('signal mutation rules count a finalizer exit only on a path that reaches it', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${solidImport}export function Board(flag: boolean) {
+      const [items, setItems] = createSignal<string[]>([]);
+      const add = (item: string) => {
+        items().push(item);
+        setItems((previous) => { ${body} });
+      };
+      return { add };
+    }`,
+      'board.tsx',
+    );
+
+  assert.deepEqual(
+    scan(`try { setItems([...previous]); } finally { if (flag) return previous; } return previous;`),
+    [],
+  );
+  assert.deepEqual(
+    scan(`try { if (flag) setItems([...previous]); } finally { if (flag) return previous; } return previous;`),
+    ['solid-signal-mutated-in-place'],
+  );
+});
+
+test('signal mutation rules treat a do loop body as always running at least once', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${solidImport}export function Board(flag: boolean) {
+      const [items, setItems] = createSignal<string[]>([]);
+      const add = (item: string) => {
+        items().push(item);
+        setItems((previous) => { ${body} });
+      };
+      return { add };
+    }`,
+      'board.tsx',
+    );
+
+  assert.deepEqual(scan(`do { setItems([...previous]); } while (false); return previous;`), []);
+  assert.deepEqual(scan(`do { setItems([...previous]); } while (flag); return previous;`), []);
+  assert.deepEqual(scan(`while (flag) { setItems([...previous]); } return previous;`), [
+    'solid-signal-mutated-in-place',
+  ]);
+  assert.deepEqual(scan(`for (const step of []) { if (step) setItems([...previous]); } return previous;`), [
+    'solid-signal-mutated-in-place',
+  ]);
+});
+
+test('signal mutation rules run enclosing finalizers for a quiet return out of a try', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${solidImport}export function Board(flag: boolean) {
+      const [items, setItems] = createSignal<string[]>([]);
+      const add = (item: string) => {
+        items().push(item);
+        setItems((previous) => { ${body} });
+      };
+      return { add };
+    }`,
+      'board.tsx',
+    );
+
+  assert.deepEqual(
+    scan(
+      `if (flag) { try { previous.push('x'); return previous; } finally { setItems([...previous]); } } return previous;`,
+    ),
+    ['solid-signal-mutated-in-place'],
+  );
+  assert.deepEqual(
+    scan(`if (flag) { try { previous.push('x'); return previous; } catch { previous.push('y'); } } return previous;`),
+    ['solid-signal-mutated-in-place', 'solid-signal-mutated-in-place', 'solid-signal-mutated-in-place'],
+  );
+});
+
+test('signal mutation rules analyze the comma operand that follows a mutation', () => {
+  const scan = (body: string) =>
+    ruleIds(
+      `${solidImport}export function Board() {
+      const [items, setItems] = createSignal<string[]>([]);
+      const add = (item: string) => {
+        items().push(item);
+        setItems((previous) => { ${body} });
+      };
+      return { add };
+    }`,
+      'board.tsx',
+    );
+
+  assert.deepEqual(scan(`(previous.push('x'), setItems([...previous])); return previous;`), []);
+  assert.deepEqual(scan(`(previous.push('x'), 0); return previous;`), [
+    'solid-signal-mutated-in-place',
+    'solid-signal-mutated-in-place',
+  ]);
+});

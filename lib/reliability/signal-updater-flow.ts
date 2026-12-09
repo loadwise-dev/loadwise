@@ -57,6 +57,16 @@ const deferredCallNames = new Set([
   'catch',
   'finally',
 ]);
+// A project module can export its own synchronous `nextTick`, so an import defers only when its module names a
+// platform scheduler and its export is one of that module's scheduling functions.
+const deferredSchedulerExports = new Map<string, ReadonlySet<string>>([
+  ['node:process', new Set(['nextTick'])],
+  ['process', new Set(['nextTick'])],
+  ['node:timers', new Set(['setTimeout', 'setInterval', 'setImmediate'])],
+  ['timers', new Set(['setTimeout', 'setInterval', 'setImmediate'])],
+  ['node:timers/promises', new Set(['setTimeout', 'setImmediate'])],
+  ['timers/promises', new Set(['setTimeout', 'setImmediate'])],
+]);
 
 const shortCircuitOperators = new Set([
   ts.SyntaxKind.AmpersandAmpersandToken,
@@ -80,7 +90,7 @@ export function isAnalyzableCallable(callable: CallableBody | undefined): boolea
   );
 }
 
-function isOverridableMethod(node: CallableBody): boolean {
+export function isOverridableMethod(node: CallableBody): boolean {
   if (!ts.isMethodDeclaration(node) || ts.isPrivateIdentifier(node.name)) return false;
   const flags = ts.getCombinedModifierFlags(node);
   return (flags & (ts.ModifierFlags.Private | ts.ModifierFlags.Static)) === 0;
@@ -89,11 +99,11 @@ function isOverridableMethod(node: CallableBody): boolean {
 function isDeferredCall(call: CallExpression, checker: CheckerAdapter): boolean {
   const callee = ts.skipOuterExpressions(call.expression);
   const imported = importedFrom(callee, checker);
-  if (imported?.exported && deferredCallNames.has(imported.exported)) return true;
+  if (imported?.exported) return deferredSchedulerExports.get(imported.module)?.has(imported.exported) ?? false;
   const name = ts.isIdentifier(callee) ? callee : ts.isPropertyAccessExpression(callee) ? callee.name : undefined;
   if (!name || !deferredCallNames.has(name.text)) return false;
   const declaration = checker.getSymbolAtLocation(name)?.valueDeclaration;
-  return !declaration || declaration.getSourceFile().isDeclarationFile || ts.isImportSpecifier(declaration);
+  return !declaration || declaration.getSourceFile().isDeclarationFile;
 }
 
 function isSynchronousWrapper(call: CallExpression, checker: CheckerAdapter): boolean {
@@ -139,10 +149,12 @@ function branchFlow(left: FlowOutcome, right: FlowOutcome): FlowOutcome {
 }
 
 function composeFinally(body: FlowOutcome, fin: FlowOutcome): FlowOutcome {
+  // The finalizer runs only on the paths that enter it, so its own exits count only when one of those falls through.
+  const reached = body.fallsThroughQuiet;
   return {
     fallsThroughQuiet: body.fallsThroughQuiet && fin.fallsThroughQuiet,
-    returnsQuiet: (body.returnsQuiet && fin.fallsThroughQuiet) || fin.returnsQuiet,
-    throwsQuiet: (body.throwsQuiet && fin.fallsThroughQuiet) || fin.throwsQuiet,
+    returnsQuiet: (body.returnsQuiet && fin.fallsThroughQuiet) || (reached && fin.returnsQuiet),
+    throwsQuiet: (body.throwsQuiet && fin.fallsThroughQuiet) || (reached && fin.throwsQuiet),
     hasUnknown: body.hasUnknown || fin.hasUnknown,
   };
 }
@@ -194,6 +206,9 @@ function analyzeChildrenFlow(node: Node, ctx: UpdaterFlowContext): FlowOutcome {
 }
 
 function analyzeIterationFlow(node: Node, ctx: UpdaterFlowContext): FlowOutcome {
+  // A `do` loop runs its body before the condition can exit, so its first iteration is not a path that skips it.
+  if (ts.isDoStatement(node))
+    return seqFlow(analyzeNodeFlow(node.statement, ctx), () => analyzeNodeFlow(node.expression, ctx));
   let outcome = quietFlow();
   ts.forEachChild(node, (child) => {
     if (ts.isFunctionLike(child)) return;
@@ -289,17 +304,26 @@ function analyzeAfterNode(afterNode: Node, ctx: UpdaterFlowContext): FlowOutcome
   let outcome = quietFlow();
   for (
     let child: Node = afterNode, parent = afterNode.parent;
-    parent && child !== ctx.updater && outcome.fallsThroughQuiet;
+    parent && child !== ctx.updater;
     child = parent, parent = parent.parent
   ) {
     if (ts.isBlock(parent)) {
       const idx = parent.statements.findIndex((statement) => statement === child);
       if (idx !== -1) outcome = seqFlow(outcome, () => analyzeStatementsFlow(parent.statements, idx + 1, ctx));
+    } else if (
+      ts.isBinaryExpression(parent) &&
+      parent.operatorToken.kind === ts.SyntaxKind.CommaToken &&
+      parent.left === child
+    ) {
+      // The comma's right operand is evaluated next, in the same statement.
+      outcome = seqFlow(outcome, () => analyzeNodeFlow(parent.right, ctx));
     } else if (ts.isTryStatement(parent)) {
       if ((child === parent.tryBlock || child === parent.catchClause) && parent.finallyBlock) {
         outcome = composeFinally(outcome, analyzeNodeFlow(parent.finallyBlock, ctx));
       }
     }
+    // A pending return or throw still runs the enclosing finalizers; only a path that already notified stops the walk.
+    if (!outcome.fallsThroughQuiet && !outcome.returnsQuiet && !outcome.throwsQuiet) break;
   }
   return outcome;
 }

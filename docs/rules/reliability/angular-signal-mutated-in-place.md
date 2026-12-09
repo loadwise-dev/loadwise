@@ -16,13 +16,13 @@ Not reported:
 
 - Nested access through a computed getter that can return a copy of the stored value.
 - A signal created with custom equality, spread options or an options variable. Options that set only `debugName` or explicitly set `equal: undefined` keep the default comparator.
-- A later `.update(...)` or `.set(...)` on the same signal in the same function can notify readers. An inline updater or a stable local callback that directly returns its unchanged parameter, a setter given the signal's own value, and a write skipped by a preceding `return` or `throw` do not count as notifications.
+- A later `.update(...)` or `.set(...)` on the same signal in the same function can notify readers. An inline updater or a stable local callback that directly returns its unchanged parameter, a setter given the signal's own value, and a write skipped by a preceding `return` or `throw` do not count as notifications. A function expression invoked immediately at the call site, as in `(() => this.items.set([...this.items()]))()`, does count.
 - Changes to a replacement value returned by an updater, such as an updater that assigns a new array to its parameter and then appends to it.
 - A change in a constructor, `ngOnChanges` or `ngOnInit`, including an updater called there before change detection reads the signal for that pass. Updater calls or body statements made unreachable by a preceding `return` or `throw` also stay quiet.
 - A method call when the value is not an array, Map or Set: the type decides, and without a type the initial value must be an array literal or `new Map()`/`new Set()` (for a value nested below the signal, only the type decides).
 - `computed`, `input` and `model` signals, which are not mutated through this rule.
 
-A stable same-file updater passed by name also qualifies when it mutates its parameter directly and returns the same reference.
+A stable same-file updater passed by name also qualifies when it mutates its parameter directly and returns the same reference. A `this.method` updater qualifies only while the method is private or static and the class never assigns over it; a member a subclass can override, or that the class replaces with `this.method = ...`, is unknown.
 
 ## How to review or fix
 
