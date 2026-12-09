@@ -139,6 +139,43 @@ function isGetRequest(fetchCall: CallExpression, checker: CheckerAdapter): boole
   return ts.isStringLiteralLike(value) && value.text.toUpperCase() === 'GET';
 }
 
+function isResponseChain(
+  value: Expression,
+  parameter: ParameterDeclaration,
+  checker: CheckerAdapter,
+  visited = new Set<Node>(),
+): boolean {
+  let current: Expression | undefined = unwrapExpression(value);
+  while (current) {
+    if (ts.isAwaitExpression(current)) {
+      current = unwrapExpression(current.expression);
+      continue;
+    }
+    if (ts.isCallExpression(current)) {
+      const callee: Expression | undefined = unwrapExpression(current.expression);
+      if (!callee || !ts.isPropertyAccessExpression(callee)) return false;
+      current = unwrapExpression(callee.expression);
+      continue;
+    }
+    if (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current)) {
+      current = unwrapExpression(current.expression);
+      continue;
+    }
+    if (ts.isIdentifier(current)) {
+      const symbol = checker.getSymbolAtLocation(current);
+      if (symbol?.valueDeclaration === parameter) return true;
+      if (visited.has(current)) return false;
+      visited.add(current);
+      const initializer = constInitializer(current, checker);
+      if (initializer && initializer.end <= current.pos && enclosingFunction(initializer) === parameter.parent) {
+        return isResponseChain(initializer, parameter, checker, visited);
+      }
+    }
+    return false;
+  }
+  return false;
+}
+
 function preservesResponse(
   callback: ArrowFunction | FunctionExpression,
   parameter: ParameterDeclaration,
@@ -146,7 +183,7 @@ function preservesResponse(
 ): boolean {
   const body = callback.body;
   const returned = ts.isBlock(body) ? body.statements.findLast(ts.isReturnStatement)?.expression : body;
-  return returned !== undefined && readsResponseParameter(returned, parameter, checker);
+  return returned !== undefined && isResponseChain(returned, parameter, checker);
 }
 
 // A `.then` parameter is response-backed only while the preceding callbacks return response-backed values.
@@ -172,8 +209,33 @@ function chainedResponseParameters(fetchCall: CallExpression, checker: CheckerAd
 
 // The `await` this fetch is read through, such as `await fetch(url)` or `(await fetch(url)).json()`.
 function awaitOf(fetchCall: CallExpression): AwaitExpression | undefined {
-  for (let node: Node = fetchCall.parent; node && !ts.isBlock(node) && !ts.isFunctionLike(node); node = node.parent)
-    if (ts.isAwaitExpression(node)) return node;
+  let current: Node = fetchCall;
+  for (let parent = current.parent; parent && !ts.isBlock(parent) && !ts.isFunctionLike(parent);) {
+    if (ts.isAwaitExpression(parent) && parent.expression === current) return parent;
+    if (
+      ts.isParenthesizedExpression(parent) ||
+      ts.isAsExpression(parent) ||
+      ts.isNonNullExpression(parent) ||
+      ts.isSatisfiesExpression(parent) ||
+      ts.isTypeAssertionExpression(parent)
+    ) {
+      current = parent;
+      parent = parent.parent;
+      continue;
+    }
+    if (
+      ts.isPropertyAccessExpression(parent) &&
+      parent.expression === current &&
+      PROMISE_CHAIN_METHODS.has(parent.name.text) &&
+      ts.isCallExpression(parent.parent) &&
+      parent.parent.expression === parent
+    ) {
+      current = parent.parent;
+      parent = current.parent;
+      continue;
+    }
+    break;
+  }
 }
 
 function enclosingFunction(node: Node): Node | undefined {
@@ -301,7 +363,7 @@ function insideUnreferencedFunction(
 
 // The GET fetch inside an effect or mount callback whose response is stored into rendered component state.
 function contentFetch(
-  effectBody: Block,
+  effectBody: Block | Expression,
   stateWrite: StateWrite,
   isFetch: (callee: Expression) => boolean,
   checker: CheckerAdapter,

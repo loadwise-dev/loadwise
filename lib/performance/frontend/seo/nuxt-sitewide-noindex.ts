@@ -76,17 +76,28 @@ function siteNotIndexable(config: ObjectLiteralExpression): Node | undefined {
   if (indexable && indexable !== 'unknown' && indexable.kind === ts.SyntaxKind.FalseKeyword) return indexable;
 }
 
+function hasIndexableRobotsMeta(meta: Expression): boolean {
+  if (!ts.isArrayLiteralExpression(meta)) return false;
+  return meta.elements.some((element) => {
+    const tag = unwrapExpression(element);
+    const nameValue = configValue(tag, ['name']);
+    const contentValue = configValue(tag, ['content']);
+    const name = nameValue !== 'unknown' ? literalText(nameValue)?.toLowerCase() : undefined;
+    const content = contentValue !== 'unknown' ? literalText(contentValue) : undefined;
+    return name !== undefined && ROBOTS_META_NAMES.has(name) && content !== undefined && !hasNoindexDirective(content);
+  });
+}
+
 function overriddenInProduction(config: ObjectLiteralExpression, keys: readonly string[]): boolean {
   const envName = configValue(config, ['envName']);
   const environment = envName && envName !== 'unknown' ? (literalText(envName) ?? 'production') : 'production';
   // c12 gives $env.<name> priority over the matching $<name> configuration.
   const value =
     configValue(config, ['$env', environment, ...keys]) ?? configValue(config, [`$${environment}`, ...keys]);
-  if (value === undefined) return false;
-  if (value === 'unknown') return true;
+  if (value === undefined || value === 'unknown') return false;
   if (keys === ROBOTS_PATH) return !robotsExclude(value);
   if (keys === INDEXABLE_PATH) return value.kind !== ts.SyntaxKind.FalseKeyword;
-  return robotsMetaTags(value).length === 0;
+  return robotsMetaTags(value).length === 0 && hasIndexableRobotsMeta(value);
 }
 
 function checkNuxtSitewideNoindex(sourceFile: SourceFile, { report }: PerformanceRuleContext): void {

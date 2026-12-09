@@ -36,6 +36,11 @@ function nearestPackageRoot(directory: string): string | undefined {
     : parent === directory
       ? undefined
       : nearestPackageRoot(parent);
+  if (!packageRootByDirectory.size)
+    queueMicrotask(() => {
+      packageRootByDirectory.clear();
+      lastPackagePath = undefined;
+    });
   packageRootByDirectory.set(directory, root);
   return root;
 }
