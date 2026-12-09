@@ -262,3 +262,26 @@ app.register(mercurius, { allowBatchedQueries: true, validationRules: inert });`
     [13],
   );
 });
+
+test('reports primitive prototypes, non-finite depths, and local inert helper calls', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+import limit from 'graphql-depth-limit';
+const undefProto = undefined;
+app.register(mercurius, { allowBatchedQueries: true, __proto__: undefined });
+app.register(mercurius, { allowBatchedQueries: true, __proto__: undefProto });
+app.register(mercurius, { allowBatchedQueries: true, __proto__: 42 });
+app.register(mercurius, { allowBatchedQueries: true, queryDepth: Infinity });
+app.register(mercurius, { allowBatchedQueries: true, queryDepth: Number.POSITIVE_INFINITY });
+app.register(mercurius, { allowBatchedQueries: true, queryDepth: NaN });
+app.register(mercurius, { allowBatchedQueries: true, queryDepth: 0 });
+app.register(mercurius, { allowBatchedQueries: true, queryDepth: 5 });
+function inertHelper() { return {}; }
+const arrowHelper = () => ({});
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [() => inertHelper()] });
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [() => arrowHelper()] });
+function depthHelper(ctx: unknown) { return limit(5)(ctx); }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [ctx => depthHelper(ctx)] });`),
+    [4, 5, 6, 7, 8, 9, 10, 14, 15],
+  );
+});

@@ -66,7 +66,7 @@ function propertyValue(
   }
   const protoExpression = prototypeExpression(options);
   if (!protoExpression) return undefined;
-  if (resolveConstExpression(protoExpression, checker).kind === ts.SyntaxKind.NullKeyword) return undefined;
+  if (literalValue(protoExpression, checker) !== UNKNOWN_LITERAL) return undefined;
   const proto = depth < MAX_RESOLUTION_DEPTH ? singleUseConstValue(protoExpression, checker) : undefined;
   if (!proto || !ts.isObjectLiteralExpression(proto)) return 'unknown';
   return propertyValue(proto, name, checker, depth + 1);
@@ -82,6 +82,33 @@ function resolveConstExpression(expression: Expression, checker: CheckerAdapter)
   return value;
 }
 
+const NUMBER_PROPERTIES: Record<string, number> = {
+  POSITIVE_INFINITY: Infinity,
+  NEGATIVE_INFINITY: -Infinity,
+  NaN,
+};
+
+function specialNumberValue(value: Expression, checker: CheckerAdapter): number | typeof UNKNOWN_LITERAL {
+  if (isUnshadowedGlobal(value, 'Infinity', checker)) return Infinity;
+  if (isUnshadowedGlobal(value, 'NaN', checker)) return NaN;
+  if (
+    ts.isPropertyAccessExpression(value) &&
+    isUnshadowedGlobal(unwrapExpression(value.expression), 'Number', checker)
+  ) {
+    return Object.hasOwn(NUMBER_PROPERTIES, value.name.text) ? NUMBER_PROPERTIES[value.name.text] : UNKNOWN_LITERAL;
+  }
+  return UNKNOWN_LITERAL;
+}
+
+function prefixLiteralValue(value: Expression, checker: CheckerAdapter): LiteralValue {
+  if (!ts.isPrefixUnaryExpression(value)) return UNKNOWN_LITERAL;
+  const numeric = literalValue(value.operand, checker);
+  if (value.operator === ts.SyntaxKind.PlusToken && typeof numeric === 'number') return numeric;
+  if (value.operator === ts.SyntaxKind.MinusToken && (typeof numeric === 'number' || typeof numeric === 'bigint'))
+    return -numeric;
+  return UNKNOWN_LITERAL;
+}
+
 function literalValue(expression: Expression, checker: CheckerAdapter): LiteralValue {
   const value = resolveConstExpression(expression, checker);
   if (ts.isStringLiteralLike(value)) return value.text;
@@ -90,20 +117,12 @@ function literalValue(expression: Expression, checker: CheckerAdapter): LiteralV
     const key = literalKey(value);
     return key === undefined ? UNKNOWN_LITERAL : BigInt(key);
   }
-  if (ts.isPrefixUnaryExpression(value)) {
-    const operand = unwrapExpression(value.operand);
-    if (ts.isNumericLiteral(operand) || ts.isBigIntLiteral(operand)) {
-      const numeric = literalValue(operand, checker);
-      if (value.operator === ts.SyntaxKind.PlusToken && typeof numeric === 'number') return numeric;
-      if (value.operator === ts.SyntaxKind.MinusToken && (typeof numeric === 'number' || typeof numeric === 'bigint'))
-        return -numeric;
-    }
-  }
+  if (ts.isPrefixUnaryExpression(value)) return prefixLiteralValue(value, checker);
   if (value.kind === ts.SyntaxKind.TrueKeyword) return true;
   if (value.kind === ts.SyntaxKind.FalseKeyword) return false;
   if (value.kind === ts.SyntaxKind.NullKeyword) return null;
   if (ts.isVoidExpression(value) || isUnshadowedGlobal(value, 'undefined', checker)) return undefined;
-  return UNKNOWN_LITERAL;
+  return specialNumberValue(value, checker);
 }
 
 function orderedLiteral(value: Exclude<LiteralValue, typeof UNKNOWN_LITERAL>): string | number | bigint {
@@ -193,9 +212,21 @@ function localValidationRule(expression: Expression, checker: CheckerAdapter): N
   return reassigned ? value : declaration;
 }
 
-function containsCall(node: Node): boolean {
+function hasDepthLimit(expression: Expression, checker: CheckerAdapter): boolean {
+  const value = literalValue(expression, checker);
+  if (value === UNKNOWN_LITERAL) return true;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+function functionMayLimit(node: Node, context: SecurityRuleContext, seen = new Set<Node>()): boolean {
+  if (seen.has(node)) return false;
+  seen.add(node);
+  if (LIMIT_TEXT.test(node.getText()) || usesLimitImport(node, context)) return true;
   function visit(current: Node): boolean | undefined {
-    if (ts.isCallExpression(current) || ts.isNewExpression(current)) return true;
+    if (ts.isCallExpression(current) || ts.isNewExpression(current)) {
+      const callee = localValidationRule(current.expression, context.checker);
+      if (!ts.isFunctionLike(callee) || functionMayLimit(callee, context, seen)) return true;
+    }
     return ts.forEachChild(current, visit);
   }
   return visit(node) === true;
@@ -216,7 +247,7 @@ function validationMayLimit(
     const rule = localValidationRule(element, context.checker);
     return (
       (stored && !ts.isFunctionLike(rule)) ||
-      (ts.isFunctionLike(rule) && containsCall(rule)) ||
+      (ts.isFunctionLike(rule) && functionMayLimit(rule, context)) ||
       LIMIT_TEXT.test(element.getText()) ||
       LIMIT_TEXT.test(rule.getText()) ||
       usesLimitImport(rule, context)
@@ -228,7 +259,7 @@ function validationMayLimit(
 // rule. Leave unreadable limits and rules alone.
 function hasLimit(options: ObjectLiteralExpression, context: SecurityRuleContext): boolean {
   const depth = propertyValue(options, 'queryDepth', context.checker);
-  if (depth === 'unknown' || (depth !== undefined && !hasNullishValue(depth, context.checker))) return true;
+  if (depth === 'unknown' || (depth !== undefined && hasDepthLimit(depth, context.checker))) return true;
   const persisted = propertyValue(options, 'onlyPersisted', context.checker);
   if (persisted === 'unknown' || (persisted !== undefined && flagValue(persisted, context.checker) !== false))
     return true;
