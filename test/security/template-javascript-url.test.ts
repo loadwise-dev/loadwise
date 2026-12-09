@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { decodeSvelteAttributePrefix } from '../../lib/accessibility/template-binding-scope.js';
+import { templateDocument } from '../../lib/accessibility/template-elements.js';
 import { analyzeTemplateFile } from '../../lib/accessibility/template-file.js';
 import { scanProjectFiles } from '../../lib/security/files/index.js';
 import { checkTemplateUrlBindings } from '../../lib/security/files/template-url-bindings.js';
@@ -696,4 +697,31 @@ test('deeply nested Svelte block directives do not suppress template findings', 
     urlFindings.map(({ line }) => line),
     [depthBeyondLimit + 2],
   );
+});
+
+test('Svelte sibling elements share immutable scope snapshots that replace on binding changes', () => {
+  const doc = templateDocument(
+    'SharedScopes.svelte',
+    [
+      '{#if ready}',
+      '  {@const first = 1}',
+      '  <a href={first}>One</a>',
+      '  <a href={first}>Two</a>',
+      '  {@const second = 2}',
+      '  <a href={second}>Three</a>',
+      '{/if}',
+      '<a href="/home">Outside</a>',
+    ].join('\n'),
+    'svelte',
+  );
+  assert.equal(doc.roots.length, 4);
+  const [one, two, three, outside] = doc.roots;
+  assert.ok(one.scopedNames);
+  assert.equal(one.scopedNames, two.scopedNames);
+  assert.deepEqual([...one.scopedNames], ['first']);
+  assert.ok(three.scopedNames);
+  assert.notEqual(three.scopedNames, one.scopedNames);
+  assert.deepEqual([...three.scopedNames], ['first', 'second']);
+  assert.deepEqual([...one.scopedNames], ['first']);
+  assert.equal(outside.scopedNames, undefined);
 });

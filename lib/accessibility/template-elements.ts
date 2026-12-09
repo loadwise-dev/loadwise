@@ -142,19 +142,6 @@ const rawTextClosers = ['</script', '</style', '</textarea', '</title'];
 
 type PositionAt = (offset: number) => { line: number; column: number };
 
-function collectTemplateScopes(
-  svelteRootNames: ReadonlySet<string>,
-  stack: readonly OpenElement[],
-  frame: OpenElement,
-  svelteScopes: readonly { names: ReadonlySet<string> }[],
-): Set<string> | undefined {
-  const scopes = new Set<string>(svelteRootNames);
-  for (const ancestor of stack) ancestor.scopedNames.forEach((name) => scopes.add(name));
-  frame.scopedNames.forEach((name) => scopes.add(name));
-  for (const scope of svelteScopes) scope.names.forEach((name) => scopes.add(name));
-  return scopes.size > 0 ? scopes : undefined;
-}
-
 class TemplateParser {
   private position: number;
   private readonly lineStarts: number[];
@@ -162,6 +149,7 @@ class TemplateParser {
   private readonly lastIndexByNeedle = new Map<string, number>();
   private readonly svelteScopes: { block: string; names: Set<string>; elementDepth: number }[] = [];
   private readonly svelteRootNames = new Set<string>();
+  private ambientScopeSnapshot: ReadonlySet<string> | undefined | null = undefined;
   private svelteConditionalDepth = 0;
   private overflowSvelteScopeDepth = 0;
   private braceWorkLeft: number;
@@ -349,21 +337,31 @@ class TemplateParser {
       }
       const names = new Set(svelteScopeNames(block, expression));
       this.svelteScopes.push({ block, names, elementDepth: this.stack.length });
+      if (names.size > 0) this.ambientScopeSnapshot = null;
     } else if (prefix === '/') {
       if (this.overflowSvelteScopeDepth > 0) {
         this.overflowSvelteScopeDepth--;
         return;
       }
-      if (this.svelteScopes.at(-1)?.block === block) this.svelteScopes.pop();
+      if (this.svelteScopes.at(-1)?.block === block) {
+        const popped = this.svelteScopes.pop();
+        if (popped && popped.names.size > 0) this.ambientScopeSnapshot = null;
+      }
     } else if (prefix === ':') {
       if (this.overflowSvelteScopeDepth > 0) return;
       const scope = this.svelteScopes.at(-1);
-      if (scope) scope.names = new Set(svelteScopeNames(block, expression));
+      if (scope) {
+        const hadNames = scope.names.size > 0;
+        scope.names = new Set(svelteScopeNames(block, expression));
+        if (hadNames || scope.names.size > 0) this.ambientScopeSnapshot = null;
+      }
     } else if (block === 'const') {
       const blockScope = this.overflowSvelteScopeDepth === 0 ? this.svelteScopes.at(-1) : undefined;
       const localScope = this.stack.length > 1 ? this.top().scopedNames : this.svelteRootNames;
       const names = blockScope?.elementDepth === this.stack.length ? blockScope.names : localScope;
+      const previousSize = names.size;
       for (const name of bindingNames(expression)) names.add(name);
+      if (names.size !== previousSize) this.ambientScopeSnapshot = null;
     } else if (block === 'html' && expression) {
       this.observers?.rawHtml?.({
         expression,
@@ -406,9 +404,28 @@ class TemplateParser {
     while (this.stack.length > depth) this.closeTop();
   }
 
+  private currentAmbientScope(): ReadonlySet<string> | undefined {
+    if (this.ambientScopeSnapshot !== null) return this.ambientScopeSnapshot;
+    const scopes = new Set<string>(this.svelteRootNames);
+    for (const ancestor of this.stack) ancestor.scopedNames.forEach((name) => scopes.add(name));
+    for (const scope of this.svelteScopes) scope.names.forEach((name) => scopes.add(name));
+    this.ambientScopeSnapshot = scopes.size > 0 ? scopes : undefined;
+    return this.ambientScopeSnapshot;
+  }
+
+  private elementScopes(frame: OpenElement): ReadonlySet<string> | undefined {
+    const ambient = this.currentAmbientScope();
+    if (frame.scopedNames.size === 0) return ambient;
+    const scopes = new Set<string>(ambient);
+    frame.scopedNames.forEach((name) => scopes.add(name));
+    return scopes;
+  }
+
   private closeTop(): void {
     const frame = this.stack.pop();
-    if (!frame || frame.isTransparent) return;
+    if (!frame) return;
+    if (frame.scopedNames.size > 0) this.ambientScopeSnapshot = null;
+    if (frame.isTransparent) return;
     this.top().children.push({
       tagName: frame.tagName,
       isIntrinsic: frame.isIntrinsic,
@@ -464,7 +481,7 @@ class TemplateParser {
     // Rendered template wrappers disappear from the output, so carry v-pre into their children.
     // The SFC block itself is outside the compiled content.
     if (this.top().vuePre || (!sfcWrapper && parsed.vuePre)) frame.vuePre = true;
-    const inheritedScopes = collectTemplateScopes(this.svelteRootNames, this.stack, frame, this.svelteScopes);
+    const inheritedScopes = this.elementScopes(frame);
     if (inheritedScopes) frame.templateScopes = inheritedScopes;
     const isIntrinsicLower = intrinsicTagPattern.test(tagName);
     const selfCloses = selfClosesTag(this.dialect, this.stack, tagName, parsed.isSelfClosing);
@@ -484,6 +501,7 @@ class TemplateParser {
       if (textTrackedTags.has(parent.tagName)) parent.hasPossibleDirectText = true;
     }
     this.stack.push(frame);
+    if (frame.scopedNames.size > 0) this.ambientScopeSnapshot = null;
     return parsed.next;
   }
 
