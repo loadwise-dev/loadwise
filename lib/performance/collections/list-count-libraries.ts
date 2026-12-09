@@ -5,6 +5,7 @@ import { declaredInPackage, propertyName, resolvedSymbol, stringValue } from '..
 import { awaitedPromiseGroupInput, outerParentheses } from '../analysis/call-syntax.js';
 import { isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
 import { bindingUses } from '../request/http-options-writes.js';
+import { insideUnusedLocalFunction } from '../query-loops/guard-queries.js';
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { RuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
@@ -383,6 +384,8 @@ function kyselyExecuteEnd(end: CallExpression, checker: RuleContext['checker']):
   }
 }
 
+const KYSELY_PROJECTION_MODIFIERS = new Set(['select', 'selectAll', 'clearSelect', '$if', '$call']);
+
 // `eb.fn.countAll()` selected by a query that ends in `execute*()`. A count inside a subquery belongs
 // to that subquery's own `select`, whose chain does not end in an execute call.
 function kyselyCount(call: CallExpression, method: string, context: RuleContext): CountSite | undefined {
@@ -400,6 +403,7 @@ function kyselyCount(call: CallExpression, method: string, context: RuleContext)
     return;
   const end = kyselyExecuteEnd(builderEnd, context.checker);
   if (!end || isGrouped(end) || isGrouped(builderEnd)) return;
+  if (end !== builderEnd && chainMethods(end).some((name) => KYSELY_PROJECTION_MODIFIERS.has(name))) return;
   const callee = end.expression;
   if (!ts.isPropertyAccessExpression(callee)) return;
   const aliasCall = call.parent.parent;
@@ -463,7 +467,7 @@ function pagesWithSql(handler: FunctionWithBody, countText: string, context: Rul
   });
 }
 
-function mongoCursorIsRead(call: CallExpression, checker: RuleContext['checker']): boolean {
+function mongoCursorIsRead(call: CallExpression, checker: RuleContext['checker'], handler: FunctionWithBody): boolean {
   const end = chainEnd(call);
   const method = end.expression;
   if (ts.isPropertyAccessExpression(method) && method.name.text === 'toArray') return true;
@@ -476,6 +480,8 @@ function mongoCursorIsRead(call: CallExpression, checker: RuleContext['checker']
     return false;
   }
   return bindingUses(declaration, checker).some((use) => {
+    if (!ts.findAncestor(use, (node) => node === handler)) return false;
+    if (insideUnusedLocalFunction(use, handler, checker)) return false;
     const outer = outerParentheses(use);
     const parent = outer.parent;
     if (ts.isForOfStatement(parent) && parent.awaitModifier !== undefined && parent.expression === outer) return true;
@@ -499,7 +505,7 @@ function readsMongoList(handler: FunctionWithBody, collection: Expression, conte
       !declaredInPackage(method, checker, MONGODB)
     )
       return false;
-    return mongoCursorIsRead(call, checker);
+    return mongoCursorIsRead(call, checker, handler);
   });
 }
 

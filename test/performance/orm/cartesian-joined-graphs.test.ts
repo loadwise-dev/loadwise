@@ -278,3 +278,24 @@ class OverriddenMapping extends Model {
 export const overriddenMapping = () => OverriddenMapping.query().withGraphJoined('[pets, movies]');`);
   assert.equal(found.length, 2);
 });
+
+test('skips mutated or escaped MikroORM populate and options aliases', () => {
+  const found = findings(`
+declare function mutate(value: unknown): void;
+const mutatedPaths: Array<'posts' | 'tags'> = ['posts', 'tags'];
+mutatedPaths.pop();
+export const afterPop = () => em.find(User, {}, { populate: mutatedPaths, strategy: 'joined' });
+
+const mutatedOpts = { populate: ['posts', 'tags'], strategy: 'joined' };
+mutatedOpts.populate = ['posts'];
+export const afterPropWrite = () => em.find(User, {}, mutatedOpts);
+
+const escapedPaths = ['posts', 'tags'];
+mutate(escapedPaths);
+export const afterEscape = () => em.find(User, {}, { populate: escapedPaths, strategy: 'joined' });
+
+const unchangedPaths = ['posts', 'tags'];
+export const unchangedCount = unchangedPaths.length;
+export const unchanged = () => em.find(User, {}, { populate: unchangedPaths, strategy: 'joined' });`);
+  assert.equal(found.length, 1);
+});

@@ -249,3 +249,17 @@ export class EdgeGuard implements CanActivate {
   assert.equal(found.length, 1);
   assert.equal(found[0].line, 22);
 });
+
+test('handles cyclic local callbacks without stack overflow and skips uncalled cursor reads', () => {
+  const source = `
+export class CycleAndUncalledCursorGuard implements CanActivate {
+  async canActivate() {
+    const a = () => b();
+    const b = () => a();
+    const cursor = sessions.find({ id: userId });
+    const load = () => cursor.toArray();
+    return Boolean(a && b && load);
+  }
+}`;
+  assert.deepEqual(findings(source, 'CycleAndUncalledCursorGuard'), []);
+});

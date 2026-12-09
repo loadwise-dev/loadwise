@@ -7,6 +7,7 @@
 import { ts } from '../engine/compiler.js';
 import { declaredInPackage, decoratorsOf, initializerOf, propertyName, resolvedSymbol } from '../schema/ts-helpers.js';
 import { outerParentheses } from '../analysis/call-syntax.js';
+import { bindingUses } from '../request/http-options-writes.js';
 import { effectiveProperty, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import {
   classSymbolOf,
@@ -22,9 +23,11 @@ import type {
   CallExpression,
   ClassLikeDeclaration,
   Expression,
+  Identifier,
   Node,
   ObjectLiteralExpression,
   PropertyDeclaration,
+  VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
 import type { MethodCall } from '../types/method-call.js';
@@ -203,6 +206,46 @@ function effectivePropertyValue(object: Expression | undefined, name: string): E
   if (ts.isShorthandPropertyAssignment(property)) return property.name;
 }
 
+function isExportedDeclaration(declaration: VariableDeclaration): boolean {
+  const list = declaration.parent;
+  const statement = ts.isVariableDeclarationList(list) ? list.parent : undefined;
+  return Boolean(
+    statement &&
+    ts.isVariableStatement(statement) &&
+    statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword),
+  );
+}
+
+function isSafeAliasUse(use: Identifier, readSite: Node): boolean {
+  if (use === readSite) return true;
+  const outer = outerParentheses(use);
+  const parent = outer.parent;
+  if (!ts.isPropertyAccessExpression(parent) || parent.expression !== outer) return false;
+  const accessOuter = outerParentheses(parent);
+  const accessParent = accessOuter.parent;
+  return (
+    !ts.isAssignmentTarget(accessOuter) &&
+    !ts.isDeleteExpression(accessParent) &&
+    !ts.isPropertyAccessExpression(accessParent) &&
+    !ts.isElementAccessExpression(accessParent) &&
+    !(ts.isCallExpression(accessParent) && accessParent.expression === accessOuter)
+  );
+}
+
+function unchangedAliasInitializer(node: Identifier, checker: CheckerAdapter): Expression | undefined {
+  let current: Expression = node;
+  for (let hop = 0; hop < 3; hop += 1) {
+    const symbol = resolvedSymbol(current, checker);
+    const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+    if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return;
+    if (!(declaration.parent.flags & ts.NodeFlags.Const) || isExportedDeclaration(declaration)) return;
+    if (!bindingUses(declaration, checker).every((use) => isSafeAliasUse(use, current))) return;
+    const value = ts.skipOuterExpressions(declaration.initializer);
+    if (!ts.isIdentifier(value)) return value;
+    current = value;
+  }
+}
+
 function checkMikroOrmPopulate(call: MethodCall, context: PerformanceRuleContext): void {
   const index = MIKRO_ORM_OPTIONS_INDEX.get(call.expression.name.text);
   if (index === undefined || !declaredInPackage(call.expression, context.checker, MIKRO_ORM)) return;
@@ -212,7 +255,8 @@ function checkMikroOrmPopulate(call: MethodCall, context: PerformanceRuleContext
   const entityClass = entityArgument ?? repositoryEntity(call.expression.expression, context.checker);
   const optionsArgument = call.arguments[entityArgument ? index : index - 1];
   const rawOptions = optionsArgument && ts.skipOuterExpressions(optionsArgument);
-  const options = rawOptions && ts.isIdentifier(rawOptions) ? initializerOf(rawOptions, context.checker) : rawOptions;
+  const options =
+    rawOptions && ts.isIdentifier(rawOptions) ? unchangedAliasInitializer(rawOptions, context.checker) : rawOptions;
   if (
     !entityClass ||
     !options ||
@@ -222,12 +266,12 @@ function checkMikroOrmPopulate(call: MethodCall, context: PerformanceRuleContext
     return;
   const rawPopulate = effectivePropertyValue(options, 'populate');
   const populateInit =
-    rawPopulate && ts.isIdentifier(rawPopulate) ? initializerOf(rawPopulate, context.checker) : undefined;
-  const populate = populateInit && ts.isExpression(populateInit) ? populateInit : rawPopulate;
+    rawPopulate && ts.isIdentifier(rawPopulate) ? unchangedAliasInitializer(rawPopulate, context.checker) : undefined;
+  const populate = populateInit ?? rawPopulate;
   const pathText: typeof stringLiteralValue = (node) => {
     const value = node && ts.skipOuterExpressions(node);
-    const initializer = value && ts.isIdentifier(value) ? initializerOf(value, context.checker) : undefined;
-    return stringLiteralValue((initializer && ts.isExpression(initializer) ? initializer : undefined) ?? value);
+    const initializer = value && ts.isIdentifier(value) ? unchangedAliasInitializer(value, context.checker) : undefined;
+    return stringLiteralValue(initializer ?? value);
   };
   if (unsupportedPopulatePath(populate, pathText)) return;
   const tree = relationTree(populate, pathText);

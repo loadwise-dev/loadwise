@@ -44,8 +44,9 @@ const files = {
     export interface FunctionModule { countAll(): CountExpression; count(column: string): CountExpression; }
     export interface ExpressionBuilder { fn: FunctionModule; selectFrom(table: string): SelectQueryBuilder; }
     export interface SelectQueryBuilder {
-      select(selection: (builder: ExpressionBuilder) => unknown): SelectQueryBuilder;
+      select(selection: ((builder: ExpressionBuilder) => unknown) | string): SelectQueryBuilder;
       selectAll(): SelectQueryBuilder;
+      clearSelect(): SelectQueryBuilder;
       limit(size: number): SelectQueryBuilder;
       groupBy(column: string): SelectQueryBuilder;
       as(alias: string): AliasedExpression;
@@ -419,4 +420,55 @@ export async function sqlFromLiteralMismatch(req: Request, res: typeof response)
   res.json({ rows, total });
 }`);
   assert.equal(found.length, 3);
+});
+
+test('skips modified Kysely projections, uncalled MongoDB cursors, inline Objection results, and pg count pairs', () => {
+  const found = findings(`
+export async function kyselyClearedSelect(req: Request, res: typeof response) {
+  const q = db.selectFrom('users').select((eb) => eb.fn.countAll().as('total'));
+  const { total } = await q.clearSelect().select('id as total').executeTakeFirstOrThrow();
+  const rows = await db.selectFrom('users').selectAll().execute();
+  res.json({ rows, total });
+}
+export async function mongoUncalledCursorRead(req: Request, res: typeof response) {
+  const cursor = orders.find({});
+  const load = () => cursor.toArray();
+  const total = await orders.countDocuments({});
+  res.json({ total, hasLoader: Boolean(load) });
+}
+export async function mongoCalledCursorRead(req: Request, res: typeof response) {
+  const cursor = orders.find({});
+  const load = () => cursor.toArray();
+  const rows = await load();
+  const total = await orders.countDocuments({});
+  res.json({ rows, total });
+}
+export async function inlinePageResultsOnly(req: Request, res: typeof response) {
+  res.json((await Person.query().page(0, 20)).results);
+}
+export async function inlinePageTotal(req: Request, res: typeof response) {
+  res.json((await Person.query().page(0, 20)).total);
+}`);
+  assert.equal(found.length, 2);
+
+  const pgFound = lint(
+    `import { Pool } from 'pg';
+declare const pgPool: Pool;
+declare const response: { json(value: unknown): void };
+export async function pgTwoCounts(req: unknown, res: typeof response) {
+  const users = await pgPool.query('SELECT COUNT(*) FROM users');
+  const ordersCount = await pgPool.query('SELECT COUNT(*) FROM orders');
+  res.json({ users, ordersCount });
+}
+export async function pgRowAndCount(req: unknown, res: typeof response) {
+  const rows = await pgPool.query('SELECT id FROM users LIMIT 20');
+  const count = await pgPool.query('SELECT COUNT(*) FROM users');
+  res.json({ rows, count });
+}`,
+    {
+      ...files,
+      'node_modules/pg/index.d.ts': `export declare class Pool { query(sql: string, values?: unknown[]): Promise<{ rows: any[] }>; }`,
+    },
+  ).filter((finding: Finding) => finding.ruleId === RULE_ID);
+  assert.equal(pgFound.length, 1);
 });

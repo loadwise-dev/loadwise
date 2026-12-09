@@ -12,6 +12,7 @@ import type {
   CallExpression,
   ClassLikeDeclaration,
   Expression,
+  FunctionLikeDeclaration,
   MethodDeclaration,
   Node,
   SourceFile,
@@ -504,7 +505,7 @@ function markReachedCallbacks(
   }
 }
 
-function insideUnusedLocalFunction(call: Node, method: MethodDeclaration, checker: CheckerAdapter): boolean {
+function insideUnusedLocalFunction(call: Node, method: FunctionLikeDeclaration, checker: CheckerAdapter): boolean {
   if (!method.body) return false;
   const callbacks = collectLocalCallbacks(method.body, checker);
   const reached = new Set<Node>();
@@ -514,7 +515,7 @@ function insideUnusedLocalFunction(call: Node, method: MethodDeclaration, checke
     for (const body of frontier) markReachedCallbacks(body, callbacks, reached, nextFrontier, checker);
     frontier = nextFrontier;
   }
-  for (let node: Node = call.parent; node !== method; node = node.parent) {
+  for (let node: Node | undefined = call.parent; node && node !== method; node = node.parent) {
     if (localCallbackTarget(node, checker) && !reached.has(node)) return true;
   }
   return false;

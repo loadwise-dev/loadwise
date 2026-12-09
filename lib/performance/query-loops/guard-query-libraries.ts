@@ -135,17 +135,22 @@ function localBuilderRuns(value: Node, checker: CheckerAdapter): boolean {
   });
 }
 
-function callbackUseConsumesResult(useExpr: Node, checker: CheckerAdapter): boolean {
+function callbackUseConsumesResult(useExpr: Node, checker: CheckerAdapter, visited: Set<CallExpression>): boolean {
   const outer = outerParentheses(useExpr);
   const parent = outer.parent;
   if (!ts.isCallExpression(parent)) return false;
-  if (parent.expression === outer) return runsChain(parent, checker);
+  if (parent.expression === outer) return runsChain(parent, checker, visited);
   return parent.arguments[0] === outer && invokesPromiseCallback(parent, checker);
 }
 
-function storedCallbackConsumesResult(consumer: Node, callback: Node, checker: CheckerAdapter): boolean {
+function storedCallbackConsumesResult(
+  consumer: Node,
+  callback: Node,
+  checker: CheckerAdapter,
+  visited: Set<CallExpression>,
+): boolean {
   if (ts.isVariableDeclaration(consumer) && consumer.initializer === callback && ts.isIdentifier(consumer.name)) {
-    return bindingUses(consumer, checker).some((ref) => callbackUseConsumesResult(ref, checker));
+    return bindingUses(consumer, checker).some((ref) => callbackUseConsumesResult(ref, checker, visited));
   }
   if (ts.isPropertyAssignment(consumer) && consumer.initializer === callback) {
     const key = propertyName(consumer);
@@ -155,7 +160,9 @@ function storedCallbackConsumesResult(consumer: Node, callback: Node, checker: C
     return bindingUses(decl, checker).some((ref) => {
       const parent = outerParentheses(ref).parent;
       return (
-        ts.isPropertyAccessExpression(parent) && parent.name.text === key && callbackUseConsumesResult(parent, checker)
+        ts.isPropertyAccessExpression(parent) &&
+        parent.name.text === key &&
+        callbackUseConsumesResult(parent, checker, visited)
       );
     });
   }
@@ -169,7 +176,7 @@ function storedCallbackConsumesResult(consumer: Node, callback: Node, checker: C
         ts.isElementAccessExpression(parent) &&
         ts.isNumericLiteral(parent.argumentExpression) &&
         Number(parent.argumentExpression.text) === index &&
-        callbackUseConsumesResult(parent, checker)
+        callbackUseConsumesResult(parent, checker, visited)
       );
     });
   }
@@ -178,7 +185,9 @@ function storedCallbackConsumesResult(consumer: Node, callback: Node, checker: C
 
 // A builder runs when the whole chain is awaited or returned, so `knex('users').where(...)` stays
 // quiet when `.first()` follows or when the builder is only stored.
-function runsChain(call: CallExpression, checker: CheckerAdapter): boolean {
+function runsChain(call: CallExpression, checker: CheckerAdapter, visited: Set<CallExpression> = new Set()): boolean {
+  if (visited.has(call)) return false;
+  visited.add(call);
   const value = outerParentheses(call);
   const user = value.parent;
   if (
@@ -193,8 +202,8 @@ function runsChain(call: CallExpression, checker: CheckerAdapter): boolean {
   const callback = outerParentheses(user);
   const consumer = callback.parent;
   if (ts.isReturnStatement(consumer)) return false;
-  if (!ts.isCallExpression(consumer)) return storedCallbackConsumesResult(consumer, callback, checker);
-  if (consumer.expression === callback) return runsChain(consumer, checker);
+  if (!ts.isCallExpression(consumer)) return storedCallbackConsumesResult(consumer, callback, checker, visited);
+  if (consumer.expression === callback) return runsChain(consumer, checker, visited);
   if (!consumer.arguments.some((argument) => argument === callback)) return true;
   return consumer.arguments[0] === callback && invokesPromiseCallback(consumer, checker);
 }
@@ -223,7 +232,9 @@ function readsCursor(access: PropertyAccessExpression, checker: CheckerAdapter):
   ) {
     return false;
   }
+  const enclosingMethod = ts.findAncestor(declaration, ts.isMethodDeclaration);
   return bindingUses(declaration, checker).some((reference) => {
+    if (enclosingMethod && insideUnusedLocalFunction(reference, enclosingMethod, checker)) return false;
     const use = outerParentheses(reference);
     const parent = use.parent;
     if (ts.isForOfStatement(parent) && parent.awaitModifier !== undefined && parent.expression === use) return true;

@@ -192,6 +192,12 @@ function pageOwnedBy(
   return declaredInPackage(access, context.checker, packages);
 }
 
+function isPgRowQuery(call: CallExpression): boolean {
+  const text = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
+  if (!text || !ts.isStringLiteralLike(text)) return false;
+  return /^\s*select\b/i.test(text.text) && !SQL_COUNT_ALL.test(text.text);
+}
+
 // The handler must run a separate library-backed row query. A method name alone could be array work.
 function pagesRows(handler: FunctionWithBody, count: CallExpression, site: CountSite, context: RuleContext): boolean {
   const packages = site.pagePackages;
@@ -206,6 +212,7 @@ function pagesRows(handler: FunctionWithBody, count: CallExpression, site: Count
       if (
         PAGE_QUERY_METHODS.has(access.name.text) &&
         pageOwnedBy(access, packages, context) &&
+        (packages !== PG_PACKAGES || isPgRowQuery(node)) &&
         !isAggregateCountChain(end, packages, context) &&
         (site.pageTable === undefined || site.pageTable === literalBuilderTable(end)) &&
         pageQueryExecutes(node, packages, context) &&
@@ -397,7 +404,7 @@ function totalReachesResponse(
   const { slots, value } = resultSlots(site.resultCall ?? call, method, site.slots);
   const declaration = value.parent;
   if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.initializer !== value) {
-    return reachesResponse(value, handler);
+    return flowsWithSlots(value, slots, handler, 0);
   }
   const resolved = declaredCountName(declaration, slots);
   return (
