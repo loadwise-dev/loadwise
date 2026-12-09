@@ -794,6 +794,53 @@ test('route action auth retains a do-loop body guard before its first possible j
     ),
     [],
   );
+  // A switch that rejects on every clause it can enter is a rejection branch too.
+  assert.deepEqual(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'declare const reason: string;',
+        "function checkAccess() { if (!isAuthenticated()) { switch (reason) { case 'expired': throw new Error('expired'); default: throw new Error('unauthenticated'); } } return false; }",
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'declare const reason: string;',
+        "function checkAccess() { if (!isAuthenticated()) { switch (reason) { case 'stale': case 'expired': throw new Error('stale'); default: throw new Error('unauthenticated'); } } return false; }",
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ),
+    [],
+  );
+  // A switch that can complete normally does not release the condition guard.
+  for (const rejection of [
+    "switch (reason) { case 'expired': throw new Error('expired'); default: break; }",
+    "switch (reason) { case 'expired': throw new Error('expired'); }",
+    "switch (reason) { default: { if (flag) break; throw new Error('unauthenticated'); } }",
+    "try { switch (reason) { default: throw new Error('unauthenticated'); } } catch (error) { noop(); }",
+  ]) {
+    assert.equal(
+      scanRoute(
+        target,
+        [
+          'declare function isAuthenticated(): boolean;',
+          'declare const reason: string;',
+          'function noop(): void {}',
+          `function checkAccess() { if (!isAuthenticated()) { ${rejection} } return false; }`,
+          'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+        ].join('\n'),
+      ).length,
+      1,
+      rejection,
+    );
+  }
   // A return that can bypass the throw keeps the branch from counting as a rejection.
   assert.equal(
     scanRoute(

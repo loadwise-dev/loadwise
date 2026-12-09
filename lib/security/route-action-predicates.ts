@@ -21,6 +21,7 @@ import type {
   Identifier,
   Node,
   ParameterDeclaration,
+  SwitchStatement,
   VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter } from '../shared/types.js';
@@ -361,6 +362,24 @@ function bypassesBranch(node: Node, branch: Node): boolean {
   return found;
 }
 
+// A switch rejects every path only when it has a default and each clause it can enter reaches a
+// throw before a jump leaves the switch. Fall-through continues into the later clauses.
+function switchEntryRejects(node: SwitchStatement, entry: number): boolean {
+  const clauses = node.caseBlock.clauses;
+  for (let index = entry; index < clauses.length; index++) {
+    for (const statement of clauses[index].statements) {
+      if (isThrowBranch(statement)) return true;
+      if (bypassesBranch(statement, node)) return false;
+    }
+  }
+  return false;
+}
+
+function switchRejectsEveryPath(node: SwitchStatement): boolean {
+  const clauses = node.caseBlock.clauses;
+  return clauses.some(ts.isDefaultClause) && clauses.every((_clause, entry) => switchEntryRejects(node, entry));
+}
+
 function isThrowBranch(node: Node | undefined): boolean {
   if (!node) return false;
   if (ts.isThrowStatement(node)) return true;
@@ -372,6 +391,7 @@ function isThrowBranch(node: Node | undefined): boolean {
     return false;
   }
   if (ts.isIfStatement(node)) return isThrowBranch(node.thenStatement) && isThrowBranch(node.elseStatement);
+  if (ts.isSwitchStatement(node)) return switchRejectsEveryPath(node);
   if (ts.isTryStatement(node)) {
     // A `finally` that only cleans up lets the throw escape, but one that returns or jumps out
     // replaces it. A `catch` clause also decides whether the throw can leave the branch at all.
