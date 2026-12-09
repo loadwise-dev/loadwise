@@ -328,6 +328,33 @@ app.register(mercurius, { allowBatchedQueries: true, queryDepth: negDepth });`),
   );
 });
 
+test('keeps unreadable returned visitor callbacks opaque while still reporting inert visitors', () => {
+  assert.deepEqual(
+    findingLines(`import mercurius from 'mercurius';
+import { depthVisitor, DEPTH_MESSAGE } from './depth-limit.js';
+function depthRule() {
+  return { Field: depthVisitor };
+}
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [depthRule] });
+const arrowRule = () => ({ Field: depthVisitor });
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [arrowRule] });
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [() => ({ Field: depthVisitor })] });
+const Field = depthVisitor;
+function shorthandRule() { return { Field }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [shorthandRule] });
+function inertCallback() {}
+function wrapsInert() { return { Field: inertCallback }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [wrapsInert] });
+function emptyVisitor() { return {}; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [emptyVisitor] });
+function messageOnly() { return { message: DEPTH_MESSAGE }; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [messageOnly] });
+function returnsRule() { return depthVisitor; }
+app.register(mercurius, { allowBatchedQueries: true, validationRules: [returnsRule] });`),
+    [15, 17, 19, 21],
+  );
+});
+
 test('resolves deep single-use option aliases, Number.NaN persisted flags, opaque inline rules, and overwritten setters', () => {
   assert.deepEqual(
     findingLines(`import mercurius from 'mercurius';

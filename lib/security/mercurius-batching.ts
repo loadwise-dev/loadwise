@@ -220,13 +220,49 @@ function hasDepthLimit(expression: Expression, checker: CheckerAdapter): boolean
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
-// A validation function that installs a limit calls a depth, complexity or cost rule, or a local helper
-// that does. A term in a comment, a message or an uncalled reference proves nothing, so it is not a
-// limit. A call this rule cannot resolve stays opaque, since it may install the limit itself.
+// GraphQL invokes only the PascalCase node-kind and Enter/Leave callbacks of the visitor a validation
+// rule returns. A returned callback this rule cannot read may install the limit, so it stays opaque,
+// while a local callback is followed. An empty visitor, a message and other data stay inert, so their
+// registration is still reported.
+function returnedVisitorMayLimit(expression: Expression, context: SecurityRuleContext, seen: Set<Node>): boolean {
+  const value = resolveConstExpression(expression, context.checker);
+  if (!ts.isObjectLiteralExpression(value)) return false;
+  return value.properties.some((property) => {
+    const callback = ts.isPropertyAssignment(property)
+      ? property.initializer
+      : ts.isShorthandPropertyAssignment(property)
+        ? property.name
+        : undefined;
+    if (callback === undefined) return false;
+    const name = staticPropertyName(property.name);
+    return (name === undefined || /^[A-Z]/.test(name)) && callbackMayLimit(callback, context, seen);
+  });
+}
+
+function callbackMayLimit(expression: Expression, context: SecurityRuleContext, seen: Set<Node>): boolean {
+  const value = resolveConstExpression(expression, context.checker);
+  if (ts.isFunctionLike(value)) return functionMayLimit(value, context, seen);
+  if (ts.isIdentifier(value)) {
+    const rule = localValidationRule(value, context.checker);
+    return ts.isFunctionLike(rule) ? functionMayLimit(rule, context, seen) : true;
+  }
+  return ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value);
+}
+
+// A validation function that installs a limit calls a depth, complexity or cost rule, a local helper
+// that does, or returns a visitor callback it cannot read. A term in a comment, a message or a bare
+// reference returned where GraphQL expects a visitor proves nothing, so it is not a limit. A call this
+// rule cannot resolve stays opaque, since it may install the limit itself.
 function functionMayLimit(node: Node, context: SecurityRuleContext, seen = new Set<Node>()): boolean {
   if (seen.has(node)) return false;
   seen.add(node);
   function visit(current: Node): boolean | undefined {
+    if (ts.isReturnStatement(current) && current.expression) {
+      if (returnedVisitorMayLimit(current.expression, context, seen)) return true;
+    }
+    if (ts.isArrowFunction(current) && !ts.isBlock(current.body)) {
+      if (returnedVisitorMayLimit(current.body, context, seen)) return true;
+    }
     if (ts.isCallExpression(current) || ts.isNewExpression(current)) {
       const callee = localValidationRule(current.expression, context.checker);
       if (!ts.isFunctionLike(callee) || functionMayLimit(callee, context, seen)) return true;
