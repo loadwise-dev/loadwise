@@ -14,13 +14,14 @@ import type { MethodCall } from '../types/method-call.js';
 const promiseConsumers = new Set(['all', 'allSettled', 'any', 'race']);
 
 /**
- * The `receiver.method` name of a chained call that filters or sorts a query result, and the field
- * it tests.
+ * The `receiver.method` name of a chained call that filters or sorts a query result, the field it
+ * tests, and for a sort the direction the comparator implies.
  */
 interface ClientSideQuery {
   method: MemberName;
   field: string;
   value?: string | number | boolean;
+  direction?: 'ASC' | 'DESC';
 }
 
 /**
@@ -229,7 +230,13 @@ function positiveLimit(bound: Expression, checker?: CheckerAdapter): boolean {
   );
 }
 
-function topKSort(call: CallExpression, checker?: CheckerAdapter): string | undefined {
+interface SortedField {
+  field: string;
+  direction: 'ASC' | 'DESC';
+}
+
+// `(a, b) => a.x - b.x` sorts ascending and `(a, b) => b.x - a.x` sorts descending.
+function topKSort(call: CallExpression, checker?: CheckerAdapter): SortedField | undefined {
   const slice = chainedMethod(call);
   if (
     !firstElementRead(call) &&
@@ -251,10 +258,11 @@ function topKSort(call: CallExpression, checker?: CheckerAdapter): string | unde
   )
     return;
   const { left, right } = callback.result;
-  for (const [first, second] of [callback.parameters, [...callback.parameters].reverse()]) {
-    const field = fieldOn(left, first);
-    if (field && fieldOn(right, second) === field) return field;
-  }
+  const [first, second] = callback.parameters;
+  const ascending = fieldOn(left, first);
+  if (ascending && fieldOn(right, second) === ascending) return { field: ascending, direction: 'ASC' };
+  const descending = fieldOn(left, second);
+  if (descending && fieldOn(right, first) === descending) return { field: descending, direction: 'DESC' };
 }
 
 function clientSideQuery(receiver: Expression, checker?: CheckerAdapter): ClientSideQuery | undefined {
@@ -267,8 +275,8 @@ function clientSideQuery(receiver: Expression, checker?: CheckerAdapter): Client
     return;
   }
   if (method.text === 'sort') {
-    const field = topKSort(call, checker);
-    if (field) return { method, field };
+    const sorted = topKSort(call, checker);
+    if (sorted) return { method, field: sorted.field, direction: sorted.direction };
   }
 }
 

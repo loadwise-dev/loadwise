@@ -256,6 +256,12 @@ function repeatedOperationAdvice(operation: string) {
   return 'Fetch all keys in one query, for example `findMany({ where: { id: { in: ids } } })`, or use `include`/`groupBy`, then index the rows in a Map.';
 }
 
+// The comparator decides the order, so an ascending sort must not be told to use 'desc'.
+function topKQueryAdvice(direction: 'ASC' | 'DESC' | undefined): string {
+  const order = direction ? `'${direction.toLowerCase()}'` : "'asc' or 'desc'";
+  return `orderBy: { field: ${order} }, take: limit`;
+}
+
 function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) {
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access)) return;
@@ -320,7 +326,7 @@ function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) 
       context.report(
         clientSide.method,
         'prisma-top-k-materialization',
-        "findMany() loads all rows that JavaScript then sorts and truncates. Use `orderBy: { field: 'desc' }, take: limit` in the query; keep NULL ordering and tie behavior.",
+        `findMany() loads all rows that JavaScript then sorts and truncates. Use \`${topKQueryAdvice(clientSide.direction)}\` in the query; keep NULL ordering and tie behavior.`,
       );
     }
   }

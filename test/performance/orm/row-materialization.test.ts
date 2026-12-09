@@ -380,6 +380,13 @@ test('coderabbit r2 fixes: ObjectId unique keys, Sequelize custom getters, and D
     declare const docs: Collection<{ _id: ObjectId; status: string }>;
     declare const objectId: ObjectId, objectIds: ObjectId[];
     declare const db: Database, users: { id: unknown; status: unknown };
+    declare const spreadOptions: object;
+    class SpreadPost extends Model {
+      declare status: string;
+    }
+    SpreadPost.init({
+      status: { type: DataTypes.STRING, ...spreadOptions },
+    }, {});
     export async function reads() {
       const byObjectId = (await docs.find({ _id: objectId }).toArray())[0];
       const byObjectIdIn = (await docs.find({ _id: { $in: [objectId] } }).toArray())[0]; // first
@@ -393,6 +400,7 @@ test('coderabbit r2 fixes: ObjectId unique keys, Sequelize custom getters, and D
       const decoratedPlainFilter = (await DecoratedPost.findAll()).filter((p) => p.plain === 'ok'); // filter
       const definedGetterFilter = (await DefinedPost.findAll()).filter((p) => p.status === 'visible');
       const definedPlainFilter = (await DefinedPost.findAll()).filter((p) => p.plain === 'ok'); // filter
+      const spreadGetterFilter = (await SpreadPost.findAll()).filter((p) => p.status === 'visible');
       const inlineAgg = (await db.select({ total: count() }).from(users)).length;
       const total = count();
       const drizzleAliasAgg = (await db.select({ total: total }).from(users)).length;
@@ -402,9 +410,26 @@ test('coderabbit r2 fixes: ObjectId unique keys, Sequelize custom getters, and D
         byObjectId, byObjectIdIn, byObjectIdArray,
         seqGetterFilter, seqGetterTopK, seqRawGetterFilter, seqPlainFilter,
         decoratedGetterFilter, decoratedGetterTopK, decoratedPlainFilter,
-        definedGetterFilter, definedPlainFilter, inlineAgg,
+        definedGetterFilter, definedPlainFilter, spreadGetterFilter, inlineAgg,
         drizzleAliasAgg, drizzleShorthandAgg, drizzleColCount,
       };
     }`);
   assert.equal(findings.length, 7);
+});
+
+test('document equality advice needs a field that cannot hold an array', () => {
+  const findings = assertRowFindings(`import type { Collection } from 'mongodb';
+    import { Model } from 'mongoose';
+    declare const docs: Collection<{ _id: string; region: string; tags: string[]; kind: string | string[] }>;
+    interface Post { status: string; tags: string[] }
+    declare const posts: Model<Post>;
+    export async function reads() {
+      const arrayField = (await docs.find({ _id: 'x' }).toArray()).filter((row) => row.tags === 'a');
+      const unionField = (await docs.find({ _id: 'x' }).toArray()).filter((row) => row.kind === 'a');
+      const scalarField = (await docs.find({ _id: 'x' }).toArray()).filter((row) => row.region === 'us'); // filter
+      const mongooseArray = (await posts.find({}).lean()).filter((row) => row.tags === 'a');
+      const mongooseScalar = (await posts.find({}).lean()).filter((row) => row.status === 'a'); // filter
+      return { arrayField, unionField, scalarField, mongooseArray, mongooseScalar };
+    }`);
+  assert.equal(findings.length, 2);
 });

@@ -468,6 +468,20 @@ function sequelizeReadableColumn(call: CallExpression, field: string, checker: C
   return !!column;
 }
 
+function anyMayBeArray(type: TypeAdapter, checker: CheckerAdapter): boolean {
+  if (checker.isArrayType(type) || Boolean(checker.isTupleType?.(type))) return true;
+  if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return true;
+  if (type.isUnion() && type.types?.length) return type.types.some((member) => anyMayBeArray(member, checker));
+  return false;
+}
+
+// Whether the field can hold an array, including when the row type gives no evidence either way.
+function fieldMayBeArray(row: TypeAdapter, field: string, checker: CheckerAdapter): boolean {
+  const symbol = checker.getPropertyOfType(row, field);
+  if (!symbol?.declarations?.length) return true;
+  return symbol.declarations.some((declaration) => anyMayBeArray(checker.getTypeAtLocation(declaration), checker));
+}
+
 // A field JavaScript reads from the loaded row that the database also stores: not a getter, method or transient/virtual field.
 function storedField(
   source: RowSource,
@@ -487,6 +501,10 @@ function storedField(
     const seqColumn = sequelizeReadableColumn(call, field, checker);
     if (seqColumn !== undefined) return seqColumn;
   }
+  // A document equality also matches array elements (`{ tags: 'a' }` matches `['a']`), so the query
+  // predicate matches more rows than the JavaScript test unless the field cannot hold an array.
+  if ((source.library === 'MongoDB' || source.library === 'Mongoose') && fieldMayBeArray(row, field, checker))
+    return false;
   const symbol = checker.getPropertyOfType(row, field);
   return (
     !!symbol &&
