@@ -120,7 +120,7 @@ It accepts the source-check flags of `loadwise perf`, including `--format`, `--m
 - [`secret-in-url-query`](/rules/security/secret-in-url-query) (medium): A password, token or API key is passed in a URL query string.
 - [`sequelize-dynamic-query-text`](/rules/security/sequelize-dynamic-query-text) (critical): Dynamic SQL text reaches Sequelize without parameter binding.
 - [`sequelize-scope-unverified`](/rules/security/sequelize-scope-unverified) (high): A Sequelize model call lacks the row scope required by the declared policy.
-- [`server-action-missing-auth`](/rules/security/server-action-missing-auth) (high): A Next.js Server Action or a Remix or SvelteKit form action changes data without verifying authentication.
+- [`server-action-missing-auth`](/rules/security/server-action-missing-auth) (high): A Next.js Server Action or a Remix, React Router, or SvelteKit form action changes data without verifying authentication.
 - [`sqlite-dynamic-query-text`](/rules/security/sqlite-dynamic-query-text) (critical): Dynamic SQL text reaches a SQLite client without parameter binding.
 - [`ssrf-redirect-bypass`](/rules/security/ssrf-redirect-bypass) (high): An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.
 - [`ssrf-request-url`](/rules/security/ssrf-request-url) (high): Request data controls the destination of a server-side network request.

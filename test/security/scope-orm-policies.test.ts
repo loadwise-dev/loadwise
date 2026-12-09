@@ -320,6 +320,55 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db({ 'invoice copy': 'invoice' }).where({ id: 1 }); // report
   await db('note').leftJoin('billing.invoice', 'billing.invoice.note_id', 'note.id').where('billing.invoice.billing_org', requireOrg());
   await db('note').joinRaw('join [billing].[invoice] as i on i.note_id = note.id'); // contextual
+  await db('note').joinRaw(', billing.invoice as i'); // contextual
+  await db('note').joinRaw(', catalog as c');
+  await db('note').joinRaw('join catalog as "tail\\\\" on true join billing.invoice as i on i.note_id = note.id'); // contextual
+  await db('note').joinRaw("join catalog on catalog.details #>> '{name}' = ? join billing.invoice as i on i.note_id = note.id"); // contextual
+  await db('note').joinRaw("join catalog on catalog.details #>> '{name}' = $tag$ ignore $TAG$ JOIN billing.invoice $tag$");
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('archived = true || flagged = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('(archived = true || flagged = true)');
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('archived = true XOR flagged = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('archived = true /*!50000 XOR flagged = true */'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('archived = true /*!50000 UNION SELECT * FROM invoice */'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('(archived = true XOR flagged = true)');
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('xor = true AND invoice.xor = true');
+  await db('invoice').where('organization_id', requireOrg()).whereRaw("caption = 'XOR'");
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw("i.details #>> '{name}' = ? OR i.id = 2"); // contextual
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw("i.details #- '{name}' = ? OR i.id = 2"); // contextual
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw("(i.details #>> '{name}' = ? OR i.id = 2)");
+  await db('note').joinRaw('/*!50000 JOIN billing.invoice as i on i.note_id = note.id */'); // contextual
+  await db('note').joinRaw('/*M!100100 JOIN billing.invoice as i on i.note_id = note.id */'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # 1 = 0 OR id = 2'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # mask = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # mask_fn() = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # :mask = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('active = true XOR :archived'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('active = true XOR .5'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('(active = true XOR .5)');
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flag$ # 1 = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flagé # 1 = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('archived = xor(flagged)');
+  await db('note').joinRaw('join catalog on catalog.caption = "quote\\\\" join billing.invoice as i on i.note_id = note.id"');
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('(flags # 1 = 0 OR id = 2)');
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('id = 1 # ordinary comment mentions OR');
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('id = 1 # OR this is a comment');
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flags /* left */ # mask = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # /* right */ mask = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # - 1 = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # ~mask = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flags # ~ mask = 0');
+  await db('invoice').where('organization_id', requireOrg()).whereRaw("flags # '2' = 0 OR active = true"); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flags -- comment.\\n # mask = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw('flagé # 1 = 0 OR active = true'); // contextual
+  await db('invoice').where('organization_id', requireOrg()).whereRaw("title = 'literal /*! marker'");
+  await db('invoice').where('organization_id', requireOrg()).whereRaw("title = 'tail\\\\' OR (id = 2"); // contextual
+  await db('note').joinRaw("join catalog on catalog.caption = 'ordinary text /*!50000 JOIN billing.invoice */'");
+  await db('note').joinRaw("join catalog on catalog.caption = 'tail\\\\' join billing.invoice as i on i.note_id = note.id"); // contextual
+  await db('note').joinRaw("join catalog on catalog.caption = 'tail\\\\' /*!50000 JOIN billing.invoice as i on i.note_id = note.id */"); // contextual
+  await db('note').leftJoin('invoice as i', 'i.note_id', 'note.id').where('i.organization_id', requireOrg()).whereRaw("i.caption = 'tail\\\\' OR i.id = 2"); // contextual
+  await db('note').joinRaw("join catalog on catalog.caption = E'quote\\\\' join billing.invoice as i on i.note_id = note.id'");
+  await db('note').joinRaw("join catalog on catalog.caption = 'quote\\\\' join billing.invoice as i on i.note_id = note.id'");
+  await db('note').joinRaw("join catalog on catalog.caption = 'quote\\\\' tail'");
   const pending = db('invoice').where({ id: 1 });
   return pending;
 }

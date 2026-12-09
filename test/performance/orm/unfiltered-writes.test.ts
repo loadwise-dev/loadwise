@@ -229,7 +229,9 @@ export async function run(id: number) {
 });
 
 const driverFiles = {
-  'node_modules/pg/index.d.ts': `export declare class Pool { query(text: string, values?: unknown[]): Promise<unknown> }`,
+  'node_modules/pg/index.d.ts': `export declare class Pool {
+  query(text: string | { text: string; values?: unknown[] }, values?: unknown[]): Promise<unknown>;
+}`,
   'node_modules/mysql2/promise.d.ts': `export interface Connection {
   execute(sql: string, values?: unknown[]): Promise<unknown>;
   query(sql: string, values?: unknown[]): Promise<unknown>;
@@ -421,8 +423,105 @@ test('SQL with a backslash-escaped quote stays quiet', () => {
   const source = `import type { Connection } from 'mysql2/promise';
 declare const connection: Connection;
 export async function run(id: number) {
-  await connection.query("UPDATE users SET note = 'it\\\\'s' WHERE id = ?", [id]);
+  await connection.query("UPDATE users SET note = 'it\\\\'s' WHERE id = ? AND tag = 'x'", [id]);
   await connection.query('UPDATE users SET note = NULL');
+  await connection.query('DELETE FROM sessions # WHERE owner = 7');
+  await connection.query('DELETE FROM \`WHERE\`');
+}`;
+  assert.deepEqual(reportedLines(source, driverFiles), [5, 6, 7]);
+});
+
+test('SQL comments, CTEs, UPDATE OR IGNORE, subquery filters, pg query configs and run(values) are read', () => {
+  const source = `import { Pool } from 'pg';
+import Database from 'better-sqlite3';
+declare const pool: Pool;
+const sqlite = new Database('app.db');
+export async function run(id: number, active: boolean) {
+  await pool.query('DELETE/* all */FROM sessions');
+  await pool.query('WITH stale AS (SELECT id FROM users WHERE active) DELETE FROM sessions');
+  sqlite.prepare('UPDATE OR IGNORE users SET active = 0').run();
+  await pool.query('UPDATE users SET score = (SELECT max(score) FROM scores WHERE scores.user_id = users.id)');
+  await pool.query({ text: 'DELETE FROM sessions' });
+  sqlite.prepare('UPDATE users SET active = ?').run(active);
+  await pool.query('WITH "Old sessions" AS (SELECT id FROM sessions WHERE archived) DELETE FROM sessions');
+  const text = 'DELETE FROM sessions';
+  await pool.query({ text });
+  await pool.query('WITH stale AS (SELECT id FROM users) DELETE FROM sessions WHERE user_id IN (SELECT id FROM stale)');
+  await pool.query('UPDATE users SET score = (SELECT 1) WHERE id = $1', [id]);
+  await pool.query({ text: 'DELETE FROM sessions WHERE id = $1', values: [id] });
+  sqlite.prepare('UPDATE OR IGNORE users SET active = 0 WHERE id = ?').run(id);
+}`;
+  assert.deepEqual(reportedLines(source, driverFiles), [6, 7, 8, 9, 10, 11, 12, 14]);
+});
+
+test('Prisma and MongoDB delete filters given as a literal undefined are reported', () => {
+  const source = `import { PrismaClient } from '@prisma/client';
+import { Db } from 'mongodb';
+declare const prisma: PrismaClient;
+declare const db: Db;
+export async function run(id: number) {
+  await prisma.user.deleteMany({ where: undefined });
+  await prisma.user.updateMany({ where: undefined, data: { active: false } });
+  await prisma.user.deleteMany(undefined);
+  await db.collection('users').deleteMany(undefined);
+  await db.collection('users').updateMany(undefined as never, { $set: { active: false } });
+  await prisma.user.deleteMany({ where: { id } });
+}
+export async function filtered(undefined: { id: number }) {
+  await db.collection('users').deleteMany(undefined);
+  await prisma.user.deleteMany({ where: undefined });
+}`;
+  assert.deepEqual(reportedLines(source, { ...prismaFiles, ...mongoFiles }), [6, 7, 8, 9]);
+});
+
+test('A String.raw value in a postgres.js SET slot is a bound value, not a fragment', () => {
+  const source = `import postgres from 'postgres';
+const sql = postgres();
+export async function run() {
+  await sql\`UPDATE users SET note = \${String.raw\`a\\b\`}\`;
+  const note = String.raw\`a\\b\`;
+  await sql\`UPDATE users SET note = \${note}\`;
+}`;
+  assert.deepEqual(reportedLines(source, driverFiles), [4, 6]);
+});
+
+test('MySQL adjacent minus operators preserve a following WHERE', () => {
+  const source = `import type { Connection } from 'mysql2/promise';
+declare const connection: Connection;
+export async function run(id: number) {
+  await connection.query('UPDATE users SET score = score--1 WHERE id = ?', [id]);
+  await connection.query('UPDATE users SET score = score -- WHERE id = ?', [id]);
 }`;
   assert.deepEqual(reportedLines(source, driverFiles), [5]);
+});
+
+test('Prisma strictUndefinedChecks does not report explicit undefined where filters', (context) => {
+  const directory = tempProject(context, {
+    'tsconfig.json': JSON.stringify({ include: ['src/cleanup.ts'] }),
+    'prisma/schema.prisma': `generator client {
+  provider = "prisma-client-js"
+  previewFeatures = ["strictUndefinedChecks"]
+}
+model User {
+  id Int @id
+}`,
+    ...prismaFiles,
+    'src/cleanup.ts': `import { PrismaClient } from '@prisma/client';
+declare const prisma: PrismaClient;
+export async function run() {
+  await prisma.user.deleteMany({ where: undefined });
+  await prisma.user.deleteMany({});
+  await prisma.user.deleteMany();
+}`,
+  });
+  const result = spawnSync(process.execPath, [bin, 'rel', '--json', '--include-contextual'], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: { ...process.env, LOADWISE_NO_CACHE: '1' },
+  });
+  assert.ok(result.status === 0 || result.status === 1, result.stderr);
+  const lines = JSON.parse(result.stdout)
+    .findings.filter((finding: Finding) => finding.ruleId === ruleId)
+    .map((finding: Finding) => finding.line);
+  assert.deepEqual(lines, [5, 6]);
 });
