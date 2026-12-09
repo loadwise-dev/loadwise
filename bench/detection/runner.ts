@@ -59,8 +59,8 @@ const PILLAR_KEYS: Record<Pillar, string> = {
   a11y: 'accessibility',
 };
 const SOURCE_EXTENSION = /\.[cm]?[jt]sx?$/;
-// The performance scan also reads Vue single-file components; the other checkers do not count them.
-const PERF_SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue)$/;
+// The performance scan also reads Vue and Svelte components; the other checkers do not count them.
+const PERF_SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte)$/;
 // Svelte components hold markers in their script blocks too, but no checker counts them as scanned files.
 const MARKER_SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte)$/;
 const MARKER = /\b(expect|clean)(-next)?: ([a-z0-9-]+)/g;

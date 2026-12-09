@@ -8,6 +8,7 @@ const sourceRules = [
   'angular-route-missing-title',
   'angular-subscribe-without-cleanup',
   'angular-template-method-call',
+  'angular-track-by-index',
   'array-repeated-find',
   'array-repeated-membership',
   'array-shift-in-fifo-drain',
@@ -99,6 +100,8 @@ const sourceRules = [
   'solid-missing-cleanup',
   'sql-select-star-in-query',
   'svelte-client-fetched-page-content',
+  'svelte-each-missing-key',
+  'svelte-index-as-key',
   'svelte-load-fetch-waterfall',
   'svelte-missing-cleanup',
   'svelte-missing-route-metadata',
@@ -109,6 +112,7 @@ const sourceRules = [
   'typeorm-wide-projection',
   'unbounded-list-query',
   'unbounded-module-cache',
+  'vue-index-as-key',
   'vue-v-for-missing-key',
   'vue-v-if-with-v-for',
   'vue-watch-missing-cleanup',
@@ -177,6 +181,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'angular-route-missing-title': 'medium',
   'angular-subscribe-without-cleanup': 'medium',
   'angular-template-method-call': 'low',
+  'angular-track-by-index': 'low',
   'array-repeated-find': 'medium',
   'array-repeated-membership': 'medium',
   'array-shift-in-fifo-drain': 'low',
@@ -313,6 +318,8 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'solid-missing-cleanup': 'medium',
   'sql-select-star-in-query': 'low',
   'svelte-client-fetched-page-content': 'medium',
+  'svelte-each-missing-key': 'low',
+  'svelte-index-as-key': 'low',
   'svelte-load-fetch-waterfall': 'medium',
   'svelte-missing-cleanup': 'medium',
   'svelte-missing-route-metadata': 'medium',
@@ -323,6 +330,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
   'typeorm-wide-projection': 'low',
   'unbounded-list-query': 'high',
   'unbounded-module-cache': 'medium',
+  'vue-index-as-key': 'low',
   'vue-v-for-missing-key': 'low',
   'vue-v-if-with-v-for': 'low',
   'vue-watch-missing-cleanup': 'medium',
@@ -346,6 +354,8 @@ const descriptionByRule = {
     'An RxJS subscription in a component has no completing operator or ngOnDestroy unsubscribe and keeps running after destruction.',
   'angular-template-method-call':
     'An Angular template binding calls a component method that loops over a collection, so the loop reruns on every change detection pass.',
+  'angular-track-by-index':
+    'An Angular @for block tracks rows by $index, so form input, bound values and animations stay with the position.',
   'array-repeated-find': 'An array is searched with find or findIndex repeatedly where a Map lookup would do.',
   'array-repeated-membership': 'An array is tested with includes or indexOf repeatedly where a Set would do.',
   'array-shift-in-fifo-drain': 'A FIFO drain repeatedly removes the first array element.',
@@ -522,6 +532,10 @@ const descriptionByRule = {
   'sql-select-star-in-query': 'A raw SQL query selects every column with SELECT * instead of the columns it needs.',
   'svelte-client-fetched-page-content':
     'A public SvelteKit page fetches the content it renders inside onMount, so the server HTML lacks it.',
+  'svelte-each-missing-key':
+    'A Svelte each block has no key, so form input, bound values and transitions stay with the position when items move.',
+  'svelte-index-as-key':
+    'A Svelte each block is keyed by its index, so form input, bound values and transitions stay with the position.',
   'svelte-load-fetch-waterfall': 'A SvelteKit load function awaits independent GET requests in sequence.',
   'svelte-missing-cleanup':
     'A Svelte onMount or $effect starts a timer, socket, observer or store subscription that no returned cleanup or onDestroy releases.',
@@ -533,6 +547,8 @@ const descriptionByRule = {
   'typeorm-wide-projection': 'A TypeORM DTO projection loads wide columns it never uses.',
   'unbounded-list-query': 'A request handler returns query results without an apparent row limit.',
   'unbounded-module-cache': 'A long-lived cache accepts dynamic keys without an apparent bound or eviction.',
+  'vue-index-as-key':
+    'A v-for is keyed by its index, so form input, bound values and transitions stay with the position when items move.',
   'vue-v-for-missing-key': 'A list rendered with h() or v-for has no key, so Vue cannot reliably reuse matching nodes.',
   'vue-v-if-with-v-for':
     'A v-if on the same element as v-for filters by the loop variable, re-checking every item each render instead of using a computed list.',

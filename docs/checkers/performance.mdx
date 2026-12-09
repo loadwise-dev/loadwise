@@ -51,6 +51,7 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`angular-route-missing-title`](/rules/performance/angular-route-missing-title) (medium): An Angular route renders a page without a title while other routes in the same table set one.
 - [`angular-subscribe-without-cleanup`](/rules/performance/angular-subscribe-without-cleanup) (medium): An RxJS subscription in a component has no completing operator or ngOnDestroy unsubscribe and keeps running after destruction.
 - [`angular-template-method-call`](/rules/performance/angular-template-method-call) (low): An Angular template binding calls a component method that loops over a collection, so the loop reruns on every change detection pass.
+- [`angular-track-by-index`](/rules/performance/angular-track-by-index) (low): An Angular @for block tracks rows by $index, so form input, bound values and animations stay with the position.
 - [`array-repeated-find`](/rules/performance/array-repeated-find) (medium): An array is searched with find or findIndex repeatedly where a Map lookup would do.
 - [`array-repeated-membership`](/rules/performance/array-repeated-membership) (medium): An array is tested with includes or indexOf repeatedly where a Set would do.
 - [`array-shift-in-fifo-drain`](/rules/performance/array-shift-in-fifo-drain) (low): A FIFO drain repeatedly removes the first array element.
@@ -124,10 +125,13 @@ Automatic engine selection also falls back to JavaScript when the optional binar
 - [`solid-missing-cleanup`](/rules/performance/solid-missing-cleanup) (medium): A Solid onMount or effect starts a timer, socket, observer or subscription with no onCleanup that releases it.
 - [`sql-select-star-in-query`](/rules/performance/sql-select-star-in-query) (low): A raw SQL query selects every column with SELECT \* instead of the columns it needs.
 - [`svelte-client-fetched-page-content`](/rules/performance/svelte-client-fetched-page-content) (medium): A public SvelteKit page fetches the content it renders inside onMount, so the server HTML lacks it.
+- [`svelte-each-missing-key`](/rules/performance/svelte-each-missing-key) (low): A Svelte each block has no key, so form input, bound values and transitions stay with the position when items move.
+- [`svelte-index-as-key`](/rules/performance/svelte-index-as-key) (low): A Svelte each block is keyed by its index, so form input, bound values and transitions stay with the position.
 - [`svelte-missing-cleanup`](/rules/performance/svelte-missing-cleanup) (medium): A Svelte onMount or $effect starts a timer, socket, observer or store subscription that no returned cleanup or onDestroy releases.
 - [`svelte-missing-route-metadata`](/rules/performance/svelte-missing-route-metadata) (medium): A SvelteKit page and every layout above it write no \<title\> in \<svelte:head\>.
 - [`unbounded-list-query`](/rules/performance/unbounded-list-query) (high): A request handler returns query results without an apparent row limit.
 - [`unbounded-module-cache`](/rules/performance/unbounded-module-cache) (medium): A long-lived cache accepts dynamic keys without an apparent bound or eviction.
+- [`vue-index-as-key`](/rules/performance/vue-index-as-key) (low): A v-for is keyed by its index, so form input, bound values and transitions stay with the position when items move.
 - [`vue-v-for-missing-key`](/rules/performance/vue-v-for-missing-key) (low): A list rendered with h() or v-for has no key, so Vue cannot reliably reuse matching nodes.
 - [`vue-v-if-with-v-for`](/rules/performance/vue-v-if-with-v-for) (low): A v-if on the same element as v-for filters by the loop variable, re-checking every item each render instead of using a computed list.
 - [`vue-watch-missing-cleanup`](/rules/performance/vue-watch-missing-cleanup) (medium): onMounted registers a global listener, timer or observer with no unmount cleanup.
