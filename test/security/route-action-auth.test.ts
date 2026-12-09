@@ -782,6 +782,30 @@ test('route action auth retains a do-loop body guard before its first possible j
     ),
     [],
   );
+  // A break confined to a loop inside the rejection branch still reaches the throw.
+  assert.deepEqual(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'function checkAccess() { if (!isAuthenticated()) { do { break; } while (false); throw new Error(); } return false; }',
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ),
+    [],
+  );
+  // A return that can bypass the throw keeps the branch from counting as a rejection.
+  assert.equal(
+    scanRoute(
+      target,
+      [
+        'declare function isAuthenticated(): boolean;',
+        'function checkAccess() { if (!isAuthenticated()) { if (flag) return false; throw new Error(); } return false; }',
+        'export function action() { do {} while (checkAccess()); records.updateOne({}); }',
+      ].join('\n'),
+    ).length,
+    1,
+  );
   assert.equal(
     scanRoute(
       target,

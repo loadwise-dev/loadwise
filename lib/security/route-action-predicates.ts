@@ -343,20 +343,31 @@ function declaresFailureBranch(handler: ActionFunction, checker: CheckerAdapter)
   );
 }
 
+// A jump only skips this branch's throw when it leaves the branch itself. A `break` or `continue`
+// that targets a loop, switch or label inside the branch falls through to the throw instead.
+function jumpBypassesBranch(jump: BreakStatement | ContinueStatement, branch: Node): boolean {
+  const target = resolveJumpTarget(jump);
+  return !target || !isDescendantOf(target, branch);
+}
+
+function bypassesBranch(node: Node, branch: Node): boolean {
+  if (ts.isFunctionLike(node)) return false;
+  if (ts.isReturnStatement(node)) return true;
+  if (ts.isBreakStatement(node) || ts.isContinueStatement(node)) return jumpBypassesBranch(node, branch);
+  let found = false;
+  node.forEachChild((child) => {
+    if (!found && bypassesBranch(child, branch)) found = true;
+  });
+  return found;
+}
+
 function isThrowBranch(node: Node | undefined): boolean {
   if (!node) return false;
   if (ts.isThrowStatement(node)) return true;
   if (ts.isBlock(node)) {
     for (const statement of node.statements) {
       if (isThrowBranch(statement)) return true;
-      if (
-        containsMatchingNode(
-          statement,
-          (child) => ts.isReturnStatement(child) || ts.isBreakStatement(child) || ts.isContinueStatement(child),
-        )
-      ) {
-        return false;
-      }
+      if (bypassesBranch(statement, node)) return false;
     }
     return false;
   }
