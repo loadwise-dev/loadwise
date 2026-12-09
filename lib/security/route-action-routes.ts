@@ -4,7 +4,7 @@ import { staticPropertyName, unwrapExpression } from '../shared/analysis/ast-sem
 import { isPublicRoute, SVELTEKIT_PAGE_SERVER } from './route-action-predicates.js';
 import { actionFunction, forwardedExport, resolveRouteValue, routeExports } from './route-action-values.js';
 import { hasUnguardedWrite } from './route-action-auth.js';
-import type { Node, ObjectLiteralExpression, SourceFile } from 'typescript';
+import type { Node, ObjectLiteralExpression, SourceFile, SpreadAssignment } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext } from '../shared/types.js';
 import type { ActionFunction } from './route-action-values.js';
 
@@ -106,61 +106,72 @@ function hooksMayGateRoutes(program: ProgramAdapter): boolean {
   return gated;
 }
 
+const MAX_SPREAD_DEPTH = 16;
+
 interface CollectedActions {
   named: Map<string, Node>;
   anonymous: Node[];
   unresolvedSpreads: Node[];
 }
 
-interface SpreadState {
-  checker: CheckerAdapter;
-  noteBudget: () => void;
-  seen: Set<ObjectLiteralExpression>;
-  collected: CollectedActions;
-}
-
-function mergeSpreadActions(property: Node, expression: Node, state: SpreadState): void {
-  const target = resolveRouteValue(expression, state.checker, true, state.noteBudget);
-  if (!ts.isObjectLiteralExpression(target)) {
-    state.collected.unresolvedSpreads.push(property);
-    return;
-  }
-  const nested = collectSvelteKitActions(target, state.checker, state.noteBudget, state.seen);
-  for (const [key, value] of nested.named) state.collected.named.set(key, value);
-  state.collected.anonymous.push(...nested.anonymous);
-  state.collected.unresolvedSpreads.push(...nested.unresolvedSpreads);
-}
-
 function collectSvelteKitActions(
-  object: ObjectLiteralExpression,
+  root: ObjectLiteralExpression,
   checker: CheckerAdapter,
   noteBudget: () => void,
-  seen = new Set<ObjectLiteralExpression>(),
 ): CollectedActions {
-  const collected: CollectedActions = { named: new Map(), anonymous: [], unresolvedSpreads: [] };
-  if (seen.has(object)) return collected;
-  seen.add(object);
-  const state: SpreadState = { checker, noteBudget, seen, collected };
-  for (const property of object.properties) {
-    if (ts.isSpreadAssignment(property)) {
-      mergeSpreadActions(property, property.expression, state);
-      continue;
+  const active = new Set<ObjectLiteralExpression>();
+  const cache = new Map<ObjectLiteralExpression, CollectedActions>();
+
+  function mergeSpread(property: SpreadAssignment, collected: CollectedActions, depth: number): void {
+    const target = resolveRouteValue(property.expression, checker, true, noteBudget);
+    if (!ts.isObjectLiteralExpression(target)) {
+      collected.unresolvedSpreads.push(property);
+      return;
     }
-    const written = ts.isPropertyAssignment(property)
-      ? unwrapExpression(property.initializer)
-      : ts.isShorthandPropertyAssignment(property)
-        ? property.name
-        : property;
-    const name =
-      ts.isPropertyAssignment(property) ||
-      ts.isShorthandPropertyAssignment(property) ||
-      ts.isMethodDeclaration(property)
-        ? staticPropertyName(property.name)
-        : undefined;
-    if (name !== undefined) collected.named.set(name, written);
-    else collected.anonymous.push(written);
+    const nested = collect(target, depth + 1);
+    for (const [key, value] of nested.named) collected.named.set(key, value);
+    collected.anonymous.push(...nested.anonymous);
+    collected.unresolvedSpreads.push(...nested.unresolvedSpreads);
   }
-  return collected;
+
+  function collect(object: ObjectLiteralExpression, depth: number): CollectedActions {
+    const cached = cache.get(object);
+    if (cached) return cached;
+    const collected: CollectedActions = { named: new Map(), anonymous: [], unresolvedSpreads: [] };
+    if (active.has(object)) return collected;
+    if (depth >= MAX_SPREAD_DEPTH) {
+      noteBudget();
+      return collected;
+    }
+    active.add(object);
+    try {
+      for (const property of object.properties) {
+        if (ts.isSpreadAssignment(property)) {
+          mergeSpread(property, collected, depth);
+          continue;
+        }
+        const written = ts.isPropertyAssignment(property)
+          ? unwrapExpression(property.initializer)
+          : ts.isShorthandPropertyAssignment(property)
+            ? property.name
+            : property;
+        const name =
+          ts.isPropertyAssignment(property) ||
+          ts.isShorthandPropertyAssignment(property) ||
+          ts.isMethodDeclaration(property)
+            ? staticPropertyName(property.name)
+            : undefined;
+        if (name !== undefined) collected.named.set(name, written);
+        else collected.anonymous.push(written);
+      }
+    } finally {
+      active.delete(object);
+    }
+    cache.set(object, collected);
+    return collected;
+  }
+
+  return collect(root, 0);
 }
 
 function checkSvelteKitActions(sourceFile: SourceFile, exports: Map<string, Node>, context: SecurityRuleContext): void {
@@ -197,6 +208,9 @@ function checkSvelteKitActions(sourceFile: SourceFile, exports: Map<string, Node
   }
   for (const spread of collected.unresolvedSpreads) {
     context.report(forwarded?.anchor ?? spread, RULE_ID, MESSAGE, reason ?? UNRESOLVED_SPREAD_REASON);
+  }
+  if (budgetExhausted) {
+    context.report(forwarded?.anchor ?? value, RULE_ID, MESSAGE, reason ?? BUDGET_REASON);
   }
 }
 

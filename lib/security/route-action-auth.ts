@@ -73,8 +73,10 @@ function hasUnguardedWrite(
   }
 
   function argumentAt(call: CallExpression | NewExpression | undefined, index: number): KnownArgument {
-    const args = call?.arguments;
-    if (!args || index < 0 || args.slice(0, index + 1).some(ts.isSpreadElement)) return 'unknown';
+    if (!call || index < 0) return 'unknown';
+    const args = call.arguments;
+    if (!args) return ts.isNewExpression(call) ? undefined : 'unknown';
+    if (args.slice(0, index + 1).some(ts.isSpreadElement)) return 'unknown';
     return unwrapExpression(args[index]);
   }
 
@@ -159,14 +161,16 @@ function hasUnguardedWrite(
     const argumentsByParameter = handler.parameters.map((parameter, index) =>
       parameter.dotDotDotToken ? 'unknown' : argumentAt(call, index - Number(typeOnlyReceiver)),
     );
-    if (call) {
+    if (call || !propagate) {
       boundCallbacks = new Map(previousCallbacks);
-      handler.parameters.forEach((parameter, index) => {
-        const actual = argumentsByParameter[index];
-        if (!actual || actual === 'unknown') return;
-        const callback = resolveRouteValue(actual, checker, false);
-        if (actionFunction(callback)) boundCallbacks.set(parameter, callback);
-      });
+      if (call) {
+        handler.parameters.forEach((parameter, index) => {
+          const actual = argumentsByParameter[index];
+          if (!actual || actual === 'unknown') return;
+          const callback = resolveRouteValue(actual, checker, false);
+          if (actionFunction(callback)) boundCallbacks.set(parameter, callback);
+        });
+      }
     }
     if (!preserveLocals) {
       trustedLocals = call
@@ -182,6 +186,17 @@ function hasUnguardedWrite(
         : undefined;
     }
     handler.parameters.forEach((parameter, index) => inspectParameter(parameter, argumentsByParameter[index]));
+    if (ts.isConstructorDeclaration(handler) && ts.isClassLike(handler.parent)) {
+      for (const member of handler.parent.members) {
+        if (
+          ts.isPropertyDeclaration(member) &&
+          member.initializer &&
+          !ts.getModifiers(member)?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword)
+        ) {
+          visit(member.initializer);
+        }
+      }
+    }
     if (handler.body) visit(handler.body);
     active.delete(handler);
     trustedLocals = previousLocals;
