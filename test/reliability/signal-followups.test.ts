@@ -9,6 +9,23 @@ const vueImport = "import { ref, watchEffect } from 'vue';\n";
 const litImport = "import { LitElement } from 'lit';\nimport { state } from 'lit/decorators.js';\n";
 const loop = 'solid-effect-writes-read-signal';
 
+// The mutation rule sees the outer `items().push` and the body that runs inside the setter's updater; `declarations`
+// adds helpers the updater calls from the same scope.
+function scanUpdater(body: string, declarations = ''): string[] {
+  return ruleIds(
+    `${solidImport}export function Board(flag: boolean) {
+      const [items, setItems] = createSignal<string[]>([]);
+      ${declarations}
+      const add = (item: string) => {
+        items().push(item);
+        setItems((previous) => { ${body} });
+      };
+      return { add };
+    }`,
+    'board.tsx',
+  );
+}
+
 test('solid-effect-writes-read-signal reports block-bodied updaters and reads inside the updater', () => {
   const source = `${solidImport}const [count, setCount] = createSignal(0);
     createEffect(() => { console.log(count()); setCount((previous) => { return previous + 1; }); });
@@ -1006,186 +1023,99 @@ test('signal mutation rules defer only imports whose module and export name a kn
 });
 
 test('signal mutation rules count a finalizer exit only on a path that reaches it', () => {
-  const scan = (body: string) =>
-    ruleIds(
-      `${solidImport}export function Board(flag: boolean) {
-      const [items, setItems] = createSignal<string[]>([]);
-      const add = (item: string) => {
-        items().push(item);
-        setItems((previous) => { ${body} });
-      };
-      return { add };
-    }`,
-      'board.tsx',
-    );
-
   assert.deepEqual(
-    scan(`try { setItems([...previous]); } finally { if (flag) return previous; } return previous;`),
+    scanUpdater(`try { setItems([...previous]); } finally { if (flag) return previous; } return previous;`),
     [],
   );
   assert.deepEqual(
-    scan(`try { if (flag) setItems([...previous]); } finally { if (flag) return previous; } return previous;`),
+    scanUpdater(`try { if (flag) setItems([...previous]); } finally { if (flag) return previous; } return previous;`),
     ['solid-signal-mutated-in-place'],
   );
 });
 
 test('signal mutation rules treat a do loop body as always running at least once', () => {
-  const scan = (body: string) =>
-    ruleIds(
-      `${solidImport}export function Board(flag: boolean) {
-      const [items, setItems] = createSignal<string[]>([]);
-      const add = (item: string) => {
-        items().push(item);
-        setItems((previous) => { ${body} });
-      };
-      return { add };
-    }`,
-      'board.tsx',
-    );
-
-  assert.deepEqual(scan(`do { setItems([...previous]); } while (false); return previous;`), []);
-  assert.deepEqual(scan(`do { setItems([...previous]); } while (flag); return previous;`), []);
-  assert.deepEqual(scan(`while (flag) { setItems([...previous]); } return previous;`), [
+  assert.deepEqual(scanUpdater(`do { setItems([...previous]); } while (false); return previous;`), []);
+  assert.deepEqual(scanUpdater(`do { setItems([...previous]); } while (flag); return previous;`), []);
+  assert.deepEqual(scanUpdater(`while (flag) { setItems([...previous]); } return previous;`), [
     'solid-signal-mutated-in-place',
   ]);
-  assert.deepEqual(scan(`for (const step of []) { if (step) setItems([...previous]); } return previous;`), [
+  assert.deepEqual(scanUpdater(`for (const step of []) { if (step) setItems([...previous]); } return previous;`), [
     'solid-signal-mutated-in-place',
   ]);
 });
 
 test('signal mutation rules run enclosing finalizers for a quiet return out of a try', () => {
-  const scan = (body: string) =>
-    ruleIds(
-      `${solidImport}export function Board(flag: boolean) {
-      const [items, setItems] = createSignal<string[]>([]);
-      const add = (item: string) => {
-        items().push(item);
-        setItems((previous) => { ${body} });
-      };
-      return { add };
-    }`,
-      'board.tsx',
-    );
-
   assert.deepEqual(
-    scan(
+    scanUpdater(
       `if (flag) { try { previous.push('x'); return previous; } finally { setItems([...previous]); } } return previous;`,
     ),
     ['solid-signal-mutated-in-place'],
   );
   assert.deepEqual(
-    scan(`if (flag) { try { previous.push('x'); return previous; } catch { previous.push('y'); } } return previous;`),
+    scanUpdater(
+      `if (flag) { try { previous.push('x'); return previous; } catch { previous.push('y'); } } return previous;`,
+    ),
     ['solid-signal-mutated-in-place', 'solid-signal-mutated-in-place', 'solid-signal-mutated-in-place'],
   );
 });
 
 test('signal mutation rules analyze the comma operand that follows a mutation', () => {
-  const scan = (body: string) =>
-    ruleIds(
-      `${solidImport}export function Board() {
-      const [items, setItems] = createSignal<string[]>([]);
-      const add = (item: string) => {
-        items().push(item);
-        setItems((previous) => { ${body} });
-      };
-      return { add };
-    }`,
-      'board.tsx',
-    );
-
-  assert.deepEqual(scan(`(previous.push('x'), setItems([...previous])); return previous;`), []);
-  assert.deepEqual(scan(`(previous.push('x'), 0); return previous;`), [
+  assert.deepEqual(scanUpdater(`(previous.push('x'), setItems([...previous])); return previous;`), []);
+  assert.deepEqual(scanUpdater(`(previous.push('x'), 0); return previous;`), [
     'solid-signal-mutated-in-place',
     'solid-signal-mutated-in-place',
   ]);
 });
 
 test('signal mutation rules require a notification to run, not only to end the path', () => {
-  const scan = (body: string) =>
-    ruleIds(
-      `${solidImport}export function Board(flag: boolean) {
-      const [items, setItems] = createSignal<string[]>([]);
-      function abort(): string[] { throw new Error('abort'); }
-      function guard(previous: string[]): string[] { try { return previous; } finally { throw new Error('abort'); } }
-      const add = (item: string) => {
-        items().push(item);
-        setItems((previous) => { ${body} });
-      };
-      return { add };
-    }`,
-      'board.tsx',
-    );
+  const helpers = `function abort(): string[] { throw new Error('abort'); }
+      function guard(previous: string[]): string[] { try { return previous; } finally { throw new Error('abort'); } }`;
 
   // A helper that always throws never hands the setter a value, so the mutation stays stale.
-  assert.deepEqual(scan(`previous.push('a'); abort(); return previous;`), [
+  assert.deepEqual(scanUpdater(`previous.push('a'); abort(); return previous;`, helpers), [
     'solid-signal-mutated-in-place',
     'solid-signal-mutated-in-place',
   ]);
   // A finalizer that throws replaces the pending return instead of completing it.
-  assert.deepEqual(scan(`previous.push('a'); guard(previous); return previous;`), [
+  assert.deepEqual(scanUpdater(`previous.push('a'); guard(previous); return previous;`, helpers), [
     'solid-signal-mutated-in-place',
     'solid-signal-mutated-in-place',
   ]);
-  assert.deepEqual(scan(`previous.push('a'); return previous;`), [
+  assert.deepEqual(scanUpdater(`previous.push('a'); return previous;`), [
     'solid-signal-mutated-in-place',
     'solid-signal-mutated-in-place',
   ]);
 });
 
 test('signal mutation rules follow mandatory loop expressions and switch fallthrough', () => {
-  const scan = (body: string) =>
-    ruleIds(
-      `${solidImport}export function Board(flag: boolean) {
-      const [items, setItems] = createSignal<string[]>([]);
-      const add = (item: string) => {
-        items().push(item);
-        setItems((previous) => { ${body} });
-      };
-      return { add };
-    }`,
-      'board.tsx',
-    );
-
   // A `for` initializer runs before the body can be skipped, so it already notifies readers.
-  assert.deepEqual(scan(`for (setItems([...previous]); false; ) {} return previous;`), []);
+  assert.deepEqual(scanUpdater(`for (setItems([...previous]); false; ) {} return previous;`), []);
   // A clause that completes normally continues into the next one, which notifies.
-  assert.deepEqual(scan(`switch (flag) { case true: default: setItems([...previous]); } return previous;`), []);
+  assert.deepEqual(scanUpdater(`switch (flag) { case true: default: setItems([...previous]); } return previous;`), []);
   // An explicit `break` still exits the switch before the notification.
-  assert.deepEqual(scan(`switch (flag) { case true: break; default: setItems([...previous]); } return previous;`), [
-    'solid-signal-mutated-in-place',
-  ]);
+  assert.deepEqual(
+    scanUpdater(`switch (flag) { case true: break; default: setItems([...previous]); } return previous;`),
+    ['solid-signal-mutated-in-place'],
+  );
   // A `for` increment that a `break` skips does not notify either.
-  assert.deepEqual(scan(`for (let i = 0; i < 2; i++, setItems([...previous])) { break; } return previous;`), [
+  assert.deepEqual(scanUpdater(`for (let i = 0; i < 2; i++, setItems([...previous])) { break; } return previous;`), [
     'solid-signal-mutated-in-place',
   ]);
 });
 
 test('signal mutation rules follow a parameter rewritten by an invoked closure', () => {
-  const scan = (body: string) =>
-    ruleIds(
-      `${solidImport}export function Board() {
-      const [items, setItems] = createSignal<string[]>([]);
-      const add = (item: string) => {
-        items().push(item);
-        setItems((previous) => { ${body} });
-      };
-      return { add };
-    }`,
-      'board.tsx',
-    );
-
   // The immediately invoked closure replaces the parameter with a copy before the push.
-  assert.deepEqual(scan(`(() => { previous = [...previous]; })(); previous.push('a'); return previous;`), []);
+  assert.deepEqual(scanUpdater(`(() => { previous = [...previous]; })(); previous.push('a'); return previous;`), []);
   // A named helper the body calls runs the same way.
   assert.deepEqual(
-    scan(`const swap = () => { previous = [...previous]; }; swap(); previous.push('a'); return previous;`),
+    scanUpdater(`const swap = () => { previous = [...previous]; }; swap(); previous.push('a'); return previous;`),
     [],
   );
   // A closure that is never called leaves the parameter alone.
-  assert.deepEqual(scan(`const unused = () => { previous = [...previous]; }; previous.push('a'); return previous;`), [
-    'solid-signal-mutated-in-place',
-    'solid-signal-mutated-in-place',
-  ]);
+  assert.deepEqual(
+    scanUpdater(`const unused = () => { previous = [...previous]; }; previous.push('a'); return previous;`),
+    ['solid-signal-mutated-in-place', 'solid-signal-mutated-in-place'],
+  );
 });
 
 test('signal mutation rules count only immediately invoked writes that run synchronously', () => {
