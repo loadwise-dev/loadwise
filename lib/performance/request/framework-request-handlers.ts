@@ -129,11 +129,84 @@ function usesKoaContext(body: Node, handler: FunctionLikeDeclaration): boolean {
   return !!ts.forEachChild(body, visit);
 }
 
+function isAssignmentOperator(kind: number): boolean {
+  return kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
+}
+
+function targetAssignsName(target: Node, name: string, scope: Node): boolean {
+  const value = ts.skipOuterExpressions(target);
+  if (ts.isIdentifier(value)) return value.text === name && bindingScopeOf(value) === scope;
+  if (ts.isObjectLiteralExpression(value)) {
+    return value.properties.some((prop) => {
+      if (ts.isShorthandPropertyAssignment(prop)) return prop.name.text === name && bindingScopeOf(prop.name) === scope;
+      if (ts.isPropertyAssignment(prop)) return targetAssignsName(prop.initializer, name, scope);
+      return ts.isSpreadAssignment(prop) && targetAssignsName(prop.expression, name, scope);
+    });
+  }
+  if (ts.isArrayLiteralExpression(value)) {
+    return value.elements.some((element) =>
+      ts.isSpreadElement(element)
+        ? targetAssignsName(element.expression, name, scope)
+        : targetAssignsName(element, name, scope),
+    );
+  }
+  return false;
+}
+
+function hasReassignmentBetween(scope: Node, name: string, afterPos: number, beforePos: number): boolean {
+  let reassigned = false;
+  (function visit(node: Node): void {
+    if (reassigned || node.getStart() >= beforePos || node.getEnd() <= afterPos) return;
+    if (
+      ts.isBinaryExpression(node) &&
+      isAssignmentOperator(node.operatorToken.kind) &&
+      targetAssignsName(node.left, name, scope)
+    ) {
+      reassigned = true;
+      return;
+    }
+    if (
+      (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+      (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken) &&
+      targetAssignsName(node.operand, name, scope)
+    ) {
+      reassigned = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  })(scope);
+  return reassigned;
+}
+
+function findVariableDeclarationInScope(scope: Node, name: string): VariableDeclaration | undefined {
+  const statements = ts.isCaseBlock(scope)
+    ? scope.clauses.flatMap((clause) => clause.statements)
+    : ts.isBlock(scope) || ts.isModuleBlock(scope) || ts.isSourceFile(scope)
+      ? scope.statements
+      : [];
+  for (const statement of statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const decl of statement.declarationList.declarations) {
+      if (ts.isIdentifier(decl.name) && decl.name.text === name) return decl;
+    }
+  }
+}
+
+function nonReassignedInitializer(identifier: Identifier): Expression | undefined {
+  const lexical = findLexicalDeclaration(identifier);
+  if (lexical?.kind === 'const') return ts.skipOuterExpressions(lexical.initializer);
+  const scope = bindingScopeOf(identifier);
+  if (!scope) return;
+  const decl = findVariableDeclarationInScope(scope, identifier.text);
+  if (!decl?.initializer || decl.getStart() >= identifier.getStart()) return;
+  if (hasReassignmentBetween(scope, identifier.text, decl.getEnd(), identifier.getStart())) return;
+  return ts.skipOuterExpressions(decl.initializer);
+}
+
 function koaReceiverPackage(receiver: Expression): string | undefined {
   const value = ts.skipOuterExpressions(receiver);
-  const binding = ts.isIdentifier(value) && findLexicalDeclaration(value);
-  const initializer = binding && binding.kind === 'const' ? ts.skipOuterExpressions(binding.initializer) : value;
-  if (!ts.isNewExpression(initializer)) return;
+  const initializer = ts.isIdentifier(value) ? nonReassignedInitializer(value) : value;
+  if (!initializer || !ts.isNewExpression(initializer)) return;
   const constructor = apiImport(ts.skipOuterExpressions(initializer.expression));
   if (constructor && !constructor.typeOnly && KOA_PACKAGES.test(constructor.module)) return constructor.module;
 }
@@ -142,13 +215,19 @@ function isLiteralRoutePath(node: Node): boolean {
   return ts.isStringLiteralLike(node) && node.text.startsWith('/');
 }
 
-function isKoaRegisterSlot(call: CallExpression, position: number): boolean {
-  const [route, methods] = call.arguments;
-  if (position < 2 || !isLiteralRoutePath(route) || !ts.isArrayLiteralExpression(methods) || !methods.elements.length)
-    return false;
-  return methods.elements.every(
+function isKoaMethodList(node: Expression): boolean {
+  const value = ts.skipOuterExpressions(node);
+  const resolved = ts.isIdentifier(value) ? nonReassignedInitializer(value) : value;
+  if (!resolved) return ts.isIdentifier(value);
+  if (!ts.isArrayLiteralExpression(resolved) || !resolved.elements.length) return false;
+  return resolved.elements.every(
     (method) => ts.isStringLiteralLike(method) && KOA_ROUTE_METHODS.has(method.text.toLowerCase()),
   );
+}
+
+function isKoaRegisterSlot(call: CallExpression, position: number): boolean {
+  const [route, methods] = call.arguments;
+  return position >= 2 && !!route && isLiteralRoutePath(route) && !!methods && isKoaMethodList(methods);
 }
 
 function isKoaRegistrationSlot(call: CallExpression, access: PropertyAccessExpression, position: number): boolean {
@@ -162,7 +241,7 @@ function isKoaRegistrationSlot(call: CallExpression, access: PropertyAccessExpre
   return call.arguments.slice(0, position).some(isLiteralRoutePath);
 }
 
-type HandlerBindings = Map<Node, Set<string>>;
+type HandlerBindings = Map<Node, Map<string, Identifier[]>>;
 
 const namedKoaHandlers = new WeakMap<SourceFile, HandlerBindings>();
 const namedH3Handlers = new WeakMap<SourceFile, HandlerBindings>();
@@ -170,11 +249,17 @@ const namedH3Handlers = new WeakMap<SourceFile, HandlerBindings>();
 function recordNamedHandler(argument: Expression | undefined, handlers: HandlerBindings): void {
   if (!argument) return;
   const value = ts.skipOuterExpressions(argument);
+  if (ts.isArrayLiteralExpression(value)) {
+    for (const element of value.elements) recordNamedHandler(element, handlers);
+    return;
+  }
   if (!ts.isIdentifier(value)) return;
   const scope = bindingScopeOf(value);
   if (!scope) return;
-  const names = handlers.get(scope) ?? new Set<string>();
-  names.add(value.text);
+  const names = handlers.get(scope) ?? new Map<string, Identifier[]>();
+  const refs = names.get(value.text) ?? [];
+  refs.push(value);
+  names.set(value.text, refs);
   handlers.set(scope, names);
 }
 
@@ -182,8 +267,7 @@ function collectNamedKoaHandlers(call: CallExpression, handlers: HandlerBindings
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access)) return;
   call.arguments.forEach((argument, position) => {
-    if (ts.isIdentifier(ts.skipOuterExpressions(argument)) && isKoaRegistrationSlot(call, access, position))
-      recordNamedHandler(argument, handlers);
+    if (isKoaRegistrationSlot(call, access, position)) recordNamedHandler(argument, handlers);
   });
 }
 
@@ -208,19 +292,34 @@ function isRegisteredLocal(fn: FunctionLikeDeclaration, bindings: HandlerBinding
   const declaration = handlerDeclaration(fn);
   const name = declaration?.name;
   if (!name || !ts.isIdentifier(name)) return false;
-  if (ts.isVariableDeclaration(declaration) && !(declaration.parent.flags & ts.NodeFlags.Const)) return false;
   const scope = bindingScopeOf(name);
-  return !!scope && !!bindings.get(scope)?.has(name.text);
+  const refs = scope ? bindings.get(scope)?.get(name.text) : undefined;
+  if (!scope || !refs?.length) return false;
+  if (!ts.isVariableDeclaration(declaration) || declaration.parent.flags & ts.NodeFlags.Const) return true;
+  return refs.some(
+    (ref) =>
+      declaration.getStart() < ref.getStart() &&
+      !hasReassignmentBetween(scope, name.text, declaration.getEnd(), ref.getStart()),
+  );
+}
+
+function koaSlotArgument(
+  fn: FunctionLikeDeclaration,
+): { call: CallExpression; access: PropertyAccessExpression; position: number } | undefined {
+  let node: Node = fn;
+  while (node.parent && (ts.skipOuterExpressions(node.parent) === node || ts.isArrayLiteralExpression(node.parent))) {
+    node = node.parent;
+  }
+  const call = node.parent;
+  if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return;
+  const position = call.arguments.findIndex((argument) => argument === node);
+  if (position < 0) return;
+  return { call, access: call.expression, position };
 }
 
 function isKoaRegistration(fn: FunctionLikeDeclaration): boolean {
-  const call = fn.parent;
-  if (ts.isCallExpression(call) && ts.isPropertyAccessExpression(call.expression))
-    return isKoaRegistrationSlot(
-      call,
-      call.expression,
-      call.arguments.findIndex((argument) => argument === fn),
-    );
+  const slot = koaSlotArgument(fn);
+  if (slot) return isKoaRegistrationSlot(slot.call, slot.access, slot.position);
 
   const file = fn.getSourceFile();
   return (
@@ -258,12 +357,19 @@ function isSvelteKitHandler(fn: FunctionLikeDeclaration): boolean {
 }
 
 function importsFrom(file: SourceFile, pattern: RegExp): boolean {
-  return file.statements.some(
-    (statement) =>
-      ts.isImportDeclaration(statement) &&
-      ts.isStringLiteralLike(statement.moduleSpecifier) &&
-      pattern.test(statement.moduleSpecifier.text),
-  );
+  if (
+    file.statements.some(
+      (statement) =>
+        ts.isImportDeclaration(statement) &&
+        ts.isStringLiteralLike(statement.moduleSpecifier) &&
+        pattern.test(statement.moduleSpecifier.text),
+    )
+  )
+    return true;
+  for (const binding of importBindings(file).values()) {
+    if (pattern.test(binding.module)) return true;
+  }
+  return false;
 }
 
 function isReactRouterData(node: Node): boolean {
@@ -295,15 +401,80 @@ interface FrameworkImport {
   module: string;
   imported: string;
   typeOnly: boolean;
+  isTopLevelDeclaration?: boolean;
 }
 
 const fileImports = new WeakMap<SourceFile, Map<string, FrameworkImport>>();
+
+function requireModuleSpecifier(node: Expression): string | undefined {
+  const value = ts.skipOuterExpressions(node);
+  if (!ts.isCallExpression(value) || value.arguments.length !== 1) return;
+  if (!ts.isIdentifier(value.expression) || value.expression.text !== 'require') return;
+  const [specifier] = value.arguments;
+  if (ts.isStringLiteralLike(specifier)) return specifier.text;
+}
+
+function recordRequireDeclaration(decl: VariableDeclaration, found: Map<string, FrameworkImport>): void {
+  if (!decl.initializer) return;
+  const init = ts.skipOuterExpressions(decl.initializer);
+  if (ts.isIdentifier(decl.name)) {
+    const direct = requireModuleSpecifier(init);
+    if (direct) {
+      found.set(decl.name.text, { module: direct, imported: '*', typeOnly: false, isTopLevelDeclaration: true });
+      return;
+    }
+    if (ts.isPropertyAccessExpression(init)) {
+      const fromProp = requireModuleSpecifier(init.expression);
+      if (fromProp) {
+        found.set(decl.name.text, {
+          module: fromProp,
+          imported: init.name.text,
+          typeOnly: false,
+          isTopLevelDeclaration: true,
+        });
+      }
+    }
+    return;
+  }
+  if (!ts.isObjectBindingPattern(decl.name)) return;
+  const module = requireModuleSpecifier(init);
+  if (!module) return;
+  for (const element of decl.name.elements) {
+    if (element.dotDotDotToken || !ts.isIdentifier(element.name)) continue;
+    const key = element.propertyName ?? element.name;
+    if (ts.isIdentifier(key)) {
+      found.set(element.name.text, {
+        module,
+        imported: key.text,
+        typeOnly: false,
+        isTopLevelDeclaration: true,
+      });
+    }
+  }
+}
 
 function importBindings(file: SourceFile): Map<string, FrameworkImport> {
   const cached = fileImports.get(file);
   if (cached) return cached;
   const found = new Map<string, FrameworkImport>();
   for (const statement of file.statements) {
+    if (ts.isVariableStatement(statement)) {
+      for (const decl of statement.declarationList.declarations) recordRequireDeclaration(decl, found);
+      continue;
+    }
+    if (
+      ts.isImportEqualsDeclaration(statement) &&
+      ts.isExternalModuleReference(statement.moduleReference) &&
+      ts.isStringLiteralLike(statement.moduleReference.expression)
+    ) {
+      found.set(statement.name.text, {
+        module: statement.moduleReference.expression.text,
+        imported: '*',
+        typeOnly: statement.isTypeOnly,
+        isTopLevelDeclaration: true,
+      });
+      continue;
+    }
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
     const clause = statement.importClause;
     if (!clause) continue;
@@ -342,8 +513,11 @@ function isFrameworkGlobal(identifier: Identifier): boolean {
 }
 
 function bindingOf(identifier: Identifier): FrameworkImport | undefined {
-  const binding = importBindings(identifier.getSourceFile()).get(identifier.text);
-  if (binding && !findLexicalDeclaration(identifier)) return binding;
+  const file = identifier.getSourceFile();
+  const binding = importBindings(file).get(identifier.text);
+  if (!binding) return;
+  if (binding.isTopLevelDeclaration) return bindingScopeOf(identifier) === file ? binding : undefined;
+  if (!findLexicalDeclaration(identifier)) return binding;
 }
 
 function memberOf(namespace: Node, name: string): FrameworkImport | undefined {

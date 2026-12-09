@@ -598,3 +598,61 @@ test('rest bindings in destructured SvelteKit parameters are not treated as name
   assert.deepEqual(reportedLines('src/routes/reports/+server.ts', body, files, '', 'whole-payload-in-memory'), [3]);
   assert.deepEqual(numberLines('src/routes/items/+server.ts', body), [9]);
 });
+
+test('CommonJS require bindings, router.register arrays/variables, and mutable Koa/h3 bindings are recognised', () => {
+  const cjsKoa = [
+    "const Router = require('@koa/router');",
+    'let router = new Router();',
+    "const methods = ['get', 'post'];",
+    'let named = async (ctx: any) => {',
+    '  ctx.body = await prisma.user.findMany();',
+    '};',
+    'let reassigned = async (ctx: any) => {',
+    '  ctx.body = await prisma.user.findMany();',
+    '};',
+    'reassigned = async (ctx: any) => { ctx.body = []; };',
+    "router.register('/users', methods, [named, reassigned, async (ctx: any) => {",
+    '  ctx.body = await prisma.user.findMany();',
+    '}]);',
+    'let lateRouter = new Router();',
+    'lateRouter = {} as any;',
+    "lateRouter.get('/ignored', async (ctx: any) => { ctx.body = await prisma.user.findMany(); });",
+  ].join('\n');
+  const koaFiles = {
+    'node_modules/@koa/router/index.d.ts':
+      'export default class Router { get(...args: unknown[]): this; register(path: string, methods: string[], middleware: unknown): this }',
+  };
+  assert.deepEqual(reportedLines('src/koa-cjs.ts', cjsKoa, koaFiles), [5, 12]);
+
+  const cjsH3 = [
+    "const { defineEventHandler } = require('h3');",
+    "const h3 = require('h3');",
+    'let named = async () => prisma.user.findMany();',
+    'export const a = defineEventHandler(named);',
+    'export const b = h3.defineEventHandler(async () => prisma.user.findMany());',
+    'function shadowed() {',
+    '  const defineEventHandler = (fn: () => unknown) => fn;',
+    '  return defineEventHandler(async () => prisma.user.findMany());',
+    '}',
+  ].join('\n');
+  const h3Files = {
+    'node_modules/h3/index.d.ts': 'export declare function defineEventHandler(handler: unknown): unknown;',
+  };
+  assert.deepEqual(reportedLines('src/h3-cjs.ts', cjsH3, h3Files), [3, 5]);
+});
+
+test('whole-payload-in-memory tracks destructured local path aliases from request-derived objects', () => {
+  const body = [
+    "import { readFile } from 'node:fs/promises';",
+    'export async function GET({ params }: any) {',
+    '  const { name } = params;',
+    '  const report = await readFile(name);',
+    '  return new Response(report.toString());',
+    '}',
+  ].join('\n');
+  const files = {
+    'node_modules/@types/node/index.d.ts':
+      "declare module 'node:fs/promises' { export function readFile(path: string): Promise<Buffer>; }",
+  };
+  assert.deepEqual(reportedLines('src/routes/reports/+server.ts', body, files, '', 'whole-payload-in-memory'), [4]);
+});

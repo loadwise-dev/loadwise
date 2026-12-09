@@ -6,7 +6,7 @@ import { destructuredRequestBindings } from '../request/request-input-frameworks
 import { valueSymbol } from '../request/phase5-ast.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
 import { clientDownload, type ClientDownload } from './client-downloads.js';
-import type { CallExpression, Expression, Identifier, Node, PropertyAccessExpression } from 'typescript';
+import type { BindingName, CallExpression, Expression, Identifier, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 
@@ -81,6 +81,17 @@ function mentionsAnySymbol(node: Node, symbols: ReadonlySet<SymbolAdapter>, chec
   return mentioned;
 }
 
+function addBindingSymbols(name: BindingName, symbols: Set<SymbolAdapter>, checker: CheckerAdapter): void {
+  if (ts.isIdentifier(name)) {
+    const symbol = checker.getSymbolAtLocation(name);
+    if (symbol) symbols.add(symbol);
+    return;
+  }
+  for (const element of name.elements) {
+    if (!ts.isOmittedExpression(element)) addBindingSymbols(element.name, symbols, checker);
+  }
+}
+
 // Handler parameters (minus the response objects) and locals computed from them.
 function requestDerivedSymbols(handler: FunctionWithBody, checker: CheckerAdapter): Set<SymbolAdapter> {
   const symbols = new Set<SymbolAdapter>();
@@ -95,14 +106,8 @@ function requestDerivedSymbols(handler: FunctionWithBody, checker: CheckerAdapte
     if (symbol) symbols.add(symbol);
   }
   (function visit(node: Node): void {
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer &&
-      mentionsAnySymbol(node.initializer, symbols, checker)
-    ) {
-      const symbol = checker.getSymbolAtLocation(node.name);
-      if (symbol) symbols.add(symbol);
+    if (ts.isVariableDeclaration(node) && node.initializer && mentionsAnySymbol(node.initializer, symbols, checker)) {
+      addBindingSymbols(node.name, symbols, checker);
     }
     ts.forEachChild(node, visit);
   })(handler.body);
