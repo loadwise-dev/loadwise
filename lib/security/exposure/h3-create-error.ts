@@ -63,6 +63,20 @@ interface CreateErrorProperty {
   fromSpread: boolean;
 }
 
+// The spread's source object literal when every entry is safe to read, so the copy can be replayed entry
+// by entry.
+function readableSpread(
+  property: ObjectLiteralElementLike,
+  context: SecurityRuleContext,
+  depth: number,
+): ObjectLiteralExpression | undefined {
+  if (!ts.isSpreadAssignment(property) || depth >= maxPayloadDepth) return;
+  const spread = stableConstValue(property.expression, context.checker);
+  if (!spread || !ts.isObjectLiteralExpression(spread)) return;
+  if (!spread.properties.every((entry) => isReadableSpreadProperty(entry, context.checker))) return;
+  return spread;
+}
+
 function* createErrorProperties(
   options: ObjectLiteralExpression,
   context: SecurityRuleContext,
@@ -73,19 +87,13 @@ function* createErrorProperties(
   visited.add(options);
   try {
     for (const property of options.properties.toReversed()) {
-      if (ts.isSpreadAssignment(property) && depth < maxPayloadDepth) {
-        const spread = stableConstValue(property.expression, context.checker);
-        if (
-          spread &&
-          ts.isObjectLiteralExpression(spread) &&
-          spread.properties.every((entry) => isReadableSpreadProperty(entry, context.checker))
-        ) {
-          for (const inner of createErrorProperties(spread, context, depth + 1, visited))
-            yield { property: inner.property, fromSpread: true };
-          continue;
-        }
+      const spread = readableSpread(property, context, depth);
+      if (!spread) {
+        yield { property, fromSpread: false };
+        continue;
       }
-      yield { property, fromSpread: false };
+      for (const inner of createErrorProperties(spread, context, depth + 1, visited))
+        yield { property: inner.property, fromSpread: true };
     }
   } finally {
     visited.delete(options);
@@ -116,10 +124,15 @@ function h3OptionsCanOverwrite(property: ObjectLiteralElementLike, key: string |
 }
 
 // A spread and a computed key write data properties, both of which stay writable, so neither can make
-// a later `options.data = ...` a no-op. Only an accessor under an unresolved computed key could be
-// `get data()`/`set data()`, which no assignment can replace.
-function h3OptionsCanHideDataAccessor(property: ObjectLiteralElementLike, key: string | undefined): boolean {
-  if (key !== undefined || !property.name || !ts.isComputedPropertyName(property.name)) return false;
+// a later `options.data = ...` a no-op. Only a direct accessor under an unresolved computed key could be
+// `get data()`/`set data()`, which no assignment can replace; a spread copies the accessor's value into
+// a writable data property whatever the source key syntax was.
+function h3OptionsCanHideDataAccessor(
+  property: ObjectLiteralElementLike,
+  key: string | undefined,
+  fromSpread: boolean,
+): boolean {
+  if (fromSpread || key !== undefined || !property.name || !ts.isComputedPropertyName(property.name)) return false;
   return ts.isGetAccessorDeclaration(property) || ts.isSetAccessorDeclaration(property);
 }
 
@@ -176,9 +189,9 @@ function inspectCreateErrorOptions(
   for (const { property, fromSpread } of createErrorProperties(options, context)) {
     const key = staticPropertyName(property.name);
     // An unreadable spread or computed key can override either status alias, but cannot be proven
-    // to overwrite an earlier `data` field. Only a computed accessor can leave `data` read-only.
+    // to overwrite an earlier `data` field. Only a direct computed accessor can leave `data` read-only.
     if (h3OptionsCanOverwrite(property, key)) {
-      if (h3OptionsCanHideDataAccessor(property, key)) dataState.dataWritable ??= false;
+      if (h3OptionsCanHideDataAccessor(property, key, fromSpread)) dataState.dataWritable ??= false;
       for (const name of h3StatusProperties.filter((name) => !writtenKeys.has(name))) {
         statuses.set(name, 'unknown');
         writtenKeys.add(name);
@@ -216,10 +229,19 @@ function inspectCreateErrorOptions(
   };
 }
 
+// Two guards on the same immutable binding always read the same value, so replay can keep their outcomes
+// consistent. A mutable binding can change between the guards, so its outcomes stay independent.
+interface GuardPredicate {
+  // The binding's declaration, which every guard on the same name resolves to.
+  key: Node;
+  // The binding's value when the guard's then-branch runs.
+  truth: boolean;
+}
+
 type OptionWriteStep =
   | { kind: 'assign'; key: string; value: Expression }
   | { kind: 'exit' }
-  | { kind: 'if'; thenSteps: OptionWriteStep[]; elseSteps: OptionWriteStep[] }
+  | { kind: 'if'; thenSteps: OptionWriteStep[]; elseSteps: OptionWriteStep[]; guard?: GuardPredicate }
   | { kind: 'switch'; clauses: Array<{ steps: OptionWriteStep[]; breaks: boolean; isDefault: boolean }> };
 
 interface LocalCreateErrorOptions {
@@ -269,6 +291,32 @@ function collectStatementListSteps(statements: readonly Statement[], collector: 
   return steps;
 }
 
+// The declaration of an immutable binding, which no later statement can reassign.
+function immutableBinding(identifier: Identifier, checker: CheckerAdapter): Node | undefined {
+  const declaration = symbolOf(identifier, checker)?.declarations?.[0];
+  if (!declaration) return;
+  const variable = ts.isVariableDeclaration(declaration)
+    ? declaration
+    : ts.isBindingElement(declaration) && ts.isVariableDeclaration(declaration.parent.parent)
+      ? declaration.parent.parent
+      : undefined;
+  if (variable && ts.isVariableDeclarationList(variable.parent) && variable.parent.flags & ts.NodeFlags.Const)
+    return declaration;
+}
+
+// `redact` runs its then-branch when the binding is true, `!redact` when it is false.
+function ifGuard(condition: Expression, checker: CheckerAdapter): GuardPredicate | undefined {
+  let node = unwrap(condition);
+  let negated = false;
+  while (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+    negated = !negated;
+    node = unwrap(node.operand);
+  }
+  if (!ts.isIdentifier(node)) return;
+  const key = immutableBinding(node, checker);
+  return key ? { key, truth: !negated } : undefined;
+}
+
 function collectIfSteps(node: IfStatement, collector: WriteCollector): OptionWriteStep[] {
   const condition = unwrap(node.expression);
   if (condition.kind === ts.SyntaxKind.TrueKeyword) return collectOptionSteps(node.thenStatement, collector);
@@ -276,7 +324,9 @@ function collectIfSteps(node: IfStatement, collector: WriteCollector): OptionWri
     return node.elseStatement ? collectOptionSteps(node.elseStatement, collector) : [];
   const thenSteps = collectOptionSteps(node.thenStatement, collector);
   const elseSteps = node.elseStatement ? collectOptionSteps(node.elseStatement, collector) : [];
-  return thenSteps.length || elseSteps.length ? [{ kind: 'if', thenSteps, elseSteps }] : [];
+  return thenSteps.length || elseSteps.length
+    ? [{ kind: 'if', thenSteps, elseSteps, guard: ifGuard(condition, collector.checker) }]
+    : [];
 }
 
 function collectSwitchSteps(node: SwitchStatement, collector: WriteCollector): OptionWriteStep[] {
@@ -290,7 +340,10 @@ function collectSwitchSteps(node: SwitchStatement, collector: WriteCollector): O
 
 function collectOptionSteps(node: Node, collector: WriteCollector): OptionWriteStep[] {
   if (ts.isFunctionLike(node)) return [];
-  if (ts.isReturnStatement(node) || ts.isThrowStatement(node)) return [{ kind: 'exit' }];
+  // `continue` leaves the enclosing loop body, so it skips every later statement in the block, the
+  // `createError` call included, exactly like a `return` or `throw`.
+  if (ts.isReturnStatement(node) || ts.isThrowStatement(node) || ts.isContinueStatement(node))
+    return [{ kind: 'exit' }];
   if (ts.isExpressionStatement(node)) {
     const step = recordAssignmentStep(node.expression, collector);
     return step ? [step] : [];
@@ -376,6 +429,8 @@ interface CreateErrorState {
   dataWritable: boolean;
   statuses: Map<string, Expression | 'unknown'>;
   keyedOptions: Map<string, Expression>;
+  // Guard outcomes this path already committed to, so replay cannot combine two arms of one guard.
+  guards: Map<Node, boolean>;
 }
 
 function cloneCreateErrorState(state: CreateErrorState): CreateErrorState {
@@ -384,6 +439,7 @@ function cloneCreateErrorState(state: CreateErrorState): CreateErrorState {
     dataWritable: state.dataWritable,
     statuses: new Map(state.statuses),
     keyedOptions: new Map(state.keyedOptions),
+    guards: new Map(state.guards),
   };
 }
 
@@ -440,6 +496,26 @@ function executeSwitchStep(
   return resultStates;
 }
 
+// The states that can take one arm of a guarded `if`. A path that already fixed the same guard to the
+// other outcome cannot reach this arm, so replay drops it rather than inventing a path the code cannot
+// take.
+function armStates(
+  states: readonly CreateErrorState[],
+  guard: GuardPredicate | undefined,
+  then: boolean,
+): CreateErrorState[] {
+  const required = guard ? (then ? guard.truth : !guard.truth) : false;
+  const chosen: CreateErrorState[] = [];
+  for (const state of states) {
+    const known = guard ? state.guards.get(guard.key) : undefined;
+    if (known !== undefined && known !== required) continue;
+    const clone = cloneCreateErrorState(state);
+    if (guard) clone.guards.set(guard.key, required);
+    chosen.push(clone);
+  }
+  return chosen;
+}
+
 function executeOptionSteps(
   steps: readonly OptionWriteStep[],
   initialStates: CreateErrorState[],
@@ -454,8 +530,8 @@ function executeOptionSteps(
       continue;
     }
     if (step.kind === 'if') {
-      const thenStates = executeOptionSteps(step.thenSteps, states.map(cloneCreateErrorState), context, helpers);
-      const elseStates = executeOptionSteps(step.elseSteps, states.map(cloneCreateErrorState), context, helpers);
+      const thenStates = executeOptionSteps(step.thenSteps, armStates(states, step.guard, true), context, helpers);
+      const elseStates = executeOptionSteps(step.elseSteps, armStates(states, step.guard, false), context, helpers);
       if (!thenStates || !elseStates) return;
       states = [...thenStates, ...elseStates];
     } else {
@@ -529,6 +605,7 @@ function checkCreateErrorOptions(
     dataWritable: inspected.dataWritable,
     statuses: inspected.statuses,
     keyedOptions: inspected.keyedOptions,
+    guards: new Map(),
   };
   const states = executeOptionSteps(steps, [initialState], context, helpers);
   if (!states) return;

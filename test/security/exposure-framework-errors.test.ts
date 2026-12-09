@@ -707,3 +707,98 @@ ${declarations}export default defineEventHandler(async () => { ${body} });`;
   for (const [body, count] of cases)
     assert.equal(defaultFindingsOf(stackRule, opaque + h3(inCatch('load()', body))).length, count, body);
 });
+
+// A spread copies an accessor's value into a writable data property whatever the source key syntax is,
+// so a later `options.data = ...` still replaces the field. A direct computed accessor stays read-only.
+test('h3 createError keeps data writable for computed spread accessors', () => {
+  const h3 = (body: string) => `import { defineEventHandler, createError } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  const cases = [
+    [
+      'const key = "data"; const opts = { data: { stack: err.stack }, ...{ get [key]() { return { stack: "Hidden" }; } } }; opts.data = { stack: "Hidden" }; throw createError(opts);',
+      0,
+    ],
+    [
+      'const key = "data"; const opts = { ...{ get [key]() { return { stack: "Hidden" }; } }, data: { stack: err.stack } }; opts.data = { stack: "Hidden" }; throw createError(opts);',
+      0,
+    ],
+    // Nothing replaces the retained value, so the spread copy still leaks.
+    [
+      'const key = "data"; const opts = { data: { stack: err.stack }, ...{ get [key]() { return { stack: "Hidden" }; } } }; throw createError(opts);',
+      1,
+    ],
+    // A direct computed accessor still hides the field, so the later write cannot replace it.
+    [
+      'const key = "data"; const opts = { data: { stack: err.stack }, get [key]() { return { message: "Internal error" }; } }; opts.data = { stack: "Hidden" }; throw createError(opts);',
+      1,
+    ],
+  ] as const;
+  for (const [body, count] of cases)
+    assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', body))).length, count, body);
+});
+
+// `continue` leaves the enclosing loop, so the case cannot reach the call after the switch; `break`
+// falls out of the switch and still reaches it.
+test('h3 createError discards continue paths that skip the call', () => {
+  const h3 = (body: string) => `import { defineEventHandler, createError } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  const cases = [
+    [
+      'for (const kind of ["a", "b"]) { const opts = { data: { message: "Internal error" } }; switch (kind) { case "a": opts.data = { stack: err.stack }; continue; } throw createError(opts); }',
+      0,
+    ],
+    [
+      'for (const kind of ["a", "b"]) { const opts = { data: { message: "Internal error" } }; switch (kind) { case "a": opts.data = { stack: err.stack }; break; } throw createError(opts); }',
+      1,
+    ],
+  ] as const;
+  for (const [body, count] of cases)
+    assert.equal(defaultFindingsOf(stackRule, h3(inCatch('load()', body))).length, count, body);
+});
+
+// Guards that read the same immutable value cannot disagree, so replay must not combine the first
+// guard's skipped arm with the second guard's taken arm.
+test('h3 createError correlates repeated stable guard outcomes', () => {
+  const h3 = (body: string) => `import { defineEventHandler, createError } from 'h3';
+${declarations}export default defineEventHandler(async () => { ${body} });`;
+  const redact = 'declare const redact: boolean;\n';
+  const redacted =
+    'const opts = { data: { stack: err.stack } }; if (redact) opts.data = { message: "Internal error" };';
+  assert.equal(
+    defaultFindingsOf(
+      stackRule,
+      redact + h3(inCatch('load()', `${redacted} if (!redact) return; throw createError(opts);`)),
+    ).length,
+    0,
+  );
+  assert.equal(
+    defaultFindingsOf(
+      stackRule,
+      redact + h3(inCatch('load()', `${redacted} if (redact) return; throw createError(opts);`)),
+    ).length,
+    1,
+  );
+  // A destructured const binds the same immutable value.
+  assert.equal(
+    defaultFindingsOf(
+      stackRule,
+      'declare const options: { redact: boolean };\n' +
+        h3(inCatch('load()', `const { redact } = options; ${redacted} if (!redact) return; throw createError(opts);`)),
+    ).length,
+    0,
+  );
+  // A mutable binding can change between the guards, so the leak stays reachable and is reported.
+  assert.equal(
+    defaultFindingsOf(
+      stackRule,
+      'declare function maybeUnredact(): void;\n' +
+        h3(
+          inCatch(
+            'load()',
+            'let redact = true; const opts = { data: { stack: err.stack } }; if (redact) opts.data = { message: "Internal error" }; maybeUnredact(); if (!redact) return; throw createError(opts);',
+          ),
+        ),
+    ).length,
+    1,
+  );
+});
