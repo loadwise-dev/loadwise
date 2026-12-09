@@ -345,3 +345,60 @@ test('recognizes mysql2 INSERT text through local const aliases', () => {
     ['callbackId', 'awaitedId'].map((alias) => lines.findIndex((line) => line.includes(alias)) + 1),
   );
 });
+
+test('recognizes destructured const INSERT aliases and ignores mutated options objects', () => {
+  const source = [
+    "import { createPool as callbackPool } from 'mysql2';",
+    "const writer = callbackPool('mysql://localhost/app');",
+    "const { sql: destructuredSql } = { sql: 'INSERT INTO orders VALUES (?)' };",
+    "const [tupleSql] = ['INSERT INTO orders VALUES (?)'];",
+    "const { nested: { sql: nestedSql } } = { nested: { sql: 'INSERT INTO orders VALUES (?)' } };",
+    "let { sql: mutableDestructured } = { sql: 'INSERT INTO orders VALUES (?)' };",
+    'writer.query(destructuredSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS destructuredId', () => {});",
+    '});',
+    'writer.query(tupleSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS tupleId', () => {});",
+    '});',
+    'writer.query(nestedSql, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS nestedId', () => {});",
+    '});',
+    'writer.query(mutableDestructured, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS mutableDestructuredId', () => {});",
+    '});',
+    "const mutatedOptions = { sql: 'INSERT INTO orders VALUES (?)' };",
+    "mutatedOptions.sql = 'SELECT 1';",
+    'writer.query(mutatedOptions, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS mutatedOptionsId', () => {});",
+    '});',
+    "const assignedOptions = { sql: 'INSERT INTO orders VALUES (?)' };",
+    "Object.assign(assignedOptions, { sql: 'SELECT 1' });",
+    'writer.query(assignedOptions, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS assignedOptionsId', () => {});",
+    '});',
+    "const aliasedOptions = { sql: 'INSERT INTO orders VALUES (?)' };",
+    'const alias = aliasedOptions;',
+    "alias['sql'] = 'SELECT 1';",
+    'writer.query(aliasedOptions, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS aliasedOptionsId', () => {});",
+    '});',
+    "const unchangedOptions = { sql: 'INSERT INTO orders VALUES (?)' };",
+    'writer.query(unchangedOptions, () => {',
+    "  writer.query('SELECT LAST_INSERT_ID() AS unchangedOptionsId', () => {});",
+    '});',
+    'export async function mutatedAfterRead() {',
+    "  const laterMutated = { sql: 'INSERT INTO orders VALUES (?)' };",
+    '  await pool.query(laterMutated);',
+    "  const [rows] = await pool.query('SELECT LAST_INSERT_ID() AS laterMutatedId');",
+    "  laterMutated.sql = 'SELECT 1';",
+    '  return rows;',
+    '}',
+  ].join('\n');
+  const lines = (header + source).split('\n');
+  assert.deepEqual(
+    reported(source).map((finding) => finding.line),
+    ['destructuredId', 'tupleId', 'nestedId', 'unchangedOptionsId', 'laterMutatedId'].map(
+      (alias) => lines.findIndex((line) => line.includes(alias)) + 1,
+    ),
+  );
+});

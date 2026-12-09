@@ -3,15 +3,27 @@
 // out a different one, so the lookup can return another request's ID. Transactions, checked-out
 // connections and handles received as parameters can hold one connection, so they are left alone.
 import { ts } from '../engine/compiler.js';
+import { orderBeforeRequest } from '../request/http-options-writes.js';
 import { identifiersByName, valueSymbol } from '../request/phase5-ast.js';
 import { declaredInPackage, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
 import {
   constInitializer,
   effectiveProperty,
   immediateInvocation,
+  isUnshadowedGlobal,
   outermostExpression,
+  staticMemberName,
+  staticPropertyName,
 } from '../../shared/analysis/ast-semantics.js';
-import type { CallExpression, Expression, Node, Statement } from 'typescript';
+import type {
+  BindingElement,
+  CallExpression,
+  Expression,
+  Identifier,
+  Node,
+  ObjectLiteralExpression,
+  Statement,
+} from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 
 const RULE = 'mysql-last-insert-id-on-pool';
@@ -57,14 +69,151 @@ function chainMethods(expression: Expression, receiverText: string): string[] | 
   }
 }
 
-function constSqlExpression(expression: Expression | undefined, checker: CheckerAdapter): Expression | undefined {
+function mutatesSqlProperty(call: CallExpression, argument: Expression, checker: CheckerAdapter): boolean {
+  if (call.arguments[0] !== argument) return false;
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
+  const owner = ts.skipOuterExpressions(callee.expression);
+  if (!isUnshadowedGlobal(owner, 'Object', checker) && !isUnshadowedGlobal(owner, 'Reflect', checker)) return false;
+  const method = staticMemberName(callee);
+  const key = call.arguments[1] && ts.skipOuterExpressions(call.arguments[1]);
+  const touchesSql = !key || !ts.isStringLiteralLike(key) || key.text === 'sql';
+  if (owner.text === 'Object') {
+    return (
+      method === 'assign' ||
+      method === 'defineProperties' ||
+      method === 'setPrototypeOf' ||
+      (method === 'defineProperty' && touchesSql)
+    );
+  }
+  return (method === 'set' || method === 'deleteProperty') && touchesSql;
+}
+
+function mayWriteSqlBefore(
+  binding: Identifier,
+  literal: ObjectLiteralExpression,
+  readSite: Node,
+  checker: CheckerAdapter,
+  visited = new Set<Node>(),
+): boolean {
+  const symbol = valueSymbol(binding, checker);
+  const declaration = symbol?.declarations?.[0];
+  if (!declaration || visited.has(declaration)) return false;
+  visited.add(declaration);
+  const sourceFile = declaration.getSourceFile();
+  if (sourceFile !== readSite.getSourceFile()) return true;
+  const declarationName =
+    ts.isVariableDeclaration(declaration) || ts.isBindingElement(declaration) ? declaration.name : undefined;
+  const runsBefore = orderBeforeRequest(literal, readSite);
+  const readValue = outermostExpression(readSite);
+  const uses = (identifiersByName(sourceFile).get(binding.text) ?? []).filter(
+    (use) => use !== declarationName && valueSymbol(use, checker) === symbol,
+  );
+  return uses.some((use) => {
+    const value = outermostExpression(use);
+    if (value === readValue) return false;
+    const parent = value.parent;
+    if (
+      (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
+      parent.expression === value
+    ) {
+      const target = outermostExpression(parent);
+      if (ts.isAssignmentTarget(target) || ts.isDeleteExpression(target.parent)) {
+        const key = staticMemberName(parent);
+        return (key === undefined || key === 'sql' || key === '__proto__') && runsBefore(parent);
+      }
+      return false;
+    }
+    if (ts.isCallExpression(parent) && parent.expression !== value) {
+      return mutatesSqlProperty(parent, value, checker) && runsBefore(parent);
+    }
+    return (
+      ts.isVariableDeclaration(parent) &&
+      parent.initializer === value &&
+      ts.isIdentifier(parent.name) &&
+      mayWriteSqlBefore(parent.name, literal, readSite, checker, visited)
+    );
+  });
+}
+
+function stepIntoBindingElement(step: BindingElement, value: Expression): Expression | undefined {
+  if (ts.isObjectBindingPattern(step.parent)) {
+    const key = step.propertyName
+      ? staticPropertyName(step.propertyName)
+      : ts.isIdentifier(step.name)
+        ? step.name.text
+        : undefined;
+    if (!key || !ts.isObjectLiteralExpression(value)) return;
+    const property = effectiveProperty(value, key, { guardSpreadGetters: true });
+    if (!property || property === 'unknown') return;
+    if (ts.isPropertyAssignment(property)) return property.initializer;
+    if (ts.isShorthandPropertyAssignment(property)) return property.name;
+    return;
+  }
+  if (!ts.isArrayBindingPattern(step.parent) || !ts.isArrayLiteralExpression(value)) return;
+  const elements = step.parent.elements;
+  const position = elements.indexOf(step);
+  if (
+    position < 0 ||
+    elements.slice(0, position).some((element) => ts.isBindingElement(element) && element.dotDotDotToken)
+  ) {
+    return;
+  }
+  const items = value.elements;
+  if (position >= items.length || items.slice(0, position + 1).some(ts.isSpreadElement)) return;
+  const item = items[position];
+  return ts.isOmittedExpression(item) ? undefined : item;
+}
+
+function bindingElementInitializer(
+  declaration: BindingElement,
+  checker: CheckerAdapter,
+  visited: Set<Node>,
+  trackedBindings: Identifier[],
+): Expression | undefined {
+  const steps: BindingElement[] = [];
+  let root: Node = declaration;
+  while (ts.isBindingElement(root)) {
+    if (root.dotDotDotToken) return;
+    steps.push(root);
+    root = root.parent.parent;
+  }
+  if (!ts.isVariableDeclaration(root) || !(root.parent.flags & ts.NodeFlags.Const) || !root.initializer) return;
+  let value = constSqlExpression(root.initializer, checker, root, visited, trackedBindings);
+  for (let index = steps.length - 1; index >= 0 && value; index--) {
+    const next = stepIntoBindingElement(steps[index], value);
+    value = next && constSqlExpression(next, checker, steps[index], visited, trackedBindings);
+  }
+  return value;
+}
+
+function constSqlExpression(
+  expression: Expression | undefined,
+  checker: CheckerAdapter,
+  readSite: Node | undefined = expression,
+  visited = new Set<Node>(),
+  trackedBindings: Identifier[] = [],
+): Expression | undefined {
   let value = expression && ts.skipOuterExpressions(expression);
-  const seen = new Set<Node>();
-  while (value && ts.isIdentifier(value) && !seen.has(value)) {
-    seen.add(value);
-    const initializer = constInitializer(value, checker);
-    if (!initializer) break;
-    value = initializer;
+  while (value && ts.isIdentifier(value) && !visited.has(value)) {
+    visited.add(value);
+    trackedBindings.push(value);
+    const direct = constInitializer(value, checker);
+    if (direct) {
+      value = direct;
+      continue;
+    }
+    const declaration = valueSymbol(value, checker)?.declarations?.[0];
+    if (!declaration || !ts.isBindingElement(declaration)) break;
+    value = bindingElementInitializer(declaration, checker, visited, trackedBindings);
+  }
+  if (
+    value &&
+    ts.isObjectLiteralExpression(value) &&
+    readSite &&
+    trackedBindings.some((binding) => mayWriteSqlBefore(binding, value, readSite, checker))
+  ) {
+    return;
   }
   return value;
 }
