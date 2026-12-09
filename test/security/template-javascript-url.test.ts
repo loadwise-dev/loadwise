@@ -811,6 +811,25 @@ test('deeply nested Svelte block directives do not suppress template findings', 
   );
 });
 
+test('a Svelte overflow {@const} binding stops shadowing when the region closes', () => {
+  const depthBeyondLimit = 505;
+  const open = '{#if cond}\n'.repeat(depthBeyondLimit);
+  const close = '{/if}\n'.repeat(depthBeyondLimit);
+  const inside = '<a href={resolve(profile.website)}>Const shadowed</a>';
+  const svelte = [
+    '<script>',
+    "  import { resolve } from '$app/paths';",
+    '</script>',
+    open + '{@const resolve = customResolve}\n' + inside + '\n' + close,
+    "<a href={resolve('/help')}>Unshadowed after the region</a>",
+  ].join('\n');
+  const urlFindings = checkTemplateUrlBindings('OverflowConst.svelte', svelte);
+  assert.deepEqual(
+    urlFindings.map(({ line }) => line),
+    [svelte.split('\n').indexOf(inside) + 1],
+  );
+});
+
 test('Svelte sibling elements share immutable scope snapshots that replace on binding changes', () => {
   const doc = templateDocument(
     'SharedScopes.svelte',

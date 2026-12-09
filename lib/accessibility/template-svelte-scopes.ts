@@ -31,8 +31,9 @@ class SvelteScopeTracker {
   private readonly rootNames = new Set<string>();
   private ambientSnapshot: ReadonlySet<string> | undefined | null = undefined;
   private conditionalDepth = 0;
-  // Blocks opened past the nesting limit close in order without a tracked scope frame, but their names still bind
-  // and shadow, so they are collected here until the outermost one closes.
+  // Blocks opened past the nesting limit close in order without a tracked scope frame. Their names still shadow, so
+  // they are collected until the outermost one closes. That over-approximates names from nested blocks that closed
+  // earlier, which can only add contextual URL findings, never hide one.
   private overflowDepth = 0;
   private readonly overflowNames = new Set<string>();
   private overflowNamesFull = false;
@@ -150,7 +151,13 @@ class SvelteScopeTracker {
   }
 
   private declareConst(expression: string, context: SvelteBraceContext): void {
-    const blockScope = this.overflowDepth === 0 ? this.scopes.at(-1) : undefined;
+    // A `{@const}` past the nesting limit belongs to the overflow region: keep its names there so they stop
+    // shadowing when that region closes instead of leaking into the root scope for the whole file.
+    if (this.overflowDepth > 0) {
+      this.recordOverflowNames(bindingNames(expression));
+      return;
+    }
+    const blockScope = this.scopes.at(-1);
     const localScope = context.stack.length > 1 ? this.topFrame(context.stack).scopedNames : this.rootNames;
     const names = blockScope?.elementDepth === context.stack.length ? blockScope.names : localScope;
     const previousSize = names.size;
