@@ -208,6 +208,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
     if (handler.body) visit(handler.body);
     active.delete(handler);
     trustedLocals = previousLocals;
+    if (call && propagate) retainCallbacks(previousCallbacks, boundCallbacks);
     boundCallbacks = previousCallbacks;
     authSeen = propagate && !returnedWithoutAuth ? authSeen : before;
     returnedWithoutAuth = previousReturn;
@@ -348,17 +349,24 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   function visitSwitch(node: SwitchStatement): void {
     visit(node.expression);
     const before = authSeen;
-    const beforeCallbacks = new Map(boundCallbacks);
+    const searchCallbacks = new Map(boundCallbacks);
     const survivingCallbacks = new Map(boundCallbacks);
     let allPathsChecked = node.caseBlock.clauses.some(ts.isDefaultClause);
     let canFallThrough = false;
     let fallThroughChecked = false;
     for (const clause of node.caseBlock.clauses) {
-      if (!canFallThrough) boundCallbacks = new Map(beforeCallbacks);
+      const fallThroughCallbacks = boundCallbacks;
+      boundCallbacks = searchCallbacks;
       const direct = ts.isCaseClause(clause)
         ? visitBranch(clause.expression)
-        : { exits: false, checked: before, callbacks: boundCallbacks };
-      intersectCallbacks(direct.callbacks);
+        : { exits: false, checked: before, callbacks: searchCallbacks };
+      retainCallbacks(searchCallbacks, direct.callbacks);
+      if (canFallThrough) {
+        boundCallbacks = fallThroughCallbacks;
+        intersectCallbacks(searchCallbacks);
+      } else {
+        boundCallbacks = new Map(searchCallbacks);
+      }
       authSeen = canFallThrough ? direct.checked && fallThroughChecked : direct.checked;
       let exits = false;
       let breaksOut = false;
@@ -382,6 +390,7 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
       if (!exits) retainCallbacks(survivingCallbacks, boundCallbacks);
       authSeen = before;
     }
+    if (!node.caseBlock.clauses.some(ts.isDefaultClause)) retainCallbacks(survivingCallbacks, searchCallbacks);
     boundCallbacks = survivingCallbacks;
     authSeen ||= allPathsChecked;
   }
@@ -402,15 +411,30 @@ function hasUnguardedWrite(action: ActionFunction, checker: CheckerAdapter): boo
   function visitTryStatement(node: TryStatement): boolean {
     const previousReturned = returnedWithoutAuth;
     if (node.finallyBlock) returnedWithoutAuth = false;
+    const preTryCallbacks = new Map(boundCallbacks);
     const attempt = visitBranch(node.tryBlock);
-    const recovered = node.catchClause ? visitBranch(node.catchClause) : undefined;
-    if (!attempt.exits) intersectCallbacks(attempt.callbacks);
-    if (recovered && !recovered.exits) intersectCallbacks(recovered.callbacks);
+    let recovered: { exits: boolean; checked: boolean; callbacks: Map<Node, ActionFunction> } | undefined;
+    if (node.catchClause) {
+      boundCallbacks = new Map(preTryCallbacks);
+      intersectCallbacks(attempt.callbacks);
+      recovered = visitBranch(node.catchClause);
+    }
+    const postTryCallbacks = new Map(preTryCallbacks);
+    if (!attempt.exits) retainCallbacks(postTryCallbacks, attempt.callbacks);
+    if (recovered && !recovered.exits) retainCallbacks(postTryCallbacks, recovered.callbacks);
     const checked = (attempt.exits || attempt.checked) && (!recovered || recovered.exits || recovered.checked);
     const tryOrCatchReturnedWithoutAuth = returnedWithoutAuth;
     if (node.finallyBlock) returnedWithoutAuth = previousReturned;
     // A finally block can also run after an exception before a guard in the try block.
-    const finallyExits = node.finallyBlock ? visit(node.finallyBlock) : false;
+    let finallyExits = false;
+    if (node.finallyBlock) {
+      boundCallbacks = new Map(preTryCallbacks);
+      intersectCallbacks(attempt.callbacks);
+      if (recovered) intersectCallbacks(recovered.callbacks);
+      finallyExits = visit(node.finallyBlock);
+      retainCallbacks(postTryCallbacks, boundCallbacks);
+    }
+    boundCallbacks = postTryCallbacks;
     if (node.finallyBlock && tryOrCatchReturnedWithoutAuth && !authSeen) returnedWithoutAuth = true;
     authSeen ||= checked;
     return finallyExits || (attempt.exits && (!recovered || recovered.exits));

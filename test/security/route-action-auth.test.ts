@@ -807,4 +807,73 @@ test('route action auth drops callback bindings for reassigned parameters', () =
     'export function action({ request }) { run(callback, request.url.length > 0); }',
   ].join('\n');
   assert.deepEqual(scanRoute(target, branchReassign), []);
+
+  const helperClear = [
+    'function run(fn) {',
+    '  function clear() { fn = () => {}; }',
+    '  clear();',
+    '  fn();',
+    '}',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action() { run(callback); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, helperClear), []);
+
+  const switchCaseLabelReassign = [
+    'function run(fn, kind) {',
+    '  switch (kind) {',
+    '    case ((fn = () => {}), 0):',
+    '      break;',
+    '    case 1:',
+    '      fn();',
+    '  }',
+    '}',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action({ request }) { run(callback, request.url.length); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, switchCaseLabelReassign), []);
+
+  const tryReturnFinally = [
+    'function run(fn) {',
+    '  try {',
+    '    fn = () => {};',
+    '    return;',
+    '  } finally {',
+    '    fn();',
+    '  }',
+    '}',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action() { run(callback); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, tryReturnFinally), []);
+
+  const tryThrowCatch = [
+    'function run(fn) {',
+    '  try {',
+    '    fn = () => {};',
+    '    throw 0;',
+    '  } catch {',
+    '    fn();',
+    '  }',
+    '}',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action() { run(callback); }',
+  ].join('\n');
+  assert.deepEqual(scanRoute(target, tryThrowCatch), []);
+
+  const catchReturnAfterTry = [
+    'declare function mayThrow(): void;',
+    'function run(fn) {',
+    '  try {',
+    '    mayThrow();',
+    '  } catch {',
+    '    fn = () => {};',
+    '    return;',
+    '  }',
+    '  fn();',
+    '}',
+    'const callback = () => { records.updateOne({}); };',
+    'export function action() { run(callback); }',
+  ].join('\n');
+  assert.equal(scanRoute(target, catchReturnAfterTry).length, 1);
 });
