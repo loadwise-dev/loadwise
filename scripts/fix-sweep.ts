@@ -495,7 +495,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename)
       process.exitCode = code;
     })
     .catch((error: unknown) => {
-      console.error(error);
+      const text = error instanceof Error ? error.message : String(error);
+      console.error(text.replaceAll(/[\r\n]+/g, ' '));
       process.exitCode = 1;
     });
 
