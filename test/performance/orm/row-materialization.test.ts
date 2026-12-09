@@ -209,6 +209,56 @@ test('MongoDB driver and better-sqlite3 reads', () => {
     }`);
 });
 
+test('MongoDB first-row advice distinguishes key equality from multi-result operators', () => {
+  assertRowFindings(`import type { Collection } from 'mongodb';
+    import type { Model } from 'mongoose';
+    declare const raw: Collection<{ status: string }>, documents: Model<{ status: string }>;
+    const ids = ['a', 'b'];
+    const single = ['a'];
+    declare const dynamicIds: string[];
+    const pattern = /^archive/;
+    export async function reads(id: string, secondId: string) {
+      const several = (await raw.find({_id: {$in: ids}}).toArray())[0]; // first
+      const severalWithSibling = (await raw.find({_id: {$in: ['a', 'b'], $exists: true}}).toArray())[0]; // first
+      const narrowedByExclusion = (await raw.find({_id: {$in: ['a', 'b'], $ne: 'b'}}).toArray())[0];
+      const larger = (await documents.find({_id: {$gte: id}}))[0]; // first
+      const byPattern = (await raw.find({_id: /^archive/}).toArray())[0]; // first
+      const byPatternBinding = (await raw.find({_id: pattern}).toArray())[0]; // first
+      const byPatternCtor = (await raw.find({_id: new RegExp('^archive')}).toArray())[0]; // first
+      const byPatternIn = (await raw.find({_id: {$in: [pattern]}}).toArray())[0]; // first
+      const ordinaryField = (await raw.find({id}).toArray())[0]; // first
+      const one = (await raw.find({_id: id}).toArray())[0];
+      const explicit = (await documents.find({_id: {$eq: id}}))[0];
+      const singleton = (await raw.find({_id: {$in: [id]}}).toArray())[0];
+      const singletonSibling = (await raw.find({_id: {$in: [id], $exists: true}}).toArray())[0];
+      const singletonAlias = (await raw.find({_id: {$in: single}}).toArray())[0];
+      const singletonMongoose = (await documents.find({_id: {$in: single}}))[0];
+      const duplicateLiteral = (await raw.find({_id: {$in: ['a', 'a']}}).toArray())[0];
+      const duplicateLiteralMongoose = (await documents.find({_id: {$in: ['a', 'a']}}))[0];
+      const sameHexObjectIdMongoose = (await documents.find({
+        _id: {$in: ['507f1f77bcf86cd799439011', '507F1F77BCF86CD799439011']},
+      }))[0];
+      const unknownDynamicPair = (await raw.find({_id: {$in: [id, secondId]}}).toArray())[0];
+      const distinctLiterals = (await raw.find({_id: {$in: ['a', 'b']}}).toArray())[0]; // first
+      const distinctLiteralsWithDynamic = (await raw.find({_id: {$in: ['a', 'b', id]}}).toArray())[0]; // first
+      const distinctLiteralsMongoose = (await documents.find({_id: {$in: ['a', 'b']}}))[0]; // first
+      const caseVariants = (await raw.find({_id: {$in: ['a', 'A']}}).toArray())[0];
+      const caseVariantsMongoose = (await documents.find({_id: {$in: ['a', 'A']}}))[0];
+      const accentVariants = (await raw.find({_id: {$in: ['café', 'cafe']}}).toArray())[0];
+      const objectIds = ['507f1f77bcf86cd799439011', '507f1f77bcf86cd799439012'];
+      const distinctAcrossCase = (await raw.find({_id: {$in: ['a', 'B']}}).toArray())[0]; // first
+      const distinctNumbers = (await raw.find({_id: {$in: [1, 2]}}).toArray())[0]; // first
+      const distinctObjectIds = (await documents.find({_id: {$in: objectIds}}))[0]; // first
+      const unreadable = (await raw.find({_id: {$in: dynamicIds}}).toArray())[0];
+      const spread = (await raw.find({_id: {$in: [...dynamicIds]}}).toArray())[0];
+      const mutatedIds = ['a', 'b'];
+      mutatedIds.pop();
+      const afterPop = (await raw.find({_id: {$in: mutatedIds}}).toArray())[0];
+      const afterPopMongoose = (await documents.find({_id: {$in: mutatedIds}}))[0];
+      const compoundValue = (await raw.find({_id: {tenant: 'local', record: id}}).toArray())[0];
+    }`);
+});
+
 test('unknown receivers and look-alike methods stay quiet', () => {
   assertRowFindings(`declare const other: {
       find(options?: object): Promise<{ status: string }[]>;
@@ -391,7 +441,7 @@ test('coderabbit r2 fixes: ObjectId unique keys, Sequelize custom getters, and D
     }, {});
     export async function reads() {
       const byObjectId = (await docs.find({ _id: objectId }).toArray())[0];
-      const byObjectIdIn = (await docs.find({ _id: { $in: [objectId] } }).toArray())[0]; // first
+      const byObjectIdIn = (await docs.find({ _id: { $in: [objectId] } }).toArray())[0];
       const byObjectIdArray = (await docs.find({ _id: objectIds }).toArray())[0]; // first
       const seqGetterFilter = (await Post.findAll()).filter((p) => p.status === 'visible');
       const seqGetterTopK = (await Post.findAll()).sort((a, b) => a.rank - b.rank).slice(0, 5);
@@ -416,7 +466,7 @@ test('coderabbit r2 fixes: ObjectId unique keys, Sequelize custom getters, and D
         drizzleAliasAgg, drizzleShorthandAgg, drizzleColCount,
       };
     }`);
-  assert.equal(findings.length, 7);
+  assert.equal(findings.length, 6);
 });
 
 test('document equality advice needs a field that cannot hold an array', () => {

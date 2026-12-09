@@ -7,6 +7,7 @@ import {
   outsideWrappers,
 } from '../query-loops/query-results.js';
 import { checkCountForExistence } from './count-existence.js';
+import { namesIdentity, selectsMongoIdentity } from './mongo-identity.js';
 import { lengthRead } from './orm-result-uses.js';
 import { rowSource } from './row-sources.js';
 import { sequelizeTableOf } from '../schema/sequelize-schema.js';
@@ -324,6 +325,7 @@ function opaqueAlternativesPinKey(
 // and undefined when the filter cannot be read.
 function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker: CheckerAdapter) {
   const keysModel = modelUniqueKeys(row, checker);
+  const mongo = source.library === 'MongoDB' || source.library === 'Mongoose';
   const allowIdFallback = source.library !== 'MongoDB';
   const columnEqualities = new Set<string>();
   for (const term of source.filters) {
@@ -333,6 +335,10 @@ function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker:
       continue;
     }
     if (term.kind === 'object') {
+      // `_id: {$in: [...]}` pins a row only while the predicate names one identity.
+      if (mongo && namesIdentity(term.node)) {
+        return selectsMongoIdentity(term.node, checker, source.library === 'Mongoose');
+      }
       const keys = objectEqualityKeys(term.node, checker);
       if (!keys) return undefined;
       if (pinsAnyUniqueKey(keys, keysModel.uniqueSets, keysModel.nonUniqueColumns, allowIdFallback)) return true;
