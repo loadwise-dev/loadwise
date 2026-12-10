@@ -47,6 +47,7 @@ const rowLibraryFiles: Record<string, string> = {
     countDocuments(filter?: object): Query<number>;
   }`,
   'node_modules/@mikro-orm/core/index.d.ts': `export class EntityManager {
+    findAll<T>(entity: new () => T, options?: object): Promise<T[]>;
     find<T>(entity: new () => T, where: object, options?: object): Promise<T[]>;
     findAll<T>(entity: new () => T, options?: object): Promise<T[]>;
     count<T>(entity: new () => T, where?: object): Promise<number>;
@@ -63,6 +64,10 @@ const rowLibraryFiles: Record<string, string> = {
     select(...columns: string[]): QueryBuilder;
     from(table: string): QueryBuilder;
     where(...args: unknown[]): QueryBuilder;
+    andWhere(...args: unknown[]): QueryBuilder;
+    orWhere(...args: unknown[]): QueryBuilder;
+    whereNull(column: string): QueryBuilder;
+    whereNotNull(column: string): QueryBuilder;
     orderBy(column: string, direction?: string): QueryBuilder;
     limit(n: number): QueryBuilder;
   }
@@ -88,6 +93,10 @@ const rowLibraryFiles: Record<string, string> = {
   'node_modules/objection/index.d.ts': `export class QueryBuilder<M, R = M[]> implements PromiseLike<R> {
     then: Promise<R>['then'];
     where(...args: unknown[]): QueryBuilder<M, R>;
+    andWhere(...args: unknown[]): QueryBuilder<M, R>;
+    orWhere(...args: unknown[]): QueryBuilder<M, R>;
+    whereNull(column: string): QueryBuilder<M, R>;
+    whereNotNull(column: string): QueryBuilder<M, R>;
     orderBy(column: string, direction?: string): QueryBuilder<M, R>;
     limit(n: number): QueryBuilder<M, R>;
   }

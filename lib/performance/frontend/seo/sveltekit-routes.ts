@@ -7,24 +7,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as bundled from 'typescript';
 import { ts, withSyntax } from '../../engine/compiler.js';
-import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import { isUnshadowedGlobal, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../../shared/types.js';
-import type {
-  Expression,
-  Node,
-  ObjectBindingPattern,
-  SourceFile,
-  VariableDeclaration,
-  VariableStatement,
-} from 'typescript';
-import { importedName } from '../frontend-helpers.js';
-import { CLIENT_FETCH_REASON, componentWrite, isCredentialName } from './client-fetched-content.js';
+import type { Expression, Node, SourceFile } from 'typescript';
+import { importedName, walkAll } from '../frontend-helpers.js';
+import { CLIENT_FETCH_REASON, componentWrite, contentFetch, isCredentialName } from './client-fetched-content.js';
 import {
   componentMarkup,
   componentMarkupOutcome,
   excludeSetupPopulated,
   firstScriptStatement,
-  forEachClientFetch,
   hookCallbackBody,
   markupReads,
   packageDependsOn,
@@ -37,7 +29,8 @@ import {
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
 import { exportedLoadName } from './sveltekit-load.js';
 
-const PAGE = /^(src\/routes)\/(?:(.*)\/)?\+page\.svelte$/i;
+const PAGE = /^(src\/routes)\/(?:(.*)\/)?\+page(?:@([^/]*))?\.svelte$/i;
+const LAYOUT_FILE = /^\+layout(?:@([^/]*))?\.svelte$/i;
 const SVELTE_HEAD_BLOCK = /<svelte:head\b[^>]*>([\s\S]*?)<\/svelte:head>/gi;
 const SCRIPT_EXTENSIONS = ['ts', 'js'];
 const SVELTE_MODULES = ['svelte'];
@@ -47,6 +40,7 @@ interface SvelteKitPage {
   component: string;
   directory: string;
   routesDirectory: string;
+  resetTarget?: string;
 }
 
 function svelteKitPage(sourceFile: SourceFile): SvelteKitPage | undefined {
@@ -58,16 +52,60 @@ function svelteKitPage(sourceFile: SourceFile): SvelteKitPage | undefined {
   if (!packageDependsOn(page.component, '@sveltejs/kit')) return undefined;
   const directory = path.dirname(page.component);
   const routesDirectory = path.join(page.component.slice(0, page.component.length - page.scoped.length), match[1]);
-  return { component: page.component, directory, routesDirectory };
+  return { component: page.component, directory, routesDirectory, resetTarget: match[3] };
 }
 
-// The page's directory and each one above it, up to the routes directory.
-function routeDirectories({ directory, routesDirectory }: SvelteKitPage): string[] {
-  const directories = [directory];
-  for (let current = directory; path.resolve(current) !== path.resolve(routesDirectory);) {
+function jumpToResetTarget(
+  fromDirectory: string,
+  routesDirectory: string,
+  target: string,
+  includeStart = false,
+): string | undefined {
+  const rootResolved = path.resolve(routesDirectory);
+  if (target === '') return routesDirectory;
+  for (let current = includeStart ? fromDirectory : path.dirname(fromDirectory); ;) {
+    if (path.basename(current) === target) return current;
+    if (path.resolve(current) === rootResolved) return undefined;
+    const parent = path.dirname(current);
+    if (parent === current) return undefined;
+    current = parent;
+  }
+}
+
+function layoutComponentInDirectory(directory: string): { file: string; resetTarget?: string } | undefined {
+  const defaultLayout = path.join(directory, '+layout.svelte');
+  if (fs.existsSync(defaultLayout)) return { file: defaultLayout };
+  try {
+    for (const entry of fs.readdirSync(directory)) {
+      const match = LAYOUT_FILE.exec(entry);
+      if (match) return { file: path.join(directory, entry), resetTarget: match[1] };
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+// Effective layout directories from nearest to root, respecting SvelteKit `+page@` / `+layout@` resets.
+function effectiveLayoutDirectories({ directory, routesDirectory, resetTarget }: SvelteKitPage): string[] {
+  const rootResolved = path.resolve(routesDirectory);
+  const directories: string[] = [];
+  let current: string | undefined =
+    resetTarget !== undefined ? jumpToResetTarget(directory, routesDirectory, resetTarget, true) : directory;
+  const visited = new Set<string>();
+  while (current) {
+    const resolved = path.resolve(current);
+    if (visited.has(resolved)) break;
+    visited.add(resolved);
+    directories.push(current);
+    if (resolved === rootResolved) break;
+    const layoutInfo = layoutComponentInDirectory(current);
+    if (layoutInfo?.resetTarget !== undefined) {
+      current = jumpToResetTarget(current, routesDirectory, layoutInfo.resetTarget);
+      continue;
+    }
     const parent = path.dirname(current);
     if (parent === current) break;
-    directories.push(parent);
     current = parent;
   }
   return directories;
@@ -98,37 +136,14 @@ function stripHtmlComments(text: string): string {
   return parts.join('');
 }
 
-function layoutInDirectory(directory: string): { file: string; resetTarget?: string } | undefined {
-  try {
-    const entries = fs.readdirSync(directory);
-    const reset = entries.find((name) => /^\+layout@(.*)\.svelte$/i.test(name));
-    const match = reset ? /^\+layout@(.*)\.svelte$/i.exec(reset) : null;
-    if (reset && match) return { file: path.join(directory, reset), resetTarget: match[1] };
-    if (entries.includes('+layout.svelte')) return { file: path.join(directory, '+layout.svelte') };
-  } catch {
-    const fallback = path.join(directory, '+layout.svelte');
-    return fs.existsSync(fallback) ? { file: fallback } : undefined;
-  }
-}
-
 function checkSvelteRouteMetadata(sourceFile: SourceFile, page: SvelteKitPage, { report }: PerformanceRuleContext) {
   const markup = componentMarkup(page.component);
   if (!markup?.trim() || writesTitle(markup)) return;
-  const directories = routeDirectories(page);
-  for (let i = 0; i < directories.length; i++) {
-    const layout = layoutInDirectory(directories[i]);
-    if (!layout) continue;
-    const outcome = componentMarkupOutcome(layout.file);
+  for (const directory of effectiveLayoutDirectories(page)) {
+    const layoutInfo = layoutComponentInDirectory(directory);
+    if (!layoutInfo) continue;
+    const outcome = componentMarkupOutcome(layoutInfo.file);
     if (outcome.status === 'unreadable' || (outcome.status === 'ok' && writesTitle(outcome.markup))) return;
-    if (layout.resetTarget === undefined) continue;
-    if (layout.resetTarget === '') {
-      if (i >= directories.length - 1) break;
-      i = directories.length - 2;
-      continue;
-    }
-    const targetIndex = directories.findIndex((dir, idx) => idx > i && path.basename(dir) === layout.resetTarget);
-    if (targetIndex === -1) break;
-    i = targetIndex - 1;
   }
   // `src/app.html` is the template of every response, so a title there reaches each page.
   const appHtml = readTextOutcome(path.join(path.dirname(page.routesDirectory), 'app.html'));
@@ -143,57 +158,183 @@ function checkSvelteRouteMetadata(sourceFile: SourceFile, page: SvelteKitPage, {
     );
 }
 
-// SvelteKit reads the exported value at runtime, so `const appSsr = false; export { appSsr as ssr }` disables SSR
-// just as `export const ssr = false` does.
-function moduleDisablesSsr(file: string): boolean {
-  const source = readText(file);
-  if (source === undefined) return false;
-  return withSyntax(bundled, () => {
-    const module = bundled.createSourceFile(file, source, bundled.ScriptTarget.Latest, true);
-    const falseConstants = new Set<string>();
-    for (const statement of module.statements) {
-      if (!bundled.isVariableStatement(statement) || !(statement.declarationList.flags & bundled.NodeFlags.Const))
-        continue;
-      for (const declaration of statement.declarationList.declarations) {
-        if (!bundled.isIdentifier(declaration.name) || declaration.initializer === undefined) continue;
-        if (bundled.skipOuterExpressions(declaration.initializer).kind === bundled.SyntaxKind.FalseKeyword)
-          falseConstants.add(declaration.name.text);
-      }
-    }
-    return module.statements.some((statement) => {
-      if (bundled.isVariableStatement(statement)) {
-        if (!statement.modifiers?.some((modifier) => modifier.kind === bundled.SyntaxKind.ExportKeyword)) return false;
-        if (!(statement.declarationList.flags & bundled.NodeFlags.Const)) return false;
-        return statement.declarationList.declarations.some(
-          (declaration) =>
-            bundled.isIdentifier(declaration.name) &&
-            declaration.name.text === 'ssr' &&
-            declaration.initializer !== undefined &&
-            bundled.skipOuterExpressions(declaration.initializer).kind === bundled.SyntaxKind.FalseKeyword,
-        );
-      }
-      if (!bundled.isExportDeclaration(statement) || !statement.exportClause) return false;
-      if (!bundled.isNamedExports(statement.exportClause)) return false;
-      return statement.exportClause.elements.some((element) => {
-        if (element.name.text !== 'ssr') return false;
-        const local = element.propertyName ?? element.name;
-        return bundled.isIdentifier(local) && falseConstants.has(local.text);
-      });
-    });
+type SsrOption = boolean | 'dynamic';
+
+function ssrOptionFromInitializer(initializer: bundled.Expression | undefined): SsrOption {
+  const value = initializer && bundled.skipOuterExpressions(initializer);
+  switch (value?.kind) {
+    case bundled.SyntaxKind.FalseKeyword:
+      return false;
+    case bundled.SyntaxKind.TrueKeyword:
+      return true;
+    default:
+      return 'dynamic';
+  }
+}
+
+function bindingNames(name: bundled.BindingName): string[] {
+  if (bundled.isIdentifier(name)) return [name.text];
+  const names: string[] = [];
+  for (const element of name.elements) {
+    if (bundled.isBindingElement(element)) names.push(...bindingNames(element.name));
+  }
+  return names;
+}
+
+// Names the statements bind in their own scope, without descending into nested functions and blocks.
+function blockDeclares(statements: readonly bundled.Statement[], name: string): boolean {
+  return statements.some((statement) => {
+    if (bundled.isVariableStatement(statement))
+      return statement.declarationList.declarations.some((declaration) =>
+        bindingNames(declaration.name).includes(name),
+      );
+    if (bundled.isFunctionDeclaration(statement) || bundled.isClassDeclaration(statement))
+      return statement.name?.text === name;
+    return false;
   });
 }
 
-// A page or layout module can turn server rendering off. A sibling load can serve other data while this state
-// still starts empty and is populated only in the browser.
-function skipsServer(page: SvelteKitPage): boolean {
-  return routeDirectories(page).some((directory) =>
-    (directory === page.directory
-      ? ['+page', '+page.server', '+layout', '+layout.server']
-      : ['+layout', '+layout.server']
-    ).some((name) =>
-      SCRIPT_EXTENSIONS.some((extension) => moduleDisablesSsr(path.join(directory, `${name}.${extension}`))),
-    ),
-  );
+// A write reaches the file-scope binding only when no enclosing parameter or declaration shadows that name first.
+function shadowsName(identifier: bundled.Identifier, source: bundled.SourceFile): boolean {
+  for (
+    let current: bundled.Node | undefined = identifier.parent;
+    current && current !== source;
+    current = current.parent
+  ) {
+    if (
+      bundled.isFunctionLike(current) &&
+      current.parameters.some((p) => bindingNames(p.name).includes(identifier.text))
+    )
+      return true;
+    if (
+      (bundled.isBlock(current) || bundled.isSourceFile(current)) &&
+      blockDeclares(current.statements, identifier.text)
+    )
+      return true;
+    if (bundled.isCatchClause(current) && current.variableDeclaration)
+      if (bindingNames(current.variableDeclaration.name).includes(identifier.text)) return true;
+  }
+  return false;
+}
+
+function recordObjectDestructuring(
+  objectNode: bundled.ObjectLiteralExpression,
+  record: (target: bundled.Expression) => void,
+  reassigned: Set<string>,
+  source: bundled.SourceFile,
+): void {
+  for (const property of objectNode.properties) {
+    if (bundled.isShorthandPropertyAssignment(property)) {
+      if (!shadowsName(property.name, source)) reassigned.add(property.name.text);
+    } else if (bundled.isPropertyAssignment(property)) {
+      record(property.initializer);
+    } else if (bundled.isSpreadAssignment(property)) {
+      record(property.expression);
+    }
+  }
+}
+
+function reassignedIdentifiers(source: bundled.SourceFile): Set<string> {
+  const reassigned = new Set<string>();
+  function record(target: bundled.Expression) {
+    const node = bundled.skipOuterExpressions(target);
+    if (bundled.isIdentifier(node)) {
+      if (!shadowsName(node, source)) reassigned.add(node.text);
+      return;
+    }
+    if (bundled.isArrayLiteralExpression(node)) {
+      for (const element of node.elements) {
+        if (bundled.isSpreadElement(element)) record(element.expression);
+        else if (!bundled.isOmittedExpression(element)) record(element);
+      }
+      return;
+    }
+    if (bundled.isObjectLiteralExpression(node)) {
+      recordObjectDestructuring(node, record, reassigned, source);
+      return;
+    }
+    if (bundled.isBinaryExpression(node) && node.operatorToken.kind === bundled.SyntaxKind.EqualsToken) {
+      record(node.left);
+    }
+  }
+  function visit(node: bundled.Node) {
+    if (
+      bundled.isBinaryExpression(node) &&
+      node.operatorToken.kind >= bundled.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= bundled.SyntaxKind.LastAssignment
+    ) {
+      record(node.left);
+    } else if (
+      (bundled.isPrefixUnaryExpression(node) || bundled.isPostfixUnaryExpression(node)) &&
+      (node.operator === bundled.SyntaxKind.PlusPlusToken || node.operator === bundled.SyntaxKind.MinusMinusToken)
+    ) {
+      record(node.operand);
+    }
+    bundled.forEachChild(node, visit);
+  }
+  visit(source);
+  return reassigned;
+}
+
+function exportedSsr(file: string, text: string): SsrOption | undefined {
+  return withSyntax(bundled, () => {
+    const source = bundled.createSourceFile(file, text, bundled.ScriptTarget.Latest, true);
+    const reassigned = reassignedIdentifiers(source);
+    const localValues = new Map<string, SsrOption>();
+    for (const statement of source.statements) {
+      if (!bundled.isVariableStatement(statement)) continue;
+      const isExported = Boolean(
+        statement.modifiers?.some((modifier) => modifier.kind === bundled.SyntaxKind.ExportKeyword),
+      );
+      for (const declaration of statement.declarationList.declarations) {
+        if (!bundled.isIdentifier(declaration.name)) continue;
+        const option = reassigned.has(declaration.name.text)
+          ? 'dynamic'
+          : ssrOptionFromInitializer(declaration.initializer);
+        if (isExported && declaration.name.text === 'ssr') return option;
+        localValues.set(declaration.name.text, option);
+      }
+    }
+    for (const statement of source.statements) {
+      if (
+        !bundled.isExportDeclaration(statement) ||
+        statement.moduleSpecifier ||
+        !statement.exportClause ||
+        !bundled.isNamedExports(statement.exportClause)
+      )
+        continue;
+      const specifier = statement.exportClause.elements.find((element) => element.name.text === 'ssr');
+      if (!specifier) continue;
+      const localName = (specifier.propertyName ?? specifier.name).text;
+      if (reassigned.has(localName)) return 'dynamic';
+      return localValues.get(localName) ?? 'dynamic';
+    }
+    return undefined;
+  });
+}
+
+function routeModuleSsr(directory: string, moduleName: string): SsrOption | undefined {
+  for (const name of [moduleName, `${moduleName}.server`]) {
+    for (const extension of SCRIPT_EXTENSIONS) {
+      const file = path.join(directory, `${name}.${extension}`);
+      const text = readText(file);
+      if (text === undefined) continue;
+      const option = exportedSsr(file, text);
+      if (option !== undefined) return option;
+    }
+  }
+  return undefined;
+}
+
+// The page overrides its nearest layout, and the universal module takes priority within each pair.
+function skipsServer(page: SvelteKitPage): boolean | 'unknown' {
+  const pageOption = routeModuleSsr(page.directory, '+page');
+  if (pageOption !== undefined) return pageOption === 'dynamic' ? 'unknown' : pageOption === false;
+  for (const directory of effectiveLayoutDirectories(page)) {
+    const option = routeModuleSsr(directory, '+layout');
+    if (option !== undefined) return option === 'dynamic' ? 'unknown' : option === false;
+  }
+  return false;
 }
 
 // The initial value of a `let`, inside Svelte 5's `$state(...)` when present.
@@ -204,9 +345,8 @@ function stateRune(initializer: Expression | undefined, checker: CheckerAdapter)
 }
 
 // Top-level `let` names of the page script that start without content: Svelte's component state. State initialized
-// from `data` or another value already renders its content on the server. A runes-mode component renders only
-// `$state`/`$derived`, so a plain `let` there is static and never shows the content it is assigned.
-function stateNames(sourceFile: SourceFile, checker: CheckerAdapter, runesMode: boolean) {
+// from `data` or another value already renders its content on the server.
+function stateNames(sourceFile: SourceFile, checker: CheckerAdapter) {
   const names = new Set<string>();
   const arrays = new Set<string>();
   const symbols = new Map<string, SymbolAdapter | undefined>();
@@ -215,7 +355,6 @@ function stateNames(sourceFile: SourceFile, checker: CheckerAdapter, runesMode: 
     for (const declaration of statement.declarationList.declarations) {
       if (!ts.isIdentifier(declaration.name) || isCredentialName(declaration.name.text)) continue;
       const rune = stateRune(declaration.initializer, checker);
-      if (runesMode && !rune) continue;
       const initial = rune ? rune.arguments[0] : declaration.initializer;
       if (!startsEmpty(initial)) continue;
       names.add(declaration.name.text);
@@ -231,43 +370,29 @@ function onMountBody(node: Node, checker: CheckerAdapter) {
   return hookCallbackBody(node, checker);
 }
 
-// `export let data`: the legacy export that receives a load result.
-function exportsDataProp(statement: VariableStatement, declaration: VariableDeclaration): boolean {
-  return (
-    !!(statement.declarationList.flags & ts.NodeFlags.Let) &&
-    !!(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export)
-  );
-}
-
-// The local names a `$props()` destructuring binds to `data`, such as `pageData` in `{ data: pageData }`.
-function propsDataNames(name: ObjectBindingPattern): string[] {
-  return name.elements.flatMap((element) => {
-    if (!ts.isBindingElement(element) || !ts.isIdentifier(element.name)) return [];
-    const property = element.propertyName;
-    return (property ? staticPropertyName(property) : element.name.text) === 'data' ? [element.name.text] : [];
-  });
-}
-
-// SvelteKit passes its load result through a legacy export or a Svelte 5 props binding. The local names bound to
-// `data` matter, because `let { data: pageData } = $props()` renders the data under `pageData`.
-function pageDataNames(sourceFile: SourceFile, checker: CheckerAdapter): string[] {
-  const variables = sourceFile.statements.flatMap((statement) =>
-    ts.isVariableStatement(statement)
-      ? statement.declarationList.declarations.map((declaration) => ({ statement, declaration }))
-      : [],
-  );
-  return variables.flatMap(({ statement, declaration }) => {
-    const { name, initializer } = declaration;
-    if (ts.isIdentifier(name)) return name.text === 'data' && exportsDataProp(statement, declaration) ? ['data'] : [];
-    if (!ts.isObjectBindingPattern(name)) return [];
-    const value = unwrapExpression(initializer);
-    if (
-      !value ||
-      !ts.isCallExpression(value) ||
-      !isUnshadowedGlobal(unwrapExpression(value.expression), '$props', checker)
-    )
-      return [];
-    return propsDataNames(name);
+// SvelteKit passes its load result through a legacy export or a Svelte 5 props binding.
+function receivesPageData(sourceFile: SourceFile, checker: CheckerAdapter): boolean {
+  return sourceFile.statements.some((statement) => {
+    if (!ts.isVariableStatement(statement)) return false;
+    return statement.declarationList.declarations.some((declaration) => {
+      const { name, initializer } = declaration;
+      if (ts.isIdentifier(name))
+        return (
+          name.text === 'data' &&
+          !!(statement.declarationList.flags & ts.NodeFlags.Let) &&
+          !!(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export)
+        );
+      const value = unwrapExpression(initializer);
+      return (
+        ts.isObjectBindingPattern(name) &&
+        name.elements.some(
+          (element) => !element.propertyName && ts.isIdentifier(element.name) && element.name.text === 'data',
+        ) &&
+        value !== undefined &&
+        ts.isCallExpression(value) &&
+        isUnshadowedGlobal(unwrapExpression(value.expression), '$props', checker)
+      );
+    });
   });
 }
 
@@ -281,15 +406,18 @@ function routeModuleExportsLoad(file: string): boolean {
 }
 
 function hasRouteLoad(page: SvelteKitPage): boolean {
-  return routeDirectories(page).some((directory) => {
-    const modules =
-      directory === page.directory
-        ? ['+page', '+page.server', '+layout', '+layout.server']
-        : ['+layout', '+layout.server'];
-    return modules.some((name) =>
+  const pageModules = ['+page', '+page.server'];
+  if (
+    pageModules.some((name) =>
+      SCRIPT_EXTENSIONS.some((extension) => routeModuleExportsLoad(path.join(page.directory, `${name}.${extension}`))),
+    )
+  )
+    return true;
+  return effectiveLayoutDirectories(page).some((directory) =>
+    ['+layout', '+layout.server'].some((name) =>
       SCRIPT_EXTENSIONS.some((extension) => routeModuleExportsLoad(path.join(directory, `${name}.${extension}`))),
-    );
-  });
+    ),
+  );
 }
 
 function checkSvelteClientFetch(
@@ -297,14 +425,13 @@ function checkSvelteClientFetch(
   page: SvelteKitPage,
   { checker, report }: PerformanceRuleContext,
 ) {
+  const { names: states, arrays, symbols } = stateNames(sourceFile, checker);
+  if (!states.size || skipsServer(page) !== false) return;
   const markup = componentMarkup(page.component);
   if (!markup) return;
-  const runesMode = /<svelte:options[^>]*\brunes\s*=\s*\{?\s*true\b/i.test(markup);
-  const { names: states, arrays, symbols } = stateNames(sourceFile, checker, runesMode);
-  if (!states.size || skipsServer(page)) return;
   // A page that renders server data can also show a live count without serving that count in its document.
-  const dataNames = pageDataNames(sourceFile, checker);
-  const hasServerData = dataNames.some((name) => markupReads(markup, 'svelte', name)) && hasRouteLoad(page);
+  const hasServerData =
+    markupReads(markup, 'svelte', 'data') && receivesPageData(sourceFile, checker) && hasRouteLoad(page);
   const stateWrite = (node: Node) => {
     const write = componentWrite(node);
     if (!write) return;
@@ -315,26 +442,21 @@ function checkSvelteClientFetch(
       symbols.get(target.text) === checker.getSymbolAtLocation(target) &&
       (!append || arrays.has(target.text))
     )
-      return { state: target.text, value, append };
+      return { state: target.text, value };
   };
   const isFetch = (callee: Node) => isUnshadowedGlobal(callee, 'fetch', checker);
   excludeSetupPopulated(states, sourceFile, stateWrite);
   if (!states.size) return;
-  forEachClientFetch({
-    sourceFile,
-    mountBody: (node) => onMountBody(node, checker),
-    stateWrite,
-    isFetch,
-    checker,
-    visit: (found) => {
-      if (![...found.filledStates].some((state) => markupReads(markup, 'svelte', state, hasServerData))) return;
-      report(
-        found.fetchCall,
-        'svelte-client-fetched-page-content',
-        'This SvelteKit page fetches the content it renders inside `onMount`, which runs only in the browser, so the server HTML that crawlers and link previews read has none of it. Fetch it in a `load` function in `+page.ts` (or `+page.server.ts`) and render it from `data`.',
-        CLIENT_FETCH_REASON,
-      );
-    },
+  walkAll(sourceFile, (node) => {
+    const body = onMountBody(node, checker);
+    const found = body && contentFetch(body, stateWrite, isFetch, checker);
+    if (!found || ![...found.filledStates].some((state) => markupReads(markup, 'svelte', state, hasServerData))) return;
+    report(
+      found.fetchCall,
+      'svelte-client-fetched-page-content',
+      'This SvelteKit page fetches the content it renders inside `onMount`, which runs only in the browser, so the server HTML that crawlers and link previews read has none of it. Fetch it in a `load` function in `+page.ts` (or `+page.server.ts`) and render it from `data`.',
+      CLIENT_FETCH_REASON,
+    );
   });
 }
 
