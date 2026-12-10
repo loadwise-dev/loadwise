@@ -205,6 +205,17 @@ test('first-row advice preserves Sequelize raw output and top-k requires a subtr
   assert.match(findings[1].message, /'DESC'/);
 });
 
+test('first-row advice recognizes plain Sequelize column selections', () => {
+  assertRowFindings(`import { Model } from 'sequelize';
+    class Post extends Model { declare status: string; }
+    declare function fn(name: string, column: string): unknown;
+    export async function reads() {
+      const plain = (await Post.findAll({ attributes: ['status'] }))[0]; // first
+      const aggregate = (await Post.findAll({ attributes: [[fn('COUNT', 'id'), 'total']] }))[0];
+      const selected = (await Post.findAll({ attributes: ['status'] })).filter((row) => row.status === 'ready');
+    }`);
+});
+
 test('MikroORM findAll handles manager and repository options without assuming an empty filter', () => {
   const findings =
     assertRowFindings(`import { EntityManager, EntityRepository, PrimaryKey, Property } from '@mikro-orm/core';
@@ -872,6 +883,22 @@ test('decorator option values wrapped in `as const` keep their boolean meaning',
   assert.equal(findings.length, 1);
 });
 
+test('plain-column array, alias tuple, object mapping, qualified and quoted projections keep first-row advice', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model, type Sequelize } from 'sequelize';
+    declare const knex: Knex, sequelize: Sequelize;
+    class User extends Model { declare name: string; }
+    export async function reads() {
+      const a = (await knex('users').select(['id', 'name']))[0]; // first
+      const b = (await knex('users').select({ displayName: 'name' }))[0]; // first
+      const c = (await knex('users').select('schema.users.status'))[0]; // first
+      const d = (await knex('users').select('"users"."name"'))[0]; // first
+      const e = (await User.findAll({ attributes: ['id', ['full_name', 'name']] }))[0]; // first
+      const aggObj = (await knex('users').select({ total: knex.raw('count(*)') }))[0];
+      const aggSeq = (await User.findAll({ attributes: [[sequelize.fn('COUNT', '*'), 'total']] }))[0];
+    }`);
+});
+
 test('MongoDB count filters validate a repeated alias once', () => {
   // `f(n) = { $and: [f(n-1), f(n-1)] }` names one initializer twice per level, so re-validating every
   // reference doubles the work per declaration. Completed results are cached, keeping the check linear.
@@ -920,7 +947,6 @@ test('MongoDB count filters cache shared branches inside cyclic graphs', () => {
   };
   assertLinearTime((scale) => assertRowFindings(chain(Math.round(20 * scale))), 'MongoDB cyclic alias caching');
 });
-
 test('does not treat a null id equality as pinning a unique row in Knex', () => {
   const findings = assertRowFindings(`
     import type { Knex } from 'knex';

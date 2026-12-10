@@ -20,6 +20,7 @@ const OBJECTION_PACKAGES = ['objection'];
 const MONGODB_PACKAGES = ['mongodb'];
 const mongoCountUnsupportedOperators = new Set(['$where', '$near', '$nearSphere']);
 const SQLITE_PACKAGES = ['better-sqlite3', '@types/better-sqlite3'];
+const plainIdentifier = /^[a-z_]\w*$/i;
 const builderFilters = new Set(['where', 'andWhere', 'orWhere', 'whereIn', 'whereNull', 'whereNotNull']);
 const builderJoins = new Set(['join', 'innerJoin', 'leftJoin']);
 const mongooseSteps = new Set(['lean', 'exec', 'sort', 'select', 'populate']);
@@ -134,29 +135,6 @@ function typeormSource(call: CallExpression, access: PropertyAccessExpression, c
   });
 }
 
-const plainColumnPattern = /^(?:\*|[a-z_][a-z0-9_$.]*(?:\s+as\s+[a-z_][a-z0-9_$]*)?)$/i;
-
-function isPlainColumnString(expression: Expression): boolean {
-  const value = ts.skipOuterExpressions(expression);
-  return ts.isStringLiteralLike(value) && plainColumnPattern.test(value.text.trim());
-}
-
-function isPlainSequelizeAttributes(expression: Expression): boolean {
-  const value = ts.skipOuterExpressions(expression);
-  return ts.isArrayLiteralExpression(value) && value.elements.every(isPlainColumnString);
-}
-
-function isPlainBuilderSelect(args: readonly Expression[]): boolean {
-  return (
-    args.length > 0 &&
-    args.every((arg) => {
-      const value = ts.skipOuterExpressions(arg);
-      if (isPlainColumnString(value)) return true;
-      return ts.isArrayLiteralExpression(value) && value.elements.every(isPlainColumnString);
-    })
-  );
-}
-
 const DRIZZLE_COLUMN_TYPES = /(?:^|Pg|MySql|SQLite|Any|AnyPg|AnyMySql|AnySQLite)Column$/;
 
 function isDrizzleColumnType(type: TypeAdapter, checker: CheckerAdapter): boolean {
@@ -240,7 +218,7 @@ function sequelizeSource(call: CallExpression, access: PropertyAccessExpression,
   return source('Sequelize', access.name, {
     filters: where ? [filterTerm(where)] : [],
     projected: !!attributes,
-    aggregated: !!attributes && !isPlainSequelizeAttributes(attributes),
+    aggregated: selectionMayAggregate(attributes),
     joined: options.has('include'),
   });
 }
@@ -294,6 +272,70 @@ function literalText(argument: Expression | undefined): string | undefined {
   return value && ts.isStringLiteralLike(value) ? value.text : undefined;
 }
 
+function isPlainColumnSegment(segment: string, allowWildcard: boolean): boolean {
+  if (allowWildcard && segment === '*') return true;
+  const unquoted =
+    (segment.startsWith('"') && segment.endsWith('"')) || (segment.startsWith('`') && segment.endsWith('`'))
+      ? segment.slice(1, -1)
+      : segment;
+  return plainIdentifier.test(unquoted);
+}
+
+function isPlainColumnText(text: string): boolean {
+  const trimmed = text.trim();
+  const aliasMatch = /\s+as\s+([^\s]+)$/i.exec(trimmed);
+  if (aliasMatch && !isPlainColumnSegment(aliasMatch[1], false)) return false;
+  const target = aliasMatch ? trimmed.slice(0, aliasMatch.index).trim() : trimmed;
+  const parts = target.split('.');
+  return parts.length > 0 && parts.every((part, index) => isPlainColumnSegment(part, index === parts.length - 1));
+}
+
+function isPlainColumn(expression: Expression): boolean {
+  const column = literalText(expression);
+  return column !== undefined && isPlainColumnText(column);
+}
+
+function isPlainColumnTuple(expression: Expression): boolean {
+  const value = ts.skipOuterExpressions(expression);
+  if (!ts.isArrayLiteralExpression(value) || value.elements.length !== 2) return false;
+  const [column, alias] = value.elements;
+  const aliasName = literalText(alias);
+  return (
+    !ts.isSpreadElement(column) &&
+    isPlainColumn(column) &&
+    aliasName !== undefined &&
+    isPlainColumnSegment(aliasName, false)
+  );
+}
+
+function selectionMayAggregate(expression: Expression | undefined): boolean {
+  if (!expression) return false;
+  const value = ts.skipOuterExpressions(expression);
+  return (
+    !ts.isArrayLiteralExpression(value) ||
+    !value.elements.every(
+      (element) => !ts.isSpreadElement(element) && (isPlainColumn(element) || isPlainColumnTuple(element)),
+    )
+  );
+}
+
+function isPlainSelectArgument(argument: Expression): boolean {
+  if (isPlainColumn(argument)) return true;
+  const value = ts.skipOuterExpressions(argument);
+  if (ts.isArrayLiteralExpression(value)) {
+    return value.elements.every((element) => !ts.isSpreadElement(element) && isPlainColumn(element));
+  }
+  if (ts.isObjectLiteralExpression(value)) {
+    return value.properties.every(
+      (property) =>
+        ts.isPropertyAssignment(property) &&
+        !ts.isComputedPropertyName(property.name) &&
+        isPlainColumn(property.initializer),
+    );
+  }
+  return false;
+}
+
 // A `where` call of Knex, Objection or Kysely: an object filter, `(column, value)`, or `(column, op,
 // value)`.
 function builderFilter(where: CallExpression, name: string): FilterTerm {
@@ -321,7 +363,7 @@ function recordBuilderStep(state: ChainState, step: CallExpression, name: string
   } else if (name === 'select') {
     const selectsColumns = step.arguments.some((argument) => literalText(argument) !== '*');
     state.projected ||= selectsColumns;
-    if (selectsColumns && !isPlainBuilderSelect(step.arguments)) state.aggregated = true;
+    if (selectsColumns && step.arguments.some((argument) => !isPlainSelectArgument(argument))) state.aggregated = true;
   } else if (builderJoins.has(name) || name === 'withGraphFetched') state.joined = true;
   else if (name !== 'orderBy' && name !== 'selectAll' && name !== 'from' && name !== 'table' && name !== 'execute')
     return false;
