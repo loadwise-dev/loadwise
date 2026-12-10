@@ -247,7 +247,58 @@ test('MongoDB driver and better-sqlite3 reads', () => {
       if ((await orders.countDocuments({ status: 'paid' })) > 0) return; // exists
       if ((await orders.countDocuments({ status: 'paid' }, { limit: 1 })) > 0) return;
       const user = sqlite.prepare('select * from users where status = ?').all('a')[0]; // first
-      const byKey = sqlite.prepare('select * from users where id = ?').all(1)[0];
+      const byKey = sqlite.prepare('select * from users where id = ?').all(1)[0]; // first
+      const commented = sqlite.prepare('select * from users /* limit 1 */ order by id').all()[0]; // first
+      const trailingComment = sqlite.prepare('select * from users /* limit 1').all()[0]; // first
+      const nestedLimit = sqlite.prepare('select * from users where team in (select id from teams limit 1)').all()[0]; // first
+      const quoted = sqlite.prepare("select 'limit' as note, id from users order by id").all()[0]; // first
+      const either = sqlite.prepare('select * from users where id = ? or status = ?').all(1, 'active')[0]; // first
+      const nestedKey = sqlite.prepare('select * from users where exists (select id from teams where id = ?)').all(1)[0]; // first
+      const pinned = sqlite.prepare('select * from users where id = ? and (status = ? or status is null)').all(1, 'active')[0]; // first
+      const groupedKey = sqlite.prepare('select * from users where (status = ? and id = ?)').all('active', 1)[0]; // first
+      const caseFilter = sqlite.prepare('select * from users where id = ? and case when status = ? or status is null then 1 else 0 end').all(1, 'active')[0]; // first
+      const groupedEither = sqlite.prepare('select * from users where ((id = ?) or status = ?)').all(1, 'active')[0]; // first
+      const negatedKey = sqlite.prepare('select * from users where not (id = ?)').all(1)[0]; // first
+      const nestedBetween = sqlite.prepare('select * from users where score between 0 and id = id').all()[0]; // first
+      const reversedComparison = sqlite.prepare('select * from users where id = ? is false').all(1)[0]; // first
+      const matchingColumns = sqlite.prepare('select * from users where id = id').all()[0]; // first
+      const unboundedLimit = sqlite.prepare('select * from users limit -1').all()[0]; // first
+      const unknownLimit = sqlite.prepare('select * from users limit ?').all(id)[0]; // first
+      const unboundedOffset = sqlite.prepare('select * from users limit 10, -1').all()[0]; // first
+      const limitedOffset = sqlite.prepare('select * from users limit 10, 5').all()[0];
+      const cappedOffset = sqlite.prepare('select * from users limit 6 offset ?').all(10)[0];
+      const keyedNegative = sqlite.prepare('select * from users where id = ? limit -1').all(1)[0]; // first
+      const keyedDouble = sqlite.prepare('select * from users where id == ?').all(1)[0]; // first
+      const keyedFraction = sqlite.prepare('select * from users where id = 1.5').all()[0]; // first
+      const quotedKey = sqlite.prepare('select * from users where "id" = ?').all(1)[0]; // first
+      const blobKey = sqlite.prepare("select * from users where id = X'AB'").all()[0]; // first
+      const hexLimited = sqlite.prepare('select * from users limit 0x10').all()[0];
+      const hexUnlimited = sqlite.prepare('select * from users limit 0xffffffffffffffff').all()[0]; // first
+      const parenthesizedLimit = sqlite.prepare('select * from users limit (2.0)').all()[0];
+      const unaryLimit = sqlite.prepare('select * from users limit +(2)').all()[0];
+      const disabledLimit = sqlite.prepare('select * from users limit -(2)').all()[0]; // first
+      const trueLimit = sqlite.prepare('select * from users limit TRUE').all()[0];
+      const falseLimit = sqlite.prepare('select * from users limit FALSE').all()[0];
+      const textLimit = sqlite.prepare("select * from users limit ' 1 '").all()[0];
+      const negativeTextLimit = sqlite.prepare("select * from users limit '-1'").all()[0]; // first
+      const negativeExpression = sqlite.prepare('select * from users limit 2 - 4').all()[0]; // first
+      const queryPlan = sqlite.prepare('explain query plan select * from users').all()[0];
+      const instructions = sqlite.prepare('explain select * from users').all()[0];
+      const outerLimit = sqlite.prepare('select * from users where team in (select id from teams) limit 1').all()[0];
+      const scalarAggregate = sqlite.prepare('select count(*) from users where id = ?').all(1)[0];
+      const wrappedAggregate = sqlite.prepare('select coalesce(count(*), 0) from users').all()[0];
+      const mixedAggregate = sqlite.prepare('select id, count(*) from users').all()[0];
+      const singleArgMin = sqlite.prepare('select min(id) from users').all()[0];
+      const multiArgMin = sqlite.prepare('select min(id, score) from users').all()[0]; // first
+      const multiArgMax = sqlite.prepare('select max(id, score) from users').all()[0]; // first
+      const jsonArrayAggregate = sqlite.prepare('select json_group_array(id) from users').all()[0];
+      const jsonObjectAggregate = sqlite.prepare('select json_group_object(id, status) from users').all()[0];
+      const windowAggregate = sqlite.prepare('select count(*) over () from users').all()[0]; // first
+      const wrappedWindowAggregate = sqlite.prepare('select coalesce(count(*) over (), 0) from users').all()[0]; // first
+      const subqueryAggregate = sqlite.prepare('select (select count(*) from teams) from users').all()[0]; // first
+      const literalSelect = sqlite.prepare('select 1').all()[0];
+      const compoundLiteral = sqlite.prepare('select 1 union all select 2').all()[0]; // first
+      const groupedAggregate = sqlite.prepare('select count(*) from users group by status').all()[0]; // first
       const [first] = unbounded.all('a'); // first
       const [one] = limitedStatement.all('a');
       const [unseen] = statement.all();
@@ -318,6 +369,42 @@ test('unknown receivers and look-alike methods stay quiet', () => {
       const [row] = other.all();
       if ((await other.count({ where: {} })) > 0) return;
     }`);
+});
+
+test('null predicates remain visible as alternate branches but do not imply equality', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model } from 'objection';
+    declare const knex: Knex;
+    class User extends Model { id!: number; status!: string; archivedAt!: string | null; }
+    export async function reads(id: number) {
+      const knexFirst = (await knex('users').whereNull('archivedAt').orWhere('id', id))[0]; // first
+      const knexOther = (await knex('users').whereNotNull('archivedAt').orWhere('status', 'pending')).filter((user) => user.status === 'active'); // filter
+      const knexSameField = (await knex('users').whereNotNull('status').orWhere('status', 'active')).filter((user) => user.status === 'active'); // filter
+      const objectionFirst = (await User.query().whereNotNull('archivedAt').orWhere('id', id))[0]; // first
+      const objectionOther = (await User.query().whereNull('archivedAt').orWhere('status', 'pending')).filter((user) => user.status === 'pending'); // filter
+      const leftPinned = (await User.query().where('id', id).whereNull('archivedAt'))[0];
+      const rightPinned = (await knex('users').where('id', id).orWhere('id', id).whereNull('archivedAt'))[0];
+    }`);
+});
+
+test('row materialization keeps alternate builder groups separate', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model } from 'objection';
+    declare const knex: Knex;
+    class User extends Model { status!: string; }
+    export async function reads(id: number) {
+      const knexFirst = (await knex('users').where('id', id).orWhere({status: 'active'}))[0]; // first
+      const objection = (await User.query().where('id', id).orWhere('status', 'pending'))[0]; // first
+      const active = (await User.query().where('status', 'active').orWhere('id', id)).filter((user) => user.status === 'active'); // filter
+      const repeated = (await knex('users').where('id', id).orWhere('id', id))[0];
+      const pinnedAcrossGroups = (await User.query().where('id', id).orWhere('status', 'pending').where('id', id))[0];
+      const knexPrecedence = (await knex('users').where('status', 'active').orWhere('id', id).andWhere('id', id))[0]; // first
+      const objectionPrecedence = (await User.query().where('status', 'active').orWhere('id', id).andWhere('id', id))[0]; // first
+      const emptyOr = (await knex('users').where('id', id).orWhere({}))[0];
+      const emptyWhereBeforeOr = (await knex('users').where({}).orWhere('id', id))[0];
+      const emptyWhereOnly = (await knex('users').where({}))[0]; // first
+      const lhsOpaque = (await knex('users').where('id', id).orWhere((query: any) => query.where('status', 'active')))[0];
+    `);
 });
 
 test('TypeORM checks every declared key field before suppressing first-row advice', () => {
@@ -421,7 +508,7 @@ test('TypeORM handles ChildEntity inheritance, composite JoinColumn, and non-sta
       const childByKey = (await photos.findBy({ key: 7 }))[0];
       const compositeRelationScalar = (await links.findBy({ profile: profileId }))[0]; // first
       const appDateKey = (await customDates.findBy({ issuedAt }))[0];
-    }`);
+    `);
 });
 
 test('TypeORM materialization stays quiet when an existing filter or stored fields cannot be verified', () => {
@@ -479,12 +566,12 @@ test('review fixes: composite keys, class @Unique, non-unique id, multi-value/OR
       const unreadableCol = (await accounts.find()).filter((a) => a.hiddenScore === 1);
       const sqliteOr = sqlite.prepare('select * from users where id = ? or status = ?').all(1, 'a')[0]; // first
       const sqliteJoin = sqlite.prepare('select * from users join orders on orders.user_id = users.id where users.id = ?').all(1)[0]; // first
-      const sqliteQuotedOr = sqlite.prepare("select * from users where id = ? and status = 'or'").all(1)[0];
-      const sqliteQuotedJoin = sqlite.prepare("select * from users where id = ? and status = 'join'").all(1)[0];
+      const sqliteQuotedOr = sqlite.prepare("select * from users where id = ? and status = 'or'").all(1)[0]; // first
+      const sqliteQuotedJoin = sqlite.prepare("select * from users where id = ? and status = 'join'").all(1)[0]; // first
       const sqliteScalarAggregate = sqlite.prepare('select count(*) as total from users where id = ? or status = ?').all(1, 'active')[0];
       return { byUnique, byScalarCall, byNonUniqueId, byIn, byOrKey, byTwoKeys, partialComposite, fullComposite, partialOrFilter, mismatchFilter, bothOrFilter, nonEqKnex, dynamicTopK, unreadableCol, sqliteOr, sqliteJoin, sqliteQuotedOr, sqliteQuotedJoin, sqliteScalarAggregate };
     }`);
-  assert.equal(findings.length, 11);
+  assert.equal(findings.length, 13);
 });
 
 test('sourcery review fixes: comparator validation, transient/virtual fields, nested SQL, filter value matching, projections', () => {
@@ -650,9 +737,9 @@ test('SQLite single-row detection trusts only a real bounded LIMIT and a plain s
       const bounded = sqlite.prepare('select * from users limit 1').all()[0];
       const parenthesized = sqlite.prepare('select * from users limit (1)').all()[0];
       const unaryPlus = sqlite.prepare('select * from users limit +1').all()[0];
-      const expression = sqlite.prepare('select * from users limit abs(1)').all()[0];
+      const expression = sqlite.prepare('select * from users limit abs(1)').all()[0]; // first
       const offset = sqlite.prepare('select * from users limit 1 offset 5').all()[0];
-      const parameterized = sqlite.prepare('select * from users limit ?').all(5)[0];
+      const parameterized = sqlite.prepare('select * from users limit ?').all(5)[0]; // first
       const compound = sqlite.prepare('select count(*) from users union all select id from users').all()[0]; // first
       const windowed = sqlite.prepare('select count(*) over () from users').all()[0]; // first
       const scalar = sqlite.prepare('select count(*) from users').all()[0];
@@ -692,4 +779,32 @@ test('decorator option values wrapped in `as const` keep their boolean meaning',
       return { wrapped, folded, stored };
     }`);
   assert.equal(findings.length, 1);
+});
+
+test('does not treat a null id equality as pinning a unique row in Knex', () => {
+  const findings = assertRowFindings(`
+    import type { Knex } from 'knex';
+    interface Book { id: number | null; title: string; }
+    declare const knex: Knex;
+    export async function load() {
+      return (await knex<Book>('books').where('id', null))[0]; // first
+    }`);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].ruleId, 'orm-first-materialization');
+});
+
+test('advises grouping OR branches before chaining where in Knex filter advice', () => {
+  const findings = assertRowFindings(`
+    import type { Knex } from 'knex';
+    interface Book { id: number; status: string; title: string; }
+    declare const knex: Knex;
+    export async function load() {
+      return (await knex<Book>('books').where('id', 1).orWhere('id', 2)).filter((b) => b.status === 'active'); // filter
+    }`);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].ruleId, 'orm-filter-materialization');
+  assert.match(
+    findings[0].message,
+    /group the existing `orWhere` branches before chaining `\.where\('status', value\)`/,
+  );
 });
