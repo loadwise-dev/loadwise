@@ -35,7 +35,7 @@ own modules           lib/shared/reporting/pillars.ts
 
 ## TypeScript programs
 
-`lib/performance/projects.ts` finds the project's `tsconfig.json` or `jsconfig.json`, or the workspace packages without one, and creates the TypeScript program with `ts.createProgram`. The bundled TypeScript is 6.0.3. The optional `@typescript/typescript-*` package for the platform provides the TypeScript 7 native engine, used through the vendored API in `lib/performance/vendor/typescript` and loaded by `lib/performance/engine/`. `--engine js` or `--engine native` selects one. In the default `auto` mode, a one-shot scan tries the native engine and falls back to the JS engine when native cannot load the project; a direct `sec` scan and the shared source child of `check` use the JS engine.
+`lib/performance/projects.ts` finds the project's `tsconfig.json` or `jsconfig.json`, or the workspace packages without one, and creates the TypeScript program with `ts.createProgram`. The bundled TypeScript is 6.0.3. The optional `@typescript/typescript-*` package for the platform provides the TypeScript 7 native engine, used through the vendored API in `lib/performance/vendor/typescript` and loaded by `lib/performance/engine/`. The default `--engine auto`, explicit `--engine js` and the shared source child of `check` use the JS engine. Standalone source checks select the native engine with `--engine native`.
 
 ## Analysis
 

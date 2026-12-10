@@ -8,7 +8,7 @@ import {
   staticMemberName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
-import type { CallExpression, Expression, Node, Statement } from 'typescript';
+import type { CallExpression, Expression, Node, SourceFile, Statement } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 const H3_MODULE = 'h3';
@@ -127,10 +127,19 @@ function guardedBeforeParsing(call: CallExpression, checker: CheckerAdapter): bo
   return false;
 }
 
+// Whether a file names the reader at all, cached because the check runs on every call.
+const mentionsReader = new WeakMap<SourceFile, boolean>();
+
+function fileMentionsReader(sourceFile: SourceFile): boolean {
+  let mentions = mentionsReader.get(sourceFile);
+  if (mentions === undefined) mentionsReader.set(sourceFile, (mentions = sourceFile.text.includes(H3_READER)));
+  return mentions;
+}
+
 // Nuxt auto-imports the reader with no import to resolve, so only an explicit `h3` import counts.
 function checkMultipartReader(call: CallExpression, context: PerformanceRuleContext): void {
   const callee = unwrapExpression(call.expression);
-  if (!call.getSourceFile().text.includes(H3_READER)) return;
+  if (!fileMentionsReader(call.getSourceFile())) return;
   if (h3Export(callee, context.checker) !== H3_READER) return;
   if (guardedBeforeParsing(call, context.checker)) return;
   const name = ts.isIdentifier(callee) ? callee.text : H3_READER;

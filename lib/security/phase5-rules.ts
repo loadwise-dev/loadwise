@@ -23,6 +23,7 @@ import { checkRouteActions } from './route-action-auth.js';
 import { hasVmMemberReplacement } from './vm-module-members.js';
 import { checkUnsafeEvalLibraryCall } from './unsafe-eval-libraries.js';
 import { passportJwtOptions } from './auth-crypto/jwt-libraries.js';
+import { fileMentions } from './auth-crypto/shared.js';
 import type {
   ArrowFunction,
   CallExpression,
@@ -237,8 +238,9 @@ function resolveVmBinding(node: CallExpression | NewExpression, context: Securit
 }
 
 function checkVmCall(node: CallExpression | NewExpression, context: SecurityRuleContext): void {
-  // Avoid resolving bindings in files that cannot reference a VM module.
-  if (!context.sourceFile.text.includes('vm')) return;
+  // Avoid resolving bindings in files that cannot reference a VM module; cached per file, since this
+  // runs on every call.
+  if (!fileMentions(context.sourceFile, ['vm'])) return;
   const binding = resolveVmBinding(node, context);
   // Instance methods take context or options where module functions take code.
   if (!binding?.exported) return;

@@ -9,7 +9,6 @@ import { isExpectedCliError } from '../../shared/system/sentry.js';
 
 interface SourceResultInput {
   result: ScanResult;
-  usedFallback: boolean;
   values: SourceScanValues;
   project: string | undefined;
   baselineOptions: SourceScanValues['baselineOptions'];
@@ -38,7 +37,6 @@ function exitCodeWithSkips(result: Pick<ScanResult, 'skippedFiles'>, code: numbe
 
 function reportSourceResult({
   result,
-  usedFallback,
   values,
   project,
   baselineOptions,
@@ -51,7 +49,7 @@ function reportSourceResult({
     ...values,
     project,
     baselineOptions,
-    fixCommand: fixAllCommand(command, project, positionals, usedFallback ? { ...values, engine: 'js' } : values),
+    fixCommand: fixAllCommand(command, project, positionals, values),
   };
   return report(result, scope ? { ...reportValues, changedLines: scope.changedLines } : reportValues);
 }

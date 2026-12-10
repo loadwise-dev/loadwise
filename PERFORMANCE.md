@@ -19,6 +19,44 @@ The table records a single Windows x64 run using Node 26.13.1 and TypeScript 6.0
 
 Reusing the before-program across sibling trials saved two config reads and two program builds in the earlier-file split. The comparison checks every accepted ID, refusal reason, and resulting file text, including the required TS2322 diagnostic. The timing and memory values are observations from this machine.
 
+## Unreleased (after 0.10.4)
+
+Re-measured locally on Windows x64 with Node 26.15.0, TypeScript 6.0.3 and the TypeScript 7.1.0-beta native compiler, with `LOADWISE_AGENT=0`. The OS file cache was warm and other work was running on the machine, so treat small differences as noise.
+
+| Benchmark                                           | Runs                         | Median result                                                                       |
+| --------------------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------- |
+| `bench:scan`, 52 modules, 48 findings               | 9 fresh programs, 2 warmups  | Program creation 16.0 ms, rule analysis 171.8 ms, total 187.1 ms                    |
+| `bench:scan -- --large`, 3,200 files, `--engine js` | 3 fresh processes per config | `tsconfig.json` 3.17 s, 351 MiB peak RSS; eight referenced projects 4.45 s, 357 MiB |
+| `bench:scan -- --large --native`, 3,200 files       | 3 fresh processes per config | `tsconfig.json` 4.46 s, 290 MiB peak RSS; eight referenced projects 4.90 s, 292 MiB |
+| `bench:traces`, 24,000 spans, 480 findings          | 12 rounds, 3 warmups         | Scan 9.9 ms, JSON parse and scan 35.6 ms                                            |
+| `bench:traces -- --cache-lookups`, 720 findings     | 12 rounds, 3 warmups         | Scan 14.8 ms, JSON parse and scan 40.5 ms                                           |
+| `bench:patterns`                                    | 12 pairs, 3 warmups          | See below                                                                           |
+| `bench:security`, 12,000 same-name call sites       | 7 samples, 2 warmups         | Index and first lookup 1.93 ms, other lookups 0.01 ms                               |
+
+Every large-fixture batch checked the 72 exact expected findings. Unlike the 0.6.0 run, the native engine was slower than the JavaScript engine on this machine: 1.4 times on the single project and 1.1 times on the eight referenced projects.
+
+| Pattern                                        |               Slower form |             Faster form |
+| ---------------------------------------------- | ------------------------: | ----------------------: |
+| 300 customers and orders, per-customer queries | 0.422 ms (301 statements) | 0.377 ms (2 statements) |
+| First matching order                           |                  0.544 ms |                0.001 ms |
+| 12,000 membership lookups in 8,000 IDs         |                 45.811 ms |                0.429 ms |
+| Collect 4,000 transformed IDs                  |                 11.186 ms |                0.012 ms |
+
+The per-customer query gap is much smaller than in 0.6.0 because in-memory SQLite statements are cheap on this run. Over a network each of the 301 statements also pays a round trip.
+
+### Real projects
+
+These runs use the pinned corpus checkouts from `bench/corpus/manifest.json` with `LOADWISE_NO_CACHE=1`.
+
+| Project and command       | JavaScript engine     | Native engine                                              |
+| ------------------------- | --------------------- | ---------------------------------------------------------- |
+| directus, `loadwise perf` | 22–25 s, 301 findings | 39–49 s, the same 301 findings                             |
+| n8n, `loadwise perf`      | 187 s, 1,712 findings | 274 s, 1,556 findings (156 of the JavaScript ones missing) |
+
+`loadwise check` shares TypeScript programs when at least two eligible source checkers run together. On n8n, performance, reliability, security and accessibility shared each of the eight JavaScript-engine programs in the batched source pass. That pass went from 551 s to 304 s with identical findings (performance 1,712, reliability 634, security 457, accessibility 137). Three rules had been searching every source file's full text with a regular expression or a fresh scan before checking whether the file could match. One rule walked every project caller before trying the direct callers. Sibling tsconfig discovery also repeated for each program.
+
+The full 17-project corpus run (`npm run bench:corpus`) took 25 minutes before these changes. A separate timing run used the companion scorer changes with `npm run bench:corpus -- --concurrency 6 --heavy-concurrency 2` to schedule up to six light projects and two heavy projects at once. That schedule brought the run to 11 minutes with identical scores. The same schedule with the scan optimizations above took 7.3 minutes. [Scorer changes](https://github.com/loadwise-dev/loadwise/pull/1488)
+
 ## Version 0.6.0
 
 Re-measured locally on Windows x64 with Node 26.13.1 and TypeScript 6.0.3, with `LOADWISE_AGENT=0`. The OS file cache was warm and other work was running on the machine, so treat small differences as noise.
@@ -33,7 +71,7 @@ Re-measured locally on Windows x64 with Node 26.13.1 and TypeScript 6.0.3, with 
 | `bench:patterns`                                    | 12 pairs, 3 warmups          | See below                                                                           |
 | `bench:security`, 12,000 same-name call sites       | 7 samples, 2 warmups         | Index and first lookup 5.73 ms, other lookups 0.02 ms                               |
 
-Every large-fixture batch checked the 72 exact expected findings across all 3,200 files. The trace runs checked complete result equality each round. The pattern benchmark compared results by hash each pair. The native engine was 1.7 times faster on the single project and 2.2 times faster on the eight referenced projects. On this machine the default `auto` engine picks the native one, so these rows force each engine. The trace and pattern benchmarks no longer compare against a saved earlier implementation, so there is no before and after column for them.
+Every large-fixture batch checked the 72 exact expected findings across all 3,200 files. The trace runs checked complete result equality each round. The pattern benchmark compared results by hash each pair. The native engine was 1.7 times faster on the single project and 2.2 times faster on the eight referenced projects. These rows force each engine. The trace and pattern benchmarks no longer compare against a saved earlier implementation, so there is no before and after column for them.
 
 | Pattern                                        |               Slower form |             Faster form |
 | ---------------------------------------------- | ------------------------: | ----------------------: |

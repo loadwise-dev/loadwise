@@ -316,6 +316,7 @@ const prismaRawTags = new Set(['$queryRaw', '$executeRaw']);
 export {
   executingTagPackages,
   mikroOrmOperations,
+  mongodbOperations,
   packageOperations,
   payloadOperations,
   prismaOperations,

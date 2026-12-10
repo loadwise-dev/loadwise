@@ -117,7 +117,7 @@ for (const [name, compilerOptions] of Object.entries({
   'target es5 without lib': { target: 'es5', module: 'commonjs' },
   keyofStringsOnly: { keyofStringsOnly: true, target: 'es2022', module: 'commonjs' },
 })) {
-  test(`${name} is still rejected by the native engine, leaving the JS fallback`, { skip }, (context) => {
+  test(`${name} is rejected by the native engine`, { skip }, (context) => {
     const directory = tempDirectory(context, 'loadwise-native-options-');
     fs.mkdirSync(path.join(directory, 'src'));
     fs.writeFileSync(path.join(directory, 'src/index.ts'), source);
