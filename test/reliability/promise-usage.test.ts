@@ -9,6 +9,68 @@ import { withProgram } from '../performance/helpers.js';
 const nativeFixture =
   process.env.PERF_CHECK_TEST_NATIVE === '1' ? await import('../performance/native-fixture.js') : undefined;
 
+test('async executor rejection can escape through returned thenables, unsafe catches, and delay arguments', () => {
+  const lines = [
+    "import { setTimeout as delay } from 'node:timers/promises';",
+    'declare function work(): Promise<void>;',
+    'declare const raw: string;',
+    'declare const Constructor: any;',
+    'const overridden = [1];',
+    'overridden[Symbol.iterator] = () => { throw new Error(); };',
+    'new Promise<void>(async (resolve) => { await delay(100, work()); resolve(); });',
+    'new Promise<void>(async (resolve) => { await delay(raw as unknown as number); resolve(); });',
+    'new Promise<void>(async (resolve) => { await delay(100, 1); resolve(); });',
+    'new Promise<void>(async (resolve) => work());',
+    'new Promise<void>(async (resolve, reject) => { try { return work(); } catch (error) { reject(error); } resolve(); });',
+    'new Promise<void>(async (resolve, reject) => { try { return await work(); } catch (error) { reject(error); } resolve(); });',
+    'new Promise<void>(async (resolve, reject) => { try { await work(); } catch ({ message }) { reject(message); } resolve(); });',
+    'new Promise<void>(async (resolve, reject) => { try { await work(); } catch (error) { reject(error); await work(); } resolve(); });',
+    'new Promise<void>(async (resolve, reject, value = JSON.parse(raw)) => resolve(value));',
+    'new Promise<void>(async (resolve, reject) => { try { await work(); } catch (error) { if (error instanceof Constructor) reject(error); else reject(error); } resolve(); });',
+    'new Promise<void>(async (resolve, reject) => { for (const item of overridden) { try { await work(); } catch (error) { reject(error); } } resolve(); });',
+    'new Promise<void>(async (resolve, reject) => { reject = () => {}; try { await work(); } catch (error) { reject(error); } resolve(); });',
+    'new Promise<string>(async (resolve) => resolve(notInitialized));',
+    'const notInitialized = "later";',
+    'const message = { toString() { throw new Error("message"); } };',
+    'new Promise<Error>(async (resolve) => resolve(new Error(message as unknown as string)));',
+    'new Promise<void>(async (resolve) => { await delay(100, undefined, { ref: false }); resolve(); });',
+    'function timeout(seconds: number) { return new Promise<void>(async (resolve) => { await delay(seconds * 1_000); resolve(); }); }',
+    'new Promise<void>(async (resolve, reject) => { try { await work(); } catch (error) { await work(); reject(error); } resolve(); });',
+    'new Promise<void>(async (resolve, reject) => { try { await work(); } catch (error) { if (raw) reject(error); } resolve(); });',
+  ];
+  const findings = scan(lines.join('\n')).filter(({ ruleId }) => ruleId === 'async-promise-executor');
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, Boolean(contextualReason)]),
+    [
+      [7, false],
+      [8, false],
+      [9, true],
+      [10, false],
+      [11, false],
+      [13, false],
+      [14, true],
+      [15, true],
+      [16, true],
+      [17, true],
+      [18, false],
+      [19, true],
+      [22, true],
+      [23, true],
+      [24, true],
+      [25, false],
+      [26, false],
+    ],
+  );
+  assert.match(findings.find(({ line }) => line === 14)?.contextualReason ?? '', /after.*settled/);
+});
+
+test('async executor failure scanning is stack-safe on long operator chains', () => {
+  const operators = Array.from({ length: 6_000 }, () => 'value').join(' + ');
+  const source = `declare const value: number; new Promise<number>(async (resolve) => resolve(${operators}));`;
+  const findings = scan(source, (program, file) => checkPromiseUsage(file, 'main.ts', program.getTypeChecker(), true));
+  assert.equal(findings.filter(({ ruleId }) => ruleId === 'async-promise-executor').length, 1);
+});
+
 function scan(source: string, analyze = analyzeFile) {
   if (nativeFixture) return nativeFixture.withNativeFixture('main.ts', { 'main.ts': source }, analyze);
   return withProgram(source, {}, analyze);
@@ -151,8 +213,8 @@ test('built-in Promise constructors report inline and resolved async executors',
     export function constant() { return new Promise<string>(alias); }
     export function forwarded() { return new Promise<string>((resolve, reject) => lookup().then(resolve, reject)); }
     export async function ordinary() { return await lookup(); }
-    export function custom(Promise: new (callback: () => Promise<void>) => unknown) { return new Promise(async () => {}); }
-    export function shadowed(Promise: PromiseConstructor) { return new Promise(async () => {}); }
+    export function custom(Promise: new (callback: () => Promise<void>) => unknown) { return new Promise(async () => { await null; }); }
+    export function shadowed(Promise: PromiseConstructor) { return new Promise(async () => { await null; }); }
     async function reassigned() {}
     reassigned = () => Promise.resolve();
     new Promise(reassigned);
@@ -215,14 +277,23 @@ test('async executors whose whole body forwards failures from a try to reject ar
   `).filter(({ ruleId }) => ruleId === 'async-promise-executor');
 
   assert.deepEqual(
-    findings.map(({ line }) => line),
-    [14, 18, 21, 24, 27, 36],
+    findings.map(({ line, contextualReason }) => [line, Boolean(contextualReason)]),
+    [
+      [7, true],
+      [14, false],
+      [18, false],
+      [21, false],
+      [24, false],
+      [27, false],
+      [30, true],
+      [36, false],
+    ],
   );
 });
 
 test('named Promise executors look up each write once and distinguish shadowed bindings', (context) => {
   const source = [
-    'async function safe() {}',
+    'async function safe() { await null; }',
     'function shadow() { async function safe() {} safe = () => Promise.resolve(); }',
     'async function changed() {}',
     'changed = () => Promise.resolve();',
@@ -251,7 +322,8 @@ test('named Promise executors share the declaration write index across referring
     calls,
     {
       'other.ts': calls,
-      'declarations.ts': 'async function unchanged() {} async function changed() {} changed = () => Promise.resolve();',
+      'declarations.ts':
+        'async function unchanged() { await null; } async function changed() {} changed = () => Promise.resolve();',
     },
     (program, main) => {
       const other = program.getSourceFiles?.().find((file) => file.fileName.endsWith('other.ts'));
@@ -281,7 +353,7 @@ test('replacing the global Promise does not prove built-in executor semantics', 
     const source = [
       'declare const replacement: PromiseConstructor;',
       target + ' = replacement;',
-      'new Promise(async () => {});',
+      'new Promise(async () => { await null; });',
     ].join('\n');
     assert.deepEqual(
       scan(source).filter(({ ruleId }) => ruleId === 'async-promise-executor'),
@@ -294,7 +366,7 @@ test('replacing the global Promise does not prove built-in executor semantics', 
     function customize(Promise: PromiseConstructor, replacement: PromiseConstructor) {
       Promise = replacement;
     }
-    new Promise(async () => {});
+    new Promise(async () => { await null; });
   `).filter(({ ruleId }) => ruleId === 'async-promise-executor');
   assert.deepEqual(
     findings.map(({ line }) => line),
@@ -308,7 +380,7 @@ test('const aliases prove a global Promise write without confusing unrelated obj
     'const host = globalThis;',
     'const alias = host;',
     'alias["Promise"] = replacement;',
-    'new Promise(async () => {});',
+    'new Promise(async () => { await null; });',
   ];
   assert.deepEqual(
     scan(lines.join('\n')).filter(({ ruleId }) => ruleId === 'async-promise-executor'),
@@ -320,5 +392,251 @@ test('const aliases prove a global Promise write without confusing unrelated obj
   assert.deepEqual(
     findings.map(({ line }) => line),
     [5],
+  );
+});
+
+test('async executors keep reporting awaited work that can leave callers pending', () => {
+  const findings = scan(`
+    declare function subscribe(): Promise<void>;
+    declare function request(): Promise<{ on(event: string, listener: () => void): void }>;
+    declare function next(): string | undefined;
+    declare const emitter: { once(event: string, listener: () => void): void };
+    new Promise<void>(async (resolve) => {
+      emitter.once('message', () => resolve());
+      await subscribe();
+    });
+    new Promise<void>(async (resolve) => {
+      const stream = await request();
+      stream.on('data', () => resolve());
+    });
+    new Promise<boolean>(async (resolve) => {
+      while (next()) {
+        await subscribe().then(() => { throw new Error('Wrong status'); });
+      }
+      resolve(true);
+    });
+    new Promise<void>(async (resolve) => {
+      resolve();
+      throw new Error('sync failure');
+    });
+    new Promise<void>(async (resolve, reject) => {
+      try { await subscribe(); } catch (error) { reject(error); }
+      await subscribe();
+      resolve();
+    });
+    new Promise<void>(async (resolve, reject) => {
+      try { await subscribe(); } catch (error) { reject(error); } finally { await subscribe(); }
+      resolve();
+    });
+  `).filter(({ ruleId }) => ruleId === 'async-promise-executor');
+
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, contextualReason]),
+    [6, 10, 14, 20, 24, 29].map((line) => [line, undefined]),
+  );
+});
+
+test('async executors that forward every failure are quiet and only lose unexpected sync errors as contextual', () => {
+  const findings = scan(`
+    import { setTimeout as delay } from 'node:timers/promises';
+    declare function cleanUp(): Promise<void>;
+    declare function update(item: number): Promise<void>;
+    declare const client: { on(event: string, listener: () => void): void };
+    declare const items: number[];
+    declare const raw: string;
+    new Promise((resolve, reject) => {});
+    new Promise(async () => {});
+    new Promise<string>(async (resolve) => resolve('done'));
+    new Promise<void>(async (resolve, reject) => { if (true) { resolve(); } else { reject(new Error('empty')); } });
+    new Promise(async (resolve) => { resolve(JSON.parse(raw)); });
+    new Promise(async (resolve, reject) => {
+      const timer = setTimeout(async () => reject(new Error(await cleanUp().then(() => 'timed out'))), 60000);
+      client.on('notification', async () => { clearTimeout(timer); resolve(true); });
+    });
+    new Promise<void>(async (ok, fail) => {
+      for (const item of items) {
+        try { await update(item); } catch (error) { fail(error); }
+      }
+      ok();
+    });
+    new Promise<void>(async (ok, fail) => {
+      try { await update(1); ok(); } catch (error) { fail(error); } finally { await cleanUp(); }
+    });
+    new Promise<void>(async (ok, fail) => {
+      try { await update(1); } catch (error) { fail(error); }
+      client.on('done', () => ok());
+    });
+    new Promise<void>(async (_, reject) => {
+      await delay(1000);
+      reject(new Error('Timed out'));
+    });
+    new Promise<void>(async (_, reject) => {
+      await delay(1000, undefined, { signal: AbortSignal.timeout(10) });
+      reject(new Error('Timed out'));
+    });
+  `).filter(({ ruleId }) => ruleId === 'async-promise-executor');
+
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, /unexpected synchronous error/.test(contextualReason ?? '')]),
+    [
+      [12, true],
+      [13, true],
+      [17, true],
+      [23, false],
+      [26, true],
+      [30, true],
+      [34, false],
+    ],
+  );
+  assert.equal(findings[3].contextualReason, undefined);
+  assert.equal(findings[6].contextualReason, undefined);
+});
+
+test('async executors that arm a settling timer first are contextual', () => {
+  const findings = scan(`
+    declare function isEmpty(): Promise<boolean>;
+    declare const condition: boolean;
+    const waitForQueue = (ms = 15000) => new Promise<void>(async (resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Timed out')), ms);
+      while (!(await isEmpty())) {}
+      clearTimeout(timeout);
+      resolve();
+    });
+    new Promise<void>(async (resolve) => {
+      setTimeout(() => { resolve(); }, 1500);
+      await isEmpty();
+      resolve();
+    });
+    new Promise<void>(async (resolve) => {
+      if (condition) setTimeout(() => resolve(), 1500);
+      await isEmpty();
+      resolve();
+    });
+    new Promise<void>(async (resolve) => {
+      await isEmpty();
+      setTimeout(() => resolve(), 1500);
+    });
+    new Promise<void>(async (resolve) => {
+      setTimeout(() => console.log('late'), 1500);
+      await isEmpty();
+      resolve();
+    });
+  `).filter(({ ruleId }) => ruleId === 'async-promise-executor');
+
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, Boolean(contextualReason)]),
+    [
+      [4, true],
+      [10, true],
+      [15, false],
+      [20, false],
+      [24, false],
+    ],
+  );
+});
+
+test('a fallback timer must register, settle, and survive failure before it makes a warning contextual', () => {
+  const findings = scan(`
+    declare function work(): Promise<void>;
+    declare function getDelay(): number;
+    declare const raw: string;
+    new Promise<void>(async (resolve) => {
+      setTimeout(() => resolve(), getDelay());
+      await work();
+    });
+    new Promise<unknown>(async (resolve) => {
+      setTimeout(() => resolve(JSON.parse(raw)), 100);
+      await work();
+    });
+    new Promise<void>(async (resolve) => {
+      setTimeout(() => { if (raw) return; resolve(); }, 100);
+      await work();
+    });
+    new Promise<void>(async (resolve) => {
+      const preparation = JSON.parse(raw);
+      setTimeout(() => resolve(), 100);
+      await work();
+    });
+    new Promise<void>(async (resolve) => {
+      const timer = setTimeout(() => resolve(), 100);
+      try { await work(); } finally { clearTimeout(timer); }
+      resolve();
+    });
+    new Promise<void>(async (resolve) => {
+      const timer = setTimeout(() => resolve(), 100);
+      clearTimeout(timer);
+      await work();
+      resolve();
+    });
+    new Promise<void>(async (resolve) => {
+      const timer = setTimeout(() => resolve(), 100);
+      await work();
+      clearTimeout(timer);
+      resolve();
+    });
+    new Promise<void>(async (resolve, reject, input = JSON.parse(raw)) => {
+      setTimeout(() => resolve(), 100);
+      await work();
+    });
+  `).filter(({ ruleId }) => ruleId === 'async-promise-executor');
+
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, Boolean(contextualReason)]),
+    [
+      [5, false],
+      [9, false],
+      [13, false],
+      [17, false],
+      [22, false],
+      [27, false],
+      [33, true],
+      [39, false],
+    ],
+  );
+});
+
+test('async executors only forward failures through a finally and reject call that cannot fail first', () => {
+  const findings = scan(`
+    declare function work(): Promise<void>;
+    declare function cleanup(): Promise<void>;
+    declare function release(): void;
+    declare function describe(error: unknown): Promise<Error>;
+    declare const iterable: Iterable<number>;
+    declare const list: readonly number[];
+    new Promise<void>(async (resolve, reject) => {
+      try { await work(); } catch (error) { reject(error); } finally { await cleanup(); resolve(); }
+    });
+    new Promise<void>(async (resolve, reject) => {
+      try { await work(); resolve(); } catch (error) { reject(error); } finally { release(); }
+    });
+    new Promise<void>(async (resolve, reject) => {
+      try { await work(); } catch (error) { reject(error); } finally { resolve(); }
+    });
+    new Promise<void>(async (resolve, reject) => {
+      try { await work(); resolve(); } catch (error) { reject(await describe(error)); }
+    });
+    new Promise<void>(async (resolve, reject) => {
+      try { await work(); resolve(); } catch (error) { reject((error as { response: { data: unknown } }).response.data); }
+    });
+    new Promise<void>(async (resolve, reject) => {
+      for (const item of iterable) { try { await work(); } catch (error) { reject(error); } }
+      resolve();
+    });
+    new Promise<void>(async (resolve, reject) => {
+      for (const item of list) { try { await work(); } catch (error) { reject(error); } }
+      resolve();
+    });
+  `).filter(({ ruleId }) => ruleId === 'async-promise-executor');
+
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, Boolean(contextualReason)]),
+    [
+      [8, false],
+      [11, true],
+      [17, false],
+      [20, true],
+      [23, true],
+      [27, true],
+    ],
   );
 });

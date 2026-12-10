@@ -6,6 +6,7 @@ import {
   staticMemberName,
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
+import { awaitsPlainDelay, evaluatesSafely, primitiveValue, safeTimerDelay } from './async-executor-values.js';
 import { findingAt } from './source-helpers.js';
 import { walkNodes } from './walk.js';
 import type {
@@ -18,6 +19,7 @@ import type {
   Node,
   SourceFile,
   Statement,
+  TryStatement,
 } from 'typescript';
 import type { CheckerAdapter, Finding, SymbolAdapter, TypeAdapter } from '../shared/types.js';
 
@@ -233,52 +235,292 @@ function asyncExecutor(
 }
 
 function containsAwait(node: Node): boolean {
-  if (ts.isAwaitExpression(node) || (ts.isForOfStatement(node) && node.awaitModifier)) return true;
-  // A nested function's awaits reject that function's own promise, not the executor's.
-  if (ts.isFunctionLike(node)) return false;
-  return ts.forEachChild(node, containsAwait) ?? false;
+  const pending = [node];
+  for (let child = pending.pop(); child; child = pending.pop()) {
+    if (ts.isAwaitExpression(child) || (ts.isForOfStatement(child) && child.awaitModifier)) return true;
+    if (!ts.isFunctionLike(child))
+      ts.forEachChild(child, (nested) => {
+        pending.push(nested);
+      });
+  }
+  return false;
 }
 
-function callsBinding(statement: Statement, binding: SymbolAdapter, checker: CheckerAdapter): boolean {
-  const expression =
-    ts.isExpressionStatement(statement) || ts.isReturnStatement(statement) ? statement.expression : undefined;
-  if (!expression) return false;
+function isCallTo(expression: Expression, binding: SymbolAdapter, checker: CheckerAdapter): boolean {
   const call = unwrapExpression(expression);
   if (!ts.isCallExpression(call)) return false;
   const callee = unwrapExpression(call.expression);
   return ts.isIdentifier(callee) && checker.getSymbolAtLocation(callee) === binding;
 }
 
-// Every path must reach the reject call before any other statement that could throw first.
-function rejectsFirst(statements: readonly Statement[], binding: SymbolAdapter, checker: CheckerAdapter): boolean {
-  for (const statement of statements) {
-    if (callsBinding(statement, binding, checker)) return true;
-    if (ts.isBlock(statement)) return rejectsFirst(statement.statements, binding, checker);
-    if (!ts.isIfStatement(statement) || !rejectsFirst([statement.thenStatement], binding, checker)) return false;
-    if (statement.elseStatement) return rejectsFirst([statement.elseStatement], binding, checker);
-  }
-  return false;
+function bindingCall(statement: Statement, binding: SymbolAdapter, checker: CheckerAdapter) {
+  const expression =
+    ts.isExpressionStatement(statement) || ts.isReturnStatement(statement) ? statement.expression : undefined;
+  const call = expression && unwrapExpression(expression);
+  return call && ts.isCallExpression(call) && isCallTo(call, binding, checker) ? call : undefined;
 }
 
-// A body that is one try whose catch calls the reject parameter on every path settles the outer promise on
-// every rejection, so the ignored async promise cannot leave callers pending.
-function forwardsErrorsToReject(executor: ExecutorFunction, checker: CheckerAdapter): boolean {
-  const rejectName = executor.parameters[1]?.name;
+// Every path must reach the reject call before any other statement that could throw first. Returns the expressions
+// evaluated on the way there (branch conditions and reject arguments), which can still fail before reject runs.
+function rejectsFirst(
+  statements: readonly Statement[],
+  binding: SymbolAdapter,
+  checker: CheckerAdapter,
+): Expression[] | undefined {
+  const pending = [statements];
+  const evaluated: Expression[] = [];
+  for (let branch = pending.pop(); branch; branch = pending.pop()) {
+    let settles = false;
+    for (const statement of branch) {
+      const call = bindingCall(statement, binding, checker);
+      if (call) {
+        call.arguments.forEach((argument) => evaluated.push(argument));
+        settles = true;
+        break;
+      }
+      if (ts.isBlock(statement)) {
+        pending.push(statement.statements);
+        settles = true;
+        break;
+      }
+      if (!ts.isIfStatement(statement)) return;
+      evaluated.push(statement.expression);
+      pending.push([statement.thenStatement]);
+      if (statement.elseStatement) {
+        pending.push([statement.elseStatement]);
+        settles = true;
+        break;
+      }
+    }
+    if (!settles) return;
+  }
+  return evaluated;
+}
+
+function executorParameter(executor: ExecutorFunction, index: number, checker: CheckerAdapter) {
+  const name = executor.parameters[index]?.name;
+  return name && ts.isIdentifier(name) ? checker.getSymbolAtLocation(name) : undefined;
+}
+
+interface FailureScan {
+  checker: CheckerAdapter;
+  resolve: SymbolAdapter | undefined;
+  reject: SymbolAdapter | undefined;
+}
+
+function returnsThenable(expression: Expression, checker: CheckerAdapter): boolean {
+  const value = unwrapExpression(expression);
+  if (ts.isAwaitExpression(value)) return false;
+  const type = checker.getTypeAtLocation(value);
+  const members = type.isUnion() ? (type.types ?? []) : [type];
+  return members.some((member) => definitelyThenable(member, checker));
+}
+
+// The async executor adopts a returned thenable after leaving local try/catch. It can also reject after its catch
+// settles the outer promise. Those rejections remain unhandled, even though they cannot strand callers.
+function classifyEscapingFailure(executor: ExecutorFunction, scan: FailureScan): 'pending' | 'settled' | undefined {
   const body = executor.body;
-  if (!rejectName || !ts.isIdentifier(rejectName) || !body || !ts.isBlock(body)) return false;
-  const [tryStatement, ...rest] = body.statements;
-  if (!tryStatement || rest.length || !ts.isTryStatement(tryStatement)) return false;
-  const { catchClause, finallyBlock } = tryStatement;
-  if (!catchClause || containsAwait(catchClause.block) || (finallyBlock && containsAwait(finallyBlock))) return false;
-  const binding = checker.getSymbolAtLocation(rejectName);
-  return binding !== undefined && rejectsFirst(catchClause.block.statements, binding, checker);
+  if (!body) return;
+  if (!ts.isBlock(body) && returnsThenable(body, scan.checker)) return 'pending';
+  const pending: { node: Node; catchesFailure: boolean; settled: boolean }[] = [
+    { node: body, catchesFailure: false, settled: false },
+  ];
+  let afterSettlement = false;
+  for (let entry = pending.pop(); entry; entry = pending.pop()) {
+    const { node, catchesFailure, settled } = entry;
+    if (ts.isFunctionLike(node)) continue;
+    const adopts =
+      ts.isReturnStatement(node) && node.expression !== undefined && returnsThenable(node.expression, scan.checker);
+    const raises =
+      !catchesFailure &&
+      (ts.isThrowStatement(node) ||
+        (ts.isForOfStatement(node) && node.awaitModifier) ||
+        (ts.isAwaitExpression(node) && !awaitsPlainDelay(node, scan.checker)));
+    if (adopts || raises) {
+      if (!settled) return 'pending';
+      afterSettlement = true;
+    }
+    const tryStatement = ts.isTryStatement(node) ? node : undefined;
+    const catchClause = tryStatement?.catchClause;
+    const evaluated = tryStatement && forwardsToReject(tryStatement, scan);
+    if (!tryStatement || !catchClause || evaluated === undefined) {
+      ts.forEachChild(node, (child) => {
+        pending.push({ node: child, catchesFailure, settled });
+      });
+      continue;
+    }
+    pending.push({ node: tryStatement.tryBlock, catchesFailure: true, settled });
+    const settles = evaluated.every((expression) => evaluatesSafely(expression, scan.checker));
+    pending.push({ node: catchClause.block, catchesFailure, settled: settled || settles });
+    // On a successful try path a finally can still fail before a subsequent resolve.
+    if (tryStatement.finallyBlock) pending.push({ node: tryStatement.finallyBlock, catchesFailure, settled });
+  }
+  return afterSettlement ? 'settled' : undefined;
+}
+
+// A catch that calls reject first settles the outer promise on every failure in its try block, including from
+// inside a loop, and anything the catch does afterwards runs once callers are already settled. An await before
+// that call can fail first, so it does not forward; the returned expressions still run synchronously before it.
+function forwardsToReject({ catchClause }: TryStatement, { reject, checker }: FailureScan): Expression[] | undefined {
+  if (!catchClause || !reject) return;
+  if (catchClause.variableDeclaration && !ts.isIdentifier(catchClause.variableDeclaration.name)) return;
+  const evaluated = rejectsFirst(catchClause.block.statements, reject, checker);
+  return evaluated?.some(containsAwait) ? undefined : evaluated;
+}
+
+function failureScan(executor: ExecutorFunction, checker: CheckerAdapter, writes: SourceWrites): FailureScan {
+  const originalParameter = (index: number) => {
+    const binding = executorParameter(executor, index, checker);
+    return binding && !writes.bindings.has(binding) ? binding : undefined;
+  };
+  return {
+    checker,
+    resolve: originalParameter(0),
+    reject: originalParameter(1),
+  };
+}
+
+function settlesSafely(expression: Expression, scan: FailureScan): boolean {
+  const call = unwrapExpression(expression);
+  if (!ts.isCallExpression(call) || !call.arguments.every((argument) => evaluatesSafely(argument, scan.checker)))
+    return false;
+  return [scan.resolve, scan.reject].some((binding) => binding !== undefined && isCallTo(call, binding, scan.checker));
+}
+
+// Proves a statement cannot raise anything the outer promise would miss: it only settles with values that cannot
+// throw, sits in a try whose catch rejects first, or nests such statements under safe conditions.
+function forwardsEveryFailure(body: Node, scan: FailureScan): boolean {
+  const pending = [body];
+  const safe = (expression: Expression) => evaluatesSafely(expression, scan.checker);
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    if (ts.isEmptyStatement(node)) continue;
+    if (ts.isBlock(node)) {
+      for (const child of node.statements) pending.push(child);
+    } else if (ts.isExpressionStatement(node) || ts.isReturnStatement(node)) {
+      if (node.expression && !settlesSafely(node.expression, scan)) return false;
+    } else if (ts.isIfStatement(node)) {
+      if (!safe(node.expression)) return false;
+      pending.push(node.thenStatement);
+      if (node.elseStatement) pending.push(node.elseStatement);
+    } else if (ts.isTryStatement(node)) {
+      const evaluated = forwardsToReject(node, scan);
+      if (evaluated === undefined || !evaluated.every(safe)) return false;
+      if (node.finallyBlock) pending.push(node.finallyBlock);
+    } else return false;
+  }
+  return true;
+}
+
+function executorParametersAreSafe(executor: ExecutorFunction, checker: CheckerAdapter): boolean {
+  const constructorArgumentCount = 2;
+  // Promise supplies resolve and reject. Destructuring can fail before the body begins, and later defaults do run.
+  return executor.parameters.every(
+    (parameter, index) =>
+      ts.isIdentifier(parameter.name) &&
+      (index < constructorArgumentCount ||
+        parameter.initializer === undefined ||
+        primitiveValue(parameter.initializer, checker)),
+  );
+}
+
+function executorForwardsEveryFailure(executor: ExecutorFunction, scan: FailureScan): boolean {
+  const body = executor.body;
+  if (!body) return true;
+  return (
+    executorParametersAreSafe(executor, scan.checker) &&
+    (ts.isBlock(body) ? forwardsEveryFailure(body, scan) : settlesSafely(body, scan))
+  );
+}
+
+function definitelySettles(expression: Expression | undefined, scan: FailureScan): boolean {
+  const call = unwrapExpression(expression);
+  if (!call || !ts.isCallExpression(call) || !settlesSafely(call, scan)) return false;
+  if (scan.reject && isCallTo(call, scan.reject, scan.checker)) return true;
+  const value = unwrapExpression(call.arguments[0]);
+  // A resolve call can adopt a pending thenable. Only a primitive proves immediate settlement.
+  return !value || primitiveValue(value, scan.checker);
+}
+
+function timerSettles(expression: Expression | undefined, scan: FailureScan): boolean {
+  const call = expression && unwrapExpression(expression);
+  if (
+    !call ||
+    !ts.isCallExpression(call) ||
+    call.arguments.length > 2 ||
+    !isUnshadowedGlobal(unwrapExpression(call.expression), 'setTimeout', scan.checker) ||
+    !safeTimerDelay(call.arguments[1], scan.checker)
+  )
+    return false;
+  const callback = unwrapExpression(call.arguments[0]);
+  if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) || callback.parameters.length)
+    return false;
+  const body = callback.body;
+  if (!ts.isBlock(body)) return definitelySettles(body, scan);
+  const first = body.statements.find((statement) => !ts.isEmptyStatement(statement));
+  return definitelySettles(immediateExpression(first), scan);
+}
+
+function immediateExpression(statement: Statement | undefined): Expression | undefined {
+  if (statement && (ts.isExpressionStatement(statement) || ts.isReturnStatement(statement)))
+    return statement.expression;
+}
+
+function timerSurvivesFailure(name: Node, statements: readonly Statement[], scan: FailureScan): boolean {
+  const binding = scan.checker.getSymbolAtLocation(name);
+  if (!binding) return false;
+  const safeClears = new Set<Node>();
+  for (const [index, statement] of statements.entries()) {
+    if (!ts.isExpressionStatement(statement)) continue;
+    const call = unwrapExpression(statement.expression);
+    if (
+      !ts.isCallExpression(call) ||
+      call.arguments.length !== 1 ||
+      !isUnshadowedGlobal(unwrapExpression(call.expression), 'clearTimeout', scan.checker)
+    )
+      continue;
+    const handle = unwrapExpression(call.arguments[0]);
+    // A cancellation reached through normal control flow can safely precede its settlement.
+    if (ts.isIdentifier(handle) && definitelySettles(immediateExpression(statements[index + 1]), scan))
+      safeClears.add(handle);
+  }
+  for (const statement of statements) {
+    let handleEscapes = false;
+    walkNodes(statement, (node) => {
+      if (!ts.isIdentifier(node) || safeClears.has(node) || scan.checker.getSymbolAtLocation(node) !== binding) return;
+      handleEscapes = true;
+      return true;
+    });
+    if (handleEscapes) return false;
+  }
+  return true;
+}
+
+// Require the first executable statement to register the fallback. No callback or earlier code can
+// fail before it is armed, and a statement on a rejection path cannot cancel it without settling.
+function armsSettlingTimer(executor: ExecutorFunction, scan: FailureScan): boolean {
+  const body = executor.body;
+  if (!body || !ts.isBlock(body) || !executorParametersAreSafe(executor, scan.checker)) return false;
+  const statements = body.statements.filter((statement) => !ts.isEmptyStatement(statement));
+  const [first, ...remaining] = statements;
+  if (!first) return false;
+  if (ts.isExpressionStatement(first)) return timerSettles(first.expression, scan);
+  if (!ts.isVariableStatement(first)) return false;
+  const declarations = first.declarationList;
+  if (declarations.declarations.length !== 1 || (declarations.flags & ts.NodeFlags.Using) !== 0) return false;
+  const { name, initializer } = declarations.declarations[0];
+  return ts.isIdentifier(name) && timerSettles(initializer, scan) && timerSurvivesFailure(name, remaining, scan);
+}
+
+interface IgnoredExecutor {
+  executor: Expression;
+  contextualReason?: string;
 }
 
 function ignoredAsyncExecutor(
   node: NewExpression,
   checker: CheckerAdapter,
   getSourceWrites: GetSourceWrites,
-): Expression | undefined {
+): IgnoredExecutor | undefined {
   const executor = unwrapExpression(node.arguments?.[0]);
   const constructor = unwrapExpression(node.expression);
   if (!executor || !isUnshadowedGlobal(constructor, 'Promise', checker)) return;
@@ -290,10 +532,32 @@ function ignoredAsyncExecutor(
     isDefaultLibrary(checker, declaration.getSourceFile())
   ) {
     const definition = asyncExecutor(executor, checker, getSourceWrites);
-    if (!definition || forwardsErrorsToReject(definition, checker)) return;
+    if (!definition) return;
     const writes = getSourceWrites(node.getSourceFile());
     const binding = checker.getSymbolAtLocation(constructor);
-    if (!writes.globalPromiseProperty && (!binding || !writes.bindings.has(binding))) return executor;
+    if (writes.globalPromiseProperty || (binding && writes.bindings.has(binding))) return;
+    const scan = failureScan(definition, checker, getSourceWrites(definition.getSourceFile()));
+    const failure = classifyEscapingFailure(definition, scan);
+    if (failure === 'settled') {
+      return {
+        executor,
+        contextualReason: 'A failure after callers are settled can still reject the ignored executor promise.',
+      };
+    }
+    if (!failure) {
+      if (executorForwardsEveryFailure(definition, scan)) return;
+      return {
+        executor,
+        contextualReason:
+          'The executor has no unforwarded await or throw, so only an unexpected synchronous error would be lost.',
+      };
+    }
+    if (!armsSettlingTimer(definition, scan)) return { executor };
+    return {
+      executor,
+      contextualReason:
+        'A timer armed before the first await settles the outer promise, so callers cannot stay pending. A failure in the awaited work is still an unhandled rejection.',
+    };
   }
 }
 
@@ -319,17 +583,16 @@ function checkPromiseUsage(
           ),
         );
     } else if (ts.isNewExpression(node)) {
-      const executor = ignoredAsyncExecutor(node, checker, getSourceWrites);
-      if (executor)
-        findings.push(
-          findingAt(
-            sourceFile,
-            file,
-            executor,
-            'async-promise-executor',
-            'The Promise constructor ignores the promise returned by its async executor. If that executor rejects without forwarding the error, callers can stay pending.',
-          ),
-        );
+      const ignored = ignoredAsyncExecutor(node, checker, getSourceWrites);
+      if (!ignored) return;
+      const finding = findingAt(
+        sourceFile,
+        file,
+        ignored.executor,
+        'async-promise-executor',
+        'The Promise constructor ignores the promise returned by its async executor. If that executor rejects without forwarding the error, callers can stay pending.',
+      );
+      findings.push(ignored.contextualReason ? { ...finding, contextualReason: ignored.contextualReason } : finding);
     }
   });
   return findings;
