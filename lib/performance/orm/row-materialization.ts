@@ -461,7 +461,7 @@ function reportRowReads(call: CallExpression, result: Expression, context: Perfo
   const first = firstElementRead(result) ?? destructuredFirst(result);
   const clientSide = awaited && clientSideQuery(result, context.checker);
   if (!length && !first && !clientSide) return;
-  const source = rowSource(call, context);
+  const source = rowSource(call, context, !!length && !first && !clientSide);
   if (!source) return;
   const sqlite = source.library === 'better-sqlite3';
   const counting = countAdvice[source.library];
