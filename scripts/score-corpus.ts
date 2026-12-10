@@ -574,11 +574,12 @@ async function main(argv: readonly string[]): Promise<number> {
   // A targeted run reports only the requested rules; the other rules saw a fraction of the corpus.
   const current = targets ? { ...scored, rules: pickRules(scored.rules, targets.ruleKeys) } : scored;
   const unitsByName = new Map(units.map((unit) => [`${unit.repo}.${unit.pillar}`, unit]));
-  const scanned = [...unitsByName.keys()].sort();
+  const ordinal = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
+  const scanned = [...unitsByName.keys()].sort(ordinal);
   const partial = Object.fromEntries(
     scanned.flatMap((name) => {
       const files = unitsByName.get(name)?.unparsedFiles;
-      return files ? [[name, [...files].sort()]] : [];
+      return files ? [[name, [...files].sort(ordinal)]] : [];
     }),
   );
   const partialNotes = Object.entries(partial).map(
