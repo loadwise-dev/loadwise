@@ -521,4 +521,4 @@ function hotPathOf(node: Node, program: ProgramAdapter): HotPath {
   }
 }
 
-export { allProjectCallers, hotPathOf, inspectCaller };
+export { allProjectCallers, callersOf, hotPathOf, inspectCaller };
