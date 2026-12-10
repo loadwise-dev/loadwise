@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-Corpus scoring can use completed maintainability and reliability results when the report identifies every skipped parser input. The reported coverage lists those files, and score refreshes with file skips require `--allow-partial`.
+Corpus scoring can use completed maintainability and reliability results when the report identifies every skipped parser input. Partial runs count only covered files and rules, including when saved reports are replayed from custom corpus paths. Score refreshes with file skips require `--allow-partial`.

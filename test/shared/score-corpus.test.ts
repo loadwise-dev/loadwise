@@ -504,17 +504,21 @@ test('saved parse skips exclude only the affected files from scores and baseline
   context.after(() => fs.rmSync(reports, { recursive: true, force: true }));
   const repo = 'cal.com';
   const labels: Label[] = JSON.parse(fs.readFileSync(packagePath(`bench/corpus/labels/${repo}.json`), 'utf8'));
-  const measured = labels.find(({ pillar, verdict }) => pillar === 'maint' && verdict === 'tp');
+  const measured = labels.find(
+    ({ pillar, verdict, ruleId }) => pillar === 'maint' && verdict === 'tp' && ruleId !== 'duplicate-implementation',
+  );
   assert.ok(measured);
   const skipped = labels.find(
     ({ pillar, file, verdict }) => pillar === 'maint' && verdict === 'tp' && file !== measured.file,
   );
   assert.ok(skipped);
+  const crossFile = labels.find(({ ruleId, file }) => ruleId === 'duplicate-implementation' && file !== skipped.file);
+  assert.ok(crossFile);
   const unit = `${repo}.maint`;
   const report = JSON.stringify({
     maintainability: {
       scannedFiles: 1,
-      findings: [measured, skipped],
+      findings: [measured, skipped, crossFile],
       skippedFiles: [{ file: `../loadwise-corpus/${repo}/${skipped.file}`, reason: '1:2 Expression expected.' }],
     },
     _coverage: { maintainability: { status: 'incomplete', exitCode: 2 } },
@@ -548,6 +552,7 @@ test('saved parse skips exclude only the affected files from scores and baseline
   assert.deepEqual(snapshot.partial, result.partial);
   assert.equal(snapshot.labels[`${repo} maint/${measured.ruleId} ${measured.file}:${measured.line}`], true);
   assert.equal(snapshot.labels[`${repo} maint/${skipped.ruleId} ${skipped.file}:${skipped.line}`], undefined);
+  assert.equal(snapshot.labels[`${repo} maint/${crossFile.ruleId} ${crossFile.file}:${crossFile.line}`], undefined);
 });
 
 test('a known parse skip does not make an interrupted scan scoreable', () => {
@@ -575,12 +580,12 @@ test('per-pillar corpus scans preserve file-local parser coverage when replayed'
   context.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const reports = path.join(root, 'reports');
   const cli = path.join(root, 'dist', 'bin', 'loadwise.js');
-  const file = 'src/broken.ts';
+  const file = 'repo/src/broken.ts';
   const report = JSON.stringify({
     reliability: {
       scannedFiles: 1,
       findings: [],
-      skippedFiles: [{ file, reason: `${file}(1,2) Expression expected.` }],
+      skippedFiles: [{ file, reason: `${file}(1,2): Expression expected.` }],
     },
     _coverage: { reliability: { status: 'incomplete', exitCode: 2 } },
   });
@@ -594,7 +599,41 @@ test('per-pillar corpus scans preserve file-local parser coverage when replayed'
     saveReportsDir: reports,
   });
   assert.deepEqual(output.scan?.unparsedFiles, [file]);
-  assert.deepEqual(readFromDirectory(reports, 'demo', 'rel'), output.scan);
+  assert.deepEqual(readFromDirectory(reports, 'demo', 'rel'), {
+    ...output.scan,
+    savedPaths: { workingDir: root, repoDir: path.join(root, 'repo') },
+  });
+});
+
+test('saved standalone reliability coverage survives changes to custom roots', async (context) => {
+  const reports = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-portable-reports-'));
+  context.after(() => fs.rmSync(reports, { recursive: true, force: true }));
+  const repo = 'juice-shop';
+  const labels: Label[] = JSON.parse(fs.readFileSync(packagePath(`bench/corpus/labels/${repo}.json`), 'utf8'));
+  const measured = labels.find(({ ruleId, verdict }) => ruleId === 'swallowed-error' && verdict === 'tp');
+  assert.ok(measured);
+  const skipped = 'src/broken.ts';
+  const workingDir = 'Z:/original/loadwise';
+  const repoDir = 'Z:/original/custom-checkouts/juice-shop';
+  const relPath = '../custom-checkouts/juice-shop/';
+  const data = JSON.stringify({
+    reliability: {
+      scannedFiles: 0,
+      findings: [{ ...measured, file: relPath + measured.file }],
+      skippedFiles: [{ file: relPath + skipped, reason: `${relPath}${skipped}(1,2) Expression expected.` }],
+    },
+    _coverage: { reliability: { status: 'incomplete', exitCode: 2 } },
+    _corpusPaths: { workingDir, repoDir },
+  });
+  fs.writeFileSync(path.join(reports, `${repo}.rel.json`), data);
+  const output = context.mock.method(console, 'log', () => {});
+  await main(['--from', reports, '--repos', repo, '--json']);
+  const result = JSON.parse(output.mock.calls.at(-1)?.arguments[0]);
+  assert.deepEqual(result.scanned, [`${repo}.rel`]);
+  assert.deepEqual(result.partial, { [`${repo}.rel`]: [skipped] });
+  assert.deepEqual(result.partialStandalone, [`${repo}.rel`]);
+  assert.equal(result.rules['rel/swallowed-error'].tp, 1);
+  assert.equal(result.rules['rel/floating-promise'], undefined);
 });
 
 test('formatTimings prints one row per repo with each pillar and the summed scan time', () => {

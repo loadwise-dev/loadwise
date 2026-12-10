@@ -210,6 +210,7 @@ function formatCoverageSection(
   repoNames: readonly string[],
   scanned: readonly string[],
   partial?: Readonly<Record<string, readonly string[]>>,
+  partialStandalone: readonly string[] = [],
 ): string[] {
   const scannedSet = new Set(scanned);
   const lines = [
@@ -238,7 +239,12 @@ function formatCoverageSection(
       'Scanned counts include partial runs. Findings and labels in the skipped files are outside the scores.',
     );
     for (const [unit, files] of partiallyScanned) {
-      lines.push(`- ${unit} skipped ${files.length} ${files.length === 1 ? 'file' : 'files'}.`);
+      const scope = unit.endsWith('.maint')
+        ? ' Cross-file rules are unmeasured.'
+        : partialStandalone.includes(unit)
+          ? ' Only `swallowed-error` was measured.'
+          : '';
+      lines.push(`- ${unit} skipped ${files.length} ${files.length === 1 ? 'file' : 'files'}.${scope}`);
     }
   }
   lines.push(
@@ -257,6 +263,7 @@ function formatScorecard(
     repoNames: readonly string[];
     scanned: readonly string[];
     partial?: Readonly<Record<string, readonly string[]>>;
+    partialStandalone?: readonly string[];
   },
 ): string {
   const header =
@@ -281,7 +288,9 @@ function formatScorecard(
     return [`## ${pillar}`, '', statusSummary(rows), '', header, divider, ...lines].join('\n');
   });
   const intro = coverage
-    ? formatCoverageSection(coverage.repoNames, coverage.scanned, coverage.partial).join('\n')
+    ? formatCoverageSection(coverage.repoNames, coverage.scanned, coverage.partial, coverage.partialStandalone).join(
+        '\n',
+      )
     : null;
   return ['# Rule scorecard', ...(intro ? [intro] : []), ...sections].join('\n\n') + '\n';
 }

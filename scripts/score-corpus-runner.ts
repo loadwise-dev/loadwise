@@ -17,8 +17,17 @@ export interface ParsedScan {
   findings: ScoredFinding[];
   skippedFiles: number;
   unparsedFiles?: string[];
+  standaloneOnly?: boolean;
+  savedPaths?: ReportPaths;
   incompleteReason?: string;
 }
+
+interface ReportPaths {
+  workingDir: string;
+  repoDir: string;
+}
+
+export const STANDALONE_RELIABILITY_RULE = 'swallowed-error';
 
 export interface CorpusRepo {
   name: string;
@@ -76,9 +85,8 @@ function incompleteExitReason(status: number | null, combined: boolean): string 
 }
 
 // These reporters identify file-local parser failures separately from an aborted checker.
-function unparsedSourceFiles(pillar: string, skipped: unknown, scannedFiles: unknown): string[] | undefined {
+function unparsedSourceFiles(pillar: string, skipped: unknown): string[] | undefined {
   if ((pillar !== 'maint' && pillar !== 'rel') || !Array.isArray(skipped) || !skipped.length) return;
-  if (typeof scannedFiles !== 'number' || scannedFiles <= 0) return;
   const files: string[] = [];
   for (const entry of skipped) {
     if (typeof entry?.file !== 'string' || typeof entry?.reason !== 'string') return;
@@ -88,11 +96,18 @@ function unparsedSourceFiles(pillar: string, skipped: unknown, scannedFiles: unk
         ? /^\d+:\d+\s+\S|^The file exceeds the \w+ parser size limit\.$|^Could not verify this file with the \w+ parser\.$/.test(
             reason,
           )
-        : /\(\d+,\d+\)\s+\S/.test(reason);
+        : /\(\d+,\d+\):?\s+\S/.test(reason);
     if (!parserFailure) return;
     files.push(entry.file);
   }
   return files;
+}
+
+function readReportPaths(paths: Partial<ReportPaths> | undefined): ReportPaths | undefined {
+  const { workingDir, repoDir } = paths ?? {};
+  if (typeof workingDir !== 'string' || typeof repoDir !== 'string') return;
+  const flavor = path.posix.isAbsolute(workingDir) ? path.posix : path.win32;
+  if (flavor.isAbsolute(workingDir) && flavor.isAbsolute(repoDir)) return { workingDir, repoDir };
 }
 
 export function parseScan(
@@ -108,6 +123,7 @@ export function parseScan(
   const report: {
     _coverage?: Record<string, { status?: unknown; exitCode?: unknown } | undefined>;
     _corpusIncompleteReason?: unknown;
+    _corpusPaths?: Partial<ReportPaths>;
   } | null = scan;
   const section = scan?.[PILLARS[pillar]];
   if (!Array.isArray(section?.findings)) return null;
@@ -123,13 +139,29 @@ export function parseScan(
         ? savedExit
         : 'incomplete scan (invalid saved exit evidence)';
   const exitReason = incompleteExitReason(status, combined);
-  const unparsedFiles = unparsedSourceFiles(pillar, skipped, section.scannedFiles);
+  const scannedFiles = section.scannedFiles;
+  // Reliability's reported file count excludes the standalone JavaScript/TypeScript sweep.
+  const standaloneOnly =
+    pillar === 'rel' &&
+    scannedFiles === 0 &&
+    section.findings.some(({ ruleId }) => ruleId === STANDALONE_RELIABILITY_RULE);
+  const unparsedFiles = unparsedSourceFiles(pillar, skipped);
   const recoverable =
     unparsedFiles &&
+    ((typeof scannedFiles === 'number' && scannedFiles > 0) || standaloneOnly) &&
     (!coverage || skippedFilesCoverage) &&
     (!exitReason || (skippedFilesCoverage && exitReason === skippedFilesExitReason)) &&
     (!savedExitReason || (skippedFilesCoverage && savedExitReason === skippedFilesExitReason));
-  if (recoverable) return { findings: section.findings, skippedFiles, unparsedFiles };
+  if (recoverable) {
+    const savedPaths = readReportPaths(report?._corpusPaths);
+    return {
+      findings: section.findings,
+      skippedFiles,
+      unparsedFiles,
+      ...(standaloneOnly && { standaloneOnly }),
+      ...(savedPaths && { savedPaths }),
+    };
+  }
 
   const fileNote =
     skippedFiles > 0 ? `incomplete scan (${skippedFiles} skipped file${skippedFiles === 1 ? '' : 's'})` : undefined;
@@ -157,10 +189,12 @@ export function writeSavedReports(
     onlyPillar,
     pillars = Object.keys(PILLARS),
     status = 0,
+    paths,
   }: {
     onlyPillar?: string;
     pillars?: readonly string[];
     status?: number | null;
+    paths?: ReportPaths;
   } = {},
 ): void {
   fs.mkdirSync(directory, { recursive: true });
@@ -178,6 +212,8 @@ export function writeSavedReports(
     if (section === undefined) continue;
     const payload: Record<string, unknown> = { [key]: section };
     if (exitReason) payload._corpusIncompleteReason = exitReason;
+    if (pillar === 'rel' && paths && section && typeof section === 'object' && 'skippedFiles' in section)
+      payload._corpusPaths = paths;
     if (coverage && typeof coverage === 'object' && key in coverage) {
       payload._coverage = { [key]: Object.getOwnPropertyDescriptor(coverage, key)?.value };
     }
@@ -217,7 +253,12 @@ export async function runLoadwiseCombinedAsync({
     maxOutputBytes,
   );
   const ms = Math.round(performance.now() - started);
-  if (saveReportsDir) writeSavedReports(saveReportsDir, repoName, stdout, { pillars, status });
+  if (saveReportsDir)
+    writeSavedReports(saveReportsDir, repoName, stdout, {
+      pillars,
+      status,
+      paths: { workingDir: path.resolve(loadwiseDir), repoDir: path.resolve(repoDir) },
+    });
   const byPillar = parseCombinedScan(stdout, status);
   const outputs = pillars.map((pillar) => ({
     name: repoName,
@@ -246,7 +287,12 @@ export async function runLoadwisePillarAsync({
     maxOutputBytes,
   );
   const ms = Math.round(performance.now() - started);
-  if (saveReportsDir) writeSavedReports(saveReportsDir, repoName, stdout, { onlyPillar: pillar, status });
+  if (saveReportsDir)
+    writeSavedReports(saveReportsDir, repoName, stdout, {
+      onlyPillar: pillar,
+      status,
+      paths: { workingDir: path.resolve(loadwiseDir), repoDir: path.resolve(repoDir) },
+    });
   return {
     output: { name: repoName, pillar, scan: parseScan(stdout, pillar, status) },
     timing: { repo: repoName, pillar, ms },

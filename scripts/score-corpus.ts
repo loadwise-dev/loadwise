@@ -27,6 +27,7 @@ import {
   runLoadwiseCombinedAsync,
   runLoadwisePillarAsync,
   runTiered,
+  STANDALONE_RELIABILITY_RULE,
 } from './score-corpus-runner.js';
 import type { CorpusRepo, ScoredFinding, UnitOutput } from './score-corpus-runner.js';
 import { packagePath, packageRoot } from '../lib/shared/package-root.js';
@@ -41,6 +42,7 @@ import {
 } from './scorecard.js';
 import type { LabelCounts } from './scorecard.js';
 import { normalizeSlashes } from '../lib/shared/system/posix-path.js';
+import { crossFileRules, partiallyCheckedRules } from '../lib/maintainability/rule-ids.js';
 import { parseArgs } from './score-corpus-args.js';
 import type { ScoreOptions } from './score-corpus-args.js';
 import { completedTimings, findSlowdowns, formatTimings, timingBaseline } from './score-corpus-timings.js';
@@ -60,6 +62,7 @@ const GIT_TIMEOUT_MS = 30 * 1000;
 const CORPUS_PATH_MARKER = 'loadwise-corpus/';
 const RULE_COLUMN_WIDTH = 52;
 const NUMBER_COLUMN_WIDTH = 6;
+const unscorablePartialMaintRules = new Set([...crossFileRules, ...partiallyCheckedRules]);
 
 /** One hand-labelled finding in bench/corpus/labels. */
 interface Label {
@@ -78,6 +81,7 @@ interface ScanUnit {
   findings: ScoredFinding[];
   resolveFile?: (file: string) => string | undefined;
   unparsedFiles?: ReadonlySet<string>;
+  standaloneOnly?: boolean;
 }
 
 interface RuleStats {
@@ -109,6 +113,7 @@ interface ScoreResult {
 interface StoredScores {
   scanned?: string[];
   partial?: Record<string, string[]>;
+  partialStandalone?: string[];
   rules: StatsByRule;
   labels?: Record<string, boolean>;
   labelDigest?: string;
@@ -152,13 +157,19 @@ function resolveUnitFile(
   const slashed = normalizeSlashes(file);
   // Maintainability emits repo-relative paths. Reliability uses the child process working directory.
   if (pillar === 'maint' && isRepositoryFile(slashed)) return slashed;
-  const relative = normalizeSlashes(path.relative(repoDir, path.resolve(workingDir, slashed)));
+  const flavor = path.posix.isAbsolute(workingDir) ? path.posix : path.win32;
+  const relative = normalizeSlashes(flavor.relative(repoDir, flavor.resolve(workingDir, slashed)));
   if (isRepositoryFile(relative)) return relative;
   if (replay) {
     // Historical reports were portable when their paths contained the default corpus folder.
     const legacy = normalizeFile(slashed, repo);
     if (isRepositoryFile(legacy)) return legacy;
   }
+}
+
+function coversRule(pillar: string, ruleId: string, partial: boolean, standaloneOnly?: boolean): boolean {
+  if (standaloneOnly) return ruleId === STANDALONE_RELIABILITY_RULE;
+  return !(partial && pillar === 'maint' && unscorablePartialMaintRules.has(ruleId));
 }
 
 const locationKey = ({ ruleId, file, line }: Pick<ScoredFinding, 'ruleId' | 'file' | 'line'>): string =>
@@ -184,13 +195,16 @@ function scoreUnits(units: readonly ScanUnit[], labelsByRepo: Record<string, Lab
   const statsFor = (pillar: string, ruleId: string) => (rules[ruleKey(pillar, ruleId)] ??= emptyRuleStats());
 
   for (const unit of units) {
+    const ruleCovered = (ruleId: string) =>
+      coversRule(unit.pillar, ruleId, Boolean(unit.unparsedFiles), unit.standaloneOnly);
     const labels = (labelsByRepo[unit.repo] ?? []).filter(
-      (label) => label.pillar === unit.pillar && !unit.unparsedFiles?.has(label.file),
+      (label) => label.pillar === unit.pillar && !unit.unparsedFiles?.has(label.file) && ruleCovered(label.ruleId),
     );
     const labelledKeys = new Set(labels.map(locationKey));
     const defaultKeys = new Set<string>();
 
     for (const finding of unit.findings) {
+      if (!ruleCovered(finding.ruleId)) continue;
       const resolved = unit.resolveFile?.(finding.file);
       if (resolved && unit.unparsedFiles?.has(resolved)) continue;
       const stats = statsFor(unit.pillar, finding.ruleId);
@@ -384,15 +398,27 @@ async function collectUnits(
       units.push(unit);
       continue;
     }
-    const repoDir = path.join(corpusDir, name);
+    const workingDir = scan.savedPaths?.workingDir ?? loadwiseDir;
+    const repoDir = scan.savedPaths?.repoDir ?? path.join(corpusDir, name);
     const resolveFile = (file: string) =>
-      resolveUnitFile(file, name, pillar, loadwiseDir, repoDir, Boolean(options.from));
+      resolveUnitFile(file, name, pillar, workingDir, repoDir, Boolean(options.from && !scan.savedPaths));
     const unparsed = scan.unparsedFiles.map(resolveFile);
     if (!unparsed.every((file) => file !== undefined)) {
       skipped.push(`${name}.${pillar}: incomplete scan (cannot identify every skipped file in the repository)`);
       continue;
     }
-    units.push({ ...unit, resolveFile, unparsedFiles: new Set(unparsed) });
+    const unparsedFiles = new Set(unparsed);
+    if (
+      scan.standaloneOnly &&
+      !scan.findings.some(({ file, ruleId }) => {
+        const resolved = resolveFile(file);
+        return ruleId === STANDALONE_RELIABILITY_RULE && resolved && !unparsedFiles.has(resolved);
+      })
+    ) {
+      skipped.push(`${name}.${pillar}: incomplete scan (cannot verify a completed standalone finding)`);
+      continue;
+    }
+    units.push({ ...unit, resolveFile, unparsedFiles, standaloneOnly: scan.standaloneOnly });
   }
   return { units, skipped, timings, schedule, allReposScheduled: eligible.length === repos.length };
 }
@@ -457,11 +483,17 @@ async function writeScorecard(): Promise<number> {
   const labelsByRepo = readLabels(repoNames);
   // A unit left out of a partial run (--allow-partial) has no label states to compare.
   const scannedUnits = stored.scanned ? new Set(stored.scanned) : undefined;
+  const standaloneUnits = new Set(stored.partialStandalone);
   const coveredLabels = repoNames.flatMap((repo) =>
     (labelsByRepo[repo] ?? [])
       .filter((entry) => {
         const unit = `${repo}.${entry.pillar}`;
-        return (!scannedUnits || scannedUnits.has(unit)) && !stored.partial?.[unit]?.includes(entry.file);
+        const skippedFiles = stored.partial?.[unit];
+        return (
+          (!scannedUnits || scannedUnits.has(unit)) &&
+          !skippedFiles?.includes(entry.file) &&
+          coversRule(entry.pillar, entry.ruleId, Boolean(skippedFiles), standaloneUnits.has(unit))
+        );
       })
       .map((label) => ({ repo, label })),
   );
@@ -487,7 +519,15 @@ async function writeScorecard(): Promise<number> {
     fixIdsByPillar,
     scanned,
   );
-  fs.writeFileSync(SCORECARD_PATH, formatScorecard(scorecard, { repoNames, scanned, partial: stored.partial }));
+  fs.writeFileSync(
+    SCORECARD_PATH,
+    formatScorecard(scorecard, {
+      repoNames,
+      scanned,
+      partial: stored.partial,
+      partialStandalone: stored.partialStandalone,
+    }),
+  );
   // The project's own Prettier aligns the tables, so a fresh scorecard passes `npm run
   // format:check`.
   formatScorecardFile(SCORECARD_PATH);
@@ -625,9 +665,15 @@ async function main(argv: readonly string[]): Promise<number> {
       return files ? [[name, [...files].sort(ordinal)]] : [];
     }),
   );
-  const partialNotes = Object.entries(partial).map(
-    ([unit, files]) => `partial ${unit}: skipped files ${files.join(', ')}`,
-  );
+  const partialStandalone = scanned.filter((name) => unitsByName.get(name)?.standaloneOnly);
+  const partialNotes = Object.entries(partial).map(([unit, files]) => {
+    const scope = unit.endsWith('.maint')
+      ? ' Cross-file rules are unmeasured.'
+      : partialStandalone.includes(unit)
+        ? ` Only ${STANDALONE_RELIABILITY_RULE} was measured.`
+        : '';
+    return `partial ${unit}: skipped files ${files.join(', ')}.${scope}`;
+  });
   const completeUnits = new Set(scanned.filter((name) => !unitsByName.get(name)?.unparsedFiles));
   const comparableTimings =
     allReposScheduled && !wanted && !targets ? completedTimings(timings, completeUnits, pillars) : [];
@@ -669,6 +715,7 @@ async function main(argv: readonly string[]): Promise<number> {
         {
           scanned,
           ...(partialNotes.length ? { partial } : {}),
+          ...(partialStandalone.length ? { partialStandalone } : {}),
           rules: current.rules,
           labels: labelStates(current.labelResults),
           labelDigest,
@@ -685,7 +732,9 @@ async function main(argv: readonly string[]): Promise<number> {
   const baseline: StoredScores = fs.existsSync(SCORES_PATH)
     ? parseJsonFile<StoredScores>(SCORES_PATH)
     : { scanned: [], rules: {} };
-  const sameFileCoverage = JSON.stringify(partial) === JSON.stringify(baseline.partial ?? {});
+  const sameFileCoverage =
+    JSON.stringify(partial) === JSON.stringify(baseline.partial ?? {}) &&
+    JSON.stringify(partialStandalone) === JSON.stringify(baseline.partialStandalone ?? []);
   const compareMetrics = sameFileCoverage && JSON.stringify(scanned) === JSON.stringify(baseline.scanned);
   const baselineRules = requestedRules ? pickRules(baseline.rules, requestedRules) : baseline.rules;
   const regressions = findRegressions(current, { ...baseline, rules: baselineRules }, { compareMetrics });
@@ -707,6 +756,7 @@ async function main(argv: readonly string[]): Promise<number> {
         {
           scanned,
           partial,
+          partialStandalone,
           skipped,
           timings,
           slowdowns,
