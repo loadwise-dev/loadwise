@@ -1,5 +1,6 @@
 // The Next.js SEO and data rules' equivalents for Nuxt, SvelteKit and Angular.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { manifestDependencies, withSeoPackageInventory } from '../../lib/performance/frontend/seo/package-inventory.js';
