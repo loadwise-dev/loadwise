@@ -132,4 +132,4 @@ function provenSourceSequelizeScopeRead(
   );
 }
 
-export { provenSourcePrismaRead, provenSourceSequelizeScopeRead };
+export { immutableReceiver, provenSourcePrismaRead, provenSourceSequelizeScopeRead };
