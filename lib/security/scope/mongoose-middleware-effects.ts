@@ -279,14 +279,15 @@ function directlyMutatesFilter(
 function filterEffect(
   body: Node,
   context: HookContext,
-  incoming: MiddlewareBindings = { queries: new Set(), filters: new Set() },
+  incoming?: MiddlewareBindings,
   visited = new Set<Node>(),
 ): HookEffect | undefined {
   if (visited.has(body)) return;
   visited.add(body);
+  const bindings: MiddlewareBindings = incoming ?? { queries: new Set(), filters: new Set() };
   const { scope, checker } = context;
-  const query: QueryReceiver = (value) => hookQueryReceiver(value, incoming.queries, checker);
-  const filter: QueryReceiver = (value) => !!value && middlewareFilter(value, query, incoming.filters, checker);
+  const query: QueryReceiver = (value) => hookQueryReceiver(value, bindings.queries, checker);
+  const filter: QueryReceiver = (value) => !!value && middlewareFilter(value, query, bindings.filters, checker);
   const receivers = { query, filter, queryPosition: middlewareQueryPosition(query, checker) };
   const visit = (node: Node): HookEffect | undefined => {
     if (ts.isFunctionLike(node)) return;

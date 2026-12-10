@@ -232,10 +232,18 @@ function workspaceGlobs(folder: string): string[] | undefined {
   const declared = Array.isArray(workspaces) ? workspaces : isRecord(workspaces) ? workspaces.packages : undefined;
   if (Array.isArray(declared)) return declared.filter((glob): glob is string => typeof glob === 'string');
   const pnpm = ts.sys.readFile(path.join(folder, 'pnpm-workspace.yaml'));
-  // Only the indented lines under `packages:` list members; other keys hold lists too.
-  const packagesBlock = pnpm?.match(/^packages:[^\S\n]*\r?\n((?:[ \t]+.*(?:\r?\n|$)|[ \t]*\r?\n)*)/m);
-  if (!packagesBlock) return;
-  return [...packagesBlock[1].matchAll(/^\s*-\s*['"]?([^'"#\s]+)['"]?/gm)].map((match) => match[1]);
+  if (!pnpm) return;
+  const lines = pnpm.split(/\r?\n/);
+  const start = lines.findIndex((line) => /^packages:[ \t]*$/.test(line));
+  if (start < 0) return;
+  const globs: string[] = [];
+  for (let index = start + 1; index < lines.length; index++) {
+    const line = lines[index];
+    if (line.trim() !== '' && !/^[ \t]/.test(line)) break;
+    const match = /^\s*-\s*['"]?([^'"#\s]+)['"]?/.exec(line);
+    if (match) globs.push(match[1]);
+  }
+  return globs.length > 0 ? globs : undefined;
 }
 
 // Member globs are shallow (apps/*, packages/**), so a bounded walk of folders is enough.

@@ -38,29 +38,30 @@ function constStringInitializer(expression: Expression, checker: CheckerAdapter)
 function stringParts(
   expression: Expression,
   checker: CheckerAdapter,
-  parts: StringParts = { values: [], hasMarkup: false },
+  parts?: StringParts,
   seen = new Set<Expression>(),
 ): StringParts {
+  const collected: StringParts = parts ?? { values: [], hasMarkup: false };
   const node = unwrap(expression);
   if (seen.has(node)) {
-    parts.values.push(node);
-    return parts;
+    collected.values.push(node);
+    return collected;
   }
   seen.add(node);
   if (ts.isTemplateExpression(node)) {
-    parts.hasMarkup ||=
+    collected.hasMarkup ||=
       node.head.text.includes('<') || node.templateSpans.some((span) => span.literal.text.includes('<'));
-    node.templateSpans.forEach((span) => stringParts(span.expression, checker, parts, seen));
+    node.templateSpans.forEach((span) => stringParts(span.expression, checker, collected, seen));
   } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-    stringParts(node.left, checker, parts, seen);
-    stringParts(node.right, checker, parts, seen);
-  } else if (ts.isStringLiteralLike(node)) parts.hasMarkup ||= node.text.includes('<');
+    stringParts(node.left, checker, collected, seen);
+    stringParts(node.right, checker, collected, seen);
+  } else if (ts.isStringLiteralLike(node)) collected.hasMarkup ||= node.text.includes('<');
   else if (ts.isIdentifier(node)) {
     const resolved = constStringInitializer(node, checker);
-    if (resolved) stringParts(resolved, checker, parts, seen);
-    else parts.values.push(node);
-  } else parts.values.push(node);
-  return parts;
+    if (resolved) stringParts(resolved, checker, collected, seen);
+    else collected.values.push(node);
+  } else collected.values.push(node);
+  return collected;
 }
 
 function directRequestValue(value: Expression, response: ParameterDeclaration, checker: CheckerAdapter): boolean {

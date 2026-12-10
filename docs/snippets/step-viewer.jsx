@@ -14,7 +14,6 @@ export const StepViewer = ({ steps }) => {
     <div
       role="group"
       aria-label="Step viewer"
-      tabIndex={0}
       onKeyDown={onKeyDown}
       className="not-prose my-6 p-3 rounded-xl border border-zinc-950/10 dark:border-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
     >

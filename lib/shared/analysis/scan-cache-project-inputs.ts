@@ -118,7 +118,7 @@ export function registryConfigFingerprint(): { fingerprint: string; files: strin
   const configHome = XDG_CONFIG_HOME && path.isAbsolute(XDG_CONFIG_HOME) ? XDG_CONFIG_HOME : home;
   const files = [path.join(home, '.npmrc'), path.join(configHome, '.npmrc'), path.join(configHome, '.bunfig.toml')];
   if (NPM_CONFIG_USERCONFIG) files.push(NPM_CONFIG_USERCONFIG);
-  const hash = crypto.createHash('sha1');
+  const hash = crypto.createHash('sha256');
   for (const name of registryVariables) hash.update(`${name}=${process.env[name] ?? ''}\0`);
   for (const file of files) {
     let contents = '\0absent';

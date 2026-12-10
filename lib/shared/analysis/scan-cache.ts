@@ -96,8 +96,8 @@ export function withSharedInputFingerprint<Result>(launch: () => Result): Result
   }
 }
 
-function sha1(content: string | Buffer): string {
-  return crypto.createHash('sha1').update(content).digest('hex');
+function sha256(content: string | Buffer): string {
+  return crypto.createHash('sha256').update(content).digest('hex');
 }
 
 // Editing loadwise itself must invalidate every entry; sizes and mtimes of its sources are enough
@@ -122,7 +122,7 @@ function loadwiseFingerprint(): string {
     ...listSources(packagePath('lib/performance/vendor')),
   ].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   // Loadwise's TypeScript can be installed apart from it, and its library files are read as sources.
-  const hash = crypto.createHash('sha1').update(`${packageManifest.version}\0${ts.version}\n`);
+  const hash = crypto.createHash('sha256').update(`${packageManifest.version}\0${ts.version}\n`);
   // The source watch trusts reads inside Loadwise's dependencies, so their versions belong in the key too.
   hash.update(`${loadwisePackageVersions(packageRoot)}\n`);
   for (let index = 0; index < sources.length; index++) {
@@ -376,7 +376,7 @@ function fileHash(
     if (binaryExtensions.has(path.extname(absolute).toLowerCase()) || stat.size > maxHashedFileBytes) {
       return `size:${stat.size}:${stat.mtimeMs}`;
     }
-    return sha1(fs.readFileSync(absolute));
+    return sha256(fs.readFileSync(absolute));
   } catch {
     // Deleted tracked files and unreadable entries still count as distinct states.
     return 'missing';
@@ -385,7 +385,7 @@ function fileHash(
 
 // Checkers read through a link, so a linked file is keyed by its contents as well as by where it points.
 function linkHash(absolute: string): string {
-  const link = `symlink:${sha1(fs.readlinkSync(absolute))}`;
+  const link = `symlink:${sha256(fs.readlinkSync(absolute))}`;
   const target = fs.statSync(absolute, { throwIfNoEntry: false });
   return target?.isFile() ? `${link}:${fileHash(absolute, target)}` : link;
 }
@@ -405,7 +405,7 @@ function configFileEntry(candidate: string, loadwiseConfig = path.basename(candi
   let hash: string | undefined;
   if (loadwiseConfig) {
     try {
-      hash = sha1(JSON.stringify(loadConfig({ directory: path.dirname(candidate), explicit: candidate })));
+      hash = sha256(JSON.stringify(loadConfig({ directory: path.dirname(candidate), explicit: candidate })));
     } catch {
       return { unfingerprintable: true };
     }
