@@ -1,5 +1,0 @@
----
-section: Fixed
----
-
-Security rules `insecure-cipher`, `tls-verification-disabled`, `insecure-random-for-secret`, `weak-password-hash` and `bcrypt-low-cost` follow more value shapes. Shorthand options such as `{ cost }`, `{ memoryCost }` and `{ mode }` resolve to their constants, `let` values never reassigned count as fixed, and a WebCrypto IV changed only after the call (outside a loop) no longer hides a fixed one, while one stored in another object is treated as possibly random. crypto-js and node-forge are recognized through `const` aliases and inline `require`, fixed IVs through `.fill(constant)`, constant lengths and `TextEncoder` from `node:util`, and generators through aliases of `nanoid/non-secure` and `shortid.generate`. A local class named `Buffer` no longer counts as a fixed IV source. MongoDB TLS checks read computed keys, member assignments, uppercase schemes, percent-encoded parameters and literal `${true}` substitutions, count only overrides with a known value, and name MongoDB in the message only when the file uses it.
