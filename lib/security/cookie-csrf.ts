@@ -1,10 +1,19 @@
 import { consumesCookieCredential, guardsOnCookieIdentity } from './cookie-credentials.js';
+import {
+  endsChain,
+  importedRouter,
+  middlewareKinds,
+  middlewareVerdict,
+  ownValue,
+  strictCookie,
+} from './cookie-csrf-middleware.js';
+import type { MiddlewareKind } from './cookie-csrf-middleware.js';
 import { mountedFactories, returnedRouter } from './express-router-factories.js';
 import { importedFrom } from './bindings.js';
 import { isTestSource } from './file-context.js';
 import { ts } from '../performance/engine/compiler.js';
 import { walkNodes } from '../reliability/walk.js';
-import { effectiveProperty, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import { unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { constantDeclaration } from './request-forgery/shared.js';
 import { isProjectSource } from './taint/summaries.js';
 import type {
@@ -13,7 +22,6 @@ import type {
   FunctionDeclaration,
   Identifier,
   Node,
-  ObjectLiteralExpression,
   ParameterDeclaration,
   SourceFile,
   VariableDeclaration,
@@ -21,7 +29,6 @@ import type {
 import type { ProgramAdapter, SecurityRuleContext } from '../shared/types.js';
 
 const routes = new Set(['post', 'put', 'patch', 'delete']);
-const cookies = new Set(['cookie-parser', 'express-session', 'cookie-session', '@fastify/session', '@fastify/cookie']);
 
 function expressAppParameter(identifier: Identifier, context: SecurityRuleContext): ParameterDeclaration | undefined {
   const declaration = context.checker.getSymbolAtLocation(identifier)?.valueDeclaration;
@@ -55,72 +62,6 @@ function routerBinding(
   return declaration;
 }
 
-function ownValue(object: ObjectLiteralExpression, key: string) {
-  const property = effectiveProperty(object, key, { guardSpreadGetters: true });
-  return property && property !== 'unknown' && ts.isPropertyAssignment(property)
-    ? unwrapExpression(property.initializer)
-    : undefined;
-}
-
-function strictCookie(options: Expression | undefined, sessionModule: string) {
-  if (!options || !ts.isObjectLiteralExpression(options)) return false;
-  const cookie = sessionModule === 'cookie-session' ? options : ownValue(options, 'cookie');
-  const value = cookie && ts.isObjectLiteralExpression(cookie) && ownValue(cookie, 'sameSite');
-  return !!value && ts.isStringLiteralLike(value) && value.text.toLowerCase() === 'strict';
-}
-
-// csrf-csrf and csrf-sync return their protection middleware inside a destructured result.
-function destructuredProtection(identifier: Identifier, context: SecurityRuleContext) {
-  const element = context.checker.getSymbolAtLocation(identifier)?.valueDeclaration;
-  if (!element || !ts.isBindingElement(element)) return;
-  const declaration = element.parent.parent;
-  const factory = ts.isVariableDeclaration(declaration) && declaration.initializer;
-  if (!factory) return;
-  const call = unwrapExpression(factory);
-  if (!ts.isCallExpression(call)) return;
-  const module = context.libraryCall(call)?.module;
-  return module === 'csrf-csrf' || module === 'csrf-sync' ? 'csrf' : undefined;
-}
-
-// Middleware may be passed directly or inside array literals.
-function middlewareKinds(argument: Expression, context: SecurityRuleContext): MiddlewareKind[] {
-  const value = unwrapExpression(argument);
-  if (ts.isArrayLiteralExpression(value)) {
-    const kinds: MiddlewareKind[] = [];
-    for (const element of value.elements) {
-      kinds.push(...middlewareKinds(element, context));
-      if (endsChain(element)) break;
-    }
-    return kinds;
-  }
-  const kind = middlewareFactory(value, context);
-  return kind ? [kind] : [];
-}
-
-// Recognize middleware factories by import and follow a local immutable middleware alias once.
-function middlewareFactory(argument: Expression, context: SecurityRuleContext) {
-  let value = unwrapExpression(argument);
-  if (ts.isIdentifier(value)) {
-    const initializer = constantDeclaration(value, context.checker)?.initializer;
-    if (initializer) value = unwrapExpression(initializer);
-  }
-  if (ts.isIdentifier(value)) return destructuredProtection(value, context);
-  if (!ts.isCallExpression(value)) return;
-  const binding = context.libraryCall(value);
-  const method = binding?.method ?? binding?.exported;
-  if (!binding?.module) return;
-  if (
-    (binding.module === 'csurf' && ['default', '*'].includes(method ?? '')) ||
-    (binding.module === 'lusca' && method === 'csrf')
-  )
-    return 'csrf';
-  if (!cookies.has(binding.module) || !['*', 'default'].includes(method ?? '')) return;
-  if (binding.module !== 'cookie-parser' && strictCookie(value.arguments[0], binding.module)) return 'strict';
-  return 'cookie';
-}
-
-type MiddlewareKind = 'cookie' | 'csrf' | 'strict';
-
 interface Mount {
   prefix: string;
   /** `custom` is project-local middleware that may verify requests, such as an Origin check. */
@@ -142,17 +83,6 @@ interface ParentMount {
 
 const parentMounts = new WeakMap<ProgramAdapter, Map<VariableDeclaration, ParentMount[]>>();
 const plainPath = /^\/[\w./~-]*$/;
-
-function importedRouter(argument: Expression, context: SecurityRuleContext) {
-  if (!ts.isIdentifier(argument)) return;
-  const symbol = context.checker.getSymbolAtLocation(argument);
-  const binding = symbol?.declarations?.[0];
-  if (!symbol || !binding || !ts.isImportClause(binding) || binding.isTypeOnly) return;
-  const module = binding.parent.moduleSpecifier;
-  if (!ts.isStringLiteralLike(module) || !module.text.startsWith('.')) return;
-  const target = context.checker.getAliasedSymbol(symbol).valueDeclaration;
-  return target && ts.isVariableDeclaration(target) ? target : undefined;
-}
 
 type MountApplications = Map<VariableDeclaration, ApplicationMiddleware>;
 
@@ -445,36 +375,6 @@ function parentCookieScope(router: VariableDeclaration, route: string, context: 
   });
 }
 
-// Bounds the `const guard = sameOrigin()` chain followed from a mounted middleware.
-const maxMiddlewareAliasDepth = 2;
-
-// A non-inline middleware declared in the project, such as `app.use(requireSameOrigin)` or
-// `app.use(sameOrigin())`. Its checks are not read, so it may be a hand-written CSRF defence.
-// Package middleware (`express.json()`, `rateLimit()`) and routers created by Express are not.
-function isProjectMiddleware(argument: Expression, context: SecurityRuleContext, depth = 0): boolean {
-  const value = unwrapExpression(argument);
-  if (ts.isArrayLiteralExpression(value))
-    return value.elements.some((element) => isProjectMiddleware(element, context, depth));
-  if (depth > 0 && (ts.isArrowFunction(value) || ts.isFunctionExpression(value))) return true;
-  const reference = unwrapExpression(ts.isCallExpression(value) ? value.expression : value);
-  if (!ts.isIdentifier(reference) || importedRouter(reference, context)) return false;
-  const symbol = context.checker.getSymbolAtLocation(reference);
-  if (!symbol) return false;
-  const imported = symbol.declarations?.some(
-    (declaration) => ts.isImportClause(declaration) || ts.isImportSpecifier(declaration),
-  );
-  const declaration = (imported ? context.checker.getAliasedSymbol(symbol) : symbol).declarations?.[0];
-  if (!declaration || !isProjectSource(declaration.getSourceFile())) return false;
-  if (ts.isVariableDeclaration(declaration))
-    return (
-      declaration.initializer !== undefined &&
-      depth < maxMiddlewareAliasDepth &&
-      isProjectMiddleware(declaration.initializer, context, depth + 1)
-    );
-  // A factory that returns a router mounts routes, which `mountedFactories` follows instead.
-  return ts.isFunctionDeclaration(declaration) && !returnedRouter(declaration, context.checker);
-}
-
 function isRouterCsrfProtection(value: Expression, router: Node, context: SecurityRuleContext) {
   const hook = unwrapExpression(value);
   return (
@@ -510,7 +410,10 @@ function mountedMiddleware(call: CallExpression, method: string, router: Node, c
   const pathUnknown = !scoped && middlewareKinds(first, context).length === 0;
   return call.arguments.slice(scoped ? 1 : 0).flatMap((argument): Mount[] => {
     const kinds = middlewareKinds(argument, context);
-    if (!kinds.length && isProjectMiddleware(argument, context)) return [{ kind: 'custom', prefix }];
+    if (!kinds.length) {
+      const verdict = middlewareVerdict(argument, context);
+      if (verdict === 'csrf' || verdict === 'custom') return [{ kind: verdict, prefix }];
+    }
     return kinds.filter((kind) => kind === 'csrf' || !pathUnknown).map((kind) => ({ kind, prefix }));
   });
 }
@@ -523,23 +426,6 @@ function fastifyHook(call: CallExpression, router: Node, context: SecurityRuleCo
     const hooks = hook && ts.isArrayLiteralExpression(hook) ? hook.elements : hook ? [hook] : [];
     return hooks.some((candidate) => isRouterCsrfProtection(candidate, router, context));
   });
-}
-
-// An inline handler without a `next` parameter cannot pass control to later middleware.
-// A rest parameter may forward `next`, so it is not treated as terminating.
-function cannotContinueChain(argument: Expression) {
-  const handler = unwrapExpression(argument);
-  return (
-    (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler)) &&
-    handler.parameters.length < 3 &&
-    !handler.parameters.some((parameter) => parameter.dotDotDotToken)
-  );
-}
-
-// An array argument ends the chain when any of its handlers cannot pass control onward.
-function endsChain(argument: Expression): boolean {
-  const value = unwrapExpression(argument);
-  return ts.isArrayLiteralExpression(value) ? value.elements.some(endsChain) : cannotContinueChain(value);
 }
 
 function checkRegistration(call: CallExpression, apps: Map<Node, Mount[]>, context: SecurityRuleContext) {

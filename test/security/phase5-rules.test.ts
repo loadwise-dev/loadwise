@@ -549,15 +549,25 @@ test('project middleware between the cookie parser and a mounted router keeps CS
   const router = (middleware: string[] = []) =>
     [
       "import { Router } from 'express';",
-      "import { requireSameOrigin } from './guards.js';",
+      "import { requireSameOrigin, oauthScopeGuard } from './guards.js';",
       'const router = Router();',
       'export default router;',
       ...middleware,
       route,
     ].join('\n');
   const guards = [
-    'export function requireSameOrigin(req: any, res: any, next: any) { next(); }',
+    "import { pinoHttp } from 'pino-http';",
+    'export function requireSameOrigin(req: any, res: any, next: any) { if (req.headers.origin !== process.env.APP_ORIGIN) return res.sendStatus(403); next(); }',
     'export const sameOrigin = () => requireSameOrigin;',
+    "export const sameOriginFactory = () => (req: any, res: any, next: any) => (req.get('origin') === process.env.APP_ORIGIN ? next() : res.sendStatus(403));",
+    "export function oauthScopeGuard(req: any, _res: any, next: any) { if (req.accountability?.oauth && req.method !== 'GET') return next(new Error('forbidden')); next(); }",
+    "export const createLogger = () => { const options = { redact: ['req.headers.cookie'] }; return pinoHttp(options); };",
+    'export function delegatingGuard(req: any, res: any, next: any) { return verifyRequest(req) ? next() : res.sendStatus(403); }',
+    'export function destructuredGuard({ path }: any, _res: any, next: any) { next(); }',
+    "export const optionalOrigin = (options: any) => (options.disabled ? (_req: any, _res: any, next: any) => next() : (req: any, res: any, next: any) => (req.get('origin') === process.env.APP_ORIGIN ? next() : res.sendStatus(403)));",
+    'export const makeGuard = sameOrigin;',
+    'function buildFactory(): any { return sameOrigin; }',
+    'export const builtGuard = buildFactory();',
   ].join('\n');
   const check = (statements: string[], routerSource = router()) =>
     withProgram(
@@ -565,7 +575,7 @@ test('project middleware between the cookie parser and a mounted router keeps CS
       {
         'app.ts': [
           "import express from 'express'; import cookies from 'cookie-parser'; import rateLimit from 'express-rate-limit';",
-          "import mounted from './main.js'; import { requireSameOrigin, sameOrigin } from './guards.js';",
+          "import mounted from './main.js'; import { requireSameOrigin, sameOrigin, sameOriginFactory, oauthScopeGuard, createLogger, delegatingGuard, destructuredGuard, optionalOrigin, makeGuard, builtGuard } from './guards.js';",
           'const app = express();',
           'const guard = sameOrigin();',
           'const limiter = rateLimit();',
@@ -574,6 +584,8 @@ test('project middleware between the cookie parser and a mounted router keeps CS
         'guards.ts': guards,
         'node_modules/express-rate-limit/index.d.ts':
           'export default function rateLimit(): (req: any, res: any, next: any) => void;',
+        'node_modules/pino-http/index.d.ts':
+          'export function pinoHttp(options: object): (req: any, res: any, next: any) => void;',
       },
       (program, file) =>
         collectPhase5SecurityFindings(program, file)
@@ -587,13 +599,53 @@ test('project middleware between the cookie parser and a mounted router keeps CS
     'app.use(sameOrigin());',
     'app.use(guard);',
     "app.use('/api', [requireSameOrigin]);",
+    'app.use(sameOriginFactory());',
+    // Middleware whose request handling cannot be read stays a possible check.
+    'app.use(delegatingGuard);',
+    'app.use(destructuredGuard);',
+    // A returned conditional is not followed, so either branch may be the check.
+    'app.use(optionalOrigin({ disabled: false }));',
+    // A called alias resolves to the factory; a factory built at runtime cannot be read.
+    'app.use(makeGuard());',
+    'app.use(builtGuard());',
   ]) {
     assert.deepEqual(check(['app.use(cookies());', middleware, mount]), [[5, true]], middleware);
   }
-  for (const middleware of ['app.use(express.json());', 'app.use(limiter);', "app.use('/other', requireSameOrigin);"]) {
+  for (const middleware of [
+    'app.use(express.json());',
+    'app.use(limiter);',
+    "app.use('/other', requireSameOrigin);",
+    'app.use(oauthScopeGuard);',
+    'app.use(createLogger());',
+    "if (process.env.SERVE_APP) { const sendHtml = (_req: any, res: any) => res.send('<html>'); app.use('/admin/*', sendHtml); }",
+  ]) {
     assert.deepEqual(check(['app.use(cookies());', middleware, mount]), [[5, false]], middleware);
   }
   assert.deepEqual(check(['app.use(cookies());', mount], router(['router.use(requireSameOrigin);'])), [[6, true]]);
+  assert.deepEqual(check(['app.use(cookies());', mount], router(['router.use(oauthScopeGuard);'])), [[6, false]]);
+});
+
+test('a project factory that returns CSRF middleware protects the routes mounted after it', () => {
+  const check = (middleware: string[]) =>
+    withProgram(
+      [
+        "import express from 'express'; import cookies from 'cookie-parser'; import { csrfProtection } from './security.js';",
+        'const app = express();',
+        'app.use(cookies());',
+        ...middleware,
+        "app.post('/transfer', (req, res) => { const service = new AuthenticationService(); service.refresh(req.cookies.session); });",
+      ].join('\n'),
+      {
+        'security.ts':
+          "import csurf from 'csurf';\nexport function csrfProtection() { return csurf({ cookie: true }); }",
+      },
+      (program, file) =>
+        collectPhase5SecurityFindings(program, file)
+          .filter((finding) => finding.ruleId === 'express-cookie-auth-missing-csrf')
+          .map((finding) => [finding.line, Boolean(finding.contextualReason)]),
+    );
+  assert.deepEqual(check([]), [[4, false]]);
+  assert.deepEqual(check(['app.use(csrfProtection());']), []);
 });
 
 test('cookie credential consumers inherit an ordered parser through a mounted router factory', () => {
@@ -646,6 +698,12 @@ test('cookie credential consumers inherit an ordered parser through a mounted ro
   assert.deepEqual(check('installStop();\n' + direct + '\n' + stopHelper), []);
   assert.deepEqual(check(chosen, [...app].reverse()), []);
   assert.deepEqual(check(chosen, [app[0], "app.use('/api/private', csrf());", app[1]]), []);
+  const scopeGuard =
+    "function scopeGuard(req: any, _res: any, next: any) { if (req.accountability?.oauth && req.method !== 'GET') return next(new Error('forbidden')); next(); }";
+  assert.deepEqual(check(chosen, [app[0], 'app.use(scopeGuard);', app[1], scopeGuard]), [5]);
+  const originGuard =
+    'function originGuard(req: any, res: any, next: any) { if (req.headers.origin !== process.env.APP_ORIGIN) return res.sendStatus(403); next(); }';
+  assert.deepEqual(check(chosen, [app[0], 'app.use(originGuard);', app[1], originGuard]), []);
   assert.deepEqual(check('function protect() { parent.use(csrf()); } protect(); ' + chosen), []);
   assert.deepEqual(check(chosen, app, source('if (enabled) router.use(csrf());')), []);
   assert.deepEqual(check(chosen, app, source('', 'other')), []);
