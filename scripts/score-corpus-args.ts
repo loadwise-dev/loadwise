@@ -5,7 +5,9 @@ const FLAG_NAMES_WITH_VALUE = new Set([
   'loadwise',
   'corpus',
   'repos',
+  'rules',
   'concurrency',
+  'heavy-concurrency',
   'min-precision',
   'save-reports',
 ]);
@@ -20,7 +22,9 @@ export interface ScoreOptions {
   loadwise?: string;
   corpus?: string;
   repos?: string;
+  rules?: string;
   concurrency?: string;
+  'heavy-concurrency'?: string;
   'min-precision'?: string;
   'save-reports'?: string;
   scorecard?: boolean;

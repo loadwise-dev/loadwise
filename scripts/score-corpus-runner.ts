@@ -30,7 +30,10 @@ export interface UnitOutput {
   scan: ParsedScan | null;
 }
 
-export const HEAVY_REPOS = new Set(['n8n', 'cal.com', 'strapi', 'medusa']);
+// Slowest first (n8n took about 800 s of a 25-minute run), so a parallel heavy lane starts the
+// longest scan before the others.
+const HEAVY_REPO_ORDER = ['n8n', 'strapi', 'medusa', 'cal.com'];
+export const HEAVY_REPOS = new Set(HEAVY_REPO_ORDER);
 
 export function partitionRepos(repos: readonly CorpusRepo[]): { light: CorpusRepo[]; heavy: CorpusRepo[] } {
   const light: CorpusRepo[] = [];
@@ -39,7 +42,27 @@ export function partitionRepos(repos: readonly CorpusRepo[]): { light: CorpusRep
     if (HEAVY_REPOS.has(repo.name)) heavy.push(repo);
     else light.push(repo);
   }
+  heavy.sort((left, right) => HEAVY_REPO_ORDER.indexOf(left.name) - HEAVY_REPO_ORDER.indexOf(right.name));
   return { light, heavy };
+}
+
+/**
+ * Runs the light tasks in a pool of `concurrency`. Without `heavyConcurrency` the heavy tasks then run
+ * one at a time, which keeps peak memory to one heavy scan. With it they run in their own pool of that
+ * size alongside the light pool, which finishes sooner on machines with the memory for it.
+ */
+export async function runTiered<Result>(
+  light: readonly (() => Promise<Result>)[],
+  heavy: readonly (() => Promise<Result>)[],
+  concurrency: number,
+  heavyConcurrency: number | undefined,
+): Promise<Result[]> {
+  if (heavyConcurrency === undefined) return [...(await runPool(light, concurrency)), ...(await runPool(heavy, 1))];
+  const [lightResults, heavyResults] = await Promise.all([
+    runPool(light, concurrency),
+    runPool(heavy, heavyConcurrency),
+  ]);
+  return [...lightResults, ...heavyResults];
 }
 
 function incompleteExitReason(status: number | null, combined: boolean): string | undefined {
@@ -138,13 +161,14 @@ export async function runLoadwiseCombinedAsync({
   repoName,
   saveReportsDir,
   maxOutputBytes = MAX_OUTPUT_BYTES * 5,
-}: RunLoadwiseOptions): Promise<{ outputs: UnitOutput[]; timing: UnitTiming }> {
+  pillars = Object.keys(PILLARS),
+}: RunLoadwiseOptions & { pillars?: readonly string[] }): Promise<{ outputs: UnitOutput[]; timing: UnitTiming }> {
   const cliPath = path.join(loadwiseDir, 'dist', 'bin', 'loadwise.js');
   const label = `loadwise check on ${repoDir}`;
   const started = performance.now();
   const { stdout, status } = await spawnCaptured(
     process.execPath,
-    [cliPath, 'check', repoDir, '--only', Object.keys(PILLARS).join(','), '--json', '--include-contextual'],
+    [cliPath, 'check', repoDir, '--only', pillars.join(','), '--json', '--include-contextual'],
     loadwiseDir,
     label,
     maxOutputBytes,
@@ -152,7 +176,7 @@ export async function runLoadwiseCombinedAsync({
   const ms = Math.round(performance.now() - started);
   if (saveReportsDir) writeSavedReports(saveReportsDir, repoName, stdout, { status });
   const byPillar = parseCombinedScan(stdout, status);
-  const outputs = Object.keys(PILLARS).map((pillar) => ({
+  const outputs = pillars.map((pillar) => ({
     name: repoName,
     pillar,
     scan: byPillar[pillar] ?? null,

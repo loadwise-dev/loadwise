@@ -26,7 +26,14 @@ import {
   partitionRepos,
   scoreUnits,
 } from '../../scripts/score-corpus.js';
-import { readFromDirectory, runLoadwiseCombinedAsync, writeSavedReports } from '../../scripts/score-corpus-runner.js';
+import {
+  readFromDirectory,
+  runLoadwiseCombinedAsync,
+  runTiered,
+  writeSavedReports,
+} from '../../scripts/score-corpus-runner.js';
+import { pickRules, selectRuleTargets } from '../../scripts/score-corpus-rules.js';
+import { findSlowdowns, timingBaseline } from '../../scripts/score-corpus-timings.js';
 
 type ScanUnit = Parameters<typeof scoreUnits>[0][number];
 type ScoredFinding = ScanUnit['findings'][number];
@@ -538,9 +545,10 @@ test('--write-scores rejects partial scans unless --allow-partial is passed and 
 });
 
 test('corpus runner supports --per-pillar/--save-reports, partitions heavy repos, and splits combined JSON', async (context) => {
-  const args = parseArgs(['--per-pillar', '--save-reports', 'tmp/reports']);
+  const args = parseArgs(['--per-pillar', '--save-reports', 'tmp/reports', '--heavy-concurrency', '2']);
   assert.equal(args['per-pillar'], true);
   assert.equal(args['save-reports'], 'tmp/reports');
+  assert.equal(args['heavy-concurrency'], '2');
 
   const { light, heavy } = partitionRepos([
     { name: 'medusa', commit: '1' },
@@ -551,9 +559,10 @@ test('corpus runner supports --per-pillar/--save-reports, partitions heavy repos
     light.map((r) => r.name),
     ['outline'],
   );
+  // The slowest heavy repository starts first.
   assert.deepEqual(
     heavy.map((r) => r.name),
-    ['medusa', 'n8n'],
+    ['n8n', 'medusa'],
   );
 
   const combined = JSON.stringify({
@@ -587,6 +596,36 @@ test('corpus runner supports --per-pillar/--save-reports, partitions heavy repos
     formatTimings([{ repo: 'outline', pillar: 'combined', ms: 1234 }]),
     'wall ms          combined\noutline              1234',
   );
+});
+
+test('runTiered keeps heavy scans after light ones by default and overlaps them when asked', async () => {
+  const started: string[] = [];
+  let releaseLight: () => void = () => {};
+  const lightGate = new Promise<void>((resolve) => {
+    releaseLight = resolve;
+  });
+  const task = (name: string, gate?: Promise<void>) => async () => {
+    started.push(name);
+    await gate;
+    return name;
+  };
+
+  const sequential = runTiered([task('light', lightGate)], [task('heavy')], 1, undefined);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(started, ['light']);
+  releaseLight();
+  assert.deepEqual(await sequential, ['light', 'heavy']);
+
+  started.length = 0;
+  let releaseOverlap: () => void = () => {};
+  const overlapGate = new Promise<void>((resolve) => {
+    releaseOverlap = resolve;
+  });
+  const overlapped = runTiered([task('light', overlapGate)], [task('heavy-1'), task('heavy-2')], 1, 2);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(started, ['light', 'heavy-1', 'heavy-2']);
+  releaseOverlap();
+  assert.deepEqual(await overlapped, ['light', 'heavy-1', 'heavy-2']);
 });
 
 test('replaying saved corpus reports preserves aborted and per-pillar scan outcomes', async (context) => {
@@ -631,4 +670,55 @@ test('replaying saved corpus reports preserves aborted and per-pillar scan outco
 
   fs.writeFileSync(path.join(reports, 'historical.perf.json'), report);
   assert.deepEqual(readFromDirectory(reports, 'historical', 'perf'), parseScan(report, 'perf'));
+});
+
+test('--rules selects only the repositories and checkers that hold labels for the rules', () => {
+  const labels = {
+    Ghost: [
+      { pillar: 'perf', ruleId: 'reduce-copy-accumulator' },
+      { pillar: 'sec', ruleId: 'path-traversal' },
+    ],
+    novu: [{ pillar: 'perf', ruleId: 'reduce-copy-accumulator' }],
+    outline: [{ pillar: 'rel', ruleId: 'floating-promise' }],
+  };
+  const targets = selectRuleTargets('reduce-copy-accumulator, sec/path-traversal', labels);
+  assert.deepEqual([...targets.repos].sort(), ['Ghost', 'novu']);
+  assert.deepEqual([...targets.pillars].sort(), ['perf', 'sec']);
+  assert.deepEqual([...targets.ruleKeys].sort(), ['perf/reduce-copy-accumulator', 'sec/path-traversal']);
+  assert.throws(() => selectRuleTargets('perf/path-traversal', labels), /No corpus labels for: perf\/path-traversal/);
+  assert.throws(() => selectRuleTargets(' , ', labels), /at least one rule/);
+  assert.deepEqual(pickRules({ 'perf/a': 1, 'perf/b': 2 }, new Set(['perf/b'])), { 'perf/b': 2 });
+});
+
+test('full corpus runs warn when a scan slows well past its recorded time', () => {
+  const schedule = 'concurrency 4, heavy after the others';
+  const baseline = timingBaseline(
+    [
+      { repo: 'n8n', pillar: 'combined', ms: 300_000 },
+      { repo: 'NodeGoat', pillar: 'combined', ms: 4_000 },
+    ],
+    schedule,
+  );
+  const slower = [
+    { repo: 'n8n', pillar: 'combined', ms: 796_000 },
+    // Twice as slow, but only by 6 s: noise on a small repository.
+    { repo: 'NodeGoat', pillar: 'combined', ms: 10_000 },
+  ];
+  assert.deepEqual(findSlowdowns(slower, baseline, schedule), ['n8n/combined took 796 s, up from 300 s.']);
+  assert.deepEqual(findSlowdowns(slower, undefined, schedule), []);
+  assert.match(findSlowdowns(slower, baseline, 'concurrency 6, heavy 2')[0], /not compared/);
+});
+
+test('a partial or saved-report run keeps the recorded times it did not measure', () => {
+  const schedule = 'concurrency 6, heavy 2';
+  const stored = { schedule, ms: { 'n8n/combined': 300_000, 'NodeGoat/combined': 4_000 } };
+  assert.deepEqual(timingBaseline([{ repo: 'NodeGoat', pillar: 'combined', ms: 5_000 }], schedule, stored), {
+    schedule,
+    ms: { 'n8n/combined': 300_000, 'NodeGoat/combined': 5_000 },
+  });
+  assert.equal(timingBaseline([], schedule, stored), stored);
+  assert.deepEqual(timingBaseline([{ repo: 'NodeGoat', pillar: 'combined', ms: 5_000 }], 'concurrency 4', stored), {
+    schedule: 'concurrency 4',
+    ms: { 'NodeGoat/combined': 5_000 },
+  });
 });
