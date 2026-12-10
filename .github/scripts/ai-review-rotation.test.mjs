@@ -1636,3 +1636,17 @@ test('the workflow keeps the security-sensitive shape', () => {
   assert.match(workflow, /actions\/checkout@[0-9a-f]{40} # v/);
   assert.match(workflow, /workflow_run\.event == 'pull_request'/);
 });
+
+test('createClient rejects invalid repository slugs and path-traversal segments', async () => {
+  for (const badRepo of ['', 'no-slash', '../other', 'owner/..', 'owner/repo/extra', 'https://evil.test/a/b']) {
+    assert.throws(() => createClient({ token: 't', repository: badRepo }), /Invalid GitHub repository slug/);
+  }
+  const client = createClient({
+    token: 't',
+    repository: 'loadwise-dev/loadwise',
+    fetchImplementation: async () => new Response('{}', { status: 200 }),
+  });
+  assert.throws(() => client.getPull('../other'), /Invalid GitHub API pull number/);
+  assert.throws(() => client.listCheckRuns('abc/def'), /Invalid GitHub API commit sha/);
+  await assert.rejects(() => client.removeLabel(1, '..'), /Invalid GitHub API label/);
+});
