@@ -296,7 +296,7 @@ function builderFilter(where: CallExpression, name: string): FilterTerm {
   if (column === undefined)
     return first && name === 'where' && where.arguments.length === 1 ? filterTerm(first) : { kind: 'opaque' };
   const operator = where.arguments.length === 3 ? literalText(where.arguments[1]) : '=';
-  const equality = name !== 'whereIn' && operator === '=';
+  const equality = name !== 'whereIn' && (operator === '=' || operator === '==');
   const value = equality ? (where.arguments.length === 3 ? where.arguments[2] : where.arguments[1]) : undefined;
   return { kind: 'column', name: column.split('.').at(-1) ?? column, equality, value };
 }

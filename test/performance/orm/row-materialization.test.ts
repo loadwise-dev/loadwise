@@ -836,3 +836,31 @@ test('advises grouping OR branches before chaining where in Knex filter advice',
     /group the existing `orWhere` branches before chaining `\.where\('status', value\)`/,
   );
 });
+
+test('row filters require the same literal equality before suppressing filter advice', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import type { Kysely } from 'kysely';
+    import type { Repository } from 'typeorm';
+    import type { Collection } from 'mongodb';
+    declare const knex: Knex;
+    declare const kysely: Kysely;
+    declare const users: Repository<{ status: string }>;
+    declare const orders: Collection<{ status: string; tags: string | string[]; meta: unknown }>;
+    export async function reads() {
+      const range = (await knex('scores').where('status', '>', 'a')).filter((row) => row.status === 'active'); // filter
+      const exact = (await knex('scores').where('status', '=', 'active')).filter((row) => row.status === 'active');
+      const sqliteGt = (await kysely.selectFrom('scores').selectAll().where('age', '>', 10).execute()).filter((row) => row.age === 20); // filter
+      const sqliteEq = (await kysely.selectFrom('scores').selectAll().where('age', '==', 20).execute()).filter((row) => row.age === 20);
+      const other = (await users.find({ where: { status: 'pending' } })).filter((row) => row.status === 'active'); // filter
+      const repeat = (await users.find({ where: { status: 'active' } })).filter((row) => 'active' === row.status);
+      const includes = (await orders.find({status: {$in: ['active', 'pending']}}).toArray()).filter((row) => row.status === 'active'); // filter
+      const mongoEq = (await orders.find({ status: { $eq: 'active' } }).toArray()).filter((row) => row.status === 'active');
+      const mongoCombinedEq = (await orders.find({ status: { $eq: 'active', $ne: 'deleted' } }).toArray()).filter((row) => row.status === 'active');
+      const mongoArray = (await orders.find({ tags: 'active' }).toArray()).filter((row) => row.tags === 'active');
+      const mongoArrayEq = (await orders.find({ tags: { $eq: 'active' } }).toArray()).filter((row) => row.tags === 'active');
+      const mongoUnknown = (await orders.find({ meta: 'active' }).toArray()).filter((row) => row.meta === 'active');
+      const allBranches = (await knex('scores').where('status', 'active').orWhere('status', 'active')).filter((row) => row.status === 'active');
+      const oneBranch = (await knex('scores').where('status', 'active').orWhere('status', '>', 'a')).filter((row) => row.status === 'active'); // filter
+      const trailingMatchesAll = (await knex('scores').where('status', 'active').orWhere('status', 'pending').where('status', 'active')).filter((row) => row.status === 'active');
+    }`);
+});
