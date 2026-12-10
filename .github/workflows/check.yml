@@ -183,7 +183,10 @@ jobs:
           else
             echo "macos=$HAS_FULL_CI_LABEL" >> "$GITHUB_OUTPUT"
             echo "macos-full=$HAS_FULL_CI_LABEL" >> "$GITHUB_OUTPUT"
-            if [[ "$HAS_FULL_CI_LABEL" == "true" ]] || ! git diff --quiet --no-renames "$base" HEAD -- \
+            if [[ "$docs_only" == "true" ]]; then
+              echo "full-matrix=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::Documentation-only PR; skipping Windows and Node 22 matrices."
+            elif [[ "$HAS_FULL_CI_LABEL" == "true" ]] || ! git diff --quiet --no-renames "$base" HEAD -- \
               .github/ editor/ hooks/ bin/ package.json package-lock.json ':(top,glob)tsconfig*.json' \
               scripts/ agent/ polyglot/ lib/editor/ lib/performance/vendor/ lib/shared/system/ \
               lib/shared/analysis/scan-cache.ts lib/shared/changed-lines.ts lib/maintainability/cli/changed-lines.ts; then
@@ -404,8 +407,10 @@ jobs:
   # Two macOS runners cover platform-sensitive suites on main code pushes, and full macOS shards when `full-ci` is set.
   macos:
     name: tests (macos-latest, node 24, shards ${{ matrix.first }} and ${{ matrix.second }} of 4)
-    needs: [scope, build]
-    if: needs.scope.outputs.macos != 'false'
+    needs: [scope, build, editor-package]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' &&
+      needs.scope.outputs.macos != 'false'
     runs-on: macos-latest
     timeout-minutes: 45
     env:
