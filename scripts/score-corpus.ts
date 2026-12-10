@@ -1,8 +1,13 @@
 // Scores loadwise against the hand-labelled corpus in bench/corpus and fails on regressions.
 // Usage: node dist/scripts/score-corpus.js [--from <dir>] [--loadwise <dir>] [--corpus <dir>] [--repos
 // a,b]
-//        [--concurrency n] [--min-precision <0..1>] [--write-scores] [--json] [--scorecard]
-// Scans run in parallel, up to 4 at once by default; lower --concurrency when memory is short.
+//        [--rules a,b] [--concurrency n] [--heavy-concurrency n] [--min-precision <0..1>] [--write-scores]
+//        [--json] [--scorecard]
+// --rules scans only the repositories with labels for those rules (`rule` or `pillar/rule`), with only
+// their checkers, and reports only those rules: a quick check while changing a detector.
+// Scans run in parallel, up to 4 at once by default; lower --concurrency when memory is short. The
+// largest repositories then run one at a time; --heavy-concurrency n runs them n at a time alongside
+// the others instead, which is faster but holds more scans in memory at once.
 // Each scanned repo and pillar reports its wall time (text table, or `timings` with --json); with
 // parallel scans the times include contention, so use --concurrency 1 to compare them.
 // --scorecard needs no scan: it reads the label files and bench/corpus/scores.json and writes
@@ -21,9 +26,9 @@ import {
   readFromDirectory,
   runLoadwiseCombinedAsync,
   runLoadwisePillarAsync,
-  runPool,
+  runTiered,
 } from './score-corpus-runner.js';
-import type { CorpusRepo, ScoredFinding, UnitOutput } from './score-corpus-runner.js';
+import type { CorpusRepo, UnitOutput } from './score-corpus-runner.js';
 import { packagePath, packageRoot } from '../lib/shared/package-root.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
 import {
@@ -37,8 +42,27 @@ import {
 import type { LabelCounts } from './scorecard.js';
 import { parseArgs } from './score-corpus-args.js';
 import type { ScoreOptions } from './score-corpus-args.js';
-import { formatTimings } from './score-corpus-timings.js';
-import type { UnitTiming } from './score-corpus-timings.js';
+import { completedTimings, findSlowdowns, formatTimings, timingBaseline } from './score-corpus-timings.js';
+import { pickRules, selectRuleTargets } from './score-corpus-rules.js';
+import type { RuleTargets } from './score-corpus-rules.js';
+import type { TimingBaseline, UnitTiming } from './score-corpus-timings.js';
+import {
+  PRECISION_FLOOR,
+  MINIMUM_LABELS_FOR_FLOOR,
+  normalizeFile,
+  ruleKey,
+  labelKey,
+  scoreUnits,
+  findRegressions,
+  labelStates,
+  countDeltas,
+  findBelowFloor,
+  parseMinPrecision,
+  overallPrecision,
+  findBelowMinPrecision,
+  precisionGate,
+} from './score-corpus-metrics.js';
+import type { Label, ScanUnit, StatsByRule, StoredScores } from './score-corpus-metrics.js';
 
 const CORPUS_DIR = packagePath('bench', 'corpus');
 const MANIFEST_PATH = path.join(CORPUS_DIR, 'manifest.json');
@@ -46,189 +70,9 @@ const LABELS_DIR = path.join(CORPUS_DIR, 'labels');
 const SCORES_PATH = path.join(CORPUS_DIR, 'scores.json');
 const SCORECARD_PATH = path.join(CORPUS_DIR, 'scorecard.md');
 const FLOOR_EXCEPTIONS_PATH = path.join(CORPUS_DIR, 'precision-floor-exceptions.json');
-const PRECISION_FLOOR = 0.8;
-const MINIMUM_LABELS_FOR_FLOOR = 10;
 const GIT_TIMEOUT_MS = 30 * 1000;
-const CORPUS_PATH_MARKER = 'loadwise-corpus/';
 const RULE_COLUMN_WIDTH = 52;
 const NUMBER_COLUMN_WIDTH = 6;
-
-/** One hand-labelled finding in bench/corpus/labels. */
-interface Label {
-  pillar: string;
-  ruleId: string;
-  file: string;
-  line: number;
-  verdict: string;
-  note: string;
-}
-
-/** One scanned repo and pillar. */
-interface ScanUnit {
-  repo: string;
-  pillar: string;
-  findings: ScoredFinding[];
-}
-
-interface RuleStats {
-  tp: number;
-  fp: number;
-  missed: number;
-  unlabelled: number;
-  findings: number;
-  contextual: number;
-  precision: number | null;
-  recall: number | null;
-}
-
-type StatsByRule = Record<string, RuleStats>;
-
-interface LabelResult {
-  key: string;
-  repo: string;
-  label: Label;
-  present: boolean;
-}
-
-interface ScoreResult {
-  rules: StatsByRule;
-  labelResults: LabelResult[];
-}
-
-/** bench/corpus/scores.json. */
-interface StoredScores {
-  scanned?: string[];
-  rules: StatsByRule;
-  labels?: Record<string, boolean>;
-  labelDigest?: string;
-}
-
-interface CountDelta {
-  rule: string;
-  before: number;
-  after: number;
-  delta: number;
-}
-
-// Findings carry paths relative to the scan's working directory; labels are relative to the repo
-// root.
-function normalizeFile(file: string, repo: string): string {
-  const slashed = file.replaceAll('\\', '/');
-  const marker = `${CORPUS_PATH_MARKER}${repo}/`;
-  const markerIndex = slashed.indexOf(marker);
-  return markerIndex === -1 ? slashed : slashed.slice(markerIndex + marker.length);
-}
-
-const locationKey = ({ ruleId, file, line }: Pick<ScoredFinding, 'ruleId' | 'file' | 'line'>): string =>
-  `${ruleId}\0${file}\0${line}`;
-const ruleKey = (pillar: string, ruleId: string): string => `${pillar}/${ruleId}`;
-const labelKey = (repo: string, label: Label): string =>
-  `${repo} ${label.pillar}/${label.ruleId} ${label.file}:${label.line}`;
-
-function emptyRuleStats(): RuleStats {
-  return { tp: 0, fp: 0, missed: 0, unlabelled: 0, findings: 0, contextual: 0, precision: null, recall: null };
-}
-
-function ratio(numerator: number, denominator: number): number | null {
-  return denominator === 0 ? null : Number((numerator / denominator).toFixed(4));
-}
-
-// A unit is one scanned repo and pillar: { repo, pillar, findings: [{ ruleId, file, line,
-// contextualReason }] }. A "missed" label that is now reported counts as a TP; a "tp" label that
-// vanished counts against recall.
-function scoreUnits(units: readonly ScanUnit[], labelsByRepo: Record<string, Label[]>): ScoreResult {
-  const rules: StatsByRule = {};
-  const labelResults: LabelResult[] = [];
-  const statsFor = (pillar: string, ruleId: string) => (rules[ruleKey(pillar, ruleId)] ??= emptyRuleStats());
-
-  for (const unit of units) {
-    const labels = (labelsByRepo[unit.repo] ?? []).filter((label) => label.pillar === unit.pillar);
-    const labelledKeys = new Set(labels.map(locationKey));
-    const defaultKeys = new Set<string>();
-
-    for (const finding of unit.findings) {
-      const stats = statsFor(unit.pillar, finding.ruleId);
-      if (finding.contextualReason) {
-        stats.contextual++;
-        continue;
-      }
-      stats.findings++;
-      const key = locationKey({ ...finding, file: normalizeFile(finding.file, unit.repo) });
-      defaultKeys.add(key);
-      if (!labelledKeys.has(key)) stats.unlabelled++;
-    }
-
-    for (const label of labels) {
-      const present = defaultKeys.has(locationKey(label));
-      const stats = statsFor(unit.pillar, label.ruleId);
-      if (label.verdict === 'fp') {
-        if (present) stats.fp++;
-      } else if (present) {
-        stats.tp++;
-      } else {
-        stats.missed++;
-      }
-      labelResults.push({ key: labelKey(unit.repo, label), repo: unit.repo, label, present });
-    }
-  }
-
-  for (const stats of Object.values(rules)) {
-    stats.precision = ratio(stats.tp, stats.tp + stats.fp);
-    stats.recall = ratio(stats.tp, stats.tp + stats.missed);
-  }
-  return { rules, labelResults };
-}
-
-function labelText({ repo, label }: Pick<LabelResult, 'repo' | 'label'>): string {
-  return `${repo} ${label.pillar}/${label.ruleId} ${label.file}:${label.line} [${label.verdict}] ${label.note}`;
-}
-
-// Many labelled FPs are still reported today, so a label only regresses against its state in the
-// baseline.
-function findRegressions(
-  current: ScoreResult,
-  baseline: Pick<StoredScores, 'rules' | 'labels'>,
-  { compareMetrics }: { compareMetrics: boolean },
-): string[] {
-  const regressions: string[] = [];
-  for (const result of current.labelResults) {
-    const wasPresent = baseline.labels?.[result.key];
-    if (wasPresent === undefined) continue;
-    if (result.label.verdict !== 'fp' && wasPresent && !result.present) {
-      regressions.push(`labelled TP disappeared: ${labelText(result)}`);
-    }
-    if (result.label.verdict === 'fp' && !wasPresent && result.present) {
-      regressions.push(`labelled FP reappeared: ${labelText(result)}`);
-    }
-  }
-  if (!compareMetrics) return regressions;
-
-  for (const [key, before] of Object.entries(baseline.rules)) {
-    const after = current.rules[key] ?? emptyRuleStats();
-    for (const metric of ['precision', 'recall'] as const) {
-      const beforeValue = before[metric];
-      if (beforeValue === null || beforeValue === undefined) continue;
-      const afterValue = after[metric] ?? 0;
-      if (afterValue < beforeValue) regressions.push(`${key} ${metric} dropped ${beforeValue} -> ${afterValue}`);
-    }
-  }
-  return regressions;
-}
-
-function labelStates(labelResults: readonly LabelResult[]): Record<string, boolean> {
-  return Object.fromEntries(labelResults.map((result) => [result.key, result.present]));
-}
-
-function countDeltas(current: Pick<ScoreResult, 'rules'>, baseline: Pick<StoredScores, 'rules'>): CountDelta[] {
-  const deltas: CountDelta[] = [];
-  const keys = new Set([...Object.keys(current.rules), ...Object.keys(baseline.rules)]);
-  for (const key of [...keys].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
-    const before = baseline.rules[key]?.findings ?? 0;
-    const after = current.rules[key]?.findings ?? 0;
-    if (before !== after) deltas.push({ rule: key, before, after, delta: after - before });
-  }
-  return deltas;
-}
 
 function readLabels(repoNames: readonly string[]): Record<string, Label[]> {
   const labelsByRepo: Record<string, Label[]> = {};
@@ -247,10 +91,19 @@ function gitHead(repoDir: string): string | null {
 async function collectUnits(
   options: ScoreOptions,
   repos: readonly CorpusRepo[],
-): Promise<{ units: ScanUnit[]; skipped: string[]; timings: UnitTiming[] }> {
+  pillars: readonly string[] = Object.keys(PILLARS),
+  heavyConcurrency?: number,
+): Promise<{
+  units: ScanUnit[];
+  skipped: string[];
+  timings: UnitTiming[];
+  schedule: string;
+  allReposScheduled: boolean;
+}> {
   const loadwiseDir = path.resolve(options.loadwise ?? packageRoot);
   const corpusDir = path.resolve(options.corpus ?? path.join(loadwiseDir, '..', 'loadwise-corpus'));
   const concurrency = Math.max(1, Number(options.concurrency) || Math.min(4, os.cpus().length || 2));
+  const schedule = `concurrency ${concurrency}, heavy ${heavyConcurrency ?? 'after the others'}`;
   const saveReportsDir = options['save-reports'] ? path.resolve(options['save-reports']) : undefined;
   const units: ScanUnit[] = [];
   const skipped: string[] = [];
@@ -270,30 +123,30 @@ async function collectUnits(
   if (options.from) {
     const fromDir = path.resolve(options.from);
     for (const { name } of eligible) {
-      for (const pillar of Object.keys(PILLARS)) {
+      for (const pillar of pillars) {
         outputs.push({ name, pillar, scan: readFromDirectory(fromDir, name, pillar) });
       }
     }
   } else if (options['per-pillar']) {
     const { light, heavy } = partitionRepos(eligible);
-    const makePillarTasks = (list: readonly CorpusRepo[]) =>
-      list.flatMap(({ name }) =>
-        Object.keys(PILLARS).map(
-          (pillar) => () =>
-            runLoadwisePillarAsync({
-              loadwiseDir,
-              repoDir: path.join(corpusDir, name),
-              repoName: name,
-              pillar,
-              saveReportsDir,
-            }),
-        ),
-      );
-    const settled = [
-      ...(await runPool(makePillarTasks(light), concurrency)),
-      ...(await runPool(makePillarTasks(heavy), 1)),
-    ];
-    for (const { output, timing } of settled) {
+    const runPillar = (name: string, pillar: string) =>
+      runLoadwisePillarAsync({
+        loadwiseDir,
+        repoDir: path.join(corpusDir, name),
+        repoName: name,
+        pillar,
+        saveReportsDir,
+      });
+    const lightTasks = light.flatMap(({ name }) =>
+      pillars.map((pillar) => async () => [await runPillar(name, pillar)]),
+    );
+    const heavyTasks = heavy.map(({ name }) => async () => {
+      const scans = [];
+      for (const pillar of pillars) scans.push(await runPillar(name, pillar));
+      return scans;
+    });
+    const settled = await runTiered(lightTasks, heavyTasks, concurrency, heavyConcurrency);
+    for (const { output, timing } of settled.flat()) {
       outputs.push(output);
       timings.push(timing);
     }
@@ -308,12 +161,10 @@ async function collectUnits(
               repoDir: path.join(corpusDir, name),
               repoName: name,
               saveReportsDir,
+              pillars,
             }),
       );
-    const settled = [
-      ...(await runPool(makeCombinedTasks(light), concurrency)),
-      ...(await runPool(makeCombinedTasks(heavy), 1)),
-    ];
+    const settled = await runTiered(makeCombinedTasks(light), makeCombinedTasks(heavy), concurrency, heavyConcurrency);
     for (const { outputs: repoOutputs, timing } of settled) {
       outputs.push(...repoOutputs);
       timings.push(timing);
@@ -325,7 +176,7 @@ async function collectUnits(
     else if (scan.incompleteReason) skipped.push(`${name}.${pillar}: ${scan.incompleteReason}`);
     else units.push({ repo: name, pillar, findings: scan.findings });
   }
-  return { units, skipped, timings };
+  return { units, skipped, timings, schedule, allReposScheduled: eligible.length === repos.length };
 }
 
 function formatRuleTable(rules: StatsByRule): string {
@@ -386,7 +237,14 @@ async function writeScorecard(): Promise<number> {
     return 1;
   }
   const labelsByRepo = readLabels(repoNames);
-  const diskKeys = repoNames.flatMap((repo) => (labelsByRepo[repo] ?? []).map((entry) => labelKey(repo, entry)));
+  // A unit left out of a partial run (--allow-partial) has no label states to compare.
+  const scannedUnits = stored.scanned ? new Set(stored.scanned) : undefined;
+  const coveredLabels = repoNames.flatMap((repo) =>
+    (labelsByRepo[repo] ?? [])
+      .filter((entry) => !scannedUnits || scannedUnits.has(`${repo}.${entry.pillar}`))
+      .map((label) => ({ repo, label })),
+  );
+  const diskKeys = coveredLabels.map(({ repo, label }) => labelKey(repo, label));
   const { missing, extra } = findStaleLabelKeys(diskKeys, stored.labels);
   if (missing.length > 0 || extra.length > 0) {
     console.error(
@@ -401,8 +259,13 @@ async function writeScorecard(): Promise<number> {
     return 1;
   }
   const scanned = stored.scanned ?? [];
-  const manifestLabels = repoNames.flatMap((repo) => labelsByRepo[repo] ?? []);
-  const scorecard = buildScorecard(registry, countLabels(manifestLabels), stored.rules, fixIdsByPillar, scanned);
+  const scorecard = buildScorecard(
+    registry,
+    countLabels(coveredLabels.map(({ label }) => label)),
+    stored.rules,
+    fixIdsByPillar,
+    scanned,
+  );
   fs.writeFileSync(SCORECARD_PATH, formatScorecard(scorecard, { repoNames, scanned }));
   // The project's own Prettier aligns the tables, so a fresh scorecard passes `npm run
   // format:check`.
@@ -411,70 +274,35 @@ async function writeScorecard(): Promise<number> {
   return 0;
 }
 
-// Only default-level findings are scored into tp/fp (contextual ones are counted separately), so
-// the floor judges exactly the findings users see by default.
-function findBelowFloor(rules: StatsByRule, exceptions: readonly { rule: string }[]): string[] {
-  const excepted = new Set(exceptions.map((exception) => exception.rule));
-  return Object.keys(rules)
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-    .filter((key) => {
-      const { tp, fp, precision } = rules[key];
-      return tp + fp >= MINIMUM_LABELS_FOR_FLOOR && (precision ?? 0) < PRECISION_FLOOR && !excepted.has(key);
-    });
-}
-
 function readFloorExceptions(): { rule: string }[] {
   return fs.existsSync(FLOOR_EXCEPTIONS_PATH) ? parseJsonFile<{ rule: string }[]>(FLOOR_EXCEPTIONS_PATH) : [];
 }
 
-function parseMinPrecision(raw: string | boolean | undefined): number | undefined {
-  if (raw === undefined) return undefined;
-  if (typeof raw !== 'string' || !raw.trim()) {
-    throw new Error('--min-precision must be a finite number in [0, 1].');
-  }
-  const value = Number(raw);
-  if (!Number.isFinite(value) || value < 0 || value > 1) {
-    throw new Error('--min-precision must be a finite number in [0, 1].');
-  }
-  return value;
+function parseHeavyConcurrency(raw: string | undefined): number | undefined {
+  if (raw === undefined) return;
+  const count = Number(raw);
+  if (!Number.isSafeInteger(count) || count <= 0) throw new Error('--heavy-concurrency must be a positive integer.');
+  return count;
 }
 
-function overallPrecision(rules: StatsByRule): number | null {
-  let tp = 0;
-  let fp = 0;
-  for (const stats of Object.values(rules)) {
-    tp += stats.tp;
-    fp += stats.fp;
+function readStoredTimings(): TimingBaseline | undefined {
+  if (!fs.existsSync(SCORES_PATH)) return;
+  try {
+    return parseJsonFile<StoredScores | null>(SCORES_PATH)?.timings;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    console.error('The existing score snapshot is invalid JSON. Its timing baseline could not be retained.');
   }
-  return ratio(tp, tp + fp);
-}
-
-function findBelowMinPrecision(rules: StatsByRule, minPrecision: number): string[] {
-  const below = Object.keys(rules)
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-    .filter((key) => {
-      const { precision } = rules[key];
-      return precision !== null && precision < minPrecision;
-    });
-  const overall = overallPrecision(rules);
-  if (overall !== null && overall < minPrecision) below.push('overall');
-  return below;
-}
-
-function precisionGate(rules: StatsByRule, minimum: number | undefined) {
-  const belowMinPrecision = minimum === undefined ? [] : findBelowMinPrecision(rules, minimum);
-  const insufficientPrecisionEvidence = minimum !== undefined && overallPrecision(rules) === null;
-  if (insufficientPrecisionEvidence)
-    console.error('Insufficient evidence for --min-precision: no labelled TP or FP samples.');
-  return { belowMinPrecision, insufficientPrecisionEvidence };
 }
 
 async function main(argv: readonly string[]): Promise<number> {
   let options: ScoreOptions;
   let minPrecision: number | undefined;
+  let heavyConcurrency: number | undefined;
   try {
     options = parseArgs(argv);
     minPrecision = parseMinPrecision(options['min-precision']);
+    heavyConcurrency = parseHeavyConcurrency(options['heavy-concurrency']);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     return 1;
@@ -482,10 +310,41 @@ async function main(argv: readonly string[]): Promise<number> {
   if (options.scorecard) return await writeScorecard();
   const manifest = parseJsonFile<{ repos: CorpusRepo[] }>(MANIFEST_PATH);
   const wanted = options.repos ? new Set(options.repos.split(',')) : null;
-  const repos = manifest.repos.filter((repo) => !wanted || wanted.has(repo.name));
-  const { units, skipped, timings } = await collectUnits(options, repos);
-  const current = scoreUnits(units, readLabels(repos.map((repo) => repo.name)));
+  const selectedRepos = manifest.repos.filter((repo) => !wanted || wanted.has(repo.name));
+  const labelsByRepo = readLabels(selectedRepos.map((repo) => repo.name));
+  let targets: RuleTargets | undefined;
+  try {
+    if (options.rules !== undefined && options['write-scores']) throw new Error('--rules cannot write scores.');
+    if (options.rules !== undefined) targets = selectRuleTargets(options.rules, labelsByRepo);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+  const repos = selectedRepos.filter((repo) => !targets || targets.repos.has(repo.name));
+  const pillars = targets ? [...targets.pillars] : Object.keys(PILLARS);
+  const { units, skipped, timings, schedule, allReposScheduled } = await collectUnits(
+    options,
+    repos,
+    pillars,
+    heavyConcurrency,
+  );
+  const scored = scoreUnits(units, labelsByRepo);
+  // A targeted run reports only the requested rules; the other rules saw a fraction of the corpus.
+  const requestedRules = targets?.ruleKeys;
+  const current = requestedRules
+    ? {
+        rules: pickRules(scored.rules, requestedRules),
+        labelResults: scored.labelResults.filter(({ label }) =>
+          requestedRules.has(ruleKey(label.pillar, label.ruleId)),
+        ),
+      }
+    : scored;
+  const scoredRuleKeys = new Set(current.labelResults.map(({ label }) => ruleKey(label.pillar, label.ruleId)));
+  const unscoredRules = [...(requestedRules ?? [])].filter((key) => !scoredRuleKeys.has(key));
   const scanned = units.map((unit) => `${unit.repo}.${unit.pillar}`).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const completeUnits = new Set(scanned);
+  const comparableTimings =
+    allReposScheduled && !wanted && !targets ? completedTimings(timings, completeUnits, pillars) : [];
   const { belowMinPrecision, insufficientPrecisionEvidence } = precisionGate(current.rules, minPrecision);
   const precisionFailed = insufficientPrecisionEvidence || belowMinPrecision.length > 0;
 
@@ -503,11 +362,28 @@ async function main(argv: readonly string[]): Promise<number> {
       );
       return 1;
     }
-    const repoNames = repos.map((repo) => repo.name);
-    const labelDigest = computeLabelDigest(readLabels(repoNames), repoNames);
+    const repoNames = manifest.repos.map((repo) => repo.name);
+    const labelDigest = computeLabelDigest(wanted ? readLabels(repoNames) : labelsByRepo, repoNames);
+    const storedTimings = readStoredTimings();
+    const canReplaceTimingSchedule = !storedTimings || storedTimings.schedule === schedule || skipped.length === 0;
+    const timingBaselineToStore = timingBaseline(
+      canReplaceTimingSchedule ? comparableTimings : [],
+      schedule,
+      storedTimings,
+    );
     fs.writeFileSync(
       SCORES_PATH,
-      `${JSON.stringify({ scanned, rules: current.rules, labels: labelStates(current.labelResults), labelDigest }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          scanned,
+          rules: current.rules,
+          labels: labelStates(current.labelResults),
+          labelDigest,
+          ...(timingBaselineToStore ? { timings: timingBaselineToStore } : {}),
+        },
+        null,
+        2,
+      )}\n`,
     );
     console.log(`Wrote ${path.relative(process.cwd(), SCORES_PATH)} (${Object.keys(current.rules).length} rules)`);
     return 0;
@@ -517,10 +393,19 @@ async function main(argv: readonly string[]): Promise<number> {
     ? parseJsonFile<StoredScores>(SCORES_PATH)
     : { scanned: [], rules: {} };
   const compareMetrics = JSON.stringify(scanned) === JSON.stringify(baseline.scanned);
-  const regressions = findRegressions(current, baseline, { compareMetrics });
-  const deltas = countDeltas(current, baseline);
+  const baselineRules = requestedRules ? pickRules(baseline.rules, requestedRules) : baseline.rules;
+  const regressions = findRegressions(current, { ...baseline, rules: baselineRules }, { compareMetrics });
+  // Finding counts from a few repositories say nothing against the full-corpus baseline.
+  const deltas = targets ? [] : countDeltas(current, baseline);
+  // Only a full run has every repository's timing to compare; slowdowns warn without failing the run.
+  const timingNote =
+    comparableTimings.length && baseline.timings && baseline.timings.schedule !== schedule
+      ? `Timing comparison skipped because the baseline used ${baseline.timings.schedule} and this run used ${schedule}.`
+      : undefined;
+  const slowdowns = findSlowdowns(comparableTimings, baseline.timings, schedule);
   const belowFloor = findBelowFloor(current.rules, readFloorExceptions());
-  const exitCode = regressions.length > 0 || belowFloor.length > 0 || precisionFailed ? 1 : 0;
+  const exitCode =
+    regressions.length > 0 || belowFloor.length > 0 || precisionFailed || unscoredRules.length > 0 ? 1 : 0;
 
   if (options.json) {
     console.log(
@@ -529,6 +414,9 @@ async function main(argv: readonly string[]): Promise<number> {
           scanned,
           skipped,
           timings,
+          slowdowns,
+          timingNote,
+          unscoredRules,
           rules: current.rules,
           deltas,
           regressions,
@@ -544,11 +432,14 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   console.log(formatRuleTable(current.rules));
   if (timings.length > 0) console.log(formatTimings(timings));
+  if (timingNote) console.log(timingNote);
+  for (const warning of slowdowns) console.log(`SLOWER ${warning}`);
   for (const note of skipped) console.log(`skipped ${note}`);
   if (!compareMetrics)
     console.log('Scanned set differs from the baseline: rule metrics not compared, label checks apply.');
   for (const { rule, before, after } of deltas) console.log(`count delta ${rule}: ${before} -> ${after}`);
   for (const regression of regressions) console.log(`REGRESSION ${regression}`);
+  if (unscoredRules.length) console.log(`No scanned corpus labels for ${unscoredRules.join(', ')}.`);
   if (belowFloor.length > 0) console.log(`Below precision floor (${PRECISION_FLOOR}):`);
   for (const key of belowFloor) console.log(`  ${key} precision ${current.rules[key].precision}`);
   if (belowMinPrecision.length > 0) console.log(`Below --min-precision (${minPrecision}):`);

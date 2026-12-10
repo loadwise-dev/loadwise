@@ -231,7 +231,7 @@ function formatCoverageSection(repoNames: readonly string[], scanned: readonly s
     '',
     '- **TP / FP / Missed**: reviewed true positives, reviewed false positives, and known misses recorded in the saved `bench/corpus/scores.json` snapshot. The ratios are **Precision** (`TP / (TP + FP)`) and **Recall** (`TP / (TP + Missed)`). Unreviewed findings and unknown misses are outside these denominators.',
     '- **Precision (n) / Recall (n)** show the active sample sizes. The adjacent columns use exact one-sided 95% binomial lower bounds, displayed as whole percentages. The selected examples help compare results on this corpus. Population-level confidence would require independent, representative sampling.',
-    '- **Labels**: total hand-labelled examples in `bench/corpus/labels/*.json` (including historical FPs that have since been fixed).',
+    '- **Labels**: hand-labelled examples covered by this snapshot, including historical FPs that have since been fixed.',
     '- **Status**: `measured` (>= 10 labels), `thin` (1-9 labels), `unmeasured` (0 labels), `not-scanned` (checker did not run in `scores.json`).',
   );
   return lines;
