@@ -67,16 +67,10 @@ const payloadAdapterOperations = new Set([
   'copy',
 ]);
 
-interface NearestManifest {
-  readonly name?: string;
-  readonly dependencies: ReadonlySet<string>;
-}
-
-const directoryManifests = new Map<string, NearestManifest | null>();
+const directoryPackageNames = new Map<string, string | null>();
 const MAX_MANIFEST_BYTES = 1 << 20;
-const dependencyFields = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const;
 
-// A stat error (`false`) still ends the package lookup with no proven manifest, so an ancestor package
+// A stat error (`false`) still ends the package lookup with no proven name, so an ancestor package
 // never claims a directory whose own boundary cannot be checked; `undefined` means no manifest.
 function manifestStats(manifestPath: string): fs.Stats | false | undefined {
   try {
@@ -86,57 +80,41 @@ function manifestStats(manifestPath: string): fs.Stats | false | undefined {
   }
 }
 
-function parsedManifest(manifestPath: string, manifest: fs.Stats): NearestManifest | undefined {
+function manifestName(manifestPath: string, manifest: fs.Stats): string | undefined {
   // A device or oversized file behind a scanned package.json must not stall the analysis.
   if (!manifest.isFile() || manifest.size > MAX_MANIFEST_BYTES) return;
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    if (!parsed || typeof parsed !== 'object') return;
-    const dependencies = new Set<string>();
-    for (const field of dependencyFields) {
-      const entries = field in parsed ? Reflect.get(parsed, field) : undefined;
-      if (entries && typeof entries === 'object') for (const name of Object.keys(entries)) dependencies.add(name);
-    }
-    const name = 'name' in parsed && typeof parsed.name === 'string' ? parsed.name : undefined;
-    return { name, dependencies };
+    if (parsed && typeof parsed === 'object' && 'name' in parsed && typeof parsed.name === 'string') return parsed.name;
   } catch {
     // Malformed manifest cannot prove package identity.
   }
 }
 
-function nearestManifest(file: SourceFile): NearestManifest | undefined {
+function sourcePackageName(file: SourceFile): string | undefined {
   let current = path.dirname(path.resolve(file.fileName));
   const visited: string[] = [];
   while (true) {
-    if (directoryManifests.has(current)) {
-      const cached = directoryManifests.get(current) ?? undefined;
-      for (const dir of visited) directoryManifests.set(dir, cached ?? null);
+    if (directoryPackageNames.has(current)) {
+      const cached = directoryPackageNames.get(current) ?? undefined;
+      for (const dir of visited) directoryPackageNames.set(dir, cached ?? null);
       return cached;
     }
     visited.push(current);
     const manifestPath = path.join(current, 'package.json');
-    const stats = manifestStats(manifestPath);
-    if (stats !== undefined) {
-      const manifest = stats ? parsedManifest(manifestPath, stats) : undefined;
-      for (const dir of visited) directoryManifests.set(dir, manifest ?? null);
-      return manifest;
+    const manifest = manifestStats(manifestPath);
+    if (manifest !== undefined) {
+      const name = manifest ? manifestName(manifestPath, manifest) : undefined;
+      for (const dir of visited) directoryPackageNames.set(dir, name ?? null);
+      return name;
     }
     const parent = path.dirname(current);
     if (parent === current) {
-      for (const dir of visited) directoryManifests.set(dir, null);
+      for (const dir of visited) directoryPackageNames.set(dir, null);
       return;
     }
     current = parent;
   }
-}
-
-function sourcePackageName(file: SourceFile): string | undefined {
-  return nearestManifest(file)?.name;
-}
-
-// The package around a source file declares this dependency in its nearest package.json.
-function declaresDependency(file: SourceFile, packageName: string): boolean {
-  return nearestManifest(file)?.dependencies.has(packageName) ?? false;
 }
 
 // The client family of a database or cache call, or undefined for anything else.
@@ -181,7 +159,6 @@ function enclosingTypeName(declaration: Node): string | undefined {
 }
 
 export {
-  declaresDependency,
   familyEntry,
   isProjectFunction,
   methodName,

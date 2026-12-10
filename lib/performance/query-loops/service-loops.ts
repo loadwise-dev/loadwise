@@ -20,11 +20,8 @@ import { consumesLazyQuery, outsideWrappers } from './query-results.js';
 import { transactionLoopTarget } from '../orm/typeorm-transaction-loops.js';
 import { wrappedQueueAdd } from './queue-loops.js';
 import { isThrowOnMissValidation } from './throw-on-miss-loops.js';
-import {
-  provenSourceMongoCollectionCall,
-  provenSourcePrismaRead,
-  provenSourceSequelizeScopeRead,
-} from './service-loop-source.js';
+import { provenSourcePrismaRead, provenSourceSequelizeScopeRead } from './service-loop-source.js';
+import { provenSourceMongoOperation } from './service-loop-mongo.js';
 import { functionSummaries } from '../../shared/analysis/function-summaries.js';
 import {
   isSequentialByDesign,
@@ -234,7 +231,7 @@ function summarizeMemberCall({ summary, file, node, access, chained, checker }: 
       ? 'typeorm'
       : mikroOrmOperations.has(method) && declaredMikroOrmOwner(access.expression, checker)
         ? 'mikro-orm'
-        : provenSourceMongoCollectionCall(access, checker)
+        : provenSourceMongoOperation(access, checker)
           ? 'mongodb'
           : undefined;
   if (!sourceFamily) {

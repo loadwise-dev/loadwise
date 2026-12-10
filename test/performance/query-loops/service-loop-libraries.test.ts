@@ -78,53 +78,76 @@ test('a project helper that reads through Knex, Kysely, Objection, mysql2 or Mon
   assert.match(mongoRow.message, /one `\$in` read/);
 });
 
-function untypedMongoDaoFiles(dependencies: object, collectionStatement = 'const usersCol = db.collection("users");') {
-  return {
-    'package.json': JSON.stringify({ name: 'app', dependencies }),
-    'app/user-dao.js': `function UserDAO(db) {
-      ${collectionStatement}
-      this.getUserById = (userId, callback) => { usersCol.findOne({ _id: userId }, callback); };
-      this.cursorOnly = (userId) => usersCol.find({ _id: userId });
+const legacyMongoSetup = (body: string) => `const MongoClient = require("mongodb").MongoClient;
+  MongoClient.connect("mongodb://localhost", (error, db) => {
+    if (error) return;
+    ${body}
+  });`;
+const modernMongoSetup = (body: string) => `const { MongoClient } = require("mongodb");
+  const client = new MongoClient("mongodb://localhost");
+  const db = client.db();
+  ${body}`;
+const localAdapterSetup = (body: string) => `const db = { collection() { return { findOne() {} }; } };
+  ${body}`;
+
+function untypedMongoDao(collectionStatement: string): string {
+  return `
+    ${collectionStatement}
+    function getUserById(userId, callback) { usersCol.findOne({ _id: userId }, callback); }
+    function cursorOnly(userId) { return usersCol.find({ _id: userId }); }
+    function chainedCursor(userId) { return usersCol.find({ _id: userId }).toArray(); }
+    function savedCursor(userId) {
+      const cursor = usersCol.aggregate([{ $match: { _id: userId } }]);
+      return cursor.toArray();
     }
-    module.exports = { UserDAO };`,
-    'app/allocations-dao.js': `const { UserDAO } = require("./user-dao");
-    function AllocationsDAO(db) {
-      const userDAO = new UserDAO(db);
-      // An untyped collection has unknown size, so the loop is only recognized once it is typed.
-      /** @param {{ userId: string }[]} allocations */
-      this.all = (allocations, done) => {
-        allocations.forEach((alloc) => userDAO.getUserById(alloc.userId, done)); // report
-        allocations.forEach((alloc) => userDAO.cursorOnly(alloc.userId));
-      };
-    }
-    module.exports = { AllocationsDAO };`,
-  };
+    function directToArray(userId) { return usersCol.toArray?.(userId); }
+    /** @param {{ userId: string }[]} allocations */
+    function getAllocations(allocations, done) {
+      allocations.forEach((alloc) => getUserById(alloc.userId, done)); // report
+      allocations.forEach((alloc) => cursorOnly(alloc.userId));
+      allocations.forEach((alloc) => chainedCursor(alloc.userId)); // report
+      allocations.forEach((alloc) => savedCursor(alloc.userId)); // report
+      allocations.forEach((alloc) => directToArray(alloc.userId));
+    }`;
 }
 
-function analyzeUntypedMongoDao(context: test.TestContext, files: Record<string, string>): Finding[] {
-  const root = tempProject(context, files);
-  const file = path.join(root, 'app/allocations-dao.js');
+function analyzeUntypedMongoDao(context: test.TestContext, source: string): Finding[] {
+  const root = tempProject(context, {
+    'package.json': JSON.stringify({ name: 'app', dependencies: { mongodb: '^2.1.18' } }),
+    'app.js': source,
+  });
+  const file = path.join(root, 'app.js');
   const program = ts.createProgram([file], { allowJs: true, target: ts.ScriptTarget.ES2022, types: [] });
   const parsed = program.getSourceFile(file);
   assert.ok(parsed);
   return analyzeFile(program, parsed).filter((finding: Finding) => finding.ruleId === RULE_ID);
 }
 
-test('an untyped Mongo DAO collection constant is a driver read only when mongodb is declared', (context) => {
-  const files = untypedMongoDaoFiles({ mongodb: '^2.1.18' });
-  const findings = analyzeUntypedMongoDao(context, files);
-  assert.equal(findings.length, 1);
-  assert.equal(
-    findings[0].line,
-    files['app/allocations-dao.js'].split('\n').findIndex((line) => line.includes('// report')) + 1,
+const collectionStatement = 'const usersCol = db.collection("users");';
+
+test('an untyped Mongo DAO reports executed reads through a proven driver connection', (context) => {
+  for (const setup of [legacyMongoSetup, modernMongoSetup]) {
+    const source = setup(untypedMongoDao(collectionStatement));
+    const findings = analyzeUntypedMongoDao(context, source);
+    const expectedLines = source.split('\n').flatMap((line, index) => (line.includes('// report') ? [index + 1] : []));
+    assert.deepEqual(
+      findings.map((finding) => finding.line),
+      expectedLines,
+    );
+    assert.match(findings[0].message, /usersCol\.findOne/);
+  }
+});
+
+test('a MongoDB dependency does not prove that an untyped collection comes from the driver', (context) => {
+  assert.deepEqual(analyzeUntypedMongoDao(context, localAdapterSetup(untypedMongoDao(collectionStatement))), []);
+  assert.deepEqual(
+    analyzeUntypedMongoDao(context, legacyMongoSetup(untypedMongoDao(`db = localAdapter; ${collectionStatement}`))),
+    [],
   );
-  assert.match(findings[0].message, /usersCol\.findOne/);
-  assert.equal(analyzeUntypedMongoDao(context, untypedMongoDaoFiles({})).length, 0);
 });
 
 test('an untyped Mongo DAO stays quiet for a non-literal collection name or a let binding', (context) => {
-  const dependencies = { mongodb: '^2.1.18' };
   for (const statement of ['const usersCol = db.collection(name);', 'let usersCol = db.collection("users");']) {
-    assert.equal(analyzeUntypedMongoDao(context, untypedMongoDaoFiles(dependencies, statement)).length, 0, statement);
+    assert.equal(analyzeUntypedMongoDao(context, legacyMongoSetup(untypedMongoDao(statement))).length, 0, statement);
   }
 });
