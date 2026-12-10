@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { mayHavePerfMarkup } from '../../lib/accessibility/frontend-detect.js';
 import { scanMarkupFiles } from '../../lib/accessibility/markup-files.js';
 import { checkCode } from '../../lib/performance/cli/cli-scan.js';
 import {
@@ -70,6 +71,19 @@ test('Vue reads both ordinary files and files at the size limit, and skips large
   assert.equal(report.skippedFiles?.length, 1);
   assert.match(report.skippedFiles?.[0].file ?? '', /Oversized\.VUE$/);
   assert.match(report.skippedFiles?.[0].reason ?? '', /Vue source exceeds the 1 MiB size limit/);
+});
+
+test('the Svelte markup pass records errors from the checked component reader', (context) => {
+  const root = tempProject(context, { 'Page.svelte': '<p>Hello</p>' });
+  const file = path.join(root, 'Page.svelte');
+  const open = fs.openSync;
+  context.mock.method(fs, 'openSync', (...args: Parameters<typeof open>) => {
+    if (args[0] === file) throw new Error('fixture cannot inspect Svelte file');
+    return open(...args);
+  });
+  const report = scanMarkupFiles({ roots: [], explicitFiles: [file], checker: 'performance' });
+  assert.equal(report.scannedFiles, 0);
+  assert.match(report.skippedFiles?.[0]?.reason ?? '', /fixture cannot inspect Svelte file/);
 });
 
 test('explicit markup limits Accessibility without dropping the configured shared Security scan', async (context) => {
@@ -196,6 +210,55 @@ test('configured Vue-only projects still inspect the markup selected by their sc
     'Page.vue': source,
   });
   await assert.rejects(checkCode(['-p', invalid, '--json']), /strict.*boolean/);
+});
+
+test('standalone and unified perf scan Svelte and HTML without a source config', (context) => {
+  for (const [file, source, ruleId] of [
+    ['Page.svelte', '{#each rows as row}<input value={row.name} />{/each}', 'svelte-each-missing-key'],
+    ['index.html', '<html><head><script src="/fixture.js"></script></head></html>', 'frontend-render-blocking-script'],
+  ]) {
+    const root = tempProject(context, { [file]: source });
+    const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
+    for (const args of [
+      ['perf', '-p', '.'],
+      ['check', '.', '--only', 'perf'],
+      ['check', '.', '--only', 'perf,a11y'],
+    ]) {
+      const result = spawnSync(process.execPath, [bin, ...args, '--json'], {
+        cwd: root,
+        encoding: 'utf8',
+      });
+      assert.equal(result.status, 1, result.stderr);
+      const output = JSON.parse(result.stdout);
+      const report = args[0] === 'check' ? output.performance : output;
+      assert.equal(report.scannedFiles, 1);
+      assert.deepEqual(
+        report.findings.map((finding: { ruleId: string }) => finding.ruleId),
+        [ruleId],
+      );
+    }
+  }
+});
+
+test('SvelteKit HTML shell detection and scanning resolve candidates under the project root', async (context) => {
+  const script = '<html><head><script src="/fixture.js"></script></head></html>';
+  const unrelated = tempProject(context, { 'src/README.md': '# Unrelated source folder' });
+  const unrelatedSource = path.join(unrelated, 'src');
+  const root = tempProject(context, { 'app.html': script, 'src/app.html': script });
+  const bare = tempProject(context, { 'app.html': script });
+  const cwd = process.cwd();
+  const print = context.mock.method(console, 'log', () => undefined);
+  try {
+    process.chdir(unrelatedSource);
+    assert.equal(await checkCode(['-p', root, '--json']), 1);
+    const report = JSON.parse(String(print.mock.calls.at(-1)?.arguments[0]));
+    assert.equal(report.scannedFiles, 1);
+    assert.equal(report.findings[0].ruleId, 'frontend-render-blocking-script');
+    assert.match(report.findings[0].file, /\/src\/app\.html$/);
+    assert.equal(mayHavePerfMarkup(bare), false);
+  } finally {
+    process.chdir(cwd);
+  }
 });
 
 test('Vue fix previews omit a file that has grown past the scan limit', async (context) => {

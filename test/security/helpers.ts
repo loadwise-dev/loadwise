@@ -103,7 +103,10 @@ function sinkArgument(sourceFile: SourceFile, name = 'sink'): Expression {
 // The source file of the virtual program whose name ends with `fileName`.
 function sourceFileNamed(program: ProgramAdapter, fileName: string): SourceFile {
   assert.ok(program.getSourceFiles, 'the program lists its source files');
-  const sourceFile = program.getSourceFiles().find((candidate) => candidate.fileName.endsWith(fileName));
+  const normalizedTarget = fileName.replaceAll('\\', '/');
+  const sourceFile = program
+    .getSourceFiles()
+    .find((candidate) => candidate.fileName.replaceAll('\\', '/').endsWith(normalizedTarget));
   assert.ok(sourceFile, `no ${fileName} in the fixture program`);
   return sourceFile;
 }

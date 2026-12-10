@@ -1,12 +1,19 @@
 // session-memory-store for framework session storages: Remix / React Router
 // `createMemorySessionStorage()` and AdonisJS `defineConfig({ store: 'memory' })`.
 import { ts } from '../engine/compiler.js';
-import { importedFrom } from '../../security/bindings.js';
 import { createFileContext } from '../../security/file-context.js';
+import {
+  constInitializer,
+  effectiveProperty,
+  importedMember,
+  singleUseConstValue,
+  unwrapExpression,
+} from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 
 const RULE_ID = 'session-memory-store';
+const MAX_ALIAS_DEPTH = 8;
 const REMIX_SESSION_MODULES = new Set(['@remix-run/node', '@remix-run/cloudflare', '@remix-run/deno', 'react-router']);
 const ADONIS_SESSION = '@adonisjs/session';
 // Flags whose truth says the process is not production, or is production.
@@ -17,14 +24,6 @@ const REMIX_MESSAGE =
   '`createMemorySessionStorage()` keeps sessions in process memory: they grow without bound, are lost on restart and are not shared across instances. Use cookie, file or database-backed session storage.';
 const ADONIS_MESSAGE =
   "The active Adonis session store is `'memory'`, so sessions live in process memory: they are lost on restart and not shared across instances. Use the cookie, redis or database store.";
-
-// `createMemorySessionStorage()` or `remix.createMemorySessionStorage()` on a namespace import.
-function importedCallee(call: CallExpression, context: PerformanceRuleContext) {
-  const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isPropertyAccessExpression(callee)) return importedFrom(callee, context.checker);
-  const namespace = importedFrom(ts.skipOuterExpressions(callee.expression), context.checker);
-  return namespace?.exported === '*' ? { module: namespace.module, exported: callee.name.text } : undefined;
-}
 
 // `a && b` holds only when both hold, so one side that says which environment it is decides, unless
 // the sides disagree. `a || b` says something only when both sides say the same.
@@ -94,22 +93,40 @@ function isNonProductionBranch(node: Node): boolean {
   return false;
 }
 
-// `store: 'memory'` on the options of `defineConfig` from @adonisjs/session.
-function adonisMemoryStore(call: CallExpression): Node | undefined {
-  const options = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
+// `store: 'memory'` on the options of `defineConfig` from @adonisjs/session. A const alias of the
+// string names the same store, because a const binding cannot change after it is read.
+function adonisStoreValue(expression: Expression, context: PerformanceRuleContext): Expression {
+  let value = unwrapExpression(expression);
+  for (let depth = 0; depth < MAX_ALIAS_DEPTH && ts.isIdentifier(value); depth++) {
+    const initializer = constInitializer(value, context.checker);
+    if (!initializer) break;
+    value = initializer;
+  }
+  return value;
+}
+
+function adonisMemoryStore(call: CallExpression, context: PerformanceRuleContext): Node | undefined {
+  const argument = call.arguments[0];
+  const options = argument && singleUseConstValue(argument, context.checker);
   if (!options || !ts.isObjectLiteralExpression(options)) return;
-  const store = options.properties.find((property) => property.name?.getText() === 'store');
-  if (!store || !ts.isPropertyAssignment(store)) return;
-  const value = ts.skipOuterExpressions(store.initializer);
+  if (options.properties.some(ts.isGetAccessorDeclaration)) return;
+  const store = effectiveProperty(options, 'store', {
+    guardSpreadGetters: true,
+    resolveSpread: (expression) => singleUseConstValue(expression, context.checker),
+  });
+  if (!store || store === 'unknown' || !ts.isPropertyAssignment(store)) return;
+  const value = adonisStoreValue(store.initializer, context);
   return ts.isStringLiteralLike(value) && value.text === 'memory' ? store : undefined;
 }
 
 function checkFrameworkSessionStore(call: CallExpression, context: PerformanceRuleContext): void {
-  const binding = importedCallee(call, context);
+  const binding = importedMember(call.expression, context.checker);
   if (!binding) return;
   const isRemix = REMIX_SESSION_MODULES.has(binding.module) && binding.exported === 'createMemorySessionStorage';
   const adonisStore =
-    binding.module === ADONIS_SESSION && binding.exported === 'defineConfig' ? adonisMemoryStore(call) : undefined;
+    binding.module === ADONIS_SESSION && binding.exported === 'defineConfig'
+      ? adonisMemoryStore(call, context)
+      : undefined;
   if (!isRemix && !adonisStore) return;
   if (createFileContext(call.getSourceFile()).isTestSource || isNonProductionBranch(call)) return;
   if (isRemix) context.report(call.expression, RULE_ID, REMIX_MESSAGE);

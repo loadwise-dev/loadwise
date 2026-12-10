@@ -258,4 +258,4 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   }
 }
 
-export { check, idValue, isObjectIdExpression, matchFilter, programSourceMatches };
+export { check, programSourceMatches };

@@ -1,8 +1,13 @@
 import { ts } from '../engine/compiler.js';
 import { awaitedResult, outsideWrappers } from '../query-loops/query-results.js';
-import { declaredMikroOrmOwner, declaredTypeormOwner, methodOwner } from './orm-owners.js';
+import {
+  declaredMikroOrmOwner,
+  declaredMikroOrmReceiverName,
+  declaredTypeormOwner,
+  methodOwner,
+} from './orm-owners.js';
 import { declaringType, onlyOptionKeys } from './row-sources.js';
-import type { AwaitExpression, CallExpression, PropertyAccessExpression } from 'typescript';
+import type { AwaitExpression, CallExpression, Expression, PropertyAccessExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 
 const MONGODB_PACKAGES = ['mongodb'];
@@ -57,6 +62,34 @@ function receiverHas(access: PropertyAccessExpression, member: string, context: 
   return !!context.checker.getTypeAtLocation(access.expression).getProperty(member);
 }
 
+function mikroCountFilter(
+  where: Expression | undefined,
+  checker: PerformanceRuleContext['checker'],
+): string | undefined {
+  if (!where) return;
+  const filterType = checker.getTypeAtLocation(where);
+  if (filterType.flags & ts.TypeFlags.Undefined) return;
+  if (filterType.isUnion() && filterType.types?.some((member) => member.flags & ts.TypeFlags.Undefined))
+    return 'where ?? {}';
+  return 'where';
+}
+
+function mikroCountAdvice(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+  const { checker } = context;
+  const args = call.arguments;
+  if (args.some(ts.isSpreadElement)) return;
+  const receiver = declaringType(access.name, checker) ?? declaredMikroOrmReceiverName(access.expression, checker);
+  if (receiver?.endsWith('EntityManager')) {
+    if (!args.length || args.length > 2) return;
+    const filter = mikroCountFilter(args[1], checker);
+    if (!filter)
+      return 'Use `em.findAll(Entity, { limit: 1, fields: [primaryKey] })` with the same entity, then test for an empty result.';
+    return `Use \`em.find(Entity, ${filter}, { limit: 1, fields: [primaryKey] })\` with the same entity and use the count's filter as \`where\`, then test for an empty result.`;
+  }
+  if (args.length > 1) return;
+  return 'Use `find()` with the same filter, `limit: 1` and `fields` set to the primary key, then test for an empty result; it stops at the first match.';
+}
+
 // The advice for a count whose call shape keeps the same filter in the existence read, or undefined.
 function existenceAdvice(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   const name = access.name.text;
@@ -77,11 +110,7 @@ function existenceAdvice(call: CallExpression, access: PropertyAccessExpression,
     return 'Use `findOne({ where, attributes: [primaryKey] })` and test the result for null; it stops at the first match.';
   if (owner === 'Mongoose Model' && name === 'countDocuments' && args.length <= 1)
     return 'Use `Model.exists(filter)`, which stops at the first match and resolves to null when nothing matches.';
-  if (owner === 'MikroORM' && name === 'count') {
-    const manager = declaringType(access.name, checker)?.endsWith('EntityManager');
-    if (args.length > (manager ? 2 : 1)) return;
-    return 'Use `find()` with the same filter, `limit: 1` and `fields` set to the primary key, then test for an empty result; it stops at the first match.';
-  }
+  if (owner === 'MikroORM' && name === 'count') return mikroCountAdvice(call, access, context);
   if (
     name === 'countDocuments' &&
     args.length <= 1 &&

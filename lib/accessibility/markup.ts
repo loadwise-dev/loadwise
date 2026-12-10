@@ -67,6 +67,8 @@ export interface MarkupElement {
   passesChildrenThrough?: true;
   /** The subtree can render a label whose target is not statically known. */
   mayContainLabels?: boolean;
+  /** Template-local variable names in scope on this element (e.g. `{#each}`, `{@const}`, `v-for`). */
+  scopedNames?: ReadonlySet<string>;
   /** The direct and nested children, in source order. */
   children: readonly MarkupElement[];
   /** 1-based position of the opening `<`. */
@@ -83,6 +85,21 @@ export interface MarkupDocument {
   roots: readonly MarkupElement[];
   /** Text for content checks. Escaped Angular literals are decoded here, while positions refer to the original source file. */
   text: string;
+}
+
+export interface RawHtmlBinding {
+  expression: string | undefined;
+  line: number;
+  column: number;
+  scopes: readonly ReadonlySet<string>[];
+}
+
+export interface TemplateObservers {
+  vueLoopScope?: (element: MarkupElement, ancestors: readonly ReadonlySet<string>[]) => void;
+  rawHtml?: (binding: RawHtmlBinding) => void;
+  script?: (source: string, attributes: readonly MarkupAttribute[]) => void;
+  /** Each Svelte `{...}` tag in markup text, such as `{#each items as item (item.id)}`, with its offsets. */
+  svelteTag?: (tag: { content: string; start: number; end: number }) => void;
 }
 
 /** Lower-case tag names without a dot or dash: the elements whose semantics the rules know. */

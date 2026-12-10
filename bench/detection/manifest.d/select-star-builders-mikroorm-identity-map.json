@@ -1,0 +1,10 @@
+{
+  "rules": [
+    { "ruleId": "sql-select-star-in-query", "pillar": "perf", "projects": ["detection-backend-query-builders"] },
+    {
+      "ruleId": "mikroorm-missing-identity-map-bypass",
+      "pillar": "perf",
+      "projects": ["detection-backend-mikroorm-identity-map"]
+    }
+  ]
+}
