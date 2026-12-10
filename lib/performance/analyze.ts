@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { ts } from './engine/compiler.js';
 import { withPrismaPackageInventory } from './schema/prisma-owners.js';
+import { withSeoFileInventory } from './frontend/seo/package-inventory.js';
 import { check as checkServiceLoops } from './query-loops/service-loops.js';
 import { checkAwsClient, check as checkHttpTimeouts } from './request/http-timeouts.js';
 import { check as checkHttpClientTimeouts } from './request/http-client-timeouts.js';
@@ -13,6 +14,7 @@ import { check as checkTransactionIo } from './query-loops/transaction-io.js';
 import { check as checkPureJsHashing } from './request/pure-js-hashing.js';
 import { check as checkPageCounts } from './orm/page-counts.js';
 import { check as checkTypeormUnusedCount } from './orm/typeorm-unused-count.js';
+import { check as checkOrmUnusedCount } from './orm/orm-unused-count.js';
 import { check as checkRedisKeys } from './datastores/redis-keys.js';
 import { check as checkGuardQueries } from './query-loops/guard-queries.js';
 import { check as checkAwaitBeforeEarlyExit } from './async/await-before-early-exit.js';
@@ -27,12 +29,13 @@ import { check as checkListCounts } from './collections/list-counts.js';
 import { check as checkNotificationLoops } from './query-loops/notification-loops.js';
 import { check as checkSessionStore } from './datastores/session-store.js';
 import { check as checkCartesianIncludes } from './orm/cartesian-includes.js';
+import { check as checkJoinedGraphs } from './orm/cartesian-joined-graphs.js';
 import { check as checkRetryBackoff } from './async/retry-backoff.js';
 import { check as checkJsonClone } from './collections/json-clone.js';
 import { check as checkAsyncErrors } from './async/async-errors.js';
 import { check as checkMongoosePatterns } from './orm/mongoose-patterns.js';
 import { check as checkRequestHeavyWork } from './request/request-heavy-work.js';
-import { check as checkBackendMastery } from './request/backend-mastery.js';
+import { check as checkBackendMastery, checkFileRouteWebhooks } from './request/backend-mastery.js';
 import { checkLibraryTransactionEscape } from './query-loops/library-transaction-escape.js';
 import {
   check as checkUnfilteredWrites,
@@ -110,6 +113,7 @@ const callRules: CallRule[] = [
   checkPureJsHashing,
   checkPageCounts,
   checkTypeormUnusedCount,
+  checkOrmUnusedCount,
   checkRedisKeys,
   checkGuardQueries,
   checkAwaitBeforeEarlyExit,
@@ -125,6 +129,7 @@ const callRules: CallRule[] = [
   checkLlmMaxTokens,
   checkSessionStore,
   checkCartesianIncludes,
+  checkJoinedGraphs,
   checkRetryBackoff,
   checkJsonClone,
   checkAsyncErrors,
@@ -167,7 +172,9 @@ function analyzeFile(
   policy?: PerformancePolicy,
   forEachSourceCandidate = program.forEachSourceCandidate,
 ): Finding[] {
-  return withPrismaPackageInventory(() => scanFile(program, sourceFile, policy, forEachSourceCandidate));
+  return withPrismaPackageInventory(() =>
+    withSeoFileInventory(() => scanFile(program, sourceFile, policy, forEachSourceCandidate)),
+  );
 }
 
 function scanFile(
@@ -198,6 +205,7 @@ function scanFile(
     verbatimModuleSyntax: Boolean(compilerOptions?.verbatimModuleSyntax),
     fireAndForgetNames: new Set(policy?.fireAndForget),
     ruleOptions: (ruleId: string) => policy?.ruleOptions?.(ruleId, relativeFile),
+    isRuleEnabled: (ruleId: string) => policy?.performanceRuleEnabled?.(ruleId, sourceFile.fileName) !== false,
     isRepeated(node: Node) {
       let repeated = repeatedCache.get(node);
       if (repeated === undefined) {
@@ -319,6 +327,7 @@ function scanFile(
   }
   if (runFullFileRules) {
     checkNextPageFetches(sourceFile, context);
+    checkFileRouteWebhooks(sourceFile, context);
     checkSeoFile(sourceFile, context);
   }
   return findings.sort(

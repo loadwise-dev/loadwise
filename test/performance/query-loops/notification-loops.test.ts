@@ -173,6 +173,7 @@ test('keeps a Mailgun message per loop item contextual and ignores other Mailgun
     ].join('\n'),
   );
   assert.equal(findings.length, 1);
-  assert.ok(findings[0].contextualReason);
+  assert.match(findings[0].contextualReason ?? '', /recipient-variables/);
+  assert.doesNotMatch(findings[0].contextualReason ?? '', /identical/);
   assert.match(findings[0].message, /recipient-variables/);
 });

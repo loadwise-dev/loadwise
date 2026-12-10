@@ -61,7 +61,7 @@ import { version as tsVersion } from 'typescript';
 import { errorMessage, parseCommand, showHelp } from './cli-arguments.js';
 import { reliabilityUsage } from '../../reliability/usage.js';
 import { accessibilityUsage } from '../../accessibility/usage.js';
-import { hasFrontendSources, mayHaveVueTemplates } from '../../accessibility/frontend-detect.js';
+import { hasFrontendSources, mayHavePerfMarkup } from '../../accessibility/frontend-detect.js';
 import { appendMarkupFindings, hasMarkupCoverage, isVueFile, markupScan, partitionMarkupInputs } from './cli-markup.js';
 import {
   assignFindingIds,
@@ -138,7 +138,7 @@ function skipsProgram({
       !workspace &&
       !inferredFiles &&
       isConfiglessDirectory(values.project) &&
-      mayHaveVueTemplates(values.projectDirectory)
+      mayHavePerfMarkup(values.projectDirectory)
     );
   if (command !== 'a11y') return false;
   if (!workspace && !inferredFiles && isConfiglessDirectory(values.project)) return true;
@@ -201,7 +201,7 @@ export async function checkCode(
     workspace,
     !namedFiles.length &&
       isConfiglessDirectory(parsedValues.project) &&
-      (pillar.command === 'a11y' || (supportsMarkup && mayHaveVueTemplates(path.resolve(parsedValues.project ?? '.')))),
+      (pillar.command === 'a11y' || (supportsMarkup && mayHavePerfMarkup(path.resolve(parsedValues.project ?? '.')))),
   );
   const values: ScanValues = {
     ...parsedValues,

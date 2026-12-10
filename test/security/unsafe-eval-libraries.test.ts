@@ -110,3 +110,103 @@ test('vm-sandbox-escape: static-eval follows const aliases to the parser and ign
     [],
   );
 });
+
+test('vm-sandbox-escape: reports `new`, `.call` and `.apply` on the evaluators', () => {
+  const imports = 'import safeEval from "safe-eval";';
+  assert.equal(sandboxFindings(expressRoute(imports, 'new safeEval(req.body.expr)')).length, 1);
+  assert.equal(sandboxFindings(expressRoute(imports, 'safeEval.call(null, req.body.expr)')).length, 1);
+  assert.equal(sandboxFindings(expressRoute(imports, 'safeEval.apply(null, [req.body.expr, {}])')).length, 1);
+  assert.equal(
+    sandboxFindings('import notevil from "notevil";\nexport const run = (code) => notevil.eval.call(notevil, code);')
+      .length,
+    1,
+  );
+});
+
+test('vm-sandbox-escape: allows `new`, `.call` and `.apply` on fixed text', () => {
+  const imports = 'import safeEval from "safe-eval";';
+  assert.deepEqual(sandboxFindings(`${imports}\nnew safeEval("1 + 2");`), []);
+  assert.deepEqual(sandboxFindings(`${imports}\nsafeEval.call(null, "1 + 2");`), []);
+  assert.deepEqual(sandboxFindings(`${imports}\nsafeEval.apply(null, ["1 + 2"]);`), []);
+  assert.deepEqual(sandboxFindings(`${imports}\nexport const run = (args) => safeEval.apply(null, args);`), []);
+});
+
+test('vm-sandbox-escape: reports element access and packages loaded with await import', () => {
+  assert.equal(sandboxFindings('export const run = (code) => require("notevil")["eval"](code);').length, 1);
+  assert.equal(
+    sandboxFindings('export const run = async (code) => (await import("safe-eval")).default(code);').length,
+    1,
+  );
+  assert.equal(
+    sandboxFindings(
+      'export async function run(code) {\n  const { default: safeEval } = await import("safe-eval");\n  return safeEval(code);\n}',
+    ).length,
+    1,
+  );
+  assert.equal(
+    sandboxFindings(
+      'export async function run(code) {\n  const notevil = await import("notevil");\n  return notevil.eval(code);\n}',
+    ).length,
+    1,
+  );
+});
+
+test('vm-sandbox-escape: allows other exports and fixed text through element access and await import', () => {
+  assert.deepEqual(sandboxFindings('export const make = (x) => require("notevil")["FunctionFactory"](x);'), []);
+  assert.deepEqual(
+    sandboxFindings(
+      'export async function run() {\n  const notevil = await import("notevil");\n  return notevil.eval("1 + 2");\n}',
+    ),
+    [],
+  );
+});
+
+test('vm-sandbox-escape: static-eval follows `let` locals and destructured parser results', () => {
+  const imports =
+    'import evaluate from "static-eval";\nimport { parse } from "esprima";\nimport express from "express";';
+  const route = (...body: string[]) =>
+    [imports, 'const app = express();', 'app.post("/run", (req, res) => {', ...body, '});'].join('\n');
+  assert.equal(
+    sandboxFindings(route('  let program = parse(req.body.expr);', '  res.json(evaluate(program.body[0].expression));'))
+      .length,
+    1,
+  );
+  assert.equal(
+    sandboxFindings(route('  const { body } = parse(req.body.expr);', '  res.json(evaluate(body[0].expression));'))
+      .length,
+    1,
+  );
+  assert.equal(
+    sandboxFindings(
+      route('  const [statement] = parse(req.body.expr).body;', '  res.json(evaluate(statement.expression));'),
+    ).length,
+    1,
+  );
+  assert.deepEqual(
+    sandboxFindings(
+      route(
+        '  let program = parse(req.body.expr);',
+        '  program = parse("price * 2");',
+        '  res.json(evaluate(program.body[0].expression));',
+      ),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    sandboxFindings(
+      route(
+        '  var program = parse(req.body.expr);',
+        '  var program = parse("price * 2");',
+        '  res.json(evaluate(program.body[0].expression));',
+      ),
+    ),
+    [],
+  );
+});
+
+test('vm-sandbox-escape: request data as the scope of fixed safe-eval code stays reported, like the vm branch', () => {
+  assert.equal(
+    sandboxFindings(expressRoute('import safeEval from "safe-eval";', 'safeEval("total * 2", req.body)')).length,
+    1,
+  );
+});

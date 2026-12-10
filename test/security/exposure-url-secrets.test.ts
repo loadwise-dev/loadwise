@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findingsOf, defaultFindingsOf } from './exposure-helpers.js';
+import { sourceFileNamed } from './helpers.js';
+import { withProgram } from '../performance/helpers.js';
+import { analyzeFile } from '../../lib/security/analyze.js';
 
 const ruleId = 'secret-in-url-query';
 const header = [
@@ -98,4 +101,167 @@ test('literal values, other parameters and third-party key APIs are handled', ()
   const findings = findingsOf(ruleId, source);
   assert.equal(findings.length, 1);
   assert.ok(findings[0].contextualReason);
+});
+
+function flagsInFile(fileName: string, lines: string[]) {
+  return withProgram('', { [fileName]: lines.join('\n') }, (program) =>
+    analyzeFile(program, sourceFileNamed(program, fileName))
+      .filter((finding) => finding.ruleId === ruleId)
+      .map((finding) => [finding.line, !!finding.contextualReason]),
+  );
+}
+
+test('reads h3 query-wrapper fields and ignores body readers or a different event', () => {
+  const lines = [
+    "import { defineEventHandler, getQuery as query, readBody } from 'h3';",
+    "import * as h3 from 'h3';",
+    "import { getQuery } from './unrelated';",
+    'declare const otherEvent: unknown;',
+    'declare const dynamic: string;',
+    'export default defineEventHandler(async (event) => {',
+    '  const first = query(event).access_token;',
+    "  const second = h3.getQuery(event)['api_key'];",
+    '  const unrelated = getQuery(event).token;',
+    '  const foreignEvent = query(otherEvent).token;',
+    '  const body = (await readBody(event)).password;',
+    '  const bodyQuery = (await readBody(event)).query.password;',
+    "  const preferences = { query: { token: 'placeholder' } };",
+    '  const unrelatedQuery = preferences.query.token;',
+
+    '  const unknownField = query(event)[dynamic];',
+    '  const page = query(event).page;',
+    '  const shadowed = (event: unknown) => query(event).token;',
+    '  return null;',
+    '});',
+    'function outside(event: unknown) { return query(event).token; }',
+  ];
+  assert.deepEqual(flagsInFile('server/api/items.get.ts', lines), [
+    [7, false],
+    [8, false],
+  ]);
+});
+
+test('treats h3 expiry fields as contextual only when they come from the same request query', () => {
+  const lines = [
+    "import { defineEventHandler, getQuery, readBody } from 'h3';",
+    'declare const other: unknown;',
+    'export const timed = defineEventHandler((event) => {',
+    "  const expiration = getQuery(event)['expiry'];",
+    '  const token = getQuery(event).token;',
+    '  return null;',
+    '});',
+    'export const plain = defineEventHandler(async (event) => {',
+    '  const foreignExpiry = getQuery(other).expires;',
+    '  const bodyExpiry = (await readBody(event)).expires;',
+    '  const token = getQuery(event).token;',
+    '  return null;',
+    '});',
+  ];
+  assert.deepEqual(flagsInFile('server/api/items.get.ts', lines), [
+    [5, true],
+    [11, false],
+  ]);
+});
+
+test('reads Adonis query fields from the handler context and preserves signed-link handling', () => {
+  const lines = [
+    "import type { HttpContext } from '@adonisjs/core/http';",
+    'declare const other: HttpContext;',
+    'export default class ItemsController {',
+    '  async list(ctx: HttpContext) {',
+    '    const key = ctx.request.qs().apiKey;',
+    '    const body = ctx.request.body().password;',
+    "    const mixed = ctx.request.input('password');",
+    '    const foreign = other.request.qs().token;',
+    '    return null;',
+    '  }',
+    '  async download({ request: req }: HttpContext) {',
+    '    const expires = req.qs().expires;',
+    "    const token = req.qs()['token'];",
+    '    return null;',
+    '  }',
+    '  async reset({ request }: HttpContext) { return request.qs().token; }',
+    '}',
+  ];
+  assert.deepEqual(flagsInFile('app/controllers/items_controller.ts', lines), [
+    [5, false],
+    [13, true],
+    [16, true],
+  ]);
+  assert.deepEqual(flagsInFile('app/services/items.ts', lines), []);
+});
+
+test('resolves simple Adonis request aliases and ignores unrelated query-shaped properties', () => {
+  const lines = [
+    "import type { HttpContext } from '@adonisjs/core/http';",
+    'declare const other: HttpContext;',
+    'export default class ItemsController {',
+    '  async browse(ctx: HttpContext) {',
+    '    const { request } = ctx;',
+    '    const copy = ctx.request;',
+    '    const context = ctx;',
+    '    const { request: alias } = context;',
+    '    const requestKey = request.qs().apiKey;',
+    "    const copiedToken = copy.qs()['access_token'];",
+    '    const renamedSecret = alias.qs().clientSecret;',
+    '    const foreign = other.request;',
+    '    const foreignToken = foreign.qs().token;',
+    '    const bodyToken = request.body().query.token;',
+    "    const local = { query: { password: 'placeholder' } };",
+    '    const localPassword = local.query.password;',
+    '    return null;',
+    '  }',
+    '}',
+  ];
+  assert.deepEqual(flagsInFile('app/controllers/items_controller.ts', lines), [
+    [9, false],
+    [10, false],
+    [11, false],
+  ]);
+});
+
+test('follows Adonis request alias chains past five hops and ignores cycles', () => {
+  const lines = [
+    "import type { HttpContext } from '@adonisjs/core/http';",
+    'export default class ItemsController {',
+    '  async deep(ctx: HttpContext) {',
+    '    const c1 = ctx;',
+    '    const c2 = c1;',
+    '    const c3 = c2;',
+    '    const c4 = c3;',
+    '    const c5 = c4;',
+    '    const c6 = c5;',
+    '    const { request: r1 } = c6;',
+    '    const r2 = r1;',
+    '    const deepKey = r2.qs().apiKey;',
+    '    const a: any = b;',
+    '    const b: any = a;',
+    '    const cycleToken = b.qs().token;',
+    '    return null;',
+    '  }',
+    '}',
+  ];
+  assert.deepEqual(flagsInFile('app/controllers/items_controller.ts', lines), [[12, false]]);
+});
+
+test('reads Adonis query fields in inline route callbacks and ignores non-Adonis routers', () => {
+  const adonisRoutes = [
+    "import router from '@adonisjs/core/services/router';",
+    "router.get('/items', async ({ request }) => request.qs().apiKey);",
+    "router.post('/session', async (ctx) => ctx.request.qs().access_token);",
+    "router.get('/reset', async ({ request }) => {",
+    '  const expires = request.qs().expires;',
+    '  return request.qs().token;',
+    '});',
+  ];
+  assert.deepEqual(flagsInFile('start/routes.ts', adonisRoutes), [
+    [2, false],
+    [3, false],
+    [6, true],
+  ]);
+  const plainRoutes = [
+    'declare const router: { get(path: string, handler: (ctx: any) => unknown): void };',
+    "router.get('/items', async ({ request }) => request.qs().apiKey);",
+  ];
+  assert.deepEqual(flagsInFile('start/routes.ts', plainRoutes), []);
 });

@@ -1,0 +1,506 @@
+// The tolerant tokenizer that reads HTML files and Vue, Svelte and Angular templates into the element model: it never
+// throws, ignores end tags that match nothing and closes elements left open at the end of the region.
+import { intrinsicTagPattern } from './markup.js';
+import type { MarkupDocument, MarkupElement } from './markup.js';
+import { AttributeScanner } from './template-attribute-scanner.js';
+import type { TemplateDialect } from './template-attributes.js';
+import { TemplateBraceBudgetError, svelteBraceEnd } from './template-braces.js';
+import { maxOpenElements, TemplateNestingLimitError, textTrackedTags } from './template-element-model.js';
+import type {
+  OpenElement,
+  OpenElementInit,
+  ParsedAttributes,
+  PositionAt,
+  TemplateObservers,
+} from './template-element-model.js';
+import { isWhitespace, TemplateSource } from './template-source.js';
+import { SvelteScopeTracker } from './template-svelte-scopes.js';
+import type { SvelteBraceContext } from './template-svelte-scopes.js';
+import {
+  buttonScopeBoundaries,
+  foreignContentRoots,
+  impliedClosures,
+  rawTextElements,
+  voidElements,
+} from './template-tag-tables.js';
+
+// Integration points are namespace-specific: SVG's mtext is not a MathML text integration point.
+const htmlIntegrationPointsByRoot: Readonly<Record<string, ReadonlySet<string>>> = {
+  svg: new Set(['foreignobject']),
+  math: new Set(['mi', 'mo', 'mn', 'ms', 'mtext']),
+};
+
+const linkTextClosingTag = /([^<{}]*)<\/a(?=[\s>])/iy;
+const captionTextClosingTag = /([^<{}]*)<\/caption(?=[\s>])/iy;
+const maxBracePasses = 4;
+const rawTextClosers = ['</script', '</style', '</textarea', '</title'];
+
+function isPossibleButtonText(text: string, position: number, constructEnd: number): boolean {
+  const character = text[position];
+  return (
+    (constructEnd === -1 && !isWhitespace(character)) ||
+    character === '{' ||
+    text.startsWith('<![CDATA[', position) ||
+    text.startsWith('<%', position) ||
+    text.startsWith('<?', position)
+  );
+}
+
+function isTransparentTag(tagName: string, dialect: TemplateDialect): boolean {
+  if (tagName === 'template') return dialect === 'vue' || dialect === 'angular';
+  return tagName === 'ng-template' || tagName === 'ng-container' || tagName === 'svelte:fragment';
+}
+
+function selfClosesTag(
+  dialect: TemplateDialect,
+  stack: readonly OpenElement[],
+  tagName: string,
+  isSelfClosing: boolean,
+): boolean {
+  if (!isSelfClosing) return false;
+  // Standalone HTML ignores the slash on non-void elements. Keep existing foreign and template boundaries.
+  if (dialect !== 'html' || foreignContentRoots.has(tagName)) return true;
+  // foreignObject and MathML text integration points parse their content as HTML, so the slash is ignored.
+  const rootIndex = stack.findLastIndex((ancestor) => foreignContentRoots.has(ancestor.tagName));
+  if (rootIndex < 0) return false;
+  const integrationPoints = htmlIntegrationPointsByRoot[stack[rootIndex].tagName];
+  return !stack.slice(rootIndex + 1).some((ancestor) => integrationPoints?.has(ancestor.tagName));
+}
+
+// An element past the nesting limit is emitted on its own, so the names it binds shadow the elements until its end
+// tag closes it, not the rest of the over-depth region.
+interface DeepElementScope {
+  matchKey: string;
+  names: readonly string[];
+}
+
+class TemplateParser {
+  private position: number;
+  private readonly source: TemplateSource;
+  private readonly stack: OpenElement[];
+  private readonly attributes: AttributeScanner;
+  private readonly scopes = new SvelteScopeTracker();
+  private readonly braceContext: SvelteBraceContext;
+  // The open elements past the nesting limit, which become siblings here: their bindings stay in scope until their end
+  // tag instead of the enclosing element closing. A self-closing element has no content, so it binds nothing.
+  private readonly deepScopes: DeepElementScope[] = [];
+  private readonly deepNameCounts = new Map<string, number>();
+  private deepNamesSnapshot: ReadonlySet<string> | undefined;
+  // Past the scope budget every name written in the over-depth region is retained until the region closes, which can
+  // only add contextual findings and keeps a pathological template from growing the per-element scopes.
+  private deepScopesRetained = false;
+  private braceWorkLeft: number;
+  private truncatedVueScopes = false;
+
+  constructor(
+    text: string,
+    private readonly dialect: TemplateDialect,
+    start: number,
+    end: number,
+    sourcePosition?: PositionAt,
+    private readonly observers?: TemplateObservers,
+  ) {
+    this.position = start;
+    this.braceWorkLeft = (end - start) * maxBracePasses;
+    this.source = new TemplateSource(text, end, sourcePosition);
+    this.stack = [
+      this.openElement({
+        tagName: '',
+        matchKey: '',
+        offset: 0,
+        attributes: [],
+        hasSpreadAttributes: false,
+        isConditional: false,
+        isTransparent: false,
+      }),
+    ];
+    this.attributes = new AttributeScanner(
+      dialect,
+      this.source,
+      (open) => this.closingBrace(open),
+      Boolean(observers?.rawHtml),
+      Boolean(observers?.vueLoopScope),
+      observers?.attribute,
+    );
+    this.braceContext = { stack: this.stack, lineAndColumn: (offset) => this.source.lineAndColumn(offset), observers };
+  }
+
+  parse(singleRoot = false): MarkupElement[] {
+    while (this.position < this.source.end) {
+      const element = this.top();
+      const next = this.readConstruct(this.position, singleRoot && this.stack.length === 1);
+      if (textTrackedTags.has(element.tagName) && isPossibleButtonText(this.source.text, this.position, next))
+        element.hasPossibleDirectText = true;
+      this.position = next === -1 ? this.position + 1 : next;
+      if (singleRoot && this.stack.length === 1) break;
+    }
+    this.closeDownTo(1);
+    return this.stack[0].children;
+  }
+
+  private top(): OpenElement {
+    return this.stack[this.stack.length - 1];
+  }
+
+  private openElement(init: OpenElementInit): OpenElement {
+    const { tagName, matchKey, offset, attributes, hasSpreadAttributes, isConditional, isTransparent } = init;
+    const { line, column } = this.source.lineAndColumn(offset);
+    return {
+      tagName,
+      matchKey,
+      isIntrinsic: intrinsicTagPattern.test(tagName),
+      isTransparent,
+      attributes,
+      hasSpreadAttributes,
+      isConditional,
+      vueLiteral: init.vueLiteral ?? false,
+      scopedNames: new Set(init.scopedNames),
+      children: [],
+      line,
+      column,
+    };
+  }
+
+  /** The end of the construct starting at `at`, or -1 when `at` is plain text. */
+  private readConstruct(at: number, sfcWrapper: boolean): number {
+    const character = this.source.text[at];
+    if (character === '<') return this.readMarkup(at, sfcWrapper);
+    if (character === '{') return this.readBrace(at);
+    return -1;
+  }
+
+  private readMarkup(at: number, sfcWrapper: boolean): number {
+    const text = this.source.text;
+    const following = text[at + 1];
+    const isServerHtml = this.dialect === 'html';
+    if (isServerHtml && following === '%' && this.source.indexWithin('%>', at + 2) !== -1)
+      return this.source.skipUntil('%>', at + 2);
+    if (following === '?') return this.source.skipUntil(isServerHtml ? '?>' : '>', at + 2);
+    if (text.startsWith('<!--', at)) return this.source.skipUntil('-->', at + 4);
+    if (text.startsWith('<![CDATA[', at)) return this.source.skipUntil(']]>', at + 9);
+    if (following === '!') return this.source.skipUntil('>', at + 2);
+    if (isServerHtml && following === '/' && text[at + 2] === '{') return this.source.skipUntil('>', at + 3);
+    if (isServerHtml && following === '{') return this.skipDynamicTag(at);
+    if (following === '/' && /[A-Za-z]/.test(text[at + 2] ?? '')) return this.readEndTag(at);
+    if (/[A-Za-z]/.test(following ?? '')) return this.readStartTag(at, sfcWrapper);
+    return -1;
+  }
+
+  /**
+   * Skips `<{...}>` and its uncertain body. The body ends at the dynamic closing tag that balances the opening one; without it,
+   * at the first literal raw-text closer, because the dynamic name may be `script` or `style` and a `/` does not
+   * self-close those.
+   */
+  private skipDynamicTag(at: number): number {
+    const parsed = this.attributes.parse(at + 1);
+    const closeStart = this.matchingDynamicCloser(parsed.next);
+    if (closeStart !== -1) return this.source.skipUntil('>', closeStart + 3);
+    if (parsed.isSelfClosing) return parsed.next;
+    const rawTextCloser = rawTextClosers
+      .map((closer) => this.source.indexWithin(closer, parsed.next))
+      .filter((index) => index !== -1)
+      .sort((first, second) => first - second)[0];
+    return rawTextCloser === undefined ? parsed.next : this.source.skipUntil('>', rawTextCloser);
+  }
+
+  /** The `</{` that closes the dynamic tag opened just before `from`, stepping over balanced dynamic tags inside. */
+  private matchingDynamicCloser(from: number): number {
+    let depth = 1;
+    for (let cursor = from; ;) {
+      const opener = this.source.indexWithin('<{', cursor);
+      const closer = this.source.indexWithin('</{', cursor);
+      if (closer === -1) return -1;
+      if (opener === -1 || closer < opener) {
+        depth--;
+        if (depth === 0) return closer;
+        cursor = closer + 3;
+        continue;
+      }
+      const nested = this.attributes.parse(opener + 1);
+      if (!nested.isSelfClosing) depth++;
+      cursor = nested.next;
+    }
+  }
+
+  private readBrace(at: number): number {
+    if (this.dialect === 'svelte') {
+      const end = this.closingBrace(at);
+      if (end !== -1) {
+        const content = this.source.text.slice(at + 1, end - 1);
+        this.scopes.trackConditional(content);
+        this.observers?.svelteTag?.({ content, start: at, end });
+        this.scopes.observeBrace(at, content, this.braceContext);
+      }
+      return end;
+    }
+    if (this.source.text[at + 1] === '#' && this.dialect === 'html') return this.source.skipUntil('#}', at + 2);
+    if (this.source.text[at + 1] === '%' && this.dialect === 'html') {
+      return this.source.indexWithin('%}', at + 2) === -1 ? -1 : this.source.skipUntil('%}', at + 2);
+    }
+    if (this.source.text[at + 1] !== '{' || this.source.indexWithin('}}', at + 2) === -1) return -1;
+    return this.source.skipUntil('}}', at + 2);
+  }
+
+  /** The offset just after a Svelte interpolation, or -1 if its closing brace is missing. */
+  private closingBrace(open: number): number {
+    if (this.source.indexWithin('}', open) === -1) return -1;
+    const consume = (work: number) => {
+      this.braceWorkLeft -= work;
+      if (this.braceWorkLeft < 0) throw new TemplateBraceBudgetError();
+    };
+    const close = svelteBraceEnd(this.source.text, open, this.source.end, consume);
+    return close === -1 ? -1 : close + 1;
+  }
+
+  private readEndTag(at: number): number {
+    const text = this.source.text;
+    let nameEnd = at + 2;
+    while (nameEnd < this.source.end && !isWhitespace(text[nameEnd]) && !'/>'.includes(text[nameEnd])) nameEnd++;
+    const rawName = text.slice(at + 2, nameEnd);
+    const matchKey = this.dialect === 'html' ? rawName.toLowerCase() : rawName;
+    const close = this.source.indexWithin('>', nameEnd);
+    // An over-depth element is opened inside every element on the stack, so an end tag that names one closes it and the
+    // over-depth scopes opened inside it before a same-named tracked ancestor, which stays open for its own end tag.
+    if (this.deepScopes.some((scope) => scope.matchKey === matchKey)) {
+      this.closeDeepScope(matchKey);
+      return close === -1 ? this.source.end : close + 1;
+    }
+    const openIndex = this.stack.findLastIndex((frame, index) => index > 0 && frame.matchKey === matchKey);
+    if (openIndex > 0) this.closeDownTo(openIndex);
+    // An end tag that matches nothing on the stack closes the over-depth element that opened it.
+    else this.closeDeepScope(matchKey);
+    return close === -1 ? this.source.end : close + 1;
+  }
+
+  private closeDownTo(depth: number): void {
+    while (this.stack.length > depth) this.closeTop();
+  }
+
+  private closeTop(): void {
+    const frame = this.stack.pop();
+    if (!frame) return;
+    if (this.stack.length <= maxOpenElements) this.closeDeepRegion();
+    if (frame.scopedNames.size > 0) this.scopes.markScopeChanged();
+    if (frame.isTransparent) return;
+    const element: MarkupElement = {
+      tagName: frame.tagName,
+      isIntrinsic: frame.isIntrinsic,
+      attributes: frame.attributes,
+      hasSpreadAttributes: frame.hasSpreadAttributes,
+      ...(frame.staticText === undefined ? {} : { staticText: frame.staticText }),
+      ...(textTrackedTags.has(frame.tagName) && !frame.hasPossibleDirectText && { hasOnlyElementChildren: true }),
+      ...(frame.isConditional ? { isConditional: true } : {}),
+      ...(frame.vuePre ? { vuePre: true } : {}),
+      ...(frame.templateScopes?.size ? { scopedNames: frame.templateScopes } : {}),
+      children: frame.children,
+      line: frame.line,
+      column: frame.column,
+    };
+    this.top().children.push(element);
+    if (frame.vueLoop && !this.truncatedVueScopes)
+      this.observers?.vueLoopScope?.(
+        element,
+        this.stack.map((ancestor) => ancestor.scopedNames),
+      );
+  }
+
+  /** The names the open over-depth elements bind, as one snapshot shared by their siblings. */
+  private currentDeepNames(): ReadonlySet<string> | undefined {
+    if (this.deepNameCounts.size === 0) return undefined;
+    this.deepNamesSnapshot ??= new Set(this.deepNameCounts.keys());
+    return this.deepNamesSnapshot;
+  }
+
+  private openDeepScope(matchKey: string, names: ReadonlySet<string>): void {
+    if (this.deepScopesRetained || this.deepScopes.length >= maxOpenElements) {
+      this.deepScopesRetained = true;
+      this.deepScopes.length = 0;
+    } else {
+      this.deepScopes.push({ matchKey, names: [...names] });
+    }
+    if (names.size === 0) return;
+    for (const name of names) this.deepNameCounts.set(name, (this.deepNameCounts.get(name) ?? 0) + 1);
+    this.deepNamesSnapshot = undefined;
+  }
+
+  /** Closes the innermost over-depth element this end tag names, and every element opened inside it. */
+  private closeDeepScope(matchKey: string): void {
+    const index = this.deepScopes.findLastIndex((scope) => scope.matchKey === matchKey);
+    if (index < 0) return;
+    while (this.deepScopes.length > index) this.popDeepScope();
+  }
+
+  private popDeepScope(): void {
+    const scope = this.deepScopes.pop();
+    if (!scope?.names.length) return;
+    for (const name of scope.names) {
+      const remaining = (this.deepNameCounts.get(name) ?? 1) - 1;
+      if (remaining > 0) this.deepNameCounts.set(name, remaining);
+      else this.deepNameCounts.delete(name);
+    }
+    this.deepNamesSnapshot = undefined;
+  }
+
+  private closeDeepRegion(): void {
+    if (this.deepScopes.length === 0 && !this.deepScopesRetained && this.deepNameCounts.size === 0) return;
+    this.deepScopes.length = 0;
+    this.deepScopesRetained = false;
+    this.deepNameCounts.clear();
+    this.deepNamesSnapshot = undefined;
+  }
+
+  private notifyRawHtml(
+    frame: OpenElement,
+    rawHtml: readonly { expression: string | undefined; offset: number }[] | undefined,
+  ): void {
+    const observer = this.observers?.rawHtml;
+    if (frame.vueLiteral || !observer || !rawHtml?.length) return;
+    const scopes = [...this.stack.map((ancestor) => ancestor.scopedNames), frame.scopedNames];
+    for (const binding of rawHtml) {
+      observer({ expression: binding.expression, ...this.source.lineAndColumn(binding.offset), scopes });
+    }
+  }
+
+  private readStartTag(at: number, sfcWrapper: boolean): number {
+    const text = this.source.text;
+    let nameEnd = at + 1;
+    while (nameEnd < this.source.end && !isWhitespace(text[nameEnd]) && !'/>'.includes(text[nameEnd])) nameEnd++;
+    const rawName = text.slice(at + 1, nameEnd);
+    const tagName = this.dialect === 'html' ? rawName.toLowerCase() : rawName;
+    const parsed = this.attributes.parse(nameEnd, tagName);
+    if (this.dialect === 'html') this.applyImpliedClosures(tagName);
+    const parent = this.top();
+    const frame = this.openElement({
+      tagName,
+      matchKey: tagName,
+      offset: at,
+      attributes: parsed.attributes,
+      hasSpreadAttributes: parsed.hasSpreadAttributes,
+      // An ng-template renders only when instantiated, so its content is uncertain.
+      isConditional:
+        parsed.isConditional ||
+        tagName === 'ng-template' ||
+        this.scopes.conditionalBlockOpen ||
+        (parent.isTransparent && parent.isConditional),
+      isTransparent: isTransparentTag(tagName, this.dialect),
+      vueLiteral: this.top().vueLiteral || parsed.vuePre,
+      scopedNames: parsed.scopedNames,
+    });
+    // Rendered template wrappers disappear from the output, so carry v-pre into their children.
+    // The SFC block itself is outside the compiled content.
+    if (this.top().vuePre || (!sfcWrapper && parsed.vuePre)) frame.vuePre = true;
+    const inheritedScopes = this.scopes.elementScopes(frame, this.stack);
+    const deepNames = this.currentDeepNames();
+    const scopes = deepNames ? new Set([...(inheritedScopes ?? []), ...deepNames]) : inheritedScopes;
+    if (scopes?.size) frame.templateScopes = scopes;
+    const isIntrinsicLower = intrinsicTagPattern.test(tagName);
+    const selfCloses = selfClosesTag(this.dialect, this.stack, tagName, parsed.isSelfClosing);
+    const hasNoChildren = selfCloses || (isIntrinsicLower && voidElements.has(tagName));
+    const isTooDeep = this.stack.length > maxOpenElements;
+    this.trackVueLoop(frame, parsed, isTooDeep);
+    if (isTooDeep && !hasNoChildren && this.observers?.rawHtml) throw new TemplateNestingLimitError();
+    this.notifyRawHtml(frame, parsed.rawHtml);
+    this.setFrameStaticText(frame, tagName, parsed.next, selfCloses, parsed.isSelfClosing);
+    if (hasNoChildren || isTooDeep) {
+      if (isTooDeep && !hasNoChildren) this.openDeepScope(frame.matchKey, frame.scopedNames);
+      this.stack.push(frame);
+      this.closeTop();
+      return parsed.next;
+    }
+    if (isIntrinsicLower && rawTextElements.has(tagName)) return this.readRawText(frame, parsed.next);
+    if (frame.isTransparent) {
+      frame.children = parent.children;
+      if (textTrackedTags.has(parent.tagName)) parent.hasPossibleDirectText = true;
+    }
+    this.stack.push(frame);
+    if (frame.scopedNames.size > 0) this.scopes.markScopeChanged();
+    return parsed.next;
+  }
+
+  /** Records `<li v-for>` for the per-loop scope observer, and stops reporting once the nesting limit truncates it. */
+  private trackVueLoop(frame: OpenElement, parsed: ParsedAttributes, isTooDeep: boolean): void {
+    if (parsed.vueLoop) frame.vueLoop = true;
+    if (isTooDeep && this.observers?.vueLoopScope) this.truncatedVueScopes = true;
+  }
+
+  private setFrameStaticText(
+    frame: OpenElement,
+    tagName: string,
+    contentStart: number,
+    selfCloses: boolean,
+    isSelfClosing: boolean,
+  ): void {
+    if (selfCloses) {
+      if (tagName === 'title' && isSelfClosing) frame.staticText = '';
+      return;
+    }
+    if (tagName === 'a') frame.staticText = this.literalText(contentStart, linkTextClosingTag);
+    else if (tagName === 'caption') frame.staticText = this.literalText(contentStart, captionTextClosingTag);
+  }
+
+  /** The literal text up to a closing tag, or undefined when markup interrupts it. */
+  private literalText(contentStart: number, closingTag: RegExp): string | undefined {
+    closingTag.lastIndex = contentStart;
+    const match = closingTag.exec(this.source.text);
+    return match && contentStart + match[1].length < this.source.end ? match[1] : undefined;
+  }
+
+  private applyImpliedClosures(tagName: string): void {
+    if (tagName === 'button') {
+      const boundary = this.stack.findLastIndex(
+        ({ matchKey }) =>
+          matchKey === 'button' || buttonScopeBoundaries.has(matchKey) || foreignContentRoots.has(matchKey),
+      );
+      if (this.stack[boundary]?.matchKey === 'button') this.closeDownTo(boundary);
+      return;
+    }
+    const closable = impliedClosures.get(tagName);
+    if (!closable) return;
+    while (this.stack.length > 1 && closable.has(this.top().matchKey)) this.closeTop();
+  }
+
+  /** Reads the body of script/style/textarea/title up to its end tag without looking for markup in it. */
+  private readRawText(frame: OpenElement, bodyStart: number): number {
+    const endTag = new RegExp(`</${frame.tagName}(?=[\\s/>])`, 'gi');
+    endTag.lastIndex = bodyStart;
+    const match = endTag.exec(this.source.text);
+    const bodyEnd = match && match.index < this.source.end ? match.index : this.source.end;
+    if (frame.tagName === 'script' && this.stack.length === 1 && match)
+      this.observers?.script?.(this.source.text.slice(bodyStart, bodyEnd), frame.attributes);
+    this.stack.push(frame);
+    if (frame.tagName === 'title') {
+      const text = this.source.text.slice(bodyStart, bodyEnd);
+      if (!/[<{]/.test(text)) frame.staticText = text;
+    }
+    this.closeTop();
+    const close = this.source.indexWithin('>', bodyEnd);
+    return close === -1 ? this.source.end : close + 1;
+  }
+}
+
+/**
+ * Parses the region `[start, end)` of `text` as markup of the given dialect. `text` is always the full text of the file
+ * (the document keeps it and every position refers to it), so a Vue `<template>` block or an inline Angular template
+ * is addressed by its region rather than sliced out.
+ */
+function templateDocument(
+  file: string,
+  text: string,
+  dialect: TemplateDialect,
+  { start = 0, end = text.length, observers }: { start?: number; end?: number; observers?: TemplateObservers } = {},
+): MarkupDocument {
+  const roots = new TemplateParser(text, dialect, start, Math.min(end, text.length), undefined, observers).parse();
+  return { file, roots, text, standaloneHtml: dialect === 'html' };
+}
+
+/** Parse the selected SFC block until its matching end tag, using the markup parser's normal token boundaries. */
+function vueBlockDocument(file: string, text: string, start: number, observers?: TemplateObservers): MarkupDocument {
+  return { file, text, roots: new TemplateParser(text, 'vue', start, text.length, undefined, observers).parse(true) };
+}
+
+function mappedAngularDocument(file: string, text: string, sourcePosition: PositionAt): MarkupDocument {
+  const roots = new TemplateParser(text, 'angular', 0, text.length, sourcePosition).parse();
+  return { file, text, roots };
+}
+
+export { mappedAngularDocument, templateDocument, vueBlockDocument };

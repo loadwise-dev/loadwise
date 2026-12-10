@@ -1,5 +1,6 @@
 import { ts } from '../engine/compiler.js';
 import {
+  constInitializer,
   isImmutableVariable,
   outermostExpression as outsideWrappers,
   symbolOf,
@@ -23,14 +24,14 @@ const promiseConsumers = new Set(['all', 'allSettled', 'any', 'race']);
 const canonicalArrayIndex = /^(?:0|[1-9]\d*)$/;
 
 /**
- * The `receiver.method` name of a chained call that filters or sorts a query result, and the field
- * it tests.
+ * The `receiver.method` name of a chained call that filters or sorts a query result, the field it
+ * tests, and for a sort the direction the comparator implies.
  */
 interface ClientSideQuery {
   method: MemberName;
   field: string;
-  fieldNode?: Expression;
   value?: string | number | boolean;
+  direction?: 'ASC' | 'DESC';
 }
 
 /**
@@ -175,19 +176,31 @@ function fieldOn(expression: Expression, parameter: string): string | undefined 
     return expression.name.text;
 }
 
-function literalComparisonValue(expression: Expression | undefined): string | number | boolean | undefined {
-  if (!expression) return;
+// Subtraction coerces its operands, so database ordering matches JavaScript only for numeric fields.
+function numericSortOperand(operand: Expression, checker: CheckerAdapter): boolean {
+  const type = checker.getTypeAtLocation(operand);
+  const members = type.isUnion() ? (type.types ?? [type]) : [type];
+  return members.length > 0 && members.every((member) => Boolean(member.flags & ts.TypeFlags.NumberLike));
+}
+
+function scalarLiteralValue(expression: Expression): string | number | boolean | undefined {
   const value = ts.skipOuterExpressions(expression);
   if (ts.isStringLiteral(value)) return value.text;
   if (value.kind === ts.SyntaxKind.TrueKeyword) return true;
   if (value.kind === ts.SyntaxKind.FalseKeyword) return false;
-  const negative = ts.isPrefixUnaryExpression(value) && value.operator === ts.SyntaxKind.MinusToken;
-  const numeric = negative ? value.operand : value;
-  if (ts.isNumericLiteral(numeric) && Number.isFinite(Number(numeric.text)))
-    return negative ? -Number(numeric.text) : Number(numeric.text);
+  let negative = false;
+  let numeric = value;
+  if (ts.isPrefixUnaryExpression(numeric) && numeric.operator === ts.SyntaxKind.MinusToken) {
+    negative = true;
+    numeric = ts.skipOuterExpressions(numeric.operand);
+  }
+  if (ts.isNumericLiteral(numeric) && Number.isFinite(Number(numeric.text))) {
+    const parsed = Number(numeric.text);
+    return negative ? -parsed : parsed;
+  }
 }
 
-function equalityFilter(call: CallExpression): Pick<ClientSideQuery, 'field' | 'fieldNode' | 'value'> | undefined {
+function equalityFilter(call: CallExpression): { field: string; value: string | number | boolean } | undefined {
   const callback = callbackResult(call, 1);
   if (
     !callback ||
@@ -196,13 +209,15 @@ function equalityFilter(call: CallExpression): Pick<ClientSideQuery, 'field' | '
   )
     return;
   const { left, right } = callback.result;
-  for (const [property, operand] of [
-    [left, right],
-    [right, left],
-  ]) {
-    const field = fieldOn(property, callback.parameters[0]);
-    const value = literalComparisonValue(operand);
-    if (field && value !== undefined) return { field, fieldNode: property, value };
+  const rightValue = scalarLiteralValue(right);
+  if (rightValue !== undefined) {
+    const field = fieldOn(left, callback.parameters[0]);
+    return field ? { field, value: rightValue } : undefined;
+  }
+  const leftValue = scalarLiteralValue(left);
+  if (leftValue !== undefined) {
+    const field = fieldOn(right, callback.parameters[0]);
+    return field ? { field, value: leftValue } : undefined;
   }
 }
 
@@ -372,17 +387,28 @@ function isImmutableBinding(identifier: Identifier, checker: CheckerAdapter): bo
   );
 }
 
-function knownTopKLimit(expression: Expression, checker: CheckerAdapter | undefined): boolean {
-  let target = expression;
-  while (ts.isParenthesizedExpression(target)) target = target.expression;
-  if (ts.isNumericLiteral(target)) return positiveSafeInteger(Number(target.text));
-  if (!checker || !ts.isIdentifier(target) || !isImmutableBinding(target, checker)) return false;
-  const type = checker.getTypeAtLocation(target);
-  const members = type.isUnion() ? (type.types ?? []) : [type];
+function isPositiveIntegerLiteral(node: Expression): boolean {
+  return ts.isNumericLiteral(node) && positiveSafeInteger(Number(node.text));
+}
+
+function positiveLimit(bound: Expression, checker?: CheckerAdapter): boolean {
+  const value = ts.skipOuterExpressions(bound);
+  if (isPositiveIntegerLiteral(value)) return true;
+  if (!checker || !ts.isIdentifier(value) || !isImmutableBinding(value, checker)) return false;
+  const initialized = constInitializer(value, checker);
+  if (initialized && isPositiveIntegerLiteral(initialized)) return true;
+  const type = checker.getTypeAtLocation(value);
+  const members = type.isUnion() ? (type.types ?? [type]) : [type];
   return members.length > 0 && members.every((member) => member.isNumberLiteral() && positiveSafeInteger(member.value));
 }
 
-function topKSort(call: CallExpression, checker: CheckerAdapter | undefined): string | undefined {
+interface SortedField {
+  field: string;
+  direction: 'ASC' | 'DESC';
+}
+
+// `(a, b) => a.x - b.x` sorts ascending and `(a, b) => b.x - a.x` sorts descending.
+function topKSort(call: CallExpression, checker?: CheckerAdapter): SortedField | undefined {
   const slice = chainedMethod(call);
   if (
     !firstElementRead(call) &&
@@ -392,7 +418,7 @@ function topKSort(call: CallExpression, checker: CheckerAdapter | undefined): st
       slice.arguments.length === 2 &&
       ts.isNumericLiteral(slice.arguments[0]) &&
       slice.arguments[0].text === '0' &&
-      knownTopKLimit(slice.arguments[1], checker)
+      positiveLimit(slice.arguments[1], checker)
     )
   )
     return;
@@ -404,10 +430,14 @@ function topKSort(call: CallExpression, checker: CheckerAdapter | undefined): st
   )
     return;
   const { left, right } = callback.result;
-  for (const [first, second] of [callback.parameters, [...callback.parameters].reverse()]) {
-    const field = fieldOn(left, first);
-    if (field && fieldOn(right, second) === field) return field;
-  }
+  // Subtraction coerces, so a comparator over unverified operands does not prove the database can
+  // order the same way: a text field would sort lexically in SQL and numerically in JavaScript.
+  if (!checker || !numericSortOperand(left, checker) || !numericSortOperand(right, checker)) return;
+  const [first, second] = callback.parameters;
+  const ascending = fieldOn(left, first);
+  if (ascending && fieldOn(right, second) === ascending) return { field: ascending, direction: 'ASC' };
+  const descending = fieldOn(left, second);
+  if (descending && fieldOn(right, first) === descending) return { field: descending, direction: 'DESC' };
 }
 
 function clientSideQuery(receiver: Expression, checker?: CheckerAdapter): ClientSideQuery | undefined {
@@ -415,11 +445,14 @@ function clientSideQuery(receiver: Expression, checker?: CheckerAdapter): Client
   if (!call || isDiscardedValue(call)) return;
   const method = call.expression.name;
   if (method.text === 'filter') {
-    const predicate = equalityFilter(call);
-    return predicate && { method, ...predicate };
+    const equality = equalityFilter(call);
+    if (equality) return { method, field: equality.field, value: equality.value };
+    return;
   }
-  const field = method.text === 'sort' && topKSort(call, checker);
-  if (field) return { method, field };
+  if (method.text === 'sort') {
+    const sorted = topKSort(call, checker);
+    if (sorted) return { method, field: sorted.field, direction: sorted.direction };
+  }
 }
 
 export {
@@ -429,6 +462,6 @@ export {
   consumesLazyQuery,
   firstElementRead,
   isDiscardedValue,
-  literalComparisonValue,
+  numericSortOperand,
   outsideWrappers,
 };

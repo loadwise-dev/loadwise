@@ -372,6 +372,9 @@ async function load(db: PrismaClient, key: number, method: (row: {id:number}) =>
       ['prisma-top-k-materialization', 18],
     ],
   );
+  // The comparator decides the order: `b.id - a.id` is descending, `a.id - b.id` ascending.
+  assert.match(findings[2].message, /field: 'desc'/);
+  assert.match(findings[3].message, /field: 'asc'/);
 });
 
 test('leaves lookalike repositories, batched queries, and deferred callbacks alone', () => {

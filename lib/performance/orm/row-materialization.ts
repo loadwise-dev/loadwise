@@ -3,40 +3,44 @@ import {
   awaitedResult,
   clientSideQuery,
   firstElementRead,
-  literalComparisonValue,
+  numericSortOperand,
   outsideWrappers,
 } from '../query-loops/query-results.js';
 import { checkCountForExistence } from './count-existence.js';
 import { lengthRead } from './orm-result-uses.js';
+import { filtersField, pinsUniqueKey } from './row-filter-keys.js';
 import { rowSource } from './row-sources.js';
-import type { CallExpression, Expression, MemberName, Node, ObjectLiteralExpression } from 'typescript';
+import { hasTypeormEntityDecorator, typeormRowTable } from '../schema/typeorm-schema.js';
+import { sequelizeTableOf } from '../schema/sequelize-schema.js';
+import { pinsTypeormKey } from './typeorm-row-key.js';
+import { typeormReadableColumn } from './typeorm-projection.js';
+import type { CallExpression, ClassDeclaration, Expression, MemberName, Node, PropertyDeclaration } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
+import type { ModelUniqueKeys } from './row-filter-keys.js';
+import type { SchemaTable } from '../types/schema-model.js';
 import type { FilterTerm, RowLibrary, RowSource } from '../types/row-source.js';
 
-// Keys that hold one row per value whatever the schema says.
-const keyNames = new Set(['id', '_id']);
 const primaryKeyDecorators = new Set([
   'PrimaryGeneratedColumn',
   'PrimaryColumn',
   'ObjectIdColumn',
   'PrimaryKey',
   'SerializedPrimaryKey',
-  'Unique',
 ]);
 const columnDecorators = new Set(['Column', 'Property']);
-const uniqueColumnOptions = new Set(['unique', 'primary']);
 // Libraries whose explicit selection can be an aggregate (`count()`, Sequelize `fn('COUNT')`) that
 // returns one row.
 const aggregatingBuilders = new Set<RowLibrary>(['Knex', 'Kysely', 'Drizzle', 'Objection', 'Sequelize']);
 
 const firstAdvice: Record<RowLibrary, string> = {
   TypeORM:
-    'Use `findOne()` and keep the existing filter, order, selected columns and relations. It adds LIMIT 1 and returns null for an empty result.',
+    'Keep `find()` and add `take: 1` to the existing options. Keep reading the first array element. SQL Server requires an order when using `take`.',
   Sequelize:
     'Use `findOne()` with the existing where, order, attributes and include options. Keep `raw: true` if the original query sets it. It adds LIMIT 1 and returns null for an empty result.',
   Mongoose:
     'Use `findOne()` with the same filter, sort, projection and population. Keep query modifiers such as `lean()`. The query returns null for an empty result.',
-  MikroORM: 'Set `limit: 1` on the existing `find()` options, keeping the filter, orderBy, fields and populate.',
+  MikroORM:
+    'Set `limit: 1` on the existing `find()` or `findAll()` options, keeping the filter, orderBy, fields and populate.',
   MongoDB:
     'Use `findOne()` with the same filter, sort and projection. It reads one document and returns null for an empty result.',
   Knex: 'Use `.first()`, which adds LIMIT 1 and keeps undefined for an empty result.',
@@ -58,7 +62,7 @@ const countAdvice: Partial<Record<RowLibrary, string>> = {
   MongoDB: 'Use `collection.countDocuments(filter)` with the same filter',
 };
 
-function filterAdvice(library: RowLibrary, field: string): string {
+function filterAdvice(library: RowLibrary, field: string, hasExistingFilter: boolean, hasOrFilter = false): string {
   switch (library) {
     case 'TypeORM':
       return `add \`${field}: value\` to every OR alternative when \`where\` is an array, and combine it with \`And()\` wherever the filter already constrains that field`;
@@ -70,9 +74,12 @@ function filterAdvice(library: RowLibrary, field: string): string {
       return `\`.where('${field}', '=', value)\``;
     case 'Knex':
     case 'Objection':
-      return `\`.where('${field}', value)\``;
+      return hasOrFilter
+        ? `group the existing \`orWhere\` branches before chaining \`.where('${field}', value)\``
+        : `\`.where('${field}', value)\``;
     default:
-      return `\`{ $and: [filter, { ${field}: value }] }\``;
+      // A read with no filter has nothing to combine, so the direct document is the valid rewrite.
+      return hasExistingFilter ? `\`{ $and: [filter, { ${field}: value }] }\`` : `\`{ ${field}: value }\``;
   }
 }
 
@@ -112,138 +119,260 @@ function rowType(result: Expression, checker: CheckerAdapter): TypeAdapter | und
   return checker.isArrayType(type) ? checker.getTypeArguments(type)[0] : undefined;
 }
 
-function declaresUniqueColumn(declaration: Node): boolean {
-  const modifiers = ts.canHaveModifiers(declaration) ? declaration.modifiers : undefined;
-  return (modifiers ?? []).some((modifier) => {
-    if (!ts.isDecorator(modifier)) return false;
-    const decorator = modifier.expression;
-    const callee = ts.isCallExpression(decorator) ? decorator.expression : decorator;
-    if (!ts.isIdentifier(callee)) return false;
-    if (primaryKeyDecorators.has(callee.text)) return true;
-    const options = ts.isCallExpression(decorator) ? decorator.arguments.find(ts.isObjectLiteralExpression) : undefined;
-    return (
-      columnDecorators.has(callee.text) &&
-      !!options?.properties.some(
-        (property) =>
-          ts.isPropertyAssignment(property) &&
-          ts.isIdentifier(property.name) &&
-          uniqueColumnOptions.has(property.name.text) &&
-          property.initializer.kind === ts.SyntaxKind.TrueKeyword,
-      )
-    );
-  });
+function decoratorInfo(modifier: Node) {
+  if (!ts.isDecorator(modifier)) return;
+  const decorator = modifier.expression;
+  const callee = ts.isCallExpression(decorator) ? decorator.expression : decorator;
+  if (!ts.isIdentifier(callee)) return;
+  return { name: callee.text, call: ts.isCallExpression(decorator) ? decorator : undefined };
 }
 
-function objectKeys(filter: ObjectLiteralExpression): string[] | undefined {
-  const keys: string[] = [];
-  for (const property of filter.properties) {
-    if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return;
-    if (ts.isComputedPropertyName(property.name)) return;
-    keys.push(property.name.text);
+function hasColumnOption(call: CallExpression | undefined, option: string): boolean {
+  const options = call?.arguments.find(ts.isObjectLiteralExpression);
+  return !!options?.properties.some(
+    (property) =>
+      ts.isPropertyAssignment(property) &&
+      ts.isIdentifier(property.name) &&
+      property.name.text === option &&
+      property.initializer.kind === ts.SyntaxKind.TrueKeyword,
+  );
+}
+
+function classUniqueColumns(decoratorCall: CallExpression | undefined): string[] | undefined {
+  const array = decoratorCall?.arguments.find(ts.isArrayLiteralExpression);
+  if (!array?.elements.length) return;
+  const columns: string[] = [];
+  for (const element of array.elements) {
+    if (!ts.isStringLiteralLike(element)) return;
+    columns.push(element.text);
   }
-  return keys;
+  return columns;
 }
 
-type FilterCondition = Exclude<FilterTerm, { kind: 'or' }>;
+function collectClassUniqueSets(entity: ClassDeclaration, uniqueSets: string[][]): void {
+  for (const modifier of entity.modifiers ?? []) {
+    const info = decoratorInfo(modifier);
+    if (info?.name !== 'Unique') continue;
+    const columns = classUniqueColumns(info.call);
+    if (columns) uniqueSets.push(columns);
+  }
+}
 
-function filterGroups(terms: readonly FilterTerm[]): FilterCondition[][] {
-  const groups: FilterCondition[][] = [];
-  let group: FilterCondition[] = [];
-  for (const term of terms) {
-    if (term.kind !== 'or') group.push(term);
-    else if (group.length) {
-      groups.push(group);
-      group = [];
+function collectMemberKeys(
+  member: PropertyDeclaration,
+  primaryKeys: string[],
+  uniqueSets: string[][],
+  nonUniqueColumns: Set<string>,
+): void {
+  if (!ts.isIdentifier(member.name)) return;
+  const name = member.name.text;
+  let isPrimary = false;
+  let isUnique = false;
+  let isColumn = false;
+  for (const modifier of member.modifiers ?? []) {
+    const info = decoratorInfo(modifier);
+    if (!info) continue;
+    if (primaryKeyDecorators.has(info.name)) isPrimary = true;
+    else if (info.name === 'Unique') isUnique = true;
+    else if (columnDecorators.has(info.name)) {
+      isColumn = true;
+      isPrimary ||= hasColumnOption(info.call, 'primary');
+      isUnique ||= hasColumnOption(info.call, 'unique');
     }
   }
-  if (group.length) groups.push(group);
-  return groups;
+  if (isPrimary) primaryKeys.push(name);
+  if (isUnique) uniqueSets.push([name]);
+  else if (isColumn && !isPrimary) nonUniqueColumns.add(name);
 }
 
-function groupPinsKey(group: readonly FilterCondition[], unique: (key: string) => boolean) {
-  for (const term of group) {
-    if (term.kind === 'opaque') return undefined;
-    const keys = term.kind === 'object' ? objectKeys(term.node) : term.equality ? [term.name] : [];
-    if (!keys) return undefined;
-    if (keys.some(unique)) return true;
+function baseEntityClass(entity: ClassDeclaration, checker: CheckerAdapter): Node | undefined {
+  const base = entity.heritageClauses?.find((clause) => clause.token === ts.SyntaxKind.ExtendsKeyword)?.types[0];
+  if (!base || !ts.isIdentifier(base.expression)) return;
+  return checker.getTypeAtLocation(base).getSymbol()?.valueDeclaration;
+}
+
+function modelUniqueKeys(row: TypeAdapter | undefined, checker: CheckerAdapter): ModelUniqueKeys {
+  const uniqueSets: string[][] = [];
+  const primaryKeys: string[] = [];
+  const nonUniqueColumns = new Set<string>();
+  const visited = new Set<Node>();
+  let entity = row?.getSymbol()?.valueDeclaration;
+  while (entity && ts.isClassDeclaration(entity) && !visited.has(entity)) {
+    visited.add(entity);
+    collectClassUniqueSets(entity, uniqueSets);
+    for (const member of entity.members) {
+      if (ts.isPropertyDeclaration(member)) collectMemberKeys(member, primaryKeys, uniqueSets, nonUniqueColumns);
+    }
+    entity = baseEntityClass(entity, checker);
+  }
+  if (primaryKeys.length) uniqueSets.push(primaryKeys);
+  if (primaryKeys.length > 1) {
+    for (const key of primaryKeys) {
+      if (!uniqueSets.some((set) => set.length === 1 && set[0] === key)) nonUniqueColumns.add(key);
+    }
+  }
+  return { uniqueSets, nonUniqueColumns };
+}
+
+// TypeORM: the schema reader knows which columns a composite @JoinColumn or a partial index covers,
+// so the keys an entity declares decide. A term it cannot see leaves the answer open.
+function pinsTypeormFilters(
+  table: SchemaTable,
+  filters: readonly FilterTerm[],
+  checker: CheckerAdapter,
+): boolean | undefined {
+  let inconclusive = false;
+  for (const term of filters) {
+    const alternatives =
+      term.kind === 'object' ? [term.node] : term.kind === 'opaque' ? term.readableAlternatives : undefined;
+    if (!alternatives?.length) {
+      // A `where` this reader cannot see may pin the key.
+      inconclusive = true;
+      continue;
+    }
+    if (alternatives.length > 1) {
+      // An OR over two keys can name two rows, so it does not pin one.
+      if (alternatives.some((node) => pinsTypeormKey(table, node, checker) === undefined)) inconclusive = true;
+      continue;
+    }
+    const pinned = pinsTypeormKey(table, alternatives[0], checker);
+    if (pinned === true) return true;
+    if (pinned === undefined) inconclusive = true;
+  }
+  // A declaration the reader could not follow may hide the key that makes this a one-row read.
+  return inconclusive || !table.complete ? undefined : false;
+}
+
+function pinsTypeormRowKey(
+  source: RowSource,
+  row: TypeAdapter | undefined,
+  checker: CheckerAdapter,
+): boolean | undefined {
+  const entity = row?.getSymbol()?.declarations?.find(ts.isClassDeclaration);
+  const table = typeormRowTable(entity, checker);
+  if (table) return pinsTypeormFilters(table, source.filters, checker);
+  if (hasTypeormEntityDecorator(entity, checker)) return undefined;
+  return pinsUniqueKey(source, modelUniqueKeys(row, checker), checker);
+}
+
+const mikroOrmKeyDecorators = new Set(['PrimaryKey', 'SerializedPrimaryKey']);
+const mikroOrmDecorators = new Set(['Entity', 'PrimaryKey', 'SerializedPrimaryKey', 'Property']);
+
+function hasMikroOrmDecorator(entity: ClassDeclaration): boolean {
+  if (
+    (entity.modifiers ?? []).some((modifier) => {
+      const info = decoratorInfo(modifier);
+      return !!info && mikroOrmDecorators.has(info.name);
+    })
+  )
+    return true;
+  return entity.members.some(
+    (member) =>
+      ts.isPropertyDeclaration(member) &&
+      (member.modifiers ?? []).some((modifier) => {
+        const info = decoratorInfo(modifier);
+        return !!info && mikroOrmDecorators.has(info.name);
+      }),
+  );
+}
+
+function mikroOrmReadableColumn(row: TypeAdapter, field: string, checker: CheckerAdapter): boolean | undefined {
+  const entity = row.getSymbol()?.valueDeclaration;
+  if (
+    !entity ||
+    !ts.isClassDeclaration(entity) ||
+    entity.getSourceFile().isDeclarationFile ||
+    !hasMikroOrmDecorator(entity)
+  )
+    return undefined;
+  const symbol = checker.getPropertyOfType(row, field);
+  if (!symbol?.declarations?.length) return false;
+  for (const declaration of symbol.declarations) {
+    if (!ts.isPropertyDeclaration(declaration)) continue;
+    for (const modifier of declaration.modifiers ?? []) {
+      const info = decoratorInfo(modifier);
+      if (!info) continue;
+      if (mikroOrmKeyDecorators.has(info.name)) return true;
+      if (info.name !== 'Property') continue;
+      const options = info.call?.arguments.find(ts.isObjectLiteralExpression);
+      const persist = options?.properties.find(
+        (property) =>
+          (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
+          ts.isIdentifier(property.name) &&
+          property.name.text === 'persist',
+      );
+      if (!persist) return true;
+      // A wrapped literal such as `persist: false as const` is the same option value, and a value
+      // that is not a literal true does not prove that the column is stored.
+      return (
+        ts.isPropertyAssignment(persist) &&
+        ts.skipOuterExpressions(persist.initializer).kind === ts.SyntaxKind.TrueKeyword
+      );
+    }
   }
   return false;
 }
 
-// A visible branch without a key restriction can return multiple rows. When all alternatives
-// pin keys, their values might be the same, so do not infer a multi-row read.
-function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker: CheckerAdapter) {
-  const unique = (key: string) =>
-    keyNames.has(key) || !!(row && checker.getPropertyOfType(row, key)?.declarations?.some(declaresUniqueColumn));
-  const groups = filterGroups(source.filters);
-  if (!groups.length) return false;
-  if (groups.length === 1) return groupPinsKey(groups[0], unique);
-  if (groups.some((group) => groupPinsKey(group, unique) === false)) return false;
-}
-
-function mongoEqualityValue(expression: Expression): string | number | boolean | undefined {
-  const direct = literalComparisonValue(expression);
-  if (direct !== undefined) return direct;
-  const unwrapped = ts.skipOuterExpressions(expression);
-  if (!ts.isObjectLiteralExpression(unwrapped)) return;
-  // Reject spreads or computed keys because they could override `$eq` at runtime.
-  if (
-    !unwrapped.properties.every(
-      (property) =>
-        (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
-        !ts.isComputedPropertyName(property.name),
-    )
-  ) {
-    return;
-  }
-  const eqProperty = unwrapped.properties.findLast(
+function hasSequelizeRawTrue(call: CallExpression): boolean {
+  const arg = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
+  if (!arg || !ts.isObjectLiteralExpression(arg)) return false;
+  return arg.properties.some(
     (property) =>
-      ts.isPropertyAssignment(property) && !ts.isComputedPropertyName(property.name) && property.name.text === '$eq',
+      ts.isPropertyAssignment(property) &&
+      ts.isIdentifier(property.name) &&
+      property.name.text === 'raw' &&
+      ts.skipOuterExpressions(property.initializer).kind === ts.SyntaxKind.TrueKeyword,
   );
-  if (eqProperty && ts.isPropertyAssignment(eqProperty)) {
-    return literalComparisonValue(eqProperty.initializer);
+}
+
+function sequelizeReadableColumn(call: CallExpression, field: string, checker: CheckerAdapter): boolean | undefined {
+  if (!ts.isPropertyAccessExpression(call.expression)) return undefined;
+  const table = sequelizeTableOf(call.expression.expression, checker);
+  if (!table) return undefined;
+  const column = table.columns.get(field);
+  if (column?.type === 'virtual') return false;
+  if (column?.getter && !hasSequelizeRawTrue(call)) return false;
+  if (table.complete && !column) return false;
+  return !!column;
+}
+
+function anyMayBeArray(type: TypeAdapter, checker: CheckerAdapter): boolean {
+  if (checker.isArrayType(type) || Boolean(checker.isTupleType?.(type))) return true;
+  if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return true;
+  if (type.isUnion() && type.types?.length) return type.types.some((member) => anyMayBeArray(member, checker));
+  return false;
+}
+
+// Whether the field can hold an array, including when the row type gives no evidence either way.
+function fieldMayBeArray(row: TypeAdapter, field: string, checker: CheckerAdapter): boolean {
+  const symbol = checker.getPropertyOfType(row, field);
+  if (!symbol?.declarations?.length) return true;
+  return symbol.declarations.some((declaration) => anyMayBeArray(checker.getTypeAtLocation(declaration), checker));
+}
+
+// A field JavaScript reads from the loaded row that the database also stores: not a getter, method or transient/virtual field.
+function storedField(
+  source: RowSource,
+  call: CallExpression,
+  row: TypeAdapter | undefined,
+  field: string,
+  checker: CheckerAdapter,
+): boolean {
+  if (!row || row.flags & ts.TypeFlags.Any) return false;
+  const typeormColumn = typeormReadableColumn(row, field, checker);
+  if (typeormColumn !== undefined) return typeormColumn;
+  if (source.library === 'MikroORM') {
+    const mikroColumn = mikroOrmReadableColumn(row, field, checker);
+    if (mikroColumn !== undefined) return mikroColumn;
   }
-}
-
-function fieldEquality(term: FilterCondition, field: string, library: RowLibrary) {
-  if (term.kind === 'column' && term.name === field && term.equality) return literalComparisonValue(term.value);
-  if (term.kind !== 'object' || !objectKeys(term.node)?.includes(field)) return;
-  const property = term.node.properties.findLast(
-    (entry) =>
-      (ts.isPropertyAssignment(entry) || ts.isShorthandPropertyAssignment(entry)) &&
-      !ts.isComputedPropertyName(entry.name) &&
-      entry.name.text === field,
-  );
-  if (property && ts.isPropertyAssignment(property)) {
-    return library === 'MongoDB' || library === 'Mongoose'
-      ? mongoEqualityValue(property.initializer)
-      : literalComparisonValue(property.initializer);
+  if (source.library === 'Sequelize') {
+    const seqColumn = sequelizeReadableColumn(call, field, checker);
+    if (seqColumn !== undefined) return seqColumn;
   }
-}
-
-// A comparison repeated only in some OR branches does not constrain the entire query result.
-function filtersField(source: RowSource, field: string, value: string | number | boolean | undefined): boolean {
-  if (value === undefined) return false;
-  const groups = filterGroups(source.filters);
-  return (
-    groups.length > 0 &&
-    groups.every((group) => group.some((term) => fieldEquality(term, field, source.library) === value))
-  );
-}
-
-function isArrayLikeType(type: TypeAdapter, checker: CheckerAdapter): boolean {
-  const members = type.isUnion() ? (type.types ?? [type]) : [type];
-  return members.some(
-    (member) =>
-      Boolean(member.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) ||
-      checker.isArrayType(member) ||
-      checker.isTupleType?.(member) === true,
-  );
-}
-
-// A field JavaScript reads from the loaded row that the database also stores: not a getter or method.
-function storedField(row: TypeAdapter | undefined, field: string, checker: CheckerAdapter): boolean {
-  if (!row || row.flags & ts.TypeFlags.Any) return true;
+  // A document equality also matches array elements (`{ tags: 'a' }` matches `['a']`), so the query
+  // predicate matches more rows than the JavaScript test unless the field cannot hold an array.
+  if ((source.library === 'MongoDB' || source.library === 'Mongoose') && fieldMayBeArray(row, field, checker))
+    return false;
   const symbol = checker.getPropertyOfType(row, field);
   return (
     !!symbol &&
@@ -261,40 +390,59 @@ function sortDirection(sort: MemberName, checker: CheckerAdapter): 'ASC' | 'DESC
   const call = sort.parent.parent;
   const callback = ts.isCallExpression(call) && call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
   if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return;
-  const [first] = callback.parameters;
+  const [first, second] = callback.parameters;
   const body = ts.isBlock(callback.body)
     ? callback.body.statements.find(ts.isReturnStatement)?.expression
     : callback.body;
   const difference = body && ts.skipOuterExpressions(body);
-  if (!difference || !ts.isBinaryExpression(difference) || !first || !ts.isIdentifier(first.name)) return;
+  if (
+    !difference ||
+    !ts.isBinaryExpression(difference) ||
+    difference.operatorToken.kind !== ts.SyntaxKind.MinusToken ||
+    !first ||
+    !second ||
+    !ts.isIdentifier(first.name) ||
+    !ts.isIdentifier(second.name) ||
+    first.name.text === second.name.text
+  )
+    return;
   const left = ts.skipOuterExpressions(difference.left);
-  // SQL orders text lexically, while subtraction coerces text to numbers.
-  const type = checker.getTypeAtLocation(left);
-  const members = type.isUnion() ? (type.types ?? [type]) : [type];
-  if (members.some((member) => member.flags & ts.TypeFlags.StringLike)) return;
-  if (ts.isPropertyAccessExpression(left) && ts.isIdentifier(left.expression)) {
-    return left.expression.text === first.name.text ? 'ASC' : 'DESC';
-  }
+  const right = ts.skipOuterExpressions(difference.right);
+  // Subtraction coerces unknown values, which may not match database ordering.
+  if (!numericSortOperand(left, checker) || !numericSortOperand(right, checker)) return;
+  if (
+    !ts.isPropertyAccessExpression(left) ||
+    !ts.isIdentifier(left.expression) ||
+    !ts.isPropertyAccessExpression(right) ||
+    !ts.isIdentifier(right.expression) ||
+    left.name.text !== right.name.text
+  )
+    return;
+  if (left.expression.text === first.name.text && right.expression.text === second.name.text) return 'ASC';
+  if (left.expression.text === second.name.text && right.expression.text === first.name.text) return 'DESC';
 }
 
 function reportClientSide(
   source: RowSource,
+  call: CallExpression,
   result: Expression,
   clientSide: NonNullable<ReturnType<typeof clientSideQuery>>,
   context: PerformanceRuleContext,
 ) {
   const { library } = source;
-  if (source.projected || !storedField(rowType(result, context.checker), clientSide.field, context.checker)) return;
+  if (
+    source.projected ||
+    source.joined ||
+    !storedField(source, call, rowType(result, context.checker), clientSide.field, context.checker)
+  )
+    return;
   if (clientSide.method.text === 'filter') {
-    const mongoArrayField =
-      (library === 'MongoDB' || library === 'Mongoose') &&
-      !!clientSide.fieldNode &&
-      isArrayLikeType(context.checker.getTypeAtLocation(clientSide.fieldNode), context.checker);
-    if (!mongoArrayField && filtersField(source, clientSide.field, clientSide.value)) return;
+    if (filtersField(source, clientSide.field, clientSide.value, context.checker)) return;
+    const hasOrFilter = source.filters.some((term) => term.kind === 'or');
     context.report(
       clientSide.method,
       'orm-filter-materialization',
-      `This ${library} query loads rows that JavaScript then filters by one field. Move the test into the query, for example ${filterAdvice(library, clientSide.field)}; check NULL handling, collation and comparison semantics.`,
+      `This ${library} query loads rows that JavaScript then filters by one field. Move the test into the query, for example ${filterAdvice(library, clientSide.field, source.filters.length > 0, hasOrFilter)}; check NULL handling, collation and comparison semantics.`,
     );
     return;
   }
@@ -303,7 +451,7 @@ function reportClientSide(
   context.report(
     clientSide.method,
     'orm-top-k-materialization',
-    `This ${library} query loads all rows that JavaScript then sorts and truncates. Sort and limit in the query, for example ${topKAdvice(library, clientSide.field, direction === 'ASC')}. Retain the existing query order as tie-break keys and preserve NULL ordering.`,
+    `This ${library} query loads all rows that JavaScript then sorts and truncates. Sort and limit in the query, for example ${topKAdvice(library, clientSide.field, direction === 'ASC')}. Retain the existing query order as tie-break keys and preserve NULL and NaN ordering.`,
   );
 }
 
@@ -317,19 +465,25 @@ function reportRowReads(call: CallExpression, result: Expression, context: Perfo
   if (!source) return;
   const sqlite = source.library === 'better-sqlite3';
   const counting = countAdvice[source.library];
+  const aggregate = source.aggregated ?? (source.projected && aggregatingBuilders.has(source.library));
   // A projection can aggregate (`select({ total: count() })`), so its row count is not a plain count.
-  if (length && counting && !source.joined && !source.projected) {
+  if (length && counting && !source.joined && !aggregate) {
     context.report(
       length,
       'orm-count-materialization',
       `This ${source.library} query loads every matching record only to read its length. ${counting} so the database counts; check that scopes and the numeric result type still match.`,
     );
   }
-  const aggregate = source.projected && aggregatingBuilders.has(source.library);
   if (
     first &&
     !aggregate &&
-    (sqlite || pinsUniqueKey(source, rowType(result, context.checker), context.checker) === false)
+    (sqlite ||
+      ((row) =>
+        source.library === 'TypeORM'
+          ? pinsTypeormRowKey(source, row, context.checker)
+          : pinsUniqueKey(source, modelUniqueKeys(row, context.checker), context.checker))(
+        rowType(result, context.checker),
+      ) === false)
   ) {
     context.report(
       source.method,
@@ -337,7 +491,7 @@ function reportRowReads(call: CallExpression, result: Expression, context: Perfo
       `This ${source.library} query loads every matching row but only the first is read. ${source.library === 'TypeORM' && source.method.text === 'findBy' ? typeormFindByAdvice : firstAdvice[source.library]}`,
     );
   }
-  if (clientSide && !sqlite) reportClientSide(source, result, clientSide, context);
+  if (clientSide && !sqlite) reportClientSide(source, call, result, clientSide, context);
 }
 
 function checkRowReads(call: CallExpression, context: PerformanceRuleContext): void {

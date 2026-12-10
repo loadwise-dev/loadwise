@@ -1,0 +1,9 @@
+{
+  "name": "detection-seo-angular",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@angular/core": "^22.3.2",
+    "@angular/router": "^22.3.2"
+  }
+}
