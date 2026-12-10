@@ -5,13 +5,14 @@ import { constantText, memberKeyText } from './constant-text.js';
 import { forwardedHandler } from './cookie-credentials.js';
 import { returnedRouter } from './express-router-factories.js';
 import { returnedValues } from './request-forgery/upload-client-names.js';
-import { constantDeclaration } from './request-forgery/shared.js';
+import { constantDeclaration, scopeOf } from './request-forgery/shared.js';
 import { isProjectSource } from './taint/summaries.js';
 import { ts } from '../performance/engine/compiler.js';
 import { walkNodes } from '../reliability/walk.js';
-import { effectiveProperty, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import { effectiveProperty, forEachExecutedNode, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import type {
   ArrowFunction,
+  CallExpression,
   Expression,
   FunctionDeclaration,
   FunctionExpression,
@@ -19,6 +20,7 @@ import type {
   Node,
   ObjectLiteralExpression,
   ParameterDeclaration,
+  VariableDeclaration,
 } from 'typescript';
 import type { SecurityRuleContext } from '../shared/types.js';
 
@@ -182,7 +184,20 @@ function originInputRead(request: Expression, context: SecurityRuleContext): boo
   const consumer = access.parent;
   if ((field === 'get' || field === 'header') && ts.isCallExpression(consumer) && consumer.expression === access)
     return originInputName.test(constantText(consumer.arguments[0], context.checker) ?? '');
-  return requestInputStores.has(field) && originInputName.test(memberKeyText(consumer, context.checker) ?? '');
+  return requestInputStores.has(field) && originStoreRead(consumer, access, context);
+}
+
+function originStoreRead(consumer: Node, store: Expression, context: SecurityRuleContext): boolean {
+  if (ts.isVariableDeclaration(consumer) && consumer.initializer === store && ts.isObjectBindingPattern(consumer.name))
+    return consumer.name.elements.some((element) => {
+      const key = element.propertyName ?? element.name;
+      return (
+        !element.dotDotDotToken &&
+        (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) &&
+        originInputName.test(key.text)
+      );
+    });
+  return originInputName.test(memberKeyText(consumer, context.checker) ?? '');
 }
 
 function requestExpression(
@@ -215,11 +230,56 @@ function deniesRequest(call: Node, response: ParameterDeclaration | undefined, c
   );
 }
 
+function escapesCatch(node: Node, body: Node): boolean {
+  for (let child = node; child !== body; child = child.parent) {
+    const ancestor = child.parent;
+    if (ts.isTryStatement(ancestor) && child === ancestor.tryBlock && ancestor.catchClause) return false;
+  }
+  return true;
+}
+
+function delegatedOriginCheck(call: CallExpression, requestValue: Expression, context: SecurityRuleContext): boolean {
+  const helper = context.checker.getResolvedSignature(call)?.declaration;
+  if (
+    !helper ||
+    !(ts.isFunctionDeclaration(helper) || ts.isFunctionExpression(helper) || ts.isArrowFunction(helper)) ||
+    !helper.body ||
+    !isProjectSource(helper.getSourceFile())
+  )
+    return false;
+  if (ts.getCombinedModifierFlags(helper) & ts.ModifierFlags.Async && !ts.isAwaitExpression(call.parent)) return false;
+  const request = helper.parameters[call.arguments.indexOf(requestValue)];
+  if (!request || !ts.isIdentifier(request.name)) return false;
+  return readsOriginAndThrows(helper.body, request, request.name.text, context);
+}
+
+function readsOriginAndThrows(
+  body: Node,
+  request: ParameterDeclaration,
+  name: string,
+  context: SecurityRuleContext,
+): boolean {
+  let readsOrigin = false;
+  let rejects = false;
+  forEachExecutedNode(body, (node) => {
+    if (ts.isThrowStatement(node) && escapesCatch(node, body)) rejects = true;
+    if (
+      ts.isIdentifier(node) &&
+      node.text === name &&
+      context.checker.getSymbolAtLocation(node)?.valueDeclaration === request &&
+      originInputRead(node, context)
+    )
+      readsOrigin = true;
+  });
+  return readsOrigin && rejects;
+}
+
 // Authentication and decoration also read request data. Contextualize a proven cookie scope only when the
 // middleware reads verification input or delegates the request to a check that may reject it.
 function mayVerifyOrigin(handler: MiddlewareFunction, context: SecurityRuleContext): boolean {
   const request = handler.parameters[0];
   if (!handler.body || !request || !ts.isIdentifier(request.name)) return true;
+  const body = handler.body;
   const response = handler.parameters[1];
   const requestName = request.name.text;
   const responseName = response && ts.isIdentifier(response.name) ? response.name.text : undefined;
@@ -236,8 +296,13 @@ function mayVerifyOrigin(handler: MiddlewareFunction, context: SecurityRuleConte
       return true;
     }
     const parent = value.parent;
-    if (ts.isCallExpression(parent) && parent.arguments.includes(value) && !feedsExpressBodyParser(value, context))
-      delegates = true;
+    if (!ts.isCallExpression(parent) || !parent.arguments.includes(value) || feedsExpressBodyParser(value, context))
+      return;
+    delegates = true;
+    if (escapesCatch(parent, body) && delegatedOriginCheck(parent, value, context)) {
+      readsInput = true;
+      return true;
+    }
   });
   return readsInput || (delegates && rejects);
 }
@@ -334,13 +399,8 @@ function referenceVerdict(
   );
   const declaration = (imported ? context.checker.getAliasedSymbol(symbol) : symbol).declarations?.[0];
   if (!declaration || !isProjectSource(declaration.getSourceFile())) return 'unknown';
-  if (ts.isVariableDeclaration(declaration)) {
-    if (!declaration.initializer) return 'unknown';
-    const verdict = variableMiddlewareVerdict(declaration.initializer, called, context, depth);
-    if (declaration.parent.flags & ts.NodeFlags.Const) return verdict;
-    // A mutable initializer is evidence of possible protection only when its value could verify requests.
-    return csrfVerdict(verdict) || verdict === 'custom' ? 'custom' : 'unknown';
-  }
+  if (ts.isVariableDeclaration(declaration))
+    return variableReferenceVerdict(reference, declaration, called, context, depth);
   if (!ts.isFunctionDeclaration(declaration)) return 'unknown';
   // A factory that returns a router mounts routes, which `mountedFactories` follows instead.
   const router = returnedRouter(declaration, context.checker);
@@ -348,13 +408,56 @@ function referenceVerdict(
   return functionVerdict(declaration, called, context, depth);
 }
 
-function variableMiddlewareVerdict(
-  value: Expression,
+function variableReferenceVerdict(
+  reference: Identifier,
+  declaration: VariableDeclaration,
   called: boolean,
   context: SecurityRuleContext,
   depth: number,
 ): MiddlewareVerdict {
-  const initializer = unwrapExpression(value);
+  if (!declaration.initializer) return 'unknown';
+  const initializer = unwrapExpression(declaration.initializer);
+  const verdict = variableMiddlewareVerdict(initializer, called, context, depth);
+  if (declaration.parent.flags & ts.NodeFlags.Const) {
+    if (
+      csrfVerdict(verdict) &&
+      ts.isArrayLiteralExpression(initializer) &&
+      !exclusiveReturnedArray(reference, declaration, context)
+    )
+      return 'custom';
+    return verdict;
+  }
+  // A mutable initializer is evidence of possible protection only when its value could verify requests.
+  return csrfVerdict(verdict) || verdict === 'custom' ? 'custom' : 'unknown';
+}
+
+// `const` fixes the binding. Only a locally created array with no other use keeps its original entries.
+function exclusiveReturnedArray(
+  reference: Identifier,
+  declaration: VariableDeclaration,
+  context: SecurityRuleContext,
+): boolean {
+  if (!ts.isReturnStatement(reference.parent)) return false;
+  const scope = scopeOf(declaration);
+  if (ts.isSourceFile(scope) || scopeOf(reference) !== scope) return false;
+  let shared = false;
+  walkNodes(scope, (node) => {
+    if (node === reference || node === declaration.name || !ts.isIdentifier(node) || node.text !== reference.text)
+      return;
+    if (context.checker.getSymbolAtLocation(node)?.valueDeclaration === declaration) {
+      shared = true;
+      return true;
+    }
+  });
+  return !shared;
+}
+
+function variableMiddlewareVerdict(
+  initializer: Expression,
+  called: boolean,
+  context: SecurityRuleContext,
+  depth: number,
+): MiddlewareVerdict {
   if (!called) return middlewareVerdict(initializer, context, depth + 1);
   if (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))
     return functionVerdict(initializer, true, context, depth);

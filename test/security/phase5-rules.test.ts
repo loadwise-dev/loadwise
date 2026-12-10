@@ -565,6 +565,12 @@ test('project middleware between the cookie parser and a mounted router keeps CS
     'export function delegatingGuard(req: any, res: any, next: any) { return verifyRequest(req) ? next() : res.sendStatus(403); }',
     'export function destructuredGuard({ path }: any, _res: any, next: any) { next(); }',
     "export function responseRequestGuard(_req: any, response: any, next: any) { return verifyRequest(response['req']) ? next() : response.sendStatus(403); }",
+    'export function destructuredOrigin(req: any, res: any, next: any) { const { origin: site } = req.headers; return site === APP_ORIGIN ? next() : res.sendStatus(403); }',
+    "function assertOrigin(req: any) { if (req.get('origin') !== APP_ORIGIN) throw new Error('rejected'); }",
+    "function readReferer(req: any) { return req.get('referer'); }",
+    'export function delegatedOrigin(req: any, _res: any, next: any) { assertOrigin(req); next(); }',
+    'export function caughtOrigin(req: any, _res: any, next: any) { try { assertOrigin(req); } catch (error) { log(error); } next(); }',
+    'export function cacheLookup(req: any, _res: any, next: any) { readReferer(req); next(); }',
     'export const readCredentials = (req: any, _res: any, next: any) => { req.token = req.headers.authorization ?? req.cookies[sessionName]; next(); };',
     'const wrap = (handler: any) => (req: any, res: any, next: any) => Promise.resolve(handler(req, res, next)).catch(next);',
     'export const wrappedPath = wrap((req: any, _res: any, next: any) => { if (!ready) throw new Error(req.path); next(); });',
@@ -580,7 +586,7 @@ test('project middleware between the cookie parser and a mounted router keeps CS
       {
         'app.ts': [
           "import express from 'express'; import cookies from 'cookie-parser'; import rateLimit from 'express-rate-limit';",
-          "import mounted from './main.js'; import { requireSameOrigin, sameOrigin, sameOriginFactory, oauthScopeGuard, createLogger, delegatingGuard, destructuredGuard, responseRequestGuard, readCredentials, wrappedPath, wrappedGuard, optionalOrigin, makeGuard, builtGuard } from './guards.js';",
+          "import mounted from './main.js'; import { requireSameOrigin, sameOrigin, sameOriginFactory, oauthScopeGuard, createLogger, delegatingGuard, destructuredGuard, destructuredOrigin, delegatedOrigin, caughtOrigin, cacheLookup, responseRequestGuard, readCredentials, wrappedPath, wrappedGuard, optionalOrigin, makeGuard, builtGuard } from './guards.js';",
           'const app = express();',
           'const guard = sameOrigin();',
           'const limiter = rateLimit();',
@@ -608,6 +614,8 @@ test('project middleware between the cookie parser and a mounted router keeps CS
     // Middleware whose request handling cannot be read stays a possible check.
     'app.use(delegatingGuard);',
     'app.use(destructuredGuard);',
+    'app.use(destructuredOrigin);',
+    'app.use(delegatedOrigin);',
     'app.use(responseRequestGuard);',
     'app.use(wrappedGuard);',
     'app.use([cookies(), delegatingGuard]);',
@@ -627,6 +635,8 @@ test('project middleware between the cookie parser and a mounted router keeps CS
     "app.use('/other', requireSameOrigin);",
     'app.use(oauthScopeGuard);',
     'app.use(readCredentials);',
+    'app.use(caughtOrigin);',
+    'app.use(cacheLookup);',
     'app.use(wrappedPath);',
     'app.use(createLogger());',
     "if (process.env.SERVE_APP) { const sendHtml = (_req: any, res: any) => res.send('<html>'); app.use('/admin/*', sendHtml); }",
@@ -671,6 +681,14 @@ test('a project factory that returns CSRF middleware protects the routes mounted
   assert.deepEqual(check(['app.use(fallback());']), []);
   const returningLocal = 'export function csrfProtection() { const guard = csurf({ cookie: true }); return guard; }';
   assert.deepEqual(check(['app.use(csrfProtection());'], returningLocal), []);
+  const returningChain = 'export function csrfProtection() { const chain = [csurf()]; return chain; }';
+  assert.deepEqual(check(['app.use(csrfProtection());'], returningChain), []);
+  const changedChain =
+    'export function csrfProtection() { const chain = [csurf()]; reconfigure(chain); return chain; }';
+  assert.deepEqual(check(['app.use(csrfProtection());'], changedChain), [[5, false]]);
+  const aliasedChain =
+    'export function csrfProtection() { const chain = [csurf()]; const alias = chain; reconfigure(alias); return alias; }';
+  assert.deepEqual(check(['app.use(csrfProtection());'], aliasedChain), [[5, false]]);
   const mutable =
     'export function csrfProtection() { let guard = csurf({ cookie: true }); guard = replacement; return guard; }';
   assert.deepEqual(check(['app.use(csrfProtection());'], mutable), [[5, false]]);
