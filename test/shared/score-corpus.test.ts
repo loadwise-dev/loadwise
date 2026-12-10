@@ -33,7 +33,7 @@ import {
   writeSavedReports,
 } from '../../scripts/score-corpus-runner.js';
 import { pickRules, selectRuleTargets } from '../../scripts/score-corpus-rules.js';
-import { findSlowdowns, timingBaseline } from '../../scripts/score-corpus-timings.js';
+import { completedTimings, findSlowdowns, timingBaseline } from '../../scripts/score-corpus-timings.js';
 
 type ScanUnit = Parameters<typeof scoreUnits>[0][number];
 type ScoredFinding = ScanUnit['findings'][number];
@@ -690,6 +690,71 @@ test('--rules selects only the repositories and checkers that hold labels for th
   assert.deepEqual(pickRules({ 'perf/a': 1, 'perf/b': 2 }, new Set(['perf/b'])), { 'perf/b': 2 });
 });
 
+test('targeted corpus checks scope label and metric regressions to requested rules', async (context) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-targeted-regressions-'));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repo = 'novu';
+  const rule = 'perf/reduce-copy-accumulator';
+  const labels: Label[] = JSON.parse(fs.readFileSync(packagePath(`bench/corpus/labels/${repo}.json`), 'utf8'));
+  const selected = labels.find(({ pillar, ruleId, verdict }) => `${pillar}/${ruleId}` === rule && verdict === 'tp');
+  const unrelated = labels.find(
+    ({ pillar, ruleId, verdict }) => pillar === 'perf' && `${pillar}/${ruleId}` !== rule && verdict === 'tp',
+  );
+  assert.ok(selected && unrelated);
+  fs.writeFileSync(path.join(root, `${repo}.perf.json`), JSON.stringify({ performance: { findings: [selected] } }));
+  const read = fs.readFileSync;
+  context.mock.method(fs, 'readFileSync', (filename: fs.PathOrFileDescriptor, options: Parameters<typeof read>[1]) =>
+    filename === packagePath('bench/corpus/scores.json')
+      ? JSON.stringify({
+          scanned: [`${repo}.perf`],
+          labels: { [`${repo} ${unrelated.pillar}/${unrelated.ruleId} ${unrelated.file}:${unrelated.line}`]: true },
+          rules: { [`perf/${unrelated.ruleId}`]: floorStats(1, 0) },
+        })
+      : read(filename, options),
+  );
+  const output = context.mock.method(console, 'log', () => {});
+  const errors = context.mock.method(console, 'error', () => {});
+  assert.equal(await main(['--from', root, '--repos', repo, '--rules', rule, '--json']), 0);
+  assert.deepEqual(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).regressions, []);
+  assert.equal(await main(['--from', root, '--repos', 'fake-repo', '--rules', rule, '--json']), 1);
+  assert.match(errors.mock.calls.at(-1)?.arguments[0], /No corpus labels for/);
+});
+
+test('malformed heavy concurrency fails before scanning', async (context) => {
+  const errors = context.mock.method(console, 'error', () => {});
+  context.mock.method(console, 'log', () => {});
+  for (const count of ['0', '1.5', 'Infinity', 'nope']) {
+    assert.equal(await main(['--from', 'unused', '--heavy-concurrency', count]), 1);
+    assert.match(errors.mock.calls.at(-1)?.arguments[0], /--heavy-concurrency must be a positive integer/);
+  }
+});
+
+test('combined targeted scans replace only the requested saved reports', async (context) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-targeted-reports-'));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const cli = path.join(root, 'dist', 'bin', 'loadwise.js');
+  fs.mkdirSync(path.dirname(cli), { recursive: true });
+  const report = JSON.stringify({ performance: { findings: [] } });
+  fs.writeFileSync(cli, `process.stdout.write(${JSON.stringify(report)});`);
+  const repoName = 'demo';
+  const oldReliability = path.join(root, `${repoName}.rel.json`);
+  const oldSecurity = path.join(root, `${repoName}.sec.json`);
+  const previous = '{"security":{"findings":[]}}';
+  fs.writeFileSync(oldReliability, '{"reliability":{"findings":[]}}');
+  fs.writeFileSync(oldSecurity, previous);
+
+  await runLoadwiseCombinedAsync({
+    loadwiseDir: root,
+    repoDir: root,
+    repoName,
+    saveReportsDir: root,
+    pillars: ['perf', 'rel'],
+  });
+  assert.equal(fs.readFileSync(oldSecurity, 'utf8'), previous);
+  assert.equal(fs.existsSync(oldReliability), false);
+  assert.deepEqual(readFromDirectory(root, repoName, 'perf')?.findings, []);
+});
+
 test('full corpus runs warn when a scan slows well past its recorded time', () => {
   const schedule = 'concurrency 4, heavy after the others';
   const baseline = timingBaseline(
@@ -706,7 +771,7 @@ test('full corpus runs warn when a scan slows well past its recorded time', () =
   ];
   assert.deepEqual(findSlowdowns(slower, baseline, schedule), ['n8n/combined took 796 s, up from 300 s.']);
   assert.deepEqual(findSlowdowns(slower, undefined, schedule), []);
-  assert.match(findSlowdowns(slower, baseline, 'concurrency 6, heavy 2')[0], /not compared/);
+  assert.deepEqual(findSlowdowns(slower, baseline, 'concurrency 6, heavy 2'), []);
 });
 
 test('a partial or saved-report run keeps the recorded times it did not measure', () => {
@@ -721,4 +786,31 @@ test('a partial or saved-report run keeps the recorded times it did not measure'
     schedule: 'concurrency 4',
     ms: { 'NodeGoat/combined': 5_000 },
   });
+});
+
+test('only completed checker runs can update or compare timing measurements', () => {
+  const combined = { repo: 'complete', pillar: 'combined', ms: 300_000 };
+  const perf = { repo: 'incomplete', pillar: 'perf', ms: 150_000 };
+  const timings = [combined, perf, { repo: 'incomplete', pillar: 'rel', ms: 10_000 }];
+  const covered = new Set(['complete.perf', 'complete.rel', 'incomplete.perf']);
+  assert.deepEqual(completedTimings(timings, covered, ['perf', 'rel']), [combined, perf]);
+  assert.deepEqual(completedTimings(timings, covered, ['perf', 'rel', 'maint']), [perf]);
+});
+
+test('--write-scores can recover from an invalid older score snapshot', async (context) => {
+  const reports = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-score-recovery-'));
+  context.after(() => fs.rmSync(reports, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(reports, 'cal.com.perf.json'), JSON.stringify({ performance: { findings: [] } }));
+  const scoresPath = packagePath('bench/corpus/scores.json');
+  const read = fs.readFileSync;
+  context.mock.method(fs, 'readFileSync', (filename: fs.PathOrFileDescriptor, options: Parameters<typeof read>[1]) =>
+    filename === scoresPath ? '{ invalid JSON' : read(filename, options),
+  );
+  const writes = context.mock.method(fs, 'writeFileSync', () => {});
+  const errors = context.mock.method(console, 'error', () => {});
+  context.mock.method(console, 'log', () => {});
+  assert.equal(await main(['--from', reports, '--repos', 'cal.com', '--write-scores', '--allow-partial']), 0);
+  assert.equal(writes.mock.callCount(), 1);
+  assert.equal(writes.mock.calls[0].arguments[0], scoresPath);
+  assert.match(errors.mock.calls.at(-1)?.arguments[0], /existing score snapshot is invalid JSON/);
 });

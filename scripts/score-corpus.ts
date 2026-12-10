@@ -42,7 +42,7 @@ import {
 import type { LabelCounts } from './scorecard.js';
 import { parseArgs } from './score-corpus-args.js';
 import type { ScoreOptions } from './score-corpus-args.js';
-import { findSlowdowns, formatTimings, timingBaseline } from './score-corpus-timings.js';
+import { completedTimings, findSlowdowns, formatTimings, timingBaseline } from './score-corpus-timings.js';
 import { pickRules, selectRuleTargets } from './score-corpus-rules.js';
 import type { RuleTargets } from './score-corpus-rules.js';
 import type { TimingBaseline, UnitTiming } from './score-corpus-timings.js';
@@ -256,13 +256,17 @@ async function collectUnits(
   options: ScoreOptions,
   repos: readonly CorpusRepo[],
   pillars: readonly string[] = Object.keys(PILLARS),
-): Promise<{ units: ScanUnit[]; skipped: string[]; timings: UnitTiming[]; schedule: string }> {
+  heavyConcurrency?: number,
+): Promise<{
+  units: ScanUnit[];
+  skipped: string[];
+  timings: UnitTiming[];
+  schedule: string;
+  allReposScheduled: boolean;
+}> {
   const loadwiseDir = path.resolve(options.loadwise ?? packageRoot);
   const corpusDir = path.resolve(options.corpus ?? path.join(loadwiseDir, '..', 'loadwise-corpus'));
   const concurrency = Math.max(1, Number(options.concurrency) || Math.min(4, os.cpus().length || 2));
-  const heavyConcurrency = options['heavy-concurrency']
-    ? Math.max(1, Number(options['heavy-concurrency']) || 1)
-    : undefined;
   const schedule = `concurrency ${concurrency}, heavy ${heavyConcurrency ?? 'after the others'}`;
   const saveReportsDir = options['save-reports'] ? path.resolve(options['save-reports']) : undefined;
   const units: ScanUnit[] = [];
@@ -289,21 +293,24 @@ async function collectUnits(
     }
   } else if (options['per-pillar']) {
     const { light, heavy } = partitionRepos(eligible);
-    const makePillarTasks = (list: readonly CorpusRepo[]) =>
-      list.flatMap(({ name }) =>
-        pillars.map(
-          (pillar) => () =>
-            runLoadwisePillarAsync({
-              loadwiseDir,
-              repoDir: path.join(corpusDir, name),
-              repoName: name,
-              pillar,
-              saveReportsDir,
-            }),
-        ),
-      );
-    const settled = await runTiered(makePillarTasks(light), makePillarTasks(heavy), concurrency, heavyConcurrency);
-    for (const { output, timing } of settled) {
+    const runPillar = (name: string, pillar: string) =>
+      runLoadwisePillarAsync({
+        loadwiseDir,
+        repoDir: path.join(corpusDir, name),
+        repoName: name,
+        pillar,
+        saveReportsDir,
+      });
+    const lightTasks = light.flatMap(({ name }) =>
+      pillars.map((pillar) => async () => [await runPillar(name, pillar)]),
+    );
+    const heavyTasks = heavy.map(({ name }) => async () => {
+      const scans = [];
+      for (const pillar of pillars) scans.push(await runPillar(name, pillar));
+      return scans;
+    });
+    const settled = await runTiered(lightTasks, heavyTasks, concurrency, heavyConcurrency);
+    for (const { output, timing } of settled.flat()) {
       outputs.push(output);
       timings.push(timing);
     }
@@ -333,7 +340,7 @@ async function collectUnits(
     else if (scan.incompleteReason) skipped.push(`${name}.${pillar}: ${scan.incompleteReason}`);
     else units.push({ repo: name, pillar, findings: scan.findings });
   }
-  return { units, skipped, timings, schedule };
+  return { units, skipped, timings, schedule, allReposScheduled: eligible.length === repos.length };
 }
 
 function formatRuleTable(rules: StatsByRule): string {
@@ -396,11 +403,12 @@ async function writeScorecard(): Promise<number> {
   const labelsByRepo = readLabels(repoNames);
   // A unit left out of a partial run (--allow-partial) has no label states to compare.
   const scannedUnits = stored.scanned ? new Set(stored.scanned) : undefined;
-  const diskKeys = repoNames.flatMap((repo) =>
+  const coveredLabels = repoNames.flatMap((repo) =>
     (labelsByRepo[repo] ?? [])
       .filter((entry) => !scannedUnits || scannedUnits.has(`${repo}.${entry.pillar}`))
-      .map((entry) => labelKey(repo, entry)),
+      .map((label) => ({ repo, label })),
   );
+  const diskKeys = coveredLabels.map(({ repo, label }) => labelKey(repo, label));
   const { missing, extra } = findStaleLabelKeys(diskKeys, stored.labels);
   if (missing.length > 0 || extra.length > 0) {
     console.error(
@@ -415,8 +423,13 @@ async function writeScorecard(): Promise<number> {
     return 1;
   }
   const scanned = stored.scanned ?? [];
-  const manifestLabels = repoNames.flatMap((repo) => labelsByRepo[repo] ?? []);
-  const scorecard = buildScorecard(registry, countLabels(manifestLabels), stored.rules, fixIdsByPillar, scanned);
+  const scorecard = buildScorecard(
+    registry,
+    countLabels(coveredLabels.map(({ label }) => label)),
+    stored.rules,
+    fixIdsByPillar,
+    scanned,
+  );
   fs.writeFileSync(SCORECARD_PATH, formatScorecard(scorecard, { repoNames, scanned }));
   // The project's own Prettier aligns the tables, so a fresh scorecard passes `npm run
   // format:check`.
@@ -453,6 +466,23 @@ function parseMinPrecision(raw: string | boolean | undefined): number | undefine
   return value;
 }
 
+function parseHeavyConcurrency(raw: string | undefined): number | undefined {
+  if (raw === undefined) return;
+  const count = Number(raw);
+  if (!Number.isSafeInteger(count) || count <= 0) throw new Error('--heavy-concurrency must be a positive integer.');
+  return count;
+}
+
+function readStoredTimings(): TimingBaseline | undefined {
+  if (!fs.existsSync(SCORES_PATH)) return;
+  try {
+    return parseJsonFile<StoredScores | null>(SCORES_PATH)?.timings;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    console.error('The existing score snapshot is invalid JSON. Its timing baseline could not be retained.');
+  }
+}
+
 function overallPrecision(rules: StatsByRule): number | null {
   let tp = 0;
   let fp = 0;
@@ -486,37 +516,53 @@ function precisionGate(rules: StatsByRule, minimum: number | undefined) {
 async function main(argv: readonly string[]): Promise<number> {
   let options: ScoreOptions;
   let minPrecision: number | undefined;
+  let heavyConcurrency: number | undefined;
   try {
     options = parseArgs(argv);
     minPrecision = parseMinPrecision(options['min-precision']);
+    heavyConcurrency = parseHeavyConcurrency(options['heavy-concurrency']);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     return 1;
   }
   if (options.scorecard) return await writeScorecard();
   const manifest = parseJsonFile<{ repos: CorpusRepo[] }>(MANIFEST_PATH);
+  const wanted = options.repos ? new Set(options.repos.split(',')) : null;
+  const selectedRepos = manifest.repos.filter((repo) => !wanted || wanted.has(repo.name));
+  const labelsByRepo = readLabels(selectedRepos.map((repo) => repo.name));
   let targets: RuleTargets | undefined;
   try {
     if (options.rules !== undefined && options['write-scores']) throw new Error('--rules cannot write scores.');
-    if (options.rules !== undefined)
-      targets = selectRuleTargets(options.rules, readLabels(manifest.repos.map((repo) => repo.name)));
+    if (options.rules !== undefined) targets = selectRuleTargets(options.rules, labelsByRepo);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     return 1;
   }
-  const wanted = options.repos ? new Set(options.repos.split(',')) : null;
-  const repos = manifest.repos.filter(
-    (repo) => (!wanted || wanted.has(repo.name)) && (!targets || targets.repos.has(repo.name)),
-  );
-  const { units, skipped, timings, schedule } = await collectUnits(
+  const repos = selectedRepos.filter((repo) => !targets || targets.repos.has(repo.name));
+  const pillars = targets ? [...targets.pillars] : Object.keys(PILLARS);
+  const { units, skipped, timings, schedule, allReposScheduled } = await collectUnits(
     options,
     repos,
-    targets ? [...targets.pillars] : undefined,
+    pillars,
+    heavyConcurrency,
   );
-  const scored = scoreUnits(units, readLabels(repos.map((repo) => repo.name)));
+  const scored = scoreUnits(units, labelsByRepo);
   // A targeted run reports only the requested rules; the other rules saw a fraction of the corpus.
-  const current = targets ? { ...scored, rules: pickRules(scored.rules, targets.ruleKeys) } : scored;
+  const requestedRules = targets?.ruleKeys;
+  const current = requestedRules
+    ? {
+        rules: pickRules(scored.rules, requestedRules),
+        labelResults: scored.labelResults.filter(({ label }) =>
+          requestedRules.has(ruleKey(label.pillar, label.ruleId)),
+        ),
+      }
+    : scored;
+  const scoredRuleKeys = new Set(current.labelResults.map(({ label }) => ruleKey(label.pillar, label.ruleId)));
+  const unscoredRules = [...(requestedRules ?? [])].filter((key) => !scoredRuleKeys.has(key));
   const scanned = units.map((unit) => `${unit.repo}.${unit.pillar}`).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const completeUnits = new Set(scanned);
+  const comparableTimings =
+    allReposScheduled && !wanted && !targets ? completedTimings(timings, completeUnits, pillars) : [];
   const { belowMinPrecision, insufficientPrecisionEvidence } = precisionGate(current.rules, minPrecision);
   const precisionFailed = insufficientPrecisionEvidence || belowMinPrecision.length > 0;
 
@@ -534,10 +580,15 @@ async function main(argv: readonly string[]): Promise<number> {
       );
       return 1;
     }
-    const repoNames = repos.map((repo) => repo.name);
-    const labelDigest = computeLabelDigest(readLabels(repoNames), repoNames);
-    const storedTimings = fs.existsSync(SCORES_PATH) ? parseJsonFile<StoredScores>(SCORES_PATH).timings : undefined;
-    const timingBaselineToStore = timingBaseline(timings, schedule, storedTimings);
+    const repoNames = manifest.repos.map((repo) => repo.name);
+    const labelDigest = computeLabelDigest(wanted ? readLabels(repoNames) : labelsByRepo, repoNames);
+    const storedTimings = readStoredTimings();
+    const canReplaceTimingSchedule = !storedTimings || storedTimings.schedule === schedule || skipped.length === 0;
+    const timingBaselineToStore = timingBaseline(
+      canReplaceTimingSchedule ? comparableTimings : [],
+      schedule,
+      storedTimings,
+    );
     fs.writeFileSync(
       SCORES_PATH,
       `${JSON.stringify(
@@ -560,13 +611,19 @@ async function main(argv: readonly string[]): Promise<number> {
     ? parseJsonFile<StoredScores>(SCORES_PATH)
     : { scanned: [], rules: {} };
   const compareMetrics = JSON.stringify(scanned) === JSON.stringify(baseline.scanned);
-  const regressions = findRegressions(current, baseline, { compareMetrics });
+  const baselineRules = requestedRules ? pickRules(baseline.rules, requestedRules) : baseline.rules;
+  const regressions = findRegressions(current, { ...baseline, rules: baselineRules }, { compareMetrics });
   // Finding counts from a few repositories say nothing against the full-corpus baseline.
   const deltas = targets ? [] : countDeltas(current, baseline);
   // Only a full run has every repository's timing to compare; slowdowns warn without failing the run.
-  const slowdowns = targets || wanted ? [] : findSlowdowns(timings, baseline.timings, schedule);
+  const timingNote =
+    comparableTimings.length && baseline.timings && baseline.timings.schedule !== schedule
+      ? `Timing comparison skipped because the baseline used ${baseline.timings.schedule} and this run used ${schedule}.`
+      : undefined;
+  const slowdowns = findSlowdowns(comparableTimings, baseline.timings, schedule);
   const belowFloor = findBelowFloor(current.rules, readFloorExceptions());
-  const exitCode = regressions.length > 0 || belowFloor.length > 0 || precisionFailed ? 1 : 0;
+  const exitCode =
+    regressions.length > 0 || belowFloor.length > 0 || precisionFailed || unscoredRules.length > 0 ? 1 : 0;
 
   if (options.json) {
     console.log(
@@ -576,6 +633,8 @@ async function main(argv: readonly string[]): Promise<number> {
           skipped,
           timings,
           slowdowns,
+          timingNote,
+          unscoredRules,
           rules: current.rules,
           deltas,
           regressions,
@@ -591,12 +650,14 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   console.log(formatRuleTable(current.rules));
   if (timings.length > 0) console.log(formatTimings(timings));
+  if (timingNote) console.log(timingNote);
   for (const warning of slowdowns) console.log(`SLOWER ${warning}`);
   for (const note of skipped) console.log(`skipped ${note}`);
   if (!compareMetrics)
     console.log('Scanned set differs from the baseline: rule metrics not compared, label checks apply.');
   for (const { rule, before, after } of deltas) console.log(`count delta ${rule}: ${before} -> ${after}`);
   for (const regression of regressions) console.log(`REGRESSION ${regression}`);
+  if (unscoredRules.length) console.log(`No scanned corpus labels for ${unscoredRules.join(', ')}.`);
   if (belowFloor.length > 0) console.log(`Below precision floor (${PRECISION_FLOOR}):`);
   for (const key of belowFloor) console.log(`  ${key} precision ${current.rules[key].precision}`);
   if (belowMinPrecision.length > 0) console.log(`Below --min-precision (${minPrecision}):`);
