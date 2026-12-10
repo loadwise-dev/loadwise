@@ -241,7 +241,7 @@ Loadwise is precision-first: a false alarm costs more than a missed detection. T
 
    The Zed extension in `integrations/zed` has its own version, independent of the npm package. Bump `version` in `integrations/zed/extension.toml` (a patch bump for fixes) only when files under `integrations/zed` changed since the last release tag; leave it alone otherwise. The release workflow fails when those files changed and the manifest version did not.
 
-2. After it merges, wait for `check`, `codeql` and `scorecard` to pass on the exact merge commit on `main`. Then push the tag `vX.Y.Z` at that commit. The `release` workflow verifies that `main` CI passed on the commit, runs release-specific checks (`pack-smoke`, `verify` with `bench:recall`, and `editor-package`), and stages the npm publish through Trusted Publishing.
+2. After it merges, wait for `check`, `codeql` and `scorecard` to pass on the exact merge commit on `main`. Then create and push a signed tag `git tag -s vX.Y.Z` (using GPG or SSH signing) at that commit. The `release` workflow verifies that `main` CI passed on the commit, runs release-specific checks (`pack-smoke`, `verify` with `bench:recall`, and `editor-package`), and stages the npm publish through Trusted Publishing.
 3. Approve the staged version on npmjs.com with 2FA; only then does it go live. A `-` in the version (for example `v0.6.0-rc.1`) publishes under the `next` dist-tag instead of `latest`. Approve stages in version order and reject an older pending one, since approving it later would move the dist-tag back to the older version.
 4. The npm approval verifier waits up to two hours. After approval, the GitHub release job verifies and publishes the versioned VSIX editor packages and moves the `v0` Action tag for a stable `v0.x` release. If the wait times out, approve the version and re-run the failed job.
 
@@ -278,6 +278,10 @@ Keep stable and pre-release catalog versions distinct. The registry version is n
 Once registry access is confirmed, have the maintainer review the plan and publish those exact archives using each registry's documented upload method. Record the registry, channel, version, target and archive digest for each successful upload. On a retry, check what exists for each target, skip uploads already verified against that record, and investigate a mismatch before continuing. Leave the GitHub release assets available.
 
 Catalog install and update still require a live check in compatible editors. In disposable profiles, verify that the stable listing selects the correct native target and starts diagnostics on the quickstart fixture, that a stable update preserves activation, and that a separately published preview is offered through pre-release opt-in. Repeat for every supported OS and architecture and record the registry, editor version, selected target and result.
+
+## Developer Certificate of Origin
+
+Contributors certify that they have the right to submit their work under Loadwise's license by signing off commits under the [Developer Certificate of Origin (DCO) 1.1](https://developercertificate.org/). Pass `-s` when committing (`git commit -s`) to append a `Signed-off-by: Name <email>` trailer.
 
 ## License
 
