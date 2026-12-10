@@ -3,7 +3,7 @@ title: "Performance checker"
 description: "loadwise perf: repeated backend work, rendering work, schema-aware indexes, traces, query plans and database inspection."
 ---
 
-`loadwise perf` finds repeated backend work and avoidable React, Vue and Angular rendering work in source code, OpenTelemetry traces and executed database plans. Findings for loops and repeated spans carry an **Impact:** line that says which side is measured and which is estimated (`~`); a millisecond figure is never printed without a measurement behind it.
+`loadwise perf` finds repeated backend work and avoidable React, Next.js, Vue, Nuxt, Svelte, SvelteKit and Angular rendering and route work in source code, OpenTelemetry traces and executed database plans. Findings for loops and repeated spans carry an **Impact:** line that says which side is measured and which is estimated (`~`); a millisecond figure is never printed without a measurement behind it.
 
 Sample text finding with its fix diff:
 
