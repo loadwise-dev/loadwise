@@ -1,5 +1,6 @@
 import { ts } from '../engine/compiler.js';
 import { constInitializer } from '../../shared/analysis/ast-semantics.js';
+import { sqliteSelectMayReadMultipleRows } from '../sql/sqlite-tokens.js';
 import { executedQuery } from './drizzle.js';
 import { knexDatabaseTypes } from './knex-loop-operations.js';
 import { declaredMikroOrmOwner, declaredTypeormOwner, methodOwner } from './orm-owners.js';
@@ -18,20 +19,6 @@ const mongooseSteps = new Set(['lean', 'exec', 'sort', 'select', 'populate']);
 const drizzleSteps = new Set(['from', 'where', 'orderBy', 'execute', 'all', ...builderJoins]);
 const kyselySteps = new Set(['selectAll', 'select', 'where', 'orderBy', ...builderJoins]);
 const objectionSteps = new Set([...builderFilters, 'orderBy', 'select', 'withGraphFetched']);
-// A LIMIT, scalar aggregate, or an equality on the conventional key `id` without joins or OR
-// branches keeps the statement to one row. Raw SQL text carries no schema, so uniqueness cannot be
-// proved here; ORM sources prove it from their decorators and metadata instead.
-const joinSql = /\bjoin\b|\bfrom\s+[a-z_][a-z0-9_$]*(?:\s+(?:as\s+)?[a-z_][a-z0-9_$]*)?\s*,/i;
-const orSql = /\bor\b/i;
-const keyEqualitySql = /\b(?:where|and)\s+(?:\w+\.)?id\s*=/i;
-const aggregateCallSql = /\b(?:count|sum|avg|min|max|total|group_concat)\s*\(/i;
-// A window aggregate (`count(*) OVER ()`) returns one row per input row, and a set operation can add
-// rows after the first SELECT, so neither is a scalar aggregate.
-const windowSql = /\bover\b/i;
-const setOperationSql = /\b(?:union|intersect|except)\b/i;
-// The clause after an outer LIMIT. A quoted identifier named `limit` is masked, the comma form
-// (`LIMIT offset, count`) puts the count last, and `LIMIT -1` has no upper bound.
-const limitSql = /\blimit\b([\s\S]*)$/i;
 
 function maskSqlLiteralsAndComments(sql: string): string {
   // SQLite also quotes identifiers with `[...]` and `` `...` ``, which are not clause keywords.
@@ -57,47 +44,6 @@ function stripParenthesizedSql(maskedSql: string): string {
 
 function maskOuterSql(sql: string): string {
   return stripParenthesizedSql(maskSqlLiteralsAndComments(sql));
-}
-
-function splitTopLevelCommas(text: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '(') depth++;
-    else if (ch === ')' && depth > 0) depth--;
-    else if (ch === ',' && depth === 0) {
-      parts.push(text.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(text.slice(start));
-  return parts;
-}
-
-function isScalarAggregateSql(maskedSql: string, outerSql: string): boolean {
-  if (/\bgroup\s+by\b/i.test(maskedSql) || setOperationSql.test(outerSql)) return false;
-  const match = /^\s*select\s+(?:all\s+|distinct\s+)?([\s\S]+?)\s+from\b/i.exec(maskedSql);
-  if (!match) return false;
-  const items = splitTopLevelCommas(match[1]);
-  return items.length > 0 && items.every((item) => aggregateCallSql.test(item) && !windowSql.test(item));
-}
-
-function boundedLimitSql(outerSql: string): boolean {
-  const clause = limitSql.exec(outerSql)?.[1];
-  if (clause === undefined) return false;
-  // Anything but a readable negative count is a bound: an opaque expression such as `abs(1)` or a
-  // bound parameter cannot be proved unbounded, so the statement stays quiet.
-  const count = splitTopLevelCommas(clause.split(';')[0]).at(-1)?.trim() ?? '';
-  return !count.startsWith('-');
-}
-
-function isSingleRowSql(sql: string): boolean {
-  const masked = maskSqlLiteralsAndComments(sql);
-  const outer = stripParenthesizedSql(masked);
-  if (isScalarAggregateSql(masked, outer)) return true;
-  return boundedLimitSql(outer) || (!joinSql.test(outer) && !orSql.test(outer) && keyEqualitySql.test(outer));
 }
 
 interface ChainState {
@@ -497,8 +443,9 @@ function mongodbSource(call: CallExpression, access: PropertyAccessExpression, c
   }
 }
 
-// `statement.all(...)` whose `prepare(sql)` is inline or a const binding; a LIMIT or an id equality
-// already reads one row, and a statement whose SQL is not visible stays quiet.
+// `statement.all(...)` whose `prepare(sql)` is inline or a const binding; a statically bounded
+// outer LIMIT or scalar aggregate already reads at most one row, and a statement whose SQL is not
+// visible stays quiet.
 function sqliteSource(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   if (access.name.text !== 'all' || !context.isPackageType(access.expression, SQLITE_PACKAGES, ['Statement'])) return;
   const receiver = ts.skipOuterExpressions(access.expression);
@@ -507,7 +454,7 @@ function sqliteSource(call: CallExpression, access: PropertyAccessExpression, co
     statement && ts.isCallExpression(statement) && ts.isPropertyAccessExpression(statement.expression)
       ? literalText(statement.arguments[0])
       : undefined;
-  if (sql === undefined || isSingleRowSql(sql)) return;
+  if (sql === undefined || !sqliteSelectMayReadMultipleRows(sql)) return;
   return source('better-sqlite3', access.name);
 }
 
