@@ -3,9 +3,45 @@
 // out a different one, so the lookup can return another request's ID. Transactions, checked-out
 // connections and handles received as parameters can hold one connection, so they are left alone.
 import { ts } from '../engine/compiler.js';
+import { identifiersByName, valueSymbol } from '../request/phase5-ast.js';
 import { declaredInPackage, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
-import type { CallExpression, Expression, Node, Statement } from 'typescript';
-import type { PerformanceRuleContext } from '../../shared/types.js';
+import { bindingElementKey } from '../../shared/analysis/ast-helpers.js';
+import {
+  constInitializer,
+  declaresGetter,
+  declaresSetter,
+  effectiveProperty,
+  immediateInvocation,
+  outermostExpression,
+  staticMemberName,
+} from '../../shared/analysis/ast-semantics.js';
+import {
+  dynamicGetterRead,
+  exportedBinding,
+  isAggregateEscape,
+  isAssignmentOrDelete,
+  isBindingOf,
+  isCallArgumentOf,
+  isCallOf,
+  isMemberAccessOf,
+  matchesSelectedKey,
+  preservesProperty,
+  writesBeforeRead,
+} from './pool-insert-options.js';
+import type {
+  ArrayLiteralExpression,
+  BindingElement,
+  BindingName,
+  CallExpression,
+  Expression,
+  Identifier,
+  Node,
+  ObjectLiteralExpression,
+  Statement,
+} from 'typescript';
+import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
+
+type TrackedLiteral = ObjectLiteralExpression | ArrayLiteralExpression;
 
 const RULE = 'mysql-last-insert-id-on-pool';
 const idQuery = /^\s*select\s+last_insert_id\s*\(\s*\)(?:\s+(?:as\s+)?[`'"]?\w+[`'"]?)?\s*;?\s*$/i;
@@ -16,7 +52,7 @@ const kyselyExecutes = new Set(['execute', 'executeTakeFirst', 'executeTakeFirst
 interface PoolLibrary {
   readonly packages: readonly string[];
   readonly typeNames: readonly string[];
-  readonly insertsOn: (expression: Expression, receiverText: string) => boolean;
+  readonly insertsOn: (expression: Expression, receiverText: string, checker: CheckerAdapter) => boolean;
   readonly hint: string;
 }
 
@@ -24,6 +60,15 @@ function queryText(node: Node | undefined): string | undefined {
   const value = node && ts.skipOuterExpressions(node);
   if (value && ts.isTemplateExpression(value)) return value.head.text;
   return stringValue(value);
+}
+
+function mysql2InsertText(argument: Expression | undefined, checker: CheckerAdapter): string | undefined {
+  const value = constSqlExpression(argument, checker);
+  if (!value || !ts.isObjectLiteralExpression(value)) return queryText(value);
+  const property = effectiveProperty(value, 'sql', { guardSpreadGetters: true });
+  if (property && property !== 'unknown' && ts.isPropertyAssignment(property)) {
+    return queryText(constSqlExpression(property.initializer, checker));
+  }
 }
 
 // The method names along `receiver(...).a(...).b(...)` down to the receiver, or undefined when the
@@ -41,14 +86,235 @@ function chainMethods(expression: Expression, receiverText: string): string[] | 
   }
 }
 
-function mysql2Insert(expression: Expression, receiverText: string): boolean {
+interface PropertyWatch {
+  readonly literal: TrackedLiteral;
+  readonly selectedPath: readonly string[];
+  readonly readSite: Node;
+}
+
+function mayWriteBindingNameBefore(
+  name: BindingName,
+  watch: PropertyWatch,
+  checker: CheckerAdapter,
+  visited: Set<Node>,
+): boolean {
+  if (ts.isIdentifier(name)) {
+    return mayWritePropertyBefore(name, watch, checker, visited);
+  }
+  const { literal, selectedPath, readSite } = watch;
+  const runsBefore = writesBeforeRead(literal, readSite);
+  const selected = ts.isObjectBindingPattern(name)
+    ? name.elements.findIndex((step) => ts.isBindingElement(step) && bindingElementKey(step) === selectedPath[0])
+    : -1;
+  for (const element of name.elements) {
+    if (!ts.isBindingElement(element)) continue;
+    if (element.dotDotDotToken) {
+      if (
+        selectedPath.length > 1 &&
+        ts.isIdentifier(element.name) &&
+        mayWritePropertyBefore(element.name, watch, checker, visited)
+      ) {
+        return true;
+      }
+      continue;
+    }
+    const key = bindingElementKey(element);
+    if (key === undefined) {
+      if (selectedPath.length > 1 && runsBefore(element)) return true;
+      continue;
+    }
+    if (key !== selectedPath[0] || selectedPath.length <= 1) {
+      // Destructuring reads left to right: a getter for an earlier key runs first and can rewrite it.
+      if (declaresGetter(literal, key) && selected > name.elements.indexOf(element)) return true;
+      continue;
+    }
+    if (
+      mayWriteBindingNameBefore(
+        element.name,
+        { literal, selectedPath: selectedPath.slice(1), readSite },
+        checker,
+        visited,
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function mayWritePropertyBefore(
+  binding: Identifier,
+  watch: PropertyWatch,
+  checker: CheckerAdapter,
+  visited = new Set<Node>(),
+): boolean {
+  const { literal, selectedPath, readSite } = watch;
+  const symbol = valueSymbol(binding, checker);
+  const declaration = symbol?.declarations?.[0];
+  if (!declaration || visited.has(declaration)) return false;
+  visited.add(declaration);
+  const sourceFile = declaration.getSourceFile();
+  if (sourceFile !== readSite.getSourceFile()) return true;
+  const declarationName =
+    ts.isVariableDeclaration(declaration) || ts.isBindingElement(declaration) ? declaration.name : undefined;
+  if (exportedBinding(declaration)) return true;
+  const runsBefore = writesBeforeRead(literal, readSite);
+  const readValue = outermostExpression(readSite);
+  const uses = (identifiersByName(sourceFile).get(binding.text) ?? []).filter(
+    (use) => use !== declarationName && valueSymbol(use, checker) === symbol,
+  );
+  return uses.some((use) => {
+    const value = outermostExpression(use);
+    if (value === readValue) return false;
+    const parent = value.parent;
+    if (isMemberAccessOf(parent, value)) {
+      let access = parent;
+      let depth = 0;
+      for (;;) {
+        const target = outermostExpression(access);
+        const nextParent = target.parent;
+        if (isCallOf(nextParent, target)) {
+          return runsBefore(nextParent);
+        }
+        const key = staticMemberName(access);
+        const matchesKey = matchesSelectedKey(literal, selectedPath[depth], key, depth);
+        // Reading a declared getter or writing a declared setter for another key runs that body, which
+        // can rewrite the selected property.
+        if (dynamicGetterRead(access, key, target, literal, runsBefore)) return true;
+        if (!matchesKey) {
+          const setterWrite = declaresSetter(literal, key) && ts.isAssignmentTarget(target);
+          return (declaresGetter(literal, key) || setterWrite) && runsBefore(access);
+        }
+        if (isAssignmentOrDelete(target, nextParent)) {
+          return runsBefore(access);
+        }
+        if (depth + 1 >= selectedPath.length) return false;
+        if (isMemberAccessOf(nextParent, target)) {
+          access = nextParent;
+          depth++;
+          continue;
+        }
+        if (isCallArgumentOf(nextParent, target)) {
+          return (
+            !preservesProperty(nextParent, target, selectedPath[depth + 1], checker, literal) && runsBefore(nextParent)
+          );
+        }
+        if (isBindingOf(nextParent, target)) {
+          return mayWriteBindingNameBefore(
+            nextParent.name,
+            { literal, selectedPath: selectedPath.slice(depth + 1), readSite },
+            checker,
+            visited,
+          );
+        }
+        return isAggregateEscape(nextParent, target, literal) && runsBefore(nextParent);
+      }
+    }
+    if (isCallArgumentOf(parent, value)) {
+      return !preservesProperty(parent, value, selectedPath[0], checker, literal) && runsBefore(parent);
+    }
+    return (
+      (isAggregateEscape(parent, value, literal) && runsBefore(parent)) ||
+      (isBindingOf(parent, value) && mayWriteBindingNameBefore(parent.name, watch, checker, visited))
+    );
+  });
+}
+
+function stepIntoBindingElement(step: BindingElement, value: Expression, key: string): Expression | undefined {
+  if (ts.isObjectBindingPattern(step.parent)) {
+    if (!ts.isObjectLiteralExpression(value)) return;
+    const property = effectiveProperty(value, key, { guardSpreadGetters: true });
+    if (!property || property === 'unknown') return;
+    if (ts.isPropertyAssignment(property)) return property.initializer;
+    if (ts.isShorthandPropertyAssignment(property)) return property.name;
+    return;
+  }
+  if (!ts.isArrayBindingPattern(step.parent) || !ts.isArrayLiteralExpression(value)) return;
+  const position = Number(key);
+  const items = value.elements;
+  if (position >= items.length || items.slice(0, position + 1).some(ts.isSpreadElement)) return;
+  const item = items[position];
+  return ts.isOmittedExpression(item) ? undefined : item;
+}
+
+function bindingElementInitializer(
+  declaration: BindingElement,
+  checker: CheckerAdapter,
+  selectedPath: readonly string[],
+  readSite: Node,
+  visited: Set<Node>,
+): Expression | undefined {
+  const steps: BindingElement[] = [];
+  let root: Node = declaration;
+  while (ts.isBindingElement(root)) {
+    if (root.dotDotDotToken) return;
+    steps.push(root);
+    root = root.parent.parent;
+  }
+  if (!ts.isVariableDeclaration(root) || !(root.parent.flags & ts.NodeFlags.Const) || !root.initializer) return;
+  const keys: string[] = [];
+  for (let index = steps.length - 1; index >= 0; index--) {
+    const key = bindingElementKey(steps[index]);
+    if (!key) return;
+    keys.push(key);
+  }
+  let current: Expression | undefined = root.initializer;
+  for (let index = steps.length - 1, keyIndex = 0; index >= 0 && current; index--, keyIndex++) {
+    const resolved = constSqlExpression(
+      current,
+      checker,
+      [...keys.slice(keyIndex), ...selectedPath],
+      readSite,
+      visited,
+    );
+    if (!resolved) return;
+    current = stepIntoBindingElement(steps[index], resolved, keys[keyIndex]);
+  }
+  return current;
+}
+
+function constSqlExpression(
+  expression: Expression | undefined,
+  checker: CheckerAdapter,
+  selectedPath: readonly string[] = ['sql'],
+  readSite: Node | undefined = expression,
+  visited = new Set<Node>(),
+): Expression | undefined {
+  const trackedBindings: Identifier[] = [];
+  let value = expression && ts.skipOuterExpressions(expression);
+  while (value && ts.isIdentifier(value) && !visited.has(value)) {
+    visited.add(value);
+    trackedBindings.push(value);
+    const direct = constInitializer(value, checker);
+    if (direct) {
+      value = direct;
+      continue;
+    }
+    const declaration = valueSymbol(value, checker)?.declarations?.[0];
+    if (!declaration || !ts.isBindingElement(declaration)) break;
+    value = bindingElementInitializer(declaration, checker, selectedPath, readSite ?? declaration.name, visited);
+  }
+  if (
+    value &&
+    (ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value)) &&
+    readSite &&
+    trackedBindings.some((binding) =>
+      mayWritePropertyBefore(binding, { literal: value, selectedPath, readSite }, checker),
+    )
+  ) {
+    return;
+  }
+  return value;
+}
+
+function mysql2Insert(expression: Expression, receiverText: string, checker: CheckerAdapter): boolean {
   const call = ts.skipOuterExpressions(expression);
   if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return false;
   const { name, expression: receiver } = call.expression;
   return (
     mysql2Queries.has(name.text) &&
     receiver.getText() === receiverText &&
-    insertText.test(queryText(call.arguments[0]) ?? '')
+    insertText.test(mysql2InsertText(call.arguments[0], checker) ?? '')
   );
 }
 
@@ -127,28 +393,130 @@ function statementAwaiting(call: CallExpression): Statement | undefined {
 // A parameter can hold one connection even when typed as the pool: a callback handle
 // (`db.connection().execute(async (db) => ...)`) or a transaction passed to a helper typed `Knex` or
 // `Kysely`, which their transactions extend.
-function isParameter(receiver: Expression, context: PerformanceRuleContext): boolean {
+function isParameter(receiver: Expression, checker: CheckerAdapter): boolean {
+  let current: Expression | undefined = receiver;
+  const seen = new Set<Node>();
+  while (current && ts.isIdentifier(current) && !seen.has(current)) {
+    seen.add(current);
+    const declaration = resolvedSymbol(current, checker)?.valueDeclaration;
+    if (declaration && ts.isParameter(enclosingBinding(declaration))) return true;
+    current = constInitializer(current, checker);
+  }
+  return false;
+}
+
+function isCallbackType(type: TypeAdapter): boolean {
+  if (type.isUnion()) return type.types?.some(isCallbackType) ?? false;
+  return type.getCallSignatures().length > 0;
+}
+
+function enclosingBinding(binding: Node): Node {
+  while (ts.isBindingElement(binding)) binding = binding.parent.parent;
+  return binding;
+}
+
+function mysqlCallbackArgument(callback: Node, checker: CheckerAdapter): Node | undefined {
+  const value = outermostExpression(callback);
+  if (ts.isCallExpression(value.parent)) return value;
+  const declaration = ts.isFunctionDeclaration(callback) ? callback : value.parent;
+  if (ts.isVariableDeclaration(declaration)) {
+    if (declaration.initializer !== value || !(declaration.parent.flags & ts.NodeFlags.Const)) return;
+  } else if (!ts.isFunctionDeclaration(declaration)) return;
+  const name = declaration.name;
+  if (!name || !ts.isIdentifier(name) || ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) return;
+  const symbol = valueSymbol(name, checker);
+  if (!symbol) return;
+  const references = identifiersByName(name.getSourceFile())
+    .get(name.text)
+    ?.filter((reference) => reference !== name && valueSymbol(reference, checker) === symbol);
+  if (references?.length === 1 && !ts.findAncestor(references[0], (ancestor) => ancestor === callback))
+    return outermostExpression(references[0]);
+}
+
+function mysqlCallbackQuery(callback: Node, binding: Node, checker: CheckerAdapter): CallExpression | undefined {
+  const argument = mysqlCallbackArgument(callback, checker);
+  if (!argument) return;
+  const query = argument.parent;
+  if (!ts.isCallExpression(query) || query.arguments.at(-1) !== argument) return;
+  const callee = query.expression;
+  if (!ts.isPropertyAccessExpression(callee) || !mysql2Queries.has(callee.name.text)) return;
+  if (resolvedSymbol(callee.expression, checker)?.valueDeclaration !== binding) return;
+  const overload = checker.getResolvedSignature(query)?.declaration;
+  if (
+    !overload ||
+    (!ts.isMethodSignature(overload) && !ts.isMethodDeclaration(overload) && !ts.isCallSignatureDeclaration(overload))
+  )
+    return;
+  const callbackType = overload.parameters[query.arguments.length - 1]?.type;
+  if (callbackType && isCallbackType(checker.getTypeAtLocation(callbackType))) return query;
+}
+
+function enclosingExecutedFunction(location: Node): Node | undefined {
+  for (let child = location, parent = child.parent; parent; child = parent, parent = child.parent) {
+    if (ts.isFunctionLike(parent)) return parent;
+    if (
+      ts.isPropertyDeclaration(parent) &&
+      parent.initializer === child &&
+      !(ts.getCombinedModifierFlags(parent) & ts.ModifierFlags.Static) &&
+      !immediateInvocation(parent.parent)
+    )
+      return;
+  }
+}
+
+// Cross only immediately invoked functions or proven callbacks on the same pool. An ordinary
+// nested function or a callback passed to opaque code might never run.
+function insideMysqlInsertCallback(call: CallExpression, receiver: Expression, checker: CheckerAdapter): boolean {
   if (!ts.isIdentifier(receiver)) return false;
-  const declaration = resolvedSymbol(receiver, context.checker)?.valueDeclaration;
-  return Boolean(declaration && ts.isParameter(declaration));
+  const binding = resolvedSymbol(receiver, checker)?.valueDeclaration;
+  if (!binding) return false;
+  const declaration = enclosingBinding(binding);
+  if (!ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const)) return false;
+
+  let current: Node = call;
+  const visited = new Set<Node>();
+  for (;;) {
+    const callback = enclosingExecutedFunction(current);
+    if (
+      !callback ||
+      (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback) && !ts.isFunctionDeclaration(callback)) ||
+      callback.asteriskToken ||
+      visited.has(callback)
+    )
+      return false;
+    visited.add(callback);
+    const invoked = immediateInvocation(callback);
+    if (invoked) {
+      current = invoked;
+      continue;
+    }
+    const query = mysqlCallbackQuery(callback, binding, checker);
+    if (!query) return false;
+    if (mysql2Insert(query, receiver.text, checker)) return true;
+    current = query;
+  }
 }
 
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const lookup = idLookup(call, context);
   if (!lookup || !ts.isPropertyAccessExpression(call.expression)) return;
-  const statement = statementAwaiting(call);
-  if (!statement || !ts.isBlock(statement.parent)) return;
-  const siblings = statement.parent.statements;
-  const previous = awaitedOf(siblings[siblings.indexOf(statement) - 1]);
   const { receiver, library } = lookup;
-  const receiverText = ts.skipOuterExpressions(receiver).getText();
-  if (!previous || !library.insertsOn(previous, receiverText)) return;
-  if (!context.isPackageType(receiver, library.packages, library.typeNames)) return;
-  if (isParameter(ts.skipOuterExpressions(receiver), context)) return;
+  const handle = ts.skipOuterExpressions(receiver);
+  if (!context.isPackageType(receiver, library.packages, library.typeNames) || isParameter(handle, context.checker))
+    return;
+  const callback = library === libraries.mysql2 && insideMysqlInsertCallback(call, handle, context.checker);
+  if (!callback) {
+    const statement = statementAwaiting(call);
+    if (!statement || !ts.isBlock(statement.parent)) return;
+    const siblings = statement.parent.statements;
+    const previous = awaitedOf(siblings[siblings.indexOf(statement) - 1]);
+    if (!previous || !library.insertsOn(previous, handle.getText(), context.checker)) return;
+  }
+  const hint = callback ? 'read `insertId` from the INSERT callback result' : library.hint;
   context.report(
     call.expression.name,
     RULE,
-    `SELECT LAST_INSERT_ID() is per connection, and this pool can run it on a different connection than the INSERT before it, returning another insert's ID. Instead, ${library.hint}.`,
+    `SELECT LAST_INSERT_ID() is per connection, and this pool can run it on a different connection than the INSERT before it, returning another insert's ID. Instead, ${hint}.`,
   );
 }
 

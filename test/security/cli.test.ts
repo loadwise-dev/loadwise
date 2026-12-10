@@ -30,11 +30,11 @@ function sec(root: string, ...args: string[]) {
 }
 
 const unresolvedPod = 'apiVersion: v1\nkind: Pod\nmetadata: {{ .Values.metadata }}\n';
-// Raw HTML analysis skips components over 1 MiB, which leaves only the security report incomplete.
+// Two-byte characters put the component above the 1 MiB byte limit.
 const oversizedComponent = 'é'.repeat((1 << 19) + 1);
 const emptySecurityBaseline = JSON.stringify({ version: 1, pillars: { security: { findings: [] } } });
 
-test('shared check reports incomplete component coverage only for security', (context) => {
+test('shared check reports Svelte component coverage limits for performance and security', (context) => {
   const root = project(context, {
     'index.ts': 'export const count = 1;\n',
     'Large.svelte': oversizedComponent,
@@ -47,7 +47,9 @@ test('shared check reports incomplete component coverage only for security', (co
   });
   assert.equal(scan.status, 2, scan.stderr);
   const { performance, security } = JSON.parse(scan.stdout);
-  assert.equal(performance.skippedFiles, undefined);
+  assert.deepEqual(performance.skippedFiles, [
+    { file: 'Large.svelte', reason: 'Svelte source exceeds the 1 MiB size limit' },
+  ]);
   assert.deepEqual(security.skippedFiles, JSON.parse(sec(root, '--json').stdout).skippedFiles);
   assert.equal(security.skippedFiles[0].file, 'Large.svelte');
   assert.equal(security.baselineStale, null);
@@ -121,7 +123,7 @@ test('incomplete component coverage blocks bulk fixes and reports explicitly cho
   const original = 'export const database = { ssl: { rejectUnauthorized: false } };\n';
   const root = project(context, { 'database.config.ts': original, 'Large.svelte': oversizedComponent });
   const filename = path.join(root, 'database.config.ts');
-  const ignored = ['--ignore', 'template-raw-html-binding'];
+  const ignored = ['--ignore', 'template-raw-html-binding', '--ignore', 'template-javascript-url'];
   const listed = sec(root, '--json', ...ignored);
   assert.equal(listed.code, 1, listed.stderr);
   const [finding] = JSON.parse(listed.stdout).findings;

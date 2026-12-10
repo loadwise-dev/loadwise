@@ -196,7 +196,7 @@ function checkPostgresCall(call: CallExpression, context: PerformanceRuleContext
     ? {
         count: directRowCount(rows),
         first: firstElementRead(rows)?.argumentExpression,
-        clientSide: clientSideQuery(rows),
+        clientSide: clientSideQuery(rows, context.checker),
       }
     : {};
   const readsRows = Boolean(reads.count || reads.first || reads.clientSide);

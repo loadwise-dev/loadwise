@@ -161,6 +161,7 @@ const loggerPackages = {
     'export interface BaseLogger { info: LogFn; warn: LogFn; error: LogFn; fatal: LogFn; }',
     'export type Logger = BaseLogger & { child(bindings: object, options?: object): Logger };',
     'declare function pino(options?: object): Logger;',
+    'declare namespace pino { function destination(): { write(line: string): void }; }',
     'export default pino;',
   ].join('\n'),
   'node_modules/winston/package.json': '{"name":"winston","types":"index.d.ts"}',
@@ -187,6 +188,7 @@ const libraryLoggerSource = (statement: string) =>
     'declare const mask: (value: string) => string;',
     'const appLog = pino();',
     "const redacted = pino({ redact: ['token'] });",
+    'declare const childOptions: { redact: string[] };',
     'let reassigned = pino();',
     "reassigned = pino({ redact: ['token'] });",
     'const aliased = redacted;',
@@ -216,6 +218,7 @@ test('secret-in-log recognises pino, winston, bunyan and Nest loggers by their d
   const clean = [
     'appLog.info({ apiKey: mask(apiKey) });',
     "appLog.child({ token }, { redact: ['token'] });",
+    'appLog.child({ token }, childOptions);',
     'winston.info(mask(password));',
     'this.trail.warn({ passwordLength });',
     'this.notifier.log(token);',
@@ -230,4 +233,155 @@ test('secret-in-log recognises pino, winston, bunyan and Nest loggers by their d
   ];
   for (const statement of clean)
     assert.equal(findingsOf(ruleId, libraryLoggerSource(statement), loggerPackages).length, 0, statement);
+});
+
+const childSource = (statement: string) =>
+  [
+    "import pino from 'pino';",
+    "import Bunyan = require('bunyan');",
+    'declare const opts: object;',
+    'declare const ctx: { token: string };',
+    'const appLog = pino();',
+    "const paths = ['password'];",
+    "const tokenRedacted = pino({ redact: ['token'] });",
+    "const otherRedacted = pino({ redact: { paths: ['password', 'auth.secret'], censor: '***' } });",
+    'const otherByName = pino({ redact: paths });',
+    "const wildcard = pino({ redact: ['user.*'] });",
+    'const opaqueRedact = pino({ redact: opts });',
+    'const unsetRedact = pino({ redact: undefined });',
+    "const bunyanLog = new Bunyan({ name: 'app', redact: ['token'] } as never);",
+    'export class Service {',
+    '  constructor(private readonly trail: Bunyan) {}',
+    `  run(token: string, password: string) { const bindings = { token }; const nested = { ...bindings }; ${statement} }`,
+    '}',
+  ].join('\n');
+
+test('secret-in-log reads child bindings through aliases, spreads and readable options', () => {
+  const reported = [
+    'appLog.child(bindings);',
+    'appLog.child({ ...bindings });',
+    'appLog.child(nested);',
+    "appLog.child({ token }, { level: 'debug' });",
+    'appLog.child({ token }, { redact: undefined });',
+    'otherRedacted.child({ token });',
+    'otherByName.child({ token });',
+    'unsetRedact.child({ token });',
+    'bunyanLog.child({ token });',
+    'this.trail.child({ token }, true);',
+  ];
+  for (const statement of reported)
+    assert.equal(defaultFindingsOf(ruleId, childSource(statement), loggerPackages).length, 1, statement);
+  const clean = [
+    'tokenRedacted.child(bindings);',
+    'tokenRedacted.child({ token });',
+    "appLog.child({ token }, { redact: ['token'] });",
+    'appLog.child({ token }, opts);',
+    'otherRedacted.child({ auth: { secret: token } });',
+    'otherRedacted.child({ password });',
+    'wildcard.child({ user: { token } });',
+    'opaqueRedact.child({ token });',
+    'appLog.child({ ...ctx });',
+  ];
+  for (const statement of clean)
+    assert.equal(findingsOf(ruleId, childSource(statement), loggerPackages).length, 0, statement);
+});
+
+test('secret-in-log ignores child bindings overwritten by a later property', () => {
+  const source = libraryLoggerSource("const fields = { token }; appLog.child({ ...fields, token: '[redacted]' });");
+  assert.equal(findingsOf(ruleId, source, loggerPackages).length, 0);
+  const computed = libraryLoggerSource("const field = 'token'; appLog.child({ token, [field]: '[redacted]' });");
+  assert.equal(findingsOf(ruleId, computed, loggerPackages).length, 0);
+  const spread = libraryLoggerSource(
+    'declare const overrides: Record<string, unknown>; appLog.child({ token, ...overrides });',
+  );
+  assert.equal(findingsOf(ruleId, spread, loggerPackages).length, 1);
+});
+
+test('secret-in-log reports an aliased child binding at the reference in the call', () => {
+  const source = childSource('appLog.child(bindings);');
+  const [finding] = defaultFindingsOf(ruleId, source, loggerPackages);
+  const line = source.split('\n').findIndex((text) => text.includes('appLog.child(bindings)')) + 1;
+  assert.equal(finding.line, line);
+  assert.equal(finding.column, source.split('\n')[line - 1].indexOf('bindings);') + 1);
+});
+
+test('secret-in-log uses complete paths for Pino child bindings', () => {
+  const quotedPath = JSON.stringify('["settings\\"label"]');
+  const cases = [
+    ["pino({ redact: ['auth.token'] }).child({ token });", 1],
+    ["pino({ redact: ['token'] }).child({ auth: { token } });", 1],
+    ["pino({ redact: ['auth'] }).child({ auth: { token } });", 0],
+    ["pino({ redact: ['user.*'] }).child({ auth: { token } });", 1],
+    ["pino({ redact: ['user.*'] }).child({ user: { token } });", 0],
+    ["pino({ redact: ['token'] }).child({ auth: { ...bindings } });", 1],
+    ["pino({ redact: ['auth.token'] }).child({ auth: { ...bindings } });", 0],
+    [`pino({ redact: ['["a.b"].token'] }).child({ 'a.b': { token } });`, 0],
+    [`pino({ redact: ['a.b.token'] }).child({ 'a.b': { token } });`, 1],
+    ["pino({ redact: ['users[*].token'] }).child({ users: [{ token }] });", 0],
+    ["declare const field: string; pino({ redact: ['other'] }).child({ [field]: token });", 1],
+    ["declare const field: string; pino({ redact: ['*'] }).child({ [field]: token });", 0],
+    ['const entries = [{ token }]; appLog.child({ entries: [...entries] });', 1],
+    ["const entries = [{ token }]; pino({ redact: ['entries'] }).child({ entries: [...entries] });", 0],
+    ["const entries = [{ token }]; pino({ redact: ['entries[*].token'] }).child({ entries: [...entries] });", 0],
+    ["const entries = [{ token }]; pino({ redact: ['[0].token'] }).child({ entries: [...entries] });", 1],
+    ['appLog.child({ get metadata() { return { token }; } });', 1],
+    [`pino({ redact: [${quotedPath}] }).child({ token });`, 1],
+  ] as const;
+  for (const [statement, count] of cases)
+    assert.equal(defaultFindingsOf(ruleId, childSource(statement), loggerPackages).length, count, statement);
+});
+
+test('secret-in-log checks each readable Pino option branch and honors child overrides', () => {
+  const cases = [
+    ["const branch = Math.random() > 0.5 ? pino({ redact: ['token'] }) : pino(); branch.child({ token });", 1],
+    [
+      "const branch = Math.random() > 0.5 ? pino({ redact: ['token'] }) : pino({ redact: ['*'] }); branch.child({ token });",
+      0,
+    ],
+    ["tokenRedacted.child({ token }, { redact: ['password'] });", 1],
+    ['tokenRedacted.child({}, { redact: [] }).child({ token });', 1],
+    ['tokenRedacted.child({ token }, { redact: undefined });', 0],
+    ["const plainOptions = { level: 'info' }; appLog.child({ token }, plainOptions);", 1],
+    ["const parentOptions = { redact: ['token'] }; pino(parentOptions).child({ token });", 0],
+    ["const parentOptions = { level: 'info' }; pino({ ...parentOptions }).child({ token });", 1],
+    [
+      "const parentOptions = { level: 'info' }; const label = typeof parentOptions; pino(parentOptions).child({ token });",
+      1,
+    ],
+    ["const parentOptions = { redact: ['token'] }; pino({ ...parentOptions }).child({ token });", 0],
+    // A computed key held in a readable const still names the redact option.
+    ["const key = 'redact'; pino({ [key]: { paths: ['other'] } }).child({ token });", 1],
+    ["const key = 'redact'; pino({ [key]: ['token'] }).child({ token });", 0],
+    ["const settings = { redact: ['elsewhere'] }; settings.redact = ['token']; pino(settings).child({ token });", 0],
+    ['pino({ redact: { paths } }).child({ token });', 1],
+    ['pino({ redact: { paths } }).child({ password });', 0],
+    ['pino({ redact: [...paths] }).child({ token });', 1],
+    ['pino({ redact: [...paths] }).child({ password });', 0],
+    ["const path = 'password'; pino({ redact: [path] }).child({ token });", 1],
+    ["const path = 'token'; const alias = path; pino({ redact: [alias] }).child({ token });", 0],
+    ['pino(pino.destination()).child({ token });', 1],
+    [
+      "const pathsToKeep = ['token']; const pathsAlias = pathsToKeep; pino({ redact: { paths: pathsAlias } }).child({ token });",
+      0,
+    ],
+    ["pino({ redact: { paths: ['token'], censor: (value) => value } }).child({ token });", 1],
+    ["pino({ redact: { paths: ['token'], censor: () => '[REDACTED]' } }).child({ token });", 0],
+    ['pino().info(password);', 1],
+    ['pino().child(password);', 1],
+    ['const stream = { write(line: string) {} }; pino(stream).child({ token });', 1],
+    ["const { log = pino() } = { log: pino({ redact: ['token'] }) }; log.child({ token });", 0],
+    ["const { log = pino({ redact: ['token'] }) } = { log: undefined }; log.child({ token });", 0],
+    ['const { log = pino() } = { log: undefined }; log.child({ token });', 1],
+    [
+      "const undefined = (v: unknown) => v; pino({ redact: { paths: ['token'], censor: undefined } }).child({ token });",
+      1,
+    ],
+    [
+      "const undefined = '[visible]'; pino({ redact: { paths: ['token'], censor: () => undefined } }).child({ token });",
+      1,
+    ],
+    ["declare const key: string; appLog.child({ token, [key]: 'safe' });", 1],
+  ] as const;
+  for (const [statement, count] of cases)
+    assert.equal(defaultFindingsOf(ruleId, childSource(statement), loggerPackages).length, count, statement);
 });

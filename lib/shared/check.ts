@@ -29,6 +29,9 @@ import { optionArguments, quoteArgument } from './system/shell-argument.js';
 import { styleSectionHeader, styleTerminalText } from './system/terminal-style.js';
 import { formatCheckText } from './reporting/check-text.js';
 import { relativePosix } from './system/posix-path.js';
+import { isAgentSession } from './agent/agent-session.js';
+import { isEditorScan } from './system/environment.js';
+import { skipEditorRefreshVariable } from './agent/notify-editor.js';
 
 /** The values `loadwise check` reads from its command line. */
 interface CheckValues {
@@ -96,7 +99,8 @@ function parseCheckArgs(args: readonly string[]) {
       baselineOptions.writeBaseline
     )
       throw new Error('--watch cannot be combined with --review, --write-baseline, or Git change filters.');
-    if (format !== 'text' && format !== 'json') throw new Error('--watch supports text and JSON output.');
+    if (format !== 'text' && format !== 'json' && format !== 'editor')
+      throw new Error('--watch supports text, JSON, and editor output.');
   }
   const directory = path.resolve(positionals[0] ?? '.');
   if (!fs.statSync(directory, { throwIfNoEntry: false })?.isDirectory())
@@ -478,7 +482,7 @@ async function runCheck(
     return watchCheck({
       args: scanArgs,
       directory,
-      format: format === 'json' ? 'json' : 'text',
+      format: format === 'json' || format === 'editor' ? format : 'text',
       dependencyFiles: inputFiles.filter((item): item is string => typeof item === 'string'),
       inheritedConfigFiles: () => {
         const attempted: string[] = [];
@@ -494,6 +498,7 @@ async function runCheck(
     });
   }
   if (format === 'text') printScanScope(options);
+  const checkStartedAt = Date.now();
   const runs = await scanCheck(options);
   const exitCode = combinedExitCode(runs);
   const parsedReports = format === 'text' ? [] : runs.map((run) => parsedReport(run));
@@ -532,6 +537,19 @@ async function runCheck(
       const output = formatReports(format, entries);
       if (output) console.log(output);
     }
+  }
+  if (
+    process.stdout.isTTY &&
+    process.stderr.isTTY &&
+    !process.env.CI &&
+    !isAgentSession() &&
+    !isEditorScan() &&
+    process.env[skipEditorRefreshVariable] !== '1'
+  ) {
+    const { editorSetupHint } = await import('../editor/check-setup-hint.js');
+    const showSetup = format === 'text' && exitCode !== invalidInputCode;
+    const hint = await editorSetupHint(directory, process.env, checkStartedAt, showSetup);
+    if (hint) console.error(hint);
   }
   if (values.review)
     await writeReviewHandoff(directory, 'check', {

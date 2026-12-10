@@ -14,7 +14,7 @@ const descriptionByRule = {
   'circleci-unpinned-image': 'A CircleCI Docker executor image has no version tag or uses :latest.',
   'circleci-unpinned-orb': 'A CircleCI orb is used at the moving @volatile or a dev: version.',
   'client-env-secret-exposed':
-    'A secret-named env variable is read under a browser prefix (NEXT_PUBLIC_, VITE_, REACT_APP_...), so the build ships it to every visitor.',
+    'A secret-named env variable under a browser prefix (NEXT_PUBLIC_, VITE_...) or a key in a client config object ships to every visitor.',
   'code-injection': 'Request-controlled input becomes source code evaluated by the application.',
   'command-injection': 'Request-controlled input reaches a shell command string.',
   'committed-secret': 'A tracked file contains a value that appears to be a credential.',
@@ -100,6 +100,7 @@ const descriptionByRule = {
   'jwt-weak-secret-literal':
     'JWT signing or verification uses a short (< 32 chars) or weak literal secret susceptible to brute-force forgery.',
   'knex-raw-dynamic-text': 'A dynamic SQL fragment reaches Knex without parameter binding.',
+  'knex-scope-unverified': 'A Knex query lacks the row scope required by the declared policy.',
   'kubernetes-privileged-container': 'A Kubernetes workload explicitly requests a privileged container.',
   'kysely-scope-unverified': 'A Kysely read lacks the row scope required by the declared policy.',
   'kysely-sql-raw-dynamic': 'A dynamic value reaches a Kysely `sql` helper that does not bind it.',
@@ -107,6 +108,9 @@ const descriptionByRule = {
     'Request data reaches an LDAP search filter without RFC 4515 filter escaping or a filter builder.',
   'mass-assignment': 'An unfiltered request body reaches a persistence operation.',
   'mikro-orm-dynamic-query-text': 'Dynamic SQL text reaches MikroORM without parameter binding.',
+  'mikro-orm-scope-unverified': 'A MikroORM operation lacks the row scope required by the declared policy.',
+  'mongodb-scope-unverified': 'A MongoDB collection call lacks the row scope required by the declared policy.',
+  'mongoose-scope-unverified': 'A Mongoose model call lacks the row scope required by the declared policy.',
   'mysql-dynamic-query-text': 'Dynamic SQL text reaches a MySQL client without parameter binding.',
   'mysql-object-placeholder-injection': 'Request data that can be an object is bound to a MySQL `?` placeholder.',
   'nest-validation-without-whitelist': 'A NestJS ValidationPipe permits properties outside the validated DTO.',
@@ -155,8 +159,9 @@ const descriptionByRule = {
   'secret-in-log': 'A log statement can expose a credential, token, or other secret.',
   'secret-in-url-query': 'A password, token or API key is passed in a URL query string.',
   'sequelize-dynamic-query-text': 'Dynamic SQL text reaches Sequelize without parameter binding.',
+  'sequelize-scope-unverified': 'A Sequelize model call lacks the row scope required by the declared policy.',
   'server-action-missing-auth':
-    'A Next.js Server Action or a Remix or SvelteKit form action changes data without verifying authentication.',
+    'A Next.js Server Action or a Remix, React Router, or SvelteKit form action changes data without verifying authentication.',
   'sqlite-dynamic-query-text': 'Dynamic SQL text reaches a SQLite client without parameter binding.',
   'ssrf-redirect-bypass':
     'An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.',
@@ -177,6 +182,7 @@ const descriptionByRule = {
   'tls-verification-disabled': 'A TLS client skips certificate or server hostname verification.',
   'trust-boundary-violation': 'Request data is stored in application-wide state that later requests trust.',
   'typeorm-dynamic-query-text': 'A dynamic SQL fragment reaches TypeORM without parameter binding.',
+  'typeorm-scope-unverified': 'A TypeORM operation lacks the row scope required by the declared policy.',
   'upload-client-filename': 'A file upload is stored under the original name supplied by the client.',
   'vm-sandbox-escape':
     'Node `vm`, `vm2` or a safe-eval-style package runs dynamic code or an untrusted context, risking host RCE.',

@@ -15,7 +15,7 @@ related: [prisma-filter-materialization, pg-filter-materialization, orm-top-k-ma
 
 It covers the same list reads as [`orm-first-materialization`](orm-first-materialization.md) for TypeORM, Sequelize, Mongoose, MikroORM, MongoDB, Knex, Kysely, Drizzle and Objection. The query must load whole rows (no `select`, `attributes`, `fields` or projection), and the field must be a stored property of the row type, not a getter or method, since a computed value cannot move into the query. A query whose own filter already names the field is skipped. Prisma and pg have [`prisma-filter-materialization`](prisma-filter-materialization.md) and [`pg-filter-materialization`](pg-filter-materialization.md); postgres.js tagged queries are reported by the pg rule.
 
-Not covered: better-sqlite3 and mysql2, whose filters live in SQL text.
+The rule skips joins and populated relations because the loaded field can have a different value from the stored column or reference. It also skips better-sqlite3 and mysql2, whose filters live in SQL text.
 
 A Mongoose virtual declared on the document interface looks like a stored field to the rule, so it can be reported; check that the field is stored before moving the test into the query.
 

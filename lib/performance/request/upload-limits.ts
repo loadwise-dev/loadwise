@@ -26,7 +26,14 @@ const NEST_INTERCEPTORS = new Map([
 const NEST_PACKAGES = ['@nestjs/platform-express'];
 const MULTER_PACKAGES = ['multer', '@types/multer'];
 const BUSBOY_PACKAGES = ['busboy', '@types/busboy'];
-const UPLOAD_MODULES = ['multer', 'busboy', ...NEST_PACKAGES];
+const FILEUPLOAD_PACKAGES = ['express-fileupload', '@types/express-fileupload'];
+// Packages whose default export is the upload helper itself.
+const DEFAULT_EXPORT_HELPERS = new Map([
+  ['multer', MULTER_PACKAGES],
+  ['busboy', BUSBOY_PACKAGES],
+  ['express-fileupload', FILEUPLOAD_PACKAGES],
+]);
+const UPLOAD_MODULES = [...DEFAULT_EXPORT_HELPERS.keys(), ...NEST_PACKAGES];
 const uploadFiles = new WeakMap<SourceFile, boolean>();
 
 // Resolving a binding asks the checker, and most files never load an upload package, so only files
@@ -46,12 +53,12 @@ function boundName(callee: Identifier, checker: CheckerAdapter): string | undefi
   if (!quotesUploadModule(callee.getSourceFile())) return;
   const binding = resolveImportedBinding(callee, checker);
   if (binding?.exported !== 'default' && binding?.exported !== '*') return binding?.exported;
-  return binding.module === 'multer' || binding.module === 'busboy' ? binding.module : undefined;
+  return DEFAULT_EXPORT_HELPERS.has(binding.module) ? binding.module : undefined;
 }
 
 function uploadHelper(name: string | undefined): UploadHelper | undefined {
-  if (name === 'multer') return { index: 0, packages: MULTER_PACKAGES };
-  if (name === 'busboy') return { index: 0, packages: BUSBOY_PACKAGES };
+  const packages = name === undefined ? undefined : DEFAULT_EXPORT_HELPERS.get(name);
+  if (packages) return { index: 0, packages };
   const index = name === undefined ? undefined : NEST_INTERCEPTORS.get(name);
   return index === undefined ? undefined : { index, packages: NEST_PACKAGES };
 }
@@ -153,7 +160,9 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
   const message =
     helper.packages === BUSBOY_PACKAGES
       ? `\`${name}\` has no \`limits.fileSize\`, and busboy accepts files of any size by default. A large upload can fill memory or disk wherever the file stream goes. Choose a byte limit that supports the files this endpoint accepts.`
-      : `\`${name}\` has no local \`limits.fileSize\`. Large files can exhaust memory with memory storage. Check the application's effective upload limits, including any global Multer configuration, and choose a byte limit that supports the files this endpoint accepts.`;
+      : helper.packages === FILEUPLOAD_PACKAGES
+        ? `\`${name}\` has no \`limits.fileSize\`, and express-fileupload accepts files of any size by default, holding each one in memory unless \`useTempFiles\` is set. Choose a byte limit that supports the files this endpoint accepts.`
+        : `\`${name}\` has no local \`limits.fileSize\`. Large files can exhaust memory with memory storage. Check the application's effective upload limits, including any global Multer configuration, and choose a byte limit that supports the files this endpoint accepts.`;
   context.report(callee, 'upload-without-size-limit', message, undefined, {
     uploadOptionsIndex: helper.index,
     ...(typeof maxBytes === 'number' ? { uploadMaxBytes: maxBytes } : {}),

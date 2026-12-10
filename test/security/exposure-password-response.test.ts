@@ -1,9 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findingsOf, defaultFindingsOf } from './exposure-helpers.js';
-import { stubs } from './helpers.js';
+import { sourceFileNamed, stubs } from './helpers.js';
+import { withProgram } from '../performance/helpers.js';
+import { analyzeFile } from '../../lib/security/analyze.js';
 
 const ruleId = 'password-hash-in-response';
+
+const passwordLines = (fileName: string, source: string, files: Record<string, string> = {}) =>
+  withProgram('', { [fileName]: source, ...files }, (program) =>
+    analyzeFile(program, sourceFileNamed(program, fileName)),
+  )
+    .filter((finding) => finding.ruleId === ruleId)
+    .map((finding) => finding.line);
 
 const prismaClient = [
   'type User = { id: string; email: string; passwordHash: string };',
@@ -177,4 +186,195 @@ test('a service that is not constructor-injected is not followed', () => {
     'users = new UsersService();',
   );
   assert.deepEqual(findingsOf(ruleId, source, stubs.nest), []);
+});
+
+test('a whole ORM row reaches a Koa body or a returned framework response wrapper', () => {
+  const cases = [
+    {
+      fileName: 'src/router.ts',
+      expectedLine: 3,
+      body: [
+        "import Router from '@koa/router';",
+        'const router = new Router();',
+        "router.get('/sample', async (ctx) => { ctx.response.body = await prisma.user.findMany(); });",
+        "router.get('/discard', async (ctx) => { ctx.status = 200; return prisma.user.findMany(); });",
+        "router.get('/selected', async (ctx) => { ctx.body = await prisma.user.findMany({ select: { id: true } }); });",
+      ],
+    },
+    {
+      fileName: 'src/routes/sample/+server.ts',
+      expectedLine: 2,
+      body: [
+        "import * as kit from '@sveltejs/kit';",
+        'export async function GET() { return kit.json(await prisma.user.findMany()); }',
+        'export async function POST() { kit.json(await prisma.user.findMany()); return new Response(); }',
+        'export async function PATCH(kit: any) { return kit.json(await prisma.user.findMany()); }',
+        'export async function PUT() { return kit.json(await prisma.user.findMany({ select: { id: true } })); }',
+      ],
+    },
+    {
+      fileName: 'app/routes/remix-sample.ts',
+      expectedLine: 2,
+      body: [
+        "import { json as response } from '@remix-run/node';",
+        'export async function loader() { return response(await prisma.user.findMany()); }',
+      ],
+    },
+    {
+      fileName: 'app/routes/sample.ts',
+      expectedLine: 2,
+      body: [
+        "import { data as payload } from 'react-router';",
+        'export async function loader() { return payload(await prisma.user.findMany()); }',
+        'export async function action() { payload(await prisma.user.findMany()); return new Response(); }',
+      ],
+    },
+    {
+      fileName: 'app/routes/namespace-response.ts',
+      expectedLine: 2,
+      body: [
+        "import * as response from '@remix-run/node';",
+        'export async function loader() { return response.json(await prisma.user.findMany()); }',
+        'export async function action() { response.json(await prisma.user.findMany()); return { ok: true }; }',
+      ],
+    },
+    {
+      fileName: 'src/koa-uncalled-closure.ts',
+      expectedLine: 3,
+      body: [
+        "import Router from '@koa/router';",
+        'const router = new Router();',
+        "router.get('/direct', async (ctx) => { const rows = await prisma.user.findMany(); ctx.body = rows; });",
+        "router.get('/unused', async (ctx) => { const rows = await prisma.user.findMany(); const unused = () => { ctx.body = rows; }; ctx.body = { ok: true }; });",
+      ],
+    },
+  ];
+  for (const { fileName, body, expectedLine } of cases) {
+    const findings = withProgram('', { [fileName]: [prismaClient, ...body].join('\n') }, (program) =>
+      analyzeFile(program, sourceFileNamed(program, fileName)),
+    );
+    const lines = findings.filter((finding) => finding.ruleId === ruleId).map((finding) => finding.line);
+    assert.deepEqual(lines, [prismaClient.split('\n').length + expectedLine], fileName);
+  }
+});
+
+test('an h3 send sink and the Adonis response senders carry the whole record', () => {
+  const h3Files = {
+    'node_modules/h3/index.d.ts':
+      'export declare function defineEventHandler(handler: unknown): unknown;\nexport declare function send(event: unknown, data: unknown): unknown;',
+  };
+  const h3 = [
+    prismaClient,
+    "import { defineEventHandler, send } from 'h3';",
+    'export default defineEventHandler(async (event: any) => {',
+    '  const user = await prisma.user.findUnique({ where: {} });',
+    '  return send(event, user);',
+    '});',
+  ].join('\n');
+  assert.deepEqual(passwordLines('src/h3-send.ts', h3, h3Files), [8]);
+
+  // A `send` from another module is not h3's response sink.
+  const unrelatedSend = [
+    prismaClient,
+    "import { defineEventHandler } from 'h3';",
+    'declare const send: (channel: string, payload: unknown) => void;',
+    'export default defineEventHandler(async () => {',
+    '  const user = await prisma.user.findUnique({ where: {} });',
+    "  send('users', user);",
+    '  return new Response();',
+    '});',
+  ].join('\n');
+  assert.deepEqual(passwordLines('src/h3-other-send.ts', unrelatedSend, h3Files), []);
+
+  const adonisFiles = {
+    'node_modules/@adonisjs/core/http.d.ts':
+      'export interface HttpContext { response: any; request: any; params: any }',
+  };
+  const adonis = (parameter: string, body: string) =>
+    [
+      prismaClient,
+      "import type { HttpContext } from '@adonisjs/core/http';",
+      'export default class UsersController {',
+      `  async show(${parameter}) { ${body} }`,
+      '}',
+    ].join('\n');
+  const read = 'const user = await prisma.user.findUnique({ where: {} });';
+  for (const sender of ['ok', 'created', 'accepted'])
+    assert.deepEqual(
+      passwordLines(
+        'app/controllers/users_controller.ts',
+        adonis('{ response }: HttpContext', `${read} return response.${sender}(user);`),
+        adonisFiles,
+      ),
+      [8],
+      sender,
+    );
+  assert.deepEqual(
+    passwordLines(
+      'app/controllers/items_controller.ts',
+      adonis('ctx: HttpContext', `${read} return ctx.response.ok(user);`),
+      adonisFiles,
+    ),
+    [8],
+  );
+
+  // Selected fields stay clean through the same senders.
+  const selected = adonis(
+    '{ response }: HttpContext',
+    'const user = await prisma.user.findUnique({ where: {}, select: { id: true } }); return response.ok(user);',
+  );
+  assert.deepEqual(passwordLines('app/controllers/selected_controller.ts', selected, adonisFiles), []);
+});
+
+test('a sender inside a closure the handler never calls does not send the record', () => {
+  const h3Files = {
+    'node_modules/h3/index.d.ts':
+      'export declare function defineEventHandler(handler: unknown): unknown;\nexport declare function send(event: unknown, data: unknown): unknown;',
+  };
+  const h3Closure = [
+    prismaClient,
+    "import { defineEventHandler, send } from 'h3';",
+    'export default defineEventHandler(async (event: any) => {',
+    '  const user = await prisma.user.findUnique({ where: {} });',
+    '  const unused = () => send(event, user);',
+    '  return { ok: true };',
+    '});',
+  ].join('\n');
+  assert.deepEqual(passwordLines('src/h3-closure.ts', h3Closure, h3Files), []);
+
+  const adonisFiles = {
+    'node_modules/@adonisjs/core/http.d.ts':
+      'export interface HttpContext { response: any; request: any; params: any }',
+  };
+  const adonisClosure = [
+    prismaClient,
+    "import type { HttpContext } from '@adonisjs/core/http';",
+    'export default class UsersController {',
+    '  async show({ response }: HttpContext) {',
+    '    const user = await prisma.user.findUnique({ where: {} });',
+    '    const unused = () => response.ok(user);',
+    '    return { ok: true };',
+    '  }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(passwordLines('app/controllers/users_controller.ts', adonisClosure, adonisFiles), []);
+});
+
+test('an Adonis sender on an unrelated local does not carry the record to the response', () => {
+  const adonisFiles = {
+    'node_modules/@adonisjs/core/http.d.ts':
+      'export interface HttpContext { response: any; request: any; params: any }',
+  };
+  const localVar = [
+    prismaClient,
+    "import type { HttpContext } from '@adonisjs/core/http';",
+    'export default class UsersController {',
+    '  async show({ request }: HttpContext) {',
+    '    const user = await prisma.user.findUnique({ where: {} });',
+    '    var response = { ok: (value: unknown) => value };',
+    '    return response.ok(user);',
+    '  }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(passwordLines('app/controllers/items_controller.ts', localVar, adonisFiles), []);
 });
