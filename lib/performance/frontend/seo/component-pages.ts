@@ -2,10 +2,11 @@
 // and the markup around its script blocks, which the virtual script blanks out.
 import path from 'node:path';
 import * as bundled from 'typescript';
+import { templateDocument } from '../../../accessibility/template-elements.js';
 import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
 import { readBoundedSource } from '../../../shared/system/component-source.js';
-import { ts } from '../../engine/compiler.js';
-import { unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import { ts, withSyntax } from '../../engine/compiler.js';
+import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { BindingName, Block, CallExpression, Expression, Identifier, Node, SourceFile } from 'typescript';
 import type { CheckerAdapter } from '../../../shared/types.js';
 import { contentFetch, isLiteralValue } from './client-fetched-content.js';
@@ -18,10 +19,6 @@ const HEAD_WORDS = new Set(['seo', 'meta', 'head', 'title']);
 const COMPONENT_WORD_BOUNDARY = /[._\-\d]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/;
 // Expressions in markup: Svelte `{…}` blocks, Vue `{{ … }}` interpolations and bound or directive attributes.
 const SVELTE_EXPRESSION = /\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g;
-// An event handler's attributes sit within a few characters of its expression, so only that suffix is compared: testing
-// the whole prefix would rescan the markup for every expression in a large component.
-const SVELTE_EVENT_CONTEXT = 160;
-const SVELTE_EVENT_PREFIX = /(?:^|[\s"'/>])(?:on:[\w.|-]+|on[a-z]+)\s*=\s*$/i;
 const VUE_BOUND_ATTRIBUTE = /\s(?::[\w.:-]+|v-(?!on:)[\w.:-]+|#[\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 // Quoted strings inside a markup expression, which render constant text rather than reading a name.
 const QUOTED_STRING = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g;
@@ -142,6 +139,69 @@ function componentMarkup(fileName: string): string | undefined {
   return outcome.status === 'ok' ? outcome.markup : undefined;
 }
 
+function isSvelteElement(tagName: string | undefined): boolean {
+  if (!tagName) return false;
+  if (tagName.startsWith('svelte:')) return ['svelte:body', 'svelte:document', 'svelte:window'].includes(tagName);
+  return /^[a-z][\w:-]*$/.test(tagName);
+}
+
+function isEventAttribute(name: string, dialect: 'svelte' | 'vue', tagName?: string): boolean {
+  if (dialect === 'svelte')
+    return name.startsWith('on:') || (name.length > 2 && name.startsWith('on') && isSvelteElement(tagName));
+  return name.startsWith('@') || name === 'v-on' || name.startsWith('v-on:') || /^(?::|v-bind:)on[A-Z]/.test(name);
+}
+
+function eventSpreadRanges(markup: string, start: number, end: number, tagName?: string): [number, number][] {
+  if (!isSvelteElement(tagName)) return [];
+  const inner = markup.slice(start + 1, end - 1);
+  const prefix = /^\s*\.\.\.\s*(?=\{)/.exec(inner)?.[0];
+  if (!prefix) return [];
+  const offset = start + prefix.length;
+  return withSyntax(bundled, () => {
+    const code = '(' + inner.slice(prefix.length) + ')';
+    const source = bundled.createSourceFile('svelte-spread.ts', code, bundled.ScriptTarget.Latest, true);
+    const [statement] = source.statements;
+    if (!statement || !ts.isExpressionStatement(statement)) return [];
+    const value = unwrapExpression(statement.expression);
+    if (!ts.isObjectLiteralExpression(value)) return [];
+    const ranges: [number, number][] = [];
+    for (const property of value.properties) {
+      const name = staticPropertyName(property.name);
+      if (name && isEventAttribute(name, 'svelte', tagName))
+        ranges.push([offset + property.getStart(source), offset + property.end]);
+    }
+    return ranges;
+  });
+}
+
+// Event callback expressions never contribute to the document's rendered content.
+function renderedComponentMarkup(fileName: string, dialect: 'svelte' | 'vue'): string | undefined {
+  const markup = componentMarkup(fileName);
+  if (markup === undefined) return undefined;
+  const parts: string[] = [];
+  let cursor = 0;
+  const omit = (start: number, end: number) => {
+    parts.push(markup.slice(cursor, start), ' ');
+    cursor = end;
+  };
+  try {
+    templateDocument(fileName, markup, dialect, {
+      observers: {
+        attribute(name, start, end, tagName) {
+          if (name === '...' && dialect === 'svelte') {
+            for (const [from, to] of eventSpreadRanges(markup, start, end, tagName)) omit(from, to);
+          } else if (isEventAttribute(name, dialect, tagName)) omit(start, end);
+        },
+      },
+    });
+  } catch {
+    // An incomplete template view cannot establish whether a state reference renders.
+    return undefined;
+  }
+  parts.push(markup.slice(cursor));
+  return parts.join('');
+}
+
 // Copy the text between the ranges `endOfMatch` accepts, left to right, instead of rebuilding it with global
 // multi-character replacements. A replacement rebuilds text from the parts its removals join, so it can leave a tag
 // such as a `<script>` only partly stripped (`<scr<script>ipt>`); a scanner emits only the ranges it never claimed,
@@ -194,13 +254,7 @@ function vueInterpolations(markup: string): string[] {
 }
 
 function markupExpressions(markup: string, dialect: 'svelte' | 'vue'): string[] {
-  if (dialect === 'svelte')
-    return [...markup.matchAll(SVELTE_EXPRESSION)]
-      .filter(
-        (match) =>
-          !SVELTE_EVENT_PREFIX.test(markup.slice(Math.max(0, match.index - SVELTE_EVENT_CONTEXT), match.index)),
-      )
-      .map(([, expression]) => expression);
+  if (dialect === 'svelte') return [...markup.matchAll(SVELTE_EXPRESSION)].map(([, expression]) => expression);
   return [
     ...vueInterpolations(markup),
     ...[...markup.matchAll(VUE_BOUND_ATTRIBUTE)].map(([, double, single]) => double ?? single),
@@ -544,6 +598,7 @@ export {
   packageRootOf,
   readText,
   readTextOutcome,
+  renderedComponentMarkup,
   rendersHeadComponent,
   scriptComponent,
   startsEmpty,

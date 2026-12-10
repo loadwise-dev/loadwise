@@ -25,6 +25,7 @@ import {
   packageDependsOn,
   packageRootOf,
   readTextOutcome,
+  renderedComponentMarkup,
   rendersHeadComponent,
   scriptComponent,
   startsEmpty,
@@ -523,7 +524,7 @@ function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker,
   // Report only when server rendering is known to be on: an unknown SSR setting cannot prove the content is
   // client-only, so it must not silence or produce this finding.
   if (!refs.size || configDisablesSsr(page) !== false) return;
-  const markup = componentMarkup(page.component);
+  const markup = renderedComponentMarkup(page.component, 'vue');
   if (!markup) return;
   const refWrite = (node: Node) => {
     const write = componentWrite(node);
