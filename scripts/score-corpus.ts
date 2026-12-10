@@ -29,7 +29,7 @@ import {
   runTiered,
   STANDALONE_RELIABILITY_RULE,
 } from './score-corpus-runner.js';
-import type { CorpusRepo, ScoredFinding, UnitOutput } from './score-corpus-runner.js';
+import type { CorpusRepo, UnitOutput } from './score-corpus-runner.js';
 import { packagePath, packageRoot } from '../lib/shared/package-root.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
 import {
@@ -41,14 +41,31 @@ import {
   formatScorecardFile,
 } from './scorecard.js';
 import type { LabelCounts } from './scorecard.js';
-import { normalizeSlashes } from '../lib/shared/system/posix-path.js';
-import { crossFileRules, partiallyCheckedRules } from '../lib/maintainability/rule-ids.js';
 import { parseArgs } from './score-corpus-args.js';
 import type { ScoreOptions } from './score-corpus-args.js';
 import { completedTimings, findSlowdowns, formatTimings, timingBaseline } from './score-corpus-timings.js';
 import { pickRules, selectRuleTargets } from './score-corpus-rules.js';
 import type { RuleTargets } from './score-corpus-rules.js';
 import type { TimingBaseline, UnitTiming } from './score-corpus-timings.js';
+import {
+  PRECISION_FLOOR,
+  MINIMUM_LABELS_FOR_FLOOR,
+  normalizeFile,
+  resolveUnitFile,
+  coversRule,
+  ruleKey,
+  labelKey,
+  scoreUnits,
+  findRegressions,
+  labelStates,
+  countDeltas,
+  findBelowFloor,
+  parseMinPrecision,
+  overallPrecision,
+  findBelowMinPrecision,
+  precisionGate,
+} from './score-corpus-metrics.js';
+import type { Label, ScanUnit, StatsByRule, StoredScores } from './score-corpus-metrics.js';
 
 const CORPUS_DIR = packagePath('bench', 'corpus');
 const MANIFEST_PATH = path.join(CORPUS_DIR, 'manifest.json');
@@ -56,241 +73,9 @@ const LABELS_DIR = path.join(CORPUS_DIR, 'labels');
 const SCORES_PATH = path.join(CORPUS_DIR, 'scores.json');
 const SCORECARD_PATH = path.join(CORPUS_DIR, 'scorecard.md');
 const FLOOR_EXCEPTIONS_PATH = path.join(CORPUS_DIR, 'precision-floor-exceptions.json');
-const PRECISION_FLOOR = 0.8;
-const MINIMUM_LABELS_FOR_FLOOR = 10;
 const GIT_TIMEOUT_MS = 30 * 1000;
-const CORPUS_PATH_MARKER = 'loadwise-corpus/';
 const RULE_COLUMN_WIDTH = 52;
 const NUMBER_COLUMN_WIDTH = 6;
-const unscorablePartialMaintRules = new Set([...crossFileRules, ...partiallyCheckedRules]);
-
-/** One hand-labelled finding in bench/corpus/labels. */
-interface Label {
-  pillar: string;
-  ruleId: string;
-  file: string;
-  line: number;
-  verdict: string;
-  note: string;
-}
-
-/** One scanned repo and pillar. */
-interface ScanUnit {
-  repo: string;
-  pillar: string;
-  findings: ScoredFinding[];
-  resolveFile?: (file: string) => string | undefined;
-  unparsedFiles?: ReadonlySet<string>;
-  standaloneOnly?: boolean;
-}
-
-interface RuleStats {
-  tp: number;
-  fp: number;
-  missed: number;
-  unlabelled: number;
-  findings: number;
-  contextual: number;
-  precision: number | null;
-  recall: number | null;
-}
-
-type StatsByRule = Record<string, RuleStats>;
-
-interface LabelResult {
-  key: string;
-  repo: string;
-  label: Label;
-  present: boolean;
-}
-
-interface ScoreResult {
-  rules: StatsByRule;
-  labelResults: LabelResult[];
-}
-
-/** bench/corpus/scores.json. */
-interface StoredScores {
-  scanned?: string[];
-  partial?: Record<string, string[]>;
-  partialStandalone?: string[];
-  rules: StatsByRule;
-  labels?: Record<string, boolean>;
-  labelDigest?: string;
-  timings?: TimingBaseline;
-}
-
-interface CountDelta {
-  rule: string;
-  before: number;
-  after: number;
-  delta: number;
-}
-
-// Findings carry paths relative to the scan's working directory; labels are relative to the repo
-// root.
-function normalizeFile(file: string, repo: string): string {
-  const slashed = normalizeSlashes(file);
-  const marker = `${CORPUS_PATH_MARKER}${repo}/`;
-  const markerIndex = slashed.indexOf(marker);
-  return markerIndex === -1 ? slashed : slashed.slice(markerIndex + marker.length);
-}
-
-function isRepositoryFile(file: string): boolean {
-  return Boolean(
-    file.trim() &&
-    !file.includes('\0') &&
-    !path.win32.isAbsolute(file) &&
-    !/^[a-z]:/i.test(file) &&
-    file.split('/').every((part) => part && part !== '.' && part !== '..'),
-  );
-}
-
-function resolveUnitFile(
-  file: string,
-  repo: string,
-  pillar: string,
-  workingDir: string,
-  repoDir: string,
-  replay: boolean,
-) {
-  const slashed = normalizeSlashes(file);
-  // Maintainability emits repo-relative paths. Reliability uses the child process working directory.
-  if (pillar === 'maint' && isRepositoryFile(slashed)) return slashed;
-  const flavor = path.posix.isAbsolute(workingDir) ? path.posix : path.win32;
-  const relative = normalizeSlashes(flavor.relative(repoDir, flavor.resolve(workingDir, slashed)));
-  if (isRepositoryFile(relative)) return relative;
-  if (replay) {
-    // Historical reports were portable when their paths contained the default corpus folder.
-    const legacy = normalizeFile(slashed, repo);
-    if (isRepositoryFile(legacy)) return legacy;
-  }
-}
-
-function coversRule(pillar: string, ruleId: string, partial: boolean, standaloneOnly?: boolean): boolean {
-  if (standaloneOnly) return ruleId === STANDALONE_RELIABILITY_RULE;
-  return !(partial && pillar === 'maint' && unscorablePartialMaintRules.has(ruleId));
-}
-
-const locationKey = ({ ruleId, file, line }: Pick<ScoredFinding, 'ruleId' | 'file' | 'line'>): string =>
-  `${ruleId}\0${file}\0${line}`;
-const ruleKey = (pillar: string, ruleId: string): string => `${pillar}/${ruleId}`;
-const labelKey = (repo: string, label: Label): string =>
-  `${repo} ${label.pillar}/${label.ruleId} ${label.file}:${label.line}`;
-
-function emptyRuleStats(): RuleStats {
-  return { tp: 0, fp: 0, missed: 0, unlabelled: 0, findings: 0, contextual: 0, precision: null, recall: null };
-}
-
-function ratio(numerator: number, denominator: number): number | null {
-  return denominator === 0 ? null : Number((numerator / denominator).toFixed(4));
-}
-
-// A unit is one scanned repo and pillar: { repo, pillar, findings: [{ ruleId, file, line,
-// contextualReason }] }. A "missed" label that is now reported counts as a TP; a "tp" label that
-// vanished counts against recall.
-function scoreUnits(units: readonly ScanUnit[], labelsByRepo: Record<string, Label[]>): ScoreResult {
-  const rules: StatsByRule = {};
-  const labelResults: LabelResult[] = [];
-  const statsFor = (pillar: string, ruleId: string) => (rules[ruleKey(pillar, ruleId)] ??= emptyRuleStats());
-
-  for (const unit of units) {
-    const ruleCovered = (ruleId: string) =>
-      coversRule(unit.pillar, ruleId, Boolean(unit.unparsedFiles), unit.standaloneOnly);
-    const labels = (labelsByRepo[unit.repo] ?? []).filter(
-      (label) => label.pillar === unit.pillar && !unit.unparsedFiles?.has(label.file) && ruleCovered(label.ruleId),
-    );
-    const labelledKeys = new Set(labels.map(locationKey));
-    const defaultKeys = new Set<string>();
-
-    for (const finding of unit.findings) {
-      if (!ruleCovered(finding.ruleId)) continue;
-      const resolved = unit.resolveFile?.(finding.file);
-      if (resolved && unit.unparsedFiles?.has(resolved)) continue;
-      const stats = statsFor(unit.pillar, finding.ruleId);
-      if (finding.contextualReason) {
-        stats.contextual++;
-        continue;
-      }
-      stats.findings++;
-      const file = resolved ?? (unit.resolveFile ? finding.file : normalizeFile(finding.file, unit.repo));
-      const key = locationKey({ ...finding, file });
-      defaultKeys.add(key);
-      if (!labelledKeys.has(key)) stats.unlabelled++;
-    }
-
-    for (const label of labels) {
-      const present = defaultKeys.has(locationKey(label));
-      const stats = statsFor(unit.pillar, label.ruleId);
-      if (label.verdict === 'fp') {
-        if (present) stats.fp++;
-      } else if (present) {
-        stats.tp++;
-      } else {
-        stats.missed++;
-      }
-      labelResults.push({ key: labelKey(unit.repo, label), repo: unit.repo, label, present });
-    }
-  }
-
-  for (const stats of Object.values(rules)) {
-    stats.precision = ratio(stats.tp, stats.tp + stats.fp);
-    stats.recall = ratio(stats.tp, stats.tp + stats.missed);
-  }
-  return { rules, labelResults };
-}
-
-function labelText({ repo, label }: Pick<LabelResult, 'repo' | 'label'>): string {
-  return `${repo} ${label.pillar}/${label.ruleId} ${label.file}:${label.line} [${label.verdict}] ${label.note}`;
-}
-
-// Many labelled FPs are still reported today, so a label only regresses against its state in the
-// baseline.
-function findRegressions(
-  current: ScoreResult,
-  baseline: Pick<StoredScores, 'rules' | 'labels'>,
-  { compareMetrics }: { compareMetrics: boolean },
-): string[] {
-  const regressions: string[] = [];
-  for (const result of current.labelResults) {
-    const wasPresent = baseline.labels?.[result.key];
-    if (wasPresent === undefined) continue;
-    if (result.label.verdict !== 'fp' && wasPresent && !result.present) {
-      regressions.push(`labelled TP disappeared: ${labelText(result)}`);
-    }
-    if (result.label.verdict === 'fp' && !wasPresent && result.present) {
-      regressions.push(`labelled FP reappeared: ${labelText(result)}`);
-    }
-  }
-  if (!compareMetrics) return regressions;
-
-  for (const [key, before] of Object.entries(baseline.rules)) {
-    const after = current.rules[key] ?? emptyRuleStats();
-    for (const metric of ['precision', 'recall'] as const) {
-      const beforeValue = before[metric];
-      if (beforeValue === null || beforeValue === undefined) continue;
-      const afterValue = after[metric] ?? 0;
-      if (afterValue < beforeValue) regressions.push(`${key} ${metric} dropped ${beforeValue} -> ${afterValue}`);
-    }
-  }
-  return regressions;
-}
-
-function labelStates(labelResults: readonly LabelResult[]): Record<string, boolean> {
-  return Object.fromEntries(labelResults.map((result) => [result.key, result.present]));
-}
-
-function countDeltas(current: Pick<ScoreResult, 'rules'>, baseline: Pick<StoredScores, 'rules'>): CountDelta[] {
-  const deltas: CountDelta[] = [];
-  const keys = new Set([...Object.keys(current.rules), ...Object.keys(baseline.rules)]);
-  for (const key of [...keys].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
-    const before = baseline.rules[key]?.findings ?? 0;
-    const after = current.rules[key]?.findings ?? 0;
-    if (before !== after) deltas.push({ rule: key, before, after, delta: after - before });
-  }
-  return deltas;
-}
-
 function readLabels(repoNames: readonly string[]): Record<string, Label[]> {
   const labelsByRepo: Record<string, Label[]> = {};
   for (const repo of repoNames) {
@@ -398,10 +183,14 @@ async function collectUnits(
       units.push(unit);
       continue;
     }
-    const workingDir = scan.savedPaths?.workingDir ?? loadwiseDir;
-    const repoDir = scan.savedPaths?.repoDir ?? path.join(corpusDir, name);
-    const resolveFile = (file: string) =>
-      resolveUnitFile(file, name, pillar, workingDir, repoDir, Boolean(options.from && !scan.savedPaths));
+    const paths = {
+      repo: name,
+      pillar,
+      workingDir: scan.savedPaths?.workingDir ?? loadwiseDir,
+      repoDir: scan.savedPaths?.repoDir ?? path.join(corpusDir, name),
+      legacyReplay: Boolean(options.from && !scan.savedPaths),
+    };
+    const resolveFile = (file: string) => resolveUnitFile(file, paths);
     const unparsed = scan.unparsedFiles.map(resolveFile);
     if (!unparsed.every((file) => file !== undefined)) {
       skipped.push(`${name}.${pillar}: incomplete scan (cannot identify every skipped file in the repository)`);
@@ -535,32 +324,8 @@ async function writeScorecard(): Promise<number> {
   return 0;
 }
 
-// Only default-level findings are scored into tp/fp (contextual ones are counted separately), so
-// the floor judges exactly the findings users see by default.
-function findBelowFloor(rules: StatsByRule, exceptions: readonly { rule: string }[]): string[] {
-  const excepted = new Set(exceptions.map((exception) => exception.rule));
-  return Object.keys(rules)
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-    .filter((key) => {
-      const { tp, fp, precision } = rules[key];
-      return tp + fp >= MINIMUM_LABELS_FOR_FLOOR && (precision ?? 0) < PRECISION_FLOOR && !excepted.has(key);
-    });
-}
-
 function readFloorExceptions(): { rule: string }[] {
   return fs.existsSync(FLOOR_EXCEPTIONS_PATH) ? parseJsonFile<{ rule: string }[]>(FLOOR_EXCEPTIONS_PATH) : [];
-}
-
-function parseMinPrecision(raw: string | boolean | undefined): number | undefined {
-  if (raw === undefined) return undefined;
-  if (typeof raw !== 'string' || !raw.trim()) {
-    throw new Error('--min-precision must be a finite number in [0, 1].');
-  }
-  const value = Number(raw);
-  if (!Number.isFinite(value) || value < 0 || value > 1) {
-    throw new Error('--min-precision must be a finite number in [0, 1].');
-  }
-  return value;
 }
 
 function parseHeavyConcurrency(raw: string | undefined): number | undefined {
@@ -578,36 +343,6 @@ function readStoredTimings(): TimingBaseline | undefined {
     if (!(error instanceof SyntaxError)) throw error;
     console.error('The existing score snapshot is invalid JSON. Its timing baseline could not be retained.');
   }
-}
-
-function overallPrecision(rules: StatsByRule): number | null {
-  let tp = 0;
-  let fp = 0;
-  for (const stats of Object.values(rules)) {
-    tp += stats.tp;
-    fp += stats.fp;
-  }
-  return ratio(tp, tp + fp);
-}
-
-function findBelowMinPrecision(rules: StatsByRule, minPrecision: number): string[] {
-  const below = Object.keys(rules)
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-    .filter((key) => {
-      const { precision } = rules[key];
-      return precision !== null && precision < minPrecision;
-    });
-  const overall = overallPrecision(rules);
-  if (overall !== null && overall < minPrecision) below.push('overall');
-  return below;
-}
-
-function precisionGate(rules: StatsByRule, minimum: number | undefined) {
-  const belowMinPrecision = minimum === undefined ? [] : findBelowMinPrecision(rules, minimum);
-  const insufficientPrecisionEvidence = minimum !== undefined && overallPrecision(rules) === null;
-  if (insufficientPrecisionEvidence)
-    console.error('Insufficient evidence for --min-precision: no labelled TP or FP samples.');
-  return { belowMinPrecision, insufficientPrecisionEvidence };
 }
 
 async function main(argv: readonly string[]): Promise<number> {
