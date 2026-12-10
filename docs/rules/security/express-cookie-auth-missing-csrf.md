@@ -12,7 +12,7 @@ fixable: manual
 
 Cookie-based session or auth is paired with state-changing routes without CSRF protection or `sameSite: "strict"`.
 
-A route that reads a cookie credential is a default-level finding when an app mounts its router after a cookie parser with no CSRF middleware in between. Project middleware mounted before the router, such as `app.use(requireSameOrigin)`, may verify requests, so those routes stay contextual.
+A route that reads a cookie credential is a default-level finding when an app mounts its router after a cookie parser with no intervening middleware that could verify the request. A possible project verifier such as `app.use(requireSameOrigin)` keeps that finding contextual. A logger or another handler that only reads routing and identity fields leaves it at the default level. A project factory that returns recognized CSRF protection covers the matching routes and HTTP methods.
 
 Express (`csurf`, `csrf-csrf`, `csrf-sync`, `lusca.csrf`) and Fastify (`@fastify/csrf-protection`) middleware chains are followed route by route. For Koa, Hono and NestJS a POST, PUT, PATCH or DELETE route (also Hono `app.on('POST', path, handler)` and Koa Router `router.register(path, ['POST'], handler)`, including method arrays stored in a `const`) is reported when its own handler reads the cookie session identity or a credential cookie and no project file shows a CSRF defence:
 

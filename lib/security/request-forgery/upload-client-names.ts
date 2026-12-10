@@ -394,4 +394,4 @@ function checkUploadWrite(call: CallExpression, context: SecurityRuleContext) {
   checkFormidableRename(call, context);
 }
 
-export { checkUploadWrite, checkFormidableRename };
+export { checkUploadWrite, checkFormidableRename, returnedValues };
