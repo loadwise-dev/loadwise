@@ -844,8 +844,8 @@
     "ruleId": "orm-deep-offset",
     "file": "packages/trpc/server/admin-router/find-document-audit-logs.ts",
     "line": 55,
-    "verdict": "fp",
-    "note": "This is an admin-only route, and the offset runs over the audit logs of a single envelope, which stay small."
+    "verdict": "tp",
+    "note": "The admin search schema caps perPage but has no upper bound on page. The single-envelope filter does not cap matching audit rows or the computed offset."
   },
   {
     "pillar": "perf",

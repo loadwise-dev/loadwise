@@ -509,7 +509,7 @@
     "file": "api/src/controllers/auth.ts",
     "line": 155,
     "verdict": "tp",
-    "note": "POST logout reads the session or refresh token from an ambient cookie and ends the session, with the same shared Lax cookie options and no CSRF check as the refresh route. A cross-site form can force a logout (login CSRF class, lower impact)."
+    "note": "POST /logout requires a refresh credential from the body or the configured session or refresh cookie before ending a session. These cookies default to SameSite=Lax, can be configured differently, and the route has no explicit CSRF check."
   },
   {
     "pillar": "sec",
