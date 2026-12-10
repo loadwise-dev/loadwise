@@ -120,6 +120,7 @@ class TemplateParser {
       (open) => this.closingBrace(open),
       Boolean(observers?.rawHtml),
       Boolean(observers?.vueLoopScope),
+      observers?.attribute,
     );
     this.braceContext = { stack: this.stack, lineAndColumn: (offset) => this.source.lineAndColumn(offset), observers };
   }
@@ -366,7 +367,7 @@ class TemplateParser {
     while (nameEnd < this.source.end && !isWhitespace(text[nameEnd]) && !'/>'.includes(text[nameEnd])) nameEnd++;
     const rawName = text.slice(at + 1, nameEnd);
     const tagName = this.dialect === 'html' ? rawName.toLowerCase() : rawName;
-    const parsed = this.attributes.parse(nameEnd);
+    const parsed = this.attributes.parse(nameEnd, tagName);
     if (this.dialect === 'html') this.applyImpliedClosures(tagName);
     const parent = this.top();
     const frame = this.openElement({

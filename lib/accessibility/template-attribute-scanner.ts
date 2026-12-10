@@ -22,10 +22,11 @@ class AttributeScanner {
     private readonly collectRawHtml: boolean,
     // `<li v-for="item in items">` is recorded only when the caller consumes the per-loop scopes.
     private readonly collectVueLoops: boolean,
+    private readonly onAttribute?: (name: string, start: number, end: number, tagName?: string) => void,
   ) {}
 
   /** Reads the attributes from `from` to the end of the tag, or to the region end when the tag never closes. */
-  parse(from: number): ParsedAttributes {
+  parse(from: number, tagName?: string): ParsedAttributes {
     const parsed: ParsedAttributes = {
       attributes: [],
       hasSpreadAttributes: false,
@@ -41,23 +42,25 @@ class AttributeScanner {
       else if (character === '/' && this.source.text[index + 1] === '>')
         return { ...parsed, isSelfClosing: true, next: index + 2 };
       else if (character === '/') index++;
-      else index = this.readAttribute(index, parsed);
+      else index = this.readAttribute(index, parsed, tagName);
     }
     return parsed;
   }
 
   /** Reads one attribute (or template statement inside the tag) at `index` into `parsed`; returns the next offset. */
-  private readAttribute(index: number, parsed: ParsedAttributes): number {
+  private readAttribute(index: number, parsed: ParsedAttributes, tagName?: string): number {
     const serverEnd = this.skipServerMarkerInTag(index);
     if (serverEnd !== -1) {
       parsed.hasSpreadAttributes = true;
       return serverEnd;
     }
-    if (this.dialect === 'svelte' && this.source.text[index] === '{') return this.readSvelteTagBrace(index, parsed);
+    if (this.dialect === 'svelte' && this.source.text[index] === '{')
+      return this.readSvelteTagBrace(index, parsed, tagName);
     const { rawName, nameEnd } = this.readAttributeName(index);
     if (nameEnd === index) return index + 1;
     if (this.dialect === 'vue' && rawName === 'v-pre') parsed.vuePre = true;
     const { value, isBraced, next } = this.readAttributeValue(nameEnd);
+    this.onAttribute?.(rawName, index, next, tagName);
     this.recordScopeNames(parsed, index, rawName, value);
     this.record(parsed, index, normalizeAttribute(this.dialect, rawName, value, isBraced));
     return next;
@@ -94,13 +97,17 @@ class AttributeScanner {
     return -1;
   }
 
-  private readSvelteTagBrace(index: number, parsed: ParsedAttributes): number {
+  private readSvelteTagBrace(index: number, parsed: ParsedAttributes, tagName?: string): number {
     const close = this.scanBrace(index);
     if (close === -1) return this.source.end;
     const inner = this.source.text.slice(index + 1, close - 1).trim();
-    if (inner.startsWith('...')) parsed.hasSpreadAttributes = true;
-    else if (/^[\w$]+$/.test(inner))
+    if (inner.startsWith('...')) {
+      parsed.hasSpreadAttributes = true;
+      this.onAttribute?.('...', index, close, tagName);
+    } else if (/^[\w$]+$/.test(inner)) {
+      this.onAttribute?.(inner, index, close, tagName);
       this.record(parsed, index, { kind: 'attribute', name: inner.toLowerCase(), value: { kind: 'dynamic' } });
+    }
     return close;
   }
 

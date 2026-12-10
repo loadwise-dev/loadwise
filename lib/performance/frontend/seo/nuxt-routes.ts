@@ -25,6 +25,7 @@ import {
   packageDependsOn,
   packageRootOf,
   readTextOutcome,
+  renderedComponentMarkup,
   rendersHeadComponent,
   scriptComponent,
   startsEmpty,
@@ -34,6 +35,7 @@ import {
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
 import { CONFIG_EXTENSIONS, envOverrideExpression, nuxtConfigValue, propertyExpression } from './nuxt-config.js';
 import { configDisablesSsr } from './nuxt-route-rules.js';
+import { leafPageRoute, routeDisablesServerRendering } from './nuxt-route-ssr.js';
 import { isNuxtGlobal, NUXT_MODULES } from './nuxt-globals.js';
 import { propertyValue } from './sitewide-noindex.js';
 
@@ -522,9 +524,11 @@ function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker,
   const refs = new Set(refKinds.keys());
   // Report only when server rendering is known to be on: an unknown SSR setting cannot prove the content is
   // client-only, so it must not silence or produce this finding.
-  if (!refs.size || configDisablesSsr(page) !== false) return;
-  const markup = componentMarkup(page.component);
+  if (!refs.size || configDisablesSsr({ configFile: page.configFile }) !== false) return;
+  const markup = renderedComponentMarkup(page.component, 'vue');
   if (!markup) return;
+  const route = leafPageRoute(page.pagesDirectory, page.segments, sourceFile, checker);
+  if (route !== undefined && routeDisablesServerRendering(page.configFile, route, sourceFile, checker)) return;
   const refWrite = (node: Node) => {
     const write = componentWrite(node);
     if (!write) return undefined;

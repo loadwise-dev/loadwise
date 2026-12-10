@@ -132,11 +132,36 @@ function literalEqualityValue(expression: Expression): string | number | boolean
   }
 }
 
+function mongoEqualityValue(expression: Expression): string | number | boolean | undefined {
+  const direct = literalEqualityValue(expression);
+  if (direct !== undefined) return direct;
+  const unwrapped = ts.skipOuterExpressions(expression);
+  if (!ts.isObjectLiteralExpression(unwrapped)) return;
+  // Reject spreads or computed keys because they could override `$eq` at runtime.
+  if (
+    !unwrapped.properties.every(
+      (property) =>
+        (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
+        !ts.isComputedPropertyName(property.name),
+    )
+  ) {
+    return;
+  }
+  const eqProperty = unwrapped.properties.findLast(
+    (property) =>
+      ts.isPropertyAssignment(property) && !ts.isComputedPropertyName(property.name) && property.name.text === '$eq',
+  );
+  if (eqProperty && ts.isPropertyAssignment(eqProperty)) {
+    return literalEqualityValue(eqProperty.initializer);
+  }
+}
+
 function objectFiltersField(
   filter: ObjectLiteralExpression,
   field: string,
   expectedValue: string | number | boolean | undefined,
   checker: CheckerAdapter,
+  mongo: boolean,
 ): boolean {
   let matched = false;
   for (const property of filter.properties) {
@@ -144,6 +169,12 @@ function objectFiltersField(
     if (ts.isComputedPropertyName(property.name)) return true;
     if (property.name.text !== field) continue;
     const value = ts.isPropertyAssignment(property) ? property.initializer : property.name;
+    const mongoLiteral = mongo ? mongoEqualityValue(value) : undefined;
+    if (mongoLiteral !== undefined) {
+      if (expectedValue !== undefined && mongoLiteral !== expectedValue) return false;
+      matched = true;
+      continue;
+    }
     if (classifyPredicateValue(value, checker) !== 'single') return false;
     const literal = literalEqualityValue(value);
     if (expectedValue !== undefined && literal !== expectedValue) return false;
@@ -157,6 +188,7 @@ function termFiltersField(
   field: string,
   expectedValue: string | number | boolean | undefined,
   checker: CheckerAdapter,
+  mongo: boolean,
 ): boolean {
   if (term.kind === 'column') {
     if (!term.equality || term.name !== field) return false;
@@ -165,7 +197,7 @@ function termFiltersField(
   }
   if (term.kind === 'null-predicate') return false;
   const filters = term.kind === 'object' ? [term.node] : term.readableAlternatives;
-  return !filters || filters.every((filter) => objectFiltersField(filter, field, expectedValue, checker));
+  return !filters || filters.every((filter) => objectFiltersField(filter, field, expectedValue, checker, mongo));
 }
 
 // An unseen predicate may already constrain the field. Visible alternatives can be checked in each branch.
@@ -176,8 +208,9 @@ export function filtersField(
   checker: CheckerAdapter,
 ): boolean {
   const groups = filterGroups(source.filters);
+  const mongo = source.library === 'MongoDB' || source.library === 'Mongoose';
   return (
     groups.length > 0 &&
-    groups.every((group) => group.some((term) => termFiltersField(term, field, expectedValue, checker)))
+    groups.every((group) => group.some((term) => termFiltersField(term, field, expectedValue, checker, mongo)))
   );
 }

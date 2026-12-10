@@ -34,11 +34,11 @@ function collectMatchingRouteRules(
   rulesExpr: ObjectLiteralExpression,
   routePath: string,
   byPattern: Map<string, { specificity: number; rule: ObjectLiteralExpression | 'unknown' }>,
-): void {
+): boolean {
   for (const property of rulesExpr.properties) {
-    if (!ts.isPropertyAssignment(property)) continue;
+    if (!ts.isPropertyAssignment(property)) return false;
     const key = staticPropertyName(property.name);
-    if (!key) continue;
+    if (!key) return false;
     const specificity = routeRuleSpecificity(key, routePath);
     if (specificity === undefined) continue;
     const ruleConfig = unwrapExpression(property.initializer);
@@ -46,6 +46,7 @@ function collectMatchingRouteRules(
     // Later duplicate keys in an object literal and later env overrides overwrite earlier entries for the same pattern.
     byPattern.set(key, { specificity, rule });
   }
+  return true;
 }
 
 function routeRuleSsrSetting(
@@ -57,7 +58,7 @@ function routeRuleSsrSetting(
   for (const rulesExpr of layers) {
     if (rulesExpr === undefined) continue;
     if (rulesExpr === 'unknown' || !ts.isObjectLiteralExpression(rulesExpr)) return 'unknown';
-    collectMatchingRouteRules(rulesExpr, routePath, byPattern);
+    if (!collectMatchingRouteRules(rulesExpr, routePath, byPattern)) return 'unknown';
   }
   const matches = [...byPattern.values()].sort((left, right) => right.specificity - left.specificity);
   for (const { rule } of matches) {
@@ -103,4 +104,4 @@ function configDisablesSsr({
   return disabled ?? false;
 }
 
-export { configDisablesSsr };
+export { configDisablesSsr, routeRuleSsrSetting };

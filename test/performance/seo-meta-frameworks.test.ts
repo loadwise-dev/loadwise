@@ -1,7 +1,9 @@
 // The Next.js SEO and data rules' equivalents for Nuxt, SvelteKit and Angular.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { manifestDependencies, withSeoPackageInventory } from '../../lib/performance/frontend/seo/package-inventory.js';
 import { tempProject } from '../shared/temp-project.js';
 import { stripHtmlTags } from '../../lib/performance/frontend/seo/component-pages.js';
 
@@ -43,6 +45,87 @@ const vuePage = (script: string, template = '<h1>Page</h1>') =>
   `<script setup lang="ts">\n${script}\n</script>\n\n<template>\n  ${template}\n</template>\n`;
 const sveltePage = (script: string, markup = '<h1>Page</h1>') =>
   `<script lang="ts">\n${script}\n</script>\n\n${markup}\n`;
+
+function findingsFromRepeatedScan(root: string, ruleId: string): number {
+  const output = analyze({ project: path.join(root, 'tsconfig.json'), files: [] });
+  assert.ok('findings' in output);
+  return output.findings.filter((finding) => finding.ruleId === ruleId).length;
+}
+
+test('framework discovery reads updated package dependencies on the next scan', (context) => {
+  const root = tempProject(context, {
+    'tsconfig.json': config,
+    'package.json': nuxtPackage,
+    'pages/index.vue': vuePage("const label = 'Home';"),
+  });
+  const rule = 'nuxt-missing-route-metadata';
+  assert.equal(findingsFromRepeatedScan(root, rule), 1);
+  fs.writeFileSync(path.join(root, 'package.json'), '{"dependencies":{"vue":"*"}}');
+  assert.equal(findingsFromRepeatedScan(root, rule), 0);
+});
+
+test('framework discovery finds a package manifest added between scans', (context) => {
+  const root = tempProject(
+    context,
+    {
+      'tsconfig.json': config,
+      'nuxt.config.ts':
+        "export default defineNuxtConfig({ modules: ['@nuxtjs/robots'], site: { indexable: false } });\n",
+    },
+    { isolate: false },
+  );
+  const rule = 'nuxt-sitewide-noindex';
+  assert.equal(findingsFromRepeatedScan(root, rule), 0);
+  fs.writeFileSync(path.join(root, 'package.json'), robotsPackage);
+  assert.equal(findingsFromRepeatedScan(root, rule), 1);
+});
+
+test('framework discovery reads manifests larger than 1 MiB and symlinked manifests', (context) => {
+  const largeManifest = JSON.stringify({
+    dependencies: { nuxt: '*', vue: '*', '@nuxtjs/robots': '*' },
+    description: 'x'.repeat(1_200_000),
+  });
+  const largeRoot = tempProject(context, {
+    'tsconfig.json': config,
+    'package.json': largeManifest,
+    'nuxt.config.ts': "export default defineNuxtConfig({ modules: ['@nuxtjs/robots'], site: { indexable: false } });\n",
+  });
+  assert.equal(findingsFromRepeatedScan(largeRoot, 'nuxt-sitewide-noindex'), 1);
+
+  const symlinkRoot = tempProject(
+    context,
+    {
+      'tsconfig.json': config,
+      'manifest.json': robotsPackage,
+      'nuxt.config.ts':
+        "export default defineNuxtConfig({ modules: ['@nuxtjs/robots'], site: { indexable: false } });\n",
+    },
+    { isolate: false },
+  );
+  try {
+    fs.symlinkSync(path.join(symlinkRoot, 'manifest.json'), path.join(symlinkRoot, 'package.json'), 'file');
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'EPERM') return;
+    throw error;
+  }
+  assert.equal(findingsFromRepeatedScan(symlinkRoot, 'nuxt-sitewide-noindex'), 1);
+});
+
+test('nested framework scans observe catalog changes without changing the outer snapshot', (context) => {
+  const root = tempProject(context, {
+    'tsconfig.json': config,
+    'package.json': robotsPackage,
+    'nuxt.config.ts': 'export default defineNuxtConfig({ site: { indexable: false } });',
+  });
+  const rule = 'nuxt-sitewide-noindex';
+  withSeoPackageInventory(() => {
+    assert.ok(manifestDependencies(root).has('@nuxtjs/robots'));
+    fs.writeFileSync(path.join(root, 'package.json'), nuxtPackage);
+    assert.equal(findingsFromRepeatedScan(root, rule), 0);
+    assert.ok(manifestDependencies(root).has('@nuxtjs/robots'));
+  });
+  assert.equal(findingsFromRepeatedScan(root, rule), 0);
+});
 
 test('nuxt-missing-route-metadata reports pages with no title anywhere', (context) => {
   const files = {
@@ -240,6 +323,53 @@ test('nuxt client-fetched page content ignores a discarded fetch result', (conte
     ),
   };
   assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), []);
+});
+
+test('Vue and Svelte events do not make fetched state render in the document', (context) => {
+  const vueScript = "const items = ref([]);\nonMounted(async () => {\n  items.value = await $fetch('/api/items');\n});";
+  const svelteScript =
+    "import { onMount } from 'svelte';\nlet items = [];\nonMount(async () => {\n  items = await (await fetch('/api/items')).json();\n});";
+  const nuxt = {
+    'pages/events.vue': vuePage(vueScript, '<button v-on:click="inspect(items)">Inspect</button>'),
+    'pages/bound-event.vue': vuePage(vueScript, '<button :onClick="() => inspect(items)">Inspect</button>'),
+    'pages/long-event.vue': vuePage(vueScript, '<button v-bind:onClick="() => inspect(items)">Inspect</button>'),
+    'pages/bound-content.vue': vuePage(vueScript, '<Panel :online="items" />'),
+    'pages/content.vue': vuePage(vueScript, '<button v-on:click="inspect(items)">{{ items.length }}</button>'),
+  };
+  const svelte = {
+    'src/routes/events/+page.svelte': sveltePage(
+      svelteScript,
+      '<button on:click={() => inspect(items)}>Inspect</button>',
+    ),
+    'src/routes/spread-events/+page.svelte': sveltePage(
+      svelteScript,
+      '<button {...{ onclick: () => inspect(items) }}>Inspect</button>',
+    ),
+    'src/routes/spread-with-prop/+page.svelte': sveltePage(
+      svelteScript,
+      '<button {...{ onclick: () => inspect(items), title: items.length }}>Inspect</button>',
+    ),
+    'src/routes/prop/+page.svelte': sveltePage(svelteScript, '<Panel online={items} />'),
+    'src/routes/upper-prop/+page.svelte': sveltePage(svelteScript, '<Panel OnData={items} />'),
+    'src/routes/modern/+page.svelte': sveltePage(
+      svelteScript,
+      '<button onclick={() => { if (items.length > 1) inspect(items); }}>Inspect</button>',
+    ),
+    'src/routes/content/+page.svelte': sveltePage(
+      svelteScript,
+      '<button onclick={() => inspect(items)}>{items.length}</button>',
+    ),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, nuxt, 'nuxt-client-fetched-page-content'), [
+    ['pages/bound-content.vue', 4],
+    ['pages/content.vue', 4],
+  ]);
+  assert.deepEqual(findings(context, kitPackage, svelte, 'svelte-client-fetched-page-content'), [
+    ['src/routes/content/+page.svelte', 5],
+    ['src/routes/prop/+page.svelte', 5],
+    ['src/routes/spread-with-prop/+page.svelte', 5],
+    ['src/routes/upper-prop/+page.svelte', 5],
+  ]);
 });
 
 test('nuxt client-fetched page content reads only the actual top-level SSR option', (context) => {
@@ -1425,4 +1555,85 @@ test('nuxt nested-page markup is stripped without leaving a rebuilt script tag',
   assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-missing-route-metadata'), [
     ['pages/nested-script.vue', 2],
   ]);
+});
+
+test('Nuxt route-level SSR applies only to the statically matched leaf page', (context) => {
+  const content =
+    "const products = ref([]); onMounted(async () => { products.value = await $fetch('/api/products'); });";
+  const files = {
+    'nuxt.config.ts': `export default defineNuxtConfig({
+      routeRules: {
+        '/preview': { ssr: false },
+        '/docs': { ssr: false },
+        '/shared': { ssr: false },
+        '/renamed': { ssr: false },
+        '/docs-api.v2': { ssr: false },
+        '/grouped': { ssr: false },
+        '/leaf': { ssr: false },
+        '/café': { ssr: false },
+      },
+    });`,
+    'pages/preview.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/products.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/docs/index.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/shared.vue': vuePage(content, '<p>{{ products }}</p><NuxtPage />'),
+    'pages/shared/child.vue': vuePage('const heading = "Shared";', '<p>{{ heading }}</p>'),
+    'pages/renamed.vue': vuePage("definePageMeta({ path: '/other' }); " + content, '<p>{{ products }}</p>'),
+    'pages/docs-api.v2.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/(marketing)/grouped.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/docs/child.vue': vuePage('const heading = "Child";', '<p>{{ heading }}</p>'),
+    'pages/leaf.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/leaf/readme.md': 'Asset notes',
+    'pages/leaf/helper.ts': 'export const helper = true;',
+    'pages/leaf/assets/logo.png': 'png',
+    'pages/café.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/inline-spa.vue': vuePage('defineRouteRules({ ssr: false }); ' + content, '<p>{{ products }}</p>'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
+    ['pages/products.vue', 2],
+    ['pages/renamed.vue', 2],
+    ['pages/shared.vue', 2],
+  ]);
+  const inactive = {
+    ...files,
+    'nuxt.config.js': 'export default defineNuxtConfig({});',
+    'nuxt.config.ts': files['nuxt.config.ts'],
+  };
+  assert.ok(
+    findings(context, nuxtPackage, inactive, 'nuxt-client-fetched-page-content').some(
+      ([file]) => file === 'pages/preview.vue',
+    ),
+  );
+  for (const override of [
+    "$production: { routeRules: { '/preview': { ssr: true } } }",
+    "$development: { routeRules: { '/preview': { ssr: true } } }",
+    "$staging: { routeRules: { '/preview': { ssr: true } } }",
+    "modules: ['./modules/custom-routes']",
+  ]) {
+    const overridden = {
+      ...files,
+      'nuxt.config.ts': `export default defineNuxtConfig({
+        routeRules: { '/preview': { ssr: false } },
+        ${override},
+      });`,
+    };
+    assert.ok(
+      findings(context, nuxtPackage, overridden, 'nuxt-client-fetched-page-content').some(
+        ([file]) => file === 'pages/preview.vue',
+      ),
+      override,
+    );
+  }
+  const computedRule = {
+    ...files,
+    'nuxt.config.ts': `export default defineNuxtConfig({
+      routeRules: { '/preview': { ssr: false }, [dynamicRule]: { ssr: true } },
+    });`,
+  };
+  assert.ok(
+    findings(context, nuxtPackage, computedRule, 'nuxt-client-fetched-page-content').some(
+      ([file]) => file === 'pages/preview.vue',
+    ),
+    'computed routeRules key',
+  );
 });

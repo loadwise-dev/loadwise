@@ -98,6 +98,7 @@ export interface TemplateObservers {
   vueLoopScope?: (element: MarkupElement, ancestors: readonly ReadonlySet<string>[]) => void;
   rawHtml?: (binding: RawHtmlBinding) => void;
   script?: (source: string, attributes: readonly MarkupAttribute[]) => void;
+  attribute?: (name: string, start: number, end: number, tagName?: string) => void;
   /** Each Svelte `{...}` tag in markup text, such as `{#each items as item (item.id)}`, with its offsets. */
   svelteTag?: (tag: { content: string; start: number; end: number }) => void;
 }
