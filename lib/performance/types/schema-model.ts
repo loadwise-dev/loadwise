@@ -24,6 +24,8 @@ export interface SchemaIndex {
   source?: string;
   /** Declared as a constraint (unique), not only as an index. */
   constraint?: boolean;
+  /** Declared but kept out of schema synchronisation, so the database may not enforce it. */
+  unenforced?: boolean;
   /** Migration-built indexes: the table they belong to. */
   table?: string;
 }
@@ -47,6 +49,7 @@ export interface SchemaColumn {
   foreignKey?: ColumnForeignKey;
   array?: boolean;
   nativeType?: string;
+  getter?: boolean;
 }
 
 export interface SchemaTable {

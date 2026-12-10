@@ -1,0 +1,19 @@
+{
+  "failures": [],
+  "inventory": {
+    "payment-missing-idempotency-key": {
+      "expect": ["detection-rel-payments-raw/stripe-rest.ts:6"],
+      "clean": ["detection-rel-payments-raw/stripe-rest.ts:11"]
+    },
+    "webhook-missing-idempotency-check": {
+      "expect": [
+        "detection-rel-webhooks-reexport/app/api/webhooks/stripe/route.ts:2",
+        "detection-rel-webhooks-reexport/src/routes/_webhooks/paddle/+server.ts:6"
+      ],
+      "clean": [
+        "detection-rel-webhooks-reexport/app/api/webhooks/status/route.ts:2",
+        "detection-rel-webhooks-reexport/src/routes/_webhooks/paddle/+server.ts:12"
+      ]
+    }
+  }
+}

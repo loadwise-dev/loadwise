@@ -219,7 +219,15 @@ function guardedBy(child: Node, parent: Node, accepted: ConditionTest, rejected:
   return ts.isBlock(parent) && precedingGuard(parent.statements, child, rejected);
 }
 
-function isReassigned(scope: Node, symbol: SymbolAdapter, checker: CheckerAdapter, properties = false): boolean {
+// `before` limits the check to writes that already happened at that source position, so a later reassignment does
+// not change what an earlier use denotes.
+function isReassigned(
+  scope: Node,
+  symbol: SymbolAdapter,
+  checker: CheckerAdapter,
+  properties = false,
+  before?: number,
+): boolean {
   function isSubject(node: Expression) {
     let value = unwrapExpression(node);
     while (properties && (ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value))) {
@@ -228,6 +236,7 @@ function isReassigned(scope: Node, symbol: SymbolAdapter, checker: CheckerAdapte
     return ts.isIdentifier(value) && checker.getSymbolAtLocation(value) === symbol;
   }
   return !!(function visit(node: Node): boolean | undefined {
+    if (before !== undefined && node.pos >= before) return;
     if (ts.isIdentifier(node) && node.text === symbol.name && ts.isAssignmentTarget(node)) {
       const assigned = ts.isShorthandPropertyAssignment(node.parent)
         ? checker.getShorthandAssignmentValueSymbol(node.parent)
@@ -430,8 +439,9 @@ function isPathRewritten(
   symbol: SymbolAdapter,
   path: readonly string[],
   checker: CheckerAdapter,
+  range?: { start: number; end: number },
 ): boolean {
-  if (!path.length) return isReassigned(scope, symbol, checker);
+  if (!path.length && !range) return isReassigned(scope, symbol, checker);
   const aliases = new Map<SymbolAdapter, readonly string[]>();
   (function collectAliases(node: Node): void {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
@@ -466,6 +476,15 @@ function isPathRewritten(
   const matchesGuardedPrefix = (expr: Expression): boolean => remainingForTarget(expr) !== undefined;
 
   return !!(function visit(node: Node): boolean | undefined {
+    if (range && (node.end <= range.start || node.pos >= range.end)) return;
+    if (range && (node.pos < range.start || node.end > range.end)) return ts.forEachChild(node, visit);
+    if (
+      range &&
+      (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+      ts.isAssignmentTarget(node) &&
+      matchesGuardedPrefix(node)
+    )
+      return true;
     if (ts.isIdentifier(node) && ts.isAssignmentTarget(node)) {
       const assigned = ts.isShorthandPropertyAssignment(node.parent)
         ? checker.getShorthandAssignmentValueSymbol(node.parent)
@@ -485,9 +504,17 @@ function isPathRewritten(
       matchesGuardedPrefix(node.operand)
     )
       return true;
-    if (isObjectAssignTarget(node, remainingForTarget)) return true;
+    if (path.length && isObjectAssignTarget(node, remainingForTarget)) return true;
     return ts.forEachChild(node, visit);
   })(scope);
+}
+
+function isPathRewrittenBetween(subject: Expression, guard: Node, use: Node, checker: CheckerAdapter): boolean {
+  const access = staticAccessPath(subject);
+  const symbol = access && checker.getSymbolAtLocation(access.root);
+  if (!access || !symbol || guard.end >= use.pos) return false;
+  const scope = ts.findAncestor(use, (node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
+  return scope ? isPathRewritten(scope, symbol, access.path, checker, { start: guard.end, end: use.pos }) : false;
 }
 
 // The use of `subject` runs only after a guard pinned its value, and the value is not rewritten
@@ -632,6 +659,7 @@ export {
   isBuiltinReference,
   isGuardedUse,
   isGuardedByCondition,
+  isPathRewrittenBetween,
   isReassigned,
   assignmentsTo,
   fieldWritesTo,

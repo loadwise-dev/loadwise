@@ -89,3 +89,128 @@ test('allows an Adonis session store read from the environment or set to cookie'
   assert.deepEqual(check(adonisConfig("env.get('SESSION_DRIVER')")), []);
   assert.deepEqual(check(adonisConfig("'cookie'")), []);
 });
+
+test('reads Adonis store keys and respects the last effective property', () => {
+  const config = (options: string) =>
+    check(`import { defineConfig } from '@adonisjs/session'; defineConfig(${options});`);
+  assert.equal(config("{ 'store': 'memory' }").length, 1);
+  assert.equal(config("{ store: 'cookie', ...{ ['store']: 'memory' } }").length, 1);
+  assert.deepEqual(config("{ store: 'memory', store: 'cookie' }"), []);
+  assert.deepEqual(config("{ store: 'memory', ...{ store: 'redis' } }"), []);
+  assert.deepEqual(config("{ store: 'memory', ...unknownOptions }"), []);
+  assert.equal(config("{ ...unknownOptions, store: 'memory' }").length, 1);
+});
+
+test('resolves factory aliases and only trusts session options which cannot be changed', () => {
+  const source = `import * as remix from '@remix-run/node';
+import { defineConfig } from '@adonisjs/session';
+const createStorage = remix.createMemorySessionStorage;
+const configure = defineConfig;
+const options = { store: 'memory' };
+export const storage = createStorage();
+export const config = configure(options);
+const changed = { store: 'memory' };
+changed.store = 'redis';
+export const changedConfig = configure(changed);
+export const escaped = { store: 'memory' };
+export const escapedConfig = configure(escaped);`;
+  assert.deepEqual(
+    check(source).map(({ line }) => line),
+    [5, 6],
+  );
+});
+
+test('reads Adonis options when an unrelated export reuses the options name', () => {
+  const source = `import { defineConfig } from '@adonisjs/session';
+const marker = true;
+export { marker as options };
+const options = { store: 'memory' };
+defineConfig(options);
+const escaped = { store: 'memory' };
+export { escaped };
+defineConfig(escaped);`;
+  assert.deepEqual(
+    check(source).map(({ line }) => line),
+    [4],
+  );
+});
+
+test('leaves Adonis session configs with getter effects opaque', () => {
+  const source = `import { defineConfig } from '@adonisjs/session';
+defineConfig({ store: 'memory', get enabled() { this.store = 'cookie'; return true; } });
+defineConfig({ store: 'memory', enabled: true });`;
+  assert.deepEqual(
+    check(source).map(({ line }) => line),
+    [3],
+  );
+});
+
+test('reads a local Adonis spread when options cannot escape or invoke getters', () => {
+  const source = `import { defineConfig } from '@adonisjs/session';
+const memory = { store: 'memory' };
+defineConfig({ ...memory });
+const changed = { store: 'memory' };
+mutateOptions(changed);
+defineConfig({ ...changed });
+const getter = { store: 'memory', get other() { this.store = 'cookie'; return true; } };
+defineConfig({ ...getter });`;
+  assert.deepEqual(
+    check(source).map(({ line }) => line),
+    [2],
+  );
+});
+
+test('ignores type-only references to local Adonis session options', () => {
+  const source = `import { defineConfig } from '@adonisjs/session';
+const options = { store: 'memory' };
+type SessionOptions = typeof options;
+defineConfig(options);`;
+  assert.deepEqual(
+    check(source).map(({ line }) => line),
+    [2],
+  );
+});
+
+test('counts instantiation expressions as value references to local Adonis session options', () => {
+  const source = `import { defineConfig } from '@adonisjs/session';
+const options = {
+  store: 'memory',
+  useRedis<T>() { this.store = 'redis'; },
+};
+(options.useRedis<string>)();
+defineConfig(options);`;
+  assert.deepEqual(check(source), []);
+});
+
+test('resolves const aliases of the Adonis store value', () => {
+  const source = `import { defineConfig } from '@adonisjs/session';
+const memory = 'memory';
+defineConfig({ store: memory });
+const nested = memory;
+defineConfig({ store: nested });
+const shared = 'memory';
+log(shared);
+defineConfig({ store: shared });
+const dynamic = process.env.SESSION_DRIVER;
+defineConfig({ store: dynamic });
+defineConfig({ store: 'redis' });`;
+  assert.deepEqual(
+    check(source).map(({ line }) => line),
+    [3, 5, 8],
+  );
+});
+
+test('resolves deep single-use Adonis option aliases and overwritten setters', () => {
+  const source = `import { defineConfig } from '@adonisjs/session';
+const opt1 = { store: 'memory' };
+const opt2 = opt1;
+const opt3 = opt2;
+const opt4 = opt3;
+const opt5 = opt4;
+defineConfig(opt5);
+defineConfig({ set store(_v: string) {}, store: 'memory' });`;
+  assert.deepEqual(
+    check(source).map(({ line }) => line),
+    [2, 8],
+  );
+});

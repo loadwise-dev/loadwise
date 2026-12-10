@@ -30,6 +30,15 @@ const ROUTE_FILE_NAME = /\/(?:page|layout)\.[cm]?[jt]sx?$|\/pages\/.+\.[cm]?[jt]
 const PAGES_DATA_FUNCTIONS = new Set(['getServerSideProps', 'getStaticProps']);
 
 const ABSOLUTE_URL = /^https?:\/\//i;
+// `/api/items`: a path on the app's own origin, which a framework's server-side `fetch` resolves.
+const ROOT_RELATIVE_URL = /^\/(?!\/)/;
+
+// How one framework's server data functions issue requests, and which rule reports them.
+interface FetchShape {
+  ruleId: string;
+  isFetch: (callee: Expression) => boolean;
+  rootRelative: boolean;
+}
 
 function isModuleLevel(declaration: Node): boolean {
   if (ts.isImportSpecifier(declaration) || ts.isImportClause(declaration) || ts.isNamespaceImport(declaration))
@@ -50,21 +59,25 @@ function isConfiguredBase(expression: Expression, checker: CheckerAdapter): bool
 
 // A GET whose URL is absolute: a string literal, or a template that is not built from a value this page computed
 // and either starts with `http(s)://` or starts with a configured base URL.
-function readUrl(expression: Expression | undefined, checker: CheckerAdapter): string | undefined {
+function readUrl(
+  expression: Expression | undefined,
+  checker: CheckerAdapter,
+  rootRelative: boolean,
+): string | undefined {
   const url = unwrapExpression(expression);
   if (!url) return;
-  if (ts.isStringLiteralLike(url)) return ABSOLUTE_URL.test(url.text) ? url.text : undefined;
+  const isFixedBase = (text: string) => ABSOLUTE_URL.test(text) || (rootRelative && ROOT_RELATIVE_URL.test(text));
+  if (ts.isStringLiteralLike(url)) return isFixedBase(url.text) ? url.text : undefined;
   if (!ts.isTemplateExpression(url)) return;
   // `${'items'}` substitutions are text too, so the URL compares equal to the plain literal it spells.
   const literals = url.templateSpans.map((span) => unwrapExpression(span.expression));
   if (literals.every(ts.isStringLiteralLike)) {
     const text =
       url.head.text + url.templateSpans.map((span, index) => literals[index].text + span.literal.text).join('');
-    return ABSOLUTE_URL.test(text) ? text : undefined;
+    return isFixedBase(text) ? text : undefined;
   }
   const absolute =
-    ABSOLUTE_URL.test(url.head.text) ||
-    (url.head.text === '' && isConfiguredBase(url.templateSpans[0].expression, checker));
+    isFixedBase(url.head.text) || (url.head.text === '' && isConfiguredBase(url.templateSpans[0].expression, checker));
   return absolute ? url.getText() : undefined;
 }
 
@@ -223,19 +236,19 @@ function writesOuterState(argument: Expression, checker: CheckerAdapter): boolea
 }
 
 // `fetch(url)`, `fetch(url).then(...)` or `(await fetch(url)).json()`: the fetch call the statement waits on.
-function awaitedFetch(expression: Expression, checker: CheckerAdapter): CallExpression | undefined {
+function awaitedFetch(expression: Expression, shape: FetchShape, checker: CheckerAdapter): CallExpression | undefined {
   const call = unwrapExpression(expression);
   if (!ts.isCallExpression(call)) return;
-  if (isUnshadowedGlobal(unwrapExpression(call.expression), 'fetch', checker)) return call;
+  if (shape.isFetch(unwrapExpression(call.expression))) return call;
   const callee = unwrapExpression(call.expression);
   if (!ts.isPropertyAccessExpression(callee)) return;
   const receiver = unwrapExpression(callee.expression);
   if (callee.name.text === 'then')
     return call.arguments.some((argument) => writesOuterState(argument, checker))
       ? undefined
-      : awaitedFetch(receiver, checker);
+      : awaitedFetch(receiver, shape, checker);
   if (BODY_READERS.has(callee.name.text) && ts.isAwaitExpression(receiver))
-    return awaitedFetch(receiver.expression, checker);
+    return awaitedFetch(receiver.expression, shape, checker);
 }
 
 // True when an argument reads a value declared inside the page body, so the request may need an earlier result.
@@ -256,15 +269,20 @@ function readsPageLocal(call: CallExpression, body: Block, checker: CheckerAdapt
   return reads;
 }
 
-function awaitedGet(statement: Statement, body: Block, checker: CheckerAdapter): FetchRead | undefined {
+function awaitedGet(
+  statement: Statement,
+  body: Block,
+  shape: FetchShape,
+  checker: CheckerAdapter,
+): FetchRead | undefined {
   if (!ts.isVariableStatement(statement) || statement.declarationList.declarations.length !== 1) return;
   const [binding] = statement.declarationList.declarations;
   if (!ts.isIdentifier(binding.name)) return;
   const awaited = unwrapExpression(binding.initializer);
   if (!awaited || !ts.isAwaitExpression(awaited)) return;
-  const call = awaitedFetch(awaited.expression, checker);
+  const call = awaitedFetch(awaited.expression, shape, checker);
   if (!call || call.arguments.length > 2 || !isGetOptions(call.arguments[1])) return;
-  const url = readUrl(call.arguments[0], checker);
+  const url = readUrl(call.arguments[0], checker, shape.rootRelative);
   if (!url || readsPageLocal(call, body, checker)) return;
   return { call, url, response: binding };
 }
@@ -389,18 +407,28 @@ function checkNextPageFetches(sourceFile: SourceFile, context: PerformanceRuleCo
   if (!ROUTE_FILE_NAME.test(normalizeSlashes(sourceFile.fileName)) || hasUseClientDirective(sourceFile)) return;
   const bodies = serverBodies(sourceFile);
   if (!bodies.length || !packageUsesNext(sourceFile.fileName)) return;
-  for (const { label, body } of bodies) checkSequentialFetches(label, body, context);
+  const shape: FetchShape = {
+    ruleId: 'next-server-fetch-waterfall',
+    isFetch: (callee) => isUnshadowedGlobal(callee, 'fetch', context.checker),
+    rootRelative: false,
+  };
+  for (const { label, body } of bodies) checkSequentialFetches(label, body, context, shape);
 }
 
-function checkSequentialFetches(label: string, body: Block, { checker, report }: PerformanceRuleContext): void {
+function checkSequentialFetches(
+  label: string,
+  body: Block,
+  { checker, report }: PerformanceRuleContext,
+  shape: FetchShape,
+): void {
   let previous: FetchRead | undefined;
   for (const statement of body.statements) {
     if (previous && readsPreviousBody(statement, previous, checker)) continue;
-    const read = awaitedGet(statement, body, checker);
+    const read = awaitedGet(statement, body, shape, checker);
     if (read && previous && read.url !== previous.url)
       report(
         read.call,
-        'next-server-fetch-waterfall',
+        shape.ruleId,
         `${label} waits for one GET before starting another request with an independent URL.`,
         'Check ordering, abort and error-handling requirements before starting the requests concurrently.',
       );
@@ -408,4 +436,4 @@ function checkSequentialFetches(label: string, body: Block, { checker, report }:
   }
 }
 
-export { checkNextPageFetches };
+export { checkNextPageFetches, checkSequentialFetches };

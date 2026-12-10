@@ -1,0 +1,13 @@
+{
+  "failures": [],
+  "inventory": {
+    "graphql-batching-unbounded": {
+      "expect": ["detection-sec-route-actions/server.ts:16"],
+      "clean": ["detection-sec-route-actions/server.ts:19"]
+    },
+    "session-memory-store": {
+      "expect": ["detection-backend-sessions/config/session.ts:11"],
+      "clean": ["detection-backend-sessions/config/session.ts:17"]
+    }
+  }
+}

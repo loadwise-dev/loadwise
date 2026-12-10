@@ -445,6 +445,29 @@ test('CSRF findings distinguish incoming credential gates from response cookies 
   );
 });
 
+test('CSRF credential gates recognise __Host-/__Secure- prefixed and constant-named cookies', () => {
+  const source = [
+    "import express from 'express'; import cookies from 'cookie-parser';",
+    "const app = express(); app.use(cookies()); const SESSION_COOKIE = '__Host-session'; let theme = 'session';",
+    "app.post('/a', (req, res) => { if (!req.cookies['__Secure-refresh_token']) return res.sendStatus(401); save(req.body); });",
+    "app.post('/b', (req, res) => { if (!req.cookies[SESSION_COOKIE]) return res.sendStatus(401); save(req.body); });",
+    "app.post('/c', (req, res) => { if (!req.cookies[theme]) return res.sendStatus(401); save(req.body); });",
+    "app.post('/d', (req, res) => { if (!req.cookies['__Host-theme']) return res.sendStatus(401); save(req.body); });",
+  ].join('\n');
+  assert.deepEqual(
+    scan(source, 'express-cookie-auth-missing-csrf').map(({ line, contextualReason }) => [
+      line,
+      Boolean(contextualReason),
+    ]),
+    [
+      [3, false],
+      [4, false],
+      [5, true],
+      [6, true],
+    ],
+  );
+});
+
 test('credential-consuming handlers follow transparent wrappers and direct cookie returns', () => {
   const source = [
     "import { Router } from 'express'; const app = Router();",

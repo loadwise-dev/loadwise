@@ -5,6 +5,7 @@ import { formatCheckstyle, formatGitlab, formatJunit } from './ci-consumers.js';
 import { formatHtml, formatMarkdown } from './readable.js';
 import { formatSarif } from './sarif.js';
 import { formatGithub } from './github.js';
+import { formatEditor } from './editor.js';
 
 type RenderedFormat = Exclude<OutputFormat, 'text' | 'json'>;
 type FormatRenderer = (entries: readonly ReportEntry[]) => string;
@@ -17,6 +18,7 @@ const combinedFormatNames: readonly OutputFormat[] = [
   'checkstyle',
   'markdown',
   'html',
+  'editor',
 ];
 const renderers: Record<RenderedFormat, () => FormatRenderer> = {
   sarif: () => formatSarif,
@@ -26,6 +28,7 @@ const renderers: Record<RenderedFormat, () => FormatRenderer> = {
   checkstyle: () => formatCheckstyle,
   markdown: () => formatMarkdown,
   html: () => formatHtml,
+  editor: () => formatEditor,
 };
 
 // --json is an alias of --format json.

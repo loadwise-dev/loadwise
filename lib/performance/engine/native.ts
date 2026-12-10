@@ -30,9 +30,7 @@ import {
   toComponentFinding,
   usesComponentFramework,
 } from '../../shared/analysis/component-scripts.js';
-import { withPrismaPackageInventory } from '../schema/prisma-owners.js';
-import { withManifestInventory } from '../../reliability/manifest-snapshot.js';
-import { withNextEnvInventory } from '../../shared/analysis/next-env-config.js';
+import { withSourceScanInventories } from '../scan-inventories.js';
 import { terminalSafe } from '../../shared/system/terminal-safe.js';
 import { noteSourcesRead } from '../../shared/analysis/scan-cache-sources.js';
 import type { CompilerOptions, SourceFile } from 'typescript';
@@ -196,9 +194,7 @@ function withoutRemovedOptions(
 // one's
 // `analyzeFile` must load its rules lazily, after the native syntax is selected.
 function analyzeNative(options: NativeAnalysisOptions): NativeOutcome {
-  return withManifestInventory(() =>
-    withNextEnvInventory(() => withPrismaPackageInventory(() => withCallNameInventory(() => scanNative(options)))),
-  );
+  return withSourceScanInventories(() => withCallNameInventory(() => scanNative(options)));
 }
 
 function scanNative({
