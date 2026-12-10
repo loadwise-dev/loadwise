@@ -9,21 +9,23 @@ import {
   isDiscardedValue,
   outsideWrappers,
 } from '../query-loops/query-results.js';
-import type { CallExpression, ElementAccessExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
+import type { CallExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
 
 const PG_PACKAGES = ['pg', '@types/pg', 'pg-pool', '@types/pg-pool'];
 const PG_RECEIVERS = ['Pool', 'Client', 'ClientBase', 'PoolClient'];
 
-// A deliberately small SQL grammar excludes LIMIT, locks, functions and multiple statements.
+// A deliberately small SQL grammar excludes LIMIT, locks, arbitrary functions and multiple statements.
 const identifier = '[a-z_][a-z0-9_$]*';
 const qualifiedName = `${identifier}(?:\\.${identifier})?`;
 const projection = `(?:\\*|${qualifiedName}(?:\\s*,\\s*${qualifiedName})*)`;
-const parameterFilter = `${qualifiedName}\\s*(?:=|<>|!=|<=|>=|<|>)\\s*\\$[1-9]\\d*`;
+const parameter = '\\$[1-9]\\d*';
+const parameterFilter = `${qualifiedName}\\s*(?:(?:=|<>|!=|<=|>=|<|>)\\s*${parameter}|=\\s*any\\s*\\(\\s*${parameter}\\s*\\))`;
+const filterList = `${parameterFilter}(?:\\s+(?:and|or)\\s+${parameterFilter})*`;
 const selectFrom =
   `^\\s*select\\s+(?<projection>${projection})\\s+from\\s+${qualifiedName}` +
-  `(?:\\s+where\\s+${parameterFilter}(?:\\s+and\\s+${parameterFilter})*)?`;
+  `(?:\\s+where\\s+(?:${filterList}|\\(\\s*${filterList}\\s*\\)))?`;
 const statementEnd = '\\s*(?:;\\s*)?$';
 const sortColumn = `${qualifiedName}(?:\\s+(?:asc|desc))?(?:\\s+nulls\\s+(?:first|last))?`;
 const orderBy = `(?:\\s+order\\s+by\\s+${sortColumn}(?:\\s*,\\s*${sortColumn})*)?`;
@@ -157,8 +159,9 @@ function directRowCount(rows: Expression): PropertyAccessExpression | undefined 
   return undefined;
 }
 
-function readsProjectedField(queryArgument: Expression, projectionText: string, field: string): boolean {
+function readsProjectedField(queryArgument: Expression | undefined, projectionText: string, field: string): boolean {
   if (
+    queryArgument &&
     ts.isObjectLiteralExpression(queryArgument) &&
     !queryArgument.properties.every(
       (property) =>
@@ -177,7 +180,8 @@ function readsProjectedField(queryArgument: Expression, projectionText: string, 
 
 interface RowReads {
   count?: PropertyAccessExpression;
-  first?: ElementAccessExpression;
+  /** The node a first-row finding is reported at. */
+  first?: Node;
   clientSide?: ReturnType<typeof clientSideQuery>;
 }
 
@@ -191,7 +195,11 @@ function checkPostgresCall(call: CallExpression, context: PerformanceRuleContext
   const awaited = awaitedResult(call);
   const rows = awaited && accessedProperty(awaited, 'rows');
   const reads: RowReads = rows
-    ? { count: directRowCount(rows), first: firstElementRead(rows), clientSide: clientSideQuery(rows) }
+    ? {
+        count: directRowCount(rows),
+        first: firstElementRead(rows)?.argumentExpression,
+        clientSide: clientSideQuery(rows, context.checker),
+      }
     : {};
   const readsRows = Boolean(reads.count || reads.first || reads.clientSide);
   if (!repeated && !untypedOwner && !readsRows) return;
@@ -221,7 +229,17 @@ function reportsLoopQuery(call: CallExpression, owner: RepeatOwner, context: Per
 
 function reportRowMaterialization(call: CallExpression, reads: RowReads, context: PerformanceRuleContext) {
   const queryText = literalQueryText(call.arguments[0]);
-  if (!queryText) return;
+  if (queryText) reportRowReads(queryText, call.arguments[0], reads, context);
+}
+
+// `queryArgument` is the pg query argument whose options decide whether rows are objects; postgres.js
+// passes none.
+function reportRowReads(
+  queryText: string,
+  queryArgument: Expression | undefined,
+  reads: RowReads,
+  context: PerformanceRuleContext,
+) {
   if (reads.count && countRead.test(queryText)) {
     context.report(
       reads.count.name,
@@ -231,22 +249,22 @@ function reportRowMaterialization(call: CallExpression, reads: RowReads, context
   }
   if (reads.first && firstRead.test(queryText)) {
     context.report(
-      reads.first.argumentExpression,
+      reads.first,
       'pg-first-materialization',
       'This SELECT transfers every matching row but only the first is read. Add `LIMIT 1` to the query and keep a deterministic `ORDER BY` when the chosen row matters.',
     );
   }
-  if (reads.clientSide) reportClientSideQuery(call, queryText, reads.clientSide, context);
+  if (reads.clientSide) reportClientSideQuery(queryText, queryArgument, reads.clientSide, context);
 }
 
 function reportClientSideQuery(
-  call: CallExpression,
   queryText: string,
+  queryArgument: Expression | undefined,
   clientSide: NonNullable<RowReads['clientSide']>,
   context: PerformanceRuleContext,
 ) {
   const projectionText = firstRead.exec(queryText)?.groups?.projection;
-  if (projectionText === undefined || !readsProjectedField(call.arguments[0], projectionText, clientSide.field)) return;
+  if (projectionText === undefined || !readsProjectedField(queryArgument, projectionText, clientSide.field)) return;
   if (clientSide.method.text === 'filter') {
     context.report(
       clientSide.method,
@@ -262,4 +280,5 @@ function reportClientSideQuery(
   }
 }
 
-export { checkPostgresCall };
+export { checkPostgresCall, directRowCount, reportRowReads };
+export type { RowReads };

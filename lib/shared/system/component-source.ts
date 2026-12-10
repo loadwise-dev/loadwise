@@ -2,11 +2,12 @@ import fs from 'node:fs';
 
 const maxComponentSourceBytes = 1 << 20;
 
-function readBoundedSource(file: string, description: string, noSymlinks = false): string {
-  // Reject known non-regular Windows inputs before opening, and verify the open descriptor as well.
-  if (noSymlinks && !fs.lstatSync(file).isFile()) throw new Error(`${description} source is not a regular file`);
-  const noFollow = noSymlinks ? (fs.constants.O_NOFOLLOW ?? 0) : 0;
-  const descriptor = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0) | noFollow);
+function readBoundedSource(file: string, description: string): string {
+  // Follow a link to its target first, so a link to a device, a FIFO or a folder is rejected before it is opened,
+  // while a link to a regular project file reads like the file itself.
+  const target = fs.realpathSync(file);
+  if (!fs.lstatSync(target).isFile()) throw new Error(`${description} source is not a regular file`);
+  const descriptor = fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
   try {
     const stat = fs.fstatSync(descriptor);
     if (!stat.isFile()) throw new Error(`${description} source is not a regular file`);

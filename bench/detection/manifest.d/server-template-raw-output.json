@@ -1,0 +1,9 @@
+{
+  "rules": [
+    {
+      "ruleId": "template-raw-html-binding",
+      "pillar": "sec",
+      "projects": ["detection-server-templates"]
+    }
+  ]
+}

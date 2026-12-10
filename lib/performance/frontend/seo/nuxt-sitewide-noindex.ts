@@ -43,7 +43,11 @@ function configObject(sourceFile: SourceFile): ObjectLiteralExpression | undefin
   for (const statement of sourceFile.statements) {
     if (!ts.isExportAssignment(statement) || statement.isExportEquals) continue;
     let value = unwrapExpression(statement.expression);
-    if (ts.isCallExpression(value)) value = unwrapExpression(value.arguments[0]);
+    if (ts.isCallExpression(value)) {
+      const callee = unwrapExpression(value.expression);
+      if (!ts.isIdentifier(callee) || callee.text !== 'defineNuxtConfig') return undefined;
+      value = unwrapExpression(value.arguments[0]);
+    }
     return value && ts.isObjectLiteralExpression(value) ? value : undefined;
   }
 }
@@ -76,17 +80,51 @@ function siteNotIndexable(config: ObjectLiteralExpression): Node | undefined {
   if (indexable && indexable !== 'unknown' && indexable.kind === ts.SyntaxKind.FalseKeyword) return indexable;
 }
 
+function hasIndexableRobotsMeta(meta: Expression): boolean {
+  if (!ts.isArrayLiteralExpression(meta)) return false;
+  return meta.elements.some((element) => {
+    const tag = unwrapExpression(element);
+    const nameValue = configValue(tag, ['name']);
+    const contentValue = configValue(tag, ['content']);
+    const name = nameValue !== 'unknown' ? literalText(nameValue)?.toLowerCase() : undefined;
+    const content = contentValue !== 'unknown' ? literalText(contentValue) : undefined;
+    return name !== undefined && ROBOTS_META_NAMES.has(name) && content !== undefined && !hasNoindexDirective(content);
+  });
+}
+
 function overriddenInProduction(config: ObjectLiteralExpression, keys: readonly string[]): boolean {
   const envName = configValue(config, ['envName']);
   const environment = envName && envName !== 'unknown' ? (literalText(envName) ?? 'production') : 'production';
   // c12 gives $env.<name> priority over the matching $<name> configuration.
   const value =
     configValue(config, ['$env', environment, ...keys]) ?? configValue(config, [`$${environment}`, ...keys]);
-  if (value === undefined) return false;
-  if (value === 'unknown') return true;
+  if (value === undefined || value === 'unknown') return false;
   if (keys === ROBOTS_PATH) return !robotsExclude(value);
   if (keys === INDEXABLE_PATH) return value.kind !== ts.SyntaxKind.FalseKeyword;
-  return robotsMetaTags(value).length === 0;
+  return robotsMetaTags(value).length === 0 && hasIndexableRobotsMeta(value);
+}
+
+function listContainsRobotsModule(modules: Expression | 'unknown' | undefined): boolean {
+  if (!modules || modules === 'unknown' || !ts.isArrayLiteralExpression(modules)) return false;
+  return modules.elements.some((element) => {
+    const value = unwrapExpression(element);
+    if (value && ts.isStringLiteralLike(value) && ROBOTS_MODULES.includes(value.text)) return true;
+    if (value && ts.isArrayLiteralExpression(value)) {
+      const first = unwrapExpression(value.elements[0]);
+      return Boolean(first && ts.isStringLiteralLike(first) && ROBOTS_MODULES.includes(first.text));
+    }
+    return false;
+  });
+}
+
+function hasActiveRobotsModule(config: ObjectLiteralExpression): boolean {
+  if (listContainsRobotsModule(configValue(config, ['modules']))) return true;
+  const envName = configValue(config, ['envName']);
+  const environment = envName && envName !== 'unknown' ? (literalText(envName) ?? 'production') : 'production';
+  return (
+    listContainsRobotsModule(configValue(config, ['$env', environment, 'modules'])) ||
+    listContainsRobotsModule(configValue(config, [`$${environment}`, 'modules']))
+  );
 }
 
 function checkNuxtSitewideNoindex(sourceFile: SourceFile, { report }: PerformanceRuleContext): void {
@@ -96,8 +134,9 @@ function checkNuxtSitewideNoindex(sourceFile: SourceFile, { report }: Performanc
   if (!packageDependsOn(sourceFile.fileName, 'nuxt')) return;
   const config = configObject(sourceFile);
   if (!config) return;
-  // `routeRules` robots and `site.indexable` do nothing unless a robots module reads them.
-  const robotsModule = ROBOTS_MODULES.some((name) => packageDependsOn(sourceFile.fileName, name));
+  // `routeRules` robots and `site.indexable` do nothing unless a robots module is installed and loaded by Nuxt.
+  const robotsModule =
+    ROBOTS_MODULES.some((name) => packageDependsOn(sourceFile.fileName, name)) && hasActiveRobotsModule(config);
   // Each finding with the key an environment override must set again to change it.
   const findings: [readonly string[], Node | undefined][] = [
     ...robotsMetaTags(configValue(config, META_PATH)).map((tag): [readonly string[], Node] => [META_PATH, tag]),

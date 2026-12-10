@@ -10,7 +10,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[2]
 planner = runpy.run_path(str(ROOT / "scripts/plan-editor-registry.py"))
 TARGETS = planner["TARGETS"]
-EDITOR = {"publisher": "IbrahimHafez1", "name": "loadwise"}
+EDITOR = {"publisher": "loadwise", "name": "loadwise"}
 
 
 class RegistryPlanTest(unittest.TestCase):
@@ -48,7 +48,7 @@ class RegistryPlanTest(unittest.TestCase):
     def test_all_targets_and_repeatable_plan(self):
         release = self.release()
         plan = planner["make_plan"](release, self.directory, EDITOR, "stable")
-        self.assertEqual(plan["extension"], "IbrahimHafez1.loadwise")
+        self.assertEqual(plan["extension"], "loadwise.loadwise")
         self.assertEqual([asset["target"] for asset in plan["assets"]], list(TARGETS))
         self.assertEqual(plan, planner["make_plan"](release, self.directory, EDITOR, "stable"))
 

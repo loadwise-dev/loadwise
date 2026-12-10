@@ -134,6 +134,22 @@ test('skips calls outside transactions, unawaited reads, and calls that receive 
   assert.equal(findings.length, 0);
 });
 
+test('does not report work in an uncalled local helper of a transaction callback', () => {
+  const findings = check(
+    [
+      "import { DataSource } from 'typeorm';",
+      'declare const dataSource: DataSource;',
+      'export async function run() {',
+      '  await dataSource.transaction(async (manager) => {',
+      "    async function notify() { await fetch('https://example.test'); }",
+      "    await manager.query('select 1');",
+      '  });',
+      '}',
+    ].join('\n'),
+  );
+  assert.equal(findings.length, 0);
+});
+
 import { scanWithFixes, onlyChange, requireOnlyChange } from '../site-fix-helpers.js';
 
 const fixHeader = ["import { DataSource } from 'typeorm';", 'declare const dataSource: DataSource;'];
@@ -418,6 +434,49 @@ test('reports TypeORM writes through injected repositories inside a transaction'
   assert.match(findings[1].message, /which reaches `this\.usage\.increment\(\)` through `bump\(\)`/);
 });
 
+test('leaves backtick-quoted CTE identifiers quiet in raw TypeORM reads', () => {
+  const findings = findingsFor(
+    [
+      ...escapeHeader,
+      'class Service {',
+      '  constructor(private readonly dataSource: DataSource, private readonly usage: Repository<Usage>) {}',
+      '  async run() {',
+      '    await this.dataSource.transaction(async () => {',
+      "      await this.usage.query('WITH `insert into` AS (SELECT 1) SELECT * FROM `insert into`');",
+      "      await this.usage.query('WITH filtered AS (SELECT 1) UPDATE `usage log` SET count = 1');",
+      '    });',
+      '  }',
+      '}',
+    ].join('\n'),
+    'typeorm-transaction-client-escape',
+  );
+  assert.deepEqual(
+    findings.map((finding: Finding) => finding.line),
+    [16],
+  );
+});
+
+test('ends a QueryRunner span on rollbackTransaction as well as commitTransaction', () => {
+  const source = [
+    "import { QueryRunner } from 'typeorm/repository';",
+    'export async function run(runner: QueryRunner, rollback: boolean) {',
+    '  await runner.startTransaction();',
+    '  if (rollback) {',
+    '    await runner.rollbackTransaction();',
+    "    await fetch('https://after-rollback.test');",
+    '    return;',
+    '  }',
+    "  await fetch('https://before-commit.test');",
+    '  await runner.commitTransaction();',
+    '}',
+  ].join('\n');
+  const findings = findingsFor(source, 'external-call-in-transaction');
+  assert.deepEqual(
+    findings.map((finding: Finding) => finding.line),
+    [10],
+  );
+});
+
 test('reports injected repository writes between QueryRunner startTransaction and commitTransaction', () => {
   const findings = findingsFor(
     [
@@ -469,4 +528,76 @@ test('skips transaction-bound repositories, reads, and helpers handed the manage
     'typeorm-transaction-client-escape',
   );
   assert.equal(findings.length, 0);
+});
+
+test('recognizes raw TypeORM CTE writes after a leading delimiter', () => {
+  const findings = findingsFor(
+    [
+      ...escapeHeader,
+      'class Service {',
+      '  constructor(private readonly dataSource: DataSource, private readonly usage: Repository<Usage>) {}',
+      '  async run() {',
+      '    await this.dataSource.transaction(async () => {',
+      "      await this.usage.query(';WITH selected AS (SELECT 1) UPDATE usage SET count = 1');",
+      "      await this.usage.query('/* note */ ;WITH selected AS (SELECT 1) SELECT * FROM selected');",
+      '    });',
+      '  }',
+      '}',
+    ].join('\n'),
+    'typeorm-transaction-client-escape',
+  );
+  assert.deepEqual(
+    findings.map((finding: Finding) => finding.line),
+    [15],
+  );
+});
+
+test('recognizes TypeORM raw writes with leading delimiters, template literals, MySQL hash comments, and CTE UPDATE forms', () => {
+  const findings = findingsFor(
+    [
+      ...escapeHeader,
+      'const mysqlDs = new DataSource({ type: "mysql" });',
+      'class Service {',
+      '  constructor(private readonly dataSource: DataSource, private readonly usage: Repository<Usage>) {}',
+      '  async run(id: string) {',
+      '    await this.dataSource.transaction(async () => {',
+      "      await this.usage.query('; INSERT INTO usage (id) VALUES (1)');",
+      '      await this.usage.query(`UPDATE usage SET count = 1 WHERE id = ${id}`);',
+      "      await this.usage.query('# audit\\nINSERT INTO usage (id) VALUES (2)');",
+      "      await this.usage.query('WITH s AS (SELECT 1) UPDATE ONLY public.usage SET count = 1');",
+      "      await this.usage.query('WITH s AS (SELECT 1) UPDATE usage u INNER JOIN other o ON u.id = o.id SET u.count = 1');",
+      "      await this.usage.query('WITH s AS (SELECT 1) SELECT * FROM s');",
+      '      await this.usage.query(`SELECT * FROM usage WHERE id = ${id}`);',
+      '    });',
+      '  }',
+      '}',
+    ].join('\n'),
+    'typeorm-transaction-client-escape',
+  );
+  assert.deepEqual(
+    findings.map((finding: Finding) => finding.line),
+    [16, 17, 18, 19, 20],
+  );
+});
+
+test('reports a MySQL hash-comment raw write when another driver is configured too', () => {
+  const findings = findingsFor(
+    [
+      ...escapeHeader,
+      'const reportingDs = new DataSource({ type: "postgres" });',
+      'class Service {',
+      '  constructor(private readonly dataSource: DataSource, private readonly usage: Repository<Usage>) {}',
+      '  async run() {',
+      '    await this.dataSource.transaction(async () => {',
+      "      await this.usage.query('# audit\\nREPLACE INTO usage (id) VALUES (1)');",
+      '    });',
+      '  }',
+      '}',
+    ].join('\n'),
+    'typeorm-transaction-client-escape',
+  );
+  assert.deepEqual(
+    findings.map((finding: Finding) => finding.line),
+    [16],
+  );
 });

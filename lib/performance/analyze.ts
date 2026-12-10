@@ -13,6 +13,7 @@ import { check as checkTransactionIo } from './query-loops/transaction-io.js';
 import { check as checkPureJsHashing } from './request/pure-js-hashing.js';
 import { check as checkPageCounts } from './orm/page-counts.js';
 import { check as checkTypeormUnusedCount } from './orm/typeorm-unused-count.js';
+import { check as checkOrmUnusedCount } from './orm/orm-unused-count.js';
 import { check as checkRedisKeys } from './datastores/redis-keys.js';
 import { check as checkGuardQueries } from './query-loops/guard-queries.js';
 import { check as checkAwaitBeforeEarlyExit } from './async/await-before-early-exit.js';
@@ -27,12 +28,13 @@ import { check as checkListCounts } from './collections/list-counts.js';
 import { check as checkNotificationLoops } from './query-loops/notification-loops.js';
 import { check as checkSessionStore } from './datastores/session-store.js';
 import { check as checkCartesianIncludes } from './orm/cartesian-includes.js';
+import { check as checkJoinedGraphs } from './orm/cartesian-joined-graphs.js';
 import { check as checkRetryBackoff } from './async/retry-backoff.js';
 import { check as checkJsonClone } from './collections/json-clone.js';
 import { check as checkAsyncErrors } from './async/async-errors.js';
 import { check as checkMongoosePatterns } from './orm/mongoose-patterns.js';
 import { check as checkRequestHeavyWork } from './request/request-heavy-work.js';
-import { check as checkBackendMastery } from './request/backend-mastery.js';
+import { check as checkBackendMastery, checkFileRouteWebhooks } from './request/backend-mastery.js';
 import { checkLibraryTransactionEscape } from './query-loops/library-transaction-escape.js';
 import {
   check as checkUnfilteredWrites,
@@ -41,6 +43,8 @@ import {
 import { checkParallelReads as runParallelReads } from './query-loops/parallel-reads.js';
 import { checkPrismaCall, checkPrismaRawTemplate } from './orm/prisma.js';
 import { checkPostgresCall } from './datastores/postgres.js';
+import { checkPostgresJsTemplate } from './datastores/postgres-js.js';
+import { checkRowReads } from './orm/row-materialization.js';
 import { checkRedisCall } from './datastores/redis.js';
 import { checkPasswordHashing } from './request/password-hashing.js';
 import { checkPgIntegrity } from './datastores/pg-integrity.js';
@@ -108,6 +112,7 @@ const callRules: CallRule[] = [
   checkPureJsHashing,
   checkPageCounts,
   checkTypeormUnusedCount,
+  checkOrmUnusedCount,
   checkRedisKeys,
   checkGuardQueries,
   checkAwaitBeforeEarlyExit,
@@ -123,6 +128,7 @@ const callRules: CallRule[] = [
   checkLlmMaxTokens,
   checkSessionStore,
   checkCartesianIncludes,
+  checkJoinedGraphs,
   checkRetryBackoff,
   checkJsonClone,
   checkAsyncErrors,
@@ -133,6 +139,7 @@ const callRules: CallRule[] = [
   checkInstanceLoadThenSave,
   checkRequestHeavyWork,
   checkBackendMastery,
+  checkRowReads,
   checkLibraryTransactionEscape,
   checkUnfilteredWrites,
 ];
@@ -195,6 +202,7 @@ function scanFile(
     verbatimModuleSyntax: Boolean(compilerOptions?.verbatimModuleSyntax),
     fireAndForgetNames: new Set(policy?.fireAndForget),
     ruleOptions: (ruleId: string) => policy?.ruleOptions?.(ruleId, relativeFile),
+    isRuleEnabled: (ruleId: string) => policy?.performanceRuleEnabled?.(ruleId, sourceFile.fileName) !== false,
     isRepeated(node: Node) {
       let repeated = repeatedCache.get(node);
       if (repeated === undefined) {
@@ -257,6 +265,7 @@ function scanFile(
       checkStreamErrors(node, context);
     } else if (ts.isTaggedTemplateExpression(node)) {
       checkPrismaRawTemplate(node, context);
+      checkPostgresJsTemplate(node, context);
       checkLibraryTransactionEscape(node, context);
       checkOrmTaggedQuery(node, context);
       checkPostgresJsPaging(node, context);
@@ -315,6 +324,7 @@ function scanFile(
   }
   if (runFullFileRules) {
     checkNextPageFetches(sourceFile, context);
+    checkFileRouteWebhooks(sourceFile, context);
     checkSeoFile(sourceFile, context);
   }
   return findings.sort(

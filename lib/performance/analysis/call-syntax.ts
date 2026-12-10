@@ -1,4 +1,6 @@
 import { ts } from '../engine/compiler.js';
+import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
+import type { CheckerAdapter } from '../../shared/types.js';
 import type { CallExpression, Node } from 'typescript';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
@@ -35,4 +37,29 @@ function isFunctionWithBody(node: Node | undefined): node is FunctionWithBody {
   return node !== undefined && ts.isFunctionLike(node) && 'body' in node && Boolean(node.body);
 }
 
-export { calleeName, isFunctionWithBody, modulePathOf, skipParentheses };
+function outerParentheses(node: Node): Node {
+  let value = node;
+  while (ts.isParenthesizedExpression(value.parent)) value = value.parent;
+  return value;
+}
+
+// A direct input to a built-in Promise.all or allSettled whose result is awaited or returned.
+function awaitedPromiseGroupInput(call: Node, checker: CheckerAdapter): boolean {
+  const element = outerParentheses(call);
+  const list = element.parent;
+  if (!ts.isArrayLiteralExpression(list)) return false;
+  const argument = outerParentheses(list);
+  const group = argument.parent;
+  if (!ts.isCallExpression(group) || group.arguments[0] !== argument) return false;
+  const callee = ts.skipOuterExpressions(group.expression);
+  if (
+    !ts.isPropertyAccessExpression(callee) ||
+    (callee.name.text !== 'all' && callee.name.text !== 'allSettled') ||
+    !isUnshadowedGlobal(callee.expression, 'Promise', checker)
+  )
+    return false;
+  const consumer = outerParentheses(group).parent;
+  return ts.isAwaitExpression(consumer) || ts.isReturnStatement(consumer);
+}
+
+export { awaitedPromiseGroupInput, calleeName, isFunctionWithBody, modulePathOf, outerParentheses, skipParentheses };

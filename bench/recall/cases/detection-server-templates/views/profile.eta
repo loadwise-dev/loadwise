@@ -1,0 +1,8 @@
+<%/* Profile page rendered by eta: `~` is the raw prefix, while `<%-` only trims whitespace. */%>
+<p><%~ it.user.bio %></p> <%/* expect: template-raw-html-binding */%>
+
+<p><%= it.user.bio %></p> <%/* clean: template-raw-html-binding */%>
+
+<p><%- it.user.bio %></p> <%/* clean: template-raw-html-binding */%>
+
+<%~ include('./footer', it) %> <%/* clean: template-raw-html-binding */%>

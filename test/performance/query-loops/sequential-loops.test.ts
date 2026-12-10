@@ -127,3 +127,53 @@ test('a for-of destructured binding over the result is treated as result-driven'
   const findings = reportedFindings(loopBody('    for (const { id } of rows) {'));
   assert.deepEqual(findings, []);
 });
+
+test('a member cursor written from the fetched row is a chain walk while an unrelated member stays per-iteration', () => {
+  assert.deepEqual(
+    reportedLines(`async function walk(state: { next: number | null; count: number }) {
+  while (state.next) {
+    const row = await repo.findOne({ where: { id: state.next } });
+    state.next = row ? row.prevId : null;
+  }
+  for (const id of ids) {
+    await repo.findOneBy({ id });
+  }
+  while (state.count > 0) {
+    const row = await repo.findOne({ where: { id: state.next } });
+    state.next = row ? row.prevId : null;
+  }
+}`),
+    [7, 10],
+  );
+});
+
+test('a member cursor assigned directly from a query that reads it is a chain walk', () => {
+  assert.deepEqual(
+    reportedLines(`async function walk(state: { next: number | null }) {
+  while (state.next) {
+    state.next = await repo.findOne({ where: { id: state.next } });
+  }
+}`),
+    [],
+  );
+  assert.deepEqual(
+    reportedLines(`async function poll(state: { next: number | null }) {
+  while (state.next) {
+    state.next = await repo.findOne({ where: { id: 2 } });
+  }
+}`),
+    [3],
+  );
+});
+
+test('a destructured member cursor written from the query result is a chain walk', () => {
+  assert.deepEqual(
+    reportedLines(`async function walk(state: { next: number | null }) {
+  while (state.next) {
+    const row = await repo.findOne({ where: { id: state.next } });
+    ({ next: state.next } = { next: row ? row.prevId : null });
+  }
+}`),
+    [],
+  );
+});

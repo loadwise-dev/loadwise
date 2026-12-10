@@ -21,7 +21,7 @@ A loop that calls, once per item, a private method of the same class whose work 
 - Mongoose `connection.transaction(...)` and Mongoose or MongoDB `session.withTransaction(...)`;
 - an unmanaged transaction it opens and commits: pg `BEGIN` and `COMMIT`, mysql2 `beginTransaction()` and `commit()`, or a Knex or Sequelize transaction object.
 
-Each library needs evidence from its types. The loop shapes are the ones [`typeorm-transaction-in-loop`](typeorm-transaction-in-loop.md) uses for TypeORM: a `for...of`, an index loop over `.length`, or an array callback; retry and polling loops, a loop that breaks after one item, helpers that receive a whole batch, public or decorated methods and deferred calls are left alone. When a per-item `try`/`catch` keeps one failed item from undoing the others, the message says so and does not suggest one transaction around the loop.
+The helper can also keep the transaction's result in a local before returning it (`const result = await db.transaction(...)`). Each library needs evidence from its types. The loop shapes are the ones [`typeorm-transaction-in-loop`](typeorm-transaction-in-loop.md) uses for TypeORM: a `for...of`, an index loop over `.length`, or an array callback; retry and polling loops, a loop that breaks after one item, helpers that receive a whole batch, public or decorated methods and deferred calls are left alone. When a per-item `try`/`catch` keeps one failed item from undoing the others, the message says so and does not suggest one transaction around the loop.
 
 Not covered: a transaction opened directly in the loop body (only the helper shape is checked, as for TypeORM), and better-sqlite3, whose `db.transaction(fn)` runs in process without a network round trip.
 

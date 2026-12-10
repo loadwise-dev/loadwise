@@ -70,6 +70,13 @@ const standaloneExamples: Record<string, FixExample> = {
     code: "@Component({ template: '{{ total() }}' })\nclass Cart { total = computed(() => this.lines().reduce((sum, line) => sum + line.price, 0)); }",
     note: 'A computed signal recalculates only when the lines change.',
   },
+  'angular-track-by-index': {
+    language: 'typescript',
+    before:
+      '@Component({ template: \'@for (todo of todos; track $index) { <app-todo-row [todo]="todo" /> }\' })\nclass TodoList {}',
+    code: '@Component({ template: \'@for (todo of todos; track todo.id) { <app-todo-row [todo]="todo" /> }\' })\nclass TodoList {}',
+    note: 'Track a stable identifier so each row keeps its own state.',
+  },
   'api-enum-value-removed': contractExample(
     'typescript',
     "type Status = 'open' | 'closed' | 'archived';",
@@ -484,8 +491,8 @@ const standaloneExamples: Record<string, FixExample> = {
     language: 'typescript',
     before:
       "const { data: posts } = await useFetch('/api/posts');\nconst { data: tags } = await useFetch('/api/tags');",
-    code: "const { data } = await useAsyncData('home', () =>\n  Promise.all([$fetch('/api/posts'), $fetch('/api/tags')]),\n);",
-    note: 'Start independent requests together.',
+    code: "const [{ data: posts }, { data: tags }] = await Promise.all([\n  useFetch('/api/posts'),\n  useFetch('/api/tags'),\n]);",
+    note: 'Start independent requests together. Relative `useFetch` calls keep forwarding SSR request headers and cookies.',
   },
   'nuxt-missing-route-metadata': {
     language: 'typescript',
@@ -496,8 +503,8 @@ const standaloneExamples: Record<string, FixExample> = {
   'nuxt-sitewide-noindex': {
     language: 'typescript',
     before: "export default defineNuxtConfig({ app: { head: { meta: [{ name: 'robots', content: 'noindex' }] } } });",
-    code: "export default defineNuxtConfig({ site: { indexable: process.env.NUXT_ENV === 'production' } });",
-    note: 'Keep staging out of search without hiding production.',
+    code: "export default defineNuxtConfig({\n  app: {\n    head: { meta: process.env.NUXT_ENV === 'production' ? [] : [{ name: 'robots', content: 'noindex' }] },\n  },\n});",
+    note: 'Keep staging out of search without hiding production. This needs no robots module.',
   },
   'orm-cartesian-include': {
     language: 'javascript',
@@ -514,9 +521,10 @@ const standaloneExamples: Record<string, FixExample> = {
   },
   'orm-load-then-save': {
     language: 'javascript',
-    before: 'const user = await User.findByPk(id);\nuser.lastLoginAt = new Date();\nawait user.save();',
-    code: 'await User.update({ lastLoginAt: new Date() }, { where: { id } });',
-    note: 'One UPDATE instead of a read and a write. Instance hooks and save middleware do not run.',
+    before:
+      'const user = await User.findByPk(id);\nif (!user) return;\nuser.lastLoginAt = loggedInAt;\nawait user.save();',
+    code: "import { Op } from 'sequelize';\n\nconst changed = loggedInAt === null\n  ? { lastLoginAt: { [Op.ne]: null } }\n  : { [Op.or]: [{ lastLoginAt: { [Op.ne]: loggedInAt } }, { lastLoginAt: { [Op.is]: null } }] };\nawait User.update({ lastLoginAt: loggedInAt }, { where: { [Op.and]: [{ [User.primaryKeyAttribute]: id }, changed] } });",
+    note: 'For Mongoose, use the model-specific recommendation in the finding. This Sequelize example imports Op, uses one primary key and compares values at write time. For composite keys use the complete key. Keep the lookup and save when timestamps depend on the loaded value, an unchanged assignment must preserve intervening writes, database equality differs from instance equality, or you need to distinguish missing and unchanged rows.',
   },
   'password-hash-pure-js': {
     language: 'javascript',
@@ -722,6 +730,18 @@ const standaloneExamples: Record<string, FixExample> = {
     code: "export const load = async ({ fetch }) => ({ posts: await (await fetch('/api/posts')).json() });",
     note: 'Load the data in +page.ts so it is in the server HTML.',
   },
+  'svelte-each-missing-key': {
+    language: 'typescript',
+    before: '// {#each todos as todo}<TodoRow {todo} />{/each}',
+    code: '// {#each todos as todo (todo.id)}<TodoRow {todo} />{/each}',
+    note: 'Key the block by a stable identifier from the item.',
+  },
+  'svelte-index-as-key': {
+    language: 'typescript',
+    before: '// {#each todos as todo, i (i)}<TodoRow {todo} />{/each}',
+    code: '// {#each todos as todo, i (todo.id)}<TodoRow {todo} />{/each}',
+    note: 'An index key is the same as no key; use a stable identifier.',
+  },
   'svelte-load-fetch-waterfall': {
     language: 'typescript',
     before: "const posts = await fetch('/api/posts');\nconst tags = await fetch('/api/tags');",
@@ -781,6 +801,12 @@ const standaloneExamples: Record<string, FixExample> = {
     before: "FileInterceptor('file')",
     code: "FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } })",
     note: '10 MiB is an example. Verify the endpoint’s accepted file sizes and preserve any inherited upload limits.',
+  },
+  'vue-index-as-key': {
+    language: 'typescript',
+    before: '// <TodoRow v-for="(todo, index) in todos" :key="index" :todo="todo" />',
+    code: '// <TodoRow v-for="todo in todos" :key="todo.id" :todo="todo" />',
+    note: 'Key each row by a stable identifier from the item.',
   },
   'vue-v-for-missing-key': {
     language: 'typescript',
