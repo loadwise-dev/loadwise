@@ -7,7 +7,7 @@ import { StepViewer } from '/snippets/step-viewer.jsx';
 
 **[npm package](https://www.npmjs.com/package/loadwise)** · **[Sponsor](https://github.com/sponsors/IbrahimHafez1)**
 
-Loadwise checks a TypeScript or JavaScript project before it ships. Its deepest coverage is backend and database code, and it also checks React, Next.js, Vue and Angular frontends.
+Loadwise checks a TypeScript or JavaScript project before it ships. Its deepest coverage is backend and database code, and it also checks React, Next.js, Vue, Nuxt, Svelte, SvelteKit, Angular, Solid and Lit frontends.
 
 <StepViewer
   steps={[
@@ -36,10 +36,10 @@ Loadwise checks a TypeScript or JavaScript project before it ships. Its deepest 
 
 One CLI runs five checkers:
 
-- **Performance** (`loadwise perf`): repeated database work, ORM and query integrity, blocking calls, collection complexity, React, Vue and Angular rendering work, lifecycle cleanup in React, Vue, Angular, Svelte, Solid and Lit, schema-aware indexes, OpenTelemetry traces, executed query plans and an optional read-only database inspection.
+- **Performance** (`loadwise perf`): repeated database work, ORM and query integrity, blocking calls, collection complexity, React, Next.js, Vue, Nuxt, Svelte, SvelteKit and Angular rendering and route checks, lifecycle cleanup in React, Vue, Angular, Svelte, Solid and Lit, schema-aware indexes, OpenTelemetry traces, executed query plans and an optional read-only database inspection.
 - **Reliability** (`loadwise rel`): unhandled rejections and swallowed errors, races and transaction-client escapes, missing timeouts and idempotency keys, React effect and state bugs, migration safety and breaking API changes.
 - **Maintainability** (`loadwise maint`): deep nesting, branch complexity, duplicate implementations, dependency cycles and the folder, placement and data-access rules a team declares.
-- **Security** (`loadwise sec`): request data reaching sensitive operations, authentication and cryptography, exposed credentials including secrets bundled into client code, unsafe HTML in JSX, Vue and Angular, `javascript:` URLs in JSX, Docker and Compose configuration, declared row scopes, and optionally dependency advisories.
+- **Security** (`loadwise sec`): request data reaching sensitive operations, authentication and cryptography, exposed credentials including secrets bundled into client code, unsafe HTML in JSX, Vue, Svelte, Angular, Solid, Lit, React Native and server templates, `javascript:` URLs in JSX, Vue and Svelte, Docker and Compose configuration, declared row scopes, and optionally dependency advisories.
 - **Accessibility** (`loadwise a11y`): images without alt text, unlabelled form controls, click handlers on non-interactive elements, invalid ARIA and missing page language in JSX, HTML, Vue, Svelte and Angular templates. Skipped on projects without frontend sources.
 
 Each finding has a stable `#id` for review. Where a checker can generate an edit, it shows the diff and any assumptions to verify. Supported source rules accept a `loadwise-reviewed` comment with a reason for intentional code. Every rule has its own page under the Rules tab, linked from its checker page.
