@@ -10,6 +10,7 @@ import {
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
 import { isReassigned } from './taint/guards.js';
+import { fileMentions } from './auth-crypto/shared.js';
 import type { CallExpression, Expression, Identifier, NewExpression, Node } from 'typescript';
 import type { SecurityRuleContext } from '../shared/types.js';
 
@@ -20,7 +21,7 @@ const evaluatorExports: Record<string, ReadonlySet<string>> = {
   notevil: new Set(['*', 'default', 'eval']),
   'static-eval': new Set(['*', 'default']),
 };
-const moduleNamePattern = /safe-eval|notevil|static-eval/;
+const moduleNames = Object.keys(evaluatorExports);
 
 const maxAliasDepth = 4;
 
@@ -116,8 +117,9 @@ function parserInput(ast: Expression, context: SecurityRuleContext): Expression 
 }
 
 function checkUnsafeEvalLibraryCall(call: CallExpression | NewExpression, context: SecurityRuleContext): void {
-  // Avoid resolving bindings in files that cannot import one of these packages.
-  if (!moduleNamePattern.test(context.sourceFile.text)) return;
+  // Avoid resolving bindings in files that cannot import one of these packages. The answer is cached
+  // per file: scanning the whole text on every call made this check quadratic in large files.
+  if (!fileMentions(context.sourceFile, moduleNames)) return;
   const invoked = invokedFunction(call);
   const library = invoked && evaluatorModule(invoked.callee, context);
   const [codeArgument, scopeArgument] = invoked?.args ?? [];

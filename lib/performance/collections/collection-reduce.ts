@@ -2,7 +2,7 @@ import { ts, isDefaultLibrary } from '../engine/compiler.js';
 import { isStandardArrayCall, standardInterface } from './repeated.js';
 import { clientHookContext, clientSourcePattern, isTestSource } from '../analysis/review-context.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
-import { allProjectCallers, inspectCaller } from '../../shared/analysis/hot-path-graph.js';
+import { allProjectCallers, callersOf, inspectCaller } from '../../shared/analysis/hot-path-graph.js';
 import {
   constantListLimit,
   constantTableLimit,
@@ -218,17 +218,16 @@ function hasShortListCallers(input: Node, checker: CheckerAdapter, program: Prog
   if (!ts.isFunctionLike(owner) || !('body' in owner) || !owner.body || mayChange(symbol, owner.body, checker))
     return false;
   const index = owner.parameters.indexOf(parameter);
+  const passesShortList = (caller: CallExpression) =>
+    inspectCaller(
+      caller,
+      (call) => !call.arguments.slice(0, index).some(ts.isSpreadElement) && isShortListArgument(call.arguments[index]),
+    );
+  // The callers in this program are cached and cheap. One that passes a longer list settles the answer
+  // before the cross-config search, which reads every sibling config again for each batch program.
+  if (!callersOf(owner, program).every(passesShortList)) return false;
   const callers = allProjectCallers(owner, program);
-  return (
-    !!callers?.length &&
-    callers.every((caller) =>
-      inspectCaller(
-        caller,
-        (call) =>
-          !call.arguments.slice(0, index).some(ts.isSpreadElement) && isShortListArgument(call.arguments[index]),
-      ),
-    )
-  );
+  return !!callers?.length && callers.every(passesShortList);
 }
 
 // `createParamDecorator((data, ctx) => data.reduce(...))`: `data` is what the developer wrote at
