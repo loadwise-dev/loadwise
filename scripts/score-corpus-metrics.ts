@@ -83,12 +83,11 @@ function normalizeFile(file: string, repo: string): string {
   return markerIndex === -1 ? slashed : slashed.slice(markerIndex + marker.length);
 }
 
-function isRepositoryFile(file: string): boolean {
+function isRepositoryFile(file: string, windowsPath: boolean): boolean {
   return Boolean(
     file.trim() &&
     !file.includes('\0') &&
-    !path.win32.isAbsolute(file) &&
-    !/^[a-z]:/i.test(file) &&
+    (!windowsPath || !/^[a-z]:/i.test(file)) &&
     file.split('/').every((part) => part && part !== '.' && part !== '..'),
   );
 }
@@ -102,16 +101,25 @@ interface UnitPathContext {
 }
 
 function resolveUnitFile(file: string, { repo, pillar, workingDir, repoDir, legacyReplay }: UnitPathContext) {
-  const slashed = normalizeSlashes(file);
+  // Older saved reports lack producer roots. Only an absolute drive path from the
+  // working-directory-relative reliability reporter provides Windows provenance.
+  if (legacyReplay && file.includes('\\')) {
+    if (pillar !== 'rel' || !/^[a-z]:[\\/]/i.test(file)) return;
+    const legacy = normalizeFile(file, repo);
+    return isRepositoryFile(legacy, true) ? legacy : undefined;
+  }
+  const windowsPath = !path.posix.isAbsolute(workingDir);
+  const flavor = windowsPath ? path.win32 : path.posix;
+  const input = windowsPath ? normalizeSlashes(file) : file;
   // Maintainability emits repo-relative paths. Reliability uses the child process working directory.
-  if (pillar === 'maint' && isRepositoryFile(slashed)) return slashed;
-  const flavor = path.posix.isAbsolute(workingDir) ? path.posix : path.win32;
-  const relative = normalizeSlashes(flavor.relative(repoDir, flavor.resolve(workingDir, slashed)));
-  if (isRepositoryFile(relative)) return relative;
+  if (pillar === 'maint' && isRepositoryFile(input, windowsPath)) return input;
+  const resolved = flavor.relative(repoDir, flavor.resolve(workingDir, input));
+  const relative = windowsPath ? normalizeSlashes(resolved) : resolved;
+  if (isRepositoryFile(relative, windowsPath)) return relative;
   if (legacyReplay) {
     // Historical reports were portable when their paths contained the default corpus folder.
-    const legacy = normalizeFile(slashed, repo);
-    if (isRepositoryFile(legacy)) return legacy;
+    const legacy = normalizeFile(input, repo);
+    if (isRepositoryFile(legacy, true)) return legacy;
   }
 }
 

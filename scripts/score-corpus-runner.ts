@@ -146,9 +146,11 @@ export function parseScan(
     scannedFiles === 0 &&
     section.findings.some(({ ruleId }) => ruleId === STANDALONE_RELIABILITY_RULE);
   const unparsedFiles = unparsedSourceFiles(pillar, skipped);
+  // Maint reports its source inventory size, which includes its parser skips.
+  const skippedInventoryFiles = pillar === 'maint' ? new Set(unparsedFiles).size : 0;
   const recoverable =
     unparsedFiles &&
-    ((typeof scannedFiles === 'number' && scannedFiles > 0) || standaloneOnly) &&
+    ((typeof scannedFiles === 'number' && scannedFiles > skippedInventoryFiles) || standaloneOnly) &&
     (!coverage || skippedFilesCoverage) &&
     (!exitReason || (skippedFilesCoverage && exitReason === skippedFilesExitReason)) &&
     (!savedExitReason || (skippedFilesCoverage && savedExitReason === skippedFilesExitReason));
@@ -212,7 +214,13 @@ export function writeSavedReports(
     if (section === undefined) continue;
     const payload: Record<string, unknown> = { [key]: section };
     if (exitReason) payload._corpusIncompleteReason = exitReason;
-    if (pillar === 'rel' && paths && section && typeof section === 'object' && 'skippedFiles' in section)
+    if (
+      (pillar === 'maint' || pillar === 'rel') &&
+      paths &&
+      section &&
+      typeof section === 'object' &&
+      'skippedFiles' in section
+    )
       payload._corpusPaths = paths;
     if (coverage && typeof coverage === 'object' && key in coverage) {
       payload._coverage = { [key]: Object.getOwnPropertyDescriptor(coverage, key)?.value };

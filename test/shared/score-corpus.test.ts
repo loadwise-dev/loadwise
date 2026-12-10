@@ -34,6 +34,7 @@ import {
   writeSavedReports,
 } from '../../scripts/score-corpus-runner.js';
 import { pickRules, selectRuleTargets } from '../../scripts/score-corpus-rules.js';
+import { resolveUnitFile } from '../../scripts/score-corpus-metrics.js';
 import { completedTimings, findSlowdowns, timingBaseline } from '../../scripts/score-corpus-timings.js';
 
 type ScanUnit = Parameters<typeof scoreUnits>[0][number];
@@ -62,6 +63,35 @@ const score = (findings: ScoredFinding[], labels: Label[]) =>
 test('normalizeFile makes scan paths repo-relative with forward slashes', () => {
   assert.equal(normalizeFile('../../loadwise-corpus/demo/src/a.ts', 'demo'), 'src/a.ts');
   assert.equal(normalizeFile(['src', 'a.ts'].join(String.fromCharCode(92)), 'demo'), 'src/a.ts');
+});
+
+test('partial scoring preserves input path identity with known producer roots', () => {
+  const posix = {
+    repo: REPO,
+    pillar: 'maint',
+    workingDir: '/original/loadwise',
+    repoDir: '/original/corpus/demo',
+    legacyReplay: false,
+  };
+  assert.equal(resolveUnitFile('src\\broken.ts', posix), 'src\\broken.ts');
+  assert.equal(resolveUnitFile('src/broken.ts', posix), 'src/broken.ts');
+  assert.equal(resolveUnitFile('src\\broken.ts', { ...posix, legacyReplay: true }), undefined);
+
+  const windows = {
+    ...posix,
+    pillar: 'rel',
+    workingDir: 'D:\\original\\loadwise',
+    repoDir: 'D:\\original\\corpus\\demo',
+  };
+  assert.equal(resolveUnitFile('..\\corpus\\demo\\src\\broken.ts', windows), 'src/broken.ts');
+  assert.equal(
+    resolveUnitFile('D:\\original\\loadwise-corpus\\demo\\src\\broken.ts', {
+      ...posix,
+      pillar: 'rel',
+      legacyReplay: true,
+    }),
+    'src/broken.ts',
+  );
 });
 
 test('scoreUnits counts TP, FP, missed, unlabelled and contextual findings per rule', () => {
@@ -517,7 +547,7 @@ test('saved parse skips exclude only the affected files from scores and baseline
   const unit = `${repo}.maint`;
   const report = JSON.stringify({
     maintainability: {
-      scannedFiles: 1,
+      scannedFiles: 2,
       findings: [measured, skipped, crossFile],
       skippedFiles: [{ file: `../loadwise-corpus/${repo}/${skipped.file}`, reason: '1:2 Expression expected.' }],
     },
@@ -573,6 +603,25 @@ test('a known parse skip does not make an interrupted scan scoreable', () => {
   report._coverage.reliability.exitCode = 2;
   report.reliability.skippedFiles.push({ file: '.', reason: 'No project could be loaded.' });
   assert.equal(parseCombinedScan(JSON.stringify(report), 2).rel?.unparsedFiles, undefined);
+});
+
+test('a maintainability inventory with only unparsed inputs provides no scoring evidence', () => {
+  const report = {
+    maintainability: {
+      mode: 'source',
+      scannedFiles: 2,
+      findings: [],
+      skippedFiles: [
+        { file: 'src/a.ts', reason: '1:2 Expression expected.' },
+        { file: 'src/b.go', reason: '1:2 The parser encountered invalid or unsupported syntax.' },
+      ],
+    },
+    _coverage: { maintainability: { status: 'incomplete', exitCode: 2 } },
+  };
+  assert.ok(parseCombinedScan(JSON.stringify(report), 2).maint?.incompleteReason);
+  report.maintainability.scannedFiles += 1;
+  report.maintainability.skippedFiles.push({ file: 'src/a.ts', reason: '1:4 Identifier expected.' });
+  assert.equal(parseCombinedScan(JSON.stringify(report), 2).maint?.incompleteReason, undefined);
 });
 
 test('per-pillar corpus scans preserve file-local parser coverage when replayed', async (context) => {
