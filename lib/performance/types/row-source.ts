@@ -19,7 +19,7 @@ export type FilterTerm =
   | { readonly kind: 'column'; readonly name: string; readonly equality: boolean; readonly value?: Expression }
   | { readonly kind: 'or' }
   | { readonly kind: 'opaque'; readonly readableAlternatives?: readonly ObjectLiteralExpression[] }
-  | { readonly kind: 'null-predicate' };
+  | { readonly kind: 'null-predicate'; readonly column?: string; readonly notNull?: boolean };
 
 /** A list read with no limit, offset, grouping or distinct, and what the rules need to know about it. */
 export interface RowSource {

@@ -272,6 +272,11 @@ function literalText(argument: Expression | undefined): string | undefined {
   return value && ts.isStringLiteralLike(value) ? value.text : undefined;
 }
 
+// The last segment of a literal column name, or undefined when the source cannot read it.
+function columnSegment(argument: Expression | undefined): string | undefined {
+  return literalText(argument)?.split('.').at(-1);
+}
+
 function isPlainColumnSegment(segment: string, allowWildcard: boolean): boolean {
   if (allowWildcard && segment === '*') return true;
   const unquoted =
@@ -339,7 +344,9 @@ function isPlainSelectArgument(argument: Expression): boolean {
 // A `where` call of Knex, Objection or Kysely: an object filter, `(column, value)`, or `(column, op,
 // value)`.
 function builderFilter(where: CallExpression, name: string): FilterTerm {
-  if (name === 'whereNull' || name === 'whereNotNull') return { kind: 'null-predicate' };
+  if (name === 'whereNull' || name === 'whereNotNull') {
+    return { kind: 'null-predicate', column: columnSegment(where.arguments[0]), notNull: name === 'whereNotNull' };
+  }
   const [first] = where.arguments;
   const column = literalText(first);
   if (column === undefined)

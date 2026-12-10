@@ -1005,6 +1005,47 @@ test('row filters require the same literal equality before suppressing filter ad
     }`);
 });
 
+test('first-row advice distinguishes alternate branches pinning different integer keys', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model } from 'objection';
+    declare const knex: Knex, column: string;
+    class User extends Model { id!: number; }
+    export async function reads(currentId: number) {
+      const knexDistinct = (await knex('users').where('id', 1).orWhere('id', 2))[0]; // first
+      const knexObjectDistinct = (await knex('users').where({ id: 1 }).orWhere({ id: 2 }))[0]; // first
+      const objectionDistinct = (await User.query().where('id', '=', 1).orWhere('id', 1).orWhere('id', 2))[0]; // first
+      const objectionObjectDistinct = (await User.query().where({ id: 1 }).orWhere({ id: 2 }))[0]; // first
+      const repeat = (await User.query().where('id', 1).orWhere('id', 1))[0];
+      const objectRepeat = (await knex('users').where({ id: 1 }).orWhere({ id: 1 }))[0];
+      const opaque = (await knex('users').where('id', 1).orWhere('id', currentId))[0];
+      const contradictory = (await knex('users').where('id', 1).where('id', 2).orWhere('id', 3))[0];
+      const differentKeys = (await knex('users').where('id', 1).orWhere('_id', 2))[0];
+      const collationDependent = (await knex('users').where('id', 'Active').orWhere('id', 'active'))[0];
+      const fractional = (await knex('users').where('id', 1.25).orWhere('id', 1.75))[0];
+      const joined = (await knex('users').join('posts', 'users.id', 'posts.userId').where('users.id', 1).orWhere('posts.id', 2))[0];
+      const omittedNullKey = (await knex('users').where('id', 1).whereNull('id').orWhere('id', 2))[0];
+      const omittedNotNullKey = (await knex('users').where('id', 1).whereNotNull('id').orWhere('id', 2))[0]; // first
+      const omittedOtherColumn = (await knex('users').where('id', 1).orWhere('id', 2).whereNull('deleted_at'))[0]; // first
+      const omittedOtherNotNull = (await knex('users').where('id', 1).orWhere('id', 2).whereNotNull('email'))[0]; // first
+      const omittedQualifiedOther = (await knex('users').where('users.id', 1).orWhere('users.id', 2).whereNull('users.deleted_at'))[0]; // first
+      const omittedUnknownColumn = (await knex('users').where('id', 1).orWhere('id', 2).whereNull(column))[0];
+      const omittedNullBranch = (await knex('users').whereNull('email').orWhere('email', 1).orWhere('email', 2))[0]; // first
+      const omittedNullKeyBranch = (await knex('users').whereNull('id').orWhere('id', 1).orWhere('id', 2))[0]; // first
+      const objectionNullKey = (await User.query().where('id', 1).whereNull('id').orWhere('id', 2))[0];
+      const objectionNotNullKey = (await User.query().where('id', 1).whereNotNull('id').orWhere('id', 2))[0]; // first
+      const negativeDistinct = (await knex('users').where('id', -1).orWhere('id', -2))[0]; // first
+      const positiveDistinct = (await knex('users').where('id', +1).orWhere('id', +(2)))[0]; // first
+      const bigintDistinct = (await knex('users').where('id', 1n).orWhere('id', 2n))[0]; // first
+      const bigintNegative = (await knex('users').where('id', -1n).orWhere('id', -2n))[0]; // first
+      const bigintParenUnary = (await knex('users').where('id', -(1n)).orWhere('id', +(2n)))[0]; // first
+      const bigintPositiveRepeat = (await knex('users').where('id', +1n).orWhere('id', +(1n)))[0];
+      const bigintObjectDistinct = (await knex('users').where({ id: 1n }).orWhere({ id: 2n }))[0]; // first
+      const bigintRepeat = (await knex('users').where('id', 1n).orWhere('id', 1n))[0];
+      const numberMatchesBigint = (await knex('users').where('id', 1).orWhere('id', 1n))[0];
+      const nullOnly = (await knex('users').whereNull('email'))[0]; // first
+    }`);
+});
+
 test('ORM top-k recognizes a variable whose possible limits are positive safe integers', () => {
   assertRowFindings(`import type { Repository } from 'typeorm';
     declare const rows: Repository<{ score: number }>;

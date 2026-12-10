@@ -104,15 +104,89 @@ function groupPinsKey(
   return pinsAnyUniqueKey(columnEqualities, keysModel.uniqueSets, keysModel.nonUniqueColumns, allowIdFallback);
 }
 
+// A compared key value as text: `1` and `1n` name the same key, BigInt literals keep their precision,
+// and a fractional number does not pin a distinct integer key.
+function integerKeyValue(expression: Expression | undefined): string | undefined {
+  const value = expression && ts.skipOuterExpressions(expression);
+  if (!value) return;
+  const unary =
+    ts.isPrefixUnaryExpression(value) &&
+    (value.operator === ts.SyntaxKind.MinusToken || value.operator === ts.SyntaxKind.PlusToken)
+      ? value
+      : undefined;
+  const negative = unary?.operator === ts.SyntaxKind.MinusToken;
+  const operand = unary ? ts.skipOuterExpressions(unary.operand) : value;
+  if (ts.isBigIntLiteral(operand)) {
+    const digits = BigInt(operand.text.slice(0, -1).replaceAll('_', ''));
+    return (negative ? -digits : digits).toString();
+  }
+  const literal = literalEqualityValue(unary ? operand : value);
+  if (typeof literal !== 'number' || !Number.isSafeInteger(literal)) return;
+  return String(negative ? -literal : literal);
+}
+
+function integerKeyEquality(
+  term: FilterCondition,
+  checker: CheckerAdapter,
+): { name: string; value: string } | undefined {
+  let name: string | undefined;
+  let expression: Expression | undefined;
+  if (term.kind === 'column') {
+    if (!term.equality) return;
+    name = term.name;
+    expression = term.value;
+  } else if (term.kind === 'object') {
+    const keys = objectEqualityKeys(term.node, checker);
+    const [property] = term.node.properties;
+    if (keys?.size !== 1 || !property || !ts.isPropertyAssignment(property)) return;
+    [name] = keys;
+    expression = property.initializer;
+  }
+  const value = name === undefined ? undefined : integerKeyValue(expression);
+  if (name === undefined || value === undefined) return;
+  return { name, value };
+}
+
+// The key that simple readable branches compare against distinct integer values, if there is one.
+function distinctIntegerKey(
+  groups: readonly (readonly FilterCondition[])[],
+  checker: CheckerAdapter,
+): string | undefined {
+  // Other predicates may make a branch contradictory. Compare only a lone equality in each branch,
+  // ignoring null tests unless a `whereNull` constrains the same or an unknown column.
+  let key: string | undefined;
+  const values = new Set<string>();
+  for (const group of groups) {
+    const nonNullTerms = group.filter((term) => term.kind !== 'null-predicate');
+    const entry = nonNullTerms.length === 1 ? integerKeyEquality(nonNullTerms[0], checker) : undefined;
+    if (!entry) return;
+    if (key === undefined) key = entry.name;
+    else if (entry.name !== key) return;
+    if (
+      group.some(
+        (term) =>
+          term.kind === 'null-predicate' && !term.notNull && (term.column === undefined || term.column === entry.name),
+      )
+    ) {
+      return;
+    }
+    values.add(entry.value);
+  }
+  return values.size > 1 ? key : undefined;
+}
+
 // True when the filter fixes a key column (or full composite key), false when it visibly does not,
 // and undefined when the filter cannot be read.
 // A visible branch without a key restriction can return multiple rows. When all alternatives
-// pin keys, their values might be the same, so do not infer a multi-row read.
+// pin keys, a report requires distinct values on the same key in simple readable branches.
 export function pinsUniqueKey(source: RowSource, keysModel: ModelUniqueKeys, checker: CheckerAdapter) {
   const groups = filterGroups(source.filters);
   if (!groups.length) return false;
   if (groups.length === 1) return groupPinsKey(groups[0], source, keysModel, checker);
   if (groups.some((group) => groupPinsKey(group, source, keysModel, checker) === false)) return false;
+  // Distinct values on one key prove separate rows only while every branch is the whole filter, and
+  // a `whereNull` predicate in a branch can narrow that branch when it names the same column.
+  if (!source.joined && distinctIntegerKey(groups, checker) !== undefined) return false;
 }
 
 function literalEqualityValue(expression: Expression): string | number | boolean | undefined {

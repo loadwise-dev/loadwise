@@ -63,6 +63,7 @@ const rowLibraryFiles: Record<string, string> = {
   interface QueryInterface {
     select(...columns: string[]): QueryBuilder;
     from(table: string): QueryBuilder;
+    join(table: string, left: string, right: string): QueryBuilder;
     where(...args: unknown[]): QueryBuilder;
     andWhere(...args: unknown[]): QueryBuilder;
     orWhere(...args: unknown[]): QueryBuilder;
