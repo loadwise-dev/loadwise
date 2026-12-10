@@ -29,10 +29,12 @@ import {
 import {
   readFromDirectory,
   runLoadwiseCombinedAsync,
+  runLoadwisePillarAsync,
   runTiered,
   writeSavedReports,
 } from '../../scripts/score-corpus-runner.js';
 import { pickRules, selectRuleTargets } from '../../scripts/score-corpus-rules.js';
+import { resolveUnitFile } from '../../scripts/score-corpus-metrics.js';
 import { completedTimings, findSlowdowns, timingBaseline } from '../../scripts/score-corpus-timings.js';
 
 type ScanUnit = Parameters<typeof scoreUnits>[0][number];
@@ -61,6 +63,35 @@ const score = (findings: ScoredFinding[], labels: Label[]) =>
 test('normalizeFile makes scan paths repo-relative with forward slashes', () => {
   assert.equal(normalizeFile('../../loadwise-corpus/demo/src/a.ts', 'demo'), 'src/a.ts');
   assert.equal(normalizeFile(['src', 'a.ts'].join(String.fromCharCode(92)), 'demo'), 'src/a.ts');
+});
+
+test('partial scoring preserves input path identity with known producer roots', () => {
+  const posix = {
+    repo: REPO,
+    pillar: 'maint',
+    workingDir: '/original/loadwise',
+    repoDir: '/original/corpus/demo',
+    legacyReplay: false,
+  };
+  assert.equal(resolveUnitFile('src\\broken.ts', posix), 'src\\broken.ts');
+  assert.equal(resolveUnitFile('src/broken.ts', posix), 'src/broken.ts');
+  assert.equal(resolveUnitFile('src\\broken.ts', { ...posix, legacyReplay: true }), undefined);
+
+  const windows = {
+    ...posix,
+    pillar: 'rel',
+    workingDir: 'D:\\original\\loadwise',
+    repoDir: 'D:\\original\\corpus\\demo',
+  };
+  assert.equal(resolveUnitFile('..\\corpus\\demo\\src\\broken.ts', windows), 'src/broken.ts');
+  assert.equal(
+    resolveUnitFile('D:\\original\\loadwise-corpus\\demo\\src\\broken.ts', {
+      ...posix,
+      pillar: 'rel',
+      legacyReplay: true,
+    }),
+    'src/broken.ts',
+  );
 });
 
 test('scoreUnits counts TP, FP, missed, unlabelled and contextual findings per rule', () => {
@@ -450,7 +481,7 @@ test('parseArgs and main reject unknown, misspelled, or malformed options before
   assert.equal(writes.mock.callCount(), 0);
 });
 
-test('incomplete corpus scans are excluded from recall and fail precision/write gates when nothing complete remains', async (context) => {
+test('corpus scans with unknown coverage are excluded from precision and recall', async (context) => {
   const reports = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-score-incomplete-'));
   context.after(() => fs.rmSync(reports, { recursive: true, force: true }));
   const repo = 'cal.com';
@@ -496,6 +527,162 @@ test('incomplete corpus scans are excluded from recall and fail precision/write 
   assert.equal(await main(['--from', reports, '--repos', repo, '--write-scores']), 1);
   assert.equal(writes.mock.callCount(), 0);
   assert.ok(errors.mock.calls.length > 0);
+});
+
+test('saved parse skips exclude only the affected files from scores and baselines', async (context) => {
+  const reports = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-score-partial-files-'));
+  context.after(() => fs.rmSync(reports, { recursive: true, force: true }));
+  const repo = 'cal.com';
+  const labels: Label[] = JSON.parse(fs.readFileSync(packagePath(`bench/corpus/labels/${repo}.json`), 'utf8'));
+  const measured = labels.find(
+    ({ pillar, verdict, ruleId }) => pillar === 'maint' && verdict === 'tp' && ruleId !== 'duplicate-implementation',
+  );
+  assert.ok(measured);
+  const skipped = labels.find(
+    ({ pillar, file, verdict }) => pillar === 'maint' && verdict === 'tp' && file !== measured.file,
+  );
+  assert.ok(skipped);
+  const crossFile = labels.find(({ ruleId, file }) => ruleId === 'duplicate-implementation' && file !== skipped.file);
+  assert.ok(crossFile);
+  const unit = `${repo}.maint`;
+  const report = JSON.stringify({
+    maintainability: {
+      scannedFiles: 2,
+      findings: [measured, skipped, crossFile],
+      skippedFiles: [{ file: `../loadwise-corpus/${repo}/${skipped.file}`, reason: '1:2 Expression expected.' }],
+    },
+    _coverage: { maintainability: { status: 'incomplete', exitCode: 2 } },
+  });
+  writeSavedReports(reports, repo, report, { onlyPillar: 'maint', status: 2 });
+  const output = context.mock.method(console, 'log', () => {});
+  context.mock.method(console, 'error', () => {});
+  const writes = context.mock.method(fs, 'writeFileSync', () => {});
+  const args = ['--from', reports, '--repos', repo];
+
+  await main([...args, '--json']);
+  const result = JSON.parse(output.mock.calls.at(-1)?.arguments[0]);
+  assert.deepEqual(result.scanned, [unit]);
+  assert.deepEqual(result.partial, { [unit]: [skipped.file] });
+  assert.ok(!result.skipped.some((note: string) => note.startsWith(unit)));
+  const rules: Record<string, RuleStats> = result.rules;
+  assert.equal(rules[`maint/${measured.ruleId}`].tp, 1);
+  assert.equal(
+    Object.values(rules).reduce((sum, rule) => sum + rule.findings, 0),
+    1,
+  );
+  assert.match(
+    formatCoverageSection([repo], result.scanned, result.partial).join('\n'),
+    /cal\.com\.maint skipped 1 file\./,
+  );
+
+  assert.equal(await main([...args, '--write-scores']), 1);
+  assert.equal(writes.mock.callCount(), 0);
+  assert.equal(await main([...args, '--write-scores', '--allow-partial']), 0);
+  const snapshot = JSON.parse(String(writes.mock.calls.at(-1)?.arguments[1]));
+  assert.deepEqual(snapshot.partial, result.partial);
+  assert.equal(snapshot.labels[`${repo} maint/${measured.ruleId} ${measured.file}:${measured.line}`], true);
+  assert.equal(snapshot.labels[`${repo} maint/${skipped.ruleId} ${skipped.file}:${skipped.line}`], undefined);
+  assert.equal(snapshot.labels[`${repo} maint/${crossFile.ruleId} ${crossFile.file}:${crossFile.line}`], undefined);
+});
+
+test('a known parse skip does not make an interrupted scan scoreable', () => {
+  const report = {
+    reliability: {
+      scannedFiles: 1,
+      findings: [],
+      skippedFiles: [{ file: 'src/broken.ts', reason: 'src/broken.ts(1,2) Expression expected.' }],
+    },
+    _coverage: { reliability: { status: 'incomplete', exitCode: 2 } },
+  };
+  const partial = JSON.stringify(report);
+  assert.equal(parseCombinedScan(partial, 2).rel?.incompleteReason, undefined);
+  assert.match(parseCombinedScan(partial, null).rel?.incompleteReason ?? '', /signal/);
+  assert.match(parseCombinedScan(partial, 3).rel?.incompleteReason ?? '', /exit status 3/);
+  report._coverage.reliability.exitCode = 3;
+  assert.ok(parseCombinedScan(JSON.stringify(report), 2).rel?.incompleteReason);
+  report._coverage.reliability.exitCode = 2;
+  report.reliability.skippedFiles.push({ file: '.', reason: 'No project could be loaded.' });
+  assert.equal(parseCombinedScan(JSON.stringify(report), 2).rel?.unparsedFiles, undefined);
+});
+
+test('a maintainability inventory with only unparsed inputs provides no scoring evidence', () => {
+  const report = {
+    maintainability: {
+      mode: 'source',
+      scannedFiles: 2,
+      findings: [],
+      skippedFiles: [
+        { file: 'src/a.ts', reason: '1:2 Expression expected.' },
+        { file: 'src/b.go', reason: '1:2 The parser encountered invalid or unsupported syntax.' },
+      ],
+    },
+    _coverage: { maintainability: { status: 'incomplete', exitCode: 2 } },
+  };
+  assert.ok(parseCombinedScan(JSON.stringify(report), 2).maint?.incompleteReason);
+  report.maintainability.scannedFiles += 1;
+  report.maintainability.skippedFiles.push({ file: 'src/a.ts', reason: '1:4 Identifier expected.' });
+  assert.equal(parseCombinedScan(JSON.stringify(report), 2).maint?.incompleteReason, undefined);
+});
+
+test('per-pillar corpus scans preserve file-local parser coverage when replayed', async (context) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-partial-pillar-'));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const reports = path.join(root, 'reports');
+  const cli = path.join(root, 'dist', 'bin', 'loadwise.js');
+  const file = 'repo/src/broken.ts';
+  const report = JSON.stringify({
+    reliability: {
+      scannedFiles: 1,
+      findings: [],
+      skippedFiles: [{ file, reason: `${file}(1,2): Expression expected.` }],
+    },
+    _coverage: { reliability: { status: 'incomplete', exitCode: 2 } },
+  });
+  fs.mkdirSync(path.dirname(cli), { recursive: true });
+  fs.writeFileSync(cli, `process.stdout.write(${JSON.stringify(report)}); process.exitCode = 2;`);
+  const { output } = await runLoadwisePillarAsync({
+    loadwiseDir: root,
+    repoDir: path.join(root, 'repo'),
+    repoName: 'demo',
+    pillar: 'rel',
+    saveReportsDir: reports,
+  });
+  assert.deepEqual(output.scan?.unparsedFiles, [file]);
+  assert.deepEqual(readFromDirectory(reports, 'demo', 'rel'), {
+    ...output.scan,
+    savedPaths: { workingDir: root, repoDir: path.join(root, 'repo') },
+  });
+});
+
+test('saved standalone reliability coverage survives changes to custom roots', async (context) => {
+  const reports = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-portable-reports-'));
+  context.after(() => fs.rmSync(reports, { recursive: true, force: true }));
+  const repo = 'juice-shop';
+  const labels: Label[] = JSON.parse(fs.readFileSync(packagePath(`bench/corpus/labels/${repo}.json`), 'utf8'));
+  const measured = labels.find(({ ruleId, verdict }) => ruleId === 'swallowed-error' && verdict === 'tp');
+  assert.ok(measured);
+  const skipped = 'src/broken.ts';
+  const workingDir = 'Z:/original/loadwise';
+  const repoDir = 'Z:/original/custom-checkouts/juice-shop';
+  const relPath = '../custom-checkouts/juice-shop/';
+  const data = JSON.stringify({
+    reliability: {
+      scannedFiles: 0,
+      findings: [{ ...measured, file: relPath + measured.file }],
+      skippedFiles: [{ file: relPath + skipped, reason: `${relPath}${skipped}(1,2) Expression expected.` }],
+    },
+    _coverage: { reliability: { status: 'incomplete', exitCode: 2 } },
+    _corpusPaths: { workingDir, repoDir },
+  });
+  fs.writeFileSync(path.join(reports, `${repo}.rel.json`), data);
+  const output = context.mock.method(console, 'log', () => {});
+  await main(['--from', reports, '--repos', repo, '--json']);
+  const result = JSON.parse(output.mock.calls.at(-1)?.arguments[0]);
+  assert.deepEqual(result.scanned, [`${repo}.rel`]);
+  assert.deepEqual(result.partial, { [`${repo}.rel`]: [skipped] });
+  assert.deepEqual(result.partialStandalone, [`${repo}.rel`]);
+  assert.equal(result.rules['rel/swallowed-error'].tp, 1);
+  assert.equal(result.rules['rel/floating-promise'], undefined);
 });
 
 test('formatTimings prints one row per repo with each pillar and the summed scan time', () => {

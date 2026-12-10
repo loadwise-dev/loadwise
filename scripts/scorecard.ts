@@ -206,7 +206,12 @@ function statusSummary(rows: readonly ScorecardRow[]): string {
   return `${rows.length} rules: ${parts.join(', ')}`;
 }
 
-function formatCoverageSection(repoNames: readonly string[], scanned: readonly string[]): string[] {
+function formatCoverageSection(
+  repoNames: readonly string[],
+  scanned: readonly string[],
+  partial?: Readonly<Record<string, readonly string[]>>,
+  partialStandalone: readonly string[] = [],
+): string[] {
   const scannedSet = new Set(scanned);
   const lines = [
     '## Corpus coverage & legend',
@@ -227,6 +232,21 @@ function formatCoverageSection(repoNames: readonly string[], scanned: readonly s
           : missing.join(', ');
     lines.push(`| ${pillar} | ${present.length}/${repoNames.length} | ${note} |`);
   }
+  const partiallyScanned = Object.entries(partial ?? {});
+  if (partiallyScanned.length) {
+    lines.push(
+      '',
+      'Scanned counts include partial runs. Findings and labels in the skipped files are outside the scores.',
+    );
+    for (const [unit, files] of partiallyScanned) {
+      const scope = unit.endsWith('.maint')
+        ? ' Cross-file rules are unmeasured.'
+        : partialStandalone.includes(unit)
+          ? ' Only `swallowed-error` was measured.'
+          : '';
+      lines.push(`- ${unit} skipped ${files.length} ${files.length === 1 ? 'file' : 'files'}.${scope}`);
+    }
+  }
   lines.push(
     '',
     '- **TP / FP / Missed**: reviewed true positives, reviewed false positives, and known misses recorded in the saved `bench/corpus/scores.json` snapshot. The ratios are **Precision** (`TP / (TP + FP)`) and **Recall** (`TP / (TP + Missed)`). Unreviewed findings and unknown misses are outside these denominators.',
@@ -239,7 +259,12 @@ function formatCoverageSection(repoNames: readonly string[], scanned: readonly s
 
 function formatScorecard(
   scorecard: Record<string, ScorecardRow[]>,
-  coverage?: { repoNames: readonly string[]; scanned: readonly string[] },
+  coverage?: {
+    repoNames: readonly string[];
+    scanned: readonly string[];
+    partial?: Readonly<Record<string, readonly string[]>>;
+    partialStandalone?: readonly string[];
+  },
 ): string {
   const header =
     '| Rule | Impact | TP | FP | Missed | Labels | Precision (n) | Precision 95% lower | Recall (n) | Recall 95% lower | Fix | Status |';
@@ -262,7 +287,11 @@ function formatScorecard(
     });
     return [`## ${pillar}`, '', statusSummary(rows), '', header, divider, ...lines].join('\n');
   });
-  const intro = coverage ? formatCoverageSection(coverage.repoNames, coverage.scanned).join('\n') : null;
+  const intro = coverage
+    ? formatCoverageSection(coverage.repoNames, coverage.scanned, coverage.partial, coverage.partialStandalone).join(
+        '\n',
+      )
+    : null;
   return ['# Rule scorecard', ...(intro ? [intro] : []), ...sections].join('\n\n') + '\n';
 }
 

@@ -1,10 +1,15 @@
 // Scores observed findings against reviewed labels and checks score regressions.
+import path from 'node:path';
+import { normalizeSlashes } from '../lib/shared/system/posix-path.js';
+import { crossFileRules, partiallyCheckedRules } from '../lib/maintainability/rule-ids.js';
+import { STANDALONE_RELIABILITY_RULE } from './score-corpus-runner.js';
 import type { ScoredFinding } from './score-corpus-runner.js';
 import type { TimingBaseline } from './score-corpus-timings.js';
 
 const PRECISION_FLOOR = 0.8;
 const MINIMUM_LABELS_FOR_FLOOR = 10;
 const CORPUS_PATH_MARKER = 'loadwise-corpus/';
+const unscorablePartialMaintRules = new Set([...crossFileRules, ...partiallyCheckedRules]);
 
 /** One hand-labelled finding in bench/corpus/labels. */
 interface Label {
@@ -21,6 +26,9 @@ interface ScanUnit {
   repo: string;
   pillar: string;
   findings: ScoredFinding[];
+  resolveFile?: (file: string) => string | undefined;
+  unparsedFiles?: ReadonlySet<string>;
+  standaloneOnly?: boolean;
 }
 
 interface RuleStats {
@@ -51,6 +59,8 @@ interface ScoreResult {
 /** bench/corpus/scores.json. */
 interface StoredScores {
   scanned?: string[];
+  partial?: Record<string, string[]>;
+  partialStandalone?: string[];
   rules: StatsByRule;
   labels?: Record<string, boolean>;
   labelDigest?: string;
@@ -67,10 +77,55 @@ interface CountDelta {
 // Findings carry paths relative to the scan's working directory; labels are relative to the repo
 // root.
 function normalizeFile(file: string, repo: string): string {
-  const slashed = file.replaceAll('\\', '/');
+  const slashed = normalizeSlashes(file);
   const marker = `${CORPUS_PATH_MARKER}${repo}/`;
   const markerIndex = slashed.indexOf(marker);
   return markerIndex === -1 ? slashed : slashed.slice(markerIndex + marker.length);
+}
+
+function isRepositoryFile(file: string, windowsPath: boolean): boolean {
+  return Boolean(
+    file.trim() &&
+    !file.includes('\0') &&
+    (!windowsPath || !/^[a-z]:/i.test(file)) &&
+    file.split('/').every((part) => part && part !== '.' && part !== '..'),
+  );
+}
+
+interface UnitPathContext {
+  repo: string;
+  pillar: string;
+  workingDir: string;
+  repoDir: string;
+  legacyReplay: boolean;
+}
+
+function resolveUnitFile(file: string, { repo, pillar, workingDir, repoDir, legacyReplay }: UnitPathContext) {
+  // Older saved reports lack producer roots. Only an absolute drive path from the
+  // working-directory-relative reliability reporter provides Windows provenance.
+  if (legacyReplay && file.includes('\\')) {
+    if (pillar !== 'rel' || !/^[a-z]:[\\/]/i.test(file)) return;
+    const legacy = normalizeFile(file, repo);
+    return isRepositoryFile(legacy, true) ? legacy : undefined;
+  }
+  const windowsPath = !path.posix.isAbsolute(workingDir);
+  const flavor = windowsPath ? path.win32 : path.posix;
+  const input = windowsPath ? normalizeSlashes(file) : file;
+  // Maintainability emits repo-relative paths. Reliability uses the child process working directory.
+  if (pillar === 'maint' && isRepositoryFile(input, windowsPath)) return input;
+  const resolved = flavor.relative(repoDir, flavor.resolve(workingDir, input));
+  const relative = windowsPath ? normalizeSlashes(resolved) : resolved;
+  if (isRepositoryFile(relative, windowsPath)) return relative;
+  if (legacyReplay) {
+    // Historical reports were portable when their paths contained the default corpus folder.
+    const legacy = normalizeFile(input, repo);
+    if (isRepositoryFile(legacy, true)) return legacy;
+  }
+}
+
+function coversRule(pillar: string, ruleId: string, partial: boolean, standaloneOnly?: boolean): boolean {
+  if (standaloneOnly) return ruleId === STANDALONE_RELIABILITY_RULE;
+  return !(partial && pillar === 'maint' && unscorablePartialMaintRules.has(ruleId));
 }
 
 const locationKey = ({ ruleId, file, line }: Pick<ScoredFinding, 'ruleId' | 'file' | 'line'>): string =>
@@ -96,18 +151,26 @@ function scoreUnits(units: readonly ScanUnit[], labelsByRepo: Record<string, Lab
   const statsFor = (pillar: string, ruleId: string) => (rules[ruleKey(pillar, ruleId)] ??= emptyRuleStats());
 
   for (const unit of units) {
-    const labels = (labelsByRepo[unit.repo] ?? []).filter((label) => label.pillar === unit.pillar);
+    const ruleCovered = (ruleId: string) =>
+      coversRule(unit.pillar, ruleId, Boolean(unit.unparsedFiles), unit.standaloneOnly);
+    const labels = (labelsByRepo[unit.repo] ?? []).filter(
+      (label) => label.pillar === unit.pillar && !unit.unparsedFiles?.has(label.file) && ruleCovered(label.ruleId),
+    );
     const labelledKeys = new Set(labels.map(locationKey));
     const defaultKeys = new Set<string>();
 
     for (const finding of unit.findings) {
+      if (!ruleCovered(finding.ruleId)) continue;
+      const resolved = unit.resolveFile?.(finding.file);
+      if (resolved && unit.unparsedFiles?.has(resolved)) continue;
       const stats = statsFor(unit.pillar, finding.ruleId);
       if (finding.contextualReason) {
         stats.contextual++;
         continue;
       }
       stats.findings++;
-      const key = locationKey({ ...finding, file: normalizeFile(finding.file, unit.repo) });
+      const file = resolved ?? (unit.resolveFile ? finding.file : normalizeFile(finding.file, unit.repo));
+      const key = locationKey({ ...finding, file });
       defaultKeys.add(key);
       if (!labelledKeys.has(key)) stats.unlabelled++;
     }
@@ -242,6 +305,8 @@ export {
   PRECISION_FLOOR,
   MINIMUM_LABELS_FOR_FLOOR,
   normalizeFile,
+  resolveUnitFile,
+  coversRule,
   ruleKey,
   labelKey,
   scoreUnits,

@@ -13,6 +13,7 @@ import { readSources, analyzeSource } from './analysis/analyze-source.js';
 import type { Finding, SkippedFile } from '../shared/types.js';
 import { noteFlowSkips } from '../shared/reporting/flow-skips.js';
 import { noteOnce } from '../shared/reporting/coverage-notes.js';
+import { crossFileRules, partiallyCheckedRules } from './rule-ids.js';
 import type { ModuleEdge } from './types/module-graph.js';
 import type { MaintainabilityPolicy } from './types/policy.js';
 import type { ScanOptions, SourceScan } from './types/scan-report.js';
@@ -25,11 +26,6 @@ import {
   sourceCoverage,
   PARALLEL_FROM_FILES,
 } from './scan.js';
-
-// Each needs every file's imports, exports or bodies, which this mode does not read.
-const crossFileRules = ['duplicate-implementation', 'unreferenced-file', 'unused-dependency', 'unused-export'];
-// Cycles through the changed files are still found; only those through unchanged files are missed.
-const partiallyCheckedRules = ['dependency-cycle'];
 
 // Rules the user turned off are left out, so the note and the report fields name only lost coverage.
 function noteSkippedCrossFileRules(skippedRules: readonly string[], partialRules: readonly string[]): void {

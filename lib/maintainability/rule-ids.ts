@@ -115,4 +115,8 @@ const descriptionByRule: Record<string, string> = {
   'var-declaration': 'A var declaration in a module or TypeScript file, where let or const would be block-scoped.',
 };
 
-export { knownRules, impactByRule, descriptionByRule };
+// Results depend on imports, exports, or bodies from the whole project.
+const crossFileRules = ['duplicate-implementation', 'unreferenced-file', 'unused-dependency', 'unused-export'];
+const partiallyCheckedRules = ['dependency-cycle'];
+
+export { knownRules, impactByRule, descriptionByRule, crossFileRules, partiallyCheckedRules };
