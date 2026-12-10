@@ -7,9 +7,10 @@ run-name: >-
   | head ${{ github.event.workflow_run.head_sha }}
   | source workflow run ${{ github.event.workflow_run.id }}
 
-# Each pushed head commit of a ready pull request gets one automatic AI review. The reviewers' own auto reviews are
-# off; this workflow asks one at a time (see .github/scripts/ai-review-rotation.mjs) and falls through to the next on
-# failure or timeout. A reviewer quota or timeout ends as a visible "deferred" outcome without failing the job.
+# Each ready pull request gets one automatic AI review; follow-up pushes after a completed review skip unless the
+# `ai-review` label is present. The reviewers' own auto reviews are off; this workflow asks one at a time (see
+# .github/scripts/ai-review-rotation.mjs) and falls through to the next on failure or timeout. A reviewer quota or
+# timeout ends as a visible "deferred" outcome without failing the job.
 # The default-branch workflow runs after a PR check is requested. It never consumes PR artifacts or code.
 on:
   workflow_run:

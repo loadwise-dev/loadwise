@@ -1121,6 +1121,61 @@ test('(b) a follow-up push after a completed review skips without asking a revie
   assert.match(statusLine(state), /skipping follow-up commit bbbbbbb/i);
   assert.deepEqual(world.requested, []);
   assert.deepEqual(world.writes, []);
+  assert.equal(world.minutes(), 0);
+});
+
+test('(b) a dismissed prior review does not suppress a follow-up push without the ai-review label', async () => {
+  const reviewed = {
+    sha: SHA,
+    startedAt: isoAfter(-30 * 60_000),
+    status: 'reviewed',
+    reviewedBy: 'coderabbit',
+    attempts: [{ id: 'coderabbit', since: isoAfter(-30 * 60_000), outcome: 'success', triggered: true }],
+  };
+  const world = simulate({
+    prNumber: 1200,
+    behaviours: { coderabbit: succeeds('coderabbit') },
+    headAt: () => NEXT_SHA,
+    existing: [{ id: 7, body: renderState(reviewed), user: { login: 'github-actions[bot]' } }],
+    extraReviews: [
+      {
+        user: { login: 'coderabbitai[bot]' },
+        state: 'DISMISSED',
+        submitted_at: isoAfter(-25 * 60_000),
+        commit_id: SHA,
+        body: 'Old dismissed review',
+      },
+    ],
+  });
+  const state = await world.run({ headSha: NEXT_SHA });
+  assert.equal(state.status, 'reviewed');
+  assert.equal(state.sha, NEXT_SHA);
+  assert.deepEqual(
+    world.requested.map((request) => request.id),
+    ['coderabbit'],
+  );
+});
+
+test('(b) a superseded re-review during the settle wait keeps the ai-review label for the next commit', async () => {
+  const reviewed = {
+    sha: SHA,
+    startedAt: isoAfter(-30 * 60_000),
+    status: 'reviewed',
+    reviewedBy: 'qodo',
+    attempts: [{ id: 'qodo', since: isoAfter(-30 * 60_000), outcome: 'success', triggered: true }],
+  };
+  const world = simulate({
+    prNumber: 1201,
+    behaviours: { qodo: succeeds('qodo') },
+    headAt: (clock) => (clock > START ? 'c'.repeat(40) : NEXT_SHA),
+    initialLabels: [REREVIEW_LABEL],
+    existing: [{ id: 7, body: renderState(reviewed), user: { login: 'github-actions[bot]' } }],
+  });
+  const state = await world.run({ headSha: NEXT_SHA });
+  assert.equal(state.status, 'superseded');
+  assert.equal(world.labels.has(REREVIEW_LABEL), true);
+  assert.deepEqual(world.requested, []);
+  assert.deepEqual(world.writes, []);
 });
 
 test('(b) a push after a completed review with the ai-review label removes the label and gets a new review', async () => {

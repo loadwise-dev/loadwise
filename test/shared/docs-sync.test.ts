@@ -295,7 +295,7 @@ test('the README demo shows each step image from the repository through a public
 });
 
 test('npm pack ships examples/*.ts and no implementation .ts or .cts source files', () => {
-  const pack = spawnSync('npm', ['pack', '--dry-run', '--json'], {
+  const pack = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
     cwd: root,
     encoding: 'utf8',
     shell: process.platform === 'win32',

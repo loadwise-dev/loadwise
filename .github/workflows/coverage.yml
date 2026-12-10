@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci --omit=optional
+      - run: npm ci --omit=optional --ignore-scripts
       - run: npm run build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -43,6 +43,7 @@ jobs:
           retention-days: 1
           compression-level: 1
           if-no-files-found: error
+          overwrite: true
 
   shard:
     name: coverage (shard ${{ matrix.shard }}/4)
