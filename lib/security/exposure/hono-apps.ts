@@ -1,6 +1,7 @@
 // Hono apps and their inline or locally declared error handlers.
 import { ts } from '../../performance/engine/compiler.js';
 import { outermostExpression, referencesOf } from '../../shared/analysis/ast-semantics.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { importedFrom } from '../bindings.js';
 import { unwrap, methodName } from './literals.js';
 import type { Expression, Node } from 'typescript';
@@ -40,7 +41,7 @@ function localHandlerName(handler: Node) {
   if (
     ts.isVariableDeclaration(parent) &&
     parent.initializer === value &&
-    parent.parent.flags & ts.NodeFlags.Const &&
+    hasBitFlag(parent.parent.flags, ts.NodeFlags.Const) &&
     ts.isIdentifier(parent.name)
   )
     return parent.name;

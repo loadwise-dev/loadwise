@@ -87,8 +87,8 @@ function nuxtPage(sourceFile: SourceFile): NuxtPage | undefined {
   if (!page) return undefined;
   const root = packageRootOf(page.component);
   if (!root || !packageDependsOn(page.component, 'nuxt')) return undefined;
-  const configFile = CONFIG_EXTENSIONS.map((extension) => path.join(root, `nuxt.config.${extension}`)).find(
-    fs.existsSync,
+  const configFile = CONFIG_EXTENSIONS.map((extension) => path.join(root, `nuxt.config.${extension}`)).find((file) =>
+    fs.existsSync(file),
   );
   const sourceDirectory = configuredSourceDirectory(root, configFile);
   if (sourceDirectory === null) return undefined;
@@ -575,8 +575,8 @@ function checkNuxtPage(sourceFile: SourceFile, context: PerformanceRuleContext):
 
 // Another Nuxt rule may only know the project root, so it resolves the active config itself.
 function nuxtSsrDisabled(root: string, segments?: readonly string[]): boolean {
-  const configFile = CONFIG_EXTENSIONS.map((extension) => path.join(root, `nuxt.config.${extension}`)).find(
-    fs.existsSync,
+  const configFile = CONFIG_EXTENSIONS.map((extension) => path.join(root, `nuxt.config.${extension}`)).find((file) =>
+    fs.existsSync(file),
   );
   return configDisablesSsr({ configFile, segments }) === true;
 }

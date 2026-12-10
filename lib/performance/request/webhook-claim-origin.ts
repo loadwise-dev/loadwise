@@ -1,6 +1,7 @@
 // Request-origin checks for webhook claim keys when no explicit request parameter symbol is known.
 import { ts } from '../engine/compiler.js';
 import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { propertyAccessCallee } from './read-modify-write-libraries.js';
 import type { Identifier, Node, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter, SymbolAdapter } from '../../shared/types.js';
@@ -39,7 +40,7 @@ function identifierDerivesFromRequest(
   if (!declaration) return false;
   if (parameterBinding(declaration)) return true;
   if (!ts.isVariableDeclaration(declaration) || !declaration.initializer) return false;
-  if (!(declaration.parent.flags & ts.NodeFlags.Const)) return false;
+  if (!hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)) return false;
   visited.add(symbol);
   return claimKeyDerivesFromRequest(declaration.initializer, field, checker, visited);
 }
