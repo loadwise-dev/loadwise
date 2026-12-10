@@ -45,7 +45,7 @@ jobs:
             package-lock.json
             editor/package-lock.json
       # This checkout compiles JavaScript; the VSIX staging install includes and checks the native binaries.
-      - run: npm ci --prefer-offline --omit=optional
+      - run: npm ci --prefer-offline --omit=optional --ignore-scripts
       # The platform-specific bundler comes from a locked optional package. Its install hook is unnecessary.
       - run: npm ci --prefer-offline --prefix editor --include=optional --ignore-scripts
       - run: npm test --prefix editor

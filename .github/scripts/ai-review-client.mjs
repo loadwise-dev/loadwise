@@ -1,19 +1,34 @@
 // GitHub REST and GraphQL client helpers for `.github/scripts/ai-review-rotation.mjs`.
 const GITHUB_READ_TIMEOUT_MS = 20_000;
+const GITHUB_API_ORIGIN = 'https://api.github.com';
 
 function isTopLevelReviewComment(comment) {
   return comment.in_reply_to_id === undefined || comment.in_reply_to_id === null;
 }
 
+function safeSegment(value, name) {
+  const text = String(value ?? '');
+  if (!text || text === '.' || text === '..' || text.includes('/') || text.includes('\\')) {
+    throw new Error(`Invalid GitHub API ${name}.`);
+  }
+  return encodeURIComponent(text);
+}
+
 export function createClient({ token, repository, fetchImplementation = fetch }) {
-  const api = 'https://api.github.com';
-  const base = `${api}/repos/${repository}`;
+  const repoMatch = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(String(repository ?? ''));
+  if (!repoMatch || repoMatch[1] === '.' || repoMatch[1] === '..' || repoMatch[2] === '.' || repoMatch[2] === '..') {
+    throw new Error('Invalid GitHub repository slug.');
+  }
+  const repoPrefix = `/repos/${encodeURIComponent(repoMatch[1])}/${encodeURIComponent(repoMatch[2])}`;
+  const base = `${GITHUB_API_ORIGIN}${repoPrefix}`;
   async function send(method, url, body) {
+    const target = new URL(url);
+    if (target.origin !== GITHUB_API_ORIGIN) throw new Error('Untrusted GitHub API origin.');
     // Limit reads without treating a write that timed out after submission as a trigger that never went out.
     const signal = method === 'GET' ? AbortSignal.timeout(GITHUB_READ_TIMEOUT_MS) : undefined;
-    const endpoint = `${method} ${url.replace(base, '')}`;
+    const endpoint = `${method} ${target.href.replace(base, '')}`;
     try {
-      const response = await fetchImplementation(url, {
+      const response = await fetchImplementation(target.href, {
         method,
         headers: {
           authorization: `Bearer ${token}`,
@@ -36,42 +51,61 @@ export function createClient({ token, repository, fetchImplementation = fetch })
       throw error;
     }
   }
-  const request = (method, path, body) => send(method, `${base}${path}`, body);
+  const request = (method, endpointPath, body) => {
+    if (
+      typeof endpointPath !== 'string' ||
+      !endpointPath.startsWith('/') ||
+      endpointPath.startsWith('//') ||
+      /(?:^|\/)\.\.(?:\/|$|\?)/.test(endpointPath)
+    ) {
+      throw new Error('Invalid GitHub API path.');
+    }
+    const target = new URL(`${base}${endpointPath}`);
+    if (target.origin !== GITHUB_API_ORIGIN || !target.pathname.startsWith(`${repoPrefix}/`)) {
+      throw new Error('GitHub API path escaped repository scope.');
+    }
+    return send(method, target.href, body);
+  };
   async function graphql(query, variables) {
-    const payload = await send('POST', `${api}/graphql`, { query, variables });
+    const payload = await send('POST', `${GITHUB_API_ORIGIN}/graphql`, { query, variables });
     if (payload.errors?.length) throw new Error(`GraphQL failed: ${payload.errors[0].message}`);
     return payload.data;
   }
-  async function* pages(path, pick = (page) => page) {
-    const separator = path.includes('?') ? '&' : '?';
+  async function* pages(endpointPath, pick = (page) => page) {
+    const separator = endpointPath.includes('?') ? '&' : '?';
     for (let page = 1; ; page += 1) {
-      const batch = pick(await request('GET', `${path}${separator}per_page=100&page=${page}`));
+      const batch = pick(await request('GET', `${endpointPath}${separator}per_page=100&page=${page}`));
       yield batch;
       if (batch.length < 100) return;
     }
   }
-  async function paginate(path, pick) {
+  async function paginate(endpointPath, pick) {
     const items = [];
-    for await (const batch of pages(path, pick)) items.push(...batch);
+    for await (const batch of pages(endpointPath, pick)) items.push(...batch);
     return items;
   }
   return {
-    getPull: (number) => request('GET', `/pulls/${number}`),
-    listIssueComments: (number) => paginate(`/issues/${number}/comments`),
-    listReviews: (number) => paginate(`/pulls/${number}/reviews`),
+    getPull: (number) => request('GET', `/pulls/${safeSegment(number, 'pull number')}`),
+    listIssueComments: (number) => paginate(`/issues/${safeSegment(number, 'issue number')}/comments`),
+    listReviews: (number) => paginate(`/pulls/${safeSegment(number, 'pull number')}/reviews`),
     async hasTopLevelReviewComment(number, reviewId) {
       let hasReplies = false;
-      for await (const comments of pages(`/pulls/${number}/reviews/${reviewId}/comments`)) {
+      const pull = safeSegment(number, 'pull number');
+      const review = safeSegment(reviewId, 'review id');
+      for await (const comments of pages(`/pulls/${pull}/reviews/${review}/comments`)) {
         if (comments.some(isTopLevelReviewComment)) return true;
         hasReplies ||= comments.length > 0;
       }
       // An empty result can precede visibility of the submitted comments.
       return hasReplies ? false : undefined;
     },
-    listCheckRuns: (sha) => paginate(`/commits/${sha}/check-runs`, (page) => page.check_runs),
-    createComment: (number, body) => request('POST', `/issues/${number}/comments`, { body }),
-    updateComment: (commentId, body) => request('PATCH', `/issues/comments/${commentId}`, { body }),
-    deleteComment: (commentId) => request('DELETE', `/issues/comments/${commentId}`),
+    listCheckRuns: (sha) =>
+      paginate(`/commits/${safeSegment(sha, 'commit sha')}/check-runs`, (page) => page.check_runs),
+    createComment: (number, body) =>
+      request('POST', `/issues/${safeSegment(number, 'issue number')}/comments`, { body }),
+    updateComment: (commentId, body) =>
+      request('PATCH', `/issues/comments/${safeSegment(commentId, 'comment id')}`, { body }),
+    deleteComment: (commentId) => request('DELETE', `/issues/comments/${safeSegment(commentId, 'comment id')}`),
     // Collapses the comment in the PR timeline; its body stays readable through the API.
     minimizeComment: (nodeId) =>
       graphql(
@@ -85,10 +119,11 @@ export function createClient({ token, repository, fetchImplementation = fetch })
           subjectId: nodeId,
         },
       ),
-    addLabel: (number, label) => request('POST', `/issues/${number}/labels`, { labels: [label] }),
+    addLabel: (number, label) =>
+      request('POST', `/issues/${safeSegment(number, 'issue number')}/labels`, { labels: [label] }),
     async removeLabel(number, label) {
       try {
-        await request('DELETE', `/issues/${number}/labels/${encodeURIComponent(label)}`);
+        await request('DELETE', `/issues/${safeSegment(number, 'issue number')}/labels/${safeSegment(label, 'label')}`);
       } catch (error) {
         if (error.status !== 404) throw error;
       }
