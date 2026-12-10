@@ -153,18 +153,26 @@ export function writeSavedReports(
   directory: string,
   repo: string,
   rawJson: string,
-  { onlyPillar, status = 0 }: { onlyPillar?: string; status?: number | null } = {},
+  {
+    onlyPillar,
+    pillars = Object.keys(PILLARS),
+    status = 0,
+  }: {
+    onlyPillar?: string;
+    pillars?: readonly string[];
+    status?: number | null;
+  } = {},
 ): void {
   fs.mkdirSync(directory, { recursive: true });
-  const pillars = onlyPillar ? [onlyPillar] : Object.keys(PILLARS);
-  for (const pillar of pillars) {
+  const selected = onlyPillar ? [onlyPillar] : pillars;
+  for (const pillar of selected) {
     fs.rmSync(path.join(directory, `${repo}.${pillar}.json`), { force: true });
   }
   if (!rawJson.trim()) return;
   const parsed: Record<string, unknown> = JSON.parse(rawJson);
   const coverage = parsed._coverage;
   const exitReason = incompleteExitReason(status, onlyPillar === undefined);
-  for (const pillar of pillars) {
+  for (const pillar of selected) {
     const key = PILLARS[pillar];
     const section = parsed[key];
     if (section === undefined) continue;
@@ -209,7 +217,7 @@ export async function runLoadwiseCombinedAsync({
     maxOutputBytes,
   );
   const ms = Math.round(performance.now() - started);
-  if (saveReportsDir) writeSavedReports(saveReportsDir, repoName, stdout, { status });
+  if (saveReportsDir) writeSavedReports(saveReportsDir, repoName, stdout, { pillars, status });
   const byPillar = parseCombinedScan(stdout, status);
   const outputs = pillars.map((pillar) => ({
     name: repoName,

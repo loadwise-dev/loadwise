@@ -45,6 +45,18 @@ export interface TimingBaseline {
   ms: Record<string, number>;
 }
 
+export function completedTimings(
+  timings: readonly UnitTiming[],
+  completeUnits: ReadonlySet<string>,
+  pillars: readonly string[],
+): UnitTiming[] {
+  return timings.filter(({ repo, pillar }) =>
+    pillar === 'combined'
+      ? pillars.every((name) => completeUnits.has(`${repo}.${name}`))
+      : completeUnits.has(`${repo}.${pillar}`),
+  );
+}
+
 // A scan this much slower than its recorded time, and by at least the margin, is worth a look:
 // the margin keeps small repositories from warning on noise.
 const SLOWDOWN_RATIO = 1.5;
@@ -63,18 +75,13 @@ export function timingBaseline(
   return { schedule, ms: { ...kept, ...measured } };
 }
 
-// Warnings for scans that slowed down well past the baseline, so a quadratic rule shows up the
-// day it lands. Runs with a different schedule are not comparable and get one note instead.
+// Warnings for scans that slowed down well past a comparable baseline.
 export function findSlowdowns(
   timings: readonly UnitTiming[],
   baseline: TimingBaseline | undefined,
   schedule: string,
 ): string[] {
-  if (!baseline || !timings.length) return [];
-  if (baseline.schedule !== schedule)
-    return [
-      `Timing baseline was recorded with ${baseline.schedule}; this run used ${schedule}, so it is not compared.`,
-    ];
+  if (!baseline || baseline.schedule !== schedule) return [];
   const warnings: string[] = [];
   for (const { repo, pillar, ms } of timings) {
     const before = baseline.ms[`${repo}/${pillar}`];
