@@ -636,7 +636,7 @@ async function main() {
     workflowRequestedAt: process.env.REVIEW_WORKFLOW_REQUESTED_AT,
     // A manual re-run of a deferred or failed rotation asks the reviewers again.
     retry: Number(process.env.GITHUB_RUN_ATTEMPT) > 1,
-    log: (message) => console.log(message),
+    log: (message) => console.log(String(message).replaceAll(/[\r\n]/g, ' ')),
   });
   const summary = statusLine(state);
   console.log(summary);
