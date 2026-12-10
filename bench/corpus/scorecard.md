@@ -4,17 +4,24 @@
 
 Manifest repositories: 17
 
-| Checker | Scanned | Skipped / Not Scanned         |
-| ------- | ------: | ----------------------------- |
-| perf    |   17/17 | none                          |
-| rel     |   16/17 | juice-shop                    |
-| maint   |   14/17 | infisical, juice-shop, medusa |
-| sec     |   17/17 | none                          |
-| a11y    |   17/17 | none                          |
+| Checker | Scanned | Skipped / Not Scanned |
+| ------- | ------: | --------------------- |
+| perf    |   17/17 | none                  |
+| rel     |   17/17 | none                  |
+| maint   |   17/17 | none                  |
+| sec     |   17/17 | none                  |
+| a11y    |   17/17 | none                  |
+
+Scanned counts include partial runs. Findings and labels in the skipped files are outside the scores.
+
+- infisical.maint skipped 3 files. Cross-file rules are unmeasured.
+- juice-shop.maint skipped 39 files. Cross-file rules are unmeasured.
+- juice-shop.rel skipped 39 files.
+- medusa.maint skipped 22 files. Cross-file rules are unmeasured.
 
 - **TP / FP / Missed**: reviewed true positives, reviewed false positives, and known misses recorded in the saved `bench/corpus/scores.json` snapshot. The ratios are **Precision** (`TP / (TP + FP)`) and **Recall** (`TP / (TP + Missed)`). Unreviewed findings and unknown misses are outside these denominators.
 - **Precision (n) / Recall (n)** show the active sample sizes. The adjacent columns use exact one-sided 95% binomial lower bounds, displayed as whole percentages. The selected examples help compare results on this corpus. Population-level confidence would require independent, representative sampling.
-- **Labels**: total hand-labelled examples in `bench/corpus/labels/*.json` (including historical FPs that have since been fixed).
+- **Labels**: hand-labelled examples covered by this snapshot, including historical FPs that have since been fixed.
 - **Status**: `measured` (>= 10 labels), `thin` (1-9 labels), `unmeasured` (0 labels), `not-scanned` (checker did not run in `scores.json`).
 
 ## perf
@@ -114,10 +121,10 @@ Manifest repositories: 17
 | vue-v-if-with-v-for                  | low      |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | vue-watch-missing-cleanup            | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | orm-cartesian-include                | high     |   0 |   1 |      0 |      2 |        0% (1) |                  0% |          - |                - | yes | thin       |
-| orm-deep-offset                      | high     |   1 |   3 |      0 |      4 |       25% (4) |                  1% |   100% (1) |               5% | no  | thin       |
 | json-stringify-in-loop               | medium   |   1 |   2 |      0 |     10 |       33% (3) |                  2% |   100% (1) |               5% | no  | measured   |
 | node-event-listener-leak             | high     |   1 |   1 |      0 |     12 |       50% (2) |                  3% |   100% (1) |               5% | no  | measured   |
 | node-sync-compression-in-async       | medium   |   1 |   1 |      0 |      2 |       50% (2) |                  3% |   100% (1) |               5% | yes | thin       |
+| orm-deep-offset                      | high     |   2 |   2 |      0 |      4 |       50% (4) |                 10% |   100% (2) |              22% | no  | thin       |
 | unbounded-module-cache               | medium   |   2 |   1 |      0 |     14 |       67% (3) |                 14% |   100% (2) |              22% | no  | measured   |
 | reduce-copy-accumulator              | medium   |   7 |   3 |      1 |     29 |      70% (10) |                 39% |    88% (8) |              53% | yes | measured   |
 | array-repeated-membership            | medium   |   5 |   2 |      0 |     10 |       71% (7) |                 34% |   100% (5) |              55% | yes | measured   |
@@ -256,7 +263,7 @@ Manifest repositories: 17
 | unbounded-promise-all                 | high     |   8 |   1 |      0 |     12 |       89% (9) |                 57% |   100% (8) |              69% | no  | measured   |
 | unguarded-boundary-access             | medium   |   8 |   1 |      0 |     12 |       89% (9) |                 57% |   100% (8) |              69% | yes | measured   |
 | error-logged-without-stack            | low      |   9 |   1 |      0 |     10 |      90% (10) |                 61% |   100% (9) |              72% | no  | measured   |
-| floating-promise                      | high     |  10 |   1 |      0 |     15 |      91% (11) |                 64% |  100% (10) |              74% | yes | measured   |
+| floating-promise                      | high     |  11 |   1 |      0 |     15 |      92% (12) |                 66% |  100% (11) |              76% | yes | measured   |
 | child-process-without-error-listener  | high     |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | no  | measured   |
 | error-rethrown-without-cause          | low      |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | yes | measured   |
 | find-then-create-race                 | high     |   9 |   0 |      0 |      9 |      100% (9) |                 72% |   100% (9) |              72% | no  | thin       |
@@ -265,13 +272,13 @@ Manifest repositories: 17
 | promise-return-escapes-catch          | high     |   9 |   0 |      0 |     10 |      100% (9) |                 72% |   100% (9) |              72% | yes | measured   |
 | react-list-missing-key                | medium   |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | no  | measured   |
 | request-number-unvalidated            | medium   |   2 |   0 |      0 |      2 |      100% (2) |                 22% |   100% (2) |              22% | yes | thin       |
-| stream-pipe-unhandled-error           | high     |   2 |   0 |      0 |     10 |      100% (2) |                 22% |   100% (2) |              22% | yes | measured   |
-| swallowed-error                       | medium   |   2 |   0 |      0 |     15 |      100% (2) |                 22% |   100% (2) |              22% | no  | measured   |
+| stream-pipe-unhandled-error           | high     |   4 |   0 |      0 |     10 |      100% (4) |                 47% |   100% (4) |              47% | yes | measured   |
+| swallowed-error                       | medium   |   3 |   0 |      0 |     15 |      100% (3) |                 37% |   100% (3) |              37% | no  | measured   |
 | switch-not-exhaustive                 | medium   |   2 |   0 |      0 |     10 |      100% (2) |                 22% |   100% (2) |              22% | no  | measured   |
 
 ## maint
 
-31 rules: 16 measured, 1 thin, 14 unmeasured
+31 rules: 15 measured, 2 thin, 14 unmeasured
 
 | Rule                          | Impact |  TP |  FP | Missed | Labels | Precision (n) | Precision 95% lower | Recall (n) | Recall 95% lower | Fix | Status     |
 | ----------------------------- | ------ | --: | --: | -----: | -----: | ------------: | ------------------: | ---------: | ---------------: | --- | ---------- |
@@ -289,22 +296,22 @@ Manifest repositories: 17
 | unused-dependency             | low    |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | unused-local-function         | low    |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | var-declaration               | low    |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
-| large-class                   | low    |   8 |   1 |      0 |     10 |       89% (9) |                 57% |   100% (8) |              69% | no  | measured   |
+| double-type-assertion         | low    |   9 |   1 |      0 |     10 |      90% (10) |                 61% |   100% (9) |              72% | no  | measured   |
+| high-branch-complexity        | medium |   9 |   1 |      0 |     10 |      90% (10) |                 61% |   100% (9) |              72% | yes | measured   |
+| large-class                   | low    |   9 |   1 |      0 |     10 |      90% (10) |                 61% |   100% (9) |              72% | no  | measured   |
 | unused-export                 | low    |   9 |   1 |      0 |     10 |      90% (10) |                 61% |   100% (9) |              72% | yes | measured   |
-| deep-control-flow             | low    |   9 |   0 |      0 |     10 |      100% (9) |                 72% |   100% (9) |              72% | yes | measured   |
-| dependency-cycle              | high   |   9 |   0 |      0 |     10 |      100% (9) |                 72% |   100% (9) |              72% | yes | measured   |
-| deprecated-node-api           | medium |   8 |   0 |      0 |     10 |      100% (8) |                 69% |   100% (8) |              69% | yes | measured   |
-| double-type-assertion         | low    |   8 |   0 |      0 |     10 |      100% (8) |                 69% |   100% (8) |              69% | no  | measured   |
-| duplicate-implementation      | medium |  12 |   0 |      0 |     14 |     100% (12) |                 78% |  100% (12) |              78% | yes | measured   |
+| deep-control-flow             | low    |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | yes | measured   |
+| dependency-cycle              | high   |   9 |   0 |      0 |      9 |      100% (9) |                 72% |   100% (9) |              72% | yes | thin       |
+| deprecated-node-api           | medium |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | yes | measured   |
+| duplicate-implementation      | medium |  12 |   0 |      0 |     12 |     100% (12) |                 78% |  100% (12) |              78% | yes | measured   |
 | focused-test-committed        | medium |   1 |   0 |      0 |      1 |      100% (1) |                  5% |   100% (1) |               5% | yes | thin       |
-| high-branch-complexity        | medium |   8 |   0 |      0 |     10 |      100% (8) |                 69% |   100% (8) |              69% | yes | measured   |
-| large-module                  | low    |   8 |   0 |      0 |     10 |      100% (8) |                 69% |   100% (8) |              69% | yes | measured   |
-| long-parameter-list           | low    |   8 |   0 |      0 |     10 |      100% (8) |                 69% |   100% (8) |              69% | yes | measured   |
-| stray-console                 | low    |   4 |   0 |      0 |     10 |      100% (4) |                 47% |   100% (4) |              47% | yes | measured   |
-| ts-suppression-without-reason | low    |   6 |   0 |      0 |     10 |      100% (6) |                 61% |   100% (6) |              61% | no  | measured   |
-| tsconfig-strict-disabled      | medium |   6 |   0 |      0 |     10 |      100% (6) |                 61% |   100% (6) |              61% | no  | measured   |
-| unreferenced-file             | low    |   5 |   0 |      0 |     13 |      100% (5) |                 55% |   100% (5) |              55% | no  | measured   |
-| unused-import                 | low    |   8 |   0 |      0 |     10 |      100% (8) |                 69% |   100% (8) |              69% | yes | measured   |
+| large-module                  | low    |   9 |   0 |      0 |     10 |      100% (9) |                 72% |   100% (9) |              72% | yes | measured   |
+| long-parameter-list           | low    |   9 |   0 |      0 |     10 |      100% (9) |                 72% |   100% (9) |              72% | yes | measured   |
+| stray-console                 | low    |   6 |   0 |      0 |     10 |      100% (6) |                 61% |   100% (6) |              61% | yes | measured   |
+| ts-suppression-without-reason | low    |   8 |   0 |      0 |     10 |      100% (8) |                 69% |   100% (8) |              69% | no  | measured   |
+| tsconfig-strict-disabled      | medium |   9 |   0 |      0 |     10 |      100% (9) |                 72% |   100% (9) |              72% | no  | measured   |
+| unreferenced-file             | low    |   5 |   0 |      0 |     10 |      100% (5) |                 55% |   100% (5) |              55% | no  | measured   |
+| unused-import                 | low    |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | yes | measured   |
 | unused-local-variable         | low    |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | yes | measured   |
 
 ## sec
