@@ -1,0 +1,9 @@
+{
+  "failures": [],
+  "inventory": {
+    "mongodb-uncast-id": {
+      "expect": ["detection-backend-db-misc/accounts.ts:30"],
+      "clean": ["detection-backend-db-misc/accounts.ts:35"]
+    }
+  }
+}

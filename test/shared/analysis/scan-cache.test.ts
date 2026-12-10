@@ -115,6 +115,37 @@ test('an identical rerun replays the stored report byte for byte', async (contex
   assert.deepEqual(second, first);
 });
 
+test('editing only a re-exported webhook handler refreshes the cached route finding', async (context) => {
+  isolateCache(context);
+  const root = project(context);
+  fs.cpSync(packagePath('bench/recall/cases/detection-rel-webhooks-reexport'), root, { recursive: true });
+  const route = 'app/api/webhooks/stripe/route.ts';
+  const scan = () => runChecker(['rel', route, '--json', '--engine', 'js', '--include-contextual'], root);
+  const before = counts();
+  const initial = await scan();
+  assert.equal(initial.code, 1, initial.stdout + initial.stderr);
+  const { findings } = JSON.parse(initial.stdout);
+  assert.ok(
+    findings.some(
+      ({ ruleId, file }: { ruleId: string; file: string }) =>
+        ruleId === 'webhook-missing-idempotency-check' && path.resolve(root, file) === path.join(root, route),
+    ),
+    initial.stdout,
+  );
+  assert.deepEqual(await scan(), initial);
+  assert.deepEqual(delta(before), { hits: 1, misses: 1, bypasses: 0 });
+
+  const handler = path.join(root, 'lib', 'stripe.ts');
+  const edited = fs.readFileSync(handler, 'utf8').replace('Payment.create(', 'Payment.findOne(');
+  fs.writeFileSync(handler, edited);
+
+  const updated = await scan();
+  assert.equal(updated.code, 0, updated.stdout + updated.stderr);
+  assert.deepEqual(JSON.parse(updated.stdout).findings, []);
+  assert.deepEqual(await scan(), updated);
+  assert.deepEqual(delta(before), { hits: 2, misses: 2, bypasses: 0 });
+});
+
 test('maintainability caches only reports that used the selected rule pack snapshot', async (context) => {
   isolateCache(context);
   const root = project(context);
