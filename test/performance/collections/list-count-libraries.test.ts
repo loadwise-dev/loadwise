@@ -310,6 +310,29 @@ export async function audit(req: Request, res: typeof response) {
   );
 });
 
+test('Mongo list evidence follows a stable cursor binding to a later read', () => {
+  const found = findings(`
+declare function retain(cursor: unknown): void;
+export async function stored(req: Request, res: typeof response) {
+  const query = orders.find({}).limit(20);
+  const cursor = query;
+  const rows = await cursor.toArray();
+  const total = await orders.countDocuments({});
+  res.json({ rows, total });
+}
+export async function escaped(req: Request, res: typeof response) {
+  const cursor = orders.find({}).limit(20);
+  retain(cursor);
+  const readLater = () => cursor.toArray();
+  const total = await orders.countDocuments({});
+  res.json({ total, readLater });
+}`);
+  assert.deepEqual(
+    found.map(({ line }) => line),
+    [18],
+  );
+});
+
 test('pairs a separate total only with an executed list builder for that model', () => {
   const found = findings(`
 class Receipt { id!: number; }
@@ -487,4 +510,25 @@ export async function pgRowAndCount(req: unknown, res: typeof response) {
     },
   ).filter((finding: Finding) => finding.ruleId === RULE_ID);
   assert.equal(pgFound.length, 1);
+});
+
+test('Mongo list evidence tracks configured and multi-declared cursors', () => {
+  const found = findings(`
+export async function configuredCursor(req: Request, res: typeof response) {
+  const cursor = orders.find({});
+  cursor.limit(20);
+  const rows = await cursor.toArray();
+  const total = await orders.countDocuments({});
+  res.json({ rows, total });
+}
+export async function multiDeclaredCursor(req: Request, res: typeof response) {
+  const label = 'orders', cursor = orders.find({}).limit(20);
+  const rows = await cursor.toArray();
+  const total = await orders.countDocuments({});
+  res.json({ label, rows, total });
+}`);
+  assert.deepEqual(
+    found.map(({ line }) => line),
+    [17, 23],
+  );
 });

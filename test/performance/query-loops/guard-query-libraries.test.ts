@@ -32,6 +32,8 @@ const files = {
       where(filter: object): QueryBuilder;
       first(): QueryBuilder;
       countDistinct(column: string): QueryBuilder;
+      toSQL(): object;
+      toString(): string;
     }
     export interface Knex { (table: string): QueryBuilder; }`,
   'node_modules/objection/index.d.ts': `export declare class QueryBuilder<M> extends Promise<M | undefined> {
@@ -215,6 +217,45 @@ export class ArrayCallbackGuard implements CanActivate {
   );
 });
 
+test('guard queries follow a stored builder or cursor to a later read', () => {
+  const source = `
+export class StoredQueryGuard implements CanActivate {
+  async canActivate() {
+    const knexQuery = knex('sessions').where({ id: userId });
+    const alias = knexQuery;
+    const rows = await alias;
+    const objectionQuery = Person.query().findById(userId);
+    const person = await (objectionQuery);
+    const cursor = sessions.find({ id: userId }).limit(1);
+    const documents = await cursor.toArray();
+    return Boolean(rows && person && documents);
+  }
+}`;
+  assert.deepEqual(
+    findings(source, 'StoredQueryGuard').map(({ line }) => line),
+    [15, 18, 20],
+  );
+});
+
+test('unconsumed, replaced, escaped and deferred stored handles stay quiet', () => {
+  const source = `
+declare function retain(handle: unknown): void;
+export class DeferredQueryGuard implements CanActivate {
+  async canActivate() {
+    const unused = knex('sessions').where({ id: userId });
+    let replaced = Person.query().findById(userId);
+    replaced = {} as typeof replaced;
+    const escaped = sessions.find({ id: userId });
+    retain(escaped);
+    const read = () => escaped.toArray();
+    const deferred = sessions.find({ id: userId });
+    const retained = () => deferred.toArray();
+    return Boolean(unused && (await replaced) && read && retained);
+  }
+}`;
+  assert.deepEqual(findings(source, 'DeferredQueryGuard'), []);
+});
+
 test('guard helpers need a call path from the active method', () => {
   const source = `
 export class ReachabilityGuard implements CanActivate {
@@ -293,4 +334,206 @@ export class CycleAndUncalledCursorGuard implements CanActivate {
   }
 }`;
   assert.deepEqual(findings(source, 'CycleAndUncalledCursorGuard'), []);
+});
+
+test('tracks configured, multi-declared, promise-grouped and invoked-callback stored handles', () => {
+  const source = `
+export class EdgeStoredQueryGuard implements CanActivate {
+  async canActivate() {
+    const configured = knex('sessions');
+    configured.where({ id: userId });
+    const configuredRows = await configured;
+    const tag = 1, multi = Person.query().findById(userId), alias = multi;
+    const [person, grouped] = await Promise.all([alias, knex('sessions').where({ id: userId })]);
+    const cursor = sessions.find({ id: userId });
+    cursor.limit(1);
+    const read = () => cursor.toArray();
+    const docs = await read();
+    const deferred = knex('sessions').where({ id: userId });
+    const run = () => deferred;
+    const ran = await run();
+    const unusedDeferred = knex('sessions').where({ id: userId });
+    const unusedRun = () => unusedDeferred;
+    return Boolean(configuredRows && person && grouped && docs && ran && unusedRun);
+  }
+}`;
+  assert.deepEqual(
+    findings(source, 'EdgeStoredQueryGuard').map(({ line }) => line),
+    [15, 18, 19, 20, 24],
+  );
+});
+
+test('skips discarded returned builders, rendering calls and uniterated generator callbacks', () => {
+  const quiet = `
+export class QuietStoredQueryGuard implements CanActivate {
+  async canActivate() {
+    const query = knex('sessions');
+    const alias = query;
+    const read = () => {
+      const prepared = true;
+      void prepared;
+      return alias;
+    };
+    read();
+    const sqlQuery = knex('sessions');
+    const sql = sqlQuery.toSQL();
+    const text = sqlQuery.toString();
+    await sql;
+    await text;
+    const cursor = sessions.find({ id: userId });
+    const gen = function* () {
+      yield cursor.toArray();
+    };
+    gen();
+    return true;
+  }
+}`;
+  assert.deepEqual(findings(quiet, 'QuietStoredQueryGuard'), []);
+
+  const active = `
+export class ActiveStoredQueryGuard implements CanActivate {
+  async canActivate() {
+    const query = knex('sessions');
+    const filtered = query.where({ id: userId });
+    const read = () => {
+      const prepared = true;
+      if (prepared) {
+        // return propagated builder
+      }
+      return filtered;
+    };
+    const rows = await read();
+    const awaitedQuery = knex('sessions');
+    const exec = async () => {
+      await awaitedQuery;
+    };
+    await exec();
+    return Boolean(rows);
+  }
+}`;
+  assert.deepEqual(
+    findings(active, 'ActiveStoredQueryGuard').map(({ line }) => line),
+    [15, 16, 25],
+  );
+});
+
+test('reports a stored handle whose only read discards the returned promise', () => {
+  const source = `
+export class DiscardedReadGuard implements CanActivate {
+  async canActivate() {
+    const cursor = sessions.find({ id: userId });
+    cursor.limit(1);
+    cursor.toArray();
+    return true;
+  }
+}`;
+  assert.deepEqual(
+    findings(source, 'DiscardedReadGuard').map(({ line }) => line),
+    [15],
+  );
+});
+
+test('reports a stored handle read under a condition and keeps tracking past conditional configuration', () => {
+  const source = `
+export class ConditionalReadGuard implements CanActivate {
+  async canActivate() {
+    const cursor = sessions.find({ id: userId });
+    if (userId) {
+      await cursor.toArray();
+    }
+    const configured = knex('sessions').where({ id: userId });
+    if (userId) {
+      configured.where({ id: userId });
+    }
+    const rows = await configured;
+    return Boolean(rows);
+  }
+}`;
+  assert.deepEqual(
+    findings(source, 'ConditionalReadGuard').map(({ line }) => line),
+    [15, 19],
+  );
+});
+
+test('follows a callback that returns the stored handle into a later binding', () => {
+  const source = `
+export class ReturnedHandleGuard implements CanActivate {
+  async canActivate() {
+    const query = knex('sessions').where({ id: userId });
+    const reopen = () => query;
+    const again = reopen();
+    const rows = await again;
+    return Boolean(rows);
+  }
+}`;
+  assert.deepEqual(
+    findings(source, 'ReturnedHandleGuard').map(({ line }) => line),
+    [15],
+  );
+});
+
+test('follows same-block function declarations that read the stored handle', () => {
+  const source = `
+export class FunctionDeclarationGuard implements CanActivate {
+  async canActivate() {
+    const cursor = sessions.find({ id: userId });
+    const docs = await read();
+    function read() {
+      return cursor.toArray();
+    }
+    return Boolean(docs);
+  }
+}`;
+  assert.deepEqual(
+    findings(source, 'FunctionDeclarationGuard').map(({ line }) => line),
+    [15],
+  );
+});
+
+test('keeps a handle captured by a deferred callback tracked until a later direct read', () => {
+  const source = `
+declare function retain(handle: unknown): void;
+export class DeferredCaptureGuard implements CanActivate {
+  async canActivate() {
+    const query = knex('sessions').where({ id: userId });
+    const keep = () => {
+      retain(query);
+    };
+    const rows = await query;
+    return Boolean(rows && keep);
+  }
+}`;
+  assert.deepEqual(
+    findings(source, 'DeferredCaptureGuard').map(({ line }) => line),
+    [16],
+  );
+
+  const captureOnly = `
+declare function retain(handle: unknown): void;
+export class DeferredOnlyGuard implements CanActivate {
+  async canActivate() {
+    const query = knex('sessions').where({ id: userId });
+    const keep = () => {
+      retain(query);
+    };
+    return Boolean(keep);
+  }
+}`;
+  assert.deepEqual(findings(captureOnly, 'DeferredOnlyGuard'), []);
+});
+
+test('reports asynchronous iteration of a freshly built MongoDB cursor', () => {
+  const source = `
+export class DirectCursorGuard implements CanActivate {
+  async canActivate() {
+    for await (const doc of sessions.find({ id: userId }).limit(1)) {
+      if (doc) break;
+    }
+    return true;
+  }
+}`;
+  assert.deepEqual(
+    findings(source, 'DirectCursorGuard').map(({ line }) => line),
+    [15],
+  );
 });
