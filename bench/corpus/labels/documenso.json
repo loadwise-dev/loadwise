@@ -822,5 +822,37 @@
     "line": 34,
     "verdict": "fp",
     "note": "The proxy replaces protocol, hostname, and port before fetching. The first-hop host is one of two hard-coded PostHog origins."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-list-query",
+    "file": "packages/trpc/server/document-router/get-documents-by-ids.ts",
+    "line": 37,
+    "verdict": "tp",
+    "note": "documentIds is z.array(z.number()).min(1) with no max, so one request can fetch every team document with recipients included."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-list-query",
+    "file": "packages/trpc/server/template-router/get-templates-by-ids.ts",
+    "line": 39,
+    "verdict": "tp",
+    "note": "templateIds has no max, and each row includes documentData, fields and recipients, so one request can load every team template."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-deep-offset",
+    "file": "packages/trpc/server/admin-router/find-document-audit-logs.ts",
+    "line": 55,
+    "verdict": "tp",
+    "note": "The admin search schema caps perPage but has no upper bound on page. The single-envelope filter does not cap matching audit rows or the computed offset."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-deep-offset",
+    "file": "packages/trpc/server/admin-router/find-document-jobs.ts",
+    "line": 33,
+    "verdict": "fp",
+    "note": "This is an admin-only route, and the offset runs over the seal-document jobs of a single document, only a handful of rows."
   }
 ]

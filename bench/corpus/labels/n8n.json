@@ -598,5 +598,101 @@
     "line": 62,
     "verdict": "tp",
     "note": "The E-goi node passes its per-item list ID into a module cache of field payloads. Entries persist across workflow runs without size checks, deletion or expiry."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/nodes-base/nodes/Postgres/PostgresTrigger.node.ts",
+    "line": 351,
+    "verdict": "fp",
+    "note": "The executor body has no await of its own; it only registers a setTimeout and a notification listener, so the ignored async promise cannot reject."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/cli/src/commands/execute-batch.ts",
+    "line": 431,
+    "verdict": "tp",
+    "note": "After the workers finish, setOutput calls fs.appendFileSync on GITHUB_OUTPUT. If that throws, the outer promise never resolves and the command hangs instead of failing."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/cli/src/commands/execute-batch.ts",
+    "line": 434,
+    "verdict": "tp",
+    "note": "The .then callback throws UnexpectedError for an unknown status, and startThread can reject. Either way the worker promise never resolves and Promise.allSettled waits forever."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/nodes-base/nodes/MQTT/MqttTrigger.node.ts",
+    "line": 133,
+    "verdict": "tp",
+    "note": "If client.subscribeAsync rejects (broker refuses the subscription or the connection drops), the manual trigger promise never settles and the test run hangs."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/@n8n/typeorm/src/driver/sqlite/SqliteQueryRunner.ts",
+    "line": 67,
+    "verdict": "fp",
+    "note": "Every error in the try block goes to fail in the catch. The await in finally cannot leave callers pending because the sqlite callback still calls ok or fail."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/cli/src/services/user.service.ts",
+    "line": 236,
+    "verdict": "fp",
+    "note": "PostHogClient.getFeatureFlagsAndPayloads catches PostHog failures and returns defaults, and the promise is raced with a 1.5s timeout that resolves."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/nodes-base/nodes/Airtop/GenericFunctions.ts",
+    "line": 510,
+    "verdict": "tp",
+    "note": "A failed events request becomes an unhandled rejection, and the caller waits the full 30s for a misleading timeout error. The timeout handler then calls removeAllListeners on the undefined stream."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/@n8n/typeorm/src/persistence/SubjectExecutor.ts",
+    "line": 502,
+    "verdict": "fp",
+    "note": "The only await sits inside a try whose catch calls fail, so every rejection reaches the outer promise."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/nodes-base/nodes/Redis/RedisTrigger.node.ts",
+    "line": 103,
+    "verdict": "tp",
+    "note": "If client.pSubscribe rejects, the manual trigger promise never settles and the manual execution hangs."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "vm-sandbox-escape",
+    "file": "packages/nodes-base/nodes/FunctionItem/FunctionItem.node.ts",
+    "line": 170,
+    "verdict": "tp",
+    "note": "This deprecated but still executable node runs workflow-authored functionCode in a vm2 NodeVM inside the n8n process."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "vm-sandbox-escape",
+    "file": "packages/nodes-base/nodes/Code/JavaScriptSandbox.ts",
+    "line": 45,
+    "verdict": "tp",
+    "note": "The LangChain Code node uses this NodeVM to run workflow-authored jsCode in vm2 inside the n8n process."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "vm-sandbox-escape",
+    "file": "packages/nodes-base/nodes/Function/Function.node.ts",
+    "line": 163,
+    "verdict": "tp",
+    "note": "This deprecated but still executable node runs workflow-authored functionCode in a vm2 NodeVM inside the n8n process."
   }
 ]

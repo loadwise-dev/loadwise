@@ -654,5 +654,13 @@
     "line": 15,
     "verdict": "missed",
     "note": "Team.teamMembers returns a list. Each selected member.user calls findUserById with the parent member UID; user/user.service.ts:87 invokes Prisma user.findUniqueOrThrow."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/hoppscotch-common/src/services/spotlight/searchers/workspace.searcher.ts",
+    "line": 176,
+    "verdict": "fp",
+    "note": "The only await is getUserTeams, which goes through runGQLQuery and returns network and GraphQL failures as an Either left instead of rejecting."
   }
 ]

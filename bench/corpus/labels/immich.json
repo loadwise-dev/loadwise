@@ -334,5 +334,13 @@
     "line": 53,
     "verdict": "fp",
     "note": "Initial administrator registration is guarded by setup availability and closes after an administrator exists. It creates the first credential and has no existing credential verification loop."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "e2e/src/utils.ts",
+    "line": 668,
+    "verdict": "fp",
+    "note": "The executor starts a timer that rejects the outer promise after the timeout, so callers settle even if isQueueEmpty rejects; this is an e2e test helper."
   }
 ]

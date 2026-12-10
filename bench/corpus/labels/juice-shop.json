@@ -606,5 +606,29 @@
     "line": 707,
     "verdict": "missed",
     "note": "Known miss (issue 471). POST /profile is registered at server.ts:707 and updateUserProfile reads req.cookies.token to update the username, with no CSRF check. The cookie parser is installed at server.ts:321. Other routes use security.isAuthorized(), which uses express-jwt and reads the Authorization header, so they do not establish ambient cookie auth."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "vm-sandbox-escape",
+    "file": "routes/fileUpload.ts",
+    "line": 114,
+    "verdict": "tp",
+    "note": "The upload is passed to js-yaml 3 yaml.load, a host-realm object whose full schema allows !!js/function. A toJSON function then runs in the host when JSON.stringify is called, and the vm does not isolate it."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "vm-sandbox-escape",
+    "file": "routes/b2bOrder.ts",
+    "line": 23,
+    "verdict": "tp",
+    "note": "The request body's orderLinesData is evaluated as code by notevil inside a node:vm context. This is the intentional RCE challenge."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "vm-sandbox-escape",
+    "file": "lib/xml.ts",
+    "line": 38,
+    "verdict": "fp",
+    "note": "The vm runs a constant libxml2 parse call only to enforce a timeout. The untrusted input is XML data, not JavaScript (its XXE risk belongs to a separate rule)."
   }
 ]

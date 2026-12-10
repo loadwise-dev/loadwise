@@ -289,11 +289,11 @@
   },
   {
     "pillar": "perf",
-    "ruleId": "service-query-in-loop",
+    "ruleId": "orm-query-in-loop",
     "file": "packages/modules/product/src/repositories/product-category.ts",
     "line": 310,
-    "verdict": "missed",
-    "note": "findOne per id inside a Promise.all map"
+    "verdict": "tp",
+    "note": "MikroORM manager.findOne runs once per id inside a Promise.all map. The call is a direct ORM query, which orm-query-in-loop covers; service-query-in-loop only follows project service callees."
   },
   {
     "pillar": "perf",
@@ -558,5 +558,13 @@
     "line": 1133,
     "verdict": "tp",
     "note": "The order activity timeline defines ItemChangeDetails in the enclosing component and mounts it for added and removed items, so rerenders replace those child component types."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/modules/providers/locking-redis/src/services/redis-lock.ts",
+    "line": 450,
+    "verdict": "fp",
+    "note": "The only await is a plain delay that cannot reject, and the executor always ends by calling reject."
   }
 ]
