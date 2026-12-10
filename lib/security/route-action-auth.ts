@@ -422,9 +422,9 @@ function hasUnguardedWrite(
     authSeen ||= allPathsChecked;
   }
 
-  function visitShortCircuit(node: BinaryExpression): boolean {
+  function visitShortCircuit(node: BinaryExpression): void {
     visit(node.left);
-    if (neverEvaluatesRight(node, checker)) return false;
+    if (neverEvaluatesRight(node, checker)) return;
     const operator = node.operatorToken.kind;
     const required =
       (operator === ts.SyntaxKind.AmpersandAmpersandToken && staticTruthy(node.left, checker)) ||
@@ -432,7 +432,6 @@ function hasUnguardedWrite(
       (operator === ts.SyntaxKind.QuestionQuestionToken && staticNullish(node.left, checker));
     if (required) visit(node.right);
     else intersectCallbacks(visitBranch(node.right).callbacks);
-    return false;
   }
 
   function visitTryStatement(node: TryStatement): boolean {
@@ -500,7 +499,10 @@ function hasUnguardedWrite(
       authSeen = yes.checked && no.checked;
       return false;
     }
-    if (ts.isBinaryExpression(node) && shortCircuits(node.operatorToken.kind)) return visitShortCircuit(node);
+    if (ts.isBinaryExpression(node) && shortCircuits(node.operatorToken.kind)) {
+      visitShortCircuit(node);
+      return false;
+    }
     if (ts.isBinaryExpression(node) && isLogicalAssignment(node.operatorToken.kind)) {
       if (ts.isIdentifier(unwrapExpression(node.left))) {
         intersectCallbacks(visitBranch(node.right).callbacks);
