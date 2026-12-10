@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { lint } from '../helpers.js';
 import { assertRowFindings } from './row-materialization-fixtures.js';
+import { assertLinearTime } from '../../shared/linear-time.js';
 
 test('TypeORM list reads used for one row, one field or the top rows, and counts used as existence', () => {
   const findings = assertRowFindings(`import { Repository, PrimaryGeneratedColumn, Column } from 'typeorm';
@@ -121,6 +122,9 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
       const book = (await em.find(Book, { title: 'x' }, { orderBy: { rating: 'desc' } }))[0]; // first
       const byKey = (await em.find(Book, { uuid: 'a' }))[0];
       const total = (await books.find({ title })).length; // count
+      const titles = (await books.find({ title }, { fields: ['title'] })).length; // count
+      const allTitles = (await books.findAll({ where: { title }, fields: ['title'] })).length; // count
+      const populated = (await books.find({ title }, { fields: ['title'], populate: ['author'] })).length;
       const best = (await em.find(Book, {})).sort((a, b) => b.rating - a.rating)[0]; // top-k
       if ((await em.count(Book, { title })) > 0) return; // exists
       if ((await books.count({ title })) !== 0) return; // exists
@@ -201,6 +205,17 @@ test('first-row advice preserves Sequelize raw output and top-k requires a subtr
   assert.match(findings[1].message, /'DESC'/);
 });
 
+test('first-row advice recognizes plain Sequelize column selections', () => {
+  assertRowFindings(`import { Model } from 'sequelize';
+    class Post extends Model { declare status: string; }
+    declare function fn(name: string, column: string): unknown;
+    export async function reads() {
+      const plain = (await Post.findAll({ attributes: ['status'] }))[0]; // first
+      const aggregate = (await Post.findAll({ attributes: [[fn('COUNT', 'id'), 'total']] }))[0];
+      const selected = (await Post.findAll({ attributes: ['status'] })).filter((row) => row.status === 'ready');
+    }`);
+});
+
 test('MikroORM findAll handles manager and repository options without assuming an empty filter', () => {
   const findings =
     assertRowFindings(`import { EntityManager, EntityRepository, PrimaryKey, Property } from '@mikro-orm/core';
@@ -269,6 +284,8 @@ test('MongoDB driver and better-sqlite3 reads', () => {
     export async function reads() {
       const order = (await orders.find({ status: 'paid' }).sort({ total: -1 }).toArray())[0]; // first
       const total = (await orders.find({ status: 'paid' }).toArray()).length; // count
+      const statuses = (await orders.find({ status: 'paid' }).project({ status: 1 }).toArray()).length; // count
+      const oneStatus = (await orders.find({ status: 'paid' }).project({ status: 1 }).limit(1).toArray()).length;
       const limited = (await orders.find({}).limit(5).toArray())[0];
       const byId = (await orders.find({ _id: id }).toArray())[0];
       const paid = (await orders.find().toArray()).filter((row) => row.status === 'paid'); // filter
@@ -331,6 +348,63 @@ test('MongoDB driver and better-sqlite3 reads', () => {
       const [one] = limitedStatement.all('a');
       const [unseen] = statement.all();
       const count = statement.all().length;
+    }`);
+});
+
+test('MongoDB counts skip operators unsupported by countDocuments', () => {
+  assertRowFindings(`import type { Collection } from 'mongodb';
+    declare const orders: Collection<{ status: string; total: number }>;
+    declare const filter: object;
+    declare const nearFilter: object;
+    const inlineNear = { $near: [1, 2] };
+    const safeStatus = 'paid';
+    const statusPattern = /^paid/;
+    const mutatedFilter: Record<string, unknown> = {};
+    mutatedFilter.$where = 'true';
+    const mutatedList: unknown[] = ['paid'];
+    mutatedList.push({ $where: 'true' });
+    export async function reads() {
+      const near = (await orders.find({ place: { $near: [1, 2] } }).project({ status: 1 }).toArray()).length;
+      const nested = (await orders.find({ $or: [{ place: { ['$nearSphere']: [1, 2] } }] }).project({ status: 1 }).toArray()).length;
+      const scripted = (await orders.find({ $where: 'true' }).project({ status: 1 }).toArray()).length;
+      const unprojected = (await orders.find({ place: { $near: [1, 2] } }).toArray()).length;
+      const unknown = (await orders.find(filter).project({ status: 1 }).toArray()).length;
+      const spread = (await orders.find({ ...filter }).project({ status: 1 }).toArray()).length;
+      const accessor = (await orders.find({ get place() { return { $near: [1, 2] }; } }).project({ status: 1 }).toArray()).length;
+      const nestedOpaque = (await orders.find({ place: nearFilter }).project({ status: 1 }).toArray()).length;
+      const nestedConst = (await orders.find({ place: inlineNear }).project({ status: 1 }).toArray()).length;
+      const unprojectedAlias = (await orders.find(inlineNear).toArray()).length;
+      const unprojectedSpread = (await orders.find({ ...inlineNear }).toArray()).length;
+      const unprojectedArraySpread = (await orders.find({ $or: [...[inlineNear]] }).toArray()).length;
+      const mutatedConst = (await orders.find(mutatedFilter, { projection: { status: 1 } }).toArray()).length;
+      const mutatedArray = (await orders.find({ status: { $in: mutatedList } }).project({ status: 1 }).toArray()).length;
+      const safeConst = (await orders.find({ status: safeStatus }).project({ status: 1 }).toArray()).length; // count
+      const safeRegex = (await orders.find({ status: statusPattern }).project({ status: 1 }).toArray()).length; // count
+      const globalUndefined = (await orders.find({ status: undefined }).project({ status: 1 }).toArray()).length; // count
+      const word = (await orders.find({ status: '$near' }).toArray()).length; // count
+    }
+    export async function shadowedUndefined() {
+      const undefined = { $near: [1, 2] };
+      const shadowed = (await orders.find({ place: undefined }).project({ status: 1 }).toArray()).length;
+    }`);
+});
+
+test('MongoDB find options support only projections for row counts', () => {
+  assertRowFindings(`import type { Collection } from 'mongodb';
+    declare const orders: Collection<{ status: string; total: number }>;
+    export async function reads() {
+      const included = (await orders.find({ status: 'paid' }, { projection: { status: 1, _id: 0 } }).toArray()).length; // count
+      const excluded = (await orders.find({}, { projection: { total: 0 } }).toArray()).length; // count
+      const appended = (await orders.find({}, { projection: { total: 0 } }).limit(1).toArray()).length;
+      const unsupported = (await orders.find({ place: { $near: [1, 2] } }, { projection: { status: 1 } }).toArray()).length;
+      const paged = (await orders.find({}, { projection: { status: 1 }, skip: 2 }).toArray()).length;
+      const collated = (await orders.find({}, { projection: { status: 1 }, collation: { locale: 'fr' } }).toArray()).length;
+      const mixed = (await orders.find({}, { projection: { status: 1, total: 0 } }).toArray()).length;
+      const mixedId = (await orders.find({}, { projection: { _id: 1, status: 0 } }).toArray()).length; // count
+      const emptyProjection = (await orders.find({}, { projection: {} }).toArray()).length; // count
+      const first = (await orders.find({}, { projection: { status: 1 } }).toArray())[0];
+      const filtered = (await orders.find({}, { projection: { status: 1 } }).toArray()).filter((row) => row.status === 'paid');
+      const top = (await orders.find({}, { projection: { total: 1 } }).toArray()).sort((left, right) => right.total - left.total).slice(0, 3);
     }`);
 });
 
@@ -809,6 +883,70 @@ test('decorator option values wrapped in `as const` keep their boolean meaning',
   assert.equal(findings.length, 1);
 });
 
+test('plain-column array, alias tuple, object mapping, qualified and quoted projections keep first-row advice', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model, type Sequelize } from 'sequelize';
+    declare const knex: Knex, sequelize: Sequelize;
+    class User extends Model { declare name: string; }
+    export async function reads() {
+      const a = (await knex('users').select(['id', 'name']))[0]; // first
+      const b = (await knex('users').select({ displayName: 'name' }))[0]; // first
+      const c = (await knex('users').select('schema.users.status'))[0]; // first
+      const d = (await knex('users').select('"users"."name"'))[0]; // first
+      const e = (await User.findAll({ attributes: ['id', ['full_name', 'name']] }))[0]; // first
+      const aggObj = (await knex('users').select({ total: knex.raw('count(*)') }))[0];
+      const aggSeq = (await User.findAll({ attributes: [[sequelize.fn('COUNT', '*'), 'total']] }))[0];
+    }`);
+});
+
+test('MongoDB count filters validate a repeated alias once', () => {
+  // `f(n) = { $and: [f(n-1), f(n-1)] }` names one initializer twice per level, so re-validating every
+  // reference doubles the work per declaration. Completed results are cached, keeping the check linear.
+  const chain = (depth: number) => {
+    const declarations = ["const f0 = { status: 'open' };"];
+    for (let index = 1; index <= depth; index += 1) {
+      declarations.push(`const f${index} = { $and: [f${index - 1}, f${index - 1}] };`);
+    }
+    return `import type { Collection } from 'mongodb';
+    ${declarations.join('\n    ')}
+    declare const orders: Collection<{ status: string; total: number }>;
+    export async function reads() {
+      const rows = (await orders.find(f${depth}).toArray()).length; // count
+    }`;
+  };
+  assertLinearTime((scale) => assertRowFindings(chain(Math.round(20 * scale))), 'MongoDB alias validation');
+});
+
+test('MongoDB count filters stop at a self-referential alias', () => {
+  assertRowFindings(`import type { Collection } from 'mongodb';
+    declare const orders: Collection<{ status: string; total: number }>;
+    const plain = { status: 'open', next: tagged };
+    const tagged = { status: 'paid', next: plain };
+    const unsafe = { status: 'open', next: tagged, near: { $near: [1, 2] } };
+    export async function reads() {
+      const looped = (await orders.find(plain).toArray()).length; // count
+      const rejected = (await orders.find(unsafe).toArray()).length;
+    }`);
+});
+
+test('MongoDB count filters cache shared branches inside cyclic graphs', () => {
+  const chain = (depth: number) => {
+    const declarations = ["const f0 = { status: 'open' };"];
+    for (let index = 1; index <= depth; index += 1) {
+      declarations.push(`const f${index} = { $and: [f${index - 1}, f${index - 1}] };`);
+    }
+    return `import type { Collection } from 'mongodb';
+    ${declarations.join('\n    ')}
+    const cyclicHead = { $and: [cyclicTail, f${depth}] };
+    const cyclicTail = { $and: [cyclicHead, f${depth}] };
+    const root = { $and: [cyclicHead, cyclicHead] };
+    declare const orders: Collection<{ status: string; total: number }>;
+    export async function reads() {
+      const rows = (await orders.find(root).toArray()).length; // count
+    }`;
+  };
+  assertLinearTime((scale) => assertRowFindings(chain(Math.round(20 * scale))), 'MongoDB cyclic alias caching');
+});
 test('does not treat a null id equality as pinning a unique row in Knex', () => {
   const findings = assertRowFindings(`
     import type { Knex } from 'knex';

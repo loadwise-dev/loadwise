@@ -461,7 +461,7 @@ function reportRowReads(call: CallExpression, result: Expression, context: Perfo
   const first = firstElementRead(result) ?? destructuredFirst(result);
   const clientSide = awaited && clientSideQuery(result, context.checker);
   if (!length && !first && !clientSide) return;
-  const source = rowSource(call, context);
+  const source = rowSource(call, context, !!length && !first && !clientSide);
   if (!source) return;
   const sqlite = source.library === 'better-sqlite3';
   const counting = countAdvice[source.library];
@@ -474,6 +474,7 @@ function reportRowReads(call: CallExpression, result: Expression, context: Perfo
       `This ${source.library} query loads every matching record only to read its length. ${counting} so the database counts; check that scopes and the numeric result type still match.`,
     );
   }
+
   if (
     first &&
     !aggregate &&
