@@ -276,12 +276,12 @@ For repositories using the Python [pre-commit framework](https://pre-commit.com/
 ```yaml
 repos:
   - repo: https://github.com/loadwise-dev/loadwise
-    rev: v0.10.3
+    rev: v0.10.4
     hooks:
       - id: loadwise
 ```
 
-Use pre-commit 3.2 or later and Node.js 22.13 or later on `PATH`. Install the published `loadwise` package as a dev dependency in the repository root's `node_modules`. The hook invokes that installation directly. The framework temporarily shelves unstaged edits, and Loadwise checks staged lines using the Git index.
+Use pre-commit 3.2 or later and Node.js 22.24.0 or later on `PATH`. Install the published `loadwise` package as a dev dependency in the repository root's `node_modules`. The hook invokes that installation directly. The framework temporarily shelves unstaged edits, and Loadwise checks staged lines using the Git index.
 
 If your repository has one checkout, uses Git's default hooks directory, and has no framework hook there, run `pre-commit install --hook-type pre-commit`. Linked worktrees share the default hooks directory. Coordinate any shared installation or removal with the other hook owners, or use the existing-hook approach below for a rollout by checkout.
 
