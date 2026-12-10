@@ -1206,5 +1206,61 @@
     "line": 321,
     "verdict": "missed",
     "note": "The app description iframe spreads frontmatter validated by getStaticProps.ts, whose schema retains only src. The app page renders the iframe without a title or another accessible name."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "find-then-create-race",
+    "file": "packages/app-store/wipemycalother/api/add.ts",
+    "line": 28,
+    "verdict": "tp",
+    "note": "The handler runs findFirst and then create on credential by userId and type, and the Credential model has no unique constraint on those columns, so concurrent installs create duplicates."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "find-then-create-race",
+    "file": "packages/app-store/larkcalendar/api/callback.ts",
+    "line": 71,
+    "verdict": "tp",
+    "note": "The code comment requires one lark credential per user, but userId and type are not unique in the schema, so concurrent callbacks can both create one."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "find-then-create-race",
+    "file": "packages/app-store/huddle01video/utils/storage.ts",
+    "line": 26,
+    "verdict": "tp",
+    "note": "The OAuth callback path runs findFirst, then update or create, with no unique constraint on userId, type and appId and no transaction, so concurrent callbacks duplicate the credential."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "find-then-create-race",
+    "file": "packages/app-store/feishucalendar/api/callback.ts",
+    "line": 71,
+    "verdict": "tp",
+    "note": "This copies the lark callback. The comment requires one credential per user, but userId and type are not unique, so concurrent callbacks can both create one."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "find-then-create-race",
+    "file": "packages/app-store/sylapsvideo/api/add.ts",
+    "line": 30,
+    "verdict": "tp",
+    "note": "The handler runs findFirst and then create on credential by userId and type with no unique constraint, so a double-submitted install creates duplicate credentials."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "find-then-create-race",
+    "file": "packages/app-store/alby/api/add.ts",
+    "line": 23,
+    "verdict": "tp",
+    "note": "The handler runs findFirst and then create on credential by userId and type with no unique constraint, so a double-submitted install creates duplicate credentials."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "find-then-create-race",
+    "file": "packages/app-store/googlevideo/api/_getAdd.ts",
+    "line": 24,
+    "verdict": "tp",
+    "note": "The handler runs findFirst and then create on credential by userId and type with no unique constraint, so a double-submitted install creates duplicate credentials."
   }
 ]

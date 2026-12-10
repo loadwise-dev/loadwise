@@ -506,9 +506,33 @@
   {
     "pillar": "sec",
     "ruleId": "express-cookie-auth-missing-csrf",
+    "file": "api/src/controllers/auth.ts",
+    "line": 155,
+    "verdict": "tp",
+    "note": "POST logout reads the session or refresh token from an ambient cookie and ends the session, with the same shared Lax cookie options and no CSRF check as the refresh route. A cross-site form can force a logout (login CSRF class, lower impact)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "express-cookie-auth-missing-csrf",
     "file": "api/src/controllers/shares.ts",
     "line": 54,
     "verdict": "missed",
     "note": "Known miss (issue 471). The router issues session cookies and also exposes authenticated state-changing share routes. Those routes never read a cookie and authorize through req.accountability, which an app-wide authenticate middleware in another file derives from the session cookie. Shared session cookie options default to Lax, with no explicit CSRF check on those routes."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "plaintext-password-storage",
+    "file": "api/src/services/users.ts",
+    "line": 484,
+    "verdict": "fp",
+    "note": "updateOne goes through PayloadService, where the hash special on directus_users.password applies generateHash (argon2) on update."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "plaintext-password-storage",
+    "file": "api/src/services/users.ts",
+    "line": 695,
+    "verdict": "fp",
+    "note": "updateOne goes through PayloadService, where the hash special on directus_users.password applies generateHash (argon2) on update."
   }
 ]

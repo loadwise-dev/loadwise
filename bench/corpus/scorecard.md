@@ -4,13 +4,13 @@
 
 Manifest repositories: 17
 
-| Checker | Scanned | Skipped / Not Scanned |
-| ------- | ------: | --------------------- |
-| perf    |   17/17 | none                  |
-| rel     |   17/17 | none                  |
-| maint   |   17/17 | none                  |
-| sec     |   17/17 | none                  |
-| a11y    |   17/17 | none                  |
+| Checker | Scanned | Skipped / Not Scanned         |
+| ------- | ------: | ----------------------------- |
+| perf    |   17/17 | none                          |
+| rel     |   16/17 | juice-shop                    |
+| maint   |   14/17 | infisical, juice-shop, medusa |
+| sec     |   17/17 | none                          |
+| a11y    |   17/17 | none                          |
 
 - **TP / FP / Missed**: reviewed true positives, reviewed false positives, and known misses recorded in the saved `bench/corpus/scores.json` snapshot. The ratios are **Precision** (`TP / (TP + FP)`) and **Recall** (`TP / (TP + Missed)`). Unreviewed findings and unknown misses are outside these denominators.
 - **Precision (n) / Recall (n)** show the active sample sizes. The adjacent columns use exact one-sided 95% binomial lower bounds, displayed as whole percentages. The selected examples help compare results on this corpus. Population-level confidence would require independent, representative sampling.
@@ -68,6 +68,7 @@ Manifest repositories: 17
 | orm-count-for-existence              | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | orm-filter-materialization           | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | orm-first-materialization            | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
+| orm-load-then-save                   | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | orm-top-k-materialization            | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | orm-transaction-in-loop              | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | orm-unused-count                     | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
@@ -113,44 +114,43 @@ Manifest repositories: 17
 | vue-v-if-with-v-for                  | low      |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | vue-watch-missing-cleanup            | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | orm-cartesian-include                | high     |   0 |   1 |      0 |      2 |        0% (1) |                  0% |          - |                - | yes | thin       |
-| json-roundtrip-clone                 | low      |   1 |   9 |      0 |     10 |      10% (10) |                  1% |   100% (1) |               5% | yes | measured   |
-| node-event-listener-leak             | high     |   1 |   8 |      0 |     12 |       11% (9) |                  1% |   100% (1) |               5% | no  | measured   |
-| json-stringify-in-loop               | medium   |   1 |   6 |      0 |     10 |       14% (7) |                  1% |   100% (1) |               5% | no  | measured   |
-| dom-layout-thrashing                 | medium   |   1 |   1 |      0 |      2 |       50% (2) |                  3% |   100% (1) |               5% | no  | thin       |
+| orm-deep-offset                      | high     |   1 |   3 |      0 |      4 |       25% (4) |                  1% |   100% (1) |               5% | no  | thin       |
+| json-stringify-in-loop               | medium   |   1 |   2 |      0 |     10 |       33% (3) |                  2% |   100% (1) |               5% | no  | measured   |
+| node-event-listener-leak             | high     |   1 |   1 |      0 |     12 |       50% (2) |                  3% |   100% (1) |               5% | no  | measured   |
 | node-sync-compression-in-async       | medium   |   1 |   1 |      0 |      2 |       50% (2) |                  3% |   100% (1) |               5% | yes | thin       |
-| orm-deep-offset                      | high     |   1 |   1 |      0 |      2 |       50% (2) |                  3% |   100% (1) |               5% | no  | thin       |
-| unbounded-module-cache               | medium   |   1 |   1 |      1 |     14 |       50% (2) |                  3% |    50% (2) |               3% | no  | measured   |
-| array-repeated-membership            | medium   |   5 |   3 |      0 |     10 |       63% (8) |                 29% |   100% (5) |              55% | yes | measured   |
-| reduce-copy-accumulator              | medium   |   6 |   3 |      1 |     29 |       67% (9) |                 34% |    86% (7) |              48% | yes | measured   |
+| unbounded-module-cache               | medium   |   2 |   1 |      0 |     14 |       67% (3) |                 14% |   100% (2) |              22% | no  | measured   |
+| reduce-copy-accumulator              | medium   |   7 |   3 |      1 |     29 |      70% (10) |                 39% |    88% (8) |              53% | yes | measured   |
+| array-repeated-membership            | medium   |   5 |   2 |      0 |     10 |       71% (7) |                 34% |   100% (5) |              55% | yes | measured   |
 | loop-copy-accumulator                | medium   |   5 |   2 |      0 |     10 |       71% (7) |                 34% |   100% (5) |              55% | yes | measured   |
-| orm-load-then-save                   | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
-| orm-query-in-loop                    | high     |   5 |   2 |      3 |     10 |       71% (7) |                 34% |    63% (8) |              29% | yes | measured   |
-| service-query-in-loop                | high     |   3 |   1 |      7 |     14 |       75% (4) |                 25% |   30% (10) |               9% | yes | measured   |
-| prisma-query-in-loop                 | high     |   9 |   2 |      1 |     12 |      82% (11) |                 53% |   90% (10) |              61% | yes | measured   |
+| orm-query-in-loop                    | high     |   8 |   2 |      1 |     11 |      80% (10) |                 49% |    89% (9) |              57% | yes | measured   |
+| service-query-in-loop                | high     |   5 |   1 |      4 |     13 |       83% (6) |                 42% |    56% (9) |              25% | yes | measured   |
 | react-component-defined-in-component | medium   |   9 |   1 |      0 |     10 |      90% (10) |                 61% |   100% (9) |              72% | no  | measured   |
-| array-repeated-find                  | medium   |  26 |   2 |      1 |     41 |      93% (28) |                 79% |   96% (27) |              84% | yes | measured   |
+| array-repeated-find                  | medium   |  27 |   2 |      0 |     41 |      93% (29) |                 80% |  100% (27) |              89% | yes | measured   |
+| dom-layout-thrashing                 | medium   |   1 |   0 |      0 |      2 |      100% (1) |                  5% |   100% (1) |               5% | no  | thin       |
 | filter-for-existence                 | low      |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | yes | measured   |
 | frontend-barrel-heavy-import         | low      |   3 |   0 |      0 |      3 |      100% (3) |                 37% |   100% (3) |              37% | yes | thin       |
-| graphql-n-plus-one-resolver          | high     |   2 |   0 |      2 |     13 |      100% (2) |                 22% |    50% (4) |              10% | no  | measured   |
+| graphql-n-plus-one-resolver          | high     |   4 |   0 |      0 |     13 |      100% (4) |                 47% |   100% (4) |              47% | no  | measured   |
 | index-missing-filter                 | high     |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | yes | measured   |
 | index-missing-foreign-key            | high     |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | yes | measured   |
 | index-missing-order                  | medium   |   1 |   0 |      0 |      1 |      100% (1) |                  5% |   100% (1) |               5% | yes | thin       |
 | index-redundant-prefix               | low      |   7 |   0 |      0 |     10 |      100% (7) |                 65% |   100% (7) |              65% | yes | measured   |
 | index-unusable-expression            | high     |   5 |   0 |      0 |      5 |      100% (5) |                 55% |   100% (5) |              55% | yes | thin       |
 | index-unusable-pattern               | high     |   2 |   0 |      0 |      2 |      100% (2) |                 22% |   100% (2) |              22% | yes | thin       |
+| json-roundtrip-clone                 | low      |   1 |   0 |      0 |     10 |      100% (1) |                  5% |   100% (1) |               5% | yes | measured   |
 | list-query-overfetch                 | medium   |   7 |   0 |      0 |     10 |      100% (7) |                 65% |   100% (7) |              65% | yes | measured   |
-| mongoose-missing-lean                | medium   |   1 |   0 |      0 |     10 |      100% (1) |                  5% |   100% (1) |               5% | no  | measured   |
+| mongoose-missing-lean                | medium   |  13 |   0 |      0 |     22 |     100% (13) |                 79% |  100% (13) |              79% | no  | measured   |
 | node-sync-crypto-in-async            | high     |   1 |   0 |      0 |      1 |      100% (1) |                  5% |   100% (1) |               5% | yes | thin       |
 | node-sync-fs-in-async                | medium   |  13 |   0 |      0 |     44 |     100% (13) |                 79% |  100% (13) |              79% | yes | measured   |
 | password-hash-sync-in-async          | high     |   2 |   0 |      0 |      2 |      100% (2) |                 22% |   100% (2) |              22% | yes | thin       |
 | prisma-count-for-existence           | medium   |   2 |   0 |      0 |      2 |      100% (2) |                 22% |   100% (2) |              22% | yes | thin       |
 | prisma-distinct-in-memory            | medium   |   8 |   0 |      0 |      8 |      100% (8) |                 69% |   100% (8) |              69% | yes | thin       |
+| prisma-query-in-loop                 | high     |   9 |   0 |      1 |     12 |      100% (9) |                 72% |   90% (10) |              61% | yes | measured   |
 | prisma-relation-count-in-list        | medium   |   1 |   0 |      0 |      1 |      100% (1) |                  5% |   100% (1) |               5% | yes | thin       |
 | react-context-value-recreated        | low      |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | no  | measured   |
 | react-fetch-in-effect-no-abort       | low      |   2 |   0 |      0 |      4 |      100% (2) |                 22% |   100% (2) |              22% | yes | thin       |
 | serial-awaits-in-literal             | medium   |   9 |   0 |      0 |     10 |      100% (9) |                 72% |   100% (9) |              72% | yes | measured   |
 | session-memory-store                 | high     |   1 |   0 |      0 |      2 |      100% (1) |                  5% |   100% (1) |               5% | no  | thin       |
-| unbounded-list-query                 | high     |   4 |   0 |      0 |      7 |      100% (4) |                 47% |   100% (4) |              47% | yes | thin       |
+| unbounded-list-query                 | high     |   6 |   0 |      0 |      9 |      100% (6) |                 61% |   100% (6) |              61% | yes | thin       |
 | await-before-early-exit              | medium   |   0 |   0 |      0 |      1 |             - |                   - |          - |                - | yes | thin       |
 | dom-unthrottled-scroll-resize        | low      |   0 |   0 |      0 |      6 |             - |                   - |          - |                - | yes | thin       |
 | node-sync-process-in-async           | high     |   0 |   0 |      0 |     11 |             - |                   - |          - |                - | yes | measured   |
@@ -161,7 +161,7 @@ Manifest repositories: 17
 
 ## rel
 
-103 rules: 14 measured, 3 thin, 86 unmeasured
+103 rules: 15 measured, 3 thin, 85 unmeasured
 
 | Rule                                  | Impact   |  TP |  FP | Missed | Labels | Precision (n) | Precision 95% lower | Recall (n) | Recall 95% lower | Fix | Status     |
 | ------------------------------------- | -------- | --: | --: | -----: | -----: | ------------: | ------------------: | ---------: | ---------------: | --- | ---------- |
@@ -174,7 +174,6 @@ Manifest repositories: 17
 | api-type-changed                      | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | assignment-in-condition               | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | async-array-predicate                 | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
-| async-promise-executor                | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | async-route-unhandled-rejection       | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | browser-not-closed                    | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | check-then-update-race                | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
@@ -251,23 +250,24 @@ Manifest repositories: 17
 | vite-env-missing-prefix               | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | vue-async-effect-callback             | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | webhook-missing-idempotency-check     | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
-| switch-not-exhaustive                 | medium   |   2 |   8 |      0 |     10 |      20% (10) |                  4% |   100% (2) |              22% | no  | measured   |
-| throw-non-error                       | medium   |   5 |   3 |      0 |      8 |       63% (8) |                 29% |   100% (5) |              55% | yes | thin       |
-| unbounded-promise-all                 | high     |   8 |   4 |      0 |     12 |      67% (12) |                 39% |   100% (8) |              69% | no  | measured   |
-| unguarded-boundary-access             | medium   |   8 |   4 |      0 |     12 |      67% (12) |                 39% |   100% (8) |              69% | yes | measured   |
-| async-callback-unhandled-rejection    | high     |   8 |   2 |      0 |     11 |      80% (10) |                 49% |   100% (8) |              69% | yes | measured   |
+| async-promise-executor                | high     |   5 |   3 |      0 |     12 |       63% (8) |                 29% |   100% (5) |              55% | no  | measured   |
+| throw-non-error                       | medium   |   5 |   1 |      0 |      8 |       83% (6) |                 42% |   100% (5) |              55% | yes | thin       |
+| async-callback-unhandled-rejection    | high     |   8 |   1 |      0 |     11 |       89% (9) |                 57% |   100% (8) |              69% | yes | measured   |
+| unbounded-promise-all                 | high     |   8 |   1 |      0 |     12 |       89% (9) |                 57% |   100% (8) |              69% | no  | measured   |
+| unguarded-boundary-access             | medium   |   8 |   1 |      0 |     12 |       89% (9) |                 57% |   100% (8) |              69% | yes | measured   |
 | error-logged-without-stack            | low      |   9 |   1 |      0 |     10 |      90% (10) |                 61% |   100% (9) |              72% | no  | measured   |
-| floating-promise                      | high     |  10 |   1 |      1 |     15 |      91% (11) |                 64% |   91% (11) |              64% | yes | measured   |
+| floating-promise                      | high     |  10 |   1 |      0 |     15 |      91% (11) |                 64% |  100% (10) |              74% | yes | measured   |
 | child-process-without-error-listener  | high     |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | no  | measured   |
 | error-rethrown-without-cause          | low      |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | yes | measured   |
-| find-then-create-race                 | high     |   2 |   0 |      0 |      2 |      100% (2) |                 22% |   100% (2) |              22% | no  | thin       |
+| find-then-create-race                 | high     |   9 |   0 |      0 |      9 |      100% (9) |                 72% |   100% (9) |              72% | no  | thin       |
 | http-call-without-timeout             | high     |   9 |   0 |      0 |     18 |      100% (9) |                 72% |   100% (9) |              72% | yes | measured   |
 | json-parse-unguarded                  | medium   |   4 |   0 |      0 |     10 |      100% (4) |                 47% |   100% (4) |              47% | yes | measured   |
 | promise-return-escapes-catch          | high     |   9 |   0 |      0 |     10 |      100% (9) |                 72% |   100% (9) |              72% | yes | measured   |
 | react-list-missing-key                | medium   |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | no  | measured   |
 | request-number-unvalidated            | medium   |   2 |   0 |      0 |      2 |      100% (2) |                 22% |   100% (2) |              22% | yes | thin       |
-| stream-pipe-unhandled-error           | high     |   4 |   0 |      0 |     10 |      100% (4) |                 47% |   100% (4) |              47% | yes | measured   |
-| swallowed-error                       | medium   |   3 |   0 |      0 |     15 |      100% (3) |                 37% |   100% (3) |              37% | no  | measured   |
+| stream-pipe-unhandled-error           | high     |   2 |   0 |      0 |     10 |      100% (2) |                 22% |   100% (2) |              22% | yes | measured   |
+| swallowed-error                       | medium   |   2 |   0 |      0 |     15 |      100% (2) |                 22% |   100% (2) |              22% | no  | measured   |
+| switch-not-exhaustive                 | medium   |   2 |   0 |      0 |     10 |      100% (2) |                 22% |   100% (2) |              22% | no  | measured   |
 
 ## maint
 
@@ -289,27 +289,27 @@ Manifest repositories: 17
 | unused-dependency             | low    |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | unused-local-function         | low    |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | var-declaration               | low    |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
-| stray-console                 | low    |   6 |   4 |      0 |     10 |      60% (10) |                 30% |   100% (6) |              61% | yes | measured   |
-| ts-suppression-without-reason | low    |   8 |   2 |      0 |     10 |      80% (10) |                 49% |   100% (8) |              69% | no  | measured   |
-| double-type-assertion         | low    |   9 |   1 |      0 |     10 |      90% (10) |                 61% |   100% (9) |              72% | no  | measured   |
-| high-branch-complexity        | medium |   9 |   1 |      0 |     10 |      90% (10) |                 61% |   100% (9) |              72% | yes | measured   |
-| large-class                   | low    |   9 |   1 |      0 |     10 |      90% (10) |                 61% |   100% (9) |              72% | no  | measured   |
-| tsconfig-strict-disabled      | medium |   9 |   1 |      0 |     10 |      90% (10) |                 61% |   100% (9) |              72% | no  | measured   |
+| large-class                   | low    |   8 |   1 |      0 |     10 |       89% (9) |                 57% |   100% (8) |              69% | no  | measured   |
 | unused-export                 | low    |   9 |   1 |      0 |     10 |      90% (10) |                 61% |   100% (9) |              72% | yes | measured   |
-| duplicate-implementation      | medium |  13 |   1 |      0 |     14 |      93% (14) |                 70% |  100% (13) |              79% | yes | measured   |
-| deep-control-flow             | low    |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | yes | measured   |
-| dependency-cycle              | high   |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | yes | measured   |
-| deprecated-node-api           | medium |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | yes | measured   |
+| deep-control-flow             | low    |   9 |   0 |      0 |     10 |      100% (9) |                 72% |   100% (9) |              72% | yes | measured   |
+| dependency-cycle              | high   |   9 |   0 |      0 |     10 |      100% (9) |                 72% |   100% (9) |              72% | yes | measured   |
+| deprecated-node-api           | medium |   8 |   0 |      0 |     10 |      100% (8) |                 69% |   100% (8) |              69% | yes | measured   |
+| double-type-assertion         | low    |   8 |   0 |      0 |     10 |      100% (8) |                 69% |   100% (8) |              69% | no  | measured   |
+| duplicate-implementation      | medium |  12 |   0 |      0 |     14 |     100% (12) |                 78% |  100% (12) |              78% | yes | measured   |
 | focused-test-committed        | medium |   1 |   0 |      0 |      1 |      100% (1) |                  5% |   100% (1) |               5% | yes | thin       |
-| large-module                  | low    |   9 |   0 |      0 |     10 |      100% (9) |                 72% |   100% (9) |              72% | yes | measured   |
-| long-parameter-list           | low    |   9 |   0 |      0 |     10 |      100% (9) |                 72% |   100% (9) |              72% | yes | measured   |
+| high-branch-complexity        | medium |   8 |   0 |      0 |     10 |      100% (8) |                 69% |   100% (8) |              69% | yes | measured   |
+| large-module                  | low    |   8 |   0 |      0 |     10 |      100% (8) |                 69% |   100% (8) |              69% | yes | measured   |
+| long-parameter-list           | low    |   8 |   0 |      0 |     10 |      100% (8) |                 69% |   100% (8) |              69% | yes | measured   |
+| stray-console                 | low    |   4 |   0 |      0 |     10 |      100% (4) |                 47% |   100% (4) |              47% | yes | measured   |
+| ts-suppression-without-reason | low    |   6 |   0 |      0 |     10 |      100% (6) |                 61% |   100% (6) |              61% | no  | measured   |
+| tsconfig-strict-disabled      | medium |   6 |   0 |      0 |     10 |      100% (6) |                 61% |   100% (6) |              61% | no  | measured   |
 | unreferenced-file             | low    |   5 |   0 |      0 |     13 |      100% (5) |                 55% |   100% (5) |              55% | no  | measured   |
-| unused-import                 | low    |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | yes | measured   |
+| unused-import                 | low    |   8 |   0 |      0 |     10 |      100% (8) |                 69% |   100% (8) |              69% | yes | measured   |
 | unused-local-variable         | low    |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | yes | measured   |
 
 ## sec
 
-128 rules: 17 measured, 26 thin, 85 unmeasured
+128 rules: 17 measured, 27 thin, 84 unmeasured
 
 | Rule                                        | Impact   |  TP |  FP | Missed | Labels | Precision (n) | Precision 95% lower | Recall (n) | Recall 95% lower | Fix | Status     |
 | ------------------------------------------- | -------- | --: | --: | -----: | -----: | ------------: | ------------------: | ---------: | ---------------: | --- | ---------- |
@@ -389,7 +389,6 @@ Manifest repositories: 17
 | trust-boundary-violation                    | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | typeorm-scope-unverified                    | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | upload-client-filename                      | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
-| vm-sandbox-escape                           | critical |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | vue-v-html-unsanitized                      | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | weak-hash                                   | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | web-server-directory-listing                | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
@@ -398,20 +397,18 @@ Manifest repositories: 17
 | webhook-body-without-verification           | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | xml-external-entities                       | medium   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | xpath-injection                             | high     |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
-| path-traversal                              | high     |   0 |   3 |      4 |     10 |        0% (3) |                  0% |     0% (4) |               0% | yes | measured   |
-| express-cookie-auth-missing-csrf            | high     |   2 |   6 |      2 |     10 |       25% (8) |                  5% |    50% (4) |              10% | no  | measured   |
-| ssrf-request-url                            | high     |   4 |   4 |      0 |     12 |       50% (8) |                 19% |   100% (4) |              47% | no  | measured   |
-| ssrf-redirect-bypass                        | high     |   6 |   5 |      0 |     11 |      55% (11) |                 27% |   100% (6) |              61% | no  | measured   |
+| plaintext-password-storage                  | critical |   3 |   2 |      0 |      5 |       60% (5) |                 19% |   100% (3) |              37% | no  | thin       |
 | postmessage-missing-origin-check            | medium   |   3 |   2 |      0 |      5 |       60% (5) |                 19% |   100% (3) |              37% | yes | thin       |
-| cookie-missing-security-flags               | high     |   2 |   1 |      0 |      5 |       67% (3) |                 14% |   100% (2) |              22% | yes | thin       |
+| path-traversal                              | high     |   4 |   2 |      0 |     10 |       67% (6) |                 27% |   100% (4) |              47% | yes | measured   |
 | insecure-random-for-secret                  | high     |   3 |   1 |      0 |      6 |       75% (4) |                 25% |   100% (3) |              37% | yes | thin       |
-| tls-verification-disabled                   | high     |   3 |   1 |      0 |     10 |       75% (4) |                 25% |   100% (3) |              37% | yes | measured   |
 | secret-in-url-query                         | medium   |   7 |   2 |      0 |     10 |       78% (9) |                 45% |   100% (7) |              65% | no  | measured   |
+| vm-sandbox-escape                           | critical |   5 |   1 |      0 |      6 |       83% (6) |                 42% |   100% (5) |              55% | no  | thin       |
 | auth-route-without-rate-limit               | medium   |   6 |   1 |      0 |     10 |       86% (7) |                 48% |   100% (6) |              61% | no  | measured   |
 | open-redirect                               | medium   |   9 |   1 |      0 |     22 |      90% (10) |                 61% |   100% (9) |              72% | yes | measured   |
 | code-injection                              | critical |   3 |   0 |      0 |      3 |      100% (3) |                 37% |   100% (3) |              37% | no  | thin       |
 | committed-secret                            | critical |   4 |   0 |      0 |     20 |      100% (4) |                 47% |   100% (4) |              47% | no  | measured   |
-| cors-credentials-any-origin                 | high     |   1 |   0 |      0 |      3 |      100% (1) |                  5% |   100% (1) |               5% | yes | thin       |
+| cookie-missing-security-flags               | high     |   2 |   0 |      0 |      5 |      100% (2) |                 22% |   100% (2) |              22% | yes | thin       |
+| cors-credentials-any-origin                 | high     |   2 |   0 |      0 |      3 |      100% (2) |                 22% |   100% (2) |              22% | yes | thin       |
 | cors-origin-regex-unanchored                | medium   |   1 |   0 |      0 |      1 |      100% (1) |                  5% |   100% (1) |               5% | yes | thin       |
 | database-error-in-response                  | medium   |   1 |   0 |      0 |      1 |      100% (1) |                  5% |   100% (1) |               5% | yes | thin       |
 | dockerfile-runs-as-root                     | medium   |   7 |   0 |      0 |     13 |      100% (7) |                 65% |   100% (7) |              65% | yes | measured   |
@@ -419,20 +416,23 @@ Manifest repositories: 17
 | dockerfile-unpinned-base-image              | low      |   1 |   0 |      0 |      1 |      100% (1) |                  5% |   100% (1) |               5% | no  | thin       |
 | error-stack-in-response                     | medium   |   1 |   0 |      0 |      3 |      100% (1) |                  5% |   100% (1) |               5% | yes | thin       |
 | escape-replace-incomplete                   | medium   |   7 |   0 |      0 |     10 |      100% (7) |                 65% |   100% (7) |              65% | no  | measured   |
+| express-cookie-auth-missing-csrf            | high     |   4 |   0 |      1 |     11 |      100% (4) |                 47% |    80% (5) |              34% | no  | measured   |
 | frontend-storage-secret-token               | medium   |   6 |   0 |      0 |      6 |      100% (6) |                 61% |   100% (6) |              61% | no  | thin       |
-| hardcoded-secret                            | critical |   2 |   0 |      1 |     11 |      100% (2) |                 22% |    67% (3) |              14% | no  | measured   |
+| hardcoded-secret                            | critical |   3 |   0 |      0 |     11 |      100% (3) |                 37% |   100% (3) |              37% | no  | measured   |
 | jwt-sign-without-expiry                     | medium   |   2 |   0 |      0 |      7 |      100% (2) |                 22% |   100% (2) |              22% | yes | thin       |
 | jwt-verify-without-algorithms               | high     |   2 |   0 |      0 |      2 |      100% (2) |                 22% |   100% (2) |              22% | yes | thin       |
 | nest-validation-without-whitelist           | medium   |   3 |   0 |      0 |      3 |      100% (3) |                 37% |   100% (3) |              37% | yes | thin       |
 | nosql-operator-injection                    | high     |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | yes | measured   |
-| plaintext-password-storage                  | critical |   3 |   0 |      0 |      3 |      100% (3) |                 37% |   100% (3) |              37% | no  | thin       |
 | regex-catastrophic-backtracking             | high     |   1 |   0 |      0 |      3 |      100% (1) |                  5% |   100% (1) |               5% | no  | thin       |
 | secret-compared-non-constant-time           | medium   |  14 |   0 |      0 |     15 |     100% (14) |                 81% |  100% (14) |              81% | yes | measured   |
 | secret-in-log                               | high     |   1 |   0 |      0 |      7 |      100% (1) |                  5% |   100% (1) |               5% | yes | thin       |
 | sequelize-dynamic-query-text                | critical |   2 |   0 |      0 |      4 |      100% (2) |                 22% |   100% (2) |              22% | no  | thin       |
 | server-action-missing-auth                  | high     |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | no  | measured   |
+| ssrf-redirect-bypass                        | high     |   8 |   0 |      0 |     11 |      100% (8) |                 69% |   100% (8) |              69% | no  | measured   |
+| ssrf-request-url                            | high     |   4 |   0 |      0 |     12 |      100% (4) |                 47% |   100% (4) |              47% | no  | measured   |
 | storage-object-public-acl                   | high     |   1 |   0 |      0 |      1 |      100% (1) |                  5% |   100% (1) |               5% | yes | thin       |
 | template-autoescape-disabled                | medium   |   1 |   0 |      0 |      3 |      100% (1) |                  5% |   100% (1) |               5% | yes | thin       |
+| tls-verification-disabled                   | high     |   3 |   0 |      0 |     10 |      100% (3) |                 37% |   100% (3) |              37% | yes | measured   |
 | weak-password-hash                          | high     |   5 |   0 |      0 |     10 |      100% (5) |                 55% |   100% (5) |              55% | no  | measured   |
 | zip-slip-extraction                         | high     |   1 |   0 |      0 |      1 |      100% (1) |                  5% |   100% (1) |               5% | no  | thin       |
 | compose-hardcoded-secret                    | high     |   0 |   0 |      0 |     14 |             - |                   - |          - |                - | no  | measured   |
@@ -466,9 +466,9 @@ Manifest repositories: 17
 | a11y-positive-tabindex          | medium |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | yes | unmeasured |
 | a11y-svg-image-missing-name     | high   |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
 | a11y-video-captions-review      | low    |   0 |   0 |      0 |      0 |             - |                   - |          - |                - | no  | unmeasured |
-| a11y-viewport-zoom-disabled     | high   |   6 |   4 |      0 |     10 |      60% (10) |                 30% |   100% (6) |              61% | yes | measured   |
-| a11y-html-missing-lang          | medium |   8 |   2 |      0 |     10 |      80% (10) |                 49% |   100% (8) |              69% | yes | measured   |
-| a11y-iframe-missing-title       | medium |   7 |   1 |      1 |      9 |       88% (8) |                 53% |    88% (8) |              53% | no  | thin       |
 | a11y-clickable-non-interactive  | high   |   9 |   1 |      0 |     10 |      90% (10) |                 61% |   100% (9) |              72% | no  | measured   |
-| a11y-missing-form-label         | high   |   9 |   1 |      0 |     10 |      90% (10) |                 61% |   100% (9) |              72% | no  | measured   |
+| a11y-html-missing-lang          | medium |   8 |   0 |      0 |     10 |      100% (8) |                 69% |   100% (8) |              69% | yes | measured   |
+| a11y-iframe-missing-title       | medium |   7 |   0 |      1 |      9 |      100% (7) |                 65% |    88% (8) |              53% | no  | thin       |
 | a11y-img-missing-alt            | high   |  10 |   0 |      0 |     10 |     100% (10) |                 74% |  100% (10) |              74% | no  | measured   |
+| a11y-missing-form-label         | high   |   9 |   0 |      0 |     10 |      100% (9) |                 72% |   100% (9) |              72% | no  | measured   |
+| a11y-viewport-zoom-disabled     | high   |   6 |   0 |      0 |     10 |      100% (6) |                 61% |   100% (6) |              61% | yes | measured   |
