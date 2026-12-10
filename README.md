@@ -36,7 +36,7 @@ Loadwise is a command-line checker for TypeScript and JavaScript projects. It re
 
 ## Quick start
 
-You need **Node.js 22.13.0 or later**. From a project folder:
+You need **Node.js 22.24.0 or later**. From a project folder:
 
 ```sh
 npx loadwise check                             # scan the project; source files stay untouched

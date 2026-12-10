@@ -89,7 +89,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.24.0"
   },
   "scripts": {
     "format": "prettier --cache --log-level warn --write .",
