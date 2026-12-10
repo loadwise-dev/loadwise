@@ -251,7 +251,7 @@ jobs:
   # It also runs the package and recall smoke tests, which kept the first Node 24 shard on the critical path. A busy
   # queue runs both in `check-serial` instead, and a README-only change still runs the package smoke test here.
   node-minimum:
-    name: smoke test (ubuntu-latest, node 22.13.0)
+    name: smoke test (ubuntu-latest, node 22.24.0)
     needs: scope
     if: >-
       needs.scope.outputs.docs-only != 'true' ||
@@ -266,7 +266,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           # Keep in step with engines.node in package.json.
-          node-version: 22.13.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --include=optional
       - id: build
