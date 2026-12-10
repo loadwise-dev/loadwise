@@ -11,6 +11,7 @@ import ts from 'typescript';
 import type { Finding, Pillar } from '../../lib/shared/types.js';
 import { openingTagEnd } from '../../lib/accessibility/template-file.js';
 import { packagePath } from '../../lib/shared/package-root.js';
+import { TEMPLATE_MARKER_EXTENSION, templateCommentRanges } from './template-markers.js';
 import {
   type InventoryChange,
   type RuleCases,
@@ -58,8 +59,8 @@ const PILLAR_KEYS: Record<Pillar, string> = {
   a11y: 'accessibility',
 };
 const SOURCE_EXTENSION = /\.[cm]?[jt]sx?$/;
-// The performance scan also reads Vue single-file components; the other checkers do not count them.
-const PERF_SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue)$/;
+// The performance scan also reads Vue and Svelte components; the other checkers do not count them.
+const PERF_SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte)$/;
 // Svelte components hold markers in their script blocks too, but no checker counts them as scanned files.
 const MARKER_SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte)$/;
 const MARKER = /\b(expect|clean)(-next)?: ([a-z0-9-]+)/g;
@@ -163,7 +164,8 @@ function scriptCommentRanges(file: string, text: string, offset = 0): TextRange[
   return [...ranges.values()];
 }
 
-const TAG_NAME = /^<([A-Za-z][\w-]*)/;
+// `svelte:head` and `svelte:window` are one tag name, closed by `</svelte:head>`.
+const TAG_NAME = /^<([A-Za-z][\w:.-]*)/;
 // One attribute of an opening tag, with its quoted or bare value, so text inside another value is never read as `lang`.
 const ATTRIBUTE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 const SCRIPT_LANGUAGES = new Set(['ts', 'tsx', 'js', 'jsx']);
@@ -273,7 +275,9 @@ function vueCommentRanges(file: string, text: string): TextRange[] {
 }
 
 function markersInSource(project: string, file: string, text: string): Marker[] {
-  const ranges = /\.(?:vue|svelte)$/.test(file) ? vueCommentRanges(file, text) : scriptCommentRanges(file, text);
+  const ranges = /\.(?:vue|svelte)$/.test(file)
+    ? vueCommentRanges(file, text)
+    : (templateCommentRanges(path.posix.join(project, file), text) ?? scriptCommentRanges(file, text));
   const markers: Marker[] = [];
   for (const range of ranges) {
     for (const match of text.slice(range.pos, range.end).matchAll(MARKER)) {
@@ -287,7 +291,11 @@ function markersInSource(project: string, file: string, text: string): Marker[] 
 
 function readMarkers(project: string): Marker[] {
   const projectDir = path.join(CASES_DIR, project);
-  return sourceFiles(projectDir, MARKER_SOURCE_EXTENSION).flatMap((file) =>
+  const markerFiles = [
+    ...sourceFiles(projectDir, MARKER_SOURCE_EXTENSION),
+    ...sourceFiles(projectDir, TEMPLATE_MARKER_EXTENSION),
+  ];
+  return markerFiles.flatMap((file) =>
     markersInSource(project, file, fs.readFileSync(path.join(projectDir, file), 'utf8')),
   );
 }

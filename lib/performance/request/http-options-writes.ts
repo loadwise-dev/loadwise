@@ -3,6 +3,7 @@ import { ts } from '../engine/compiler.js';
 import { effectiveProperty, staticMemberName, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { outsideWrappers } from '../query-loops/query-results.js';
 import type {
+  BindingElement,
   CallExpression,
   ElementAccessExpression,
   Expression,
@@ -32,7 +33,7 @@ interface LimitWatch {
   followed: Set<Node>;
 }
 
-type Binding = VariableDeclaration | ParameterDeclaration;
+type Binding = VariableDeclaration | ParameterDeclaration | BindingElement;
 
 // A file's identifiers by name, and the uses of each declaration by name and position. Both are kept
 // because every request that shares a helper asks again.
@@ -237,4 +238,4 @@ function mayWriteLimit(
   return isWrittenThrough(declaration, watch, checker);
 }
 
-export { bindingUses, mayWriteLimit };
+export { bindingUses, mayWriteLimit, orderBeforeRequest };

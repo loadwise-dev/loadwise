@@ -4,8 +4,9 @@ import { sqliteSelectMayReadMultipleRows } from '../sql/sqlite-tokens.js';
 import { executedQuery } from './drizzle.js';
 import { knexDatabaseTypes } from './knex-loop-operations.js';
 import { declaredMikroOrmOwner, declaredTypeormOwner, methodOwner } from './orm-owners.js';
+import { sqlCodeWithIdentifiers } from './sql-statement-text.js';
 import type { CallExpression, Expression, MemberName, PropertyAccessExpression } from 'typescript';
-import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { FilterTerm, RowLibrary, RowSource } from '../types/row-source.js';
 
 const KNEX_PACKAGES = ['knex'];
@@ -19,9 +20,36 @@ const drizzleSteps = new Set(['from', 'where', 'orderBy', 'execute', 'all', ...b
 const kyselySteps = new Set(['selectAll', 'select', 'where', 'orderBy', ...builderJoins]);
 const objectionSteps = new Set(['where', 'andWhere', 'whereIn', 'orderBy', 'select', 'withGraphFetched']);
 
+function maskSqlLiteralsAndComments(sql: string): string {
+  // SQLite also quotes identifiers with `[...]` and `` `...` ``, which are not clause keywords.
+  return sqlCodeWithIdentifiers(sql).replaceAll(/\[[^\]]*\]|`[^`]*`/g, '""');
+}
+
+function stripParenthesizedSql(maskedSql: string): string {
+  let result = '';
+  let depth = 0;
+  for (const ch of maskedSql) {
+    if (ch === '(') {
+      if (depth === 0) result += '(';
+      depth++;
+    } else if (ch === ')') {
+      if (depth > 0) depth--;
+      if (depth === 0) result += ')';
+    } else if (depth === 0) {
+      result += ch;
+    }
+  }
+  return result;
+}
+
+function maskOuterSql(sql: string): string {
+  return stripParenthesizedSql(maskSqlLiteralsAndComments(sql));
+}
+
 interface ChainState {
   filters: FilterTerm[];
   projected: boolean;
+  aggregated: boolean;
   joined: boolean;
   method: MemberName | undefined;
 }
@@ -32,6 +60,7 @@ function source(library: RowLibrary, method: MemberName, state: Partial<ChainSta
     method,
     filters: state.filters ?? [],
     projected: state.projected ?? false,
+    aggregated: state.aggregated,
     joined: state.joined ?? false,
   };
 }
@@ -55,9 +84,17 @@ function onlyOptionKeys(args: readonly Expression[], allowed: readonly string[])
   return args.length <= 1 && !!optionsOf(args[0], allowed);
 }
 
-function filterTerm(filter: Expression): FilterTerm {
+function filterTerm(filter: Expression, readAlternatives = false): FilterTerm {
   const value = ts.skipOuterExpressions(filter);
-  return ts.isObjectLiteralExpression(value) ? { kind: 'object', node: value } : { kind: 'opaque' };
+  if (ts.isObjectLiteralExpression(value)) return { kind: 'object', node: value };
+  if (
+    readAlternatives &&
+    ts.isArrayLiteralExpression(value) &&
+    value.elements.length &&
+    value.elements.every(ts.isObjectLiteralExpression)
+  )
+    return { kind: 'opaque', readableAlternatives: value.elements };
+  return { kind: 'opaque' };
 }
 
 // The class or interface declaring the called method, such as `EntityManager`.
@@ -77,16 +114,113 @@ function typeormSource(call: CallExpression, access: PropertyAccessExpression, c
   if ((name !== 'find' && name !== 'findBy') || ormOwner(access, checker) !== 'TypeORM') return;
   if (name === 'findBy')
     return call.arguments.length === 1
-      ? source('TypeORM', access.name, { filters: [filterTerm(call.arguments[0])] })
+      ? source('TypeORM', access.name, { filters: [filterTerm(call.arguments[0], true)] })
       : undefined;
   if (call.arguments.length > 1) return;
   const options = optionsOf(call.arguments[0], ['where', 'order', 'relations', 'select']);
   if (!options) return;
   const where = options.get('where');
   return source('TypeORM', access.name, {
-    filters: where ? [filterTerm(where)] : [],
+    filters: where ? [filterTerm(where, true)] : [],
     projected: options.has('select'),
     joined: options.has('relations'),
+  });
+}
+
+const plainColumnPattern = /^(?:\*|[a-z_][a-z0-9_$.]*(?:\s+as\s+[a-z_][a-z0-9_$]*)?)$/i;
+
+function isPlainColumnString(expression: Expression): boolean {
+  const value = ts.skipOuterExpressions(expression);
+  return ts.isStringLiteralLike(value) && plainColumnPattern.test(value.text.trim());
+}
+
+function isPlainSequelizeAttributes(expression: Expression): boolean {
+  const value = ts.skipOuterExpressions(expression);
+  return ts.isArrayLiteralExpression(value) && value.elements.every(isPlainColumnString);
+}
+
+function isPlainBuilderSelect(args: readonly Expression[]): boolean {
+  return (
+    args.length > 0 &&
+    args.every((arg) => {
+      const value = ts.skipOuterExpressions(arg);
+      if (isPlainColumnString(value)) return true;
+      return ts.isArrayLiteralExpression(value) && value.elements.every(isPlainColumnString);
+    })
+  );
+}
+
+const DRIZZLE_COLUMN_TYPES = /(?:^|Pg|MySql|SQLite|Any|AnyPg|AnyMySql|AnySQLite)Column$/;
+
+function isDrizzleColumnType(type: TypeAdapter, checker: CheckerAdapter): boolean {
+  const symbolName = type.getSymbol()?.name ?? type.aliasSymbol?.name;
+  if (symbolName && DRIZZLE_COLUMN_TYPES.test(symbolName)) return true;
+  if (type.flags & ts.TypeFlags.Object) {
+    return checker.getBaseTypes(type).some((base) => {
+      const baseName = base.getSymbol()?.name ?? base.aliasSymbol?.name;
+      return Boolean(baseName && DRIZZLE_COLUMN_TYPES.test(baseName));
+    });
+  }
+  return false;
+}
+
+function isSqlOrAggregateType(type: TypeAdapter, checker: CheckerAdapter): boolean {
+  const symbolName = type.getSymbol()?.name ?? type.aliasSymbol?.name;
+  if (symbolName === 'SQL' || symbolName === 'Aliased') return true;
+  if (type.getCallSignatures().length > 0) return true;
+  if (type.flags & ts.TypeFlags.Object) {
+    return checker.getBaseTypes(type).some((base) => {
+      const baseName = base.getSymbol()?.name ?? base.aliasSymbol?.name;
+      return baseName === 'SQL' || baseName === 'Aliased';
+    });
+  }
+  return false;
+}
+
+function isDrizzleColumnExpression(
+  expression: Expression,
+  fromTables: ReadonlySet<string>,
+  fromSymbols: ReadonlySet<object>,
+  checker: CheckerAdapter,
+): boolean {
+  let expr = ts.skipOuterExpressions(expression);
+  if (ts.isIdentifier(expr)) {
+    const type = checker.getTypeAtLocation(expr);
+    if (isDrizzleColumnType(type, checker)) return true;
+    const resolved = constInitializer(expr, checker);
+    if (!resolved) return false;
+    expr = ts.skipOuterExpressions(resolved);
+  }
+  if (!ts.isPropertyAccessExpression(expr)) return false;
+  const type = checker.getTypeAtLocation(expr);
+  if (isDrizzleColumnType(type, checker)) return true;
+  if (isSqlOrAggregateType(type, checker)) return false;
+  const target = ts.skipOuterExpressions(expr.expression);
+  const targetSymbol = checker.getSymbolAtLocation(target);
+  return (
+    (targetSymbol !== undefined && fromSymbols.has(targetSymbol)) ||
+    (ts.isIdentifier(target) && fromTables.has(target.text))
+  );
+}
+
+function isPlainDrizzleSelect(
+  args: readonly Expression[],
+  fromTables: ReadonlySet<string>,
+  fromSymbols: ReadonlySet<object>,
+  checker: CheckerAdapter,
+): boolean {
+  if (args.length === 0) return true;
+  if (args.length !== 1) return false;
+  const value = ts.skipOuterExpressions(args[0]);
+  if (!ts.isObjectLiteralExpression(value)) return false;
+  return value.properties.every((property) => {
+    if (ts.isPropertyAssignment(property)) {
+      return isDrizzleColumnExpression(property.initializer, fromTables, fromSymbols, checker);
+    }
+    if (ts.isShorthandPropertyAssignment(property)) {
+      return isDrizzleColumnExpression(property.name, fromTables, fromSymbols, checker);
+    }
+    return false;
   });
 }
 
@@ -95,9 +229,11 @@ function sequelizeSource(call: CallExpression, access: PropertyAccessExpression,
   const options = optionsOf(call.arguments[0], ['where', 'order', 'attributes', 'include', 'raw']);
   if (!options) return;
   const where = options.get('where');
+  const attributes = options.get('attributes');
   return source('Sequelize', access.name, {
     filters: where ? [filterTerm(where)] : [],
-    projected: options.has('attributes'),
+    projected: !!attributes,
+    aggregated: !!attributes && !isPlainSequelizeAttributes(attributes),
     joined: options.has('include'),
   });
 }
@@ -160,7 +296,9 @@ function builderFilter(where: CallExpression, name: string): FilterTerm | undefi
   if (column === undefined)
     return first && name === 'where' && where.arguments.length === 1 ? filterTerm(first) : { kind: 'opaque' };
   const operator = where.arguments.length === 3 ? literalText(where.arguments[1]) : '=';
-  return { kind: 'column', name: column.split('.').at(-1) ?? column, equality: name !== 'whereIn' && operator === '=' };
+  const equality = name !== 'whereIn' && operator === '=';
+  const value = equality ? (where.arguments.length === 3 ? where.arguments[2] : where.arguments[1]) : undefined;
+  return { kind: 'column', name: column.split('.').at(-1) ?? column, equality, value };
 }
 
 // Records one builder step; false when the step may change cardinality or the step is unknown.
@@ -169,7 +307,9 @@ function recordBuilderStep(state: ChainState, step: CallExpression, name: string
     const term = builderFilter(step, name);
     if (term) state.filters.push(term);
   } else if (name === 'select') {
-    state.projected ||= step.arguments.some((argument) => literalText(argument) !== '*');
+    const selectsColumns = step.arguments.some((argument) => literalText(argument) !== '*');
+    state.projected ||= selectsColumns;
+    if (selectsColumns && !isPlainBuilderSelect(step.arguments)) state.aggregated = true;
   } else if (builderJoins.has(name) || name === 'withGraphFetched') state.joined = true;
   else if (name !== 'orderBy' && name !== 'selectAll' && name !== 'from' && name !== 'table' && name !== 'execute')
     return false;
@@ -177,7 +317,7 @@ function recordBuilderStep(state: ChainState, step: CallExpression, name: string
 }
 
 function emptyState(): ChainState {
-  return { filters: [], projected: false, joined: false, method: undefined };
+  return { filters: [], projected: false, aggregated: false, joined: false, method: undefined };
 }
 
 // `knex('table')...` or `knex.select(...).from('table')...`, awaited.
@@ -234,7 +374,7 @@ function drizzleFilter(condition: Expression, filters: FilterTerm[]): void {
       return;
     }
     if (value.expression.text === 'eq' && column && ts.isPropertyAccessExpression(column)) {
-      filters.push({ kind: 'column', name: column.name.text, equality: true });
+      filters.push({ kind: 'column', name: column.name.text, equality: true, value: value.arguments[1] });
       return;
     }
   }
@@ -245,12 +385,22 @@ function drizzleSource(call: CallExpression, checker: CheckerAdapter) {
   const query = executedQuery(call, checker);
   if (!query || query.root.text !== 'select' || query.hasSetOperation) return;
   const state = emptyState();
+  const fromTables = new Set<string>();
+  const fromSymbols = new Set<object>();
   for (const step of query.steps) {
     if (!drizzleSteps.has(step.name)) return;
     if (builderJoins.has(step.name)) state.joined = true;
+    if (step.name === 'from' && step.call.arguments[0]) {
+      const table = ts.skipOuterExpressions(step.call.arguments[0]);
+      if (ts.isIdentifier(table)) fromTables.add(table.text);
+      const symbol = checker.getSymbolAtLocation(table);
+      if (symbol) fromSymbols.add(symbol);
+    }
     if (step.name === 'where' && step.call.arguments[0]) drizzleFilter(step.call.arguments[0], state.filters);
   }
-  state.projected = query.root.parent.parent.arguments.length > 0;
+  const selectArgs = query.root.parent.parent.arguments;
+  state.projected = selectArgs.length > 0;
+  state.aggregated = state.projected && !isPlainDrizzleSelect(selectArgs, fromTables, fromSymbols, checker);
   return source('Drizzle', query.root, state);
 }
 
@@ -288,8 +438,9 @@ function mongodbSource(call: CallExpression, access: PropertyAccessExpression, c
   }
 }
 
-// `statement.all(...)` whose `prepare(sql)` is inline or a const binding; a LIMIT or an id equality
-// already reads one row, and a statement whose SQL is not visible stays quiet.
+// `statement.all(...)` whose `prepare(sql)` is inline or a const binding; a statically bounded
+// outer LIMIT or scalar aggregate already reads at most one row, and a statement whose SQL is not
+// visible stays quiet.
 function sqliteSource(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   if (access.name.text !== 'all' || !context.isPackageType(access.expression, SQLITE_PACKAGES, ['Statement'])) return;
   const receiver = ts.skipOuterExpressions(access.expression);
@@ -320,4 +471,4 @@ function rowSource(call: CallExpression, context: PerformanceRuleContext): RowSo
   );
 }
 
-export { declaringType, onlyOptionKeys, rowSource };
+export { declaringType, maskOuterSql, onlyOptionKeys, rowSource };

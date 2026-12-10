@@ -1,7 +1,7 @@
 ---
 id: expo-env-missing-prefix
 title: expo-env-missing-prefix
-description: "Expo app code reads a process.env variable without the EXPO_PUBLIC_ prefix, so it is undefined in the app."
+description: "Expo app code reads an env variable Expo does not inline, such as a custom EXPO_ variable or a destructured EXPO_PUBLIC_ variable."
 checker: reliability
 group: "Source rules"
 impact: high
@@ -10,9 +10,11 @@ fixable: manual
 
 ## What it flags
 
-A file in an Expo project that imports `react-native`, `expo`, an `expo-*` package or an `@expo/*` package reads `process.env.X` (dot, constant bracket or destructuring) where `X` does not start with `EXPO_`. Expo's Babel preset inlines only `EXPO_PUBLIC_` variables, `NODE_ENV` and its own `EXPO_*` built-ins into the app bundle, so every other name is `undefined` on the device and on the web.
+A file in an Expo project that imports `react-native`, `expo`, an `expo-*` package or an `@expo/*` package reads `process.env.X` (dot, constant bracket or destructuring) where `X` does not start with `EXPO_PUBLIC_`. Expo's Babel preset (babel-preset-expo 58) inlines `EXPO_PUBLIC_` variables and its own build settings (`EXPO_OS`, `EXPO_SERVER`, `EXPO_BASE_URL`, `EXPO_ROUTER_*`). Destructuring does not read these injected build settings. Metro initializes `NODE_ENV` on the runtime `process.env` object. Names outside the public prefix and those built-ins, including custom `EXPO_` names, are unavailable on the device and on the web.
 
-The rule stays quiet for code that runs in Node with the full environment: Expo Router API routes (`+api`), `+middleware` and `+html` files, `.server.*` files, `'use server'` files, config files and tests. It also stays quiet when the nearest `package.json` does not declare `expo`, declares `next` (a shared Next.js package), or has an env plugin, and when the Babel config loads an inline-environment-variables or dotenv plugin.
+An `EXPO_PUBLIC_` variable is inlined only where the code reads it as a member (`process.env.EXPO_PUBLIC_X` or `process.env['EXPO_PUBLIC_X']`). Destructuring it from `process.env` works in development, where the dev server fills `process.env`, and is reported because it is `undefined` in production builds. A destructured variable with a literal fallback, such as a string, signed or unsigned number, boolean, null, array or object, is left quiet because the fallback supplies a defined value. A template key is not reported.
+
+The rule stays quiet for code that runs in Node with the full environment: Expo Router API routes (`+api`), `+middleware` and `+html` files, `.server.*` files, `'use server'` files, config files and tests. It also stays quiet when the nearest `package.json` does not declare `expo`, declares `next` (a shared Next.js package), or has an env plugin, and when any Babel config Babel loads for the project (`babel.config.*`, `.babelrc*` or the `babel` key of `package.json`) uses an inline-environment-variables or dotenv plugin.
 
 ## Configuration
 

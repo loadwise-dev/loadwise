@@ -6,17 +6,164 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { syncBuiltinESMExports } from 'node:module';
 import { PassThrough } from 'node:stream';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { watchCheckInputs } from '../../lib/shared/check-watch-inputs.js';
 import { stopWatchWorker, verifyClosedWatchWorker } from '../../lib/shared/check-watch-process.js';
+import { refreshListeningEditor, skipEditorRefreshVariable } from '../../lib/shared/agent/notify-editor.js';
 import { watchCheck } from '../../lib/shared/check-watch.js';
 import { tempDirectory, tempProject } from './temp-project.js';
+import {
+  editorProblemPattern,
+  editorScanEnd,
+  editorScanReady,
+  editorScanStart,
+  formatEditor,
+} from '../../lib/shared/formats/editor.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 // Each watch report is a fresh check that spawns the CLI and its checker processes. Under the weekly stress load one
 // check took longer than 20 s on macOS, so a test's deadline grows with the number of reports it waits for.
 const scanBudgetMs = 30_000;
+
+test('editor format preserves separator paths and surfaces filenames the task terminal cannot link', () => {
+  const root = path.resolve('test');
+  const separatorFile = 'part | second.html';
+  const formatControl = '\u202E';
+  const controlFile = 'part\tsecond.html';
+  const rendered = formatEditor([
+    {
+      root,
+      pillar: 'accessibility',
+      report: {
+        findings: [separatorFile, controlFile]
+          .map((file) => ({
+            file,
+            line: 2,
+            column: 3,
+            ruleId: 'img | missing-alt',
+            message: 'Description | with a separator' + formatControl,
+          }))
+          .concat([{ file: '', line: 1, column: 1, ruleId: 'project-rule', message: 'Workspace-wide check.' }]),
+      },
+    },
+  ]).split('\n');
+  const finding = new RegExp(editorProblemPattern).exec(rendered[0]);
+  assert.equal(finding?.[6], path.join(root, separatorFile));
+  assert.equal(finding?.[4], 'img |\u2009missing-alt');
+  assert.match(finding?.[5] ?? '', /Description.*with a separator/);
+  assert.equal(rendered.join('').includes(formatControl), false);
+  assert.match(rendered[1], /cannot link.*part\\tsecond\.html.*img \| missing-alt/i);
+  assert.match(rendered[2], /project-rule.*Workspace-wide check/);
+  assert.doesNotMatch(rendered[2], new RegExp(editorProblemPattern));
+});
+
+test('an editor refresh starts a new scan after an incomplete snapshot', { timeout: scanBudgetMs }, async (context) => {
+  const root = tempProject(context, {});
+  const worker = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+  const replacement = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+  const launched = new EventEmitter();
+  let launches = 0;
+  const launch = context.mock.method(childProcess, 'spawn', () => {
+    if (++launches === 1) return worker;
+    launched.emit('replacement');
+    return replacement;
+  });
+  const output: string[] = [];
+  const write = process.stdout.write;
+  context.mock.method(process.stdout, 'write', (chunk: unknown, ...args: unknown[]) => {
+    if (typeof chunk !== 'string' || !/^loadwise(?:[ |])/i.test(chunk))
+      return Reflect.apply(write, process.stdout, [chunk, ...args]);
+    output.push(chunk);
+    return true;
+  });
+  context.mock.method(console, 'error', () => {});
+  syncBuiltinESMExports();
+  const existing = new Set(process.rawListeners('SIGTERM'));
+  try {
+    const stopped = watchCheck({ args: [], directory: root, format: 'editor', dependencyFiles: [] });
+    const close = process.rawListeners('SIGTERM').find((listener) => !existing.has(listener));
+    assert.ok(close);
+    try {
+      assert.equal(launch.mock.calls[0]?.arguments[2]?.env?.[skipEditorRefreshVariable], '1');
+      const startupOutput = output.slice();
+      worker.stdout.write('loadwise | warning | 2 | 3 | test-rule | incomplete finding | fixture.html\n');
+      worker.emit('close', 2, null);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.deepEqual(output, startupOutput);
+      const lines = startupOutput.flatMap((snapshot) => snapshot.trimEnd().split('\n'));
+      assert.equal(lines.length, 2);
+      assert.equal(lines[0], editorScanReady + ' ' + path.join(path.parse(root).root, '.loadwise-watch-ready'));
+      assert.equal(lines[1], editorScanEnd);
+
+      const requestedScan = once(launched, 'replacement', { signal: context.signal });
+      assert.equal(await refreshListeningEditor(root), true);
+      await requestedScan;
+      assert.equal(launch.mock.callCount(), 2);
+      const finding = 'loadwise | 1 | 1 | warning | test-rule | refreshed finding | fixture.html';
+      replacement.stdout.write(finding + '\n');
+      replacement.emit('close', 1, null);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(output.at(-1), [editorScanStart, finding, editorScanEnd, ''].join('\n'));
+    } finally {
+      close.call(process, 'SIGTERM');
+      await stopped;
+    }
+  } finally {
+    launch.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test(
+  'editor watch refreshes on request and clears its finding after a saved fix',
+  { timeout: 4 * scanBudgetMs },
+  async (context) => {
+    const sourceFile = 'photo gallery.html';
+    const cleanups: (() => void)[] = [];
+    const root = tempProject({ after: (cleanup) => cleanups.push(cleanup) }, { [sourceFile]: '<img src="photo.png">' });
+    const child = spawn(process.execPath, [cli, 'check', '--watch', '--only', 'a11y', '--format', 'editor'], {
+      cwd: root,
+      env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_NO_CACHE: '1' },
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      windowsHide: true,
+    });
+    const exited = once(child, 'exit');
+    context.after(async () => {
+      if (child.connected) child.disconnect();
+      await exited;
+      for (const cleanup of cleanups) cleanup();
+    });
+    assert.ok(child.stdout && child.stderr);
+    let errors = '';
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => (errors += chunk));
+    const lines = readline.createInterface({ input: child.stdout });
+    const stream = lines[Symbol.asyncIterator]();
+    async function line() {
+      const result = await stream.next();
+      assert.equal(result.done, false, errors);
+      return result.value;
+    }
+    assert.equal(await line(), editorScanReady + ' ' + path.join(path.parse(root).root, '.loadwise-watch-ready'));
+    assert.equal(await line(), editorScanEnd);
+    assert.equal(await line(), editorScanStart);
+    const finding = new RegExp(editorProblemPattern).exec(await line());
+    assert.ok(finding);
+    assert.equal(finding[6], path.join(root, sourceFile));
+    assert.equal(finding[1], '1');
+    assert.equal(finding[3], 'warning');
+    assert.match(finding[4], /alt/);
+    assert.equal(await line(), editorScanEnd);
+    assert.equal(await refreshListeningEditor(root), true);
+    assert.equal(await line(), editorScanStart);
+    assert.match(await line(), /img-missing-alt/);
+    assert.equal(await line(), editorScanEnd);
+    fs.writeFileSync(path.join(root, sourceFile), '<img src="photo.png" alt="Gallery">');
+    assert.equal(await line(), editorScanStart);
+    assert.equal(await line(), editorScanEnd);
+    lines.close();
+  },
+);
 
 test('watch rejects Git change filters before checking for a Git repository', (context) => {
   const directory = tempDirectory(context, 'loadwise-watch-scope-');
@@ -426,6 +573,188 @@ test('watch holds a queued refresh until a closed worker process group is gone',
   } finally {
     Object.defineProperty(process, 'platform', platform);
     launch.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+/** Waits up to `turns` macrotasks for `predicate`, so a loaded runner cannot outrun the event-loop work under test. */
+async function settle(predicate: () => boolean, turns = 500): Promise<void> {
+  for (let turn = 0; turn < turns && !predicate(); turn++) await new Promise<void>((resolve) => setImmediate(resolve));
+}
+
+/** Enables fake timers once the one-time warning Node prints for them has gone to stderr instead of a captured error. */
+async function enableMockTimers(context: TestContext): Promise<void> {
+  let warned = false;
+  const noteWarning = (warning: Error): void => {
+    if (/MockTimers/.test(warning.message)) warned = true;
+  };
+  process.on('warning', noteWarning);
+  context.after(() => process.off('warning', noteWarning));
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  // A process prints "The MockTimers API is an experimental feature" through console.error on its first
+  // `mock.timers.enable()`, deferred to the next tick. Let it print before a test mocks console.error, or that
+  // warning becomes the first recorded error and hides the message the test expects.
+  await settle(() => warned, 5);
+}
+
+async function verifyEditorWatchTimeout(context: TestContext, platformName: 'linux' | 'win32', queuedChange: boolean) {
+  const root = tempProject(context, { 'source.ts': 'export const count = 1;' });
+  await enableMockTimers(context);
+  const first = Object.assign(new EventEmitter(), {
+    pid: 4321,
+    exitCode: null,
+    signalCode: null,
+    stdout: new PassThrough(),
+  });
+  const next = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+  let launches = 0;
+  let killed = false;
+  const recorded: { changed(event: string, file: string): void } = {
+    changed: () => assert.fail('Missing source watcher'),
+  };
+  context.mock.method(
+    fs,
+    'watch',
+    (
+      directory: string,
+      optionsOrChanged: fs.WatchOptions | typeof recorded.changed,
+      callback?: typeof recorded.changed,
+    ) => {
+      const changed = typeof optionsOrChanged === 'function' ? optionsOrChanged : callback;
+      if (directory === root && changed) recorded.changed = changed;
+      return Object.assign(new EventEmitter(), { close() {} });
+    },
+  );
+  const launch = context.mock.method(childProcess, 'spawn', () => (launches++ ? next : first));
+  const errors = context.mock.method(console, 'error', () => {});
+  function stopFirstWorker(): void {
+    if (killed) return;
+    killed = true;
+    setImmediate(() => first.emit('close', null, 'SIGKILL'));
+  }
+  const kill = context.mock.method(process, 'kill', (pid: number, signal: NodeJS.Signals | number) => {
+    assert.equal(pid, -first.pid);
+    if (killed) return false;
+    if (signal === 'SIGKILL') stopFirstWorker();
+    return true;
+  });
+  const terminate = context.mock.method(childProcess, 'spawnSync', (command: string, args: string[]) => {
+    assert.equal(path.basename(command), 'taskkill.exe');
+    assert.deepEqual(args, ['/pid', String(first.pid), '/t', '/f']);
+    stopFirstWorker();
+    return { status: 0 };
+  });
+  const written: string[] = [];
+  const write = process.stdout.write;
+  context.mock.method(process.stdout, 'write', (chunk: unknown, ...args: unknown[]) => {
+    if (typeof chunk !== 'string' || !chunk.startsWith('Loadwise'))
+      return Reflect.apply(write, process.stdout, [chunk, ...args]);
+    written.push(chunk);
+    return true;
+  });
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  assert.ok(platform);
+  Object.defineProperty(process, 'platform', { ...platform, value: platformName });
+  syncBuiltinESMExports();
+  const signals = new Set(process.rawListeners('SIGTERM'));
+  try {
+    const stopped = watchCheck({ args: [], directory: root, format: 'editor', dependencyFiles: [] });
+    const close = process.rawListeners('SIGTERM').find((listener) => !signals.has(listener));
+    assert.ok(close);
+    try {
+      if (queuedChange) recorded.changed('change', 'source.ts');
+      context.mock.timers.tick(10 * 60 * 1000);
+      await settle(() => errors.mock.calls.length > 0);
+      assert.equal(killed, true);
+      assert.ok(process.rawListeners('SIGTERM').includes(close));
+      assert.equal(terminate.mock.callCount(), platformName === 'win32' ? 1 : 0);
+      assert.match(String(errors.mock.calls[0]?.arguments[0]), /timed out/);
+      assert.match(written[0] ?? '', /^Loadwise watch ready /);
+      assert.equal(written.length, 1);
+      assert.doesNotMatch(written[0] ?? '', /Loadwise scan started/);
+      context.mock.timers.tick(150);
+      assert.equal(launches, queuedChange ? 2 : 1);
+      if (!queuedChange) return;
+      next.emit('close', 0, null);
+      await settle(() => written.length > 1);
+      assert.equal(written[1], editorScanStart + '\n' + editorScanEnd + '\n');
+    } finally {
+      const stillWaiting = launches === 1 && !killed;
+      if (stillWaiting) killed = true;
+      close.call(process, 'SIGTERM');
+      if (stillWaiting) {
+        first.emit('close', 2, null);
+      } else if (launches > 1) {
+        next.emit('close', 0, null);
+      }
+      await stopped;
+    }
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    launch.mock.restore();
+    kill.mock.restore();
+    terminate.mock.restore();
+    context.mock.timers.reset();
+    syncBuiltinESMExports();
+  }
+}
+
+test('editor watch stops a stalled scan and retries a queued source change', (context) =>
+  verifyEditorWatchTimeout(context, 'linux', true));
+
+test('editor watch retries a queued Windows scan after taskkill closes the worker', (context) =>
+  verifyEditorWatchTimeout(context, 'win32', true));
+
+test('editor watch stays idle after a Windows scan timeout without a queued change', (context) =>
+  verifyEditorWatchTimeout(context, 'win32', false));
+
+test('editor watch exits and reports failure when a timed-out worker cannot be killed', async (context) => {
+  const root = tempProject(context, { 'source.ts': 'export const count = 1;' });
+  await enableMockTimers(context);
+  const killSignals: (NodeJS.Signals | number | undefined)[] = [];
+  let unreffed = false;
+  const worker = Object.assign(new EventEmitter(), {
+    pid: 4321,
+    exitCode: null,
+    signalCode: null,
+    stdout: new PassThrough(),
+    kill(signal?: NodeJS.Signals | number) {
+      killSignals.push(signal);
+      return false;
+    },
+    unref() {
+      unreffed = true;
+    },
+  });
+  context.mock.method(fs, 'watch', () => Object.assign(new EventEmitter(), { close() {} }));
+  const launch = context.mock.method(childProcess, 'spawn', () => worker);
+  const terminate = context.mock.method(childProcess, 'spawnSync', () => ({ status: 1 }));
+  const errors = context.mock.method(console, 'error', () => {});
+  const write = process.stdout.write;
+  context.mock.method(process.stdout, 'write', (chunk: unknown, ...args: unknown[]) => {
+    if (typeof chunk === 'string' && chunk.startsWith('Loadwise')) return true;
+    return Reflect.apply(write, process.stdout, [chunk, ...args]);
+  });
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  assert.ok(platform);
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+  syncBuiltinESMExports();
+  try {
+    const stopped = watchCheck({ args: [], directory: root, format: 'editor', dependencyFiles: [] });
+    context.mock.timers.tick(10 * 60 * 1000);
+    assert.equal(await stopped, 2);
+    assert.deepEqual(killSignals, ['SIGKILL']);
+    assert.equal(unreffed, true);
+    assert.equal(worker.stdout.destroyed, true);
+    assert.equal(terminate.mock.callCount(), 1);
+    const errorText = String(errors.mock.calls[0]?.arguments[0]);
+    assert.match(errorText, /timed out/);
+    assert.match(errorText, /could not confirm that the checker process tree stopped/);
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    launch.mock.restore();
+    terminate.mock.restore();
+    context.mock.timers.reset();
     syncBuiltinESMExports();
   }
 });

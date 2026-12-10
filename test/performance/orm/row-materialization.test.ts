@@ -24,7 +24,7 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
       const [one, two] = await users.findBy({ status });
       const active = (await users.find({ where: [{ score: 10 }, { score: 20 }] })).filter((user) => user.status === 'active'); // filter
       const again = (await users.find({ where: { status: 'active' } })).filter((user) => user.status === 'active');
-      const top = (await users.find()).sort((a, b) => b.score - a.score).slice(0, 3); // top-k
+      const top = (await users.find({ order: { key: 'ASC' } })).sort((a, b) => b.score - a.score).slice(0, 3); // top-k
       const lowest = (await users.find()).sort((a, b) => a.score - b.score)[0]; // top-k
       const lexical = (await users.find()).sort((a, b) => b.scoreText - a.scoreText).slice(0, 3);
       const labelled = (await users.find()).filter((user) => user.label === 'x');
@@ -36,13 +36,14 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
       if ((await users.count({ where: { status }, take: 1 })) > 0) return;
       return (await users.count()) > 5;
     }`);
-  assert.match(findings[0].message, /findOne\(\).*existing filter, order, selected columns and relations/);
+  assert.match(findings[0].message, /take: 1.*existing options/);
   assert.match(findings[1].message, /findOneBy\(where\)/);
   assert.doesNotMatch(findings[1].message, /order/);
   assert.match(findings[2].message, /every OR alternative/);
   assert.match(findings[2].message, /And\(\)/);
   assert.doesNotMatch(findings[2].message, /\.\.\.where/);
   assert.match(findings[3].message, /score: 'DESC'/);
+  assert.match(findings[3].message, /existing query order as tie.break keys/i);
   assert.match(findings[4].message, /score: 'ASC'/);
   assert.match(findings[5].message, /Repository\.exists\(\)/);
   assert.match(findings[5].message, /when a match exists/);
@@ -51,13 +52,56 @@ test('TypeORM list reads used for one row, one field or the top rows, and counts
   assert.match(findings[8].message, /when no match exists/);
 });
 
+test('TypeORM undecorated, select: false and transformed properties stay quiet for client-side filter and top-k', () => {
+  assertRowFindings(`import { Column, Entity, PrimaryGeneratedColumn, Repository } from 'typeorm';
+    @Entity()
+    class User {
+      @PrimaryGeneratedColumn() id!: number;
+      @Column() status!: string;
+      @Column() score!: number;
+      @Column({ select: false }) secretRank!: number;
+      @Column({ select: false }) secretTag!: string;
+      @Column({ ...{ select: false } }) spreadSecretScore!: number;
+      @Column({ transformer: { to: (n: number) => -n, from: (n: number) => -n } }) transformedScore!: number;
+      displayStatus = 'PAID';
+      computedScore = 10;
+    }
+    declare const users: Repository<User>;
+    export async function reads() {
+      const a = (await users.find()).filter((u) => u.status === 'paid'); // filter
+      const b = (await users.find()).sort((x, y) => x.score - y.score)[0]; // top-k
+      const c = (await users.find()).filter((u) => u.displayStatus === 'PAID');
+      const d = (await users.find()).sort((x, y) => x.computedScore - y.computedScore)[0];
+      const e = (await users.find()).filter((u) => u.secretTag === 'vip');
+      const f = (await users.find()).sort((x, y) => x.secretRank - y.secretRank)[0];
+      const g = (await users.find()).sort((x, y) => x.transformedScore - y.transformedScore)[0];
+      const h = (await users.find()).filter((u) => u.spreadSecretScore === 10);
+      return { a, b, c, d, e, f, g, h };
+    }`);
+});
+
+test('first-row advice keeps TypeORM find calls valid without a where option', () => {
+  const findings = assertRowFindings(`import type { Repository } from 'typeorm';
+    declare const users: Repository<{ name: string }>;
+    export async function reads() {
+      const first = (await users.find())[0]; // first
+      const [named] = await users.find({ select: { name: true } }); // first
+      return first ?? named;
+    }`);
+  for (const finding of findings) {
+    assert.match(finding.message, /find\(\).*take: 1/);
+    assert.match(finding.message, /SQL Server requires an order/);
+    assert.doesNotMatch(finding.message, /findOne/);
+  }
+});
+
 test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
   const findings = assertRowFindings(`import { Model } from 'sequelize';
     import type { Model as MongooseModel } from 'mongoose';
     import { EntityManager, EntityRepository, PrimaryKey, Property } from '@mikro-orm/core';
     class Post extends Model { declare status: string; declare score: number; }
     class Book { @PrimaryKey() uuid!: string; @Property() title!: string; @Property() rating!: number; }
-    declare const Order: MongooseModel<{ status: string; total: number }>;
+    declare const Order: MongooseModel<{ status: string; total: number; author: string }>;
     declare const em: EntityManager, books: EntityRepository<Book>, id: string;
     declare function fn(name: string, column: string): unknown;
     export async function reads(status: string, title: string) {
@@ -70,6 +114,7 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
       const byId = (await Order.find({ _id: id }))[0];
       const limited = (await Order.find({ status }).limit(5))[0];
       const paid = (await Order.find()).filter((row) => row.status === 'paid'); // filter
+      const populated = (await Order.find().populate('author')).filter((row) => row.author === 'a');
       const projected = (await Order.find({}, { status: 1 })).filter((row) => row.status === 'paid');
       if ((await Order.countDocuments({ status })) > 0) return; // exists
       const book = (await em.find(Book, { title: 'x' }, { orderBy: { rating: 'desc' } }))[0]; // first
@@ -83,8 +128,11 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
   assert.match(messages[0], /attributes and include/);
   assert.match(messages[3], /projection and population/);
   assert.match(messages[1], /\[Op\.and\]: \[where, \{ status: value \}\]/);
-  assert.match(messages[4], /\$and: \[filter, \{ status: value \}\]/);
+  // `Order.find()` has no filter to combine, so the advice is the direct document.
+  assert.match(messages[4], /\{ status: value \}/);
+  assert.doesNotMatch(messages[4], /\$and/);
   assert.match(messages[6], /limit: 1/);
+  assert.match(messages.at(-2) ?? '', /find\(Entity, where, \{ limit: 1, fields \}\)/);
   assert.match(messages.at(-1) ?? '', /find\(\)` with the same filter, `limit: 1`/);
 });
 
@@ -146,7 +194,7 @@ test('Knex, Kysely, Drizzle and Objection builder chains', () => {
       const rows = (await db.select().from(users)).length; // count
       const totals = (await db.select({ total: count() }).from(users)).length;
       const [summary] = await db.select({ total: count() }).from(users);
-      const [selectedRow] = await knex('users').select('status');
+      const [selectedRow] = await knex('users').select('status'); // first
       const [aggregate] = await knex.select('count(*) as total').from('users');
       const ids = (await db.select({ id: users.id }).from(users)).filter((entry) => entry.id === 1);
       const jen = (await Person.query().where('firstName', 'Jen'))[0]; // first
@@ -233,6 +281,56 @@ test('MongoDB driver and better-sqlite3 reads', () => {
     }`);
 });
 
+test('MongoDB first-row advice distinguishes key equality from multi-result operators', () => {
+  assertRowFindings(`import type { Collection } from 'mongodb';
+    import type { Model } from 'mongoose';
+    declare const raw: Collection<{ status: string }>, documents: Model<{ status: string }>;
+    const ids = ['a', 'b'];
+    const single = ['a'];
+    declare const dynamicIds: string[];
+    const pattern = /^archive/;
+    export async function reads(id: string, secondId: string) {
+      const several = (await raw.find({_id: {$in: ids}}).toArray())[0]; // first
+      const severalWithSibling = (await raw.find({_id: {$in: ['a', 'b'], $exists: true}}).toArray())[0]; // first
+      const narrowedByExclusion = (await raw.find({_id: {$in: ['a', 'b'], $ne: 'b'}}).toArray())[0];
+      const larger = (await documents.find({_id: {$gte: id}}))[0]; // first
+      const byPattern = (await raw.find({_id: /^archive/}).toArray())[0]; // first
+      const byPatternBinding = (await raw.find({_id: pattern}).toArray())[0]; // first
+      const byPatternCtor = (await raw.find({_id: new RegExp('^archive')}).toArray())[0]; // first
+      const byPatternIn = (await raw.find({_id: {$in: [pattern]}}).toArray())[0]; // first
+      const ordinaryField = (await raw.find({id}).toArray())[0]; // first
+      const one = (await raw.find({_id: id}).toArray())[0];
+      const explicit = (await documents.find({_id: {$eq: id}}))[0];
+      const singleton = (await raw.find({_id: {$in: [id]}}).toArray())[0];
+      const singletonSibling = (await raw.find({_id: {$in: [id], $exists: true}}).toArray())[0];
+      const singletonAlias = (await raw.find({_id: {$in: single}}).toArray())[0];
+      const singletonMongoose = (await documents.find({_id: {$in: single}}))[0];
+      const duplicateLiteral = (await raw.find({_id: {$in: ['a', 'a']}}).toArray())[0];
+      const duplicateLiteralMongoose = (await documents.find({_id: {$in: ['a', 'a']}}))[0];
+      const sameHexObjectIdMongoose = (await documents.find({
+        _id: {$in: ['507f1f77bcf86cd799439011', '507F1F77BCF86CD799439011']},
+      }))[0];
+      const unknownDynamicPair = (await raw.find({_id: {$in: [id, secondId]}}).toArray())[0];
+      const distinctLiterals = (await raw.find({_id: {$in: ['a', 'b']}}).toArray())[0]; // first
+      const distinctLiteralsWithDynamic = (await raw.find({_id: {$in: ['a', 'b', id]}}).toArray())[0]; // first
+      const distinctLiteralsMongoose = (await documents.find({_id: {$in: ['a', 'b']}}))[0]; // first
+      const caseVariants = (await raw.find({_id: {$in: ['a', 'A']}}).toArray())[0];
+      const caseVariantsMongoose = (await documents.find({_id: {$in: ['a', 'A']}}))[0];
+      const accentVariants = (await raw.find({_id: {$in: ['café', 'cafe']}}).toArray())[0];
+      const objectIds = ['507f1f77bcf86cd799439011', '507f1f77bcf86cd799439012'];
+      const distinctAcrossCase = (await raw.find({_id: {$in: ['a', 'B']}}).toArray())[0]; // first
+      const distinctNumbers = (await raw.find({_id: {$in: [1, 2]}}).toArray())[0]; // first
+      const distinctObjectIds = (await documents.find({_id: {$in: objectIds}}))[0]; // first
+      const unreadable = (await raw.find({_id: {$in: dynamicIds}}).toArray())[0];
+      const spread = (await raw.find({_id: {$in: [...dynamicIds]}}).toArray())[0];
+      const mutatedIds = ['a', 'b'];
+      mutatedIds.pop();
+      const afterPop = (await raw.find({_id: {$in: mutatedIds}}).toArray())[0];
+      const afterPopMongoose = (await documents.find({_id: {$in: mutatedIds}}))[0];
+      const compoundValue = (await raw.find({_id: {tenant: 'local', record: id}}).toArray())[0];
+    }`);
+});
+
 test('unknown receivers and look-alike methods stay quiet', () => {
   assertRowFindings(`declare const other: {
       find(options?: object): Promise<{ status: string }[]>;
@@ -246,4 +344,378 @@ test('unknown receivers and look-alike methods stay quiet', () => {
       const [row] = other.all();
       if ((await other.count({ where: {} })) > 0) return;
     }`);
+});
+
+test('TypeORM checks every declared key field before suppressing first-row advice', () => {
+  assertRowFindings(`import { Repository, Entity, PrimaryColumn, Column, Unique, Index } from 'typeorm';
+    @Entity()
+    @Unique(['tenant', 'email'])
+    @Index(['alias'], { unique: true, where: 'active' })
+    class Account {
+      @PrimaryColumn() tenant!: string;
+      @PrimaryColumn() key!: number;
+      @Column() id!: number;
+      @Column() email!: string;
+      @Column() alias!: string;
+    }
+    declare const accounts: Repository<Account>;
+    export async function reads(tenant: string) {
+      const partition = (await accounts.findBy({ tenant }))[0]; // first
+      const sharedId = (await accounts.findBy({ id: 7 }))[0]; // first
+      const unscopedAlias = (await accounts.findBy({ alias: 'a' }))[0]; // first
+      const composite = (await accounts.findBy({ tenant, key: 7 }))[0];
+      const natural = (await accounts.find({ where: { tenant, email: 'a' } }))[0];
+      const missingKey = (await accounts.findBy({ tenant, key: undefined }))[0]; // first
+      const unknownFilter = (await accounts.findBy({ tenant, key: { value: 7 } }))[0];
+    }`);
+});
+
+test('TypeORM accepts enum, branded, Date and OneToOne keys and stays inconclusive on incomplete tables', () => {
+  assertRowFindings(`import { Repository, Entity, PrimaryColumn, Column, Unique, OneToOne, JoinColumn } from 'typeorm';
+    enum Status { Active = 'active', Inactive = 'inactive' }
+    type TenantId = string & { __brand: 'TenantId' };
+    class Profile { @PrimaryColumn() id!: number; }
+    @Entity()
+    class Session {
+      @PrimaryColumn() status!: Status;
+      @PrimaryColumn() tenantId!: TenantId;
+      @PrimaryColumn() issuedAt!: Date;
+      @OneToOne(() => Profile)
+      @JoinColumn({ name: 'profile_id' })
+      profile!: Profile;
+    }
+    declare const dynamicCols: string[];
+    @Entity()
+    @Unique(dynamicCols)
+    class IncompleteEntity {
+      @PrimaryColumn() tenant!: string;
+      @PrimaryColumn() key!: number;
+      @Column() id!: number;
+    }
+    class Base6 { @PrimaryColumn() id!: string; }
+    class Base5 extends Base6 {}
+    class Base4 extends Base5 {}
+    class Base3 extends Base4 {}
+    class Base2 extends Base3 {}
+    class Base1 extends Base2 {}
+    @Entity()
+    class DeepEntity extends Base1 {
+      @Column() name!: string;
+    }
+    declare const sessions: Repository<Session>, incomplete: Repository<IncompleteEntity>, deep: Repository<DeepEntity>;
+    export async function reads(tenantId: TenantId, issuedAt: Date, profileId: number, profile: Profile, id: string) {
+      const byEnumAndBrandAndDate = (await sessions.findBy({ status: Status.Active, tenantId, issuedAt }))[0];
+      const byOneToOneScalar = (await sessions.findBy({ profile: profileId }))[0];
+      const byOneToOneObject = (await sessions.findBy({ profile }))[0];
+      const knownComposite = (await incomplete.findBy({ tenant: 'a', key: 1 }))[0];
+      const incompletePartial = (await incomplete.findBy({ tenant: 'a' }))[0];
+      const incompleteId = (await incomplete.findBy({ id: 7 }))[0];
+      const deepInherited = (await deep.findBy({ id }))[0];
+    }`);
+});
+
+test('TypeORM handles ChildEntity inheritance, composite JoinColumn, and non-standard Date', () => {
+  assertRowFindings(`import { Repository, Entity, ChildEntity, PrimaryColumn, Column, OneToOne, JoinColumn } from 'typeorm';
+    class Date { constructor(public readonly raw: string) {} }
+    class Profile { @PrimaryColumn() tenantId!: string; @PrimaryColumn() id!: number; }
+    @Entity()
+    class Content {
+      @PrimaryColumn() key!: number;
+      @Column() id!: number;
+    }
+    @ChildEntity()
+    class Photo extends Content {
+      @Column() url!: string;
+    }
+    @Entity()
+    class CompositeLink {
+      @PrimaryColumn() id!: number;
+      @OneToOne(() => Profile)
+      @JoinColumn([
+        { name: 'tenant_id', referencedColumnName: 'tenantId' },
+        { name: 'profile_id', referencedColumnName: 'id' },
+      ])
+      profile!: Profile;
+    }
+    @Entity()
+    class CustomDateEntity {
+      @PrimaryColumn() issuedAt!: Date;
+    }
+    declare const photos: Repository<Photo>, links: Repository<CompositeLink>, customDates: Repository<CustomDateEntity>;
+    export async function reads(profileId: number, issuedAt: Date) {
+      const childById = (await photos.findBy({ id: 7 }))[0]; // first
+      const childByKey = (await photos.findBy({ key: 7 }))[0];
+      const compositeRelationScalar = (await links.findBy({ profile: profileId }))[0]; // first
+      const appDateKey = (await customDates.findBy({ issuedAt }))[0];
+    }`);
+});
+
+test('TypeORM materialization stays quiet when an existing filter or stored fields cannot be verified', () => {
+  assertRowFindings(`import type { Repository } from 'typeorm';
+    class User { declare status: string; declare priority: any; }
+    declare const users: Repository<User>, untypedUsers: Repository<any>, existing: { status: 'paid' };
+    export async function reads() {
+      const alreadyFiltered = (await users.find({ where: existing })).filter((row) => row.status === 'paid');
+      const unknownField = (await untypedUsers.find()).filter((row) => row.computedStatus === 'paid');
+      const storedButUntyped = (await users.find()).sort((left, right) => left.priority - right.priority)[0];
+      const unknownSort = (await untypedUsers.find()).sort((left, right) => left.computedScore - right.computedScore)[0];
+    }`);
+});
+
+test('review fixes: composite keys, class @Unique, non-unique id, multi-value/OR predicates, dynamic top-k, and SQLite joins/OR', () => {
+  const findings =
+    assertRowFindings(`import { Column, Entity, PrimaryColumn, PrimaryGeneratedColumn, Repository, Unique } from 'typeorm';
+    import type { Knex } from 'knex';
+    import type { Database } from 'better-sqlite3';
+    const hiddenOpts = { select: false };
+    @Entity()
+    @Unique(['email'])
+    class Account {
+      @PrimaryGeneratedColumn() key!: number;
+      @Column() id!: number;
+      @Column() email!: string;
+      @Column() status!: string;
+      @Column() score!: number;
+      @Column(hiddenOpts) hiddenScore!: number;
+    }
+    @Entity()
+    class Membership {
+      @PrimaryColumn() tenantId!: string;
+      @PrimaryColumn() userId!: string;
+      @Column() role!: string;
+    }
+    declare const accounts: Repository<Account>, memberships: Repository<Membership>, knex: Knex, sqlite: Database;
+    declare function In(values: number[]): unknown;
+    declare function getKey(): number;
+    export async function reads() {
+      const limit = 3;
+      const byUnique = (await accounts.find({ where: { email: 'a@b.com' } }))[0];
+      const byScalarCall = (await accounts.findBy({ key: getKey() }))[0];
+      const byNonUniqueId = (await accounts.find({ where: { id: 1 } }))[0]; // first
+      const byIn = (await accounts.find({ where: { key: In([1, 2]) } }))[0]; // first
+      const byOrKey = (await accounts.find({ where: [{ key: 1 }, { status: 'active' }] }))[0]; // first
+      const byTwoKeys = (await accounts.find({ where: [{ key: 1 }, { key: 2 }] }))[0]; // first
+      const partialComposite = (await memberships.find({ where: { tenantId: 't1' } }))[0]; // first
+      const fullComposite = (await memberships.find({ where: { tenantId: 't1', userId: 'u1' } }))[0];
+      const partialOrFilter = (await accounts.find({ where: [{ status: 'active' }, { score: 1 }] })).filter((a) => a.status === 'active'); // filter
+      const mismatchFilter = (await accounts.find({ where: { status: 'pending' } })).filter((a) => a.status === 'active'); // filter
+      const bothOrFilter = (await accounts.find({ where: [{ status: 'active' }, { status: 'active', score: 1 }] })).filter((a) => a.status === 'active');
+      const nonEqKnex = (await knex('accounts').where('status', '!=', 'active')).filter((a) => a.status === 'active'); // filter
+      const dynamicTopK = (await accounts.find()).sort((a, b) => b.score - a.score).slice(0, limit); // top-k
+      const unreadableCol = (await accounts.find()).filter((a) => a.hiddenScore === 1);
+      const sqliteOr = sqlite.prepare('select * from users where id = ? or status = ?').all(1, 'a')[0]; // first
+      const sqliteJoin = sqlite.prepare('select * from users join orders on orders.user_id = users.id where users.id = ?').all(1)[0]; // first
+      const sqliteQuotedOr = sqlite.prepare("select * from users where id = ? and status = 'or'").all(1)[0]; // first
+      const sqliteQuotedJoin = sqlite.prepare("select * from users where id = ? and status = 'join'").all(1)[0]; // first
+      const sqliteScalarAggregate = sqlite.prepare('select count(*) as total from users where id = ? or status = ?').all(1, 'active')[0];
+      return { byUnique, byScalarCall, byNonUniqueId, byIn, byOrKey, byTwoKeys, partialComposite, fullComposite, partialOrFilter, mismatchFilter, bothOrFilter, nonEqKnex, dynamicTopK, unreadableCol, sqliteOr, sqliteJoin, sqliteQuotedOr, sqliteQuotedJoin, sqliteScalarAggregate };
+    }`);
+  assert.equal(findings.length, 13);
+});
+
+test('sourcery review fixes: comparator validation, transient/virtual fields, nested SQL, filter value matching, projections', () => {
+  const findings =
+    assertRowFindings(`import { Column, Entity, PrimaryColumn, PrimaryGeneratedColumn, Repository } from 'typeorm';
+    import { Model } from 'sequelize';
+    import { EntityManager, PrimaryKey, Property } from '@mikro-orm/core';
+    import type { Knex } from 'knex';
+    import type { Collection } from 'mongodb';
+    import type { Database as SqliteDb } from 'better-sqlite3';
+    declare const DataTypes: { VIRTUAL: unknown; STRING: unknown; INTEGER: unknown };
+    @Entity()
+    class CompositeIdRow {
+      @PrimaryColumn() id!: number;
+      @PrimaryColumn() tenantId!: string;
+      @Column() score!: number;
+    }
+    @Entity()
+    class Item {
+      @PrimaryGeneratedColumn() id!: number;
+      @Column() status!: string;
+      @Column() score!: number;
+      @Column() other!: number;
+    }
+    class SeqPost extends Model {
+      declare status: string;
+      declare virtualLabel: string;
+    }
+    SeqPost.init({ status: DataTypes.STRING, virtualLabel: DataTypes.VIRTUAL }, {});
+    class MikroBook {
+      @PrimaryKey() id!: number;
+      @Property() title!: string;
+      computedScore = 10;
+    }
+    declare const compositeRows: Repository<CompositeIdRow>, items: Repository<Item>;
+    declare const em: EntityManager, knex: Knex, sqlite: SqliteDb;
+    declare const docs: Collection<{ id: string; status: string }>;
+    declare const maybeId: number | undefined, op: { kind: 'in' };
+    export async function reads(dynamicStatus: string) {
+      const badSort1 = (await items.find()).sort((a, b) => a.score - a.score).slice(0, 3);
+      const badSort2 = (await items.find()).sort((a, b) => a.score - b.other).slice(0, 3);
+      const badSort3 = (await items.find()).sort((a, b) => a.score - 10).slice(0, 3);
+      const mikroComputed = (await em.find(MikroBook, {})).sort((a, b) => a.computedScore - b.computedScore).slice(0, 3);
+      const seqVirtual = (await SeqPost.findAll()).filter((p) => p.virtualLabel === 'x');
+      const seqStored = (await SeqPost.findAll()).filter((p) => p.status === 'draft'); // filter
+      const seqProjectedFirst = (await SeqPost.findAll({ attributes: ['status'] }))[0]; // first
+      const compositePartial = (await compositeRows.find({ where: { id: 1 } }))[0]; // first
+      const mongoNonUniqueId = (await docs.find({ id: '1' }).toArray())[0]; // first
+      const mongoProjectedCount = (await docs.find({ status: 'paid' }).project({ status: 1 }).toArray()).length; // count
+      const maybeKey = (await items.find({ where: { id: maybeId } }))[0]; // first
+      const opKey = (await items.find({ where: { id: op } }))[0]; // first
+      const varFilter = (await items.find({ where: { status: dynamicStatus } })).filter((i) => i.status === 'active'); // filter
+      const knexMismatch = (await knex('users').where('status', 'pending')).filter((u) => u.status === 'active'); // filter
+      const sqliteSubLimit = sqlite.prepare('select * from users where org_id in (select id from orgs limit 1)').all()[0]; // first
+      const sqliteSubId = sqlite.prepare('select * from users where org_id in (select id from orgs where id = 1)').all()[0]; // first
+      return {
+        badSort1, badSort2, badSort3, mikroComputed, seqVirtual, seqStored, seqProjectedFirst,
+        compositePartial, mongoNonUniqueId, mongoProjectedCount, maybeKey, opKey, varFilter,
+        knexMismatch, sqliteSubLimit, sqliteSubId,
+      };
+    }`);
+  assert.equal(findings.length, 11);
+});
+
+test('coderabbit r2 fixes: ObjectId unique keys, Sequelize custom getters, and Drizzle aggregate projection identifiers', () => {
+  const findings = assertRowFindings(`import type { Collection } from 'mongodb';
+    import { Model, Sequelize } from 'sequelize';
+    import { Column, PrimaryKey, Table } from 'sequelize-typescript';
+    import { count } from 'drizzle-orm';
+    import type { Database } from 'drizzle-orm/pg-core/db';
+    declare class ObjectId { toHexString(): string; }
+    declare const DataTypes: { STRING: unknown; INTEGER: unknown };
+    class Post extends Model {
+      declare status: string;
+      declare plain: string;
+      declare rank: number;
+    }
+    Post.init({
+      status: { type: DataTypes.STRING, get() { return 'visible'; } },
+      plain: DataTypes.STRING,
+      rank: { type: DataTypes.INTEGER, get: () => 1 },
+    }, {});
+    @Table
+    class DecoratedPost extends Model {
+      @PrimaryKey() key!: number;
+      @Column({ type: DataTypes.STRING, get() { return 'visible'; } }) status!: string;
+      @Column({ type: DataTypes.INTEGER, get: () => 1 }) rank!: number;
+      @Column(DataTypes.STRING) plain!: string;
+    }
+    declare const sequelize: Sequelize;
+    const DefinedPost = sequelize.define('DefinedPost', {
+      status: { type: DataTypes.STRING, get: () => 'visible' },
+      plain: DataTypes.STRING,
+    }, {});
+    declare const docs: Collection<{ _id: ObjectId; status: string }>;
+    declare const objectId: ObjectId, objectIds: ObjectId[];
+    declare const db: Database, users: { id: unknown; status: unknown };
+    declare const spreadOptions: object;
+    class SpreadPost extends Model {
+      declare status: string;
+    }
+    SpreadPost.init({
+      status: { type: DataTypes.STRING, ...spreadOptions },
+    }, {});
+    export async function reads() {
+      const byObjectId = (await docs.find({ _id: objectId }).toArray())[0];
+      const byObjectIdIn = (await docs.find({ _id: { $in: [objectId] } }).toArray())[0];
+      const byObjectIdArray = (await docs.find({ _id: objectIds }).toArray())[0]; // first
+      const seqGetterFilter = (await Post.findAll()).filter((p) => p.status === 'visible');
+      const seqGetterTopK = (await Post.findAll()).sort((a, b) => a.rank - b.rank).slice(0, 5);
+      const seqRawGetterFilter = (await Post.findAll({ raw: true })).filter((p) => p.status === 'visible'); // filter
+      const seqPlainFilter = (await Post.findAll()).filter((p) => p.plain === 'ok'); // filter
+      const decoratedGetterFilter = (await DecoratedPost.findAll()).filter((p) => p.status === 'visible');
+      const decoratedGetterTopK = (await DecoratedPost.findAll()).sort((a, b) => a.rank - b.rank).slice(0, 5);
+      const decoratedPlainFilter = (await DecoratedPost.findAll()).filter((p) => p.plain === 'ok'); // filter
+      const definedGetterFilter = (await DefinedPost.findAll()).filter((p) => p.status === 'visible');
+      const definedPlainFilter = (await DefinedPost.findAll()).filter((p) => p.plain === 'ok'); // filter
+      const spreadGetterFilter = (await SpreadPost.findAll()).filter((p) => p.status === 'visible');
+      const inlineAgg = (await db.select({ total: count() }).from(users)).length;
+      const total = count();
+      const drizzleAliasAgg = (await db.select({ total: total }).from(users)).length;
+      const drizzleShorthandAgg = (await db.select({ total }).from(users)).length;
+      const drizzleColCount = (await db.select({ id: users.id }).from(users)).length; // count
+      return {
+        byObjectId, byObjectIdIn, byObjectIdArray,
+        seqGetterFilter, seqGetterTopK, seqRawGetterFilter, seqPlainFilter,
+        decoratedGetterFilter, decoratedGetterTopK, decoratedPlainFilter,
+        definedGetterFilter, definedPlainFilter, spreadGetterFilter, inlineAgg,
+        drizzleAliasAgg, drizzleShorthandAgg, drizzleColCount,
+      };
+    }`);
+  assert.equal(findings.length, 6);
+});
+
+test('document equality advice needs a field that cannot hold an array', () => {
+  const findings = assertRowFindings(`import type { Collection } from 'mongodb';
+    import { Model } from 'mongoose';
+    declare const docs: Collection<{ _id: string; region: string; tags: string[]; kind: string | string[] }>;
+    interface Post { status: string; tags: string[] }
+    declare const posts: Model<Post>;
+    export async function reads() {
+      const arrayField = (await docs.find({ _id: 'x' }).toArray()).filter((row) => row.tags === 'a');
+      const unionField = (await docs.find({ _id: 'x' }).toArray()).filter((row) => row.kind === 'a');
+      const scalarField = (await docs.find({ _id: 'x' }).toArray()).filter((row) => row.region === 'us'); // filter
+      const mongooseArray = (await posts.find({}).lean()).filter((row) => row.tags === 'a');
+      const mongooseScalar = (await posts.find({}).lean()).filter((row) => row.status === 'a'); // filter
+      return { arrayField, unionField, scalarField, mongooseArray, mongooseScalar };
+    }`);
+  assert.equal(findings.length, 2);
+  // An existing filter is preserved with `$and`; both reads above pass one.
+  assert.match(findings[0].message, /\$and: \[filter, \{ region: value \}\]/);
+  assert.match(findings[1].message, /\$and: \[filter, \{ status: value \}\]/);
+});
+
+test('SQLite single-row detection trusts only a real bounded LIMIT and a plain scalar aggregate', () => {
+  assertRowFindings(`import type { Database } from 'better-sqlite3';
+    declare const sqlite: Database;
+    export function reads() {
+      const quotedLimit = sqlite.prepare('select "limit" from users').all()[0]; // first
+      const bracketedLimit = sqlite.prepare('select [limit] from users').all()[0]; // first
+      const unlimited = sqlite.prepare('select * from users limit -1').all()[0]; // first
+      const commaUnlimited = sqlite.prepare('select * from users limit 5, -1').all()[0]; // first
+      const bounded = sqlite.prepare('select * from users limit 1').all()[0];
+      const parenthesized = sqlite.prepare('select * from users limit (1)').all()[0];
+      const unaryPlus = sqlite.prepare('select * from users limit +1').all()[0];
+      const expression = sqlite.prepare('select * from users limit abs(1)').all()[0]; // first
+      const offset = sqlite.prepare('select * from users limit 1 offset 5').all()[0];
+      const parameterized = sqlite.prepare('select * from users limit ?').all(5)[0]; // first
+      const compound = sqlite.prepare('select count(*) from users union all select id from users').all()[0]; // first
+      const windowed = sqlite.prepare('select count(*) over () from users').all()[0]; // first
+      const scalar = sqlite.prepare('select count(*) from users').all()[0];
+      return { quotedLimit, bracketedLimit, unlimited, commaUnlimited, bounded, parenthesized, unaryPlus, expression, offset, parameterized, compound, windowed, scalar };
+    }`);
+});
+
+test('decorator option values wrapped in `as const` keep their boolean meaning', () => {
+  let findings = assertRowFindings(`import { Column, Entity, PrimaryGeneratedColumn, Repository } from 'typeorm';
+    @Entity()
+    class User {
+      @PrimaryGeneratedColumn() id!: number;
+      @Column({ select: false as const }) secretRank!: number;
+      @Column({ select: true as const }) visibleRank!: number;
+      @Column({ select: (true) }) parenthesizedRank!: number;
+    }
+    declare const users: Repository<User>;
+    export async function reads() {
+      const hidden = (await users.find()).filter((u) => u.secretRank === 10);
+      const visible = (await users.find()).filter((u) => u.visibleRank === 10); // filter
+      const folded = (await users.find()).sort((a, b) => a.parenthesizedRank - b.parenthesizedRank)[0]; // top-k
+      return { hidden, visible, folded };
+    }`);
+  assert.equal(findings.length, 2);
+  findings = assertRowFindings(`import { EntityManager, Property } from '@mikro-orm/core';
+    class Book {
+      id!: number;
+      @Property({ persist: false as const }) computedRank!: number;
+      @Property({ persist: (false) }) foldedRank!: number;
+      @Property() title!: string;
+    }
+    declare const em: EntityManager;
+    export async function reads() {
+      const wrapped = (await em.find(Book, {})).filter((b) => b.computedRank === 10);
+      const folded = (await em.find(Book, {})).filter((b) => b.foldedRank === 10);
+      const stored = (await em.find(Book, {})).filter((b) => b.title === 'x'); // filter
+      return { wrapped, folded, stored };
+    }`);
+  assert.equal(findings.length, 1);
 });

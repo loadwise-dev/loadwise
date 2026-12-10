@@ -25,6 +25,7 @@ import type {
   MemberName,
   Node,
   ObjectLiteralElementLike,
+  PropertyAccessExpression,
   PropertyAssignment,
   SourceFile,
   StringLiteral,
@@ -255,6 +256,12 @@ function repeatedOperationAdvice(operation: string) {
   return 'Fetch all keys in one query, for example `findMany({ where: { id: { in: ids } } })`, or use `include`/`groupBy`, then index the rows in a Map.';
 }
 
+// The comparator decides the order, so an ascending sort must not be told to use 'desc'.
+function topKQueryAdvice(direction: 'ASC' | 'DESC' | undefined): string {
+  const order = direction ? `'${direction.toLowerCase()}'` : "'asc' or 'desc'";
+  return `orderBy: { field: ${order} }, take: limit`;
+}
+
 function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) {
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access)) return;
@@ -265,7 +272,7 @@ function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) 
   const readsCount = awaited && readsResultLength(awaited) && hasOnlyOptions(call, COUNT_OPTIONS);
   const readsFirst = awaited && firstElementRead(awaited) && hasOnlyOptions(call, FIRST_OPTIONS);
   const testsExistence = operation === 'count' && countForExistence(call);
-  const clientSide = awaited && clientSideQuery(awaited);
+  const clientSide = awaited && clientSideQuery(awaited, context.checker);
   const canPushDown = clientSide && projectsField(call, clientSide.field);
   const typedOwner = findRepeatOwner(call, context.checker);
   const untypedOwner = !typedOwner && untypedIterationCallback(call, context.checker);
@@ -319,7 +326,7 @@ function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) 
       context.report(
         clientSide.method,
         'prisma-top-k-materialization',
-        "findMany() loads all rows that JavaScript then sorts and truncates. Use `orderBy: { field: 'desc' }, take: limit` in the query; keep NULL ordering and tie behavior.",
+        `findMany() loads all rows that JavaScript then sorts and truncates. Use \`${topKQueryAdvice(clientSide.direction)}\` in the query; keep NULL ordering and tie behavior.`,
       );
     }
   }
@@ -363,10 +370,23 @@ function checkPrismaRawTemplate(node: TaggedTemplateExpression, context: Perform
   );
 }
 
+function hasStrictUndefinedChecks(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
+  for (const owner of schemaOwnerDirectories(path.dirname(access.getSourceFile().fileName))) {
+    if (loadPrismaSchema(owner)?.strictUndefinedChecks) return true;
+  }
+  const declarationFile = checker.getSymbolAtLocation(access.name)?.declarations?.[0]?.getSourceFile();
+  return (
+    !!declarationFile &&
+    isGeneratedPrismaFile(declarationFile) &&
+    declarationFile.text.includes('"strictUndefinedChecks"')
+  );
+}
+
 export {
   checkPrismaCall,
   checkPrismaRawTemplate,
   consumesPrismaQuery,
+  hasStrictUndefinedChecks,
   isGeneratedPrismaFile,
   prismaModelName,
   prismaModelNameFromReceiver,

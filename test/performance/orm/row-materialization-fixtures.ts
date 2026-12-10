@@ -12,12 +12,27 @@ const rowLibraryFiles: Record<string, string> = {
     exists(options?: object): Promise<boolean>;
     existsBy(where: object): Promise<boolean>;
   }
+  export declare function Entity(): ClassDecorator;
+  export declare function ChildEntity(): ClassDecorator;
+  export declare function Unique(fieldsOrName?: string | string[], fields?: string[]): ClassDecorator;
+  export declare function Index(columns: string[], options: object): ClassDecorator;
   export declare function PrimaryGeneratedColumn(): PropertyDecorator;
-  export declare function Column(options?: object): PropertyDecorator;`,
+  export declare function PrimaryColumn(options?: object): PropertyDecorator;
+  export declare function Column(typeOrOptions?: unknown, options?: object): PropertyDecorator;
+  export declare function OneToOne(target: () => unknown): PropertyDecorator;
+  export declare function JoinColumn(options?: object | object[]): PropertyDecorator;
+  export declare abstract class BaseEntity { save(): Promise<this> }`,
   'node_modules/sequelize/index.d.ts': `export class Model {
     static findAll<M extends Model>(this: new () => M, options?: object): Promise<M[]>;
     static count(options?: object): Promise<number>;
+    static init(attributes: object, options: object): void;
+  }
+  export class Sequelize {
+    define(modelName: string, attributes: object, options?: object): typeof Model;
   }`,
+  'node_modules/sequelize-typescript/index.d.ts': `export declare function Table(options?: object): ClassDecorator;
+  export declare function Column(typeOrOptions?: unknown, options?: object): PropertyDecorator;
+  export declare function PrimaryKey(): PropertyDecorator;`,
   'node_modules/mongoose/index.d.ts': `export class Query<T> implements PromiseLike<T> {
     exec(): Promise<T>;
     then: Promise<T>['then'];
@@ -25,6 +40,7 @@ const rowLibraryFiles: Record<string, string> = {
     sort(spec: object): Query<T>;
     limit(n: number): Query<T>;
     select(fields: string): Query<T>;
+    populate(field: string): Query<T>;
   }
   export interface Model<T> {
     find(filter?: object, projection?: object): Query<T[]>;
@@ -50,7 +66,7 @@ const rowLibraryFiles: Record<string, string> = {
     orderBy(column: string, direction?: string): QueryBuilder;
     limit(n: number): QueryBuilder;
   }
-  interface QueryBuilder extends QueryInterface, PromiseLike<any[]> {}`,
+  interface QueryBuilder extends QueryInterface, PromiseLike<{ status: string }[]> {}`,
   'node_modules/kysely/index.d.ts': `export class QueryCreator { selectFrom(table: string): SelectQueryBuilder }
   export class Kysely extends QueryCreator {}
   interface SelectQueryBuilder {
@@ -59,8 +75,9 @@ const rowLibraryFiles: Record<string, string> = {
     where(column: string, operator: string, value: unknown): SelectQueryBuilder;
     orderBy(column: string, direction?: string): SelectQueryBuilder;
     limit(n: number): SelectQueryBuilder;
-    execute(): Promise<any[]>;
+    execute(): Promise<{ age: number }[]>;
   }`,
+  'node_modules/drizzle-orm/index.d.ts': `export declare function count(expression?: unknown): unknown;`,
   'node_modules/drizzle-orm/pg-core/db.d.ts': `import {Query} from './query-builders/select';
   export class Database { select(fields?: object): {from(table: unknown): Query}; }`,
   'node_modules/drizzle-orm/pg-core/query-builders/select.d.ts': `export class Query extends Promise<any[]> {

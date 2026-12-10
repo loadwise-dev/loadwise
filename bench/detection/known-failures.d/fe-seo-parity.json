@@ -1,0 +1,44 @@
+{
+  "failures": [],
+  "inventory": {
+    "angular-route-missing-title": {
+      "expect": ["detection-seo-angular/src/app/app.routes.ts:7"],
+      "clean": [
+        "detection-seo-angular/src/app/app.routes.ts:6",
+        "detection-seo-angular/src/app/app.routes.ts:12",
+        "detection-seo-angular/src/app/app.routes.ts:14"
+      ]
+    },
+    "nuxt-client-fetched-page-content": {
+      "expect": ["detection-seo-nuxt/pages/destinations.vue:10"],
+      "clean": ["detection-seo-nuxt/pages/destinations.vue:15"]
+    },
+    "nuxt-fetch-waterfall": {
+      "expect": ["detection-seo-nuxt/pages/blog/index.vue:6"],
+      "clean": ["detection-seo-nuxt/pages/blog/[slug].vue:8"]
+    },
+    "nuxt-missing-route-metadata": {
+      "expect": ["detection-seo-nuxt/pages/index.vue:4"],
+      "clean": ["detection-seo-nuxt/pages/about.vue:4"]
+    },
+    "nuxt-sitewide-noindex": {
+      "expect": ["detection-seo-nuxt/nuxt.config.ts:8"],
+      "clean": ["detection-seo-nuxt/nuxt.config.ts:14", "detection-seo-nuxt/nuxt.config.ts:16"]
+    },
+    "svelte-client-fetched-page-content": {
+      "expect": ["detection-seo-sveltekit/src/routes/posts/+page.svelte:9"],
+      "clean": [
+        "detection-seo-sveltekit/src/routes/blog/+page.svelte:9",
+        "detection-seo-sveltekit/src/routes/posts/+page.svelte:14"
+      ]
+    },
+    "svelte-load-fetch-waterfall": {
+      "expect": ["detection-seo-sveltekit/src/routes/blog/+page.ts:4"],
+      "clean": ["detection-seo-sveltekit/src/routes/blog/+page.ts:6"]
+    },
+    "svelte-missing-route-metadata": {
+      "expect": ["detection-seo-sveltekit/src/routes/+page.svelte:4"],
+      "clean": ["detection-seo-sveltekit/src/routes/about/+page.svelte:4"]
+    }
+  }
+}

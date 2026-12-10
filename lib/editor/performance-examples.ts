@@ -60,6 +60,10 @@ const examples: Record<string, ExampleEntry> = {
     'const result = [];\nfor (const batch of batches) {\n  for (const item of batch) result.push(item);\n}',
     'For dense arrays, build one fresh result if nothing observes intermediate copies.',
   ],
+  'mikroorm-missing-identity-map-bypass': [
+    "const orders = await em.find(Order, { status: 'open' }, { disableIdentityMap: true });",
+    'Use this only when the entities are not changed or flushed; untracked entities are not saved, and the same row read twice gives two objects.',
+  ],
   'mongoose-missing-lean': [
     'const users = await UserModel.find({ active: true }).lean();',
     'Add .lean() on read-only queries when Document methods (.save, .markModified) are not needed.',
@@ -119,6 +123,10 @@ const examples: Record<string, ExampleEntry> = {
   'orm-unfiltered-write': [
     'await prisma.order.updateMany({ where: { customerId }, data: { archived: true } });',
     'Use the intended filter for this operation. Confirm explicitly if a whole-table mutation is intentional.',
+  ],
+  'orm-unused-count': [
+    'const orders = await Order.findAll({ where, order, offset, limit });',
+    'When only the rows are used, keep the original filters, ordering and pagination and choose the equivalent method that returns rows alone.',
   ],
   'pg-count-materialization': [
     "const { rows } = await client.query(\n  'SELECT count(*) AS total FROM orders WHERE status = $1', [status]\n);\nconst total = BigInt(rows[0].total);",

@@ -3,19 +3,21 @@ import type { Dirent } from 'node:fs';
 import path from 'node:path';
 import { ts } from '../engine/compiler.js';
 import { findProjectRoot } from '../schema/context.js';
+import { effectiveProperty, staticMemberName, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { noteUnreadable } from '../../shared/reporting/coverage-notes.js';
 import { prismaModelName } from '../orm/prisma.js';
+import { LIBRARY_QUERY_NAMES, invokesPromiseCallback, isLibraryQuery } from './guard-query-libraries.js';
 import type {
   Block,
   CallExpression,
   ClassLikeDeclaration,
   Expression,
+  FunctionLikeDeclaration,
   MethodDeclaration,
   Node,
-  PropertyAccessExpression,
   SourceFile,
 } from 'typescript';
-import type { PerformanceRuleContext, ProgramAdapter, SymbolAdapter } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter, SymbolAdapter } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 
 const RULE_ID = 'guard-query-per-request';
@@ -76,6 +78,7 @@ const QUERY_NAMES = new Set([...PRISMA_OPERATIONS, ...ORM_READS, ...DRIZZLE_ROOT
 const SKIPPED_DIRECTORIES = new Set(['node_modules', 'dist', 'build', 'coverage', 'out']);
 const SOURCE_FILE = /\.[cm]?[jt]s$/;
 const MAX_SCANNED_FILES = 20000;
+const MAX_LOCAL_CALLBACK_HOPS = 6;
 const IDENTIFIER = /[A-Za-z_$][\w$]*/g;
 const REGISTRATION_HINT = /APP_(?:GUARD|INTERCEPTOR)|useGlobal|forRoutes|@Use(?:Guards|Interceptors)/;
 const GLOBAL_PROVIDER_ORDERS = [
@@ -211,12 +214,15 @@ function declaredFiles(symbol: SymbolAdapter | undefined): string[] | undefined 
   return symbol?.declarations?.map((declaration: Node) => normalizeSlashes(declaration.getSourceFile().fileName));
 }
 
-function isDatabaseQuery(access: PropertyAccessExpression, context: PerformanceRuleContext): boolean {
+function isDatabaseQuery(call: CallExpression, context: PerformanceRuleContext): boolean {
+  const access = ts.skipOuterExpressions(call.expression);
+  if (!ts.isPropertyAccessExpression(access)) return isLibraryQuery(call, context);
   const name = access.name;
   if (PRISMA_OPERATIONS.has(name.text) && prismaModelName(name, context.checker)) return true;
   const files = declaredFiles(context.checker.getSymbolAtLocation(name));
   if (ORM_READS.has(name.text) && files?.length && files.every((file) => ORM_PACKAGE.test(file))) return true;
   if (name.text === 'query' && context.isPackageType(access.expression, PG_PACKAGES, PG_RECEIVERS)) return true;
+  if (isLibraryQuery(call, context)) return true;
   return DRIZZLE_ROOTS.has(name.text) && Boolean(files?.some((file) => DRIZZLE_PACKAGE.test(file)));
 }
 
@@ -385,9 +391,144 @@ function uncachedEntry(
   return site?.entry;
 }
 
+function containerCallbackTarget(
+  container: Expression,
+  name: string,
+  checker: PerformanceRuleContext['checker'],
+): (callee: Expression) => boolean {
+  let value: Node = container;
+  while (ts.isParenthesizedExpression(value.parent)) value = value.parent;
+  const binding = value.parent;
+  const owner =
+    ts.isVariableDeclaration(binding) &&
+    binding.initializer === value &&
+    ts.isIdentifier(binding.name) &&
+    checker.getSymbolAtLocation(binding.name);
+  return (callee) => {
+    if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
+    if (staticMemberName(callee) !== name) return false;
+    const receiver = ts.skipOuterExpressions(callee.expression);
+    return receiver === container || Boolean(owner && checker.getSymbolAtLocation(receiver) === owner);
+  };
+}
+
+function localCallbackTarget(
+  node: Node,
+  checker: PerformanceRuleContext['checker'],
+): ((callee: Expression) => boolean) | undefined {
+  if (ts.isFunctionDeclaration(node)) {
+    const symbol = node.name && checker.getSymbolAtLocation(node.name);
+    return symbol && ((callee) => ts.isIdentifier(callee) && checker.getSymbolAtLocation(callee) === symbol);
+  }
+  if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return;
+  let initializer: Node = node;
+  while (ts.isParenthesizedExpression(initializer.parent)) initializer = initializer.parent;
+  const declaration = initializer.parent;
+  if (
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer === initializer &&
+    ts.isIdentifier(declaration.name)
+  ) {
+    const symbol = checker.getSymbolAtLocation(declaration.name);
+    return symbol && ((callee) => ts.isIdentifier(callee) && checker.getSymbolAtLocation(callee) === symbol);
+  }
+  if (ts.isArrayLiteralExpression(declaration)) {
+    const index = declaration.elements.findIndex((element) => element === initializer);
+    if (index < 0 || declaration.elements.slice(0, index).some(ts.isSpreadElement)) return () => false;
+    return containerCallbackTarget(declaration, String(index), checker);
+  }
+  if (!ts.isPropertyAssignment(declaration) || declaration.initializer !== initializer) return;
+  const object = declaration.parent;
+  const name = staticPropertyName(declaration.name);
+  if (!name || !ts.isObjectLiteralExpression(object)) return;
+  if (effectiveProperty(object, name, { guardSpreadGetters: true }) !== declaration) return () => false;
+  return containerCallbackTarget(object, name, checker);
+}
+
+function collectDirectCalls(body: Node): CallExpression[] {
+  const calls: CallExpression[] = [];
+  const visit = (node: Node): void => {
+    if (ts.isCallExpression(node)) calls.push(node);
+    if (!ts.isFunctionLike(node)) ts.forEachChild(node, visit);
+  };
+  visit(body);
+  return calls;
+}
+
+interface LocalCallbackEntry {
+  node: Node;
+  body: Node | undefined;
+  target: (callee: Expression) => boolean;
+}
+
+function callbackBody(node: Node): Node | undefined {
+  if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node)) return node.body;
+}
+
+function collectLocalCallbacks(body: Node, checker: CheckerAdapter): LocalCallbackEntry[] {
+  const entries: LocalCallbackEntry[] = [];
+  const visit = (node: Node): void => {
+    const target = localCallbackTarget(node, checker);
+    if (target) entries.push({ node, body: callbackBody(node), target });
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(body, visit);
+  return entries;
+}
+
+function markInvokedTargets(
+  expr: Expression,
+  callbacks: LocalCallbackEntry[],
+  reached: Set<Node>,
+  nextFrontier: Node[],
+): void {
+  const value = ts.skipOuterExpressions(expr);
+  for (const entry of callbacks) {
+    if (reached.has(entry.node) || !entry.target(value)) continue;
+    reached.add(entry.node);
+    if (entry.body) nextFrontier.push(entry.body);
+  }
+}
+
+function markReachedCallbacks(
+  body: Node,
+  callbacks: LocalCallbackEntry[],
+  reached: Set<Node>,
+  nextFrontier: Node[],
+  checker: CheckerAdapter,
+): void {
+  for (const candidate of collectDirectCalls(body)) {
+    markInvokedTargets(candidate.expression, callbacks, reached, nextFrontier);
+    if (candidate.arguments[0] && invokesPromiseCallback(candidate, checker)) {
+      markInvokedTargets(candidate.arguments[0], callbacks, reached, nextFrontier);
+    }
+  }
+}
+
+function insideUnusedLocalFunction(call: Node, method: FunctionLikeDeclaration, checker: CheckerAdapter): boolean {
+  if (!method.body) return false;
+  const callbacks = collectLocalCallbacks(method.body, checker);
+  const reached = new Set<Node>();
+  let frontier: Node[] = [method.body];
+  for (let depth = 0; depth < MAX_LOCAL_CALLBACK_HOPS && frontier.length > 0; depth += 1) {
+    const nextFrontier: Node[] = [];
+    for (const body of frontier) markReachedCallbacks(body, callbacks, reached, nextFrontier, checker);
+    frontier = nextFrontier;
+  }
+  for (let node: Node | undefined = call.parent; node && node !== method; node = node.parent) {
+    if (localCallbackTarget(node, checker) && !reached.has(node)) return true;
+  }
+  return false;
+}
+
 function check(call: CallExpression, context: PerformanceRuleContext): void {
-  const access = call.expression;
-  if (!ts.isPropertyAccessExpression(access) || !QUERY_NAMES.has(access.name.text)) return;
+  const access = ts.skipOuterExpressions(call.expression);
+  const location = ts.isPropertyAccessExpression(access) ? access.name : access;
+  if (ts.isPropertyAccessExpression(access)) {
+    if (!QUERY_NAMES.has(access.name.text) && !LIBRARY_QUERY_NAMES.has(access.name.text)) return;
+  } else {
+    if (!ts.isIdentifier(access) || call.arguments.length !== 1 || !ts.isStringLiteralLike(call.arguments[0])) return;
+  }
   const method = ts.findAncestor(call.parent, (node: Node) => ts.isMethodDeclaration(node) || ts.isClassLike(node));
   if (!method || !ts.isMethodDeclaration(method) || !hasBody(method) || !ts.isClassLike(method.parent)) return;
   const classNode = method.parent;
@@ -396,19 +537,19 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
     !classNode.members.some((member) => ts.isMethodDeclaration(member) && ENTRY_INTERFACES.has(member.name.getText()))
   )
     return;
-  if (insideCacheWrapper(call)) return;
+  if (insideCacheWrapper(call) || insideUnusedLocalFunction(call, method, context.checker)) return;
   const entry = uncachedEntry(call, method, classNode);
   if (!entry) return;
   const className = classNode.name.text;
   const scope = registrationScope(className, call.getSourceFile(), context.program);
-  if (!scope || !isDatabaseQuery(access, context)) return;
+  if (!scope || !isDatabaseQuery(call, context)) return;
   const registration =
     scope === 'global' ? 'is registered globally' : 'is applied to a controller class through a decorator';
   context.report(
-    access.name,
+    location,
     RULE_ID,
     `This query runs in \`${className}.${entry.name.getText()}()\` before every handler, and \`${className}\` ${registration}, so each request pays a database round trip and row hydration. Cache the lookup (in-memory LRU or Redis) keyed by id with a short TTL and explicit invalidation on change (for example a tokenVersion bump), or carry the needed claims in the token; without invalidation, revocation waits for the TTL.`,
   );
 }
 
-export { check };
+export { check, insideUnusedLocalFunction };

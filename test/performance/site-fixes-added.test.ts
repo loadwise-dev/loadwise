@@ -80,6 +80,35 @@ test('no escape fix when the write goes through a helper or the callback redecla
   assertReportedWithoutFix(redeclared);
 });
 
+test('no TypeORM manager fix when the callback receives another library transaction', (context) => {
+  // postgres.js hands its callback a `TransactionSql`, which has no `withRepository`, so the write is
+  // still reported but no manager rewrite is offered.
+  const postgresStub = {
+    'node_modules/postgres/index.d.ts': `declare function postgres(url?: string): postgres.Sql;
+declare namespace postgres {
+  interface Sql { begin<T>(cb: (sql: TransactionSql) => T | Promise<T>): Promise<T> }
+  interface TransactionSql extends Sql {}
+}
+export default postgres;`,
+  };
+  const [finding] = findingsFor(
+    context,
+    escapeRule,
+    `import { Repository } from 'typeorm';
+import postgres from 'postgres';
+const sql = postgres();
+declare const users: Repository<{ id: number }>;
+export async function run() {
+  await sql.begin(async (tx) => {
+    await users.save({ id: 1 });
+    return tx;
+  });
+}`,
+    { ...typeormStub, ...postgresStub },
+  );
+  assertReportedWithoutFix([finding]);
+});
+
 const jsonRule = 'json-parse-unguarded';
 
 function handlerSource(handlerText: string) {

@@ -95,3 +95,17 @@ test('reports a loop over a private helper that runs BEGIN and COMMIT on a pg cl
       }
     }`);
 });
+
+test('reports a loop over a helper that stores its transaction result before returning it', () => {
+  assertLoopReports(`import { knex as connect } from 'knex';
+    const knex = connect({});
+    class Importer {
+      async run(rows: object[]) {
+        for (const row of rows) await this.importRow(row); // report
+      }
+      private async importRow(row: object) {
+        const result = await knex.transaction(async (trx) => trx('orders').insert(row));
+        return result;
+      }
+    }`);
+});

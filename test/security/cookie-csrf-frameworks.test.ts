@@ -45,7 +45,7 @@ test('Koa: koa-csrf, a strict session cookie or another receiver keeps routes qu
     [],
   );
   const notKoa = [
-    "import Router from './router'; const router = new Router();",
+    "import session from 'koa-session'; import Router from './router'; const router = new Router();",
     "router.post('/transfer', async (ctx) => { await transfer(ctx.session.userId); });",
   ].join('\n');
   assert.deepEqual(reportedLines(notKoa), []);
@@ -151,4 +151,98 @@ test('NestJS: writing or deleting a request cookie is not a credential read', ()
     '}',
   ].join('\n');
   assert.deepEqual(reportedLines(source, nestMain), []);
+});
+
+test('Koa: session aliases, destructured identity reads, constant cookie names and register() are recognized', () => {
+  const source = [
+    ...koaApp,
+    "const SESSION_COOKIE = '__Host-session';",
+    "router.post('/a', async (ctx) => { const session = ctx.session; await transfer(session.userId); });",
+    "router.post('/b', async (ctx) => { const { session } = ctx; await transfer(session.userId); });",
+    "router.post('/c', async (ctx) => { const { userId } = ctx.session; await transfer(userId); });",
+    "router.post('/d', (ctx) => revoke(ctx.cookies.get(SESSION_COOKIE)));",
+    "router.register('/e', ['POST'], async (ctx) => { await transfer(ctx.session.userId); });",
+    "router.register('/f', ['GET'], async (ctx) => { ctx.body = ctx.session.userId; });",
+    "router.post('/g', async (ctx) => { const { theme } = ctx.session; const prefs = ctx.session; await save(theme, prefs.theme); });",
+    "router.register('/h', ['PUT'], [audit, async (ctx) => { await transfer(ctx.session.userId); }]);",
+    "const methods = ['GET', 'PATCH'] as const;",
+    "router.register('/i', methods, (ctx) => ctx.session.userId);",
+  ].join('\n');
+  assert.deepEqual(reportedLines(source), [
+    [5, false],
+    [6, false],
+    [7, false],
+    [8, false],
+    [9, false],
+    [12, false],
+    [14, false],
+  ]);
+});
+
+test('Hono: on() with a state-changing method, a namespace hono/cookie import and constant cookie names', () => {
+  const source = [
+    "import { Hono } from 'hono'; import * as cookies from 'hono/cookie';",
+    "const app = new Hono(); const SESSION = 'session';",
+    "app.on('POST', '/a', (c) => c.json(transfer(cookies.getCookie(c, SESSION))));",
+    "app.on(['GET', 'DELETE'], '/b', (c) => c.json(transfer(cookies.getCookie(c, '__Secure-token'))));",
+    "app.on('GET', '/c', (c) => c.json(cookies.getCookie(c, 'session')));",
+    "app.post('/d', (c) => c.json(save(cookies.getCookie(c, 'theme'))));",
+    "const methods = ['GET', 'PUT'];",
+    "app.on(methods, '/e', (c) => c.text(cookies.getCookie(c, SESSION)));",
+  ].join('\n');
+  assert.deepEqual(reportedLines(source), [
+    [3, false],
+    [4, false],
+    [8, false],
+  ]);
+});
+
+test('NestJS: request aliases, destructured session reads and constant cookie names are recognized', () => {
+  const source = [
+    ...nestController,
+    '  @Post() a(@Req() req: any) { const { session } = req; return this.save(session.userId); }',
+    '  @Post() b(@Session() session: any) { const { userId } = session; return this.save(userId); }',
+    '  @Post() c(@Req() req: any) { const jar = req.cookies; return this.save(jar[REFRESH]); }',
+    '  @Post() d(@Req() req: any) { const jar = req.cookies; return this.save(jar.theme); }',
+    '  save(...args: unknown[]) { return args; }',
+    '}',
+    "const REFRESH = 'refresh_token';",
+  ].join('\n');
+  assert.deepEqual(reportedLines(source, nestMain), [
+    [4, false],
+    [5, false],
+    [6, false],
+  ]);
+});
+
+test('a comment can identify the session module but cannot establish a sameSite defence', () => {
+  const route = "router.post('/transfer', async (ctx) => { await transfer(ctx.session.userId); });";
+  const commentedSession = [
+    "// The application bootstrap configures 'koa-session'.",
+    "import Router from '@koa/router'; const router = new Router();",
+    route,
+  ].join('\n');
+  assert.deepEqual(reportedLines(commentedSession), [[3, false]]);
+  assert.deepEqual(
+    reportedLines([...koaApp, route].join('\n'), { 'notes.ts': "// TODO: sameSite: 'strict'\nexport const x = 1;" }),
+    [[4, false]],
+  );
+  assert.deepEqual(
+    reportedLines([...koaApp, route].join('\n'), { 'config.ts': "export const cookie = { ['sameSite']: 'strict' };" }),
+    [],
+  );
+  const required = [
+    "const session = require('koa-session'); import Router from '@koa/router'; const router = new Router();",
+    route,
+  ].join('\n');
+  assert.deepEqual(reportedLines(required), [[2, false]]);
+  const decorated = [
+    ...nestController,
+    '  @Post() create(@Session() session: any) { return session.userId; }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    reportedLines(decorated, { 'notes.ts': "// The application bootstrap configures 'cookie-parser'." }),
+    [[4, false]],
+  );
 });

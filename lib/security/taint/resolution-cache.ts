@@ -1,4 +1,4 @@
-import type { Expression, Node } from 'typescript';
+import type { Expression } from 'typescript';
 import type { TaintResult, TaintState } from '../../shared/types.js';
 
 interface ResolutionFrame {
@@ -39,21 +39,21 @@ function createResolutionCache(evaluate: ResolveExpression): ResolveExpression {
   const traversal = new Map<Expression, Map<string, ResolutionFrame>>();
   let current: ResolutionFrame | undefined;
   let generation = 0;
-  const nodeIds = new WeakMap<Node, number>();
-  let nextNodeId = 1;
-  function nodeId(fn: Node | undefined): string {
-    if (!fn) return '';
-    let id = nodeIds.get(fn);
+  const objectIds = new WeakMap<object, number>();
+  let nextObjectId = 1;
+  function objectId(value: object | undefined): string {
+    if (!value) return '';
+    let id = objectIds.get(value);
     if (id === undefined) {
-      id = nextNodeId++;
-      nodeIds.set(fn, id);
+      id = nextObjectId++;
+      objectIds.set(value, id);
     }
     return String(id);
   }
   // Every pinned call in the chain, since an outer one still decides its function's parameters.
   function callChainId(pinned: TaintState['defaultCall']): string {
     const ids: string[] = [];
-    for (let link = pinned; link; link = link.outer) ids.push(nodeId(link.call));
+    for (let link = pinned; link; link = link.outer) ids.push(objectId(link.call));
     return ids.join(',');
   }
 
@@ -73,11 +73,12 @@ function createResolutionCache(evaluate: ResolveExpression): ResolveExpression {
     const key = [
       state.sinkKind,
       state.hops,
-      nodeId(state.summary?.fn),
+      objectId(state.summary?.fn),
       state.summary?.index,
       callChainId(state.defaultCall),
-      nodeId(state.instance?.creation),
-      nodeId(state.closure),
+      objectId(state.instance?.creation),
+      objectId(state.closure),
+      objectId(state.parameterModel),
     ].join(':');
     const result = results.get(expression)?.get(key);
     if (result) return result.value;

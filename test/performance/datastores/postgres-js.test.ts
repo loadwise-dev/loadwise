@@ -27,6 +27,8 @@ test('postgres.js tagged query results get the pg materialization rules', () => 
       const limited = (await sql\`select * from users limit 1\`)[0];
       const active = (await sql\`select id, status from users\`).filter((row) => row.status === 'active');
       const top = (await sql\`select id, score from users\`).sort((a, b) => b.score - a.score).slice(0, 3);
+      const typedTop = (await sql<{ id: number; score: number }[]>\`select id, score from users\`).sort((a, b) => b.score - a.score).slice(0, 3);
+      const lexical = (await sql<{ scoreText: string }[]>\`select score_text from users\`).sort((a, b) => b.scoreText - a.scoreText).slice(0, 3);
       const fragments = (await sql\`select * from users where \${conditions} order by id\`)[0];
       const unknown = (await other\`select * from users order by id\`)[0];
     }`;
@@ -39,7 +41,8 @@ test('postgres.js tagged query results get the pg materialization rules', () => 
       [7, 'pg-first-materialization'],
       [8, 'pg-first-materialization'],
       [13, 'pg-filter-materialization'],
-      [14, 'pg-top-k-materialization'],
+      // A top-k sort needs numeric operands: `top` is untyped and `lexical` compares text.
+      [15, 'pg-top-k-materialization'],
     ],
   );
 });

@@ -2,12 +2,16 @@ import fs from 'node:fs';
 
 const maxComponentSourceBytes = 1 << 20;
 
-function readComponentSource(file: string, framework: 'Astro' | 'Jinja' | 'Svelte' | 'Vue'): string {
-  const descriptor = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+function readBoundedSource(file: string, description: string): string {
+  // Follow a link to its target first, so a link to a device, a FIFO or a folder is rejected before it is opened,
+  // while a link to a regular project file reads like the file itself.
+  const target = fs.realpathSync(file);
+  if (!fs.lstatSync(target).isFile()) throw new Error(`${description} source is not a regular file`);
+  const descriptor = fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
   try {
     const stat = fs.fstatSync(descriptor);
-    if (!stat.isFile()) throw new Error(`${framework} source is not a regular file`);
-    if (stat.size > maxComponentSourceBytes) throw new RangeError(`${framework} source exceeds the 1 MiB size limit`);
+    if (!stat.isFile()) throw new Error(`${description} source is not a regular file`);
+    if (stat.size > maxComponentSourceBytes) throw new RangeError(`${description} source exceeds the 1 MiB size limit`);
 
     // Read at most one byte past the observed size to detect growth without reading an unbounded file.
     const bytes = Buffer.alloc(stat.size + 1);
@@ -17,11 +21,15 @@ function readComponentSource(file: string, framework: 'Astro' | 'Jinja' | 'Svelt
       if (read === 0) break;
       length += read;
     }
-    if (length !== stat.size) throw new Error(`${framework} source changed size while being read`);
+    if (length !== stat.size) throw new Error(`${description} source changed size while being read`);
     return bytes.toString('utf8', 0, length);
   } finally {
     fs.closeSync(descriptor);
   }
 }
 
-export { readComponentSource };
+function readComponentSource(file: string, framework: 'Astro' | 'Jinja' | 'Svelte' | 'Vue'): string {
+  return readBoundedSource(file, framework);
+}
+
+export { readBoundedSource, readComponentSource };

@@ -398,6 +398,15 @@ function parsePrismaSchema(sources: SchemaSource[]): PrismaSchema {
   for (const block of blocks) {
     if (block.kind === 'enum') schema.enums.add(block.name);
     if (block.kind === 'view') schema.views.add(block.name);
+    if (block.kind === 'generator') {
+      const features = block.entries
+        .map((entry) => /^previewFeatures\s*=\s*(\[[^\]]*\])/.exec(entry.text))
+        .find(Boolean);
+      if (features && listItems(features[1]).some((item) => unquote(item) === 'strictUndefinedChecks')) {
+        schema.strictUndefinedChecks = true;
+      }
+      continue;
+    }
     if (block.kind !== 'datasource') continue;
     const provider = block.entries.map((entry) => /^provider\s*=\s*("[^"]*")/.exec(entry.text)).find(Boolean);
     schema.provider = unquote(provider?.[1]);
