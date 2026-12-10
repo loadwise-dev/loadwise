@@ -27,6 +27,34 @@ app.onError((err: Error, c) => c.json({ message: err.message, stack: err.stack }
   assert.equal(defaultFindingsOf(stackRule, onError).length, 1);
 });
 
+test('Hono recognizes directly registered local error handlers', (context) => {
+  const source = `import { Hono } from 'hono';
+const app = new Hono();
+function handleError(error: Error, response: any) {
+  return response.json({ message: error.message }, 500);
+}
+app.onError(handleError);
+const reportError = (error: Error, response: any) => response.json({ message: error.message }, 500);
+const messageApp = new Hono();
+messageApp.onError(reportError);
+const unrelated = { onError(callback: (...args: any[]) => unknown) { return callback; } };
+function unused(error: Error, response: any) {
+  return response.json({ message: error.message }, 500);
+}
+unrelated.onError(unused);`;
+  const { findings } = scanWithFixes(
+    context,
+    { 'package.json': '{"dependencies":{"hono":"^4.0.0","pg":"^8.0.0"}}', 'main.ts': source },
+    { analyzers: withSecurity },
+  );
+  const database = findings.filter((finding) => finding.ruleId === databaseRule);
+  assert.deepEqual(
+    database.map((finding) => finding.line),
+    [4, 7],
+  );
+  assert.ok(database.every((finding) => finding.contextualReason));
+});
+
 test('Hono clean cases: 4xx database errors, generic bodies and non-Hono receivers', () => {
   const mapped = inCatch('prisma.user.findMany()', 'return c.json({ error: err.message }, 400);');
   assert.equal(findingsOf(databaseRule, hono(mapped)).length, 0);

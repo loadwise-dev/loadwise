@@ -3,6 +3,7 @@
 import { ts } from '../engine/compiler.js';
 import { declaredInPackage, propertyName, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
 import { awaitedPromiseGroupInput, outerParentheses } from '../analysis/call-syntax.js';
+import { storedMongoCursorRuns } from '../analysis/stored-query.js';
 import { isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
 import { bindingUses } from '../request/http-options-writes.js';
 import { insideUnusedLocalFunction } from '../query-loops/guard-queries.js';
@@ -33,6 +34,7 @@ interface CountSite {
 }
 
 const MONGODB = ['mongodb'];
+const MONGO_LIST_READS = new Set(['toArray']);
 const OBJECTION = ['objection'];
 const KNEX = ['knex'];
 const KYSELY = ['kysely'];
@@ -467,31 +469,6 @@ function pagesWithSql(handler: FunctionWithBody, countText: string, context: Rul
   });
 }
 
-function mongoCursorIsRead(call: CallExpression, checker: RuleContext['checker'], handler: FunctionWithBody): boolean {
-  const end = chainEnd(call);
-  const method = end.expression;
-  if (ts.isPropertyAccessExpression(method) && method.name.text === 'toArray') return true;
-  const declaration = outerParentheses(end).parent;
-  if (
-    !ts.isVariableDeclaration(declaration) ||
-    declaration.initializer !== outerParentheses(end) ||
-    !ts.isIdentifier(declaration.name)
-  ) {
-    return false;
-  }
-  return bindingUses(declaration, checker).some((use) => {
-    if (!ts.findAncestor(use, (node) => node === handler)) return false;
-    if (insideUnusedLocalFunction(use, handler, checker)) return false;
-    const outer = outerParentheses(use);
-    const parent = outer.parent;
-    if (ts.isForOfStatement(parent) && parent.awaitModifier !== undefined && parent.expression === outer) return true;
-    if (!ts.isPropertyAccessExpression(parent) || parent.expression !== outer || parent.name.text !== 'toArray')
-      return false;
-    const accessOuter = outerParentheses(parent);
-    return ts.isCallExpression(accessOuter.parent) && accessOuter.parent.expression === accessOuter;
-  });
-}
-
 function readsMongoList(handler: FunctionWithBody, collection: Expression, context: RuleContext): boolean {
   const { checker } = context;
   const symbol = checker.getSymbolAtLocation(collection);
@@ -505,7 +482,11 @@ function readsMongoList(handler: FunctionWithBody, collection: Expression, conte
       !declaredInPackage(method, checker, MONGODB)
     )
       return false;
-    return mongoCursorIsRead(call, checker, handler);
+    const end = chainEnd(call);
+    return (
+      (ts.isPropertyAccessExpression(end.expression) && end.expression.name.text === 'toArray') ||
+      storedMongoCursorRuns(end, checker, MONGO_LIST_READS)
+    );
   });
 }
 

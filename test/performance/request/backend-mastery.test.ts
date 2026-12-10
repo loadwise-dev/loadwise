@@ -304,6 +304,61 @@ export async function run() {
   );
 });
 
+test('projection clears only affect earlier Knex and Kysely selections', () => {
+  const source = `import type { Knex } from 'knex';
+import { Kysely } from 'kysely';
+declare const db: Knex;
+declare const kdb: Kysely;
+declare const other: any;
+export async function run() {
+  await db('orders').select('id').clearSelect();
+  await db('orders').select('id').clear('select').select('orders.*');
+  await db('orders').select('id').clear('columns').where('id', 1);
+  await db('orders').select('*').clearSelect().select('id');
+  db('orders').select('*').clearSelect();
+  await db('orders').select('id').clearSelect().update({ id: 1 });
+  await db('orders').select('id').clear('where');
+  await kdb.selectFrom('orders').select('id').clearSelect().selectAll().execute();
+  await kdb.selectFrom('orders').selectAll().clearSelect().select('id').execute();
+  await kdb.selectFrom('orders').select('id').clearSelect().execute();
+  await other('orders').select('id').clearSelect().select('*');
+  await db.select('id').from('orders').clearSelect();
+  await db('orders').select('*').clear('select').select('id');
+  await db('orders').select('id').clearSelect().distinct();
+  await db('orders').distinct();
+  await db('orders').distinct('id');
+}`;
+  assert.deepEqual(
+    findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map((finding) => finding.line),
+    [7, 8, 9, 14, 18, 20, 21],
+  );
+});
+
+test('a known Knex clause clear leaves an explicit or implicit projection intact', () => {
+  const source = `import type { Knex } from 'knex';
+declare const db: Knex;
+export async function run(clause: string) {
+  await db('orders').clear('where').select('*');
+  await db('orders').select('*').clear('order');
+  await db('orders').where('id', 1).clear('where').clear('offset');
+  await db('orders').select('id').clearSelect().clear('limit');
+  await db('orders').select('id').clear('join');
+  await db('orders').select('id').clear('where');
+  await db('orders').select('id').clear('order');
+  await db('orders').select('*').clear('group');
+  await db('orders').select('*').clear('having');
+  await db('orders').select('id').clear('group');
+  await db('orders').clear(clause).select('*');
+  await db('orders').clear('unknown').select('*');
+  await db('orders').clear('where').update({ id: 1 });
+  db('orders').clear('where');
+}`;
+  assert.deepEqual(
+    findings(source, knexFiles, selectStarRule).map((finding) => finding.line),
+    [4, 5, 6, 7, 11, 12, 14],
+  );
+});
+
 test('uninstalled Knex and Kysely clients are recognised from their construction', () => {
   const source = `import knex from 'knex';
 import { Kysely } from 'kysely';
@@ -444,6 +499,27 @@ test('a shadowed fetch is quiet', () => {
   for (const url of urls) { await fetch(url); }
 }`;
   assert.deepEqual(findings(source, {}, httpRule), []);
+});
+
+test('cursor writes through destructured members and invoked closures keep a loop quiet', () => {
+  // `({ next: state.next } = ...)` writes the member the request reads, and an invoked closure that
+  // reassigns the cursor also carries the previous response into the next iteration.
+  const source = `export async function run(state: { next?: string }, urls: string[]) {
+  while (state.next) {
+    const response = await fetch(state.next);
+    ({ next: state.next } = { next: response.headers.get('x-next') ?? undefined });
+  }
+  let next: string | undefined = urls[0];
+  while (next) {
+    const response = await fetch(next);
+    (() => { next = response.headers.get('x-next') ?? undefined; })();
+  }
+  for (const url of urls) { await fetch(url); }
+}`;
+  assert.deepEqual(
+    findings(source, {}, httpRule).map(({ line }) => line),
+    [11],
+  );
 });
 
 test('a per-item try/catch makes the report contextual', () => {
@@ -826,10 +902,18 @@ export async function run(captureId: string, key: string) {
 
 const expressFiles = {
   'node_modules/express/index.d.ts': `
-    export interface Request { body: { id: string } }
+    export interface Request {
+      body: { id: string; eventId: string; accountId: string };
+      headers: Record<string, string>;
+      get(name: string): string;
+      header(name: string): string;
+    }
     export interface Response { sendStatus(code: number): void }
     export interface Application {
-      post(path: string, handler: (req: Request, res: Response) => unknown): void;
+      post(
+        path: string,
+        handler: (req: Request, res: Response, next: (err?: unknown) => void) => unknown,
+      ): void;
       get(path: string, handler: (req: Request, res: Response) => unknown): void;
     }
     declare function express(): Application;
@@ -946,6 +1030,53 @@ app.post('/webhooks/stripe', () => { db.create({}); });`;
   assert.deepEqual(findings(source, {}, webhookRule), []);
 });
 
+test('non-stable claim keys and aliased next() calls do not guard later webhook inserts', () => {
+  const source = [
+    "import express from 'express'; import crypto from 'node:crypto'; import {db, events} from 'drizzle-orm'; import { Payment } from './models';",
+    'const app = express();',
+    "app.post('/webhook', async (req,res) => { const claimed = await db.insert(events).values({eventId:req.body.accountId}).onConflictDoNothing({target:events.eventId}).returning({eventId:events.eventId}); if (!claimed.length) return; await Payment.create({eventId:req.body.id}); });",
+    "app.post('/webhook', async (req,res) => { const claimed = await db.insert(events).values({eventId:req.body.id ?? crypto.randomUUID()}).onConflictDoNothing({target:events.eventId}).returning({eventId:events.eventId}); if (!claimed.length) return; await Payment.create({eventId:req.body.id}); });",
+    "app.post('/webhook', async (req,res,next) => { const advance = next; const claimed = await db.insert(events).values({eventId:req.body.id}).onConflictDoNothing({target:events.eventId}).returning({eventId:events.eventId}); if (!claimed.length) return advance(); }, async (req,res) => { await Payment.create({eventId:req.body.id}); });",
+    "app.post('/webhook', async (req,res,next) => { const callNext = () => next(); const claimed = await db.insert(events).values({eventId:req.body.id}).onConflictDoNothing({target:events.eventId}).returning({eventId:events.eventId}); if (!claimed.length) return callNext(); }, async (req,res) => { await Payment.create({eventId:req.body.id}); });",
+  ].join('\n');
+  const packages = {
+    ...expressFiles,
+    'node_modules/drizzle-orm/index.d.ts': [
+      'export declare const events: {eventId:string}; export declare const db: {query(s:string):unknown;',
+      'insert(table: typeof events): {values(row:unknown): {onConflictDoNothing(options:unknown):{returning(fields:unknown):Promise<unknown[]>}}}};',
+    ].join('\n'),
+  };
+  assert.deepEqual(
+    findings(source, packages, webhookRule).map(({ line }) => line),
+    [3, 4, 5, 6],
+  );
+});
+
+test('claim keys read through fallbacks and request header getters stay stable', () => {
+  const claim = (value: string): string =>
+    `const claimed = await db.insert(events).values({eventId:${value}}).onConflictDoNothing({target:events.eventId}).returning({eventId:events.eventId}); if (!claimed.length) return res.sendStatus(200); await Payment.create({eventId:req.body.id});`;
+  const source = [
+    "import express from 'express'; import crypto from 'node:crypto'; import {db, events} from 'drizzle-orm'; import { Payment } from './models';",
+    'const app = express();',
+    `app.post('/webhook', async (req,res) => { const body = req.body; ${claim('body.eventId ?? body.id')} });`,
+    `app.post('/webhook', async (req,res) => { ${claim("req.get('X-GitHub-Delivery')")} });`,
+    `app.post('/webhook', async (req,res) => { ${claim("req.get('X-Request-Id')")} });`,
+    `app.post('/webhook', async (req,res) => { const body = req.body; ${claim('body.eventId ?? crypto.randomUUID()')} });`,
+  ].join('\n');
+  const packages = {
+    ...expressFiles,
+    'node_modules/drizzle-orm/index.d.ts': [
+      'export declare const events: {eventId:string};',
+      'export declare const db: {query(s:string):unknown;',
+      'insert(table: typeof events): {values(row:unknown): {onConflictDoNothing(options:unknown):{returning(fields:unknown):Promise<unknown[]>}}}};',
+    ].join('\n'),
+  };
+  assert.deepEqual(
+    findings(source, packages, webhookRule).map(({ line }) => line),
+    [5, 6],
+  );
+});
+
 test('Knex chain steps written as bracket access are followed like dot access', () => {
   const source = `import type { Knex } from 'knex';
 declare const db: Knex;
@@ -1031,6 +1162,29 @@ export async function run() {
   assert.deepEqual(
     findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map(({ line }) => line),
     [5, 6],
+  );
+});
+
+test('a declared next() wrapper is not treated as advancing the chain before the claim', () => {
+  const claim =
+    'const claimed = await db.insert(events).values({eventId:req.body.id}).onConflictDoNothing({target:events.eventId}).returning({eventId:events.eventId});';
+  const source = [
+    "import express from 'express'; import {db, events} from 'drizzle-orm'; import { Payment } from './models';",
+    'const app = express();',
+    `app.post('/webhook', async (req,res,next) => { const advance = () => next(); ${claim} if (!claimed.length) return res.sendStatus(200); advance(); }, async (req,res) => { await Payment.create({eventId:req.body.id}); });`,
+    `app.post('/webhook', async (req,res,next) => { const advance = next; ${claim} if (!claimed.length) return advance(); }, async (req,res) => { await Payment.create({eventId:req.body.id}); });`,
+  ].join('\n');
+  const packages = {
+    ...expressFiles,
+    'node_modules/drizzle-orm/index.d.ts': [
+      'export declare const events: {eventId:string};',
+      'export declare const db: {query(s:string):unknown;',
+      'insert(table: typeof events): {values(row:unknown): {onConflictDoNothing(options:unknown):{returning(fields:unknown):Promise<unknown[]>}}}};',
+    ].join('\n'),
+  };
+  assert.deepEqual(
+    findings(source, packages, webhookRule).map(({ line }) => line),
+    [4],
   );
 });
 

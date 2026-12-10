@@ -192,15 +192,27 @@ function nestDecoratorPaths(
 }
 
 // A Nest controller or method mapped to several paths is a webhook when any joined path names one.
-function nestWebhook(fn: FunctionWithBody, checker: CheckerAdapter): WebhookHandler | undefined {
+function nestWebhook(fn: FunctionWithBody, checker: CheckerAdapter, prefix = ''): WebhookHandler | undefined {
   if (!ts.isMethodDeclaration(fn) || !ts.isClassDeclaration(fn.parent)) return;
   const methodPaths = nestDecoratorPaths(fn, 'Post', checker);
   if (methodPaths === undefined) return;
   const controllerPaths = nestDecoratorPaths(fn.parent, 'Controller', checker);
   const route = controllerPaths
-    ?.flatMap((controllerPath) => methodPaths.map((methodPath) => joinRoute(controllerPath, methodPath)))
+    ?.flatMap((controllerPath) => methodPaths.map((methodPath) => joinRoute(prefix, controllerPath, methodPath)))
     .find((path) => webhookPath.test(path));
   return route === undefined ? undefined : { handler: fn, route };
+}
+
+export function mountedNestWebhooks(
+  controller: ClassDeclaration,
+  prefix: string,
+  checker: CheckerAdapter,
+): WebhookHandler[] {
+  return controller.members.flatMap((member) => {
+    if (!isFunctionWithBody(member) || nestWebhook(member, checker)) return [];
+    const mounted = nestWebhook(member, checker, prefix);
+    return mounted ? [mounted] : [];
+  });
 }
 
 // The declaration a name stands for, through an import or export alias.

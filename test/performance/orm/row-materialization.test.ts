@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { lint } from '../helpers.js';
 import { assertRowFindings } from './row-materialization-fixtures.js';
 
 test('TypeORM list reads used for one row, one field or the top rows, and counts used as existence', () => {
@@ -123,6 +124,10 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
       const best = (await em.find(Book, {})).sort((a, b) => b.rating - a.rating)[0]; // top-k
       if ((await em.count(Book, { title })) > 0) return; // exists
       if ((await books.count({ title })) !== 0) return; // exists
+      if ((await em.count(Book)) === 0) return; // exists
+      const args = [Book, { title }] as const;
+      if ((await em.count(...args)) > 0) return;
+      if ((await em.count()) > 0) return;
     }`);
   const messages = findings.map((finding) => finding.message);
   assert.match(messages[0], /attributes and include/);
@@ -132,8 +137,28 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
   assert.match(messages[4], /\{ status: value \}/);
   assert.doesNotMatch(messages[4], /\$and/);
   assert.match(messages[6], /limit: 1/);
-  assert.match(messages.at(-2) ?? '', /find\(Entity, where, \{ limit: 1, fields \}\)/);
-  assert.match(messages.at(-1) ?? '', /find\(\)` with the same filter, `limit: 1`/);
+  assert.match(messages.at(-3) ?? '', /find\(Entity, where, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(messages.at(-2) ?? '', /find\(\)` with the same filter, `limit: 1`/);
+  assert.match(messages.at(-1) ?? '', /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+});
+
+test('MikroORM source-only manager counts retain the entity and filter in the advice', () => {
+  const findings = lint(`import type { SqlEntityManager as Manager } from '@mikro-orm/postgresql';
+    class Book {}
+    type LocalManager = Manager;
+    declare const em: LocalManager;
+    export async function reads(title: string, optionalFilter?: { title: string }) {
+      if ((await em.count(Book, { title })) > 0) return;
+      if ((await em.count(Book)) === 0) return;
+      if ((await em.count(Book, undefined)) === 0) return;
+      if ((await em.count(Book, optionalFilter)) === 0) return;
+    }`).filter((finding) => finding.ruleId === 'orm-count-for-existence');
+  assert.equal(findings.length, 4);
+  assert.match(findings[0].message, /find\(Entity, where, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[1].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[2].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[3].message, /find\(Entity, where \?\? \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[3].message, /use the count's filter as `where`/);
 });
 
 test('first-row advice preserves Sequelize raw output and top-k requires a subtraction comparator', () => {
@@ -157,6 +182,27 @@ test('first-row advice recognizes plain Sequelize column selections', () => {
       const aggregate = (await Post.findAll({ attributes: [[fn('COUNT', 'id'), 'total']] }))[0];
       const selected = (await Post.findAll({ attributes: ['status'] })).filter((row) => row.status === 'ready');
     }`);
+});
+
+test('MikroORM findAll handles manager and repository options without assuming an empty filter', () => {
+  const findings =
+    assertRowFindings(`import { EntityManager, EntityRepository, PrimaryKey, Property } from '@mikro-orm/core';
+    class Book { @PrimaryKey() uuid!: string; @Property() title!: string; @Property() rating!: number; }
+    declare const em: EntityManager, books: EntityRepository<Book>, options: object;
+    export async function reads() {
+      const first = (await books.findAll())[0]; // first
+      const [book] = await em.findAll(Book, { where: { title: 'a' }, orderBy: { rating: 'asc' } }); // first
+      const count = (await books.findAll({ where: { title: 'a' } })).length; // count
+      const top = (await em.findAll(Book)).sort((a, b) => b.rating - a.rating)[0]; // top-k
+      const filtered = (await books.findAll()).filter((book) => book.title === 'a'); // filter
+      const pinned = (await books.findAll({ where: { uuid: 'a' } }))[0];
+      const limited = (await em.findAll(Book, { limit: 5 }))[0];
+      const unreadable = (await books.findAll(options))[0];
+      const populated = (await books.findAll({ populate: ['pages'] })).length;
+      const selected = (await books.findAll({ fields: ['title'] })).filter((book) => book.title === 'a');
+    }`);
+  assert.match(findings[0].message, /`findAll\(\)` options/);
+  assert.match(findings[1].message, /limit: 1/);
 });
 
 test('Knex, Kysely, Drizzle and Objection builder chains', () => {
@@ -282,6 +328,110 @@ test('unknown receivers and look-alike methods stay quiet', () => {
       const all = (await other.findAll()).filter((row) => row.status === 'a');
       const [row] = other.all();
       if ((await other.count({ where: {} })) > 0) return;
+    }`);
+});
+
+test('TypeORM checks every declared key field before suppressing first-row advice', () => {
+  assertRowFindings(`import { Repository, Entity, PrimaryColumn, Column, Unique, Index } from 'typeorm';
+    @Entity()
+    @Unique(['tenant', 'email'])
+    @Index(['alias'], { unique: true, where: 'active' })
+    class Account {
+      @PrimaryColumn() tenant!: string;
+      @PrimaryColumn() key!: number;
+      @Column() id!: number;
+      @Column() email!: string;
+      @Column() alias!: string;
+    }
+    declare const accounts: Repository<Account>;
+    export async function reads(tenant: string) {
+      const partition = (await accounts.findBy({ tenant }))[0]; // first
+      const sharedId = (await accounts.findBy({ id: 7 }))[0]; // first
+      const unscopedAlias = (await accounts.findBy({ alias: 'a' }))[0]; // first
+      const composite = (await accounts.findBy({ tenant, key: 7 }))[0];
+      const natural = (await accounts.find({ where: { tenant, email: 'a' } }))[0];
+      const missingKey = (await accounts.findBy({ tenant, key: undefined }))[0]; // first
+      const unknownFilter = (await accounts.findBy({ tenant, key: { value: 7 } }))[0];
+    }`);
+});
+
+test('TypeORM accepts enum, branded, Date and OneToOne keys and stays inconclusive on incomplete tables', () => {
+  assertRowFindings(`import { Repository, Entity, PrimaryColumn, Column, Unique, OneToOne, JoinColumn } from 'typeorm';
+    enum Status { Active = 'active', Inactive = 'inactive' }
+    type TenantId = string & { __brand: 'TenantId' };
+    class Profile { @PrimaryColumn() id!: number; }
+    @Entity()
+    class Session {
+      @PrimaryColumn() status!: Status;
+      @PrimaryColumn() tenantId!: TenantId;
+      @PrimaryColumn() issuedAt!: Date;
+      @OneToOne(() => Profile)
+      @JoinColumn({ name: 'profile_id' })
+      profile!: Profile;
+    }
+    declare const dynamicCols: string[];
+    @Entity()
+    @Unique(dynamicCols)
+    class IncompleteEntity {
+      @PrimaryColumn() tenant!: string;
+      @PrimaryColumn() key!: number;
+      @Column() id!: number;
+    }
+    class Base6 { @PrimaryColumn() id!: string; }
+    class Base5 extends Base6 {}
+    class Base4 extends Base5 {}
+    class Base3 extends Base4 {}
+    class Base2 extends Base3 {}
+    class Base1 extends Base2 {}
+    @Entity()
+    class DeepEntity extends Base1 {
+      @Column() name!: string;
+    }
+    declare const sessions: Repository<Session>, incomplete: Repository<IncompleteEntity>, deep: Repository<DeepEntity>;
+    export async function reads(tenantId: TenantId, issuedAt: Date, profileId: number, profile: Profile, id: string) {
+      const byEnumAndBrandAndDate = (await sessions.findBy({ status: Status.Active, tenantId, issuedAt }))[0];
+      const byOneToOneScalar = (await sessions.findBy({ profile: profileId }))[0];
+      const byOneToOneObject = (await sessions.findBy({ profile }))[0];
+      const knownComposite = (await incomplete.findBy({ tenant: 'a', key: 1 }))[0];
+      const incompletePartial = (await incomplete.findBy({ tenant: 'a' }))[0];
+      const incompleteId = (await incomplete.findBy({ id: 7 }))[0];
+      const deepInherited = (await deep.findBy({ id }))[0];
+    }`);
+});
+
+test('TypeORM handles ChildEntity inheritance, composite JoinColumn, and non-standard Date', () => {
+  assertRowFindings(`import { Repository, Entity, ChildEntity, PrimaryColumn, Column, OneToOne, JoinColumn } from 'typeorm';
+    class Date { constructor(public readonly raw: string) {} }
+    class Profile { @PrimaryColumn() tenantId!: string; @PrimaryColumn() id!: number; }
+    @Entity()
+    class Content {
+      @PrimaryColumn() key!: number;
+      @Column() id!: number;
+    }
+    @ChildEntity()
+    class Photo extends Content {
+      @Column() url!: string;
+    }
+    @Entity()
+    class CompositeLink {
+      @PrimaryColumn() id!: number;
+      @OneToOne(() => Profile)
+      @JoinColumn([
+        { name: 'tenant_id', referencedColumnName: 'tenantId' },
+        { name: 'profile_id', referencedColumnName: 'id' },
+      ])
+      profile!: Profile;
+    }
+    @Entity()
+    class CustomDateEntity {
+      @PrimaryColumn() issuedAt!: Date;
+    }
+    declare const photos: Repository<Photo>, links: Repository<CompositeLink>, customDates: Repository<CustomDateEntity>;
+    export async function reads(profileId: number, issuedAt: Date) {
+      const childById = (await photos.findBy({ id: 7 }))[0]; // first
+      const childByKey = (await photos.findBy({ key: 7 }))[0];
+      const compositeRelationScalar = (await links.findBy({ profile: profileId }))[0]; // first
+      const appDateKey = (await customDates.findBy({ issuedAt }))[0];
     }`);
 });
 

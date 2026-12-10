@@ -10,7 +10,10 @@ import { checkCountForExistence } from './count-existence.js';
 import { namesIdentity, selectsMongoIdentity } from './mongo-identity.js';
 import { lengthRead } from './orm-result-uses.js';
 import { rowSource } from './row-sources.js';
+import { hasTypeormEntityDecorator, typeormRowTable } from '../schema/typeorm-schema.js';
+import { classifyPredicateValue } from './predicate-values.js';
 import { sequelizeTableOf } from '../schema/sequelize-schema.js';
+import { pinsTypeormKey } from './typeorm-row-key.js';
 import { typeormReadableColumn } from './typeorm-projection.js';
 import type {
   CallExpression,
@@ -22,7 +25,8 @@ import type {
   PropertyDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
-import type { RowLibrary, RowSource } from '../types/row-source.js';
+import type { SchemaTable } from '../types/schema-model.js';
+import type { FilterTerm, RowLibrary, RowSource } from '../types/row-source.js';
 
 // Keys that hold one row per value whatever the schema says.
 const keyNames = new Set(['id', '_id']);
@@ -45,7 +49,8 @@ const firstAdvice: Record<RowLibrary, string> = {
     'Use `findOne()` with the existing where, order, attributes and include options. Keep `raw: true` if the original query sets it. It adds LIMIT 1 and returns null for an empty result.',
   Mongoose:
     'Use `findOne()` with the same filter, sort, projection and population. Keep query modifiers such as `lean()`. The query returns null for an empty result.',
-  MikroORM: 'Set `limit: 1` on the existing `find()` options, keeping the filter, orderBy, fields and populate.',
+  MikroORM:
+    'Set `limit: 1` on the existing `find()` or `findAll()` options, keeping the filter, orderBy, fields and populate.',
   MongoDB:
     'Use `findOne()` with the same filter, sort and projection. It reads one document and returns null for an empty result.',
   Knex: 'Use `.first()`, which adds LIMIT 1 and keeps undefined for an empty result.',
@@ -222,64 +227,6 @@ function modelUniqueKeys(row: TypeAdapter | undefined, checker: CheckerAdapter):
   return { uniqueSets, nonUniqueColumns };
 }
 
-const SCALAR_TYPE_FLAGS =
-  ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.BooleanLike;
-
-const SINGLE_VALUE_OBJECT_TYPES = new Set([
-  'ObjectId',
-  'UUID',
-  'Date',
-  'Binary',
-  'Decimal128',
-  'Long',
-  'Int32',
-  'Double',
-  'Timestamp',
-  'BSONRegExp',
-  'Buffer',
-  'Uint8Array',
-]);
-
-const OPERATOR_PROPERTIES = ['$in', '$nin', '$ne', '$gt', '$gte', '$lt', '$lte', '$regex', '$exists'];
-
-type PredicateValueKind = 'single' | 'multi' | 'unknown';
-
-function classifyPredicateType(type: TypeAdapter, checker: CheckerAdapter): PredicateValueKind {
-  if (type.flags & SCALAR_TYPE_FLAGS) return 'single';
-  if (type.isUnion() && type.types?.length) {
-    const kinds = type.types.map((member) => classifyPredicateType(member, checker));
-    if (kinds.every((kind) => kind === 'single')) return 'single';
-    if (kinds.some((kind) => kind === 'multi')) return 'multi';
-    return 'unknown';
-  }
-  if (type.flags & ts.TypeFlags.Intersection && type.types?.length) {
-    const kinds = type.types.map((member) => classifyPredicateType(member, checker));
-    if (kinds.some((kind) => kind === 'single')) return 'single';
-    if (kinds.some((kind) => kind === 'multi')) return 'multi';
-    return 'unknown';
-  }
-  if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Undefined | ts.TypeFlags.Null)) {
-    return 'multi';
-  }
-  if (type.flags & ts.TypeFlags.TypeParameter) return 'unknown';
-  const symbolName = type.getSymbol()?.name ?? type.aliasSymbol?.name;
-  if (symbolName && SINGLE_VALUE_OBJECT_TYPES.has(symbolName)) return 'single';
-  if (checker.isArrayType(type) || Boolean(checker.isTupleType?.(type))) return 'multi';
-  if (
-    type.flags & ts.TypeFlags.Object &&
-    (symbolName === '__type' || OPERATOR_PROPERTIES.some((prop) => Boolean(type.getProperty(prop))))
-  ) {
-    return 'multi';
-  }
-  return 'unknown';
-}
-
-function classifyPredicateValue(expression: Expression, checker: CheckerAdapter): PredicateValueKind {
-  const value = ts.skipOuterExpressions(expression);
-  if (ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value)) return 'multi';
-  return classifyPredicateType(checker.getTypeAtLocation(value), checker);
-}
-
 function objectEqualityKeys(filter: ObjectLiteralExpression, checker: CheckerAdapter): Set<string> | undefined {
   const keys = new Set<string>();
   for (const property of filter.properties) {
@@ -321,9 +268,44 @@ function opaqueAlternativesPinKey(
   return pinsAnyUniqueKey(keys, keysModel.uniqueSets, keysModel.nonUniqueColumns, allowIdFallback);
 }
 
+// TypeORM: the schema reader knows which columns a composite @JoinColumn or a partial index covers,
+// so the keys an entity declares decide. A term it cannot see leaves the answer open.
+function pinsTypeormFilters(
+  table: SchemaTable,
+  filters: readonly FilterTerm[],
+  checker: CheckerAdapter,
+): boolean | undefined {
+  let inconclusive = false;
+  for (const term of filters) {
+    const alternatives =
+      term.kind === 'object' ? [term.node] : term.kind === 'opaque' ? term.readableAlternatives : undefined;
+    if (!alternatives?.length) {
+      // A `where` this reader cannot see may pin the key.
+      inconclusive = true;
+      continue;
+    }
+    if (alternatives.length > 1) {
+      // An OR over two keys can name two rows, so it does not pin one.
+      if (alternatives.some((node) => pinsTypeormKey(table, node, checker) === undefined)) inconclusive = true;
+      continue;
+    }
+    const pinned = pinsTypeormKey(table, alternatives[0], checker);
+    if (pinned === true) return true;
+    if (pinned === undefined) inconclusive = true;
+  }
+  // A declaration the reader could not follow may hide the key that makes this a one-row read.
+  return inconclusive || !table.complete ? undefined : false;
+}
+
 // True when the filter fixes a key column (or full composite key), false when it visibly does not,
 // and undefined when the filter cannot be read.
 function pinsUniqueKey(source: RowSource, row: TypeAdapter | undefined, checker: CheckerAdapter) {
+  if (source.library === 'TypeORM') {
+    const entity = row?.getSymbol()?.declarations?.find(ts.isClassDeclaration);
+    const table = typeormRowTable(entity, checker);
+    if (table) return pinsTypeormFilters(table, source.filters, checker);
+    if (hasTypeormEntityDecorator(entity, checker)) return undefined;
+  }
   const keysModel = modelUniqueKeys(row, checker);
   const mongo = source.library === 'MongoDB' || source.library === 'Mongoose';
   const allowIdFallback = source.library !== 'MongoDB';
