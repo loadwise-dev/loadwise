@@ -1556,3 +1556,84 @@ test('nuxt nested-page markup is stripped without leaving a rebuilt script tag',
     ['pages/nested-script.vue', 2],
   ]);
 });
+
+test('Nuxt route-level SSR applies only to the statically matched leaf page', (context) => {
+  const content =
+    "const products = ref([]); onMounted(async () => { products.value = await $fetch('/api/products'); });";
+  const files = {
+    'nuxt.config.ts': `export default defineNuxtConfig({
+      routeRules: {
+        '/preview': { ssr: false },
+        '/docs': { ssr: false },
+        '/shared': { ssr: false },
+        '/renamed': { ssr: false },
+        '/docs-api.v2': { ssr: false },
+        '/grouped': { ssr: false },
+        '/leaf': { ssr: false },
+        '/café': { ssr: false },
+      },
+    });`,
+    'pages/preview.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/products.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/docs/index.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/shared.vue': vuePage(content, '<p>{{ products }}</p><NuxtPage />'),
+    'pages/shared/child.vue': vuePage('const heading = "Shared";', '<p>{{ heading }}</p>'),
+    'pages/renamed.vue': vuePage("definePageMeta({ path: '/other' }); " + content, '<p>{{ products }}</p>'),
+    'pages/docs-api.v2.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/(marketing)/grouped.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/docs/child.vue': vuePage('const heading = "Child";', '<p>{{ heading }}</p>'),
+    'pages/leaf.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/leaf/readme.md': 'Asset notes',
+    'pages/leaf/helper.ts': 'export const helper = true;',
+    'pages/leaf/assets/logo.png': 'png',
+    'pages/café.vue': vuePage(content, '<p>{{ products }}</p>'),
+    'pages/inline-spa.vue': vuePage('defineRouteRules({ ssr: false }); ' + content, '<p>{{ products }}</p>'),
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [
+    ['pages/products.vue', 2],
+    ['pages/renamed.vue', 2],
+    ['pages/shared.vue', 2],
+  ]);
+  const inactive = {
+    ...files,
+    'nuxt.config.js': 'export default defineNuxtConfig({});',
+    'nuxt.config.ts': files['nuxt.config.ts'],
+  };
+  assert.ok(
+    findings(context, nuxtPackage, inactive, 'nuxt-client-fetched-page-content').some(
+      ([file]) => file === 'pages/preview.vue',
+    ),
+  );
+  for (const override of [
+    "$production: { routeRules: { '/preview': { ssr: true } } }",
+    "$development: { routeRules: { '/preview': { ssr: true } } }",
+    "$staging: { routeRules: { '/preview': { ssr: true } } }",
+    "modules: ['./modules/custom-routes']",
+  ]) {
+    const overridden = {
+      ...files,
+      'nuxt.config.ts': `export default defineNuxtConfig({
+        routeRules: { '/preview': { ssr: false } },
+        ${override},
+      });`,
+    };
+    assert.ok(
+      findings(context, nuxtPackage, overridden, 'nuxt-client-fetched-page-content').some(
+        ([file]) => file === 'pages/preview.vue',
+      ),
+      override,
+    );
+  }
+  const computedRule = {
+    ...files,
+    'nuxt.config.ts': `export default defineNuxtConfig({
+      routeRules: { '/preview': { ssr: false }, [dynamicRule]: { ssr: true } },
+    });`,
+  };
+  assert.ok(
+    findings(context, nuxtPackage, computedRule, 'nuxt-client-fetched-page-content').some(
+      ([file]) => file === 'pages/preview.vue',
+    ),
+    'computed routeRules key',
+  );
+});
