@@ -1,11 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
-import { withPrismaPackageInventory } from './schema/prisma-owners.js';
 import { analyzeFile } from './analyze.js';
 import { analyzeFile as analyzeReliabilityFile } from '../reliability/analyze.js';
-import { withManifestInventory } from '../reliability/manifest-snapshot.js';
-import { withNextEnvInventory } from '../shared/analysis/next-env-config.js';
+import { withSourceScanInventories } from './scan-inventories.js';
 import { standaloneFindings, sweptFolders } from '../reliability/standalone-sources.js';
 import { analyzeFile as analyzeAccessibilityFile } from '../accessibility/analyze.js';
 import { sourcePillarOf } from '../shared/rule-registry.js';
@@ -311,9 +309,7 @@ function runAnalyzers({
 }
 
 function analyzeProgram(options: ProgramScanOptions): ScanResult {
-  return withManifestInventory(() =>
-    withNextEnvInventory(() => withPrismaPackageInventory(() => scanProgram(options))),
-  );
+  return withSourceScanInventories(() => scanProgram(options));
 }
 
 function scanProgram({
@@ -406,9 +402,7 @@ function standaloneReliabilityFindings({
 // `project` is one config or an array of them. `onlyFiles` limits reportable roots while retaining configured declarations;
 // imports still resolve through the config.
 function analyzeSources(options: SourceScanOptions): ScanResult {
-  return withManifestInventory(() =>
-    withNextEnvInventory(() => withPrismaPackageInventory(() => withCallNameInventory(() => scanSources(options)))),
-  );
+  return withSourceScanInventories(() => withCallNameInventory(() => scanSources(options)));
 }
 
 function scanSources({
@@ -485,7 +479,7 @@ function scanSources({
       // Schema tooling needs every use of a function, which one batch cannot prove; its advisories stay normal,
       // but batched programs still record their uses so demotions from other configs are cleared.
       schemaTooling.record(program, usesReferences || batches.length > 1);
-      const { findings: programFindings } = analyzeProgram({
+      const { findings: programFindings } = scanProgram({
         program,
         inputs: batch,
         scanned,

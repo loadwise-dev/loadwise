@@ -11,7 +11,7 @@ import type { BindingName, Block, CallExpression, Expression, Identifier, Node, 
 import type { CheckerAdapter } from '../../../shared/types.js';
 import { contentFetch, isLiteralValue } from './client-fetched-content.js';
 import type { ClientFetch, StateWrite } from './client-fetched-content.js';
-import { nearestPackageRoot, packagePath } from './next-routes.js';
+import { manifestDependencies, nearestPackageRoot, packagePath } from './package-inventory.js';
 
 // A component whose name says it writes the document head, such as `<Seo>`, `<MetaTags>`, `<seo-head>` or `<meta-tags>`.
 const HEAD_COMPONENT = /<([A-Z][\w.]*|[a-z][a-z0-9]*(?:-[a-z0-9]+)+)/g;
@@ -22,32 +22,6 @@ const SVELTE_EXPRESSION = /\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g;
 const VUE_BOUND_ATTRIBUTE = /\s(?::[\w.:-]+|v-(?!on:)[\w.:-]+|#[\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 // Quoted strings inside a markup expression, which render constant text rather than reading a name.
 const QUOTED_STRING = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g;
-const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
-
-const dependenciesByRoot = new Map<string, Set<string>>();
-
-function clearManifestDependenciesCache(): void {
-  dependenciesByRoot.clear();
-}
-
-function manifestDependencies(root: string): Set<string> {
-  const cached = dependenciesByRoot.get(root);
-  if (cached) return cached;
-  const names = new Set<string>();
-  try {
-    const manifest = JSON.parse(readText(path.join(root, 'package.json')) ?? '{}');
-    for (const field of DEPENDENCY_FIELDS)
-      if (manifest?.[field] && typeof manifest[field] === 'object')
-        for (const name of Object.keys(manifest[field])) names.add(name);
-  } catch {
-    // An unreadable manifest declares nothing.
-  }
-  // Emptied after the scan's synchronous pass, so a manifest edited between scans is read again.
-  if (!dependenciesByRoot.size) queueMicrotask(() => dependenciesByRoot.clear());
-  dependenciesByRoot.set(root, names);
-  return names;
-}
-
 /** Whether the package that holds `fileName` (or an ancestor package) depends on `name`. */
 function packageDependsOn(fileName: string, name: string): boolean {
   for (
@@ -586,7 +560,6 @@ function firstScriptStatement(sourceFile: SourceFile): Node | undefined {
 }
 
 export {
-  clearManifestDependenciesCache,
   componentMarkup,
   componentMarkupOutcome,
   excludeSetupPopulated,
