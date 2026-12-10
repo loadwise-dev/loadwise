@@ -2,16 +2,15 @@ import { isDefaultLibrary, ts } from '../performance/engine/compiler.js';
 import { isStandardArrayCall } from '../performance/collections/repeated.js';
 import {
   constInitializer,
-  importedMember,
   isUnshadowedGlobal,
   staticMemberName,
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
+import { awaitsPlainDelay, evaluatesSafely, primitiveValue, safeTimerDelay } from './async-executor-values.js';
 import { findingAt } from './source-helpers.js';
 import { walkNodes } from './walk.js';
 import type {
   ArrowFunction,
-  AwaitExpression,
   CallExpression,
   Expression,
   FunctionDeclaration,
@@ -275,7 +274,7 @@ function rejectsFirst(
     for (const statement of branch) {
       const call = bindingCall(statement, binding, checker);
       if (call) {
-        for (const argument of call.arguments) evaluated.push(argument);
+        call.arguments.forEach((argument) => evaluated.push(argument));
         settles = true;
         break;
       }
@@ -301,56 +300,6 @@ function rejectsFirst(
 function executorParameter(executor: ExecutorFunction, index: number, checker: CheckerAdapter) {
   const name = executor.parameters[index]?.name;
   return name && ts.isIdentifier(name) ? checker.getSymbolAtLocation(name) : undefined;
-}
-
-const promiseTimerModules = new Set(['node:timers/promises', 'timers/promises']);
-
-// Numeric arithmetic on initialized numeric parameters cannot invoke user-defined coercion.
-function numericDelay(expression: Expression, checker: CheckerAdapter): boolean {
-  const pending = [expression];
-  for (let item = pending.pop(); item; item = pending.pop()) {
-    const value = unwrapExpression(item);
-    if (ts.isNumericLiteral(value)) continue;
-    if (ts.isIdentifier(value)) {
-      if (!initializedIdentifier(value, checker) || !(checker.getTypeAtLocation(value).flags & ts.TypeFlags.NumberLike))
-        return false;
-      continue;
-    }
-    if (!ts.isBinaryExpression(value) || value.operatorToken.kind !== ts.SyntaxKind.AsteriskToken) return false;
-    pending.push(value.left, value.right);
-  }
-  return true;
-}
-
-function harmlessDelayOptions(expression: Expression, checker: CheckerAdapter): boolean {
-  const options = unwrapExpression(expression);
-  if (isUnshadowedGlobal(options, 'undefined', checker)) return true;
-  return (
-    ts.isObjectLiteralExpression(options) &&
-    options.properties.every((property) => {
-      if (!ts.isPropertyAssignment(property)) return false;
-      const name = property.name;
-      if (!ts.isIdentifier(name) && !ts.isStringLiteral(name)) return false;
-      const value = unwrapExpression(property.initializer);
-      return name.text === 'ref'
-        ? value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword
-        : name.text === 'signal' && isUnshadowedGlobal(value, 'undefined', checker);
-    })
-  );
-}
-
-// Timer delay validation and returned thenable adoption can reject before any later settlement.
-function awaitsPlainDelay(node: AwaitExpression, checker: CheckerAdapter): boolean {
-  const call = unwrapExpression(node.expression);
-  if (!ts.isCallExpression(call) || call.arguments.length > 3 || call.arguments.some(ts.isSpreadElement)) return false;
-  const imported = importedMember(call.expression, checker);
-  if (imported?.exported !== 'setTimeout' || !promiseTimerModules.has(imported.module)) return false;
-  const [delay, result, options] = call.arguments;
-  return (
-    safeTimerDelay(delay, checker) &&
-    (!result || primitiveValue(result, checker)) &&
-    (!options || harmlessDelayOptions(options, checker))
-  );
 }
 
 interface FailureScan {
@@ -391,20 +340,20 @@ function classifyEscapingFailure(executor: ExecutorFunction, scan: FailureScan):
       if (!settled) return 'pending';
       afterSettlement = true;
     }
-    if (ts.isTryStatement(node) && node.catchClause) {
-      const evaluated = forwardsToReject(node, scan);
-      if (evaluated !== undefined) {
-        pending.push({ node: node.tryBlock, catchesFailure: true, settled });
-        const settles = evaluated.every((expression) => evaluatesSafely(expression, scan.checker));
-        pending.push({ node: node.catchClause.block, catchesFailure, settled: settled || settles });
-        // On a successful try path a finally can still fail before a subsequent resolve.
-        if (node.finallyBlock) pending.push({ node: node.finallyBlock, catchesFailure, settled });
-        continue;
-      }
+    const tryStatement = ts.isTryStatement(node) ? node : undefined;
+    const catchClause = tryStatement?.catchClause;
+    const evaluated = tryStatement && forwardsToReject(tryStatement, scan);
+    if (!tryStatement || !catchClause || evaluated === undefined) {
+      ts.forEachChild(node, (child) => {
+        pending.push({ node: child, catchesFailure, settled });
+      });
+      continue;
     }
-    ts.forEachChild(node, (child) => {
-      pending.push({ node: child, catchesFailure, settled });
-    });
+    pending.push({ node: tryStatement.tryBlock, catchesFailure: true, settled });
+    const settles = evaluated.every((expression) => evaluatesSafely(expression, scan.checker));
+    pending.push({ node: catchClause.block, catchesFailure, settled: settled || settles });
+    // On a successful try path a finally can still fail before a subsequent resolve.
+    if (tryStatement.finallyBlock) pending.push({ node: tryStatement.finallyBlock, catchesFailure, settled });
   }
   return afterSettlement ? 'settled' : undefined;
 }
@@ -429,40 +378,6 @@ function failureScan(executor: ExecutorFunction, checker: CheckerAdapter, writes
     resolve: originalParameter(0),
     reject: originalParameter(1),
   };
-}
-
-function primitiveValue(expression: Expression, checker: CheckerAdapter): boolean {
-  const value = unwrapExpression(expression);
-  return (
-    ts.isStringLiteral(value) ||
-    ts.isNumericLiteral(value) ||
-    ts.isBigIntLiteral(value) ||
-    ts.isNoSubstitutionTemplateLiteral(value) ||
-    value.kind === ts.SyntaxKind.TrueKeyword ||
-    value.kind === ts.SyntaxKind.FalseKeyword ||
-    value.kind === ts.SyntaxKind.NullKeyword ||
-    isUnshadowedGlobal(value, 'undefined', checker)
-  );
-}
-
-function initializedIdentifier(value: Node, checker: CheckerAdapter): boolean {
-  if (!ts.isIdentifier(value)) return false;
-  const declaration = checker.getSymbolAtLocation(value)?.valueDeclaration;
-  if (!declaration) return false;
-  if (ts.isVariableDeclaration(declaration)) return ts.isCatchClause(declaration.parent);
-  if (!ts.isParameter(declaration)) return false;
-  const owner = declaration.parent;
-  return 'body' in owner && !!owner.body && value.pos >= owner.body.pos && value.end <= owner.body.end;
-}
-
-// Error construction coerces its message to a string and can read properties on its options.
-function evaluatesSafely(expression: Expression, checker: CheckerAdapter): boolean {
-  const value = unwrapExpression(expression);
-  if (primitiveValue(value, checker) || initializedIdentifier(value, checker)) return true;
-  if (!ts.isNewExpression(value) || !isUnshadowedGlobal(unwrapExpression(value.expression), 'Error', checker))
-    return false;
-  const args = value.arguments ?? [];
-  return args.length <= 1 && args.every((argument) => primitiveValue(argument, checker));
 }
 
 function settlesSafely(expression: Expression, scan: FailureScan): boolean {
@@ -515,11 +430,6 @@ function executorForwardsEveryFailure(executor: ExecutorFunction, scan: FailureS
     executorParametersAreSafe(executor, scan.checker) &&
     (ts.isBlock(body) ? forwardsEveryFailure(body, scan) : settlesSafely(body, scan))
   );
-}
-
-function safeTimerDelay(expression: Expression | undefined, checker: CheckerAdapter): boolean {
-  const delay = unwrapExpression(expression);
-  return !delay || isUnshadowedGlobal(delay, 'undefined', checker) || numericDelay(delay, checker);
 }
 
 function definitelySettles(expression: Expression | undefined, scan: FailureScan): boolean {
