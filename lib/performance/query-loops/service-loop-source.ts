@@ -3,6 +3,8 @@ import { packageSchemaDelegates } from '../schema/prisma-owners.js';
 import { declaredTypeNode, unchangedConstant } from '../collections/collection-bindings.js';
 import { consumesPrismaQuery, isGeneratedPrismaFile } from '../orm/prisma.js';
 import { hasInheritedSequelizeScopedRead } from '../models/index.js';
+import { declaresDependency } from './service-call-resolution.js';
+import { mongodbOperations } from './service-loop-operations.js';
 import { identifiersByName } from '../request/phase5-ast.js';
 import { resolveImportedBinding } from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression, Identifier, PropertyAccessExpression, SourceFile } from 'typescript';
@@ -132,4 +134,21 @@ function provenSourceSequelizeScopeRead(
   );
 }
 
-export { provenSourcePrismaRead, provenSourceSequelizeScopeRead };
+// Without driver types, `db.collection('users')` has no declaration to resolve. An unchanged
+// constant built that way, in a package that declares the MongoDB driver, is a driver collection.
+function provenSourceMongoCollectionCall(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
+  if (!mongodbOperations.has(access.name.text)) return false;
+  const receiver = immutableReceiver(access.expression, checker);
+  // The collection must come from a constant, not from the call's own receiver expression.
+  if (receiver === ts.skipOuterExpressions(access.expression)) return false;
+  if (!ts.isCallExpression(receiver) || !ts.isPropertyAccessExpression(receiver.expression)) return false;
+  const [collectionName] = receiver.arguments;
+  return (
+    receiver.expression.name.text === 'collection' &&
+    receiver.arguments.length === 1 &&
+    ts.isStringLiteralLike(collectionName) &&
+    declaresDependency(access.getSourceFile(), 'mongodb')
+  );
+}
+
+export { provenSourceMongoCollectionCall, provenSourcePrismaRead, provenSourceSequelizeScopeRead };

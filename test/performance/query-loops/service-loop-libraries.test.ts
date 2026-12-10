@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import test from 'node:test';
+import ts from 'typescript';
+import { analyzeFile } from '../../../lib/performance/analyze.js';
+import { tempProject } from '../../shared/temp-project.js';
 import { lint } from '../helpers.js';
 import type { Finding } from '../../../lib/shared/types.js';
 
@@ -72,4 +76,55 @@ test('a project helper that reads through Knex, Kysely, Objection, mysql2 or Mon
   for (const neutral of [knexRow, kyselyRow, mysqlRow]) assert.match(neutral.message, /one batched query/);
   assert.match(objectionRow.message, /`findByIds\(ids\)`/);
   assert.match(mongoRow.message, /one `\$in` read/);
+});
+
+function untypedMongoDaoFiles(dependencies: object, collectionStatement = 'const usersCol = db.collection("users");') {
+  return {
+    'package.json': JSON.stringify({ name: 'app', dependencies }),
+    'app/user-dao.js': `function UserDAO(db) {
+      ${collectionStatement}
+      this.getUserById = (userId, callback) => { usersCol.findOne({ _id: userId }, callback); };
+      this.cursorOnly = (userId) => usersCol.find({ _id: userId });
+    }
+    module.exports = { UserDAO };`,
+    'app/allocations-dao.js': `const { UserDAO } = require("./user-dao");
+    function AllocationsDAO(db) {
+      const userDAO = new UserDAO(db);
+      // An untyped collection has unknown size, so the loop is only recognized once it is typed.
+      /** @param {{ userId: string }[]} allocations */
+      this.all = (allocations, done) => {
+        allocations.forEach((alloc) => userDAO.getUserById(alloc.userId, done)); // report
+        allocations.forEach((alloc) => userDAO.cursorOnly(alloc.userId));
+      };
+    }
+    module.exports = { AllocationsDAO };`,
+  };
+}
+
+function analyzeUntypedMongoDao(context: test.TestContext, files: Record<string, string>): Finding[] {
+  const root = tempProject(context, files);
+  const file = path.join(root, 'app/allocations-dao.js');
+  const program = ts.createProgram([file], { allowJs: true, target: ts.ScriptTarget.ES2022, types: [] });
+  const parsed = program.getSourceFile(file);
+  assert.ok(parsed);
+  return analyzeFile(program, parsed).filter((finding: Finding) => finding.ruleId === RULE_ID);
+}
+
+test('an untyped Mongo DAO collection constant is a driver read only when mongodb is declared', (context) => {
+  const files = untypedMongoDaoFiles({ mongodb: '^2.1.18' });
+  const findings = analyzeUntypedMongoDao(context, files);
+  assert.equal(findings.length, 1);
+  assert.equal(
+    findings[0].line,
+    files['app/allocations-dao.js'].split('\n').findIndex((line) => line.includes('// report')) + 1,
+  );
+  assert.match(findings[0].message, /usersCol\.findOne/);
+  assert.equal(analyzeUntypedMongoDao(context, untypedMongoDaoFiles({})).length, 0);
+});
+
+test('an untyped Mongo DAO stays quiet for a non-literal collection name or a let binding', (context) => {
+  const dependencies = { mongodb: '^2.1.18' };
+  for (const statement of ['const usersCol = db.collection(name);', 'let usersCol = db.collection("users");']) {
+    assert.equal(analyzeUntypedMongoDao(context, untypedMongoDaoFiles(dependencies, statement)).length, 0, statement);
+  }
 });
