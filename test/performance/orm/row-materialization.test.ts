@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { lint } from '../helpers.js';
 import { assertRowFindings } from './row-materialization-fixtures.js';
 
 test('TypeORM list reads used for one row, one field or the top rows, and counts used as existence', () => {
@@ -123,6 +124,10 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
       const best = (await em.find(Book, {})).sort((a, b) => b.rating - a.rating)[0]; // top-k
       if ((await em.count(Book, { title })) > 0) return; // exists
       if ((await books.count({ title })) !== 0) return; // exists
+      if ((await em.count(Book)) === 0) return; // exists
+      const args = [Book, { title }] as const;
+      if ((await em.count(...args)) > 0) return;
+      if ((await em.count()) > 0) return;
     }`);
   const messages = findings.map((finding) => finding.message);
   assert.match(messages[0], /attributes and include/);
@@ -132,8 +137,28 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
   assert.match(messages[4], /\{ status: value \}/);
   assert.doesNotMatch(messages[4], /\$and/);
   assert.match(messages[6], /limit: 1/);
-  assert.match(messages.at(-2) ?? '', /find\(Entity, where, \{ limit: 1, fields \}\)/);
-  assert.match(messages.at(-1) ?? '', /find\(\)` with the same filter, `limit: 1`/);
+  assert.match(messages.at(-3) ?? '', /find\(Entity, where, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(messages.at(-2) ?? '', /find\(\)` with the same filter, `limit: 1`/);
+  assert.match(messages.at(-1) ?? '', /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+});
+
+test('MikroORM source-only manager counts retain the entity and filter in the advice', () => {
+  const findings = lint(`import type { SqlEntityManager as Manager } from '@mikro-orm/postgresql';
+    class Book {}
+    type LocalManager = Manager;
+    declare const em: LocalManager;
+    export async function reads(title: string, optionalFilter?: { title: string }) {
+      if ((await em.count(Book, { title })) > 0) return;
+      if ((await em.count(Book)) === 0) return;
+      if ((await em.count(Book, undefined)) === 0) return;
+      if ((await em.count(Book, optionalFilter)) === 0) return;
+    }`).filter((finding) => finding.ruleId === 'orm-count-for-existence');
+  assert.equal(findings.length, 4);
+  assert.match(findings[0].message, /find\(Entity, where, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[1].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[2].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[3].message, /find\(Entity, where \?\? \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[3].message, /use the count's filter as `where`/);
 });
 
 test('first-row advice preserves Sequelize raw output and top-k requires a subtraction comparator', () => {
@@ -346,6 +371,42 @@ test('unknown receivers and look-alike methods stay quiet', () => {
     }`);
 });
 
+test('null predicates remain visible as alternate branches but do not imply equality', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model } from 'objection';
+    declare const knex: Knex;
+    class User extends Model { id!: number; status!: string; archivedAt!: string | null; }
+    export async function reads(id: number) {
+      const knexFirst = (await knex('users').whereNull('archivedAt').orWhere('id', id))[0]; // first
+      const knexOther = (await knex('users').whereNotNull('archivedAt').orWhere('status', 'pending')).filter((user) => user.status === 'active'); // filter
+      const knexSameField = (await knex('users').whereNotNull('status').orWhere('status', 'active')).filter((user) => user.status === 'active'); // filter
+      const objectionFirst = (await User.query().whereNotNull('archivedAt').orWhere('id', id))[0]; // first
+      const objectionOther = (await User.query().whereNull('archivedAt').orWhere('status', 'pending')).filter((user) => user.status === 'pending'); // filter
+      const leftPinned = (await User.query().where('id', id).whereNull('archivedAt'))[0];
+      const rightPinned = (await knex('users').where('id', id).orWhere('id', id).whereNull('archivedAt'))[0];
+    }`);
+});
+
+test('row materialization keeps alternate builder groups separate', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model } from 'objection';
+    declare const knex: Knex;
+    class User extends Model { status!: string; }
+    export async function reads(id: number) {
+      const knexFirst = (await knex('users').where('id', id).orWhere({status: 'active'}))[0]; // first
+      const objection = (await User.query().where('id', id).orWhere('status', 'pending'))[0]; // first
+      const active = (await User.query().where('status', 'active').orWhere('id', id)).filter((user) => user.status === 'active'); // filter
+      const repeated = (await knex('users').where('id', id).orWhere('id', id))[0];
+      const pinnedAcrossGroups = (await User.query().where('id', id).orWhere('status', 'pending').where('id', id))[0];
+      const knexPrecedence = (await knex('users').where('status', 'active').orWhere('id', id).andWhere('id', id))[0]; // first
+      const objectionPrecedence = (await User.query().where('status', 'active').orWhere('id', id).andWhere('id', id))[0]; // first
+      const emptyOr = (await knex('users').where('id', id).orWhere({}))[0];
+      const emptyWhereBeforeOr = (await knex('users').where({}).orWhere('id', id))[0];
+      const emptyWhereOnly = (await knex('users').where({}))[0]; // first
+      const lhsOpaque = (await knex('users').where('id', id).orWhere((query: any) => query.where('status', 'active')))[0];
+    `);
+});
+
 test('TypeORM checks every declared key field before suppressing first-row advice', () => {
   assertRowFindings(`import { Repository, Entity, PrimaryColumn, Column, Unique, Index } from 'typeorm';
     @Entity()
@@ -447,7 +508,7 @@ test('TypeORM handles ChildEntity inheritance, composite JoinColumn, and non-sta
       const childByKey = (await photos.findBy({ key: 7 }))[0];
       const compositeRelationScalar = (await links.findBy({ profile: profileId }))[0]; // first
       const appDateKey = (await customDates.findBy({ issuedAt }))[0];
-    }`);
+    `);
 });
 
 test('TypeORM materialization stays quiet when an existing filter or stored fields cannot be verified', () => {
@@ -718,4 +779,32 @@ test('decorator option values wrapped in `as const` keep their boolean meaning',
       return { wrapped, folded, stored };
     }`);
   assert.equal(findings.length, 1);
+});
+
+test('does not treat a null id equality as pinning a unique row in Knex', () => {
+  const findings = assertRowFindings(`
+    import type { Knex } from 'knex';
+    interface Book { id: number | null; title: string; }
+    declare const knex: Knex;
+    export async function load() {
+      return (await knex<Book>('books').where('id', null))[0]; // first
+    }`);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].ruleId, 'orm-first-materialization');
+});
+
+test('advises grouping OR branches before chaining where in Knex filter advice', () => {
+  const findings = assertRowFindings(`
+    import type { Knex } from 'knex';
+    interface Book { id: number; status: string; title: string; }
+    declare const knex: Knex;
+    export async function load() {
+      return (await knex<Book>('books').where('id', 1).orWhere('id', 2)).filter((b) => b.status === 'active'); // filter
+    }`);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].ruleId, 'orm-filter-materialization');
+  assert.match(
+    findings[0].message,
+    /group the existing `orWhere` branches before chaining `\.where\('status', value\)`/,
+  );
 });

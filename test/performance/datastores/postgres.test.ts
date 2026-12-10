@@ -259,6 +259,9 @@ async function first(active: boolean, sql: string, fake: { query(text: string): 
   const lookalike = (await fake.query('SELECT * FROM users')).rows[0];
   (await db.query('SELECT * FROM users')).rows[0] = undefined;
   delete (await db.query('SELECT * FROM users')).rows[0];
+  const matched = (await db.query('SELECT * FROM users WHERE id = ANY($1) ORDER BY id', [[1, 2]])).rows[0];
+  const limitedMatch = (await db.query('SELECT * FROM users WHERE id = ANY($1) ORDER BY id LIMIT 1', [[1, 2]])).rows[0];
+  const either = (await db.query('SELECT * FROM users WHERE id = $1 OR active = $2 ORDER BY id', [1, active])).rows[0];
   const result = await db.query('SELECT * FROM users');
   return {ordered, anyRow, result, first: result.rows[0]};
 }`,
@@ -269,10 +272,30 @@ async function first(active: boolean, sql: string, fake: { query(text: string): 
     [
       ['pg-first-materialization', 4],
       ['pg-first-materialization', 5],
+      ['pg-first-materialization', 14],
+      ['pg-first-materialization', 16],
     ],
   );
   assert.match(findings[0].message, /LIMIT 1/);
   assert.match(findings[0].message, /order/i);
+});
+
+test('pg recognizes a grouped parameterized WHERE and leaves unsupported shapes quiet', () => {
+  const findings = lint(
+    `import { Pool } from 'pg';
+const db = new Pool();
+async function first(active: boolean) {
+  const either = (await db.query('SELECT * FROM users WHERE (id = $1 OR active = $2) ORDER BY id', [1, active])).rows[0];
+  const limited = (await db.query('SELECT * FROM users WHERE (id = $1 OR active = $2) LIMIT 1', [1, active])).rows[0];
+  const complex = (await db.query('SELECT * FROM users WHERE (id = $1 OR lower(name) = $2)', [1, 'alice'])).rows[0];
+  const split = (await db.query('SELECT * FROM users WHERE (id = $1) OR (active = $2)', [1, active])).rows[0];
+}`,
+    pgFiles,
+  );
+  assert.deepEqual(
+    findings.map(({ ruleId, line }) => [ruleId, line]),
+    [['pg-first-materialization', 4]],
+  );
 });
 
 test('pg recognizes simple local filtering and bounded numeric sort consumers', () => {

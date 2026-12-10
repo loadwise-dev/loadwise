@@ -13,12 +13,12 @@ const KNEX_PACKAGES = ['knex'];
 const OBJECTION_PACKAGES = ['objection'];
 const MONGODB_PACKAGES = ['mongodb'];
 const SQLITE_PACKAGES = ['better-sqlite3', '@types/better-sqlite3'];
-const builderFilters = new Set(['where', 'andWhere', 'whereIn', 'whereNull', 'whereNotNull']);
+const builderFilters = new Set(['where', 'andWhere', 'orWhere', 'whereIn', 'whereNull', 'whereNotNull']);
 const builderJoins = new Set(['join', 'innerJoin', 'leftJoin']);
 const mongooseSteps = new Set(['lean', 'exec', 'sort', 'select', 'populate']);
 const drizzleSteps = new Set(['from', 'where', 'orderBy', 'execute', 'all', ...builderJoins]);
 const kyselySteps = new Set(['selectAll', 'select', 'where', 'orderBy', ...builderJoins]);
-const objectionSteps = new Set(['where', 'andWhere', 'whereIn', 'orderBy', 'select', 'withGraphFetched']);
+const objectionSteps = new Set([...builderFilters, 'orderBy', 'select', 'withGraphFetched']);
 
 function maskSqlLiteralsAndComments(sql: string): string {
   // SQLite also quotes identifiers with `[...]` and `` `...` ``, which are not clause keywords.
@@ -289,8 +289,8 @@ function literalText(argument: Expression | undefined): string | undefined {
 
 // A `where` call of Knex, Objection or Kysely: an object filter, `(column, value)`, or `(column, op,
 // value)`.
-function builderFilter(where: CallExpression, name: string): FilterTerm | undefined {
-  if (name === 'whereNull' || name === 'whereNotNull') return;
+function builderFilter(where: CallExpression, name: string): FilterTerm {
+  if (name === 'whereNull' || name === 'whereNotNull') return { kind: 'null-predicate' };
   const [first] = where.arguments;
   const column = literalText(first);
   if (column === undefined)
@@ -304,8 +304,13 @@ function builderFilter(where: CallExpression, name: string): FilterTerm | undefi
 // Records one builder step; false when the step may change cardinality or the step is unknown.
 function recordBuilderStep(state: ChainState, step: CallExpression, name: string): boolean {
   if (builderFilters.has(name)) {
-    const term = builderFilter(step, name);
-    if (term) state.filters.push(term);
+    const alternative = name === 'orWhere';
+    const term = builderFilter(step, alternative ? 'where' : name);
+    if (alternative && term.kind === 'opaque') return false;
+    if (term.kind === 'object' && !term.node.properties.length) return true;
+    state.filters.push(term);
+    // Call chains are walked backwards. This separates the current group from earlier conditions.
+    if (alternative) state.filters.push({ kind: 'or' });
   } else if (name === 'select') {
     const selectsColumns = step.arguments.some((argument) => literalText(argument) !== '*');
     state.projected ||= selectsColumns;
@@ -471,4 +476,4 @@ function rowSource(call: CallExpression, context: PerformanceRuleContext): RowSo
   );
 }
 
-export { declaringType, maskOuterSql, onlyOptionKeys, rowSource };
+export { declaringType, maskOuterSql, maskSqlLiteralsAndComments, onlyOptionKeys, rowSource };

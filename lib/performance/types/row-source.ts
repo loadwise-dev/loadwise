@@ -17,7 +17,9 @@ export type RowLibrary =
 export type FilterTerm =
   | { readonly kind: 'object'; readonly node: ObjectLiteralExpression }
   | { readonly kind: 'column'; readonly name: string; readonly equality: boolean; readonly value?: Expression }
-  | { readonly kind: 'opaque'; readonly readableAlternatives?: readonly ObjectLiteralExpression[] };
+  | { readonly kind: 'or' }
+  | { readonly kind: 'opaque'; readonly readableAlternatives?: readonly ObjectLiteralExpression[] }
+  | { readonly kind: 'null-predicate' };
 
 /** A list read with no limit, offset, grouping or distinct, and what the rules need to know about it. */
 export interface RowSource {
