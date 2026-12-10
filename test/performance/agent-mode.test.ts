@@ -90,20 +90,20 @@ test('--fix --only applies just the listed fix without a terminal', (context) =>
   );
 });
 
-test('fix commands reuse the JS engine when auto falls back on a removed compiler option', (context) => {
+test('fix commands retain auto for configs with legacy compiler options', (context) => {
   const { root, run } = project(context);
   fs.writeFileSync(
     path.join(root, 'tsconfig.json'),
     '{"compilerOptions":{"moduleResolution":"classic"},"files":["slow.ts"]}',
   );
-  const report = run(['-p', 'tsconfig.json']);
+  const report = run(['-p', 'tsconfig.json', '--engine', 'auto']);
   assert.equal(report.status, 1, report.stderr);
   const command = report.stdout.match(/^Fix all: npx loadwise perf (.+)$/m)?.[1];
-  assert.match(command ?? '', /--engine js --fix --only /);
+  assert.match(command ?? '', /--engine auto --fix --only /);
   assert.ok(command);
-  const fixed = run(command.split(' '));
+  const fixed = run([...command.split(' '), '--no-format']);
   assert.equal(fixed.status, 0, fixed.stdout + fixed.stderr);
-  assert.doesNotMatch(fixed.stderr, /cannot load this project/);
+  assert.equal(fixed.stderr, '');
 });
 
 test('the suggested lookup fix preserves strict equality and first-match results', (context) => {

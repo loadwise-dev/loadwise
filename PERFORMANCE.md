@@ -33,7 +33,7 @@ Re-measured locally on Windows x64 with Node 26.13.1 and TypeScript 6.0.3, with 
 | `bench:patterns`                                    | 12 pairs, 3 warmups          | See below                                                                           |
 | `bench:security`, 12,000 same-name call sites       | 7 samples, 2 warmups         | Index and first lookup 5.73 ms, other lookups 0.02 ms                               |
 
-Every large-fixture batch checked the 72 exact expected findings across all 3,200 files. The trace runs checked complete result equality each round. The pattern benchmark compared results by hash each pair. The native engine was 1.7 times faster on the single project and 2.2 times faster on the eight referenced projects. On this machine the default `auto` engine picks the native one, so these rows force each engine. The trace and pattern benchmarks no longer compare against a saved earlier implementation, so there is no before and after column for them.
+Every large-fixture batch checked the 72 exact expected findings across all 3,200 files. The trace runs checked complete result equality each round. The pattern benchmark compared results by hash each pair. The native engine was 1.7 times faster on the single project and 2.2 times faster on the eight referenced projects. These rows force each engine. The trace and pattern benchmarks no longer compare against a saved earlier implementation, so there is no before and after column for them.
 
 | Pattern                                        |               Slower form |             Faster form |
 | ---------------------------------------------- | ------------------------: | ----------------------: |

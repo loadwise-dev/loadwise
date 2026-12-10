@@ -18,6 +18,7 @@ Source scan options
 
 The reliability checker finds code that fails at runtime or under concurrency: unhandled rejections, swallowed errors, races, missing timeouts and idempotency, transactions that escape their client, and unsafe migrations and API changes.
 It shares the source check of loadwise perf: the same project discovery, policy, config, engines, baselines and fix flags apply, and \`loadwise check\` type-checks the project once for both.
+Source checks use TypeScript 6 with --engine auto (the default) or --engine js. --engine native requires TypeScript 7 (--native is an alias).
 A loadwise.config.json "rules" and "overrides" entry for a reliability rule applies here; findings live in the "reliability" section of the baseline file.
 --fix --only id1,id2 applies exactly those findings' fixes without asking; with --json it prints { applied, alreadyApplied, failed }.
 --fail-on contract exits 1 only for pg-transaction-on-pool.

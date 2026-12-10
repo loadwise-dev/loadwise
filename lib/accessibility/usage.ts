@@ -13,6 +13,7 @@ Scan options
 The accessibility checker finds markup that people using screen readers, keyboards or zoom cannot use: images without alt text, unlabelled form controls, click handlers on non-interactive elements, invalid ARIA, missing page language and similar.
 It reads JSX and inline Angular templates from the TypeScript program, and HTML (.html), Vue, Svelte, static Astro and explicitly named Jinja HTML (.html.j2) markup from project folders (ignored folders, build output and the config's "ignore" paths are left out). Name markup files on the command line to check just those.
 It shares the source check of loadwise perf: the same project discovery, config, engines, baselines and fix flags apply, and \`loadwise check\` type-checks the project once for all of them.
+Source checks use TypeScript 6 with --engine auto (the default) or --engine js. --engine native requires TypeScript 7 (--native is an alias).
 A project without frontend sources is skipped by \`loadwise check\` with a note; \`loadwise a11y\` on one reports 0 findings.
 A loadwise.config.json "rules" and "overrides" entry for an accessibility rule applies here; findings live in the "accessibility" section of the baseline file.
 --fix --only id1,id2 applies exactly those findings' fixes without asking; with --json it prints { applied, alreadyApplied, failed }.

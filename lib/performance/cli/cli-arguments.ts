@@ -36,8 +36,8 @@ The baseline file has one section per checker, shared with loadwise maint and lo
 agent init writes one block of instructions for AI coding agents, covering every checker, into AGENTS.md and imports it from CLAUDE.md. With loadwise installed in the project, it also registers the after-edit hook and the MCP server for each detected AI coding tool; --tools adds tools without a project folder, --global adds global-only configurations, --no-edit-hooks and --no-mcp skip them, --edit-hooks off and --mcp off remove them.
 agent init --hook installs one git pre-commit hook that runs \`loadwise check --staged\`: block fails the commit on findings, warn only prints them, off removes the hook. --hook alone means warn.
 Source checks summarize contextual findings. --include-contextual includes their locations and review reasons.
-Source checks use the TypeScript 7 native compiler when it is installed and accepts the project, otherwise TypeScript 6.
---engine native requires TypeScript 7 (--native is an alias). --engine js always uses TypeScript 6.
+Source checks use TypeScript 6 with --engine auto (the default) or --engine js.
+--engine native requires TypeScript 7 (--native is an alias).
 --fail-on contract exits 1 only for contract rules; performance has none of its own.
 --min-impact reports only findings at that impact level or above; the rest do not count toward the exit code.
 --format sarif and github print the findings for GitHub code scanning and workflow annotations; --json is --format json.

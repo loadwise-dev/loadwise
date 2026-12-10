@@ -16,9 +16,6 @@ try {
 } catch {
   nativeSkip = 'optional native compiler is absent';
 }
-const fallbackNote =
-  /^Note: TypeScript 7 cannot load this project \(.*[Cc]lassic.*\); used TypeScript 6\.\d+\.\d+\.\n$/;
-
 function fixture(context: TestContext) {
   const files = {
     // A parsed array has an unknown, possibly large size, so the includes() finding is enforced,
@@ -45,39 +42,66 @@ function fixture(context: TestContext) {
   };
   const directory = tempDirectory(context, 'loadwise-engine-');
   for (const [name, contents] of Object.entries(files)) fs.writeFileSync(path.join(directory, name), contents);
-  return (args: string[], nodeOptions: string[] = []) =>
-    spawnSync(process.execPath, [...nodeOptions, bin, 'perf', ...args], { cwd: directory, encoding: 'utf8' });
+  return (args: string[], nodeOptions: string[] = [], command = 'perf') =>
+    spawnSync(process.execPath, [...nodeOptions, bin, command, ...args], { cwd: directory, encoding: 'utf8' });
 }
 
-test('auto falls back to TypeScript 6 for a config TypeScript 7 rejects', { skip: nativeSkip }, (context) => {
+test('auto checks configs with legacy options without loading the native engine', (context) => {
   const run = fixture(context);
-  const auto = run(['-p', 'base.json', '--json']);
+  const auto = run(['-p', 'base.json', '--json', '--engine', 'auto'], ['--import', './probe.config.mjs']);
   const js = run(['-p', 'base.json', '--json', '--engine', 'js']);
   assert.equal(auto.status, 1, auto.stderr);
   assert.equal(js.status, 1, js.stderr);
   assert.deepEqual(JSON.parse(auto.stdout), JSON.parse(js.stdout));
   assert.equal(JSON.parse(auto.stdout).findings.length, 1);
-  assert.match(auto.stderr, fallbackNote);
+  assert.equal(auto.stderr, '');
   assert.equal(js.stderr, '');
   const text = run(['-p', 'base.json']);
   assert.equal(text.status, 1);
   assert.doesNotMatch(text.stdout, /TypeScript 7/);
-  assert.match(text.stderr, fallbackNote);
+  assert.equal(text.stderr, '');
 });
 
-test('auto matches the JS engine on a compatible project and uses native', { skip: nativeSkip }, (context) => {
+test('default and auto match explicit JS on a compatible project', (context) => {
   const run = fixture(context);
-  const auto = run(['-p', 'tsconfig.json', '--json'], ['--import', './probe.config.mjs']);
   const js = run(['-p', 'tsconfig.json', '--json', '--engine', 'js']);
-  assert.equal(auto.status, 1, auto.stderr);
-  assert.deepEqual({ ...JSON.parse(auto.stdout), engine: undefined }, { ...JSON.parse(js.stdout), engine: undefined });
-  assert.equal(JSON.parse(auto.stdout).engine, 'native');
-  assert.equal(auto.stderr, 'native loaded');
+  for (const engine of [[], ['--engine', 'auto']]) {
+    const automatic = run(['-p', 'tsconfig.json', '--json', ...engine], ['--import', './probe.config.mjs']);
+    assert.equal(automatic.status, 1, automatic.stderr);
+    assert.deepEqual(JSON.parse(automatic.stdout), JSON.parse(js.stdout));
+    assert.equal(JSON.parse(automatic.stdout).engine, 'js');
+    assert.equal(automatic.stderr, '');
+  }
   assert.deepEqual(
-    { ...JSON.parse(run(['flag.ts', '--json']).stdout), engine: undefined },
-    { ...JSON.parse(run(['flag.ts', '--json', '--engine', 'js']).stdout), engine: undefined },
+    JSON.parse(run(['flag.ts', '--json']).stdout),
+    JSON.parse(run(['flag.ts', '--json', '--engine', 'js']).stdout),
   );
 });
+
+test('explicit native runs the native engine on a compatible project', { skip: nativeSkip }, (context) => {
+  const result = fixture(context)(
+    ['-p', 'tsconfig.json', '--json', '--engine', 'native'],
+    ['--import', './probe.config.mjs'],
+  );
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(JSON.parse(result.stdout).engine, 'native');
+  assert.equal(result.stderr, 'native loaded');
+});
+
+for (const command of ['rel', 'a11y']) {
+  test(`${command} auto uses JS for named source files`, (context) => {
+    const result = fixture(context)(
+      ['flag.ts', '--json', '--engine', 'auto'],
+      ['--import', './probe.config.mjs'],
+      command,
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const report = parseReport(result.stdout);
+    assert.equal(report.engine, 'js');
+    assert.equal(report.scannedFiles, 1);
+    assert.equal(result.stderr, '');
+  });
+}
 
 test('forced native still rejects an incompatible config with exit 2', { skip: nativeSkip }, (context) => {
   const run = fixture(context);
